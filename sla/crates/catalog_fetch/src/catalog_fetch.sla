@@ -131,6 +131,175 @@ fn cf_host_new(today: Str, now_bits: u64) -> CfHost {
     };
 }
 
+// Shared push helpers (P2 face12 volume convergence): the Vec
+// push + element-copy expansion lives once per element type.
+fn cf_push_cffile(v: &Vec<CfFile>, x: CfFile) -> void { v.push(x); }
+fn cf_push_cfhttplog(v: &Vec<CfHttpLog>, x: CfHttpLog) -> void { v.push(x); }
+fn cf_push_cfhttpresp(v: &Vec<CfHttpResp>, x: CfHttpResp) -> void { v.push(x); }
+fn cf_push_cfoptions(v: &Vec<CfOptions>, x: CfOptions) -> void { v.push(x); }
+fn cf_push_fmcatalog(v: &Vec<FmCatalog>, x: FmCatalog) -> void { v.push(x); }
+fn cf_push_fmdatecost(v: &Vec<FmDateCost>, x: FmDateCost) -> void { v.push(x); }
+fn cf_push_fmheader(v: &Vec<FmHeader>, x: FmHeader) -> void { v.push(x); }
+fn cf_push_fmsnapshot(v: &Vec<FmSnapshot>, x: FmSnapshot) -> void { v.push(x); }
+fn cf_push_fmspan(v: &Vec<FmSpan>, x: FmSpan) -> void { v.push(x); }
+fn cf_push_i64(v: &Vec<i64>, x: i64) -> void { v.push(x); }
+fn cf_push_jsont(v: &Vec<JsonT>, x: JsonT) -> void { v.push(x); }
+fn cf_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) -> void { v.push(x); }
+fn cf_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn cf_push_u64(v: &Vec<u64>, x: u64) -> void { v.push(x); }
+fn cf_push_u8(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+
+// ---------- packed-Str codec (P2 face12 slimming) ----------
+// Aggregate JsonT / Vec<JsonT> / Vec<JsonTField> fields of
+// the wide Mr* structs are stored as losslessly packed Str
+// (length-prefixed, duplicate keys and JNumber raw text
+// preserved) instead of typed wide values, so the
+// wide-struct copy/literal expansion tree collapses.
+// Blank packed Str unpacks to JNull / empty list.
+// Pack/unpack at the boundary; semantics unchanged.
+
+fn cf_pk_byte(out: &Vec<u8>, b: i64) {
+    cf_push_u8(out, b as u8);
+}
+
+fn cf_pk_raw(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        cf_push_u8(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn cf_pk_len(out: &Vec<u8>, n: u64) {
+    cf_pk_raw(out, fm_i64_str(n as i64));
+    cf_pk_byte(out, 58);
+}
+
+fn cf_pk_str(out: &Vec<u8>, s: Str) {
+    cf_pk_len(out, s.len);
+    cf_pk_raw(out, s);
+}
+
+fn cf_pk_json(out: &Vec<u8>, j: &JsonT) {
+    match j {
+        JsonT::JNull => { cf_pk_byte(out, 78); },
+        JsonT::JBool(b) => {
+            if b { cf_pk_byte(out, 84); }
+            else { cf_pk_byte(out, 70); };
+        },
+        JsonT::JNumber(s) => {
+            cf_pk_byte(out, 35);
+            cf_pk_str(out, s);
+        },
+        JsonT::JString(s) => {
+            cf_pk_byte(out, 83);
+            cf_pk_str(out, s);
+        },
+        JsonT::JArray(items) => {
+            cf_pk_byte(out, 65);
+            cf_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                cf_pk_json(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            cf_pk_byte(out, 79);
+            cf_pk_fields_body(out, &fields);
+        },
+    };
+}
+
+fn cf_pk_fields_body(out: &Vec<u8>, fields: &Vec<JsonTField>) {
+    cf_pk_len(out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) {
+        cf_pk_str(out, fields[i].key);
+        cf_pk_json(out, &fields[i].value);
+        i = i + 1;
+    }
+}
+
+fn cf_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    cf_pk_json(&out, v);
+    return str_from_vec(out);
+}
+
+struct CfUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn cf_up_byte(h: &CfUnpack) -> i64 {
+    if h.pos >= h.text.len { return -1; };
+    let b: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    return b;
+}
+
+fn cf_up_len(h: &CfUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn cf_up_str(h: &CfUnpack) -> Str {
+    let n: u64 = cf_up_len(h);
+    let s: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return s;
+}
+
+fn cf_up_json(h: &CfUnpack) -> JsonT {
+    let tag: i64 = cf_up_byte(h);
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 { return JsonT::JNumber(cf_up_str(h)); };
+    if tag == 83 { return JsonT::JString(cf_up_str(h)); };
+    if tag == 65 {
+        let count: u64 = cf_up_len(h);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            cf_push_jsont(&items, cf_up_json(h));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    if tag == 79 {
+        return JsonT::JObject(cf_up_fields_body(h));
+    };
+    return JsonT::JNull;
+}
+
+fn cf_up_fields_body(h: &CfUnpack) -> Vec<JsonTField> {
+    let count: u64 = cf_up_len(h);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = cf_up_str(h);
+        let value: JsonT = cf_up_json(h);
+        cf_push_jsontfield(&fields,
+            JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return fields;
+}
+
+fn cf_unpack_json(s: Str) -> JsonT {
+    if s.len == 0 { return JsonT::JNull; };
+    let h: CfUnpack = CfUnpack { text: s, pos: 0 };
+    return cf_up_json(&h);
+}
+
+
 fn cf_s(s: string) -> Str { return fm_s(s); }
 
 fn cf_byte(s: Str, i: i64) -> i64 {
@@ -216,14 +385,14 @@ fn cf_index_opt(s: Str, byte: i64) -> i64 {
 fn cf_strs_clone(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(v[i]); i = i + 1; };
+    while i < len(v) { cf_push_str(&out, v[i]); i = i + 1; };
     return out;
 }
 
 fn cf_date_costs_clone(v: &Vec<FmDateCost>) -> Vec<FmDateCost> {
     let out: Vec<FmDateCost> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_date_cost_clone(&v[i])); i = i + 1; };
+    while i < len(v) { cf_push_fmdatecost(&out, fm_date_cost_clone(&v[i])); i = i + 1; };
     return out;
 }
 
@@ -289,7 +458,7 @@ fn cf_fs_write(host: &CfHost, path: Str, content: Str) -> bool {
         host.files[i].content = content;
         return true;
     };
-    host.files.push(CfFile { path: path, content: content });
+    cf_push_cffile(&host.files, CfFile { path: path, content: content });
     return true;
 }
 
@@ -299,7 +468,7 @@ fn cf_fs_remove(host: &CfHost, path: Str) -> bool {
     let out: Vec<CfFile> = Vec::new();
     let j: i64 = 0;
     while j < len(host.files) {
-        if j != i { out.push(CfFile { path: host.files[j].path, content: host.files[j].content }); };
+        if j != i { cf_push_cffile(&out, CfFile { path: host.files[j].path, content: host.files[j].content }); };
         j = j + 1;
     }
     host.files = out;
@@ -321,7 +490,7 @@ fn cf_fs_mkdir(host: &CfHost, path: Str) -> bool {
     if cf_fs_exists(host, path) { return false; };
     let parent: Str = filename_dirname(path);
     if !cf_fs_is_dir(host, parent) { return false; };
-    host.dirs.push(path);
+    cf_push_str(&host.dirs, path);
     return true;
 }
 
@@ -334,7 +503,7 @@ fn cf_fs_readdir(host: &CfHost, dir: Str) -> Option<Vec<Str>> {
         let p: Str = host.files[i].path;
         if cf_starts_with(p, prefix) {
             let rest: Str = cf_sub(p, prefix.len as i64, (p.len - prefix.len) as i64);
-            if cf_index_opt(rest, 47) < 0 { out.push(rest); };
+            if cf_index_opt(rest, 47) < 0 { cf_push_str(&out, rest); };
         };
         i = i + 1;
     }
@@ -343,7 +512,7 @@ fn cf_fs_readdir(host: &CfHost, dir: Str) -> Option<Vec<Str>> {
         let p2: Str = host.dirs[j];
         if !str_equal(p2, dir) && cf_starts_with(p2, prefix) {
             let rest2: Str = cf_sub(p2, prefix.len as i64, (p2.len - prefix.len) as i64);
-            if cf_index_opt(rest2, 47) < 0 && rest2.len > 0 { out.push(rest2); };
+            if cf_index_opt(rest2, 47) < 0 && rest2.len > 0 { cf_push_str(&out, rest2); };
         };
         j = j + 1;
     }
@@ -360,7 +529,7 @@ fn cf_event_to_json() -> JsonT {
 
 struct CfCompiled {
     base: Str,
-    date_costs: JsonT,
+    date_costs: Str,
 }
 
 enum CfBundled {
@@ -375,7 +544,7 @@ fn cf_bundled_clone(b: &CfBundled) -> CfBundled {
         CfBundled::RawGzipBase64(t) => { CfBundled::RawGzipBase64(t) },
         CfBundled::Compiled(c) => {
             let cc: CfCompiled = c;
-            CfBundled::Compiled(CfCompiled { base: cc.base, date_costs: json_t_clone(&cc.date_costs) })
+            CfBundled::Compiled(CfCompiled { base: cc.base, date_costs: cc.date_costs })
         }
     };
 }
@@ -496,7 +665,7 @@ fn cf_gzip_transform(host: &CfHost, args: &Vec<Str>, input: Option<Str>) -> CfRu
 
 fn cf_run_capture(host: &CfHost, prog: Str, args: &Vec<Str>, input: Option<Str>) -> CfRunResult {
     let log: Str = str_cat(str_cat(prog, cf_s(" ")), cf_join_args(args));
-    host.proc_log.push(log);
+    cf_push_str(&host.proc_log, log);
     let i: i64 = 0;
     while i < len(host.procs) {
         if str_equal(host.procs[i].prog, prog) {
@@ -538,17 +707,17 @@ fn cf_base64_encode(text: Str) -> Str {
         let a: i64 = cf_byte(text, i);
         let b: i64 = if i + 1 < length { cf_byte(text, i + 1) } else { 0 };
         let c: i64 = if i + 2 < length { cf_byte(text, i + 2) } else { 0 };
-        out.push(cf_byte(alphabet, a >> 2) as u8);
-        out.push(cf_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        cf_push_u8(&out, cf_byte(alphabet, a >> 2) as u8);
+        cf_push_u8(&out, cf_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
         if i + 1 < length {
-            out.push(cf_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
+            cf_push_u8(&out, cf_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
         } else {
-            out.push(61 as u8);
+            cf_push_u8(&out, 61 as u8);
         };
         if i + 2 < length {
-            out.push(cf_byte(alphabet, c & 63) as u8);
+            cf_push_u8(&out, cf_byte(alphabet, c & 63) as u8);
         } else {
-            out.push(61 as u8);
+            cf_push_u8(&out, 61 as u8);
         };
         i = i + 3;
     }
@@ -587,12 +756,12 @@ fn cf_base64_clean(text: Str) -> Str {
             if pending_len > 0 {
                 let k: i64 = 0;
                 while k < pending_len {
-                    out.push(cf_byte(text, pending_start + k) as u8);
+                    cf_push_u8(&out, cf_byte(text, pending_start + k) as u8);
                     k = k + 1;
                 };
                 pending_len = 0;
             };
-            out.push(c as u8);
+            cf_push_u8(&out, c as u8);
             at_line_start = false;
         };
         i = i + 1;
@@ -615,9 +784,9 @@ fn cf_base64_decode(text: Str) -> Option<Str> {
         if a < 0 || b < 0 || c == -2 || d == -2 {
             ok = false;
         } else {
-            out.push(((a << 2) | (b >> 4)) as u8);
-            if c >= 0 { out.push((((b & 15) << 4) | (c >> 2)) as u8); };
-            if d >= 0 && c >= 0 { out.push((((c & 3) << 6) | d) as u8); };
+            cf_push_u8(&out, ((a << 2) | (b >> 4)) as u8);
+            if c >= 0 { cf_push_u8(&out, (((b & 15) << 4) | (c >> 2)) as u8); };
+            if d >= 0 && c >= 0 { cf_push_u8(&out, (((c & 3) << 6) | d) as u8); };
         };
         i = i + 4;
     }
@@ -686,7 +855,7 @@ fn cf_gzip_text(host: &CfHost, text: Str) -> Option<Str> {
     let prog: Option<Str> = cf_gzip_program(host);
     let gzip: Str = match prog { Some(v) => { v }, None => { return None; } };
     let args: Vec<Str> = Vec::new();
-    args.push(cf_s("-cn"));
+    cf_push_str(&args, cf_s("-cn"));
     let r: CfRunResult = cf_run_capture(host, gzip, &args, Some(text));
     if r.ok && r.code == 0 { return Some(r.out); };
     return None;
@@ -696,7 +865,7 @@ fn cf_gunzip_text(host: &CfHost, text: Str) -> Option<Str> {
     let prog: Option<Str> = cf_gzip_program(host);
     let gzip: Str = match prog { Some(v) => { v }, None => { return None; } };
     let args: Vec<Str> = Vec::new();
-    args.push(cf_s("-dc"));
+    cf_push_str(&args, cf_s("-dc"));
     let r: CfRunResult = cf_run_capture(host, gzip, &args, Some(text));
     if r.ok && r.code == 0 { return Some(r.out); };
     return None;
@@ -706,22 +875,22 @@ fn cf_gunzip_text(host: &CfHost, text: Str) -> Option<Str> {
 
 fn cf_md5_k() -> Vec<u64> {
     let k: Vec<u64> = Vec::new();
-    k.push(3614090360); k.push(3905402710); k.push(606105819); k.push(3250441966);
-    k.push(4118548399); k.push(1200080426); k.push(2821735955); k.push(4249261313);
-    k.push(1770035416); k.push(2336552879); k.push(4294925233); k.push(2304563134);
-    k.push(1804603682); k.push(4254626195); k.push(2792965006); k.push(1236535329);
-    k.push(4129170786); k.push(3225465664); k.push(643717713); k.push(3921069994);
-    k.push(3593408605); k.push(38016083); k.push(3634488961); k.push(3889429448);
-    k.push(568446438); k.push(3275163606); k.push(4107603335); k.push(1163531501);
-    k.push(2850285829); k.push(4243563512); k.push(1735328473); k.push(2368359562);
-    k.push(4294588738); k.push(2272392833); k.push(1839030562); k.push(4259657740);
-    k.push(2763975236); k.push(1272893353); k.push(4139469664); k.push(3200236656);
-    k.push(681279174); k.push(3936430074); k.push(3572445317); k.push(76029189);
-    k.push(3654602809); k.push(3873151461); k.push(530742520); k.push(3299628645);
-    k.push(4096336452); k.push(1126891415); k.push(2878612391); k.push(4237533241);
-    k.push(1700485571); k.push(2399980690); k.push(4293915773); k.push(2240044497);
-    k.push(1873313359); k.push(4264355552); k.push(2734768916); k.push(1309151649);
-    k.push(4149444226); k.push(3174756917); k.push(718787259); k.push(3951481745);
+    cf_push_u64(&k, 3614090360); cf_push_u64(&k, 3905402710); cf_push_u64(&k, 606105819); cf_push_u64(&k, 3250441966);
+    cf_push_u64(&k, 4118548399); cf_push_u64(&k, 1200080426); cf_push_u64(&k, 2821735955); cf_push_u64(&k, 4249261313);
+    cf_push_u64(&k, 1770035416); cf_push_u64(&k, 2336552879); cf_push_u64(&k, 4294925233); cf_push_u64(&k, 2304563134);
+    cf_push_u64(&k, 1804603682); cf_push_u64(&k, 4254626195); cf_push_u64(&k, 2792965006); cf_push_u64(&k, 1236535329);
+    cf_push_u64(&k, 4129170786); cf_push_u64(&k, 3225465664); cf_push_u64(&k, 643717713); cf_push_u64(&k, 3921069994);
+    cf_push_u64(&k, 3593408605); cf_push_u64(&k, 38016083); cf_push_u64(&k, 3634488961); cf_push_u64(&k, 3889429448);
+    cf_push_u64(&k, 568446438); cf_push_u64(&k, 3275163606); cf_push_u64(&k, 4107603335); cf_push_u64(&k, 1163531501);
+    cf_push_u64(&k, 2850285829); cf_push_u64(&k, 4243563512); cf_push_u64(&k, 1735328473); cf_push_u64(&k, 2368359562);
+    cf_push_u64(&k, 4294588738); cf_push_u64(&k, 2272392833); cf_push_u64(&k, 1839030562); cf_push_u64(&k, 4259657740);
+    cf_push_u64(&k, 2763975236); cf_push_u64(&k, 1272893353); cf_push_u64(&k, 4139469664); cf_push_u64(&k, 3200236656);
+    cf_push_u64(&k, 681279174); cf_push_u64(&k, 3936430074); cf_push_u64(&k, 3572445317); cf_push_u64(&k, 76029189);
+    cf_push_u64(&k, 3654602809); cf_push_u64(&k, 3873151461); cf_push_u64(&k, 530742520); cf_push_u64(&k, 3299628645);
+    cf_push_u64(&k, 4096336452); cf_push_u64(&k, 1126891415); cf_push_u64(&k, 2878612391); cf_push_u64(&k, 4237533241);
+    cf_push_u64(&k, 1700485571); cf_push_u64(&k, 2399980690); cf_push_u64(&k, 4293915773); cf_push_u64(&k, 2240044497);
+    cf_push_u64(&k, 1873313359); cf_push_u64(&k, 4264355552); cf_push_u64(&k, 2734768916); cf_push_u64(&k, 1309151649);
+    cf_push_u64(&k, 4149444226); cf_push_u64(&k, 3174756917); cf_push_u64(&k, 718787259); cf_push_u64(&k, 3951481745);
     return k;
 }
 
@@ -763,15 +932,15 @@ fn cf_md5_hex(text: Str) -> Str {
     let i: i64 = 0;
     while i < padded_len {
         if i < n {
-            msg.push(cf_byte(text, i) as u8);
+            cf_push_u8(&msg, cf_byte(text, i) as u8);
         } else if i == n {
-            msg.push(128 as u8);
+            cf_push_u8(&msg, 128 as u8);
         } else if i >= padded_len - 8 {
             let bitlen: u64 = (n as u64) * 8;
             let shift: u64 = ((i - (padded_len - 8)) * 8) as u64;
-            msg.push(((bitlen >> shift) & 255) as u8);
+            cf_push_u8(&msg, ((bitlen >> shift) & 255) as u8);
         } else {
-            msg.push(0 as u8);
+            cf_push_u8(&msg, 0 as u8);
         };
         i = i + 1;
     }
@@ -790,7 +959,7 @@ fn cf_md5_hex(text: Str) -> Str {
                 | ((msg[o + 1] as u64) << 8)
                 | ((msg[o + 2] as u64) << 16)
                 | ((msg[o + 3] as u64) << 24);
-            m.push(w);
+            cf_push_u64(&m, w);
             j = j + 1;
         }
         let a: u64 = a0;
@@ -840,8 +1009,8 @@ fn cf_md5_word_hex(w: u64) -> Str {
     let i: i64 = 0;
     while i < 4 {
         let byte: u64 = (w >> ((i * 8) as u64)) & 255;
-        out.push(fm_hex_digit(byte >> 4));
-        out.push(fm_hex_digit(byte & 15));
+        cf_push_u8(&out, fm_hex_digit(byte >> 4));
+        cf_push_u8(&out, fm_hex_digit(byte & 15));
         i = i + 1;
     }
     return str_from_vec(out);
@@ -870,7 +1039,7 @@ fn cf_scan_array_spans_mode(text: Str, allow_trailing: bool) -> Option<Vec<FmSpa
             let start: i64 = pos;
             pos = fm_scan_skip_value(text, pos);
             if pos < 0 { return None; };
-            spans.push(FmSpan { start: start, stop: pos });
+            cf_push_fmspan(&spans, FmSpan { start: start, stop: pos });
             pos = fm_scan_skip_ws(text, pos);
             if pos < 0 { return None; };
             let c: i64 = fm_scan_byte(text, pos);
@@ -931,7 +1100,7 @@ fn cf_catalog_span_into(cat: &FmCatalog, text: Str, span: &FmSpan) -> bool {
     if !cf_snapshot_array_valid(&parsed.value) { return false; };
     let snapshot: Option<FmSnapshot> = fm_snapshot_of_json(cat, &parsed.value);
     match snapshot {
-        Some(s) => { cat.snapshots.push(s); },
+        Some(s) => { cf_push_fmsnapshot(&cat.snapshots, s); },
         None => { }
     };
     return true;
@@ -954,12 +1123,6 @@ fn cf_catalog_of_json_text_into_mode(text: Str, out: &FmCatalog, allow_trailing:
     return true;
 }
 
-fn cf_catalog_of_json_text(text: Str) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_catalog_of_json_text_into(text, &cat) { return Some(cat); };
-    return None;
-}
-
 fn cf_encode_base(host: &CfHost, catalog: &FmCatalog) -> Str {
     let json: JsonT = fm_catalog_to_json(catalog);
     let text: Str = fm_json_to_string(&json);
@@ -980,12 +1143,6 @@ fn cf_decode_base_into(host: &CfHost, base: Str, out: &FmCatalog) -> bool {
     return cf_catalog_of_json_text_into(text, out);
 }
 
-fn cf_decode_base(host: &CfHost, base: Str) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_decode_base_into(host, base, &cat) { return Some(cat); };
-    return None;
-}
-
 // ---------- file-backed KV ----------
 
 fn cf_kv_filename(key: Str) -> Str {
@@ -997,7 +1154,7 @@ fn cf_kv_filename(key: Str) -> Str {
             || (c >= 65 && c <= 90)
             || (c >= 48 && c <= 57)
             || c == 45 || c == 46 || c == 95;
-        if keep { out.push(c as u8); } else { out.push(95 as u8); };
+        if keep { cf_push_u8(&out, c as u8); } else { cf_push_u8(&out, 95 as u8); };
         i = i + 1;
     }
     return str_cat(str_from_vec(out), cf_s(".json"));
@@ -1051,12 +1208,6 @@ fn cf_decoded_cache_read_into(host: &CfHost, options: &CfOptions, payload: Str, 
     return true;
 }
 
-fn cf_decoded_cache_read(host: &CfHost, options: &CfOptions, payload: Str) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_decoded_cache_read_into(host, options, payload, &cat) { return Some(cat); };
-    return None;
-}
-
 fn cf_decoded_cache_write(host: &CfHost, options: &CfOptions, payload: Str, catalog: &FmCatalog) {
     cf_ensure_dir(host, options.cache_dir);
     let path: Str = cf_decoded_cache_path(host, options, payload);
@@ -1092,12 +1243,6 @@ fn cf_decode_base_cached_into(host: &CfHost, options: &CfOptions, base: Str, out
     return true;
 }
 
-fn cf_decode_base_cached(host: &CfHost, options: &CfOptions, base: Str) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_decode_base_cached_into(host, options, base, &cat) { return Some(cat); };
-    return None;
-}
-
 fn cf_kv_get(host: &CfHost, options: &CfOptions, key: Str) -> Option<Str> {
     return cf_fs_read(host, cf_kv_path(options, key));
 }
@@ -1128,13 +1273,13 @@ fn cf_evict_old_keys(host: &CfHost, options: &CfOptions) {
     let prefix: Str = cf_s("models-dev:v8:");
     if key.len < prefix.len { return; };
     let versions: Vec<Str> = Vec::new();
-    versions.push(cf_s(""));
-    versions.push(cf_s("v2:"));
-    versions.push(cf_s("v3:"));
-    versions.push(cf_s("v4:"));
-    versions.push(cf_s("v5:"));
-    versions.push(cf_s("v6:"));
-    versions.push(cf_s("v7:"));
+    cf_push_str(&versions, cf_s(""));
+    cf_push_str(&versions, cf_s("v2:"));
+    cf_push_str(&versions, cf_s("v3:"));
+    cf_push_str(&versions, cf_s("v4:"));
+    cf_push_str(&versions, cf_s("v5:"));
+    cf_push_str(&versions, cf_s("v6:"));
+    cf_push_str(&versions, cf_s("v7:"));
     let suffix: Str = cf_sub(key, prefix.len as i64, (key.len - prefix.len) as i64);
     let i: i64 = 0;
     while i < len(versions) {
@@ -1146,7 +1291,7 @@ fn cf_evict_old_keys(host: &CfHost, options: &CfOptions) {
 }
 
 fn cf_t_push_empty(t: &CfT) {
-    t.catalogs.push(fm_cat_new());
+    cf_push_fmcatalog(&t.catalogs, fm_cat_new());
 }
 
 fn cf_t_blank() -> CfT {
@@ -1163,7 +1308,7 @@ fn cf_t_blank() -> CfT {
 }
 
 fn cf_t_set_options(t: &CfT, options: CfOptions) {
-    t.options.push(options);
+    cf_push_cfoptions(&t.options, options);
 }
 
 fn cf_create(host: &CfHost, options: CfOptions) -> CfT {
@@ -1241,12 +1386,6 @@ fn cf_load_from_cache_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
         None => { fm_catalog_assign(out, &catalog); }
     };
     return true;
-}
-
-fn cf_load_from_cache(host: &CfHost, t: &CfT) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_load_from_cache_into(host, t, &cat) { return Some(cat); };
-    return None;
 }
 
 fn cf_write_cache(host: &CfHost, t: &CfT, date_costs: &Vec<FmDateCost>, now_bits: u64, catalog: &FmCatalog, etag: Option<Str>, digest: Str) -> bool {
@@ -1416,7 +1555,7 @@ fn cf_parse_http_response(raw: Str) -> CfHttpParsed {
         if at2 >= 0 {
             let name: Str = fm_lowercase_ascii(cf_trim(cf_sub(line, 0, at2)));
             let value: Str = cf_trim(cf_sub(line, at2 + 1, (line.len as i64) - at2 - 1));
-            headers.push(FmHeader { key: name, value: value });
+            cf_push_fmheader(&headers, FmHeader { key: name, value: value });
         };
         i = i + 1;
     }
@@ -1458,41 +1597,41 @@ fn cf_curl_error(message: Str, status: Option<i64>) -> CfCurlResult {
 
 fn cf_curl_argv(t: &CfT, headers: &Vec<FmHeader>, url: Str) -> Vec<Str> {
     let argv: Vec<Str> = Vec::new();
-    argv.push(t.options[0].curl_path);
-    argv.push(cf_s("-sS"));
-    argv.push(cf_s("-i"));
-    argv.push(cf_s("-L"));
-    argv.push(cf_s("--max-redirs"));
-    argv.push(cf_s("20"));
-    argv.push(cf_s("--compressed"));
-    argv.push(cf_s("--max-time"));
-    argv.push(fm_i64_str(t.options[0].timeout_seconds));
+    cf_push_str(&argv, t.options[0].curl_path);
+    cf_push_str(&argv, cf_s("-sS"));
+    cf_push_str(&argv, cf_s("-i"));
+    cf_push_str(&argv, cf_s("-L"));
+    cf_push_str(&argv, cf_s("--max-redirs"));
+    cf_push_str(&argv, cf_s("20"));
+    cf_push_str(&argv, cf_s("--compressed"));
+    cf_push_str(&argv, cf_s("--max-time"));
+    cf_push_str(&argv, fm_i64_str(t.options[0].timeout_seconds));
     let i: i64 = 0;
     while i < len(headers) {
-        argv.push(cf_s("-H"));
-        argv.push(str_cat(str_cat(headers[i].key, cf_s(": ")), headers[i].value));
+        cf_push_str(&argv, cf_s("-H"));
+        cf_push_str(&argv, str_cat(str_cat(headers[i].key, cf_s(": ")), headers[i].value));
         i = i + 1;
     }
-    argv.push(url);
+    cf_push_str(&argv, url);
     return argv;
 }
 
 fn cf_curl_once(host: &CfHost, t: &CfT, url: Str, etag: Option<Str>) -> CfCurlResult {
     let headers: Vec<FmHeader> = Vec::new();
-    headers.push(FmHeader { key: cf_s("Accept"), value: cf_s("*/*") });
-    headers.push(FmHeader { key: cf_s("User-Agent"), value: t.options[0].user_agent });
+    cf_push_fmheader(&headers, FmHeader { key: cf_s("Accept"), value: cf_s("*/*") });
+    cf_push_fmheader(&headers, FmHeader { key: cf_s("User-Agent"), value: t.options[0].user_agent });
     match etag {
-        Some(e) => { headers.push(FmHeader { key: cf_s("If-None-Match"), value: e }); },
+        Some(e) => { cf_push_fmheader(&headers, FmHeader { key: cf_s("If-None-Match"), value: e }); },
         None => { }
     };
     let argv: Vec<Str> = cf_curl_argv(t, &headers, url);
     let log_headers: Vec<FmHeader> = Vec::new();
     let hi: i64 = 0;
     while hi < len(headers) {
-        log_headers.push(FmHeader { key: headers[hi].key, value: headers[hi].value });
+        cf_push_fmheader(&log_headers, FmHeader { key: headers[hi].key, value: headers[hi].value });
         hi = hi + 1;
     }
-    host.http_log.push(CfHttpLog {
+    cf_push_cfhttplog(&host.http_log, CfHttpLog {
         curl_path: t.options[0].curl_path,
         method: cf_s("GET"),
         url: url,
@@ -1516,7 +1655,7 @@ fn cf_curl_once(host: &CfHost, t: &CfT, url: Str, etag: Option<Str>) -> CfCurlRe
     let rest: Vec<CfHttpResp> = Vec::new();
     let qi: i64 = 1;
     while qi < len(host.http_queue) {
-        rest.push(CfHttpResp {
+        cf_push_cfhttpresp(&rest, CfHttpResp {
             is_error: host.http_queue[qi].is_error,
             message: host.http_queue[qi].message,
             raw: host.http_queue[qi].raw,
@@ -1566,7 +1705,7 @@ fn cf_curl_fetch(host: &CfHost, t: &CfT, url: Str, etag: Option<Str>) -> CfCurlR
             retry = true;
         };
         if !retry { return result; };
-        host.sleeps_ms.push(t.options[0].retry_base_ms * (1 << (n as u64)));
+        cf_push_i64(&host.sleeps_ms, t.options[0].retry_base_ms * (1 << (n as u64)));
         n = n + 1;
     }
     return cf_curl_error(cf_s("unreachable"), None);
@@ -1660,12 +1799,6 @@ fn cf_decode_catalog_text_into(host: &CfHost, text: Str, out: &FmCatalog) -> boo
     return true;
 }
 
-fn cf_decode_catalog_text(host: &CfHost, text: Str) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_decode_catalog_text_into(host, text, &cat) { return Some(cat); };
-    return None;
-}
-
 fn cf_decode_bundled_into(host: &CfHost, bundled: CfBundled, out: &FmCatalog) -> bool {
     return match bundled {
         CfBundled::RawGzipBase64(encoded) => {
@@ -1686,7 +1819,8 @@ fn cf_decode_bundled_into(host: &CfHost, bundled: CfBundled, out: &FmCatalog) ->
             if !cf_decode_base_into(host, cc.base, &catalog) {
                 false
             } else {
-                let overrides: Option<Vec<FmDateCost>> = fm_date_costs_of_json(&cc.date_costs);
+                let dc_json: JsonT = cf_unpack_json(cc.date_costs);
+                let overrides: Option<Vec<FmDateCost>> = fm_date_costs_of_json(&dc_json);
                 match overrides {
                     Some(list) => {
                         let applied: FmCatalog = fm_apply_date_costs(&catalog, &list, cf_utc_day(host));
@@ -1703,12 +1837,6 @@ fn cf_decode_bundled_into(host: &CfHost, bundled: CfBundled, out: &FmCatalog) ->
     };
 }
 
-fn cf_decode_bundled(host: &CfHost, bundled: CfBundled) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_decode_bundled_into(host, bundled, &cat) { return Some(cat); };
-    return None;
-}
-
 fn cf_bundled_of_json(value: &JsonT) -> Option<CfBundled> {
     let base_opt: Option<JsonT> = json_find(cf_s("base"), value);
     let base: Option<Str> = match base_opt {
@@ -1721,7 +1849,7 @@ fn cf_bundled_of_json(value: &JsonT) -> Option<CfBundled> {
     if has_base && has_dc {
         let base_v: Str = match base { Some(v) => { v }, None => { cf_s("") } };
         let dc_v: JsonT = match date_costs { Some(v) => { v }, None => { JsonT::JNull } };
-        return Some(CfBundled::Compiled(CfCompiled { base: base_v, date_costs: dc_v }));
+        return Some(CfBundled::Compiled(CfCompiled { base: base_v, date_costs: cf_pack_json(&dc_v) }));
     };
     return None;
 }
@@ -1746,18 +1874,18 @@ fn cf_bundled_date_costs(bundled: &CfBundled) -> JsonT {
     return match bundled {
         CfBundled::Compiled(c) => {
             let cc: CfCompiled = c;
-            json_t_clone(&cc.date_costs)
+            cf_unpack_json(cc.date_costs)
         },
         _ => { JsonT::JNull }
     };
 }
 
 fn cf_push_str_field(fields: &Vec<JsonTField>, key: Str, value: Str) {
-    fields.push(JsonTField { key: key, value: JsonT::JString(value) });
+    cf_push_jsontfield(&fields, JsonTField { key: key, value: JsonT::JString(value) });
 }
 
 fn cf_push_json_field(fields: &Vec<JsonTField>, key: Str, value: JsonT) {
-    fields.push(JsonTField { key: key, value: value });
+    cf_push_jsontfield(&fields, JsonTField { key: key, value: value });
 }
 
 fn cf_bundled_to_json(bundled: &CfBundled) -> JsonT {
@@ -1807,24 +1935,12 @@ fn cf_bundled_snapshot_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
     return ok;
 }
 
-fn cf_bundled_snapshot(host: &CfHost, t: &CfT) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_bundled_snapshot_into(host, t, &cat) { return Some(cat); };
-    return None;
-}
-
 // ---------- populate / get ----------
 
 fn cf_read_file_catalog_into(host: &CfHost, path: Str, out: &FmCatalog) -> bool {
     let text_opt: Option<Str> = cf_fs_read(host, path);
     let text: Str = match text_opt { Some(v) => { v }, None => { return false; } };
     return cf_decode_catalog_text_into(host, text, out);
-}
-
-fn cf_read_file_catalog(host: &CfHost, path: Str) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_read_file_catalog_into(host, path, &cat) { return Some(cat); };
-    return None;
 }
 
 fn cf_set_pending(t: &CfT, catalog: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1843,19 +1959,14 @@ fn cf_consume_pending_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
     return true;
 }
 
-fn cf_consume_pending(host: &CfHost, t: &CfT) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_consume_pending_into(host, t, &cat) { return Some(cat); };
-    return None;
-}
-
 fn cf_compile_snapshot(host: &CfHost, text: Str) -> Option<CfBundled> {
     let decoded: FmTextDecode = fm_decode_catalog_text_collect(true, cf_utc_day(host), text);
     if !decoded.ok { return None; };
     if decoded.count < 0 { return None; };
+    let dc_json: JsonT = fm_date_costs_to_json(&decoded.date_costs);
     return Some(CfBundled::Compiled(CfCompiled {
         base: cf_encode_base(host, &decoded.catalog),
-        date_costs: fm_date_costs_to_json(&decoded.date_costs),
+        date_costs: cf_pack_json(&dc_json),
     }));
 }
 
@@ -1868,28 +1979,25 @@ fn cf_decode_compiled_snapshot_into(host: &CfHost, today: Option<Str>, base: Str
     return true;
 }
 
-fn cf_decode_compiled_snapshot(host: &CfHost, today: Option<Str>, base: Str, date_costs: &Vec<FmDateCost>) -> Option<FmCatalog> {
-    let cat: FmCatalog = fm_cat_new();
-    if cf_decode_compiled_snapshot_into(host, today, base, date_costs, &cat) { return Some(cat); };
-    return None;
-}
-
 struct CfPopulateResult {
     ok: bool,
-    catalog: FmCatalog,
     error: CfFetchError,
 }
 
-fn cf_populate_ok(catalog: FmCatalog) -> CfPopulateResult {
+fn cf_populate_ok() -> CfPopulateResult {
     return CfPopulateResult {
         ok: true,
-        catalog: catalog,
         error: CfFetchError { message: cf_s(""), status: None },
     };
 }
 
 fn cf_populate_error(error: CfFetchError) -> CfPopulateResult {
-    return CfPopulateResult { ok: false, catalog: fm_cat_new(), error: error };
+    return CfPopulateResult { ok: false, error: error };
+}
+
+fn cf_catalog_clear(out: &FmCatalog) {
+    let empty: FmCatalog = fm_cat_new();
+    fm_catalog_assign(out, &empty);
 }
 
 fn cf_populate_local_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
@@ -1906,30 +2014,32 @@ fn cf_populate_local_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
     return cf_bundled_snapshot_into(host, t, out);
 }
 
-fn cf_populate_updated(host: &CfHost, t: &CfT, now_bits: u64, updated: &FmUpdatedFetch) -> CfPopulateResult {
+fn cf_populate_updated(host: &CfHost, t: &CfT, now_bits: u64, updated: &FmUpdatedFetch, out: &FmCatalog) -> CfPopulateResult {
     let written: bool = cf_write_cache(
         host, t, &updated.date_costs, now_bits, &updated.catalog,
         fm_opt_str_clone(&updated.etag), updated.digest
     );
     if written { };
-    return cf_populate_ok(fm_apply_date_costs(&updated.catalog, &updated.date_costs, cf_utc_day(host)));
+    let applied: FmCatalog = fm_apply_date_costs(&updated.catalog, &updated.date_costs, cf_utc_day(host));
+    fm_catalog_assign(out, &applied);
+    return cf_populate_ok();
 }
 
-fn cf_populate_decoded(host: &CfHost, t: &CfT, now_bits: u64, decoded: &FmDecodeFetch) -> CfPopulateResult {
+fn cf_populate_decoded(host: &CfHost, t: &CfT, now_bits: u64, decoded: &FmDecodeFetch, out: &FmCatalog) -> CfPopulateResult {
     if !decoded.ok {
         return cf_populate_error(CfFetchError { message: decoded.error, status: None });
     };
-    if decoded.kind == 2 { return cf_populate_ok(fm_cat_new()); };
-    if decoded.kind == 0 { return cf_populate_ok(fm_cat_new()); };
-    return cf_populate_updated(host, t, now_bits, &decoded.updated);
+    if decoded.kind == 2 { cf_catalog_clear(out); return cf_populate_ok(); };
+    if decoded.kind == 0 { cf_catalog_clear(out); return cf_populate_ok(); };
+    return cf_populate_updated(host, t, now_bits, &decoded.updated, out);
 }
 
-fn cf_populate_fetch(host: &CfHost, t: &CfT, now_bits: u64) -> CfPopulateResult {
+fn cf_populate_fetch(host: &CfHost, t: &CfT, now_bits: u64, out: &FmCatalog) -> CfPopulateResult {
     let fetched: CfFetchApiResult = cf_fetch_api(host, t, None);
     if fetched.kind == 0 { return cf_populate_error(fetched.error); };
-    if fetched.kind == 1 { return cf_populate_ok(fm_cat_new()); };
+    if fetched.kind == 1 { cf_catalog_clear(out); return cf_populate_ok(); };
     let decoded: FmDecodeFetch = fm_decode_fetch_response(&fetched.response, cf_utc_day(host));
-    return cf_populate_decoded(host, t, now_bits, &decoded);
+    return cf_populate_decoded(host, t, now_bits, &decoded, out);
 }
 
 fn cf_populate_stored_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
@@ -1937,36 +2047,34 @@ fn cf_populate_stored_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
     return cf_load_from_cache_into(host, t, out);
 }
 
-fn cf_populate_remote(host: &CfHost, t: &CfT, now_bits: u64) -> CfPopulateResult {
-    if !t.options[0].fetch_enabled { return cf_populate_ok(fm_cat_new()); };
-    let stored: FmCatalog = fm_cat_new();
-    if cf_populate_stored_into(host, t, &stored) {
-        return cf_populate_ok(stored);
+fn cf_populate_remote(host: &CfHost, t: &CfT, now_bits: u64, out: &FmCatalog) -> CfPopulateResult {
+    if !t.options[0].fetch_enabled { cf_catalog_clear(out); return cf_populate_ok(); };
+    if cf_populate_stored_into(host, t, out) {
+        return cf_populate_ok();
     };
-    return cf_populate_fetch(host, t, now_bits);
+    return cf_populate_fetch(host, t, now_bits, out);
 }
 
-fn cf_populate(host: &CfHost, t: &CfT, now_bits: u64) -> CfPopulateResult {
-    let local: FmCatalog = fm_cat_new();
-    if cf_populate_local_into(host, t, &local) {
-        return cf_populate_ok(local);
+fn cf_populate(host: &CfHost, t: &CfT, now_bits: u64, out: &FmCatalog) -> CfPopulateResult {
+    if cf_populate_local_into(host, t, out) {
+        return cf_populate_ok();
     };
-    return cf_populate_remote(host, t, now_bits);
+    return cf_populate_remote(host, t, now_bits, out);
 }
 
-fn cf_get(host: &CfHost, t: &CfT, now_bits: u64) -> CfPopulateResult {
+fn cf_get(host: &CfHost, t: &CfT, now_bits: u64, out: &FmCatalog) -> CfPopulateResult {
     t.get_locked = true;
     if t.cached_present {
-        let catalog: FmCatalog = cf_catalog_clone(&t.catalogs[1]);
+        fm_catalog_assign(out, &t.catalogs[1]);
         t.get_locked = false;
-        return cf_populate_ok(catalog);
+        return cf_populate_ok();
     };
-    let result: CfPopulateResult = cf_populate(host, t, now_bits);
+    let result: CfPopulateResult = cf_populate(host, t, now_bits, out);
     if result.ok {
         t.cached_present = true;
-        t.catalogs[1] = cf_catalog_clone(&result.catalog);
+        t.catalogs[1] = cf_catalog_clone(out);
         if host.heap_words * 8 > 24 * 1024 * 1024 {
-            host.events.push(cf_s("gc-compact"));
+            cf_push_str(&host.events, cf_s("gc-compact"));
         };
     };
     t.get_locked = false;
@@ -1986,12 +2094,12 @@ fn cf_release_transient(t: &CfT) {
 
 struct CfRefreshResult {
     kind: i64,
-    catalogs: Vec<FmCatalog>,
+    has_catalog: bool,
     error: Option<CfFetchError>,
 }
 
 fn cf_refresh_kind(kind: i64) -> CfRefreshResult {
-    return CfRefreshResult { kind: kind, catalogs: Vec::new(), error: None };
+    return CfRefreshResult { kind: kind, has_catalog: false, error: None };
 }
 
 fn cf_refresh_stored(host: &CfHost, t: &CfT) -> Option<FmCacheMeta> {
@@ -2080,17 +2188,12 @@ fn cf_refresh_apply_unchanged(host: &CfHost, t: &CfT, stored: &Option<FmCacheMet
     return cf_refresh_kind(1);
 }
 
-fn cf_push_catalog_clone(catalogs: &Vec<FmCatalog>, catalog: &FmCatalog) {
-    catalogs.push(cf_catalog_clone(catalog));
+fn cf_refresh_result_catalog(catalog: &FmCatalog, out: &FmCatalog) -> CfRefreshResult {
+    fm_catalog_assign(out, catalog);
+    return CfRefreshResult { kind: 2, has_catalog: true, error: None };
 }
 
-fn cf_refresh_result_catalog(catalog: &FmCatalog) -> CfRefreshResult {
-    let result: CfRefreshResult = cf_refresh_kind(2);
-    cf_push_catalog_clone(&result.catalogs, catalog);
-    return result;
-}
-
-fn cf_refresh_apply_changed(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, updated: &FmUpdatedFetch, digest: Str) -> CfRefreshResult {
+fn cf_refresh_apply_changed(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, updated: &FmUpdatedFetch, digest: Str, out: &FmCatalog) -> CfRefreshResult {
     let written: bool = cf_write_cache(
         host, t, &updated.date_costs, now_bits, &updated.catalog,
         fm_opt_str_clone(&updated.etag), digest
@@ -2101,28 +2204,28 @@ fn cf_refresh_apply_changed(host: &CfHost, t: &CfT, now_bits: u64, publish: bool
     t.pending_date_costs = cf_date_costs_clone(&updated.date_costs);
     t.bundled_cache_day = None;
     cf_invalidate(t);
-    if publish { host.events.push(cf_event_type()); };
-    return cf_refresh_result_catalog(&updated.catalog);
+    if publish { cf_push_str(&host.events, cf_event_type()); };
+    return cf_refresh_result_catalog(&updated.catalog, out);
 }
 
 fn cf_refresh_failed(message: Str) -> CfRefreshResult {
     return CfRefreshResult {
         kind: 4,
-        catalogs: Vec::new(),
+        has_catalog: false,
         error: Some(CfFetchError { message: message, status: None }),
     };
 }
 
-fn cf_refresh_decoded_kind(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, decoded: &FmDecodeFetch, digest: Str) -> CfRefreshResult {
+fn cf_refresh_decoded_kind(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, decoded: &FmDecodeFetch, digest: Str, out: &FmCatalog) -> CfRefreshResult {
     if decoded.kind == 2 { return cf_refresh_kind(3); };
     if decoded.kind == 0 { return cf_refresh_kind(1); };
-    return cf_refresh_apply_changed(host, t, now_bits, publish, &decoded.updated, digest);
+    return cf_refresh_apply_changed(host, t, now_bits, publish, &decoded.updated, digest, out);
 }
 
-fn cf_refresh_decoded(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, resp: &FmFetchResponse, digest: Str) -> CfRefreshResult {
+fn cf_refresh_decoded(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, resp: &FmFetchResponse, digest: Str, out: &FmCatalog) -> CfRefreshResult {
     let decoded: FmDecodeFetch = fm_decode_fetch_response(resp, cf_utc_day(host));
     if !decoded.ok { return cf_refresh_failed(decoded.error); };
-    return cf_refresh_decoded_kind(host, t, now_bits, publish, &decoded, digest);
+    return cf_refresh_decoded_kind(host, t, now_bits, publish, &decoded, digest, out);
 }
 
 fn cf_refresh_response_digest(response: &Option<FmFetchResponse>) -> Option<Str> {
@@ -2132,7 +2235,7 @@ fn cf_refresh_response_digest(response: &Option<FmFetchResponse>) -> Option<Str>
     };
 }
 
-fn cf_refresh_changed_or_none(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, response: &Option<FmFetchResponse>, digest: &Option<Str>) -> CfRefreshResult {
+fn cf_refresh_changed_or_none(host: &CfHost, t: &CfT, now_bits: u64, publish: bool, response: &Option<FmFetchResponse>, digest: &Option<Str>, out: &FmCatalog) -> CfRefreshResult {
     let has_response: bool = match response { Some(_) => { true }, None => { false } };
     let has_digest: bool = match digest { Some(_) => { true }, None => { false } };
     if !has_response || !has_digest { return cf_refresh_kind(1); };
@@ -2141,12 +2244,12 @@ fn cf_refresh_changed_or_none(host: &CfHost, t: &CfT, now_bits: u64, publish: bo
         None => { FmFetchResponse { status: 0, etag: None, body: cf_s("") } }
     };
     let digest_v: Str = match digest { Some(d) => { d }, None => { cf_s("") } };
-    return cf_refresh_decoded(host, t, now_bits, publish, &resp, digest_v);
+    return cf_refresh_decoded(host, t, now_bits, publish, &resp, digest_v, out);
 }
 
-fn cf_refresh_after_fetch(host: &CfHost, t: &CfT, force: bool, now_bits: u64, publish: bool, stored: &Option<FmCacheMeta>, fetched: CfFetchApiResult) -> CfRefreshResult {
+fn cf_refresh_after_fetch(host: &CfHost, t: &CfT, force: bool, now_bits: u64, publish: bool, stored: &Option<FmCacheMeta>, fetched: CfFetchApiResult, out: &FmCatalog) -> CfRefreshResult {
     if fetched.kind == 0 {
-        return CfRefreshResult { kind: 4, catalogs: Vec::new(), error: Some(fetched.error) };
+        return CfRefreshResult { kind: 4, has_catalog: false, error: Some(fetched.error) };
     };
     let response: Option<FmFetchResponse> = None;
     if fetched.kind == 2 { response = Some(fetched.response); };
@@ -2154,10 +2257,10 @@ fn cf_refresh_after_fetch(host: &CfHost, t: &CfT, force: bool, now_bits: u64, pu
     if !force && cf_refresh_is_unchanged(stored, &response, &digest) {
         return cf_refresh_apply_unchanged(host, t, stored, &response, now_bits);
     };
-    return cf_refresh_changed_or_none(host, t, now_bits, publish, &response, &digest);
+    return cf_refresh_changed_or_none(host, t, now_bits, publish, &response, &digest, out);
 }
 
-fn cf_refresh(host: &CfHost, t: &CfT, force: bool, now_bits: u64, publish: bool) -> CfRefreshResult {
+fn cf_refresh(host: &CfHost, t: &CfT, force: bool, now_bits: u64, publish: bool, out: &FmCatalog) -> CfRefreshResult {
     let stored: Option<FmCacheMeta> = cf_refresh_stored(host, t);
     if !force && cf_refresh_is_fresh(&stored, now_bits) {
         return cf_refresh_kind(0);
@@ -2165,5 +2268,5 @@ fn cf_refresh(host: &CfHost, t: &CfT, force: bool, now_bits: u64, publish: bool)
     let etag: Option<Str> = None;
     if !force { etag = cf_refresh_etag(&stored); };
     let fetched: CfFetchApiResult = cf_fetch_api(host, t, etag);
-    return cf_refresh_after_fetch(host, t, force, now_bits, publish, &stored, fetched);
+    return cf_refresh_after_fetch(host, t, force, now_bits, publish, &stored, fetched, out);
 }

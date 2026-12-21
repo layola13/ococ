@@ -5858,3 +5858,32 @@ unchanged. JS node --jitless at --fn-size-error 5000:
 1029/1029 0 diff, byte-identical to the pre-change JS
 output. Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-catalog_fetch-1. catalog_fetch volume convergence (P2 face12)
+
+Third in the face10 ranking (1091879 dump-sa lines at
+f67f2af; 655288 of those are the imported fm_* free_models
+unit, outside this face). Converged by the face4-11 method:
+shared cf_push_*/h_push_* helpers (130 + 370 push sites,
+element-copy expansion once); CfCompiled.date_costs stored
+as losslessly packed Str (length-prefixed codec, duplicate
+keys and JNumber raw text preserved), pack/unpack at the
+boundary; the eleven Option<FmCatalog> return wrappers
+deleted, harness print helpers take (ok, &FmCatalog) and
+call the *_into forms directly (72 call sites);
+CfPopulateResult / CfRefreshResult no longer embed an
+FmCatalog / Vec<FmCatalog> copy -- the populate / get /
+refresh chains take an out &FmCatalog (has_catalog flag on
+the refresh result). Volume A/B (whole unit dump-sa, paired
+baseline f67f2af): before 1091879 lines / 40640468 B,
+after 914650 lines / 33876686 B (-16.2% lines, -16.6%
+bytes; cf_* + h_* own volume 276231 -> 99000 lines,
+-64.2%; push-helper step 1052052, packed-Str step 1008733,
+into step 960322). Fn-size over-5000 0 -> 0, peak
+fm_refresh_same_digest_result 4920 (imported), no raise;
+runner already at --fn-size-error 5000. Oracle 595 lines
+byte-identical x2 sha c7e2d538 unchanged. JS node
+--jitless at --fn-size-error 5000: 595/595 0 diff,
+byte-identical to the pre-change JS output. Native leg
+not run locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

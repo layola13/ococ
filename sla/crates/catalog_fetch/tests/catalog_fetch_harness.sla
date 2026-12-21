@@ -6,6 +6,15 @@
 // dated cases agree for any today in 2020..2998 on the oracle.
 @import "../src/catalog_fetch.sla"
 
+// Shared push helpers (P2 face12 volume convergence).
+fn h_push_cfhttpresp(v: &Vec<CfHttpResp>, x: CfHttpResp) -> void { v.push(x); }
+fn h_push_cfproc(v: &Vec<CfProc>, x: CfProc) -> void { v.push(x); }
+fn h_push_fmenvpair(v: &Vec<FmEnvPair>, x: FmEnvPair) -> void { v.push(x); }
+fn h_push_fmheader(v: &Vec<FmHeader>, x: FmHeader) -> void { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) -> void { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+
 fn h_cat1() -> Str { return cf_s("{\"p1\":{\"id\":\"p1\",\"name\":\"P1\",\"env\":[],\"models\":{\"m1\":{\"id\":\"m1\",\"type\":\"chat\",\"name\":\"m1\",\"release_date\":\"2025-01-01\",\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"capabilities\":{\"tools\":{\"supported\":true},\"reasoning\":{\"supported\":false}},\"api\":{\"chat-completions\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/openai-compatible\"}}},\"cost\":{\"text\":{\"input\":{\"price\":2},\"output\":{\"price\":4}},\"multipliers\":[{\"when\":{\"date\":{\"lt\":\"2999-01-01\"}},\"factor\":0.5}]}}}},\"p2\":{\"id\":\"p2\",\"name\":\"P2\",\"env\":[\"P2_KEY\"],\"models\":{\"m2\":{\"id\":\"m2\",\"type\":\"chat\",\"name\":\"m2\",\"release_date\":\"2025-01-01\",\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"capabilities\":{\"tools\":{\"supported\":true},\"reasoning\":{\"supported\":false}},\"api\":{\"chat-completions\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/openai-compatible\"}}},\"cost\":{\"text\":{\"input\":{\"price\":0},\"output\":{\"price\":0}}}}}}}"); }
 fn h_cat2() -> Str { return cf_s("{\"p1\":{\"id\":\"p1\",\"name\":\"P1\",\"env\":[],\"models\":{\"m1\":{\"id\":\"m1\",\"type\":\"chat\",\"name\":\"m1\",\"release_date\":\"2025-01-01\",\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"capabilities\":{\"tools\":{\"supported\":true},\"reasoning\":{\"supported\":false}},\"api\":{\"chat-completions\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/openai-compatible\"}}},\"cost\":{\"text\":{\"input\":{\"price\":3},\"output\":{\"price\":6}}}}}},\"p3\":{\"id\":\"p3\",\"name\":\"P3\",\"env\":[],\"models\":{\"m3\":{\"id\":\"m3\",\"type\":\"chat\",\"name\":\"m3\",\"release_date\":\"2025-01-01\",\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"capabilities\":{\"tools\":{\"supported\":true},\"reasoning\":{\"supported\":false}},\"api\":{\"chat-completions\":{\"sdk\":{\"opencodeai\":\"@opencode/ai/providers/openai-compatible\"}}},\"cost\":{\"text\":{\"input\":{\"price\":1},\"output\":{\"price\":1}}}}}}}"); }
 fn h_cat1_b64gz() -> Str { return cf_s("R1oxOnsicDEiOnsiaWQiOiJwMSIsIm5hbWUiOiJQMSIsImVudiI6W10sIm1vZGVscyI6eyJtMSI6eyJpZCI6Im0xIiwidHlwZSI6ImNoYXQiLCJuYW1lIjoibTEiLCJyZWxlYXNlX2RhdGUiOiIyMDI1LTAxLTAxIiwibW9kYWxpdGllcyI6eyJpbnB1dCI6WyJ0ZXh0Il0sIm91dHB1dCI6WyJ0ZXh0Il19LCJjYXBhYmlsaXRpZXMiOnsidG9vbHMiOnsic3VwcG9ydGVkIjp0cnVlfSwicmVhc29uaW5nIjp7InN1cHBvcnRlZCI6ZmFsc2V9fSwiYXBpIjp7ImNoYXQtY29tcGxldGlvbnMiOnsic2RrIjp7Im9wZW5jb2RlYWkiOiJAb3BlbmNvZGUvYWkvcHJvdmlkZXJzL29wZW5haS1jb21wYXRpYmxlIn19fSwiY29zdCI6eyJ0ZXh0Ijp7ImlucHV0Ijp7InByaWNlIjoyfSwib3V0cHV0Ijp7InByaWNlIjo0fX0sIm11bHRpcGxpZXJzIjpbeyJ3aGVuIjp7ImRhdGUiOnsibHQiOiIyOTk5LTAxLTAxIn19LCJmYWN0b3IiOjAuNX1dfX19fSwicDIiOnsiaWQiOiJwMiIsIm5hbWUiOiJQMiIsImVudiI6WyJQMl9LRVkiXSwibW9kZWxzIjp7Im0yIjp7ImlkIjoibTIiLCJ0eXBlIjoiY2hhdCIsIm5hbWUiOiJtMiIsInJlbGVhc2VfZGF0ZSI6IjIwMjUtMDEtMDEiLCJtb2RhbGl0aWVzIjp7ImlucHV0IjpbInRleHQiXSwib3V0cHV0IjpbInRleHQiXX0sImNhcGFiaWxpdGllcyI6eyJ0b29scyI6eyJzdXBwb3J0ZWQiOnRydWV9LCJyZWFzb25pbmciOnsic3VwcG9ydGVkIjpmYWxzZX19LCJhcGkiOnsiY2hhdC1jb21wbGV0aW9ucyI6eyJzZGsiOnsib3BlbmNvZGVhaSI6IkBvcGVuY29kZS9haS9wcm92aWRlcnMvb3BlbmFpLWNvbXBhdGlibGUifX19LCJjb3N0Ijp7InRleHQiOnsiaW5wdXQiOnsicHJpY2UiOjB9LCJvdXRwdXQiOnsicHJpY2UiOjB9fX19fX19"); }
@@ -23,26 +32,26 @@ fn h_opt_i(v: Option<i64>) -> Str {
 // OCaml %S escaping.
 fn h_esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(34 as u8);
+    h_push_u8(&out, 34 as u8);
     let i: i64 = 0;
     while i < (s.len as i64) {
         let c: i64 = cf_byte(s, i);
-        if c == 34 { out.push(92 as u8); out.push(34 as u8); }
-        else if c == 92 { out.push(92 as u8); out.push(92 as u8); }
-        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
-        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
-        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
-        else if c == 8 { out.push(92 as u8); out.push(98 as u8); }
-        else if c >= 32 && c < 127 { out.push(c as u8); }
+        if c == 34 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 34 as u8); }
+        else if c == 92 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 92 as u8); }
+        else if c == 10 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 110 as u8); }
+        else if c == 13 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 114 as u8); }
+        else if c == 9 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 116 as u8); }
+        else if c == 8 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 98 as u8); }
+        else if c >= 32 && c < 127 { h_push_u8(&out, c as u8); }
         else {
-            out.push(92 as u8);
-            out.push((48 + c / 100) as u8);
-            out.push((48 + (c / 10) % 10) as u8);
-            out.push((48 + c % 10) as u8);
+            h_push_u8(&out, 92 as u8);
+            h_push_u8(&out, (48 + c / 100) as u8);
+            h_push_u8(&out, (48 + (c / 10) % 10) as u8);
+            h_push_u8(&out, (48 + c % 10) as u8);
         };
         i = i + 1;
     }
-    out.push(34 as u8);
+    h_push_u8(&out, 34 as u8);
     return str_from_vec(out);
 }
 
@@ -77,11 +86,9 @@ fn h_print_catalog(label: Str, catalog: &FmCatalog) {
     h_out(out);
 }
 
-fn h_print_opt_catalog(label: Str, catalog: Option<FmCatalog>) {
-    match catalog {
-        Some(c) => { let cc: FmCatalog = c; h_print_catalog(label, &cc); },
-        None => { h_out(h_cat(h_cat(cf_s("CAT "), label), cf_s(" none"))); }
-    };
+fn h_print_opt_catalog(label: Str, ok: bool, catalog: &FmCatalog) {
+    if ok { h_print_catalog(label, catalog); }
+    else { h_out(h_cat(h_cat(cf_s("CAT "), label), cf_s(" none"))); };
 }
 
 fn h_normalize_name(name: Str) -> Str {
@@ -117,7 +124,7 @@ fn h_print_fs(host: &CfHost, dir: Str) {
     while i < len(host.dirs) {
         let p: Str = host.dirs[i];
         if cf_starts_with(p, prefix) {
-            lines.push(h_cat(cf_s("DIR "), p));
+            h_push_str(&lines, h_cat(cf_s("DIR "), p));
         };
         i = i + 1;
     };
@@ -138,7 +145,7 @@ fn h_print_fs(host: &CfHost, dir: Str) {
                     shown = cf_s("<marshal-no-magic>");
                 };
             };
-            lines.push(h_cat(h_cat(h_cat(cf_s("FS "), shown_path), cf_s(" ")), h_esc(shown)));
+            h_push_str(&lines, h_cat(h_cat(h_cat(cf_s("FS "), shown_path), cf_s(" ")), h_esc(shown)));
         };
         j = j + 1;
     };
@@ -197,7 +204,7 @@ fn h_print_gzip_log(host: &CfHost) {
     while i < len(host.proc_log) {
         let entry: Str = host.proc_log[i];
         if cf_starts_with(entry, cf_s("cfwork/fakebin/gzip ")) {
-            lines.push(cf_sub(entry, 20, (entry.len - 20) as i64));
+            h_push_str(&lines, cf_sub(entry, 20, (entry.len - 20) as i64));
         };
         i = i + 1;
     };
@@ -216,19 +223,19 @@ fn h_host_new() -> CfHost {
     let host: CfHost = cf_host_new(cf_s("2026-12-20"), f64_to_bits(1000000.0));
     host.bin = cf_s("cfwork/bin");
     host.snapshot_gzip_base64 = h_cat1_b64gz();
-    host.dirs.push(cf_s("cfwork"));
-    host.dirs.push(cf_s("cfwork/fakebin"));
-    host.dirs.push(cf_s("cfwork/bin"));
-    host.dirs.push(cf_s("cfwork/emptybin"));
-    host.execs.push(cf_s("cfwork/fakebin/gzip"));
-    host.execs.push(cf_s("cfwork/prog_echo.sh"));
-    host.execs.push(cf_s("cfwork/prog_exit.sh"));
-    host.execs.push(cf_s("cfwork/prog_signal.sh"));
-    host.procs.push(CfProc { prog: cf_s("cfwork/fakebin/gzip"), kind: 0, code: 0, out: cf_s(""), err: cf_s(""), signal: 0 });
-    host.procs.push(CfProc { prog: cf_s("cfwork/prog_echo.sh"), kind: 3, code: 0, out: cf_s(""), err: cf_s(""), signal: 0 });
-    host.procs.push(CfProc { prog: cf_s("cfwork/prog_exit.sh"), kind: 1, code: 3, out: cf_s("out-text"), err: cf_s("err-text"), signal: 0 });
-    host.procs.push(CfProc { prog: cf_s("cfwork/prog_signal.sh"), kind: 2, code: 0, out: cf_s(""), err: cf_s(""), signal: -11 });
-    host.env.push(FmEnvPair { name: cf_s("PATH"), value: cf_s("cfwork/fakebin") });
+    h_push_str(&host.dirs, cf_s("cfwork"));
+    h_push_str(&host.dirs, cf_s("cfwork/fakebin"));
+    h_push_str(&host.dirs, cf_s("cfwork/bin"));
+    h_push_str(&host.dirs, cf_s("cfwork/emptybin"));
+    h_push_str(&host.execs, cf_s("cfwork/fakebin/gzip"));
+    h_push_str(&host.execs, cf_s("cfwork/prog_echo.sh"));
+    h_push_str(&host.execs, cf_s("cfwork/prog_exit.sh"));
+    h_push_str(&host.execs, cf_s("cfwork/prog_signal.sh"));
+    h_push_cfproc(&host.procs, CfProc { prog: cf_s("cfwork/fakebin/gzip"), kind: 0, code: 0, out: cf_s(""), err: cf_s(""), signal: 0 });
+    h_push_cfproc(&host.procs, CfProc { prog: cf_s("cfwork/prog_echo.sh"), kind: 3, code: 0, out: cf_s(""), err: cf_s(""), signal: 0 });
+    h_push_cfproc(&host.procs, CfProc { prog: cf_s("cfwork/prog_exit.sh"), kind: 1, code: 3, out: cf_s("out-text"), err: cf_s("err-text"), signal: 0 });
+    h_push_cfproc(&host.procs, CfProc { prog: cf_s("cfwork/prog_signal.sh"), kind: 2, code: 0, out: cf_s(""), err: cf_s(""), signal: -11 });
+    h_push_fmenvpair(&host.env, FmEnvPair { name: cf_s("PATH"), value: cf_s("cfwork/fakebin") });
     return host;
 }
 
@@ -241,7 +248,7 @@ fn h_set_env(host: &CfHost, name: Str, value: Str) {
         };
         i = i + 1;
     };
-    host.env.push(FmEnvPair { name: name, value: value });
+    h_push_fmenvpair(&host.env, FmEnvPair { name: name, value: value });
 }
 
 fn h_set_gzip_present(host: &CfHost, present: bool) {
@@ -259,7 +266,7 @@ fn h_fresh_case(host: &CfHost, name: Str) -> Str {
     h_set_gzip_present(host, true);
     host.gzip_mode = 0;
     let dir: Str = h_cat(cf_s("cfwork/"), name);
-    if !cf_fs_is_dir(host, dir) { host.dirs.push(dir); };
+    if !cf_fs_is_dir(host, dir) { h_push_str(&host.dirs, dir); };
     return h_cat(dir, cf_s("/cache"));
 }
 
@@ -304,10 +311,10 @@ fn h_raw_response(status: i64, headers: &Vec<FmHeader>, body: Str) -> Str {
 fn h_push_http(host: &CfHost, status: i64, etag: Option<Str>, body: Str) {
     let headers: Vec<FmHeader> = Vec::new();
     match etag {
-        Some(e) => { headers.push(FmHeader { key: cf_s("ETag"), value: e }); },
+        Some(e) => { h_push_fmheader(&headers, FmHeader { key: cf_s("ETag"), value: e }); },
         None => { }
     };
-    host.http_queue.push(CfHttpResp {
+    h_push_cfhttpresp(&host.http_queue, CfHttpResp {
         is_error: false,
         message: cf_s(""),
         raw: h_raw_response(status, &headers, body),
@@ -318,14 +325,14 @@ fn h_push_http(host: &CfHost, status: i64, etag: Option<Str>, body: Str) {
 }
 
 fn h_push_http_raw(host: &CfHost, raw: Str, stderr: Str, kind: i64, code: i64) {
-    host.http_queue.push(CfHttpResp {
+    h_push_cfhttpresp(&host.http_queue, CfHttpResp {
         is_error: false, message: cf_s(""), raw: raw, stderr: stderr,
         status_kind: kind, status_code: code,
     });
 }
 
 fn h_push_error(host: &CfHost, message: Str) {
-    host.http_queue.push(CfHttpResp {
+    h_push_cfhttpresp(&host.http_queue, CfHttpResp {
         is_error: true, message: message, raw: cf_s(""), stderr: cf_s(""),
         status_kind: 0, status_code: 0,
     });
@@ -335,23 +342,23 @@ fn h_print_fetch_error(label: Str, e: &CfFetchError) {
     h_out(h_cat(h_cat(h_cat(h_cat(cf_s("FERR "), label), cf_s(" ")), h_esc(e.message)), h_cat(cf_s(" "), h_opt_i(e.status))));
 }
 
-fn h_print_populate(label: Str, result: CfPopulateResult) {
+fn h_print_populate(label: Str, result: CfPopulateResult, catalog: &FmCatalog) {
     if result.ok {
-        h_print_catalog(label, &result.catalog);
+        h_print_catalog(label, catalog);
     } else {
         h_print_fetch_error(label, &result.error);
     };
 }
 
-fn h_print_refresh(label: Str, result: CfRefreshResult) {
+fn h_print_refresh(label: Str, result: CfRefreshResult, catalog: &FmCatalog) {
     if result.kind == 0 {
         h_out(h_cat(h_cat(cf_s("REFRESH "), label), cf_s(" skipped")));
     } else if result.kind == 1 {
         h_out(h_cat(h_cat(cf_s("REFRESH "), label), cf_s(" unchanged")));
     } else if result.kind == 2 {
         h_out(h_cat(h_cat(cf_s("REFRESH "), label), cf_s(" refreshed")));
-        if len(result.catalogs) > 0 {
-            h_print_catalog(h_cat(label, cf_s("-cat")), &result.catalogs[0]);
+        if result.has_catalog {
+            h_print_catalog(h_cat(label, cf_s("-cat")), catalog);
         };
     } else if result.kind == 3 {
         h_out(h_cat(h_cat(cf_s("REFRESH "), label), cf_s(" ignored")));
@@ -436,20 +443,20 @@ fn h_part1_1(host: &CfHost, cache_dir: Str) {
     let b2: CfBundled = CfBundled::RawGzipBase64(cf_s("QUJD"));
     let j2: JsonT = cf_bundled_to_json(&b2);
     h_out(h_cat(cf_s("BUNDLED_JSON "), fm_json_to_string(&j2)));
-    let b3: CfBundled = CfBundled::Compiled(CfCompiled { base: cf_s("BASE"), date_costs: JsonT::JArray(Vec::new()) });
+    let b3: CfBundled = CfBundled::Compiled(CfCompiled { base: cf_s("BASE"), date_costs: cf_s("A0:") });
     let j3: JsonT = cf_bundled_to_json(&b3);
     h_out(h_cat(cf_s("BUNDLED_JSON "), fm_json_to_string(&j3)));
 }
 
 fn h_part1_2(host: &CfHost, cache_dir: Str) {
     let cases: Vec<Str> = Vec::new();
-    cases.push(cf_s("{\"base\":\"B\",\"dateCosts\":[]}"));
-    cases.push(cf_s("{\"base\":\"B\"}"));
-    cases.push(cf_s("{\"dateCosts\":[]}"));
-    cases.push(cf_s("{\"base\":5,\"dateCosts\":[]}"));
-    cases.push(cf_s("{\"raw\":\"x\"}"));
-    cases.push(cf_s("[]"));
-    cases.push(cf_s("\"x\""));
+    h_push_str(&cases, cf_s("{\"base\":\"B\",\"dateCosts\":[]}"));
+    h_push_str(&cases, cf_s("{\"base\":\"B\"}"));
+    h_push_str(&cases, cf_s("{\"dateCosts\":[]}"));
+    h_push_str(&cases, cf_s("{\"base\":5,\"dateCosts\":[]}"));
+    h_push_str(&cases, cf_s("{\"raw\":\"x\"}"));
+    h_push_str(&cases, cf_s("[]"));
+    h_push_str(&cases, cf_s("\"x\""));
     let i: i64 = 0;
     while i < len(cases) {
         let parsed: FmJsonParse = fm_json_parse(cases[i]);
@@ -473,24 +480,24 @@ fn h_part1_2(host: &CfHost, cache_dir: Str) {
 
 fn h_part1_3(host: &CfHost, cache_dir: Str) {
     let b64_inputs: Vec<Str> = Vec::new();
-    b64_inputs.push(cf_s(""));
-    b64_inputs.push(cf_s("f"));
-    b64_inputs.push(cf_s("fo"));
-    b64_inputs.push(cf_s("foo"));
-    b64_inputs.push(cf_s("foob"));
-    b64_inputs.push(cf_s("fooba"));
-    b64_inputs.push(cf_s("foobar"));
+    h_push_str(&b64_inputs, cf_s(""));
+    h_push_str(&b64_inputs, cf_s("f"));
+    h_push_str(&b64_inputs, cf_s("fo"));
+    h_push_str(&b64_inputs, cf_s("foo"));
+    h_push_str(&b64_inputs, cf_s("foob"));
+    h_push_str(&b64_inputs, cf_s("fooba"));
+    h_push_str(&b64_inputs, cf_s("foobar"));
     let bin_bytes: Vec<u8> = Vec::new();
-    bin_bytes.push(0 as u8);
-    bin_bytes.push(255 as u8);
-    bin_bytes.push(254 as u8);
-    bin_bytes.push(1 as u8);
-    b64_inputs.push(str_from_vec(bin_bytes));
+    h_push_u8(&bin_bytes, 0 as u8);
+    h_push_u8(&bin_bytes, 255 as u8);
+    h_push_u8(&bin_bytes, 254 as u8);
+    h_push_u8(&bin_bytes, 1 as u8);
+    h_push_str(&b64_inputs, str_from_vec(bin_bytes));
     let hundred: Vec<u8> = Vec::new();
     let hi: i64 = 0;
-    while hi < 100 { hundred.push(97 as u8); hi = hi + 1; };
-    b64_inputs.push(str_from_vec(hundred));
-    b64_inputs.push(cf_s("hello world"));
+    while hi < 100 { h_push_u8(&hundred, 97 as u8); hi = hi + 1; };
+    h_push_str(&b64_inputs, str_from_vec(hundred));
+    h_push_str(&b64_inputs, cf_s("hello world"));
     let bi: i64 = 0;
     while bi < len(b64_inputs) {
         let enc: Str = cf_base64_encode(b64_inputs[bi]);
@@ -503,35 +510,35 @@ fn h_part1_3(host: &CfHost, cache_dir: Str) {
 
 fn h_part1_4(host: &CfHost, cache_dir: Str) {
     let dec_cases: Vec<Str> = Vec::new();
-    dec_cases.push(cf_s(""));
-    dec_cases.push(cf_s("Zg=="));
-    dec_cases.push(cf_s("Zm8="));
-    dec_cases.push(cf_s("Zm9v"));
-    dec_cases.push(cf_s("Zm9vYg=="));
-    dec_cases.push(cf_s("Zg"));
-    dec_cases.push(cf_s("Zg="));
-    dec_cases.push(cf_s("Z==="));
-    dec_cases.push(cf_s("===="));
-    dec_cases.push(cf_s("A==="));
-    dec_cases.push(cf_s("AB=C"));
-    dec_cases.push(cf_s("AB==CD=="));
-    dec_cases.push(cf_s("Zm9v!A=="));
-    dec_cases.push(cf_s(" Zm9v "));
-    dec_cases.push(cf_s("Zm9v\nZm9v"));
-    dec_cases.push(cf_s("  Zm9v  \n  Zm9v  "));
-    dec_cases.push(cf_s("Zm 9v"));
-    dec_cases.push(cf_s("Zm\t9v"));
-    dec_cases.push(cf_s("Zm\r9v"));
+    h_push_str(&dec_cases, cf_s(""));
+    h_push_str(&dec_cases, cf_s("Zg=="));
+    h_push_str(&dec_cases, cf_s("Zm8="));
+    h_push_str(&dec_cases, cf_s("Zm9v"));
+    h_push_str(&dec_cases, cf_s("Zm9vYg=="));
+    h_push_str(&dec_cases, cf_s("Zg"));
+    h_push_str(&dec_cases, cf_s("Zg="));
+    h_push_str(&dec_cases, cf_s("Z==="));
+    h_push_str(&dec_cases, cf_s("===="));
+    h_push_str(&dec_cases, cf_s("A==="));
+    h_push_str(&dec_cases, cf_s("AB=C"));
+    h_push_str(&dec_cases, cf_s("AB==CD=="));
+    h_push_str(&dec_cases, cf_s("Zm9v!A=="));
+    h_push_str(&dec_cases, cf_s(" Zm9v "));
+    h_push_str(&dec_cases, cf_s("Zm9v\nZm9v"));
+    h_push_str(&dec_cases, cf_s("  Zm9v  \n  Zm9v  "));
+    h_push_str(&dec_cases, cf_s("Zm 9v"));
+    h_push_str(&dec_cases, cf_s("Zm\t9v"));
+    h_push_str(&dec_cases, cf_s("Zm\r9v"));
     let ff_bytes: Vec<u8> = Vec::new();
-    ff_bytes.push(90 as u8); ff_bytes.push(109 as u8); ff_bytes.push(12 as u8);
-    ff_bytes.push(57 as u8); ff_bytes.push(118 as u8);
-    dec_cases.push(str_from_vec(ff_bytes));
-    dec_cases.push(cf_s("\n\nZm9v\n"));
-    dec_cases.push(cf_s("Zm9v\n\n"));
-    dec_cases.push(cf_s("####"));
-    dec_cases.push(cf_s("Zm9"));
-    dec_cases.push(cf_s("Zm9vYg"));
-    dec_cases.push(cf_s("Zm9vYg==\n"));
+    h_push_u8(&ff_bytes, 90 as u8); h_push_u8(&ff_bytes, 109 as u8); h_push_u8(&ff_bytes, 12 as u8);
+    h_push_u8(&ff_bytes, 57 as u8); h_push_u8(&ff_bytes, 118 as u8);
+    h_push_str(&dec_cases, str_from_vec(ff_bytes));
+    h_push_str(&dec_cases, cf_s("\n\nZm9v\n"));
+    h_push_str(&dec_cases, cf_s("Zm9v\n\n"));
+    h_push_str(&dec_cases, cf_s("####"));
+    h_push_str(&dec_cases, cf_s("Zm9"));
+    h_push_str(&dec_cases, cf_s("Zm9vYg"));
+    h_push_str(&dec_cases, cf_s("Zm9vYg==\n"));
     let di: i64 = 0;
     while di < len(dec_cases) {
         let back2: Option<Str> = cf_base64_decode(dec_cases[di]);
@@ -543,16 +550,16 @@ fn h_part1_4(host: &CfHost, cache_dir: Str) {
 
 fn h_part1_5(host: &CfHost, cache_dir: Str) {
     let md5_inputs: Vec<Str> = Vec::new();
-    md5_inputs.push(cf_s(""));
-    md5_inputs.push(cf_s("a"));
-    md5_inputs.push(cf_s("abc"));
-    md5_inputs.push(cf_s("message digest"));
-    md5_inputs.push(cf_s("abcdefghijklmnopqrstuvwxyz"));
-    md5_inputs.push(cf_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"));
+    h_push_str(&md5_inputs, cf_s(""));
+    h_push_str(&md5_inputs, cf_s("a"));
+    h_push_str(&md5_inputs, cf_s("abc"));
+    h_push_str(&md5_inputs, cf_s("message digest"));
+    h_push_str(&md5_inputs, cf_s("abcdefghijklmnopqrstuvwxyz"));
+    h_push_str(&md5_inputs, cf_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"));
     let thousand: Vec<u8> = Vec::new();
     let ti: i64 = 0;
-    while ti < 1000 { thousand.push(120 as u8); ti = ti + 1; };
-    md5_inputs.push(str_from_vec(thousand));
+    while ti < 1000 { h_push_u8(&thousand, 120 as u8); ti = ti + 1; };
+    h_push_str(&md5_inputs, str_from_vec(thousand));
     let mi: i64 = 0;
     while mi < len(md5_inputs) {
         h_out(h_cat(h_cat(h_cat(cf_s("MD5 "), h_esc(md5_inputs[mi])), cf_s(" ")), cf_md5_hex(md5_inputs[mi])));
@@ -562,15 +569,15 @@ fn h_part1_5(host: &CfHost, cache_dir: Str) {
 
 fn h_part1_6(host: &CfHost, cache_dir: Str) {
     let kv_keys: Vec<Str> = Vec::new();
-    kv_keys.push(cf_s("models-dev:v8:catalog"));
-    kv_keys.push(cf_s("a/b c:d"));
-    kv_keys.push(cf_s(""));
-    kv_keys.push(cf_s("..."));
-    kv_keys.push(cf_s("a_b-c.d"));
+    h_push_str(&kv_keys, cf_s("models-dev:v8:catalog"));
+    h_push_str(&kv_keys, cf_s("a/b c:d"));
+    h_push_str(&kv_keys, cf_s(""));
+    h_push_str(&kv_keys, cf_s("..."));
+    h_push_str(&kv_keys, cf_s("a_b-c.d"));
     let cafe: Vec<u8> = Vec::new();
-    cafe.push(99 as u8); cafe.push(97 as u8); cafe.push(102 as u8);
-    cafe.push(195 as u8); cafe.push(169 as u8);
-    kv_keys.push(str_from_vec(cafe));
+    h_push_u8(&cafe, 99 as u8); h_push_u8(&cafe, 97 as u8); h_push_u8(&cafe, 102 as u8);
+    h_push_u8(&cafe, 195 as u8); h_push_u8(&cafe, 169 as u8);
+    h_push_str(&kv_keys, str_from_vec(cafe));
     let ki: i64 = 0;
     while ki < len(kv_keys) {
         h_out(h_cat(h_cat(h_cat(cf_s("KVFN "), h_esc(kv_keys[ki])), cf_s(" ")), cf_kv_filename(kv_keys[ki])));
@@ -633,41 +640,41 @@ fn h_part2_2(host: &CfHost) {
     h_print_catalog(cf_s("cat1-raw"), &catalog1);
     let base_gz: Str = cf_encode_base(host, &catalog1);
     h_out(h_cat(cf_s("ENCODE_BASE_GZ "), base_gz));
-    h_print_opt_catalog(cf_s("decode-base-gz"), cf_decode_base(host, base_gz));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, base_gz, &hcat); h_print_opt_catalog(cf_s("decode-base-gz"), hok, &hcat); }
     h_set_gzip_present(host, false);
     let base_plain: Str = cf_encode_base(host, &catalog1);
     h_out(h_cat(cf_s("ENCODE_BASE_PLAIN "), base_plain));
-    h_print_opt_catalog(cf_s("decode-base-plain"), cf_decode_base(host, base_plain));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, base_plain, &hcat); h_print_opt_catalog(cf_s("decode-base-plain"), hok, &hcat); }
     h_set_gzip_present(host, true);
-    h_print_opt_catalog(cf_s("decode-base-plain-gz-present"), cf_decode_base(host, base_plain));
-    h_print_opt_catalog(cf_s("db-empty"), cf_decode_base(host, cf_s("")));
-    h_print_opt_catalog(cf_s("db-empty-arr"), cf_decode_base(host, cf_s("[]")));
-    h_print_opt_catalog(cf_s("db-garbage"), cf_decode_base(host, cf_s("not json")));
-    h_print_opt_catalog(cf_s("db-obj"), cf_decode_base(host, cf_s("{}")));
-    h_print_opt_catalog(cf_s("db-arr-num"), cf_decode_base(host, cf_s("[1]")));
-    h_print_opt_catalog(cf_s("db-arr-noid"), cf_decode_base(host, cf_s("[{\"info\":{},\"models\":[]}]")));
-    h_print_opt_catalog(cf_s("db-arr-nomodels"), cf_decode_base(host, cf_s("[{\"info\":{\"id\":\"p\"}}]")));
-    h_print_opt_catalog(cf_s("db-arr-models-obj"), cf_decode_base(host, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":{}}]")));
-    h_print_opt_catalog(cf_s("db-arr-min"), cf_decode_base(host, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":[]}]")));
-    h_print_opt_catalog(cf_s("db-arr-trailing"), cf_decode_base(host, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":[]},]")));
-    h_print_opt_catalog(cf_s("db-arr-comment"), cf_decode_base(host, cf_s("[/*c*/{\"info\":{\"id\":\"p\"},\"models\":[]}]")));
-    h_print_opt_catalog(cf_s("db-b64-nogz"), cf_decode_base(host, cf_base64_encode(cf_s("hello"))));
-    h_print_opt_catalog(cf_s("db-b64-gz-badjson"), cf_decode_base(host, cf_base64_encode(cf_s("GZ1:not json"))));
-    h_print_opt_catalog(cf_s("db-b64-gz-arr"), cf_decode_base(host, cf_base64_encode(cf_s("GZ1:[]"))));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, base_plain, &hcat); h_print_opt_catalog(cf_s("decode-base-plain-gz-present"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s(""), &hcat); h_print_opt_catalog(cf_s("db-empty"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[]"), &hcat); h_print_opt_catalog(cf_s("db-empty-arr"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("not json"), &hcat); h_print_opt_catalog(cf_s("db-garbage"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("{}"), &hcat); h_print_opt_catalog(cf_s("db-obj"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[1]"), &hcat); h_print_opt_catalog(cf_s("db-arr-num"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[{\"info\":{},\"models\":[]}]"), &hcat); h_print_opt_catalog(cf_s("db-arr-noid"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[{\"info\":{\"id\":\"p\"}}]"), &hcat); h_print_opt_catalog(cf_s("db-arr-nomodels"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":{}}]"), &hcat); h_print_opt_catalog(cf_s("db-arr-models-obj"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":[]}]"), &hcat); h_print_opt_catalog(cf_s("db-arr-min"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":[]},]"), &hcat); h_print_opt_catalog(cf_s("db-arr-trailing"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_s("[/*c*/{\"info\":{\"id\":\"p\"},\"models\":[]}]"), &hcat); h_print_opt_catalog(cf_s("db-arr-comment"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_base64_encode(cf_s("hello")), &hcat); h_print_opt_catalog(cf_s("db-b64-nogz"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_base64_encode(cf_s("GZ1:not json")), &hcat); h_print_opt_catalog(cf_s("db-b64-gz-badjson"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_base64_encode(cf_s("GZ1:[]")), &hcat); h_print_opt_catalog(cf_s("db-b64-gz-arr"), hok, &hcat); }
     h_print_gzip_log(host);
 }
 
 
 fn h_args1(a: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    h_push_str(&v, a);
     return v;
 }
 
 fn h_args2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
     return v;
 }
 
@@ -681,11 +688,9 @@ fn h_run(host: &CfHost, label: Str, prog: Str, args: Vec<Str>, input: Option<Str
 }
 
 fn h_catalog1(host: &CfHost) -> FmCatalog {
-    let decoded: Option<FmCatalog> = cf_decode_bundled(host, CfBundled::RawText(h_cat1()));
-    return match decoded {
-        Some(c) => { c },
-        None => { fm_cat_new() }
-    };
+    let decoded: FmCatalog = fm_cat_new();
+    cf_decode_bundled_into(host, CfBundled::RawText(h_cat1()), &decoded);
+    return decoded;
 }
 
 fn h_meta_json(m: Option<FmCacheMeta>) -> Str {
@@ -748,15 +753,15 @@ fn h_part3_1(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let cache_dir6: Str = h_fresh_case(host, cf_s("c06"));
     let opts6: CfOptions = h_base_options(cache_dir6);
     let versions: Vec<Str> = Vec::new();
-    versions.push(cf_s(""));
-    versions.push(cf_s("v2:"));
-    versions.push(cf_s("v3:"));
-    versions.push(cf_s("v4:"));
-    versions.push(cf_s("v5:"));
-    versions.push(cf_s("v6:"));
-    versions.push(cf_s("v7:"));
-    versions.push(cf_s("v8:"));
-    versions.push(cf_s("v9:"));
+    h_push_str(&versions, cf_s(""));
+    h_push_str(&versions, cf_s("v2:"));
+    h_push_str(&versions, cf_s("v3:"));
+    h_push_str(&versions, cf_s("v4:"));
+    h_push_str(&versions, cf_s("v5:"));
+    h_push_str(&versions, cf_s("v6:"));
+    h_push_str(&versions, cf_s("v7:"));
+    h_push_str(&versions, cf_s("v8:"));
+    h_push_str(&versions, cf_s("v9:"));
     let vi: i64 = 0;
     while vi < len(versions) {
         let old: Str = h_cat(h_cat(cf_s("models-dev:"), versions[vi]), cf_s("catalog"));
@@ -788,9 +793,9 @@ fn h_part3_2(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let full_key: Str = cf_cache_key(&opts_custom);
     let suffix: Str = cf_sub(full_key, 14, (full_key.len - 14) as i64);
     let v6b: Vec<Str> = Vec::new();
-    v6b.push(cf_s(""));
-    v6b.push(cf_s("v7:"));
-    v6b.push(cf_s("v8:"));
+    h_push_str(&v6b, cf_s(""));
+    h_push_str(&v6b, cf_s("v7:"));
+    h_push_str(&v6b, cf_s("v8:"));
     let vj: i64 = 0;
     while vj < len(v6b) {
         let ok: bool = cf_kv_set(host, &opts_custom, h_cat(h_cat(cf_s("models-dev:"), v6b[vj]), suffix), cf_s("old"));
@@ -821,14 +826,14 @@ fn h_part3_3(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
         Some(e) => { let ee: FmCacheEntry = e; let j: JsonT = fm_cache_entry_to_json(&ee); fm_json_to_string(&j) },
         None => { cf_s("none") }
     }));
-    h_print_opt_catalog(cf_s("load-cache"), cf_load_from_cache(host, &t7));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t7, &hcat); h_print_opt_catalog(cf_s("load-cache"), hok, &hcat); }
     h_print_gzip_log(host);
-    h_print_opt_catalog(cf_s("load-cache-2"), cf_load_from_cache(host, &t7));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t7, &hcat); h_print_opt_catalog(cf_s("load-cache-2"), hok, &hcat); }
     h_print_gzip_log(host);
     let opts_old: CfOptions = h_base_options(cache_dir7);
     opts_old.app_version = cf_s("0.9");
     let t_old: CfT = cf_create(host, opts_old);
-    h_print_opt_catalog(cf_s("load-version-mismatch"), cf_load_from_cache(host, &t_old));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t_old, &hcat); h_print_opt_catalog(cf_s("load-version-mismatch"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c07"));
 }
 
@@ -847,7 +852,7 @@ fn h_part3_4(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let k2: bool = cf_kv_set(host, &opts8, cf_meta_key(&opts8), cf_s("{\"updatedAt\":5}"));
     if k1 && k2 { };
     h_out(h_cat(cf_s("READ_META_CORRUPT_ENTRY "), h_meta_json(cf_read_meta(host, &t8))));
-    h_print_opt_catalog(cf_s("load-corrupt"), cf_load_from_cache(host, &t8));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t8, &hcat); h_print_opt_catalog(cf_s("load-corrupt"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c08"));
 }
 
@@ -865,7 +870,7 @@ fn h_part3_5(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let k9: bool = cf_kv_set(host, &opts9, cf_cache_key(&opts9), cf_s("{\"updatedAt\":42,\"version\":\"1.0\",\"base\":\"garbage\",\"dateCosts\":[],\"digest\":\"d9\",\"etag\":\"e9\"}"));
     if k9 { };
     h_out(h_cat(cf_s("READ_META_FALLBACK "), h_meta_json(cf_read_meta(host, &t9))));
-    h_print_opt_catalog(cf_s("load-bad-base"), cf_load_from_cache(host, &t9));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t9, &hcat); h_print_opt_catalog(cf_s("load-bad-base"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c09"));
 }
 
@@ -885,7 +890,7 @@ fn h_part3_6(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let opts10f: CfOptions = h_base_options(cache_dir10);
     opts10f.file = Some(cf_s("cfwork/c10/cat.json"));
     let t10f: CfT = cf_create(host, opts10f);
-    h_print_opt_catalog(cf_s("load-with-file"), cf_load_from_cache(host, &t10f));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t10f, &hcat); h_print_opt_catalog(cf_s("load-with-file"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c10"));
 }
 
@@ -953,19 +958,17 @@ fn h_part3_9b(host: &CfHost, catalog1: &FmCatalog, opts13: &CfOptions, cache_dir
     h_write_file(host, h_cat(cache_dir13, cf_s("/other.marshal")), cf_s("keep"));
     cf_decoded_cache_write(host, opts13, entry_base, catalog1);
     h_print_fs(host, cf_s("cfwork/c13"));
-    let decoded_read: Option<FmCatalog> = cf_decoded_cache_read(host, opts13, entry_base);
-    h_out(h_cat(cf_s("DECODED_READ "), match decoded_read {
-        Some(c) => { let cc: FmCatalog = c; h_catalog_ids(&cc) },
-        None => { cf_s("none") }
-    }));
-    h_print_opt_catalog(cf_s("decode-base-cached"), cf_decode_base_cached(host, opts13, entry_base));
+    let decoded_read: FmCatalog = fm_cat_new();
+    let decoded_ok: bool = cf_decoded_cache_read_into(host, opts13, entry_base, &decoded_read);
+    h_out(h_cat(cf_s("DECODED_READ "), if decoded_ok { h_catalog_ids(&decoded_read) } else { cf_s("none") }));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_cached_into(host, opts13, entry_base, &hcat); h_print_opt_catalog(cf_s("decode-base-cached"), hok, &hcat); }
     h_print_gzip_log(host);
 }
 
 
 fn h_corrupt(host: &CfHost, t: &CfT, path: Str, label: Str, content: Str) {
     h_write_file(host, path, content);
-    h_print_opt_catalog(label, cf_load_from_cache(host, t));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, t, &hcat); h_print_opt_catalog(label, hok, &hcat); }
     h_print_gzip_log(host);
 }
 
@@ -1144,17 +1147,17 @@ fn h_part5_0(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     };
     let cache_dir: Str = h_fresh_case(host, cf_s("c15"));
     let opts: CfOptions = h_base_options(cache_dir);
-    h_print_opt_catalog(cf_s("bundled-raw"), cf_decode_bundled(host, CfBundled::RawText(h_cat1())));
-    h_print_opt_catalog(cf_s("bundled-raw-bad"), cf_decode_bundled(host, CfBundled::RawText(cf_s("{"))));
-    h_print_opt_catalog(cf_s("bundled-raw-arr"), cf_decode_bundled(host, CfBundled::RawText(cf_s("[]"))));
-    h_print_opt_catalog(cf_s("bundled-gz"), cf_decode_bundled(host, CfBundled::RawGzipBase64(h_cat1_b64gz())));
-    h_print_opt_catalog(cf_s("bundled-gz-bad"), cf_decode_bundled(host, CfBundled::RawGzipBase64(cf_s("####"))));
-    h_print_opt_catalog(cf_s("bundled-gz-nogz"), cf_decode_bundled(host, CfBundled::RawGzipBase64(cf_base64_encode(cf_s("hello")))));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawText(h_cat1()), &hcat); h_print_opt_catalog(cf_s("bundled-raw"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawText(cf_s("{")), &hcat); h_print_opt_catalog(cf_s("bundled-raw-bad"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawText(cf_s("[]")), &hcat); h_print_opt_catalog(cf_s("bundled-raw-arr"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(h_cat1_b64gz()), &hcat); h_print_opt_catalog(cf_s("bundled-gz"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(cf_s("####")), &hcat); h_print_opt_catalog(cf_s("bundled-gz-bad"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(cf_base64_encode(cf_s("hello"))), &hcat); h_print_opt_catalog(cf_s("bundled-gz-nogz"), hok, &hcat); }
     let compiled_base: Str = cf_encode_base(host, catalog1);
     let dc_json: JsonT = h_dc_json();
-    h_print_opt_catalog(cf_s("bundled-compiled"), cf_decode_bundled(host, CfBundled::Compiled(CfCompiled { base: compiled_base, date_costs: json_t_clone(&dc_json) })));
-    h_print_opt_catalog(cf_s("bundled-compiled-baddc"), cf_decode_bundled(host, CfBundled::Compiled(CfCompiled { base: compiled_base, date_costs: JsonT::JObject(Vec::new()) })));
-    h_print_opt_catalog(cf_s("bundled-compiled-badbase"), cf_decode_bundled(host, CfBundled::Compiled(CfCompiled { base: cf_s("garbage"), date_costs: json_t_clone(&dc_json) })));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::Compiled(CfCompiled { base: compiled_base, date_costs: cf_pack_json(&dc_json) }), &hcat); h_print_opt_catalog(cf_s("bundled-compiled"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::Compiled(CfCompiled { base: compiled_base, date_costs: cf_s("O0:") }), &hcat); h_print_opt_catalog(cf_s("bundled-compiled-baddc"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::Compiled(CfCompiled { base: cf_s("garbage"), date_costs: cf_pack_json(&dc_json) }), &hcat); h_print_opt_catalog(cf_s("bundled-compiled-badbase"), hok, &hcat); }
     h_print_gzip_log(host);
     h_part5_0b(host, &opts, cache_dir);
 }
@@ -1163,26 +1166,26 @@ fn h_part5_0b(host: &CfHost, opts: &CfOptions, cache_dir: Str) {
     let opts_snap: CfOptions = h_base_options(cache_dir);
     opts_snap.bundled = Some(CfBundled::RawGzipBase64(h_cat1_b64gz()));
     let t_snap: CfT = cf_create(host, cf_options_clone(&opts_snap));
-    h_print_opt_catalog(cf_s("snapshot-1"), cf_bundled_snapshot(host, &t_snap));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_snap, &hcat); h_print_opt_catalog(cf_s("snapshot-1"), hok, &hcat); }
     h_print_gzip_log(host);
-    h_print_opt_catalog(cf_s("snapshot-2-cached"), cf_bundled_snapshot(host, &t_snap));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_snap, &hcat); h_print_opt_catalog(cf_s("snapshot-2-cached"), hok, &hcat); }
     h_print_gzip_log(host);
     let t_snap2: CfT = cf_create(host, cf_options_clone(&opts_snap));
-    h_print_opt_catalog(cf_s("snapshot-decoded-hit"), cf_bundled_snapshot(host, &t_snap2));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_snap2, &hcat); h_print_opt_catalog(cf_s("snapshot-decoded-hit"), hok, &hcat); }
     h_print_gzip_log(host);
     h_print_fs(host, cf_s("cfwork/c15"));
     let opts_off: CfOptions = h_base_options(cache_dir);
     opts_off.snapshot_enabled = false;
     opts_off.bundled = Some(CfBundled::RawText(h_cat1()));
     let t_off: CfT = cf_create(host, opts_off);
-    h_print_opt_catalog(cf_s("snapshot-disabled"), cf_bundled_snapshot(host, &t_off));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_off, &hcat); h_print_opt_catalog(cf_s("snapshot-disabled"), hok, &hcat); }
     let t_none: CfT = cf_create(host, cf_options_clone(opts));
-    h_print_opt_catalog(cf_s("snapshot-none"), cf_bundled_snapshot(host, &t_none));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_none, &hcat); h_print_opt_catalog(cf_s("snapshot-none"), hok, &hcat); }
     let opts_bad: CfOptions = h_base_options(cache_dir);
     opts_bad.bundled = Some(CfBundled::RawText(cf_s("{")));
     let t_bad: CfT = cf_create(host, opts_bad);
-    h_print_opt_catalog(cf_s("snapshot-bad-1"), cf_bundled_snapshot(host, &t_bad));
-    h_print_opt_catalog(cf_s("snapshot-bad-2"), cf_bundled_snapshot(host, &t_bad));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_bad, &hcat); h_print_opt_catalog(cf_s("snapshot-bad-1"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_bundled_snapshot_into(host, &t_bad, &hcat); h_print_opt_catalog(cf_s("snapshot-bad-2"), hok, &hcat); }
 }
 
 fn h_part5_1(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1197,13 +1200,13 @@ fn h_part5_1(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let opts16: CfOptions = h_base_options(cache_dir16);
     h_write_file(host, cf_s("cfwork/c16/cat.json"), h_cat2());
     h_write_file(host, cf_s("cfwork/c16/bad.json"), cf_s("{"));
-    h_print_opt_catalog(cf_s("read-file"), cf_read_file_catalog(host, cf_s("cfwork/c16/cat.json")));
-    h_print_opt_catalog(cf_s("read-file-bad"), cf_read_file_catalog(host, cf_s("cfwork/c16/bad.json")));
-    h_print_opt_catalog(cf_s("read-file-missing"), cf_read_file_catalog(host, cf_s("cfwork/c16/nope.json")));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_read_file_catalog_into(host, cf_s("cfwork/c16/cat.json"), &hcat); h_print_opt_catalog(cf_s("read-file"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_read_file_catalog_into(host, cf_s("cfwork/c16/bad.json"), &hcat); h_print_opt_catalog(cf_s("read-file-bad"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_read_file_catalog_into(host, cf_s("cfwork/c16/nope.json"), &hcat); h_print_opt_catalog(cf_s("read-file-missing"), hok, &hcat); }
     let t16: CfT = cf_create(host, cf_options_clone(&opts16));
     cf_set_pending(&t16, catalog1, date_costs);
-    h_print_opt_catalog(cf_s("consume-pending"), cf_consume_pending(host, &t16));
-    h_print_opt_catalog(cf_s("consume-pending-again"), cf_consume_pending(host, &t16));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_consume_pending_into(host, &t16, &hcat); h_print_opt_catalog(cf_s("consume-pending"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_consume_pending_into(host, &t16, &hcat); h_print_opt_catalog(cf_s("consume-pending-again"), hok, &hcat); }
     h_print_compiled(host, cf_s("cat1"), h_cat1());
     h_print_compiled(host, cf_s("empty-obj"), cf_s("{}"));
     h_print_compiled(host, cf_s("arr"), cf_s("[]"));
@@ -1211,9 +1214,9 @@ fn h_part5_1(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     h_print_gzip_log(host);
     let catalog1_json: JsonT = fm_catalog_to_json(catalog1);
     let compiled_base: Str = cf_base64_encode(h_cat(cf_s("GZ1:"), fm_json_to_string(&catalog1_json)));
-    h_print_opt_catalog(cf_s("decode-compiled"), cf_decode_compiled_snapshot(host, None, compiled_base, date_costs));
-    h_print_opt_catalog(cf_s("decode-compiled-today-past"), cf_decode_compiled_snapshot(host, Some(cf_s("2000-01-01")), compiled_base, date_costs));
-    h_print_opt_catalog(cf_s("decode-compiled-badbase"), cf_decode_compiled_snapshot(host, None, cf_s("garbage"), date_costs));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_compiled_snapshot_into(host, None, compiled_base, date_costs, &hcat); h_print_opt_catalog(cf_s("decode-compiled"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_compiled_snapshot_into(host, Some(cf_s("2000-01-01")), compiled_base, date_costs, &hcat); h_print_opt_catalog(cf_s("decode-compiled-today-past"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_compiled_snapshot_into(host, None, cf_s("garbage"), date_costs, &hcat); h_print_opt_catalog(cf_s("decode-compiled-badbase"), hok, &hcat); }
 }
 
 fn h_part5_2(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1231,7 +1234,7 @@ fn h_part5_2(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     opts17.bundled = Some(CfBundled::RawText(h_cat1()));
     let t17: CfT = cf_create(host, opts17);
     cf_set_pending(&t17, catalog1, &empty_dcs);
-    h_print_populate(cf_s("pop-file"), cf_populate(host, &t17, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-file"), cf_populate(host, &t17, h_now(1000000.0), &hcat), &hcat); }
     let pending_kept: bool = t17.pending_present;
     h_out(h_cat(cf_s("POP_FILE_PENDING_KEPT "), h_b01(pending_kept)));
 }
@@ -1253,7 +1256,7 @@ fn h_part5_3(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let w18: bool = cf_write_cache(host, &t18, &empty_dcs, h_now(1000000.0), catalog1, None, cf_s("d18"));
     if w18 { };
     cf_set_pending(&t18, catalog1, date_costs);
-    h_print_populate(cf_s("pop-file-bad-bundled"), cf_populate(host, &t18, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-file-bad-bundled"), cf_populate(host, &t18, h_now(1000000.0), &hcat), &hcat); }
 }
 
 fn h_part5_4(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1271,8 +1274,8 @@ fn h_part5_4(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let w19: bool = cf_write_cache(host, &t19, &empty_dcs, h_now(1000000.0), catalog1, None, cf_s("d19"));
     if w19 { };
     cf_set_pending(&t19, catalog1, date_costs);
-    h_print_populate(cf_s("pop-pending"), cf_populate(host, &t19, h_now(1000000.0)));
-    h_print_populate(cf_s("pop-cache"), cf_populate(host, &t19, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-pending"), cf_populate(host, &t19, h_now(1000000.0), &hcat), &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-cache"), cf_populate(host, &t19, h_now(1000000.0), &hcat), &hcat); }
 }
 
 fn h_part5_5(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1287,7 +1290,7 @@ fn h_part5_5(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let opts20: CfOptions = h_base_options(cache_dir20);
     opts20.bundled = Some(CfBundled::RawText(h_cat1()));
     let t20: CfT = cf_create(host, opts20);
-    h_print_populate(cf_s("pop-bundled"), cf_populate(host, &t20, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-bundled"), cf_populate(host, &t20, h_now(1000000.0), &hcat), &hcat); }
     h_print_http_log(host);
 }
 
@@ -1303,7 +1306,7 @@ fn h_part5_6(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let opts21: CfOptions = h_base_options(cache_dir21);
     opts21.fetch_enabled = false;
     let t21: CfT = cf_create(host, opts21);
-    h_print_populate(cf_s("pop-fetch-disabled"), cf_populate(host, &t21, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-fetch-disabled"), cf_populate(host, &t21, h_now(1000000.0), &hcat), &hcat); }
 }
 
 fn h_part5_7(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1317,10 +1320,10 @@ fn h_part5_7(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let cache_dir22: Str = h_fresh_case(host, cf_s("c22"));
     let t22: CfT = cf_create(host, h_base_options(cache_dir22));
     h_push_http(host, 200, Some(cf_s("e22")), h_cat1());
-    h_print_populate(cf_s("pop-fetch"), cf_populate(host, &t22, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-fetch"), cf_populate(host, &t22, h_now(1000000.0), &hcat), &hcat); }
     h_print_http_log(host);
     h_print_fs(host, cf_s("cfwork/c22"));
-    h_print_populate(cf_s("pop-after-fetch-cache"), cf_populate(host, &t22, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-after-fetch-cache"), cf_populate(host, &t22, h_now(1000000.0), &hcat), &hcat); }
     h_print_http_log(host);
 }
 
@@ -1335,7 +1338,7 @@ fn h_part5_8(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let cache_dir23: Str = h_fresh_case(host, cf_s("c23"));
     let t23: CfT = cf_create(host, h_base_options(cache_dir23));
     h_push_http(host, 304, None, cf_s(""));
-    h_print_populate(cf_s("pop-fetch-304"), cf_populate(host, &t23, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-fetch-304"), cf_populate(host, &t23, h_now(1000000.0), &hcat), &hcat); }
 }
 
 fn h_part5_9(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1349,7 +1352,7 @@ fn h_part5_9(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     let cache_dir24: Str = h_fresh_case(host, cf_s("c24"));
     let t24: CfT = cf_create(host, h_base_options(cache_dir24));
     h_push_http(host, 200, None, cf_s("{}"));
-    h_print_populate(cf_s("pop-fetch-empty"), cf_populate(host, &t24, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-fetch-empty"), cf_populate(host, &t24, h_now(1000000.0), &hcat), &hcat); }
 }
 
 fn h_part5_10(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1363,7 +1366,7 @@ fn h_part5_10(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>)
     let cache_dir25: Str = h_fresh_case(host, cf_s("c25"));
     let t25: CfT = cf_create(host, h_base_options(cache_dir25));
     h_push_http(host, 200, None, cf_s("{bad"));
-    h_print_populate(cf_s("pop-fetch-badjson"), cf_populate(host, &t25, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-fetch-badjson"), cf_populate(host, &t25, h_now(1000000.0), &hcat), &hcat); }
 }
 
 fn h_part5_11(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) {
@@ -1379,7 +1382,7 @@ fn h_part5_11(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>)
     h_push_error(host, cf_s("down"));
     h_push_error(host, cf_s("down"));
     h_push_error(host, cf_s("down"));
-    h_print_populate(cf_s("pop-fetch-error"), cf_populate(host, &t26, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-fetch-error"), cf_populate(host, &t26, h_now(1000000.0), &hcat), &hcat); }
     h_print_http_log(host);
 }
 
@@ -1395,16 +1398,16 @@ fn h_part5_12(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>)
     let opts27: CfOptions = h_base_options(cache_dir27);
     opts27.bundled = Some(CfBundled::RawGzipBase64(h_cat1_b64gz()));
     let t27: CfT = cf_create(host, opts27);
-    h_print_populate(cf_s("get-1"), cf_get(host, &t27, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("get-1"), cf_get(host, &t27, h_now(1000000.0), &hcat), &hcat); }
     h_print_gzip_log(host);
-    h_print_populate(cf_s("get-2-cached"), cf_get(host, &t27, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("get-2-cached"), cf_get(host, &t27, h_now(1000000.0), &hcat), &hcat); }
     h_print_gzip_log(host);
     cf_invalidate(&t27);
-    h_print_populate(cf_s("get-3-after-invalidate"), cf_get(host, &t27, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("get-3-after-invalidate"), cf_get(host, &t27, h_now(1000000.0), &hcat), &hcat); }
     h_print_gzip_log(host);
     cf_release_transient(&t27);
     cf_invalidate(&t27);
-    h_print_populate(cf_s("get-4-after-release"), cf_get(host, &t27, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("get-4-after-release"), cf_get(host, &t27, h_now(1000000.0), &hcat), &hcat); }
     h_print_gzip_log(host);
 }
 
@@ -1421,9 +1424,9 @@ fn h_part5_13(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>)
     h_push_error(host, cf_s("down"));
     h_push_error(host, cf_s("down"));
     h_push_error(host, cf_s("down"));
-    h_print_populate(cf_s("get-error"), cf_get(host, &t28, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("get-error"), cf_get(host, &t28, h_now(1000000.0), &hcat), &hcat); }
     h_push_http(host, 200, None, h_cat2());
-    h_print_populate(cf_s("get-after-error"), cf_get(host, &t28, h_now(1000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("get-after-error"), cf_get(host, &t28, h_now(1000000.0), &hcat), &hcat); }
     h_print_http_log(host);
 }
 
@@ -1436,7 +1439,8 @@ fn h_print_compiled(host: &CfHost, label: Str, text: Str) {
             match bb {
                 CfBundled::Compiled(c) => {
                     let cc: CfCompiled = c;
-                    h_out(h_cat(h_cat(h_cat(h_cat(h_cat(cf_s("COMPILE "), label), cf_s(" base=")), cc.base), cf_s(" dc=")), fm_json_to_string(&cc.date_costs)));
+                    let dc_json: JsonT = cf_unpack_json(cc.date_costs);
+                    h_out(h_cat(h_cat(h_cat(h_cat(h_cat(cf_s("COMPILE "), label), cf_s(" base=")), cc.base), cf_s(" dc=")), fm_json_to_string(&dc_json)));
                 },
                 _ => { h_out(h_cat(h_cat(cf_s("COMPILE "), label), cf_s(" other"))); }
             };
@@ -1468,26 +1472,26 @@ fn h_part6_0(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
     };
     let w29: bool = cf_write_cache(host, &t29, &empty_dcs, h_now(1000000.0), catalog1, Some(cf_s("e29")), fm_sha256_hex(h_cat1()));
     if w29 { };
-    h_print_refresh(cf_s("refresh-fresh"), cf_refresh(host, &t29, false, h_now(1100000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-fresh"), cf_refresh(host, &t29, false, h_now(1100000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     h_push_http(host, 304, None, cf_s(""));
-    h_print_refresh(cf_s("refresh-304"), cf_refresh(host, &t29, false, h_now(2000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-304"), cf_refresh(host, &t29, false, h_now(2000000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     h_print_fs(host, cf_s("cfwork/c29"));
     h_push_http(host, 200, Some(cf_s("e29b")), h_cat1());
-    h_print_refresh(cf_s("refresh-same-digest"), cf_refresh(host, &t29, false, h_now(3000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-same-digest"), cf_refresh(host, &t29, false, h_now(3000000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     h_out(h_cat(cf_s("META_AFTER_SAME "), h_meta_json(cf_read_meta(host, &t29))));
     h_push_http(host, 200, Some(cf_s("e29c")), h_cat2());
-    h_print_refresh(cf_s("refresh-changed"), cf_refresh(host, &t29, false, h_now(4000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-changed"), cf_refresh(host, &t29, false, h_now(4000000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     let has_pending: bool = t29.pending_present;
     let has_cached: bool = t29.cached_present;
     h_out(h_cat(h_cat(h_cat(h_cat(h_cat(cf_s("EVENTS "), fm_i64_str(len(host.events))), cf_s(" PENDING ")), h_b01(has_pending)), cf_s(" CACHED ")), h_b01(has_cached)));
     h_print_fs(host, cf_s("cfwork/c29"));
-    h_print_populate(cf_s("pop-after-refresh-pending"), cf_populate(host, &t29, h_now(4000000.0)));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_populate(cf_s("pop-after-refresh-pending"), cf_populate(host, &t29, h_now(4000000.0), &hcat), &hcat); }
     h_push_http(host, 200, Some(cf_s("e29d")), h_cat1());
-    h_print_refresh(cf_s("refresh-force"), cf_refresh(host, &t29, true, h_now(4100000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-force"), cf_refresh(host, &t29, true, h_now(4100000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     h_out(h_cat(cf_s("EVENTS2 "), fm_i64_str(len(host.events))));
 }
@@ -1503,16 +1507,16 @@ fn h_part6_1(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
     let cache_dir30: Str = h_fresh_case(host, cf_s("c30"));
     let t30: CfT = cf_create(host, h_base_options(cache_dir30));
     h_push_http(host, 200, None, cf_s("{}"));
-    h_print_refresh(cf_s("refresh-empty"), cf_refresh(host, &t30, false, h_now(1000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-empty"), cf_refresh(host, &t30, false, h_now(1000000.0), true, &hcat), &hcat); }
     h_push_http(host, 200, None, cf_s("{bad"));
-    h_print_refresh(cf_s("refresh-badjson"), cf_refresh(host, &t30, false, h_now(1000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-badjson"), cf_refresh(host, &t30, false, h_now(1000000.0), true, &hcat), &hcat); }
     h_push_error(host, cf_s("down"));
     h_push_error(host, cf_s("down"));
     h_push_error(host, cf_s("down"));
-    h_print_refresh(cf_s("refresh-error"), cf_refresh(host, &t30, false, h_now(1000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-error"), cf_refresh(host, &t30, false, h_now(1000000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     h_push_http(host, 304, None, cf_s(""));
-    h_print_refresh(cf_s("refresh-304-nostored"), cf_refresh(host, &t30, false, h_now(1000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-304-nostored"), cf_refresh(host, &t30, false, h_now(1000000.0), true, &hcat), &hcat); }
 }
 
 fn h_part6_2(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
@@ -1532,7 +1536,7 @@ fn h_part6_2(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
     opts31v2.app_version = cf_s("2.0");
     let t31v2: CfT = cf_create(host, opts31v2);
     h_push_http(host, 200, Some(cf_s("e31b")), h_cat2());
-    h_print_refresh(cf_s("refresh-version-mismatch"), cf_refresh(host, &t31v2, false, h_now(1100000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-version-mismatch"), cf_refresh(host, &t31v2, false, h_now(1100000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
 }
 
@@ -1556,7 +1560,7 @@ fn h_part6_3(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
     let wm32: bool = cf_write_meta(host, &t32, &meta32);
     if wm32 { };
     h_push_http(host, 200, Some(cf_s("e32b")), h_cat1());
-    h_print_refresh(cf_s("refresh-no-digest"), cf_refresh(host, &t32, false, h_now(2000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-no-digest"), cf_refresh(host, &t32, false, h_now(2000000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
 }
 
@@ -1575,9 +1579,9 @@ fn h_part6_4(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
     let t33: CfT = cf_create(host, cf_options_clone(&opts33));
     let w33: bool = cf_write_cache(host, &t33, &empty_dcs, h_now(1000000.0), catalog1, Some(cf_s("e33")), fm_sha256_hex(h_cat1()));
     if w33 { };
-    h_print_refresh(cf_s("refresh-memory-fresh"), cf_refresh(host, &t33, false, h_now(1100000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-memory-fresh"), cf_refresh(host, &t33, false, h_now(1100000.0), true, &hcat), &hcat); }
     h_push_http(host, 304, None, cf_s(""));
-    h_print_refresh(cf_s("refresh-memory-304"), cf_refresh(host, &t33, false, h_now(2000000.0), true));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-memory-304"), cf_refresh(host, &t33, false, h_now(2000000.0), true, &hcat), &hcat); }
     h_print_http_log(host);
     h_out(h_cat(cf_s("MEMORY_META_AFTER "), h_meta_json(cf_opt_meta_clone(&t33.memory_meta))));
 }
@@ -1593,7 +1597,7 @@ fn h_part6_5(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
     let cache_dir34: Str = h_fresh_case(host, cf_s("c34"));
     let t34: CfT = cf_create(host, h_base_options(cache_dir34));
     h_push_http(host, 200, None, h_cat1());
-    h_print_refresh(cf_s("refresh-no-event"), cf_refresh(host, &t34, false, h_now(1000000.0), false));
+    { let hcat: FmCatalog = fm_cat_new(); h_print_refresh(cf_s("refresh-no-event"), cf_refresh(host, &t34, false, h_now(1000000.0), false, &hcat), &hcat); }
     h_out(h_cat(cf_s("EVENTS_FINAL "), fm_i64_str(len(host.events))));
 }
 
@@ -1607,21 +1611,17 @@ fn h_ad6_cost(catalog: &FmCatalog) -> Str {
     return h_cat(h_cat(fm_json_number_text(costs[0].input_bits), cf_s("/")), fm_json_number_text(costs[0].output_bits));
 }
 
-fn h_ad6_cat(label: Str, catalog: Option<FmCatalog>) {
-    match catalog {
-        Some(c) => {
-            let cc: FmCatalog = c;
-            let ids: Str = if len(cc.snapshots) == 0 { cf_s("empty") } else { h_catalog_ids(&cc) };
-            h_out(h_cat(h_cat(h_cat(h_cat(cf_s("AD6CAT "), label), cf_s(" ")), ids), h_cat(cf_s(" cost="), h_ad6_cost(&cc))));
-        },
-        None => { h_out(h_cat(h_cat(cf_s("AD6CAT "), label), cf_s(" none"))); }
-    };
+fn h_ad6_cat(label: Str, ok: bool, catalog: &FmCatalog) {
+    if ok {
+        let ids: Str = if len(catalog.snapshots) == 0 { cf_s("empty") } else { h_catalog_ids(catalog) };
+        h_out(h_cat(h_cat(h_cat(h_cat(cf_s("AD6CAT "), label), cf_s(" ")), ids), h_cat(cf_s(" cost="), h_ad6_cost(catalog))));
+    } else { h_out(h_cat(h_cat(cf_s("AD6CAT "), label), cf_s(" none"))); };
 }
 
 fn h_ad6_bytes(vals: &Vec<i64>) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < len(vals) { out.push(vals[i] as u8); i = i + 1; };
+    while i < len(vals) { h_push_u8(&out, vals[i] as u8); i = i + 1; };
     return str_from_vec(out);
 }
 
@@ -1640,7 +1640,7 @@ fn h_ad6_replace(s: Str, at: i64, c: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < (s.len as i64) {
-        if i == at { out.push(c as u8); } else { out.push(cf_byte(s, i) as u8); };
+        if i == at { h_push_u8(&out, c as u8); } else { h_push_u8(&out, cf_byte(s, i) as u8); };
         i = i + 1;
     };
     return str_from_vec(out);
@@ -1650,8 +1650,8 @@ fn h_ad6_0(host: &CfHost) {
     let day: Str = cf_utc_day(host);
     let digits_ok: bool = true;
     let idxs: Vec<i64> = Vec::new();
-    idxs.push(0); idxs.push(1); idxs.push(2); idxs.push(3);
-    idxs.push(5); idxs.push(6); idxs.push(8); idxs.push(9);
+    h_push_i64(&idxs, 0); h_push_i64(&idxs, 1); h_push_i64(&idxs, 2); h_push_i64(&idxs, 3);
+    h_push_i64(&idxs, 5); h_push_i64(&idxs, 6); h_push_i64(&idxs, 8); h_push_i64(&idxs, 9);
     let di: i64 = 0;
     while di < len(idxs) {
         let c: i64 = cf_byte(day, idxs[di]);
@@ -1686,7 +1686,7 @@ fn h_ad6_0(host: &CfHost) {
 fn h_ad6_0b(host: &CfHost) {
     let all: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < 256 { all.push(i as u8); i = i + 1; };
+    while i < 256 { h_push_u8(&all, i as u8); i = i + 1; };
     let all_s: Str = str_from_vec(all);
     let enc_all: Str = cf_base64_encode(all_s);
     let rt: Option<Str> = cf_base64_decode(enc_all);
@@ -1696,7 +1696,7 @@ fn h_ad6_0b(host: &CfHost) {
     while len_i < 8 {
         let bytes: Vec<u8> = Vec::new();
         let j: i64 = 0;
-        while j < len_i { bytes.push((250 - j) as u8); j = j + 1; };
+        while j < len_i { h_push_u8(&bytes, (250 - j) as u8); j = j + 1; };
         let s: Str = str_from_vec(bytes);
         let enc: Str = cf_base64_encode(s);
         let back: Option<Str> = cf_base64_decode(enc);
@@ -1709,47 +1709,47 @@ fn h_ad6_0b(host: &CfHost) {
 
 fn h_ad6_dec_cases() -> Vec<Str> {
     let cases: Vec<Str> = Vec::new();
-    cases.push(cf_s("Zg==Zg=="));
-    cases.push(cf_s("Zm9v===="));
-    cases.push(cf_s("Zm=v"));
-    cases.push(cf_s("=Zm9"));
-    cases.push(cf_s("Z==v"));
-    cases.push(cf_s("Zm9vYg==Yg=="));
-    cases.push(cf_s("-_--"));
-    cases.push(cf_s("__8="));
-    cases.push(cf_s("-w=="));
-    cases.push(cf_s("Zh=="));
-    cases.push(cf_s("Zm9="));
-    cases.push(cf_s("Zm/="));
-    cases.push(cf_s("////"));
-    cases.push(cf_s("++++"));
-    cases.push(cf_s("+/+/"));
-    cases.push(cf_s("Zg==Z"));
-    cases.push(cf_s("Zg==Zg"));
-    cases.push(cf_s("Zg==Zg="));
+    h_push_str(&cases, cf_s("Zg==Zg=="));
+    h_push_str(&cases, cf_s("Zm9v===="));
+    h_push_str(&cases, cf_s("Zm=v"));
+    h_push_str(&cases, cf_s("=Zm9"));
+    h_push_str(&cases, cf_s("Z==v"));
+    h_push_str(&cases, cf_s("Zm9vYg==Yg=="));
+    h_push_str(&cases, cf_s("-_--"));
+    h_push_str(&cases, cf_s("__8="));
+    h_push_str(&cases, cf_s("-w=="));
+    h_push_str(&cases, cf_s("Zh=="));
+    h_push_str(&cases, cf_s("Zm9="));
+    h_push_str(&cases, cf_s("Zm/="));
+    h_push_str(&cases, cf_s("////"));
+    h_push_str(&cases, cf_s("++++"));
+    h_push_str(&cases, cf_s("+/+/"));
+    h_push_str(&cases, cf_s("Zg==Z"));
+    h_push_str(&cases, cf_s("Zg==Zg"));
+    h_push_str(&cases, cf_s("Zg==Zg="));
     let v1: Vec<i64> = Vec::new();
-    v1.push(32); v1.push(10); v1.push(9); v1.push(13); v1.push(12); v1.push(32);
-    cases.push(h_ad6_bytes(&v1));
-    cases.push(cf_s("\n"));
-    cases.push(cf_s("Zm9v \n Yg=="));
-    cases.push(cf_s("Zm9v\t\n\tYg=="));
-    cases.push(cf_s(" Zm9v\r\n Yg== "));
-    cases.push(cf_s("Zm9v \r Yg=="));
+    h_push_i64(&v1, 32); h_push_i64(&v1, 10); h_push_i64(&v1, 9); h_push_i64(&v1, 13); h_push_i64(&v1, 12); h_push_i64(&v1, 32);
+    h_push_str(&cases, h_ad6_bytes(&v1));
+    h_push_str(&cases, cf_s("\n"));
+    h_push_str(&cases, cf_s("Zm9v \n Yg=="));
+    h_push_str(&cases, cf_s("Zm9v\t\n\tYg=="));
+    h_push_str(&cases, cf_s(" Zm9v\r\n Yg== "));
+    h_push_str(&cases, cf_s("Zm9v \r Yg=="));
     let v2: Vec<i64> = Vec::new();
-    v2.push(90); v2.push(109); v2.push(11); v2.push(57); v2.push(118);
-    cases.push(h_ad6_bytes(&v2));
+    h_push_i64(&v2, 90); h_push_i64(&v2, 109); h_push_i64(&v2, 11); h_push_i64(&v2, 57); h_push_i64(&v2, 118);
+    h_push_str(&cases, h_ad6_bytes(&v2));
     let v3: Vec<i64> = Vec::new();
-    v3.push(90); v3.push(109); v3.push(57); v3.push(0);
-    cases.push(h_ad6_bytes(&v3));
+    h_push_i64(&v3, 90); h_push_i64(&v3, 109); h_push_i64(&v3, 57); h_push_i64(&v3, 0);
+    h_push_str(&cases, h_ad6_bytes(&v3));
     let v4: Vec<i64> = Vec::new();
-    v4.push(194); v4.push(160); v4.push(90); v4.push(109); v4.push(57);
-    cases.push(h_ad6_bytes(&v4));
-    cases.push(cf_s("AB==\nCD=="));
-    cases.push(cf_s("Zm9v\n####"));
-    cases.push(cf_s("####\nZm9v"));
-    cases.push(cf_s("Zg==\nZg=="));
-    cases.push(cf_s("Zm9vYg==\n\n\n"));
-    cases.push(cf_s("  \n  Zg==  \n  "));
+    h_push_i64(&v4, 194); h_push_i64(&v4, 160); h_push_i64(&v4, 90); h_push_i64(&v4, 109); h_push_i64(&v4, 57);
+    h_push_str(&cases, h_ad6_bytes(&v4));
+    h_push_str(&cases, cf_s("AB==\nCD=="));
+    h_push_str(&cases, cf_s("Zm9v\n####"));
+    h_push_str(&cases, cf_s("####\nZm9v"));
+    h_push_str(&cases, cf_s("Zg==\nZg=="));
+    h_push_str(&cases, cf_s("Zm9vYg==\n\n\n"));
+    h_push_str(&cases, cf_s("  \n  Zg==  \n  "));
     return cases;
 }
 
@@ -1764,7 +1764,7 @@ fn h_ad6_0c(host: &CfHost) {
     };
     let big: Vec<u8> = Vec::new();
     let j: i64 = 0;
-    while j < 4000 { big.push(65 as u8); j = j + 1; };
+    while j < 4000 { h_push_u8(&big, 65 as u8); j = j + 1; };
     let decoded: Option<Str> = cf_base64_decode(str_from_vec(big));
     match decoded {
         Some(v) => {
@@ -1774,7 +1774,7 @@ fn h_ad6_0c(host: &CfHost) {
     };
     let pat: Vec<u8> = Vec::new();
     let k: i64 = 0;
-    while k < 999 { let pv: i64 = (k * 37) % 256; pat.push(pv as u8); k = k + 1; };
+    while k < 999 { let pv: i64 = (k * 37) % 256; h_push_u8(&pat, pv as u8); k = k + 1; };
     let pat_s: Str = str_from_vec(pat);
     let enc: Str = cf_base64_encode(pat_s);
     let back2: Option<Str> = cf_base64_decode(enc);
@@ -1784,20 +1784,20 @@ fn h_ad6_0c(host: &CfHost) {
 }
 
 fn h_ad6_1(host: &CfHost, compiled_base: Str, catalog_json: Str) {
-    h_ad6_cat(cf_s("bundled-gz-wrapped"), cf_decode_bundled(host, CfBundled::RawGzipBase64(h_ad6_wrap(h_cat1_b64gz()))));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(h_ad6_wrap(h_cat1_b64gz())), &hcat); h_ad6_cat(cf_s("bundled-gz-wrapped"), hok, &hcat); }
     h_print_gzip_log(host);
-    h_ad6_cat(cf_s("bundled-gz-invalid-char"), cf_decode_bundled(host, CfBundled::RawGzipBase64(h_ad6_replace(h_cat1_b64gz(), 10, 33))));
-    h_ad6_cat(cf_s("bundled-gz-truncated"), cf_decode_bundled(host, CfBundled::RawGzipBase64(cf_sub(h_cat1_b64gz(), 0, (h_cat1_b64gz().len as i64) - 8))));
-    h_ad6_cat(cf_s("bundled-gz-pad-suffix"), cf_decode_bundled(host, CfBundled::RawGzipBase64(h_cat(h_cat1_b64gz(), cf_s("====")))));
-    h_ad6_cat(cf_s("bundled-gz-extra-block"), cf_decode_bundled(host, CfBundled::RawGzipBase64(h_cat(h_cat1_b64gz(), cf_s("QQ==")))));
-    h_ad6_cat(cf_s("bundled-gz-prefix-block"), cf_decode_bundled(host, CfBundled::RawGzipBase64(h_cat(cf_s("QQ=="), h_cat1_b64gz()))));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(h_ad6_replace(h_cat1_b64gz(), 10, 33)), &hcat); h_ad6_cat(cf_s("bundled-gz-invalid-char"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(cf_sub(h_cat1_b64gz(), 0, (h_cat1_b64gz().len as i64) - 8)), &hcat); h_ad6_cat(cf_s("bundled-gz-truncated"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(h_cat(h_cat1_b64gz(), cf_s("===="))), &hcat); h_ad6_cat(cf_s("bundled-gz-pad-suffix"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(h_cat(h_cat1_b64gz(), cf_s("QQ=="))), &hcat); h_ad6_cat(cf_s("bundled-gz-extra-block"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::RawGzipBase64(h_cat(cf_s("QQ=="), h_cat1_b64gz())), &hcat); h_ad6_cat(cf_s("bundled-gz-prefix-block"), hok, &hcat); }
     let dc_json: JsonT = h_dc_json();
-    h_ad6_cat(cf_s("bundled-compiled-wrapped"), cf_decode_bundled(host, CfBundled::Compiled(CfCompiled { base: h_ad6_wrap(compiled_base), date_costs: dc_json })));
-    h_ad6_cat(cf_s("decode-base-wrapped"), cf_decode_base(host, h_ad6_wrap(compiled_base)));
-    h_ad6_cat(cf_s("decode-base-plain-ws"), cf_decode_base(host, h_cat(h_cat(cf_s("  "), catalog_json), cf_s(" \n"))));
-    h_ad6_cat(cf_s("decode-base-plain-trailing"), cf_decode_base(host, h_cat(catalog_json, cf_s("x"))));
-    h_ad6_cat(cf_s("decode-base-b64-plainjson"), cf_decode_base(host, cf_base64_encode(catalog_json)));
-    h_ad6_cat(cf_s("decode-base-b64-gz-wrapped"), cf_decode_base(host, h_ad6_wrap(cf_base64_encode(h_cat(cf_s("GZ1:"), catalog_json)))));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::Compiled(CfCompiled { base: h_ad6_wrap(compiled_base), date_costs: cf_pack_json(&dc_json) }), &hcat); h_ad6_cat(cf_s("bundled-compiled-wrapped"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, h_ad6_wrap(compiled_base), &hcat); h_ad6_cat(cf_s("decode-base-wrapped"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, h_cat(h_cat(cf_s("  "), catalog_json), cf_s(" \n")), &hcat); h_ad6_cat(cf_s("decode-base-plain-ws"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, h_cat(catalog_json, cf_s("x")), &hcat); h_ad6_cat(cf_s("decode-base-plain-trailing"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, cf_base64_encode(catalog_json), &hcat); h_ad6_cat(cf_s("decode-base-b64-plainjson"), hok, &hcat); }
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_base_into(host, h_ad6_wrap(cf_base64_encode(h_cat(cf_s("GZ1:"), catalog_json))), &hcat); h_ad6_cat(cf_s("decode-base-b64-gz-wrapped"), hok, &hcat); }
     h_print_gzip_log(host);
 }
 
@@ -1818,17 +1818,17 @@ fn h_ad6_2(host: &CfHost, compiled_base: Str, catalog_json: Str) {
     let t40: CfT = cf_create(host, cf_options_clone(&opts));
     let s1: bool = cf_kv_set(host, &opts, cf_cache_key(&opts), h_ad6_kv_entry(h_ad6_wrap(compiled_base)));
     if s1 { };
-    h_ad6_cat(cf_s("kv-load-wrapped-base"), cf_load_from_cache(host, &t40));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t40, &hcat); h_ad6_cat(cf_s("kv-load-wrapped-base"), hok, &hcat); }
     h_print_gzip_log(host);
     let s2: bool = cf_kv_set(host, &opts, cf_cache_key(&opts), h_ad6_kv_entry(cf_s("####")));
     if s2 { };
     let s3: bool = cf_kv_set(host, &opts, cf_meta_key(&opts), cf_s("{\"updatedAt\":5}"));
     if s3 { };
-    h_ad6_cat(cf_s("kv-load-invalid-base"), cf_load_from_cache(host, &t40));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t40, &hcat); h_ad6_cat(cf_s("kv-load-invalid-base"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c40"));
     let s4: bool = cf_kv_set(host, &opts, cf_cache_key(&opts), h_ad6_kv_entry(catalog_json));
     if s4 { };
-    h_ad6_cat(cf_s("kv-load-plain-base"), cf_load_from_cache(host, &t40));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t40, &hcat); h_ad6_cat(cf_s("kv-load-plain-base"), hok, &hcat); }
     h_print_gzip_log(host);
 }
 
@@ -1849,19 +1849,19 @@ fn h_ad6_3(host: &CfHost, catalog1: &FmCatalog) {
     let schema: Str = cf_decoded_cache_schema();
     let labels: Vec<Str> = Vec::new();
     let contents: Vec<Str> = Vec::new();
-    labels.push(cf_s("empty-file")); contents.push(cf_s(""));
-    labels.push(cf_s("only-newline")); contents.push(cf_s("\n"));
-    labels.push(cf_s("magic-no-newline")); contents.push(schema);
-    labels.push(cf_s("magic-only")); contents.push(h_cat(schema, cf_s("\n")));
-    labels.push(cf_s("magic-trailing-space")); contents.push(h_cat(h_cat(schema, cf_s(" \n")), payload));
-    labels.push(cf_s("magic-cr")); contents.push(h_cat(h_cat(schema, cf_s("\r\n")), payload));
-    labels.push(cf_s("magic-upper")); contents.push(h_cat(cf_s("OCAML-OPENCODE-CATALOG-V2\n"), payload));
-    labels.push(cf_s("magic-suffix")); contents.push(h_cat(h_cat(schema, cf_s("X\n")), payload));
-    labels.push(cf_s("truncated-half")); contents.push(h_cat(h_cat(schema, cf_s("\n")), cf_sub(payload, 0, (payload.len as i64) / 2)));
-    labels.push(cf_s("truncated-one")); contents.push(h_cat(h_cat(schema, cf_s("\n")), cf_sub(payload, 0, (payload.len as i64) - 1)));
-    labels.push(cf_s("trailing-garbage")); contents.push(h_cat(valid, cf_s("xyz")));
-    labels.push(cf_s("trailing-newline-garbage")); contents.push(h_cat(valid, cf_s("\nxyz")));
-    labels.push(cf_s("trailing-second")); contents.push(h_cat(valid, payload));
+    h_push_str(&labels, cf_s("empty-file")); h_push_str(&contents, cf_s(""));
+    h_push_str(&labels, cf_s("only-newline")); h_push_str(&contents, cf_s("\n"));
+    h_push_str(&labels, cf_s("magic-no-newline")); h_push_str(&contents, schema);
+    h_push_str(&labels, cf_s("magic-only")); h_push_str(&contents, h_cat(schema, cf_s("\n")));
+    h_push_str(&labels, cf_s("magic-trailing-space")); h_push_str(&contents, h_cat(h_cat(schema, cf_s(" \n")), payload));
+    h_push_str(&labels, cf_s("magic-cr")); h_push_str(&contents, h_cat(h_cat(schema, cf_s("\r\n")), payload));
+    h_push_str(&labels, cf_s("magic-upper")); h_push_str(&contents, h_cat(cf_s("OCAML-OPENCODE-CATALOG-V2\n"), payload));
+    h_push_str(&labels, cf_s("magic-suffix")); h_push_str(&contents, h_cat(h_cat(schema, cf_s("X\n")), payload));
+    h_push_str(&labels, cf_s("truncated-half")); h_push_str(&contents, h_cat(h_cat(schema, cf_s("\n")), cf_sub(payload, 0, (payload.len as i64) / 2)));
+    h_push_str(&labels, cf_s("truncated-one")); h_push_str(&contents, h_cat(h_cat(schema, cf_s("\n")), cf_sub(payload, 0, (payload.len as i64) - 1)));
+    h_push_str(&labels, cf_s("trailing-garbage")); h_push_str(&contents, h_cat(valid, cf_s("xyz")));
+    h_push_str(&labels, cf_s("trailing-newline-garbage")); h_push_str(&contents, h_cat(valid, cf_s("\nxyz")));
+    h_push_str(&labels, cf_s("trailing-second")); h_push_str(&contents, h_cat(valid, payload));
     h_ad6_3b(host, &t, &opts, entry.base, decoded_path, &labels, &contents);
     h_ad6_3c(host, &t, &opts, entry.base, decoded_path, schema);
     h_ad6_3d(host, catalog1, &opts, entry.base, cache_dir);
@@ -1871,8 +1871,8 @@ fn h_ad6_3b(host: &CfHost, t: &CfT, opts: &CfOptions, base: Str, decoded_path: S
     let i: i64 = 0;
     while i < len(labels) {
         h_write_file(host, decoded_path, contents[i]);
-        h_ad6_cat(h_cat(cf_s("decoded-read-"), labels[i]), cf_decoded_cache_read(host, opts, base));
-        h_ad6_cat(h_cat(cf_s("decoded-load-"), labels[i]), cf_load_from_cache(host, t));
+        { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decoded_cache_read_into(host, opts, base, &hcat); h_ad6_cat(h_cat(cf_s("decoded-read-"), labels[i]), hok, &hcat); }
+        { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, t, &hcat); h_ad6_cat(h_cat(cf_s("decoded-load-"), labels[i]), hok, &hcat); }
         h_print_gzip_log(host);
         i = i + 1;
     };
@@ -1881,19 +1881,19 @@ fn h_ad6_3b(host: &CfHost, t: &CfT, opts: &CfOptions, base: Str, decoded_path: S
 fn h_ad6_3c(host: &CfHost, t: &CfT, opts: &CfOptions, base: Str, decoded_path: Str, schema: Str) {
     let labels: Vec<Str> = Vec::new();
     let bodies: Vec<Str> = Vec::new();
-    labels.push(cf_s("shape-int")); bodies.push(cf_s("42"));
-    labels.push(cf_s("shape-string")); bodies.push(cf_s("\"str\""));
-    labels.push(cf_s("shape-int-list")); bodies.push(cf_s("[1,2]"));
-    labels.push(cf_s("shape-pair-list")); bodies.push(cf_s("[[1,2]]"));
-    labels.push(cf_s("shape-provider9")); bodies.push(cf_s("[{\"info\":{},\"models\":[]}]"));
-    labels.push(cf_s("shape-models-int")); bodies.push(cf_s("[{\"info\":{\"id\":\"p\"},\"models\":5}]"));
-    labels.push(cf_s("shape-model21")); bodies.push(cf_s("[{\"info\":{\"id\":5},\"models\":[]}]"));
-    labels.push(cf_s("shape-caps9")); bodies.push(cf_s("[{\"models\":[]}]"));
+    h_push_str(&labels, cf_s("shape-int")); h_push_str(&bodies, cf_s("42"));
+    h_push_str(&labels, cf_s("shape-string")); h_push_str(&bodies, cf_s("\"str\""));
+    h_push_str(&labels, cf_s("shape-int-list")); h_push_str(&bodies, cf_s("[1,2]"));
+    h_push_str(&labels, cf_s("shape-pair-list")); h_push_str(&bodies, cf_s("[[1,2]]"));
+    h_push_str(&labels, cf_s("shape-provider9")); h_push_str(&bodies, cf_s("[{\"info\":{},\"models\":[]}]"));
+    h_push_str(&labels, cf_s("shape-models-int")); h_push_str(&bodies, cf_s("[{\"info\":{\"id\":\"p\"},\"models\":5}]"));
+    h_push_str(&labels, cf_s("shape-model21")); h_push_str(&bodies, cf_s("[{\"info\":{\"id\":5},\"models\":[]}]"));
+    h_push_str(&labels, cf_s("shape-caps9")); h_push_str(&bodies, cf_s("[{\"models\":[]}]"));
     let i: i64 = 0;
     while i < len(labels) {
         h_write_file(host, decoded_path, h_cat(h_cat(schema, cf_s("\n")), bodies[i]));
-        h_ad6_cat(h_cat(cf_s("decoded-read-"), labels[i]), cf_decoded_cache_read(host, opts, base));
-        h_ad6_cat(h_cat(cf_s("decoded-load-"), labels[i]), cf_load_from_cache(host, t));
+        { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decoded_cache_read_into(host, opts, base, &hcat); h_ad6_cat(h_cat(cf_s("decoded-read-"), labels[i]), hok, &hcat); }
+        { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, t, &hcat); h_ad6_cat(h_cat(cf_s("decoded-load-"), labels[i]), hok, &hcat); }
         h_print_gzip_log(host);
         i = i + 1;
     };
@@ -1901,20 +1901,20 @@ fn h_ad6_3c(host: &CfHost, t: &CfT, opts: &CfOptions, base: Str, decoded_path: S
 
 fn h_ad6_3d(host: &CfHost, catalog1: &FmCatalog, opts: &CfOptions, base: Str, cache_dir: Str) {
     let names: Vec<Str> = Vec::new();
-    names.push(cf_s("catalog-decoded-.marshal"));
-    names.push(cf_s("catalog-decoded-x.marshal"));
-    names.push(cf_s("catalog-decoded-x.marshal.bak"));
-    names.push(cf_s("xcatalog-decoded-x.marshal"));
-    names.push(cf_s("catalog-decoded-x.MARSHAL"));
-    names.push(cf_s("catalog-decoded-"));
-    names.push(cf_s("catalog-decoded.marshal"));
-    names.push(cf_s("other.marshal"));
+    h_push_str(&names, cf_s("catalog-decoded-.marshal"));
+    h_push_str(&names, cf_s("catalog-decoded-x.marshal"));
+    h_push_str(&names, cf_s("catalog-decoded-x.marshal.bak"));
+    h_push_str(&names, cf_s("xcatalog-decoded-x.marshal"));
+    h_push_str(&names, cf_s("catalog-decoded-x.MARSHAL"));
+    h_push_str(&names, cf_s("catalog-decoded-"));
+    h_push_str(&names, cf_s("catalog-decoded.marshal"));
+    h_push_str(&names, cf_s("other.marshal"));
     let i: i64 = 0;
     while i < len(names) {
         h_write_file(host, h_cat(h_cat(cache_dir, cf_s("/")), names[i]), cf_s("old"));
         i = i + 1;
     };
-    host.dirs.push(h_cat(cache_dir, cf_s("/catalog-decoded-dir.marshal")));
+    h_push_str(&host.dirs, h_cat(cache_dir, cf_s("/catalog-decoded-dir.marshal")));
     cf_decoded_cache_write(host, opts, base, catalog1);
     h_print_fs(host, cf_s("cfwork/c41"));
 }
@@ -1923,8 +1923,8 @@ fn h_ad6_5(host: &CfHost) {
     let cache_dir: Str = h_fresh_case(host, cf_s("c43"));
     let opts: CfOptions = h_base_options(cache_dir);
     let versions: Vec<Str> = Vec::new();
-    versions.push(cf_s("v1:"));
-    versions.push(cf_s("v8:"));
+    h_push_str(&versions, cf_s("v1:"));
+    h_push_str(&versions, cf_s("v8:"));
     let i: i64 = 0;
     while i < len(versions) {
         let a: bool = cf_kv_set(host, &opts, h_cat(h_cat(cf_s("models-dev:"), versions[i]), cf_s("catalog")), cf_s("old"));
@@ -1973,11 +1973,11 @@ fn h_ad6_5b(host: &CfHost) {
     h_ad6_evict_case(host, &t44, &opts, cf_s("neither"), false, false);
     let s: bool = cf_kv_set(host, &opts, cf_meta_key(&opts), cf_s("not json"));
     if s { };
-    h_ad6_cat(cf_s("load-meta-only-corrupt"), cf_load_from_cache(host, &t44));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t44, &hcat); h_ad6_cat(cf_s("load-meta-only-corrupt"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c44"));
     s = cf_kv_set(host, &opts, cf_cache_key(&opts), cf_s("not json"));
     if s { };
-    h_ad6_cat(cf_s("load-entry-only-corrupt"), cf_load_from_cache(host, &t44));
+    { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_load_from_cache_into(host, &t44, &hcat); h_ad6_cat(cf_s("load-entry-only-corrupt"), hok, &hcat); }
     h_print_fs(host, cf_s("cfwork/c44"));
     let empty_set: bool = cf_kv_set(host, &opts, cf_s("empty"), cf_s(""));
     h_out(h_cat(h_cat(cf_s("AD6KV empty-set="), h_b01(empty_set)), h_cat(cf_s(" empty-get="), h_esc(h_opt_s(cf_kv_get(host, &opts, cf_s("empty")))))));
@@ -1995,19 +1995,19 @@ fn h_ad6_5b(host: &CfHost) {
 fn h_ad6_6(host: &CfHost) {
     let labels: Vec<Str> = Vec::new();
     let raws: Vec<Str> = Vec::new();
-    labels.push(cf_s("status-overflow")); raws.push(cf_s("HTTP/1.1 99999999999999999999999 X\r\n\r\nB"));
-    labels.push(cf_s("status-max")); raws.push(cf_s("HTTP/1.1 4611686018427387903 X\r\n\r\nB"));
-    labels.push(cf_s("status-max-plus")); raws.push(cf_s("HTTP/1.1 4611686018427387904 X\r\n\r\nB"));
-    labels.push(cf_s("status-min")); raws.push(cf_s("HTTP/1.1 -4611686018427387904 X\r\n\r\nB"));
-    labels.push(cf_s("status-min-minus")); raws.push(cf_s("HTTP/1.1 -4611686018427387905 X\r\n\r\nB"));
-    labels.push(cf_s("status-underscore")); raws.push(cf_s("HTTP/1.1 2_00 X\r\n\r\nB"));
-    labels.push(cf_s("status-underscore2")); raws.push(cf_s("HTTP/1.1 2__0_0 X\r\n\r\nB"));
-    labels.push(cf_s("status-leading-underscore")); raws.push(cf_s("HTTP/1.1 _200 X\r\n\r\nB"));
-    labels.push(cf_s("status-plus-underscore")); raws.push(cf_s("HTTP/1.1 +_200 X\r\n\r\nB"));
-    labels.push(cf_s("status-empty-version")); raws.push(cf_s("HTTP/ 200 OK\r\nETag: e\r\n\r\nB"));
-    labels.push(cf_s("status-tab-version")); raws.push(cf_s("HTTP/\t200 OK\r\n\r\nB"));
-    labels.push(cf_s("status-200abc")); raws.push(cf_s("HTTP/1.1 200abc\r\n\r\nB"));
-    labels.push(cf_s("status-hex")); raws.push(cf_s("HTTP/1.1 0x10 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-overflow")); h_push_str(&raws, cf_s("HTTP/1.1 99999999999999999999999 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-max")); h_push_str(&raws, cf_s("HTTP/1.1 4611686018427387903 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-max-plus")); h_push_str(&raws, cf_s("HTTP/1.1 4611686018427387904 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-min")); h_push_str(&raws, cf_s("HTTP/1.1 -4611686018427387904 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-min-minus")); h_push_str(&raws, cf_s("HTTP/1.1 -4611686018427387905 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-underscore")); h_push_str(&raws, cf_s("HTTP/1.1 2_00 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-underscore2")); h_push_str(&raws, cf_s("HTTP/1.1 2__0_0 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-leading-underscore")); h_push_str(&raws, cf_s("HTTP/1.1 _200 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-plus-underscore")); h_push_str(&raws, cf_s("HTTP/1.1 +_200 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-empty-version")); h_push_str(&raws, cf_s("HTTP/ 200 OK\r\nETag: e\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-tab-version")); h_push_str(&raws, cf_s("HTTP/\t200 OK\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-200abc")); h_push_str(&raws, cf_s("HTTP/1.1 200abc\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-hex")); h_push_str(&raws, cf_s("HTTP/1.1 0x10 X\r\n\r\nB"));
     h_ad6_6_run(&labels, &raws);
     h_ad6_6b(host);
 }
@@ -2023,19 +2023,19 @@ fn h_ad6_6_run(labels: &Vec<Str>, raws: &Vec<Str>) {
 fn h_ad6_6b(host: &CfHost) {
     let labels: Vec<Str> = Vec::new();
     let raws: Vec<Str> = Vec::new();
-    labels.push(cf_s("status-leading-zeros")); raws.push(cf_s("HTTP/1.1 000200 X\r\n\r\nB"));
-    labels.push(cf_s("head-empty")); raws.push(cf_s("\r\n\r\nBODY"));
-    labels.push(cf_s("only-term")); raws.push(cf_s("\r\n\r\n"));
-    labels.push(cf_s("redirect-no-term")); raws.push(cf_s("HTTP/1.1 301 M\r\n\r\nHTTP/"));
-    labels.push(cf_s("redirect-empty-body")); raws.push(cf_s("HTTP/1.1 301 M\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"));
-    labels.push(cf_s("redirect-lowercase")); raws.push(cf_s("HTTP/1.1 301 M\r\n\r\nhttp/1.1 200 OK\r\n\r\nB"));
-    labels.push(cf_s("body-http-noslash")); raws.push(cf_s("HTTP/1.1 200 OK\r\n\r\nHTTPX\r\n\r\ninner"));
-    labels.push(cf_s("header-fold")); raws.push(cf_s("HTTP/1.1 200 OK\r\nX: a\r\n b\r\nY: c\r\n\r\nB"));
-    labels.push(cf_s("header-colon-value")); raws.push(cf_s("HTTP/1.1 200 OK\r\nX: a:b:c\r\n\r\nB"));
-    labels.push(cf_s("header-empty-value")); raws.push(cf_s("HTTP/1.1 200 OK\r\nX:\r\nY: \r\n\r\nB"));
-    labels.push(cf_s("header-no-space")); raws.push(cf_s("HTTP/1.1 200 OK\r\nETag:abc\r\n\r\nB"));
-    labels.push(cf_s("header-space-name")); raws.push(cf_s("HTTP/1.1 200 OK\r\n ETag : abc \r\n\r\nB"));
-    labels.push(cf_s("status-tab-sep")); raws.push(cf_s("HTTP/1.1\t200\tOK\r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-leading-zeros")); h_push_str(&raws, cf_s("HTTP/1.1 000200 X\r\n\r\nB"));
+    h_push_str(&labels, cf_s("head-empty")); h_push_str(&raws, cf_s("\r\n\r\nBODY"));
+    h_push_str(&labels, cf_s("only-term")); h_push_str(&raws, cf_s("\r\n\r\n"));
+    h_push_str(&labels, cf_s("redirect-no-term")); h_push_str(&raws, cf_s("HTTP/1.1 301 M\r\n\r\nHTTP/"));
+    h_push_str(&labels, cf_s("redirect-empty-body")); h_push_str(&raws, cf_s("HTTP/1.1 301 M\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"));
+    h_push_str(&labels, cf_s("redirect-lowercase")); h_push_str(&raws, cf_s("HTTP/1.1 301 M\r\n\r\nhttp/1.1 200 OK\r\n\r\nB"));
+    h_push_str(&labels, cf_s("body-http-noslash")); h_push_str(&raws, cf_s("HTTP/1.1 200 OK\r\n\r\nHTTPX\r\n\r\ninner"));
+    h_push_str(&labels, cf_s("header-fold")); h_push_str(&raws, cf_s("HTTP/1.1 200 OK\r\nX: a\r\n b\r\nY: c\r\n\r\nB"));
+    h_push_str(&labels, cf_s("header-colon-value")); h_push_str(&raws, cf_s("HTTP/1.1 200 OK\r\nX: a:b:c\r\n\r\nB"));
+    h_push_str(&labels, cf_s("header-empty-value")); h_push_str(&raws, cf_s("HTTP/1.1 200 OK\r\nX:\r\nY: \r\n\r\nB"));
+    h_push_str(&labels, cf_s("header-no-space")); h_push_str(&raws, cf_s("HTTP/1.1 200 OK\r\nETag:abc\r\n\r\nB"));
+    h_push_str(&labels, cf_s("header-space-name")); h_push_str(&raws, cf_s("HTTP/1.1 200 OK\r\n ETag : abc \r\n\r\nB"));
+    h_push_str(&labels, cf_s("status-tab-sep")); h_push_str(&raws, cf_s("HTTP/1.1\t200\tOK\r\n\r\nB"));
     h_ad6_6_run(&labels, &raws);
     let cache_dir: Str = h_fresh_case(host, cf_s("c45"));
     let t45: CfT = cf_create(host, h_base_options(cache_dir));
@@ -2058,16 +2058,16 @@ fn h_ad6_7(host: &CfHost, compiled_base: Str) {
     let labels: Vec<Str> = Vec::new();
     let ranges: Vec<Str> = Vec::new();
     let todays: Vec<Str> = Vec::new();
-    labels.push(cf_s("lt-before")); ranges.push(cf_s("{\"lt\":\"2026-06-01\"}")); todays.push(cf_s("2026-05-31"));
-    labels.push(cf_s("lt-eq")); ranges.push(cf_s("{\"lt\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-01"));
-    labels.push(cf_s("lt-after")); ranges.push(cf_s("{\"lt\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-02"));
-    labels.push(cf_s("lte-eq")); ranges.push(cf_s("{\"lte\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-01"));
-    labels.push(cf_s("lte-after")); ranges.push(cf_s("{\"lte\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-02"));
-    labels.push(cf_s("gt-eq")); ranges.push(cf_s("{\"gt\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-01"));
-    labels.push(cf_s("gt-after")); ranges.push(cf_s("{\"gt\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-02"));
-    labels.push(cf_s("gte-eq")); ranges.push(cf_s("{\"gte\":\"2026-06-01\"}")); todays.push(cf_s("2026-06-01"));
-    labels.push(cf_s("gte-before")); ranges.push(cf_s("{\"gte\":\"2026-06-01\"}")); todays.push(cf_s("2026-05-31"));
-    labels.push(cf_s("range-inside")); ranges.push(cf_s("{\"gte\":\"2026-06-01\",\"lt\":\"2026-07-01\"}")); todays.push(cf_s("2026-06-15"));
+    h_push_str(&labels, cf_s("lt-before")); h_push_str(&ranges, cf_s("{\"lt\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-05-31"));
+    h_push_str(&labels, cf_s("lt-eq")); h_push_str(&ranges, cf_s("{\"lt\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("lt-after")); h_push_str(&ranges, cf_s("{\"lt\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-02"));
+    h_push_str(&labels, cf_s("lte-eq")); h_push_str(&ranges, cf_s("{\"lte\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("lte-after")); h_push_str(&ranges, cf_s("{\"lte\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-02"));
+    h_push_str(&labels, cf_s("gt-eq")); h_push_str(&ranges, cf_s("{\"gt\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("gt-after")); h_push_str(&ranges, cf_s("{\"gt\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-02"));
+    h_push_str(&labels, cf_s("gte-eq")); h_push_str(&ranges, cf_s("{\"gte\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("gte-before")); h_push_str(&ranges, cf_s("{\"gte\":\"2026-06-01\"}")); h_push_str(&todays, cf_s("2026-05-31"));
+    h_push_str(&labels, cf_s("range-inside")); h_push_str(&ranges, cf_s("{\"gte\":\"2026-06-01\",\"lt\":\"2026-07-01\"}")); h_push_str(&todays, cf_s("2026-06-15"));
     h_ad6_7_run(host, compiled_base, &labels, &ranges, &todays);
     h_ad6_7b(host, compiled_base);
 }
@@ -2076,7 +2076,7 @@ fn h_ad6_7_run(host: &CfHost, compiled_base: Str, labels: &Vec<Str>, ranges: &Ve
     let i: i64 = 0;
     while i < len(labels) {
         let dcs: Vec<FmDateCost> = h_ad6_dc_of_range(ranges[i]);
-        h_ad6_cat(h_cat(cf_s("date-"), labels[i]), cf_decode_compiled_snapshot(host, Some(todays[i]), compiled_base, &dcs));
+        { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_compiled_snapshot_into(host, Some(todays[i]), compiled_base, &dcs, &hcat); h_ad6_cat(h_cat(cf_s("date-"), labels[i]), hok, &hcat); }
         i = i + 1;
     };
 }
@@ -2085,15 +2085,15 @@ fn h_ad6_7b(host: &CfHost, compiled_base: Str) {
     let labels: Vec<Str> = Vec::new();
     let ranges: Vec<Str> = Vec::new();
     let todays: Vec<Str> = Vec::new();
-    labels.push(cf_s("range-low-eq")); ranges.push(cf_s("{\"gte\":\"2026-06-01\",\"lt\":\"2026-07-01\"}")); todays.push(cf_s("2026-06-01"));
-    labels.push(cf_s("range-high-eq")); ranges.push(cf_s("{\"gte\":\"2026-06-01\",\"lt\":\"2026-07-01\"}")); todays.push(cf_s("2026-07-01"));
-    labels.push(cf_s("lt-unpadded")); ranges.push(cf_s("{\"lt\":\"2026-6-1\"}")); todays.push(cf_s("2026-06-01"));
-    labels.push(cf_s("today-empty")); ranges.push(cf_s("{\"lt\":\"2026-06-01\"}")); todays.push(cf_s(""));
-    labels.push(cf_s("lt-year10000")); ranges.push(cf_s("{\"lt\":\"10000-01-01\"}")); todays.push(cf_s("9999-12-31"));
-    labels.push(cf_s("leap-before")); ranges.push(cf_s("{\"lt\":\"2024-02-29\"}")); todays.push(cf_s("2024-02-28"));
-    labels.push(cf_s("leap-eq")); ranges.push(cf_s("{\"lt\":\"2024-02-29\"}")); todays.push(cf_s("2024-02-29"));
-    labels.push(cf_s("year-boundary")); ranges.push(cf_s("{\"gte\":\"2027-01-01\"}")); todays.push(cf_s("2026-12-31"));
-    labels.push(cf_s("empty-range")); ranges.push(cf_s("{}")); todays.push(cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("range-low-eq")); h_push_str(&ranges, cf_s("{\"gte\":\"2026-06-01\",\"lt\":\"2026-07-01\"}")); h_push_str(&todays, cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("range-high-eq")); h_push_str(&ranges, cf_s("{\"gte\":\"2026-06-01\",\"lt\":\"2026-07-01\"}")); h_push_str(&todays, cf_s("2026-07-01"));
+    h_push_str(&labels, cf_s("lt-unpadded")); h_push_str(&ranges, cf_s("{\"lt\":\"2026-6-1\"}")); h_push_str(&todays, cf_s("2026-06-01"));
+    h_push_str(&labels, cf_s("today-empty")); h_push_str(&ranges, cf_s("{\"lt\":\"2026-06-01\"}")); h_push_str(&todays, cf_s(""));
+    h_push_str(&labels, cf_s("lt-year10000")); h_push_str(&ranges, cf_s("{\"lt\":\"10000-01-01\"}")); h_push_str(&todays, cf_s("9999-12-31"));
+    h_push_str(&labels, cf_s("leap-before")); h_push_str(&ranges, cf_s("{\"lt\":\"2024-02-29\"}")); h_push_str(&todays, cf_s("2024-02-28"));
+    h_push_str(&labels, cf_s("leap-eq")); h_push_str(&ranges, cf_s("{\"lt\":\"2024-02-29\"}")); h_push_str(&todays, cf_s("2024-02-29"));
+    h_push_str(&labels, cf_s("year-boundary")); h_push_str(&ranges, cf_s("{\"gte\":\"2027-01-01\"}")); h_push_str(&todays, cf_s("2026-12-31"));
+    h_push_str(&labels, cf_s("empty-range")); h_push_str(&ranges, cf_s("{}")); h_push_str(&todays, cf_s("2026-06-01"));
     h_ad6_7_run(host, compiled_base, &labels, &ranges, &todays);
     h_print_gzip_log(host);
     h_ad6_7c(host, compiled_base);
@@ -2102,17 +2102,17 @@ fn h_ad6_7b(host: &CfHost, compiled_base: Str) {
 fn h_ad6_7c(host: &CfHost, compiled_base: Str) {
     let labels: Vec<Str> = Vec::new();
     let texts: Vec<Str> = Vec::new();
-    labels.push(cf_s("dc-date-type")); texts.push(cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[{\"date\":{\"lt\":5},\"cost\":[{\"input\":11,\"output\":11}]}]}]"));
-    labels.push(cf_s("dc-cost-missing-input")); texts.push(cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[{\"cost\":[{\"output\":11}]}]}]"));
-    labels.push(cf_s("dc-no-provider")); texts.push(cf_s("[{\"modelID\":\"m1\",\"cases\":[{\"cost\":[{\"input\":11,\"output\":11}]}]}]"));
-    labels.push(cf_s("dc-cases-not-array")); texts.push(cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":{}}]"));
-    labels.push(cf_s("dc-empty-cases")); texts.push(cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[]}]"));
-    labels.push(cf_s("dc-unknown-model")); texts.push(cf_s("[{\"providerID\":\"p1\",\"modelID\":\"nope\",\"cases\":[{\"cost\":[{\"input\":11,\"output\":11}]}]}]"));
+    h_push_str(&labels, cf_s("dc-date-type")); h_push_str(&texts, cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[{\"date\":{\"lt\":5},\"cost\":[{\"input\":11,\"output\":11}]}]}]"));
+    h_push_str(&labels, cf_s("dc-cost-missing-input")); h_push_str(&texts, cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[{\"cost\":[{\"output\":11}]}]}]"));
+    h_push_str(&labels, cf_s("dc-no-provider")); h_push_str(&texts, cf_s("[{\"modelID\":\"m1\",\"cases\":[{\"cost\":[{\"input\":11,\"output\":11}]}]}]"));
+    h_push_str(&labels, cf_s("dc-cases-not-array")); h_push_str(&texts, cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":{}}]"));
+    h_push_str(&labels, cf_s("dc-empty-cases")); h_push_str(&texts, cf_s("[{\"providerID\":\"p1\",\"modelID\":\"m1\",\"cases\":[]}]"));
+    h_push_str(&labels, cf_s("dc-unknown-model")); h_push_str(&texts, cf_s("[{\"providerID\":\"p1\",\"modelID\":\"nope\",\"cases\":[{\"cost\":[{\"input\":11,\"output\":11}]}]}]"));
     let i: i64 = 0;
     while i < len(labels) {
         let parsed: FmJsonParse = fm_json_parse(texts[i]);
         let dc: JsonT = if parsed.ok { parsed.value } else { JsonT::JArray(Vec::new()) };
-        h_ad6_cat(labels[i], cf_decode_bundled(host, CfBundled::Compiled(CfCompiled { base: compiled_base, date_costs: dc })));
+        { let hcat: FmCatalog = fm_cat_new(); let hok: bool = cf_decode_bundled_into(host, CfBundled::Compiled(CfCompiled { base: compiled_base, date_costs: cf_pack_json(&dc) }), &hcat); h_ad6_cat(labels[i], hok, &hcat); }
         i = i + 1;
     };
     h_print_gzip_log(host);
