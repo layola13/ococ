@@ -915,8 +915,34 @@ let port_listening port =
           | _ -> false)
       | Unix.Unix_error _ -> false)
 
-let start_sing_box bin config_path port =
-  if port_listening port then true
+(* A random free loopback port (never the well-known proxy ports).
+   Used when the configured Clash API port is taken by a foreign
+   process, so sing-box can still start. *)
+let free_port () =
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Fun.protect
+    ~finally:(fun () -> Unix.close sock)
+    (fun () ->
+      Unix.bind sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+      match Unix.getsockname sock with
+      | Unix.ADDR_INET (_, port) -> port
+      | _ -> 0)
+
+(* Is the Clash API on [api_port] ours (it answers for the [pool]
+   selector)? A foreign listener on the same port must not be
+   reused, or every selector call silently targets it. *)
+let clash_is_ours api_port =
+  let url = Printf.sprintf "http://127.0.0.1:%d/proxies/pool" api_port in
+  let code, _ =
+    run_cmd_capture [| "curl"; "-fsS"; "--max-time"; "2"; url |]
+  in
+  code = 0
+
+let start_sing_box bin config_path port api_port =
+  (* Reuse only when our own instance is up: the mixed port alone
+     may belong to another process, but the Clash API answering
+     means an instance with this config is running. *)
+  if port_listening port && port_listening api_port then true
   else
     let log_path = Filename.concat (state_dir ()) "sing-box.log" in
     try
@@ -1442,6 +1468,24 @@ let proxy_resolve_hook _event =
            | Some bin_path ->
                let tags = List.map fst outbounds in
                let obs = List.map snd outbounds in
+               (* A foreign process on the Clash API port would make
+                  sing-box exit at startup (bind: address already in
+                  use) and every probe then fail. Keep our own
+                  running instance, otherwise pick a free port. *)
+               let api_port =
+                 if port_listening cfg.api_port then
+                   if clash_is_ours cfg.api_port then cfg.api_port
+                   else begin
+                     let port = free_port () in
+                     log_line
+                       "clash api port %d busy (not ours), using %d"
+                       cfg.api_port port;
+                     port
+                   end
+                 else cfg.api_port
+               in
+               let cfg = { cfg with api_port } in
+               state.cfg <- Some cfg;
                let config_json =
                  build_config ~port:cfg.port ~api_port:cfg.api_port
                    ~tags obs
@@ -1452,7 +1496,7 @@ let proxy_resolve_hook _event =
                if
                  write_file_0600 config_path
                    (Json.to_string_pretty config_json ^ "\n")
-                 && start_sing_box bin_path config_path cfg.port
+                 && start_sing_box bin_path config_path cfg.port cfg.api_port
                then begin
                  log_line
                    "sing-box ready (%d node(s) loaded), probing..."
