@@ -628,6 +628,10 @@ let setups : (string * setup) list = [
   ("ab7-auth-logout-bogus", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-switch", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-switch-bogus", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-export", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-export-file", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-file", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "{\"credentials\":[]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3385,5 +3389,17 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-switch-bogus", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "switch"; "bogus-xyz"; "cred-1"]))
+  );
+  ("ab7-auth-export", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"]))
+  );
+  ("ab7-auth-export-file", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"; "out.json"]))
+  );
+  ("ab7-auth-import", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("ab7-auth-import-file", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
   );
 ]
