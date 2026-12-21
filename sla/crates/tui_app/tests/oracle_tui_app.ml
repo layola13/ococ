@@ -805,6 +805,55 @@ let () =
   dump_panel !st;
   upd (fun s -> Tui_app.open_shell_output s "missing-job");
   dump_panel !st;
+  p "case metrics";
+  let (total, view, max_offset, offset) = Tui_app.transcript_metrics !st in
+  p "metrics.total %d" (total);
+  p "metrics.view %d" (view);
+  p "metrics.max %d" (max_offset);
+  p "metrics.offset %d" (offset);
+  p "inner_width %d" ((Tui_app.transcript_inner_width !st));
+  p "bottom_height %d" (Tui_app.transcript_bottom_height ~width:(Tui_app.transcript_inner_width !st) ~height:24 !st);
+  p "case move_transcript";
+  st := Tui_app.move_transcript !st 2;
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  st := Tui_app.move_transcript !st (-5);
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  st := Tui_app.transcript_last !st;
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  st := Tui_app.transcript_first !st;
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  st := Tui_app.set_transcript_offset !st 999;
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  p "case jump";
+  (match Tui_app.message_line_offset !st "msg_2" with
+   | Some o -> p "offset.msg2 %d" o
+   | None -> p "offset.msg2 none");
+  (match Tui_app.message_line_offset !st "nope" with
+   | Some o -> p "offset.nope %d" o
+   | None -> p "offset.nope none");
+  st := Tui_app.jump_to_message !st "msg_2";
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
+  p "case on_move_models";
+  st := Tui_app.open_dialog !st Models;
+  (match !st.Tui_app.dialog with Some (k, d) -> st := Tui_app.dialog_on_move !st k d | None -> ());
+  dump_dialog !st;
+  p "case on_move_settings";
+  st := Tui_app.open_dialog !st Settings;
+  (match !st.Tui_app.dialog with Some (k, d) -> st := Tui_app.dialog_on_move !st k d | None -> ());
+  dump_dialog !st;
+  p "case on_move_mcps";
+  st := Tui_app.open_dialog !st Mcps;
+  (match !st.Tui_app.dialog with Some (k, d) -> st := Tui_app.dialog_on_move !st k d | None -> ());
+  dump_dialog !st;
+  p "case on_move_themes";
+  st := Tui_app.open_dialog !st Themes;
+  (match !st.Tui_app.dialog with Some (k, d) -> st := Tui_app.dialog_on_move !st k d | None -> ());
+  p "theme %s" (!st.Tui_app.theme_name);
+  dump_dialog !st;
+  p "case on_move_timeline";
+  st := Tui_app.open_dialog !st Timeline;
+  (match !st.Tui_app.dialog with Some (k, d) -> st := Tui_app.dialog_on_move !st k d | None -> ());
+  p "offset %d" ((Option.value !st.Tui_app.transcript_offset ~default:(-1)));
   p "case commit_staged_revert";
   let session = (Tui_app.tui !st).Tui.session in
   Session.add_message session (Message.user "first");

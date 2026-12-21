@@ -5832,3 +5832,5 @@ Workaround (tool_namespace_wire precedent): wrapper struct
 `let r: &Vec<T> = &v[i].field;` emits a VIDX br whose MISS block
 is missing (unknown label L_SLA_VIDX_MISS_*). Workaround: copy
 the vec out through a helper fn by value.
+
+## G405. tui_message real rendering not ported as a crate; tui_app transcript line counts use a local count model (user blank+wrap+blank, assistant parts + terminal footer) with markdown structure, tool-part and expanded-reasoning rendering approximated by paragraph wrapping. Exact for plain text/reasoning-group/footer cases covered by the tui_app differential; structured markdown and tool diffs may diverge in line counts until a tui_message port lands.

@@ -8395,3 +8395,406 @@ fn ta_commit_staged_revert(g: &TaGlobals, st: &TaState) {
     (*st.lists_e).session_extras[idx].has_revert = false;
     (*st.wa).sessions[ta_session_idx_of(st)].time_updated = ta_f64_to_i64(ta_now_ms(g));
 }
+
+// ---------- S2c: transcript metrics / jump / dialog_on_move ----------
+
+struct TaMetrics {
+    total: i64,
+    view: i64,
+    max_offset: i64,
+    offset: i64,
+}
+
+fn ta_diff_view_code(st: &TaState) -> i64 {
+    match ta_diff_view_of_setting(st) {
+        TmDiffView::TmUnified => { return 1; },
+        TmDiffView::TmSplit => { return 2; },
+        TmDiffView::TmAuto => { return 0; }
+    }
+    return 0;
+}
+
+fn ta_diff_wrap_code(st: &TaState) -> i64 {
+    match ta_diff_wrap_of_setting(st) {
+        TmDiffWrap::TmWrapNone => { return 1; },
+        TmDiffWrap::TmWrapWord => { return 0; }
+    }
+    return 0;
+}
+
+fn ta_composer_line_count(st: &TaState) -> i64 {
+    if !(*st.composer).open_ { return 0; };
+    let entries: i64 = len((*st.composer).entries);
+    if entries < 1 { entries = 1; };
+    return 6 + entries;
+}
+
+fn ta_transcript_bottom_height(st: &TaState, width: i64, height: i64) -> i64 {
+    let visual: TaPromptVisual = ta_prompt_visual(st, width, height);
+    return ta_composer_line_count(st) + visual.pv_shown + 6;
+}
+
+fn ta_transcript_inner_width(st: &TaState) -> i64 {
+    let layout: TaLayout = ta_layout(st);
+    let pad: i64 = 2;
+    if layout.content_width < 44 { pad = 1; };
+    return ta_max(1, layout.content_width - 2 * pad);
+}
+
+fn ta_transcript_metrics(g: &TaGlobals, st: &TaState) -> TaMetrics {
+    let width: i64 = ta_transcript_inner_width(st);
+    let height: i64 = ta_height(st);
+    let total: i64 = 1 + ta_transcript_total_local(g, st, width, height);
+    let layout: TaLayout = ta_layout(st);
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let view: i64 = ta_max(1, height - strip - ta_transcript_bottom_height(st, width, height));
+    let max_offset: i64 = ta_max(0, total - view);
+    let offset: i64 = max_offset;
+    match (*st.scalars).transcript_offset {
+        Some(o) => { offset = ta_max(0, ta_min(o, max_offset)); },
+        None => {}
+    }
+    return TaMetrics { total: total, view: view, max_offset: max_offset, offset: offset };
+}
+
+fn ta_set_transcript_offset(g: &TaGlobals, st: &TaState, offset: i64) {
+    let m: TaMetrics = ta_transcript_metrics(g, st);
+    let clamped: i64 = ta_max(0, ta_min(offset, m.max_offset));
+    if clamped >= m.max_offset {
+        (*st.scalars).transcript_offset = None;
+    } else {
+        (*st.scalars).transcript_offset = Some(clamped);
+    };
+}
+
+fn ta_move_transcript(g: &TaGlobals, st: &TaState, delta: i64) {
+    let m: TaMetrics = ta_transcript_metrics(g, st);
+    ta_set_transcript_offset(g, st, m.offset + delta);
+}
+
+fn ta_transcript_first(g: &TaGlobals, st: &TaState) {
+    ta_set_transcript_offset(g, st, 0);
+}
+
+fn ta_transcript_last(st: &TaState) {
+    (*st.scalars).transcript_offset = None;
+}
+
+// Message line-count model mirroring Tui_message rendering counts
+// (user blank+wrap+blank; assistant parts + terminal footer).
+// Markdown structure and tool-part rendering are approximated by
+// paragraph wrapping (TODO(G405)).
+fn ta_md_line_count(width: i64, text: Str) -> i64 {
+    let trimmed: Str = ta_trim(text);
+    if ta_eq(trimmed, ta_s("")) { return 0; };
+    return len(tsc_wrap_words(ta_max(1, width), trimmed));
+}
+
+fn ta_reasoning_content(text: Str) -> Str {
+    let content: Str = text;
+    let idx: i64 = ta_str_find(content, ta_s("[REDACTED]"));
+    if idx >= 0 {
+        content = ta_cat3(ta_sub(content, 0, idx), ta_s(""), ta_sub(content, idx + 10, content.len - idx - 10));
+    };
+    return ta_trim(content);
+}
+
+fn ta_assistant_part_count(st: &TaState, a: &TlAssistant, width: i64) -> i64 {
+    let tui: TlTui = ta_tui(st);
+    let thinking_show: bool = tui.thinking_show;
+    let total: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a.content) {
+        match a.content[i] {
+            TnContent::Text(part) => {
+                total = total + ta_md_line_count(width - 3, part.text);
+                i = i + 1;
+            },
+            TnContent::Reasoning(part) => {
+                if !thinking_show {
+                    let j: i64 = i;
+                    let thoughts: i64 = 0;
+                    while j < len(a.content) {
+                        match a.content[j] {
+                            TnContent::Reasoning(p2) => {
+                                if !ta_eq(ta_reasoning_content(p2.text), ta_s("")) { thoughts = thoughts + 1; };
+                                j = j + 1;
+                            },
+                            _ => { j = len(a.content); }
+                        }
+                    }
+                    let key: Str = ta_cat3(ta_str_copy(a.id), ta_s(":"), ta_i64_s(i));
+                    let expanded: bool = ta_strs_contains(&(*st.wb).states[ta_live_idx(st)].expanded_reasoning_groups, key);
+                    if expanded {
+                        let k: i64 = i;
+                        while k < j {
+                            match a.content[k] {
+                                TnContent::Reasoning(p3) => {
+                                    let content: Str = ta_reasoning_content(p3.text);
+                                    if !ta_eq(content, ta_s("")) {
+                                        total = total + 1 + ta_md_line_count(width - 3, content);
+                                    };
+                                },
+                                _ => {}
+                            }
+                            k = k + 1;
+                        }
+                    } else if thoughts > 0 {
+                        total = total + 1;
+                    };
+                    i = j;
+                } else {
+                    let content: Str = ta_reasoning_content(part.text);
+                    if !ta_eq(content, ta_s("")) {
+                        total = total + 1 + ta_md_line_count(width - 3, content);
+                    };
+                    i = i + 1;
+                };
+            },
+            TnContent::Tool(part) => {
+                total = total + 1;
+                i = i + 1;
+            },
+            TnContent::CompactionPart(part) => {
+                i = i + 1;
+            }
+        }
+    }
+    return total;
+}
+
+fn ta_msg_line_count(st: &TaState, m: &TlMessage, width: i64) -> i64 {
+    match m {
+        TlMessage::User(u) => {
+            if ta_eq(ta_trim(u.text), ta_s("")) { return 0; };
+            return 2 + len(tsc_wrap_words(ta_max(1, width - 5), u.text));
+        },
+        TlMessage::Assistant(a) => {
+            let parts: i64 = ta_assistant_part_count(st, &a, width);
+            let terminal: bool = false;
+            match a.error {
+                Some(e) => { terminal = true; },
+                None => {}
+            }
+            match a.finish {
+                Some(f) => {
+                    if !ta_eq(f, ta_s("tool-calls")) && !ta_eq(f, ta_s("unknown")) { terminal = true; };
+                },
+                None => {}
+            }
+            if !terminal { return parts; };
+            let total: i64 = parts;
+            if parts > 0 { total = total + 1; };
+            match a.error {
+                Some(e) => {
+                    if ta_eq(e.message, ta_s("Step interrupted")) {
+                    } else if ta_eq(e.type_, ta_s("provider.free-limit")) {
+                        total = total + 3;
+                    } else {
+                        total = total + 2;
+                    };
+                },
+                None => {}
+            }
+            return total + 1;
+        }
+    }
+    return 0;
+}
+
+fn ta_chunk_height(count: i64) -> i64 {
+    if count == 0 { return 0; };
+    return count + 1;
+}
+
+fn ta_transcript_total_local(g: &TaGlobals, st: &TaState, width: i64, height: i64) -> i64 {
+    let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, ta_session_idx_of(st));
+    if len(history) == 0 && (*st.wb).states[ta_live_idx(st)].phase == 0 {
+        let t: TlTables = tl_tables();
+        let shell: Vec<Str> = tl_tui_render_lines(&t, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), ta_tui(st).color_enabled, width, height);
+        let cap: i64 = ta_max(0, height - 6);
+        let count: i64 = 0;
+        let i: i64 = 0;
+        while i < len(shell) && i < cap { count = count + 1; i = i + 1; }
+        return count;
+    };
+    let total: i64 = 0;
+    let i: i64 = 0;
+    while i < len(history) {
+        let hm: TlMessage = history[i];
+        total = total + ta_chunk_height(ta_msg_line_count(st, &hm, width));
+        i = i + 1;
+    }
+    let host: TlHost = tl_host_new(ta_now_ms(g) as i64, ta_now_ms(g));
+    match tl_live_message(&host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st)) {
+        Some(live) => { let lm: TlMessage = live; total = total + ta_chunk_height(ta_msg_line_count(st, &lm, width)); },
+        None => {}
+    }
+    return total;
+}
+
+fn ta_message_line_offset(st: &TaState, message_id: Str) -> i64 {
+    let width: i64 = ta_transcript_inner_width(st);
+    let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, ta_session_idx_of(st));
+    let offset: i64 = 0;
+    let i: i64 = 0;
+    while i < len(history) {
+        if ta_eq(tl_message_id(&history[i]), message_id) { return offset; };
+        let hm2: TlMessage = history[i];
+        offset = offset + ta_msg_line_count(st, &hm2, width) + 1;
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_jump_to_message(g: &TaGlobals, st: &TaState, message_id: Str) {
+    let offset: i64 = ta_message_line_offset(st, message_id);
+    if offset >= 0 { ta_set_transcript_offset(g, st, offset); };
+}
+
+fn ta_dialog_on_move_models(st: &TaState) {
+    let item: Option<TdItem> = td_selected_option(&(*st.dialog).dialog);
+    match item {
+        Some(it) => {
+            let favorite_title: Str = ta_s("favorite");
+            match it.footer {
+                Some(f) => { if ta_eq(f, ta_s("*")) { favorite_title = ta_s("unfavorite"); }; },
+                None => {}
+            }
+            let actions: Vec<TdStrPair> = Vec::new();
+            let i: i64 = 0;
+            while i < len((*st.dialog).dialog.footer_actions) {
+                let pair: TdStrPair = (*st.dialog).dialog.footer_actions[i];
+                if ta_eq(pair.b, ta_s("ctrl+f")) {
+                    actions.push(TdStrPair { a: favorite_title, b: ta_str_copy(pair.b) });
+                } else {
+                    actions.push(TdStrPair { a: ta_str_copy(pair.a), b: ta_str_copy(pair.b) });
+                };
+                i = i + 1;
+            }
+            (*st.dialog).dialog.footer_actions = actions;
+        },
+        None => {}
+    }
+}
+
+fn ta_dialog_on_move_settings(g: &TaGlobals, st: &TaState) {
+    let item: Option<TdItem> = td_selected_option(&(*st.dialog).dialog);
+    match item {
+        Some(it) => {
+            let parsed: Option<i64> = ta_parse_i64_opt(ta_str_copy(it.value));
+            match parsed {
+                Some(index) => {
+                if index >= 0 {
+                let settings: Vec<TgSetting> = tg_settings();
+                if index < len(settings) {
+                    let setting: TgSetting = settings[index];
+                    let theme: TtTheme = ta_current_theme(st);
+                    let tui: TlTui = ta_tui(st);
+                    let stored: Vec<TgStored> = ta_stored_list(st);
+                    let fresh_tg: TgDialog = tg_config_dialog(Some(ta_tg_theme_of(&theme)), Some(tui.color_enabled), None, Some(tg_setting_id(&setting)), ta_new_designs(st), &stored);
+                    let fresh: TdState = ta_td_of_tg(&fresh_tg, &theme);
+                    let old_filter: Str = ta_str_copy((*st.dialog).dialog.filter);
+                    let old_selected: i64 = (*st.dialog).dialog.selected;
+                    let old_navigated: bool = (*st.dialog).dialog.navigated;
+                    (*st.dialog).dialog = fresh;
+                    (*st.dialog).dialog.filter = old_filter;
+                    (*st.dialog).dialog.selected = old_selected;
+                    (*st.dialog).dialog.navigated = old_navigated;
+                };
+                };
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+}
+
+fn ta_dialog_on_move_mcps(st: &TaState) {
+    let item: Option<TdItem> = td_selected_option(&(*st.dialog).dialog);
+    match item {
+        Some(it) => {
+            let actions: Vec<TgAction> = tg_mcp_footer_actions(&(*st.lists_a).mcp_servers, Some(ta_str_copy(it.value)));
+            let pairs: Vec<TdStrPair> = Vec::new();
+            let ai: i64 = 0;
+            while ai < len(actions) {
+                pairs.push(TdStrPair { a: ta_str_copy(actions[ai].title), b: ta_str_copy(actions[ai].key) });
+                ai = ai + 1;
+            }
+            (*st.dialog).dialog.footer_actions = pairs;
+        },
+        None => {}
+    }
+}
+
+fn ta_dialog_on_move_themes(st: &TaState) {
+    let item: Option<TdItem> = td_selected_option(&(*st.dialog).dialog);
+    match item {
+        Some(it) => {
+            ta_set_theme(st, ta_str_copy(it.value));
+        },
+        None => {
+            match (*st.dialog).dialog.current {
+                Some(initial) => {
+                    ta_set_theme(st, ta_str_copy(initial));
+                    let options: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+                    let found: i64 = (*st.dialog).dialog.selected;
+                    let i: i64 = 0;
+                    while i < len(options) {
+                        if ta_eq(options[i].value, initial) { found = i; i = len(options); } else { i = i + 1; };
+                    }
+                    (*st.dialog).dialog.selected = found;
+                },
+                None => {}
+            }
+        }
+    }
+}
+
+fn ta_dialog_on_move(g: &TaGlobals, st: &TaState) {
+    if !(*st.dialog).has { return; };
+    let tag: i64 = ta_dialog_kind_tag((*st.dialog).kind);
+    if tag == 15 || tag == 16 {
+        let item: Option<TdItem> = td_selected_option(&(*st.dialog).dialog);
+        match item {
+            Some(it) => {
+                if !ta_eq(it.value, ta_s("")) { ta_jump_to_message(g, st, ta_str_copy(it.value)); };
+            },
+            None => {}
+        }
+        return;
+    };
+    if tag == 1 { ta_dialog_on_move_models(st); return; };
+    if tag == 9 { ta_dialog_on_move_settings(g, st); return; };
+    if tag == 7 { ta_dialog_on_move_mcps(st); return; };
+    if tag == 4 { ta_dialog_on_move_themes(st); return; };
+}
+
+fn ta_str_find(s: Str, needle: Str) -> i64 {
+    let n: i64 = s.len;
+    let m: i64 = needle.len;
+    if m == 0 { return 0; };
+    let i: i64 = 0;
+    while i + m <= n {
+        if ta_eq(ta_sub(s, i, m), needle) { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_i64_s(v: i64) -> Str {
+    if v == 0 { return ta_s("0"); };
+    let neg: bool = v < 0;
+    let x: i64 = v;
+    if neg { x = 0 - v; };
+    let out: Str = ta_s("");
+    while x > 0 {
+        let d: i64 = x - (x / 10) * 10;
+        out = str_cat(ta_sub(ta_s("0123456789"), d, 1), out);
+        x = x / 10;
+    }
+    if neg { out = str_cat(ta_s("-"), out); };
+    return out;
+}

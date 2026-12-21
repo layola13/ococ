@@ -1059,6 +1059,7 @@ fn h_case_shell_job(g: &TaGlobals, st: &TaState) {
     h_dump_panel(st);
     ta_open_shell_output(g, st, ta_s("missing-job"));
     h_dump_panel(st);
+    h_case_s2c(g, st);
     h_case_commit_revert(g, st);
 }
 
@@ -1104,6 +1105,57 @@ fn h_msg_text(m: &TlMessage) -> Str {
     };
 }
 
+
+fn h_case_s2c(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case metrics"));
+    let m: TaMetrics = ta_transcript_metrics(g, st);
+    h_kvi(ta_s("metrics.total"), m.total);
+    h_kvi(ta_s("metrics.view"), m.view);
+    h_kvi(ta_s("metrics.max"), m.max_offset);
+    h_kvi(ta_s("metrics.offset"), m.offset);
+    h_kvi(ta_s("inner_width"), ta_transcript_inner_width(st));
+    h_kvi(ta_s("bottom_height"), ta_transcript_bottom_height(st, ta_transcript_inner_width(st), 24));
+    h_p(ta_s("case move_transcript"));
+    ta_move_transcript(g, st, 2);
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    ta_move_transcript(g, st, 0 - 5);
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    ta_transcript_last(st);
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    ta_transcript_first(g, st);
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    ta_set_transcript_offset(g, st, 999);
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    h_p(ta_s("case jump"));
+    let o2: i64 = ta_message_line_offset(st, ta_s("msg_2"));
+    if o2 >= 0 { h_kvi(ta_s("offset.msg2"), o2); } else { h_kv(ta_s("offset.msg2"), ta_s("none")); };
+    let o3: i64 = ta_message_line_offset(st, ta_s("nope"));
+    if o3 >= 0 { h_kvi(ta_s("offset.nope"), o3); } else { h_kv(ta_s("offset.nope"), ta_s("none")); };
+    ta_jump_to_message(g, st, ta_s("msg_2"));
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+    h_p(ta_s("case on_move_models"));
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
+    ta_dialog_on_move(g, st);
+    h_dump_dialog(st);
+    h_p(ta_s("case on_move_settings"));
+    ta_open_dialog(g, st, TaDialogKind::TaSettings);
+    ta_dialog_on_move(g, st);
+    h_dump_dialog(st);
+    h_p(ta_s("case on_move_mcps"));
+    ta_open_dialog(g, st, TaDialogKind::TaMcps);
+    ta_dialog_on_move(g, st);
+    h_dump_dialog(st);
+    h_p(ta_s("case on_move_themes"));
+    ta_open_dialog(g, st, TaDialogKind::TaThemes);
+    ta_dialog_on_move(g, st);
+    h_kv(ta_s("theme"), (*st.scalars).theme_name);
+    h_dump_dialog(st);
+    h_p(ta_s("case on_move_timeline"));
+    ta_open_dialog(g, st, TaDialogKind::TaTimeline);
+    ta_dialog_on_move(g, st);
+    h_kvi(ta_s("offset"), h_opt_i64_or(&(*st.scalars).transcript_offset, 0 - 1));
+}
+
 fn h_case_commit_revert(g: &TaGlobals, st: &TaState) {
     h_p(ta_s("case commit_staged_revert"));
     let new_rev: Vec<TlMessage> = Vec::new();
@@ -1124,4 +1176,12 @@ fn h_case_commit_revert(g: &TaGlobals, st: &TaState) {
     while i < len(history) { texts.push(h_esc(h_msg_text(&history[i]))); i = i + 1; }
     h_p(ta_cat3(ta_s("history "), ta_join(&texts, ta_s(",")), ta_s("")));
     h_p(ta_cat3(ta_s("revert "), ta_int_to_str(h_b01((*st.lists_e).session_extras[idx].has_revert)), ta_s("")));
+}
+
+fn h_opt_i64_or(v: &Option<i64>, fallback: i64) -> i64 {
+    match v {
+        Some(x) => { return x; },
+        None => { return fallback; }
+    }
+    return fallback;
 }

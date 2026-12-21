@@ -1,0 +1,16 @@
+@import "tui_app_harness.sla";
+fn main() {
+    let g: TaGlobals = h_globals();
+    let st: TaState = h_setup(g);
+    let t: TlTables = tl_tables();
+    let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, ta_session_idx_of(st));
+    let ctx: TlRenderCtx = tl_ctx_for(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), true, 76, 0, Some(0), Some(0), true, None, true);
+    let i: i64 = 0;
+    while i < len(history) {
+        let lines: Vec<Str> = tl_message_lines(&t, &ctx, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), history[i]);
+        str_println(ta_cat3(ta_s("MSG "), tl_message_id(&history[i]), ta_s("")));
+        let j: i64 = 0;
+        while j < len(lines) { str_println(ta_cat3(ta_s("L["), lines[j], ta_s("]"))); j = j + 1; }
+        i = i + 1;
+    }
+}
