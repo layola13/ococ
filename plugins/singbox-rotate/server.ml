@@ -933,20 +933,41 @@ let extract_clash_uris text =
                          (Option.value (get "tls") ~default:"false" = "true")))
                  (get "uuid")
            | Some "http", Some server, Some port ->
-               Some
-                 (Json.Object
-                    ([
-                       jstr "type" "http";
-                       jstr "tag" "clash";
-                       jstr "server" server;
-                       jint "server_port" port;
-                     ]
-                    @ (match (get "username", get "password") with
-                       | Some u, Some pw ->
-                           [ jstr "username" u; jstr "password" pw ]
-                       | _ -> [])
-                    @ tls_obj
-                        (Option.value (get "tls") ~default:"false" = "true")))
+               (* Placeholder credentials ("null", "None", empty) mark
+                  a broken entry: such a node never authenticates, so
+                  it is excluded instead of cluttering the table. *)
+               let placeholder v =
+                 let v = String.lowercase_ascii (String.trim v) in
+                 v = "" || v = "null" || v = "none" || v = "nil"
+               in
+               (match (get "username", get "password") with
+                | Some u, Some pw when not (placeholder u) && not (placeholder pw) ->
+                    Some
+                      (Json.Object
+                         ([
+                            jstr "type" "http";
+                            jstr "tag" "clash";
+                            jstr "server" server;
+                            jint "server_port" port;
+                            jstr "username" u;
+                            jstr "password" pw;
+                          ]
+                         @ tls_obj
+                             (Option.value (get "tls") ~default:"false"
+                              = "true")))
+                | Some _, Some _ -> None
+                | _ ->
+                    Some
+                      (Json.Object
+                         ([
+                            jstr "type" "http";
+                            jstr "tag" "clash";
+                            jstr "server" server;
+                            jint "server_port" port;
+                          ]
+                         @ tls_obj
+                             (Option.value (get "tls") ~default:"false"
+                              = "true"))))
            | Some "hysteria2", Some server, Some port ->
                Option.map
                  (fun pw ->
@@ -1759,7 +1780,14 @@ let proxy_resolve_hook _event =
                      state.pool_active <- false;
                      Ok (Json.Object [])
                  | Some fastest ->
-                     let _ = clash_put_pool ~api_port:cfg.api_port fastest.tag in
+                     (* Pin the selector only when the node was really
+                        measured; with no probe (huge subscriptions)
+                        the fastest entry is unverified, so keep the
+                        selector on "auto" (urltest) and let sing-box
+                        pick a live node itself. A pinned dead node
+                        resets every connection. *)
+                     if fastest.ms > 0 then ignore
+                         (clash_put_pool ~api_port:cfg.api_port fastest.tag);
                      state.tags <- List.map (fun (n : Breaklimit_common.node) -> n.tag) probed;
                      state.idx <- 0;
                      state.exhausted <- [];
