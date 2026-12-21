@@ -1,0 +1,551 @@
+(* Oracle slice for server_gap Stage A: verbatim Stage A
+   definitions from lib/server_gap.ml (state skeleton,
+   make_state/configure/attach_db, envelopes/errors,
+   parse_body/string_field, policy helpers) with three
+   documented seams replacing nondeterministic sources:
+   - /dev/urandom reads draw from scripted_urandom (a byte
+     stream the driver sets; scripted_urandom_fail makes the
+     open fail, driving random_uuid's fallback; short reads
+     zero-pad, as /dev/urandom never short-reads to 0);
+   - Unix.gettimeofday reads scripted_now (float seconds)
+     and Unix.getpid reads scripted_pid;
+   - Random.int pops scripted_rand_ints.
+   Everything else is byte-for-byte the lib text. *)
+
+let scripted_urandom = ref "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
+let scripted_urandom_pos = ref 0
+let scripted_urandom_fail = ref false
+let scripted_now = ref 1700000000.5
+let scripted_pid = ref 4242
+let scripted_rand_ints : int list ref = ref []
+
+let now_seconds () = !scripted_now
+
+let random_int bound =
+  match !scripted_rand_ints with
+  | [] -> failwith "random_int: scripted stream exhausted"
+  | value :: rest ->
+      scripted_rand_ints := rest;
+      if value < 0 || value >= bound then
+        (* Random.int would never produce this; surface it the
+           way hex.[value] does in unknown_error_ref. *)
+        raise (Invalid_argument "index out of bounds")
+      else value
+
+let read_urandom count =
+  if !scripted_urandom_fail then
+    raise (Unix.Unix_error (Unix.ENOENT, "open", "/dev/urandom"));
+  let avail = String.length !scripted_urandom - !scripted_urandom_pos in
+  let n = min count (max avail 0) in
+  let text = String.sub !scripted_urandom !scripted_urandom_pos n in
+  scripted_urandom_pos := !scripted_urandom_pos + n;
+  text
+
+(* randomUUID (automation ownerID): version-4 shape from urandom. *)
+let random_uuid () =
+  let bytes = Bytes.make 16 '\000' in
+  (try
+     let text = read_urandom 16 in
+     Bytes.blit_string text 0 bytes 0 (String.length text)
+   with _ ->
+     let seed =
+       int_of_float (now_seconds () *. 1_000_000.) lxor !scripted_pid
+     in
+     for i = 0 to 15 do
+       Bytes.set bytes i
+         (Char.chr (((seed lsr ((i mod 4) * 8)) lxor (i * 37)) land 0xff))
+     done);
+  Bytes.set bytes 6
+    (Char.chr ((Char.code (Bytes.get bytes 6) land 0x0f) lor 0x40));
+  Bytes.set bytes 8
+    (Char.chr ((Char.code (Bytes.get bytes 8) land 0x3f) lor 0x80));
+  let hex i = Printf.sprintf "%02x" (Char.code (Bytes.get bytes i)) in
+  String.concat ""
+    [
+      hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6; hex 7;
+      "-"; hex 8; hex 9; "-"; hex 10; hex 11; hex 12; hex 13; hex 14;
+      hex 15;
+    ]
+
+type machine = {
+  name : string;
+  mutable paired : bool;
+  mutable online : bool;
+}
+
+type push_device = {
+  id : string;
+  name : string;
+  platform : string;
+  callback_url : string;
+  phone_key : string;
+  server_key : string;
+  secret : string;
+  expires_at : int;
+  mutable default_level : string;
+  mutable paused : bool;
+  mutable sessions : (string * Json.t) list;
+  created : int;
+  mutable updated : int;
+}
+
+(* Browser tunnel gateway (core/experimental/browser-tunnel.ts):
+   single-use attachment-bound tickets, 30s TTL, at most 2048
+   pending. The binding's on_upgrade receives the binary socket and
+   returns its inbound message handler. *)
+type browser_socket = {
+  send_binary : string -> unit;
+  close : int -> string -> unit;
+  ping : unit -> unit;
+}
+
+type browser_binding = {
+  session_id : string;
+  connection_id : string;
+  generation : int;
+  directory : string;
+  workspace_id : string option;
+  protocol : int;
+  on_upgrade : browser_socket -> (string -> unit);
+  expires_at : int;
+}
+
+type state = {
+  mutable auth : Server_auth.config;
+  mutable machines_enabled : bool;
+  mutable pair_denied : string option;
+  mutable directory : string;
+  mutable project_id : string;
+  (* Locations opened so far (directory, created_ms, active_ms) in
+     open order: debug.location lists them, project.list sorts by
+     active descending. A location opens on the first request that
+     names it (location[directory] / x-opencode-directory); the
+     serve directory is open from the start. *)
+  mutable opened_locations : (string * float * float) list;
+  pair_codes : (string, float) Hashtbl.t;
+  machines : (string, machine) Hashtbl.t;
+  collections : (string, Json.t list ref) Hashtbl.t;
+  mutable counter : int;
+  mutable policies : Json.t list;
+  mutable flags : Json.t;
+  mutable registry : Machine_link.registry option;
+  mutable handshakes : int;
+  (* Real PTY / persistent-PTY / shell registries. Lifecycle events
+     queue here for the serve loop to publish on the event bus. *)
+  mutable events : (string * Json.t * string option) list;
+  mutable pty : Pty.registry option;
+  mutable persistent_pty : Pty.Persistent.registry option;
+  mutable shell : Shell_registry.registry option;
+  tickets : Pty.Ticket.t;
+  mutable migration_status : (unit -> Json.t) option;
+  mutable db : Sqlite_store.t option;
+  (* experimental.machine_relays from the base config (handlers/
+     machine.ts machineRelays), fed to Iroh.listen / configureRelays
+     when the registry is made. *)
+  mutable machine_relays : Machine_iroh.relays;
+  (* OPENCODE_PTY_HANDOFF inherited from the replaced server
+     (cli/server-process.ts), fed to Persistent.make. *)
+  mutable pty_handoff : Json.t option;
+  (* PushList state (push/list.ts): kv-backed when a database is
+     attached, process tables otherwise. Callback URL and keys are
+     stored, never echoed in device JSON. *)
+  mutable push_settings : Json.t;
+  push_devices : (string, push_device) Hashtbl.t;
+  push_session_bells : (string, Json.t) Hashtbl.t;
+  (* Real integration executor (oauth/command attempts), built
+     lazily over this state's credential store. *)
+  mutable oauth_executor : Oauth_exec.executor option;
+  (* push:sent records when no database is attached. *)
+  push_sent : (string, Json.t) Hashtbl.t;
+  mutable push_watcher : Push_sender.watcher option;
+  mutable push_session_lookup :
+    (string -> Push_sender.session_info option) option;
+  mutable push_hook :
+    (Push_sender.notification ->
+     (Push_sender.notification option, string) result)
+    option;
+  (* Automation prompt admission, registered by the session
+     handlers that own the store: automation, run number, prompt,
+     target -> (outcome, output, last_message_id) or error. *)
+  mutable automation_prompt :
+    (Json.t ->
+     int ->
+     string ->
+     Json.t ->
+     (string * string option * string option, string) result)
+    option;
+  browser_tickets : (string, browser_binding) Hashtbl.t;
+  (* Client-hosted MCP servers attached over mcp.client sockets,
+     stacked by name; the most recent live one serves the name
+     (core/mcp/index.ts attach). *)
+  mcp_attached : (string, Mcp.socket_attach list ref) Hashtbl.t;
+  (* Automation scheduler (automation.ts): leader lease owner,
+     leadership, RUN_CONCURRENCY slots, in-flight counts (the
+     [running] info flag), Run-now exclusivity, watch delivery
+     serialization and the last SEEN_EVENTS event ids per watch. *)
+  automation_owner : string;
+  mutable automation_leadership : [ `Unchecked | `Leader | `Follower ];
+  automation_mutex : Mutex.t;
+  automation_slot_cond : Condition.t;
+  mutable automation_slots_used : int;
+  automation_inflight : (string, int) Hashtbl.t;
+  automation_manual : (string, unit) Hashtbl.t;
+  automation_scheduled : (string, unit) Hashtbl.t;
+  automation_delivery : (string, Mutex.t) Hashtbl.t;
+  automation_seen : (string, string list) Hashtbl.t;
+  (* checkWatch re-authorization, fed by the session layer: item ->
+     server -> Ok, or the InvalidError reason that pauses the watch.
+     Unfed, the placement checks that need no session store still
+     run (see automation_check_watch). *)
+  mutable automation_watch_check :
+    (Json.t -> string -> (unit, string) result) option;
+  (* MCP follow source, fed by the MCP wiring: server -> name ->
+     arguments -> cursor -> on_update -> result. Unfed, watches
+     cannot open and pause with the not-connected wording. *)
+  mutable automation_event_source :
+    (string ->
+     string ->
+     Json.t option ->
+     string option ->
+     (automation_watch_update -> bool) ->
+     (unit, string) result)
+    option;
+  (* Doorbell latch (automation.ts Latch): create/update/resume/
+     run-now-done/scheduled-run-done ring it; the scheduler loop
+     sleeps on it up to MAX_SLEEP/nextWake. *)
+  automation_doorbell_mutex : Mutex.t;
+  automation_doorbell_cond : Condition.t;
+  mutable automation_doorbell_open : bool;
+  (* Open watches (FiberMap watches): id -> generation; removing
+     an entry closes the watch (its delivery stops on the next
+     update, and a blocked follow is abandoned). *)
+  automation_watches : (string, int) Hashtbl.t;
+  mutable automation_watch_generation : int;
+  (* Leader heartbeat fiber (beat): claims every LEADER_TTL/3
+     while this process leads; stopped on demote/release. *)
+  mutable automation_heartbeat_stop : bool ref option;
+  (* execution.wake for rewake, fed by the session layer. *)
+  mutable automation_wake : (string -> unit) option;
+  (* Creating session's agent, fed by the session layer: a watch
+     records it as its authorizing agent (event_position.agent). *)
+  mutable automation_session_agent : (string -> string option) option;
+  (* Per-directory config (location config): whether automations
+     are enabled for an automation's directory, fed by the cli
+     config loader. None from the hook = no per-directory
+     opinion, fall back to the process flag. *)
+  mutable automation_directory_config : (string -> bool option) option;
+  (* Automation race guard (Server9): promoted on becoming leader,
+     demoted on losing it; a tick captures the generation and its
+     runs may not start after a demote. *)
+  automation_guard : Server9.race_guard;
+  (* Session asset follow (session/asset.ts): sessions a client
+     listed since this process started, kept current by durable
+     session events. Per-session mutex serializes its writer. *)
+  asset_follows : (string, Server9.follow) Hashtbl.t;
+  asset_follow_locks : (string, Mutex.t) Hashtbl.t;
+  (* Asset diff publication, fed by the handlers that own the
+     asset Info shape: type -> session -> row (None = removed id
+     in the type payload is handled by the hook). *)
+  mutable asset_publish :
+    (string -> string -> Sqlite_store.asset_row -> unit) option;
+  (* Config reload after experimental.config.update writes the
+     global document (core/src/config.ts update reloads before
+     answering, publishing config.updated when entries changed),
+     fed by the serve wiring that owns the config context. *)
+  mutable config_reload : (unit -> unit) option;
+  (* Per-location skill registry (handlers/skill.ts skill.list is
+     location-scoped): directory -> Skill.Info rows for that
+     location, fed by the cli skill discovery. Unfed, skill.list
+     answers the static seed for every location. *)
+  mutable skill_provider : (string -> Json.t list) option;
+}
+
+and automation_watch_update =
+  | Watch_pending
+  | Watch_position of { cursor : string option }
+  | Watch_event of {
+      event : Json.t;
+      cursor : string option;
+      truncated : bool;
+    }
+
+let make_state ?(password = None) ?(machines_enabled = false)
+    ?pair_denied ?(directory = Sys.getcwd ()) ?(project_id = "") () =
+  {
+    auth = { Server_auth.password; username = "opencode" };
+    machines_enabled;
+    pair_denied;
+    directory;
+    project_id;
+    opened_locations = [];
+    pair_codes = Hashtbl.create 16;
+    machines = Hashtbl.create 16;
+    collections = Hashtbl.create 32;
+    counter = 0;
+    policies = [];
+    flags = Json.Object [];
+    registry = None;
+    handshakes = 0;
+    events = [];
+    pty = None;
+    persistent_pty = None;
+    shell = None;
+    tickets = Pty.Ticket.make ();
+    migration_status = None;
+    db = None;
+    machine_relays = None;
+    pty_handoff = None;
+    push_settings = Json.Object [ ("paused", Json.Bool false) ];
+    push_devices = Hashtbl.create 8;
+    push_session_bells = Hashtbl.create 8;
+    oauth_executor = None;
+    push_sent = Hashtbl.create 8;
+    push_watcher = None;
+    push_session_lookup = None;
+    push_hook = None;
+    automation_prompt = None;
+    browser_tickets = Hashtbl.create 16;
+    mcp_attached = Hashtbl.create 8;
+    automation_owner = random_uuid ();
+    automation_leadership = `Unchecked;
+    automation_mutex = Mutex.create ();
+    automation_slot_cond = Condition.create ();
+    automation_slots_used = 0;
+    automation_inflight = Hashtbl.create 8;
+    automation_manual = Hashtbl.create 8;
+    automation_scheduled = Hashtbl.create 8;
+    automation_delivery = Hashtbl.create 8;
+    automation_seen = Hashtbl.create 8;
+    automation_watch_check = None;
+    automation_event_source = None;
+    automation_doorbell_mutex = Mutex.create ();
+    automation_doorbell_cond = Condition.create ();
+    automation_doorbell_open = false;
+    automation_watches = Hashtbl.create 8;
+    automation_watch_generation = 0;
+    automation_heartbeat_stop = None;
+    automation_wake = None;
+    automation_session_agent = None;
+    automation_directory_config = None;
+    automation_guard = Server9.make_guard ();
+    asset_follows = Hashtbl.create 8;
+    asset_follow_locks = Hashtbl.create 8;
+    asset_publish = None;
+    config_reload = None;
+    skill_provider = None;
+  }
+
+
+let default_state = make_state ()
+
+(* Space rows/epoch and machine registry/invitations persist in the
+   shared database (space + machine + kv tables), as in the
+   original Database-backed services. Attach before serving. *)
+(* Filled by the persistence section below (artifact/automation/
+   blob/secret/credential/push load on attach). *)
+let load_persisted_hook : (state -> Sqlite_store.t -> unit) ref =
+  ref (fun _ _ -> ())
+
+let attach_db state db =
+  state.db <- Some db;
+  !load_persisted_hook state db;
+  Server_media.attach_db Server_media.default_state db;
+  match state.registry with
+  | Some registry -> Machine_link.attach_db registry db
+  | None -> ()
+
+let configure ?password ?machines_enabled ?pair_denied ?directory
+    ?project_id ?db ?machine_relays ?pty_handoff () =
+  (match password with
+   | Some password ->
+       default_state.auth <-
+         { Server_auth.password = Some password; username = "opencode" }
+   | None -> ());
+  (match machines_enabled with
+   | Some value -> default_state.machines_enabled <- value
+   | None -> ());
+  (match pair_denied with
+   | Some message -> default_state.pair_denied <- Some message
+   | None -> ());
+  (match directory with
+   | Some directory ->
+       default_state.directory <- directory;
+       if
+         not
+           (List.exists
+              (fun (dir, _, _) -> dir = directory)
+              default_state.opened_locations)
+       then
+         let now = now_seconds () *. 1000. in
+         default_state.opened_locations <-
+           default_state.opened_locations @ [ (directory, now, now) ]
+   | None -> ());
+  (match project_id with
+   | Some project_id -> default_state.project_id <- project_id
+   | None -> ());
+  (match machine_relays with
+   | Some relays ->
+       default_state.machine_relays <- relays;
+       (match default_state.registry with
+        | Some registry ->
+            Machine_link.configure_relays registry
+              (Machine_iroh.relay_mode_of ~offline:false relays)
+        | None -> ())
+   | None -> ());
+  (match pty_handoff with
+   | Some handoff -> default_state.pty_handoff <- handoff
+   | None -> ());
+  match db with Some db -> attach_db default_state db | None -> ()
+
+
+(* --- envelopes / errors (same shapes as Server_handlers) --- *)
+
+let json ?status value = Http_server.json_response ?status value
+let data ?status value = json ?status (Json.Object [ ("data", value) ])
+
+let location_data state value =
+  json
+    (Json.Object
+       [
+         ( "location",
+           Json.Object [ ("directory", Json.String state.directory) ] );
+         ("data", value);
+       ])
+
+(* Location resolution (server/src/location.ts): location[directory]
+   query, then x-opencode-directory header, then the server default
+   directory. The response envelope names the resolved location,
+   not the serve directory. *)
+let requested_directory state request =
+  match Http_server.query_param request "location[directory]" with
+  | Some directory when directory <> "" -> directory
+  | _ -> (
+      match Http_server.header request "x-opencode-directory" with
+      | Some directory when directory <> "" ->
+          Http_server.percent_decode directory
+      | _ -> state.directory)
+
+let location_data_for state request value =
+  json
+    (Json.Object
+       [
+         ( "location",
+           Json.Object
+             [
+               ( "directory",
+                 Json.String (requested_directory state request) );
+             ] );
+         ("data", value);
+       ])
+
+let set_skill_provider state provider = state.skill_provider <- Some provider
+
+
+let no_content = { Http_server.status = 204; headers = []; body = "" }
+
+(* TaggedError encode order follows protocol/errors.ts field order:
+   InvalidRequest/Conflict/ServiceUnavailable/Unknown put message
+   first, Rpc puts type then message then data, the rest put their
+   id fields before message. *)
+let error tag fields message =
+  let status = Option.value (Protocol.error_status tag) ~default:500 in
+  let ordered =
+    match tag with
+    | "InvalidRequestError" | "ConflictError" | "ServiceUnavailableError"
+    | "UnknownError" ->
+        ("message", Json.String message) :: fields
+    | "RpcError" | "RpcInternalError" ->
+        let type_field = List.filter (fun (k, _) -> k = "type") fields in
+        let rest = List.filter (fun (k, _) -> k <> "type") fields in
+        type_field @ [ ("message", Json.String message) ] @ rest
+    | _ -> fields @ [ ("message", Json.String message) ]
+  in
+  json ~status (Json.Object (("_tag", Json.String tag) :: ordered))
+
+let invalid ?field ?kind message =
+  error "InvalidRequestError"
+    ((match kind with
+      | Some kind -> [ ("kind", Json.String kind) ]
+      | None -> [])
+    @
+    match field with
+    | Some field -> [ ("field", Json.String field) ]
+    | None -> [])
+    message
+
+let forbidden message = error "ForbiddenError" [] message
+let unauthorized message = error "UnauthorizedError" [] message
+
+let unavailable service message =
+  error "ServiceUnavailableError" [ ("service", Json.String service) ] message
+
+let unknown_error_ref () =
+  let hex = "0123456789abcdef" in
+  "err_" ^ String.init 8 (fun _ -> hex.[random_int 16])
+
+(* Payload decode failures: message first, then kind:"Payload". *)
+let payload_error message =
+  json ~status:400
+    (Json.Object
+       [ ("_tag", Json.String "InvalidRequestError");
+         ("message", Json.String message);
+         ("kind", Json.String "Payload") ])
+
+let parse_body (request : Http_server.request) =
+  let body = Http_server.trim request.body in
+  if body = "" then Ok (Json.Object [])
+  else
+    match Json.parse body with
+    | Ok (Json.Object _ as value) -> Ok value
+    | Ok _ -> Error (payload_error "Expected object")
+    | Error _ -> Error (payload_error "Expected a valid JSON body")
+
+let string_field payload name =
+  match Json.find name payload with
+  | Some (Json.String value) -> Some value
+  | _ -> None
+
+let now_ms () = int_of_float (now_seconds () *. 1000.)
+
+let random_bytes count =
+  if !scripted_urandom_fail then
+    raise (Sys_error "/dev/urandom: No such file or directory");
+  let bytes = Bytes.create count in
+  let avail = String.length !scripted_urandom - !scripted_urandom_pos in
+  if avail < count then raise End_of_file;
+  Bytes.blit_string !scripted_urandom !scripted_urandom_pos bytes 0 count;
+  scripted_urandom_pos := !scripted_urandom_pos + count;
+  Bytes.to_string bytes
+
+let policy_statement state action resource =
+  List.find_map
+    (fun policy ->
+      match
+        ( string_field policy "action",
+          string_field policy "resource",
+          string_field policy "effect" )
+      with
+      | (Some a, Some r, Some effect_)
+        when a = action && Permission.wildcard_match resource r ->
+          Some
+            ( effect_,
+              Option.value (string_field policy "message")
+                ~default:"Blocked by configuration policy" )
+      | _ -> None)
+    state.policies
+
+let policy_effect state action resource =
+  Option.map fst (policy_statement state action resource)
+
+let pair_denied_message state =
+  match state.pair_denied with
+  | Some _ as message -> message
+  | None ->
+      match policy_statement state "experimental.server.pair" "*" with
+      | Some ("deny", message) ->
+          Some (message ^ ": remote access is turned off")
+      | _ -> None
+
+(* --- server.pair / server.connect (pairing.ts: 16 random bytes
+   base64url, 5 minute TTL, single use, capacity 1000) --- *)
+

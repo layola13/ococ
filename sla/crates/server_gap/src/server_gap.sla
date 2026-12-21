@@ -1,0 +1,1217 @@
+// Server_gap -- SLA port of lib/server_gap.ml (server gap
+// handlers: pair/connect, machine, and the remaining protocol
+// groups' envelopes). Stage A: helpers + error constructors +
+// state skeleton.
+//
+// Representation mappings (behavior identical):
+//   - OCaml string -> Str (str_util); int -> i64 (63-bit
+//     semantics preserved where observable, e.g. int_of_float
+//     wrapping); float -> u64 IEEE bits in aggregates
+//     (float_bits_util), f64 in locals.
+//   - Json.t -> the json crate's JsonT (jsonm_parse mirrors
+//     lib/json.ml parse incl. field dedup; jsonm_to_string
+//     mirrors Json.to_string).
+//   - Http_server.request/response -> SgRequest/SgResponse
+//     face-mirrored here (header/query_param/percent_decode/
+//     trim/json_response mirror lib/http_server.ml exactly);
+//     Protocol.error_status -> the protocol crate's
+//     pt_error_status.
+//   - The state record's exotic fields (Pty/Sqlite_store/
+//     Machine_link registries, mutexes, function hooks) are
+//     seam faces in SgState/SgRt: presence flags, tokens and
+//     scripted provider ids, replaced by real ports in their
+//     stages. Tables are Vecs in insertion order.
+//   - Nondeterministic sources are SgRt seams: the urandom
+//     byte stream (with a fail flag driving random_uuid's
+//     fallback), the wall clock (float seconds as bits), the
+//     pid, and the Random.int stream. The OCaml oracle face
+//     scripts the same seams identically.
+//   - Exceptions (End_of_file, Sys_error, Invalid_argument,
+//     Failure from the seams) -> Result<_, SgErr>.
+@import "../../str_util/src/str_util.sla";
+@import "../../float_bits_util/src/float_bits_util.sla";
+@import "../../json/src/json.sla";
+@import "../../protocol/src/protocol.sla";
+
+// --- small helpers ---
+
+fn sg_s(s: string) -> Str { return str_from_string(s); }
+fn sg_len(s: Str) -> i64 { return s.len as i64; }
+fn sg_byte(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+fn sg_sub(s: Str, start: i64, count: i64) -> Str { return str_sub(s, start as u64, count as u64); }
+fn sg_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn sg_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn sg_i64_str(n: i64) -> Str { return str_from_string(format("{}", n)); }
+fn sg_u64_str(n: u64) -> Str { return str_from_string(format("{}", n)); }
+
+fn sg_cat3(a: Str, b: Str, c: Str) -> Str { return str_cat(str_cat(a, b), c); }
+fn sg_cat4(a: Str, b: Str, c: Str, d: Str) -> Str { return str_cat(str_cat(str_cat(a, b), c), d); }
+
+// OCaml int_of_float: (intnat) cast then Val_long truncation
+// to 63 bits. Out-of-range and NaN give INT64_MIN from the
+// cast, which Val_long wraps to 0; in-range values wrap
+// modulo 2^63 into [-2^62, 2^62).
+fn sg_int_of_float(f: f64) -> i64 {
+    if f != f { return 0; };
+    if f >= 9223372036854775808.0 { return 0; };
+    if f <= -9223372036854775808.0 { return 0; };
+    let v: i64 = f as i64;
+    if v >= 4611686018427387904 { return v - 9223372036854775807 - 1; };
+    if v < -4611686018427387904 { return v + 9223372036854775807 + 1; };
+    return v;
+}
+
+// Float multiply by a positive constant in the bits domain,
+// preserving NaN payloads the way x86 mulsd does (a NaN
+// operand is quieted, payload and sign kept); f64_to_bits
+// would canonicalize the payload away.
+fn sg_mul_pos_bits(bits: u64, factor: f64) -> u64 {
+    let exp: u64 = (bits >> (52 as u64)) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp == 2047 && frac != 0 {
+        return bits | 2251799813685248;
+    };
+    let f: f64 = f64_from_bits(bits);
+    return f64_to_bits(f * factor);
+}
+
+fn sg_hex2(b: i64) -> Str {
+    let digits: Str = sg_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    out.push(sg_byte(digits, b >> 4) as u8);
+    out.push(sg_byte(digits, b & 15) as u8);
+    return str_from_vec(out);
+}
+
+// --- errors (OCaml exceptions from the seams) ---
+
+enum SgErr {
+    EndOfFile,
+    SysError(Str),
+    InvalidArg(Str),
+    Failure(Str),
+}
+
+// --- HTTP face (lib/http_server.ml) ---
+
+struct SgPair {
+    k: Str,
+    v: Str,
+}
+
+struct SgRequest {
+    method_: Str,
+    path: Str,
+    query: Vec<SgPair>,
+    headers: Vec<SgPair>,
+    body: Str,
+}
+
+struct SgResponse {
+    status: i64,
+    headers: Vec<SgPair>,
+    body: Str,
+}
+
+fn sg_pair(k: Str, v: Str) -> SgPair { return SgPair { k: k, v: v }; }
+
+fn sg_assoc(pairs: &Vec<SgPair>, name: Str) -> Option<Str> {
+    let i: i64 = 0;
+    let found: Option<Str> = None;
+    let done: bool = false;
+    while i < len(pairs) && !done {
+        if sg_eq(pairs[i].k, name) { found = Some(pairs[i].v); done = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_lowercase(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        let b: i64 = sg_byte(s, i);
+        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// Http_server.header: lookup by lowercased name.
+fn sg_header(request: &SgRequest, name: Str) -> Option<Str> {
+    return sg_assoc(&request.headers, sg_lowercase(name));
+}
+
+fn sg_query_param(request: &SgRequest, name: Str) -> Option<Str> {
+    return sg_assoc(&request.query, name);
+}
+
+fn sg_hex_value(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
+// Http_server.percent_decode: %XX with two hex digits decodes,
+// a bare % stays literal, '+' becomes space.
+fn sg_percent_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        if sg_byte(s, i) == 37 && i + 2 < sg_len(s) {
+            let hi: i64 = sg_hex_value(sg_byte(s, i + 1));
+            let lo: i64 = sg_hex_value(sg_byte(s, i + 2));
+            if hi >= 0 && lo >= 0 {
+                out.push(((hi * 16) + lo) as u8);
+                i = i + 3;
+            } else {
+                out.push(sg_byte(s, i) as u8);
+                i = i + 1;
+            };
+        } else if sg_byte(s, i) == 43 {
+            out.push(32);
+            i = i + 1;
+        } else {
+            out.push(sg_byte(s, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+// Http_server.trim: leading space/tab, trailing space/tab/CR
+// (newline is not trimmed on either side).
+fn sg_trim(s: Str) -> Str {
+    let n: i64 = sg_len(s);
+    let a: i64 = 0;
+    let done: bool = false;
+    while a < n && !done {
+        let c: i64 = sg_byte(s, a);
+        if c == 32 || c == 9 { a = a + 1; } else { done = true; };
+    }
+    let b: i64 = n;
+    done = false;
+    while b > 0 && !done {
+        let c: i64 = sg_byte(s, b - 1);
+        if c == 32 || c == 9 || c == 13 { b = b - 1; } else { done = true; };
+    }
+    if b <= a { return sg_s(""); };
+    return sg_sub(s, a, b - a);
+}
+
+// Http_server.json_response.
+fn sg_json_response(status: i64, value: JsonT) -> SgResponse {
+    let headers: Vec<SgPair> = Vec::new();
+    headers.push(sg_pair(sg_s("content-type"), sg_s("application/json")));
+    return SgResponse { status: status, headers: headers, body: jsonm_to_string(&value) };
+}
+
+// --- state skeleton ---
+
+struct SgLoc {
+    dir: Str,
+    created_bits: u64,
+    active_bits: u64,
+}
+
+// Stage A face: JsonT payloads are stored serialized (Str);
+// only counts/presence are observable in Stage A, and a
+// JsonT-typed field makes every SgState copy emit a deep
+// aggregate-copy fixup (FnSizeLimit). Later stages restore
+// JsonT payloads with split constructors.
+struct SgEvent {
+    type_: Str,
+    data_json: Str,
+    id: Option<Str>,
+}
+
+struct SgTickets {
+    count: i64,
+    ttl_bits: u64,
+    capacity: i64,
+}
+
+struct SgGuard {
+    generation: i64,
+    leading: bool,
+}
+
+struct SgMachine {
+    name: Str,
+    paired: bool,
+    online: bool,
+}
+
+struct SgPairCode {
+    code: Str,
+    expires_bits: u64,
+}
+
+struct SgCollection {
+    name: Str,
+    items_json: Vec<Str>,
+}
+
+struct SgPushDevice {
+    id: Str,
+    name: Str,
+    platform: Str,
+    callback_url: Str,
+    phone_key: Str,
+    server_key: Str,
+    secret: Str,
+    expires_at: i64,
+    default_level: Str,
+    paused: bool,
+    sessions: Vec<SgPairJson>,
+    created: i64,
+    updated: i64,
+}
+
+struct SgPairJson {
+    k: Str,
+    v_json: Str,
+}
+
+struct SgBrowserBinding {
+    session_id: Str,
+    connection_id: Str,
+    generation: i64,
+    directory: Str,
+    workspace_id: Option<Str>,
+    protocol: i64,
+    on_upgrade_id: i64,
+    expires_at: i64,
+}
+
+struct SgPairI {
+    k: Str,
+    v: i64,
+}
+
+struct SgSeen {
+    k: Str,
+    ids: Vec<Str>,
+}
+
+struct SgState {
+    auth_password: Option<Str>,
+    auth_username: Str,
+    machines_enabled: bool,
+    pair_denied: Option<Str>,
+    directory: Str,
+    project_id: Str,
+    opened_locations: Vec<SgLoc>,
+    pair_codes: Vec<SgPairCode>,
+    machines: Vec<SgMachine>,
+    collections: Vec<SgCollection>,
+    counter: i64,
+    policies: Vec<JsonT>,
+    flags_json: Str,
+    registry_present: bool,
+    registry_db_token: i64,
+    registry_relay_mode: Str,
+    registry_relay_configures: i64,
+    handshakes: i64,
+    events: Vec<SgEvent>,
+    pty_present: bool,
+    persistent_present: bool,
+    shell_present: bool,
+    tickets: SgTickets,
+    migration_status_present: bool,
+    db_token: i64,
+    machine_relays_present: bool,
+    machine_relays: Vec<Str>,
+    pty_handoff_present: bool,
+    pty_handoff_json: Str,
+    push_settings_json: Str,
+    push_devices: Vec<SgPushDevice>,
+    push_session_bells: Vec<SgPairJson>,
+    oauth_executor_present: bool,
+    push_sent: Vec<SgPairJson>,
+    push_watcher_present: bool,
+    push_session_lookup_present: bool,
+    push_hook_present: bool,
+    automation_prompt_present: bool,
+    browser_tickets: Vec<SgBrowserBinding>,
+    mcp_attached_names: Vec<Str>,
+    automation_owner: Str,
+    automation_leadership: i64,
+    automation_slots_used: i64,
+    automation_inflight: Vec<SgPairI>,
+    automation_manual: Vec<Str>,
+    automation_scheduled: Vec<Str>,
+    automation_delivery: Vec<Str>,
+    automation_seen: Vec<SgSeen>,
+    automation_watch_check_present: bool,
+    automation_event_source_present: bool,
+    automation_doorbell_open: bool,
+    automation_watches: Vec<SgPairI>,
+    automation_watch_generation: i64,
+    automation_heartbeat_stop_present: bool,
+    automation_heartbeat_stop: bool,
+    automation_wake_present: bool,
+    automation_session_agent_present: bool,
+    automation_directory_config_present: bool,
+    automation_guard: SgGuard,
+    asset_follows: Vec<Str>,
+    asset_follow_locks: Vec<Str>,
+    asset_publish_present: bool,
+    config_reload_present: bool,
+    skill_provider_id: i64,
+}
+
+struct SgRt {
+    cwd: Str,
+    now_bits: u64,
+    pid: i64,
+    urandom: Str,
+    urandom_pos: i64,
+    urandom_fail: bool,
+    rand_ints: Vec<i64>,
+    rand_pos: i64,
+    load_hook_record: bool,
+    load_hook_calls: i64,
+    load_hook_last_db: i64,
+    media_attach_calls: i64,
+    media_attach_last_db: i64,
+    default_state: SgState,
+}
+
+// --- random seams ---
+
+fn sg_read_urandom(rt: &SgRt, count: i64) -> Result<Str, SgErr> {
+    if rt.urandom_fail {
+        return Err(SgErr::SysError(sg_s("/dev/urandom: No such file or directory")));
+    };
+    let avail: i64 = sg_len(rt.urandom) - rt.urandom_pos;
+    let n: i64 = count;
+    if avail < n { n = avail; };
+    if n < 0 { n = 0; };
+    let text: Str = sg_sub(rt.urandom, rt.urandom_pos, n);
+    rt.urandom_pos = rt.urandom_pos + n;
+    return Ok(text);
+}
+
+// Version-4 masking + formatting tail of random_uuid over a
+// 16-byte buffer (short buffers zero-pad, as the urandom face
+// does).
+fn sg_uuid_from_bytes(bytes: Str) -> Str {
+    let buf: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        if i < sg_len(bytes) { buf.push(sg_byte(bytes, i) as u8); } else { buf.push(0); };
+        i = i + 1;
+    }
+    buf[6] = ((buf[6] as i64 & 15) | 64) as u8;
+    buf[8] = ((buf[8] as i64 & 63) | 128) as u8;
+    let out: Str = sg_s("");
+    i = 0;
+    while i < 16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out = sg_cat(out, sg_s("-")); };
+        out = sg_cat(out, sg_hex2(buf[i] as i64));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Fallback byte generation: seed = int_of_float(now * 1e6)
+// lxor pid; byte i = ((seed lsr ((i mod 4) * 8)) lxor (i*37))
+// land 0xff, with OCaml's 63-bit logical shift.
+fn sg_uuid_fallback_bytes(now_bits: u64, pid: i64) -> Str {
+    let now: f64 = f64_from_bits(now_bits);
+    let seed: i64 = sg_int_of_float(now * 1000000.0) ^ pid;
+    let seed_u: u64 = (seed as u64) & 9223372036854775807;
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        let shift: u64 = ((i % 4) * 8) as u64;
+        let b: u64 = ((seed_u >> shift) ^ ((i * 37) as u64)) & 255;
+        out.push(b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sg_random_uuid(rt: &SgRt) -> Str {
+    let bytes: Str = match sg_read_urandom(rt, 16) {
+        Ok(text) => { text },
+        Err(_) => { sg_uuid_fallback_bytes(rt.now_bits, rt.pid) }
+    };
+    return sg_uuid_from_bytes(bytes);
+}
+
+fn sg_random_bytes(rt: &SgRt, count: i64) -> Result<Str, SgErr> {
+    if rt.urandom_fail {
+        return Err(SgErr::SysError(sg_s("/dev/urandom: No such file or directory")));
+    };
+    if count < 0 {
+        return Err(SgErr::InvalidArg(sg_s("Bytes.create")));
+    };
+    let avail: i64 = sg_len(rt.urandom) - rt.urandom_pos;
+    if avail < count { return Err(SgErr::EndOfFile); };
+    let text: Str = sg_sub(rt.urandom, rt.urandom_pos, count);
+    rt.urandom_pos = rt.urandom_pos + count;
+    return Ok(text);
+}
+
+fn sg_random_int(rt: &SgRt, bound: i64) -> Result<i64, SgErr> {
+    if rt.rand_pos >= len(rt.rand_ints) {
+        return Err(SgErr::Failure(sg_s("random_int: scripted stream exhausted")));
+    };
+    let value: i64 = rt.rand_ints[rt.rand_pos];
+    rt.rand_pos = rt.rand_pos + 1;
+    if value < 0 || value >= bound {
+        return Err(SgErr::InvalidArg(sg_s("index out of bounds")));
+    };
+    return Ok(value);
+}
+
+fn sg_now_ms(rt: &SgRt) -> i64 {
+    let now: f64 = f64_from_bits(rt.now_bits);
+    return sg_int_of_float(now * 1000.0);
+}
+
+// --- make_state / configure / attach_db ---
+
+fn sg_v_loc() -> Vec<SgLoc> { return Vec::new(); }
+fn sg_v_paircode() -> Vec<SgPairCode> { return Vec::new(); }
+fn sg_v_machine() -> Vec<SgMachine> { return Vec::new(); }
+fn sg_v_collection() -> Vec<SgCollection> { return Vec::new(); }
+fn sg_v_json() -> Vec<JsonT> { return Vec::new(); }
+fn sg_v_event() -> Vec<SgEvent> { return Vec::new(); }
+fn sg_v_str() -> Vec<Str> { return Vec::new(); }
+fn sg_v_pushdevice() -> Vec<SgPushDevice> { return Vec::new(); }
+fn sg_v_pairjson() -> Vec<SgPairJson> { return Vec::new(); }
+fn sg_v_browser() -> Vec<SgBrowserBinding> { return Vec::new(); }
+fn sg_v_pairi() -> Vec<SgPairI> { return Vec::new(); }
+fn sg_v_seen() -> Vec<SgSeen> { return Vec::new(); }
+fn sg_push_settings_default() -> Str { return sg_s("{\"paused\":false}"); }
+fn sg_tickets_default() -> SgTickets {
+    return SgTickets { count: 0, ttl_bits: 4633641066610819072, capacity: 10000 };
+}
+fn sg_guard_default() -> SgGuard {
+    return SgGuard { generation: 0, leading: false };
+}
+
+fn sg_state_blank() -> SgState {
+    return SgState {
+        auth_password: None,
+        auth_username: sg_s("opencode"),
+        machines_enabled: false,
+        pair_denied: None,
+        directory: sg_s(""),
+        project_id: sg_s(""),
+        opened_locations: sg_v_loc(),
+        pair_codes: sg_v_paircode(),
+        machines: sg_v_machine(),
+        collections: sg_v_collection(),
+        counter: 0,
+        policies: sg_v_json(),
+        flags_json: sg_s("{}"),
+        registry_present: false,
+        registry_db_token: -1,
+        registry_relay_mode: sg_s("public"),
+        registry_relay_configures: 0,
+        handshakes: 0,
+        events: sg_v_event(),
+        pty_present: false,
+        persistent_present: false,
+        shell_present: false,
+        tickets: sg_tickets_default(),
+        migration_status_present: false,
+        db_token: -1,
+        machine_relays_present: false,
+        machine_relays: sg_v_str(),
+        pty_handoff_present: false,
+        pty_handoff_json: sg_s(""),
+        push_settings_json: sg_push_settings_default(),
+        push_devices: sg_v_pushdevice(),
+        push_session_bells: sg_v_pairjson(),
+        oauth_executor_present: false,
+        push_sent: sg_v_pairjson(),
+        push_watcher_present: false,
+        push_session_lookup_present: false,
+        push_hook_present: false,
+        automation_prompt_present: false,
+        browser_tickets: sg_v_browser(),
+        mcp_attached_names: sg_v_str(),
+        automation_owner: sg_s(""),
+        automation_leadership: 0,
+        automation_slots_used: 0,
+        automation_inflight: sg_v_pairi(),
+        automation_manual: sg_v_str(),
+        automation_scheduled: sg_v_str(),
+        automation_delivery: sg_v_str(),
+        automation_seen: sg_v_seen(),
+        automation_watch_check_present: false,
+        automation_event_source_present: false,
+        automation_doorbell_open: false,
+        automation_watches: sg_v_pairi(),
+        automation_watch_generation: 0,
+        automation_heartbeat_stop_present: false,
+        automation_heartbeat_stop: false,
+        automation_wake_present: false,
+        automation_session_agent_present: false,
+        automation_directory_config_present: false,
+        automation_guard: sg_guard_default(),
+        asset_follows: sg_v_str(),
+        asset_follow_locks: sg_v_str(),
+        asset_publish_present: false,
+        config_reload_present: false,
+        skill_provider_id: -1,
+    };
+}
+
+fn sg_make_state(rt: &SgRt, password: Option<Str>, machines_enabled: bool, pair_denied: Option<Str>, directory: Option<Str>, project_id: Str) -> SgState {
+    let state: SgState = sg_state_blank();
+    state.auth_password = password;
+    state.machines_enabled = machines_enabled;
+    state.pair_denied = pair_denied;
+    state.directory = match directory {
+        Some(d) => { d },
+        None => { rt.cwd }
+    };
+    state.project_id = project_id;
+    state.automation_owner = sg_random_uuid(rt);
+    return state;
+}
+
+fn sg_rt_blank(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
+    return SgRt {
+        cwd: cwd,
+        now_bits: now_bits,
+        pid: pid,
+        urandom: urandom,
+        urandom_pos: 0,
+        urandom_fail: false,
+        rand_ints: Vec::new(),
+        rand_pos: 0,
+        load_hook_record: false,
+        load_hook_calls: 0,
+        load_hook_last_db: -1,
+        media_attach_calls: 0,
+        media_attach_last_db: -1,
+        default_state: sg_state_blank(),
+    };
+}
+
+fn sg_rt_init_default(rt: &SgRt) {
+    let none_str: Option<Str> = None;
+    rt.default_state = sg_make_state(rt, none_str, false, none_str, none_str, sg_s(""));
+}
+
+fn sg_rt_new(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
+    let rt: SgRt = sg_rt_blank(cwd, now_bits, pid, urandom);
+    sg_rt_init_default(&rt);
+    return rt;
+}
+
+fn sg_attach_db(rt: &SgRt, state: &SgState, db_token: i64) {
+    state.db_token = db_token;
+    if rt.load_hook_record {
+        rt.load_hook_calls = rt.load_hook_calls + 1;
+        rt.load_hook_last_db = db_token;
+    };
+    rt.media_attach_calls = rt.media_attach_calls + 1;
+    rt.media_attach_last_db = db_token;
+    if state.registry_present {
+        state.registry_db_token = db_token;
+    };
+}
+
+// Machine_iroh.relay_mode_of ~offline:false.
+fn sg_relay_mode(relays_present: bool, relays: &Vec<Str>) -> Str {
+    if relays_present && len(relays) > 0 { return sg_s("custom"); };
+    return sg_s("public");
+}
+
+struct SgConfigureArgs {
+    has_password: bool,
+    password: Str,
+    has_machines_enabled: bool,
+    machines_enabled: bool,
+    has_pair_denied: bool,
+    pair_denied: Str,
+    has_directory: bool,
+    directory: Str,
+    has_project_id: bool,
+    project_id: Str,
+    has_db: bool,
+    db_token: i64,
+    has_machine_relays: bool,
+    machine_relays_present: bool,
+    machine_relays: Vec<Str>,
+    has_pty_handoff: bool,
+    pty_handoff: Option<JsonT>,
+}
+
+fn sg_configure_args_new() -> SgConfigureArgs {
+    return SgConfigureArgs {
+        has_password: false, password: sg_s(""),
+        has_machines_enabled: false, machines_enabled: false,
+        has_pair_denied: false, pair_denied: sg_s(""),
+        has_directory: false, directory: sg_s(""),
+        has_project_id: false, project_id: sg_s(""),
+        has_db: false, db_token: -1,
+        has_machine_relays: false, machine_relays_present: false,
+        machine_relays: Vec::new(),
+        has_pty_handoff: false, pty_handoff: None,
+    };
+}
+
+fn sg_location_opened(state: &SgState, directory: Str) -> bool {
+    let i: i64 = 0;
+    let found: bool = false;
+    while i < len(state.opened_locations) && !found {
+        if sg_eq(state.opened_locations[i].dir, directory) { found = true; };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sg_configure(rt: &SgRt, args: SgConfigureArgs) {
+    if args.has_password {
+        rt.default_state.auth_password = Some(args.password);
+        rt.default_state.auth_username = sg_s("opencode");
+    };
+    if args.has_machines_enabled {
+        rt.default_state.machines_enabled = args.machines_enabled;
+    };
+    if args.has_pair_denied {
+        rt.default_state.pair_denied = Some(args.pair_denied);
+    };
+    if args.has_directory {
+        rt.default_state.directory = args.directory;
+        if !sg_location_opened(&rt.default_state, args.directory) {
+            let now_bits: u64 = sg_mul_pos_bits(rt.now_bits, 1000.0);
+            rt.default_state.opened_locations.push(SgLoc { dir: args.directory, created_bits: now_bits, active_bits: now_bits });
+        };
+    };
+    if args.has_project_id {
+        rt.default_state.project_id = args.project_id;
+    };
+    if args.has_machine_relays {
+        rt.default_state.machine_relays_present = args.machine_relays_present;
+        rt.default_state.machine_relays = args.machine_relays;
+        if rt.default_state.registry_present {
+            rt.default_state.registry_relay_mode = sg_relay_mode(rt.default_state.machine_relays_present, &rt.default_state.machine_relays);
+            rt.default_state.registry_relay_configures = rt.default_state.registry_relay_configures + 1;
+        };
+    };
+    if args.has_pty_handoff {
+        match args.pty_handoff {
+            Some(v) => {
+                rt.default_state.pty_handoff_present = true;
+                rt.default_state.pty_handoff_json = jsonm_to_string(&v);
+            },
+            None => {
+                rt.default_state.pty_handoff_present = false;
+                rt.default_state.pty_handoff_json = sg_s("");
+            }
+        };
+    };
+    if args.has_db {
+        // attach_db inlined for default_state (overlapping-borrow
+        // split): same writes as sg_attach_db.
+        rt.default_state.db_token = args.db_token;
+        if rt.load_hook_record {
+            rt.load_hook_calls = rt.load_hook_calls + 1;
+            rt.load_hook_last_db = args.db_token;
+        };
+        rt.media_attach_calls = rt.media_attach_calls + 1;
+        rt.media_attach_last_db = args.db_token;
+        if rt.default_state.registry_present {
+            rt.default_state.registry_db_token = args.db_token;
+        };
+    };
+}
+
+// --- envelopes / errors ---
+
+fn sg_jfield(key: Str, value: JsonT) -> JsonTField {
+    return JsonTField { key: key, value: value };
+}
+
+fn sg_json(status: Option<i64>, value: JsonT) -> SgResponse {
+    let code: i64 = match status {
+        Some(s) => { s },
+        None => { 200 }
+    };
+    return sg_json_response(code, value);
+}
+
+fn sg_data(status: Option<i64>, value: JsonT) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("data"), value));
+    return sg_json(status, JsonT::JObject(fields));
+}
+
+fn sg_location_object(directory: Str) -> JsonT {
+    let inner: Vec<JsonTField> = Vec::new();
+    inner.push(sg_jfield(sg_s("directory"), JsonT::JString(directory)));
+    return JsonT::JObject(inner);
+}
+
+fn sg_location_data(state: &SgState, value: JsonT) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("location"), sg_location_object(state.directory)));
+    fields.push(sg_jfield(sg_s("data"), value));
+    return sg_json(None, JsonT::JObject(fields));
+}
+
+fn sg_requested_directory(state: &SgState, request: &SgRequest) -> Str {
+    let from_query: Option<Str> = sg_query_param(request, sg_s("location[directory]"));
+    let picked: Option<Str> = match from_query {
+        Some(d) => { if sg_len(d) > 0 { Some(d) } else { None } },
+        None => { None }
+    };
+    let out: Str = match picked {
+        Some(d) => { d },
+        None => {
+            let from_header: Option<Str> = sg_header(request, sg_s("x-opencode-directory"));
+            match from_header {
+                Some(d) => { if sg_len(d) > 0 { sg_percent_decode(d) } else { state.directory } },
+                None => { state.directory }
+            }
+        }
+    };
+    return out;
+}
+
+fn sg_location_data_for(state: &SgState, request: &SgRequest, value: JsonT) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("location"), sg_location_object(sg_requested_directory(state, request))));
+    fields.push(sg_jfield(sg_s("data"), value));
+    return sg_json(None, JsonT::JObject(fields));
+}
+
+fn sg_set_skill_provider(state: &SgState, provider_id: i64) {
+    state.skill_provider_id = provider_id;
+}
+
+// Face for the stored skill provider hook: provider 0 echoes
+// the directory as one string row, provider 1 returns no rows.
+fn sg_skill_provider_rows(state: &SgState, directory: Str) -> Option<Vec<JsonT>> {
+    if state.skill_provider_id < 0 { return None; };
+    let rows: Vec<JsonT> = Vec::new();
+    if state.skill_provider_id == 0 {
+        rows.push(JsonT::JString(sg_cat(sg_s("skill:"), directory)));
+    };
+    return Some(rows);
+}
+
+fn sg_no_content() -> SgResponse {
+    return SgResponse { status: 204, headers: Vec::new(), body: sg_s("") };
+}
+
+fn sg_fields_clone(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_msg_field(message: Str) -> JsonTField {
+    return sg_jfield(sg_s("message"), JsonT::JString(message));
+}
+
+fn sg_error_ordered_msg_first(fields: &Vec<JsonTField>, message: Str) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    out.push(sg_msg_field(message));
+    let rest: Vec<JsonTField> = sg_fields_clone(fields);
+    let i: i64 = 0;
+    while i < len(rest) { out.push(rest[i]); i = i + 1; }
+    return out;
+}
+
+fn sg_error_ordered_rpc_push(out: &Vec<JsonTField>, fields: &Vec<JsonTField>, want_type: bool) {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if sg_eq(fields[i].key, sg_s("type")) == want_type {
+            out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+        };
+        i = i + 1;
+    }
+}
+
+fn sg_error_ordered_rpc(fields: &Vec<JsonTField>, message: Str) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    sg_error_ordered_rpc_push(&out, fields, true);
+    out.push(sg_msg_field(message));
+    sg_error_ordered_rpc_push(&out, fields, false);
+    return out;
+}
+
+fn sg_error_ordered_rest(fields: &Vec<JsonTField>, message: Str) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = sg_fields_clone(fields);
+    out.push(sg_msg_field(message));
+    return out;
+}
+
+fn sg_error_ordered(tag: Str, fields: &Vec<JsonTField>, message: Str) -> Vec<JsonTField> {
+    if sg_eq(tag, sg_s("InvalidRequestError")) || sg_eq(tag, sg_s("ConflictError")) || sg_eq(tag, sg_s("ServiceUnavailableError")) || sg_eq(tag, sg_s("UnknownError")) {
+        return sg_error_ordered_msg_first(fields, message);
+    };
+    if sg_eq(tag, sg_s("RpcError")) || sg_eq(tag, sg_s("RpcInternalError")) {
+        return sg_error_ordered_rpc(fields, message);
+    };
+    return sg_error_ordered_rest(fields, message);
+}
+
+fn sg_error(tag: Str, fields: Vec<JsonTField>, message: Str) -> SgResponse {
+    let status: i64 = match pt_error_status(tag) {
+        Some(s) => { s },
+        None => { 500 }
+    };
+    let ordered: Vec<JsonTField> = sg_error_ordered(tag, &fields, message);
+    let all: Vec<JsonTField> = Vec::new();
+    all.push(sg_jfield(sg_s("_tag"), JsonT::JString(tag)));
+    let i: i64 = 0;
+    while i < len(ordered) { all.push(ordered[i]); i = i + 1; }
+    return sg_json(Some(status), JsonT::JObject(all));
+}
+
+fn sg_invalid(field: Option<Str>, kind: Option<Str>, message: Str) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    match kind {
+        Some(k) => { fields.push(sg_jfield(sg_s("kind"), JsonT::JString(k))); },
+        None => {}
+    };
+    match field {
+        Some(f) => { fields.push(sg_jfield(sg_s("field"), JsonT::JString(f))); },
+        None => {}
+    };
+    return sg_error(sg_s("InvalidRequestError"), fields, message);
+}
+
+fn sg_forbidden(message: Str) -> SgResponse {
+    return sg_error(sg_s("ForbiddenError"), Vec::new(), message);
+}
+
+fn sg_unauthorized(message: Str) -> SgResponse {
+    return sg_error(sg_s("UnauthorizedError"), Vec::new(), message);
+}
+
+fn sg_unavailable(service: Str, message: Str) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("service"), JsonT::JString(service)));
+    return sg_error(sg_s("ServiceUnavailableError"), fields, message);
+}
+
+fn sg_unknown_error_ref(rt: &SgRt) -> Result<Str, SgErr> {
+    let hex: Str = sg_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 8 {
+        let r: Result<i64, SgErr> = sg_random_int(rt, 16);
+        let idx: i64 = match r {
+            Ok(v) => { v },
+            Err(e) => { return Err(e); }
+        };
+        out.push(sg_byte(hex, idx) as u8);
+        i = i + 1;
+    }
+    return Ok(sg_cat(sg_s("err_"), str_from_vec(out)));
+}
+
+fn sg_payload_error(message: Str) -> SgResponse {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("_tag"), JsonT::JString(sg_s("InvalidRequestError"))));
+    fields.push(sg_jfield(sg_s("message"), JsonT::JString(message)));
+    fields.push(sg_jfield(sg_s("kind"), JsonT::JString(sg_s("Payload"))));
+    return sg_json(Some(400), JsonT::JObject(fields));
+}
+
+fn sg_parse_body_value(value: JsonT) -> Result<JsonT, SgResponse> {
+    let is_object: bool = match value {
+        JsonT::JObject(_) => { true },
+        _ => { false }
+    };
+    if is_object { return Ok(value); };
+    return Err(sg_payload_error(sg_s("Expected object")));
+}
+
+fn sg_parse_body_parsed(parsed: Option<JsonT>) -> Result<JsonT, SgResponse> {
+    let out: Result<JsonT, SgResponse> = match parsed {
+        Some(value) => { sg_parse_body_value(value) },
+        None => { Err(sg_payload_error(sg_s("Expected a valid JSON body"))) }
+    };
+    return out;
+}
+
+fn sg_parse_body(request: &SgRequest) -> Result<JsonT, SgResponse> {
+    let body: Str = sg_trim(request.body);
+    if sg_len(body) == 0 { return Ok(JsonT::JObject(Vec::new())); };
+    return sg_parse_body_parsed(jsonm_parse(body));
+}
+
+fn sg_string_field(payload: &JsonT, name: Str) -> Option<Str> {
+    let found: Option<JsonT> = json_find(name, payload);
+    let out: Option<Str> = match found {
+        Some(value) => {
+            match value {
+                JsonT::JString(s) => { Some(s) },
+                _ => { None }
+            }
+        },
+        None => { None }
+    };
+    return out;
+}
+
+// --- Permission.wildcard_match face (lib/permission.ml) ---
+
+enum SgTok {
+    Lit(i64),
+    Star,
+    Quest,
+}
+
+fn sg_normalize_slashes(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        let b: i64 = sg_byte(s, i);
+        if b == 92 { out.push(47); } else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sg_push_unit(units: &Vec<i64>, cp: i64) {
+    if cp < 65536 {
+        units.push(cp);
+    } else {
+        let v: i64 = cp - 65536;
+        units.push(55296 + (v >> 10));
+        units.push(56320 + (v & 1023));
+    };
+}
+
+fn sg_cont(s: Str, i: i64) -> Option<i64> {
+    if i < sg_len(s) {
+        let c: i64 = sg_byte(s, i);
+        if c >= 128 && c < 192 { return Some(c & 63); };
+    };
+    return None;
+}
+
+fn sg_code_units_step(s: Str, i: i64, units: &Vec<i64>) -> i64 {
+    let c: i64 = sg_byte(s, i);
+    if c < 128 {
+        sg_push_unit(units, c);
+        return i + 1;
+    };
+    if c >= 194 && c < 224 {
+        let a: Option<i64> = sg_cont(s, i + 1);
+        let out: i64 = match a {
+            Some(x) => { sg_push_unit(units, ((c & 31) << 6) | x); i + 2 },
+            None => { sg_push_unit(units, 1114112 + c); i + 1 }
+        };
+        return out;
+    };
+    if c >= 224 && c < 240 {
+        let a: Option<i64> = sg_cont(s, i + 1);
+        let b: Option<i64> = sg_cont(s, i + 2);
+        let ok: bool = match a { Some(_) => { match b { Some(_) => { true }, None => { false } } }, None => { false } };
+        if ok {
+            let x: i64 = match a { Some(v) => { v }, None => { 0 } };
+            let y: i64 = match b { Some(v) => { v }, None => { 0 } };
+            sg_push_unit(units, ((c & 15) << 12) | (x << 6) | y);
+            return i + 3;
+        };
+        sg_push_unit(units, 1114112 + c);
+        return i + 1;
+    };
+    if c >= 240 && c < 245 {
+        let a: Option<i64> = sg_cont(s, i + 1);
+        let b: Option<i64> = sg_cont(s, i + 2);
+        let d: Option<i64> = sg_cont(s, i + 3);
+        let ok: bool = match a { Some(_) => { match b { Some(_) => { match d { Some(_) => { true }, None => { false } } }, None => { false } } }, None => { false } };
+        if ok {
+            let x: i64 = match a { Some(v) => { v }, None => { 0 } };
+            let y: i64 = match b { Some(v) => { v }, None => { 0 } };
+            let z: i64 = match d { Some(v) => { v }, None => { 0 } };
+            sg_push_unit(units, ((c & 7) << 18) | (x << 12) | (y << 6) | z);
+            return i + 4;
+        };
+        sg_push_unit(units, 1114112 + c);
+        return i + 1;
+    };
+    sg_push_unit(units, 1114112 + c);
+    return i + 1;
+}
+
+fn sg_code_units(s: Str) -> Vec<i64> {
+    let units: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < sg_len(s) {
+        i = sg_code_units_step(s, i, &units);
+    }
+    return units;
+}
+
+fn sg_fold_unit(u: i64) -> i64 {
+    if u >= 65 && u <= 90 { return u + 32; };
+    if u >= 192 && u <= 222 && u != 215 { return u + 32; };
+    if u >= 913 && u <= 929 { return u + 32; };
+    if u >= 931 && u <= 939 { return u + 32; };
+    if u >= 1040 && u <= 1071 { return u + 32; };
+    if u == 8490 { return 107; };
+    if u == 376 { return 255; };
+    if u == 383 { return 115; };
+    return u;
+}
+
+fn sg_tokens_of_pattern(pattern: Str) -> Vec<SgTok> {
+    let units: Vec<i64> = sg_code_units(pattern);
+    let out: Vec<SgTok> = Vec::new();
+    let i: i64 = 0;
+    while i < len(units) {
+        let u: i64 = units[i];
+        if u == 42 { out.push(SgTok::Star); } else if u == 63 { out.push(SgTok::Quest); } else { out.push(SgTok::Lit(u)); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_bool_row(n: i64) -> Vec<bool> {
+    let row: Vec<bool> = Vec::new();
+    let i: i64 = 0;
+    while i <= n { row.push(false); i = i + 1; }
+    return row;
+}
+
+fn sg_match_step(ignore_case: bool, token: SgTok, input: &Vec<i64>, prev: &Vec<bool>) -> Vec<bool> {
+    let n: i64 = len(input) as i64;
+    let cur: Vec<bool> = sg_bool_row(n);
+    match token {
+        SgTok::Star => {
+            cur[0] = prev[0];
+            let j: i64 = 1;
+            while j <= n {
+                cur[j] = prev[j] || cur[j - 1];
+                j = j + 1;
+            }
+        },
+        SgTok::Quest => {
+            let j: i64 = 1;
+            while j <= n {
+                cur[j] = prev[j - 1];
+                j = j + 1;
+            }
+        },
+        SgTok::Lit(c0) => {
+            let c: i64 = c0;
+            if ignore_case { c = sg_fold_unit(c); };
+            let j: i64 = 1;
+            while j <= n {
+                let d: i64 = input[j - 1];
+                if ignore_case { d = sg_fold_unit(d); };
+                cur[j] = prev[j - 1] && c == d;
+                j = j + 1;
+            }
+        }
+    };
+    return cur;
+}
+
+fn sg_match_tokens(ignore_case: bool, tokens: &Vec<SgTok>, input: &Vec<i64>) -> bool {
+    let n: i64 = len(input) as i64;
+    let prev: Vec<bool> = sg_bool_row(n);
+    prev[0] = true;
+    let i: i64 = 0;
+    while i < len(tokens) {
+        let cur: Vec<bool> = sg_match_step(ignore_case, tokens[i], input, &prev);
+        let j: i64 = 0;
+        while j <= n { prev[j] = cur[j]; j = j + 1; }
+        i = i + 1;
+    }
+    return prev[n];
+}
+
+fn sg_wildcard_match(input: Str, pattern: Str) -> bool {
+    let units: Vec<i64> = sg_code_units(sg_normalize_slashes(input));
+    let pat: Str = sg_normalize_slashes(pattern);
+    let plen: i64 = sg_len(pat);
+    if plen >= 2 && sg_byte(pat, plen - 2) == 32 && sg_byte(pat, plen - 1) == 42 {
+        let prefix: Str = sg_sub(pat, 0, plen - 2);
+        let tokens: Vec<SgTok> = sg_tokens_of_pattern(prefix);
+        if sg_match_tokens(false, &tokens, &units) { return true; };
+        tokens.push(SgTok::Lit(32));
+        tokens.push(SgTok::Star);
+        return sg_match_tokens(false, &tokens, &units);
+    };
+    let tokens: Vec<SgTok> = sg_tokens_of_pattern(pat);
+    return sg_match_tokens(false, &tokens, &units);
+}
+
+// --- policy helpers ---
+
+struct SgPolicyHit {
+    found: bool,
+    effect: Str,
+    message: Str,
+}
+
+fn sg_policy_statement(state: &SgState, action: Str, resource: Str) -> SgPolicyHit {
+    let out: SgPolicyHit = SgPolicyHit { found: false, effect: sg_s(""), message: sg_s("") };
+    let i: i64 = 0;
+    let done: bool = false;
+    while i < len(state.policies) && !done {
+        let policy: JsonT = json_t_clone(&state.policies[i]);
+        let a: Option<Str> = sg_string_field(&policy, sg_s("action"));
+        let r: Option<Str> = sg_string_field(&policy, sg_s("resource"));
+        let e: Option<Str> = sg_string_field(&policy, sg_s("effect"));
+        let matched: bool = match a {
+            Some(av) => {
+                match r {
+                    Some(rv) => {
+                        match e {
+                            Some(_) => { sg_eq(av, action) && sg_wildcard_match(resource, rv) },
+                            None => { false }
+                        }
+                    },
+                    None => { false }
+                }
+            },
+            None => { false }
+        };
+        if matched {
+            out.found = true;
+            out.effect = match e { Some(v) => { v }, None => { sg_s("") } };
+            out.message = match sg_string_field(&policy, sg_s("message")) {
+                Some(m) => { m },
+                None => { sg_s("Blocked by configuration policy") }
+            };
+            done = true;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_policy_effect(state: &SgState, action: Str, resource: Str) -> Option<Str> {
+    let hit: SgPolicyHit = sg_policy_statement(state, action, resource);
+    if hit.found { return Some(hit.effect); };
+    return None;
+}
+
+fn sg_pair_denied_message(state: &SgState) -> Option<Str> {
+    let existing: Option<Str> = state.pair_denied;
+    let out: Option<Str> = match existing {
+        Some(m) => { Some(m) },
+        None => {
+            let hit: SgPolicyHit = sg_policy_statement(state, sg_s("experimental.server.pair"), sg_s("*"));
+            if hit.found && sg_eq(hit.effect, sg_s("deny")) {
+                Some(sg_cat(hit.message, sg_s(": remote access is turned off")))
+            } else { None }
+        }
+    };
+    return out;
+}
