@@ -42,6 +42,17 @@
 @import "../../mime/src/mime.sla"
 @import "../../shared_cache/src/sha256_util.sla"
 
+// P2 face48: shared push helpers (volume convergence).
+fn bsp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn bsp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn bsp_push_fsentry(v: &Vec<BsFsEntry>, x: BsFsEntry) { v.push(x); }
+fn bsp_push_dbrow(v: &Vec<BsDbRow>, x: BsDbRow) { v.push(x); }
+fn bsp_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn bsp_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn bsp_push_row(v: &Vec<BsRow>, x: BsRow) { v.push(x); }
+fn bsp_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+
+
 // ---------- types (lib/blob_store.ml:11-15, 138-151, 384-390) ----------
 
 enum BsError {
@@ -233,14 +244,14 @@ fn bs_i64_str(v: i64) -> Str {
     if neg { n = (0 - v) as u64; } else { n = v as u64; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        bsp_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { bsp_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        bsp_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -253,12 +264,12 @@ fn bs_split_on_char(sep: i64, s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < n {
         if bs_byte(s, i) == sep {
-            out.push(bs_slice(s, start, i));
+            bsp_push_str(&out, bs_slice(s, start, i));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(bs_slice(s, start, n));
+    bsp_push_str(&out, bs_slice(s, start, n));
     return out;
 }
 
@@ -440,15 +451,15 @@ fn bs_fs_canon(path: Str) -> Str {
                 let kept: Vec<Str> = Vec::new();
                 let j: i64 = 0;
                 while j + 1 < len(stack) {
-                    kept.push(stack[j]);
+                    bsp_push_str(&kept, stack[j]);
                     j = j + 1;
                 }
                 stack = kept;
             } else if !absolute {
-                stack.push(part);
+                bsp_push_str(&stack, part);
             };
         } else {
-            stack.push(part);
+            bsp_push_str(&stack, part);
         };
         i = i + 1;
     }
@@ -533,7 +544,7 @@ fn bs_mkdir(host: &BsHost, path: Str) -> Option<Str> {
             return Some(bs_s("mkdir"));
         };
     };
-    host.files.push(BsFsEntry {
+    bsp_push_fsentry(&host.files, BsFsEntry {
         path: bs_fs_canon(path), kind: 1, content: bs_s(""), mode: 448,
     });
     return None;
@@ -647,7 +658,7 @@ fn bs_publish(host: &BsHost, dir: Str, part: Str, hash: Str) -> Option<Str> {
         // the same bytes first (not differentially covered).
         host.rename_race = false;
         let e: BsFsEntry = host.files[pidx];
-        host.files.push(BsFsEntry {
+        bsp_push_fsentry(&host.files, BsFsEntry {
             path: bs_fs_canon(target), kind: 0, content: e.content,
             mode: 256,
         });
@@ -673,7 +684,7 @@ fn bs_write_part(host: &BsHost, part: Str, bytes: Str) -> Option<Str> {
             return Some(bs_s("open"));
         };
     };
-    host.files.push(BsFsEntry {
+    bsp_push_fsentry(&host.files, BsFsEntry {
         path: bs_fs_canon(part), kind: 0, content: bytes, mode: 384,
     });
     return None;
@@ -738,7 +749,7 @@ fn bs_db_err(message: Str) -> BsDbResult {
 }
 
 fn bs_note(host: &BsHost, entry: Str) {
-    host.log.push(entry);
+    bsp_push_str(&host.log, entry);
 }
 
 fn bs_hex_encode(s: Str) -> Str {
@@ -747,8 +758,8 @@ fn bs_hex_encode(s: Str) -> Str {
     let i: i64 = 0;
     while i < bs_len(s) {
         let c: i64 = bs_byte(s, i);
-        out.push(bs_byte(digits, c >> 4) as u8);
-        out.push(bs_byte(digits, c & 15) as u8);
+        bsp_push_u8(&out, bs_byte(digits, c >> 4) as u8);
+        bsp_push_u8(&out, bs_byte(digits, c & 15) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -771,7 +782,7 @@ fn bs_hex_decode(s: Str) -> Str {
     while i + 1 < bs_len(s) {
         let hi: i64 = bs_digit_value(bs_byte(s, i));
         let lo: i64 = bs_digit_value(bs_byte(s, i + 1));
-        out.push((hi * 16 + lo) as u8);
+        bsp_push_u8(&out, (hi * 16 + lo) as u8);
         i = i + 2;
     }
     return str_from_vec(out);
@@ -787,7 +798,7 @@ fn bs_cast_values(s: Str) -> Vec<Str> {
         if str_equal(bs_sub(s, i, 7), marker) {
             let j: i64 = i + 7;
             while j < n && bs_byte(s, j) != 39 { j = j + 1; };
-            out.push(bs_hex_decode(bs_slice(s, i + 7, j)));
+            bsp_push_str(&out, bs_hex_decode(bs_slice(s, i + 7, j)));
             i = j + 1;
         } else {
             i = i + 1;
@@ -899,7 +910,7 @@ fn bs_db_exec(host: &BsHost, script: Str) -> BsDbResult {
         let i: i64 = 0;
         while i < len(host.rows) {
             if !bs_opt_equal(bs_field(host.rows[i], 0), id) {
-                kept.push(host.rows[i]);
+                bsp_push_dbrow(&kept, host.rows[i]);
             };
             i = i + 1;
         }
@@ -923,7 +934,7 @@ fn bs_db_insert(host: &BsHost, script: Str) -> BsDbResult {
     let fields: Vec<Option<Str>> = Vec::new();
     i = 0;
     while i < len(parts) {
-        fields.push(bs_parse_value(parts[i]));
+        bsp_push_optstr(&fields, bs_parse_value(parts[i]));
         i = i + 1;
     }
     let id: Str = bs_s("");
@@ -942,7 +953,7 @@ fn bs_db_insert(host: &BsHost, script: Str) -> BsDbResult {
     if dup {
         return bs_db_err(bs_s("UNIQUE constraint failed: blob_v2.id"));
     };
-    host.rows.push(BsDbRow { fields: fields });
+    bsp_push_dbrow(&host.rows, BsDbRow { fields: fields });
     return bs_db_ok();
 }
 
@@ -1144,7 +1155,7 @@ fn bs_db_query(host: &BsHost, columns: Vec<Str>, rest: Str) -> BsQueryResult {
         while i < len(host.refs) {
             if str_equal(host.refs[i], blob_id) {
                 let row: Vec<Option<Str>> = Vec::new();
-                row.push(Some(host.refs[i]));
+                bsp_push_optstr(&row, Some(host.refs[i]));
                 rows.push(row);
             };
             i = i + 1;
@@ -1160,7 +1171,7 @@ fn bs_db_query(host: &BsHost, columns: Vec<Str>, rest: Str) -> BsQueryResult {
         let i: i64 = 0;
         while i < len(host.rows) {
             if bs_row_matches(rest, casts, host.rows[i]) {
-                matched.push(host.rows[i]);
+                bsp_push_dbrow(&matched, host.rows[i]);
             };
             i = i + 1;
         }
@@ -1184,7 +1195,7 @@ fn bs_db_query(host: &BsHost, columns: Vec<Str>, rest: Str) -> BsQueryResult {
             let fields: Vec<Option<Str>> = Vec::new();
             let j: i64 = 0;
             while j < len(columns) {
-                fields.push(bs_field(ordered[i], bs_column_index(columns[j])));
+                bsp_push_optstr(&fields, bs_field(ordered[i], bs_column_index(columns[j])));
                 j = j + 1;
             }
             rows.push(fields);
@@ -1292,7 +1303,7 @@ fn bs_clone_strs(values: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        out.push(values[i]);
+        bsp_push_str(&out, values[i]);
         i = i + 1;
     }
     return out;
@@ -1305,10 +1316,10 @@ fn bs_clone_rows(rows: Vec<BsDbRow>) -> Vec<BsDbRow> {
         let fields: Vec<Option<Str>> = Vec::new();
         let j: i64 = 0;
         while j < len(rows[i].fields) {
-            fields.push(rows[i].fields[j]);
+            bsp_push_optstr(&fields, rows[i].fields[j]);
             j = j + 1;
         }
-        out.push(BsDbRow { fields: fields });
+        bsp_push_dbrow(&out, BsDbRow { fields: fields });
         i = i + 1;
     }
     return out;
@@ -1318,18 +1329,18 @@ fn bs_clone_rows(rows: Vec<BsDbRow>) -> Vec<BsDbRow> {
 
 fn bs_columns() -> Vec<Str> {
     let columns: Vec<Str> = Vec::new();
-    columns.push(bs_s("id"));
-    columns.push(bs_s("session_id"));
-    columns.push(bs_s("hash"));
-    columns.push(bs_s("mime"));
-    columns.push(bs_s("bytes"));
-    columns.push(bs_s("name"));
-    columns.push(bs_s("width"));
-    columns.push(bs_s("height"));
-    columns.push(bs_s("duration_ms"));
-    columns.push(bs_s("metadata"));
-    columns.push(bs_s("time_created"));
-    columns.push(bs_s("time_updated"));
+    bsp_push_str(&columns, bs_s("id"));
+    bsp_push_str(&columns, bs_s("session_id"));
+    bsp_push_str(&columns, bs_s("hash"));
+    bsp_push_str(&columns, bs_s("mime"));
+    bsp_push_str(&columns, bs_s("bytes"));
+    bsp_push_str(&columns, bs_s("name"));
+    bsp_push_str(&columns, bs_s("width"));
+    bsp_push_str(&columns, bs_s("height"));
+    bsp_push_str(&columns, bs_s("duration_ms"));
+    bsp_push_str(&columns, bs_s("metadata"));
+    bsp_push_str(&columns, bs_s("time_created"));
+    bsp_push_str(&columns, bs_s("time_updated"));
     return columns;
 }
 
@@ -1380,7 +1391,7 @@ fn bs_json_field(key: string, value: JsonT) -> JsonTField {
 // (fn-size guard, cf. prompt_attach AD5).
 fn bs_push_field(fields: Vec<JsonTField>, key: string, value: JsonT)
     -> Vec<JsonTField> {
-    fields.push(bs_json_field(key, value));
+    bsp_push_jsontfield(&fields, bs_json_field(key, value));
     return fields;
 }
 
@@ -1565,18 +1576,18 @@ fn bs_write(host: &BsHost, dir: Str, session_id: Option<Str>,
 
 fn bs_write_insert_sql(row: BsRow) -> Str {
     let values: Vec<Str> = Vec::new();
-    values.push(bs_sql_text(row.id));
-    values.push(bs_sql_text_opt(row.session_id));
-    values.push(bs_sql_text(row.hash));
-    values.push(bs_sql_text(row.mime));
-    values.push(row.bytes);
-    values.push(bs_sql_text_opt(row.name));
-    values.push(bs_s("NULL"));
-    values.push(bs_s("NULL"));
-    values.push(bs_s("NULL"));
-    values.push(bs_s("NULL"));
-    values.push(row.created);
-    values.push(row.updated);
+    bsp_push_str(&values, bs_sql_text(row.id));
+    bsp_push_str(&values, bs_sql_text_opt(row.session_id));
+    bsp_push_str(&values, bs_sql_text(row.hash));
+    bsp_push_str(&values, bs_sql_text(row.mime));
+    bsp_push_str(&values, row.bytes);
+    bsp_push_str(&values, bs_sql_text_opt(row.name));
+    bsp_push_str(&values, bs_s("NULL"));
+    bsp_push_str(&values, bs_s("NULL"));
+    bsp_push_str(&values, bs_s("NULL"));
+    bsp_push_str(&values, bs_s("NULL"));
+    bsp_push_str(&values, row.created);
+    bsp_push_str(&values, row.updated);
     let joined: Str = bs_s("");
     let i: i64 = 0;
     while i < len(values) {
@@ -1603,13 +1614,13 @@ fn bs_base64url_encode(s: Str) -> Str {
         if i + 1 < n { b = bs_byte(s, i + 1); };
         let c: i64 = 0;
         if i + 2 < n { c = bs_byte(s, i + 2); };
-        out.push(bs_byte(alphabet, a >> 2) as u8);
-        out.push(bs_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
+        bsp_push_u8(&out, bs_byte(alphabet, a >> 2) as u8);
+        bsp_push_u8(&out, bs_byte(alphabet, ((a & 3) << 4) | (b >> 4)) as u8);
         if i + 1 < n {
-            out.push(bs_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
+            bsp_push_u8(&out, bs_byte(alphabet, ((b & 15) << 2) | (c >> 6)) as u8);
         };
         if i + 2 < n {
-            out.push(bs_byte(alphabet, c & 63) as u8);
+            bsp_push_u8(&out, bs_byte(alphabet, c & 63) as u8);
         };
         i = i + 3;
     }
@@ -1641,7 +1652,7 @@ fn bs_base64url_decode(s: Str) -> Option<Str> {
             acc = (acc << 6) | v;
             bits = bits + 6;
             if bits >= 8 {
-                out.push(((acc >> (bits - 8)) & 255) as u8);
+                bsp_push_u8(&out, ((acc >> (bits - 8)) & 255) as u8);
                 bits = bits - 8;
             };
             i = i + 1;
@@ -1747,13 +1758,13 @@ fn bs_list_conditions(filter_session: Option<Str>, filter_mime: Option<Str>,
     let conditions: Vec<Str> = Vec::new();
     match filter_session {
         Some(value) => {
-            conditions.push(bs_cat(bs_s("session_id = "), bs_sql_text(value)));
+            bsp_push_str(&conditions, bs_cat(bs_s("session_id = "), bs_sql_text(value)));
         },
         None => {}
     };
     match filter_mime {
         Some(value) => {
-            conditions.push(bs_cat3(
+            bsp_push_str(&conditions, bs_cat3(
                 bs_s("substr(mime, 1, length("), bs_sql_text(value),
                 bs_cat3(bs_s(")) = "), bs_sql_text(value), bs_s(""))));
         },
@@ -1764,12 +1775,12 @@ fn bs_list_conditions(filter_session: Option<Str>, filter_mime: Option<Str>,
             let time: Str = bs_sql_text(parsed.time);
             let id: Str = bs_sql_text(parsed.id);
             if previous {
-                conditions.push(bs_cat3(
+                bsp_push_str(&conditions, bs_cat3(
                     bs_s("(time_created > CAST("), time,
                     bs_cat3(bs_s(" AS INTEGER) OR (time_created = CAST("), time,
                         bs_cat3(bs_s(" AS INTEGER) AND id < "), id, bs_s("))")))));
             } else {
-                conditions.push(bs_cat3(
+                bsp_push_str(&conditions, bs_cat3(
                     bs_s("(time_created < CAST("), time,
                     bs_cat3(bs_s(" AS INTEGER) OR (time_created = CAST("), time,
                         bs_cat3(bs_s(" AS INTEGER) AND id > "), id, bs_s("))")))));
@@ -1839,7 +1850,7 @@ fn bs_list_assemble(result: BsQueryResult, previous: bool,
     let i: i64 = 0;
     while i < len(result.rows) {
         match bs_row_of(result.rows[i]) {
-            Some(row) => { rows.push(row); },
+            Some(row) => { bsp_push_row(&rows, row); },
             None => {}
         };
         i = i + 1;
@@ -1849,14 +1860,14 @@ fn bs_list_assemble(result: BsQueryResult, previous: bool,
         ordered_rows = Vec::new();
         i = len(rows) - 1;
         while i >= 0 {
-            ordered_rows.push(rows[i]);
+            bsp_push_row(&ordered_rows, rows[i]);
             i = i - 1;
         }
     };
     let infos: Vec<JsonT> = Vec::new();
     i = 0;
     while i < len(ordered_rows) {
-        infos.push(bs_info_of_row(ordered_rows[i]));
+        bsp_push_jsont(&infos, bs_info_of_row(ordered_rows[i]));
         i = i + 1;
     }
     let previous_cursor: Option<Str> = None;
@@ -1977,18 +1988,18 @@ fn bs_update(host: &BsHost, id: Str, name: Option<Str>,
     let assignments: Vec<Str> = Vec::new();
     match name {
         Some(value) => {
-            assignments.push(bs_cat(bs_s("name = "), bs_sql_text(value)));
+            bsp_push_str(&assignments, bs_cat(bs_s("name = "), bs_sql_text(value)));
         },
         None => {}
     };
     match metadata {
         Some(value) => {
-            assignments.push(bs_cat(bs_s("metadata = "),
+            bsp_push_str(&assignments, bs_cat(bs_s("metadata = "),
                 bs_sql_text(jsonm_to_string(&value))));
         },
         None => {}
     };
-    assignments.push(bs_cat(bs_s("time_updated = "), bs_i64_str(now)));
+    bsp_push_str(&assignments, bs_cat(bs_s("time_updated = "), bs_i64_str(now)));
     let joined: Str = bs_s("");
     let i: i64 = 0;
     while i < len(assignments) {
@@ -2015,7 +2026,7 @@ fn bs_remove(host: &BsHost, dir: Str, id: Str) -> BsUnitResult {
     let outcome: BsUnitResult =
         BsUnitResult::BsErrUnit(BsError::BsNotFound(id));
     let ref_columns: Vec<Str> = Vec::new();
-    ref_columns.push(bs_s("blob_id"));
+    bsp_push_str(&ref_columns, bs_s("blob_id"));
     let ref_result: BsQueryOneResult = bs_db_query_one(host, ref_columns,
         bs_cat3(bs_s("FROM blob_ref_v2 WHERE blob_id = "), bs_sql_text(id),
             bs_s(" LIMIT 1")));
@@ -2038,7 +2049,7 @@ fn bs_remove(host: &BsHost, dir: Str, id: Str) -> BsUnitResult {
                     bs_s("DELETE FROM blob_v2 WHERE id = "), bs_sql_text(id),
                     bs_s(";")));
                 let id_columns: Vec<Str> = Vec::new();
-                id_columns.push(bs_s("id"));
+                bsp_push_str(&id_columns, bs_s("id"));
                 let hash_result: BsQueryOneResult =
                     bs_db_query_one(host, id_columns, bs_cat3(
                         bs_s("FROM blob_v2 WHERE hash = "),
@@ -2084,11 +2095,11 @@ fn bs_reclaim(host: &BsHost, dir: Str) -> bool {
             match begin_err {
                 Some(message) => {
                     // Transaction Error: tried again next pass.
-                    host.released.push(hash);
+                    bsp_push_str(&host.released, hash);
                 },
                 None => {
                     let id_columns: Vec<Str> = Vec::new();
-                    id_columns.push(bs_s("id"));
+                    bsp_push_str(&id_columns, bs_s("id"));
                     let result: BsQueryOneResult =
                         bs_db_query_one(host, id_columns, bs_cat3(
                             bs_s("FROM blob_v2 WHERE hash = "),
@@ -2104,7 +2115,7 @@ fn bs_reclaim(host: &BsHost, dir: Str) -> bool {
                     let commit_err: Option<Str> =
                         bs_txn_commit(host, nested);
                     match commit_err {
-                        Some(message) => { host.released.push(hash); },
+                        Some(message) => { bsp_push_str(&host.released, hash); },
                         None => {}
                     };
                 }
@@ -2124,7 +2135,7 @@ fn bs_release(host: &BsHost, dir: Str, hashes: Vec<Str>) {
             if str_equal(host.released[j], hashes[i]) { present = true; };
             j = j + 1;
         }
-        if !present { host.released.push(hashes[i]); };
+        if !present { bsp_push_str(&host.released, hashes[i]); };
         i = i + 1;
     }
     if !host.reclaim_started {

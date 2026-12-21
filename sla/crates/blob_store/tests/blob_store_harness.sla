@@ -5,6 +5,19 @@
 // (virtual FS, DB rows/refs, id script, clock, failure knobs).
 @import "../src/blob_store.sla"
 
+// P2 face48: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_fsentry(v: &Vec<BsFsEntry>, x: BsFsEntry) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn h_push_dbrow(v: &Vec<BsDbRow>, x: BsDbRow) { v.push(x); }
+fn h_push_anchor(v: &Vec<BsAnchor>, x: BsAnchor) { v.push(x); }
+fn h_push_row(v: &Vec<BsRow>, x: BsRow) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+
+
 fn h_s(s: string) -> Str { return str_from_string(s); }
 fn h_none_str() -> Option<Str> { return None; }
 fn h_empty_fields() -> Vec<Option<Str>> { return Vec::new(); }
@@ -16,17 +29,17 @@ fn h_esc(s: Str) -> Str {
     let i: i64 = 0;
     while i < bs_len(s) {
         let c: i64 = bs_byte(s, i);
-        if c == 34 { out.push(92 as u8); out.push(34 as u8); }
-        else if c == 92 { out.push(92 as u8); out.push(92 as u8); }
-        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
-        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
-        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
-        else if c >= 32 && c <= 126 { out.push(c as u8); }
+        if c == 34 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 34 as u8); }
+        else if c == 92 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 92 as u8); }
+        else if c == 10 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 110 as u8); }
+        else if c == 13 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 114 as u8); }
+        else if c == 9 { h_push_u8(&out, 92 as u8); h_push_u8(&out, 116 as u8); }
+        else if c >= 32 && c <= 126 { h_push_u8(&out, c as u8); }
         else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(bs_byte(digits, c >> 4) as u8);
-            out.push(bs_byte(digits, c & 15) as u8);
+            h_push_u8(&out, 92 as u8);
+            h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, bs_byte(digits, c >> 4) as u8);
+            h_push_u8(&out, bs_byte(digits, c & 15) as u8);
         };
         i = i + 1;
     }
@@ -69,7 +82,7 @@ fn h_unhex(hex: string) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i + 1 < bs_len(s) {
-        out.push((h_hex_digit(bs_byte(s, i)) * 16
+        h_push_u8(&out, (h_hex_digit(bs_byte(s, i)) * 16
             + h_hex_digit(bs_byte(s, i + 1))) as u8);
         i = i + 2;
     }
@@ -232,7 +245,7 @@ fn h_mkparents(host: &BsHost, path: Str) {
     if !str_equal(parent, h_s(".")) && !str_equal(parent, h_s("/"))
         && !bs_file_exists(host, parent) {
         h_mkparents(host, parent);
-        host.files.push(BsFsEntry {
+        h_push_fsentry(&host.files, BsFsEntry {
             path: parent, kind: 1, content: h_s(""), mode: 493,
         });
     };
@@ -243,7 +256,7 @@ fn h_seed_dir(host: &BsHost, path: string, mode: i64) {
     h_mkparents(host, p);
     let idx: i64 = bs_fs_index(host, p);
     if idx < 0 {
-        host.files.push(BsFsEntry {
+        h_push_fsentry(&host.files, BsFsEntry {
             path: p, kind: 1, content: h_s(""), mode: mode,
         });
     } else {
@@ -258,7 +271,7 @@ fn h_seed_file(host: &BsHost, path: Str, content: Str, mode: i64) {
     h_mkparents(host, path);
     let idx: i64 = bs_fs_index(host, path);
     if idx < 0 {
-        host.files.push(BsFsEntry {
+        h_push_fsentry(&host.files, BsFsEntry {
             path: path, kind: 0, content: content, mode: mode,
         });
     } else {
@@ -275,9 +288,9 @@ fn h_norm_path(path: Str) -> Str {
 
 fn h_mode_str(mode: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push((48 + ((mode >> 6) & 7)) as u8);
-    out.push((48 + ((mode >> 3) & 7)) as u8);
-    out.push((48 + (mode & 7)) as u8);
+    h_push_u8(&out, (48 + ((mode >> 6) & 7)) as u8);
+    h_push_u8(&out, (48 + ((mode >> 3) & 7)) as u8);
+    h_push_u8(&out, (48 + (mode & 7)) as u8);
     return str_from_vec(out);
 }
 
@@ -285,7 +298,7 @@ fn h_dump_fs(host: &BsHost, name: Str) {
     let entries: Vec<BsFsEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(host.files) {
-        if host.files[i].kind >= 0 { entries.push(host.files[i]); };
+        if host.files[i].kind >= 0 { h_push_fsentry(&entries, host.files[i]); };
         i = i + 1;
     }
     // stable insertion sort by normalized path
@@ -373,13 +386,13 @@ fn h_hex_str(n: i64) -> Str {
     let rev: Vec<u8> = Vec::new();
     let v: i64 = n;
     while v > 0 {
-        rev.push(bs_byte(digits, v & 15) as u8);
+        h_push_u8(&rev, bs_byte(digits, v & 15) as u8);
         v = v >> 4;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(rev) - 1;
     while i >= 0 {
-        out.push(rev[i]);
+        h_push_u8(&out, rev[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -396,7 +409,7 @@ fn h_script_ids(host: &BsHost, ns: Vec<i64>) {
     host.id_pos = 0;
     let i: i64 = 0;
     while i < len(ns) {
-        host.id_seq.push(h_suffix_of(ns[i]));
+        h_push_str(&host.id_seq, h_suffix_of(ns[i]));
         i = i + 1;
     }
 }
@@ -404,8 +417,8 @@ fn h_script_ids(host: &BsHost, ns: Vec<i64>) {
 fn h_ids(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64)
     -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(a); out.push(b); out.push(c); out.push(d);
-    out.push(e); out.push(f); out.push(g); out.push(h);
+    h_push_i64(&out, a); h_push_i64(&out, b); h_push_i64(&out, c); h_push_i64(&out, d);
+    h_push_i64(&out, e); h_push_i64(&out, f); h_push_i64(&out, g); h_push_i64(&out, h);
     return out;
 }
 
@@ -414,19 +427,19 @@ fn h_seed_row(host: &BsHost, session_id: Option<Str>, name: Option<Str>,
     metadata: Option<Str>, id: Str, hash: Str, mime: Str, bytes: Str,
     created: Str, updated: Str) {
     let fields: Vec<Option<Str>> = Vec::new();
-    fields.push(Some(id));
-    fields.push(session_id);
-    fields.push(Some(hash));
-    fields.push(Some(mime));
-    fields.push(Some(bytes));
-    fields.push(name);
-    fields.push(width);
-    fields.push(height);
-    fields.push(duration_ms);
-    fields.push(metadata);
-    fields.push(Some(created));
-    fields.push(Some(updated));
-    host.rows.push(BsDbRow { fields: fields });
+    h_push_optstr(&fields, Some(id));
+    h_push_optstr(&fields, session_id);
+    h_push_optstr(&fields, Some(hash));
+    h_push_optstr(&fields, Some(mime));
+    h_push_optstr(&fields, Some(bytes));
+    h_push_optstr(&fields, name);
+    h_push_optstr(&fields, width);
+    h_push_optstr(&fields, height);
+    h_push_optstr(&fields, duration_ms);
+    h_push_optstr(&fields, metadata);
+    h_push_optstr(&fields, Some(created));
+    h_push_optstr(&fields, Some(updated));
+    h_push_dbrow(&host.rows, BsDbRow { fields: fields });
 }
 
 fn h_seed_row_simple(host: &BsHost, id: Str, hash: Str, mime: Str,
@@ -452,53 +465,53 @@ fn h_pure(host: &BsHost) {
     h_out(h_s("err.unavailable_empty"), bs_error_message(BsError::BsUnavailable(h_s(""))));
     let hash64: Str = h_repeat("a", 64);
     let cases: Vec<Str> = Vec::new();
-    cases.push(hash64);
-    cases.push(h_repeat("a", 63));
-    cases.push(h_repeat("a", 65));
-    cases.push(h_s(""));
-    cases.push(h_repeat("A", 64));
-    cases.push(h_repeat("g", 64));
-    cases.push(bs_cat(h_repeat("0", 63), h_s("f")));
-    cases.push(bs_cat(h_repeat("0", 63), h_s("F")));
-    cases.push(h_repeat("0123456789abcdef", 4));
-    cases.push(bs_cat3(h_repeat("a", 32), h_s(" "), h_repeat("a", 31)));
+    h_push_str(&cases, hash64);
+    h_push_str(&cases, h_repeat("a", 63));
+    h_push_str(&cases, h_repeat("a", 65));
+    h_push_str(&cases, h_s(""));
+    h_push_str(&cases, h_repeat("A", 64));
+    h_push_str(&cases, h_repeat("g", 64));
+    h_push_str(&cases, bs_cat(h_repeat("0", 63), h_s("f")));
+    h_push_str(&cases, bs_cat(h_repeat("0", 63), h_s("F")));
+    h_push_str(&cases, h_repeat("0123456789abcdef", 4));
+    h_push_str(&cases, bs_cat3(h_repeat("a", 32), h_s(" "), h_repeat("a", 31)));
     let i: i64 = 0;
     while i < len(cases) {
         h_out_bool(h_name("is_hash", i), bs_is_hash(cases[i]));
         i = i + 1;
     }
     let id_cases: Vec<Str> = Vec::new();
-    id_cases.push(h_id_of(1));
-    id_cases.push(h_id_of(0));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("f", 12), h_repeat("Z", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("g", 12), h_repeat("a", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("-"))));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("_"))));
-    id_cases.push(bs_cat3(h_s("blob"), h_repeat("a", 12), h_repeat("a", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 11), h_repeat("a", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), h_repeat("a", 15)));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("A", 12), h_repeat("a", 14)));
-    id_cases.push(h_s(""));
-    id_cases.push(h_s("blob_"));
+    h_push_str(&id_cases, h_id_of(1));
+    h_push_str(&id_cases, h_id_of(0));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("f", 12), h_repeat("Z", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("g", 12), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("-"))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("_"))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob"), h_repeat("a", 12), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 11), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), h_repeat("a", 15)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("A", 12), h_repeat("a", 14)));
+    h_push_str(&id_cases, h_s(""));
+    h_push_str(&id_cases, h_s("blob_"));
     i = 0;
     while i < len(id_cases) {
         h_out_bool(h_name("is_id", i), bs_is_id(id_cases[i]));
         i = i + 1;
     }
     let kinds: Vec<Str> = Vec::new();
-    kinds.push(h_s("image/png"));
-    kinds.push(h_s("image/"));
-    kinds.push(h_s("image"));
-    kinds.push(h_s("IMAGE/png"));
-    kinds.push(h_s("video/mp4"));
-    kinds.push(h_s("video"));
-    kinds.push(h_s("audio/mpeg"));
-    kinds.push(h_s("audio/"));
-    kinds.push(h_s("application/pdf"));
-    kinds.push(h_s(""));
-    kinds.push(h_s("text/plain"));
-    kinds.push(h_s("imagex/png"));
-    kinds.push(h_s(" video/mp4"));
+    h_push_str(&kinds, h_s("image/png"));
+    h_push_str(&kinds, h_s("image/"));
+    h_push_str(&kinds, h_s("image"));
+    h_push_str(&kinds, h_s("IMAGE/png"));
+    h_push_str(&kinds, h_s("video/mp4"));
+    h_push_str(&kinds, h_s("video"));
+    h_push_str(&kinds, h_s("audio/mpeg"));
+    h_push_str(&kinds, h_s("audio/"));
+    h_push_str(&kinds, h_s("application/pdf"));
+    h_push_str(&kinds, h_s(""));
+    h_push_str(&kinds, h_s("text/plain"));
+    h_push_str(&kinds, h_s("imagex/png"));
+    h_push_str(&kinds, h_s(" video/mp4"));
     i = 0;
     while i < len(kinds) {
         h_out(h_name("kind", i), bs_kind_of_mime(kinds[i]));
@@ -518,50 +531,50 @@ fn h_pure(host: &BsHost) {
 fn h_pure_b64() {
     let i: i64 = 0;
     let enc_cases: Vec<Str> = Vec::new();
-    enc_cases.push(h_unhex(""));
-    enc_cases.push(h_unhex("66"));
-    enc_cases.push(h_unhex("666f"));
-    enc_cases.push(h_unhex("666f6f"));
-    enc_cases.push(h_unhex("666f6f62"));
-    enc_cases.push(h_unhex("666f6f6261"));
-    enc_cases.push(h_unhex("666f6f626172"));
-    enc_cases.push(h_unhex("00"));
-    enc_cases.push(h_unhex("ff"));
-    enc_cases.push(h_unhex("00ff"));
-    enc_cases.push(h_unhex("fbfffe"));
-    enc_cases.push(h_unhex("000000"));
-    enc_cases.push(h_unhex("ffffff"));
-    enc_cases.push(h_unhex("0102030405"));
-    enc_cases.push(h_unhex("68656c6c6f20776f726c64"));
+    h_push_str(&enc_cases, h_unhex(""));
+    h_push_str(&enc_cases, h_unhex("66"));
+    h_push_str(&enc_cases, h_unhex("666f"));
+    h_push_str(&enc_cases, h_unhex("666f6f"));
+    h_push_str(&enc_cases, h_unhex("666f6f62"));
+    h_push_str(&enc_cases, h_unhex("666f6f6261"));
+    h_push_str(&enc_cases, h_unhex("666f6f626172"));
+    h_push_str(&enc_cases, h_unhex("00"));
+    h_push_str(&enc_cases, h_unhex("ff"));
+    h_push_str(&enc_cases, h_unhex("00ff"));
+    h_push_str(&enc_cases, h_unhex("fbfffe"));
+    h_push_str(&enc_cases, h_unhex("000000"));
+    h_push_str(&enc_cases, h_unhex("ffffff"));
+    h_push_str(&enc_cases, h_unhex("0102030405"));
+    h_push_str(&enc_cases, h_unhex("68656c6c6f20776f726c64"));
     i = 0;
     while i < len(enc_cases) {
         h_out(h_name("b64enc", i), bs_base64url_encode(enc_cases[i]));
         i = i + 1;
     }
     let dec_cases: Vec<Str> = Vec::new();
-    dec_cases.push(h_s(""));
-    dec_cases.push(h_s("Zg"));
-    dec_cases.push(h_s("Zm8"));
-    dec_cases.push(h_s("Zm9v"));
-    dec_cases.push(h_s("Zm9vYg"));
-    dec_cases.push(h_s("Zm9vYmE"));
-    dec_cases.push(h_s("Zm9vYmFy"));
-    dec_cases.push(h_s("AA"));
-    dec_cases.push(h_s("AAA"));
-    dec_cases.push(h_s("AAAA"));
-    dec_cases.push(h_s("_w"));
-    dec_cases.push(h_s("-_--"));
-    dec_cases.push(h_s("Zg=="));
-    dec_cases.push(h_s("Z"));
-    dec_cases.push(h_s("Zm9vY"));
-    dec_cases.push(h_s("Zm9!"));
-    dec_cases.push(h_s("Zm 9v"));
-    dec_cases.push(h_s("AB"));
-    dec_cases.push(h_s("AAB"));
-    dec_cases.push(h_s("____"));
-    dec_cases.push(h_s("----"));
-    dec_cases.push(bs_cat(h_s("Zm9v"), h_unhex("0a")));
-    dec_cases.push(h_unhex("c3a9c3a9"));
+    h_push_str(&dec_cases, h_s(""));
+    h_push_str(&dec_cases, h_s("Zg"));
+    h_push_str(&dec_cases, h_s("Zm8"));
+    h_push_str(&dec_cases, h_s("Zm9v"));
+    h_push_str(&dec_cases, h_s("Zm9vYg"));
+    h_push_str(&dec_cases, h_s("Zm9vYmE"));
+    h_push_str(&dec_cases, h_s("Zm9vYmFy"));
+    h_push_str(&dec_cases, h_s("AA"));
+    h_push_str(&dec_cases, h_s("AAA"));
+    h_push_str(&dec_cases, h_s("AAAA"));
+    h_push_str(&dec_cases, h_s("_w"));
+    h_push_str(&dec_cases, h_s("-_--"));
+    h_push_str(&dec_cases, h_s("Zg=="));
+    h_push_str(&dec_cases, h_s("Z"));
+    h_push_str(&dec_cases, h_s("Zm9vY"));
+    h_push_str(&dec_cases, h_s("Zm9!"));
+    h_push_str(&dec_cases, h_s("Zm 9v"));
+    h_push_str(&dec_cases, h_s("AB"));
+    h_push_str(&dec_cases, h_s("AAB"));
+    h_push_str(&dec_cases, h_s("____"));
+    h_push_str(&dec_cases, h_s("----"));
+    h_push_str(&dec_cases, bs_cat(h_s("Zm9v"), h_unhex("0a")));
+    h_push_str(&dec_cases, h_unhex("c3a9c3a9"));
     i = 0;
     while i < len(dec_cases) {
         h_out_opt(h_name("b64dec", i), bs_base64url_decode(dec_cases[i]));
@@ -572,43 +585,43 @@ fn h_pure_b64() {
 fn h_pure_cursors() {
     let i: i64 = 0;
     let anchors: Vec<BsAnchor> = Vec::new();
-    anchors.push(BsAnchor { session_id: None, mime: None, time: h_s("1000"), id: h_id_of(3), previous: false });
-    anchors.push(BsAnchor { session_id: Some(h_s("ses_1")), mime: None, time: h_s("1000"), id: h_id_of(3), previous: true });
-    anchors.push(BsAnchor { session_id: None, mime: Some(h_s("image/png")), time: h_s("0"), id: h_id_of(0), previous: false });
-    anchors.push(BsAnchor { session_id: Some(bs_cat(h_s("s"), h_unhex("225c0a"))), mime: Some(h_s("a/b")), time: h_s("-5"), id: h_id_of(9), previous: true });
-    anchors.push(BsAnchor { session_id: Some(h_s("")), mime: Some(h_s("")), time: h_s("9999999999999"), id: h_id_of(10), previous: false });
+    h_push_anchor(&anchors, BsAnchor { session_id: None, mime: None, time: h_s("1000"), id: h_id_of(3), previous: false });
+    h_push_anchor(&anchors, BsAnchor { session_id: Some(h_s("ses_1")), mime: None, time: h_s("1000"), id: h_id_of(3), previous: true });
+    h_push_anchor(&anchors, BsAnchor { session_id: None, mime: Some(h_s("image/png")), time: h_s("0"), id: h_id_of(0), previous: false });
+    h_push_anchor(&anchors, BsAnchor { session_id: Some(bs_cat(h_s("s"), h_unhex("225c0a"))), mime: Some(h_s("a/b")), time: h_s("-5"), id: h_id_of(9), previous: true });
+    h_push_anchor(&anchors, BsAnchor { session_id: Some(h_s("")), mime: Some(h_s("")), time: h_s("9999999999999"), id: h_id_of(10), previous: false });
     i = 0;
     while i < len(anchors) {
         h_out(h_name("cursor_of", i), bs_cursor_of_anchor(anchors[i]));
         i = i + 1;
     }
     let texts: Vec<Str> = Vec::new();
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"sessionID\":\"ses_1\",\"mime\":\"image/\",\"time\":5,\"id\":\""), h_id_of(4)), h_s("\",\"direction\":\"previous\",\"extra\":[1,2]}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":0x10,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1_000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":+5,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":-0,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1.5,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1e3,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":\"1000\",\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(h_s("{\"time\":1000,\"direction\":\"next\"}"));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\"}")));
-    texts.push(h_s("{\"time\":1000,\"id\":\"nope\",\"direction\":\"next\"}"));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"up\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"NEXT\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"sessionID\":42,\"mime\":null,\"time\":7,\"id\":\""), h_id_of(5)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":4611686018427387903,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":4611686018427387904,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(bs_cat(bs_cat(h_s("{\"time\":1000,\"time\":2000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
-    texts.push(h_s("[1,2,3]"));
-    texts.push(h_s("\"hello\""));
-    texts.push(h_s("null"));
-    texts.push(h_s("{not json}"));
-    texts.push(h_s(""));
-    texts.push(bs_cat(bs_cat(h_s("  { \"time\" : 42 , \"id\" : \""), h_id_of(6)), h_s("\" , \"direction\" : \"previous\" , }  ")));
-    texts.push(bs_cat3(h_s("// comment"), h_unhex("0a"), bs_cat3(h_s("{\"time\":42,\"id\":\""), h_id_of(6), h_s("\",\"direction\":\"next\"}"))));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"sessionID\":\"ses_1\",\"mime\":\"image/\",\"time\":5,\"id\":\""), h_id_of(4)), h_s("\",\"direction\":\"previous\",\"extra\":[1,2]}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":0x10,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1_000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":+5,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":-0,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1.5,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1e3,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":\"1000\",\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, h_s("{\"time\":1000,\"direction\":\"next\"}"));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\"}")));
+    h_push_str(&texts, h_s("{\"time\":1000,\"id\":\"nope\",\"direction\":\"next\"}"));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"up\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"NEXT\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"sessionID\":42,\"mime\":null,\"time\":7,\"id\":\""), h_id_of(5)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":4611686018427387903,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":4611686018427387904,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("{\"time\":1000,\"time\":2000,\"id\":\""), h_id_of(3)), h_s("\",\"direction\":\"next\"}")));
+    h_push_str(&texts, h_s("[1,2,3]"));
+    h_push_str(&texts, h_s("\"hello\""));
+    h_push_str(&texts, h_s("null"));
+    h_push_str(&texts, h_s("{not json}"));
+    h_push_str(&texts, h_s(""));
+    h_push_str(&texts, bs_cat(bs_cat(h_s("  { \"time\" : 42 , \"id\" : \""), h_id_of(6)), h_s("\" , \"direction\" : \"previous\" , }  ")));
+    h_push_str(&texts, bs_cat3(h_s("// comment"), h_unhex("0a"), bs_cat3(h_s("{\"time\":42,\"id\":\""), h_id_of(6), h_s("\",\"direction\":\"next\"}"))));
     i = 0;
     while i < len(texts) {
         h_out_anchor_result(h_name("anchor_of", i),
@@ -616,13 +629,13 @@ fn h_pure_cursors() {
         i = i + 1;
     }
     let bad_cursors: Vec<Str> = Vec::new();
-    bad_cursors.push(h_s(""));
-    bad_cursors.push(h_s("!"));
-    bad_cursors.push(h_s("A"));
-    bad_cursors.push(h_s("===="));
-    bad_cursors.push(h_s("Zm9v"));
-    bad_cursors.push(h_s("e30"));
-    bad_cursors.push(h_s("W10"));
+    h_push_str(&bad_cursors, h_s(""));
+    h_push_str(&bad_cursors, h_s("!"));
+    h_push_str(&bad_cursors, h_s("A"));
+    h_push_str(&bad_cursors, h_s("===="));
+    h_push_str(&bad_cursors, h_s("Zm9v"));
+    h_push_str(&bad_cursors, h_s("e30"));
+    h_push_str(&bad_cursors, h_s("W10"));
     i = 0;
     while i < len(bad_cursors) {
         h_out_anchor_result(h_name("anchor_bad", i),
@@ -635,35 +648,35 @@ fn h_pure_rows() {
     let hash64: Str = h_repeat("a", 64);
     let i: i64 = 0;
     let full: Vec<Option<Str>> = Vec::new();
-    full.push(Some(h_id_of(1)));
-    full.push(Some(h_s("ses")));
-    full.push(Some(hash64));
-    full.push(Some(h_s("image/png")));
-    full.push(Some(h_s("12")));
-    full.push(Some(h_s("n")));
-    full.push(Some(h_s("3")));
-    full.push(Some(h_s("4")));
-    full.push(Some(h_s("5")));
-    full.push(Some(h_s("{}")));
-    full.push(Some(h_s("100")));
-    full.push(Some(h_s("200")));
+    h_push_optstr(&full, Some(h_id_of(1)));
+    h_push_optstr(&full, Some(h_s("ses")));
+    h_push_optstr(&full, Some(hash64));
+    h_push_optstr(&full, Some(h_s("image/png")));
+    h_push_optstr(&full, Some(h_s("12")));
+    h_push_optstr(&full, Some(h_s("n")));
+    h_push_optstr(&full, Some(h_s("3")));
+    h_push_optstr(&full, Some(h_s("4")));
+    h_push_optstr(&full, Some(h_s("5")));
+    h_push_optstr(&full, Some(h_s("{}")));
+    h_push_optstr(&full, Some(h_s("100")));
+    h_push_optstr(&full, Some(h_s("200")));
     h_out_row_opt(h_s("row_of.full"), bs_row_of(full));
     h_out_row_opt(h_s("row_of.empty"), bs_row_of(h_empty_fields()));
     let short: Vec<Option<Str>> = Vec::new();
     i = 0;
-    while i < 11 { short.push(full[i]); i = i + 1; }
+    while i < 11 { h_push_optstr(&short, full[i]); i = i + 1; }
     h_out_row_opt(h_s("row_of.short"), bs_row_of(short));
     let long: Vec<Option<Str>> = Vec::new();
     i = 0;
-    while i < len(full) { long.push(full[i]); i = i + 1; }
-    long.push(Some(h_s("x")));
+    while i < len(full) { h_push_optstr(&long, full[i]); i = i + 1; }
+    h_push_optstr(&long, Some(h_s("x")));
     h_out_row_opt(h_s("row_of.long"), bs_row_of(long));
     i = 0;
     while i < len(full) {
         let variant: Vec<Option<Str>> = Vec::new();
         let j: i64 = 0;
         while j < len(full) {
-            if j == i { variant.push(h_none_str()); } else { variant.push(full[j]); };
+            if j == i { h_push_optstr(&variant, h_none_str()); } else { h_push_optstr(&variant, full[j]); };
             j = j + 1;
         }
         h_out_row_opt(h_name("row_of.none", i), bs_row_of(variant));
@@ -695,11 +708,11 @@ fn h_pure_tail(host: &BsHost) {
     h_out(h_name("concat", 7), bs_concat(h_s(""), h_s("/h")));
     h_out(h_name("concat", 8), bs_concat(h_s("a/b"), h_s("c/d")));
     let dirnames: Vec<Str> = Vec::new();
-    dirnames.push(h_s("a")); dirnames.push(h_s("a/b")); dirnames.push(h_s("/a"));
-    dirnames.push(h_s("/")); dirnames.push(h_s("")); dirnames.push(h_s("."));
-    dirnames.push(h_s("a/")); dirnames.push(h_s("/a/b/")); dirnames.push(h_s("a//b"));
-    dirnames.push(h_s("..")); dirnames.push(h_s("../x")); dirnames.push(h_s("a/b/c"));
-    dirnames.push(h_s("//x"));
+    h_push_str(&dirnames, h_s("a")); h_push_str(&dirnames, h_s("a/b")); h_push_str(&dirnames, h_s("/a"));
+    h_push_str(&dirnames, h_s("/")); h_push_str(&dirnames, h_s("")); h_push_str(&dirnames, h_s("."));
+    h_push_str(&dirnames, h_s("a/")); h_push_str(&dirnames, h_s("/a/b/")); h_push_str(&dirnames, h_s("a//b"));
+    h_push_str(&dirnames, h_s("..")); h_push_str(&dirnames, h_s("../x")); h_push_str(&dirnames, h_s("a/b/c"));
+    h_push_str(&dirnames, h_s("//x"));
     i = 0;
     while i < len(dirnames) {
         h_out(h_name("dirname", i), bs_dirname(dirnames[i]));
@@ -716,7 +729,7 @@ fn h_pure_tail(host: &BsHost) {
     h_out(h_s("sql_text_opt.none"), bs_sql_text_opt(None));
     h_out(h_s("sql_text_opt.some"), bs_sql_text_opt(Some(h_s("x"))));
     let script: Vec<i64> = Vec::new();
-    script.push(11); script.push(12);
+    h_push_i64(&script, 11); h_push_i64(&script, 12);
     h_script_ids(host, script);
     h_out(h_name("create_id", 0), bs_create_id(host));
     h_out(h_name("create_id", 1), bs_create_id(host));
@@ -743,43 +756,43 @@ fn h_mkrow(session_id: Option<Str>, name: Option<Str>, width: Option<Str>,
 
 fn h_infos_a() -> Vec<BsRow> {
     let infos: Vec<BsRow> = Vec::new();
-    infos.push(h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), None, None, h_s("image/png")));
-    infos.push(h_mkrow(None, None, Some(h_s("3")), None, None, None, h_s("image/png")));
-    infos.push(h_mkrow(None, None, None, Some(h_s("4")), Some(h_s("9")), None, h_s("image/png")));
-    infos.push(h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), Some(h_s("9")), None, h_s("video/mp4")));
-    infos.push(h_mkrow(None, None, None, None, None, None, h_s("video/mp4")));
-    infos.push(h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), Some(h_s("9")), None, h_s("audio/mpeg")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), None, None, h_s("image/png")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("3")), None, None, None, h_s("image/png")));
+    h_push_row(&infos, h_mkrow(None, None, None, Some(h_s("4")), Some(h_s("9")), None, h_s("image/png")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), Some(h_s("9")), None, h_s("video/mp4")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, None, h_s("video/mp4")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), Some(h_s("9")), None, h_s("audio/mpeg")));
     return infos;
 }
 
 fn h_infos_b() -> Vec<BsRow> {
     let infos: Vec<BsRow> = Vec::new();
-    infos.push(h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), Some(h_s("9")), None, h_s("application/pdf")));
-    infos.push(h_mkrow(Some(h_s("ses_9")), Some(h_s("a.txt")), None, None, None, None, h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("{\"k\":[1,true,null,\"x\"]}")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("{bad json")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("42")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("\"str\"")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("3")), Some(h_s("4")), Some(h_s("9")), None, h_s("application/pdf")));
+    h_push_row(&infos, h_mkrow(Some(h_s("ses_9")), Some(h_s("a.txt")), None, None, None, None, h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("{\"k\":[1,true,null,\"x\"]}")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("{bad json")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("42")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("\"str\"")), h_s("text/plain")));
     return infos;
 }
 
 fn h_infos_c() -> Vec<BsRow> {
     let infos: Vec<BsRow> = Vec::new();
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("{\"a\":1,\"a\":2}")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("{\"a\":1,}")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("/*c*/{\"a\":\"\\u00e9\\ud83d\\ude00\"}")), h_s("text/plain")));
-    infos.push(h_mkrow(Some(h_s("")), Some(h_s("")), None, None, None, Some(h_s("")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("{\"a\":1,\"a\":2}")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("{\"a\":1,}")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("/*c*/{\"a\":\"\\u00e9\\ud83d\\ude00\"}")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(Some(h_s("")), Some(h_s("")), None, None, None, Some(h_s("")), h_s("text/plain")));
     let raw_row: BsRow = h_mkrow(None, None, None, None, None, None, h_s("image/png"));
     raw_row.bytes = h_s("007");
     raw_row.created = h_s("1e3");
-    infos.push(raw_row);
-    infos.push(h_mkrow(None, Some(bs_cat3(h_s("na"), h_unhex("22"), bs_cat(h_s("me"), h_unhex("5c0a011f7f80")))), None, None, None, None, h_s("image/png")));
+    h_push_row(&infos, raw_row);
+    h_push_row(&infos, h_mkrow(None, Some(bs_cat3(h_s("na"), h_unhex("22"), bs_cat(h_s("me"), h_unhex("5c0a011f7f80")))), None, None, None, None, h_s("image/png")));
     return infos;
 }
 
 fn h_append_rows(infos: Vec<BsRow>, more: Vec<BsRow>) -> Vec<BsRow> {
     let i: i64 = 0;
-    while i < len(more) { infos.push(more[i]); i = i + 1; }
+    while i < len(more) { h_push_row(&infos, more[i]); i = i + 1; }
     return infos;
 }
 
@@ -800,7 +813,7 @@ fn h_stage_section() {
     h_dump_state(&host, "stage.existing");
     let hash2: Str = sha256_hex(h_s("dir target"));
     h_seed_dir(&host, "blobs", 493);
-    host.files.push(BsFsEntry {
+    h_push_fsentry(&host.files, BsFsEntry {
         path: bs_cat(h_s("blobs/"), hash2), kind: 1, content: h_s(""), mode: 493,
     });
     h_out_str_result(h_s("stage.dir_target"), bs_stage(&host, h_s("blobs"), h_s("dir target")));
@@ -810,26 +823,26 @@ fn h_stage_section() {
     h_out_str_result(h_s("stage.under_file"), bs_stage(&host, h_s("afile/sub"), h_s("data2")));
     h_dump_state(&host, "stage.file_dir");
     let script31: Vec<i64> = Vec::new();
-    script31.push(31);
+    h_push_i64(&script31, 31);
     h_script_ids(&host, script31);
     h_seed_dir(&host, "parts", 493);
     h_seed_file(&host, bs_cat3(h_s("parts/"), h_id_of(31), h_s(".part")), h_s("pre-existing"), 420);
     h_out_str_result(h_s("stage.part_exists"), bs_stage(&host, h_s("parts"), h_s("part data")));
     h_dump_state(&host, "stage.part_exists");
     let script32: Vec<i64> = Vec::new();
-    script32.push(32); script32.push(33); script32.push(34);
+    h_push_i64(&script32, 32); h_push_i64(&script32, 33); h_push_i64(&script32, 34);
     h_script_ids(&host, script32);
     h_out_str_result(h_s("stage.dir_empty"), bs_stage(&host, h_s(""), h_s("root data")));
     h_out_str_result(h_s("stage.dir_dot"), bs_stage(&host, h_s("."), h_s("dot data")));
     h_out_str_result(h_s("stage.dir_slash"), bs_stage(&host, h_s("slash/"), h_s("slash data")));
     h_dump_state(&host, "stage.dir_shapes");
     let script35: Vec<i64> = Vec::new();
-    script35.push(35);
+    h_push_i64(&script35, 35);
     h_script_ids(&host, script35);
     let long_bytes: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 10000 {
-        long_bytes.push((i % 251) as u8);
+        h_push_u8(&long_bytes, (i % 251) as u8);
         i = i + 1;
     }
     h_out_str_result(h_s("stage.long"), bs_stage(&host, h_s("blobs"), str_from_vec(long_bytes)));
@@ -840,37 +853,37 @@ fn h_stage_section() {
 
 fn h_mime_cases() -> Vec<Str> {
     let cases: Vec<Str> = Vec::new();
-    cases.push(h_unhex("89504e470d0a1a0a0000000d49484452"));
-    cases.push(h_unhex("ffd8ffe000104a46494600"));
-    cases.push(h_unhex("47494638396101000100"));
-    cases.push(h_unhex("52494646240000005745425056503820"));
-    cases.push(h_unhex("524946462400000057415645666d7420"));
-    cases.push(h_unhex("5249464624000000415649204c495354"));
-    cases.push(h_unhex("524946462400000058585858"));
-    cases.push(h_unhex("464f524d0000001041494646"));
-    cases.push(h_unhex("464f524d0000001041494643"));
-    cases.push(h_unhex("464f524d0000001058585858"));
-    cases.push(h_unhex("255044462d312e37"));
-    cases.push(h_unhex("00000018667479706176696600000000"));
-    cases.push(h_unhex("00000018667479706d6966310000000061766966"));
-    cases.push(h_unhex("00000018667479706d69663100000000"));
-    cases.push(h_unhex("00000018667479706865696300000000"));
-    cases.push(h_unhex("00000018667479707174202000000000"));
-    cases.push(h_unhex("00000018667479704d34412000000000"));
-    cases.push(h_unhex("000000186674797069736f6d00000000"));
-    cases.push(h_unhex("1a45dfa393428288"));
-    cases.push(h_unhex("49443303000000000000"));
-    cases.push(h_unhex("49443305000000000000"));
-    cases.push(h_unhex("fff1508000000000"));
-    cases.push(h_unhex("fffb900000000000"));
-    cases.push(h_unhex("4f67675300807468656f7261"));
-    cases.push(h_unhex("4f6767530000000000000000000000000000000000000000000000000000"));
-    cases.push(h_unhex("664c614300000022"));
-    cases.push(h_unhex("89504e47"));
-    cases.push(h_unhex("ffd8"));
-    cases.push(h_unhex(""));
-    cases.push(h_unhex("00"));
-    cases.push(h_unhex("68656c6c6f"));
+    h_push_str(&cases, h_unhex("89504e470d0a1a0a0000000d49484452"));
+    h_push_str(&cases, h_unhex("ffd8ffe000104a46494600"));
+    h_push_str(&cases, h_unhex("47494638396101000100"));
+    h_push_str(&cases, h_unhex("52494646240000005745425056503820"));
+    h_push_str(&cases, h_unhex("524946462400000057415645666d7420"));
+    h_push_str(&cases, h_unhex("5249464624000000415649204c495354"));
+    h_push_str(&cases, h_unhex("524946462400000058585858"));
+    h_push_str(&cases, h_unhex("464f524d0000001041494646"));
+    h_push_str(&cases, h_unhex("464f524d0000001041494643"));
+    h_push_str(&cases, h_unhex("464f524d0000001058585858"));
+    h_push_str(&cases, h_unhex("255044462d312e37"));
+    h_push_str(&cases, h_unhex("00000018667479706176696600000000"));
+    h_push_str(&cases, h_unhex("00000018667479706d6966310000000061766966"));
+    h_push_str(&cases, h_unhex("00000018667479706d69663100000000"));
+    h_push_str(&cases, h_unhex("00000018667479706865696300000000"));
+    h_push_str(&cases, h_unhex("00000018667479707174202000000000"));
+    h_push_str(&cases, h_unhex("00000018667479704d34412000000000"));
+    h_push_str(&cases, h_unhex("000000186674797069736f6d00000000"));
+    h_push_str(&cases, h_unhex("1a45dfa393428288"));
+    h_push_str(&cases, h_unhex("49443303000000000000"));
+    h_push_str(&cases, h_unhex("49443305000000000000"));
+    h_push_str(&cases, h_unhex("fff1508000000000"));
+    h_push_str(&cases, h_unhex("fffb900000000000"));
+    h_push_str(&cases, h_unhex("4f67675300807468656f7261"));
+    h_push_str(&cases, h_unhex("4f6767530000000000000000000000000000000000000000000000000000"));
+    h_push_str(&cases, h_unhex("664c614300000022"));
+    h_push_str(&cases, h_unhex("89504e47"));
+    h_push_str(&cases, h_unhex("ffd8"));
+    h_push_str(&cases, h_unhex(""));
+    h_push_str(&cases, h_unhex("00"));
+    h_push_str(&cases, h_unhex("68656c6c6f"));
     return cases;
 }
 
@@ -879,7 +892,7 @@ fn h_write_section() {
     host.now_ms = 1700000000000;
     let script: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < 40 { script.push(100 + i); i = i + 1; }
+    while i < 40 { h_push_i64(&script, 100 + i); i = i + 1; }
     h_script_ids(&host, script);
     let cases: Vec<Str> = h_mime_cases();
     i = 0;
@@ -913,19 +926,19 @@ fn h_write_section() {
     h_out_info_result(h_s("get.query_fail"), bs_get(&host, h_id_of(201)));
     h_dump_log(&host, h_s("get.query_fail"));
     let malformed: Vec<Option<Str>> = Vec::new();
-    malformed.push(Some(h_id_of(210)));
-    malformed.push(h_none_str());
-    malformed.push(Some(h_repeat("b", 64)));
-    malformed.push(h_none_str());
-    malformed.push(Some(h_s("3")));
-    malformed.push(h_none_str());
-    malformed.push(h_none_str());
-    malformed.push(h_none_str());
-    malformed.push(h_none_str());
-    malformed.push(h_none_str());
-    malformed.push(Some(h_s("5")));
-    malformed.push(Some(h_s("6")));
-    host.rows.push(BsDbRow { fields: malformed });
+    h_push_optstr(&malformed, Some(h_id_of(210)));
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, Some(h_repeat("b", 64)));
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, Some(h_s("3")));
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, h_none_str());
+    h_push_optstr(&malformed, Some(h_s("5")));
+    h_push_optstr(&malformed, Some(h_s("6")));
+    h_push_dbrow(&host.rows, BsDbRow { fields: malformed });
     h_out_info_result(h_s("get.malformed"), bs_get(&host, h_id_of(210)));
     h_dump_log(&host, h_s("get.malformed"));
     h_out_content_result(h_s("content.full"),
@@ -965,7 +978,7 @@ fn h_write_section() {
         bs_content(&host, h_s("blobs"), h_id_of(214), None));
     let hash215: Str = sha256_hex(h_s("fifteen"));
     h_seed_row_simple(&host, h_id_of(215), hash215, h_s("text/plain"), h_s("7"), h_s("7"), h_s("8"));
-    host.files.push(BsFsEntry {
+    h_push_fsentry(&host.files, BsFsEntry {
         path: bs_cat(h_s("blobs/"), hash215), kind: 1, content: h_s(""), mode: 493,
     });
     h_out_content_result(h_s("content.dir_file"),
@@ -1006,7 +1019,7 @@ fn h_write_fail_section() {
     h_out_info_result(h_s("writefail.neg_now"),
         bs_write(&host, h_s("blobs"), None, None, None, h_s("neg now")));
     let script308: Vec<i64> = Vec::new();
-    script308.push(308);
+    h_push_i64(&script308, 308);
     h_script_ids(&host, script308);
     host.now_ms = 4611686018427387909;
     h_out_info_result(h_s("writefail.big_now"),
@@ -1090,33 +1103,33 @@ fn h_list_section() {
     h_out_list_result(h_s("list.query_fail"), bs_list(&host, None, None, None, None));
     h_dump_log(&host, h_s("list.misc"));
     let malformed1: Vec<Option<Str>> = Vec::new();
-    malformed1.push(Some(h_id_of(409)));
-    malformed1.push(Some(h_s("ses_a")));
-    malformed1.push(Some(h_repeat("d", 64)));
-    malformed1.push(h_none_str());
-    malformed1.push(Some(h_s("1")));
-    malformed1.push(h_none_str());
-    malformed1.push(h_none_str());
-    malformed1.push(h_none_str());
-    malformed1.push(h_none_str());
-    malformed1.push(h_none_str());
-    malformed1.push(Some(h_s("500")));
-    malformed1.push(Some(h_s("500")));
-    host.rows.push(BsDbRow { fields: malformed1 });
+    h_push_optstr(&malformed1, Some(h_id_of(409)));
+    h_push_optstr(&malformed1, Some(h_s("ses_a")));
+    h_push_optstr(&malformed1, Some(h_repeat("d", 64)));
+    h_push_optstr(&malformed1, h_none_str());
+    h_push_optstr(&malformed1, Some(h_s("1")));
+    h_push_optstr(&malformed1, h_none_str());
+    h_push_optstr(&malformed1, h_none_str());
+    h_push_optstr(&malformed1, h_none_str());
+    h_push_optstr(&malformed1, h_none_str());
+    h_push_optstr(&malformed1, h_none_str());
+    h_push_optstr(&malformed1, Some(h_s("500")));
+    h_push_optstr(&malformed1, Some(h_s("500")));
+    h_push_dbrow(&host.rows, BsDbRow { fields: malformed1 });
     let malformed2: Vec<Option<Str>> = Vec::new();
-    malformed2.push(Some(h_id_of(410)));
-    malformed2.push(Some(h_s("ses_a")));
-    malformed2.push(Some(h_repeat("e", 64)));
-    malformed2.push(Some(h_s("image/png")));
-    malformed2.push(Some(h_s("1")));
-    malformed2.push(h_none_str());
-    malformed2.push(h_none_str());
-    malformed2.push(h_none_str());
-    malformed2.push(h_none_str());
-    malformed2.push(h_none_str());
-    malformed2.push(h_none_str());
-    malformed2.push(Some(h_s("500")));
-    host.rows.push(BsDbRow { fields: malformed2 });
+    h_push_optstr(&malformed2, Some(h_id_of(410)));
+    h_push_optstr(&malformed2, Some(h_s("ses_a")));
+    h_push_optstr(&malformed2, Some(h_repeat("e", 64)));
+    h_push_optstr(&malformed2, Some(h_s("image/png")));
+    h_push_optstr(&malformed2, Some(h_s("1")));
+    h_push_optstr(&malformed2, h_none_str());
+    h_push_optstr(&malformed2, h_none_str());
+    h_push_optstr(&malformed2, h_none_str());
+    h_push_optstr(&malformed2, h_none_str());
+    h_push_optstr(&malformed2, h_none_str());
+    h_push_optstr(&malformed2, h_none_str());
+    h_push_optstr(&malformed2, Some(h_s("500")));
+    h_push_dbrow(&host.rows, BsDbRow { fields: malformed2 });
     h_out_list_result(h_s("list.malformed"), bs_list(&host, None, None, Some(3), None));
     let anchor_cursor: Str = bs_cursor_of_anchor(BsAnchor {
         session_id: None, mime: None, time: h_s("10000"), id: h_id_of(1),
@@ -1131,7 +1144,7 @@ fn h_list_section() {
 
 fn h_script_one(host: &BsHost, n: i64) {
     let script: Vec<i64> = Vec::new();
-    script.push(n);
+    h_push_i64(&script, n);
     h_script_ids(host, script);
 }
 
@@ -1139,7 +1152,7 @@ fn h_update_remove_section() {
     let host: BsHost = bs_host_new();
     host.now_ms = 1700000003000;
     let script: Vec<i64> = Vec::new();
-    script.push(501); script.push(502); script.push(503);
+    h_push_i64(&script, 501); h_push_i64(&script, 502); h_push_i64(&script, 503);
     h_script_ids(&host, script);
     h_out_info_result(h_s("upd.write1"),
         bs_write(&host, h_s("blobs"), None, Some(h_s("one.txt")), None, h_s("update me")));
@@ -1163,14 +1176,14 @@ fn h_upd_calls(host: &BsHost) {
 
 fn h_upd_metadata(host: &BsHost) {
     let metadata_fields: Vec<JsonTField> = Vec::new();
-    metadata_fields.push(JsonTField { key: h_s("k"), value: JsonT::JNumber(h_s("1.50")) });
-    metadata_fields.push(JsonTField { key: h_s("s"), value: JsonT::JString(bs_cat(h_s("v"), h_unhex("0a"))) });
+    h_push_jsontfield(&metadata_fields, JsonTField { key: h_s("k"), value: JsonT::JNumber(h_s("1.50")) });
+    h_push_jsontfield(&metadata_fields, JsonTField { key: h_s("s"), value: JsonT::JString(bs_cat(h_s("v"), h_unhex("0a"))) });
     h_out_info_result(h_s("upd.metadata"),
         bs_update(&host, h_id_of(501), None, Some(JsonT::JObject(metadata_fields))));
     h_out_info_result(h_s("upd.metadata_null"),
         bs_update(&host, h_id_of(501), None, Some(JsonT::JNull)));
     let metadata_items: Vec<JsonT> = Vec::new();
-    metadata_items.push(JsonT::JBool(true));
+    h_push_jsont(&metadata_items, JsonT::JBool(true));
     h_out_info_result(h_s("upd.both"),
         bs_update(&host, h_id_of(501), Some(h_s("both.txt")), Some(JsonT::JArray(metadata_items))));
     h_out_info_result(h_s("upd.missing"),
@@ -1184,7 +1197,7 @@ fn h_upd_metadata(host: &BsHost) {
 
 fn h_remove_section(host: &BsHost) {
     h_out_unit_result(h_s("rm.missing"), bs_remove(&host, h_s("blobs"), h_id_of(999)));
-    host.refs.push(h_id_of(501));
+    h_push_str(&host.refs, h_id_of(501));
     h_out_unit_result(h_s("rm.in_use"), bs_remove(&host, h_s("blobs"), h_id_of(501)));
     h_dump_state(&host, "rm.in_use");
     h_out_unit_result(h_s("rm.shared"), bs_remove(&host, h_s("blobs"), h_id_of(502)));
@@ -1242,13 +1255,13 @@ fn h_release_section() {
     h_seed_file(&host, h_s("blobs/not-a-hash"), h_s("stray"), 420);
     h_dump_state(&host, "rel.before");
     let hashes: Vec<Str> = Vec::new();
-    hashes.push(kept); hashes.push(gone); hashes.push(h_s("not-a-hash")); hashes.push(gone);
+    h_push_str(&hashes, kept); h_push_str(&hashes, gone); h_push_str(&hashes, h_s("not-a-hash")); h_push_str(&hashes, gone);
     bs_release(&host, h_s("blobs"), hashes);
     h_out_raw(h_s("rel.released"), h_s("done"));
     bs_flush_released(&host, h_s("blobs"));
     h_dump_state(&host, "rel.flush1");
     let hashes2: Vec<Str> = Vec::new();
-    hashes2.push(gone2);
+    h_push_str(&hashes2, gone2);
     bs_release(&host, h_s("blobs"), hashes2);
     host.fail_query = Some(h_s("database is locked"));
     let raised: bool = bs_flush_released(&host, h_s("blobs"));
@@ -1266,7 +1279,7 @@ fn h_release_section() {
     let gone3: Str = sha256_hex(h_s("gone3 bytes"));
     h_seed_file(&host, bs_cat(h_s("blobs/"), gone3), h_s("gone3 bytes"), 256);
     let hashes3: Vec<Str> = Vec::new();
-    hashes3.push(gone3);
+    h_push_str(&hashes3, gone3);
     bs_release(&host, h_s("blobs"), hashes3);
     host.fail_begin = Some(h_s("database is locked"));
     bs_flush_released(&host, h_s("blobs"));
@@ -1286,7 +1299,7 @@ fn h_pattern(n: i64, mul: i64, add: i64) -> Str {
         let v: i64 = i * mul + add;
         let q: i64 = v / 256;
         let r: i64 = v - q * 256;
-        out.push(r as u8);
+        h_push_u8(&out, r as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -1295,26 +1308,26 @@ fn h_pattern(n: i64, mul: i64, add: i64) -> Str {
 fn h_script_range(host: &BsHost, start: i64, count: i64) {
     let script: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < count { script.push(start + i); i = i + 1; }
+    while i < count { h_push_i64(&script, start + i); i = i + 1; }
     h_script_ids(host, script);
 }
 
 fn h_seed_malformed(host: &BsHost, id: Option<Str>, session: Option<Str>,
     hash: Str, mime: Option<Str>, created: Str) {
     let fields: Vec<Option<Str>> = Vec::new();
-    fields.push(id);
-    fields.push(session);
-    fields.push(Some(hash));
-    fields.push(mime);
-    fields.push(Some(h_s("1")));
-    fields.push(h_none_str());
-    fields.push(h_none_str());
-    fields.push(h_none_str());
-    fields.push(h_none_str());
-    fields.push(h_none_str());
-    fields.push(Some(created));
-    fields.push(Some(created));
-    host.rows.push(BsDbRow { fields: fields });
+    h_push_optstr(&fields, id);
+    h_push_optstr(&fields, session);
+    h_push_optstr(&fields, Some(hash));
+    h_push_optstr(&fields, mime);
+    h_push_optstr(&fields, Some(h_s("1")));
+    h_push_optstr(&fields, h_none_str());
+    h_push_optstr(&fields, h_none_str());
+    h_push_optstr(&fields, h_none_str());
+    h_push_optstr(&fields, h_none_str());
+    h_push_optstr(&fields, h_none_str());
+    h_push_optstr(&fields, Some(created));
+    h_push_optstr(&fields, Some(created));
+    h_push_dbrow(&host.rows, BsDbRow { fields: fields });
 }
 
 fn h_pure2a() {
@@ -1325,43 +1338,43 @@ fn h_pure2a() {
     h_out(h_s("err2.unavailable_binary"),
         bs_error_message(BsError::BsUnavailable(h_unhex("017f80"))));
     let cases: Vec<Str> = Vec::new();
-    cases.push(bs_cat(h_repeat("a", 63), h_s("/")));
-    cases.push(bs_cat(h_repeat("a", 63), h_s(":")));
-    cases.push(bs_cat(h_repeat("a", 63), h_s("`")));
-    cases.push(bs_cat(h_repeat("a", 63), h_s("g")));
-    cases.push(bs_cat(h_s("/"), h_repeat("a", 63)));
-    cases.push(h_repeat("9", 64));
-    cases.push(h_pattern(64, 0, 0));
+    h_push_str(&cases, bs_cat(h_repeat("a", 63), h_s("/")));
+    h_push_str(&cases, bs_cat(h_repeat("a", 63), h_s(":")));
+    h_push_str(&cases, bs_cat(h_repeat("a", 63), h_s("`")));
+    h_push_str(&cases, bs_cat(h_repeat("a", 63), h_s("g")));
+    h_push_str(&cases, bs_cat(h_s("/"), h_repeat("a", 63)));
+    h_push_str(&cases, h_repeat("9", 64));
+    h_push_str(&cases, h_pattern(64, 0, 0));
     let i: i64 = 0;
     while i < len(cases) {
         h_out_bool(h_name("is_hash2", i), bs_is_hash(cases[i]));
         i = i + 1;
     }
     let id_cases: Vec<Str> = Vec::new();
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("["))));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("`"))));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("{"))));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("@"))));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("/"))));
-    id_cases.push(bs_cat3(h_s("blob_"), bs_cat(h_repeat("a", 11), h_s("/")), h_repeat("a", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), bs_cat(h_repeat("a", 11), h_s(":")), h_repeat("a", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), bs_cat(h_repeat("a", 11), h_s("`")), h_repeat("a", 14)));
-    id_cases.push(bs_cat3(h_s("blob_"), h_repeat("9", 12), h_repeat("9", 14)));
-    id_cases.push(bs_cat3(h_s("BLOB_"), h_repeat("a", 12), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("["))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("`"))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("{"))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("@"))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("a", 12), bs_cat(h_repeat("a", 13), h_s("/"))));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), bs_cat(h_repeat("a", 11), h_s("/")), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), bs_cat(h_repeat("a", 11), h_s(":")), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), bs_cat(h_repeat("a", 11), h_s("`")), h_repeat("a", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("blob_"), h_repeat("9", 12), h_repeat("9", 14)));
+    h_push_str(&id_cases, bs_cat3(h_s("BLOB_"), h_repeat("a", 12), h_repeat("a", 14)));
     i = 0;
     while i < len(id_cases) {
         h_out_bool(h_name("is_id2", i), bs_is_id(id_cases[i]));
         i = i + 1;
     }
     let kinds: Vec<Str> = Vec::new();
-    kinds.push(h_s("image//x"));
-    kinds.push(h_s("video/"));
-    kinds.push(h_s("audio"));
-    kinds.push(h_s("audiovisual/x"));
-    kinds.push(bs_cat3(h_s("image"), h_unhex("00"), h_s("/png")));
-    kinds.push(bs_cat(h_s("video"), h_unhex("00")));
-    kinds.push(h_s("IMAGE/"));
-    kinds.push(h_s("image/png;level=1"));
+    h_push_str(&kinds, h_s("image//x"));
+    h_push_str(&kinds, h_s("video/"));
+    h_push_str(&kinds, h_s("audio"));
+    h_push_str(&kinds, h_s("audiovisual/x"));
+    h_push_str(&kinds, bs_cat3(h_s("image"), h_unhex("00"), h_s("/png")));
+    h_push_str(&kinds, bs_cat(h_s("video"), h_unhex("00")));
+    h_push_str(&kinds, h_s("IMAGE/"));
+    h_push_str(&kinds, h_s("image/png;level=1"));
     i = 0;
     while i < len(kinds) {
         h_out(h_name("kind2", i), bs_kind_of_mime(kinds[i]));
@@ -1373,20 +1386,20 @@ fn h_pure2a() {
         i = i + 1;
     }
     let dec_cases: Vec<Str> = Vec::new();
-    dec_cases.push(h_s("Zh")); dec_cases.push(h_s("Zm9"));
-    dec_cases.push(h_s("Zm/")); dec_cases.push(h_s("Zm+"));
-    dec_cases.push(h_s("YWI=")); dec_cases.push(h_s("YWJjZA"));
-    dec_cases.push(h_s("YWJjZA==")); dec_cases.push(h_s("-"));
-    dec_cases.push(h_s("_")); dec_cases.push(h_s("--"));
-    dec_cases.push(h_s("__")); dec_cases.push(h_s("A-"));
-    dec_cases.push(h_s("A_")); dec_cases.push(h_s("zzzz"));
-    dec_cases.push(h_s("ZZZZ")); dec_cases.push(h_s("0123456789-_"));
-    dec_cases.push(h_s("Zm9vYg")); dec_cases.push(h_s("Zm9vYg=="));
-    dec_cases.push(h_s("...."));
-    dec_cases.push(bs_cat(h_s("Zm9v"), h_unhex("00")));
-    dec_cases.push(h_s("e")); dec_cases.push(h_s("ee"));
-    dec_cases.push(h_s("eee")); dec_cases.push(h_s("eeee"));
-    dec_cases.push(h_s("eeeee"));
+    h_push_str(&dec_cases, h_s("Zh")); h_push_str(&dec_cases, h_s("Zm9"));
+    h_push_str(&dec_cases, h_s("Zm/")); h_push_str(&dec_cases, h_s("Zm+"));
+    h_push_str(&dec_cases, h_s("YWI=")); h_push_str(&dec_cases, h_s("YWJjZA"));
+    h_push_str(&dec_cases, h_s("YWJjZA==")); h_push_str(&dec_cases, h_s("-"));
+    h_push_str(&dec_cases, h_s("_")); h_push_str(&dec_cases, h_s("--"));
+    h_push_str(&dec_cases, h_s("__")); h_push_str(&dec_cases, h_s("A-"));
+    h_push_str(&dec_cases, h_s("A_")); h_push_str(&dec_cases, h_s("zzzz"));
+    h_push_str(&dec_cases, h_s("ZZZZ")); h_push_str(&dec_cases, h_s("0123456789-_"));
+    h_push_str(&dec_cases, h_s("Zm9vYg")); h_push_str(&dec_cases, h_s("Zm9vYg=="));
+    h_push_str(&dec_cases, h_s("...."));
+    h_push_str(&dec_cases, bs_cat(h_s("Zm9v"), h_unhex("00")));
+    h_push_str(&dec_cases, h_s("e")); h_push_str(&dec_cases, h_s("ee"));
+    h_push_str(&dec_cases, h_s("eee")); h_push_str(&dec_cases, h_s("eeee"));
+    h_push_str(&dec_cases, h_s("eeeee"));
     i = 0;
     while i < len(dec_cases) {
         h_out_opt(h_name("b64dec2", i), bs_base64url_decode(dec_cases[i]));
@@ -1399,54 +1412,54 @@ fn h_anchor_text(prefix: Str, id: Str, suffix: string) -> Str {
 }
 
 fn h_pure2_texts2(texts: Vec<Str>) -> Vec<Str> {
-    texts.push(h_anchor_text(h_s("{\"time\":[5],\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":{},\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":-4611686018427387904,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":-4611686018427387905,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":0.0,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":1E2,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":-1e-3,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"sessionID\":\"\",\"mime\":\"\",\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_s("true"));
-    texts.push(h_s("42"));
-    texts.push(h_s("[]"));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"} x"));
-    texts.push(bs_cat(h_unhex("efbbbf"),
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":[5],\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":{},\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":-4611686018427387904,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":-4611686018427387905,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":0.0,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":1E2,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":-1e-3,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"sessionID\":\"\",\"mime\":\"\",\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_s("true"));
+    h_push_str(&texts, h_s("42"));
+    h_push_str(&texts, h_s("[]"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"} x"));
+    h_push_str(&texts, bs_cat(h_unhex("efbbbf"),
         h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}")));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\",\"extra\":{\"time\":9,\"id\":\"x\"}}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\",\"extra\":{\"time\":9,\"id\":\"x\"}}"));
     return texts;
 }
 
 fn h_pure2b(host: &BsHost) {
     let anchors: Vec<BsAnchor> = Vec::new();
-    anchors.push(BsAnchor {
+    h_push_anchor(&anchors, BsAnchor {
         session_id: Some(bs_cat3(h_s("s"), h_unhex("00"), h_unhex("ff"))),
         mime: Some(h_unhex("c3a9")), time: h_s("007"), id: h_id_of(3),
         previous: false });
-    anchors.push(BsAnchor { session_id: None, mime: None, time: h_s("+5"), id: h_id_of(3), previous: true });
-    anchors.push(BsAnchor { session_id: None, mime: None, time: h_s("0x10"), id: h_s("not-an-id"), previous: false });
-    anchors.push(BsAnchor { session_id: Some(h_s("ses")), mime: None, time: h_s("-0"), id: h_id_of(3), previous: false });
-    anchors.push(BsAnchor { session_id: None, mime: Some(h_s("image/png")), time: h_s("4611686018427387903"), id: h_id_of(3), previous: true });
+    h_push_anchor(&anchors, BsAnchor { session_id: None, mime: None, time: h_s("+5"), id: h_id_of(3), previous: true });
+    h_push_anchor(&anchors, BsAnchor { session_id: None, mime: None, time: h_s("0x10"), id: h_s("not-an-id"), previous: false });
+    h_push_anchor(&anchors, BsAnchor { session_id: Some(h_s("ses")), mime: None, time: h_s("-0"), id: h_id_of(3), previous: false });
+    h_push_anchor(&anchors, BsAnchor { session_id: None, mime: Some(h_s("image/png")), time: h_s("4611686018427387903"), id: h_id_of(3), previous: true });
     let i: i64 = 0;
     while i < len(anchors) {
         h_out(h_name("cursor_of2", i), bs_cursor_of_anchor(anchors[i]));
         i = i + 1;
     }
     let texts: Vec<Str> = Vec::new();
-    texts.push(h_anchor_text(h_s("{\"sessionID\":\"first\",\"sessionID\":\"second\",\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(bs_cat3(h_s("{\"time\":5,\"id\":\""), h_id_of(3),
+    h_push_str(&texts, h_anchor_text(h_s("{\"sessionID\":\"first\",\"sessionID\":\"second\",\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, bs_cat3(h_s("{\"time\":5,\"id\":\""), h_id_of(3),
         bs_cat3(h_s("\",\"id\":\""), h_id_of(4), h_s("\",\"direction\":\"next\"}"))));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"previous\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"sessionID\":true,\"mime\":[\"x\"],\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"sessionID\":{\"a\":1},\"mime\":42,\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_s("{\"time\":5,\"id\":42,\"direction\":\"next\"}"));
-    texts.push(h_s("{\"time\":5,\"id\":null,\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":true}"));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":null}"));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"previous \"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":true,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
-    texts.push(h_anchor_text(h_s("{\"time\":null,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"previous\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"sessionID\":true,\"mime\":[\"x\"],\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"sessionID\":{\"a\":1},\"mime\":42,\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_s("{\"time\":5,\"id\":42,\"direction\":\"next\"}"));
+    h_push_str(&texts, h_s("{\"time\":5,\"id\":null,\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":true}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":null}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":5,\"id\":\""), h_id_of(3), "\",\"direction\":\"previous \"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":true,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
+    h_push_str(&texts, h_anchor_text(h_s("{\"time\":null,\"id\":\""), h_id_of(3), "\",\"direction\":\"next\"}"));
     texts = h_pure2_texts2(texts);
     i = 0;
     while i < len(texts) {
@@ -1456,47 +1469,47 @@ fn h_pure2b(host: &BsHost) {
     }
     let empty_fields: Vec<Option<Str>> = Vec::new();
     i = 0;
-    while i < 12 { empty_fields.push(Some(h_s(""))); i = i + 1; }
+    while i < 12 { h_push_optstr(&empty_fields, Some(h_s(""))); i = i + 1; }
     h_out_row_opt(h_s("row_of2.all_empty"), bs_row_of(empty_fields));
     let required: Vec<Option<Str>> = Vec::new();
-    required.push(Some(h_id_of(8)));
-    required.push(h_none_str());
-    required.push(Some(h_repeat("a", 64)));
-    required.push(Some(h_s("text/plain")));
-    required.push(Some(h_s("0")));
-    required.push(h_none_str()); required.push(h_none_str());
-    required.push(h_none_str()); required.push(h_none_str());
-    required.push(h_none_str());
-    required.push(Some(h_s("0")));
-    required.push(Some(h_s("0")));
+    h_push_optstr(&required, Some(h_id_of(8)));
+    h_push_optstr(&required, h_none_str());
+    h_push_optstr(&required, Some(h_repeat("a", 64)));
+    h_push_optstr(&required, Some(h_s("text/plain")));
+    h_push_optstr(&required, Some(h_s("0")));
+    h_push_optstr(&required, h_none_str()); h_push_optstr(&required, h_none_str());
+    h_push_optstr(&required, h_none_str()); h_push_optstr(&required, h_none_str());
+    h_push_optstr(&required, h_none_str());
+    h_push_optstr(&required, Some(h_s("0")));
+    h_push_optstr(&required, Some(h_s("0")));
     h_out_row_opt(h_s("row_of2.required_only"), bs_row_of(required));
     h_pure2c(host);
 }
 
 fn h_infos2_a(infos: Vec<BsRow>) -> Vec<BsRow> {
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("{\"a\":{\"a\":1,\"a\":2}}")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("1e400")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("-0")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("0.10")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("{\"a\":{\"a\":1,\"a\":2}}")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("1e400")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("-0")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("0.10")), h_s("text/plain")));
     return infos;
 }
 
 fn h_infos2_a2(infos: Vec<BsRow>) -> Vec<BsRow> {
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("true")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("[]")), h_s("text/plain")));
-    infos.push(h_mkrow(None, None, None, None, None, Some(h_s("{}")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("true")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("[]")), h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, None, Some(h_s("{}")), h_s("text/plain")));
     return infos;
 }
 
 fn h_infos2_b(infos: Vec<BsRow>) -> Vec<BsRow> {
-    infos.push(h_mkrow(None, None, Some(h_s("")), Some(h_s("")), None, None, h_s("image/png")));
-    infos.push(h_mkrow(None, None, None, None, Some(h_s("")), None, h_s("audio/mpeg")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("")), Some(h_s("")), None, None, h_s("image/png")));
+    h_push_row(&infos, h_mkrow(None, None, None, None, Some(h_s("")), None, h_s("audio/mpeg")));
     let neg_bytes: BsRow = h_mkrow(None, None, None, None, None, None, h_s("text/plain"));
     neg_bytes.bytes = h_s("-1");
-    infos.push(neg_bytes);
+    h_push_row(&infos, neg_bytes);
     let huge_bytes: BsRow = h_mkrow(None, None, None, None, None, None, h_s("text/plain"));
     huge_bytes.bytes = h_s("99999999999999999999");
-    infos.push(huge_bytes);
+    h_push_row(&infos, huge_bytes);
     return infos;
 }
 
@@ -1504,10 +1517,10 @@ fn h_infos2_c(infos: Vec<BsRow>) -> Vec<BsRow> {
     let raw_times: BsRow = h_mkrow(None, None, None, None, None, None, h_s("text/plain"));
     raw_times.created = h_s("abc");
     raw_times.updated = h_s("");
-    infos.push(raw_times);
-    infos.push(h_mkrow(None, Some(h_unhex("c3a9f09f9880")), None, None, None, None, h_s("text/plain")));
-    infos.push(h_mkrow(Some(bs_cat(h_s("s\"\\"), h_unhex("01"))), None, None, None, None, None, h_s("text/plain")));
-    infos.push(h_mkrow(None, None, Some(h_s("0")), Some(h_s("0")), Some(h_s("0")), None, h_s("video/mp4")));
+    h_push_row(&infos, raw_times);
+    h_push_row(&infos, h_mkrow(None, Some(h_unhex("c3a9f09f9880")), None, None, None, None, h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(Some(bs_cat(h_s("s\"\\"), h_unhex("01"))), None, None, None, None, None, h_s("text/plain")));
+    h_push_row(&infos, h_mkrow(None, None, Some(h_s("0")), Some(h_s("0")), Some(h_s("0")), None, h_s("video/mp4")));
     return infos;
 }
 
@@ -1536,11 +1549,11 @@ fn h_pure2d(host: &BsHost) {
     h_out(h_name("concat2", 5), bs_concat(h_s("a"), h_s(".")));
     h_out(h_name("concat2", 6), bs_concat(h_s("a"), h_s("..")));
     let dirnames: Vec<Str> = Vec::new();
-    dirnames.push(h_s("//")); dirnames.push(h_s("a//"));
-    dirnames.push(h_s("///a")); dirnames.push(h_s("./a"));
-    dirnames.push(h_s("a/./b")); dirnames.push(h_s("../.."));
-    dirnames.push(h_s("a/b/..")); dirnames.push(h_s("./"));
-    dirnames.push(h_s("//a//b"));
+    h_push_str(&dirnames, h_s("//")); h_push_str(&dirnames, h_s("a//"));
+    h_push_str(&dirnames, h_s("///a")); h_push_str(&dirnames, h_s("./a"));
+    h_push_str(&dirnames, h_s("a/./b")); h_push_str(&dirnames, h_s("../.."));
+    h_push_str(&dirnames, h_s("a/b/..")); h_push_str(&dirnames, h_s("./"));
+    h_push_str(&dirnames, h_s("//a//b"));
     i = 0;
     while i < len(dirnames) {
         h_out(h_name("dirname2", i), bs_dirname(dirnames[i]));
@@ -1550,9 +1563,9 @@ fn h_pure2d(host: &BsHost) {
     h_out(h_s("sql_text_opt2.empty"), bs_sql_text_opt(Some(h_s(""))));
     host.id_seq = Vec::new();
     host.id_pos = 0;
-    host.id_seq.push(h_s("short"));
-    host.id_seq.push(h_s(""));
-    host.id_seq.push(bs_cat3(h_s("a"), h_unhex("00"), h_s("b")));
+    h_push_str(&host.id_seq, h_s("short"));
+    h_push_str(&host.id_seq, h_s(""));
+    h_push_str(&host.id_seq, bs_cat3(h_s("a"), h_unhex("00"), h_s("b")));
     h_out(h_name("create_id2", 0), bs_create_id(host));
     h_out(h_name("create_id2", 1), bs_create_id(host));
     h_out(h_name("create_id2", 2), bs_create_id(host));
@@ -1560,7 +1573,7 @@ fn h_pure2d(host: &BsHost) {
 fn h_pattern251(n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < n { out.push((i % 251) as u8); i = i + 1; }
+    while i < n { h_push_u8(&out, (i % 251) as u8); i = i + 1; }
     return str_from_vec(out);
 }
 
@@ -1585,7 +1598,7 @@ fn h_stage2_section() {
     h_dump_state(&host, "stage2.modes");
     h_script_one(&host, 731);
     h_seed_dir(&host, "parts", 493);
-    host.files.push(BsFsEntry {
+    h_push_fsentry(&host.files, BsFsEntry {
         path: bs_cat3(h_s("parts/"), h_id_of(731), h_s(".part")),
         kind: 1, content: h_s(""), mode: 493,
     });
@@ -1593,10 +1606,10 @@ fn h_stage2_section() {
     h_dump_state(&host, "stage2.part_dir");
     h_script_range(&host, 740, 12);
     let lengths: Vec<i64> = Vec::new();
-    lengths.push(55); lengths.push(56); lengths.push(57);
-    lengths.push(63); lengths.push(64); lengths.push(65);
-    lengths.push(119); lengths.push(120); lengths.push(127);
-    lengths.push(128); lengths.push(129);
+    h_push_i64(&lengths, 55); h_push_i64(&lengths, 56); h_push_i64(&lengths, 57);
+    h_push_i64(&lengths, 63); h_push_i64(&lengths, 64); h_push_i64(&lengths, 65);
+    h_push_i64(&lengths, 119); h_push_i64(&lengths, 120); h_push_i64(&lengths, 127);
+    h_push_i64(&lengths, 128); h_push_i64(&lengths, 129);
     let i: i64 = 0;
     while i < len(lengths) {
         h_out_str_result(h_name("stage2.sha_len", lengths[i]),
@@ -1647,7 +1660,7 @@ fn h_write2_section() {
 
 fn h_write2_publish(host: &BsHost) {
     let hash_dir: Str = sha256_hex(h_s("dir publish"));
-    host.files.push(BsFsEntry {
+    h_push_fsentry(&host.files, BsFsEntry {
         path: bs_cat(h_s("blobs/"), hash_dir), kind: 1, content: h_s(""),
         mode: 493,
     });
@@ -1843,8 +1856,8 @@ fn h_update_remove2_section() {
     h_out_info_result(h_s("upd2.meta_bool"),
         bs_update(&host, h_id_of(1001), None, Some(JsonT::JBool(false))));
     let dup_fields: Vec<JsonTField> = Vec::new();
-    dup_fields.push(JsonTField { key: h_s("a"), value: JsonT::JNumber(h_s("1")) });
-    dup_fields.push(JsonTField { key: h_s("a"), value: JsonT::JNumber(h_s("2")) });
+    h_push_jsontfield(&dup_fields, JsonTField { key: h_s("a"), value: JsonT::JNumber(h_s("1")) });
+    h_push_jsontfield(&dup_fields, JsonTField { key: h_s("a"), value: JsonT::JNumber(h_s("2")) });
     h_out_info_result(h_s("upd2.meta_dup"),
         bs_update(&host, h_id_of(1001), None, Some(JsonT::JObject(dup_fields))));
     h_out_info_result(h_s("upd2.name_quoted"),
@@ -1870,9 +1883,9 @@ fn h_update_remove2_section() {
 }
 
 fn h_remove2_section(host: &BsHost) {
-    host.refs.push(h_id_of(999));
-    host.refs.push(h_id_of(1002));
-    host.refs.push(h_id_of(1002));
+    h_push_str(&host.refs, h_id_of(999));
+    h_push_str(&host.refs, h_id_of(1002));
+    h_push_str(&host.refs, h_id_of(1002));
     h_out_unit_result(h_s("rm2.other_refs_ok"), bs_remove(host, h_s("blobs"), h_id_of(1001)));
     h_out_unit_result(h_s("rm2.multi_ref"), bs_remove(host, h_s("blobs"), h_id_of(1002)));
     h_dump_state(host, "rm2.refs");
@@ -1883,7 +1896,7 @@ fn h_remove2_section(host: &BsHost) {
     let hash_dir: Str = sha256_hex(h_s("dir file"));
     h_seed_row_simple(host, h_id_of(1021), hash_dir, h_s("text/plain"),
         h_s("1"), h_s("1"), h_s("1"));
-    host.files.push(BsFsEntry {
+    h_push_fsentry(&host.files, BsFsEntry {
         path: bs_cat(h_s("blobs/"), hash_dir), kind: 1, content: h_s(""),
         mode: 493,
     });
@@ -1891,7 +1904,7 @@ fn h_remove2_section(host: &BsHost) {
     h_dump_state(host, "rm2.file_shapes");
     h_out_info_result(h_s("rm2.write1003"),
         bs_write(host, h_s("blobs"), None, None, None, h_s("rm2 three")));
-    host.refs.push(h_id_of(1003));
+    h_push_str(&host.refs, h_id_of(1003));
     host.fail_commit = Some(h_s("commit failed"));
     h_out_unit_result(h_s("rm2.commit_fail_in_use"), bs_remove(host, h_s("blobs"), h_id_of(1003)));
     h_out_info_result(h_s("rm2.write1004"),
@@ -1912,7 +1925,7 @@ fn h_release2_section(host: &BsHost) {
     let gone4: Str = sha256_hex(h_s("gone4 bytes"));
     h_seed_file(host, bs_cat(h_s("blobs/"), gone4), h_s("gone4 bytes"), 256);
     let hashes: Vec<Str> = Vec::new();
-    hashes.push(gone4);
+    h_push_str(&hashes, gone4);
     bs_release(host, h_s("blobs"), hashes);
     host.fail_commit = Some(h_s("commit failed"));
     bs_flush_released(host, h_s("blobs"));
@@ -1922,18 +1935,18 @@ fn h_release2_section(host: &BsHost) {
     let upper: Str = h_upper(sha256_hex(h_s("upper bytes")));
     h_seed_file(host, bs_cat(h_s("blobs/"), upper), h_s("upper bytes"), 256);
     let hashes_u: Vec<Str> = Vec::new();
-    hashes_u.push(upper);
+    h_push_str(&hashes_u, upper);
     bs_release(host, h_s("blobs"), hashes_u);
     bs_flush_released(host, h_s("blobs"));
     h_dump_state(host, "rel2.upper_hash");
     let dir_hash: Str = sha256_hex(h_s("dir hash"));
     h_seed_dir(host, "blobs", 493);
-    host.files.push(BsFsEntry {
+    h_push_fsentry(&host.files, BsFsEntry {
         path: bs_cat(h_s("blobs/"), dir_hash), kind: 1, content: h_s(""),
         mode: 493,
     });
     let hashes_d: Vec<Str> = Vec::new();
-    hashes_d.push(dir_hash);
+    h_push_str(&hashes_d, dir_hash);
     bs_release(host, h_s("blobs"), hashes_d);
     bs_flush_released(host, h_s("blobs/"));
     h_dump_state(host, "rel2.dir_hash");
@@ -1945,8 +1958,8 @@ fn h_upper(s: Str) -> Str {
     let i: i64 = 0;
     while i < bs_len(s) {
         let c: i64 = bs_byte(s, i);
-        if c >= 97 && c <= 122 { out.push((c - 32) as u8); }
-        else { out.push(c as u8); };
+        if c >= 97 && c <= 122 { h_push_u8(&out, (c - 32) as u8); }
+        else { h_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -1959,25 +1972,25 @@ fn h_release2_tail(host: &BsHost) {
     h_seed_file(host, bs_cat(h_s("blobs/"), malformed_hash),
         h_s("malformed kept"), 256);
     let hashes: Vec<Str> = Vec::new();
-    hashes.push(malformed_hash);
+    h_push_str(&hashes, malformed_hash);
     bs_release(host, h_s("blobs"), hashes);
     bs_flush_released(host, h_s("blobs"));
     h_dump_state(host, "rel2.malformed_kept");
     let gone5: Str = sha256_hex(h_s("gone5 bytes"));
     h_seed_file(host, bs_cat(h_s("blobs/"), gone5), h_s("gone5 bytes"), 256);
     let hashes5: Vec<Str> = Vec::new();
-    hashes5.push(gone5);
+    h_push_str(&hashes5, gone5);
     bs_release(host, h_s("blobs"), hashes5);
     let hashes5b: Vec<Str> = Vec::new();
-    hashes5b.push(gone5);
-    hashes5b.push(gone5);
+    h_push_str(&hashes5b, gone5);
+    h_push_str(&hashes5b, gone5);
     bs_release(host, h_s("blobs"), hashes5b);
     bs_flush_released(host, h_s("blobs"));
     h_dump_state(host, "rel2.double_release");
     let gone6: Str = sha256_hex(h_s("gone6 bytes"));
     h_seed_file(host, bs_cat(h_s("blobs/"), gone6), h_s("gone6 bytes"), 256);
     let hashes6: Vec<Str> = Vec::new();
-    hashes6.push(gone6);
+    h_push_str(&hashes6, gone6);
     bs_release(host, h_s("blobs"), hashes6);
     host.fail_query = Some(h_s("database is locked"));
     let raised: bool = bs_flush_released(host, h_s("blobs"));
@@ -1990,7 +2003,7 @@ fn h_release2_tail(host: &BsHost) {
     h_dump_state(host, "rel2.query_fail_not_readded");
     let absent: Str = sha256_hex(h_s("absent bytes"));
     let hashes_a: Vec<Str> = Vec::new();
-    hashes_a.push(absent);
+    h_push_str(&hashes_a, absent);
     bs_release(host, h_s("blobs"), hashes_a);
     bs_flush_released(host, h_s("blobs"));
     h_dump_state(host, "rel2.absent_file");

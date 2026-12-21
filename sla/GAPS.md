@@ -6709,3 +6709,21 @@ runner: 106 lines, 0 diff, byte-identical to the
 before run. Native leg not run locally (no bear
 SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-blob_store-1. blob_store volume convergence (P2 face48)
+
+Next unconverged crate in the face18 re-ranking
+(306261 dump-sa lines; baseline 4004ad0).
+Converged by the face4-14 push method: shared
+bsp_push_*/h_push_* helpers at 492 push sites (74
+src + 421 harness; 3 nested-Vec sites left
+direct). Volume A/B (whole unit dump-sa, paired
+baseline 4004ad0): before 306261 lines / 11032739
+B, after 229659 lines / 8183126 B (-25.0% lines,
+-25.8% bytes). Fn-size over-5000 0 -> 0, peak
+bs_write 4872 (was h_upd_metadata 4990). Oracle
+2046 lines sha 37317049, runner double-run
+byte-identical. JS leg via the crate runner: 2046
+lines, 0 diff, byte-identical to the before run.
+Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.

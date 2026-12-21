@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # blob_store object-mode differential. The oracle drives the
+# P2 face48 volume convergence: shared bsp_push_*/
+# h_push_* helpers at 492 push sites (3 nested-Vec
+# sites left direct); dump-sa 306261 -> 229659
+# lines (11032739 -> 8183126 B, -25.0%/-25.8%),
+# fn-size over5000 0 -> 0 peak bs_write 4872.
+# Oracle 2046 lines sha 37317049 (runner double-run
+# byte-identical); JS leg via this runner 2046
+# lines 0 diff byte-identical to before. Native
+# pending bear SA rerun (WIP, not PASS).
 # real lib/blob_store.ml + real lib/json.ml against a real
 # directory tree (/tmp/bs_blob_root); unported dependencies
 # are stub faces (message_stub.ml scripted Identifier,
