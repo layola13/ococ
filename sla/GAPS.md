@@ -4613,3 +4613,67 @@ PASS.
   function ad7_jsonb 4427, new src functions all < 2000.
 - Native leg not run locally (no bear SA build); pending
   xiaomao's rerun. WIP, not PASS.
+
+## AD8-0. json surfaces inventory (batch AD8, relay 76014)
+
+基准 AD7 口径: Number 原文保留、jsone_parse_number_bits 精确
+float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
+下划线)、json_t_equal 按 float 值。盘点全仓自带 json 面
+(2026-12-21, cat-sla-sunny 3e28bbf):
+
+- 已统一/精确: json crate 七值面 (JsonT/JVal/JsonValue/JsonB/
+  JsonE/JsonG/Jsonm, Number 一律 Str 原文; parse 仅
+  jsonm->JsonT, equal 仅 JsonT, as_float/as_int 仅 JsonE,
+  JsonG 仅 canon 无专套 harness); mcp_remote mr_ 直调 jsone;
+  message_json mj_/provider_alibaba pa_ 精确 bignum (十进制
+  子集, 扫描器字母表受限不可达); generation gn_/ai_freeform
+  af_/form_elicitation fe_ 精确 bignum (拒 nan(payload)、
+  下划线不进关键词); ai_speech asp_ 精确 (nan payload 丢弃);
+  kv/wellknown/config_update/drive_ui/free_models/
+  models_catalog/pty/sqlite_store/ai_media_outcomes 的
+  jsonm 克隆解析器 Number 原文/BOM/注释/尾逗号/dedup 首位置
+  末值; provider_zai_venice/provider_openai Stream 解析
+  jsone 精确 (Int63/Float 位, -0->Int(0) 为 Stream 原义)。
+- 待统一 (朴素 f64 累积, 1e308 差 1ulp 类): repository_cache
+  rc_parse_float (AD8 首面, 见 AD8-repository_cache-1);
+  sqlite_store sq_float_of_string_opt (cost/durations 值被
+  观测; SqMsg -0.0 打印丢号); pty pt_float_of_string_opt
+  (仅 as_int 观测); tui_effects te_parse_float_bits (u64
+  截断无 sticky); identity_wire iw_/mcp_resilience
+  mcp_number_as_int (朴素 as_int); config_wire/pty_socket/
+  store_wiring 十进制精确 as_int (2^52+0.5 类与 float 路线
+  分叉); acp ac_json_as_int 仅整数文本 (1.0->None)。
+- equal 三口径并存: AD7 float 值 (json/mcp_remote) vs
+  wellknown 十进制精确归一 (1e999 与 2e999 不等) vs
+  free_models/models_catalog/mcp/acp/ai_async_tools/
+  config_observers 原文+顺序结构相等 (注释多明言结构相等,
+  是否当 Json.equal 用待逐面核 lib 原义)。
+- 其余分叉: video_generation vg_ 丢 -nan 符号且接受 "+ 1";
+  ai_tool_stream 重复键移末位置; config_update lookup 末
+  匹配; drive_ui du_is_number_one 原文 =="1"; oauth_exec
+  OeJ oe_parse_i64_text 只累积数字字符 ("1.5"->15)。
+- 逐面顺序建议: repository_cache (首面已交) -> sqlite_store
+  -> pty -> tui_effects -> identity_wire/mcp_resilience ->
+  config_wire/pty_socket/store_wiring/acp as_int ->
+  equal 三口径逐面核 lib 原义后定。
+
+## AD8-repository_cache-1. rc_parse_float unified to AD7 exact
+
+- Construct: repository_cache_attempted_at, Json Number text
+  -> float_of_string_opt (lib/repository_cache.ml:134).
+- Repro: local naive f64 accumulation was 1 ulp off on 1e308,
+  turned 1.7976931348623157e308 (DBL_MAX) into inf, flushed
+  5e-324 to 0, dropped -0 and -nan signs; exponent loop
+  unbounded.
+- Fix: rc_parse_float delegates to jsone_parse_number_bits
+  (json crate already imported); local decimal/hex/pow10
+  helpers deleted (-194 lines). Oracle AT section expanded
+  19 -> 46 cases (1e308/DBL_MAX/subnormal halfway/-0/-nan/
+  nan(1)/hex max/underscore forms/2^53+1/inf spellings/
+  malformed), oracle total 89 -> 116 lines byte-identical
+  x2, JS leg 116/116 0 diff (build-js --fn-size-error 5000,
+  fn-size peak at_kv 3625 harness), dump-sa 149848 lines.
+  run_repository_cache_objdiff.sh added (oracle x2 + JS leg
+  + ORACLE_ONLY/SKIP_NATIVE).
+- Native leg not run locally (no bear SA build); pending
+  xiaomao's rerun. WIP, not PASS.
