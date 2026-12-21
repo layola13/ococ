@@ -6937,3 +6937,28 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-tui_notty-1. tui_notty volume convergence (P2 face59)
+
+Next unconverged crate in the face18 re-ranking
+(253725 dump-sa lines; baseline 8059af9).
+Converged by the face4-14 push method: shared
+tn_push_*/h_push_* helpers at 524 push sites (198
+src + 326 harness, no unresolved sites), plus
+tn_step_app converted to by-reference in place
+(returning TnAppAction; TnStepApp carrier no
+longer constructed) and a tn_event_of_csi tail
+split. Volume A/B (whole unit dump-sa, paired
+baseline 8059af9): before 253725 lines / 9322396
+B, after 138073 lines / 4989865 B (-45.6% lines,
+-46.5% bytes). Fn-size over-5000 7 -> 1, the
+remaining tu_step 11756 imported from tui; own
+peak tn_kitty_key_event 4907 (was tn_step_app
+12989). Oracle 893 lines sha 43994bd6, double-run
+identical. JS node --jitless: PREFIX 193/893
+lines byte-identical both before and after
+(pre-existing crash; remaining 700 oracle lines
+JS-unverified, native rerun to judge).
+SKIP_NATIVE mode added to the runner. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

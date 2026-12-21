@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 # tui_notty object-mode differential. The oracle drives the
+# P2 face59 volume convergence: shared tn_push_*/
+# h_push_* helpers at 524 push sites + tn_step_app
+# by-reference in place + tn_event_of_csi tail
+# split; dump-sa 253725 -> 138073 lines (9322396 ->
+# 4989865 B, -45.6%/-46.5%), fn-size over5000 7 -> 1
+# (tu_step 11756 imported tui; own peak
+# tn_kitty_key_event 4907, was tn_step_app 12989).
+# Oracle 893 lines sha 43994bd6 double-run
+# identical; JS node --jitless PREFIX 193/893
+# byte-identical both before/after (pre-existing
+# crash). SKIP_NATIVE added; native pending bear
+# SA rerun (WIP, not PASS).
 # real lib/tui_notty.ml with real lib/tui.ml,
 # lib/tui_theme.ml, lib/tui_util.ml and real Notty
 # (toolchain); unported dependencies are stub faces
@@ -212,6 +224,7 @@ timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_notty_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/tui_notty_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_notty_dump.err"; exit 1; }
 step "unit.sa lines: $(wc -l < "$WORK/unit.sa")"
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
