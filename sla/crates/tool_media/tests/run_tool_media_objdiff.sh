@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # tool_media object-mode differential. The oracle
+# P2 face72 volume convergence: shared tm_push_*/
+# h_push_* helpers at 30 push sites; dump-sa 188682
+# -> 182378 lines (6727326 -> 6493838 B,
+# -3.3%/-3.5%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 557 lines sha
+# ca215253 double-run identical; JS node --jitless
+# 557/557 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # compiles the real lib/tool_media.ml + lib/json.ml
 # with stub Credential/Connect/Provider_bedrock modules
 # carrying only the used surface verbatim (credential value
@@ -11,10 +20,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tool_media"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-u-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -36,9 +45,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tool_media_ocaml.txt" 2> "$E
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tool_media_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/tool_media_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tool_media_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/tool_media_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tool_media_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

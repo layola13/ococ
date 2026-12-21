@@ -6,6 +6,11 @@
 // excluded: the OCaml raises Failure "hd" there.
 @import "../src/tool_media.sla"
 
+// P2 face72: shared push helpers (volume convergence).
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_model(v: &Vec<TmModel>, x: TmModel) { v.push(x); }
+
+
 fn h_show(label: Str, value: Str) {
     str_println(str_cat(str_cat(tm_s("== "), label), tm_s(" ==")));
     str_println(value);
@@ -115,22 +120,22 @@ fn h_strs0() -> Vec<Str> {
 
 fn h_strs1(a: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(a);
+    h_push_str(&out, a);
     return out;
 }
 
 fn h_strs2(a: Str, b: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(a);
-    out.push(b);
+    h_push_str(&out, a);
+    h_push_str(&out, b);
     return out;
 }
 
 fn h_strs3(a: Str, b: Str, c: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(a);
-    out.push(b);
-    out.push(c);
+    h_push_str(&out, a);
+    h_push_str(&out, b);
+    h_push_str(&out, c);
     return out;
 }
 
@@ -156,10 +161,10 @@ fn h_model_d() -> TmModel {
 
 fn h_models_all() -> Vec<TmModel> {
     let out: Vec<TmModel> = Vec::new();
-    out.push(h_model_a());
-    out.push(h_model_b());
-    out.push(h_model_c());
-    out.push(h_model_d());
+    h_push_model(&out, h_model_a());
+    h_push_model(&out, h_model_b());
+    h_push_model(&out, h_model_c());
+    h_push_model(&out, h_model_d());
     return out;
 }
 
@@ -219,17 +224,17 @@ fn h_show_resolve(label: Str, kind: Str, available: Vec<TmModel>, configured: Op
 
 fn h_models5() -> Vec<TmModel> {
     let out: Vec<TmModel> = Vec::new();
-    out.push(h_model_a());
-    out.push(h_model_b());
-    out.push(h_model_c());
-    out.push(h_model(tm_s("provD"), tm_s("img4"), h_strs0(), h_strs1(tm_s("image"))));
-    out.push(h_model(tm_s("provE"), tm_s("img5"), h_strs0(), h_strs1(tm_s("image"))));
+    h_push_model(&out, h_model_a());
+    h_push_model(&out, h_model_b());
+    h_push_model(&out, h_model_c());
+    h_push_model(&out, h_model(tm_s("provD"), tm_s("img4"), h_strs0(), h_strs1(tm_s("image"))));
+    h_push_model(&out, h_model(tm_s("provE"), tm_s("img5"), h_strs0(), h_strs1(tm_s("image"))));
     return out;
 }
 
 fn h_models_b() -> Vec<TmModel> {
     let out: Vec<TmModel> = Vec::new();
-    out.push(h_model_b());
+    h_push_model(&out, h_model_b());
     return out;
 }
 
@@ -332,7 +337,7 @@ fn h_part_image() {
     let pairs: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(extensions) {
-        pairs.push(tm_cat3(extensions[i].mime, tm_s("="), extensions[i].ext));
+        h_push_str(&pairs, tm_cat3(extensions[i].mime, tm_s("="), extensions[i].ext));
         i = i + 1;
     }
     h_show(tm_s("image-extensions"), tm_join(tm_s(","), &pairs));
@@ -363,7 +368,7 @@ fn h_part_video() {
     let pairs: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(types) {
-        pairs.push(tm_cat3(types[i].mime, tm_s("="), types[i].ext));
+        h_push_str(&pairs, tm_cat3(types[i].mime, tm_s("="), types[i].ext));
         i = i + 1;
     }
     h_show(tm_s("video-url-types"), tm_join(tm_s(","), &pairs));

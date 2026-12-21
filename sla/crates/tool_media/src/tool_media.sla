@@ -15,6 +15,13 @@
 @import "../../config_model/src/config_model.sla"
 @import "../../generation/src/generation.sla"
 
+// P2 face72: shared push helpers (volume convergence).
+fn tm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn tm_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn tm_push_fielddesc(v: &Vec<TmFieldDesc>, x: TmFieldDesc) { v.push(x); }
+fn tm_push_ext(v: &Vec<TmExt>, x: TmExt) { v.push(x); }
+
+
 fn tm_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -49,14 +56,14 @@ fn tm_of_i64(n: i64) -> Str {
     if neg { v = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + v % 10) as u8);
+        tm_push_u8(&digits, (48 + v % 10) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { tm_push_u8(&out, 45); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        tm_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -66,7 +73,7 @@ fn tm_strs_copy(src: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(src) {
-        out.push(src[i]);
+        tm_push_str(&out, src[i]);
         i = i + 1;
     }
     return out;
@@ -306,7 +313,7 @@ fn tm_capable_refs(available: &Vec<TmModel>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(available) && len(out) < 3 {
         if tm_accepts_images(&available[i]) {
-            out.push(tm_cat3(available[i].provider_id, tm_s("/"), available[i].id));
+            tm_push_str(&out, tm_cat3(available[i].provider_id, tm_s("/"), available[i].id));
         };
         i = i + 1;
     }
@@ -512,12 +519,12 @@ struct TmFieldDesc {
 }
 
 fn tm_fd_push(list: Vec<TmFieldDesc>, field: Str, text: Str) -> Vec<TmFieldDesc> {
-    list.push(TmFieldDesc { field: field, text: text });
+    tm_push_fielddesc(&list, TmFieldDesc { field: field, text: text });
     return list;
 }
 
 fn tm_lines_push(list: Vec<Str>, line: Str) -> Vec<Str> {
-    list.push(line);
+    tm_push_str(&list, line);
     return list;
 }
 
@@ -544,7 +551,7 @@ struct TmExt {
 }
 
 fn tm_ext_push(list: Vec<TmExt>, mime: Str, ext: Str) -> Vec<TmExt> {
-    list.push(TmExt { mime: mime, ext: ext });
+    tm_push_ext(&list, TmExt { mime: mime, ext: ext });
     return list;
 }
 
@@ -569,7 +576,7 @@ fn tm_image_format_list() -> Str {
     let i: i64 = 0;
     while i < len(extensions) {
         if !tm_str_mem(&unique, extensions[i].ext) {
-            unique.push(extensions[i].ext);
+            tm_push_str(&unique, extensions[i].ext);
         };
         i = i + 1;
     }
@@ -578,7 +585,7 @@ fn tm_image_format_list() -> Str {
     let head: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(unique) - 1 {
-        head.push(unique[j]);
+        tm_push_str(&head, unique[j]);
         j = j + 1;
     }
     return tm_cat3(tm_join(tm_s(", "), &head), tm_s(" or "), unique[len(unique) - 1]);
@@ -662,7 +669,7 @@ fn tm_image_finished_output(written: Vec<Str>, total: i64, ref: Str, warnings: V
     lines = tm_lines_push(lines, tm_image_finished_head(&written, total, ref, &failed));
     let i: i64 = 0;
     while i < len(warnings) {
-        lines.push(tm_cat3(tm_s("Note: "), warnings[i], tm_s(".")));
+        tm_push_str(&lines, tm_cat3(tm_s("Note: "), warnings[i], tm_s(".")));
         i = i + 1;
     }
     let has_failed: bool = false;
@@ -705,7 +712,7 @@ fn tm_lowercase_ascii(s: Str) -> Str {
     while i < (s.len as i64) {
         let b: i64 = str_byte(s, i as u64);
         if b >= 65 && b <= 90 { b = b + 32; };
-        out.push(b as u8);
+        tm_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
