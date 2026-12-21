@@ -6426,3 +6426,23 @@ free_port/sing-box start scripts), tcp_connectable covers
 dotted IPv4 + DNS table only, prompt_node echo-off arm
 modelled without row coverage, all disclosed in crate
 headers. Credential-shaped values are all fake.
+
+## AE12-S1a cli root non-tty execution
+
+- cl_cmd_root tail rewired from POSTPARSE to cl_root_exec:
+  flush_deps_gate, load_context host-injected surface
+  (scripted-fs config empty/model-key, scripted db file store,
+  db-is-directory handler_die surface), session/prompt/
+  continue scalar selection, model-selection scalar surface
+  (config model / preferred free / OPENCODE_DISABLE_FREE_MODELS),
+  stdin non-tty line loop with Tui_slash dispatch and scripted
+  drive transport (three localhost discovery probes on first
+  submitted prompt). tty stdin remains the POSTPARSE stub;
+  notty frames not modeled, not claimed equivalent.
+- Differential: cli harness 620 cases (25 new root-*),
+  11459 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000,
+  SA_HEAP_BYTES=1900000000. Normalization disclosed in
+  sla/crates/cli/tests/GAPS.md (catalog decode artifacts,
+  sqlite wal/shm sidecars, background persist-thread stderr
+  report). Native serial rerun decides PASS/score.
