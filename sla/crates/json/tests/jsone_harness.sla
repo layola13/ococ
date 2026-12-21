@@ -164,4 +164,247 @@ fn main() {
     }));
     ints_a();
     ints_b();
+    ad7_jsone();
+}
+
+// AD7 expansion: as_float bits + as_int boundaries
+// (mirror jsone_oracle.ml).
+fn hex16(b: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 15;
+    while i >= 0 {
+        let d: u64 = (b >> (i * 4)) & 15;
+        if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn bits_line(tag: Str, raw: Str) {
+    let line: Str = str_cat(tag, lit(" as_float "));
+    line = str_cat(line, esc(raw));
+    line = str_cat(line, lit(" -> "));
+    line = str_cat(line, match jsone_as_float_bits(JsonE::Number(raw)) {
+        Some(b) => { hex16(b) },
+        None => { lit("-") }
+    });
+    str_println(line);
+}
+
+fn ad7_jsone_0() {
+    bits_line(lit("B000"), lit("0"));
+    bits_line(lit("B001"), lit("-0"));
+    bits_line(lit("B002"), lit("0.0"));
+    bits_line(lit("B003"), lit("-0.0"));
+    bits_line(lit("B004"), lit("1"));
+    bits_line(lit("B005"), lit("-1"));
+    bits_line(lit("B006"), lit("+1"));
+    bits_line(lit("B007"), lit("+.5"));
+    bits_line(lit("B008"), lit(".5"));
+    bits_line(lit("B009"), lit("5."));
+    bits_line(lit("B010"), lit("1."));
+    bits_line(lit("B011"), lit("0.1"));
+    bits_line(lit("B012"), lit("0.2"));
+    bits_line(lit("B013"), lit("0.3"));
+    bits_line(lit("B014"), lit("0.30000000000000004"));
+    bits_line(lit("B015"), lit("0.7"));
+    bits_line(lit("B016"), lit("1e308"));
+    bits_line(lit("B017"), lit("1.7976931348623157e308"));
+    bits_line(lit("B018"), lit("1.7976931348623158e308"));
+    bits_line(lit("B019"), lit("1.7976931348623159e308"));
+    bits_line(lit("B020"), lit("2.2250738585072014e-308"));
+    bits_line(lit("B021"), lit("2.225073858507201e-308"));
+    bits_line(lit("B022"), lit("2.2250738585072009e-308"));
+    bits_line(lit("B023"), lit("5e-324"));
+    bits_line(lit("B024"), lit("4.9406564584124654e-324"));
+}
+
+fn ad7_jsone_1() {
+    bits_line(lit("B025"), lit("2.4703282292062327e-324"));
+    bits_line(lit("B026"), lit("2.4703282292062328e-324"));
+    bits_line(lit("B027"), lit("1e-323"));
+    bits_line(lit("B028"), lit("1e-320"));
+    bits_line(lit("B029"), lit("1e-310"));
+    bits_line(lit("B030"), lit("1e-308"));
+    bits_line(lit("B031"), lit("123456789.123456789"));
+    bits_line(lit("B032"), lit("9007199254740993"));
+    bits_line(lit("B033"), lit("18446744073709551615"));
+    bits_line(lit("B034"), lit("18446744073709551616"));
+    bits_line(lit("B035"), lit("18446744073709551617"));
+    bits_line(lit("B036"), lit("1e22"));
+    bits_line(lit("B037"), lit("1e23"));
+    bits_line(lit("B038"), lit("123.456e7"));
+    bits_line(lit("B039"), lit("3.141592653589793"));
+    bits_line(lit("B040"), lit("2.718281828459045"));
+    bits_line(lit("B041"), lit("0.123456789012345678901234567890"));
+    bits_line(lit("B042"), lit("9999999999999999999999999999"));
+    bits_line(lit("B043"), lit("1.0000000000000002"));
+    bits_line(lit("B044"), lit("4503599627370496.5"));
+    bits_line(lit("B045"), lit("4503599627370497.5"));
+    bits_line(lit("B046"), lit("9007199254740992.5"));
+    bits_line(lit("B047"), lit("1e15"));
+    bits_line(lit("B048"), lit("1e16"));
+    bits_line(lit("B049"), lit("1e100"));
+}
+
+fn ad7_jsone_2() {
+    bits_line(lit("B050"), lit("1e-100"));
+    bits_line(lit("B051"), lit("12345678901234567890.5"));
+    bits_line(lit("B052"), lit("0.5"));
+    bits_line(lit("B053"), lit("2.5"));
+    bits_line(lit("B054"), lit("-2.5"));
+    bits_line(lit("B055"), lit("6.02e23"));
+    bits_line(lit("B056"), lit("1.6e-19"));
+    bits_line(lit("B057"), lit("9.1093837015e-31"));
+    bits_line(lit("B058"), lit("2.99792458e8"));
+    bits_line(lit("B059"), lit("1e999"));
+    bits_line(lit("B060"), lit("-1e999"));
+    bits_line(lit("B061"), lit("1e-999"));
+    bits_line(lit("B062"), lit("-1e-999"));
+    bits_line(lit("B063"), lit("0e999"));
+    bits_line(lit("B064"), lit("0e-999"));
+    bits_line(lit("B065"), lit("-0e10"));
+    bits_line(lit("B066"), lit("inf"));
+    bits_line(lit("B067"), lit("-inf"));
+    bits_line(lit("B068"), lit("+inf"));
+    bits_line(lit("B069"), lit("infinity"));
+    bits_line(lit("B070"), lit("Infinity"));
+    bits_line(lit("B071"), lit("INF"));
+    bits_line(lit("B072"), lit("nan"));
+    bits_line(lit("B073"), lit("-nan"));
+    bits_line(lit("B074"), lit("+nan"));
+}
+
+fn ad7_jsone_3() {
+    bits_line(lit("B075"), lit("NaN"));
+    bits_line(lit("B076"), lit("1_000"));
+    bits_line(lit("B077"), lit("1_000.5"));
+    bits_line(lit("B078"), lit("1_.5"));
+    bits_line(lit("B079"), lit("1._5"));
+    bits_line(lit("B080"), lit("1e1_0"));
+    bits_line(lit("B081"), lit("1_e10"));
+    bits_line(lit("B082"), lit("_1"));
+    bits_line(lit("B083"), lit("1_"));
+    bits_line(lit("B084"), lit("0x10"));
+    bits_line(lit("B085"), lit("0x1p4"));
+    bits_line(lit("B086"), lit("0x1.8p1"));
+    bits_line(lit("B087"), lit("0x1.8"));
+    bits_line(lit("B088"), lit("0x1p-2"));
+    bits_line(lit("B089"), lit("-0x1p4"));
+    bits_line(lit("B090"), lit("0X1P4"));
+    bits_line(lit("B091"), lit("0x1.fffffffffffffp1023"));
+    bits_line(lit("B092"), lit("0x1p1024"));
+    bits_line(lit("B093"), lit("0x1p-1074"));
+    bits_line(lit("B094"), lit("0x1p-1075"));
+    bits_line(lit("B095"), lit(" 1"));
+    bits_line(lit("B096"), lit("1 "));
+    bits_line(lit("B097"), lit("1e+"));
+    bits_line(lit("B098"), lit("1e+-"));
+    bits_line(lit("B099"), lit("1e-+"));
+}
+
+fn ad7_jsone_4() {
+    bits_line(lit("B100"), lit("1e++5"));
+    bits_line(lit("B101"), lit("--1"));
+    bits_line(lit("B102"), lit("++1"));
+    bits_line(lit("B103"), lit("0.000001"));
+    bits_line(lit("B104"), lit("100000000000000000000"));
+    bits_line(lit("B105"), lit("123.0e-2"));
+    bits_line(lit("B106"), lit("5e-3240"));
+    bits_line(lit("B107"), lit("17976931348623157e292"));
+    bits_line(lit("B108"), lit("22250738585072014e-324"));
+    bits_line(lit("B109"), lit("_.5"));
+    bits_line(lit("B110"), lit("._5"));
+    bits_line(lit("B111"), lit("1e_5"));
+    bits_line(lit("B112"), lit("1e+_5"));
+    bits_line(lit("B113"), lit("1e-_5"));
+    bits_line(lit("B114"), lit("+_1"));
+    bits_line(lit("B115"), lit("-_1"));
+    bits_line(lit("B116"), lit("0x_1p4"));
+    bits_line(lit("B117"), lit("0x1_p4"));
+    bits_line(lit("B118"), lit("0x1p_4"));
+    bits_line(lit("B119"), lit("1__2"));
+    bits_line(lit("B120"), lit("  +1.5"));
+    bits_line(lit("B121"), lit("\t\n1"));
+    bits_line(lit("B122"), lit("infinit"));
+    bits_line(lit("B123"), lit("infinityy"));
+    bits_line(lit("B124"), lit("nan(1)"));
+}
+
+fn ad7_jsone_5() {
+    bits_line(lit("B125"), lit("nan()"));
+    bits_line(lit("B126"), lit("nan(abc)"));
+    bits_line(lit("B127"), lit("-nan(2)"));
+    bits_line(lit("B128"), lit("nan(0x1)"));
+    bits_line(lit("B129"), lit("0x"));
+    bits_line(lit("B130"), lit("0x."));
+    bits_line(lit("B131"), lit("0x.p4"));
+    bits_line(lit("B132"), lit("0x1p"));
+    bits_line(lit("B133"), lit("0x1p+"));
+    bits_line(lit("B134"), lit("0xg"));
+    bits_line(lit("B135"), lit(".e5"));
+    bits_line(lit("B136"), lit("1e5.5"));
+    bits_line(lit("B137"), lit("0b101"));
+    bits_line(lit("B138"), lit("_inf"));
+    bits_line(lit("B139"), lit("i_nf"));
+    bits_line(lit("B140"), lit("0_x1p4"));
+    bits_line(lit("B141"), lit("infinity_"));
+    bits_line(lit("B142"), lit("2.2250738585072011360574047118742383479729787133296375858142402340625e-308"));
+    bits_line(lit("B143"), lit("1.00000000000000011102230246251565404236316680908203125"));
+    bits_line(lit("B144"), lit("0.17976931348623157e309"));
+    bits_line(lit("B145"), lit("179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508930657470668549465499273819148482860753404567342547365510607004539254070777163121257020385430332402127753479097555181946245825254589948272149098210601486984079561264496007304439241469332482457856300654116750505632631879583241332453032640213263497282623364127612039802643329321336290586623521558161434475746796762814941837790097076653497449792e292"));
+    int_line(lit("I29"), lit("1e15"));
+    int_line(lit("I30"), lit("-1e15"));
+    int_line(lit("I31"), lit("9007199254740990"));
+    int_line(lit("I32"), lit("-9007199254740991"));
+}
+
+fn ad7_jsone_6() {
+    int_line(lit("I33"), lit("4503599627370496"));
+    int_line(lit("I34"), lit("4503599627370496.5"));
+    int_line(lit("I35"), lit("2.0"));
+    int_line(lit("I36"), lit("-2.0"));
+    int_line(lit("I37"), lit("0.5e1"));
+    int_line(lit("I38"), lit("1e-3"));
+    int_line(lit("I39"), lit("1234567890123456"));
+    int_line(lit("I40"), lit("12345678901234567"));
+    int_line(lit("I41"), lit("inf"));
+    int_line(lit("I42"), lit("-inf"));
+    int_line(lit("I43"), lit("nan"));
+    int_line(lit("I44"), lit("0x10"));
+    int_line(lit("I45"), lit("0x1p10"));
+    int_line(lit("I46"), lit("1_000"));
+    int_line(lit("I47"), lit("+42"));
+    int_line(lit("I48"), lit(" 42"));
+    int_line(lit("I49"), lit("42 "));
+    int_line(lit("I50"), lit("4.2e1"));
+    int_line(lit("I51"), lit("420e-1"));
+    int_line(lit("I52"), lit("-0.0"));
+    int_line(lit("I53"), lit("1e100"));
+    int_line(lit("I54"), lit("-1e100"));
+    int_line(lit("I55"), lit("9007199254740991.5"));
+    int_line(lit("I56"), lit("9007199254740992.0"));
+    int_line(lit("I57"), lit("5e-324"));
+}
+
+fn ad7_jsone_7() {
+    int_line(lit("I58"), lit("2.5e-1"));
+    int_line(lit("I59"), lit("1000000000000000.5"));
+    int_line(lit("I60"), lit("999999999999999.9"));
+    str_println(str_cat(lit("B900 as_float str -> "), match jsone_as_float_bits(JsonE::Text(lit("1.5"))) { Some(b) => { lit("some") }, None => { lit("-") } }));
+    str_println(str_cat(lit("B901 as_int bool -> "), match jsone_as_int(JsonE::Bool(true)) { Some(i) => { lit("some") }, None => { lit("-") } }));
+    str_println(str_cat(lit("B902 as_float null -> "), match jsone_as_float_bits(JsonE::Null) { Some(b) => { lit("some") }, None => { lit("-") } }));
+    let empty_arr: Vec<JsonE> = Vec::new();
+    str_println(str_cat(lit("B903 as_int arr -> "), match jsone_as_int(JsonE::Arr(empty_arr)) { Some(i) => { lit("some") }, None => { lit("-") } }));
+}
+
+fn ad7_jsone() {
+    ad7_jsone_0();
+    ad7_jsone_1();
+    ad7_jsone_2();
+    ad7_jsone_3();
+    ad7_jsone_4();
+    ad7_jsone_5();
+    ad7_jsone_6();
+    ad7_jsone_7();
 }

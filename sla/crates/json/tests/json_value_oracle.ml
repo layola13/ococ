@@ -33,3 +33,18 @@ let () =
   print_find "J2" "x" (Json.Bool true);
   print_find "J3" "x" (Json.Array []);
   print_find "J4" "n" (Json.Number "1.50e3")
+
+(* AD7 expansion. *)
+let () =
+  let nested =
+    Json.Object
+      [ ("a", Json.Array [ Json.Object [ ("b", Json.Number "3") ] ]);
+        ("a", Json.String "second"); ("", Json.Null) ]
+  in
+  print_find "J5" "a" nested;
+  print_find "J6" "" nested;
+  print_find "J7" "b" nested;
+  print_find "J8" "a" (Json.String "a");
+  print_find "J9" "a" (Json.Object []);
+  print_find "J10" "x"
+    (Json.Object [ ("x", Json.Object [ ("x", Json.Bool true) ]) ])

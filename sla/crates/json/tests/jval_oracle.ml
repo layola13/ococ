@@ -80,3 +80,14 @@ let () =
   is_object_case Json.Null;
   is_object_case (Json.String "s");
   is_object_case (Json.Object [])
+
+(* AD7 expansion. *)
+let () =
+  find_case sample_nested "missing";
+  find_case (Json.Array [ Json.Object [ ("a", Json.Number "1") ] ]) "a";
+  as_string_case (Json.Array []);
+  as_string_case (Json.Object []);
+  is_object_case (Json.Array []);
+  is_object_case (Json.Bool false);
+  Printf.printf "dump=%s\n"
+    (dump (Json.Object [ ("n", Json.Number "-0"); ("s", Json.String "a\nb") ]))

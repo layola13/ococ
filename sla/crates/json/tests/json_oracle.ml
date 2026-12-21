@@ -64,3 +64,25 @@ let () =
         keys;
       Printf.printf "\n")
     values
+
+(* AD7 expansion: printer + equality over the value table. *)
+let () =
+  List.iteri
+    (fun i v ->
+      Printf.printf "W%d str=%s pretty=%s\n" i (esc (Json.to_string v))
+        (esc (Json.to_string_pretty v)))
+    values;
+  let eq tag a b =
+    Printf.printf "%s equal=%s\n" tag
+      (if Json.equal a b then "true" else "false")
+  in
+  eq "E0" (Json.Number "1.50") (Json.Number "1.5");
+  eq "E1" (Json.Number "nan") (Json.Number "nan");
+  eq "E2" (Json.Number "-0") (Json.Number "0.0");
+  eq "E3" (Json.Number "abc") (Json.Number "abc");
+  eq "E4" (Json.Number "abc") (Json.Number "1");
+  eq "E5" (Json.Object [ ("a", Json.Number "1"); ("b", Json.Number "2") ])
+    (Json.Object [ ("b", Json.Number "2.0"); ("a", Json.Number "1") ]);
+  eq "E6" (Json.Array [ Json.String "x" ]) (Json.Array [ Json.String "x"; Json.Null ]);
+  eq "E7" Json.Null Json.Null;
+  eq "E8" (Json.Bool true) (Json.Number "1")

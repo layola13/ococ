@@ -4546,3 +4546,70 @@ passes; new h_ad7_cases_* chain-split 22/fn, all below
 the 2000 warn threshold). Native leg not run locally
 (no bear SA build); pending xiaomao's rerun. WIP, not
 PASS.
+## AD7-json-1. float_of_string exactness (fixed) and residual edges
+
+- Construct: `Json.as_float` / `Json.as_int` over Number source
+  text, via the json crate's `jsone_parse_number_bits`.
+- Repro (AD7 probe, 109 spellings): the old u64-mantissa +
+  pow10-chunk scaling mis-rounded by 1 ulp on 1e308,
+  1.7976931348623157e308, 2.2250738585072009e-308,
+  2.4703282292062328e-324 (halfway subnormal), 1e100 and
+  others, lost the sign of -0 / -0.0 / -1e-999, and rejected
+  OCaml float_of_string grammar: leading `+`, leading
+  whitespace, inf/infinity/nan (any case), hex floats,
+  underscores anywhere.
+- Fix: `jsone_parse_number_bits` rewritten as an exact
+  float_of_string_opt: underscores stripped, leading
+  whitespace skipped, sign, inf/infinity/nan(payload), hex
+  and decimal forms; conversion correctly rounded
+  (round-to-nearest-even, subnormals, signed zero) via a
+  Clinger fast path (mantissa <= 2^53, |exp10| <= 22) and
+  exact base-2^32 big-integer arithmetic otherwise (decimal
+  mantissa capped at 1200 significant digits + sticky, hex
+  at 300 digits + sticky). Verified bits-exact on the 109
+  probe spellings, 600 seeded random decimal/hex spellings,
+  and the jsone oracle B/I lines. This supersedes the G23
+  workaround note for this crate.
+- Residual: nan(payload) payloads beyond decimal/0x integer
+  forms (glibc n-char-sequence semantics) are approximated
+  as payload 0; JSON numbers never carry them.
+
+## AD7-json-2. Json.equal ported; error detail still not
+
+- `json_t_equal` added (AD7): structural equality with
+  Number compared by float value when both sides parse
+  (1.50 = 1.5, -0 = 0, NaN unequal to itself, inf = inf),
+  else by source text; object equality key-wise via find.
+  Covered by json E0-E8 and jsonm S0-S19 lines.
+- Still not ported (see G20): the structured parse error
+  (message/offset/line/column), `error_to_string`,
+  `syntax_error_string`, `parse_exn`. `jsonm_parse` collapses
+  failures to None, so error text/positions have no oracle
+  coverage; acceptance semantics are covered by jsonm
+  P0-P255.
+
+## AD7-json-3. JS leg deep-nesting stack; verification state
+
+- Oracle lines byte-identical x2: json 18 -> 45,
+  json_value 5 -> 11, jsonb 20 -> 25, jsone 40 -> 222,
+  jsonm 71 -> 304, jval 22 -> 29 (total 176 -> 636).
+  run_jsonm_objdiff.sh now runs all six suites (oracle x2,
+  dump-sa, JS leg, ORACLE_ONLY / SKIP_NATIVE switches;
+  EVIDENCE default ~/workspace/v_extends/ococ-ad7/json).
+- JS leg (build-js --fn-size-error 5000, node --jitless
+  --stack-size=8000 --max-old-space-size=2048): json 45/45,
+  json_value 11/11, jsonb 25/25, jsone 222/222, jval 29/29,
+  all 0 diff; jsonm prefix 296/304, 0 diff, then node
+  RangeError (call stack) in the deep-nesting segment
+  (depth >= ~256; pre-existing P64 nest-512 also crashes
+  JS). Deep lines are last in both oracle and harness; the
+  remaining 8 lines are native-only. Larger --stack-size
+  segfaults node, so this is reported as a segment, not
+  PASS.
+- dump-sa unit lines: json 157360, json_value 150498,
+  jsonb 169494, jsone 145961, jsonm 139600, jval 158428.
+  fn-size peak 4677 (nested_items, pre-existing jval
+  harness) under the 5000 guard, no raise; largest new
+  function ad7_jsonb 4427, new src functions all < 2000.
+- Native leg not run locally (no bear SA build); pending
+  xiaomao's rerun. WIP, not PASS.

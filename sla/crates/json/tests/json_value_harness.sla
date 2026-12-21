@@ -77,5 +77,48 @@ fn main() -> i32 {
     print_find("J2", "x", JsonValue::Bool(true));
     print_find("J3", "x", JsonValue::Array(Vec::new()));
     print_find("J4", "n", JsonValue::Number(lit("1.50e3")));
+    ad7_json_value();
     return 0;
+}
+
+// AD7 expansion.
+fn ad7_nested_items() -> Vec<JsonValue> {
+    let inner: Vec<JsonValueField> = Vec::new();
+    inner.push(json_value_field(lit("b"), JsonValue::Number(lit("3"))));
+    let items: Vec<JsonValue> = Vec::new();
+    items.push(JsonValue::Object(inner));
+    return items;
+}
+
+fn ad7_push_a(fields: Vec<JsonValueField>) -> Vec<JsonValueField> {
+    fields.push(json_value_field(lit("a"), JsonValue::Array(ad7_nested_items())));
+    return fields;
+}
+
+fn ad7_push_rest(fields: Vec<JsonValueField>) -> Vec<JsonValueField> {
+    fields.push(json_value_field(lit("a"), JsonValue::Text(lit("second"))));
+    return fields;
+}
+
+fn ad7_push_empty(fields: Vec<JsonValueField>) -> Vec<JsonValueField> {
+    fields.push(json_value_field(lit(""), JsonValue::Null));
+    return fields;
+}
+
+fn ad7_nested() -> JsonValue {
+    let fields: Vec<JsonValueField> = Vec::new();
+    return JsonValue::Object(ad7_push_empty(ad7_push_rest(ad7_push_a(fields))));
+}
+
+fn ad7_json_value() {
+    print_find("J5", "a", ad7_nested());
+    print_find("J6", "", ad7_nested());
+    print_find("J7", "b", ad7_nested());
+    print_find("J8", "a", JsonValue::Text(lit("a")));
+    print_find("J9", "a", JsonValue::Object(Vec::new()));
+    let inner: Vec<JsonValueField> = Vec::new();
+    inner.push(json_value_field(lit("x"), JsonValue::Bool(true)));
+    let outer: Vec<JsonValueField> = Vec::new();
+    outer.push(json_value_field(lit("x"), JsonValue::Object(inner)));
+    print_find("J10", "x", JsonValue::Object(outer));
 }

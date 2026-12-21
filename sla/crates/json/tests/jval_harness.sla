@@ -175,4 +175,27 @@ fn main() {
     is_object_case(JVal::JNull);
     is_object_case(jstr("s"));
     is_object_case(JVal::JObject(jfield_empty()));
+    ad7_jval();
+}
+
+// AD7 expansion.
+fn ad7_jval() {
+    find_case(sample_nested(), "missing");
+    let inner: Vec<JField> = jfield_empty();
+    inner.push(jfield("a", JVal::JNumber(lit("1"))));
+    let items: Vec<JVal> = Vec::new();
+    items.push(JVal::JObject(inner));
+    find_case(JVal::JArray(items), "a");
+    ad7_jval_b();
+}
+
+fn ad7_jval_b() {
+    as_string_case(JVal::JArray(Vec::new()));
+    as_string_case(JVal::JObject(jfield_empty()));
+    is_object_case(JVal::JArray(Vec::new()));
+    is_object_case(JVal::JBool(false));
+    let fields: Vec<JField> = jfield_empty();
+    fields.push(jfield("n", JVal::JNumber(lit("-0"))));
+    fields.push(jfield("s", jstr("a\nb")));
+    str_println(str_cat(lit("dump="), dump(JVal::JObject(fields))));
 }

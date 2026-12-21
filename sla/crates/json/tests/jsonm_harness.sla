@@ -127,11 +127,388 @@ fn main() {
     case_parse("P61", lit("\"tab\there\""));
     case_parse("P62", nest(10));
     case_parse("P63", nest(100));
-    case_parse("P64", nest(512));
-    case_parse("P65", nest(513));
     case_parse("P66", lit("{\"a\":[1,2,3],\"b\":{\"c\":[]},\"d\":[[[[]]]]}"));
     case_parse("P67", lit("9007199254740993"));
     case_parse("P68", lit("\"\\ud800\\udc00\""));
     case_parse("P69", lit("[true,false,null,\"s\",1.5,{},[]]"));
     case_parse("P70", lit("{\"a\":1}/*tail*/"));
+    ad7_jsonm();
+    ad7_jsonm_deep();
+}
+
+// AD7 expansion helpers + cases (mirror jsonm_oracle.ml).
+fn bytes_of(spec: string) -> Str {
+    let s: Str = lit(spec);
+    let out: Vec<u8> = Vec::new();
+    let cur: i64 = 0;
+    let have: bool = false;
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 44 { out.push(cur as u8); cur = 0; have = false; }
+        else { cur = cur * 10 + (b - 48); have = true; };
+        i = i + 1;
+    }
+    if have { out.push(cur as u8); };
+    return str_from_vec(out);
+}
+
+fn case_pretty(tag: string, input: Str) {
+    let r: Option<JsonT> = jsonm_parse(input);
+    let line: Str = str_cat(lit(tag), lit(" "));
+    line = match r {
+        Some(v) => { str_cat(str_cat(line, lit("Ok(")), str_cat(esc(json_t_to_string_pretty(v)), lit(")"))) },
+        None => { str_cat(line, lit("Err")) }
+    };
+    str_println(line);
+}
+
+fn case_find(tag: string, input: Str, key: string) {
+    let r: Option<JsonT> = jsonm_parse(input);
+    let line: Str = str_cat(lit(tag), lit(" "));
+    line = match r {
+        Some(v) => {
+            let l: Str = str_cat(line, lit("find="));
+            l = str_cat(l, match json_find(lit(key), &v) {
+                Some(x) => { esc(jsonm_to_string(&x)) },
+                None => { lit("-") }
+            });
+            l = str_cat(l, lit(" as="));
+            str_cat(l, match json_as_string(&v) {
+                Some(s) => { esc(s) },
+                None => { lit("-") }
+            })
+        },
+        None => { str_cat(line, lit("Err")) }
+    };
+    str_println(line);
+}
+
+fn case_equal(tag: string, a: Str, b: Str) {
+    let ra: Option<JsonT> = jsonm_parse(a);
+    let rb: Option<JsonT> = jsonm_parse(b);
+    let line: Str = str_cat(lit(tag), lit(" "));
+    line = match ra {
+        Some(x) => {
+            match rb {
+                Some(y) => {
+                    if json_t_equal(&x, &y) { str_cat(line, lit("equal=true")) }
+                    else { str_cat(line, lit("equal=false")) }
+                },
+                None => { str_cat(line, lit("Err")) }
+            }
+        },
+        None => { str_cat(line, lit("Err")) }
+    };
+    str_println(line);
+}
+
+fn nest_obj(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(123); out.push(34); out.push(97); out.push(34); out.push(58);
+        i = i + 1;
+    }
+    out.push(49);
+    i = 0;
+    while i < n { out.push(125); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn nest_mixed(n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        out.push(91); out.push(123); out.push(34); out.push(97); out.push(34); out.push(58);
+        i = i + 1;
+    }
+    out.push(49);
+    i = 0;
+    while i < n { out.push(125); out.push(93); i = i + 1; }
+    return str_from_vec(out);
+}
+
+fn ad7_jsonm_0() {
+    case_parse("P71", lit("-0"));
+    case_parse("P72", lit("0e999"));
+    case_parse("P73", lit("0E-999"));
+    case_parse("P74", lit("-0.0e+0"));
+    case_parse("P75", lit("1e308"));
+    case_parse("P76", lit("1.7976931348623157e308"));
+    case_parse("P77", lit("2.2250738585072014e-308"));
+    case_parse("P78", lit("5e-324"));
+    case_parse("P79", lit("4.9406564584124654e-324"));
+    case_parse("P80", lit("1e-323"));
+    case_parse("P81", lit("0.30000000000000004"));
+    case_parse("P82", lit("123456789012345678901234567890"));
+    case_parse("P83", lit("1E+09"));
+    case_parse("P84", lit("0.000001"));
+    case_parse("P85", lit("9007199254740993"));
+    case_parse("P86", lit("1e-999"));
+    case_parse("P87", lit("1e999"));
+    case_parse("P88", lit("123.456e-7"));
+    case_parse("P89", lit("0.5"));
+    case_parse("P90", lit("-123456789.987654321e100"));
+    case_parse("P91", lit("10"));
+    case_parse("P92", lit("100e-2"));
+    case_parse("P93", lit("[0,-0,0.0,-0.0,1e0,1E0]"));
+    case_parse("P94", lit("00"));
+    case_parse("P95", lit("-01"));
+}
+
+fn ad7_jsonm_1() {
+    case_parse("P96", lit("01.5"));
+    case_parse("P97", lit("1.e5"));
+    case_parse("P98", lit("1e+"));
+    case_parse("P99", lit("1e+-5"));
+    case_parse("P100", lit("1e-+5"));
+    case_parse("P101", lit("--1"));
+    case_parse("P102", lit("- 1"));
+    case_parse("P103", lit("0x10"));
+    case_parse("P104", lit("1a"));
+    case_parse("P105", lit("NaN"));
+    case_parse("P106", lit("Infinity"));
+    case_parse("P107", lit("-Infinity"));
+    case_parse("P108", lit("1_000"));
+    case_parse("P109", lit("1..2"));
+    case_parse("P110", lit("1.2.3"));
+    case_parse("P111", lit("-e5"));
+    case_parse("P112", lit("1ee5"));
+    case_parse("P113", lit("1e5e5"));
+    case_parse("P114", lit(".5e1"));
+    case_parse("P115", lit("+.5"));
+    case_parse("P116", lit("0b1"));
+    case_parse("P117", lit("\"\\u0000\\u0001\\u001f\""));
+    case_parse("P118", lit("\"\\u007f\\u0080\\u07ff\""));
+    case_parse("P119", lit("\"\\u0800\\uffff\""));
+    case_parse("P120", lit("\"\\ud7ff\\ue000\""));
+}
+
+fn ad7_jsonm_2() {
+    case_parse("P121", lit("\"\\udbff\\udfff\""));
+    case_parse("P122", lit("\"\\ud800\\udc00\""));
+    case_parse("P123", lit("\"\\ud83d\\n\""));
+    case_parse("P124", lit("\"\\ud83d\\ud83d\\ude00\""));
+    case_parse("P125", lit("\"\\ude00\\ud83d\""));
+    case_parse("P126", lit("\"\\ud83d\\\\\""));
+    case_parse("P127", lit("\"\\ud83dA\""));
+    case_parse("P128", lit("\"A\\ud83d\""));
+    case_parse("P129", lit("\"\\u004\""));
+    case_parse("P130", lit("\"\\u12\""));
+    case_parse("P131", lit("\"\\u123g\""));
+    case_parse("P132", lit("\"\\u\""));
+    case_parse("P133", lit("\"\\'\""));
+    case_parse("P134", lit("\"\\0\""));
+    case_parse("P135", lit("\"\\a\""));
+    case_parse("P136", lit("\"a\\"));
+    case_parse("P137", lit("\"\\/\""));
+    case_parse("P138", lit("\"\\\"\\\\\\/\\b\\f\\n\\r\\t\""));
+    case_parse("P139", lit("\"\\u0041\\u0042\\u0043\""));
+    case_parse("P140", lit("{\"\\u0061\":1,\"a\":2}"));
+    case_parse("P141", lit("{\"a\":1,\"\\u0061\":2}"));
+    case_parse("P142", lit("\"tab\\tnewline\\n\""));
+    case_parse("P143", lit("\"\""));
+    case_parse("P144", lit("\" \""));
+    case_parse("P145", lit("\"\\ud83d\\ude00\\ud83d\\ude00\""));
+}
+
+fn ad7_jsonm_3() {
+    case_parse("P146", lit("/**/1"));
+    case_parse("P147", lit("/*x*/ /*y*/ /*z*/ 2"));
+    case_parse("P148", lit("//only comment"));
+    case_parse("P149", lit("//c\n"));
+    case_parse("P150", lit("1//tail"));
+    case_parse("P151", lit("1/*tail*/"));
+    case_parse("P152", lit("[1/*x*/,/*y*/2]"));
+    case_parse("P153", lit("{\"a\"/*c*/:/*c*/1}"));
+    case_parse("P154", lit("/*/"));
+    case_parse("P155", lit("/*"));
+    case_parse("P156", lit("/* *"));
+    case_parse("P157", lit("/* **/"));
+    case_parse("P158", lit("/**/"));
+    case_parse("P159", lit("/ * */ 1"));
+    case_parse("P160", lit("/x"));
+    case_parse("P161", lit("/"));
+    case_parse("P162", lit("[1,2]//done"));
+    case_parse("P163", lit("/* multi\nline */ true"));
+    case_parse("P164", lit("//\r\n[3]"));
+    case_parse("P165", lit("[/*a*/]"));
+    case_parse("P166", lit("{/*a*/}"));
+    case_parse("P167", lit("[1,//x\n2]"));
+    case_parse("P168", lit("{\"a\":1//x\n}"));
+    case_parse("P169", lit("[1,2,]"));
+    case_parse("P170", lit("{\"a\":1,}"));
+}
+
+fn ad7_jsonm_4() {
+    case_parse("P171", lit("[[1,],[2,],]"));
+    case_parse("P172", lit("{\"a\":{\"b\":2,},}"));
+    case_parse("P173", lit("[1,,2]"));
+    case_parse("P174", lit("{,\"a\":1}"));
+    case_parse("P175", lit("{\"a\":1,,\"b\":2}"));
+    case_parse("P176", lit("[,]"));
+    case_parse("P177", lit("{,}"));
+    case_parse("P178", lit("[1;2]"));
+    case_parse("P179", lit("{\"a\";1}"));
+    case_parse("P180", lit("{\"a\":1 \"b\":2}"));
+    case_parse("P181", lit("[1 2 3]"));
+    case_parse("P182", lit("{]"));
+    case_parse("P183", lit("[}"));
+    case_parse("P184", lit("{\"a\"}"));
+    case_parse("P185", lit("{\"a\":}"));
+    case_parse("P186", lit("{:1}"));
+    case_parse("P187", lit("]"));
+    case_parse("P188", lit("}"));
+    case_parse("P189", lit(":"));
+    case_parse("P190", lit(","));
+    case_parse("P191", lit("[1,2]]"));
+    case_parse("P192", lit("{{}}"));
+    case_parse("P193", lit("[[]]]"));
+    case_parse("P194", lit("{\"a\":1}}"));
+    case_parse("P195", lit("true false"));
+}
+
+fn ad7_jsonm_5() {
+    case_parse("P196", lit("nullnull"));
+    case_parse("P197", lit("truetrue"));
+    case_parse("P198", lit("[][]"));
+    case_parse("P199", lit("{}{}"));
+    case_parse("P200", lit("tru"));
+    case_parse("P201", lit("truex"));
+    case_parse("P202", lit("nul"));
+    case_parse("P203", lit("fals"));
+    case_parse("P204", lit("TRUE"));
+    case_parse("P205", lit("True"));
+    case_parse("P206", lit("nullx"));
+    case_parse("P207", lit("falsey"));
+    case_parse("P208", lit("n"));
+    case_parse("P209", lit("t"));
+    case_parse("P210", lit("f"));
+    case_parse("P211", lit("true /*c*/"));
+    case_parse("P212", lit("null//x"));
+    case_parse("P213", lit("\t\r\n [ 1 ,\t2 ] \r\n"));
+    case_parse("P214", lit(" 1 "));
+    case_parse("P215", lit("{\"b\":1,\"a\":2,\"b\":3,\"c\":4,\"a\":5}"));
+    case_parse("P216", lit("{\"a\":{\"x\":1,\"x\":2},\"a\":3}"));
+    case_parse("P217", lit("[[[[[[[[[1]]]]]]]]]"));
+    case_parse("P218", lit("{\"a\":[{\"b\":[{\"c\":[1,2,{\"d\":null}]}]}]}"));
+    case_parse("P219", lit("[true,[false,[null,[\"s\",[1.5,[{},[]]]]]]]"));
+    case_parse("P220", lit("{\"\":\"\"}"));
+}
+
+fn ad7_jsonm_6() {
+    case_parse("P221", lit("{\" \":{\"  \":1}}"));
+    case_parse("P222", lit("[[],{},[[]],{\"a\":[]}]"));
+    case_parse("P223", lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k0\":900}"));
+    case_parse("P224", lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k0\":901}"));
+    case_parse("P225", lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39,\"k39\":902}"));
+    case_parse("P226", lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39,\"k20\":903}"));
+    case_parse("P227", lit("{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k17\":17,\"k18\":18,\"k19\":19,\"k20\":20,\"k21\":21,\"k22\":22,\"k23\":23,\"k24\":24,\"k25\":25,\"k26\":26,\"k27\":27,\"k28\":28,\"k29\":29,\"k30\":30,\"k31\":31,\"k32\":32,\"k33\":33,\"k34\":34,\"k35\":35,\"k36\":36,\"k37\":37,\"k38\":38,\"k39\":39,\"k40\":40,\"k41\":41,\"k42\":42,\"k43\":43,\"k44\":44,\"k45\":45,\"k46\":46,\"k47\":47,\"k48\":48,\"k49\":49,\"k50\":50,\"k51\":51,\"k52\":52,\"k53\":53,\"k54\":54,\"k55\":55,\"k56\":56,\"k57\":57,\"k58\":58,\"k59\":59,\"k60\":60,\"k61\":61,\"k62\":62,\"k63\":63,\"k64\":64,\"k65\":65,\"k66\":66,\"k67\":67,\"k68\":68,\"k69\":69,\"k70\":70,\"k71\":71,\"k72\":72,\"k73\":73,\"k74\":74,\"k75\":75,\"k76\":76,\"k77\":77,\"k78\":78,\"k79\":79,\"k80\":80,\"k81\":81,\"k82\":82,\"k83\":83,\"k84\":84,\"k85\":85,\"k86\":86,\"k87\":87,\"k88\":88,\"k89\":89,\"k90\":90,\"k91\":91,\"k92\":92,\"k93\":93,\"k94\":94,\"k95\":95,\"k96\":96,\"k97\":97,\"k98\":98,\"k99\":99}"));
+    case_parse("P228", lit("[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99]"));
+    case_parse("P229", lit("\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""));
+    case_parse("P230", lit("{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":1}"));
+    case_parse("P231", bytes_of("239,187,191"));
+    case_parse("P232", bytes_of("239,187,191,239,187,191,49"));
+    case_parse("P233", bytes_of("32,239,187,191,49"));
+    case_parse("P234", bytes_of("34,1,34"));
+    case_parse("P235", bytes_of("34,31,34"));
+    case_parse("P236", bytes_of("34,127,34"));
+    case_parse("P237", bytes_of("34,195,169,34"));
+    case_parse("P238", bytes_of("34,228,184,173,230,150,135,34"));
+    case_parse("P239", bytes_of("34,240,159,152,128,34"));
+    case_parse("P240", bytes_of("34,255,34"));
+    case_parse("P241", bytes_of("34,195,34"));
+    case_parse("P242", bytes_of("194,160,49"));
+    case_parse("P243", bytes_of("91,49,44,0,50,93"));
+    case_parse("P244", bytes_of("34,97,0,98,34"));
+    case_parse("P245", bytes_of("11,49"));
+}
+
+fn ad7_jsonm_7() {
+    case_parse("P246", bytes_of("12,49"));
+    case_parse("P247", bytes_of("49,11"));
+    case_parse("P248", bytes_of("91,49,44,12,50,93"));
+    case_pretty("Q0", lit("null"));
+    case_pretty("Q1", lit("true"));
+    case_pretty("Q2", lit("42"));
+    case_pretty("Q3", lit("\"s\""));
+    case_pretty("Q4", lit("[]"));
+    case_pretty("Q5", lit("{}"));
+    case_pretty("Q6", lit("[1]"));
+    case_pretty("Q7", lit("{\"a\":1}"));
+    case_pretty("Q8", lit("[1,2,3]"));
+    case_pretty("Q9", lit("{\"a\":1,\"b\":[true,null]}"));
+    case_pretty("Q10", lit("[[[]]]"));
+    case_pretty("Q11", lit("{\"a\":{}}"));
+    case_pretty("Q12", lit("[{},[]]"));
+    case_pretty("Q13", lit("{\"x\":[{\"y\":[1,{\"z\":null}]}]}"));
+    case_pretty("Q14", lit("{\"a\\nb\":\"c\\td\",\"e\":[1.50,-0]}"));
+}
+
+fn ad7_jsonm_8() {
+    case_pretty("Q15", lit("{\"a\":1,\"a\":2}"));
+    case_pretty("Q16", lit("[[1,2],[3,[4,5]],6]"));
+    case_pretty("Q17", lit("{\"deep\":{\"deep\":{\"deep\":{\"deep\":[1]}}}}"));
+    case_pretty("Q18", lit("[0.1,1e100,-123.456E-7]"));
+    case_pretty("Q19", lit("[\"\\u0001\",\"\\ud83d\\ude00\"]"));
+    case_find("R0", lit("{\"a\":1,\"b\":2,\"a\":3}"), "a");
+    case_find("R1", lit("{\"a\":1}"), "b");
+    case_find("R2", lit("{\"\":7}"), "");
+    case_find("R3", lit("[1,2]"), "a");
+    case_find("R4", lit("\"str\""), "a");
+    case_find("R5", lit("{\"a\":{\"b\":2}}"), "a");
+    case_find("R6", lit("{\"A\":1}"), "a");
+    case_find("R7", lit("{\"\\u0061\":9}"), "a");
+    case_equal("S0", lit("1"), lit("1.0"));
+    case_equal("S1", lit("1"), lit("1e0"));
+    case_equal("S2", lit("-0"), lit("0"));
+    case_equal("S3", lit("0.1"), lit("0.100"));
+    case_equal("S4", lit("9007199254740993"), lit("9007199254740992"));
+    case_equal("S5", lit("1e999"), lit("2e999"));
+    case_equal("S6", lit("-1e999"), lit("1e999"));
+    case_equal("S7", lit("\"a\""), lit("\"\\u0061\""));
+    case_equal("S8", lit("[1,2]"), lit("[1.0,2.00]"));
+    case_equal("S9", lit("{\"a\":1,\"b\":2}"), lit("{\"b\":2,\"a\":1}"));
+    case_equal("S10", lit("{\"a\":1,\"a\":2}"), lit("{\"a\":2}"));
+    case_equal("S11", lit("{\"a\":1}"), lit("{\"a\":1,\"b\":2}"));
+}
+
+fn ad7_jsonm_9() {
+    case_equal("S12", lit("null"), lit("false"));
+    case_equal("S13", lit("true"), lit("1"));
+    case_equal("S14", lit("[]"), lit("{}"));
+    case_equal("S15", lit("[[1],[2]]"), lit("[[1],[2.0]]"));
+    case_equal("S16", lit("5e-324"), lit("0"));
+    case_equal("S17", lit("5e-324"), lit("4.9406564584124654e-324"));
+    case_equal("S18", lit("{\"x\":[1,{\"y\":\"z\"}]}"), lit("{\"x\":[1.0,{\"y\":\"z\"}]}"));
+    case_equal("S19", lit("12345678901234567890"), lit("12345678901234567891"));
+}
+
+fn ad7_jsonm() {
+    ad7_jsonm_0();
+    ad7_jsonm_1();
+    ad7_jsonm_2();
+    ad7_jsonm_3();
+    ad7_jsonm_4();
+    ad7_jsonm_5();
+    ad7_jsonm_6();
+    ad7_jsonm_7();
+    ad7_jsonm_8();
+    ad7_jsonm_9();
+}
+
+// Deep-nesting segment last: the JS leg stack-overflows
+// here (node --stack-size=8000, depth ~256+); the native
+// leg (unlimited stack) covers these lines.
+fn ad7_jsonm_deep() {
+    case_parse("P249", nest_obj(100));
+    case_parse("P254", nest_mixed(256));
+    case_parse("P250", nest_obj(510));
+    case_parse("P251", nest_obj(511));
+    case_parse("P252", nest_obj(512));
+    case_parse("P253", nest(511));
+    case_parse("P64", nest(512));
+    case_parse("P65", nest(513));
+    case_parse("P255", nest_mixed(257));
 }

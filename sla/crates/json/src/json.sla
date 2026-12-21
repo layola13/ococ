@@ -363,16 +363,12 @@ fn jsone_as_object(value: JsonE) -> Option<Vec<JsonEPair>> {
     };
 }
 
-// Decimal float parse for Number source text (the JSON number
-// shapes lib/json.ml's parser produces, plus float_of_string's
-// "1." / ".5" forms). Returns f64 bits. The mantissa is
-// accumulated exactly in u64 (digits beyond u64 range round
-// half-up into the last kept digit), trailing zeros fold into
-// the decimal exponent, and scaling uses exact powers of ten
-// (10^k is exact in f64 for k <= 22) in chunks, so results match
-// OCaml's correctly-rounded float_of_string except possibly in
-// the last ulp for mantissas needing more than 19 digits with
-// large exponents (GAPS G11).
+// Legacy decimal scan helpers. jsone_parse_number_bits below
+// (AD7) is an exact float_of_string_opt: full OCaml grammar
+// (sign, inf/nan, hex floats, underscores, leading whitespace)
+// and correctly-rounded conversion via big-integer arithmetic,
+// superseding the earlier u64-mantissa approximation that
+// mis-rounded by 1 ulp on e.g. 1e308 and lost the sign of -0.
 struct NumScan {
     mantissa: u64,
     digits: i64,
@@ -463,46 +459,504 @@ fn jsone_scale_pow10(value: f64, exp: i64) -> f64 {
     return v;
 }
 
-fn jsone_parse_number_bits(raw: Str) -> Option<u64> {
-    let n: u64 = raw.len;
-    let neg: bool = n > 0 && str_byte(raw, 0) == 45;
-    let start: u64 = 0;
-    if neg { start = 1; };
-    let int_scan: NumScan = jsone_scan_digits(raw, start, 0, -1, 0);
-    let mantissa: u64 = int_scan.mantissa;
-    let digits: i64 = int_scan.digits;
-    let dropped_first: i64 = int_scan.dropped_first;
-    let dropped: i64 = int_scan.dropped;
+// ---- Exact float_of_string_opt (AD7) ----
+// OCaml float_of_string grammar, probed against the original:
+// underscores are stripped anywhere, leading whitespace is
+// skipped, an optional sign, then case-insensitive inf /
+// infinity / nan (nan may carry a parenthesised payload), a
+// hex float 0x<hex>[.<hex>][p<exp>], or a decimal float with
+// optional fraction/exponent. Trailing garbage is rejected.
+// Conversion is correctly rounded (round-to-nearest-even,
+// subnormals included): a Clinger fast path for mantissas
+// <= 2^53 with |exp10| <= 22, otherwise exact big-integer
+// arithmetic (base 2^32 limbs in u64 slots). The sign of zero
+// is preserved.
+
+fn jsone_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn jsone_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn jsone_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if jsone_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn jsone_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn jsone_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { out.push(a[i]); i = i + 1; }
+    return out;
+}
+
+fn jsone_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        a.push(carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn jsone_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        a.push(carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn jsone_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn jsone_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn jsone_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn jsone_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= jsone_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn jsone_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { out.push(0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        out.push(cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { out.push(carry); };
+    return jsone_big_trim(out);
+}
+
+fn jsone_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn jsone_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        out.push(cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return jsone_big_trim(out);
+}
+
+struct JsoneBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn jsone_big_divmod(num: Vec<u64>, den: Vec<u64>) -> JsoneBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = jsone_big_bitlen(num) - jsone_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = jsone_big_shl(den, i);
+        if jsone_big_cmp(rem, shifted) >= 0 {
+            rem = jsone_big_sub(rem, shifted);
+            while len(q) <= i / 32 { q.push(0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return JsoneBigDiv { q: jsone_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn jsone_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = jsone_fp_sign_bit(neg);
+    let bits_len: i64 = jsone_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = jsone_big_shl(n, 0 - shift);
+        kept = jsone_big_shr_u64(shifted, 0);
+    } else {
+        kept = jsone_big_shr_u64(n, shift);
+        round_bit = jsone_big_bit(n, shift - 1);
+        if jsone_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct JsoneFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn jsone_fp_scan_digits(s: Str, at: u64, hex: bool) -> JsoneFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = jsone_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { digits.push(d as u64); i = i + 1; };
+    }
+    return JsoneFpDigits { digits: digits, next: i };
+}
+
+struct JsoneFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn jsone_fp_scan_exp(s: Str, at: u64) -> JsoneFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: JsoneFpDigits = jsone_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return JsoneFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return JsoneFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn jsone_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    a.push(0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = jsone_big_mul_small(a, base);
+        a = jsone_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return jsone_big_trim(a);
+}
+
+fn jsone_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: JsoneFpDigits = jsone_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
     let i: u64 = int_scan.next;
-    let exp10: i64 = 0;
-    if i < n && str_byte(raw, i) == 46 {
-        let frac_scan: NumScan = jsone_scan_digits(raw, i + 1, mantissa, dropped_first, dropped);
-        mantissa = frac_scan.mantissa;
-        digits = digits + frac_scan.digits;
-        dropped_first = frac_scan.dropped_first;
-        dropped = frac_scan.dropped;
-        exp10 = exp10 - frac_scan.digits;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: JsoneFpDigits = jsone_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { digits.push(frac_scan.digits[j]); j = j + 1; }
         i = frac_scan.next;
     };
-    if digits == 0 { return None; };
-    if i < n && (str_byte(raw, i) == 101 || str_byte(raw, i) == 69) {
-        let es: ExpScan = jsone_scan_exp(raw, i);
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && jsone_fp_lower(str_byte(s, i)) == 112 {
+        let es: JsoneFpExp = jsone_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { kept_digits.push(digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = jsone_fp_big_of_digits(digits, 16);
+    return Some(jsone_fp_round(neg, n, exp2, sticky));
+}
+
+fn jsone_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { kept_digits.push(digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = jsone_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = jsone_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = jsone_big_mul_small(n, small);
+        return jsone_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = jsone_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = jsone_big_mul_small(den, small);
+    let shift: i64 = jsone_big_bitlen(den) - jsone_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: JsoneBigDiv = jsone_big_divmod(jsone_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return jsone_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn jsone_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: JsoneFpDigits = jsone_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: JsoneFpDigits = jsone_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { digits.push(frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && jsone_fp_lower(str_byte(s, i)) == 101 {
+        let es: JsoneFpExp = jsone_fp_scan_exp(s, i + 1);
         if !es.ok { return None; };
         exp10 = exp10 + es.exp;
         i = es.next;
     };
-    if i != n { return None; };
-    if dropped > 0 {
-        exp10 = exp10 + dropped;
-        if dropped_first >= 5 { mantissa = mantissa + 1; };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(jsone_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { sig.push(digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(jsone_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(jsone_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * jsone_pow10(exp10); }
+            else if exp10 < 0 { value = value / jsone_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
     };
-    while mantissa != 0 && mantissa % 10 == 0 {
-        mantissa = mantissa / 10;
-        exp10 = exp10 + 1;
+    return Some(jsone_fp_decimal_big(neg, sig, exp10));
+}
+
+fn jsone_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = jsone_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && jsone_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = jsone_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn jsone_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = jsone_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if jsone_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(jsone_fp_sign_bit(neg) | 9218868437227405312);
     };
-    let value: f64 = jsone_scale_pow10(mantissa as f64, exp10);
-    if neg { value = 0.0 - value; };
-    return Some(f64_to_bits(value));
+    if jsone_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(jsone_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if jsone_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(jsone_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = jsone_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(jsone_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && jsone_fp_lower(str_byte(s, i + 1)) == 120 {
+        return jsone_fp_hex(s, i + 2, neg);
+    };
+    return jsone_fp_decimal(s, i, neg);
 }
 
 // Json.as_float, as bits: Number raw -> float_of_string_opt raw.
@@ -1695,4 +2149,99 @@ fn jsone_clone(j: &JsonE) -> JsonE {
 
 fn json_t_as_string(value: &JsonT) -> Option<Str> {
     return json_as_string(value);
+}
+
+// Json.equal (AD7): structural equality; Number compares by
+// float_of_string_opt value when both sides parse (so "1.0"
+// equals "1", -0 equals 0, NaN equals nothing), otherwise by
+// source text. Object equality is key-wise via find (first
+// match), so field order does not matter but duplicate-key
+// multiplicity does through the length check.
+fn json_t_number_equal(a: Str, b: Str) -> bool {
+    let ba: Option<u64> = jsone_parse_number_bits(a);
+    let bb: Option<u64> = jsone_parse_number_bits(b);
+    return match ba {
+        Some(x) => {
+            match bb {
+                Some(y) => {
+                    let x_nan: bool = (x & 9218868437227405312) == 9218868437227405312
+                        && (x & 4503599627370495) != 0;
+                    let y_nan: bool = (y & 9218868437227405312) == 9218868437227405312
+                        && (y & 4503599627370495) != 0;
+                    if x_nan || y_nan { false }
+                    else if x == y { true }
+                    else { (x & 9223372036854775807) == 0 && (y & 9223372036854775807) == 0 }
+                },
+                None => { str_equal(a, b) }
+            }
+        },
+        None => { str_equal(a, b) }
+    };
+}
+
+fn json_t_equal_array(xs: &Vec<JsonT>, b: &JsonT) -> bool {
+    return match b {
+        JsonT::JArray(ys) => {
+            let yv: Vec<JsonT> = ys;
+            let eq: bool = len(xs) == len(yv);
+            let i: i64 = 0;
+            while eq && i < len(xs) {
+                if !json_t_equal(&xs[i], &yv[i]) { eq = false; };
+                i = i + 1;
+            }
+            eq
+        },
+        _ => { false }
+    };
+}
+
+fn json_t_equal_object(fs: &Vec<JsonTField>, b: &JsonT) -> bool {
+    return match b {
+        JsonT::JObject(gs) => {
+            let gv: Vec<JsonTField> = gs;
+            let eq: bool = len(fs) == len(gv);
+            let i: i64 = 0;
+            while eq && i < len(fs) {
+                let other: Option<JsonT> = json_find(fs[i].key, b);
+                eq = match other {
+                    Some(v) => { json_t_equal(&fs[i].value, &v) },
+                    None => { false }
+                };
+                i = i + 1;
+            }
+            eq
+        },
+        _ => { false }
+    };
+}
+
+fn json_t_equal(a: &JsonT, b: &JsonT) -> bool {
+    return match a {
+        JsonT::JNull => {
+            match b { JsonT::JNull => { true }, _ => { false } }
+        },
+        JsonT::JBool(x) => {
+            match b { JsonT::JBool(y) => { x == y }, _ => { false } }
+        },
+        JsonT::JNumber(x) => {
+            match b {
+                JsonT::JNumber(y) => { json_t_number_equal(x, y) },
+                _ => { false }
+            }
+        },
+        JsonT::JString(x) => {
+            match b {
+                JsonT::JString(y) => { str_equal(x, y) },
+                _ => { false }
+            }
+        },
+        JsonT::JArray(xs) => {
+            let xv: Vec<JsonT> = xs;
+            json_t_equal_array(&xv, b)
+        },
+        JsonT::JObject(fs) => {
+            let fv: Vec<JsonTField> = fs;
+            json_t_equal_object(&fv, b)
+        }
+    };
 }

@@ -5,19 +5,19 @@
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-export LD_LIBRARY_PATH="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
+export LD_LIBRARY_PATH="$HOME/workspace/toolchain/root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad7/json}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 cp lib/json.ml sla/crates/json/tests/jsonm_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" -thread unix.cma threads.cma "$WORK/json.ml" "$WORK/jsonm_oracle.ml"
-"$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/jsonm_ocaml.txt" 2> "$EVIDENCE/jsonm_exn_evidence.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}" "$WORK/oracle" > "$EVIDENCE/jsonm_ocaml.txt" 2> "$EVIDENCE/jsonm_exn_evidence.txt"
 
 "$SLA_TEST_SLA" --run-file sla/crates/json/tests/jsonm_harness.sla > "$EVIDENCE/jsonm_sla_raw.txt" 2> "$EVIDENCE/jsonm_sla_stderr.txt"
 python3 - "$EVIDENCE/jsonm_sla_raw.txt" "$EVIDENCE/jsonm_sla.txt" <<'PY'

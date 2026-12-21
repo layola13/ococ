@@ -251,5 +251,18 @@ fn main() -> i32 {
         run_find_case(find_at(k));
         k = k + 1;
     }
+    ad7_jsonb();
     return 0;
+}
+
+// AD7 expansion.
+fn ad7_jsonb() {
+    run_find_case(FindCase { label: lit("ad7"), key: lit("opts"), j: obj_nested() });
+    run_find_case(FindCase { label: lit("ad7"), key: lit("n"), j: obj_nested() });
+    let fields: Vec<JsonBField> = Vec::new();
+    fields.push(JsonBField { key: lit("a"), value: JsonB::Arr(Vec::new()) });
+    fields.push(JsonBField { key: lit("a"), value: JsonB::Obj(Vec::new()) });
+    run_find_case(FindCase { label: lit("ad7"), key: lit("a"), j: JsonB::Obj(fields) });
+    run_find_case(FindCase { label: lit("ad7"), key: lit("A"), j: obj_dup() });
+    str_println(str_cat(val_head(9, obj_nested()), val_tail(obj_nested())));
 }

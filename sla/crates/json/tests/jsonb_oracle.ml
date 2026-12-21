@@ -83,3 +83,20 @@ let () =
   run_find "null" "a" Json.Null;
   run_find "text" "a" (Json.String "a");
   run_find "empty-obj" "a" (Json.Object [])
+
+(* AD7 expansion. *)
+let () =
+  let run_find label key j =
+    Printf.printf "F %s key=%s -> %s\n" label (esc key)
+      (opt_canon (Json.find key j))
+  in
+  run_find "ad7" "opts" obj_nested;
+  run_find "ad7" "n" obj_nested;
+  run_find "ad7" "a" (Json.Object [ ("a", Json.Array []); ("a", Json.Object []) ]);
+  run_find "ad7" "A" obj_dup;
+  Printf.printf "V9 canon=%s as_string=%s as_bool=%s as_array=%s as_object=%s\n"
+    (canon obj_nested)
+    (match Json.as_string obj_nested with Some s -> esc s | None -> "none")
+    (match Json.as_bool obj_nested with Some b -> if b then "true" else "false" | None -> "none")
+    (match Json.as_array obj_nested with Some items -> canon (Json.Array items) | None -> "none")
+    (match Json.as_object obj_nested with Some fields -> canon (Json.Object fields) | None -> "none")

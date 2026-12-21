@@ -168,5 +168,58 @@ fn main() -> i32 {
         run_one_json_t(i, lit("t"));
         i = i + 1;
     }
+    ad7_json();
     return 0;
+}
+
+// AD7 expansion: printer + equality over the value table.
+fn ad7_w(i: i64) {
+    let v: JsonT = make_val(i);
+    let line: Str = str_cat(lit("W"), idx_str(i));
+    line = str_cat(line, lit(" str="));
+    line = str_cat(line, esc(json_t_to_string(json_t_clone(&v))));
+    line = str_cat(line, lit(" pretty="));
+    line = str_cat(line, esc(json_t_to_string_pretty(v)));
+    str_println(line);
+}
+
+fn ad7_eq(tag: string, a: JsonT, b: JsonT) {
+    let line: Str = str_cat(lit(tag), lit(" equal="));
+    if json_t_equal(&a, &b) { line = str_cat(line, lit("true")); }
+    else { line = str_cat(line, lit("false")); };
+    str_println(line);
+}
+
+fn ad7_json_a() {
+    let i: i64 = 0;
+    while i < 9 { ad7_w(i); i = i + 1; }
+}
+
+fn ad7_json_b() {
+    let i: i64 = 9;
+    while i < 18 { ad7_w(i); i = i + 1; }
+    ad7_eq("E0", JsonT::JNumber(lit("1.50")), JsonT::JNumber(lit("1.5")));
+    ad7_eq("E1", JsonT::JNumber(lit("nan")), JsonT::JNumber(lit("nan")));
+    ad7_eq("E2", JsonT::JNumber(lit("-0")), JsonT::JNumber(lit("0.0")));
+    ad7_eq("E3", JsonT::JNumber(lit("abc")), JsonT::JNumber(lit("abc")));
+    ad7_eq("E4", JsonT::JNumber(lit("abc")), JsonT::JNumber(lit("1")));
+}
+
+fn ad7_json_c() {
+    ad7_eq("E5", obj2(lit("a"), JsonT::JNumber(lit("1")), lit("b"), JsonT::JNumber(lit("2"))),
+        obj2(lit("b"), JsonT::JNumber(lit("2.0")), lit("a"), JsonT::JNumber(lit("1"))));
+    let arr: Vec<JsonT> = Vec::new();
+    arr.push(JsonT::JString(lit("x")));
+    let arr2: Vec<JsonT> = Vec::new();
+    arr2.push(JsonT::JString(lit("x")));
+    arr2.push(JsonT::JNull);
+    ad7_eq("E6", JsonT::JArray(arr), JsonT::JArray(arr2));
+    ad7_eq("E7", JsonT::JNull, JsonT::JNull);
+    ad7_eq("E8", JsonT::JBool(true), JsonT::JNumber(lit("1")));
+}
+
+fn ad7_json() {
+    ad7_json_a();
+    ad7_json_b();
+    ad7_json_c();
 }
