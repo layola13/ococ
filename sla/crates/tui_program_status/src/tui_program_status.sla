@@ -1,0 +1,690 @@
+// Tui_program_status -- SLA port of
+// lib/tui_program_status.ml @181 baseline e5af7620
+// (413 lines): OSC 7501 program status records -- clip,
+// record_id (Provider_bedrock.sha256_hex via the
+// provider_bedrock crate's pb_sha256_hex, as the original
+// depends on Provider_bedrock), record_of / root_record /
+// reports, sync / clear_root against a deliver callback,
+// encode / query wire form, and the session selection
+// helpers local_sessions / pending_of / mini_pending.
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Prefix tps_ (grep-checked free).
+//   - Variants are i64 tags: kind 0=Permission 1=Question;
+//     pending state 0=Blocked 1=Working 2=Done 3=Error;
+//     mini view 0=`Permission 1=`Form 2=`Prompt.
+//     TpsPending carries block_kind / block_message for the
+//     Blocked payload (ignored for other states, as the
+//     original's other constructors carry no payload).
+//   - Option fields stay Option<Str>; attention is
+//     Option<i64> (kind tag); focused is Option<bool>.
+//   - clip returns TpsClip { value, raised }: the original
+//     raises Invalid_argument from String.sub when the
+//     byte limit is < 3 and truncation is needed
+//     (cut = bytes - 3 < 0); raised=true models that.
+//   - sync / clear_root take a TpsDeliver script instead
+//     of a deliver callback (no first-class functions):
+//     each deliver call pops the next scripted result
+//     (true once the script is exhausted) and appends the
+//     record to log, in call order. The oracle drives the
+//     original with a closure over the same script.
+//   - List operations keep the original order semantics:
+//     remove_assoc removes the first matching key only,
+//     mem_assoc / assoc_opt find the first, updates keep
+//     position, appends go last; sync iterates the sent
+//     snapshot for clears (send mutates the working list,
+//     not the iterated snapshot), exactly as the original.
+@import "../../str_util/src/str_util.sla"
+@import "../../provider_bedrock/src/provider_bedrock.sla"
+
+fn tps_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn tps_i64_str(v: i64) -> Str {
+    if v == 0 { return tps_lit("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tps_kind_to_string(kind: i64) -> Str {
+    if kind == 0 { return tps_lit("permission"); };
+    return tps_lit("question");
+}
+
+struct TpsPending {
+    session_id: Str,
+    title: Option<Str>,
+    state: i64,
+    block_kind: i64,
+    block_message: Option<Str>,
+}
+
+struct TpsRecord {
+    state: Str,
+    id: Option<Str>,
+    kind: Option<Str>,
+    app: Option<Str>,
+    title: Option<Str>,
+    message: Option<Str>,
+}
+
+fn tps_app_name() -> Str { return tps_lit("opencode"); }
+fn tps_root_key() -> Str { return str_empty(); }
+
+// ---- clip ----
+
+struct TpsClip {
+    value: Option<Str>,
+    raised: bool,
+}
+
+// The Unicode-space chunks clip folds to a space, checked
+// on raw bytes: U+00A0, U+1680, U+2000..U+200A,
+// U+2028/2029, U+202F, U+205F, U+3000, U+FEFF.
+fn tps_is_space_chunk(text: Str, i: i64, chunk_len: i64) -> bool {
+    let b0: i64 = str_byte(text, i as u64);
+    if chunk_len == 2 {
+        return b0 == 194 && str_byte(text, (i + 1) as u64) == 160;
+    };
+    if chunk_len != 3 { return false; };
+    let b1: i64 = str_byte(text, (i + 1) as u64);
+    let b2: i64 = str_byte(text, (i + 2) as u64);
+    if b0 == 225 && b1 == 154 && b2 == 128 { return true; };
+    if b0 == 226 && b1 == 128
+        && ((b2 >= 128 && b2 <= 138) || b2 == 168 || b2 == 169
+            || b2 == 175) { return true; };
+    if b0 == 226 && b1 == 129 && b2 == 159 { return true; };
+    if b0 == 227 && b1 == 128 && b2 == 128 { return true; };
+    if b0 == 239 && b1 == 187 && b2 == 191 { return true; };
+    return false;
+}
+
+fn tps_clip(input: Option<Str>, bytes: i64) -> TpsClip {
+    let text: Str = str_empty();
+    match input {
+        Some(s) => { text = s; },
+        None => {}
+    }
+    let buf: Vec<u8> = Vec::new();
+    let pending_space: bool = false;
+    let n: i64 = text.len as i64;
+    let i: i64 = 0;
+    while i < n {
+        let c: i64 = str_byte(text, i as u64);
+        if c < 128 {
+            if c <= 31 || c == 127 || c == 32 {
+                if len(buf) > 0 { pending_space = true; };
+            } else {
+                if pending_space {
+                    buf.push(32 as u8);
+                    pending_space = false;
+                };
+                buf.push(c as u8);
+            };
+            i = i + 1;
+        } else {
+            let chunk_len: i64 = 2;
+            if c >= 240 { chunk_len = 4; }
+            else if c >= 224 { chunk_len = 3; };
+            if chunk_len > n - i { chunk_len = n - i; };
+            let control: bool = chunk_len == 2 && c == 194
+                && str_byte(text, (i + 1) as u64) >= 128
+                && str_byte(text, (i + 1) as u64) <= 159;
+            if control || tps_is_space_chunk(text, i, chunk_len) {
+                if len(buf) > 0 { pending_space = true; };
+            } else {
+                if pending_space {
+                    buf.push(32 as u8);
+                    pending_space = false;
+                };
+                let k: i64 = 0;
+                while k < chunk_len {
+                    buf.push(str_byte(text, (i + k) as u64) as u8);
+                    k = k + 1;
+                }
+            };
+            i = i + chunk_len;
+        };
+    }
+    let clipped: Str = str_from_vec(buf);
+    if clipped.len == 0 {
+        return TpsClip { value: None, raised: false };
+    };
+    if (clipped.len as i64) <= bytes {
+        return TpsClip { value: Some(clipped), raised: false };
+    };
+    if bytes < 3 {
+        // cut = bytes - 3 < 0: String.sub raises.
+        return TpsClip { value: None, raised: true };
+    };
+    let cut: i64 = bytes - 3;
+    while cut > 0
+        && (str_byte(clipped, cut as u64) & 192) == 128 {
+        cut = cut - 1;
+    }
+    let kept: Str = str_sub(clipped, 0, cut as u64);
+    let kept_len: i64 = kept.len as i64;
+    let lead: i64 = kept_len - 1;
+    let scanning: bool = true;
+    while scanning && lead >= 0 {
+        if (str_byte(kept, lead as u64) & 192) == 128 {
+            lead = lead - 1;
+        } else {
+            scanning = false;
+        };
+    }
+    if lead >= 0 && str_byte(kept, lead as u64) >= 192 {
+        let need: i64 = 2;
+        if str_byte(kept, lead as u64) >= 240 { need = 4; }
+        else if str_byte(kept, lead as u64) >= 224 { need = 3; };
+        if kept_len - lead < need {
+            kept = str_sub(kept, 0, lead as u64);
+        };
+    };
+    let ellipsis: Vec<u8> = Vec::new();
+    ellipsis.push(226 as u8);
+    ellipsis.push(128 as u8);
+    ellipsis.push(166 as u8);
+    return TpsClip {
+        value: Some(str_cat(kept, str_from_vec(ellipsis))),
+        raised: false };
+}
+
+// ---- record_id / record_of / root_record / reports ----
+
+fn tps_record_id(id: Str) -> Str {
+    let n: i64 = id.len as i64;
+    let valid: bool = n >= 1 && n <= 32;
+    let i: i64 = 0;
+    while valid && i < n {
+        let c: i64 = str_byte(id, i as u64);
+        let ok: bool = (c >= 97 && c <= 122)
+            || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57)
+            || c == 95 || c == 46 || c == 43 || c == 45;
+        if !ok { valid = false; };
+        i = i + 1;
+    }
+    if valid { return id; };
+    return str_cat(tps_lit("ses_"),
+        str_sub(pb_sha256_hex(id), 0, 16));
+}
+
+fn tps_record_of(id: Option<Str>, session: TpsPending) -> TpsRecord {
+    let title: Option<Str> = tps_clip(session.title, 192).value;
+    if session.state == 0 {
+        return TpsRecord {
+            state: tps_lit("blocked"), id: id,
+            kind: Some(tps_kind_to_string(session.block_kind)),
+            app: Some(tps_app_name()), title: title,
+            message: tps_clip(session.block_message, 2048).value };
+    };
+    let state: Str = tps_lit("working");
+    if session.state == 2 { state = tps_lit("done"); };
+    if session.state == 3 { state = tps_lit("error"); };
+    return TpsRecord {
+        state: state, id: id, kind: None,
+        app: Some(tps_app_name()), title: title, message: None };
+}
+
+fn tps_root_record(sessions: &Vec<TpsPending>) -> TpsRecord {
+    let blocked: Vec<TpsPending> = Vec::new();
+    let i: i64 = 0;
+    while i < len(sessions) {
+        if sessions[i].state == 0 { blocked.push(sessions[i]); };
+        i = i + 1;
+    }
+    if len(blocked) == 1 {
+        return tps_record_of(None, blocked[0]);
+    };
+    if len(blocked) >= 2 {
+        let first_kind: i64 = blocked[0].block_kind;
+        let all_same: bool = true;
+        let j: i64 = 0;
+        while j < len(blocked) {
+            if blocked[j].block_kind != first_kind {
+                all_same = false;
+            };
+            j = j + 1;
+        }
+        let kind: Option<Str> = None;
+        if all_same {
+            kind = Some(tps_kind_to_string(first_kind));
+        };
+        return TpsRecord {
+            state: tps_lit("blocked"), id: None, kind: kind,
+            app: Some(tps_app_name()), title: None,
+            message: Some(str_cat(tps_i64_str(len(blocked)),
+                tps_lit(" sessions need input"))) };
+    };
+    // pick Working, then Error, then Done
+    let order: Vec<i64> = Vec::new();
+    order.push(1);
+    order.push(3);
+    order.push(2);
+    let labels: Vec<Str> = Vec::new();
+    labels.push(tps_lit("working"));
+    labels.push(tps_lit("failed"));
+    labels.push(tps_lit("done"));
+    let names: Vec<Str> = Vec::new();
+    names.push(tps_lit("working"));
+    names.push(tps_lit("error"));
+    names.push(tps_lit("done"));
+    let p: i64 = 0;
+    while p < 3 {
+        let matches: Vec<TpsPending> = Vec::new();
+        let k: i64 = 0;
+        while k < len(sessions) {
+            if sessions[k].state == order[p] {
+                matches.push(sessions[k]);
+            };
+            k = k + 1;
+        }
+        if len(matches) == 1 {
+            return tps_record_of(None, matches[0]);
+        };
+        if len(matches) >= 2 {
+            return TpsRecord {
+                state: names[p], id: None, kind: None,
+                app: Some(tps_app_name()), title: None,
+                message: Some(str_cat(
+                    str_cat(tps_i64_str(len(matches)),
+                        tps_lit(" sessions ")),
+                    labels[p])) };
+        };
+        p = p + 1;
+    }
+    return TpsRecord {
+        state: tps_lit("idle"), id: None, kind: None,
+        app: Some(tps_app_name()), title: None, message: None };
+}
+
+struct TpsSent {
+    key: Str,
+    record: TpsRecord,
+}
+
+fn tps_reports(sessions: &Vec<TpsPending>) -> Vec<TpsSent> {
+    let out: Vec<TpsSent> = Vec::new();
+    out.push(TpsSent { key: tps_root_key(),
+        record: tps_root_record(sessions) });
+    let i: i64 = 0;
+    while i < len(sessions) {
+        let id: Str = tps_record_id(sessions[i].session_id);
+        out.push(TpsSent { key: id,
+            record: tps_record_of(Some(id), sessions[i]) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tps_clear_record(id: Str) -> TpsRecord {
+    let rid: Option<Str> = Some(id);
+    if str_equal(id, tps_root_key()) { rid = None; };
+    return TpsRecord {
+        state: tps_lit("clear"), id: rid, kind: None,
+        app: None, title: None, message: None };
+}
+
+// ---- sync / clear_root ----
+
+struct TpsDeliver {
+    results: Vec<bool>,
+    next: i64,
+    log: Vec<TpsRecord>,
+}
+
+fn tps_deliver_new(results: Vec<bool>) -> TpsDeliver {
+    return TpsDeliver { results: results, next: 0,
+        log: Vec::new() };
+}
+
+fn tps_deliver(d: &TpsDeliver, record: TpsRecord) -> bool {
+    d.log.push(record);
+    if d.next < len(d.results) {
+        let r: bool = d.results[d.next];
+        d.next = d.next + 1;
+        return r;
+    };
+    return true;
+}
+
+fn tps_mem_assoc(sent: &Vec<TpsSent>, key: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(sent) {
+        if str_equal(sent[i].key, key) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tps_record_equal(a: TpsRecord, b: TpsRecord) -> bool {
+    if !str_equal(a.state, b.state) { return false; };
+    if !tps_opt_equal(a.id, b.id) { return false; };
+    if !tps_opt_equal(a.kind, b.kind) { return false; };
+    if !tps_opt_equal(a.app, b.app) { return false; };
+    if !tps_opt_equal(a.title, b.title) { return false; };
+    return tps_opt_equal(a.message, b.message);
+}
+
+fn tps_opt_equal(a: Option<Str>, b: Option<Str>) -> bool {
+    match a {
+        Some(x) => {
+            match b {
+                Some(y) => { return str_equal(x, y); },
+                None => { return false; }
+            };
+        },
+        None => {
+            match b {
+                Some(y) => { return false; },
+                None => { return true; }
+            };
+        }
+    };
+    return false;
+}
+
+// assoc_opt key sent <> Some record
+fn tps_assoc_differs(sent: &Vec<TpsSent>, key: Str,
+        record: TpsRecord) -> bool {
+    let i: i64 = 0;
+    while i < len(sent) {
+        if str_equal(sent[i].key, key) {
+            return !tps_record_equal(sent[i].record, record);
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn tps_remove_assoc(sent: &Vec<TpsSent>, key: Str) -> Vec<TpsSent> {
+    let out: Vec<TpsSent> = Vec::new();
+    let removed: bool = false;
+    let i: i64 = 0;
+    while i < len(sent) {
+        if !removed && str_equal(sent[i].key, key) {
+            removed = true;
+        } else {
+            out.push(sent[i]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tps_sync(sent_in: Vec<TpsSent>, sessions: &Vec<TpsPending>,
+        d: &TpsDeliver) -> Vec<TpsSent> {
+    let next_reports: Vec<TpsSent> = tps_reports(sessions);
+    let sent: Vec<TpsSent> = sent_in;
+    // clears, iterating the original sent snapshot
+    let i: i64 = 0;
+    while i < len(sent_in) {
+        let key: Str = sent_in[i].key;
+        if !str_equal(key, tps_root_key())
+            && !tps_mem_assoc(&next_reports, key) {
+            let record: TpsRecord = tps_clear_record(key);
+            if tps_deliver(d, record) {
+                sent = tps_remove_assoc(&sent, key);
+            };
+        };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(next_reports) {
+        let key: Str = next_reports[j].key;
+        let record: TpsRecord = next_reports[j].record;
+        if tps_assoc_differs(&sent, key, record) {
+            if tps_deliver(d, record) {
+                if str_equal(record.state, tps_lit("clear")) {
+                    sent = tps_remove_assoc(&sent, key);
+                } else if tps_mem_assoc(&sent, key) {
+                    let mapped: Vec<TpsSent> = Vec::new();
+                    let k: i64 = 0;
+                    while k < len(sent) {
+                        if str_equal(sent[k].key, key) {
+                            mapped.push(TpsSent { key: key,
+                                record: record });
+                        } else {
+                            mapped.push(sent[k]);
+                        };
+                        k = k + 1;
+                    }
+                    sent = mapped;
+                } else {
+                    sent.push(TpsSent { key: key,
+                        record: record });
+                };
+            };
+        };
+        j = j + 1;
+    }
+    return sent;
+}
+
+fn tps_clear_root(sent: Vec<TpsSent>, d: &TpsDeliver) -> Vec<TpsSent> {
+    if tps_deliver(d, tps_clear_record(tps_root_key())) {
+        return tps_remove_assoc(&sent, tps_root_key());
+    };
+    return sent;
+}
+
+// ---- encode / query ----
+
+fn tps_encode_value(value: Str) -> Str {
+    let hexd: Str = tps_lit("0123456789ABCDEF");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < value.len {
+        let c: i64 = str_byte(value, i);
+        if c == 37 || c == 58 || c == 61 || c == 59
+            || c == 27 || c == 7 {
+            out.push(37 as u8);
+            out.push(str_byte(hexd, (c / 16) as u64) as u8);
+            out.push(str_byte(hexd, (c % 16) as u64) as u8);
+        } else {
+            out.push(c as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tps_encode(record: TpsRecord) -> Str {
+    let keys: Vec<Str> = Vec::new();
+    keys.push(tps_lit("state"));
+    keys.push(tps_lit("id"));
+    keys.push(tps_lit("kind"));
+    keys.push(tps_lit("app"));
+    keys.push(tps_lit("title"));
+    keys.push(tps_lit("message"));
+    let values: Vec<Option<Str>> = Vec::new();
+    values.push(Some(record.state));
+    values.push(record.id);
+    values.push(record.kind);
+    values.push(record.app);
+    values.push(record.title);
+    values.push(record.message);
+    let fields: Str = str_empty();
+    let first: bool = true;
+    let i: i64 = 0;
+    while i < 6 {
+        match values[i] {
+            Some(v) => {
+                if !first { fields = str_cat(fields, tps_lit(":")); };
+                first = false;
+                fields = str_cat(fields, str_cat(
+                    str_cat(keys[i], tps_lit("=")),
+                    tps_encode_value(v)));
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    let esc: Vec<u8> = Vec::new();
+    esc.push(27 as u8);
+    let esc_s: Str = str_from_vec(esc);
+    return str_cat(str_cat(str_cat(esc_s, tps_lit("]7501;")),
+        fields), str_cat(esc_s, tps_lit("\\")));
+}
+
+fn tps_query() -> Str {
+    let esc: Vec<u8> = Vec::new();
+    esc.push(27 as u8);
+    let esc_s: Str = str_from_vec(esc);
+    return str_cat(str_cat(esc_s, tps_lit("]7501;?")),
+        str_cat(esc_s, tps_lit("\\")));
+}
+
+// ---- session selection ----
+
+fn tps_mem_str(xs: &Vec<Str>, x: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(xs) {
+        if str_equal(xs[i], x) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tps_local_sessions(tabs_enabled: bool, tab_ids: &Vec<Str>,
+        viewed: Option<Str>, previous: &Vec<Str>) -> Vec<Str> {
+    let kept: Vec<Str> = Vec::new();
+    if tabs_enabled {
+        let i: i64 = 0;
+        while i < len(tab_ids) {
+            let id: Str = tab_ids[i];
+            let is_viewed: bool = false;
+            match viewed {
+                Some(v) => { is_viewed = str_equal(v, id); },
+                None => {}
+            }
+            if is_viewed || tps_mem_str(previous, id) {
+                kept.push(id);
+            };
+            i = i + 1;
+        }
+    };
+    match viewed {
+        Some(id) => {
+            if !tps_mem_str(&kept, id) { kept.push(id); };
+        },
+        None => {}
+    }
+    return kept;
+}
+
+struct TpsStatus {
+    status_id: Str,
+    status_title: Option<Str>,
+    attention: Option<i64>,
+    busy: bool,
+    unread: bool,
+    outcome: Option<Str>,
+    has_jobs: bool,
+}
+
+fn tps_pending_of(terminal_results: bool, focused: Option<bool>,
+        viewed: Option<Str>, statuses: &Vec<TpsStatus>)
+        -> Vec<TpsPending> {
+    let out: Vec<TpsPending> = Vec::new();
+    let i: i64 = 0;
+    while i < len(statuses) {
+        let st: TpsStatus = statuses[i];
+        let decided: bool = false;
+        match st.attention {
+            Some(kind) => {
+                let msg: Str = tps_lit("Permission needs input");
+                if kind == 1 {
+                    msg = tps_lit("Input needs response");
+                };
+                out.push(TpsPending {
+                    session_id: st.status_id,
+                    title: st.status_title, state: 0,
+                    block_kind: kind, block_message: Some(msg) });
+                decided = true;
+            },
+            None => {}
+        }
+        if !decided {
+            if st.busy {
+                out.push(TpsPending {
+                    session_id: st.status_id,
+                    title: st.status_title, state: 1,
+                    block_kind: 0, block_message: None });
+            } else if terminal_results && st.unread {
+                let is_viewed: bool = false;
+                match viewed {
+                    Some(v) => {
+                        is_viewed = str_equal(v, st.status_id);
+                    },
+                    None => {}
+                }
+                let focused_false: bool = false;
+                match focused {
+                    Some(f) => { focused_false = !f; },
+                    None => {}
+                }
+                if !(is_viewed && !focused_false)
+                    && !st.has_jobs {
+                    match st.outcome {
+                        Some(o) => {
+                            if str_equal(o, tps_lit("succeeded")) {
+                                out.push(TpsPending {
+                                    session_id: st.status_id,
+                                    title: st.status_title,
+                                    state: 2, block_kind: 0,
+                                    block_message: None });
+                            } else if str_equal(o,
+                                    tps_lit("failed")) {
+                                out.push(TpsPending {
+                                    session_id: st.status_id,
+                                    title: st.status_title,
+                                    state: 3, block_kind: 0,
+                                    block_message: None });
+                            };
+                        },
+                        None => {}
+                    }
+                };
+            };
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tps_mini_pending(session_id: Str, title: Option<Str>,
+        view: i64, running: bool, queued: i64,
+        subagent_running: bool) -> Vec<TpsPending> {
+    let out: Vec<TpsPending> = Vec::new();
+    if view == 0 {
+        out.push(TpsPending { session_id: session_id,
+            title: title, state: 0, block_kind: 0,
+            block_message: Some(tps_lit("Permission needs input")) });
+    } else if view == 1 {
+        out.push(TpsPending { session_id: session_id,
+            title: title, state: 0, block_kind: 1,
+            block_message: Some(tps_lit("Input needs response")) });
+    } else if running || queued > 0 || subagent_running {
+        out.push(TpsPending { session_id: session_id,
+            title: title, state: 1, block_kind: 0,
+            block_message: None });
+    };
+    return out;
+}

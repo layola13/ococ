@@ -1,0 +1,724 @@
+// Differential harness for the tui_program_status crate.
+// Mirrors tui_program_status_oracle.ml line for line.
+@import "../src/tui_program_status.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_hex(s: Str) -> Str {
+    let digits: Str = hs("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let byte: i64 = str_byte(s, i);
+        out.push(str_byte(digits, (byte / 16) as u64) as u8);
+        out.push(str_byte(digits, (byte % 16) as u64) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_hex_opt(v: Option<Str>) -> Str {
+    match v {
+        Some(s) => { return h_hex(s); },
+        None => { return hs("-"); }
+    };
+    return hs("-");
+}
+
+fn h_opt(v: Option<Str>) -> Str {
+    match v {
+        Some(s) => { return s; },
+        None => { return hs("-"); }
+    };
+    return hs("-");
+}
+
+fn h_hex_digit(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    return b - 87;
+}
+
+// byte string from hex literal (test-side construction)
+fn h_hb(hexs: string) -> Str {
+    let s: Str = hs(hexs);
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < s.len {
+        out.push((h_hex_digit(str_byte(s, i)) * 16
+            + h_hex_digit(str_byte(s, i + 1))) as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+
+fn h_clip_s(input: Option<Str>, bytes: i64) -> Str {
+    let r: TpsClip = tps_clip(input, bytes);
+    if r.raised { return hs("raise"); };
+    return h_hex_opt(r.value);
+}
+
+fn h_pending(id: Str, title: Option<Str>, state: i64,
+        block_kind: i64, block_message: Option<Str>) -> TpsPending {
+    return TpsPending { session_id: id, title: title,
+        state: state, block_kind: block_kind,
+        block_message: block_message };
+}
+
+fn h_state_s(p: TpsPending) -> Str {
+    if p.state == 0 {
+        return str_cat(str_cat(str_cat(hs("blocked:"),
+            tps_kind_to_string(p.block_kind)), hs(":")),
+            h_hex_opt(p.block_message));
+    };
+    if p.state == 1 { return hs("working"); };
+    if p.state == 2 { return hs("done"); };
+    return hs("error");
+}
+
+fn h_pending_s(p: TpsPending) -> Str {
+    return str_cat(str_cat(str_cat(str_cat(p.session_id, hs(":")),
+        h_state_s(p)), hs(":")), h_hex_opt(p.title));
+}
+
+fn h_pendings_s(ps: &Vec<TpsPending>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(ps) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, h_pending_s(ps[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_sent_s(sent: &Vec<TpsSent>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(sent) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, str_cat(str_cat(sent[i].key, hs("=")),
+            h_hex(tps_encode(sent[i].record))));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_log_s(log: &Vec<TpsRecord>) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(log) {
+        if i > 0 { out = str_cat(out, hs(";")); };
+        out = str_cat(out, h_hex(tps_encode(log[i])));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_join(xs: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(xs) {
+        if i > 0 { out = str_cat(out, sep); };
+        out = str_cat(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_repeat(byte: i64, count: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        out.push(byte as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_w(id: string) -> TpsPending {
+    return h_pending(hs(id), None, 1, 0, None);
+}
+fn h_dn(id: string) -> TpsPending {
+    return h_pending(hs(id), None, 2, 0, None);
+}
+fn h_er(id: string) -> TpsPending {
+    return h_pending(hs(id), None, 3, 0, None);
+}
+fn h_bp(id: string) -> TpsPending {
+    return h_pending(hs(id), None, 0, 0, None);
+}
+fn h_bq(id: string) -> TpsPending {
+    return h_pending(hs(id), Some(hs("Q")), 0, 1, Some(hs("m")));
+}
+
+fn h_s1(a: TpsPending) -> Vec<TpsPending> {
+    let v: Vec<TpsPending> = Vec::new();
+    v.push(a);
+    return v;
+}
+fn h_s2(a: TpsPending, b: TpsPending) -> Vec<TpsPending> {
+    let v: Vec<TpsPending> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+fn h_s3(a: TpsPending, b: TpsPending, c: TpsPending)
+        -> Vec<TpsPending> {
+    let v: Vec<TpsPending> = Vec::new();
+    v.push(a);
+    v.push(b);
+    v.push(c);
+    return v;
+}
+
+fn h_part1() {
+    h_line(hs("tui_program_status.clip"),
+        str_cat(str_cat(str_cat(str_cat(
+            h_clip_s(Some(hs("  a\t b\nc  ")), 192), hs("/")),
+            h_clip_s(Some(hs("abcdefghij")), 8)), hs("/")),
+            h_clip_s(None, 8)));
+    h_line(hs("tui_program_status.record_id"),
+        str_cat(str_cat(tps_record_id(hs("ses_abc-1.2")), hs("/")),
+            tps_record_id(hs("bad id/with slash"))));
+    h_line(hs("tui_program_status.encode_blocked"),
+        h_hex(tps_encode(tps_record_of(Some(hs("ses_1")),
+            h_pending(hs("ses_1"), Some(hs("Title: x=y")), 0, 0,
+                Some(hs("Permission needs input")))))));
+    let empty_sessions: Vec<TpsPending> = Vec::new();
+    h_line(hs("tui_program_status.root_idle"),
+        h_hex(tps_encode(tps_root_record(&empty_sessions))));
+    let multi_blocked: Vec<TpsPending> = h_s2(
+        h_pending(hs("ses_1"), None, 0, 1, None),
+        h_pending(hs("ses_2"), None, 0, 0, None));
+    h_line(hs("tui_program_status.root_multi_blocked"),
+        h_hex(tps_encode(tps_root_record(&multi_blocked))));
+    let one_working: Vec<TpsPending> = h_s1(
+        h_pending(hs("ses_1"), Some(hs("T")), 1, 0, None));
+    let reports1: Vec<TpsSent> = tps_reports(&one_working);
+    h_line(hs("tui_program_status.reports"), h_sent_s(&reports1));
+    let tabs: Vec<Str> = Vec::new();
+    tabs.push(hs("a"));
+    tabs.push(hs("b"));
+    tabs.push(hs("c"));
+    let prev: Vec<Str> = Vec::new();
+    prev.push(hs("a"));
+    let local: Vec<Str> = tps_local_sessions(true, &tabs,
+        Some(hs("c")), &prev);
+    h_line(hs("tui_program_status.local_sessions"),
+        h_join(&local, hs(",")));
+    let mini: Vec<TpsPending> = tps_mini_pending(hs("ses_1"),
+        None, 2, false, 2, false);
+    h_line(hs("tui_program_status.mini_pending"),
+        h_pendings_s(&mini));
+    let kaq: Str = tps_kind_to_string(0);
+    kaq = str_cat(str_cat(kaq, hs("/")), tps_kind_to_string(1));
+    kaq = str_cat(str_cat(kaq, hs("/")), tps_app_name());
+    kaq = str_cat(str_cat(kaq, hs("/")), h_hex(tps_root_key()));
+    kaq = str_cat(str_cat(kaq, hs("/")), h_hex(tps_query()));
+    h_line(hs("kind_app_root_query"), kaq);
+}
+
+fn h_part2() {
+    let inputs: Vec<Option<Str>> = Vec::new();
+    let none_in: Option<Str> = None;
+    inputs.push(none_in);
+    inputs.push(Some(hs("")));
+    inputs.push(Some(hs("   ")));
+    inputs.push(Some(hs("  a\t b\nc  ")));
+    inputs.push(Some(h_hb("0001617f621f63")));
+    inputs.push(Some(h_hb("61c2a062")));
+    inputs.push(Some(h_hb("61e19a8062")));
+    inputs.push(Some(h_hb("61e2808362")));
+    inputs.push(Some(h_hb("61e280a862")));
+    inputs.push(Some(h_hb("61e280af62")));
+    inputs.push(Some(h_hb("61e2819f62")));
+    inputs.push(Some(h_hb("61e3808062")));
+    inputs.push(Some(h_hb("61efbbbf62")));
+    inputs.push(Some(h_hb("61c28562")));
+    inputs.push(Some(h_hb("61c2a162")));
+    inputs.push(Some(h_hb("61e280")));
+    inputs.push(Some(h_hb("61e2")));
+    inputs.push(Some(h_hb("61c2")));
+    inputs.push(Some(h_hb("808078")));
+    inputs.push(Some(h_hb("6162e282ac6364")));
+    inputs.push(Some(h_hb("61f09f988062")));
+    inputs.push(Some(hs("word1 word2 word3")));
+    inputs.push(Some(h_hb("c2a0c2a0")));
+    inputs.push(Some(h_hb("610b620c630d64")));
+    let byte_opts: Vec<i64> = Vec::new();
+    byte_opts.push(192);
+    byte_opts.push(8);
+    byte_opts.push(5);
+    let i: i64 = 0;
+    while i < len(inputs) {
+        let j: i64 = 0;
+        while j < len(byte_opts) {
+            h_line(str_cat(str_cat(str_cat(hs("clip"),
+                tps_i64_str(i)), hs("_")),
+                tps_i64_str(byte_opts[j])),
+                h_clip_s(inputs[i], byte_opts[j]));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    h_part2b();
+}
+
+fn h_part2b() {
+    let long_a: Option<Str> = Some(h_repeat(97, 300));
+    let long_bytes: Vec<i64> = Vec::new();
+    long_bytes.push(192);
+    long_bytes.push(191);
+    long_bytes.push(193);
+    long_bytes.push(300);
+    long_bytes.push(299);
+    long_bytes.push(3);
+    long_bytes.push(4);
+    long_bytes.push(2);
+    long_bytes.push(0);
+    long_bytes.push(-1);
+    long_bytes.push(-5);
+    let k: i64 = 0;
+    while k < len(long_bytes) {
+        h_line(str_cat(hs("cliplong_"),
+            tps_i64_str(long_bytes[k])),
+            h_clip_s(long_a, long_bytes[k]));
+        k = k + 1;
+    }
+    // clipx rows: (input hex, bytes)
+    let x_inputs: Vec<Str> = Vec::new();
+    x_inputs.push(h_hb("6162e282ac6364"));
+    x_inputs.push(h_hb("6162e282ac6364"));
+    x_inputs.push(h_hb("6162e282ac6364"));
+    x_inputs.push(h_hb("61f09f988062"));
+    x_inputs.push(h_hb("61f09f988062"));
+    x_inputs.push(h_hb("61f09f988062"));
+    x_inputs.push(h_hb("616263e282ac"));
+    x_inputs.push(h_hb("616263e282ac"));
+    x_inputs.push(hs("ab cd ef"));
+    x_inputs.push(hs("ab cd ef"));
+    let x_bytes: Vec<i64> = Vec::new();
+    x_bytes.push(6);
+    x_bytes.push(7);
+    x_bytes.push(4);
+    x_bytes.push(4);
+    x_bytes.push(6);
+    x_bytes.push(7);
+    x_bytes.push(6);
+    x_bytes.push(7);
+    x_bytes.push(5);
+    x_bytes.push(6);
+    let x: i64 = 0;
+    while x < len(x_inputs) {
+        h_line(str_cat(str_cat(str_cat(hs("clipx_"),
+            h_hex(x_inputs[x])), hs("_")),
+            tps_i64_str(x_bytes[x])),
+            h_clip_s(Some(x_inputs[x]), x_bytes[x]));
+        x = x + 1;
+    }
+
+    h_part2c();
+}
+
+fn h_part2c() {
+    // record_id grid
+    let ids: Vec<Str> = Vec::new();
+    ids.push(hs(""));
+    ids.push(hs("a"));
+    ids.push(h_repeat(97, 32));
+    ids.push(h_repeat(97, 33));
+    ids.push(hs("ses_abc-1.2"));
+    ids.push(hs("a+b_c.d-e"));
+    ids.push(hs("a/b"));
+    ids.push(hs("a b"));
+    ids.push(h_hb("c3a9"));
+    ids.push(hs("a:b"));
+    ids.push(hs("-"));
+    ids.push(hs("."));
+    ids.push(hs("+"));
+    ids.push(hs("_"));
+    ids.push(str_cat(h_repeat(97, 31), hs("!")));
+    ids.push(hs("ses_"));
+    ids.push(hs("A9_-.+z"));
+    let r: i64 = 0;
+    while r < len(ids) {
+        h_line(str_cat(hs("rid:"), h_hex(ids[r])),
+            tps_record_id(ids[r]));
+        r = r + 1;
+    }
+}
+
+fn h_part3() {
+    let long_msg: Option<Str> = Some(h_repeat(109, 2100));
+    h_line(hs("record_of0"),
+        h_hex(tps_encode(tps_record_of(None,
+            h_pending(hs("s1"), Some(hs("T")), 1, 0, None)))));
+    h_line(hs("record_of1"),
+        h_hex(tps_encode(tps_record_of(Some(hs("s1")),
+            h_pending(hs("s1"), None, 2, 0, None)))));
+    h_line(hs("record_of2"),
+        h_hex(tps_encode(tps_record_of(Some(hs("s1")),
+            h_pending(hs("s1"), Some(hs("  spaced  title ")),
+                3, 0, None)))));
+    h_line(hs("record_of3"),
+        h_hex(tps_encode(tps_record_of(None,
+            h_pending(hs("s1"), None, 0, 1, long_msg)))));
+    h_line(hs("record_of4"),
+        h_hex(tps_encode(tps_record_of(Some(hs("s1")),
+            h_pending(hs("s1"), Some(h_repeat(116, 300)),
+                0, 0, None)))));
+
+    h_part3b();
+}
+
+fn h_root_row(i: i64, sessions: Vec<TpsPending>) {
+    h_line(str_cat(hs("root"), tps_i64_str(i)),
+        h_hex(tps_encode(tps_root_record(&sessions))));
+}
+
+fn h_part3b() {
+    let empty: Vec<TpsPending> = Vec::new();
+    h_root_row(0, empty);
+    h_root_row(1, h_s1(h_w("a")));
+    h_root_row(2, h_s2(h_w("a"), h_w("b")));
+    h_root_row(3, h_s1(h_dn("a")));
+    h_root_row(4, h_s2(h_dn("a"), h_dn("b")));
+    h_root_row(5, h_s1(h_er("a")));
+    h_root_row(6, h_s2(h_er("a"), h_er("b")));
+    h_root_row(7, h_s2(h_dn("a"), h_er("b")));
+    h_part3b2();
+}
+
+fn h_part3b2() {
+    h_root_row(8, h_s2(h_w("a"), h_er("b")));
+    h_root_row(9, h_s1(h_bp("a")));
+    h_root_row(10, h_s2(h_bp("a"), h_bp("b")));
+    h_root_row(11, h_s2(h_bp("a"), h_bq("b")));
+    h_root_row(12, h_s3(h_bq("a"), h_bq("b"), h_w("c")));
+    h_root_row(13, h_s2(h_dn("a"), h_w("b")));
+    h_root_row(14, h_s3(h_dn("a"), h_dn("b"), h_er("c")));
+    h_root_row(15, h_s3(h_bp("a"), h_bp("b"), h_bp("c")));
+    h_part3c();
+}
+
+fn h_part3c() {
+    let empty_sessions: Vec<TpsPending> = Vec::new();
+    let rep_empty: Vec<TpsSent> = tps_reports(&empty_sessions);
+    h_line(hs("reports_empty"), h_sent_s(&rep_empty));
+    let multi_sessions: Vec<TpsPending> = h_s2(
+        h_pending(hs("bad id"), Some(hs("T")), 0, 0,
+            Some(hs("m"))),
+        h_dn("ses_2"));
+    let rep_multi: Vec<TpsSent> = tps_reports(&multi_sessions);
+    h_line(hs("reports_multi"), h_sent_s(&rep_multi));
+    h_line(hs("clear_root_rec"),
+        h_hex(tps_encode(tps_clear_record(hs("")))));
+    h_line(hs("clear_ses"),
+        h_hex(tps_encode(tps_clear_record(hs("ses_1")))));
+    let encvals: Vec<Str> = Vec::new();
+    encvals.push(h_hb("613a623d633b6425651b660767"));
+    encvals.push(hs(""));
+    encvals.push(hs("plain"));
+    encvals.push(h_hb("c3a93ae282ac"));
+    encvals.push(hs("%3A"));
+    encvals.push(hs("a b"));
+    let e: i64 = 0;
+    while e < len(encvals) {
+        h_line(str_cat(hs("encval:"), h_hex(encvals[e])),
+            h_hex(tps_encode_value(encvals[e])));
+        e = e + 1;
+    }
+    h_line(hs("encode_bare"),
+        h_hex(tps_encode(TpsRecord { state: hs("idle"),
+            id: None, kind: None, app: None, title: None,
+            message: None })));
+}
+
+fn h_sync_row(label: string, sent: Vec<TpsSent>,
+        sessions: Vec<TpsPending>, script: Vec<bool>)
+        -> Vec<TpsSent> {
+    let d: TpsDeliver = tps_deliver_new(script);
+    let sent2: Vec<TpsSent> = tps_sync(sent, &sessions, &d);
+    h_line(hs(label),
+        str_cat(str_cat(h_sent_s(&sent2), hs("|")),
+            h_log_s(&d.log)));
+    return sent2;
+}
+
+fn h_script0() -> Vec<bool> { return Vec::new(); }
+fn h_script1(a: bool) -> Vec<bool> {
+    let v: Vec<bool> = Vec::new();
+    v.push(a);
+    return v;
+}
+fn h_script2(a: bool, b: bool) -> Vec<bool> {
+    let v: Vec<bool> = Vec::new();
+    v.push(a);
+    v.push(b);
+    return v;
+}
+
+fn h_part4() {
+    let no_sent: Vec<TpsSent> = Vec::new();
+    let s_a: Vec<TpsSent> = h_sync_row("sync_a1", no_sent,
+        h_s1(h_w("ses_1")), h_script0());
+    let s_a2: Vec<TpsSent> = h_sync_row("sync_a2_same", s_a,
+        h_s1(h_w("ses_1")), h_script0());
+    let empty_sessions: Vec<TpsPending> = Vec::new();
+    let unused1: Vec<TpsSent> = h_sync_row("sync_a3_empty",
+        s_a2, empty_sessions, h_script0());
+    let no_sent2: Vec<TpsSent> = Vec::new();
+    let s_b: Vec<TpsSent> = h_sync_row("sync_b1_refuse_root",
+        no_sent2, h_s1(h_w("ses_1")), h_script2(false, true));
+    let unused2: Vec<TpsSent> = h_sync_row("sync_b2_retry",
+        s_b, h_s1(h_w("ses_1")), h_script0());
+    let no_sent3: Vec<TpsSent> = Vec::new();
+    let s_c: Vec<TpsSent> = h_sync_row("sync_c1", no_sent3,
+        h_s2(h_w("ses_1"), h_w("ses_2")), h_script0());
+    let s_c2: Vec<TpsSent> = h_sync_row(
+        "sync_c2_clear_refused", s_c, h_s1(h_w("ses_1")),
+        h_script1(false));
+    let unused3: Vec<TpsSent> = h_sync_row(
+        "sync_c3_clear_retry", s_c2, h_s1(h_w("ses_1")),
+        h_script0());
+    let no_sent4: Vec<TpsSent> = Vec::new();
+    let s_d: Vec<TpsSent> = h_sync_row("sync_d1_title",
+        no_sent4,
+        h_s1(h_pending(hs("ses_1"), Some(hs("one")), 1, 0,
+            None)),
+        h_script0());
+    let unused4: Vec<TpsSent> = h_sync_row(
+        "sync_d2_title_change", s_d,
+        h_s1(h_pending(hs("ses_1"), Some(hs("two")), 1, 0,
+            None)),
+        h_script0());
+    let dup_sent: Vec<TpsSent> = Vec::new();
+    dup_sent.push(TpsSent { key: hs("k"),
+        record: tps_clear_record(hs("x")) });
+    dup_sent.push(TpsSent { key: hs("k"),
+        record: tps_clear_record(hs("y")) });
+    let empty2: Vec<TpsPending> = Vec::new();
+    dup_sent.push(TpsSent { key: hs(""),
+        record: tps_root_record(&empty2) });
+    let empty3: Vec<TpsPending> = Vec::new();
+    let unused5: Vec<TpsSent> = h_sync_row("sync_dup_keys",
+        dup_sent, empty3, h_script0());
+    let no_sent5: Vec<TpsSent> = Vec::new();
+    let unused6: Vec<TpsSent> = h_sync_row("sync_refuse_all",
+        no_sent5, h_s1(h_bp("ses_9")),
+        h_script2(false, false));
+
+    // clear_root
+    let d1: TpsDeliver = tps_deliver_new(h_script0());
+    let cr1: Vec<TpsSent> = tps_clear_root(s_a, &d1);
+    h_line(hs("clear_root_ok"),
+        str_cat(str_cat(h_sent_s(&cr1), hs("|")),
+            h_log_s(&d1.log)));
+    let d2: TpsDeliver = tps_deliver_new(h_script1(false));
+    let cr2: Vec<TpsSent> = tps_clear_root(s_a, &d2);
+    h_line(hs("clear_root_refused"),
+        str_cat(str_cat(h_sent_s(&cr2), hs("|")),
+            h_log_s(&d2.log)));
+    let d3: TpsDeliver = tps_deliver_new(h_script0());
+    let no_sent6: Vec<TpsSent> = Vec::new();
+    let cr3: Vec<TpsSent> = tps_clear_root(no_sent6, &d3);
+    h_line(hs("clear_root_empty"),
+        str_cat(str_cat(h_sent_s(&cr3), hs("|")),
+            h_log_s(&d3.log)));
+}
+
+fn h_part5() {
+    // local_sessions grid
+    let tabs: Vec<Str> = Vec::new();
+    tabs.push(hs("a"));
+    tabs.push(hs("b"));
+    tabs.push(hs("c"));
+    tabs.push(hs("b"));
+    let vieweds: Vec<Option<Str>> = Vec::new();
+    let none_v: Option<Str> = None;
+    vieweds.push(none_v);
+    vieweds.push(Some(hs("b")));
+    vieweds.push(Some(hs("x")));
+    let prevs: Vec<Vec<Str>> = Vec::new();
+    prevs.push(Vec::new());
+    let p1: Vec<Str> = Vec::new();
+    p1.push(hs("a"));
+    prevs.push(p1);
+    let p2: Vec<Str> = Vec::new();
+    p2.push(hs("b"));
+    p2.push(hs("c"));
+    prevs.push(p2);
+    let p3: Vec<Str> = Vec::new();
+    p3.push(hs("x"));
+    prevs.push(p3);
+    let te: i64 = 0;
+    while te < 2 {
+        let tabs_enabled: bool = te == 0;
+        let vi: i64 = 0;
+        while vi < len(vieweds) {
+            let pi: i64 = 0;
+            while pi < len(prevs) {
+                let local: Vec<Str> = tps_local_sessions(
+                    tabs_enabled, &tabs, vieweds[vi],
+                    &prevs[pi]);
+                let label: Str = hs("local_");
+                label = str_cat(label, h_b(tabs_enabled));
+                label = str_cat(str_cat(label, hs("_")),
+                    h_opt(vieweds[vi]));
+                label = str_cat(str_cat(label, hs("_")),
+                    h_join(&prevs[pi], hs("+")));
+                h_line(label, h_join(&local, hs(",")));
+                pi = pi + 1;
+            }
+            vi = vi + 1;
+        }
+        te = te + 1;
+    }
+
+    h_part5b();
+}
+
+fn h_part5b() {
+    // pending_of grid
+    let statuses: Vec<TpsStatus> = Vec::new();
+    statuses.push(h_status(Some(0), false, false, None, false));
+    statuses.push(h_status(Some(1), true, true,
+        Some(hs("failed")), true));
+    statuses.push(h_status(None, true, false, None, false));
+    statuses.push(h_status(None, false, true,
+        Some(hs("succeeded")), false));
+    statuses.push(h_status(None, false, true,
+        Some(hs("failed")), false));
+    statuses.push(h_status(None, false, true,
+        Some(hs("interrupted")), false));
+    statuses.push(h_status(None, false, true, None, false));
+    statuses.push(h_status(None, false, false,
+        Some(hs("succeeded")), false));
+    statuses.push(h_status(None, false, true,
+        Some(hs("succeeded")), true));
+    let focuseds: Vec<Option<bool>> = Vec::new();
+    let none_f: Option<bool> = None;
+    focuseds.push(none_f);
+    focuseds.push(Some(true));
+    focuseds.push(Some(false));
+    let pvieweds: Vec<Option<Str>> = Vec::new();
+    let none_pv: Option<Str> = None;
+    pvieweds.push(none_pv);
+    pvieweds.push(Some(hs("ses_1")));
+    pvieweds.push(Some(hs("ses_2")));
+    let tr: i64 = 0;
+    while tr < 2 {
+        let terminal: bool = tr == 0;
+        let fi: i64 = 0;
+        while fi < len(focuseds) {
+            let focused_s: Str = hs("-");
+            match focuseds[fi] {
+                Some(f) => { focused_s = h_b(f); },
+                None => {}
+            }
+            let vi2: i64 = 0;
+            while vi2 < len(pvieweds) {
+                let si: i64 = 0;
+                while si < len(statuses) {
+                    let one: Vec<TpsStatus> = Vec::new();
+                    one.push(statuses[si]);
+                    let pend: Vec<TpsPending> = tps_pending_of(
+                        terminal, focuseds[fi], pvieweds[vi2],
+                        &one);
+                    let label: Str = hs("pend_");
+                    label = str_cat(label, h_b(terminal));
+                    label = str_cat(str_cat(label, hs("_")),
+                        focused_s);
+                    label = str_cat(str_cat(label, hs("_")),
+                        h_opt(pvieweds[vi2]));
+                    label = str_cat(str_cat(label, hs("_")),
+                        tps_i64_str(si));
+                    h_line(label, h_pendings_s(&pend));
+                    si = si + 1;
+                }
+                vi2 = vi2 + 1;
+            }
+            fi = fi + 1;
+        }
+        tr = tr + 1;
+    }
+    let multi: Vec<TpsStatus> = Vec::new();
+    multi.push(h_status(None, true, false, None, false));
+    let second: TpsStatus = h_status(None, false, true,
+        Some(hs("failed")), false);
+    second.status_id = hs("ses_2");
+    multi.push(second);
+    let pend_multi: Vec<TpsPending> = tps_pending_of(true,
+        Some(true), None, &multi);
+    h_line(hs("pend_multi"), h_pendings_s(&pend_multi));
+
+    h_part5c();
+}
+
+fn h_part5c() {
+    // mini_pending grid
+    let view_names: Vec<Str> = Vec::new();
+    view_names.push(hs("perm"));
+    view_names.push(hs("form"));
+    view_names.push(hs("prompt"));
+    let queued_opts: Vec<i64> = Vec::new();
+    queued_opts.push(0);
+    queued_opts.push(1);
+    queued_opts.push(-1);
+    let view: i64 = 0;
+    while view < 3 {
+        let ri: i64 = 0;
+        while ri < 2 {
+            let running: bool = ri == 1;
+            let qi: i64 = 0;
+            while qi < len(queued_opts) {
+                let subi: i64 = 0;
+                while subi < 2 {
+                    let sub: bool = subi == 1;
+                    let mini: Vec<TpsPending> =
+                        tps_mini_pending(hs("ses_1"),
+                            Some(hs("T")), view, running,
+                            queued_opts[qi], sub);
+                    let label: Str = hs("mini_");
+                    label = str_cat(label, view_names[view]);
+                    label = str_cat(str_cat(label, hs("_")),
+                        h_b(running));
+                    label = str_cat(str_cat(label, hs("_")),
+                        tps_i64_str(queued_opts[qi]));
+                    label = str_cat(str_cat(label, hs("_")),
+                        h_b(sub));
+                    h_line(label, h_pendings_s(&mini));
+                    subi = subi + 1;
+                }
+                qi = qi + 1;
+            }
+            ri = ri + 1;
+        }
+        view = view + 1;
+    }
+}
+
+fn h_status(attention: Option<i64>, busy: bool, unread: bool,
+        outcome: Option<Str>, has_jobs: bool) -> TpsStatus {
+    return TpsStatus { status_id: hs("ses_1"),
+        status_title: Some(hs("T")), attention: attention,
+        busy: busy, unread: unread, outcome: outcome,
+        has_jobs: has_jobs };
+}
+
+fn main() {
+    h_part1();
+    h_part2();
+    h_part3();
+    h_part4();
+    h_part5();
+}

@@ -1,0 +1,482 @@
+// Differential harness for the gc_policy crate. Mirrors
+// gc_policy_oracle.ml line for line on the injected host:
+// argv from GCP_ARGV ('|'-joined, as the runner passes the
+// oracle real argv), OPENCODE_* from the real environment,
+// meminfo content from GCP_MEMINFO (the runner injects the
+// real /proc/meminfo), clock scripted from a fixed epoch,
+// heap scripted (jumped for the bloated row), trace
+// appends recorded in the host.
+@import "../src/gc_policy.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")), value));
+}
+
+fn h_b(v: bool) -> Str {
+    if v { return hs("1"); };
+    return hs("0");
+}
+
+fn h_opt_int(v: Option<i64>) -> Str {
+    match v {
+        Some(n) => { return gcp_i64_str(n); },
+        None => { return hs("-"); }
+    };
+    return hs("-");
+}
+
+fn h_bits(f: f64) -> Str {
+    let digits: Str = hs("0123456789abcdef");
+    let v: u64 = f64_to_bits(f);
+    if v == 0 { return hs("0"); };
+    let out: Vec<u8> = Vec::new();
+    let started: bool = false;
+    let shift: i64 = 60;
+    while shift >= 0 {
+        let d: u64 = (v >> (shift as u64)) & 15;
+        if d > 0 || started {
+            out.push(str_byte(digits, d) as u8);
+            started = true;
+        };
+        shift = shift - 4;
+    }
+    return str_from_vec(out);
+}
+
+fn h_env(name: string) -> Option<Str> {
+    return sys_getenv_opt(hs(name));
+}
+
+fn h_host() -> GcpHost {
+    let argv: Vec<Str> = Vec::new();
+    argv.push(hs("prog"));
+    match h_env("GCP_ARGV") {
+        Some(spec) => {
+            if spec.len > 0 {
+                let start: u64 = 0;
+                let i: u64 = 0;
+                while i <= spec.len {
+                    if i == spec.len
+                        || str_byte(spec, i) == 124 {
+                        argv.push(str_sub(spec, start,
+                            i - start));
+                        start = i + 1;
+                    };
+                    i = i + 1;
+                }
+            };
+        },
+        None => {}
+    }
+    let env: Vec<EnvPair> = Vec::new();
+    let names: Vec<Str> = Vec::new();
+    names.push(hs("OPENCODE_MEM"));
+    names.push(hs("OPENCODE_LOW_MEM"));
+    names.push(hs("OPENCODE_DEBUG_TIMING"));
+    let i: i64 = 0;
+    while i < len(names) {
+        match sys_getenv_opt(names[i]) {
+            Some(v) => {
+                env.push(EnvPair { key: names[i], value: v });
+            },
+            None => {}
+        }
+        i = i + 1;
+    }
+    let host: GcpHost = gcp_host_new(argv, env,
+        h_env("GCP_MEMINFO"), f64_to_bits(1767225600.0));
+    match h_env("GCP_TRACE_FAILS") {
+        Some(v) => {
+            if str_equal(v, hs("1")) {
+                host.trace_open_fails = true;
+            };
+        },
+        None => {}
+    }
+    return host;
+}
+
+fn h_counts(host: &GcpHost, label: string) {
+    let value: Str = hs("stub=");
+    value = str_cat(value, gcp_i64_str(len(host.stub_log)));
+    value = str_cat(str_cat(value, hs(" trace=")),
+        gcp_i64_str(len(host.trace_appends)));
+    h_line(hs(label), value);
+}
+
+fn h_gc_fields(host: &GcpHost, label: string) {
+    let value: Str = hs("minor=");
+    value = str_cat(value, gcp_i64_str(host.gc_minor_heap_size));
+    value = str_cat(str_cat(value, hs(" overhead=")),
+        gcp_i64_str(host.gc_space_overhead));
+    value = str_cat(str_cat(value, hs(" max=")),
+        gcp_i64_str(host.gc_max_overhead));
+    h_line(hs(label), value);
+}
+
+fn h_final_logs(host: &GcpHost, state: &GcpState) {
+    let log: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(host.stub_log) {
+        if i > 0 { log = str_cat(log, hs(";")); };
+        log = str_cat(log, host.stub_log[i]);
+        i = i + 1;
+    }
+    h_line(hs("stub_log"), log);
+    let shapes: Str = str_empty();
+    let j: i64 = 0;
+    while j < len(host.trace_appends) {
+        if j > 0 { shapes = str_cat(shapes, hs(";")); };
+        shapes = str_cat(shapes, h_shape2(host.trace_appends[j]));
+        j = j + 1;
+    }
+    h_line(hs("trace_shapes"), shapes);
+    // compactions observable through the trace file, as on
+    // the oracle side: count " compact " appends
+    let compactions: i64 = 0;
+    let k: i64 = 0;
+    while k < len(host.trace_appends) {
+        if h_contains(host.trace_appends[k], hs(" compact ")) {
+            compactions = compactions + 1;
+        };
+        k = k + 1;
+    }
+    h_line(hs("compactions"), gcp_i64_str(compactions));
+}
+
+fn h_contains(s: Str, needle: Str) -> bool {
+    if needle.len > s.len { return false; };
+    let i: u64 = 0;
+    while i + needle.len <= s.len {
+        if str_equal(str_sub(s, i, needle.len), needle) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn h_shape2(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = s.len as i64;
+    if n > 0 && str_byte(s, (n - 1) as u64) == 10 {
+        n = n - 1;
+    };
+    let i: i64 = 0;
+    while i < n {
+        let c: i64 = str_byte(s, i as u64);
+        if c >= 48 && c <= 57 {
+            let scanning: bool = true;
+            while scanning && i < n {
+                let d: i64 = str_byte(s, i as u64);
+                if d >= 48 && d <= 57 { i = i + 1; }
+                else { scanning = false; };
+            }
+            if i < n && str_byte(s, i as u64) == 46 {
+                i = i + 1;
+                let frac: i64 = 0;
+                scanning = true;
+                while scanning && i < n {
+                    let d: i64 = str_byte(s, i as u64);
+                    if d >= 48 && d <= 57 {
+                        i = i + 1;
+                        frac = frac + 1;
+                    } else {
+                        scanning = false;
+                    };
+                }
+                out.push(68 as u8);
+                out.push(46 as u8);
+                out.push((48 + frac) as u8);
+            } else {
+                out.push(68 as u8);
+            };
+        } else {
+            out.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn h_scenario_rows(host: &GcpHost, state: &GcpState) {
+    h_line(hs("budget"), h_opt_int(gcp_budget_mb(host, state)));
+    let tier: Str = gcp_tier_name(host, state);
+    tier = str_cat(str_cat(tier, hs("/")),
+        h_b(gcp_low_mem(host, state)));
+    tier = str_cat(tier, h_b(gcp_tight(host, state)));
+    tier = str_cat(tier, h_b(gcp_minimal_ui(host, state)));
+    h_line(hs("tier"), tier);
+    h_line(hs("by_tier"),
+        str_cat(str_cat(gcp_i64_str(gcp_by_tier_i64(host, state,
+            1, 2, 3, 4, 5, true)), hs("/")),
+            gcp_i64_str(gcp_by_tier_i64(host, state,
+                1, 2, 3, 4, 0, false))));
+    let derived: Str = h_bits(gcp_idle_after(host, state));
+    derived = str_cat(str_cat(derived, hs("/")),
+        h_bits(gcp_compact_every(host, state)));
+    derived = str_cat(str_cat(derived, hs("/")),
+        gcp_i64_str(gcp_growth_div(host, state)));
+    derived = str_cat(str_cat(derived, hs("/")),
+        gcp_i64_str(gcp_slack_mb(host, state)));
+    h_line(hs("derived_bits"), derived);
+    h_line(hs("argv_mem"), h_opt_int(gcp_argv_mem(host)));
+    h_line(hs("mem_total"), h_opt_int(gcp_mem_total_kb(host)));
+    h_line(hs("word_threshold"),
+        str_cat(str_cat(gcp_i64_str(gcp_word_bytes()), hs("/")),
+            gcp_i64_str(gcp_low_mem_threshold_kb())));
+}
+
+fn h_escaped(s: Str) -> Str {
+    // String.escaped for the parse_mb grid labels
+    let out: Vec<u8> = Vec::new();
+    let hexd: Str = hs("0123456789abcdef");
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 || c == 92 {
+            out.push(92 as u8);
+            out.push(c as u8);
+        } else if c == 10 {
+            out.push(92 as u8);
+            out.push(110 as u8);
+        } else if c == 13 {
+            out.push(92 as u8);
+            out.push(114 as u8);
+        } else if c == 9 {
+            out.push(92 as u8);
+            out.push(116 as u8);
+        } else if c < 32 || c > 126 {
+            out.push(92 as u8);
+            out.push(str_byte(hexd, (c / 100) as u64) as u8);
+            out.push(str_byte(hexd, ((c / 10) % 10) as u64)
+                as u8);
+            out.push(str_byte(hexd, (c % 10) as u64) as u8);
+        } else {
+            out.push(c as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_deep_main(host: &GcpHost, state: &GcpState) {
+    let pre: Vec<Str> = Vec::new();
+    pre.push(hs("64"));
+    pre.push(hs("128M"));
+    pre.push(hs(" 32m "));
+    pre.push(hs("0"));
+    pre.push(hs("-5"));
+    pre.push(hs("abc"));
+    pre.push(hs(""));
+    let pre_out: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(pre) {
+        if i > 0 { pre_out = str_cat(pre_out, hs(",")); };
+        pre_out = str_cat(pre_out,
+            h_opt_int(gcp_parse_mb(pre[i])));
+        i = i + 1;
+    }
+    h_line(hs("gc_policy.parse_mb"), pre_out);
+    let bt: Str = h_opt_int(gcp_budget_mb(host, state));
+    bt = str_cat(str_cat(bt, hs("/")),
+        gcp_tier_name(host, state));
+    bt = str_cat(str_cat(bt, hs("/")),
+        h_b(gcp_low_mem(host, state)));
+    bt = str_cat(bt, h_b(gcp_tight(host, state)));
+    bt = str_cat(bt, h_b(gcp_minimal_ui(host, state)));
+    h_line(hs("gc_policy.budget_tier"), bt);
+    h_line(hs("gc_policy.by_tier"),
+        gcp_i64_str(gcp_by_tier_i64(host, state,
+            1, 2, 3, 4, 5, true)));
+    let derived: Str = gcp_fmt_fixed(gcp_idle_after(host, state), 1);
+    derived = str_cat(str_cat(derived, hs("/")),
+        gcp_fmt_fixed(gcp_compact_every(host, state), 1));
+    derived = str_cat(str_cat(derived, hs("/")),
+        gcp_i64_str(gcp_growth_div(host, state)));
+    derived = str_cat(str_cat(derived, hs("/")),
+        gcp_i64_str(gcp_slack_mb(host, state)));
+    h_line(hs("gc_policy.derived"), derived);
+
+    let grid: Vec<Str> = Vec::new();
+    grid.push(hs("64M"));
+    grid.push(hs("64m"));
+    grid.push(hs(" 32m "));
+    grid.push(hs("0"));
+    grid.push(hs("-5"));
+    grid.push(hs("abc"));
+    grid.push(hs(""));
+    grid.push(hs("m"));
+    grid.push(hs("mm"));
+    grid.push(hs("5mm"));
+    grid.push(hs("+64"));
+    grid.push(hs("0x40"));
+    grid.push(hs("0o100"));
+    grid.push(hs("0b1000000"));
+    grid.push(hs("1_000"));
+    grid.push(hs(" 64 "));
+    grid.push(hs("\t128\n"));
+    grid.push(hs("4611686018427387903"));
+    grid.push(hs("4611686018427387904"));
+    grid.push(hs("0m"));
+    grid.push(hs("6 4"));
+    grid.push(hs("64mb"));
+    grid.push(hs("-0x10"));
+    grid.push(hs("0x4000000000000000"));
+    let g: i64 = 0;
+    while g < len(grid) {
+        h_line(str_cat(hs("parse_mb:"), h_escaped(grid[g])),
+            h_opt_int(gcp_parse_mb(grid[g])));
+        g = g + 1;
+    }
+
+    h_scenario_rows(host, state);
+    h_line(hs("idle_initial"),
+        str_cat(str_cat(h_b(gcp_has_idle_loop(state)), hs("/")),
+            gcp_fmt_fixed(gcp_idle_for_now(host, state), 0)));
+    gcp_configure(host, state);
+    h_gc_fields(host, "gc_after_configure");
+    h_counts(host, "counts_configure");
+    gcp_compact_if_bloated(host, state);
+    h_counts(host, "counts_bloated_initial");
+
+    host.burst_mode = 0;
+    let raised0: bool = gcp_with_burst_gc(host, state);
+    h_line(hs("burst_inside"),
+        str_cat(str_cat(str_cat(hs("minor="),
+            gcp_i64_str(host.burst_obs_minor)),
+            hs(" overhead=")),
+            gcp_i64_str(host.burst_obs_overhead)));
+    h_gc_fields(host, "gc_after_burst");
+    host.burst_mode = 1;
+    let raised1: bool = gcp_with_burst_gc(host, state);
+    let nested: Str = hs("inner=");
+    nested = str_cat(nested,
+        gcp_i64_str(host.burst_inner_obs_minor));
+    nested = str_cat(str_cat(nested, hs("/")),
+        gcp_i64_str(host.burst_inner_obs_overhead));
+    nested = str_cat(str_cat(nested, hs(" outer=")),
+        gcp_i64_str(host.burst_obs_minor));
+    nested = str_cat(str_cat(nested, hs("/")),
+        gcp_i64_str(host.burst_obs_overhead));
+    h_line(hs("burst_nested"), nested);
+    h_gc_fields(host, "gc_after_nested");
+    host.burst_mode = 2;
+    let raised2: bool = gcp_with_burst_gc(host, state);
+    h_line(hs("burst_raised"), h_b(raised2));
+    h_gc_fields(host, "gc_after_raised");
+
+    gcp_idle_tick(host, state, 0.5);
+    h_counts(host, "counts_tick_half");
+    let idle_now: f64 = gcp_idle_for_now(host, state);
+    let bucket: Str = hs("other");
+    if idle_now > 0.4 && idle_now < 0.6 { bucket = hs("0.5"); };
+    h_line(hs("idle_after_half"),
+        str_cat(str_cat(h_b(gcp_has_idle_loop(state)), hs("/")),
+            bucket));
+    gcp_idle_tick(host, state, 2.0);
+    h_counts(host, "counts_tick_requested");
+    gcp_idle_tick(host, state, 2.0);
+    h_counts(host, "counts_tick_gated");
+    gcp_compact_if_heap_over(host, state, 1000000);
+    h_counts(host, "counts_heap_over_huge");
+    gcp_compact_if_heap_over(host, state, 0);
+    h_counts(host, "counts_heap_over_zero");
+    gcp_idle_tick(host, state, 2.0);
+    h_counts(host, "counts_tick_gated2");
+    gcp_compact_now(host, state);
+    h_counts(host, "counts_compact_direct");
+    host.heap_words = 4500000;
+    gcp_compact_if_bloated(host, state);
+    h_counts(host, "counts_bloated_big");
+    gcp_trace(host, state, hs("checkpoint"));
+    gcp_trace(host, state, hs("second"));
+    h_counts(host, "counts_trace");
+    host.slice_major_every = 399;
+    let before: i64 = host.major_collections;
+    gcp_reclaim_gently(host, state);
+    let delta: i64 = host.major_collections - before;
+    let reclaim: Str = gcp_i64_str(delta);
+    if delta >= 0 && delta <= 2 { reclaim = hs("ok"); };
+    h_line(hs("reclaim_delta_bucket"), reclaim);
+    let delays_before: i64 = host.delay_calls;
+    gcp_wait_for_idle(host, state, 1.0, 10.0);
+    let wait1: Str = hs("slow");
+    if host.delay_calls == delays_before { wait1 = hs("0"); };
+    h_line(hs("wait_satisfied"), wait1);
+    let delays_before2: i64 = host.delay_calls;
+    gcp_wait_for_idle(host, state, 100.0, 0.5);
+    let wait2: Str = hs("other");
+    if host.delay_calls - delays_before2 == 1 {
+        wait2 = hs("1");
+    };
+    h_line(hs("wait_delayed"), wait2);
+    gcp_idle_tick(host, state, 3.0);
+    h_line(hs("idle_for_now_3"),
+        gcp_fmt_fixed(gcp_idle_for_now(host, state), 0));
+    h_final_logs(host, state);
+}
+
+fn h_deep_full(host: &GcpHost, state: &GcpState) {
+    h_scenario_rows(host, state);
+    gcp_configure(host, state);
+    h_gc_fields(host, "gc_after_configure");
+    h_counts(host, "counts_configure");
+    host.burst_mode = 0;
+    let raised: bool = gcp_with_burst_gc(host, state);
+    h_line(hs("burst_inside"),
+        str_cat(str_cat(str_cat(hs("minor="),
+            gcp_i64_str(host.burst_obs_minor)),
+            hs(" overhead=")),
+            gcp_i64_str(host.burst_obs_overhead)));
+    h_gc_fields(host, "gc_after_burst");
+    gcp_idle_tick(host, state, 2.0);
+    h_counts(host, "counts_tick_below_idle_after");
+    gcp_idle_tick(host, state, 3.5);
+    h_counts(host, "counts_tick_requested");
+    gcp_compact_now(host, state);
+    h_counts(host, "counts_compact_direct");
+    let delays_before: i64 = host.delay_calls;
+    gcp_wait_for_idle(host, state, 100.0, 0.5);
+    let wait: Str = hs("slow");
+    if host.delay_calls == delays_before { wait = hs("0"); };
+    h_line(hs("wait_not_low"), wait);
+    gcp_trace(host, state, hs("full-checkpoint"));
+    h_counts(host, "counts_trace");
+    h_final_logs(host, state);
+}
+
+fn h_deep_tier(host: &GcpHost, state: &GcpState) {
+    h_scenario_rows(host, state);
+    gcp_configure(host, state);
+    h_gc_fields(host, "gc_after_configure");
+    h_counts(host, "counts_configure");
+    gcp_compact_now(host, state);
+    h_counts(host, "counts_compact_direct");
+    gcp_trace(host, state, hs("tier-checkpoint"));
+    h_counts(host, "counts_trace");
+    h_final_logs(host, state);
+}
+
+fn main() {
+    let host: GcpHost = h_host();
+    let state: GcpState = gcp_state_new();
+    let deep: Str = str_empty();
+    match h_env("GCP_DEEP") {
+        Some(v) => { deep = v; },
+        None => {}
+    }
+    if str_equal(deep, hs("main")) {
+        h_deep_main(&host, &state);
+    } else if str_equal(deep, hs("full")) {
+        h_deep_full(&host, &state);
+    } else if str_equal(deep, hs("t32"))
+        || str_equal(deep, hs("t16"))
+        || str_equal(deep, hs("t128")) {
+        h_deep_tier(&host, &state);
+    } else {
+        h_scenario_rows(&host, &state);
+    };
+}

@@ -252,4 +252,7 @@ members = [
   "session_claim",
   "port_owner",
   "frontend_plugin",
+  "gc_policy",
+  "html_entities",
+  "tui_program_status",
 ]

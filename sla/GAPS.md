@@ -6348,3 +6348,33 @@ in single-threaded order), disclosed. Remaining 8 uncovered
 181 modules (context_usage, gc_policy, html_entities,
 job_recovery, proxy_flag, shutdown_deadline, tui_find,
 tui_program_status) wait for S14-3+ assignment.
+
+## AE11-S14-3 (checkpoint, partial). Last 8 uncovered 181 modules
+
+Xiaomao 77878 approved context_usage, gc_policy,
+html_entities, job_recovery, proxy_flag, shutdown_deadline,
+tui_find, tui_program_status on 2d77530e; Muse 77896
+ordered immediate checkpoint-by-checkpoint start. This
+checkpoint lands gc_policy, html_entities and
+tui_program_status; the other 5 follow in later commits of
+this section, honestly not counted here.
+
+Verified whole+object native 0 diff vs original-module
+oracle (git e5af7620 verbatim, double-run byte-identical),
+heap SA_HEAP_BYTES=1900000000, fn-size peak < 5000:
+gc_policy 448 lines (peak 3166), html_entities 2148
+(2903), tui_program_status 389 (4995, provider_bedrock
+pb_req_shell). gc_policy host surfaces are injected
+(argv/env/meminfo/clock/Gc fields/malloc script results);
+malloc C stub is inert with a call log so tune/trim are
+observable; MemTotal <1GiB branch, Scanf failure variants
+unreached by the oracle on this host, reclaim compared by
+delta bucket and trace lines by shape, disclosed in crate
+header. html_entities transcribes all 2125 table entries
+as packed literals; lookup scans in table order with
+String.compare early stop, result-equal to the original
+binary search; differential covers every entry. 
+tui_program_status injects the deliver callback as a
+script; clip models the bytes<3 Invalid_argument as a
+{value, raised} pair, disclosed. Local bear-sa 6c6a162;
+bce7ff5 rerun is xiaomao's serial queue call.

@@ -1,0 +1,141 @@
+// Differential harness for the html_entities crate.
+// Mirrors html_entities_oracle.ml line for line: PRE rows,
+// full-table pass (entry name/value + lookup per entry,
+// hex-encoded), sortedness, negative lookups, bounds.
+@import "../src/html_entities.sla"
+
+fn hs(s: string) -> Str { return str_from_string(s); }
+
+fn h_line(label: Str, value: Str) {
+    str_println(str_cat(str_cat(label, hs("=")), value));
+}
+
+fn h_hex(s: Str) -> Str {
+    let digits: Str = hs("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        out.push(str_byte(digits, (b / 16) as u64) as u8);
+        out.push(str_byte(digits, (b % 16) as u64) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_hex_opt(v: Option<Str>) -> Str {
+    match v {
+        Some(s) => { return h_hex(s); },
+        None => { return hs("-"); }
+    };
+    return hs("-");
+}
+
+fn h_i64(v: i64) -> Str {
+    if v == 0 { return hs("0"); };
+    let digits: Vec<u8> = Vec::new();
+    let n: i64 = v;
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn h_unwrap(v: Option<Str>) -> Str {
+    match v {
+        Some(s) => { return s; },
+        None => { return hs("<none>"); }
+    };
+    return hs("<none>");
+}
+
+fn main() {
+    let packed: Str = hte_packed();
+    // PRE rows
+    let names: Vec<Str> = Vec::new();
+    names.push(hs("amp"));
+    names.push(hs("lt"));
+    names.push(hs("gt"));
+    names.push(hs("quot"));
+    names.push(hs("apos"));
+    names.push(hs("nbsp"));
+    names.push(hs("copy"));
+    names.push(hs("hellip"));
+    names.push(hs("zwj"));
+    names.push(hs("nosuchentity"));
+    let pre: Str = str_empty();
+    let i: i64 = 0;
+    while i < len(names) {
+        if i > 0 { pre = str_cat(pre, hs(",")); };
+        pre = str_cat(pre, str_cat(str_cat(names[i], hs("=")),
+            h_hex_opt(hte_lookup_in(packed, names[i]))));
+        i = i + 1;
+    }
+    h_line(hs("html_entities.lookup"), pre);
+    h_line(hs("html_entities.table_size"), h_i64(hte_table_len()));
+
+    // full table
+    let idx: i64 = 0;
+    while idx < hte_table_len() {
+        let name: Str = h_unwrap(hte_entry_name_in(packed, idx));
+        let value: Str = h_unwrap(hte_entry_value_in(packed, idx));
+        h_line(str_cat(hs("entry"), h_i64(idx)),
+            str_cat(str_cat(str_cat(name, hs("=")), h_hex(value)),
+                str_cat(hs("/"), h_hex_opt(hte_lookup_in(packed, name)))));
+        idx = idx + 1;
+    }
+
+    // sortedness
+    let sorted: bool = true;
+    let j: i64 = 1;
+    while j < hte_table_len() {
+        let prev: Str = h_unwrap(hte_entry_name_in(packed, j - 1));
+        let cur: Str = h_unwrap(hte_entry_name_in(packed, j));
+        if hte_compare(prev, cur) >= 0 { sorted = false; };
+        j = j + 1;
+    }
+    if sorted { h_line(hs("sorted"), hs("1")); }
+    else { h_line(hs("sorted"), hs("0")); };
+
+    // negative / boundary lookups
+    let negs: Vec<Str> = Vec::new();
+    negs.push(hs(""));
+    negs.push(hs("amp "));
+    negs.push(hs(" amp"));
+    negs.push(hs("Amp"));
+    negs.push(hs("aMp"));
+    negs.push(hs("ampx"));
+    negs.push(hs("am"));
+    negs.push(hs("zzzz"));
+    negs.push(hs("AEligx"));
+    negs.push(hs("0"));
+    negs.push(hs("CounterClockwiseContourIntegra"));
+    negs.push(hs("CounterClockwiseContourIntegralx"));
+    negs.push(hs("a;b"));
+    negs.push(hs("a=b"));
+    let eacute: Vec<u8> = Vec::new();
+    eacute.push(195 as u8);
+    eacute.push(169 as u8);
+    negs.push(str_from_vec(eacute));
+    negs.push(hs("AMP"));
+    negs.push(hs("AElig"));
+    negs.push(hs("zwnj"));
+    negs.push(hs("zwjx"));
+    let k: i64 = 0;
+    while k < len(negs) {
+        h_line(str_cat(hs("neg:"), h_hex(negs[k])),
+            h_hex_opt(hte_lookup_in(packed, negs[k])));
+        k = k + 1;
+    }
+
+    h_line(hs("bounds"),
+        str_cat(str_cat(h_unwrap(hte_entry_name_in(packed, 0)), hs("/")),
+            h_unwrap(hte_entry_name_in(packed, hte_table_len() - 1))));
+}

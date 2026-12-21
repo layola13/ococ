@@ -1,0 +1,819 @@
+// Gc_policy -- SLA port of lib/gc_policy.ml @181 baseline
+// e5af7620 (381 lines): GC / memory-tier policy for
+// low-spec machines. No module dependencies in the
+// original; this crate uses str_util (Str), env_util
+// (EnvPair) and float_bits_util (f64 bits).
+//
+// Modeling surface (disclosed; behavior identical):
+//   - Prefix gcp_ (grep-checked free). Tier tags:
+//     0=Full 1=T128 2=T64 3=T32 4=T16.
+//   - The host is injected (GcpHost): argv, environment
+//     (assoc list, Sys.getenv_opt semantics), the
+//     /proc/meminfo contents (None = open failure), the
+//     clock (now_bits), the Gc control record fields
+//     configure/with_burst_gc set (minor_heap_size,
+//     space_overhead, max_overhead), Gc.quick_stat fields
+//     (heap_words, top_heap_words, major_collections),
+//     scripted major_slice progression, Thread.yield /
+//     Thread.delay counters (delay advances the injected
+//     clock), the four malloc externals
+//     (ocaml_opencode_malloc_tune / _trim /
+//     _trim_file_text / _trim_file_data: scripted results
+//     plus a call log; the oracle links inert C stubs in
+//     the shape of sla/assembly/ae11_s14pre_oracle/stubs/
+//     gc_policy_stubs.c, extended to log calls), and the
+//     trace file (appended lines recorded, open failure
+//     scripted). GcpState holds the module refs/atomics
+//     and the two lazy values (budget, trace_path).
+//   - by_tier is monomorphized: gcp_by_tier_i64 /
+//     gcp_by_tier_f64, with has_t16 modelling the optional
+//     ?t16 (defaulting to t32).
+//   - with_burst_gc takes a scripted body (host.burst_mode:
+//     0 observe, 1 nested burst then observe, 2 observe
+//     then raise) instead of a callback; it returns
+//     whether the body raised, after the protect-finally
+//     restore / depth decrement / request_compact run,
+//     exactly as the original's Fun.protect. Observations
+//     land in host.burst_obs_* / burst_inner_obs_*.
+//   - mem_total_kb parses the injected meminfo with the
+//     original line scan and Scanf " %d" semantics
+//     (whitespace, sign, digits/underscores, 63-bit range;
+//     failure is the caught exception -> None). The
+//     differential covers the real /proc/meminfo content
+//     (injected verbatim into the harness); the MemTotal
+//     threshold branches below 1 GiB cannot be reached by
+//     the oracle on this machine and are modeled, not
+//     oracle-verified (disclosed).
+//   - Printf %.3f / %.1f in trace lines is
+//     gcp_fmt_fixed (round-half-up on magnitude); the
+//     differential compares trace line shapes because the
+//     oracle's clock/heap values are real.
+@import "../../str_util/src/str_util.sla"
+@import "../../env_util/src/env_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+fn gcp_lit(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn gcp_i64_str(v: i64) -> Str {
+    if v == 0 { return gcp_lit("0"); };
+    let neg: bool = v < 0;
+    let n: u64 = v as u64;
+    if neg { n = 0 - (v as u64); };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        digits.push((48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+// Printf %.*f for the magnitudes trace lines carry.
+fn gcp_fmt_fixed(x: f64, decimals: i64) -> Str {
+    let neg: bool = x < 0.0;
+    let v: f64 = x;
+    if neg { v = 0.0 - x; };
+    let scale: f64 = 1.0;
+    let i: i64 = 0;
+    while i < decimals {
+        scale = scale * 10.0;
+        i = i + 1;
+    }
+    let scaled: i64 = (v * scale + 0.5) as i64;
+    let scale_i: i64 = scale as i64;
+    let int_part: i64 = scaled / scale_i;
+    let frac_part: i64 = scaled % scale_i;
+    let out: Str = gcp_i64_str(int_part);
+    if neg { out = str_cat(gcp_lit("-"), out); };
+    if decimals > 0 {
+        let frac: Str = gcp_i64_str(frac_part);
+        while (frac.len as i64) < decimals {
+            frac = str_cat(gcp_lit("0"), frac);
+        }
+        out = str_cat(str_cat(out, gcp_lit(".")), frac);
+    };
+    return out;
+}
+
+struct GcpHost {
+    argv: Vec<Str>,
+    env: Vec<EnvPair>,
+    meminfo: Option<Str>,
+    now_bits: u64,
+    gc_minor_heap_size: i64,
+    gc_space_overhead: i64,
+    gc_max_overhead: i64,
+    heap_words: i64,
+    top_heap_words: i64,
+    major_collections: i64,
+    compact_calls: i64,
+    major_slice_calls: i64,
+    slice_major_every: i64,
+    yield_calls: i64,
+    delay_calls: i64,
+    malloc_tune_result: bool,
+    malloc_trim_result: bool,
+    trim_text_result: i64,
+    trim_data_result: i64,
+    stub_log: Vec<Str>,
+    trace_appends: Vec<Str>,
+    trace_open_fails: bool,
+    burst_mode: i64,
+    burst_obs_minor: i64,
+    burst_obs_overhead: i64,
+    burst_inner_obs_minor: i64,
+    burst_inner_obs_overhead: i64,
+}
+
+fn gcp_host_new(argv: Vec<Str>, env: Vec<EnvPair>,
+        meminfo: Option<Str>, now_bits: u64) -> GcpHost {
+    return GcpHost {
+        argv: argv, env: env, meminfo: meminfo,
+        now_bits: now_bits,
+        gc_minor_heap_size: 262144, gc_space_overhead: 120,
+        gc_max_overhead: 500,
+        heap_words: 500000, top_heap_words: 600000,
+        major_collections: 0, compact_calls: 0,
+        major_slice_calls: 0, slice_major_every: 0,
+        yield_calls: 0, delay_calls: 0,
+        malloc_tune_result: false, malloc_trim_result: false,
+        trim_text_result: 0, trim_data_result: 0,
+        stub_log: Vec::new(), trace_appends: Vec::new(),
+        trace_open_fails: false, burst_mode: 0,
+        burst_obs_minor: 0, burst_obs_overhead: 0,
+        burst_inner_obs_minor: 0, burst_inner_obs_overhead: 0 };
+}
+
+struct GcpState {
+    budget_computed: bool,
+    budget: Option<i64>,
+    baseline_heap_words: i64,
+    last_compact_bits: u64,
+    compactions: i64,
+    requested: bool,
+    idle_loop: bool,
+    idle_since_bits: u64,
+    idle_reported_bits: u64,
+    burst_depth: i64,
+    trace_path_computed: bool,
+    trace_path: Option<Str>,
+}
+
+fn gcp_state_new() -> GcpState {
+    return GcpState {
+        budget_computed: false, budget: None,
+        baseline_heap_words: 0,
+        last_compact_bits: f64_to_bits(0.0), compactions: 0,
+        requested: false, idle_loop: false,
+        idle_since_bits: f64_to_bits(0.0),
+        idle_reported_bits: f64_to_bits(0.0),
+        burst_depth: 0, trace_path_computed: false,
+        trace_path: None };
+}
+
+fn gcp_now(host: &GcpHost) -> f64 {
+    return f64_from_bits(host.now_bits);
+}
+
+fn gcp_getenv(host: &GcpHost, name: string) -> Option<Str> {
+    return env_assoc_opt(host.env, gcp_lit(name));
+}
+
+// ---- mem_total_kb ----
+
+// Scanf.sscanf s " %d": skip whitespace, optional sign,
+// at least one digit, then digits/underscores; 63-bit
+// range checked. None models the caught Scan_failure /
+// End_of_file.
+fn gcp_scanf_d(s: Str) -> Option<i64> {
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    let scanning: bool = true;
+    while scanning && i < n {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            i = i + 1;
+        } else {
+            scanning = false;
+        };
+    }
+    let neg: bool = false;
+    if i < n && (str_byte(s, i as u64) == 43
+        || str_byte(s, i as u64) == 45) {
+        neg = str_byte(s, i as u64) == 45;
+        i = i + 1;
+    };
+    if i >= n { return None; };
+    let first: i64 = str_byte(s, i as u64);
+    if first < 48 || first > 57 { return None; };
+    let limit: u64 = 4611686018427387903;
+    if neg { limit = 4611686018427387904; };
+    let mag: u64 = 0;
+    let overflow: bool = false;
+    let consuming: bool = true;
+    while consuming && i < n {
+        let b: i64 = str_byte(s, i as u64);
+        if b >= 48 && b <= 57 {
+            let d: u64 = (b - 48) as u64;
+            if mag > (limit - d) / 10 {
+                overflow = true;
+            } else {
+                mag = mag * 10 + d;
+            };
+            i = i + 1;
+        } else if b == 95 {
+            i = i + 1;
+        } else {
+            consuming = false;
+        };
+    }
+    if overflow { return None; };
+    if neg {
+        if mag == 4611686018427387904 {
+            return Some(0 - 4611686018427387904);
+        };
+        return Some(0 - (mag as i64));
+    };
+    return Some(mag as i64);
+}
+
+fn gcp_mem_total_kb(host: &GcpHost) -> Option<i64> {
+    let content: Str = str_empty();
+    match host.meminfo {
+        Some(s) => { content = s; },
+        None => { return None; }
+    }
+    let n: i64 = content.len as i64;
+    let start: i64 = 0;
+    while start < n {
+        let end: i64 = start;
+        while end < n && str_byte(content, end as u64) != 10 {
+            end = end + 1;
+        }
+        let line: Str = str_sub(content, start as u64,
+            (end - start) as u64);
+        if (line.len as i64) > 9
+            && str_equal(str_sub(line, 0, 9),
+                gcp_lit("MemTotal:")) {
+            return gcp_scanf_d(
+                str_sub(line, 9, line.len - 9));
+        };
+        start = end + 1;
+    }
+    return None;
+}
+
+fn gcp_low_mem_threshold_kb() -> i64 { return 1024 * 1024; }
+
+// ---- parse_mb / argv_mem / budget / tier ----
+
+fn gcp_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    let hi: i64 = s.len as i64;
+    let scanning: bool = true;
+    while scanning && lo < hi {
+        let b: i64 = str_byte(s, lo as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+            lo = lo + 1;
+        } else {
+            scanning = false;
+        };
+    }
+    scanning = true;
+    while scanning && hi > lo {
+        let b: i64 = str_byte(s, (hi - 1) as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+            hi = hi - 1;
+        } else {
+            scanning = false;
+        };
+    }
+    return str_sub(s, lo as u64, (hi - lo) as u64);
+}
+
+fn gcp_lowercase_ascii(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 65 && b <= 90 { b = b + 32; };
+        out.push(b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn gcp_digit_val(b: i64, base: i64) -> i64 {
+    let d: i64 = -1;
+    if b >= 48 && b <= 57 { d = b - 48; };
+    if b >= 97 && b <= 102 { d = b - 87; };
+    if b >= 65 && b <= 70 { d = b - 55; };
+    if d >= base { return -1; };
+    return d;
+}
+
+// int_of_string_opt (63-bit int; 0x/0o/0b accumulate
+// modulo 2^63, underscores after the first digit).
+fn gcp_parse_int_opt(s: Str) -> Option<i64> {
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    let neg: bool = false;
+    if i < n && (str_byte(s, i as u64) == 43
+        || str_byte(s, i as u64) == 45) {
+        neg = str_byte(s, i as u64) == 45;
+        i = i + 1;
+    };
+    let base: i64 = 10;
+    if i + 1 < n && str_byte(s, i as u64) == 48 {
+        let c: i64 = str_byte(s, (i + 1) as u64);
+        if c == 120 || c == 88 { base = 16; i = i + 2; };
+        if c == 111 || c == 79 { base = 8; i = i + 2; };
+        if c == 98 || c == 66 { base = 2; i = i + 2; };
+    };
+    let digits: i64 = 0;
+    let mag: u64 = 0;
+    let overflow: bool = false;
+    while i < n {
+        let b: i64 = str_byte(s, i as u64);
+        if b == 95 && digits > 0 {
+            i = i + 1;
+        } else {
+            let d: i64 = gcp_digit_val(b, base);
+            if d < 0 { return None; };
+            if base == 10 {
+                let limit: u64 = 4611686018427387903;
+                if neg { limit = 4611686018427387904; };
+                if mag > (limit - (d as u64)) / 10 {
+                    overflow = true;
+                } else {
+                    mag = mag * 10 + (d as u64);
+                };
+            } else {
+                if mag > (9223372036854775807 - (d as u64))
+                    / (base as u64) {
+                    overflow = true;
+                };
+                mag = (mag * (base as u64) + (d as u64))
+                    & 9223372036854775807;
+            };
+            digits = digits + 1;
+            i = i + 1;
+        };
+    }
+    if digits == 0 || overflow { return None; };
+    if base == 10 {
+        if neg {
+            if mag == 4611686018427387904 {
+                return Some(0 - 4611686018427387904);
+            };
+            return Some(0 - (mag as i64));
+        };
+        return Some(mag as i64);
+    };
+    let v: i64 = mag as i64;
+    if (mag >> 62) == 1 {
+        v = ((mag as i64) - 4611686018427387904)
+            - 4611686018427387904;
+    };
+    if neg {
+        if v == 0 - 4611686018427387904 { return Some(v); };
+        return Some(0 - v);
+    };
+    return Some(v);
+}
+
+fn gcp_parse_mb(s: Str) -> Option<i64> {
+    let t: Str = gcp_trim(gcp_lowercase_ascii(s));
+    if (t.len as i64) > 1
+        && str_byte(t, t.len - 1) == 109 {
+        t = str_sub(t, 0, t.len - 1);
+    };
+    match gcp_parse_int_opt(t) {
+        Some(mb) => {
+            if mb > 0 { return Some(mb); };
+            return None;
+        },
+        None => { return None; }
+    };
+    return None;
+}
+
+fn gcp_argv_mem(host: &GcpHost) -> Option<i64> {
+    let n: i64 = len(host.argv);
+    let i: i64 = 1;
+    while i < n {
+        let a: Str = host.argv[i];
+        if str_equal(a, gcp_lit("--")) { return None; };
+        if str_equal(a, gcp_lit("--mem")) && i + 1 < n {
+            return gcp_parse_mb(host.argv[i + 1]);
+        };
+        if (a.len as i64) > 6
+            && str_equal(str_sub(a, 0, 6), gcp_lit("--mem=")) {
+            return gcp_parse_mb(str_sub(a, 6, a.len - 6));
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn gcp_budget_compute(host: &GcpHost) -> Option<i64> {
+    match gcp_argv_mem(host) {
+        Some(mb) => { return Some(mb); },
+        None => {}
+    }
+    match gcp_getenv(host, "OPENCODE_MEM") {
+        Some(v) => {
+            match gcp_parse_mb(v) {
+                Some(mb) => { return Some(mb); },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    match gcp_getenv(host, "OPENCODE_LOW_MEM") {
+        Some(v) => {
+            if str_equal(v, gcp_lit("1"))
+                || str_equal(v, gcp_lit("true"))
+                || str_equal(v, gcp_lit("yes"))
+                || str_equal(v, gcp_lit("on")) {
+                return Some(128);
+            };
+            if str_equal(v, gcp_lit("2")) {
+                return Some(64);
+            };
+            if str_equal(v, gcp_lit("0"))
+                || str_equal(v, gcp_lit("false"))
+                || str_equal(v, gcp_lit("no"))
+                || str_equal(v, gcp_lit("off")) {
+                return None;
+            };
+        },
+        None => {}
+    }
+    match gcp_mem_total_kb(host) {
+        Some(kb) => {
+            if kb < 128 * 1024 { return Some(32); };
+            if kb < 256 * 1024 { return Some(64); };
+            if kb < gcp_low_mem_threshold_kb() {
+                return Some(128);
+            };
+            return None;
+        },
+        None => { return None; }
+    };
+    return None;
+}
+
+fn gcp_budget_mb(host: &GcpHost, state: &GcpState)
+        -> Option<i64> {
+    if !state.budget_computed {
+        state.budget = gcp_budget_compute(host);
+        state.budget_computed = true;
+    };
+    return state.budget;
+}
+
+fn gcp_tier(host: &GcpHost, state: &GcpState) -> i64 {
+    match gcp_budget_mb(host, state) {
+        Some(mb) => {
+            if mb >= 1024 { return 0; };
+            if mb >= 96 { return 1; };
+            if mb >= 48 { return 2; };
+            if mb >= 24 { return 3; };
+            return 4;
+        },
+        None => { return 0; }
+    };
+    return 0;
+}
+
+fn gcp_tier_name(host: &GcpHost, state: &GcpState) -> Str {
+    let t: i64 = gcp_tier(host, state);
+    if t == 0 { return gcp_lit("full"); };
+    if t == 1 { return gcp_lit("128"); };
+    if t == 2 { return gcp_lit("64"); };
+    if t == 3 { return gcp_lit("32"); };
+    return gcp_lit("16");
+}
+
+fn gcp_by_tier_i64(host: &GcpHost, state: &GcpState,
+        full: i64, t128: i64, t64: i64, t32: i64,
+        t16: i64, has_t16: bool) -> i64 {
+    let t: i64 = gcp_tier(host, state);
+    if t == 0 { return full; };
+    if t == 1 { return t128; };
+    if t == 2 { return t64; };
+    if t == 3 { return t32; };
+    if has_t16 { return t16; };
+    return t32;
+}
+
+fn gcp_by_tier_f64(host: &GcpHost, state: &GcpState,
+        full: f64, t128: f64, t64: f64, t32: f64,
+        t16: f64, has_t16: bool) -> f64 {
+    let t: i64 = gcp_tier(host, state);
+    if t == 0 { return full; };
+    if t == 1 { return t128; };
+    if t == 2 { return t64; };
+    if t == 3 { return t32; };
+    if has_t16 { return t16; };
+    return t32;
+}
+
+fn gcp_low_mem(host: &GcpHost, state: &GcpState) -> bool {
+    return gcp_tier(host, state) != 0;
+}
+
+fn gcp_tight(host: &GcpHost, state: &GcpState) -> bool {
+    let t: i64 = gcp_tier(host, state);
+    return t == 2 || t == 3 || t == 4;
+}
+
+fn gcp_minimal_ui(host: &GcpHost, state: &GcpState) -> bool {
+    let t: i64 = gcp_tier(host, state);
+    return t == 3 || t == 4;
+}
+
+fn gcp_word_bytes() -> i64 { return 8; }
+
+// ---- malloc externals (injected) ----
+
+fn gcp_malloc_tune(host: &GcpHost, a: i64, b: i64) -> bool {
+    host.stub_log.push(str_cat(str_cat(str_cat(
+        gcp_lit("tune "), gcp_i64_str(a)), gcp_lit(" ")),
+        gcp_i64_str(b)));
+    return host.malloc_tune_result;
+}
+
+fn gcp_malloc_trim(host: &GcpHost) -> bool {
+    host.stub_log.push(gcp_lit("trim"));
+    return host.malloc_trim_result;
+}
+
+fn gcp_trim_file_text(host: &GcpHost) -> i64 {
+    host.stub_log.push(gcp_lit("trim_text"));
+    return host.trim_text_result;
+}
+
+fn gcp_trim_file_data(host: &GcpHost) -> i64 {
+    host.stub_log.push(gcp_lit("trim_data"));
+    return host.trim_data_result;
+}
+
+// ---- configure / compact ----
+
+fn gcp_configure(host: &GcpHost, state: &GcpState) {
+    let low: bool = gcp_low_mem(host, state);
+    host.gc_space_overhead = gcp_by_tier_i64(host, state,
+        40, 40, 30, 12, 0, false);
+    host.gc_max_overhead = 1000;
+    let t: i64 = gcp_tier(host, state);
+    if t == 2 {
+        host.gc_minor_heap_size = 128 * 1024;
+    } else if t == 3 || t == 4 {
+        host.gc_minor_heap_size = 32 * 1024;
+    };
+    let arenas: i64 = 2;
+    if low { arenas = 1; };
+    let tuned: bool = gcp_malloc_tune(host, 128 * 1024, arenas);
+    if gcp_tight(host, state) {
+        let r1: i64 = gcp_trim_file_text(host);
+        let r2: i64 = gcp_trim_file_data(host);
+    };
+    state.baseline_heap_words = host.heap_words;
+}
+
+fn gcp_request_compact(state: &GcpState) {
+    state.requested = true;
+}
+
+fn gcp_trace_compact(host: &GcpHost, state: &GcpState,
+        t0: f64) {
+    match gcp_getenv(host, "OPENCODE_DEBUG_TIMING") {
+        Some(path) => {
+            if !host.trace_open_fails {
+                let heap_mb: f64 =
+                    (host.heap_words * gcp_word_bytes()) as f64
+                    / 1048576.0;
+                let line: Str = gcp_fmt_fixed(t0, 3);
+                line = str_cat(str_cat(line,
+                    gcp_lit(" compact ")),
+                    gcp_fmt_fixed((gcp_now(host) - t0) * 1000.0,
+                        1));
+                line = str_cat(str_cat(line,
+                    gcp_lit("ms heap_mb=")),
+                    gcp_fmt_fixed(heap_mb, 1));
+                line = str_cat(line, gcp_lit("\n"));
+                host.trace_appends.push(line);
+            };
+        },
+        None => {}
+    }
+}
+
+fn gcp_compact_now(host: &GcpHost, state: &GcpState) {
+    let t0: f64 = gcp_now(host);
+    host.compact_calls = host.compact_calls + 1;
+    let trimmed: bool = gcp_malloc_trim(host);
+    if gcp_low_mem(host, state) {
+        let r1: i64 = gcp_trim_file_text(host);
+        if gcp_tight(host, state) {
+            let r2: i64 = gcp_trim_file_data(host);
+        };
+    };
+    state.baseline_heap_words = host.heap_words;
+    state.last_compact_bits = host.now_bits;
+    state.compactions = state.compactions + 1;
+    state.requested = false;
+    gcp_trace_compact(host, state, t0);
+}
+
+fn gcp_idle_after(host: &GcpHost, state: &GcpState) -> f64 {
+    return gcp_by_tier_f64(host, state, 3.0, 1.5, 1.0, 1.0,
+        0.0, false);
+}
+
+fn gcp_compact_every(host: &GcpHost, state: &GcpState) -> f64 {
+    return gcp_by_tier_f64(host, state, 10.0, 10.0, 5.0, 8.0,
+        0.0, false);
+}
+
+fn gcp_growth_div(host: &GcpHost, state: &GcpState) -> i64 {
+    return gcp_by_tier_i64(host, state, 4, 8, 16, 16, 0,
+        false);
+}
+
+fn gcp_slack_mb(host: &GcpHost, state: &GcpState) -> i64 {
+    return gcp_by_tier_i64(host, state, 4, 4, 2, 2, 0,
+        false);
+}
+
+fn gcp_has_idle_loop(state: &GcpState) -> bool {
+    return state.idle_loop;
+}
+
+fn gcp_idle_tick(host: &GcpHost, state: &GcpState,
+        idle_for: f64) {
+    state.idle_loop = true;
+    let reported: f64 = gcp_now(host);
+    state.idle_since_bits = f64_to_bits(reported - idle_for);
+    state.idle_reported_bits = f64_to_bits(reported);
+    if idle_for >= gcp_idle_after(host, state) {
+        let now: f64 = gcp_now(host);
+        if now - f64_from_bits(state.last_compact_bits)
+            >= gcp_compact_every(host, state) {
+            let heap: i64 = host.heap_words;
+            let base: i64 = state.baseline_heap_words;
+            let slack: i64 = (gcp_slack_mb(host, state)
+                * 1024 * 1024) / gcp_word_bytes();
+            let grown: bool = heap > base
+                + (base / gcp_growth_div(host, state)) + slack;
+            if grown || state.requested {
+                gcp_compact_now(host, state);
+            };
+        };
+    };
+}
+
+fn gcp_compact_if_bloated(host: &GcpHost, state: &GcpState) {
+    if host.heap_words > (2 * state.baseline_heap_words)
+        + ((8 * 1024 * 1024) / gcp_word_bytes()) {
+        gcp_compact_now(host, state);
+    };
+}
+
+// ---- with_burst_gc (scripted body) ----
+
+fn gcp_burst_body(host: &GcpHost, state: &GcpState) -> bool {
+    if host.burst_mode == 1 {
+        host.burst_mode = 0;
+        let inner_raised: bool = gcp_with_burst_gc(host, state);
+        host.burst_inner_obs_minor = host.burst_obs_minor;
+        host.burst_inner_obs_overhead =
+            host.burst_obs_overhead;
+        host.burst_obs_minor = host.gc_minor_heap_size;
+        host.burst_obs_overhead = host.gc_space_overhead;
+        return false;
+    };
+    host.burst_obs_minor = host.gc_minor_heap_size;
+    host.burst_obs_overhead = host.gc_space_overhead;
+    return host.burst_mode == 2;
+}
+
+fn gcp_with_burst_gc(host: &GcpHost, state: &GcpState)
+        -> bool {
+    let old_depth: i64 = state.burst_depth;
+    state.burst_depth = old_depth + 1;
+    if old_depth > 0 {
+        let raised: bool = gcp_burst_body(host, state);
+        state.burst_depth = state.burst_depth - 1;
+        return raised;
+    };
+    let saved_minor: i64 = host.gc_minor_heap_size;
+    let saved_overhead: i64 = host.gc_space_overhead;
+    let burst_minor: i64 = gcp_by_tier_i64(host, state,
+        1048576, 1048576, 262144, 65536, 0, false);
+    if burst_minor > saved_minor {
+        host.gc_minor_heap_size = burst_minor;
+    };
+    if saved_overhead > 40 {
+        host.gc_space_overhead = 40;
+    };
+    let raised: bool = gcp_burst_body(host, state);
+    host.gc_minor_heap_size = saved_minor;
+    host.gc_space_overhead = saved_overhead;
+    state.burst_depth = state.burst_depth - 1;
+    gcp_request_compact(state);
+    return raised;
+}
+
+// ---- trace / reclaim / idle wait ----
+
+fn gcp_trace(host: &GcpHost, state: &GcpState, label: Str) {
+    if !state.trace_path_computed {
+        state.trace_path =
+            gcp_getenv(host, "OPENCODE_DEBUG_TIMING");
+        state.trace_path_computed = true;
+    };
+    match state.trace_path {
+        Some(path) => {
+            if !host.trace_open_fails {
+                let heap_mb: f64 =
+                    (host.heap_words * gcp_word_bytes()) as f64
+                    / 1048576.0;
+                let top_mb: f64 =
+                    (host.top_heap_words * gcp_word_bytes())
+                    as f64 / 1048576.0;
+                let line: Str = gcp_fmt_fixed(gcp_now(host), 3);
+                line = str_cat(str_cat(line, gcp_lit(" gc ")),
+                    label);
+                line = str_cat(str_cat(line,
+                    gcp_lit(" heap_mb=")),
+                    gcp_fmt_fixed(heap_mb, 1));
+                line = str_cat(str_cat(line,
+                    gcp_lit(" top_mb=")),
+                    gcp_fmt_fixed(top_mb, 1));
+                line = str_cat(line, gcp_lit("\n"));
+                host.trace_appends.push(line);
+            };
+        },
+        None => {}
+    }
+}
+
+fn gcp_reclaim_gently(host: &GcpHost, state: &GcpState) {
+    let start: i64 = host.major_collections;
+    let n: i64 = 400;
+    while n > 0 && host.major_collections < start + 2 {
+        host.major_slice_calls = host.major_slice_calls + 1;
+        if host.slice_major_every > 0
+            && host.major_slice_calls
+                % host.slice_major_every == 0 {
+            host.major_collections =
+                host.major_collections + 1;
+        };
+        host.yield_calls = host.yield_calls + 1;
+        n = n - 1;
+    }
+}
+
+fn gcp_idle_for_now(host: &GcpHost, state: &GcpState) -> f64 {
+    let now: f64 = gcp_now(host);
+    if now - f64_from_bits(state.idle_reported_bits) > 2.0 {
+        return 0.0;
+    };
+    return now - f64_from_bits(state.idle_since_bits);
+}
+
+fn gcp_wait_for_idle(host: &GcpHost, state: &GcpState,
+        min_idle: f64, max_wait: f64) {
+    if gcp_low_mem(host, state) && gcp_has_idle_loop(state) {
+        let deadline: f64 = gcp_now(host) + max_wait;
+        while gcp_idle_for_now(host, state) < min_idle
+            && gcp_now(host) < deadline {
+            host.delay_calls = host.delay_calls + 1;
+            host.now_bits =
+                f64_to_bits(gcp_now(host) + 1.0);
+        }
+    };
+}
+
+fn gcp_compact_if_heap_over(host: &GcpHost, state: &GcpState,
+        mb: i64) {
+    if host.heap_words * gcp_word_bytes()
+        > mb * 1024 * 1024 {
+        if gcp_has_idle_loop(state) {
+            gcp_request_compact(state);
+        } else {
+            gcp_compact_now(host, state);
+        };
+    };
+}

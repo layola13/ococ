@@ -1,0 +1,4 @@
+name = "gc_policy"
+deps = ["str_util", "env_util", "float_bits_util"]
+entry = "src/gc_policy.sla"
+oracle = "lib/gc_policy.ml"

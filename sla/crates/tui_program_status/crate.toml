@@ -1,0 +1,4 @@
+name = "tui_program_status"
+deps = ["str_util", "provider_bedrock"]
+entry = "src/tui_program_status.sla"
+oracle = "lib/tui_program_status.ml"

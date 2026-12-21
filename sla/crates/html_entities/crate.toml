@@ -1,0 +1,4 @@
+name = "html_entities"
+deps = ["str_util"]
+entry = "src/html_entities.sla"
+oracle = "lib/html_entities.ml"
