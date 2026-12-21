@@ -1331,6 +1331,13 @@ struct TaGlobals {
     goal_mailbox: Vec<TaGoalMailboxEntry>,
     server_cmd_mode: i64,
     pending_updates: Vec<Str>,
+    goal_hook_mode: i64,
+    goal_hook_text: Str,
+    drive_registry: Vec<TaDriveEntry>,
+    ask_active: i64,
+    thread_id: i64,
+    pending_admits: Vec<Str>,
+    tl_host: TlHost,
     server_cmd_text: Str,
     host: TaHost,
 }
@@ -1346,6 +1353,13 @@ fn ta_globals_new(host: TaHost) -> TaGlobals {
         goal_mailbox: Vec::new(),
         server_cmd_mode: 0,
         pending_updates: Vec::new(),
+        goal_hook_mode: 0,
+        goal_hook_text: ta_s(""),
+        drive_registry: Vec::new(),
+        ask_active: 0,
+        thread_id: 1,
+        pending_admits: Vec::new(),
+        tl_host: tl_host_new(1767225600000, 1767225600.0),
         server_cmd_text: ta_s(""),
         host: host,
     };
@@ -12309,4 +12323,933 @@ fn ta_open_after_sign_in(g: &TaGlobals, st: &TaState, integration_id: Str) {
     (*st.scalars).model_integration = Some(ta_str_copy(integration_id));
     (*st.scalars).model_discover_until_bits = Some(f64_to_bits(ta_now_sec(g) + 10.0));
     ta_open_dialog(g, st, TaDialogKind::TaModels);
+}
+
+// ---- S4b: submit + tick + pending drain + drive registry ----
+
+struct TaDriveEntry {
+    session_id: Str,
+    owner: i64,
+    flag: bool,
+    depth: i64,
+}
+
+fn tsc_toast_expired(queue: &TscToastQueue, now_ms: f64) -> bool {
+    let has_current: bool = false;
+    match queue.current {
+        Some(_) => { has_current = true; },
+        None => {}
+    };
+    if !has_current { return false; };
+    if queue.paused { return false; };
+    return now_ms - f64_from_bits(queue.started_at_ms_bits) >= queue.remaining_ms as f64;
+}
+
+
+fn ta_is_space_byte(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 12 || b == 11;
+}
+
+fn ta_split_spaces(text: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i <= text.len {
+        if i == text.len || str_byte(text, i) == 32 {
+            if i > start { out.push(ta_sub(text, start, i - start)); };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_submit_prompt_inner(g: &TaGlobals, st: &TaState, text: Str, admit: bool, cell: &TaActionCell) {
+    let trimmed: Str = ta_trim(text);
+    let secret_tokens: Option<Vec<Str>> = None;
+    if ta_eq(trimmed, ta_s("/secret")) {
+        secret_tokens = Some(Vec::new());
+    } else if trimmed.len > 8 && ta_eq(ta_sub(trimmed, 0, 8), ta_s("/secret ")) {
+        secret_tokens = Some(ta_split_spaces(ta_sub(trimmed, 8, trimmed.len - 8)));
+    };
+    match secret_tokens {
+        Some(tokens) => {
+            ta_submit_secret(g, st, tokens, cell);
+            return;
+        },
+        None => {}
+    };
+    ta_submit_prompt_body(g, st, text, admit, cell);
+}
+
+fn ta_submit_prompt_body(g: &TaGlobals, st: &TaState, text: Str, admit: bool, cell: &TaActionCell) {
+    let tui: TlTui = ta_tui(st);
+    if tui.model.len == 0 {
+        let connected: bool = ta_any_connected(st);
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 3000, None, TscToastVariant::TscToastWarning, ta_s("Connect an integration to send prompts")));
+        if connected {
+            cell.action = TaAction::TaContinue;
+            return;
+        };
+        ta_open_dialog(g, st, TaDialogKind::TaConnect);
+        cell.action = TaAction::TaConnectPromptWarning;
+        return;
+    };
+    if ta_is_running(st) {
+        ta_admit_pending(g, st, Vec::new(), TaDelivery::TaSteer, text, Vec::new());
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    ta_submit_admit(g, st, text, admit, cell);
+}
+
+fn ta_submit_admit(g: &TaGlobals, st: &TaState, text: Str, admit: bool, cell: &TaActionCell) {
+    ta_commit_model_selection(g, st);
+    if admit {
+        ta_admit_user(g, st, None, None, text);
+    };
+    let idx: i64 = ta_live_idx(st);
+    (*st.wb).states[idx].app.tui.placeholder_index = (*st.wb).states[idx].app.tui.placeholder_index + 1;
+    tl_begin_turn(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), idx, ta_now_sec(g), text);
+    (*st.scalars).transcript_offset = None;
+    cell.action = TaAction::TaSubmit(ta_str_copy(text));
+}
+
+fn ta_submit_secret(g: &TaGlobals, st: &TaState, tokens: Vec<Str>, cell: &TaActionCell) {
+    if len(tokens) >= 2 && ta_eq(tokens[0], ta_s("remove")) {
+        cell.action = TaAction::TaSecretRemove(ta_str_copy(tokens[1]));
+        return;
+    };
+    if len(tokens) >= 1 {
+        ta_submit_secret_named(g, st, tokens[0], cell);
+        return;
+    };
+    ta_set_toast(g, st, Some(ta_s("Usage: /secret <NAME>")));
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_submit_secret_named(g: &TaGlobals, st: &TaState, name: Str, cell: &TaActionCell) {
+    if ta_env_valid_name(name) {
+        (*st.scalars).secret_name = ta_str_copy(name);
+        (*st.scalars).rename_text = ta_s("");
+        (*st.scalars).rename_cursor = 0;
+        ta_open_panel(st, TaPanelKind::TaSecret);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    ta_set_toast(g, st, Some(str_cat(ta_s("Invalid secret name: "), name)));
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_any_connected(st: &TaState) -> bool {
+    let i: i64 = 0;
+    while i < len((*st.catalog).integrations) {
+        if len((*st.catalog).integrations[i].conn_idx) > 0 { return true; };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len((*st.lists_b).models) {
+        if !ta_eq((*st.lists_b).models[j].provider_id, ta_s("opencode")) { return true; };
+        j = j + 1;
+    }
+    return false;
+}
+
+struct TaSlashHead {
+    name: Str,
+    args: Str,
+}
+
+fn ta_parse_slash_head(trimmed: Str) -> Option<TaSlashHead> {
+    if trimmed.len <= 1 { return None; };
+    if str_byte(trimmed, 0) != 47 { return None; };
+    let body: Str = ta_sub(trimmed, 1, trimmed.len - 1);
+    let i: i64 = 0;
+    while i < body.len {
+        let b: i64 = str_byte(body, i);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            return Some(TaSlashHead { name: ta_sub(body, 0, i), args: ta_sub(body, i + 1, body.len - i - 1) });
+        };
+        i = i + 1;
+    }
+    return Some(TaSlashHead { name: body, args: ta_s("") });
+}
+
+fn ta_submit_prompt(g: &TaGlobals, st: &TaState, text: Str) -> TaAction {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_submit_prompt_into(g, st, text, &cell);
+    return cell.action;
+}
+
+fn ta_submit_prompt_into(g: &TaGlobals, st: &TaState, text: Str, cell: &TaActionCell) {
+    let trimmed: Str = ta_trim(text);
+    let head_opt: Option<TaSlashHead> = ta_parse_slash_head(trimmed);
+    match head_opt {
+        Some(head) => {
+            if ta_eq(head.name, ta_s("secret")) {
+                ta_submit_prompt_inner(g, st, text, true, cell);
+                return;
+            };
+            ta_submit_slash(g, st, text, head, cell);
+            return;
+        },
+        None => {}
+    };
+    ta_submit_prompt_inner(g, st, text, true, cell);
+}
+
+fn ta_submit_slash(g: &TaGlobals, st: &TaState, text: Str, head: TaSlashHead, cell: &TaActionCell) {
+    let args: Str = ta_trim(head.args);
+    let resolved: Option<TsCommand> = ts_resolve(head.name);
+    match resolved {
+        Some(command) => {
+            ta_submit_resolved(g, st, command, args, cell);
+            return;
+        },
+        None => {}
+    };
+    let plugin_idx: i64 = ta_find_plugin_command(st, head.name);
+    if plugin_idx >= 0 {
+        let option: TiCompletionOption = (*st.lists_b).candidates.commands[plugin_idx];
+        let command_id: Str = ta_str_copy(head.name);
+        match option.command_id {
+            Some(cid) => { command_id = ta_str_copy(cid); },
+            None => {}
+        };
+        cell.action = TaAction::TaCommand(str_cat(str_cat(ta_s("plugin.command:"), command_id), str_cat(ta_s("\n"), head.args)));
+        return;
+    };
+    ta_submit_server_or_goal(g, st, text, head, args, cell);
+}
+
+fn ta_submit_resolved(g: &TaGlobals, st: &TaState, command: TsCommand, args: Str, cell: &TaActionCell) {
+    if ta_eq(command.id, ta_s("session.rename")) && args.len > 0 {
+        cell.action = TaAction::TaRenameSubmit(ta_current_session_id(st), ta_str_copy(args));
+        return;
+    };
+    if ta_eq(command.id, ta_s("session.cd")) {
+        ta_submit_cd(g, st, args, cell);
+        return;
+    };
+    if ta_eq(command.id, ta_s("session.aside")) {
+        ta_submit_aside(g, st, args, cell);
+        return;
+    };
+    let effect: TaEffect = ta_dispatch_command(g, st, command.id);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_submit_cd(g: &TaGlobals, st: &TaState, args: Str, cell: &TaActionCell) {
+    if args.len == 0 {
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastError, ta_s("Directory is required")));
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    cell.action = TaAction::TaCommand(str_cat(ta_s("session.cd:"), args));
+}
+
+fn ta_submit_aside(g: &TaGlobals, st: &TaState, args: Str, cell: &TaActionCell) {
+    if ta_is_home(st) {
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastWarning, ta_s("Open a session first")));
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    if args.len == 0 {
+        ta_open_btw_prompt(st);
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    ta_open_btw(st, args, ta_s(""));
+    cell.action = TaAction::TaCommand(str_cat(ta_s("btw:"), args));
+}
+
+fn ta_find_plugin_command(st: &TaState, name: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len((*st.lists_b).candidates.commands) {
+        let option: TiCompletionOption = (*st.lists_b).candidates.commands[i];
+        let has_id: bool = false;
+        match option.command_id {
+            Some(_) => { has_id = true; },
+            None => {}
+        };
+        if has_id && (ta_eq(option.value, name) || ta_str_in(&option.aliases, name)) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_submit_server_or_goal(g: &TaGlobals, st: &TaState, text: Str, head: TaSlashHead, args: Str, cell: &TaActionCell) {
+    if g.server_cmd_mode == 1 {
+        ta_submit_prompt_inner(g, st, g.server_cmd_text, true, cell);
+        return;
+    };
+    if g.server_cmd_mode == 2 {
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    if g.server_cmd_mode == 3 {
+        ta_show_toast(g, st, false, 0.0, tsc_toast_make(Some(ta_s("Failed to run command")), 5000, None, TscToastVariant::TscToastError, g.server_cmd_text));
+        cell.action = TaAction::TaContinue;
+        return;
+    };
+    if ta_eq(head.name, ta_s("goal")) {
+        ta_submit_goal(g, st, text, args, cell);
+        return;
+    };
+    ta_submit_prompt_inner(g, st, text, true, cell);
+}
+
+fn ta_submit_goal(g: &TaGlobals, st: &TaState, text: Str, args: Str, cell: &TaActionCell) {
+    if ta_is_running(st) {
+        if g.goal_hook_mode == 1 {
+            cell.action = TaAction::TaContinue;
+            return;
+        };
+        if g.goal_hook_mode == 2 {
+            ta_show_toast(g, st, false, 0.0, tsc_toast_make(Some(ta_s("Failed to run command")), 5000, None, TscToastVariant::TscToastError, g.goal_hook_text));
+            cell.action = TaAction::TaContinue;
+            return;
+        };
+        ta_submit_prompt_inner(g, st, text, true, cell);
+        return;
+    };
+    ta_stash_goal_submit(g, ta_current_session_id(st), Vec::new(), Vec::new(), TaDelivery::TaSteer);
+    ta_submit_prompt_inner(g, st, text, false, cell);
+}
+
+fn ta_on_turn_event(g: &TaGlobals, st: &TaState, event: TnEvent) {
+    g.tl_host.now_ms = ta_now_ms(g) as i64;
+    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_on_turn_event(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), event);
+}
+
+fn ta_request_permission(st: &TaState, request: TlPermRequest) {
+    tl_request_permission(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), request);
+    (*st.scalars).permission_owner = Some(ta_current_session_id(st));
+}
+
+fn ta_tick(g: &TaGlobals, st: &TaState, now: f64) {
+    ta_tick_shell(g, st, now);
+    ta_tick_titles(st);
+    ta_tick_toast(g, st, now);
+    ta_tick_copy_icon(st, now);
+    ta_tick_media(st, now);
+    ta_tick_leader(st, now);
+    ta_tick_marquee(g, st, now);
+    ta_tick_autoscroll(g, st, now);
+    ta_tick_diff_base(g, st, now);
+    ta_tick_search(g, st, now);
+    ta_tick_discover(g, st, now);
+}
+
+fn ta_tick_shell(g: &TaGlobals, st: &TaState, now: f64) {
+    if !(*st.panel).has { return; };
+    let is_shell: bool = false;
+    match (*st.panel).kind {
+        TaPanelKind::TaShellOutput => { is_shell = true; },
+        _ => {}
+    };
+    if !is_shell { return; };
+    let job_id: Str = ta_s("");
+    let last: f64 = 0.0;
+    let has_job: bool = false;
+    match (*st.scalars).shell_job {
+        Some(job) => { has_job = true; job_id = ta_str_copy(job.id); last = f64_from_bits(job.poll_bits); },
+        None => {}
+    };
+    if !has_job { return; };
+    if now - last < 1.0 { return; };
+    let session_id: Str = ta_current_session_id(st);
+    let job_idx: i64 = ta_find_bg_job(g, session_id, job_id);
+    if job_idx >= 0 {
+        let extra: BjJobExtra = BjJobExtra { command: None, path: None, model: None, poll_script: Vec::new(), notice_metadata: Vec::new() };
+        if job_idx < len(g.host.bg_jobs.extras) { extra = g.host.bg_jobs.extras[job_idx]; };
+        (*st.screens).shell_view = Some(ta_shell_view_of_job(&g.host.bg_jobs.jobs[job_idx], &extra));
+    } else {
+        let view: TscShellView = ta_screens_shell_view_or_default(st);
+        view.shell_error = Some(ta_s("Shell output is no longer available."));
+        (*st.screens).shell_view = Some(view);
+    };
+    (*st.scalars).shell_job = Some(TaShellJob { id: job_id, poll_bits: f64_to_bits(now) });
+    ta_open_panel(st, TaPanelKind::TaShellOutput);
+}
+
+fn ta_find_bg_job(g: &TaGlobals, session_id: Str, job_id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(g.host.bg_jobs.jobs) {
+        if ta_eq(g.host.bg_jobs.jobs[i].session_id, session_id) && ta_eq(g.host.bg_jobs.jobs[i].id, job_id) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn ta_screens_shell_view_or_default(st: &TaState) -> TscShellView {
+    match (*st.screens).shell_view {
+        Some(view) => { return view; },
+        None => {}
+    };
+    return TscShellView {
+        shell_command: ta_s(""),
+        shell_status: TscShellStatus::TscShellExited(None),
+        shell_output: None,
+        shell_omitted: false,
+        shell_error: None,
+    };
+}
+
+fn ta_tick_titles(st: &TaState) {
+    let session_id: Str = ta_current_session_id(st);
+    let title: Option<Str> = ta_session_title(st);
+    let has_title: bool = false;
+    match title {
+        Some(_) => { has_title = true; },
+        None => {}
+    };
+    if has_title {
+        let i: i64 = 0;
+        while i < len((*st.tabs).tabs) {
+            if ta_eq((*st.tabs).tabs[i].session_id, session_id) {
+                let same: bool = false;
+                match (*st.tabs).tabs[i].title {
+                    Some(tab_title) => {
+                        match title {
+                            Some(session_title) => { same = ta_eq(tab_title, session_title); },
+                            None => {}
+                        };
+                    },
+                    None => {}
+                };
+                if !same {
+                    (*st.tabs).tabs[i].title = ta_opt_str_copy(&title);
+                    (*st.tabs).tabs[i].draft = false;
+                };
+            };
+            i = i + 1;
+        }
+    };
+    (*st.tabs).tabs = tsb_pin_active(&(*st.tabs).tabs, ta_str_copy((*st.tabs).active));
+}
+
+fn ta_session_title(st: &TaState) -> Option<Str> {
+    let idx: i64 = ta_session_idx_of(st);
+    return ta_opt_str_copy(&(*st.lists_e).session_extras[idx].title);
+}
+
+fn ta_tick_toast(g: &TaGlobals, st: &TaState, now: f64) {
+    if !tsc_toast_expired(&(*st.toast_queue), now * 1000.0) { return; };
+    tsc_toast_dismiss(&(*st.toast_queue), now * 1000.0);
+    let message: Option<Str> = None;
+    match (*st.toast_queue).current {
+        Some(current) => { message = Some(ta_str_copy(current.message)); },
+        None => {}
+    };
+    (*st.scalars).toast = message;
+    (*st.scalars).toast_hovered = false;
+}
+
+fn ta_tick_copy_icon(st: &TaState, now: f64) {
+    match (*st.scalars).copy_icon_copied {
+        Some(copied) => {
+            if now >= f64_from_bits(copied.expiry_bits) {
+                (*st.scalars).copy_icon_copied = None;
+            };
+        },
+        None => {}
+    };
+}
+
+fn ta_media_advance(playing: bool, position: f64, duration: f64, loop_: bool, dt: f64) -> TaAdvance {
+    if !playing || dt == 0.0 {
+        return TaAdvance { playing: playing, position_bits: f64_to_bits(position) };
+    };
+    let next: f64 = position + dt;
+    if duration > 0.0 && next >= duration {
+        if loop_ {
+            return TaAdvance { playing: true, position_bits: f64_to_bits(next - duration) };
+        };
+        return TaAdvance { playing: false, position_bits: f64_to_bits(duration) };
+    };
+    return TaAdvance { playing: true, position_bits: f64_to_bits(next) };
+}
+
+struct TaAdvance {
+    playing: bool,
+    position_bits: u64,
+}
+
+fn ta_tick_media(st: &TaState, now: f64) {
+    let tick_at: f64 = f64_from_bits((*st.scalars).media_tick_at_bits);
+    let dt: f64 = 0.0;
+    if tick_at > 0.0 {
+        dt = now - tick_at;
+        if dt < 0.0 { dt = 0.0; };
+        if dt > 1.0 { dt = 1.0; };
+    };
+    let media_adv: TaAdvance = ta_media_advance(
+        (*st.scalars).media_viewer && (*st.scalars).media_playing,
+        f64_from_bits((*st.scalars).media_position_bits),
+        f64_from_bits((*st.scalars).media_duration_bits),
+        (*st.scalars).media_loop, dt);
+    if (*st.scalars).media_viewer {
+        (*st.scalars).media_playing = media_adv.playing;
+    };
+    (*st.scalars).media_position_bits = media_adv.position_bits;
+    let has_pip: bool = false;
+    match (*st.scalars).pip_item {
+        Some(_) => { has_pip = true; },
+        None => {}
+    };
+    let pip_adv: TaAdvance = ta_media_advance(
+        has_pip && !(*st.scalars).media_viewer && (*st.scalars).pip_playing,
+        f64_from_bits((*st.scalars).pip_position_bits),
+        f64_from_bits((*st.scalars).pip_duration_bits),
+        (*st.scalars).pip_loop, dt);
+    if has_pip && !(*st.scalars).media_viewer {
+        (*st.scalars).pip_playing = pip_adv.playing;
+    };
+    (*st.scalars).pip_position_bits = pip_adv.position_bits;
+    match (*st.scalars).media_osd {
+        Some(osd) => {
+            if now >= f64_from_bits(osd.expiry_bits) {
+                (*st.scalars).media_osd = None;
+            };
+        },
+        None => {}
+    };
+    (*st.scalars).media_tick_at_bits = f64_to_bits(now);
+}
+
+fn ta_tick_leader(st: &TaState, now: f64) {
+    match ta_leader_deadline(st) {
+        Some(deadline_bits) => {
+            if now >= f64_from_bits(deadline_bits) {
+                let idx: i64 = ta_live_idx(st);
+                (*st.wb).states[idx].app.leader = 0;
+            };
+        },
+        None => {}
+    };
+}
+
+fn ta_tick_marquee(g: &TaGlobals, st: &TaState, now: f64) {
+    tl_tick(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), now);
+    if !ta_tab_marquee_active(st) {
+        (*st.scalars).tab_marquee_offset = 0;
+        return;
+    };
+    if now - f64_from_bits((*st.scalars).tab_marquee_at_bits) >= 0.08 {
+        (*st.scalars).tab_marquee_offset = (*st.scalars).tab_marquee_offset + 1;
+        (*st.scalars).tab_marquee_at_bits = f64_to_bits(now);
+    };
+}
+
+fn ta_tick_autoscroll(g: &TaGlobals, st: &TaState, now: f64) {
+    let dir: i64 = 0;
+    let px: i64 = 0;
+    let last: f64 = 0.0;
+    let has: bool = false;
+    match (*st.scalars).sel_autoscroll {
+        Some(scroll) => { has = true; dir = scroll.direction; px = scroll.x; last = f64_from_bits(scroll.at_bits); },
+        None => {}
+    };
+    if !has { return; };
+    if !(*st.scalars).text_selecting { return; };
+    if now - last < 0.05 { return; };
+    let metrics: TaMetrics = ta_transcript_metrics(g, st);
+    let layout: TaLayout = ta_layout(st);
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    ta_set_transcript_offset(g, st, metrics.offset + dir);
+    let metrics2: TaMetrics = ta_transcript_metrics(g, st);
+    let moved: i64 = metrics2.offset - metrics.offset;
+    if moved == 0 {
+        (*st.scalars).sel_autoscroll = Some(TaSelAutoscroll { direction: dir, x: px, at_bits: f64_to_bits(now) });
+        return;
+    };
+    let edge_y: i64 = strip + metrics.view - 1;
+    if dir < 0 { edge_y = strip; };
+    match (*st.scalars).text_selection {
+        Some(selection) => {
+            (*st.scalars).text_selection = Some(TaSelection { ax: selection.ax, ay: selection.ay - moved, bx: px, by: edge_y });
+        },
+        None => {}
+    };
+    match (*st.scalars).sel_anchor_span {
+        Some(span) => {
+            (*st.scalars).sel_anchor_span = Some(TaSelection { ax: span.ax, ay: span.ay - moved, bx: span.bx, by: span.by - moved });
+        },
+        None => {}
+    };
+    (*st.scalars).sel_autoscroll = Some(TaSelAutoscroll { direction: dir, x: px, at_bits: f64_to_bits(now) });
+}
+
+fn ta_tick_diff_base(g: &TaGlobals, st: &TaState, now: f64) {
+    if !(*st.dialog).has { return; };
+    if !ta_kind_is((*st.dialog).kind, TaDialogKind::TaDiffBase) { return; };
+    let due: f64 = 0.0;
+    let query: Str = ta_s("");
+    let execute: bool = false;
+    let has_due: bool = false;
+    match (*st.scalars).diff_base_due {
+        Some(d) => { has_due = true; due = f64_from_bits(d.due_bits); query = ta_str_copy(d.query); execute = d.immediate; },
+        None => {}
+    };
+    if !has_due { return; };
+    if now < due { return; };
+    if !execute {
+        let empty_names: Vec<Str> = Vec::new();
+        let loading: TdState = ta_diff_base_dialog(st, 1, &empty_names);
+        loading.filter = ta_str_copy((*st.dialog).dialog.filter);
+        (*st.dialog).dialog = loading;
+        (*st.scalars).diff_base_status = 1;
+        (*st.scalars).diff_base_due = Some(TaDiffBaseDue { due_bits: f64_to_bits(now + 0.01), query: query, immediate: true });
+        return;
+    };
+    ta_tick_diff_base_execute(st, query);
+}
+
+fn ta_tick_diff_base_execute(st: &TaState, query: Str) {
+    let status: i64 = 2;
+    let names: Vec<Str> = Vec::new();
+    let search_idx: i64 = 0 - 1;
+    let si: i64 = 0;
+    while si < len((*st.screens).diff_branch_search) {
+        if ta_eq((*st.screens).diff_branch_search[si].query, query) { search_idx = si; };
+        si = si + 1;
+    }
+    if search_idx >= 0 && (*st.screens).diff_branch_search[search_idx].ok {
+        status = 0;
+        let i: i64 = 0;
+        while i < len((*st.screens).diff_branch_search[search_idx].branches) {
+            names.push((*st.screens).diff_branch_search[search_idx].branches[i]);
+            i = i + 1;
+        }
+    };
+    let dialog: TdState = ta_diff_base_dialog(st, status, &names);
+    dialog.filter = ta_str_copy((*st.dialog).dialog.filter);
+    let selected: i64 = 0;
+    let found_selected: bool = false;
+    let i: i64 = 0;
+    while i < len(names) {
+        if !found_selected && ta_diff_base_current(st, names[i]) {
+            selected = i;
+            found_selected = true;
+        };
+        i = i + 1;
+    }
+    dialog.selected = selected;
+    (*st.dialog).dialog = dialog;
+    (*st.scalars).diff_base_status = status;
+    (*st.scalars).diff_base_due = None;
+}
+
+fn ta_tick_search(g: &TaGlobals, st: &TaState, now: f64) {
+    let due: f64 = 0.0;
+    let has_due: bool = false;
+    match (*st.scalars).session_search_due_bits {
+        Some(bits) => { has_due = true; due = f64_from_bits(bits); },
+        None => {}
+    };
+    if !has_due { return; };
+    if now < due { return; };
+    (*st.scalars).session_search_due_bits = None;
+    if (*st.dialog).has && ta_kind_is((*st.dialog).kind, TaDialogKind::TaSessions) {
+        ta_rebuild_sessions_dialog(g, st);
+    };
+}
+
+fn ta_tick_discover(g: &TaGlobals, st: &TaState, now: f64) {
+    let due: f64 = 0.0;
+    let has_due: bool = false;
+    match (*st.scalars).model_discover_until_bits {
+        Some(bits) => { has_due = true; due = f64_from_bits(bits); },
+        None => {}
+    };
+    if !has_due { return; };
+    if now < due { return; };
+    (*st.scalars).model_discover_until_bits = None;
+    if !(*st.dialog).has { return; };
+    if !ta_kind_is((*st.dialog).kind, TaDialogKind::TaModels) { return; };
+    if ta_discover_has_models(st) { return; };
+    let filter: Str = ta_str_copy((*st.dialog).dialog.filter);
+    (*st.scalars).model_integration = None;
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
+    if (*st.dialog).has && ta_kind_is((*st.dialog).kind, TaDialogKind::TaModels) {
+        (*st.dialog).dialog.filter = filter;
+    };
+}
+
+fn ta_discover_has_models(st: &TaState) -> bool {
+    match (*st.scalars).model_integration {
+        Some(integration) => {
+            let i: i64 = 0;
+            while i < len((*st.lists_b).models) {
+                if ta_eq((*st.lists_b).models[i].provider_id, integration) { return true; };
+                if ta_eq(integration, ta_s("opencode")) && ta_eq((*st.lists_b).models[i].provider_id, ta_s("opencode-go")) { return true; };
+                i = i + 1;
+            }
+            return false;
+        },
+        None => { return true; }
+    }
+    return true;
+}
+
+fn ta_diff_base_timeout(g: &TaGlobals, st: &TaState) -> Option<u64> {
+    let min_due: f64 = 0.0;
+    let has: bool = false;
+    match (*st.scalars).diff_base_due {
+        Some(d) => { min_due = f64_from_bits(d.due_bits); has = true; },
+        None => {}
+    };
+    match (*st.scalars).session_search_due_bits {
+        Some(bits) => {
+            let due: f64 = f64_from_bits(bits);
+            if !has || due < min_due { min_due = due; };
+            has = true;
+        },
+        None => {}
+    };
+    match (*st.scalars).model_discover_until_bits {
+        Some(bits) => {
+            let due: f64 = f64_from_bits(bits);
+            if !has || due < min_due { min_due = due; };
+            has = true;
+        },
+        None => {}
+    };
+    if !has { return None; };
+    let timeout: f64 = min_due - ta_now_sec(g);
+    if timeout < 0.01 { return Some(f64_to_bits(0.01)); };
+    return Some(f64_to_bits(timeout));
+}
+
+fn ta_next_pending(st: &TaState, session_idx: i64, session_id: Str) -> Option<TaPendingPrompt> {
+    let queued: Vec<TaPendingPrompt> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_c).queued) {
+        let entry: TaPendingPrompt = (*st.lists_c).queued[i];
+        let in_history: bool = false;
+        if session_idx >= 0 {
+            in_history = ta_pending_in_session(st, session_idx, &entry);
+        } else {
+            in_history = ta_pending_in_history(st, &entry);
+        };
+        if !ta_eq(entry.pending_session_id, session_id) || !in_history {
+            queued.push(entry);
+        };
+        i = i + 1;
+    }
+    (*st.lists_c).queued = queued;
+    let next_idx: i64 = ta_next_pending_index(st, session_id);
+    if next_idx < 0 { return None; };
+    let entry: TaPendingPrompt = (*st.lists_c).queued[next_idx];
+    let kept: Vec<TaPendingPrompt> = Vec::new();
+    let j: i64 = 0;
+    while j < len((*st.lists_c).queued) {
+        if !ta_eq((*st.lists_c).queued[j].pending_id, entry.pending_id) {
+            kept.push((*st.lists_c).queued[j]);
+        };
+        j = j + 1;
+    }
+    (*st.lists_c).queued = kept;
+    return Some(entry);
+}
+
+fn ta_next_pending_index(st: &TaState, session_id: Str) -> i64 {
+    let first: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len((*st.lists_c).queued) {
+        if ta_eq((*st.lists_c).queued[i].pending_session_id, session_id) {
+            if first < 0 { first = i; };
+            match (*st.lists_c).queued[i].pending_delivery {
+                TaDelivery::TaSteer => { return i; },
+                TaDelivery::TaQueue => {}
+            };
+        };
+        i = i + 1;
+    }
+    return first;
+}
+
+fn ta_dequeue(g: &TaGlobals, st: &TaState) -> TaAction {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_dequeue_into(g, st, &cell);
+    return cell.action;
+}
+
+fn ta_dequeue_into(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
+    let session_id: Str = ta_current_session_id(st);
+    let entry_opt: Option<TaPendingPrompt> = ta_next_pending(st, 0 - 1, session_id);
+    match entry_opt {
+        Some(entry) => {
+            if ta_is_goal_command_text(entry.pending_text) {
+                ta_stash_goal_submit(g, session_id, entry.pending_files, entry.pending_mentions, entry.pending_delivery);
+            } else {
+                ta_admit_user(g, st, Some(ta_str_copy(entry.pending_id)), Some(entry.pending_admitted_at), entry.pending_text);
+            };
+            tl_begin_turn(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), ta_now_sec(g), entry.pending_text);
+            cell.action = TaAction::TaSubmit(ta_str_copy(entry.pending_text));
+            return;
+        },
+        None => {}
+    };
+    cell.action = TaAction::TaContinue;
+}
+
+fn ta_finish_turn(g: &TaGlobals, st: &TaState) -> TaAction {
+    g.tl_host.now_ms = ta_now_ms(g) as i64;
+    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_finish_turn(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st));
+    return ta_dequeue(g, st);
+}
+
+fn ta_fail_turn(g: &TaGlobals, st: &TaState, message: Str) -> TaAction {
+    g.tl_host.now_ms = ta_now_ms(g) as i64;
+    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_fail_turn(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), message);
+    return ta_dequeue(g, st);
+}
+
+fn ta_interrupt_turn(g: &TaGlobals, st: &TaState) -> TaAction {
+    g.tl_host.now_ms = ta_now_ms(g) as i64;
+    g.tl_host.now_f_bits = f64_to_bits(ta_now_ms(g));
+    tl_interrupt_turn(&g.tl_host, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st));
+    return ta_dequeue(g, st);
+}
+
+fn ta_drive_claim(g: &TaGlobals, session_id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(g.drive_registry) {
+        if ta_eq(g.drive_registry[i].session_id, session_id) {
+            if g.drive_registry[i].owner == g.thread_id {
+                g.drive_registry[i].depth = g.drive_registry[i].depth + 1;
+                return i;
+            };
+            return 0 - 1;
+        };
+        i = i + 1;
+    }
+    g.drive_registry.push(TaDriveEntry { session_id: ta_str_copy(session_id), owner: g.thread_id, flag: false, depth: 1 });
+    return len(g.drive_registry) - 1;
+}
+
+fn ta_drive_release(g: &TaGlobals, session_id: Str) {
+    let i: i64 = 0;
+    while i < len(g.drive_registry) {
+        if ta_eq(g.drive_registry[i].session_id, session_id) {
+            if g.drive_registry[i].owner == g.thread_id {
+                g.drive_registry[i].depth = g.drive_registry[i].depth - 1;
+                if g.drive_registry[i].depth <= 0 {
+                    let kept: Vec<TaDriveEntry> = Vec::new();
+                    let j: i64 = 0;
+                    while j < len(g.drive_registry) {
+                        if j != i { kept.push(g.drive_registry[j]); };
+                        j = j + 1;
+                    }
+                    g.drive_registry = kept;
+                };
+            };
+            return;
+        };
+        i = i + 1;
+    }
+}
+
+fn ta_drive_interrupt(g: &TaGlobals, session_id: Str) {
+    let i: i64 = 0;
+    while i < len(g.drive_registry) {
+        if ta_eq(g.drive_registry[i].session_id, session_id) {
+            g.drive_registry[i].flag = true;
+            return;
+        };
+        i = i + 1;
+    }
+}
+
+fn ta_drive_running(g: &TaGlobals, session_id: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(g.drive_registry) {
+        if ta_eq(g.drive_registry[i].session_id, session_id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_begin_terminal_ask(g: &TaGlobals) {
+    g.ask_active = g.ask_active + 1;
+}
+
+fn ta_end_terminal_ask(g: &TaGlobals) {
+    g.ask_active = g.ask_active - 1;
+}
+
+fn ta_terminal_ask_active(g: &TaGlobals) -> bool {
+    return g.ask_active > 0;
+}
+
+fn ta_message_is_user(m: &TlMessage) -> bool {
+    return match m {
+        TlMessage::User(_) => { true },
+        _ => { false }
+    };
+}
+
+fn ta_queue_submitted(g: &TaGlobals, st: &TaState, text: Str) {
+    let session_idx: i64 = ta_session_idx_of(st);
+    let found_id: Str = ta_s("");
+    let found_at: i64 = 0;
+    let found: bool = false;
+    let history: Vec<TlMessage> = tl_session_history(&(*st.wa).sessions, session_idx);
+    let i: i64 = len(history) - 1;
+    while i >= 0 {
+        if !found && ta_message_is_user(&history[i]) && ta_eq(ta_msg_text(&history[i]), text) {
+            found = true;
+            found_id = ta_message_id(&history[i]);
+            found_at = ta_message_time_created(&history[i]);
+        };
+        i = i - 1;
+    }
+    let entry: TaPendingPrompt = TaPendingPrompt {
+        pending_session_id: ta_current_session_id(st),
+        pending_id: found_id,
+        pending_text: ta_str_copy(text),
+        pending_files: Vec::new(),
+        pending_mentions: Vec::new(),
+        pending_delivery: TaDelivery::TaSteer,
+        pending_admitted_at: found_at,
+    };
+    if !found {
+        entry.pending_id = ta_gen_msg_id(g);
+        entry.pending_admitted_at = ta_now_ms(g) as i64;
+    };
+    let exists: bool = false;
+    let j: i64 = 0;
+    while j < len((*st.lists_c).queued) {
+        if ta_eq((*st.lists_c).queued[j].pending_id, entry.pending_id) { exists = true; };
+        j = j + 1;
+    }
+    if exists { return; };
+    g.pending_admits.push(ta_str_copy(entry.pending_id));
+    (*st.lists_c).queued.push(entry);
+}
+
+// Tool_hooks.Env_secret.valid_name mirror (tool_hooks not in closure).
+fn ta_env_valid_name(value: Str) -> bool {
+    if value.len < 1 || value.len > 128 { return false; };
+    let first: i64 = str_byte(value, 0);
+    if !(first == 95 || (first >= 65 && first <= 90)) { return false; };
+    let i: i64 = 0;
+    while i < value.len {
+        let c: i64 = str_byte(value, i);
+        if !(c == 95 || (c >= 65 && c <= 90) || (c >= 48 && c <= 57)) {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
 }

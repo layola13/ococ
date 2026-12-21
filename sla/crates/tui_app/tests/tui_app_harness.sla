@@ -124,6 +124,7 @@ fn main() {
     h_case_dialogs(&g, &st);
     h_case_panels(&g, &st);
     h_s4a_cases(&g, &st);
+    h_s4b_cases(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -1268,6 +1269,10 @@ fn h_dump_action(act: TaAction) {
             }
             h_p(out);
         },
+        TaAction::TaSubmit(t) => { h_kv(ta_s("action submit"), h_esc(t)); },
+        TaAction::TaSecretRemove(n) => { h_kv(ta_s("action secret_remove"), n); },
+        TaAction::TaConnectPromptWarning => { h_p(ta_s("action connect_prompt_warning")); },
+        TaAction::TaRenameSubmit(id, title) => { h_p(ta_cat3(ta_s("action rename_submit CUR"), ta_s(" "), h_esc(title))); },
         TaAction::TaMcpSignIn(id) => { h_kv(ta_s("action mcp_sign_in"), id); },
         TaAction::TaSkillSelected(s) => { h_kv(ta_s("action skill"), s); },
         TaAction::TaStashSelected(s) => { h_kv(ta_s("action stash"), s); },
@@ -2065,4 +2070,281 @@ fn h_case_s3b(g: &TaGlobals, st: &TaState) {
     h_change_setting(g, st, ta_s("session.verbosity"), 1);
     h_change_setting(g, st, ta_s("theme.name"), 0);
     h_change_setting(g, st, ta_s("tabs.scope"), 1);
+}
+fn h_submit(g: &TaGlobals, st: &TaState, text: Str) {
+    h_dump_action(ta_submit_prompt(g, st, text));
+    if (*st.panel).has {
+        h_kv(ta_s("panel"), h_esc((*st.panel).panel.title));
+    } else {
+        h_p(ta_s("panel none"));
+    };
+    h_kv(ta_s("toast"), h_opt_str((*st.scalars).toast));
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+}
+
+fn h_f64_2(v: f64) -> Str {
+    let scaled: i64 = (v * 100.0) as i64;
+    let whole: i64 = scaled / 100;
+    let frac: i64 = scaled - whole * 100;
+    if frac < 0 { frac = 0 - frac; };
+    let frac_s: Str = ta_int_to_str(frac);
+    if frac < 10 { frac_s = ta_cat(ta_s("0"), frac_s); };
+    return ta_cat3(ta_int_to_str(whole), ta_s("."), frac_s);
+}
+
+fn h_s4b_cases(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case submit_secret"));
+    h_submit(g, st, ta_s("/secret MY_KEY"));
+    h_submit(g, st, ta_s("/secret remove MY_KEY"));
+    h_submit(g, st, ta_s("/secret bad-name"));
+    h_submit(g, st, ta_s("/secret"));
+    h_submit(g, st, ta_s("/secret 1ABC"));
+    h_p(ta_s("case submit_no_model"));
+    ta_set_model_labels(st, ta_s(""), ta_s(""), ta_s(""), ta_s(""), None);
+    h_submit(g, st, ta_s("hello no model"));
+    h_clear_catalog_models(st);
+    h_submit(g, st, ta_s("hello no model 2"));
+    h_dump_dialog(st);
+    h_p(ta_s("case submit_normal"));
+    ta_set_model_labels(st, ta_s("prov"), ta_s("mod1"), ta_s("Model One"), ta_s("Provider"), None);
+    h_submit(g, st, ta_s("plain prompt"));
+    h_kvi(ta_s("running"), h_b01(ta_is_running(st)));
+    h_submit(g, st, ta_s("steer while running"));
+    h_p(ta_s("case submit_slash"));
+    ta_interrupt_turn(g, st);
+    h_submit(g, st, ta_s("/rename New Title"));
+    h_submit(g, st, ta_s("/rename"));
+    h_submit(g, st, ta_s("/cd"));
+    h_submit(g, st, ta_s("/cd /tmp/work"));
+    h_submit(g, st, ta_s("/btw"));
+    h_submit(g, st, ta_s("/btw why this"));
+    h_submit(g, st, ta_s("/unknowncmd arg"));
+    h_submit(g, st, ta_s("/models"));
+    h_p(ta_s("case submit_plugin_command"));
+    h_setup_plugin_command(st);
+    h_submit(g, st, ta_s("/plugcmd hello args"));
+    h_submit(g, st, ta_s("/pc"));
+    h_p(ta_s("case submit_server_hook"));
+    g.server_cmd_mode = 1;
+    g.server_cmd_text = ta_s("expanded prompt");
+    h_submit(g, st, ta_s("/servercmd x"));
+    g.server_cmd_mode = 2;
+    h_submit(g, st, ta_s("/servercmd x"));
+    g.server_cmd_mode = 3;
+    g.server_cmd_text = ta_s("hook failed");
+    h_submit(g, st, ta_s("/servercmd x"));
+    g.server_cmd_mode = 0;
+    h_p(ta_s("case submit_goal"));
+    h_submit(g, st, ta_s("/goal ship it"));
+    h_submit(g, st, ta_s("after goal"));
+    h_submit(g, st, ta_s("/goal pause"));
+    h_p(ta_s("case dequeue_finish"));
+    h_dump_action(ta_finish_turn(g, st));
+    h_kv(ta_s("history"), h_history_texts(st));
+    h_dump_action(ta_fail_turn(g, st, ta_s("boom")));
+    h_dump_action(ta_interrupt_turn(g, st));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    h_p(ta_s("case queue_submitted"));
+    ta_queue_submitted(g, st, ta_s("plain prompt"));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    ta_queue_submitted(g, st, ta_s("plain prompt"));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    ta_queue_submitted(g, st, ta_s("never admitted"));
+    h_kvi(ta_s("queued"), len((*st.lists_c).queued));
+    if len((*st.lists_c).queued) > 0 {
+        h_kv(ta_s("pending.text"), h_esc((*st.lists_c).queued[len((*st.lists_c).queued) - 1].pending_text));
+    } else {
+        h_p(ta_s("pending none"));
+    };
+    h_p(ta_s("case next_pending"));
+    h_next_pending_dump(st, ta_s("ses_aaa"));
+    h_next_pending_dump(st, ta_s("ses_bbb"));
+    h_p(ta_s("case drive_registry"));
+    h_kvi(ta_s("running"), h_b01(ta_drive_running(g, ta_s("ses_aaa"))));
+    h_drive_claim_dump(g, ta_s("claim"));
+    h_kvi(ta_s("running"), h_b01(ta_drive_running(g, ta_s("ses_aaa"))));
+    ta_drive_interrupt(g, ta_s("ses_aaa"));
+    h_drive_claim_dump(g, ta_s("claim2"));
+    ta_drive_release(g, ta_s("ses_aaa"));
+    h_kvi(ta_s("running"), h_b01(ta_drive_running(g, ta_s("ses_aaa"))));
+    ta_drive_release(g, ta_s("ses_aaa"));
+    h_kvi(ta_s("running"), h_b01(ta_drive_running(g, ta_s("ses_aaa"))));
+    h_kvi(ta_s("ask"), h_b01(ta_terminal_ask_active(g)));
+    ta_begin_terminal_ask(g);
+    h_kvi(ta_s("ask"), h_b01(ta_terminal_ask_active(g)));
+    ta_end_terminal_ask(g);
+    h_kvi(ta_s("ask"), h_b01(ta_terminal_ask_active(g)));
+    h_s4b_tick_cases(g, st);
+}
+
+fn h_drive_claim_dump(g: &TaGlobals, label: Str) {
+    let idx: i64 = ta_drive_claim(g, ta_s("ses_aaa"));
+    if idx >= 0 {
+        h_p(ta_cat3(label, ta_s(" some "), ta_int_to_str(h_b01(g.drive_registry[idx].flag))));
+    } else {
+        h_p(ta_cat(label, ta_s(" none")));
+    };
+}
+
+fn h_next_pending_dump(st: &TaState, session_id: Str) {
+    let entry_opt: Option<TaPendingPrompt> = ta_next_pending(st, 0 - 1, session_id);
+    match entry_opt {
+        Some(entry) => { h_kv(ta_s("next"), h_esc(entry.pending_text)); },
+        None => { h_p(ta_s("next none")); }
+    };
+}
+
+fn h_clear_catalog_models(st: &TaState) {
+    let empty_catalog: CnCatalog = cn_cat_new();
+    ta_set_catalog(st, empty_catalog);
+    let models: Vec<TdModelEntry> = Vec::new();
+    models.push(TdModelEntry { provider_id: ta_s("opencode"), provider_name: ta_s("OpenCode"), model_id: ta_s("free-1"), name: ta_s("Free One"), favorite: false, free: true, detail_text: None, recent_rank: None, favorite_rank: None });
+    (*st.lists_b).models = models;
+}
+
+fn h_setup_plugin_command(st: &TaState) {
+    let commands: Vec<TiCompletionOption> = Vec::new();
+    let aliases: Vec<Str> = Vec::new();
+    aliases.push(ta_s("pc"));
+    commands.push(TiCompletionOption { display: ta_s("plugcmd"), value: ta_s("plugcmd"), description: None, kind: TiOptionKind::TiOCommand, is_directory: false, aliases: aliases, queueable: false, takes_arguments: true, command_id: Some(ta_s("plug.cmd")) });
+    (*st.lists_b).candidates.commands = commands;
+}
+
+fn h_s4b_tick_cases(g: &TaGlobals, st: &TaState) {
+    let now: f64 = ta_now_sec(g);
+    h_p(ta_s("case tick_toast"));
+    ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastInfo, ta_s("tick toast")));
+    h_kv(ta_s("toast"), h_opt_str((*st.scalars).toast));
+    ta_tick(g, st, now + 1.0);
+    h_kv(ta_s("toast"), h_opt_str((*st.scalars).toast));
+    ta_tick(g, st, now + 10.0);
+    h_kv(ta_s("toast"), h_opt_str((*st.scalars).toast));
+    h_p(ta_s("case tick_media"));
+    (*st.scalars).media_viewer = true;
+    (*st.scalars).media_playing = true;
+    (*st.scalars).media_position_bits = f64_to_bits(5.0);
+    (*st.scalars).media_duration_bits = f64_to_bits(10.0);
+    (*st.scalars).media_loop = false;
+    (*st.scalars).media_tick_at_bits = f64_to_bits(now);
+    ta_tick(g, st, now + 0.5);
+    h_p(ta_cat3(ta_s("media "), ta_int_to_str(h_b01((*st.scalars).media_playing)), ta_cat(ta_s(" "), h_f64_2(f64_from_bits((*st.scalars).media_position_bits)))));
+    ta_tick(g, st, now + 1.0);
+    h_p(ta_cat3(ta_s("media "), ta_int_to_str(h_b01((*st.scalars).media_playing)), ta_cat(ta_s(" "), h_f64_2(f64_from_bits((*st.scalars).media_position_bits)))));
+    (*st.scalars).media_position_bits = f64_to_bits(9.8);
+    (*st.scalars).media_tick_at_bits = f64_to_bits(now + 1.0);
+    (*st.scalars).media_loop = true;
+    ta_tick(g, st, now + 1.5);
+    h_p(ta_cat3(ta_s("media "), ta_int_to_str(h_b01((*st.scalars).media_playing)), ta_cat(ta_s(" "), h_f64_2(f64_from_bits((*st.scalars).media_position_bits)))));
+    (*st.scalars).media_position_bits = f64_to_bits(9.8);
+    (*st.scalars).media_tick_at_bits = f64_to_bits(now + 1.5);
+    (*st.scalars).media_loop = false;
+    ta_tick(g, st, now + 2.0);
+    h_p(ta_cat3(ta_s("media "), ta_int_to_str(h_b01((*st.scalars).media_playing)), ta_cat(ta_s(" "), h_f64_2(f64_from_bits((*st.scalars).media_position_bits)))));
+    h_p(ta_s("case tick_leader_marquee"));
+    (*st.scalars).tab_marquee_offset = 3;
+    (*st.scalars).tab_marquee_at_bits = f64_to_bits(now);
+    ta_tick(g, st, now + 0.05);
+    h_kvi(ta_s("marquee"), (*st.scalars).tab_marquee_offset);
+    ta_tick(g, st, now + 0.2);
+    h_kvi(ta_s("marquee"), (*st.scalars).tab_marquee_offset);
+    h_s4b_tick_cases2(g, st, now);
+}
+
+fn h_s4b_tick_cases2(g: &TaGlobals, st: &TaState, now: f64) {
+    h_p(ta_s("case tick_diff_base"));
+    let searches: Vec<TscBranchSearch> = Vec::new();
+    let branches: Vec<Str> = Vec::new();
+    branches.push(ta_s("main"));
+    branches.push(ta_s("master"));
+    searches.push(TscBranchSearch { query: ta_s("ma"), ok: true, branches: branches, error: ta_s("") });
+    (*st.screens).diff_branch_search = searches;
+    ta_open_dialog(g, st, TaDialogKind::TaDiffBase);
+    (*st.scalars).diff_base_due = Some(TaDiffBaseDue { due_bits: f64_to_bits(now + 0.5), query: ta_s("ma"), immediate: false });
+    ta_tick(g, st, now + 0.6);
+    h_kv(ta_s("diff.status"), h_diff_status_str((*st.scalars).diff_base_status));
+    ta_tick(g, st, now + 0.7);
+    h_kv(ta_s("diff.status"), h_diff_status_str((*st.scalars).diff_base_status));
+    h_dump_dialog(st);
+    h_p(ta_s("case tick_search_discover"));
+    ta_open_dialog(g, st, TaDialogKind::TaSessions);
+    (*st.scalars).session_search_due_bits = Some(f64_to_bits(now + 0.5));
+    ta_tick(g, st, now + 0.6);
+    let search_due: i64 = 0;
+    match (*st.scalars).session_search_due_bits {
+        Some(_) => { search_due = 1; },
+        None => {}
+    };
+    h_kvi(ta_s("search_due"), search_due);
+    ta_open_dialog(g, st, TaDialogKind::TaModels);
+    (*st.scalars).model_integration = Some(ta_s("int2"));
+    (*st.scalars).model_discover_until_bits = Some(f64_to_bits(now + 0.5));
+    ta_tick(g, st, now + 0.6);
+    h_kv(ta_s("integration"), h_opt_str((*st.scalars).model_integration));
+    h_dump_dialog(st);
+    h_p(ta_s("case diff_base_timeout"));
+    (*st.scalars).diff_base_due = None;
+    (*st.scalars).session_search_due_bits = None;
+    (*st.scalars).model_discover_until_bits = None;
+    h_kv(ta_s("timeout"), h_timeout_str(g, st));
+    (*st.scalars).session_search_due_bits = Some(f64_to_bits(ta_now_sec(g) - 1.0));
+    h_kv(ta_s("timeout"), h_timeout_str(g, st));
+    h_p(ta_s("case tick_shell"));
+    h_setup_shell_panel(st);
+    (*st.scalars).shell_job = Some(TaShellJob { id: ta_s("job_missing"), poll_bits: f64_to_bits(now) });
+    ta_tick(g, st, now + 0.5);
+    h_kv(ta_s("shell.error"), h_shell_error_str(st));
+    ta_tick(g, st, now + 1.5);
+    h_kv(ta_s("shell.error"), h_shell_error_str(st));
+    h_p(ta_s("case tick_titles"));
+    let session_idx: i64 = ta_session_idx_of(st);
+    (*st.lists_e).session_extras[session_idx].title = Some(ta_s("Generated Title"));
+    ta_tick(g, st, now + 2.0);
+    h_kv(ta_s("tabs"), h_tabs_title_str(st));
+}
+
+fn h_diff_status_str(status: i64) -> Str {
+    if status == 0 { return ta_s("idle"); };
+    if status == 1 { return ta_s("loading"); };
+    return ta_s("error");
+}
+
+fn h_timeout_str(g: &TaGlobals, st: &TaState) -> Str {
+    match ta_diff_base_timeout(g, st) {
+        Some(bits) => {
+            if f64_from_bits(bits) <= 0.011 { return ta_s("min"); };
+            return ta_s("some");
+        },
+        None => { return ta_s("none"); }
+    }
+    return ta_s("none");
+}
+
+fn h_setup_shell_panel(st: &TaState) {
+    let theme: TtTheme = ta_current_theme(st);
+    let tui: TlTui = ta_tui(st);
+    let lines: Vec<Str> = Vec::new();
+    let panel: TgPanel = ta_panel_new(&theme, tui.color_enabled, ta_s("Shell"), lines);
+    (*st.panel).has = true;
+    (*st.panel).kind = TaPanelKind::TaShellOutput;
+    (*st.panel).panel = panel;
+}
+
+fn h_shell_error_str(st: &TaState) -> Str {
+    match (*st.screens).shell_view {
+        Some(view) => { return h_opt_str(view.shell_error); },
+        None => { return ta_s("noview"); }
+    }
+    return ta_s("noview");
+}
+
+fn h_tabs_title_str(st: &TaState) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len((*st.tabs).tabs) {
+        if i > 0 { out = ta_cat(out, ta_s(",")); };
+        out = ta_cat(out, h_opt_str((*st.tabs).tabs[i].title));
+        i = i + 1;
+    }
+    return out;
 }

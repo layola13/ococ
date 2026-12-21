@@ -908,6 +908,13 @@ let () =
              (List.map
                 (fun (k, v) -> k ^ "=" ^ Json.to_string v)
                 answers))
+    | Tui_app.Submit t -> p "action submit %s" (esc t)
+    | Tui_app.Secret_remove n -> p "action secret_remove %s" n
+    | Tui_app.Connect_prompt_warning -> p "action connect_prompt_warning"
+    | Tui_app.Rename_submit (id, title) ->
+        p "action rename_submit %s %s"
+          (if id = Session.id (Tui_app.tui !st).Tui.session then "CUR" else id)
+          (esc title)
     | Tui_app.Mcp_sign_in id -> p "action mcp_sign_in %s" id
     | Tui_app.Skill_selected s -> p "action skill %s" s
     | Tui_app.Stash_selected s -> p "action stash %s" s
@@ -1626,3 +1633,239 @@ sub";
     (match !st.Tui_app.model_discover_until with
      | Some _ -> 1
      | None -> 0);
+  p "case submit_secret";
+  let submit text =
+    let st2, act = Tui_app.submit_prompt !st text in
+    st := st2;
+    dump_action act;
+    (match !st.Tui_app.panel with
+     | None -> p "panel none"
+     | Some (_, panel) -> p "panel %s" (esc panel.Tui_dialogs.title));
+    p "toast %s" (Option.value !st.Tui_app.toast ~default:"none");
+    p "history %s"
+      (String.concat ","
+         (List.map (fun m -> esc (Message.text_of m))
+            (Session.history (Tui_app.tui !st).Tui.session)));
+    p "queued %d" (List.length !st.Tui_app.queued)
+  in
+  submit "/secret MY_KEY";
+  submit "/secret remove MY_KEY";
+  submit "/secret bad-name";
+  submit "/secret";
+  submit "/secret 1ABC";
+  p "case submit_no_model";
+  st := Tui_app.set_model_labels !st ~provider:"" ~model:"" ~model_label:""
+      ~provider_label:"" ~context_limit:None;
+  submit "hello no model";
+  st := { !st with integrations = [] };
+  st :=
+    { !st with
+      models =
+        [ { Tui_dialog.provider_id = "opencode"; provider_name = "OpenCode";
+            model_id = "free-1"; name = "Free One"; favorite = false;
+            free = true; detail_text = None; recent_rank = None;
+            favorite_rank = None } ] };
+  submit "hello no model 2";
+  dump_dialog !st;
+  p "case submit_normal";
+  st := Tui_app.set_model_labels !st ~provider:"prov" ~model:"mod1"
+      ~model_label:"Model One" ~provider_label:"Provider" ~context_limit:None;
+  submit "plain prompt";
+  p "running %d" (b01 (Tui_app.is_running !st));
+  submit "steer while running";
+  p "case submit_slash";
+  st := Tui_app.interrupt_turn !st |> fst;
+  submit "/rename New Title";
+  submit "/rename";
+  submit "/cd";
+  submit "/cd /tmp/work";
+  submit "/btw";
+  submit "/btw why this";
+  submit "/unknowncmd arg";
+  submit "/models";
+  p "case submit_plugin_command";
+  st :=
+    { !st with
+      candidates =
+        { !st.Tui_app.candidates with
+          Tui_input.commands =
+            [ { Tui_input.display = "plugcmd"; value = "plugcmd";
+                description = None; kind = Tui_input.OCommand;
+                is_directory = false; aliases = [ "pc" ]; queueable = false;
+                takes_arguments = true; command_id = Some "plug.cmd" } ] } };
+  submit "/plugcmd hello args";
+  submit "/pc";
+  p "case submit_server_hook";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> Some (Ok (Some "expanded prompt")));
+  submit "/servercmd x";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> Some (Ok None));
+  submit "/servercmd x";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> Some (Error "hook failed"));
+  submit "/servercmd x";
+  Tui_app.server_command_hook :=
+    (fun ~session_id:_ ~name:_ ~args:_ -> None);
+  p "case submit_goal";
+  submit "/goal ship it";
+  submit "after goal";
+  submit "/goal pause";
+  p "case dequeue_finish";
+  let st2, act = Tui_app.finish_turn !st in
+  st := st2;
+  dump_action act;
+  p "history %s"
+    (String.concat ","
+       (List.map (fun m -> esc (Message.text_of m))
+          (Session.history (Tui_app.tui !st).Tui.session)));
+  let st2, act = Tui_app.fail_turn !st "boom" in
+  st := st2;
+  dump_action act;
+  let st2, act = Tui_app.interrupt_turn !st in
+  st := st2;
+  dump_action act;
+  p "queued %d" (List.length !st.Tui_app.queued);
+  p "case queue_submitted";
+  st := Tui_app.queue_submitted !st "plain prompt";
+  p "queued %d" (List.length !st.Tui_app.queued);
+  st := Tui_app.queue_submitted !st "plain prompt";
+  p "queued %d" (List.length !st.Tui_app.queued);
+  st := Tui_app.queue_submitted !st "never admitted";
+  p "queued %d" (List.length !st.Tui_app.queued);
+  (match List.rev !st.Tui_app.queued with
+   | e :: _ -> p "pending.text %s" (esc e.Tui_app.pending_text)
+   | [] -> p "pending none");
+  p "case next_pending";
+  let st2, entry = Tui_app.next_pending !st "ses_aaa" in
+  st := st2;
+  (match entry with
+   | Some e -> p "next %s" (esc e.Tui_app.pending_text)
+   | None -> p "next none");
+  let st2, entry = Tui_app.next_pending !st "ses_bbb" in
+  st := st2;
+  (match entry with
+   | Some e -> p "next %s" (esc e.Tui_app.pending_text)
+   | None -> p "next none");
+  p "case drive_registry";
+  p "running %d" (b01 (Tui_app.drive_running "ses_aaa"));
+  (match Tui_app.drive_claim "ses_aaa" with
+   | Some flag -> p "claim some %d" (b01 !flag)
+   | None -> p "claim none");
+  p "running %d" (b01 (Tui_app.drive_running "ses_aaa"));
+  Tui_app.drive_interrupt "ses_aaa";
+  (match Tui_app.drive_claim "ses_aaa" with
+   | Some flag -> p "claim2 some %d" (b01 !flag)
+   | None -> p "claim2 none");
+  Tui_app.drive_release "ses_aaa";
+  p "running %d" (b01 (Tui_app.drive_running "ses_aaa"));
+  Tui_app.drive_release "ses_aaa";
+  p "running %d" (b01 (Tui_app.drive_running "ses_aaa"));
+  p "ask %d" (b01 (Tui_app.terminal_ask_active ()));
+  Tui_app.begin_terminal_ask ();
+  p "ask %d" (b01 (Tui_app.terminal_ask_active ()));
+  Tui_app.end_terminal_ask ();
+  p "ask %d" (b01 (Tui_app.terminal_ask_active ()));
+  p "case tick_toast";
+  let now = Unix.gettimeofday () in
+  st := Tui_app.show_toast !st (Tui_screens.toast_make ~variant:Tui_screens.Toast_info "tick toast");
+  p "toast %s" (Option.value !st.Tui_app.toast ~default:"none");
+  st := Tui_app.tick ~now:(now +. 1.0) !st;
+  p "toast %s" (Option.value !st.Tui_app.toast ~default:"none");
+  st := Tui_app.tick ~now:(now +. 10.0) !st;
+  p "toast %s" (Option.value !st.Tui_app.toast ~default:"none");
+  p "case tick_media";
+  st :=
+    { !st with
+      media_viewer = true; media_playing = true; media_position = 5.0;
+      media_duration = 10.0; media_loop = false; media_tick_at = now };
+  st := Tui_app.tick ~now:(now +. 0.5) !st;
+  p "media %d %.2f" (b01 !st.Tui_app.media_playing) !st.Tui_app.media_position;
+  st := Tui_app.tick ~now:(now +. 1.0) !st;
+  p "media %d %.2f" (b01 !st.Tui_app.media_playing) !st.Tui_app.media_position;
+  st :=
+    { !st with
+      media_position = 9.8; media_tick_at = now +. 1.0; media_loop = true };
+  st := Tui_app.tick ~now:(now +. 1.5) !st;
+  p "media %d %.2f" (b01 !st.Tui_app.media_playing) !st.Tui_app.media_position;
+  st :=
+    { !st with
+      media_position = 9.8; media_tick_at = now +. 1.5; media_loop = false };
+  st := Tui_app.tick ~now:(now +. 2.0) !st;
+  p "media %d %.2f" (b01 !st.Tui_app.media_playing) !st.Tui_app.media_position;
+  p "case tick_leader_marquee";
+  st := { !st with tab_marquee_offset = 3; tab_marquee_at = now };
+  st := Tui_app.tick ~now:(now +. 0.05) !st;
+  p "marquee %d" !st.Tui_app.tab_marquee_offset;
+  st := Tui_app.tick ~now:(now +. 0.2) !st;
+  p "marquee %d" !st.Tui_app.tab_marquee_offset;
+  p "case tick_diff_base";
+  st :=
+    { !st with
+      screens =
+        { !st.Tui_app.screens with
+          Tui_screens.diff_branch_search =
+            (fun q ->
+              if q = "ma" then Ok [ "main"; "master" ]
+              else Error "no branches") } };
+  st := Tui_app.open_dialog !st Tui_app.Diff_base;
+  st := { !st with diff_base_due = Some (now +. 0.5, "ma", false) };
+  st := Tui_app.tick ~now:(now +. 0.6) !st;
+  p "diff.status %s"
+    (match !st.Tui_app.diff_base_status with
+     | `Idle -> "idle" | `Loading -> "loading" | `Error -> "error");
+  st := Tui_app.tick ~now:(now +. 0.7) !st;
+  p "diff.status %s"
+    (match !st.Tui_app.diff_base_status with
+     | `Idle -> "idle" | `Loading -> "loading" | `Error -> "error");
+  dump_dialog !st;
+  p "case tick_search_discover";
+  st := Tui_app.open_dialog !st Tui_app.Sessions;
+  st := { !st with session_search_due = Some (now +. 0.5) };
+  st := Tui_app.tick ~now:(now +. 0.6) !st;
+  p "search_due %d"
+    (match !st.Tui_app.session_search_due with Some _ -> 1 | None -> 0);
+  st := Tui_app.open_dialog !st Tui_app.Models;
+  st :=
+    { !st with
+      model_integration = Some "int2";
+      model_discover_until = Some (now +. 0.5) };
+  st := Tui_app.tick ~now:(now +. 0.6) !st;
+  p "integration %s" (Option.value !st.Tui_app.model_integration ~default:"none");
+  dump_dialog !st;
+  p "case diff_base_timeout";
+  st := { !st with diff_base_due = None; session_search_due = None;
+          model_discover_until = None };
+  p "timeout %s"
+    (match Tui_app.diff_base_timeout !st with
+     | None -> "none"
+     | Some t -> if t <= 0.011 then "min" else "some");
+  st := { !st with session_search_due = Some (Unix.gettimeofday () -. 1.0) };
+  p "timeout %s"
+    (match Tui_app.diff_base_timeout !st with
+     | None -> "none"
+     | Some t -> if t <= 0.011 then "min" else "some");
+  p "case tick_shell";
+  st := { !st with panel = Some (Tui_app.Shell_output,
+      Tui_dialogs.make_panel ~title:"Shell" []) };
+  st := { !st with shell_job = Some ("job_missing", now) };
+  st := Tui_app.tick ~now:(now +. 0.5) !st;
+  p "shell.error %s"
+    (match !st.Tui_app.screens.Tui_screens.shell_view with
+     | Some v -> Option.value v.Tui_screens.shell_error ~default:"none"
+     | None -> "noview");
+  st := Tui_app.tick ~now:(now +. 1.5) !st;
+  p "shell.error %s"
+    (match !st.Tui_app.screens.Tui_screens.shell_view with
+     | Some v -> Option.value v.Tui_screens.shell_error ~default:"none"
+     | None -> "noview");
+  p "case tick_titles";
+  let session = (Tui_app.tui !st).Tui.session in
+  session.Session.title <- Some "Generated Title";
+  st := Tui_app.tick ~now:(now +. 2.0) !st;
+  p "tabs %s"
+    (String.concat ","
+       (List.map
+          (fun (tab : Tui_sidebar.tab) ->
+            Option.value tab.title ~default:"none")
+          !st.Tui_app.tabs.Tui_sidebar.tabs));
