@@ -47,6 +47,9 @@
 @import "../../tui_slash/src/tui_slash.sla";
 @import "../../background_jobs/src/background_jobs.sla";
 @import "../../global_paths/src/global_paths.sla";
+@import "../../auth_models/src/auth_models.sla";
+@import "../../connect/src/connect.sla";
+@import "../../worktree/src/worktree.sla";
 
 extern "C" fn sa_math_exp(x: f64) -> f64;
 extern "C" fn sa_math_log(x: f64) -> f64;
@@ -56,35 +59,6 @@ extern "C" fn sa_math_log(x: f64) -> f64;
 // crates are re-imported when their segments land (S3-S5); the
 // mirrors keep the S1 closure small enough for build-asm.
 // TODO(G394) ----
-
-struct AuthStatus {
-    message: Str,
-    url: Option<Str>,
-}
-
-struct CnIntegration {
-    id: Str,
-    name: Str,
-    metadata_source: Option<Str>,
-    method_idx: Vec<i64>,
-    conn_idx: Vec<i64>,
-    experimental_status: Option<AuthStatus>,
-}
-
-enum CnAttemptMode {
-    Auto,
-    Code,
-}
-
-struct CnAttempt {
-    attempt_id: Str,
-    url: Str,
-    instructions: Str,
-    notice: Option<Str>,
-    mode: CnAttemptMode,
-    paste: bool,
-    expires_ms: i64,
-}
 
 enum MsPermDecision {
     Once,
@@ -97,27 +71,6 @@ struct MsPermReply {
     request_id: Str,
     decision: MsPermDecision,
     message: Option<Str>,
-}
-
-struct WtDirEntry {
-    directory: Str,
-    strategy: Option<Str>,
-}
-
-struct WtSessionBinding {
-    session_id: Str,
-    parent_id: Option<Str>,
-    project_id: Str,
-    directory: Str,
-    workspace_id: Option<Str>,
-    subpath: Option<Str>,
-}
-
-struct WtSelection {
-    is_new: bool,
-    directory: Str,
-    subdirectory: bool,
-    name: Str,
 }
 
 struct AlWhen {
@@ -1555,7 +1508,7 @@ struct TaBLists {
     agent_colors: Vec<TaStrOptPair>,
     sessions: Vec<TdSessionEntry>,
     session_pinned: Vec<Str>,
-    integrations: Vec<CnIntegration>,
+    catalog: CnCatalog,
 }
 
 struct TaCLists {
@@ -3049,7 +3002,7 @@ struct TaCreateData {
     session_all_projects: bool,
     session_pinned: Vec<Str>,
     session_tabs_enabled: bool,
-    integrations: Vec<CnIntegration>,
+    catalog: CnCatalog,
     variants: Vec<Str>,
     variant_current: Option<Str>,
     model_variants: Vec<TaStrListPair>,
@@ -3202,7 +3155,7 @@ fn ta_lists_b_blank() -> TaBLists {
         candidates: ti_no_candidates(), commands: Vec::new(),
         models: Vec::new(), agents: Vec::new(),
         agent_colors: Vec::new(), sessions: Vec::new(),
-        session_pinned: Vec::new(), integrations: Vec::new(),
+        session_pinned: Vec::new(), catalog: cn_cat_new(),
     };
 }
 
@@ -3327,7 +3280,7 @@ fn ta_create_apply_composer(st: &TaState, has_composer: bool, composer: TsbCompo
 }
 
 fn ta_create_apply_data(st: &TaState, data: TaCreateData) {
-    ta_create_data(st, data.candidates, data.commands, data.models, data.agents, data.agent_colors, data.sessions, data.session_pinned, data.integrations);
+    ta_create_data(st, data.candidates, data.commands, data.models, data.agents, data.agent_colors, data.sessions, data.session_pinned, data.catalog);
     ta_create_data_b(st, data.variants, data.model_variants, data.mcp_servers, data.skills, data.has_usage_view, data.usage_view, data.usage_lines, data.debug_entries);
     (*st.scalars).plugin_failed = data.plugin_failed;
     (*st.scalars).session_all_projects = data.session_all_projects;
@@ -3538,7 +3491,7 @@ fn ta_create_input(g: &TaGlobals, st: &TaState, width: i64) {
     (*st.input) = ti_create(ta_max(1, width - 3), false, history);
 }
 
-fn ta_create_data(st: &TaState, candidates: TiCandidates, commands: Vec<TdCommand>, models: Vec<TdModelEntry>, agents: Vec<TaStrOptPair>, agent_colors: Vec<TaStrOptPair>, sessions: Vec<TdSessionEntry>, session_pinned: Vec<Str>, integrations: Vec<CnIntegration>) {
+fn ta_create_data(st: &TaState, candidates: TiCandidates, commands: Vec<TdCommand>, models: Vec<TdModelEntry>, agents: Vec<TaStrOptPair>, agent_colors: Vec<TaStrOptPair>, sessions: Vec<TdSessionEntry>, session_pinned: Vec<Str>, catalog: CnCatalog) {
     (*st.lists_b).candidates = candidates;
     (*st.lists_b).commands = commands;
     (*st.lists_b).models = models;
@@ -3546,7 +3499,7 @@ fn ta_create_data(st: &TaState, candidates: TiCandidates, commands: Vec<TdComman
     (*st.lists_b).agent_colors = agent_colors;
     (*st.lists_b).sessions = sessions;
     (*st.lists_b).session_pinned = session_pinned;
-    (*st.lists_b).integrations = integrations;
+    (*st.lists_b).catalog = catalog;
 }
 
 fn ta_create_data_b(st: &TaState, variants: Vec<Str>, model_variants: Vec<TaStrListPair>, mcp_servers: Vec<TgMcpServer>, skills: TgSkillLoad, has_usage_view: bool, usage_view: TgUsageView, usage_lines: Vec<Str>, debug_entries: Vec<TgDebugEntry>) {
@@ -3788,8 +3741,8 @@ fn ta_set_session_prefs(st: &TaState, pinned: Vec<Str>, tabs_enabled: bool) {
     (*st.scalars).session_tabs_enabled = tabs_enabled;
 }
 
-fn ta_set_integrations(st: &TaState, integrations: Vec<CnIntegration>) {
-    (*st.lists_b).integrations = integrations;
+fn ta_set_catalog(st: &TaState, catalog: CnCatalog) {
+    (*st.lists_b).catalog = catalog;
 }
 
 fn ta_set_variants(st: &TaState, variants: Vec<Str>, variant_current: Option<Str>) {
@@ -4830,19 +4783,13 @@ fn ta_current_project_name(st: &TaState) -> Str {
     return ta_basename(directory);
 }
 
-struct TaPaletteProject {
-    id: Str,
-    name: Option<Str>,
-    canonical: Option<Str>,
-}
-
-fn ta_palette_projects(st: &TaState) -> Vec<TaPaletteProject> {
-    let out: Vec<TaPaletteProject> = Vec::new();
+fn ta_palette_projects(st: &TaState) -> Vec<TdProject> {
+    let out: Vec<TdProject> = Vec::new();
     let i: i64 = 0;
     while i < len((*st.screens).open_projects) {
         match (*st.screens).open_projects[i].project_id {
             Some(id) => {
-                out.push(TaPaletteProject {
+                out.push(TdProject {
                     id: ta_str_copy(id),
                     name: ta_opt_str_copy(&(*st.screens).open_projects[i].name),
                     canonical: Some(ta_str_copy((*st.screens).open_projects[i].canonical)),

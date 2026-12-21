@@ -141,7 +141,7 @@ fn h_setup(g: &TaGlobals) -> TaState {
         models: Vec::new(), agents: Vec::new(), agent_colors: Vec::new(),
         sessions: Vec::new(), session_all_projects: false,
         session_pinned: Vec::new(), session_tabs_enabled: true,
-        integrations: Vec::new(), variants: Vec::new(), variant_current: None,
+        catalog: cn_cat_new(), variants: Vec::new(), variant_current: None,
         model_variants: Vec::new(), mcp_servers: Vec::new(), plugin_failed: 0,
         skills: TgSkillLoad::TgLoaded(Vec::new()),
         usage_lines: Vec::new(), has_usage_view: false,
