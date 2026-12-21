@@ -1898,7 +1898,13 @@ let d_fresh () =
   Sqlite_store.exec_error := None;
   Sqlite_store.query_log := [];
   Sqlite_store.query_rows := [];
-  Sqlite_store.query_error := None
+  Sqlite_store.query_error := None;
+  Sqlite_store.cred_entries := [];
+  Sqlite_store.cred_error := None;
+  Sqlite_store.cred_log := [];
+  Credential.scripted_id_counter := 0;
+  Kv.store := [];
+  Kv.log := []
 
 let d_state () = make_state ~directory:"/cwd" ()
 
@@ -2683,6 +2689,692 @@ let s28 () =
   cols_dump "S28.27" st
 
 
+(* --- Stage E sections --- *)
+
+let res_line label = function
+  | Ok () -> line (label ^ " ok")
+  | Error m -> line (label ^ " error " ^ esc m)
+
+let kv_dump label =
+  let entries =
+    List.sort (fun (a, _) (b, _) -> String.compare a b) !Kv.store
+  in
+  line (Printf.sprintf "%s kv=%d" label (List.length entries));
+  List.iter
+    (fun (key, text) ->
+      line
+        (Printf.sprintf "%s k %s %s" label (esc key)
+           (match Kv.parse_opt text with
+            | Some value -> jshow value
+            | None -> "-")))
+    entries;
+  let sorted_log = List.sort String.compare !Kv.log in
+  line (Printf.sprintf "%s kvlog=%d" label (List.length sorted_log));
+  List.iter (fun l -> line (label ^ " kl " ^ esc l)) sorted_log;
+  Kv.log := []
+
+let cred_dump label =
+  line
+    (Printf.sprintf "%s credlog=%d" label
+       (List.length !Sqlite_store.cred_log));
+  List.iter
+    (fun l -> line (label ^ " cl " ^ esc l))
+    !Sqlite_store.cred_log;
+  Sqlite_store.cred_log := [];
+  line
+    (Printf.sprintf "%s creds=%s" label
+       (jshow
+          (Json.Array
+             (List.map Credential.entry_to_json !Sqlite_store.cred_entries))))
+
+let push_dump label st =
+  line (label ^ " settings=" ^ jshow st.push_settings);
+  let devices =
+    List.sort
+      (fun a b -> String.compare a.id b.id)
+      (Hashtbl.fold (fun _ d acc -> d :: acc) st.push_devices [])
+  in
+  line (Printf.sprintf "%s devices=%d" label (List.length devices));
+  List.iter
+    (fun d ->
+      line (label ^ " dev " ^ jshow (push_device_stored_json d)))
+    devices;
+  let bells =
+    List.sort
+      (fun (a, _) (b, _) -> String.compare a b)
+      (Hashtbl.fold (fun k v acc -> (k, v) :: acc) st.push_session_bells [])
+  in
+  line (Printf.sprintf "%s bells=%d" label (List.length bells));
+  List.iter
+    (fun (k, v) -> line (label ^ " bell " ^ esc k ^ " " ^ jshow v))
+    bells
+
+let auto_full =
+  jo
+    [
+      ("id", js "au1");
+      ("projectID", js "p1");
+      ("sessionID", js "s1");
+      ("directory", js "/d1");
+      ("name", js "Nightly");
+      ("trigger", jo [ ("kind", js "cron"); ("expr", js "0 0 * * *") ]);
+      ("tz", js "Asia/Shanghai");
+      ("action", jo [ ("prompt", js "go") ]);
+      ("status", js "paused");
+      ("nextDueAt", jn "1000");
+      ("expiresAt", jn "2000");
+      ("runCount", jn "3");
+      ("failures", jn "1");
+      ("lastRunAt", jn "900");
+      ("lastMessageID", js "m1");
+      ("lastOutcome", js "ok");
+      ("lastOutput", js "done");
+      ("timeout", js "30s");
+      ("retryAt", jn "950");
+      ("state", jo [ ("cursor", jn "7") ]);
+      ("eventPosition", jo [ ("seq", jn "42") ]);
+      ("time", jo [ ("created", jn "111"); ("updated", jn "222") ]);
+    ]
+
+let s29 () =
+  d_fresh ();
+  let st = d_state () in
+  persist_automation st auto_full;
+  exec_dump "S29.1";
+  d_set_db st "/data/app.db";
+  persist_automation st auto_full;
+  exec_dump "S29.2";
+  persist_automation st (jo [ ("name", js "noid") ]);
+  exec_dump "S29.3";
+  persist_automation st (jo [ ("id", jn "42") ]);
+  exec_dump "S29.4";
+  persist_automation st (jid "au2");
+  exec_dump "S29.5";
+  persist_automation st
+    (jo
+       [
+         ("id", js "au3");
+         ("projectID", js "");
+         ("directory", js "");
+         ("name", jn "5");
+         ("trigger", js "raw");
+         ("action", Json.Bool true);
+         ("status", js "");
+         ("nextDueAt", jn "1.5");
+         ("runCount", jn "-2");
+         ("failures", js "x");
+         ("state", Json.Null);
+         ("time", jo [ ("created", jn "1.5"); ("updated", js "u") ]);
+       ]);
+  exec_dump "S29.6";
+  persist_automation st
+    (jo
+       [
+         ("id", js "a'b\"c");
+         ("projectID", js "p'x");
+         ("directory", js "/d\195\169");
+         ("name", js "caf\195\169");
+         ("nextDueAt", jn "9007199254740993");
+         ("expiresAt", jn "1e3");
+         ("runCount", jn "0");
+         ("time", jn "5");
+       ]);
+  exec_dump "S29.7";
+  st.project_id <- "proj9";
+  st.directory <- "/work9";
+  persist_automation st (jid "au4");
+  exec_dump "S29.8";
+  Sqlite_store.exec_error := Some (Sqlite_store.Sqlite_error "down");
+  persist_automation st auto_full;
+  exec_dump "S29.9";
+  Sqlite_store.exec_error := None;
+  delete_automation st "au1";
+  exec_dump "S29.10";
+  delete_automation st "";
+  exec_dump "S29.11";
+  st.db <- None;
+  delete_automation st "au1";
+  exec_dump "S29.12"
+
+let auto_row id proj sess dir name trig tz act status ndue exp runs fails
+    lrun lmsg lout loutput tout retry state_json epos created updated =
+  [
+    Some id; Some proj; sess; Some dir; Some name; trig; Some tz; act;
+    Some status; ndue; exp; Some runs; fails; lrun; lmsg; lout; loutput;
+    tout; retry; state_json; epos; Some created; Some updated;
+  ]
+
+let s30 () =
+  d_fresh ();
+  let st = d_state () in
+  d_set_db st "/data/app.db";
+  Sqlite_store.query_rows :=
+    [
+      auto_row "au1" "p1" (Some "s1") "/d1" "Nightly"
+        (Some "{\"kind\":\"cron\"}") "UTC" (Some "{\"prompt\":\"go\"}")
+        "active" (Some "1000") (Some "2000") "3" (Some "1") (Some "900")
+        (Some "m1") (Some "ok") (Some "done") (Some "30s") (Some "950")
+        (Some "{\"cursor\":7}") (Some "{\"seq\":42}") "111" "222";
+      auto_row "au2" "p2" None "/d2" "" None "Asia/Shanghai" None "paused"
+        None None "0" (Some "0") None None None None None None None None
+        "333" "444";
+      auto_row "au3" "p3" None "/d3" "x" (Some "not json") "UTC"
+        (Some "[1]") "active" (Some "1.5") None "2" (Some "") None None None
+        None None None (Some "null") (Some "42") "555" "666";
+      [
+        None; Some "p4"; None; Some "/d4"; Some "x"; None; Some "UTC"; None;
+        Some "active"; None; None; Some "0"; None; None; None; None; None;
+        None; None; None; None; Some "1"; Some "2";
+      ];
+      [ Some "short" ];
+      auto_row "au6" "p6" None "/d6" "y" None "UTC" None "active" None None
+        "1" None None None None None None None None None "7" "8"
+      @ [ Some "extra" ];
+      [
+        Some "au7"; Some "p7"; None; Some "/d7"; Some "z"; None; None; None;
+        Some "active"; None; None; Some "0"; None; None; None; None; None;
+        None; None; None; None; Some "9"; Some "10";
+      ];
+    ];
+  load_automations st (d_db "/data/app.db");
+  query_dump "S30.1";
+  cols_dump "S30.1" st;
+  seed st "automation" [ jid "keep" ];
+  Sqlite_store.query_error := Some (Sqlite_store.Sqlite_error "qfail");
+  load_automations st (d_db "/data/app.db");
+  query_dump "S30.2";
+  cols_dump "S30.2" st;
+  Sqlite_store.query_error := None;
+  Sqlite_store.query_rows := [];
+  load_automations st (d_db "/data/app.db");
+  cols_dump "S30.3" st
+
+let secret_full =
+  jo
+    [
+      ("id", js "sec1");
+      ("name", js "API_KEY");
+      ("scope", js "project");
+      ("projectID", js "p1");
+      ("value", js "v1");
+      ("timeCreated", jn "100");
+      ("timeUpdated", jn "200");
+    ]
+
+let s31 () =
+  d_fresh ();
+  let st = d_state () in
+  let sk label scope proj =
+    line
+      (Printf.sprintf "%s scope_key=%s" label
+         (esc (secret_scope_key scope proj)))
+  in
+  sk "S31.1" "global" (Some "p1");
+  sk "S31.2" "project" (Some "p1");
+  sk "S31.3" "project" None;
+  sk "S31.4" "" (Some "");
+  sk "S31.5" "Global" None;
+  res_line "S31.6" (persist_secret st secret_full);
+  exec_dump "S31.6";
+  d_set_db st "/data/app.db";
+  res_line "S31.7" (persist_secret st secret_full);
+  exec_dump "S31.7";
+  res_line "S31.8"
+    (persist_secret st
+       (jo
+          [
+            ("id", js "sec2"); ("name", js "TOKEN"); ("scope", js "global");
+            ("value", js "v2");
+          ]));
+  exec_dump "S31.8";
+  res_line "S31.9"
+    (persist_secret st
+       (jo
+          [
+            ("id", js "sec3"); ("name", js "K"); ("scope", js "project");
+            ("projectID", js ""); ("value", js "");
+            ("timeCreated", jn "1.5"); ("timeUpdated", js "x");
+          ]));
+  exec_dump "S31.9";
+  res_line "S31.10"
+    (persist_secret st
+       (jo [ ("name", js "N"); ("scope", js "global"); ("value", js "v") ]));
+  res_line "S31.11"
+    (persist_secret st
+       (jo [ ("id", js "i"); ("scope", js "global"); ("value", js "v") ]));
+  res_line "S31.12"
+    (persist_secret st
+       (jo [ ("id", js "i"); ("name", js "N"); ("value", js "v") ]));
+  res_line "S31.13"
+    (persist_secret st
+       (jo [ ("id", js "i"); ("name", js "N"); ("scope", js "global") ]));
+  res_line "S31.14"
+    (persist_secret st
+       (jo
+          [
+            ("id", jn "9"); ("name", js "N"); ("scope", js "global");
+            ("value", js "v");
+          ]));
+  exec_dump "S31.14";
+  Sqlite_store.exec_error := Some (Sqlite_store.Sqlite_error "down");
+  res_line "S31.15" (persist_secret st secret_full);
+  exec_dump "S31.15";
+  res_line "S31.16"
+    (persist_secret st
+       (jo
+          [
+            ("id", js "sec4"); ("name", js "G"); ("scope", js "global");
+            ("value", js "v4");
+          ]));
+  exec_dump "S31.16";
+  Sqlite_store.exec_error := Some (Sqlite_store.Not_found "row9");
+  res_line "S31.17"
+    (persist_secret st
+       (jo
+          [
+            ("id", js "sec5"); ("name", js "G"); ("scope", js "global");
+            ("value", js "v5");
+          ]));
+  Sqlite_store.exec_error := None;
+  st.db <- None;
+  res_line "S31.18"
+    (persist_secret st (jo [ ("name", js "only") ]));
+  d_set_db st "/data/app.db";
+  res_line "S31.19"
+    (delete_secret st ~name:(Some "API_KEY") ~scope:(Some "project")
+       ~project_id:(Some "p1"));
+  exec_dump "S31.19";
+  res_line "S31.20"
+    (delete_secret st ~name:(Some "TOKEN") ~scope:(Some "global")
+       ~project_id:None);
+  exec_dump "S31.20";
+  res_line "S31.21"
+    (delete_secret st ~name:None ~scope:(Some "global") ~project_id:None);
+  res_line "S31.22"
+    (delete_secret st ~name:(Some "X") ~scope:None ~project_id:(Some "p1"));
+  exec_dump "S31.22";
+  Sqlite_store.query_rows :=
+    [
+      [
+        Some "sec1"; Some "API_KEY"; Some "project"; Some "p1"; Some "v1";
+        Some "100"; Some "200";
+      ];
+      [
+        Some "sec2"; Some "TOKEN"; Some "global"; None; Some "v2";
+        Some "300"; Some "400";
+      ];
+      [
+        Some "sec3"; Some "K"; Some "project"; Some ""; Some "";
+        Some "1.5"; Some "x";
+      ];
+      [ Some "sec4"; Some "N"; Some "global"; None; None; Some "1"; Some "2" ];
+      [ Some "short" ];
+    ];
+  res_line "S31.23" (load_secrets st (d_db "/data/app.db"));
+  query_dump "S31.23";
+  cols_dump "S31.23" st;
+  Sqlite_store.query_error := Some (Sqlite_store.Sqlite_error "qfail");
+  res_line "S31.24" (load_secrets st (d_db "/data/app.db"));
+  Sqlite_store.query_error := Some (Sqlite_store.Not_found "gone");
+  res_line "S31.25" (load_secrets st (d_db "/data/app.db"));
+  Sqlite_store.query_error := Some (Sqlite_store.Decode_error "bad row");
+  res_line "S31.26" (load_secrets st (d_db "/data/app.db"));
+  Sqlite_store.query_error := Some (Sqlite_store.Invalid "nope");
+  res_line "S31.27" (load_secrets st (d_db "/data/app.db"));
+  Sqlite_store.query_error := None;
+  Sqlite_store.query_rows := [];
+  res_line "S31.28" (load_secrets st (d_db "/data/app.db"));
+  cols_dump "S31.28" st
+
+let cred_key meta =
+  Credential.Key { key = "sk-test"; metadata = meta }
+
+let s32 () =
+  d_fresh ();
+  let st = d_state () in
+  line
+    ("S32.1 entry="
+    ^ jshow
+        (credential_entry_json
+           {
+             Credential.id = "c1";
+             integration_id = "int1";
+             label = "main";
+             active = true;
+             value = cred_key None;
+           }));
+  line
+    ("S32.2 entry="
+    ^ jshow
+        (credential_entry_json
+           {
+             Credential.id = "c2";
+             integration_id = "int2";
+             label = "oauth";
+             active = false;
+             value =
+               Credential.OAuth
+                 {
+                   method_id = "m1";
+                   refresh = "r1";
+                   access = "a1";
+                   expires = 123456;
+                   metadata =
+                     Some [ ("team", js "t1"); ("team", js "t2") ];
+                 };
+           }));
+  line
+    ("S32.3 entry="
+    ^ jshow
+        (credential_entry_json
+           {
+             Credential.id = "c3";
+             integration_id = "int3";
+             label = "ext";
+             active = true;
+             value =
+               Credential.External
+                 { method_id = "m2"; metadata = Some [] };
+           }));
+  line
+    ("S32.4 value="
+    ^ jshow
+        (Credential.value_to_json
+           (Credential.OAuth
+              {
+                method_id = "m3";
+                refresh = "";
+                access = "";
+                expires = 0;
+                metadata = None;
+              })));
+  Sqlite_store.cred_entries :=
+    [
+      {
+        Credential.id = "c1";
+        integration_id = "int1";
+        label = "main";
+        active = true;
+        value = cred_key None;
+      };
+      {
+        Credential.id = "c2";
+        integration_id = "int2";
+        label = "oauth";
+        active = false;
+        value =
+          Credential.OAuth
+            {
+              method_id = "m1";
+              refresh = "r1";
+              access = "a1";
+              expires = 123456;
+              metadata = Some [ ("team", js "t1"); ("team", js "t2") ];
+            };
+      };
+    ];
+  res_line "S32.5" (load_credentials st (d_db "/data/app.db"));
+  cred_dump "S32.5";
+  cols_dump "S32.5" st;
+  Sqlite_store.cred_error := Some (Sqlite_store.Sqlite_error "cfail");
+  res_line "S32.6" (load_credentials st (d_db "/data/app.db"));
+  Sqlite_store.cred_error := Some (Sqlite_store.Not_found "c9");
+  res_line "S32.7" (load_credentials st (d_db "/data/app.db"));
+  Sqlite_store.cred_error := None;
+  res_line "S32.8" (sync_credentials st);
+  cred_dump "S32.8";
+  d_set_db st "/data/app.db";
+  res_line "S32.9" (sync_credentials st);
+  cols_dump "S32.9" st;
+  res_line "S32.10"
+    (store_connect_credential st ~integration_id:"int1" ~label:None
+       (cred_key (Some [ ("form", js "x") ])));
+  cred_dump "S32.10";
+  cols_dump "S32.10" st;
+  res_line "S32.11"
+    (store_connect_credential st ~integration_id:"int9"
+       ~label:(Some "work")
+       (Credential.External { method_id = "m9"; metadata = None }));
+  cred_dump "S32.11";
+  cols_dump "S32.11" st;
+  Sqlite_store.cred_error := Some (Sqlite_store.Invalid "dup");
+  res_line "S32.12"
+    (store_connect_credential st ~integration_id:"int1" ~label:None
+       (cred_key None));
+  cred_dump "S32.12";
+  Sqlite_store.cred_error := None;
+  st.db <- None;
+  seed st "credential"
+    [
+      jo
+        [
+          ("id", js "old1"); ("integrationID", js "int1");
+          ("label", js "old"); ("active", Json.Bool true);
+          ("value", Credential.value_to_json (cred_key None));
+        ];
+      jo
+        [
+          ("id", js "other"); ("integrationID", js "int2");
+          ("active", Json.Bool true);
+        ];
+      jo [ ("id", js "noint") ];
+      js "raw";
+      jo
+        [
+          ("id", js "old2"); ("integrationID", js "int1");
+          ("active", Json.Bool false); ("active", Json.Bool true);
+        ];
+    ];
+  res_line "S32.13"
+    (store_connect_credential st ~integration_id:"int1" ~label:None
+       (cred_key (Some [ ("a", jn "1") ])));
+  cols_dump "S32.13" st;
+  res_line "S32.14"
+    (store_connect_credential st ~integration_id:"int2"
+       ~label:(Some "second")
+       (Credential.OAuth
+          {
+            method_id = "m7";
+            refresh = "rr";
+            access = "aa";
+            expires = 42;
+            metadata = None;
+          }));
+  cols_dump "S32.14" st;
+  res_line "S32.15"
+    (store_connect_credential st ~integration_id:"fresh" ~label:None
+       (Credential.External { method_id = "mx"; metadata = Some [] }));
+  cols_dump "S32.15" st
+
+let mk_device id name platform =
+  {
+    id;
+    name;
+    platform;
+    callback_url = "https://cb/" ^ id;
+    phone_key = "pk-" ^ id;
+    server_key = "sk-" ^ id;
+    secret = "sec-" ^ id;
+    expires_at = 5000;
+    default_level = "all";
+    paused = false;
+    sessions = [ ("s1", js "on") ];
+    created = 100;
+    updated = 200;
+  }
+
+let s33 () =
+  d_fresh ();
+  let st = d_state () in
+  let d1 =
+    {
+      (mk_device "dev1" "Phone" "ios") with
+      expires_at = 777;
+      default_level = "mentions";
+      paused = true;
+      sessions = [ ("s1", js "on"); ("s2", jn "3"); ("s1", js "off") ];
+      created = 11;
+      updated = 22;
+    }
+  in
+  line ("S33.1 stored=" ^ jshow (push_device_stored_json d1));
+  let d2 = mk_device "dev2" "" "android" in
+  d2.sessions <- [];
+  line ("S33.2 stored=" ^ jshow (push_device_stored_json d2));
+  persist_push st;
+  kv_dump "S33.3";
+  d_set_db st "/data/app.db";
+  Hashtbl.replace st.push_devices "dev1" d1;
+  Hashtbl.replace st.push_devices "dev2" d2;
+  Hashtbl.replace st.push_session_bells "sess1" (jo [ ("bell", jn "1") ]);
+  Hashtbl.replace st.push_session_bells "sess2" (js "ring");
+  st.push_settings <- jo [ ("paused", Json.Bool true); ("level", js "x") ];
+  Kv.set (d_db "/data/app.db") "push:device:ghost" (jid "ghost");
+  Kv.set (d_db "/data/app.db") "push:device:dev1" (jid "stale");
+  Kv.set (d_db "/data/app.db") "push:device:" (jid "empty");
+  Kv.set (d_db "/data/app.db") "push:device" (jid "nocolon");
+  Kv.set (d_db "/data/app.db") "push:session:ghost" (jn "0");
+  Kv.set (d_db "/data/app.db") "push:session:" (jn "9");
+  Kv.set (d_db "/data/app.db") "other:key" (jn "1");
+  Kv.log := [];
+  persist_push st;
+  kv_dump "S33.4";
+  push_dump "S33.4" st;
+  persist_push st;
+  kv_dump "S33.5";
+  let st2 = d_state () in
+  Hashtbl.replace st2.push_devices "junk" (mk_device "junk" "J" "ios");
+  Hashtbl.replace st2.push_session_bells "junk" (jn "0");
+  st2.push_settings <- jo [ ("keep", Json.Bool true) ];
+  load_push st2 (d_db "/data/app.db");
+  push_dump "S33.6" st2;
+  Kv.store := [];
+  Kv.set (d_db "/data/app.db") "push:device:bad1" (jo [ ("id", js "bad1") ]);
+  Kv.set (d_db "/data/app.db") "push:device:bad2"
+    (jo [ ("id", js "bad2"); ("name", js "N") ]);
+  Kv.set (d_db "/data/app.db") "push:device:min"
+    (jo
+       [
+         ("id", js "min"); ("name", js "Min"); ("platform", js "web");
+       ]);
+  Kv.set (d_db "/data/app.db") "push:device:full"
+    (jo
+       [
+         ("id", js "full"); ("name", js "Full"); ("platform", js "ios");
+         ("callbackURL", js "cb"); ("phoneKey", js "pk");
+         ("serverKey", js "sk"); ("secret", js "sh");
+         ("expiresAt", jn "1.5");
+         ("settings", jo [ ("other", js "z") ]);
+         ("paused", js "yes");
+         ("sessions", jo [ ("a", jn "1"); ("a", jn "2") ]);
+         ("createdAt", js "x"); ("updatedAt", jn "9007199254740993");
+       ]);
+  Kv.set (d_db "/data/app.db") "push:device:odd"
+    (jo
+       [
+         ("id", js "odd"); ("name", js "Odd"); ("platform", js "ios");
+         ("settings", js "raw"); ("sessions", Json.Array [ jn "1" ]);
+         ("paused", Json.Bool true); ("expiresAt", jn "1e3");
+       ]);
+  Kv.set (d_db "/data/app.db") "push:session:s9" (jo [ ("x", jn "1") ]);
+  Kv.set (d_db "/data/app.db") "push:session:" (jn "5");
+  Kv.log := [];
+  let st3 = d_state () in
+  load_push st3 (d_db "/data/app.db");
+  kv_dump "S33.7";
+  push_dump "S33.7" st3;
+  Kv.set (d_db "/data/app.db") "push:settings" (jn "42");
+  load_push st3 (d_db "/data/app.db");
+  push_dump "S33.8" st3;
+  Kv.set (d_db "/data/app.db") "push:settings"
+    (jo [ ("a", jn "1"); ("a", jn "2") ]);
+  Kv.log := [];
+  d_set_db st3 "/data/app.db";
+  load_push st3 (d_db "/data/app.db");
+  push_dump "S33.9" st3;
+  persist_push st3;
+  kv_dump "S33.9"
+
+let s34 () =
+  d_fresh ();
+  let st = d_state () in
+  Sqlite_store.query_rows :=
+    [
+      [
+        Some "a1"; Some "p1"; None; Some "/d1"; Some "web"; Some "T";
+        Some "e"; Some "u"; None; None; None; None; Some "11"; Some "22";
+      ];
+      auto_row "au1" "p1" None "/d1" "Nightly" None "UTC" None "active"
+        None None "0" None None None None None None None None None "111"
+        "222";
+      [
+        Some "sec1"; Some "API_KEY"; Some "global"; None; Some "v1";
+        Some "100"; Some "200";
+      ];
+    ];
+  Sqlite_store.cred_entries :=
+    [
+      {
+        Credential.id = "c1";
+        integration_id = "int1";
+        label = "main";
+        active = true;
+        value = cred_key None;
+      };
+    ];
+  Kv.set (d_db "/data/app.db") "push:settings"
+    (jo [ ("paused", Json.Bool true) ]);
+  Kv.set (d_db "/data/app.db") "push:device:dev1"
+    (push_device_stored_json (mk_device "dev1" "Phone" "ios"));
+  Kv.set (d_db "/data/app.db") "push:session:s1" (jn "1");
+  Kv.log := [];
+  load_persisted st (d_db "/data/app.db");
+  query_dump "S34.1";
+  cred_dump "S34.1";
+  kv_dump "S34.1";
+  cols_dump "S34.1" st;
+  push_dump "S34.1" st;
+  Sqlite_store.query_error := Some (Sqlite_store.Sqlite_error "qfail");
+  line
+    ("S34.2 "
+    ^ exn_str (fun () ->
+          load_persisted st (d_db "/data/app.db");
+          "ok"));
+  query_dump "S34.2";
+  cols_dump "S34.2" st;
+  Sqlite_store.query_error := None;
+  Sqlite_store.cred_error := Some (Sqlite_store.Decode_error "bad cred");
+  line
+    ("S34.3 "
+    ^ exn_str (fun () ->
+          load_persisted st (d_db "/data/app.db");
+          "ok"));
+  cred_dump "S34.3";
+  cols_dump "S34.3" st;
+  Sqlite_store.cred_error := None;
+  load_persisted_hook := load_persisted;
+  let st2 = d_state () in
+  attach_db st2 (d_db "/data/app.db");
+  line
+    (Printf.sprintf "S34.4 media_calls=%d media_db=%d db=%d"
+       Server_media.default_state.attach_calls
+       Server_media.default_state.last_db
+       (match st2.db with Some db -> db.Sqlite_store.token | None -> -1));
+  cols_dump "S34.4" st2;
+  push_dump "S34.4" st2;
+  Sqlite_store.query_error := Some (Sqlite_store.Not_found "gone");
+  let st3 = d_state () in
+  line
+    ("S34.5 "
+    ^ exn_str (fun () ->
+          attach_db st3 (d_db "/data/app.db");
+          "ok"));
+  line
+    (Printf.sprintf "S34.5 media_calls=%d db=%d"
+       Server_media.default_state.attach_calls
+       (match st3.db with Some db -> db.Sqlite_store.token | None -> -1));
+  Sqlite_store.query_error := None
+
 let () =
   s1 ();
   s2 ();
@@ -2716,4 +3408,10 @@ let () =
   s25 ();
   s26 ();
   s27 ();
-  s28 ()
+  s28 ();
+  s29 ();
+  s30 ();
+  s31 ();
+  s32 ();
+  s33 ();
+  s34 ()

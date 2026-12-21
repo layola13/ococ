@@ -3433,6 +3433,912 @@ fn h_s28c(rt: &SgRt, arena: &SgArena, st: &SgState) {
 }
 
 
+
+// --- Stage E sections ---
+fn h_pa(rt: &SgRt, st: &SgState, item: JsonT) {
+    sg_persist_automation(rt, st, &item);
+}
+
+fn h_ps(label: Str, rt: &SgRt, st: &SgState, item: JsonT) {
+    h_res_line(label, sg_persist_secret(rt, st, &item));
+}
+
+fn h_scc(label: Str, rt: &SgRt, arena: &SgArena, st: &SgState, iid: Str, label_opt: Option<Str>, value: JsonT) {
+    h_res_line(label, sg_store_connect_credential(rt, arena, st, iid, label_opt, &value));
+}
+
+fn h_kvset(rt: &SgRt, key: Str, value: JsonT) {
+    sg_kv_set(rt, key, &value);
+}
+
+
+
+fn h_f_str(fields: &Vec<JsonTField>, name: Str, v: Str) {
+    fields.push(sg_jfield(name, JsonT::JString(v)));
+}
+
+fn h_f_num(fields: &Vec<JsonTField>, name: Str, v: Str) {
+    fields.push(sg_jfield(name, JsonT::JNumber(v)));
+}
+
+fn h_f_bool(fields: &Vec<JsonTField>, name: Str, v: bool) {
+    fields.push(sg_jfield(name, JsonT::JBool(v)));
+}
+
+fn h_f_json(fields: &Vec<JsonTField>, name: Str, v: JsonT) {
+    fields.push(sg_jfield(name, v));
+}
+
+fn h_res_line(label: Str, res: Result<i64, Str>) {
+    match res {
+        Ok(_) => { h_line(sg_cat(label, sg_s(" ok"))); },
+        Err(m) => { h_line(sg_cat3(label, sg_s(" error "), h_esc(m))); }
+    };
+}
+
+fn h_kv_dump(label: Str, rt: &SgRt) {
+    let entries: Vec<SgKvEntry> = sg_kv_sort(rt.kv_entries);
+    h_line(sg_cat3(label, sg_s(" kv="), sg_i64_str(len(entries) as i64)));
+    let i: i64 = 0;
+    while i < len(entries) {
+        let v: JsonT = match jsonm_parse(entries[i].value_json) {
+            Some(x) => { x },
+            None => { JsonT::JNull }
+        };
+        h_line(sg_cat4(label, sg_cat(sg_s(" k "), h_esc(entries[i].key)), sg_s(" "), h_jshow(&v)));
+        i = i + 1;
+    }
+    let sorted_log: Vec<Str> = h_sort_strs(rt.kv_log);
+    h_line(sg_cat3(label, sg_s(" kvlog="), sg_i64_str(len(sorted_log) as i64)));
+    let j: i64 = 0;
+    while j < len(sorted_log) {
+        h_line(sg_cat3(label, sg_s(" kl "), h_esc(sorted_log[j])));
+        j = j + 1;
+    }
+    rt.kv_log = Vec::new();
+}
+
+fn h_cred_dump(label: Str, rt: &SgRt) {
+    h_line(sg_cat3(label, sg_s(" credlog="), sg_i64_str(len(rt.cred_log) as i64)));
+    let i: i64 = 0;
+    while i < len(rt.cred_log) {
+        h_line(sg_cat3(label, sg_s(" cl "), h_esc(rt.cred_log[i])));
+        i = i + 1;
+    }
+    rt.cred_log = Vec::new();
+    let items: Vec<JsonT> = Vec::new();
+    let j: i64 = 0;
+    while j < len(rt.cred_entries) {
+        items.push(sg_cred_entry_json(&rt.cred_entries[j]));
+        j = j + 1;
+    }
+    let arr: JsonT = JsonT::JArray(items);
+    h_line(sg_cat3(label, sg_s(" creds="), h_jshow(&arr)));
+}
+
+fn h_device_indices(items: &Vec<SgPushDevice>) -> Vec<i64> {
+    let idxs: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let pos: i64 = len(idxs) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(idxs) && !placed {
+            if sg_str_compare(items[i].id, items[idxs[j]].id) < 0 { pos = j; placed = true; };
+            j = j + 1;
+        }
+        let next: Vec<i64> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(idxs[k]); k = k + 1; }
+        next.push(i);
+        while k < len(idxs) { next.push(idxs[k]); k = k + 1; }
+        idxs = next;
+        i = i + 1;
+    }
+    return idxs;
+}
+
+fn h_device_push_one(out: &Vec<SgPushDevice>, items: &Vec<SgPushDevice>, idx: i64) {
+    out.push(items[idx]);
+}
+
+fn h_sort_devices(items: Vec<SgPushDevice>) -> Vec<SgPushDevice> {
+    let idxs: Vec<i64> = h_device_indices(&items);
+    let out: Vec<SgPushDevice> = Vec::new();
+    let i: i64 = 0;
+    while i < len(idxs) {
+        h_device_push_one(&out, &items, idxs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_sort_bells(items: Vec<SgPairJson>) -> Vec<SgPairJson> {
+    let out: Vec<SgPairJson> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let item: SgPairJson = items[i];
+        let pos: i64 = len(out) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(out) && !placed {
+            if sg_str_compare(item.k, out[j].k) < 0 { pos = j; placed = true; };
+            j = j + 1;
+        }
+        let next: Vec<SgPairJson> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(out[k]); k = k + 1; }
+        next.push(item);
+        while k < len(out) { next.push(out[k]); k = k + 1; }
+        out = next;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_push_dump(label: Str, st: &SgState) {
+    let settings: JsonT = match jsonm_parse(st.push_settings_json) {
+        Some(v) => { v },
+        None => { JsonT::JNull }
+    };
+    h_line(sg_cat3(label, sg_s(" settings="), h_jshow(&settings)));
+    let devices: Vec<SgPushDevice> = h_sort_devices(st.push_devices);
+    h_line(sg_cat3(label, sg_s(" devices="), sg_i64_str(len(devices) as i64)));
+    let i: i64 = 0;
+    while i < len(devices) {
+        let stored: JsonT = sg_push_device_stored_json(&devices[i]);
+        h_line(sg_cat3(label, sg_s(" dev "), h_jshow(&stored)));
+        i = i + 1;
+    }
+    let bells: Vec<SgPairJson> = h_sort_bells(st.push_session_bells);
+    h_line(sg_cat3(label, sg_s(" bells="), sg_i64_str(len(bells) as i64)));
+    let j: i64 = 0;
+    while j < len(bells) {
+        let v: JsonT = match jsonm_parse(bells[j].v_json) {
+            Some(x) => { x },
+            None => { JsonT::JNull }
+        };
+        h_line(sg_cat4(label, sg_cat(sg_s(" bell "), h_esc(bells[j].k)), sg_s(" "), h_jshow(&v)));
+        j = j + 1;
+    }
+}
+
+fn h_auto_full_a1(fields: &Vec<JsonTField>) {
+    h_f_str(fields, sg_s("id"), sg_s("au1"));
+    h_f_str(fields, sg_s("projectID"), sg_s("p1"));
+    h_f_str(fields, sg_s("sessionID"), sg_s("s1"));
+    h_f_str(fields, sg_s("directory"), sg_s("/d1"));
+    h_f_str(fields, sg_s("name"), sg_s("Nightly"));
+}
+
+fn h_auto_full_a(fields: &Vec<JsonTField>) {
+    h_auto_full_a1(fields);
+    h_f_json(fields, sg_s("trigger"), h_obj2(sg_s("kind"), h_jstr(sg_s("cron")), sg_s("expr"), h_jstr(sg_s("0 0 * * *"))));
+    h_f_str(fields, sg_s("tz"), sg_s("Asia/Shanghai"));
+    h_f_json(fields, sg_s("action"), h_jobj(h_fields1(sg_s("prompt"), h_jstr(sg_s("go")))));
+    h_f_str(fields, sg_s("status"), sg_s("paused"));
+    h_f_num(fields, sg_s("nextDueAt"), sg_s("1000"));
+    h_f_num(fields, sg_s("expiresAt"), sg_s("2000"));
+}
+
+fn h_auto_full_b1(fields: &Vec<JsonTField>) {
+    h_f_num(fields, sg_s("runCount"), sg_s("3"));
+    h_f_num(fields, sg_s("failures"), sg_s("1"));
+    h_f_num(fields, sg_s("lastRunAt"), sg_s("900"));
+    h_f_str(fields, sg_s("lastMessageID"), sg_s("m1"));
+    h_f_str(fields, sg_s("lastOutcome"), sg_s("ok"));
+}
+
+fn h_auto_full_b(fields: &Vec<JsonTField>) {
+    h_auto_full_b1(fields);
+    h_f_str(fields, sg_s("lastOutput"), sg_s("done"));
+    h_f_str(fields, sg_s("timeout"), sg_s("30s"));
+    h_f_num(fields, sg_s("retryAt"), sg_s("950"));
+    h_f_json(fields, sg_s("state"), h_jobj(h_fields1(sg_s("cursor"), h_jnum(sg_s("7")))));
+    h_f_json(fields, sg_s("eventPosition"), h_jobj(h_fields1(sg_s("seq"), h_jnum(sg_s("42")))));
+    h_f_json(fields, sg_s("time"), h_obj2(sg_s("created"), h_jnum(sg_s("111")), sg_s("updated"), h_jnum(sg_s("222"))));
+}
+
+fn h_auto_full() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    h_auto_full_a(&fields);
+    h_auto_full_b(&fields);
+    return JsonT::JObject(fields);
+}
+
+fn h_auto3_a(fields: &Vec<JsonTField>) {
+    h_f_str(fields, sg_s("id"), sg_s("au3"));
+    h_f_str(fields, sg_s("projectID"), sg_s(""));
+    h_f_str(fields, sg_s("directory"), sg_s(""));
+    h_f_num(fields, sg_s("name"), sg_s("5"));
+    h_f_str(fields, sg_s("trigger"), sg_s("raw"));
+    h_f_bool(fields, sg_s("action"), true);
+}
+
+fn h_auto3() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    h_auto3_a(&fields);
+    h_f_str(&fields, sg_s("status"), sg_s(""));
+    h_f_num(&fields, sg_s("nextDueAt"), sg_s("1.5"));
+    h_f_num(&fields, sg_s("runCount"), sg_s("-2"));
+    h_f_str(&fields, sg_s("failures"), sg_s("x"));
+    h_f_json(&fields, sg_s("state"), JsonT::JNull);
+    h_f_json(&fields, sg_s("time"), h_obj2(sg_s("created"), h_jnum(sg_s("1.5")), sg_s("updated"), h_jstr(sg_s("u"))));
+    return JsonT::JObject(fields);
+}
+
+fn h_auto_quote_a(fields: &Vec<JsonTField>) {
+    h_f_str(fields, sg_s("id"), sg_s("a'b\"c"));
+    h_f_str(fields, sg_s("projectID"), sg_s("p'x"));
+    let dir_b: Vec<u8> = Vec::new();
+    dir_b.push(47); dir_b.push(100); dir_b.push(195); dir_b.push(169);
+    h_f_str(fields, sg_s("directory"), h_bytes(dir_b));
+    let name_b: Vec<u8> = Vec::new();
+    name_b.push(99); name_b.push(97); name_b.push(102); name_b.push(195); name_b.push(169);
+    h_f_str(fields, sg_s("name"), h_bytes(name_b));
+}
+
+fn h_auto_quote() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    h_auto_quote_a(&fields);
+    h_f_num(&fields, sg_s("nextDueAt"), sg_s("9007199254740993"));
+    h_f_num(&fields, sg_s("expiresAt"), sg_s("1e3"));
+    h_f_num(&fields, sg_s("runCount"), sg_s("0"));
+    h_f_num(&fields, sg_s("time"), sg_s("5"));
+    return JsonT::JObject(fields);
+}
+
+fn h_s29() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let st: SgState = h_d_state(&rt);
+    h_pa(&rt, &st, h_auto_full());
+    h_exec_dump(sg_s("S29.1"), &rt);
+    h_set_db(&st, sg_s("/data/app.db"));
+    h_pa(&rt, &st, h_auto_full());
+    h_exec_dump(sg_s("S29.2"), &rt);
+    h_pa(&rt, &st, h_jobj(h_fields1(sg_s("name"), h_jstr(sg_s("noid")))));
+    h_exec_dump(sg_s("S29.3"), &rt);
+    h_pa(&rt, &st, h_jobj(h_fields1(sg_s("id"), h_jnum(sg_s("42")))));
+    h_exec_dump(sg_s("S29.4"), &rt);
+    h_pa(&rt, &st, h_jid(sg_s("au2")));
+    h_exec_dump(sg_s("S29.5"), &rt);
+    h_pa(&rt, &st, h_auto3());
+    h_exec_dump(sg_s("S29.6"), &rt);
+    h_s29b(&rt, &st);
+}
+
+fn h_s29b(rt: &SgRt, st: &SgState) {
+    h_pa(rt, st, h_auto_quote());
+    h_exec_dump(sg_s("S29.7"), rt);
+    st.project_id = sg_s("proj9");
+    st.directory = sg_s("/work9");
+    h_pa(rt, st, h_jid(sg_s("au4")));
+    h_exec_dump(sg_s("S29.8"), rt);
+    rt.db_exec_err_kind = 1;
+    rt.db_exec_err_msg = sg_s("down");
+    h_pa(rt, st, h_auto_full());
+    h_exec_dump(sg_s("S29.9"), rt);
+    rt.db_exec_err_kind = 0;
+    sg_delete_automation(rt, st, sg_s("au1"));
+    h_exec_dump(sg_s("S29.10"), rt);
+    sg_delete_automation(rt, st, sg_s(""));
+    h_exec_dump(sg_s("S29.11"), rt);
+    st.db_token = -1;
+    sg_delete_automation(rt, st, sg_s("au1"));
+    h_exec_dump(sg_s("S29.12"), rt);
+}
+
+fn h_auto_row_a(cols: &Vec<SgDbCol>, id: Str, proj: Str, sess: SgDbCol, dir: Str, name: Str, trig: SgDbCol, tz: Str, act: SgDbCol, status: Str, ndue: SgDbCol, exp: SgDbCol, runs: Str) {
+    cols.push(h_col(id)); cols.push(h_col(proj)); cols.push(sess);
+    cols.push(h_col(dir)); cols.push(h_col(name)); cols.push(trig);
+    cols.push(h_col(tz)); cols.push(act); cols.push(h_col(status));
+    cols.push(ndue); cols.push(exp); cols.push(h_col(runs));
+}
+
+fn h_auto_row(id: Str, proj: Str, sess: SgDbCol, dir: Str, name: Str, trig: SgDbCol, tz: Str, act: SgDbCol, status: Str, ndue: SgDbCol, exp: SgDbCol, runs: Str, fails: SgDbCol, lrun: SgDbCol, lmsg: SgDbCol, lout: SgDbCol, loutput: SgDbCol, tout: SgDbCol, retry: SgDbCol, state_json: SgDbCol, epos: SgDbCol, created: Str, updated: Str) -> SgDbRow {
+    let cols: Vec<SgDbCol> = Vec::new();
+    h_auto_row_a(&cols, id, proj, sess, dir, name, trig, tz, act, status, ndue, exp, runs);
+    cols.push(fails); cols.push(lrun); cols.push(lmsg); cols.push(lout);
+    cols.push(loutput); cols.push(tout); cols.push(retry); cols.push(state_json);
+    cols.push(epos); cols.push(h_col(created)); cols.push(h_col(updated));
+    return SgDbRow { cols: cols };
+}
+
+fn h_s30_rows(rt: &SgRt) {
+    let rows: Vec<SgDbRow> = Vec::new();
+    rows.push(h_auto_row(sg_s("au1"), sg_s("p1"), h_col(sg_s("s1")), sg_s("/d1"), sg_s("Nightly"), h_col(sg_s("{\"kind\":\"cron\"}")), sg_s("UTC"), h_col(sg_s("{\"prompt\":\"go\"}")), sg_s("active"), h_col(sg_s("1000")), h_col(sg_s("2000")), sg_s("3"), h_col(sg_s("1")), h_col(sg_s("900")), h_col(sg_s("m1")), h_col(sg_s("ok")), h_col(sg_s("done")), h_col(sg_s("30s")), h_col(sg_s("950")), h_col(sg_s("{\"cursor\":7}")), h_col(sg_s("{\"seq\":42}")), sg_s("111"), sg_s("222")));
+    rows.push(h_auto_row(sg_s("au2"), sg_s("p2"), h_col_none(), sg_s("/d2"), sg_s(""), h_col_none(), sg_s("Asia/Shanghai"), h_col_none(), sg_s("paused"), h_col_none(), h_col_none(), sg_s("0"), h_col(sg_s("0")), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("333"), sg_s("444")));
+    rows.push(h_auto_row(sg_s("au3"), sg_s("p3"), h_col_none(), sg_s("/d3"), sg_s("x"), h_col(sg_s("not json")), sg_s("UTC"), h_col(sg_s("[1]")), sg_s("active"), h_col(sg_s("1.5")), h_col_none(), sg_s("2"), h_col(sg_s("")), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col(sg_s("null")), h_col(sg_s("42")), sg_s("555"), sg_s("666")));
+    h_s30_rows_b(rt, rows);
+}
+
+fn h_bad_row() -> SgDbRow {
+    let bad: Vec<SgDbCol> = Vec::new();
+    bad.push(h_col_none()); bad.push(h_col(sg_s("p4"))); bad.push(h_col_none());
+    bad.push(h_col(sg_s("/d4"))); bad.push(h_col(sg_s("x"))); bad.push(h_col_none());
+    bad.push(h_col(sg_s("UTC"))); bad.push(h_col_none()); bad.push(h_col(sg_s("active")));
+    bad.push(h_col_none()); bad.push(h_col_none()); bad.push(h_col(sg_s("0")));
+    bad.push(h_col_none()); bad.push(h_col_none()); bad.push(h_col_none());
+    bad.push(h_col_none()); bad.push(h_col_none()); bad.push(h_col_none());
+    bad.push(h_col_none()); bad.push(h_col_none()); bad.push(h_col_none());
+    bad.push(h_col(sg_s("1"))); bad.push(h_col(sg_s("2")));
+    return SgDbRow { cols: bad };
+}
+
+fn h_notz_row() -> SgDbRow {
+    let notz: Vec<SgDbCol> = Vec::new();
+    notz.push(h_col(sg_s("au7"))); notz.push(h_col(sg_s("p7"))); notz.push(h_col_none());
+    notz.push(h_col(sg_s("/d7"))); notz.push(h_col(sg_s("z"))); notz.push(h_col_none());
+    notz.push(h_col_none()); notz.push(h_col_none()); notz.push(h_col(sg_s("active")));
+    notz.push(h_col_none()); notz.push(h_col_none()); notz.push(h_col(sg_s("0")));
+    notz.push(h_col_none()); notz.push(h_col_none()); notz.push(h_col_none());
+    notz.push(h_col_none()); notz.push(h_col_none()); notz.push(h_col_none());
+    notz.push(h_col_none()); notz.push(h_col_none()); notz.push(h_col_none());
+    notz.push(h_col(sg_s("9"))); notz.push(h_col(sg_s("10")));
+    return SgDbRow { cols: notz };
+}
+
+fn h_s30_rows_b(rt: &SgRt, rows: Vec<SgDbRow>) {
+    rows.push(h_bad_row());
+    rows.push(h_row1(h_col(sg_s("short"))));
+    let long: SgDbRow = h_auto_row(sg_s("au6"), sg_s("p6"), h_col_none(), sg_s("/d6"), sg_s("y"), h_col_none(), sg_s("UTC"), h_col_none(), sg_s("active"), h_col_none(), h_col_none(), sg_s("1"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("7"), sg_s("8"));
+    rows.push(h_row15(long, h_col(sg_s("extra"))));
+    rows.push(h_notz_row());
+    rt.db_query_rows = rows;
+}
+
+fn h_s30() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    h_set_db(&st, sg_s("/data/app.db"));
+    h_s30_rows(&rt);
+    sg_load_automations(&rt, &arena, &st);
+    h_query_dump(sg_s("S30.1"), &rt);
+    h_cols_dump(sg_s("S30.1"), &arena, &st);
+    sg_seed(&arena, &st, sg_s("automation"), h_items1(h_jid(sg_s("keep"))));
+    rt.db_query_err_kind = 1;
+    rt.db_query_err_msg = sg_s("qfail");
+    sg_load_automations(&rt, &arena, &st);
+    h_query_dump(sg_s("S30.2"), &rt);
+    h_cols_dump(sg_s("S30.2"), &arena, &st);
+    rt.db_query_err_kind = 0;
+    rt.db_query_rows = Vec::new();
+    sg_load_automations(&rt, &arena, &st);
+    h_cols_dump(sg_s("S30.3"), &arena, &st);
+}
+
+fn h_secret_full_a(fields: &Vec<JsonTField>) {
+    h_f_str(fields, sg_s("id"), sg_s("sec1"));
+    h_f_str(fields, sg_s("name"), sg_s("API_KEY"));
+    h_f_str(fields, sg_s("scope"), sg_s("project"));
+    h_f_str(fields, sg_s("projectID"), sg_s("p1"));
+}
+
+fn h_secret_full() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    h_secret_full_a(&fields);
+    h_f_str(&fields, sg_s("value"), sg_s("v1"));
+    h_f_num(&fields, sg_s("timeCreated"), sg_s("100"));
+    h_f_num(&fields, sg_s("timeUpdated"), sg_s("200"));
+    return JsonT::JObject(fields);
+}
+
+fn h_sk(label: Str, scope: Str, proj: Option<Str>) {
+    h_line(sg_cat3(label, sg_s(" scope_key="), h_esc(sg_secret_scope_key(scope, proj))));
+}
+
+fn h_s31() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    h_sk(sg_s("S31.1"), sg_s("global"), Some(sg_s("p1")));
+    h_sk(sg_s("S31.2"), sg_s("project"), Some(sg_s("p1")));
+    h_sk(sg_s("S31.3"), sg_s("project"), None);
+    h_sk(sg_s("S31.4"), sg_s(""), Some(sg_s("")));
+    h_sk(sg_s("S31.5"), sg_s("Global"), None);
+    h_ps(sg_s("S31.6"), &rt, &st, h_secret_full());
+    h_exec_dump(sg_s("S31.6"), &rt);
+    h_set_db(&st, sg_s("/data/app.db"));
+    h_ps(sg_s("S31.7"), &rt, &st, h_secret_full());
+    h_exec_dump(sg_s("S31.7"), &rt);
+    h_s31b(&rt, &arena, &st);
+}
+
+fn h_secret2() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_f_str(&f, sg_s("id"), sg_s("sec2"));
+    h_f_str(&f, sg_s("name"), sg_s("TOKEN"));
+    h_f_str(&f, sg_s("scope"), sg_s("global"));
+    h_f_str(&f, sg_s("value"), sg_s("v2"));
+    return JsonT::JObject(f);
+}
+
+fn h_secret3() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_f_str(&f, sg_s("id"), sg_s("sec3"));
+    h_f_str(&f, sg_s("name"), sg_s("K"));
+    h_f_str(&f, sg_s("scope"), sg_s("project"));
+    h_f_str(&f, sg_s("projectID"), sg_s(""));
+    h_f_str(&f, sg_s("value"), sg_s(""));
+    h_f_num(&f, sg_s("timeCreated"), sg_s("1.5"));
+    h_f_str(&f, sg_s("timeUpdated"), sg_s("x"));
+    return JsonT::JObject(f);
+}
+
+fn h_s31b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_ps(sg_s("S31.8"), rt, st, h_secret2());
+    h_exec_dump(sg_s("S31.8"), rt);
+    h_ps(sg_s("S31.9"), rt, st, h_secret3());
+    h_exec_dump(sg_s("S31.9"), rt);
+    h_s31c(rt, arena, st);
+}
+
+fn h_s31c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_ps(sg_s("S31.10"), rt, st, h_obj3(sg_s("name"), h_jstr(sg_s("N")), sg_s("scope"), h_jstr(sg_s("global")), sg_s("value"), h_jstr(sg_s("v"))));
+    h_ps(sg_s("S31.11"), rt, st, h_obj3(sg_s("id"), h_jstr(sg_s("i")), sg_s("scope"), h_jstr(sg_s("global")), sg_s("value"), h_jstr(sg_s("v"))));
+    h_ps(sg_s("S31.12"), rt, st, h_obj3(sg_s("id"), h_jstr(sg_s("i")), sg_s("name"), h_jstr(sg_s("N")), sg_s("value"), h_jstr(sg_s("v"))));
+    h_ps(sg_s("S31.13"), rt, st, h_obj3(sg_s("id"), h_jstr(sg_s("i")), sg_s("name"), h_jstr(sg_s("N")), sg_s("scope"), h_jstr(sg_s("global"))));
+    let f14: Vec<JsonTField> = Vec::new();
+    f14.push(sg_jfield(sg_s("id"), h_jnum(sg_s("9"))));
+    f14.push(sg_jfield(sg_s("name"), h_jstr(sg_s("N"))));
+    f14.push(sg_jfield(sg_s("scope"), h_jstr(sg_s("global"))));
+    f14.push(sg_jfield(sg_s("value"), h_jstr(sg_s("v"))));
+    h_ps(sg_s("S31.14"), rt, st, JsonT::JObject(f14));
+    h_exec_dump(sg_s("S31.14"), rt);
+    h_s31d(rt, arena, st);
+}
+
+fn h_secret4() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_f_str(&f, sg_s("id"), sg_s("sec4"));
+    h_f_str(&f, sg_s("name"), sg_s("G"));
+    h_f_str(&f, sg_s("scope"), sg_s("global"));
+    h_f_str(&f, sg_s("value"), sg_s("v4"));
+    return JsonT::JObject(f);
+}
+
+fn h_secret5() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_f_str(&f, sg_s("id"), sg_s("sec5"));
+    h_f_str(&f, sg_s("name"), sg_s("G"));
+    h_f_str(&f, sg_s("scope"), sg_s("global"));
+    h_f_str(&f, sg_s("value"), sg_s("v5"));
+    return JsonT::JObject(f);
+}
+
+fn h_s31d(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    rt.db_exec_err_kind = 1;
+    rt.db_exec_err_msg = sg_s("down");
+    h_ps(sg_s("S31.15"), rt, st, h_secret_full());
+    h_exec_dump(sg_s("S31.15"), rt);
+    h_ps(sg_s("S31.16"), rt, st, h_secret4());
+    h_exec_dump(sg_s("S31.16"), rt);
+    rt.db_exec_err_kind = 2;
+    rt.db_exec_err_msg = sg_s("row9");
+    h_ps(sg_s("S31.17"), rt, st, h_secret5());
+    rt.db_exec_err_kind = 0;
+    h_s31d2(rt, arena, st);
+}
+
+fn h_s31d2(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    st.db_token = -1;
+    h_ps(sg_s("S31.18"), rt, st, h_jobj(h_fields1(sg_s("name"), h_jstr(sg_s("only")))));
+    h_set_db(st, sg_s("/data/app.db"));
+    h_s31e(rt, arena, st);
+}
+
+fn h_s31e(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_res_line(sg_s("S31.19"), sg_delete_secret(rt, st, Some(sg_s("API_KEY")), Some(sg_s("project")), Some(sg_s("p1"))));
+    h_exec_dump(sg_s("S31.19"), rt);
+    h_res_line(sg_s("S31.20"), sg_delete_secret(rt, st, Some(sg_s("TOKEN")), Some(sg_s("global")), None));
+    h_exec_dump(sg_s("S31.20"), rt);
+    h_res_line(sg_s("S31.21"), sg_delete_secret(rt, st, None, Some(sg_s("global")), None));
+    h_res_line(sg_s("S31.22"), sg_delete_secret(rt, st, Some(sg_s("X")), None, Some(sg_s("p1"))));
+    h_exec_dump(sg_s("S31.22"), rt);
+    let rows: Vec<SgDbRow> = Vec::new();
+    rows.push(h_row7(h_col(sg_s("sec1")), h_col(sg_s("API_KEY")), h_col(sg_s("project")), h_col(sg_s("p1")), h_col(sg_s("v1")), h_col(sg_s("100")), h_col(sg_s("200"))));
+    rows.push(h_row7(h_col(sg_s("sec2")), h_col(sg_s("TOKEN")), h_col(sg_s("global")), h_col_none(), h_col(sg_s("v2")), h_col(sg_s("300")), h_col(sg_s("400"))));
+    rows.push(h_row7(h_col(sg_s("sec3")), h_col(sg_s("K")), h_col(sg_s("project")), h_col(sg_s("")), h_col(sg_s("")), h_col(sg_s("1.5")), h_col(sg_s("x"))));
+    rows.push(h_row7(h_col(sg_s("sec4")), h_col(sg_s("N")), h_col(sg_s("global")), h_col_none(), h_col_none(), h_col(sg_s("1")), h_col(sg_s("2"))));
+    rows.push(h_row1(h_col(sg_s("short"))));
+    rt.db_query_rows = rows;
+    h_res_line(sg_s("S31.23"), sg_load_secrets(rt, arena, st));
+    h_query_dump(sg_s("S31.23"), rt);
+    h_cols_dump(sg_s("S31.23"), arena, st);
+    h_s31f(rt, arena, st);
+}
+
+fn h_s31f(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    rt.db_query_err_kind = 1;
+    rt.db_query_err_msg = sg_s("qfail");
+    h_res_line(sg_s("S31.24"), sg_load_secrets(rt, arena, st));
+    rt.db_query_err_kind = 2;
+    rt.db_query_err_msg = sg_s("gone");
+    h_res_line(sg_s("S31.25"), sg_load_secrets(rt, arena, st));
+    rt.db_query_err_kind = 3;
+    rt.db_query_err_msg = sg_s("bad row");
+    h_res_line(sg_s("S31.26"), sg_load_secrets(rt, arena, st));
+    rt.db_query_err_kind = 4;
+    rt.db_query_err_msg = sg_s("nope");
+    h_res_line(sg_s("S31.27"), sg_load_secrets(rt, arena, st));
+    rt.db_query_err_kind = 0;
+    rt.db_query_rows = Vec::new();
+    h_res_line(sg_s("S31.28"), sg_load_secrets(rt, arena, st));
+    h_cols_dump(sg_s("S31.28"), arena, st);
+}
+
+fn h_row7(c0: SgDbCol, c1: SgDbCol, c2: SgDbCol, c3: SgDbCol, c4: SgDbCol, c5: SgDbCol, c6: SgDbCol) -> SgDbRow {
+    let cols: Vec<SgDbCol> = Vec::new();
+    cols.push(c0); cols.push(c1); cols.push(c2); cols.push(c3);
+    cols.push(c4); cols.push(c5); cols.push(c6);
+    return SgDbRow { cols: cols };
+}
+
+fn h_meta1(k: Str, v: JsonT) -> Option<Vec<JsonTField>> {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(sg_jfield(k, v));
+    return Some(f);
+}
+
+fn h_meta2(k1: Str, v1: JsonT, k2: Str, v2: JsonT) -> Option<Vec<JsonTField>> {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(sg_jfield(k1, v1));
+    f.push(sg_jfield(k2, v2));
+    return Some(f);
+}
+
+fn h_meta0() -> Option<Vec<JsonTField>> {
+    return Some(Vec::new());
+}
+
+fn h_cred_entry(id: Str, iid: Str, label: Str, active: bool, value: JsonT) -> SgCredEntry {
+    return SgCredEntry { id: id, integration_id: iid, label: label, active: active, value: value };
+}
+
+fn h_entry_line(label: Str, entry: SgCredEntry) {
+    let j: JsonT = sg_cred_entry_json(&entry);
+    h_line(sg_cat3(label, sg_s(" entry="), h_jshow(&j)));
+}
+
+fn h_s32_entries() {
+    h_entry_line(sg_s("S32.1"), h_cred_entry(sg_s("c1"), sg_s("int1"), sg_s("main"), true, sg_cred_value_key(sg_s("sk-test"), None)));
+    h_entry_line(sg_s("S32.2"), h_cred_entry(sg_s("c2"), sg_s("int2"), sg_s("oauth"), false, sg_cred_value_oauth(sg_s("m1"), sg_s("r1"), sg_s("a1"), 123456, h_meta2(sg_s("team"), h_jstr(sg_s("t1")), sg_s("team"), h_jstr(sg_s("t2"))))));
+    h_entry_line(sg_s("S32.3"), h_cred_entry(sg_s("c3"), sg_s("int3"), sg_s("ext"), true, sg_cred_value_external(sg_s("m2"), h_meta0())));
+    let v4: JsonT = sg_cred_value_oauth(sg_s("m3"), sg_s(""), sg_s(""), 0, None);
+    h_line(sg_cat3(sg_s("S32.4"), sg_s(" value="), h_jshow(&v4)));
+}
+
+fn h_s32_seed_entries(rt: &SgRt) {
+    rt.cred_entries.push(h_cred_entry(sg_s("c1"), sg_s("int1"), sg_s("main"), true, sg_cred_value_key(sg_s("sk-test"), None)));
+    rt.cred_entries.push(h_cred_entry(sg_s("c2"), sg_s("int2"), sg_s("oauth"), false, sg_cred_value_oauth(sg_s("m1"), sg_s("r1"), sg_s("a1"), 123456, h_meta2(sg_s("team"), h_jstr(sg_s("t1")), sg_s("team"), h_jstr(sg_s("t2"))))));
+}
+
+fn h_s32() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    h_s32_entries();
+    h_s32_seed_entries(&rt);
+    h_res_line(sg_s("S32.5"), sg_load_credentials(&rt, &arena, &st));
+    h_cred_dump(sg_s("S32.5"), &rt);
+    h_cols_dump(sg_s("S32.5"), &arena, &st);
+    h_s32b(&rt, &arena, &st);
+}
+
+fn h_s32b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    rt.cred_err_kind = 1;
+    rt.cred_err_msg = sg_s("cfail");
+    h_res_line(sg_s("S32.6"), sg_load_credentials(rt, arena, st));
+    rt.cred_err_kind = 2;
+    rt.cred_err_msg = sg_s("c9");
+    h_res_line(sg_s("S32.7"), sg_load_credentials(rt, arena, st));
+    rt.cred_err_kind = 0;
+    h_res_line(sg_s("S32.8"), sg_sync_credentials(rt, arena, st));
+    h_cred_dump(sg_s("S32.8"), rt);
+    h_set_db(st, sg_s("/data/app.db"));
+    h_res_line(sg_s("S32.9"), sg_sync_credentials(rt, arena, st));
+    h_cols_dump(sg_s("S32.9"), arena, st);
+    h_scc(sg_s("S32.10"), rt, arena, st, sg_s("int1"), None, sg_cred_value_key(sg_s("sk-test"), h_meta1(sg_s("form"), h_jstr(sg_s("x")))));
+    h_cred_dump(sg_s("S32.10"), rt);
+    h_cols_dump(sg_s("S32.10"), arena, st);
+    h_s32c(rt, arena, st);
+}
+
+fn h_s32c(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_scc(sg_s("S32.11"), rt, arena, st, sg_s("int9"), Some(sg_s("work")), sg_cred_value_external(sg_s("m9"), None));
+    h_cred_dump(sg_s("S32.11"), rt);
+    h_cols_dump(sg_s("S32.11"), arena, st);
+    rt.cred_err_kind = 4;
+    rt.cred_err_msg = sg_s("dup");
+    h_scc(sg_s("S32.12"), rt, arena, st, sg_s("int1"), None, sg_cred_value_key(sg_s("sk-test"), None));
+    h_cred_dump(sg_s("S32.12"), rt);
+    rt.cred_err_kind = 0;
+    st.db_token = -1;
+    h_s32d(rt, arena, st);
+}
+
+fn h_old1_a(f: &Vec<JsonTField>) {
+    h_f_str(f, sg_s("id"), sg_s("old1"));
+    h_f_str(f, sg_s("integrationID"), sg_s("int1"));
+    h_f_str(f, sg_s("label"), sg_s("old"));
+}
+
+fn h_old1() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_old1_a(&f);
+    h_f_bool(&f, sg_s("active"), true);
+    h_f_json(&f, sg_s("value"), sg_cred_value_key(sg_s("sk-test"), None));
+    return JsonT::JObject(f);
+}
+
+fn h_old2() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    f.push(sg_jfield(sg_s("id"), h_jstr(sg_s("old2"))));
+    f.push(sg_jfield(sg_s("integrationID"), h_jstr(sg_s("int1"))));
+    f.push(sg_jfield(sg_s("active"), JsonT::JBool(false)));
+    f.push(sg_jfield(sg_s("active"), JsonT::JBool(true)));
+    return JsonT::JObject(f);
+}
+
+fn h_other_cred() -> JsonT {
+    return h_obj3(sg_s("id"), h_jstr(sg_s("other")), sg_s("integrationID"), h_jstr(sg_s("int2")), sg_s("active"), JsonT::JBool(true));
+}
+
+fn h_s32_seed_a(items: &Vec<JsonT>) {
+    items.push(h_old1());
+    items.push(h_other_cred());
+    items.push(h_jid(sg_s("noint")));
+}
+
+fn h_s32_seed(arena: &SgArena, st: &SgState) {
+    let items: Vec<JsonT> = Vec::new();
+    h_s32_seed_a(&items);
+    items.push(h_jstr(sg_s("raw")));
+    items.push(h_old2());
+    sg_seed(arena, st, sg_s("credential"), items);
+}
+
+fn h_s32d(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    h_s32_seed(arena, st);
+    h_scc(sg_s("S32.13"), rt, arena, st, sg_s("int1"), None, sg_cred_value_key(sg_s("sk-test"), h_meta1(sg_s("a"), h_jnum(sg_s("1")))));
+    h_cols_dump(sg_s("S32.13"), arena, st);
+    h_scc(sg_s("S32.14"), rt, arena, st, sg_s("int2"), Some(sg_s("second")), sg_cred_value_oauth(sg_s("m7"), sg_s("rr"), sg_s("aa"), 42, None));
+    h_cols_dump(sg_s("S32.14"), arena, st);
+    h_scc(sg_s("S32.15"), rt, arena, st, sg_s("fresh"), None, sg_cred_value_external(sg_s("mx"), h_meta0()));
+    h_cols_dump(sg_s("S32.15"), arena, st);
+}
+
+fn h_mk_device(id: Str, name: Str, platform: Str) -> SgPushDevice {
+    let sessions: Vec<SgPairJson> = Vec::new();
+    sessions.push(SgPairJson { k: sg_s("s1"), v_json: sg_s("\"on\"") });
+    return SgPushDevice {
+        id: id,
+        name: name,
+        platform: platform,
+        callback_url: sg_cat(sg_s("https://cb/"), id),
+        phone_key: sg_cat(sg_s("pk-"), id),
+        server_key: sg_cat(sg_s("sk-"), id),
+        secret: sg_cat(sg_s("sec-"), id),
+        expires_at: 5000,
+        default_level: sg_s("all"),
+        paused: false,
+        sessions: sessions,
+        created: 100,
+        updated: 200,
+    };
+}
+
+fn h_device1() -> SgPushDevice {
+    let d: SgPushDevice = h_mk_device(sg_s("dev1"), sg_s("Phone"), sg_s("ios"));
+    d.default_level = sg_s("mentions");
+    d.paused = true;
+    let sessions: Vec<SgPairJson> = Vec::new();
+    sessions.push(SgPairJson { k: sg_s("s1"), v_json: sg_s("\"on\"") });
+    sessions.push(SgPairJson { k: sg_s("s2"), v_json: sg_s("3") });
+    sessions.push(SgPairJson { k: sg_s("s1"), v_json: sg_s("\"off\"") });
+    d.sessions = sessions;
+    d.expires_at = 777;
+    d.created = 11;
+    d.updated = 22;
+    return d;
+}
+
+fn h_s33() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let st: SgState = h_d_state(&rt);
+    let d1: SgPushDevice = h_device1();
+    let stored1: JsonT = sg_push_device_stored_json(&d1);
+    h_line(sg_cat3(sg_s("S33.1"), sg_s(" stored="), h_jshow(&stored1)));
+    let d2: SgPushDevice = h_mk_device(sg_s("dev2"), sg_s(""), sg_s("android"));
+    d2.sessions = Vec::new();
+    let stored2: JsonT = sg_push_device_stored_json(&d2);
+    h_line(sg_cat3(sg_s("S33.2"), sg_s(" stored="), h_jshow(&stored2)));
+    sg_persist_push(&rt, &st);
+    h_kv_dump(sg_s("S33.3"), &rt);
+    h_s33x(&rt, &st, d1, d2);
+}
+
+fn h_s33x(rt: &SgRt, st: &SgState, d1: SgPushDevice, d2: SgPushDevice) {
+    h_set_db(st, sg_s("/data/app.db"));
+    st.push_devices.push(d1);
+    st.push_devices.push(d2);
+    st.push_session_bells.push(SgPairJson { k: sg_s("sess1"), v_json: sg_s("{\"bell\":1}") });
+    st.push_session_bells.push(SgPairJson { k: sg_s("sess2"), v_json: sg_s("\"ring\"") });
+    st.push_settings_json = sg_s("{\"paused\":true,\"level\":\"x\"}");
+    h_s33b(rt, st);
+}
+
+fn h_s33b(rt: &SgRt, st: &SgState) {
+    h_kvset(rt, sg_s("push:device:ghost"), h_jid(sg_s("ghost")));
+    h_kvset(rt, sg_s("push:device:dev1"), h_jid(sg_s("stale")));
+    h_kvset(rt, sg_s("push:device:"), h_jid(sg_s("empty")));
+    h_kvset(rt, sg_s("push:device"), h_jid(sg_s("nocolon")));
+    h_kvset(rt, sg_s("push:session:ghost"), h_jnum(sg_s("0")));
+    h_kvset(rt, sg_s("push:session:"), h_jnum(sg_s("9")));
+    h_kvset(rt, sg_s("other:key"), h_jnum(sg_s("1")));
+    rt.kv_log = Vec::new();
+    sg_persist_push(rt, st);
+    h_kv_dump(sg_s("S33.4"), rt);
+    h_push_dump(sg_s("S33.4"), st);
+    sg_persist_push(rt, st);
+    h_kv_dump(sg_s("S33.5"), rt);
+    let st2: SgState = h_d_state(rt);
+    st2.push_devices.push(h_mk_device(sg_s("junk"), sg_s("J"), sg_s("ios")));
+    st2.push_session_bells.push(SgPairJson { k: sg_s("junk"), v_json: sg_s("0") });
+    st2.push_settings_json = sg_s("{\"keep\":true}");
+    sg_load_push(rt, &st2);
+    h_push_dump(sg_s("S33.6"), &st2);
+    h_s33c(rt);
+}
+
+fn h_s33c(rt: &SgRt) {
+    rt.kv_entries = Vec::new();
+    h_kvset(rt, sg_s("push:device:bad1"), h_jid(sg_s("bad1")));
+    h_kvset(rt, sg_s("push:device:bad2"), h_obj2(sg_s("id"), h_jstr(sg_s("bad2")), sg_s("name"), h_jstr(sg_s("N"))));
+    h_kvset(rt, sg_s("push:device:min"), h_obj3(sg_s("id"), h_jstr(sg_s("min")), sg_s("name"), h_jstr(sg_s("Min")), sg_s("platform"), h_jstr(sg_s("web"))));
+    h_s33d(rt);
+}
+
+fn h_full_device_a(f: &Vec<JsonTField>) {
+    h_f_str(f, sg_s("id"), sg_s("full"));
+    h_f_str(f, sg_s("name"), sg_s("Full"));
+    h_f_str(f, sg_s("platform"), sg_s("ios"));
+    h_f_str(f, sg_s("callbackURL"), sg_s("cb"));
+    h_f_str(f, sg_s("phoneKey"), sg_s("pk"));
+    h_f_str(f, sg_s("serverKey"), sg_s("sk"));
+    h_f_str(f, sg_s("secret"), sg_s("sh"));
+}
+
+fn h_full_device() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_full_device_a(&f);
+    h_f_num(&f, sg_s("expiresAt"), sg_s("1.5"));
+    h_f_json(&f, sg_s("settings"), h_jobj(h_fields1(sg_s("other"), h_jstr(sg_s("z")))));
+    h_f_str(&f, sg_s("paused"), sg_s("yes"));
+    h_f_json(&f, sg_s("sessions"), h_obj2(sg_s("a"), h_jnum(sg_s("1")), sg_s("a"), h_jnum(sg_s("2"))));
+    h_f_str(&f, sg_s("createdAt"), sg_s("x"));
+    h_f_num(&f, sg_s("updatedAt"), sg_s("9007199254740993"));
+    return JsonT::JObject(f);
+}
+
+fn h_odd_device_a(f: &Vec<JsonTField>) {
+    h_f_str(f, sg_s("id"), sg_s("odd"));
+    h_f_str(f, sg_s("name"), sg_s("Odd"));
+    h_f_str(f, sg_s("platform"), sg_s("ios"));
+    h_f_str(f, sg_s("settings"), sg_s("raw"));
+}
+
+fn h_odd_device() -> JsonT {
+    let f: Vec<JsonTField> = Vec::new();
+    h_odd_device_a(&f);
+    let arr: Vec<JsonT> = Vec::new();
+    arr.push(h_jnum(sg_s("1")));
+    h_f_json(&f, sg_s("sessions"), JsonT::JArray(arr));
+    h_f_bool(&f, sg_s("paused"), true);
+    h_f_num(&f, sg_s("expiresAt"), sg_s("1e3"));
+    return JsonT::JObject(f);
+}
+
+fn h_s33d(rt: &SgRt) {
+    h_kvset(rt, sg_s("push:device:full"), h_full_device());
+    h_kvset(rt, sg_s("push:device:odd"), h_odd_device());
+    h_kvset(rt, sg_s("push:session:s9"), h_jobj(h_fields1(sg_s("x"), h_jnum(sg_s("1")))));
+    h_kvset(rt, sg_s("push:session:"), h_jnum(sg_s("5")));
+    rt.kv_log = Vec::new();
+    let st3: SgState = h_d_state(rt);
+    sg_load_push(rt, &st3);
+    h_kv_dump(sg_s("S33.7"), rt);
+    h_push_dump(sg_s("S33.7"), &st3);
+    h_kvset(rt, sg_s("push:settings"), h_jnum(sg_s("42")));
+    sg_load_push(rt, &st3);
+    h_push_dump(sg_s("S33.8"), &st3);
+    h_kvset(rt, sg_s("push:settings"), h_obj2(sg_s("a"), h_jnum(sg_s("1")), sg_s("a"), h_jnum(sg_s("2"))));
+    rt.kv_log = Vec::new();
+    h_set_db(&st3, sg_s("/data/app.db"));
+    sg_load_push(rt, &st3);
+    h_push_dump(sg_s("S33.9"), &st3);
+    sg_persist_push(rt, &st3);
+    h_kv_dump(sg_s("S33.9"), rt);
+}
+
+fn h_load_line(label: Str, rt: &SgRt, arena: &SgArena, st: &SgState) {
+    match sg_load_persisted(rt, arena, st) {
+        Ok(_) => { h_line(sg_cat(label, sg_s(" ok"))); },
+        Err(e) => { h_line(sg_cat3(label, sg_s(" "), h_exn_b(e))); }
+    };
+}
+
+fn h_s34() {
+    let sarena: SgStateArena = sg_state_arena_new();
+    let rt: SgRt = h_rt_fresh(&sarena);
+    let arena: SgArena = sg_arena_new();
+    let st: SgState = h_d_state(&rt);
+    let rows: Vec<SgDbRow> = Vec::new();
+    rows.push(h_art_row(sg_s("a1"), sg_s("p1"), h_col_none(), sg_s("/d1"), sg_s("web"), sg_s("T"), sg_s("e"), sg_s("u"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("11"), sg_s("22")));
+    rows.push(h_auto_row(sg_s("au1"), sg_s("p1"), h_col_none(), sg_s("/d1"), sg_s("Nightly"), h_col_none(), sg_s("UTC"), h_col_none(), sg_s("active"), h_col_none(), h_col_none(), sg_s("0"), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), h_col_none(), sg_s("111"), sg_s("222")));
+    rows.push(h_row7(h_col(sg_s("sec1")), h_col(sg_s("API_KEY")), h_col(sg_s("global")), h_col_none(), h_col(sg_s("v1")), h_col(sg_s("100")), h_col(sg_s("200"))));
+    rt.db_query_rows = rows;
+    rt.cred_entries.push(h_cred_entry(sg_s("c1"), sg_s("int1"), sg_s("main"), true, sg_cred_value_key(sg_s("sk-test"), None)));
+    h_kvset(&rt, sg_s("push:settings"), h_jobj(h_fields1(sg_s("paused"), JsonT::JBool(true))));
+    let dev1: SgPushDevice = h_mk_device(sg_s("dev1"), sg_s("Phone"), sg_s("ios"));
+    h_kvset(&rt, sg_s("push:device:dev1"), sg_push_device_stored_json(&dev1));
+    h_kvset(&rt, sg_s("push:session:s1"), h_jnum(sg_s("1")));
+    rt.kv_log = Vec::new();
+    match sg_load_persisted(&rt, &arena, &st) {
+        Ok(_) => {},
+        Err(e) => { h_line(sg_cat3(sg_s("S34.1"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_query_dump(sg_s("S34.1"), &rt);
+    h_cred_dump(sg_s("S34.1"), &rt);
+    h_kv_dump(sg_s("S34.1"), &rt);
+    h_cols_dump(sg_s("S34.1"), &arena, &st);
+    h_push_dump(sg_s("S34.1"), &st);
+    h_s34b(&rt, &arena, &st);
+}
+
+fn h_s34b(rt: &SgRt, arena: &SgArena, st: &SgState) {
+    rt.db_query_err_kind = 1;
+    rt.db_query_err_msg = sg_s("qfail");
+    h_load_line(sg_s("S34.2"), rt, arena, st);
+    h_query_dump(sg_s("S34.2"), rt);
+    h_cols_dump(sg_s("S34.2"), arena, st);
+    rt.db_query_err_kind = 0;
+    rt.cred_err_kind = 3;
+    rt.cred_err_msg = sg_s("bad cred");
+    h_load_line(sg_s("S34.3"), rt, arena, st);
+    h_cred_dump(sg_s("S34.3"), rt);
+    h_cols_dump(sg_s("S34.3"), arena, st);
+    rt.cred_err_kind = 0;
+    h_s34c(rt, arena);
+}
+
+fn h_s34c(rt: &SgRt, arena: &SgArena) {
+    let st2: SgState = h_d_state(rt);
+    match sg_attach_db_e(rt, arena, &st2, 5) {
+        Ok(_) => {},
+        Err(e) => { h_line(sg_cat3(sg_s("S34.4"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_line(sg_cat4(sg_s("S34.4 media_calls="), sg_i64_str(rt.media_attach_calls), sg_cat(sg_s(" media_db="), sg_i64_str(rt.media_attach_last_db)), sg_cat(sg_s(" db="), sg_i64_str(st2.db_token))));
+    h_cols_dump(sg_s("S34.4"), arena, &st2);
+    h_push_dump(sg_s("S34.4"), &st2);
+    rt.db_query_err_kind = 2;
+    rt.db_query_err_msg = sg_s("gone");
+    let st3: SgState = h_d_state(rt);
+    match sg_attach_db_e(rt, arena, &st3, 5) {
+        Ok(_) => { h_line(sg_cat(sg_s("S34.5"), sg_s(" ok"))); },
+        Err(e) => { h_line(sg_cat3(sg_s("S34.5"), sg_s(" "), h_exn_b(e))); }
+    };
+    h_line(sg_cat4(sg_s("S34.5 media_calls="), sg_i64_str(rt.media_attach_calls), sg_s(" db="), sg_i64_str(st3.db_token)));
+    rt.db_query_err_kind = 0;
+}
+
+
 fn main() {
     h_s1();
     h_s2();
@@ -3485,4 +4391,10 @@ fn main() {
     h_s26();
     h_s27();
     h_s28();
+    h_s29();
+    h_s30();
+    h_s31();
+    h_s32();
+    h_s33();
+    h_s34();
 }

@@ -45,3 +45,40 @@ let query_error : error option ref = ref None
 let query _store columns rest =
   query_log := !query_log @ [ (columns, rest) ];
   match !query_error with Some e -> Error e | None -> Ok !query_rows
+
+(* Scripted credential service (Stage E): credential_all returns
+   the scripted entries or the scripted error; credential_create
+   appends an entry with a scripted id, label defaulting to
+   "default" and active true (the store's activate default),
+   or returns the scripted error. Mirrored in SLA. *)
+
+let cred_entries : Credential.entry list ref = ref []
+let cred_error : error option ref = ref None
+let cred_log : string list ref = ref []
+
+let credential_all _store =
+  cred_log := !cred_log @ [ "all" ];
+  match !cred_error with Some e -> Error e | None -> Ok !cred_entries
+
+let credential_create _store ?label ~integration_id value =
+  cred_log :=
+    !cred_log
+    @ [
+        "create " ^ integration_id ^ " "
+        ^ (match label with None -> "-" | Some l -> l)
+        ^ " " ^ Json.to_string (Credential.value_to_json value);
+      ];
+  match !cred_error with
+  | Some e -> Error e
+  | None ->
+      let entry : Credential.entry =
+        {
+          id = Credential.create_id ();
+          integration_id;
+          label = Option.value label ~default:"default";
+          active = true;
+          value;
+        }
+      in
+      cred_entries := !cred_entries @ [ entry ];
+      Ok entry

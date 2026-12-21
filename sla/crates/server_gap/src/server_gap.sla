@@ -410,6 +410,21 @@ struct SgFsEntry {
     contents: Str,
 }
 
+// Stage E scripted credential/Kv face entries (value kept
+// serialized; the oracle faces hold Json.t / Credential.entry).
+struct SgCredEntry {
+    id: Str,
+    integration_id: Str,
+    label: Str,
+    active: bool,
+    value: JsonT,
+}
+
+struct SgKvEntry {
+    key: Str,
+    value_json: Str,
+}
+
 struct SgNf {
     tag: Str,
     label: Str,
@@ -577,6 +592,13 @@ struct SgRt {
     db_query_err_kind: i64,
     db_query_err_msg: Str,
     fs: Vec<SgFsEntry>,
+    cred_entries: Vec<SgCredEntry>,
+    cred_err_kind: i64,
+    cred_err_msg: Str,
+    cred_log: Vec<Str>,
+    cred_id_counter: i64,
+    kv_entries: Vec<SgKvEntry>,
+    kv_log: Vec<Str>,
     default_state_idx: i64,
 }
 
@@ -685,6 +707,7 @@ fn sg_v_event() -> Vec<SgEvent> { let v: Vec<SgEvent> = Vec::new(); let i: i64 =
 fn sg_v_str() -> Vec<Str> { let v: Vec<Str> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_pushdevice() -> Vec<SgPushDevice> { let v: Vec<SgPushDevice> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_pairjson() -> Vec<SgPairJson> { let v: Vec<SgPairJson> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_jsonfield() -> Vec<JsonTField> { let v: Vec<JsonTField> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_browser() -> Vec<SgBrowserBinding> { let v: Vec<SgBrowserBinding> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_pairi() -> Vec<SgPairI> { let v: Vec<SgPairI> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_seen() -> Vec<SgSeen> { let v: Vec<SgSeen> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
@@ -694,7 +717,15 @@ fn sg_v_i64() -> Vec<i64> { return Vec::new(); }
 fn sg_v_dbquery() -> Vec<SgDbQuery> { let v: Vec<SgDbQuery> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_dbrow() -> Vec<SgDbRow> { let v: Vec<SgDbRow> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_v_fsentry() -> Vec<SgFsEntry> { let v: Vec<SgFsEntry> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_credentry() -> Vec<SgCredEntry> { let v: Vec<SgCredEntry> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
+fn sg_v_kventry() -> Vec<SgKvEntry> { let v: Vec<SgKvEntry> = Vec::new(); let i: i64 = 0; while i < 0 { i = i + 1; } return v; }
 fn sg_push_settings_default() -> Str { return sg_s("{\"paused\":false}"); }
+
+fn sg_push_settings_default_json() -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("paused"), JsonT::JBool(false)));
+    return JsonT::JObject(fields);
+}
 fn sg_tickets_default() -> SgTickets {
     return SgTickets { count: 0, ttl_bits: 4633641066610819072, capacity: 10000 };
 }
@@ -703,6 +734,11 @@ fn sg_guard_default() -> SgGuard {
 }
 
 fn sg_state_blank_b(state: &SgState) {
+    state.auth_username = sg_s("opencode");
+    state.flags_json = sg_s("{}");
+    state.registry_relay_mode = sg_s("public");
+    state.db_path = sg_s(":memory:");
+    state.push_settings_json = sg_push_settings_default();
     state.registry_entries = sg_v_regentry();
     state.pty_scripted = sg_v_pollev();
     state.persistent_scripted = sg_v_pollev();
@@ -721,76 +757,76 @@ fn sg_state_blank_a() -> SgState {
     let e: Str = sg_s("");
     return SgState {
         auth_password: None,
-        auth_username: sg_s("opencode"),
+        auth_username: e,
         machines_enabled: false,
         pair_denied: None,
         directory: e,
         project_id: e,
-        opened_locations: sg_v_loc(),
-        pair_codes: sg_v_paircode(),
-        machines: sg_v_machine(),
-        collections: sg_v_collection(),
+        opened_locations: Vec::new(),
+        pair_codes: Vec::new(),
+        machines: Vec::new(),
+        collections: Vec::new(),
         counter: 0,
-        policies: sg_v_json(),
-        flags_json: sg_s("{}"),
+        policies: Vec::new(),
+        flags_json: e,
         registry_present: false,
         registry_db_token: -1,
-        registry_relay_mode: sg_s("public"),
+        registry_relay_mode: e,
         registry_relay_configures: 0,
         registry_identity_seed: e,
         registry_identity_public: e,
         registry_listen_calls: 0,
-        registry_entries: sg_v_regentry(),
-        ml_calls: sg_v_str(),
+        registry_entries: Vec::new(),
+        ml_calls: Vec::new(),
         handshakes: 0,
-        events: sg_v_event(),
+        events: Vec::new(),
         pty_present: false,
         pty_polls: 0,
         pty_dir: e,
-        pty_scripted: sg_v_pollev(),
+        pty_scripted: Vec::new(),
         persistent_present: false,
         persistent_polls: 0,
         persistent_root: e,
         persistent_handoff_present: false,
         persistent_handoff_json: e,
-        persistent_scripted: sg_v_pollev(),
+        persistent_scripted: Vec::new(),
         shell_present: false,
         shell_polls: 0,
         shell_output_dir: e,
         shell_dir: e,
-        shell_scripted: sg_v_pollev(),
+        shell_scripted: Vec::new(),
         tickets: sg_tickets_default(),
         migration_status_present: false,
         migration_status_json: e,
         db_token: -1,
-        db_path: sg_s(":memory:"),
+        db_path: e,
         machine_relays_present: false,
-        machine_relays: sg_v_str(),
+        machine_relays: Vec::new(),
         pty_handoff_present: false,
         pty_handoff_json: e,
-        push_settings_json: sg_push_settings_default(),
-        push_devices: sg_v_pushdevice(),
-        push_session_bells: sg_v_pairjson(),
+        push_settings_json: e,
+        push_devices: Vec::new(),
+        push_session_bells: Vec::new(),
         oauth_executor_present: false,
-        push_sent: sg_v_pairjson(),
+        push_sent: Vec::new(),
         push_watcher_present: false,
         push_session_lookup_present: false,
         push_hook_present: false,
         automation_prompt_present: false,
-        browser_tickets: sg_v_browser(),
-        mcp_attached_names: sg_v_str(),
+        browser_tickets: Vec::new(),
+        mcp_attached_names: Vec::new(),
         automation_owner: e,
         automation_leadership: 0,
         automation_slots_used: 0,
-        automation_inflight: sg_v_pairi(),
-        automation_manual: sg_v_str(),
-        automation_scheduled: sg_v_str(),
-        automation_delivery: sg_v_str(),
-        automation_seen: sg_v_seen(),
+        automation_inflight: Vec::new(),
+        automation_manual: Vec::new(),
+        automation_scheduled: Vec::new(),
+        automation_delivery: Vec::new(),
+        automation_seen: Vec::new(),
         automation_watch_check_present: false,
         automation_event_source_present: false,
         automation_doorbell_open: false,
-        automation_watches: sg_v_pairi(),
+        automation_watches: Vec::new(),
         automation_watch_generation: 0,
         automation_heartbeat_stop_present: false,
         automation_heartbeat_stop: false,
@@ -798,8 +834,8 @@ fn sg_state_blank_a() -> SgState {
         automation_session_agent_present: false,
         automation_directory_config_present: false,
         automation_guard: sg_guard_default(),
-        asset_follows: sg_v_str(),
-        asset_follow_locks: sg_v_str(),
+        asset_follows: Vec::new(),
+        asset_follow_locks: Vec::new(),
         asset_publish_present: false,
         config_reload_present: false,
         skill_provider_id: -1,
@@ -861,6 +897,13 @@ fn sg_rt_blank_a0(cwd: Str, now_bits: u64, pid: i64, urandom: Str) -> SgRt {
         db_query_err_kind: 0,
         db_query_err_msg: e,
         fs: sg_v_fsentry(),
+        cred_entries: sg_v_credentry(),
+        cred_err_kind: 0,
+        cred_err_msg: e,
+        cred_log: sg_v_str(),
+        cred_id_counter: 0,
+        kv_entries: sg_v_kventry(),
+        kv_log: sg_v_str(),
         default_state_idx: 0,
     };
 }
@@ -3819,6 +3862,862 @@ fn sg_load_artifacts(rt: &SgRt, arena: &SgArena, state: &SgState) {
         i = i + 1;
     }
     sg_seed(arena, state, sg_s("artifact"), items);
+}
+
+
+
+fn sg_f_str(fields: &Vec<JsonTField>, name: Str, v: Str) {
+    fields.push(sg_jfield(name, JsonT::JString(v)));
+}
+
+fn sg_f_num(fields: &Vec<JsonTField>, name: Str, v: Str) {
+    fields.push(sg_jfield(name, JsonT::JNumber(v)));
+}
+
+fn sg_f_bool(fields: &Vec<JsonTField>, name: Str, v: bool) {
+    fields.push(sg_jfield(name, JsonT::JBool(v)));
+}
+
+fn sg_f_json(fields: &Vec<JsonTField>, name: Str, v: JsonT) {
+    fields.push(sg_jfield(name, v));
+}
+
+// --- Stage E: automation family (lib 1458-1606) ---
+
+fn sg_automation_parts_a(parts: &Vec<Str>, item: &JsonT, id: Str, project_id: Str, directory: Str) {
+    parts.push(sg_sql_text(id));
+    parts.push(sg_sql_text(project_id));
+    parts.push(sg_sql_text_opt(sg_string_field(item, sg_s("sessionID"))));
+    parts.push(sg_sql_text(directory));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(item, sg_s("name")), sg_s(""))));
+    parts.push(sg_sql_json_opt(json_find(sg_s("trigger"), item)));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(item, sg_s("tz")), sg_s("UTC"))));
+    parts.push(sg_sql_json_opt(json_find(sg_s("action"), item)));
+    parts.push(sg_sql_text(sg_opt_str_or(sg_string_field(item, sg_s("status")), sg_s("active"))));
+    parts.push(sg_sql_int_opt(sg_int_field(item, sg_s("nextDueAt"))));
+    parts.push(sg_sql_int_opt(sg_int_field(item, sg_s("expiresAt"))));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_int_field(item, sg_s("runCount")), 0)));
+}
+
+fn sg_automation_parts_b(parts: &Vec<Str>, item: &JsonT, now: i64) {
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_int_field(item, sg_s("failures")), 0)));
+    parts.push(sg_sql_int_opt(sg_int_field(item, sg_s("lastRunAt"))));
+    parts.push(sg_sql_text_opt(sg_string_field(item, sg_s("lastMessageID"))));
+    parts.push(sg_sql_text_opt(sg_string_field(item, sg_s("lastOutcome"))));
+    parts.push(sg_sql_text_opt(sg_string_field(item, sg_s("lastOutput"))));
+    parts.push(sg_sql_text_opt(sg_string_field(item, sg_s("timeout"))));
+    parts.push(sg_sql_int_opt(sg_int_field(item, sg_s("retryAt"))));
+    parts.push(sg_sql_json_opt(json_find(sg_s("state"), item)));
+    parts.push(sg_sql_json_opt(json_find(sg_s("eventPosition"), item)));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_time_field(item, sg_s("created")), now)));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_time_field(item, sg_s("updated")), now)));
+}
+
+fn sg_persist_automation(rt: &SgRt, state: &SgState, item: &JsonT) {
+    if state.db_token < 0 { return; };
+    let id: Str = match sg_string_field(item, sg_s("id")) {
+        Some(v) => { v },
+        None => { return; }
+    };
+    let project_id: Str = sg_opt_str_or(sg_string_field(item, sg_s("projectID")), state.project_id);
+    let directory: Str = sg_opt_str_or(sg_string_field(item, sg_s("directory")), state.directory);
+    sg_ensure_project(rt, state, project_id, directory);
+    let now: i64 = sg_now_ms(rt);
+    let parts: Vec<Str> = Vec::new();
+    sg_automation_parts_a(&parts, item, id, project_id, directory);
+    sg_automation_parts_b(&parts, item, now);
+    let script: Str = sg_cat3(
+        sg_s("INSERT OR REPLACE INTO automation (id, project_id, session_id, directory, name, trigger, tz, action, status, next_due_at, expires_at, run_count, failures, last_run_at, last_message_id, last_outcome, last_output, timeout, retry_at, state, event_position, time_created, time_updated) VALUES ("),
+        sg_join_comma(&parts),
+        sg_s(");"));
+    sg_exec_db(rt, state, script);
+}
+
+fn sg_delete_automation(rt: &SgRt, state: &SgState, id: Str) {
+    sg_exec_db(rt, state, sg_cat3(sg_s("DELETE FROM automation WHERE id = "), sg_sql_text(id), sg_s(";")));
+}
+
+fn sg_automation_cols_a(cols: &Vec<Str>) {
+    cols.push(sg_s("id")); cols.push(sg_s("project_id")); cols.push(sg_s("session_id"));
+    cols.push(sg_s("directory")); cols.push(sg_s("name")); cols.push(sg_s("trigger"));
+    cols.push(sg_s("tz")); cols.push(sg_s("action")); cols.push(sg_s("status"));
+    cols.push(sg_s("next_due_at")); cols.push(sg_s("expires_at")); cols.push(sg_s("run_count"));
+}
+
+fn sg_automation_cols() -> Vec<Str> {
+    let cols: Vec<Str> = Vec::new();
+    sg_automation_cols_a(&cols);
+    cols.push(sg_s("failures")); cols.push(sg_s("last_run_at")); cols.push(sg_s("last_message_id"));
+    cols.push(sg_s("last_outcome")); cols.push(sg_s("last_output")); cols.push(sg_s("timeout"));
+    cols.push(sg_s("retry_at")); cols.push(sg_s("state")); cols.push(sg_s("event_position"));
+    cols.push(sg_s("time_created")); cols.push(sg_s("time_updated"));
+    return cols;
+}
+
+fn sg_automation_row_ok(row: &SgDbRow) -> bool {
+    if len(row.cols) != 23 { return false; };
+    if !row.cols[0].present { return false; };
+    if !row.cols[1].present { return false; };
+    if !row.cols[3].present { return false; };
+    if !row.cols[4].present { return false; };
+    if !row.cols[6].present { return false; };
+    if !row.cols[8].present { return false; };
+    if !row.cols[11].present { return false; };
+    if !row.cols[21].present { return false; };
+    if !row.cols[22].present { return false; };
+    return true;
+}
+
+fn sg_push_jnum_opt(fields: &Vec<JsonTField>, name: Str, row: &SgDbRow, col: i64) {
+    match sg_col_opt(row, col) {
+        Some(v) => { fields.push(sg_jfield(name, JsonT::JNumber(v))); },
+        None => {}
+    };
+}
+
+fn sg_automation_item_a(fields: &Vec<JsonTField>, row: &SgDbRow) {
+    sg_push_jstr(fields, sg_s("id"), row, 0);
+    sg_push_jstr(fields, sg_s("name"), row, 4);
+    sg_push_jstr(fields, sg_s("projectID"), row, 1);
+    sg_push_jstr_opt(fields, sg_s("sessionID"), row, 2);
+    sg_push_jstr(fields, sg_s("directory"), row, 3);
+    sg_push_jjson_opt(fields, sg_s("trigger"), row, 5);
+    sg_push_jstr(fields, sg_s("tz"), row, 6);
+    sg_push_jjson_opt(fields, sg_s("action"), row, 7);
+    sg_push_jstr(fields, sg_s("status"), row, 8);
+    sg_push_jnum(fields, sg_s("runCount"), row, 11);
+    match sg_col_opt(row, 12) {
+        Some(v) => {
+            if !sg_eq(v, sg_s("0")) && !sg_eq(v, sg_s("")) {
+                fields.push(sg_jfield(sg_s("failures"), JsonT::JNumber(v)));
+            };
+        },
+        None => {}
+    };
+}
+
+fn sg_automation_item_b(fields: &Vec<JsonTField>, row: &SgDbRow) {
+    sg_push_jnum_opt(fields, sg_s("nextDueAt"), row, 9);
+    sg_push_jnum_opt(fields, sg_s("expiresAt"), row, 10);
+    sg_push_jnum_opt(fields, sg_s("lastRunAt"), row, 13);
+    sg_push_jstr_opt(fields, sg_s("lastMessageID"), row, 14);
+    sg_push_jstr_opt(fields, sg_s("lastOutcome"), row, 15);
+    sg_push_jstr_opt(fields, sg_s("lastOutput"), row, 16);
+    sg_push_jstr_opt(fields, sg_s("timeout"), row, 17);
+    sg_push_jnum_opt(fields, sg_s("retryAt"), row, 18);
+    sg_push_jjson_opt(fields, sg_s("state"), row, 19);
+    sg_push_jjson_opt(fields, sg_s("eventPosition"), row, 20);
+    let time_fields: Vec<JsonTField> = Vec::new();
+    sg_push_jnum(&time_fields, sg_s("created"), row, 21);
+    sg_push_jnum(&time_fields, sg_s("updated"), row, 22);
+    fields.push(sg_jfield(sg_s("time"), JsonT::JObject(time_fields)));
+}
+
+fn sg_automation_item(row: &SgDbRow) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_automation_item_a(&fields, row);
+    sg_automation_item_b(&fields, row);
+    return JsonT::JObject(fields);
+}
+
+fn sg_load_automations(rt: &SgRt, arena: &SgArena, state: &SgState) {
+    let result: Result<Vec<SgDbRow>, SgDbRes> = sg_db_query(rt, sg_automation_cols(), sg_s("FROM automation ORDER BY time_created ASC, id ASC"));
+    let rows: Vec<SgDbRow> = match result {
+        Ok(v) => { v },
+        Err(_) => { return; }
+    };
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        if sg_automation_row_ok(&rows[i]) {
+            items.push(sg_automation_item(&rows[i]));
+        };
+        i = i + 1;
+    }
+    sg_seed(arena, state, sg_s("automation"), items);
+}
+
+// --- Stage E: secret family (lib 1608-1720) ---
+
+fn sg_secret_scope_key(scope: Str, project_id: Option<Str>) -> Str {
+    if sg_eq(scope, sg_s("global")) { return sg_s("global"); };
+    return sg_cat(sg_s("project:"), sg_opt_str_or(project_id, sg_s("")));
+}
+
+fn sg_secret_project_script(rt: &SgRt, project_id: Str, directory: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    parts.push(sg_sql_text(project_id));
+    parts.push(sg_sql_text(directory));
+    parts.push(sg_sql_text(sg_s("[]")));
+    parts.push(sg_i64_str(sg_now_ms(rt)));
+    parts.push(sg_i64_str(sg_now_ms(rt)));
+    return sg_cat3(
+        sg_s("INSERT OR IGNORE INTO project (id, worktree, sandboxes, time_created, time_updated) VALUES ("),
+        sg_join_comma(&parts),
+        sg_s(");"));
+}
+
+fn sg_secret_insert_script(rt: &SgRt, item: &JsonT, id: Str, name: Str, scope: Str, project_id: Option<Str>, value: Str) -> Str {
+    let now: i64 = sg_now_ms(rt);
+    let parts: Vec<Str> = Vec::new();
+    parts.push(sg_sql_text(id));
+    parts.push(sg_sql_text(name));
+    parts.push(sg_sql_text(scope));
+    parts.push(sg_sql_text(sg_secret_scope_key(scope, project_id)));
+    parts.push(sg_sql_text_opt(project_id));
+    parts.push(sg_sql_text(value));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_int_field(item, sg_s("timeCreated")), now)));
+    parts.push(sg_i64_str(sg_opt_i64_or(sg_int_field(item, sg_s("timeUpdated")), now)));
+    return sg_cat3(
+        sg_s("INSERT INTO env_secret (id, name, scope, scope_key, project_id, value, time_created, time_updated) VALUES ("),
+        sg_join_comma(&parts),
+        sg_s(") ON CONFLICT(scope_key, name) DO UPDATE SET id = excluded.id, scope = excluded.scope, project_id = excluded.project_id, value = excluded.value, time_created = excluded.time_created, time_updated = excluded.time_updated;"));
+}
+
+fn sg_persist_secret(rt: &SgRt, state: &SgState, item: &JsonT) -> Result<i64, Str> {
+    if state.db_token < 0 { return Ok(0); };
+    let id: Str = match sg_string_field(item, sg_s("id")) {
+        Some(v) => { v },
+        None => { return Err(sg_s("secret record is incomplete")); }
+    };
+    let name: Str = match sg_string_field(item, sg_s("name")) {
+        Some(v) => { v },
+        None => { return Err(sg_s("secret record is incomplete")); }
+    };
+    let scope: Str = match sg_string_field(item, sg_s("scope")) {
+        Some(v) => { v },
+        None => { return Err(sg_s("secret record is incomplete")); }
+    };
+    let value: Str = match sg_string_field(item, sg_s("value")) {
+        Some(v) => { v },
+        None => { return Err(sg_s("secret record is incomplete")); }
+    };
+    let project_id: Option<Str> = sg_string_field(item, sg_s("projectID"));
+    match project_id {
+        Some(pid) => {
+            if !sg_eq(pid, sg_s("")) {
+                let pres: Result<i64, Str> = sg_exec_db_result(rt, state, sg_secret_project_script(rt, pid, state.directory));
+                match pres {
+                    Ok(_) => {},
+                    Err(m) => { return Err(m); }
+                };
+            };
+        },
+        None => {}
+    };
+    return sg_exec_db_result(rt, state, sg_secret_insert_script(rt, item, id, name, scope, project_id, value));
+}
+
+fn sg_delete_secret(rt: &SgRt, state: &SgState, name: Option<Str>, scope: Option<Str>, project_id: Option<Str>) -> Result<i64, Str> {
+    let n: Str = match name {
+        Some(v) => { v },
+        None => { return Ok(0); }
+    };
+    let s: Str = match scope {
+        Some(v) => { v },
+        None => { return Ok(0); }
+    };
+    let script: Str = sg_cat(
+        sg_cat3(sg_s("DELETE FROM env_secret WHERE scope_key = "), sg_sql_text(sg_secret_scope_key(s, project_id)), sg_s(" AND name = ")),
+        sg_cat(sg_sql_text(n), sg_s(";")));
+    return sg_exec_db_result(rt, state, script);
+}
+
+fn sg_secret_cols() -> Vec<Str> {
+    let cols: Vec<Str> = Vec::new();
+    cols.push(sg_s("id")); cols.push(sg_s("name")); cols.push(sg_s("scope"));
+    cols.push(sg_s("project_id")); cols.push(sg_s("value"));
+    cols.push(sg_s("time_created")); cols.push(sg_s("time_updated"));
+    return cols;
+}
+
+fn sg_secret_row_ok(row: &SgDbRow) -> bool {
+    if len(row.cols) != 7 { return false; };
+    if !row.cols[0].present { return false; };
+    if !row.cols[1].present { return false; };
+    if !row.cols[2].present { return false; };
+    if !row.cols[4].present { return false; };
+    if !row.cols[5].present { return false; };
+    if !row.cols[6].present { return false; };
+    return true;
+}
+
+fn sg_secret_item(row: &SgDbRow) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_push_jstr(&fields, sg_s("id"), row, 0);
+    sg_push_jstr(&fields, sg_s("name"), row, 1);
+    sg_push_jstr(&fields, sg_s("scope"), row, 2);
+    sg_push_jstr_opt(&fields, sg_s("projectID"), row, 3);
+    sg_push_jstr(&fields, sg_s("value"), row, 4);
+    sg_push_jnum(&fields, sg_s("timeCreated"), row, 5);
+    sg_push_jnum(&fields, sg_s("timeUpdated"), row, 6);
+    return JsonT::JObject(fields);
+}
+
+fn sg_load_secrets(rt: &SgRt, arena: &SgArena, state: &SgState) -> Result<i64, Str> {
+    let result: Result<Vec<SgDbRow>, SgDbRes> = sg_db_query(rt, sg_secret_cols(), sg_s("FROM env_secret ORDER BY name ASC, scope ASC"));
+    let rows: Vec<SgDbRow> = match result {
+        Ok(v) => { v },
+        Err(e) => { return Err(sg_db_error_to_string(e.kind, e.msg)); }
+    };
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rows) {
+        if sg_secret_row_ok(&rows[i]) {
+            items.push(sg_secret_item(&rows[i]));
+        };
+        i = i + 1;
+    }
+    sg_seed(arena, state, sg_s("secret"), items);
+    return Ok(0);
+}
+
+// --- Stage E: credential family (lib 1723-1775) ---
+// The Credential face mirrors the oracle face: value/entry JSON
+// codec verbatim from lib/credential.ml, create_id a scripted
+// counter, and the Sqlite_store credential service scripted in
+// SgRt (entries, error, log).
+
+fn sg_cred_create_id(rt: &SgRt) -> Str {
+    rt.cred_id_counter = rt.cred_id_counter + 1;
+    return sg_cat(sg_s("cred_scripted_"), sg_i64_str(rt.cred_id_counter));
+}
+
+fn sg_cred_meta_field(fields: &Vec<JsonTField>, metadata: Option<Vec<JsonTField>>) {
+    match metadata {
+        Some(m) => { fields.push(sg_jfield(sg_s("metadata"), JsonT::JObject(m))); },
+        None => {}
+    };
+}
+
+fn sg_cred_value_key(key: Str, metadata: Option<Vec<JsonTField>>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("key"))));
+    fields.push(sg_jfield(sg_s("key"), JsonT::JString(key)));
+    sg_cred_meta_field(&fields, metadata);
+    return JsonT::JObject(fields);
+}
+
+fn sg_cred_value_oauth_a(fields: &Vec<JsonTField>, method_id: Str, refresh: Str) {
+    sg_f_str(fields, sg_s("type"), sg_s("oauth"));
+    sg_f_str(fields, sg_s("methodID"), method_id);
+    sg_f_str(fields, sg_s("refresh"), refresh);
+}
+
+fn sg_cred_value_oauth(method_id: Str, refresh: Str, access: Str, expires: i64, metadata: Option<Vec<JsonTField>>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_cred_value_oauth_a(&fields, method_id, refresh);
+    sg_f_str(&fields, sg_s("access"), access);
+    sg_f_num(&fields, sg_s("expires"), sg_i64_str(expires));
+    sg_cred_meta_field(&fields, metadata);
+    return JsonT::JObject(fields);
+}
+
+fn sg_cred_value_external(method_id: Str, metadata: Option<Vec<JsonTField>>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sg_jfield(sg_s("type"), JsonT::JString(sg_s("external"))));
+    fields.push(sg_jfield(sg_s("methodID"), JsonT::JString(method_id)));
+    sg_cred_meta_field(&fields, metadata);
+    return JsonT::JObject(fields);
+}
+
+fn sg_cred_entry_json_a(fields: &Vec<JsonTField>, entry: &SgCredEntry) {
+    sg_f_str(fields, sg_s("id"), entry.id);
+    sg_f_str(fields, sg_s("integrationID"), entry.integration_id);
+    sg_f_str(fields, sg_s("label"), entry.label);
+}
+
+fn sg_cred_entry_json(entry: &SgCredEntry) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_cred_entry_json_a(&fields, entry);
+    sg_f_bool(&fields, sg_s("active"), entry.active);
+    sg_f_json(&fields, sg_s("value"), json_t_clone(&entry.value));
+    return JsonT::JObject(fields);
+}
+
+fn sg_cred_all(rt: &SgRt) -> Result<Vec<SgCredEntry>, SgDbRes> {
+    rt.cred_log.push(sg_s("all"));
+    if rt.cred_err_kind != 0 {
+        return Err(SgDbRes { kind: rt.cred_err_kind, msg: rt.cred_err_msg });
+    };
+    let out: Vec<SgCredEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rt.cred_entries) {
+        out.push(rt.cred_entries[i]);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+fn sg_cred_create(rt: &SgRt, integration_id: Str, label: Option<Str>, value: &JsonT) -> Result<SgCredEntry, SgDbRes> {
+    let label_s: Str = match label {
+        Some(v) => { v },
+        None => { sg_s("-") }
+    };
+    rt.cred_log.push(sg_cat(sg_cat3(sg_s("create "), integration_id, sg_s(" ")), sg_cat3(label_s, sg_s(" "), jsonm_to_string(value))));
+    if rt.cred_err_kind != 0 {
+        return Err(SgDbRes { kind: rt.cred_err_kind, msg: rt.cred_err_msg });
+    };
+    let entry: SgCredEntry = SgCredEntry {
+        id: sg_cred_create_id(rt),
+        integration_id: integration_id,
+        label: sg_opt_str_or(label, sg_s("default")),
+        active: true,
+        value: json_t_clone(value),
+    };
+    rt.cred_entries.push(entry);
+    return Ok(entry);
+}
+
+fn sg_load_credentials(rt: &SgRt, arena: &SgArena, state: &SgState) -> Result<i64, Str> {
+    let entries: Vec<SgCredEntry> = match sg_cred_all(rt) {
+        Ok(v) => { v },
+        Err(e) => { return Err(sg_db_error_to_string(e.kind, e.msg)); }
+    };
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        items.push(sg_cred_entry_json(&entries[i]));
+        i = i + 1;
+    }
+    sg_seed(arena, state, sg_s("credential"), items);
+    return Ok(0);
+}
+
+fn sg_sync_credentials(rt: &SgRt, arena: &SgArena, state: &SgState) -> Result<i64, Str> {
+    if state.db_token >= 0 { return sg_load_credentials(rt, arena, state); };
+    return Ok(0);
+}
+
+fn sg_connect_map(items: Vec<JsonT>, integration_id: Str, inactive: &JsonT) -> Vec<JsonT> {
+    let mapped: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let same: bool = match sg_string_field(&items[i], sg_s("integrationID")) {
+            Some(v) => { sg_eq(v, integration_id) },
+            None => { false }
+        };
+        if same {
+            mapped.push(sg_merge(inactive, &items[i]));
+        } else {
+            mapped.push(items[i]);
+        };
+        i = i + 1;
+    }
+    return mapped;
+}
+
+fn sg_connect_entry(rt: &SgRt, integration_id: Str, label: Option<Str>, value: &JsonT) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_f_str(&fields, sg_s("id"), sg_cred_create_id(rt));
+    sg_f_str(&fields, sg_s("integrationID"), integration_id);
+    sg_f_str(&fields, sg_s("label"), sg_opt_str_or(label, sg_s("default")));
+    sg_f_bool(&fields, sg_s("active"), true);
+    sg_f_json(&fields, sg_s("value"), json_t_clone(value));
+    return JsonT::JObject(fields);
+}
+
+fn sg_store_connect_local(rt: &SgRt, arena: &SgArena, state: &SgState, integration_id: Str, label: Option<Str>, value: &JsonT) -> Result<i64, Str> {
+    let items: Vec<JsonT> = sg_collection_items(arena, state, sg_s("credential"));
+    let inactive_fields: Vec<JsonTField> = Vec::new();
+    inactive_fields.push(sg_jfield(sg_s("active"), JsonT::JBool(false)));
+    let inactive: JsonT = JsonT::JObject(inactive_fields);
+    let mapped: Vec<JsonT> = sg_connect_map(items, integration_id, &inactive);
+    mapped.push(sg_connect_entry(rt, integration_id, label, value));
+    sg_seed(arena, state, sg_s("credential"), mapped);
+    return Ok(0);
+}
+
+fn sg_store_connect_credential(rt: &SgRt, arena: &SgArena, state: &SgState, integration_id: Str, label: Option<Str>, value: &JsonT) -> Result<i64, Str> {
+    if state.db_token >= 0 {
+        let created: Result<SgCredEntry, SgDbRes> = sg_cred_create(rt, integration_id, label, value);
+        match created {
+            Ok(_) => { return sg_sync_credentials(rt, arena, state); },
+            Err(e) => { return Err(sg_db_error_to_string(e.kind, e.msg)); }
+        };
+    };
+    return sg_store_connect_local(rt, arena, state, integration_id, label, value);
+}
+
+// --- Stage E: push family (lib 1777-1889) ---
+// The Kv face mirrors the oracle face: scripted in-memory
+// entries (value kept serialized), upsert get/set/remove,
+// scan_all prefix in key order, canonical call log.
+
+fn sg_kv_get(rt: &SgRt, key: Str) -> Option<JsonT> {
+    rt.kv_log.push(sg_cat(sg_s("get "), key));
+    let i: i64 = 0;
+    while i < len(rt.kv_entries) {
+        if sg_eq(rt.kv_entries[i].key, key) {
+            return jsonm_parse(rt.kv_entries[i].value_json);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn sg_kv_set(rt: &SgRt, key: Str, value: &JsonT) {
+    let text: Str = jsonm_to_string(value);
+    rt.kv_log.push(sg_cat3(sg_s("set "), key, sg_cat(sg_s(" "), text)));
+    let i: i64 = 0;
+    while i < len(rt.kv_entries) {
+        if sg_eq(rt.kv_entries[i].key, key) {
+            rt.kv_entries[i].value_json = text;
+            return;
+        };
+        i = i + 1;
+    }
+    rt.kv_entries.push(SgKvEntry { key: key, value_json: text });
+}
+
+fn sg_kv_remove(rt: &SgRt, key: Str) {
+    rt.kv_log.push(sg_cat(sg_s("remove "), key));
+    let kept: Vec<SgKvEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rt.kv_entries) {
+        if !sg_eq(rt.kv_entries[i].key, key) { kept.push(rt.kv_entries[i]); };
+        i = i + 1;
+    }
+    rt.kv_entries = kept;
+}
+
+fn sg_kv_sorted_indices(entries: &Vec<SgKvEntry>) -> Vec<i64> {
+    let idxs: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        let pos: i64 = len(idxs) as i64;
+        let j: i64 = 0;
+        let placed: bool = false;
+        while j < len(idxs) && !placed {
+            if sg_str_compare(entries[i].key, entries[idxs[j]].key) < 0 { pos = j; placed = true; };
+            j = j + 1;
+        }
+        let next: Vec<i64> = Vec::new();
+        let k: i64 = 0;
+        while k < pos { next.push(idxs[k]); k = k + 1; }
+        next.push(i);
+        while k < len(idxs) { next.push(idxs[k]); k = k + 1; }
+        idxs = next;
+        i = i + 1;
+    }
+    return idxs;
+}
+
+fn sg_kv_push_one(out: &Vec<SgKvEntry>, entries: &Vec<SgKvEntry>, idx: i64) {
+    out.push(entries[idx]);
+}
+
+fn sg_kv_sort(entries: Vec<SgKvEntry>) -> Vec<SgKvEntry> {
+    let idxs: Vec<i64> = sg_kv_sorted_indices(&entries);
+    let out: Vec<SgKvEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(idxs) {
+        sg_kv_push_one(&out, &entries, idxs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sg_kv_scan_all(rt: &SgRt, prefix: Str) -> Vec<SgKvEntry> {
+    rt.kv_log.push(sg_cat(sg_s("scan "), prefix));
+    let matched: Vec<SgKvEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(rt.kv_entries) {
+        if sg_has_prefix(rt.kv_entries[i].key, prefix) {
+            match jsonm_parse(rt.kv_entries[i].value_json) {
+                Some(_) => { matched.push(rt.kv_entries[i]); },
+                None => {}
+            };
+        };
+        i = i + 1;
+    }
+    return sg_kv_sort(matched);
+}
+
+fn sg_push_sessions_json(sessions: &Vec<SgPairJson>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(sessions) {
+        let v: JsonT = match jsonm_parse(sessions[i].v_json) {
+            Some(x) => { x },
+            None => { JsonT::JNull }
+        };
+        fields.push(sg_jfield(sessions[i].k, v));
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+
+fn sg_push_device_stored_a(fields: &Vec<JsonTField>, device: &SgPushDevice) {
+    sg_f_str(fields, sg_s("id"), device.id);
+    sg_f_str(fields, sg_s("name"), device.name);
+    sg_f_str(fields, sg_s("platform"), device.platform);
+    sg_f_str(fields, sg_s("callbackURL"), device.callback_url);
+    sg_f_num(fields, sg_s("expiresAt"), sg_i64_str(device.expires_at));
+}
+
+fn sg_push_device_stored_b(fields: &Vec<JsonTField>, device: &SgPushDevice) {
+    sg_f_str(fields, sg_s("phoneKey"), device.phone_key);
+    sg_f_str(fields, sg_s("serverKey"), device.server_key);
+    sg_f_str(fields, sg_s("secret"), device.secret);
+    let settings_fields: Vec<JsonTField> = Vec::new();
+    sg_f_str(&settings_fields, sg_s("default"), device.default_level);
+    sg_f_json(fields, sg_s("settings"), JsonT::JObject(settings_fields));
+}
+
+fn sg_push_device_stored_c(fields: &Vec<JsonTField>, device: &SgPushDevice) {
+    sg_f_json(fields, sg_s("sessions"), sg_push_sessions_json(&device.sessions));
+    sg_f_bool(fields, sg_s("paused"), device.paused);
+    sg_f_num(fields, sg_s("createdAt"), sg_i64_str(device.created));
+    sg_f_num(fields, sg_s("updatedAt"), sg_i64_str(device.updated));
+}
+
+fn sg_push_device_stored_json(device: &SgPushDevice) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    sg_push_device_stored_a(&fields, device);
+    sg_push_device_stored_b(&fields, device);
+    sg_push_device_stored_c(&fields, device);
+    return JsonT::JObject(fields);
+}
+
+fn sg_push_device_known(state: &SgState, id: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(state.push_devices) {
+        if sg_eq(state.push_devices[i].id, id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sg_push_bell_known(state: &SgState, session_id: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(state.push_session_bells) {
+        if sg_eq(state.push_session_bells[i].k, session_id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sg_persist_push_devices(rt: &SgRt, state: &SgState) {
+    let i: i64 = 0;
+    while i < len(state.push_devices) {
+        let stored: JsonT = sg_push_device_stored_json(&state.push_devices[i]);
+        sg_kv_set(rt, sg_cat(sg_s("push:device:"), state.push_devices[i].id), &stored);
+        i = i + 1;
+    }
+    let entries: Vec<SgKvEntry> = sg_kv_scan_all(rt, sg_s("push:device:"));
+    let j: i64 = 0;
+    while j < len(entries) {
+        let key: Str = entries[j].key;
+        let id: Str = sg_sub(key, 12, sg_len(key) - 12);
+        if !sg_push_device_known(state, id) { sg_kv_remove(rt, key); };
+        j = j + 1;
+    }
+}
+
+fn sg_persist_push_bells(rt: &SgRt, state: &SgState) {
+    let i: i64 = 0;
+    while i < len(state.push_session_bells) {
+        let bell: JsonT = match jsonm_parse(state.push_session_bells[i].v_json) {
+            Some(v) => { v },
+            None => { JsonT::JNull }
+        };
+        sg_kv_set(rt, sg_cat(sg_s("push:session:"), state.push_session_bells[i].k), &bell);
+        i = i + 1;
+    }
+    let entries: Vec<SgKvEntry> = sg_kv_scan_all(rt, sg_s("push:session:"));
+    let j: i64 = 0;
+    while j < len(entries) {
+        let key: Str = entries[j].key;
+        let session_id: Str = sg_sub(key, 13, sg_len(key) - 13);
+        if !sg_push_bell_known(state, session_id) { sg_kv_remove(rt, key); };
+        j = j + 1;
+    }
+}
+
+fn sg_persist_push(rt: &SgRt, state: &SgState) {
+    if state.db_token < 0 { return; };
+    let settings: JsonT = match jsonm_parse(state.push_settings_json) {
+        Some(v) => { v },
+        None => { JsonT::JObject(Vec::new()) }
+    };
+    sg_kv_set(rt, sg_s("push:settings"), &settings);
+    sg_persist_push_devices(rt, state);
+    sg_persist_push_bells(rt, state);
+}
+
+fn sg_push_sessions_of(value: &JsonT) -> Vec<SgPairJson> {
+    let out: Vec<SgPairJson> = Vec::new();
+    match json_find(sg_s("sessions"), value) {
+        Some(v) => {
+            match v {
+                JsonT::JObject(fields) => {
+                    let i: i64 = 0;
+                    while i < len(fields) {
+                        out.push(SgPairJson { k: fields[i].key, v_json: jsonm_to_string(&fields[i].value) });
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            };
+        },
+        None => {}
+    };
+    return out;
+}
+
+fn sg_push_default_level(value: &JsonT) -> Str {
+    match json_find(sg_s("settings"), value) {
+        Some(settings) => { return sg_opt_str_or(sg_string_field(&settings, sg_s("default")), sg_s("all")); },
+        None => { return sg_s("all"); }
+    };
+}
+
+fn sg_push_paused_of(value: &JsonT) -> bool {
+    match json_find(sg_s("paused"), value) {
+        Some(v) => {
+            match v {
+                JsonT::JBool(b) => { return b; },
+                _ => { return false; }
+            };
+        },
+        None => { return false; }
+    };
+}
+
+fn sg_push_device_of(value: &JsonT, id: Str, name: Str, platform: Str) -> SgPushDevice {
+    return SgPushDevice {
+        id: id,
+        name: name,
+        platform: platform,
+        callback_url: sg_opt_str_or(sg_string_field(value, sg_s("callbackURL")), sg_s("")),
+        phone_key: sg_opt_str_or(sg_string_field(value, sg_s("phoneKey")), sg_s("")),
+        server_key: sg_opt_str_or(sg_string_field(value, sg_s("serverKey")), sg_s("")),
+        secret: sg_opt_str_or(sg_string_field(value, sg_s("secret")), sg_s("")),
+        expires_at: sg_opt_i64_or(sg_int_field(value, sg_s("expiresAt")), 0),
+        default_level: sg_push_default_level(value),
+        paused: sg_push_paused_of(value),
+        sessions: sg_push_sessions_of(value),
+        created: sg_opt_i64_or(sg_int_field(value, sg_s("createdAt")), 0),
+        updated: sg_opt_i64_or(sg_int_field(value, sg_s("updatedAt")), 0),
+    };
+}
+
+fn sg_push_replace_device(state: &SgState, device: SgPushDevice) {
+    let found: i64 = -1;
+    let i: i64 = 0;
+    while i < len(state.push_devices) && found < 0 {
+        if sg_eq(state.push_devices[i].id, device.id) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        state.push_devices[found] = device;
+        return;
+    };
+    state.push_devices.push(device);
+}
+
+fn sg_load_push_devices(rt: &SgRt, state: &SgState) {
+    state.push_devices = Vec::new();
+    let entries: Vec<SgKvEntry> = sg_kv_scan_all(rt, sg_s("push:device:"));
+    let i: i64 = 0;
+    while i < len(entries) {
+        let value: JsonT = match jsonm_parse(entries[i].value_json) {
+            Some(v) => { v },
+            None => { JsonT::JNull }
+        };
+        let id: Option<Str> = sg_string_field(&value, sg_s("id"));
+        let name: Option<Str> = sg_string_field(&value, sg_s("name"));
+        let platform: Option<Str> = sg_string_field(&value, sg_s("platform"));
+        match id {
+            Some(id_v) => {
+                match name {
+                    Some(name_v) => {
+                        match platform {
+                            Some(platform_v) => {
+                                sg_push_replace_device(state, sg_push_device_of(&value, id_v, name_v, platform_v));
+                            },
+                            None => {}
+                        };
+                    },
+                    None => {}
+                };
+            },
+            None => {}
+        };
+        i = i + 1;
+    }
+}
+
+fn sg_load_push_bells(rt: &SgRt, state: &SgState) {
+    state.push_session_bells = Vec::new();
+    let entries: Vec<SgKvEntry> = sg_kv_scan_all(rt, sg_s("push:session:"));
+    let i: i64 = 0;
+    while i < len(entries) {
+        let key: Str = entries[i].key;
+        let session_id: Str = sg_sub(key, 13, sg_len(key) - 13);
+        let placed: bool = false;
+        let j: i64 = 0;
+        while j < len(state.push_session_bells) && !placed {
+            if sg_eq(state.push_session_bells[j].k, session_id) {
+                state.push_session_bells[j].v_json = entries[i].value_json;
+                placed = true;
+            };
+            j = j + 1;
+        }
+        if !placed {
+            state.push_session_bells.push(SgPairJson { k: session_id, v_json: entries[i].value_json });
+        };
+        i = i + 1;
+    }
+}
+
+fn sg_load_push(rt: &SgRt, state: &SgState) {
+    match sg_kv_get(rt, sg_s("push:settings")) {
+        Some(settings) => { state.push_settings_json = jsonm_to_string(&settings); },
+        None => {}
+    };
+    sg_load_push_devices(rt, state);
+    sg_load_push_bells(rt, state);
+}
+
+// --- Stage E: load_persisted + attach hook (lib 1891-1904) ---
+
+fn sg_load_persisted(rt: &SgRt, arena: &SgArena, state: &SgState) -> Result<i64, SgErr> {
+    sg_load_artifacts(rt, arena, state);
+    sg_load_automations(rt, arena, state);
+    match sg_load_secrets(rt, arena, state) {
+        Ok(_) => {},
+        Err(m) => { return Err(SgErr::Failure(sg_cat(sg_s("failed to load stored secrets: "), m))); }
+    };
+    match sg_load_credentials(rt, arena, state) {
+        Ok(_) => {},
+        Err(m) => { return Err(SgErr::Failure(sg_cat(sg_s("failed to load stored credentials: "), m))); }
+    };
+    sg_load_push(rt, state);
+    return Ok(0);
+}
+
+// attach_db with the real load_persisted hook installed (the
+// hook assignment at lib 1904); sg_attach_db keeps the Stage A
+// recorder seam for the S1-S28 sections.
+fn sg_attach_db_e(rt: &SgRt, arena: &SgArena, state: &SgState, db_token: i64) -> Result<i64, SgErr> {
+    state.db_token = db_token;
+    if rt.load_hook_record {
+        rt.load_hook_calls = rt.load_hook_calls + 1;
+        rt.load_hook_last_db = db_token;
+    };
+    let loaded: Result<i64, SgErr> = sg_load_persisted(rt, arena, state);
+    match loaded {
+        Ok(_) => {},
+        Err(e) => { return Err(e); }
+    };
+    rt.media_attach_calls = rt.media_attach_calls + 1;
+    rt.media_attach_last_db = db_token;
+    if state.registry_present {
+        state.registry_db_token = db_token;
+    };
+    return Ok(0);
 }
 
 // --- Stage D: not-found tags + crud (lib 1908-2095) ---

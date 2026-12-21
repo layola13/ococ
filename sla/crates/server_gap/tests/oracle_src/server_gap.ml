@@ -1837,3 +1837,459 @@ let crud state request route params ~wrap =
           end
       | None -> Some (invalid "id is required"))
   | _ -> None
+
+(* --- Stage E: automation / secret / credential / push
+   persist+load and load_persisted (lib 1458-1907), verbatim.
+   Credential/Kv/Sqlite_store credential faces are scripted
+   (see credential.ml, kv.ml, sqlite_store.ml). *)
+
+let persist_automation state item =
+  match state.db with
+  | None -> ()
+  | Some _ -> (
+      match string_field item "id" with
+      | None -> ()
+      | Some id ->
+          let project_id =
+            Option.value (string_field item "projectID")
+              ~default:state.project_id
+          in
+          let directory =
+            Option.value (string_field item "directory")
+              ~default:state.directory
+          in
+          ensure_project state project_id directory;
+          let now = now_ms () in
+          exec_db state
+            ("INSERT OR REPLACE INTO automation (id, project_id, \
+              session_id, directory, name, trigger, tz, action, \
+              status, next_due_at, expires_at, run_count, failures, \
+              last_run_at, last_message_id, last_outcome, \
+              last_output, timeout, retry_at, state, event_position, \
+              time_created, time_updated) VALUES ("
+            ^ String.concat ", "
+                [
+                  Sqlite_store.sql_text id;
+                  Sqlite_store.sql_text project_id;
+                  sql_text_opt (string_field item "sessionID");
+                  Sqlite_store.sql_text directory;
+                  Sqlite_store.sql_text
+                    (Option.value (string_field item "name") ~default:"");
+                  sql_json_opt (Json.find "trigger" item);
+                  Sqlite_store.sql_text
+                    (Option.value (string_field item "tz") ~default:"UTC");
+                  sql_json_opt (Json.find "action" item);
+                  Sqlite_store.sql_text
+                    (Option.value (string_field item "status")
+                       ~default:"active");
+                  sql_int_opt (int_field item "nextDueAt");
+                  sql_int_opt (int_field item "expiresAt");
+                  string_of_int
+                    (Option.value (int_field item "runCount") ~default:0);
+                  string_of_int
+                    (Option.value (int_field item "failures") ~default:0);
+                  sql_int_opt (int_field item "lastRunAt");
+                  sql_text_opt (string_field item "lastMessageID");
+                  sql_text_opt (string_field item "lastOutcome");
+                  sql_text_opt (string_field item "lastOutput");
+                  sql_text_opt (string_field item "timeout");
+                  sql_int_opt (int_field item "retryAt");
+                  sql_json_opt (Json.find "state" item);
+                  sql_json_opt (Json.find "eventPosition" item);
+                  string_of_int
+                    (Option.value (time_field item "created") ~default:now);
+                  string_of_int
+                    (Option.value (time_field item "updated") ~default:now);
+                ]
+            ^ ");"))
+
+let delete_automation state id =
+  exec_db state
+    ("DELETE FROM automation WHERE id = " ^ Sqlite_store.sql_text id ^ ";")
+
+let load_automations state db =
+  match
+    Sqlite_store.query db
+      [
+        "id"; "project_id"; "session_id"; "directory"; "name";
+        "trigger"; "tz"; "action"; "status"; "next_due_at";
+        "expires_at"; "run_count"; "failures"; "last_run_at";
+        "last_message_id"; "last_outcome"; "last_output"; "timeout";
+        "retry_at"; "state"; "event_position"; "time_created";
+        "time_updated";
+      ]
+      "FROM automation ORDER BY time_created ASC, id ASC"
+  with
+  | Error _ -> ()
+  | Ok rows ->
+      let opt_string name = function
+        | Some value -> [ (name, Json.String value) ]
+        | None -> []
+      in
+      let opt_number name = function
+        | Some value -> [ (name, Json.Number value) ]
+        | None -> []
+      in
+      let opt_json name value =
+        match parse_json_opt value with
+        | Some value -> [ (name, value) ]
+        | None -> []
+      in
+      let items =
+        List.filter_map
+          (function
+            | [
+                Some id; Some project_id; session_id; Some directory;
+                Some name; trigger; Some tz; action; Some status;
+                next_due_at; expires_at; Some run_count; failures;
+                last_run_at; last_message_id; last_outcome;
+                last_output; timeout; retry_at; state_json;
+                event_position; Some created; Some updated;
+              ] ->
+                Some
+                  (Json.Object
+                     ([
+                        ("id", Json.String id);
+                        ("name", Json.String name);
+                        ("projectID", Json.String project_id);
+                      ]
+                     @ opt_string "sessionID" session_id
+                     @ [
+                         ("directory", Json.String directory);
+                       ]
+                     @ opt_json "trigger" trigger
+                     @ [ ("tz", Json.String tz) ]
+                     @ opt_json "action" action
+                     @ [
+                         ("status", Json.String status);
+                         ("runCount", Json.Number run_count);
+                       ]
+                     @ (match failures with
+                       | Some ("0" | "") | None -> []
+                       | Some failures ->
+                           [ ("failures", Json.Number failures) ])
+                     @ opt_number "nextDueAt" next_due_at
+                     @ opt_number "expiresAt" expires_at
+                     @ opt_number "lastRunAt" last_run_at
+                     @ opt_string "lastMessageID" last_message_id
+                     @ opt_string "lastOutcome" last_outcome
+                     @ opt_string "lastOutput" last_output
+                     @ opt_string "timeout" timeout
+                     @ opt_number "retryAt" retry_at
+                     @ opt_json "state" state_json
+                     @ opt_json "eventPosition" event_position
+                     @ [
+                         ( "time",
+                           Json.Object
+                             [
+                               ("created", Json.Number created);
+                               ("updated", Json.Number updated);
+                             ] );
+                       ]))
+            | _ -> None)
+          rows
+      in
+      seed state "automation" items
+
+(* --- env secret --- *)
+
+let secret_scope_key scope project_id =
+  if scope = "global" then "global"
+  else "project:" ^ Option.value project_id ~default:""
+
+let persist_secret state item =
+  match state.db with
+  | None -> Ok ()
+  | Some _ -> (
+      match
+        ( string_field item "id", string_field item "name",
+          string_field item "scope", string_field item "value" )
+      with
+      | Some id, Some name, Some scope, Some value ->
+          let project_id = string_field item "projectID" in
+          let project_result =
+            match project_id with
+            | Some project_id when project_id <> "" ->
+                exec_db_result state
+                  ("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
+                    time_created, time_updated) VALUES ("
+                  ^ String.concat ", "
+                      [
+                        Sqlite_store.sql_text project_id;
+                        Sqlite_store.sql_text state.directory;
+                        Sqlite_store.sql_text "[]";
+                        string_of_int (now_ms ());
+                        string_of_int (now_ms ());
+                      ]
+                  ^ ");")
+            | _ -> Ok ()
+          in
+          (match project_result with
+           | Error _ as error -> error
+           | Ok () ->
+          let now = now_ms () in
+          exec_db_result state
+            ("INSERT INTO env_secret (id, name, scope, scope_key, \
+              project_id, value, time_created, time_updated) VALUES ("
+            ^ String.concat ", "
+                [
+                  Sqlite_store.sql_text id;
+                  Sqlite_store.sql_text name;
+                  Sqlite_store.sql_text scope;
+                  Sqlite_store.sql_text (secret_scope_key scope project_id);
+                  sql_text_opt project_id;
+                  Sqlite_store.sql_text value;
+                  string_of_int
+                    (Option.value (int_field item "timeCreated")
+                       ~default:now);
+                  string_of_int
+                    (Option.value (int_field item "timeUpdated")
+                       ~default:now);
+                ]
+            ^ ") ON CONFLICT(scope_key, name) DO UPDATE SET id = \
+               excluded.id, scope = excluded.scope, project_id = \
+               excluded.project_id, value = excluded.value, \
+               time_created = excluded.time_created, time_updated = \
+               excluded.time_updated;"))
+      | _ -> Error "secret record is incomplete")
+
+let delete_secret state ~name ~scope ~project_id =
+  match (name, scope) with
+  | Some name, Some scope ->
+      exec_db_result state
+        ("DELETE FROM env_secret WHERE scope_key = "
+        ^ Sqlite_store.sql_text (secret_scope_key scope project_id)
+        ^ " AND name = " ^ Sqlite_store.sql_text name ^ ";")
+  | _ -> Ok ()
+
+let load_secrets state db =
+  match
+    Sqlite_store.query db
+      [
+        "id"; "name"; "scope"; "project_id"; "value"; "time_created";
+        "time_updated";
+      ]
+      "FROM env_secret ORDER BY name ASC, scope ASC"
+  with
+  | Error error -> Error (Sqlite_store.error_to_string error)
+  | Ok rows ->
+      let items =
+        List.filter_map
+          (function
+            | [
+                Some id; Some name; Some scope; project_id; Some value;
+                Some created; Some updated;
+              ] ->
+                Some
+                  (Json.Object
+                     ([
+                        ("id", Json.String id);
+                        ("name", Json.String name);
+                        ("scope", Json.String scope);
+                      ]
+                     @ (match project_id with
+                       | Some project_id ->
+                           [ ("projectID", Json.String project_id) ]
+                       | None -> [])
+                     @ [
+                         ("value", Json.String value);
+                         ("timeCreated", Json.Number created);
+                         ("timeUpdated", Json.Number updated);
+                       ]))
+            | _ -> None)
+          rows
+      in
+      seed state "secret" items;
+      Ok ()
+
+(* --- credential ---
+   The credential collection mirrors the credential table; with a
+   database the Sqlite_store credential service is authoritative
+   (active selection, replacement promotion) and the collection is
+   re-read after each mutation. *)
+
+let credential_entry_json (entry : Credential.entry) =
+  Credential.entry_to_json entry
+
+(* A failed read is not an empty credential list: propagate so
+   handlers/startup can fail explicitly instead of presenting
+   stale or empty credentials as the stored state. *)
+let load_credentials state db =
+  match Sqlite_store.credential_all db with
+  | Ok entries ->
+      seed state "credential" (List.map credential_entry_json entries);
+      Ok ()
+  | Error error -> Error (Sqlite_store.error_to_string error)
+
+let sync_credentials state =
+  match state.db with
+  | Some db -> load_credentials state db
+  | None -> Ok ()
+
+(* Integration connect stores a credential (integration.ts
+   connection.key / connection.external): key value with form
+   answers as metadata, or an external reference by methodID. *)
+let store_connect_credential state ~integration_id ~label value =
+  match state.db with
+  | Some db -> (
+      match
+        Sqlite_store.credential_create db ?label ~integration_id value
+      with
+      | Ok _entry -> sync_credentials state
+      | Error error -> Error (Sqlite_store.error_to_string error))
+  | None ->
+      let credentials = collection state "credential" in
+      let entry =
+        Json.Object
+          [
+            ("id", Json.String (Credential.create_id ()));
+            ("integrationID", Json.String integration_id);
+            ( "label",
+              Json.String (Option.value label ~default:"default") );
+            ("active", Json.Bool true);
+            ("value", Credential.value_to_json value);
+          ]
+      in
+      credentials :=
+        List.map
+          (fun item ->
+            if string_field item "integrationID" = Some integration_id then
+              merge (Json.Object [ ("active", Json.Bool false) ]) item
+            else item)
+          !credentials
+        @ [ entry ];
+      Ok ()
+
+(* --- push (kv) --- *)
+
+let push_device_stored_json (device : push_device) =
+  Json.Object
+    [
+      ("id", Json.String device.id);
+      ("name", Json.String device.name);
+      ("platform", Json.String device.platform);
+      ("callbackURL", Json.String device.callback_url);
+      ("expiresAt", Json.Number (string_of_int device.expires_at));
+      ("phoneKey", Json.String device.phone_key);
+      ("serverKey", Json.String device.server_key);
+      ("secret", Json.String device.secret);
+      ( "settings",
+        Json.Object [ ("default", Json.String device.default_level) ] );
+      ("sessions", Json.Object device.sessions);
+      ("paused", Json.Bool device.paused);
+      ("createdAt", Json.Number (string_of_int device.created));
+      ("updatedAt", Json.Number (string_of_int device.updated));
+    ]
+
+let persist_push state =
+  match state.db with
+  | None -> ()
+  | Some db ->
+      Kv.set db "push:settings" state.push_settings;
+      let live =
+        Hashtbl.fold
+          (fun id device acc -> (id, device) :: acc)
+          state.push_devices []
+      in
+      List.iter
+        (fun (id, device) ->
+          Kv.set db ("push:device:" ^ id) (push_device_stored_json device))
+        live;
+      List.iter
+        (fun (entry : Kv.entry) ->
+          let id =
+            String.sub entry.key 12 (String.length entry.key - 12)
+          in
+          if not (Hashtbl.mem state.push_devices id) then
+            Kv.remove db entry.key)
+        (Kv.scan_all db "push:device:");
+      Hashtbl.iter
+        (fun session_id bell ->
+          Kv.set db ("push:session:" ^ session_id) bell)
+        state.push_session_bells;
+      List.iter
+        (fun (entry : Kv.entry) ->
+          let session_id =
+            String.sub entry.key 13 (String.length entry.key - 13)
+          in
+          if not (Hashtbl.mem state.push_session_bells session_id) then
+            Kv.remove db entry.key)
+        (Kv.scan_all db "push:session:")
+
+let load_push state db =
+  (match Kv.get db "push:settings" with
+  | Some settings -> state.push_settings <- settings
+  | None -> ());
+  Hashtbl.clear state.push_devices;
+  List.iter
+    (fun (entry : Kv.entry) ->
+      let value = entry.value in
+      match
+        ( string_field value "id", string_field value "name",
+          string_field value "platform" )
+      with
+      | Some id, Some name, Some platform ->
+          let sessions =
+            match Json.find "sessions" value with
+            | Some (Json.Object fields) -> fields
+            | _ -> []
+          in
+          Hashtbl.replace state.push_devices id
+            {
+              id;
+              name;
+              platform;
+              callback_url =
+                Option.value (string_field value "callbackURL") ~default:"";
+              phone_key =
+                Option.value (string_field value "phoneKey") ~default:"";
+              server_key =
+                Option.value (string_field value "serverKey") ~default:"";
+              secret =
+                Option.value (string_field value "secret") ~default:"";
+              expires_at =
+                Option.value (int_field value "expiresAt") ~default:0;
+              default_level =
+                (match Json.find "settings" value with
+                | Some settings ->
+                    Option.value (string_field settings "default")
+                      ~default:"all"
+                | None -> "all");
+              paused =
+                (match Json.find "paused" value with
+                | Some (Json.Bool paused) -> paused
+                | _ -> false);
+              sessions;
+              created =
+                Option.value (int_field value "createdAt") ~default:0;
+              updated =
+                Option.value (int_field value "updatedAt") ~default:0;
+            }
+      | _ -> ())
+    (Kv.scan_all db "push:device:");
+  Hashtbl.clear state.push_session_bells;
+  List.iter
+    (fun (entry : Kv.entry) ->
+      let session_id =
+        String.sub entry.key 13 (String.length entry.key - 13)
+      in
+      Hashtbl.replace state.push_session_bells session_id entry.value)
+    (Kv.scan_all db "push:session:")
+
+let load_persisted state db =
+  load_artifacts state db;
+  load_automations state db;
+  (match load_secrets state db with
+   | Ok () -> ()
+   | Error message ->
+       failwith ("failed to load stored secrets: " ^ message));
+  (match load_credentials state db with
+   | Ok () -> ()
+   | Error message ->
+       failwith ("failed to load stored credentials: " ^ message));
+  load_push state db
+
+let () = load_persisted_hook := load_persisted
+
+
+(* Not-found tags/messages per group (errors.ts + handlers). *)
