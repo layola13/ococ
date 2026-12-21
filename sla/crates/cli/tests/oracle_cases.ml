@@ -611,6 +611,8 @@ let setups : (string * setup) list = [
   ("envf-5", { env = [("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "true")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-file", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\": \"anthropic/claude-sonnet-4-5\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-agents-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-agents-config", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"agents\": {\"reviewer\": {\"description\": \"Reviews code\", \"mode\": \"subagent\", \"model\": \"anthropic/claude-sonnet-4-5\", \"system\": \"Review carefully.\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3317,5 +3319,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-config-file", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-debug-agents-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"]))
+  );
+  ("ab7-debug-agents-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"]))
   );
 ]
