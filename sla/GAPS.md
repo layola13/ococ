@@ -4941,607 +4941,6 @@ contains ';' or '=' (the runner's spec encoding), and
 environment values containing ';' (same encoding). The
 port's own logic for those paths is the same code the
 covered cases exercise.
-## AE4-snapshot-1 git subprocess is a scripted host (AE4, snapshot)
-
-lib/snapshot.ml is almost entirely host surface: every
-operation shells out to `git` and touches the filesystem.
-The SLA port (sla/crates/snapshot) implements all of the
-module's own logic -- enable/transform, too-broad guard,
-discover caching and absolutization, store setup
-(opencode.gitconfig, include append, alternates, seeded
-index), capture filtering (ignored / oversized untracked /
-embedded .git), files/diff parsing (name-status, numstat
-with exact int_of_string_opt grammar, patch chunking,
-10MB budget, empty-patch fallback) and restore grouping,
-escape check and removal -- with the git subprocess
-injected as a rule table on SnWorld keyed by
-cwd|GIT_INDEX_FILE|argv|stdin, returning scripted
-code/stdout/stderr plus filesystem side effects, and
-every call logged. The oracle runs the real
-lib/snapshot.ml verbatim over a real temp filesystem
-with a fake `git` first on PATH implementing the same
-rules; each case compares the result, the git call log,
-the filesystem tree and Snapshot.counter (1050 lines,
-0 diff). git's own behavior (tree hashing, diff
-generation, ignore matching, checkout) is host behavior
-and is not reimplemented; it is pinned only through the
-scripted outputs both sides consume. Unmatched calls
-exit 1 with a fixed stderr on both sides. Spawn failure
-(git missing: create_process_env raises -> (1,"","")
-without cwd; fork+execve /usr/bin/env exits 127 with
-env's message with cwd), chdir failure (127, no output)
-and signal death (128+signal) are modeled and covered.
-
-## AE4-snapshot-2 filesystem fact table (AE4, snapshot)
-
-The filesystem is SnWorld.entries {path, kind, content,
-size, mtime} plus a realpath map for symlink resolution
-(exact path and proper-prefix substitution). Path
-resolution is lexical with one physical check: a ".."
-whose preceding component is not an existing directory
-fails resolution (sentinel), matching ENOENT/ENOTDIR;
-symlink-component-plus-".." physical resolution, atime
-(copy_file preserves atime in the original; only mtime
-is modeled and dumped), permissions/ownership/modes,
-hard links and fifo/other-file reads are not modeled.
-The oracle runs as root, so failure cases are structural
-(file-as-directory, directory-as-file, missing parents)
-rather than chmod-based. readdir order is insertion
-order in the model vs filesystem order in the oracle;
-remove_recursive over a path containing a ".." component
-is readdir-order dependent in the original itself
-(removing the intermediate directory first strands the
-remaining children) and is not pinned. Sparse files are
-an explicit size with empty content; contents over
-100000 bytes dump as size only on both sides.
-
-## AE4-snapshot-3 counter, clock and temp files (AE4, snapshot)
-
-The module-global run counter lives on SnWorld and
-increments exactly where the original increments it
-(every run_git, capture index naming, restore checkout
-index naming); the differential prints it after every
-case. The wall clock is the injected now_ms and the temp
-index name index.opencode-<ms>-<n> is normalized to
-index.opencode-TS-N in rule keys, the call log and the
-filesystem dump. run_git's temp stdin/stderr files, pid
-stamp and inherited-environment filtering are
-unobservable through the module's interface (the only
-env pair it ever passes is GIT_INDEX_FILE) and are not
-modeled. HOME unset vs HOME="" is indistinguishable in
-the module (Option.value ~default:""); the oracle sets
-HOME="" for the unset case.
-
-## AE4-snapshot-4 mirrored dependency and closure faces (AE4, snapshot)
-
-Tool_edit.file_diff/status are mirrored locally as
-SnFileDiff (status 0=Added 1=Deleted 2=Modified, the
-tool_edit crate's TeStatus order) instead of importing
-the tool_edit crate; rewire when the merge round joins
-them. Transform editor closures are scripted codes
-(0=set false, 1=set true, 2=no-op, 3=false-then-true,
-4=true-then-false); options are has/value pairs and
-results are ok/error structs carrying SnError. Digest
-(MD5) is a pure-SLA RFC 1321 implementation, pinned by
-git_directory probes including empty, long multi-block
-and slash/empty project_id inputs.
-## AE4-stats_debug-1 host timezone face (batch AE4)
-stats_debug's only host face is Unix.localtime/mktime
-(stats_range, activity_calendar, local_midnight_ms). It is
-injected as SdTz data (base UTC offset plus (from_ms,
-offset_ms) transitions); sd_local_ordinal reproduces the
-localtime date fields and sd_local_midnight_ms the
-mktime+correction result for every date whose local
-midnight exists. A skipped local midnight (spring-forward
-at 00:00 in some zones) is not modeled: the original's
-correction loop lands on a neighboring instant, the port
-iterates the offset to a fixed point. The differential
-runs the oracle under TZ=Asia/Shanghai (full case list)
-and TZ=America/New_York (range/calendar/render cases,
-EST/EDT transitions 2023-2027 injected), 551 lines,
-whole and object mode, 0 diff.
-
-## AE4-stats_debug-2 representation mappings (batch AE4)
-string -> Str, string list -> Vec<Str>, Json.t -> JsonT
-(json crate; json_t_to_string_pretty is
-Json.to_string_pretty, json_find is Json.find, json.sla
-untouched). Options are has_<f> + <f> pairs; variants are
-kind-tagged structs / i64 tags (tool_mode, method, policy,
-update_action, tools kind, upgrade_plan kind). f64 fields
-ride as u64 bit patterns (<f>_bits, G6). Printf %g and
-%.Nf are exact decimal expansions of the binary value
-rounded half-even (sd_sprintf_g/sd_sprintf_f);
-float_of_string_opt/int_of_float keep OCaml semantics via
-form_elicitation's fe_parse_f64_bits/fe_int_of_float.
-Global_paths.get/entries/join/join_all come from the
-global_paths crate. Fuzzy.locale_compare is a local exact
-copy including Tui_util.decode (invalid UTF-8 -> U+FFFD).
-List.sort stability for debug agents is reproduced by a
-stable insertion sort. Raises the original can produce
-outside these faces (e.g. List.nth on a negative calendar
-month from out-of-range activity dates) are not modeled;
-inputs are the module's reachable shapes.
-## AE4-instructions-1 host surface injection (instructions)
-
-instructions' filesystem (Unix.stat/read_bytes/Sys.readdir/
-Sys.is_directory/Sys.file_exists/Unix.realpath/Sys.getcwd),
-fetch_remote, pull and authorize callbacks are injected as
-the InHost table (lstat nodes with stat/read error classes,
-readdir tables in host order, realpath successes with the
-normalize fallback, fetch/pull tables, authorize queue +
-call log). Global_paths.join and Config_discovery.normalize
-are local exact copies; Tool_edit.file_diff,
-Permission.evaluate, Provider_bedrock.sha256_hex,
-float_of_string_opt / Printf "%g" / "%.15g" reuse the
-tool_edit, permission, shared_cache, form_elicitation and
-free_models crates. The differential oracle builds the same
-tree on a real filesystem, including symlinks, a FIFO, an
-oversize file and an ENAMETOOLONG Unavailable path.
-
-## AE4-instructions-2 globals, closures and exceptions (instructions)
-
-origin_versions and yaml_anchors are explicit threaded
-tables (parse_markdown clears the anchor table it is
-given). make_source / list_update closures become dispatch
-kinds: the skill/reference/MCP guidance sources decode and
-render for real; a generic source carries scripted
-decode/render tables keyed by canonical JSON and the port
-applies the original decode branching and empty-render
-checks over them. Duplicate_instruction_key,
-Instruction_initialization_blocked, Empty_instruction_render,
-Filename.chop_suffix Invalid_argument and the sexagesimal
-float_of_string Failure are raised flags / InYaml kind 8 on
-result structs instead of exceptions. NaN bit patterns
-canonicalize through f64 arithmetic (the differential
-normalizes NaN); YOther is never constructed by the
-original and exists only as a kind tag.
-## AE5-media_limit-1 representation mappings (batch AE5)
-kind -> i64 tag (0 image, 1 pdf, 2 video, 3 audio), kinds
-order preserved; counts/window/budget are structs;
-(kind * window) list -> Vec<MlKindWindow> in list order
-(assoc_opt first match, filter removes every match, updates
-prepend, merge_counts fold order and duplicate handling
-exact). Options are has_<f> + <f> pairs; media_source /
-tool_content / part / cap_update are kind-tagged structs.
-The matcher closures become an MlNode AST arena evaluated by
-ml_match, returning every (end, capture) in the original
-combinators' order (opt empty-first, plus greedy-first, seq
-later-Some-wins, search first match's first capture).
-Callbacks become dispatch: for_each_media collects visits,
-replace_media takes MlReplaceState modes (0 removed_note,
-1 keep, 2 scripted note, 3 size threshold, 4 bound's
-index/cut closure), bound matches is a match-kind dispatch
-(image / audio|video / kind / any). The service Hashtbls
-become keyed Vec tables; only keyed lookup is observable in
-the original, and the structural <> check before replacing
-route/session counts is reproduced. Mime.essence is
-mime_essence from the mime crate. to_window uses f64
-(trigger as f64) * 0.75 truncated, exact vs
-int_of_float (floor ...) for trigger > 1 including
-max_int-scale values (differential covers them).
-## AE5-media_limit-2 exceptions and unreachable edges (media_limit)
-parse_media_count_limit's int_of_string Failure on a digit
-capture past max_int is a raised flag on MlParse /
-MlRecordResult (no state change before the raise, as in the
-original). bound with a target budget the kept payload can
-never reach (e.g. negative count target, or byte target
-below what dropping every item leaves) indexes sizes.(cut)
-out of bounds and raises Invalid_argument in the original;
-that raise is not modeled and the differential stays on
-reachable budgets. 63-bit overflow wrap in kept + size /
-prev - 1 (record_payload_failure with a min_int trigger
-planted via set_session) is likewise outside the reachable
-shapes (string lengths and parsed caps); SLA i64 arithmetic
-matches everywhere else. The matcher's all-results
-backtracking has the same complexity profile as the
-original.
-## AE5-schema_contracts-1 host surface injection (schema_contracts)
-
-schema_contracts is pure JSON-in/JSON-out except
-workspace_id_create, which calls
-Message.Identifier.ascending (wall-clock time plus random).
-The port injects that identifier text:
-sc_workspace_id_create(ascending) applies the original
-"wrk_" ^ id. The differential checks the shape against the
-real call on the oracle side (prefix, length 30,
-is_workspace_id) rather than an exact value. Json.t is the
-json crate's JsonT (jsonm_parse = Json.parse, including
-JSONC comments/trailing commas/BOM and duplicate-key
-dedup; parse error detail is not observed by this module,
-go_refusal_decode only distinguishes Ok/Error).
-Model_ref.parse reuses the model_ref crate; only its
-Ok/Error decision is observed, as in the original.
-
-## AE5-schema_contracts-2 representations and float parsing (schema_contracts)
-
-Variants are kind-tagged structs (AutomationTarget kind
-0/1); record options are has_<f> + <f> pairs
-(EventDefinition.durable, GoRefusal fields);
-(string * event_definition) lists are Vec<ScEventEntry>
-(event_latest's accumulator keys are unique by
-construction, so removing every matching entry equals the
-original List.remove_assoc). token_usage floats and
-resumes_at_ms are u64 f64 bit patterns (no f64 struct
-fields / Option<f64> in the SLA subset); parse_iso_ms
-returns Option<u64> bits. Json.as_int is a local helper
-over a local float_of_string (underscores stripped,
-leading isspace, sign, inf/infinity/nan[(...)]
-case-insensitive, hex floats, decimal via the json
-crate's jsone_parse_number_bits, doubled exponent sign
-rejected as in OCaml): correctly-rounded strtod edge
-cases with sub-ulp mantissa tails (decimal or hex) can
-differ from OCaml's float_of_string in the last ulp,
-which can only flip as_int at exact integer boundaries.
-NaN bit patterns are normalized in the differential
-(token_usage_total); parse_iso_ms's int_of_string fields
-(sign, 0x/0o/0b prefixes, interior underscores) are
-reproduced exactly for the substring lengths it reads.
-## AE5-js_subset-1 representation and internal faces (batch AE5)
-js_subset's value is Message.json -> Json (message crate;
-Float carries u64 bits, so NaN sign/payload, -0 and
-subnormals are exact). Tokens/expr/stmt are kind-tagged
-structs; the AST is a Vec<JsNode> arena (kids/keys indices,
-scalar Lit payload in lit_* fields), the environment a
-Vec<JsBinding> holder with replace-on-write (the original's
-Hashtbl, one binding per name, no block scoping), lexer and
-parser state single-element holders. The only caller-used
-face is eval_program -> js_eval_program (JsResult
-ok/value/error/raised); lex/parse/truthy/to_number/to_string/
-num_result/json_of_value/value_of_json are exposed as js_lex,
-js_parse_program_into (holder form), js_truthy,
-js_to_number_bits, js_to_string, js_num_result,
-js_json_of_value, js_value_of_json and differentially
-covered. eval/exec/parse_* as separate OCaml functions have
-no one-to-one SLA counterpart (arena indices instead of
-expr/stmt values); their behavior is covered through
-eval_program plus lex/AST dumps. Js_error is ok=false+error;
-the one uncaught exception (Invalid_argument from
-Uchar.of_int on a surrogate \u escape) is the raised field
-carrying the Printexc.to_string text.
-
-## AE5-js_subset-2 float and JSON dependency faces (batch AE5)
-float_of_string_opt -> fe_parse_f64_bits, Float.is_integer/
-int_of_float -> fe_is_integer/fe_int_of_float
-(form_elicitation), string_of_float -> fp_string_of_float
-(form_present), Json.to_string -> jsonm_to_string and
-duplicate-key dedup -> jsonm_dedup_fields (json crate,
-json.sla untouched). Json.parse is a local exact copy of
-lib/json.ml's JSONC parser (comments/BOM/trailing commas,
-depth cap 512, same error messages) because the jsonm face
-exposes no error message and js_subset surfaces
-e.Json.message; only the message is kept (offset/line/column
-are not observable through js_subset). Arithmetic runs on
-f64 with NaN results reconstructed on bits under x86
-propagation (first NaN operand quieted, invalid operations
-yield the indefinite QNaN, Float.rem and Float.round
-quiet NaN operands while floor/ceil/abs preserve them,
-max/min select operand bits), so
-NaN sign stays observable exactly as in the original.
-
-## AE5-js_subset-3 stack overflow threshold (batch AE5)
-eval_program catches Stack_overflow as Error "automation
-code: stack overflow", but the threshold depends on the
-host process stack limit and frame shapes, so there is no
-fixed depth to mirror. The port recurses natively (parser,
-evaluator, to_string/equality over nested values) with no
-artificial limit: moderately deep programs (hundreds of
-nested parens/blocks/ternaries, thousands of summands, JSON
-depth at the 512 cap) match; extremely deep programs may
-succeed where the OCaml original reports stack overflow, or
-exhaust the native stack where the original would report
-the error. This is the one behavior not reproduced exactly.
-## AE5-provider_compact-1 host surface injection (provider_compact)
-
-provider_compact's config send_collect / send_payloads
-callbacks are script tables on PcConfig; the None defaults
-(Provider_transport.send_collect / collect_sse, the real
-curl engine) are default_collect / default_payloads scripts,
-so the Option.value default dispatch is exercised but no
-real network/curl behavior is ported here.
-Provider_responses.request/body is the injected wire body
-(PcResponsesRequest.body): the real body encoder over the
-full responses request record is that module's behavior,
-scripted here. Results carry calls + the transport request
-handed to the send script so URL/body/headers/auth/timeouts/
-curl_path/encoding are observable. The oracle compiles the
-real lib/provider_compact.ml against verbatim dependency
-extracts (Message.json; Json escape/to_string; Turn
-usage/reported_billing/empty_usage/compaction_representation;
-Ai_core add_utf8/sanitize_surrogates, Media
-source/asset/of_source/base64/url/ref_/parse_data_url/
-base64_encode, Content_part, Compaction
-part/make/part_to_json/api_compact/can_compact/
-unsupported_compaction, Request_encoding.t; Provider_openai
-json_to_string/field/string_field/float_field/sum_tokens/
-error; Provider_transport timeouts/auth/request/
-make_request/error/response_info; Provider_responses
-map_usage + field/float_field aliases; Stream.Json) with
-scripted transport defaults and wire body mirroring the SLA
-injection. Media.detect_media_type is stubbed to None in
-the oracle extract: in of_source the Bytes arm always
-declares Some media_type, so the detect call is unreachable
-for every source provider_compact can build.
-
-## AE5-provider_compact-2 representation mappings (provider_compact)
-
-string -> Str, Message.json -> message crate Json (Float as
-u64 bits), options are has/value structs, variants are
-kind-tagged structs (api, auth, encoding, asset source
-+8 expires flag, content part kind +2 filename/+4 native,
-replacement, compaction repr). PcReplacement reasoning/
-assistant text rides in part.provider and reasoning
-id/encrypted in part.id/part.repr_text; PcAsset media_type
-is derived (src_media_type or application/octet-stream,
-matching Media.of_source for the sources reachable here)
-and ref provider/id ride in data/extra. Printf %g / %.1f
-in Provider_openai.json_to_string are exact decimal
-expansions copied from stats_debug (sd_sprintf_g/
-sd_sprintf_f renamed pc_*); Float.is_integer is evaluated
-on exponent/mantissa bits. Stream.Json.parse_opt is ported
-for real (recursive descent, surrogate-pair combining,
-lone surrogates to U+FFFD, int_of_string_opt with 63-bit
-overflow falling through to float_of_string_opt via
-form_elicitation's fe_parse_f64_bits); int_of_string
-underscore rules are modeled in the number and \u hex
-paths. Provider_responses.map_usage, sum_tokens and
-Turn.reported_billing are ported for real, including
-max-0.0 non-cached clamping with NaN fall-through.
-Config/request/overlay/mechanism/api cross the compact
-dispatch by reference to stay under the fn-size guard;
-observable behavior is unchanged.
-
-## AE5-agent-1 host surface injection (agent)
-
-documents_of_directory's filesystem (Unix.stat, Sys.readdir,
-open_in_bin/really_input_string, Unix.realpath) is injected
-as the AgHost table: nodes carry a stat kind (missing /
-directory / other), a read_ok flag modelling Sys_error on
-open/read, and an optional realpath (absence models the
-Unix.realpath failure fallback to the path itself); dir
-entries are readdir tables in host order (missing/failed
-readdir is []). The differential oracle builds the same
-tree on a real filesystem (nested agent/agents walks,
-node_modules/.git skips, symlink to outside, symlink loop,
-agents->agent shared visited realpath, dangling symlink,
-shallow mode/modes with a directory named dir.md).
-Not modelled as distinct classes: permission errors vs
-other Sys_error causes, FIFO/blocking reads, races between
-stat/readdir/read, and realpath results beyond the injected
-table; the port's branching over the injected outcomes is
-the original's. Instructions.parse_markdown's yaml anchor
-table is threaded explicitly (AgMdResult/AgDocsResult carry
-it back), and its sexagesimal float_of_string Failure is a
-raised flag on the result struct, not an exception
-(md_sexagesimal_raise covers it).
-
-## AE5-agent-2 closures, floats and request text (agent)
-
-Editor.update's closure is a dispatch record AgUpdate
-{kind, text, num}: identity, name/id/description/hidden/
-mode/permissions-clear/append-rule/steps/system setters
-and name-append; arbitrary closures are not representable,
-the update plumbing around them (unknown id, id forced
-back, duplicate ids all rewritten) is the original's.
-temperature returns Option<u64> f64 bits; NaN payloads are
-not distinguished (the differential normalizes NaN, and no
-case produces one: JSON number raws that parse to NaN do
-not occur). Config agent request arrives from the config
-crate as canonical JSON text (CfgAgent.request) and is
-re-parsed in apply_request, so apply_request's input is
-the canonical form of the original Json.t, not the raw
-document value; number/string canonicalization is the
-config crate's, already differentially covered there.
-
-## AE5-agent-3 Config_load.normalize_legacy reachable shapes (agent)
-
-No config_load SLA crate exists. parse_agent_markdown only
-feeds normalize_legacy a single-key {agent:{name:{...}}}
-(legacy) or {agents:{name:{...}}} (native) document and
-discards the diagnostics (let normalized, _diagnostics).
-The port therefore models only the reachable behaviour
-locally (ag_normalize_agent_document): legacy agent map
-merge into agents (native wins in place), normalize_agent_entry
-for both modes (variant/model-selection, prompt->system,
-legacy body fields from options/unknown keys/numeric
-temperature/top_p, disable->disabled, maxSteps->steps,
-invalid legacy color, agent_rules from tools/permission
-with JS integer-key ordering, renamed_tool on native
-permissions, body merge into request.body), the agents
-leaf filter (unknown keys stripped; invalid model/system/
-description/mode/hidden/color/steps/disabled/permissions/
-request leaves drop the whole agent), malformed agents
-root omission, and the final info-field strip. Diagnostic
-values themselves are not produced, because the sole
-caller discards them; every diagnostic-driven keep/drop/
-transform decision on these shapes is modelled. Other
-top-level keys of normalize_legacy (provider, mcp, etc.)
-are unreachable from agent.ml and are not ported.
-
-## AE5-agent-4 representations and build notes (agent)
-
-mode is i64 (0 subagent, 1 primary, 2 all); instructions
-is AgInstr {kind, text, selected, unselected}; registry is
-AgRegistry {agents, default_id}; option-of-info/texts are
-has/value structs; request headers are Vec<AgPair> in
-order (duplicates preserved, List.remove_assoc removes the
-first match only, as in the original). The harness imports
-the config and instructions crates, so the dumped SA
-exceeds the default 64MiB SA_MAX_SOURCE_BYTES cap; the
-runner raises it to 256MiB (same precedent as
-plugin_transform/provider_meta). SA_HEAP_BYTES is 1GB in
-the runner: at 2.1GB the whole-mode link fails with
-R_X86_64_PC32 relocation truncation against .bss.
-
-## AE5-tui-1 host surface injection (tui)
-
-tui's host surface is injected as the TuiHost table:
-filesystem node table for git_branch (lexical path strings
-exactly as Filename.concat/dirname produce them, kind
-1=directory 2=file with content, symlinks resolved by the
-table, absence = Sys.file_exists false, readable=false
-models open_in raising), HOME/COLUMNS/LINES environment,
-cwd for run's directory default, Notty_unix.winsize result,
-a Random.int 1000 queue for create's placeholder_index,
-stdin byte stream + isatty, stdout capture, and tcgetattr
-success. The oracle compiles the real lib/tui.ml with
-verbatim lib/tui_theme.ml, lib/tui_util.ml, lib/session.ml,
-lib/message.ml and lib/json.ml copies and a scripted
-Notty_unix.winsize stub, builds the same tree on a real
-filesystem (worktrees, symlinks, detached/empty/CRLF HEAD),
-and runs Tui.run over piped stdin and a real pty.
-Uncovered host behavior: permission-denied opens (the
-differential runs as root, so readable=false has no oracle
-mirror), a FIFO .git (open_in would block), empty-vs-unset
-environment variables (indistinguishable in the table),
-real TIOCGWINSZ, Random.self_init seeding (create's
-placeholder_index is range-checked only), read_key partial
-reads / EIO on pty master close, and stdout flush chunking.
-tcgetattr/tcsetattr raw-mode flags are modeled by their
-observable output sequence only; the tcgetattr-failure
-Unix_error:ENOTTY path has no oracle mirror (a pty always
-succeeds), and the tty capture differential normalizes the
-placeholder line span (random example, possibly truncated)
-and CRLF on both sides.
-
-## AE5-tui-2 dependency faces (tui)
-
-Message/Session are faces carrying exactly what lib/tui.ml
-reads: TuiMsg kind (type_name order), text/content
-(text_of), assistant tokens as u64 f64 bits; the session
-message list sits in a one-element holder so add_user's
-append is visible through the state step mutates in place.
-Message id/time generation inside add_user and
-Session.add_message dedup-by-id are not modeled (never read
-by this module). The theme is the tui_theme crate behind
-TuiThemeFace (only the fields lib/tui.ml reads; decrease
-runs over the face's hue scales). The Tui_util face
-(string_width/take_width/graphemes/wrap_rows/
-clamp_terminal_size, abbreviate_home, locale_number/
-format_context_usage) is mirrored locally in tu_* machinery
-with the verbatim lib/tui_util.ml range tables, as in
-tui_live; re-verify when a tui_util crate lands.
-locale_number's non-integer branch is unreachable from
-footer_line (tokens are summed then int_of_float'd) and is
-mirrored but not differentially covered. Filename.concat/
-dirname/is_relative are local exact copies.
-
-## AE5-tui-3 exceptions and state representation (tui)
-
-OCaml exceptions are raised flags / error strings on result
-structs: placeholder index out of bounds, List.nth
-Invalid_argument vs Failure "nth", Division_by_zero (empty
-categorical), Not_found (hue_get), String.sub (truncated
-logo segment, lone invalid byte backspace), Unix_error
-ENOTTY (tcgetattr). step mutates the supplied state in
-place and pushes action kind/submit text/error into holder
-Vecs instead of returning a (state, action) pair (a result
-struct embedding a full state blows the native fn-size
-guard in every branch); callers needing the original state
-clone first, and only the session is shared with the clone,
-as in OCaml. TuiState additionally caches the Tui_util
-width/grapheme tables (built once per state; rebuilding per
-rendered line exhausts the native heap on clamp-sized
-renders) — not part of the OCaml record.
-
-## AE6-tui_util-0. AE3 port carried into AE6 (tui_util)
-
-Baseline cat-sla-overwrite 9b7eb0c does not contain
-sla/crates/tui_util (checked 2026-12-21), so the AE3
-port a09bc08 (ab11fa7b delivery line) is carried onto
-cat-sla-xiaohuoche unchanged in src/harness/oracle,
-with the runner upgraded to whole+object differential
-and re-verified on this base. Its GAPS entries follow
-verbatim.
-
-## AE3-tui_util-1. Callbacks and host surface are scripted (AE3, tui_util)
-
-SLA has no first-class functions, so map_tail's mapped
-function is a Vec<TuPair> lookup table (first match wins,
-identity when unmapped; the Str specialization only -- the
-original is polymorphic) and owned_jobs' parent_id function
-is a Vec<TuPair> parent map (first match, None when
-unmapped). take_tail is likewise the Vec<Str> specialization.
-timing_log's env/clock/file append are injected:
-tu_timing_log(label, started, env, now) returns the
-(path, line) append the original performs, or None when
-OPENCODE_DEBUG_TIMING is unset. The host must swallow append
-errors exactly as the original does (including env="" or an
-unwritable path, which the original silently ignores and the
-port reports as an append instruction).
-
-## AE3-tui_util-2. OCaml exception paths are not raised (AE3, tui_util)
-
-decode/truncated_tail with an out-of-range index raise
-Invalid_argument in the original; the port reads the byte
-unchecked (callers guarantee the index, as every internal
-caller does). parse_file_line_range with a digit run past
-the 63-bit int range raises Failure from int_of_string; the
-port returns no line range. split_added_patch with
-size <= 0 raises (Division_by_zero / List.init); the port
-does not model the raise. A parent cycle in session_family
-recurses forever in the original and loops in the port.
-
-## AE3-tui_util-3. NaN sign is not observable (AE3, tui_util)
-
-locale_number/timing_log format NaN through string_of_float
-/ Printf "%.1f". OCaml-produced NaN (0.0/0.0, inf-inf)
-carries the sign bit and glibc prints "-nan", which the port
-matches; a positive NaN (only reachable via bit
-manipulation) also prints "-nan" because f64_to_bits
-canonicalizes NaN and SLA cannot observe the sign bit.
-## AE6-tui_wiring-1 build limits (tui_wiring)
-
-TwWorld/TwState/TwData by-value copies inline >5000
-instructions of deep-copy glue per site, so the runner
-raises the native fn-size guard for this crate only
-(build-asm --fn-size-error 200000) and likewise
-SA_MAX_SOURCE_BYTES (256 MiB) and SA_HEAP_BYTES (256 MiB
-in the emitted asm). The guard's loud refusal at the
-default threshold is a representation cost, not a
-behavior difference; a future by-reference state/data
-representation would remove all three raises.
-
-## AE6-tui_wiring-2 host injection and dependency faces (tui_wiring)
-
-Every dependency module is a scripted face over the
-injected TwWorld (log + named script queues + filesystem
-table + env + clock + stdin/stdout), mirroring the oracle
-stubs in tests/oracle_src/; the oracle compiles the real
-lib/tui_wiring.ml and lib/json.ml verbatim against those
-stubs. Real terminal/pty/drive-websocket/plugin-JS
-behavior, thread scheduling (async refresh, ticker,
-reader threads) and wall-clock timing are not modeled:
-the differential compares wiring decisions (which calls,
-in which order -- including OCaml right-to-left argument
-and record-field evaluation -- with which arguments, and
-the resulting state) over the scripted faces. Json is a
-local face with lib/json.ml semantics (JSONC comments,
-trailing commas, duplicate-key last-wins at first
-position, number raw text preserved); sla/crates/json is
-untouched. empty_data's settings_stored (fun _ -> None)
-is TwData.settings_silent; data_of's default
-settings_stored is likewise silent in OCaml but the SLA
-params always carry the logging fixture table, so that
-default is not differentially covered.
-
-## AE6-tui_wiring-3 representation and coverage (tui_wiring)
-
-OCaml strings are Str, floats in aggregates are u64 f64
-bits, sessions/store/hooks/run context sit in one-element
-Vec holders, exceptions are raised flags on result
-structs. Session identity is by-value copy except where
-the holder is threaded through: external mutation of a
-session already handed to create_state (as the oracle's
-refresh case does via the shared record) is modeled by
-mutating the state's session holder, not the caller's.
-Coverage is the 25 harness cases (964 lines): snapshot
-builders, data_of/create_state/refresh, default and env
-hooks (incl. fork/revert/diff), and the tty/non-tty run
-loops over scripted reader/submit queues. Drive-ui
-websocket serving, form presenter, permission ask,
-pending-action dispatch and async refresh paths beyond
-the scripted queues are ported but not differentially
-covered.
 ## G356. libm exp/log/pow via double-double series (AE3 tui_dialog)
 
 Fuzzysort normalize/denormalize call libm exp, log and pow,
@@ -5944,700 +5343,613 @@ raise; cleanup order and captured output are identical.
 Notty.I.string's invalid-UTF-8 raise is unreachable behind
 sanitize_segment on both sides and is not modeled.
 
-## AE7-catalog_snapshot-1. embedded data regrouped (AE7 catalog_snapshot)
-
-lib/catalog_snapshot.ml is pure embedded data (raw_length and
-gzip_base64 = String.concat "" over 7853 100-char chunks, last
-64). The SLA port preserves every chunk verbatim, grouped 100
-per cs_chunk_NN function (79 groups of 10000 chars, last 5264);
-cs_gzip_base64() reassembles the identical 785264-char string.
-Grouping is internal only; the differential checks the full
-content (per-chunk and whole FNV-1a64/CRC32/Adler32/sum over
-every byte, class census, base64 decode and re-encode) against
-the verbatim OCaml module. No host surface exists to inject
-(no file/network/clock/env access in the module).
-
-## AE7-catalog_snapshot-2. accessor surface beyond OCaml (AE7 catalog_snapshot)
-
-The OCaml module exports exactly two values. cs_chunk_count /
-cs_chunk / cs_gzip_base64_len / cs_gzip_base64_byte are added
-modeling conveniences for streaming consumers; they are pure
-functions of the same data. Out-of-range chunk index yields the
-empty string and out-of-range byte index yields -1 instead of
-raising, because the OCaml module has no such accessors and
-hence no exception behavior to mirror; the oracle prints this
-modeled contract for chunk_oob_len. cs_gzip_base64() rebuilds
-(and leaks, per the Str profile) a fresh 785264-char buffer on
-every call, where OCaml shares one immutable module-level
-string; content is identical, allocation profile is not.
-
-## AE7-catalog_snapshot-3. gzip payload not inflated (AE7 catalog_snapshot)
-
-The differential base64-decodes the full snapshot on both
-sides and checks decoded length (588947), checksums, gzip
-header bytes, trailer CRC32 field and ISIZE == raw_length,
-plus re-encode round-trip equality. It does not inflate the
-deflate stream, so the raw snapshot content and its header
-sha256 are not directly re-verified; they are pinned indirectly
-by the byte-exact base64 content checks above.
-## AE7-mini-1. run TTY paint loop not modeled (AE7 mini)
-
-Mini.run's split-footer paint loop (raw-mode tcsetattr,
-bracketed-paste enable, footer repaint/cursor parking,
-scrollback append, clear-screen repaint, exit splash print)
-is not modeled as a live loop. mn_run covers the entry
-guards in order (validate_options, non-TTY stdout,
-controlling-terminal input) plus directory defaulting and
-the initial piped-prompt submit, returning a
-would-enter-loop outcome with the initial state. The
-differential pins the validate and non-TTY-stdout guards
-(code + stderr wording) against the real module; the
-controlling-terminal branch and the loop itself have no
-oracle coverage (no TTY in the differential).
-
-## AE7-mini-2. exceptions as panic (AE7 mini)
-
-OCaml exceptions on out-of-range inputs (String.sub in
-mn_sub callers, List.nth/List.hd equivalents) map to
-panic(9301); SLA panics carry no message. In-range behavior
-is identical; no differential case raises.
-
-## AE7-mini-3. fn-size guard raised in runner (AE7 mini)
-
-MnState/MnHost by-value copies plus the imported
-prompt_attach/tui_util/json surfaces inline more than the
-default fn-size guard allows per site; run_mini_objdiff.sh
-raises it with --fn-size-error 200000 for this crate only
-(whole, object and runtime builds), and SA_MAX_SOURCE_BYTES
-likewise. No semantic effect.
-
-## AE7-mini-4. Prompt_attach resolve/clipboard scripted (AE7 mini)
-
-The oracle's Prompt_attach face carries verbatim types,
-mime_of_path, read_bounded, label_for, kept_uri and
-files_json from lib/prompt_attach.ml, but resolve_pasted
-and read_clipboard are scripted by input text / clipboard
-content (filesystem + clipboard-helper host computations).
-The SLA port delegates to the prompt_attach crate
-(pa_resolve_pasted / pa_read_clipboard / pa_label_for /
-pa_files_json) over its PaHost virtual FS/clipboard mirror
-of the same fixture, so mini's paste/attach/submit logic
-is pinned end to end; prompt_attach's own internals are
-that crate's differential, not re-pinned here. A file:
-chip submit (kept_uri read-back) is not covered: the
-submitted attachment case is a data: image chip.
-
-## AE7-mini-5. Tui face scripted size (AE7 mini)
-
-Tui.text_width/truncate/pad are the verbatim lib/tui.ml
-bodies over the real Tui_util (oracle) / tu_string_width +
-tu_take_width (SLA). Tui.terminal_size is scripted
-(80x24) in the oracle and injected via MnHost in SLA; the
-real winsize/env probing is not modeled.
-
-## AE7-mini-6. Message/Session flattened mirrors (AE7 mini)
-
-Message.t -> MnMessage (tag + the fields mini reads;
-type_name/text_of verbatim) and Session.t -> MnSession
-(id, title, projectID, location, agent, model, messages
-chronological; add_message idempotent-by-id replace
-verbatim). Session fields mini never reads (cost, tokens,
-metadata, permissions, revert, fork, subpath, outcome,
-time_*) and Session operations mini never calls
-(switch_model, record_turn_failure, clear, cwd) are not
-modeled. Fresh session ids (Session.create_new on /new)
-and default message id/time (Message.user) are injected
-via MnHost; the differential normalizes minted ids to
-prefix+length. SLA state/session are by-value copies, so
-session mutation aliasing differs from the OCaml object
-graph (submit mutates the returned state's copy).
-
-## AE7-mini-7. NO_COLOR injected (AE7 mini)
-
-color_enabled / entry_lines read Sys.getenv_opt
-"NO_COLOR" per call in OCaml; the port takes MnHost.
-no_color. The oracle covers it with a second invocation
-under NO_COLOR=1 (OCaml has no unsetenv); the harness
-prints the same section with the flag set.
-
-## AE7-mini-8. read_key_timeout fd event model (AE7 mini)
-
-read_key_timeout/read_key run over a scripted fd event
-queue in MnHost (chunk / EOF / idle tick / resize tick)
-instead of Unix.select/read/gettimeofday. The oracle
-pins queued keys, EOF, timeout expiry, partial-sequence
-EOF flush and lone-ESC idle flush against real pipes.
-Real timing (0.25s poll, 25ms grace), EINTR and
-winsize-change detection are not modeled; the resize
-tick branch (Some Other) is modeled but has no oracle
-coverage because the oracle terminal_size is constant.
-Script exhaustion returns None, which the real loop
-never does with timeout=None.
-
-## AE7-mini-9. Json parse + int grammar (AE7 mini)
-
-mini_config_of_text parses via the json crate's
-jsonm_parse; Json.parse error wording is unobservable
-(mini matches only Ok/Error). replay_limit's
-int_of_string_opt is a local helper implementing the
-OCaml grammar (sign, 0x/0o/0b, underscores); the
-differential covers decimal, hex and underscore forms.
-Overflow behavior of int_of_string_opt on huge literals
-is not modeled (accumulator wraps instead of None).
-
-## AE7-mini-10. agent_color hue step (AE7 mini)
-
-agent_color uses tt_hue_at (tui_theme crate): a missing
-step 400 yields the transparent color where OCaml
-Tui_theme.hue_get (List.assoc) raises Not_found. The
-built-in default theme always carries step 400, so this
-is unobservable through mini_theme.
-## AE7-config_load-1. fn-size guard raised in runner (AE7 config_load)
-
-run_config_load_objdiff.sh passes --fn-size-error 200000
-(and SA_MAX_SOURCE_BYTES=268435456) for this crate only:
-the imported config/global_paths/config_discovery/
-project_id crates plus JsonT/CfgInfo by-value deep-copy
-glue inline past the default per-function limit at many
-sites. Whole and object modes both build with the raised
-guard; no other crate's runner is affected.
-
-## AE7-config_load-2. host faces injected via ClWorld (AE7 config_load)
-
-The environment is a Vec<EnvPair> table (first match
-wins), the filesystem a scripted file table (present
-content / missing / named Unix error), the cwd an
-explicit string feeding Config_discovery.normalize
-(cd_normalize_from), and Project_id.resolve a scripted
-project_id string. The oracle runs the real module
-against a real /tmp/ae7-cl fixture tree and the real
-Project_id.resolve of a non-git start directory
-(sha1 of "directory:" ^ start, mirrored in the harness
-via pi_sha1_hex); git-checkout project ids (origin
-remote / cached id / root commit) are the project_id
-crate's surface, not re-verified here. The default
-getenv (Sys.getenv_opt) is not wired: every entry point
-takes the world table, matching the explicit-getenv
-form of the original.
-
-## AE7-config_load-3. read_file_safe re-raise as raised field (AE7 config_load)
-
-read_file_safe's re-raised Sys_error ("path: message"
-for Unix errors other than ENOENT/ENOTDIR/EACCES/EPERM)
-surfaces as raised/raise_msg fields on the load_file /
-load_directory / load results instead of an actual
-raise; the first such error in the original's
-evaluation order (managed, global, explicit, direct,
-project, content, overlay) is the one reported, and
-the differential pins the EISDIR directory-as-file
-case in both load_file and load. Partial entries /
-diagnostics accumulated before the raise are not
-returned (the original's exception discards them too).
-read_file (the {file:} substitution read) keeps the
-original's any-failure-is-empty behavior.
-
-## AE7-config_load-4. entries carry info_idx into a holder (AE7 config_load)
-
-ClEntry stores info_idx into a sibling Vec<CfgInfo>
-(-1 for Directory) instead of an inline Config.t, so
-entry lists never push-copy a built config. Managed
-policies/settings and withhold append their
-policies-only / policies-cleared infos to the holder;
-the merged config is appended last (config_idx).
-Observable entry order, info contents, diagnostics
-and references are unchanged.
-
-## AE7-config_load-5. diagnostics append order (AE7 config_load)
-
-normalize_legacy's diagnostics ref (prepend +
-List.rev) becomes an append-order Vec<CfgDiagnostic>;
-the agents/providers deep-schema snapshot/restore
-sites truncate to the snapshot length, the same
-observable order. OCaml right-to-left evaluation is
-mirrored where it is observable (skills paths/urls
-diagnose urls first).
-
-## AE7-config_load-6. float leaves on bits (AE7 config_load)
-
-float_of_string_opt is cfg_float_of_string_bits (the
-full OCaml grammar); Float.is_integer is evaluated on
-the IEEE bits; the `value = Float.floor value` sites
-(experimental.mcp_timeout) keep infinity exactly as
-the original. int_of_float truncations (model limit,
-canonical duration millis) use the native f64->i64
-conversion; overflow behavior for absurd magnitudes
-(> 2^63) follows the hardware conversion on both
-sides and is not separately pinned.
-## AE7-generate_ops-1. fn-size guard / heap / source-size raises
-
-The differential runner raises bear's fn-size guard to
---fn-size-error 600000 (the harness catalog builder alone is
-455149 instructions of GoModel/JsonT deep-copy glue), raises
-SA_HEAP_BYTES to 268435456 in the emitted asm, and sets
-SA_MAX_SOURCE_BYTES=268435456 for dump-sa. These raises are
-runner-local to this crate; the SLA source itself is
-unchanged by them.
-
-## AE7-generate_ops-2. Decision.generate is a scripted host face
-
-Decision/Embedding/Video_generation SLA crates are not
-imported. Decision.generate's protocol shaping (request body
-construction inside Decision) is scripted on both sides: the
-oracle stub and the SLA GoEnv decision queue carry the send
-calls (url+body), which are driven through the real
-post/overlay/error path, and the scripted answers/usage/
-native. Question/part/answer shaping in generate_ops itself
-is ported and differentially covered. The Decision crate's
-own body shaping is not re-verified here.
-
-## AE7-generate_ops-3. Embedding constructors/generate scripted
-
-Embedding model constructors (openai_model/google_model/
-vertex_model), Embedding.generate, and the vertex default-
-model lookup are scripted host faces with constructor log
-lines mirroring the oracle stub. The vertex queue can only
-script the default model or an error, not a custom vertex
-model. Provider_cohere's embed shapes are empty stubs in
-the oracle (unreached by the covered routes).
-
-## AE7-generate_ops-4. Video_generation service scripted
-
-The video service (store/start_polling/wake/tick/public_job/
-load/blob_bytes/cancel) is a scripted host face: no real
-persistence, leader election, or blob store. Tick actions
-drive the real status/download/cancel callbacks. The oracle
-stub's cancel only returns the scripted verdict and does not
-run the cancel callback, so service-cancel callback effects
-are not differentially covered. Background_jobs is only the
-register/settle log face; Sqlite/db/blob is only scripted
-presence plus blob_dir.
-
-## AE7-generate_ops-5. Injected host faces
-
-http, text_generate, clock, sleep, Random, Identifier
-(ascending/descending), retry jitter, and now_ms are
-injected queues in GoEnv, mirrored by scripted stubs in the
-oracle. Catalog and credentials are data tables in GoEnv.
-Provider_transport.make_request's lone-surrogate JSON
-sanitizing is not modeled on either side.
-
-## AE7-generate_ops-6. SSE framing-error message distinction
-
-SSE framing reuses ai_media_outcomes' amo_sse_payloads
-(verified against lib/stream.ml). The framing-error message
-distinction between an over-long line and an over-long
-event is not modeled: the SLA side always reports
-"SSE event exceeds 67108864 bytes". Only reachable past the
-64MiB caps, which the differential does not exercise.
-
-## AE7-generate_ops-7. Differential coverage limits
-
-Covered: text dispatch, image (openai/edits multipart/SSE/
-retry/missing/wrong-type/variant/keyless/cloudflare FLUX.2
-multipart/interactions poll+fail/google decode/URL
-download/azure), decisions (ok/send error/invalid JSON/no
-route), embedding (openai/google/vertex token+error/cohere/
-azure/no-base/unsupported), transcription (openai/google/
-deepgram/assemblyai poll/elevenlabs/validation/SSE),
-speech (openai raw+SSE+no-done/cartesia/google/elevenlabs
-timestamps/xAI timestamps/speed/deepgram/empty), video
-(create/get running+failed/minimax fail/no-id/unknown/
-cancel google+openrouter/download redirect/service
-create+get/tick status+download+cancel/wait/blob/service
-cancel), image+transcription job lifecycles, speech job
-unsupported, files openai+google, voice models and connect
-(realtime ephemeral+webrtc/live/xAI ephemeral/gemini
-ephemeral/custom direct/unsupported/missing key), configure,
-and helpers (origin/resolve/iso8601/ws/strip/query/questions/
-parts/answers/progress/reason-message).
-Not covered: guarded second-request image retry resubmission,
-alibaba image parameters merge, deepgram/assemblyai speech
-variants beyond the covered deepgram case, byteplus/
-volcengine video routes, files redirect credential
-stripping beyond the video download case, voice oauth and
-opencode-hosted connect paths beyond the models list, and
->64MiB SSE framing errors (AE7-generate_ops-6).
-## AE7-runner_routing-1. fn-size/heap/source-size raises (AE7 runner_routing)
-
-The differential runner raises the bear fn-size guard
-(--fn-size-error 200000), the SA heap arena (2,000,000,000
-bytes; the RrVal/RrWorld by-value deep-copy glue exhausts the
-256 MiB default after ~54 cases) and SA_MAX_SOURCE_BYTES
-(268435456) for this crate only. The port itself is a single
-~11.5k-line SLA file; no semantic change follows from the
-raises.
-
-## AE7-runner_routing-2. scripted dependency faces (AE7 runner_routing)
-
-runner_routing's own logic (routing, resolve for all 21
-routes, secret/identity handling, Bedrock/Cloudflare/Vertex
-resolution, history lowering, body construction, prepare,
-streaming wrappers and dispatch, media recovery, native
-compaction) is ported for real. Its dependencies are modeled
-as injected/scripted faces on both sides of the differential:
-provider request bodies and stream parsers (OpenAI, Responses,
-Gemini, Anthropic, Mistral, Bedrock, Alibaba, Meta, Google
-Interactions, Venice), transport send_sse/send_stream/
-stream_openai/stream_anthropic and the Responses websocket,
-Runner_provider selection/identity/credential-value/history
-lowering/legacy prepare+stream faces, classify/retryable,
-credential chains (AWS/Google ADC), media lowering/limit,
-compaction window, verbosity default, async enablement,
-request-encoding compression, Provider3 project_tools/
-validate_hosted/effort_plan, and the compact service. Pure
-dependency helpers are implemented with real semantics where
-practical (package normalization, merges, generation options,
-cache policy/affinity/key clamping, endpoint substitution,
-timeouts, Vertex/Bedrock auth and URL resolution, Alibaba
-placement, Provider3 sanitizer/native/append-hosted/effort
-override, terminal predicates, provider-env lookup, Google
-quota rewrite); scripted faces log their full arguments and
-pull results from named queues, so call order, arguments and
-result handling are pinned, but provider-internal wire
-encoding/parsing is not reimplemented here (those are their
-own crates).
-
-## AE7-runner_routing-3. simplified record faces (AE7 runner_routing)
-
-Message, Agent, Credential, Media, Turn, Models_catalog and
-the Runner_provider config/request/resolved records are
-reduced to the fields runner_routing reads or sets, with the
-real field names. Message.json and Json.t share one dynamic
-value type in SLA (Json numbers keep their raw text, Message
-floats keep their bits). A literal JSON `null` scripted
-body/payload is indistinguishable from a parse failure on the
-SLA side (both are the null value); cases avoid it. Agent
-request settings/body fixtures are JSON objects, so the
-merged settings/body_overlay are objects; a Json.Null agent
-settings (which would null out the merge) is not modeled
-distinctly from absent.
-
-## AE7-runner_routing-4. host injection: env/fs/clock (AE7 runner_routing)
-
-Environment, filesystem and clock are injected tables in the
-SLA world. The oracle reads the real filesystem for the AWS
-shared-credentials fixture (a file the driver writes into the
-work directory, at the same relative path the SLA fs table
-holds) and a stub Unix.gmtime over the injected clock stamp
-for SigV4 datetime; no real network, credential store or
-wall clock is touched. Failure exceptions from body
-construction surface as a raised flag/message on the SLA
-result instead of an actual raise; prepare maps them to
-provider.invalid-request exactly as the real code does.
-
-## AE7-runner_routing-5. float parse/format limits (AE7 runner_routing)
-
-The local float helpers do not accept every OCaml
-float_of_string spelling (leading +, hex floats, inf/nan
-spellings) and the %g formatter is not bignum-exact for all
-values; generation-option numbers in the differential stay
-within the covered spellings. sla/crates/json is untouched,
-per instructions; JSON parse/print reuse it.
-
-## AE7-runner_routing-6. coverage limits (AE7 runner_routing)
-
-113 differential cases cover route/package/model selection
-for every route, resolve (env/stored/OAuth/external/identity/
-keyless/variant/substitution/timeouts/header merge) and the
-Bedrock/Cloudflare/Vertex resolution families, body
-construction for every route family over a rich history,
-prepare (legacy, SigV4 sign/compress, credential chains,
-Vertex ADC, Cloudflare auth-header stripping, media window),
-streaming (SSE info-attach/step-error body fill, Responses
-finished/incomplete, websocket done/fallback/failed, Gemini
-continuation/no-token, Bedrock frames, Vertex messages,
-Google continuation/invalid event, Venice, Cloudflare
-reasoning capture/decorate, transport-stream routes, media
-recovery, legacy) and native compaction
-(trigger/endpoint/error/unsupported/Azure). Not covered:
-Google stored-owner reconnect-budget exhaustion paths beyond
-one continuation hop, Gemini network-drop resume, websocket
-explicit-transport on non-OpenAI routes, multi-attempt media
-recovery exhaustion, and provider-body scripted Failure
-raises. Partial coverage is not presented as complete.
-
-## AE8-tui_screens-1. fn-size raise 20000 (batch AE8)
-
-The harness section functions and TsData/TsDialogState
-by-value deep-copy glue exceed the default fn-size error
-threshold (max h_media_section 17045 instructions);
-run_tui_screens_objdiff.sh raises --fn-size-error to 20000
-for this crate only (tui_wiring precedent). The ported
-module functions themselves stay under the warn threshold
-except through imported-crate glue (json/tui_util/qr).
-
-## AE8-tui_screens-2. Dependency faces (batch AE8)
-
-Oracle compiles the real lib/tui_screens.ml + lib/json.ml +
-lib/tui_theme.ml + lib/tui_util.ml + lib/qr.ml +
-lib/tui_keybind.ml verbatim. Tui/Tui_dialog/Tui_dialogs/
-Worktree/Tui_feature/Stats_debug are scripted faces in
-tests/oracle_src/ extracted verbatim for the surface this
-module uses (item/state/panel constructors with exact
-defaults, group_order, Worktree dialog_options/
-abbreviate_home/contains/normalize_path, feature record
-shapes); dialog/panel rendering, filtering and stepping
-stay with those crates and are not re-verified here. The
-SLA side mirrors the faces (TsItem/TsDialogState/TsPanel/
-TsDialogOption/TsDiffFile/TsPluginEntry/TsStatsInput) and
-imports the json/tui_theme/tui_util/tui_keybind/qr crates
-for the real dependency logic (string width/truncate,
-truncate_file_path, theme style/default, keybind resolve,
-QR render). TsTheme is the slim face of the theme fields
-this module reads, extracted from TtTheme.
-
-## AE8-tui_screens-3. Host/closure injection (batch AE8)
-
-Unix.localtime (format_reset_time) is injected as a fixed
-UTC offset in minutes; timezone database/DST behavior
-stays with the host (differential covers UTC, CST-8, EST5,
-IST-5:30 via TZ putenv on the oracle side). Closure fields
-in the data record (experiments flag lookups,
-diff_branch_search) and the stash datetime callback are
-scripted lookup tables (first match wins; defaults match
-default_data). Float fields carry u64 IEEE-754 bits.
-
-## AE8-tui_screens-4. Numeric formatting/parsing limits (batch AE8)
-
-go_upsell_store_of_json's float_of_string_opt is a local
-decimal/hex parser: correctly rounded on the differential
-surface (short decimals, exponents, hex float, -0), but
-long-digit inputs that need exact big-integer rounding may
-differ by 1 ulp from OCaml. Printf "%.0f" in
-go_upsell_store_to_json (ts_format_f0) is exact for
-|n| < 2^53 (the millisecond-timestamp range); larger
-magnitudes use repeated division and may drift in the
-last digits. Media duration/timecode and pip/seek
-rounding use exact Float.round/floor/ceil semantics.
-
-## AE8-tui_screens-5. Faithful quirks and sort notes (batch AE8)
-
-scroll_step's trailing clamp pipe binds only to the None
-arm in the original, so returned offsets are unclamped
-(scroll_window clamps at render); ported faithfully and
-covered by the differential. Stable sorts are insertion
-sorts (comparators are total preorders on the covered
-surface). Worktree dialog_options' longest-containing-root
-pick takes the first longest root where the original's
-unstable List.sort by length may pick a different
-equal-length spelling of the same root; covered spellings
-agree. update_confirm with negative active raises
-Invalid_argument "List.nth" in the original, carried as a
-result flag; Qr encode failure in pair_lines/pair_panel
-likewise.
-
-## AE8-tui_screens-6. Verification state (batch AE8)
-
-Whole+object native differential 4776 lines, 0 diff
-(run_tui_screens_objdiff.sh): shared text helpers, open/
-worktrees/workspaces dialogs, highlights, pair (incl. QR
-lines and QR-too-long error), update (all states),
-experiments, stash, image, rich media model/geometry,
-shell output, error details, go upsell (incl. TZ offsets
-and JSON store), workspace changes/btw/goal/execute/
-export, toast queue/overlay/splice, and default_data +
-custom data full-field dumps (incl. 253-entry keybind
-resolve). Not covered: dialog/panel rendering internals
-(dependency crates), real timezone database, float parse
-beyond AE8-tui_screens-4.
-
-## AE8-tui_sidebar-1. Representation / host face
-
-lib/tui_sidebar.ml (1820 lines) ported to
-sla/crates/tui_sidebar (tsb_ prefix). The Tui_theme.t record
-is not embedded in the sidebar/tabs_state/composer
-aggregates; renderers take &TtTheme (tui_theme crate)
-explicitly, and the ?color override is a has_color/color
-pair. Enum/option fields are i64 codes / has_* pairs, float
-fields (cost, limit_left) carry u64 IEEE-754 bits, tuple
-returns are result structs. Text width/truncate/pad and
-truncate_file_path reuse the tui_util crate port of the
-exact Tui_util functions lib/tui.ml delegates to; styling
-reuses tt_style; JSON parse/print/find/as_string reuse the
-json crate JsonT face (jsonm_parse/json_t_to_string), not
-lib/json.ml directly. Filesystem + env are an injected
-TsbWorld table (state dir + path/content/is_dir rows):
-Global_paths.of_env is modelled as the injected state dir
-only (real env/XDG resolution is not ported), mkdir_p /
-atomic tmp+rename / open_out failure modes (missing or
-non-directory parent) are modelled; permission errors and
-other OS failure modes are not. The oracle compiles the
-real lib/tui_sidebar.ml + lib/json.ml + lib/tui_theme.ml +
-lib/tui_util.ml verbatim against oracle_src faces (Tui text
-helpers verbatim from lib/tui.ml, Global_paths state dir
-from TSB_STATE) with storage cases on real files under
-/tmp/ae8-tsb mirrored by the world table. Section row
-counts for hit-test/scroll-clamp are computed without
-materialising styled lines (tsb_*_count), mirroring the
-section builders' lengths.
-
-## AE8-tui_sidebar-2. fn-size raise 20000, heap 2GB
-
-tsb_save_stored_tabs is 15950 instructions (JsonT deep-copy
-glue at every assoc/clone site), over the 5000 guard;
-run_tui_sidebar_objdiff.sh raises --fn-size-error to 20000
-for this crate only, pending a split round. The native
-harness also needs SA_HEAP_BYTES 2000000000 (arena, no GC;
-23650 differential lines of styled rendering), the same
-raise many crates already carry.
-
-## AE8-tui_sidebar-3. wrap/wrap_chars width 1 wide grapheme
-
-The real OCaml wrap/wrap_chars never terminate at width 1
-on a wide grapheme (truncate 1 returns "", so the tail
-reprocesses forever; verified against the oracle build).
-The SLA port mirrors the same loop and shares the
-non-termination. The differential therefore excludes
-width-1 wrap/wrap_chars (truncate/pad at width 1 are
-covered) and render widths below 10 for the unicode-title
-variant (title wrap width max(1, width-8)).
-
-## AE8-tui_sidebar-4. Verification state
-
-whole+object differential 23650 lines, 0 diff
-(run_tui_sidebar_objdiff.sh): layout clamps, text
-wrap/truncate/pad grids, group_thousands/money, all
-sidebar sections + render variants (21 sidebars x widths/
-heights, color on/off, dark/light), scroll/toggle, hit-test
-grids, drop_last_cell, tab markers/dedupe/detail/open/
-close/record/reopen/move/cycle/history/pin/rotate, step_tabs
-keys + sequences + drain, vertical/horizontal rails,
-marquee, horizontal layout + tab_at/add_at sweeps,
-hover_marquee, step_sidebar, storage save/load both scopes
-+ legacy shapes + corrupt files + onboarding/view files +
-blocked-parent saves, composer create/hints/keys/sequence/
-render variants. Not covered: the width-1 wide-grapheme
-wrap above, real Global_paths env resolution, OS
-permission failure modes, and lib/tui.ml surface beyond
-text_width/truncate/pad (not used by tui_sidebar).
-
-## AE9b-effort_updates-1. Float %g printing local exact implementation
-
-json_to_string Float now uses crate-local eu_g6 (exact
-decimal expansion, digit Vec rebuilt per multiply, no
-in-place index writes) instead of the
-form_elicitation/shell_result fe_g6/sr_g6 chain: the
-bce7ff5 full differential printed function_call_output
-inner {"f":2.5} as {"f":2} (1364 lines, 1 red), while the
-thin harness had no 2.5 case. Local whole+object
-differential now 89 lines 0 diff including json5-json17
-(2.5/-2.5/0.5/2.0/123456/1234567/0.0001/0.00001/1e20/
-pi/999999.5/0.125/-0.0) and resp_float
-(function_call_output inner {"f":2.5}), verified with the
-local bear-sa 6c6a162 binary (bce7ff5 not present locally);
-the bce7ff5 full-differential rerun is the acceptance gate.
-
-## AE10-tui_screens-1. Harness edge expansion + exact float parse/print (batch AE10)
-
-Added ae10.* differential coverage (1227 new lines; whole+
-object 6003 lines, 0 diff, run_tui_screens_objdiff.sh):
-go_upsell_store_of_json on 65 number texts (long-digit
-decimals, max/min-normal/subnormal boundaries and ties,
-overflow/underflow exponents incl. clamped huge exponents,
-hex floats incl. sticky-above-tie, nan/-nan/inf/infinity,
-leading whitespace, trailing-space rejection, underscores
-anywhere, invalid forms); go_upsell_store_to_json %.0f on
-26 values (1e21, >2^53 integers, ties-to-even, -0, inf,
-nan, max double, 1.5e300 exact digit expansion);
-format_reset_time at UTC offsets -720/-570/-345/+345/+570/
-+765/+840 minutes (POSIX TZ putenv on the oracle side)
-crossed with day-boundary/negative/fractional ms;
-media seek/pip/strip extremes (zero/negative/inf/NaN
-duration, position and aspect, bar widths 0/1/2);
-toast queue with 50 queued toasts (no cap in the lib),
-dismissal drain, current/queued coalescing, pause
-remaining clamp/growth, overlay widths 0..16 and splice
-widths 0/1/2/5/13/14; stash dialog with same-timestamp
-entries (order is reversed entry order, no timestamp
-sort) and relative-time boundaries incl. future stamps;
-workspaces dialog with equal-length slash/backslash
-spellings of the same root in both orders (first-listed
-spelling wins as current root on both sides) and
-equal-length unowned roots.
-
-Src fixes the new cases forced, all in
-sla/crates/tui_screens/src/tui_screens.sla:
-ts_float_of_string_opt is now exact big-integer
-round-to-nearest-even on the rational value (base-2^16
-limbs; first 1100 significant decimal / 300 hex digits
-kept with a sticky bit for the dropped tail), replacing
-the AE8 repeated multiply/divide parser that differed by
-1 ulp on long-digit inputs -- AE8-tui_screens-4's parse
-limit is superseded. It also now matches OCaml on
-leading whitespace, -nan sign, and underscores stripped
-anywhere. ts_format_f0 (%.0f) expands mantissa * 2^e
-exactly at any magnitude, superseding AE8-tui_screens-4's
-2^53 print limit. ts_format_reset_time truncates the
-float seconds toward zero like Unix.localtime's time_t
-cast instead of flooring (negative fractional ms).
-
-Still not covered: nan(payload) float texts (OCaml
-accepts them via strtod; the port returns None), real
-timezone database/DST (fixed-offset injection as in
-AE8-tui_screens-3), dialog/panel rendering internals
-(dependency crates, AE8-tui_screens-2), and float texts
-whose significant-digit count exceeds the kept-digit
-bound by enough to need more than the sticky argument
-above (no such case is known for binary64 rounding).
-
-## AE10-tui_sidebar-1. Harness expansion edge coverage
-
-AE10 added an ae10.* section to oracle+harness (8262 new
-differential lines, 23650 -> 31912 whole+object 0 diff):
-save_sidebar_open direct (default path for
-opencode.sidebar.mcp/todo, custom, empty, slash, space and
-unicode plugin names, true/false; custom deep path, toggle
-sequence, overwrite corrupt, blocked parent one and two
-levels deep, path-is-a-directory for save/load/dismiss/
-save_stored_tabs); money extremes (inf/-inf/nan/-0.0/1e15/
-123456789.123/-0.004/2.675/-2.675 plus 4.7e16 wrap and
-1e17 zero) and group_thousands at OCaml max/min_int and
-1e12; text samples (combining marks, ZWJ family/profession/
-flag sequences, skin tone, keycap, regional indicators,
-RTL Hebrew/Arabic, ANSI CSI/256/truecolor/OSC8, all-space,
-CRLF/CR, zero-width chars, NBSP) swept wrap/wrap_chars/
-truncate/pad/text_width at widths 2..12; sidebar
-context/limit with max/min tokens, percent 10000/-5, cost
-inf/nan/1e15, limit nan/-inf; 50-tab dedupe/move/cycle
-(incl. unread match, directions 0/+-7/50/51)/open/close/
-pin/rotate, closed history recorded to 60 (over the 25
-limit) with dup/reopen/reopen_by_id, history recorded to
-150 with back/forward, step sequence, rails/hlayout/hrail/
-tab_at/add_at at 50 tabs; marquee long unicode titles
-(wide, ZWJ, combining, RTL) offset sweep -3..cycle+5 at
-widths 5/10/20; storage corruption shapes (tabs file as
-number/string/bool/nested object/array-of-arrays, dup
-keys, BOM, trailing garbage, unicode/escaped/huge titles,
-60-tab file; onboarding/view corrupt contents incl. dup
-keys and wrong types) each loaded cwd+global and resaved;
-composer multiline-paste/unicode/ANSI/300-char entries
-rendered at widths 5..200, selection movement/clamping,
-selected -3/5/99, 30-entry walk to bottom, busy_tab
-extremes. The composer in lib/tui_sidebar.ml has no text
-input/cursor model, so paste/cursor coverage is entry
-content + selection movement, not an input field.
-
-Src fixes the new cases exposed (real semantics, oracle
-unchanged): tsb_money mirrors OCaml bytecode int_of_float
-(nan/inf and rounded cents >= 2^63 -> 0, cents in
-[2^62, 2^63) wrap negative, "%02d" pads only nonnegative
-remainders); tsb_group_thousands mirrors abs min_int
-overflow ("--4,611,..."); tsb_fs_mkdir refuses when the
-parent is a regular file (Unix.mkdir failure under a
-blocked parent two levels deep); tsb_fs_rename refuses
-file-onto-directory / directory-onto-file (save_stored_tabs
-onto a directory path leaves the tmp and loads empty).
-
-Still not covered: wrap/wrap_chars on short ANSI words --
-the real OCaml code raises Invalid_argument there
-(take_width appends the reset escape, so the hard-split
-head is longer than the word and String.sub goes negative;
-verified against the oracle build, e.g. wrap 2..4 and
-wrap_chars 5/8 on a short red/plain/green sample), so the
-ANSI samples use long segments; the SLA port shares the
-same head/tail arithmetic. Width-1 wide-grapheme wrap
-(AE8-tui_sidebar-3), real Global_paths env resolution and
-OS permission failure modes remain as before.
+## AD4. aisdk_native build-asm emit cost (batch AD)
+
+The merge SA (ocaml-sci-merge main.exe) emit is quadratic in
+function size: protocol harness 18.7k insts emits in 8.6s
+(SA_NO_INLINE=1) vs 39s default; this crate's unit is ~400k
+insts in ~380 functions (JsonT/Str struct copies expand each
+SLA function to 1-5k SA insts; sum of squares 37x protocol),
+so build-asm needs ~350s CPU (measured user time at a 1400s
+wall timeout under multi-worker CPU contention) and the
+runner caps that step at 1800s with SA_NO_INLINE=1
+(semantics-preserving, ~4.6x emit cut). Old batch runners
+used bear-bin SA, whose emit was far faster; if a fast SA
+returns, drop both the env var and the long cap.
+## AD4. Collapsed dependency type shapes in provider_alibaba mirrors (batch AD)
+
+Stub shapes are verbatim only where Alibaba reaches them:
+`Provider_openai.tool.freeform` is `string option`,
+`error.http` is `string option`, `Ai_core.Media.asset.source`
+is collapsed to its tag string, and the
+`Provider_responses` request/options surface is the subset
+Alibaba constructs (provider/model/system/messages/tools/
+tool_choice/max_output_tokens/temperature plus
+store/reasoning_effort/service_tier). Fields Alibaba never
+reads are not modeled; widening them is part of replacing
+the mirrors with the real protocol crates (AD1).
+## AD4. generation bn_shl carry widened to u64 (batch AD)
+
+build-asm (ocaml-sci-merge, 2026-12-20) rejects the generation
+crate's bn_shl: the u32 carry initialized from a literal and
+reassigned in the loop merges i64/u32 tracked types at the
+(carry as u64) zext ("zext lhs tracked types conflict at branch
+merge (u32/i64)"). carry is now u64 (value stays < 2^32, push
+casts back to u32); semantics unchanged. This blocks every crate
+importing generation via free_models, not just catalog_fetch.
+
+## AD4 provider_zai_venice: classify face only
+
+`Provider_openai.classify` (full provider-error classification)
+is not ported. Both sides set only `message`,
+`problem = "unknown"` and `body = raw_body`, mirroring what the
+Venice call site supplies (`~message`, `~raw_body`); all other
+error fields are None. Error-message construction from the
+payload (including issues/path formatting) is differentially
+pinned; classification beyond the unknown face is not covered.
+
+## AD4. visible_options fuzzy-filter branch not mirrored (batch AD, tui_dialogs)
+
+tui_dialogs-created states always have filter="" and this
+module has no step function mutating it, so the Fuzzy.go
+branches of visible_options are unreachable here and not
+mirrored; td_visible_options with filter!="" returns the
+ordered enabled list. The oracle stub keeps the real fuzzy
+branch (real fuzzy.ml) but the harness never reaches it.
+
+## AD4. base64/sha256 faces (batch AD, prompt_attach)
+
+Tui_effects.base64 / Mime.base64_decode are mirrored locally
+as pa_base64 / pa_base64_decode (verbatim algorithms) instead
+of importing the whole tui_effects/mime crates;
+Provider_bedrock.sha256_hex the shared_cache sha256_util face.
+Oracle stubs are verbatim extractions. Json.t is the json
+crate JsonT face (json_find/jsonm_parse/jsonm_to_string;
+json.sla unchanged) and Message.json the message crate Json
+face.
+
+## AD4-acp-1. Host injection and callback modeling
+
+Host effects are injected through AcHost/AcServer: virtual
+filesystem (readable + contents per path), cwd, scripted
+clock, generated-id counter, in-memory session store (the
+session_store stub semantics), catalog/config/turn/steer/
+cancel/persist seams as scripted rules + logs, request_client
+as a script queue or the stdio input queue, db message_seq
+table + repl_fork log. Callbacks have no closures in SLA:
+turn/emit/catalog/config_options/steer/cancel/persist/
+request_client are scripted state on AcServer plus logs;
+ac_turn_dispatch interprets AcTurnRule entries. Threads are
+synchronous: serve_stdio processes lines in order, a
+server->client request scans the remaining input for its
+response and queues interleaved messages (the reader-thread
+routing, serialized); mutexes are no-ops; the dispatch sink
+is single-current state. Concurrent ordering beyond the
+pinned oracle order may differ from the original.
+
+## AD4-acp-2. Representation mirrors
+
+Json.t -> JsonT (json crate, json.sla unchanged).
+Message.json -> AcMsgJson (floats as u64 IEEE bits).
+Catalog_fetch.base64_decode, Tool_patch.parse/derive and
+Tool_edit.file_diff/codepoints/normalize_codepoint are local
+verbatim mirrors (ac_tp_*/ac_te_*); the oracle stubs carry
+the same extractions, so those surfaces are pinned against
+the extraction, not the full original modules. Generated
+ses_/msg_ ids and ISO timestamps are scrubbed in both
+outputs; the oracle fixture tree is /tmp/acp_fixture and the
+harness mirrors it into AcHost.
+
+## AD4-acp-3. Verification state (WIP, not PASS)
+
+Oracle: 717 lines, two runs byte-identical. dump-sa: passes
+(unit 2,204,792 SA lines / 82,668,556 bytes after the h_init
+fix below). Interp leg (crate limits of AD4-acp-4:
+--fn-size-error 150000, SA_MAX_SOURCE_BYTES=536870912,
+self-check only): first 76 lines byte-identical to the
+oracle, then PANIC code=108 call stack overflow at the init
+cases (interp depth cap 1024). Located 2026-12-21: not a
+deepcopy chain and not acp.sla recursion -- the harness
+wrapper h_init unconditionally called itself
+(`return h_init(version, params);`, tests/acp_harness.sla)
+instead of ac_initialize_result, so init.empty recursed to
+the depth cap before printing. Fixed to
+`ac_initialize_result(version, &params)`; the duplicate
+h_init_cases() call in h_run_pure (h_pure2 already runs it,
+oracle order init -> auth -> is_abs) was also removed.
+Post-fix interp: 79/717 lines byte-identical within the
+120s step budget (init.empty/terminal_true/terminal_obj now
+print and match), then timeout -- each init case costs
+~30s of interp time on the wide-struct copy expansion, so
+the interp leg cannot cover 717 lines in budget; that is
+copy-expansion cost, not depth. Remaining self/mutual
+recursion in the unit call graph is data-depth only
+(json clone/write, __sla_deepcopy_*, ac_msg_clone). JS leg:
+unit exceeds the 64MB source cap; with the cap raised
+build-js OOMs. Native leg not run (bear SA rerun pending,
+same crate limits per AD4-acp-4).
+
+## AD4-acp-4. Fn-size guard: crate-level raise (relay 74991)
+
+Xiaomao ruling relay 74991: crate-level fn-size raise is
+allowed for acp (run script / crate config carry the raise,
+value + 103-function list recorded here, self-check and
+rerun use the same limits); representation rework is
+deferred, not done in this batch.
+
+Raise: --fn-size-error 150000 (max h_history_messages
+119210, ~26% headroom) and SA_MAX_SOURCE_BYTES=536870912
+(unit 82,668,556 bytes over the 64MiB cap). Carried in
+tests/run_acp_objdiff.sh (FN_SIZE_ERROR / SA_MAX_SOURCE_BYTES
+defaults, applied to runtime + chunk build-asm) and
+crate.toml (fn_size_error / sa_max_source_bytes). Self-check
+legs (interp run of acp_unit.sa) and the bear-SA native
+rerun must use exactly these values; at the default guard
+every leg hard-fails with FnSizeLimitExceeded.
+
+The dumped unit (591 functions) has 103 functions over the
+5000-instruction guard (80 ac_* in acp.sla, 23 h_* in the
+harness; median over-limit 13518), although every SLA
+function is <=188 lines. The expansion is struct-copy
+lowering over flattened wide structs (AcTpReplacement 70
+fields, AcStructured 54, AcCatalogEntry 49): each
+construction/copy expands field-by-field. Counts below are
+referee flattened instructions (fn-size-guard warnings,
+2026-12-21 re-dump; supersedes the earlier +1 counts),
+descending; evidence copy
+~/workspace/v_extends/ococ-ad4/acp/acp_fn_size_over5000.txt:
+
+h_history_messages 119210, h_pure1 74931, ac_config_options_of 42690
+ac_turn_dispatch 40012, ac_fork_session 39908, ac_new_session 35758
+ac_initialize_result 34201, ac_list_sessions 30289
+ac_store_create 29964, ac_dispatch 29757, h_seed 29730
+ac_request_client 29407, ac_set_config_option 27742
+ac_store_remove 27466, ac_get_existing 26290, h_catalog_scenarios 24882
+ac_prompt 24320, ac_session_add_message 23827, ac_set_mode 23822
+ac_replay_compaction 22490, h_replay_cases 22234, ac_steer 21829
+h_prompt_cases3 21807, ac_serve_stdio 21785, ac_clone_content 20917
+ac_load_session 20716, ac_resume_session 20618
+ac_permission_params 20445, ac_load_catalog 20111
+ac_replay_file_chunk 19918, ac_create_server 19664, h_db_scenarios 19536
+ac_reload_catalog 19112, ac_get_catalog 18325, ac_handle 18179
+ac_queue_attach_updates 17738, ac_new_session_record 17649
+ac_clone_tool_state 17479, ac_completed_tool_update 16619
+ac_prompt_inner 16109, h_server_scenarios 16053
+ac_set_config_attempt 15937, ac_error_tool_update 15817
+ac_route_response 15326, ac_request_permission 14997, ac_elicit 14791
+h_perm_cases 14702, ac_child_update_params 14083
+ac_emit_notification 14040, ac_replay_tool 13927, h_child_cases 13725
+ac_set_mode_attempt 13518, ac_with_completed_diffs 13272
+ac_catalog_for_call 13076, ac_sink_update 13010, ac_handle_line 12062
+ac_replay_updates 11950, ac_child_project 11749
+ac_emit_child_live 11707, ac_config_reply 11611, ac_close_session 11330
+ac_delete_session 11173, h_server_scenarios3 10933, h_make_server 10729
+ac_attach 10256, ac_remove_attached 10222, h_handle_out 9931
+ac_emit_session_update 9926, h_server_scenarios2 9848, ac_cancel 9818
+h_handle_line_cases 9738, h_perm_reply_cases 9716, h_set_config 9715
+ac_emit_title_update 9706, ac_next_id 9695, ac_tool_content_json 9686
+h_prompt_cases2 9553, h_full_capabilities 9550, h_tool_content_part 9384
+ac_pending_tool_call 9086, h_decode_cases 9070, ac_raw_input_option 8869
+ac_supported_mcp_servers 8531, ac_usage_json 8329
+ac_running_tool_update 8058, ac_compaction_marker 7813
+ac_tp_parse_update 7754, ac_service_failure 7694, ac_authenticate 7567
+ac_tool_call 7513, ac_tp_parse 7156, ac_message_clone 6978
+ac_usage_update 6440, h_pure2 6334, ac_replay_pages 6106
+ac_json_of_message 5954, ac_permission_locations 5836
+ac_prepare_prompt 5797, ac_update_notification 5648
+ac_tool_call_update 5592, ac_child_meta 5389, ac_parse_capabilities 5324
+h_file_diff_msg 5016
+
+## AD4-mcp-1. exec-fail exit-status race normalized
+
+The oracle's exec-fail scenario (command
+/nonexistent/mcp-server-xyz, child _exit(127)) flips between
+"MCP server process exited with code 127" and "MCP server
+process exited" across runs: whether waitpid has reaped the
+127 status when the reader thread hits EOF and calls
+exited_message (lib/mcp.ml) is a race. The oracle scrub now
+removes " with code 127", normalizing to the bare form, and
+the SLA harness models the un-reaped outcome (EOF rule with
+no exit_kind), emitting the normalized form. stderr-exit
+(code 3, deterministic) is not normalized.
+
+## AD4-mcp-2. Host surface injected through McHost; timing races modeled
+
+lib/mcp.ml's host effects (clock, environment, cwd, regular
+files for resolve_config_path, Random.float listen jitter,
+elicitation handler registry, authorize script, spawn) are
+injected through McHost in sla/crates/mcp/src/mcp.sla. A
+spawn script is a rule table for the fake server: a sent
+method's matching rule queues inbound chunks ($ID/$METHOD
+substituted) with optional stderr/EOF/exit status/waitpid
+steps. The oracle runs the real lib/mcp.ml against
+fake_server.py subprocesses (and attach_socket's
+socketpair); the SLA harness mirrors the same scripts.
+Threads are synchronous (mc_pump after every send,
+callbacks inline in McHost.log, delays advance the scripted
+clock, mutexes no-ops, unanswered requests time out by
+advancing the clock and sending the cancellation).
+Callbacks are presence flags plus scripted outcomes;
+known_event matcher closures are stored as schemas.
+Json.t maps to JsonT (json crate, json.sla unchanged;
+Json.parse error text dropped, callers only branch on
+Ok/Error); Jsonc_edit.modify is jsonc_modify;
+Provider_bedrock.sha256_hex is ms_sha256_hex (mcp_skill);
+Auth_login.form_field is McFormField; Config.t is modeled
+by its extra field only. Floats in aggregates are u64 IEEE
+bits; last_heard is clock ms.
+Oracle timing races are modeled at their observed outcome:
+late response (chunk withheld past the deadline, cancel
+logged), frame cap (17 MiB frame withheld: the reader's
+quadratic buffer growth loses to the 10s deadline in both
+recorded oracle runs, and the cancellation is never logged
+because the server is blocked writing, modeled as a send
+failure after the tools/call), initialize timeout and the
+events list_changed relist timeout (cancellation unlogged
+because the server is killed first, modeled as send
+failure at that point), broken pipe (EOF delivered after
+on_close is installed). The harness log printer filters
+the model's listen-reopen-delay:<ms> and cb:events-relist
+entries, which have no oracle callback, and applies the
+oracle's cb:close exited transform.
+
+## AD4-mcp-3. Wide structs and fn-size / unit size
+
+McClient has 56 fields, McFormField 21, McHost 17. The
+dumped harness unit was ~1.91M SA lines / ~69MB with 80
+functions over the fn-size-error 5000 instruction limit
+(max mc_connect_local_ex 125399). Two split rounds
+(relay 75047) brought it to 956589 SA lines / ~36MB,
+912 functions, 3 over the limit, all seed-class value
+copies of wide structs that cannot be decomposed further
+without representation change: mc_client_blank 11475
+(56-field literal), mc_host_new 6502 (17-field literal),
+h_push_handler 5511 (push copy of McHandler; boxing its
+answers/requests fields measured worse, 5739). Locals-
+then-literal and helper-return field values also measured
+worse for the constructors. These three need a crate-level
+--fn-size-error raise (20000 suffices) or a representation
+refactor; ruling requested from xiaomao. The unit is now
+under the 64MiB SA source cap. JS differential after the
+split: full run 561/561 lines 0 diff against the oracle
+(including lines 508-531, previously OOM-unverified),
+oracle re-run byte-identical. Native objdiff is pending
+gate_20261221_0044 / bear SA rerun: oracle (561 lines),
+dump-sa and JS are verified, the native leg has not run
+and this is not a PASS.
+
+## AD4-mcp-4. Differential-caught port fixes
+
+The JS differential caught and fixed in mcp.sla:
+mc_event_message_text error arm now renders
+"error <code>|<message>|<data>" (oracle shape);
+mc_server_disabled/mc_server_codemode and the connect
+disabled check no longer use Some(true)/Some(false)
+literal patterns, which do not discriminate in SLA
+lowering (codemode=Some(true) matched the Some(false)
+arm); mc_param_value_text takes the -0 sign from the raw
+text, not bits>>63 (JS u64 shift loses it); handler
+ask_raise surfaces as Failure("<msg>") (Printexc.to_string
+of failwith).
+
+## AD4-mcp_remote-1. Host surface injected through MrHost
+
+lib/mcp_remote.ml's host effects are injected through
+MrHost in sla/crates/mcp_remote/src/mcp_remote.sla:
+scripted clock (gettimeofday = clock_ms, delays/sleeps
+advance it), /dev/urandom byte script, Random.float
+script, cwd (Mcp.file_uri), the Http_engine request/spawn
+script queues (collected outcomes / byte streams with
+eof-or-hold endings), the auth provider token +
+on_unauthorized script, and the elicitation handler
+script (ask outcomes, form ids). The oracle runs the real
+lib/mcp_remote.ml + real lib/json.ml + real lib/stream.ml
+over verbatim stub faces (mcp 1464 lines, credential,
+auth_login, provider_bedrock, message) and a scripted
+http_engine stub: collected request outcomes and pipe
+spawn streams with forked sleeper pids, no real
+network/curl. Callbacks are script values plus MrHost.log
+entries (no closures); threads are synchronous
+(elicitation/list-changed answers at dispatch,
+subscriptions/listen and standalone GET streams are
+pending jobs advanced by tick functions, events_stream
+runs to completion or blocked-on-hold before draining);
+mutexes are no-ops; deadlines are i64 ms on the scripted
+clock; floats in aggregates are u64 IEEE bits. The Mcp
+subset used is mirrored locally with the mr_mcp_ prefix
+(lib/mcp.ml's own crate is sla/crates/mcp, not imported);
+Credential reuses the credential crate's CrValue. Json.t
+maps to JsonT (json crate, json.sla unchanged; Json.parse
+error text dropped, callers only branch on Ok/Error).
+
+## AD4-mcp_remote-2. Oracle coverage is the pure section only; no scrub
+
+The oracle's current scenario set is section_pure only
+(184 lines, byte-identical across two runs): error
+rendering/status, WWW-Authenticate parsing, URL helpers,
+dial/resource selection, url/form/query/percent codecs,
+SHA-256/base64/PKCE and random shapes. The connect /
+request / OAuth / stream paths of the 9027-line SLA port
+are NOT yet differentially covered: the stub faces and
+http_engine script queues for them exist, but no oracle
+scenarios drive them yet, so a JS/native 0-diff here
+must not be read as whole-module verification. No scrub
+is applied: the oracle prints no pids, wall clock,
+deadlines or urandom bytes (state/verifier/random_bytes
+are shape-checked only: lengths 43/43/16 and the
+base64url charset; the harness injects scripted urandom
+bytes giving the same shapes). The oracle's duplicate
+err_http.status label (int 503, then the status string)
+is mirrored verbatim in the harness. The half-finished
+probe_harness.sla/probe2.sla from the working copy were
+deleted on import, not committed.
+
+## AD4-mcp_remote-3. Wide structs and fn-size / unit size
+
+The dumped harness unit is 1144863 SA lines / ~41MB,
+735 functions, 42 over the fn-size-error 5000 instruction
+limit (max mr_connect_remote_ex 59808), counted per
+function in the dumped SA (mr_client_blank 10415 matches
+sa's own FnSizeLimitExceeded count). The harness sections
+are chained small functions with live values by reference;
+the over-limit set is in the port itself (connect/request
+/list/elicitation paths and wide-struct constructors such
+as mr_client_blank), not the harness. run script carries
+a crate-level --fn-size-error 70000 (acp precedent) plus
+SA_MAX_SOURCE_BYTES=536870912, pending xiaomao's ruling /
+a representation refactor / fn-size split round. build-js
+on this unit also needs ulimit -s unlimited (plain run
+stack-overflows). Over-limit functions (name, instructions):
+
+mr_connect_remote_ex 59808
+mr_events_stream 45000
+mr_events_list_once 41579
+mr_mcp_decode_event_notification 38626
+mr_tools_list_once 36781
+mr_mcp_handle_elicitation 32665
+mr_mcp_decode_tool 30338
+mr_mcp_decode_skill 23277
+mr_request_internal 15763
+mr_request_input 14729
+mr_mcp_known_event_of 13542
+mr_client_metadata 13504
+mr_mcp_decode_event_type 13471
+mr_tools_call 12997
+mr_catalog_list_once 12416
+mr_skills_get 12191
+mr_connect_remote 12004
+mr_connect_fail 11716
+mr_prompt_get 11432
+mr_mcp_to_elicitation_field 11081
+mr_mcp_client_capabilities 10916
+mr_client_blank 10415
+mr_tools_list 10348
+mr_answer_server_request 10071
+mr_with_envelope 9442
+mr_credential_of_tokens 8701
+mr_skills_list 8454
+mr_events_list 8448
+mr_read_resource_once 7899
+mr_tools_call_once 7436
+mr_run_authorize 7276
+mr_skills_list_once 7130
+mr_mcp_event_error_of 7129
+mr_catalog_list 6929
+mr_initialize 6587
+mr_listen_spawn 6548
+mr_mcp_decode_skills 6471
+mr_mcp_decode_resource_part 6311
+mr_events_check 5534
+mr_answer_reply_error 5425
+mr_mcp_matcher_check_inner 5248
+mr_mcp_decode_prompt 5248
+
+## AD4-mcp_remote-4. Verification state; native pending
+
+Verified locally: oracle 184 lines, two runs
+byte-identical; dump-sa passes (unit above); JS
+differential (dump-sa -> build-js at the 70000 raise ->
+node) 184/184 lines, 0 diff against the oracle, via
+tests/run_mcp_remote_objdiff.sh SKIP_NATIVE=1. Native
+objdiff has NOT run locally (no bear SA build here; the
+script's native leg is written with the raise above and
+8-chunk object build, mcp precedent) and is pending
+xiaomao's bear SA rerun. This is WIP, not PASS.
+
+## AD4-ai_loop-1. Host-injected closure faces
+
+lib/ai_loop.ml closures (request declarable/placeable,
+loop_tool execute/to_model_output/output_valid, run_loop
+until, map_tool_updates f) are scripted mode tags +
+parameters in the SLA crate; the oracle scripts the same
+modes. Ai_http_runtime.is_tool_result_value /
+default_tool_result_value (the only Ai_http_runtime
+functions ai_loop calls) are local helpers with verbatim
+logic; the oracle uses ai_http_runtime_stub.ml copied
+verbatim. No network/clock/randomness on either side.
+
+## AD4-ai_loop-2. Representation
+
+Float-option meters carry u64 IEEE-754 bits (Option<f64>
+outside the subset). Large records (message / request /
+response / event / collected / loop outcome / step input /
+plan step) are single-slot JsonG wrappers with positional
+Arr slots (Null = absent option, wrapped where Null is a
+value); accessors decode the exact OCaml values. This
+avoids the wide-struct copy expansion that blew fn-size
+on acp/mcp (unit 662827 SA lines).
+
+## AD4-ai_loop-3. fn-size raise 7000
+
+5 functions over fn-size 5000, max h_sc_add_usage_full
+6475 (al_loop_init 6459, al_plan_marker 6026,
+al_exec_value 5412, al_collect_init 5088); crate-level
+--fn-size-error 7000 in run_ai_loop_objdiff.sh (acp
+precedent), pending xiaomao ruling or a split round.
+al_add_usage (6052) was split under the limit this round.
+
+## AD4-ai_loop-4. Verification state; native pending
+
+Oracle 136 lines (8 sections: constructors, pending,
+usage, collect, plan, validate, loop, text), two runs
+byte-identical. dump-sa passes (unit above). JS
+differential 136/136 lines 0 diff after fixing two
+half-finished-port bugs found by the diff (cost bits
+decoded from the Number slot as Text -> 0; collect
+content appended then reversed). Node prints all 136
+lines then is OOM-killed during exit cleanup on this VM;
+the script warns and the diff is the JS verdict. Native
+objdiff has NOT run locally (no bear SA build here;
+script native leg written with the 7000 raise, 8-chunk
+object build) and is pending xiaomao's bear SA rerun.
+WIP, not PASS.
+## G394. oauth_exec transport scripting and differential route (AH2 oauth_exec)
+
+Oauth_exec.env's transport is a scripted step queue on the
+SLA side (status/headers/body template, transport Error,
+RS256/plain JWT minting from step claims, JWKS synthesis)
+against a mock transport on the oracle side with the same
+step order and template expansion ({state} {nonce}
+{verifier} {challenge} {host_id} {jwt} {jwt_plain} {jwks}
+{client_id}). Request order, headers and bodies are pinned
+by the differential; real HTTP is not modeled. The native
+differential runs object+runtime mode per scenario process:
+whole-program `as` on this crate's ~110MB assembly OOMs in
+the 6GB cell, and a single-process run exhausts the 2GB SA
+heap arena across scenarios (str_cat/bignum churn); per-
+scenario processes bound both. The oracle compiles the
+54-module dependency closure with ocamlc and a one-function
+Notty_unix stub (winsize -> None), since Notty is absent
+from the home toolchain; only tui.ml's terminal_size
+fallback consumes it.
+
+## G395. oauth_exec virtual clock (AH2 oauth_exec)
+
+now_ms/sleep_ms are a virtual clock: sleep advances the
+clock and is logged; scenarios may also advance the clock
+directly and a transport step may advance it mid-request
+(refresh timeout). The oracle mirrors this with a ref clock
+and recorded sleeps. Real elapsed time (loopback read
+deadlines, child process scheduling) is not modeled; the
+oracle's command scenarios use real sleeps only to make
+child output deterministic.
+
+## G396. oauth_exec loopback scripting (AH2 oauth_exec)
+
+The loopback listener is a scripted raw-HTTP byte queue:
+listen outcomes (bound port / in-use) are scripted, injected
+callback bytes are parsed with the same request-line/header/
+content-length rules as poll_loopback, and respond builds
+the same HTTP/1.1 response bytes into a response log. The
+oracle drives real sockets with the same raw bytes and
+parses the real responses (status, Content-Type, body).
+Port-in-use is forced by pre-binding on the oracle side.
+One connection is accepted per poll on both sides; partial
+reads, pipelining and connection resets are not modeled.
+
+## G397. oauth_exec entropy and SHA-256 (AH2 oauth_exec)
+
+Randomness (PKCE verifier, state, nonce, host-id UUID,
+identifier suffix, DPoP key seed, ECDSA nonce) comes from a
+scripted cyclic entropy byte queue; SHA-256 is a local
+implementation. Generated values are masked in the
+differential and PKCE challenge/verifier consistency is
+recomputed, so entropy quality and the exact byte stream
+are not pinned; identifier time prefixes are computed from
+the virtual clock with the same counter rule.
+
+## G398. oauth_exec openssl substitution (AH2 oauth_exec)
+
+The openssl subprocesses (ecparam key generation, dgst
+sign/verify for DPoP ES256 and RS256) are replaced by
+in-SLA P-256 ECDSA (Montgomery bignum, Jacobian scalar
+multiplication) and RSA PKCS#1 v1.5 verification. DPoP key
+generation reduces scripted entropy into [1, n-1] instead
+of parsing openssl PEM output; signatures are verified
+cross-implementation in the differential (SLA verifies
+oracle proofs and vice versa via show_proof). The openssl
+failure surfaces collapse to the same error strings
+("Couldn't create a device key", "Couldn't sign the
+device proof"); distinct openssl stderr text is not
+modeled. dpop_generate's PEM-parse failure path is not
+differentially covered.
+
+## G399. oauth_exec command subprocess scripting (AH2 oauth_exec)
+
+Command methods run against a scripted step queue (stdout
+chunk, stderr chunk, exit kind/code per poll) instead of
+fork/exec and pipe draining. Spawn failure surfaces as
+exit 127 through the same outcome path. The oracle runs
+real /bin/sh commands; the pending message is the raw
+stderr buffer on both sides. Signal deaths map to
+128+signal; pipe-buffer backpressure and partial-line
+timing are not modeled.
+
+## G400. oauth_exec GitLab refresh cache placement (AH2 oauth_exec)
+
+GitLab's 60-second single-flight refresh cache is a
+module-level Hashtbl in OCaml; the SLA mirror keeps it in
+the injected env. Observable behavior (cache hit within
+60s, expiry, per-instance+token key) is pinned; cross-env
+sharing within one process is not modeled (the
+differential isolates scenarios per process on both sides).
+
+## G401. oauth_exec credential store and refresh mirror (AH2 oauth_exec)
+
+Credential store get/create/update/remove and
+Oauth_refresh.resolve are mirrored locally (rows with seq
+and active replacement, pending registry, lock-file log,
+30s timeout, changed-meanwhile discard, lock filename
+sanitization). The oracle uses the real Credential store
+and file locks under a scratch directory; the SLA lock is
+a log entry plus a lock_dir_exists flag. Cross-process
+lock contention and on-disk store persistence are not
+modeled. A transport step may mutate the stored tokens
+mid-refresh to drive the discard path on both sides.
+
+## G402. oauth_exec curl transport scripting (AH2 oauth_exec)
+
+curl_transport's Http_engine.request is a scripted
+collected result (raw stdout bytes + exit status); curl
+argv construction and the raw response parsing (including
+the CONNECT/1xx block skipping) are ported exactly. The
+oracle pins the real engine to curl
+(OPENCODE_TRANSPORT=curl) with a fake curl on PATH that
+logs argv and replays canned raw output. sqrequest
+selection and real network behavior are not modeled.
+
+## G403. oauth_exec exceptions as raised fields (AH2 oauth_exec)
+
+OCaml exceptions on host surfaces (Unix_error from lock
+open, inet_addr_of_string failure, bind errors) surface as
+a raised flag plus the Unix.error_message text on SLA
+result records instead of an actual raise. The oracle
+catches the real exceptions and prints the same shape.
+Exception backtraces and non-Unix exceptions are not
+modeled.
+## G400. Turn.event detail/metadata not carried by PrEvent (AH2 provider_google_inter)
+
+provider_google_inter emits Turn events through
+provider_responses' PrEvent mirror, which carries neither
+Finish.detail nor Tool_result.metadata. Both producers in this
+composition always set them to None (Provider_responses Finish
+constructions set detail = None and Tool_result metadata =
+None; Provider_google_inter's own Finish sets detail = None
+and its hosted Tool_result sets metadata = None), so the
+omission is unobservable here; the differential renders both
+fields from the real Turn events and would flag any future
+non-None producer.
+
+## G401. Stream.Json.parse_opt / parse_all via provider_openai mirror (AH2 provider_google_inter)
+
+Stream.Json.parse_opt and Stream.parse_all (default terminal
+predicate, include_done = false) are provider_openai's
+po_st_json_parse_opt / po_st_parse_all_default_into mirrors
+(cf. G357: the stream crate cannot be co-imported with
+ai_freeform). Framing size caps (64MiB) are pinned by the
+
+
+
 
 ## AE11-S1. Assembly link smoke covers leaf group only (leaf-str-float-01)
 
@@ -6650,3 +5962,13 @@ config_load cl_nested_filter 5535 > 5000 in assembly/README.md),
 duplicate-symbol collisions beyond this group, and host-surface
 crates remain for later AE11 sections. Local bear-sa is 6c6a162;
 bce7ff5 full-differential rerun is xiaomao's queue call.
+
+## AE11-S2. Assembly link smoke covers second leaf group only (leaf-qr-mime-02)
+
+ae11_s2.toml + ae11_s2_link_smoke.py assemble 7 leaf/pure-logic
+crates (qr, unicode_norm, keyed_mutex, debug_log, mime,
+which_util, bun_path; 12 files with transitive imports) into one
+program and link whole+object native, 8 expected lines 0 diff.
+Queued/large/host-surface crates and merged fn-size limits remain
+for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
+full-differential rerun is xiaomao's queue call.
