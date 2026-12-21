@@ -5654,3 +5654,42 @@ byte-identical x2 sha 3134166c (unchanged), JS node
 --jitless 4153/4153 0 diff whole at --fn-size-error 5000.
 Native leg not run locally (no bear SA build); pending
 xiaomao's rerun. WIP, not PASS.
+
+## P2-models_catalog-1. models_catalog volume convergence (face6)
+
+Largest unconverged crate by whole-unit dump-sa ranking
+(top5: models_catalog 3838745, tui_message 1866944, acp
+1704004, provider_openai 1459637, goal_wire 1401479;
+Kit cli and xiaohuoche S14-1 six absent from this tree).
+Same method as message/protocol faces, semantics intended
+unchanged. (1) Representation slimming: JsonT fields
+settings/body (McVariant/McModel/McProvider/
+McConfigProvider), discovery/compatibility
+(McConfigProvider) and McRoute compatibility become
+losslessly packed Str (mc_pack_json/mc_unpack_json,
+length-prefixed codec preserving duplicate keys and raw
+number text incl. nan/inf, which print+parse would not);
+blank defaults pack JNull as "N" so packed str_equal is
+exactly mc_json_struct_equal. AisdkTarget/AisdkVariants
+keep JsonT, pack/unpack at the boundary. (2) Shared push
+helpers mc_push_* (Vec push + element-copy expansion once,
+~640 sites). (3) Holder out-params for wide returns
+(Option<McSourceModel/McSourceProvider/McTextResult/
+Vec<McSnapshot>> -> bool/void + out; wide return type
+alone cost ~3269 SA lines per match site), aggregate
+params by reference. (4) Mechanical chained/arm/loop
+splitting to fn-size <=5000. Volume A/B (whole unit
+dump-sa, paired local baseline at 260deb3): before
+3838745 lines / 146579161 B, after 1032044 lines /
+38528229 B (-73.1% lines, -73.7% bytes). Fn-size
+over-5000 105 -> 0, peak 4943 (aisdk_beta_entry,
+imported), no raise; runner FN_SIZE default 160000 ->
+5000. Oracle 466 lines byte-identical x2 sha a875c2ba
+(unchanged). JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: whole run prefix 401/466 0 diff
+before local 900s timeout kill (jitless deepcopy-heavy
+cache section), tail segment (h_cache + h_main_7,
+oracle lines 398-466) rc0 69/69 0 diff; union 466/466
+0 diff, overlap lines 398-401 verified in both. Native leg not
+run locally (no bear SA build); pending xiaomao's rerun.
+WIP, not PASS.

@@ -107,7 +107,7 @@ step "JS leg (dump-sa -> build-js -> node)"
 # build-js needs the fn-size raise below and an unlimited
 # stack on this unit size (plain run stack-overflows).
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
-(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-160000} \
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-5000} \
   build-js "$EVIDENCE/models_catalog_unit.sa" \
   -o "$EVIDENCE/models_catalog_harness.mjs") \
   2> "$EVIDENCE/models_catalog_buildjs.err" \
@@ -143,8 +143,8 @@ if [ "${SKIP_NATIVE:-0}" = "1" ]; then
 fi
 
 # ---- native leg: written, pending bear SA rerun (WIP) ----
-# fn-size raise pending xiaomao ruling (see sla/GAPS.md
-# AD4-models_catalog-*); SA must point at bear SA for native leg.
+# fn-size <=5000 since P2 face6 (no raise); SA must point at
+# bear SA for native leg.
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 python3 - "$EVIDENCE/models_catalog_unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
@@ -163,7 +163,7 @@ PYEOF
 rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
 if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
   step "build runtime $rkey"
-  timeout 180 "$SA" --fn-size-error ${FN_SIZE:-160000} build-asm \
+  timeout 180 "$SA" --fn-size-error ${FN_SIZE:-5000} build-asm \
     "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" \
     2> "$EVIDENCE/runtime_${rkey}.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
@@ -216,7 +216,7 @@ for ci, chunk in enumerate(chunks):
             out.append(re.sub(r'SLA_STR_(\d+)', r'SLA_STR_C%d_\1' % ci, line))
     open(os.path.join(outdir, 'chunk%d.sa' % ci), 'w').write('\n'.join(out)+'\n')
 PYEOF
-SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error ${FN_SIZE:-160000} build-asm \
+SA_NO_INLINE=1 timeout 3600 "$SA" --fn-size-error ${FN_SIZE:-5000} build-asm \
   "$WORK/chunks/chunk0.sa" "$WORK/chunks/chunk1.sa" \
   "$WORK/chunks/chunk2.sa" "$WORK/chunks/chunk3.sa" \
   "$WORK/chunks/chunk4.sa" "$WORK/chunks/chunk5.sa" \
