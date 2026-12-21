@@ -28,6 +28,14 @@
 @import "../../json/src/json.sla"
 @import "identity_surface.sla"
 
+// P2 face43: shared push helpers (volume convergence).
+fn iw_push_namedinfo(v: &Vec<IwNamedInfo>, x: IwNamedInfo) { v.push(x); }
+fn iw_push_provideridentity(v: &Vec<IwProviderIdentity>, x: IwProviderIdentity) { v.push(x); }
+fn iw_push_sharedgroup(v: &Vec<IwSharedGroup>, x: IwSharedGroup) { v.push(x); }
+fn iw_push_connection(v: &Vec<IwConnection>, x: IwConnection) { v.push(x); }
+fn iw_push_method(v: &Vec<IwMethod>, x: IwMethod) { v.push(x); }
+
+
 // ---- Config surface (lib/config.ml fields used here)
 
 struct IwNamedJson {
@@ -61,7 +69,7 @@ fn iw_remove_info(acc: Vec<IwNamedInfo>, id: Str) -> Vec<IwNamedInfo> {
     let out: Vec<IwNamedInfo> = Vec::new();
     let i: i64 = 0;
     while i < len(acc) {
-        if !str_equal(acc[i].id, id) { out.push(acc[i]); };
+        if !str_equal(acc[i].id, id) { iw_push_namedinfo(&out, acc[i]); };
         i = i + 1;
     }
     return out;
@@ -76,7 +84,7 @@ fn iw_configured_entry(acc: Vec<IwNamedInfo>, entry: &IwConfigEntry) -> Vec<IwNa
                 match iw_info_of_json(named[i].raw) {
                     Some(info) => {
                         out = iw_remove_info(out, named[i].id);
-                        out.push(IwNamedInfo { id: named[i].id, info: info });
+                        iw_push_namedinfo(&out, IwNamedInfo { id: named[i].id, info: info });
                     },
                     None => { out = out; }
                 }
@@ -102,7 +110,7 @@ fn iw_remove_provider(acc: Vec<IwProviderIdentity>, id: Str) -> Vec<IwProviderId
     let out: Vec<IwProviderIdentity> = Vec::new();
     let i: i64 = 0;
     while i < len(acc) {
-        if !str_equal(acc[i].id, id) { out.push(acc[i]); };
+        if !str_equal(acc[i].id, id) { iw_push_provideridentity(&out, acc[i]); };
         i = i + 1;
     }
     return out;
@@ -117,7 +125,7 @@ fn iw_providers_entry(acc: Vec<IwProviderIdentity>, entry: &IwConfigEntry) -> Ve
                 match providers[i].identity {
                     Some(identity) => {
                         out = iw_remove_provider(out, providers[i].id);
-                        out.push(IwProviderIdentity { id: providers[i].id, identity: identity, name: providers[i].name });
+                        iw_push_provideridentity(&out, IwProviderIdentity { id: providers[i].id, identity: identity, name: providers[i].name });
                     },
                     None => { out = out; }
                 }
@@ -286,7 +294,7 @@ fn iw_shared_groups(entries: Vec<IwConfigEntry>, provider_id: Str) -> Vec<IwShar
                 Some(info) => {
                     match info {
                         IwInfo::Oidc(oidc) => {
-                            out.push(IwSharedGroup {
+                            iw_push_sharedgroup(&out, IwSharedGroup {
                                 identity_name: oidc.name,
                                 shared_integration_id: iw_integration_id(provider.identity),
                                 identity: oidc,
@@ -354,7 +362,7 @@ fn iw_shared_connections(identity: IwOidc, shared_entries: Vec<IwCredentialEntry
         let label: Str = iw_sign_in_label(identity, &entry.value);
         let method_name: Str = iw_method_name(&entry.value);
         let status: Option<IwStatus> = iw_status_of(identity, &entry.value);
-        out.push(IwConnection::Credential(IwCredConnection {
+        iw_push_connection(&out, IwConnection::Credential(IwCredConnection {
             id: entry_id,
             label: label,
             method_name: method_name,
@@ -365,7 +373,7 @@ fn iw_shared_connections(identity: IwOidc, shared_entries: Vec<IwCredentialEntry
     }
     let j: i64 = 0;
     while j < len(own) {
-        out.push(own[j]);
+        iw_push_connection(&out, own[j]);
         j = j + 1;
     }
     return out;
@@ -375,7 +383,7 @@ fn iw_saved_connections(identity: IwOidc, identity_id: Str, saved: Option<IwCred
     return match saved {
         Some(credential) => {
             let out: Vec<IwConnection> = Vec::new();
-            out.push(IwConnection::Credential(IwCredConnection {
+            iw_push_connection(&out, IwConnection::Credential(IwCredConnection {
                 id: iw_integration_id(identity_id),
                 label: iw_sign_in_label(identity, &credential),
                 method_name: str_from_string("oauth"),
@@ -384,7 +392,7 @@ fn iw_saved_connections(identity: IwOidc, identity_id: Str, saved: Option<IwCred
             }));
             let j: i64 = 0;
             while j < len(own) {
-                out.push(own[j]);
+                iw_push_connection(&out, own[j]);
                 j = j + 1;
             }
             out
@@ -417,7 +425,7 @@ fn iw_register_oidc(input: &IwRegisterIn, item: IwIntegration, provider: IwProvi
         None => { name = name; }
     }
     let methods: Vec<IwMethod> = Vec::new();
-    methods.push(iw_sign_in_method(provider.identity, identity));
+    iw_push_method(&methods, iw_sign_in_method(provider.identity, identity));
     let experimental_status: Option<IwStatus> = item.experimental_status;
     let saved_none: bool = false;
     match saved {
@@ -488,10 +496,7 @@ fn iw_empty_input(required: bool) -> IwRegisterIn {
     };
 }
 
-fn iw_push_integration(out: Vec<IwIntegration>, item: IwIntegration) -> Vec<IwIntegration> {
-    out.push(item);
-    return out;
-}
+fn iw_push_integration(out: &Vec<IwIntegration>, item: IwIntegration) { out.push(item); }
 
 fn iw_register_connect(entries: Vec<IwConfigEntry>, required: bool, credentials: Vec<IwCredLookup>, credential_entries: Vec<IwCredEntriesLookup>, integrations: Vec<IwIntegration>) -> Vec<IwIntegration> {
     let input: IwRegisterIn = iw_empty_input(required);
@@ -499,7 +504,7 @@ fn iw_register_connect(entries: Vec<IwConfigEntry>, required: bool, credentials:
     let out: Vec<IwIntegration> = Vec::new();
     let i: i64 = 0;
     while i < len(integrations) {
-        out = iw_push_integration(out, iw_register_item(&input, integrations[i]));
+        iw_push_integration(&out, iw_register_item(&input, integrations[i]));
         i = i + 1;
     }
     return out;

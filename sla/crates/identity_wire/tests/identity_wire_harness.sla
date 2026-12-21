@@ -4,23 +4,39 @@
 // Compare with run_identity_wire_diff.sh.
 @import "../src/identity_wire.sla"
 
+// P2 face43: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_namedjson(v: &Vec<IwNamedJson>, x: IwNamedJson) { v.push(x); }
+fn h_push_providerref(v: &Vec<IwProviderRef>, x: IwProviderRef) { v.push(x); }
+fn h_push_configentry(v: &Vec<IwConfigEntry>, x: IwConfigEntry) { v.push(x); }
+fn h_push_header(v: &Vec<IwHeader>, x: IwHeader) { v.push(x); }
+fn h_push_tokenscript(v: &Vec<IwTokenScript>, x: IwTokenScript) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_method(v: &Vec<IwMethod>, x: IwMethod) { v.push(x); }
+fn h_push_connection(v: &Vec<IwConnection>, x: IwConnection) { v.push(x); }
+fn h_push_integration(v: &Vec<IwIntegration>, x: IwIntegration) { v.push(x); }
+fn h_push_credentialentry(v: &Vec<IwCredentialEntry>, x: IwCredentialEntry) { v.push(x); }
+fn h_push_credlookup(v: &Vec<IwCredLookup>, x: IwCredLookup) { v.push(x); }
+fn h_push_credentrieslookup(v: &Vec<IwCredEntriesLookup>, x: IwCredEntriesLookup) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -194,15 +210,15 @@ fn named_json(id: string, text: string) -> IwNamedJson {
 }
 
 fn push_named_json(v: &Vec<IwNamedJson>, item: IwNamedJson) {
-    v.push(item);
+    h_push_namedjson(&v, item);
 }
 
 fn push_provider(v: &Vec<IwProviderRef>, item: IwProviderRef) {
-    v.push(item);
+    h_push_providerref(&v, item);
 }
 
 fn push_entry(v: &Vec<IwConfigEntry>, item: IwConfigEntry) {
-    v.push(item);
+    h_push_configentry(&v, item);
 }
 
 fn build_entry1() -> IwConfigEntry {
@@ -267,7 +283,7 @@ fn header(key: string, value: string) -> IwHeader {
 }
 
 fn push_header(v: &Vec<IwHeader>, item: IwHeader) {
-    v.push(item);
+    h_push_header(&v, item);
 }
 
 fn headers_canon(result: Result<Vec<IwHeader>, Str>) -> Str {
@@ -290,7 +306,7 @@ fn headers_canon(result: Result<Vec<IwHeader>, Str>) -> Str {
 
 fn mk_service(token_result: Result<Str, Str>, headers_result: Result<Option<Vec<IwHeader>>, Str>) -> IwService {
     let script: Vec<IwTokenScript> = Vec::new();
-    script.push(IwTokenScript { identity: lit("corp"), result: token_result });
+    h_push_tokenscript(&script, IwTokenScript { identity: lit("corp"), result: token_result });
     return iw_service(build_entries(), script, headers_result);
 }
 
@@ -346,17 +362,17 @@ fn meta_field(key: string, value: JsonT) -> JsonTField {
 
 fn oauth_fields_a(issuer: string, client_id: string) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(meta_field("issuer", JsonT::JString(str_from_string(issuer))));
-    fields.push(meta_field("client_id", JsonT::JString(str_from_string(client_id))));
+    h_push_jsontfield(&fields, meta_field("issuer", JsonT::JString(str_from_string(issuer))));
+    h_push_jsontfield(&fields, meta_field("client_id", JsonT::JString(str_from_string(client_id))));
     return fields;
 }
 
 fn oauth_fields_b(fields: Vec<JsonTField>, id_token: Option<Str>, rejected: bool) -> Vec<JsonTField> {
     match id_token {
-        Some(t) => { fields.push(meta_field("idToken", JsonT::JString(t))); },
+        Some(t) => { h_push_jsontfield(&fields, meta_field("idToken", JsonT::JString(t))); },
         None => { fields = fields; }
     }
-    if rejected { fields.push(meta_field("rejected", JsonT::JBool(true))); };
+    if rejected { h_push_jsontfield(&fields, meta_field("rejected", JsonT::JBool(true))); };
     return fields;
 }
 
@@ -538,15 +554,15 @@ fn integration_canon(item: IwIntegration) -> Str {
 }
 
 fn push_method(v: &Vec<IwMethod>, item: IwMethod) {
-    v.push(item);
+    h_push_method(&v, item);
 }
 
 fn push_connection(v: &Vec<IwConnection>, item: IwConnection) {
-    v.push(item);
+    h_push_connection(&v, item);
 }
 
 fn push_integration(v: &Vec<IwIntegration>, item: IwIntegration) {
-    v.push(item);
+    h_push_integration(&v, item);
 }
 
 fn key_method() -> IwMethod {
@@ -608,7 +624,7 @@ fn cred_entry(id: string, value: IwCredential) -> IwCredentialEntry {
 }
 
 fn push_cred_entry(v: &Vec<IwCredentialEntry>, item: IwCredentialEntry) {
-    v.push(item);
+    h_push_credentialentry(&v, item);
 }
 
 fn reg_case1() {
@@ -625,7 +641,7 @@ fn reg_case2() {
 
 fn reg_case3() {
     let creds: Vec<IwCredLookup> = Vec::new();
-    creds.push(cred_lookup("identity:extra", Some(oauth_cred("oidc", "https://extra.example", "client-3", Some(jwt_ada()), false))));
+    h_push_credlookup(&creds, cred_lookup("identity:extra", Some(oauth_cred("oidc", "https://extra.example", "client-3", Some(jwt_ada()), false))));
     let empty_entries: Vec<IwCredEntriesLookup> = Vec::new();
     reg_case("reg3", true, creds, empty_entries);
 }
@@ -646,7 +662,7 @@ fn reg_fill_lookup4(lookup4: &Vec<IwCredEntriesLookup>) {
     let empty_entries: Vec<IwCredentialEntry> = Vec::new();
     let lookup: IwCredEntriesLookup = IwCredEntriesLookup { integration_id: lit("identity:extra"), entries: empty_entries };
     reg_fill_entries4(&lookup.entries);
-    lookup4.push(lookup);
+    h_push_credentrieslookup(&lookup4, lookup);
 }
 
 fn reg_case4() {
@@ -658,7 +674,7 @@ fn reg_case4() {
 
 fn reg_case5() {
     let creds5: Vec<IwCredLookup> = Vec::new();
-    creds5.push(cred_lookup("identity:extra", Some(oauth_cred("oidc", "https://extra.example", "client-3", Some(jwt_exp()), false))));
+    h_push_credlookup(&creds5, cred_lookup("identity:extra", Some(oauth_cred("oidc", "https://extra.example", "client-3", Some(jwt_exp()), false))));
     let empty_entries5: Vec<IwCredEntriesLookup> = Vec::new();
     reg_case("reg5", true, creds5, empty_entries5);
 }
@@ -707,13 +723,13 @@ fn mcp_cases() {
     mcp_case(7, lit("other name"), remote_server("https://mcp.example/x", None, 0));
     mcp_case(8, lit("srv"), remote_server("https://mcp.example/y", None, 0));
     let vb: Vec<u8> = Vec::new();
-    vb.push(115);
-    vb.push(195);
-    vb.push(169);
-    vb.push(114);
-    vb.push(118);
-    vb.push(101);
-    vb.push(114);
+    h_push_u8(&vb, 115);
+    h_push_u8(&vb, 195);
+    h_push_u8(&vb, 169);
+    h_push_u8(&vb, 114);
+    h_push_u8(&vb, 118);
+    h_push_u8(&vb, 101);
+    h_push_u8(&vb, 114);
     mcp_case(9, str_from_vec(vb), remote_server("https://mcp.example/x", None, 0));
 }
 

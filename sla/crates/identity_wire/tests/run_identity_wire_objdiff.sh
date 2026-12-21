@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # identity_wire object-mode differential (AD8): OCaml oracle (run
+# P2 face43 volume convergence: shared iw_push_*/
+# h_push_* helpers at 43 push sites +
+# iw_push_integration -> &Vec in place; dump-sa
+# 334801 -> 325986 lines (12058542 -> 11729404 B,
+# -2.6%/-2.7%), fn-size over5000 0 -> 0 peak
+# iw_empty_input 4688. Oracle 73 lines sha 59da71ed
+# (runner double-run byte-identical); JS leg via
+# this runner 73 lines 0 diff byte-identical to
+# before. Native pending (WIP, not PASS).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,

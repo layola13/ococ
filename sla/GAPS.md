@@ -6609,3 +6609,23 @@ modernized and ORACLE_ONLY/SKIP_NATIVE modes
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-identity_wire-1. identity_wire volume convergence (P2 face43)
+
+Next unconverged crate in the face18 re-ranking
+(334801 dump-sa lines; baseline d09d1fc).
+Converged by the face4-14 push method: shared
+iw_push_*/h_push_* helpers at 43 push sites (11
+src + 32 harness, no unresolved sites), plus the
+existing Vec-by-value iw_push_integration
+converted to &Vec in place. Volume A/B (whole
+unit dump-sa, paired baseline d09d1fc): before
+334801 lines / 12058542 B, after 325986 lines /
+11729404 B (-2.6% lines, -2.7% bytes). Fn-size
+over-5000 0 -> 0, peak iw_empty_input 4688 (was
+reg_case3 4828). Oracle 73 lines sha 59da71ed,
+runner double-run byte-identical. JS leg via the
+crate runner: 73 lines, 0 diff, byte-identical
+to the before run. Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.
