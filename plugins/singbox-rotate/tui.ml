@@ -346,16 +346,14 @@ let cmd_next =
              (* Really move the selector, not just the display. *)
              if next.tag <> "" then
                ignore (clash_put_pool ~api_port:state.api_port next.tag);
-             let exhausted =
-               if state.current = "" then state.exhausted
-               else state.current :: state.exhausted
-             in
+             (* A manual pick is the user's choice: the chain starts
+                over from it (no stale spent marks). *)
              write_state
                {
                  state with
                  current = next.tag;
                  current_ms = next.ms;
-                 exhausted;
+                 exhausted = [];
                  index = br_index nodes next.tag;
                });
         Ok [ status_text (read_state ()) ]);
@@ -491,6 +489,7 @@ let cmd_status =
                       state with
                       current = target.tag;
                       current_ms = target.ms;
+                      exhausted = [];
                       index;
                     };
                   Ok

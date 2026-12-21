@@ -1680,6 +1680,15 @@ let error_matches (cfg : cfg) event =
         | Some s -> List.mem s cfg.rotate_status
         | None -> false
       in
+      (* A bare 429 also covers transient gateway throttling, which says
+         nothing about the node being usable: it only counts when the
+         body names a usage limit (kw_hit below). Other configured
+         statuses (e.g. 403 region refusal) still match on their own. *)
+      let status_hit =
+        match status with
+        | Some 429 -> false
+        | _ -> status_hit
+      in
       let body_parts =
         let str k obj =
           match Json.find k obj with Some (Json.String s) -> s | _ -> ""
@@ -1717,6 +1726,25 @@ let retry_hook event =
   if state.tags = [] then
     state.tags <-
       List.map (fun (n : Breaklimit_common.node) -> n.tag) shared.nodes;
+  (* Exhausted marks belong to one conversation: a new session starts
+     with a clean chain, so a node spent in the previous one is not
+     skipped while it may be perfectly usable. *)
+  let session_id =
+    match Json.find "sessionID" event with
+    | Some (Json.String id) -> id
+    | _ -> ""
+  in
+  let shared =
+    if session_id <> "" && shared.Breaklimit_common.chain_session <> session_id
+    then begin
+      let fresh =
+        { shared with Breaklimit_common.exhausted = []; chain_session = session_id }
+      in
+      Breaklimit_common.write_state fresh;
+      fresh
+    end
+    else shared
+  in
   (let rec index_of i = function
      | [] -> None
      | tag :: _ when tag = shared.current -> Some i
