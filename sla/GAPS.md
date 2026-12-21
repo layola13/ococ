@@ -6962,3 +6962,21 @@ JS-unverified, native rerun to judge).
 SKIP_NATIVE mode added to the runner. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-tui_effects-1. tui_effects volume convergence (P2 face60)
+
+Next unconverged crate in the face18 re-ranking
+(252952 dump-sa lines; baseline 9cc5761).
+Converged by the face4-14 push method: shared
+te_push_*/h_push_* helpers at 187 push sites (118
+src + 69 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+9cc5761): before 252952 lines / 9061228 B, after
+222848 lines / 7951646 B (-11.9% lines, -12.2%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was h_main_e 4055).
+Oracle 203 lines sha e72de581, runner double-run
+byte-identical. JS leg via the crate runner: 203
+lines, 0 diff, byte-identical to the before run.
+Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.

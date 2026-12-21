@@ -19,6 +19,16 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face60: shared push helpers (volume convergence).
+fn te_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn te_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn te_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn te_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn te_push_file(v: &Vec<TeFile>, x: TeFile) { v.push(x); }
+fn te_push_runcall(v: &Vec<TeRunCall>, x: TeRunCall) { v.push(x); }
+fn te_push_setting(v: &Vec<TeSetting>, x: TeSetting) { v.push(x); }
+
+
 // ---------- small helpers ----------
 
 fn str_byte_at(s: Str, i: u64) -> u8 {
@@ -34,17 +44,17 @@ fn te_int_to_string(n: i64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let m: u64 = mag;
     while m > 0 {
-        digits.push(((m % 10) + 48) as u8);
+        te_push_u8(&digits, ((m % 10) + 48) as u8);
         m = m / 10;
     }
     let out: Vec<u8> = Vec::new();
     if neg {
-        out.push(45 as u8);
+        te_push_u8(&out, 45 as u8);
     }
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        te_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
@@ -56,14 +66,14 @@ fn te_u64_to_string(n: u64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let m: u64 = n;
     while m > 0 {
-        digits.push(((m % 10) + 48) as u8);
+        te_push_u8(&digits, ((m % 10) + 48) as u8);
         m = m / 10;
     }
     let out: Vec<u8> = Vec::new();
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        te_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
@@ -86,7 +96,7 @@ fn te_str_slice(s: Str, start: u64, stop: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = start;
     while i < stop {
-        out.push(str_byte_at(s, i));
+        te_push_u8(&out, str_byte_at(s, i));
         i = i + 1;
     }
     return str_from_vec(out);
@@ -94,14 +104,14 @@ fn te_str_slice(s: Str, start: u64, stop: u64) -> Str {
 
 fn te_path1(a: Str) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(a);
+    te_push_str(&p, a);
     return p;
 }
 
 fn te_path2(a: Str, b: Str) -> Vec<Str> {
     let p: Vec<Str> = Vec::new();
-    p.push(a);
-    p.push(b);
+    te_push_str(&p, a);
+    te_push_str(&p, b);
     return p;
 }
 
@@ -182,8 +192,8 @@ struct TeBig {
 
 fn te_big_from_u64(v: u64) -> TeBig {
     let limbs: Vec<u64> = Vec::new();
-    limbs.push(v & 4294967295);
-    limbs.push(v >> 32);
+    te_push_u64(&limbs, v & 4294967295);
+    te_push_u64(&limbs, v >> 32);
     return TeBig { limbs: limbs };
 }
 
@@ -196,7 +206,7 @@ fn te_big_trim(b: TeBig) -> TeBig {
     let out: Vec<u64> = Vec::new();
     let i: u64 = 0;
     while i < n {
-        out.push(limbs[i]);
+        te_push_u64(&out, limbs[i]);
         i = i + 1;
     }
     return TeBig { limbs: out };
@@ -209,12 +219,12 @@ fn te_big_mul_small(b: TeBig, x: u64) -> TeBig {
     let i: u64 = 0;
     while i < limbs.len() {
         let cur: u64 = limbs[i] * x + carry;
-        out.push(cur & 4294967295);
+        te_push_u64(&out, cur & 4294967295);
         carry = cur >> 32;
         i = i + 1;
     }
     while carry > 0 {
-        out.push(carry & 4294967295);
+        te_push_u64(&out, carry & 4294967295);
         carry = carry >> 32;
     }
     return te_big_trim(TeBig { limbs: out });
@@ -260,10 +270,10 @@ fn te_big_sub(a: TeBig, b: TeBig) -> TeBig {
         let bv: u64 = if i < lb.len() { lb[i] } else { 0 };
         let sub: u64 = bv + borrow;
         if la[i] >= sub {
-            out.push(la[i] - sub);
+            te_push_u64(&out, la[i] - sub);
             borrow = 0;
         } else {
-            out.push(la[i] + 4294967296 - sub);
+            te_push_u64(&out, la[i] + 4294967296 - sub);
             borrow = 1;
         }
         i = i + 1;
@@ -536,7 +546,7 @@ fn te_clone_setting(s: TeSetting) -> TeSetting {
     let path: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < s.path.len() {
-        path.push(s.path[i]);
+        te_push_str(&path, s.path[i]);
         i = i + 1;
     }
     return TeSetting { title: s.title, category: s.category, path: path, description: s.description, default: te_clone_setting_value(s.default) };
@@ -589,12 +599,12 @@ fn te_usage_loading() -> Str {
     let prefix: Str = str_from_string("Loading");
     let i: u64 = 0;
     while i < prefix.len {
-        bytes.push(str_byte_at(prefix, i));
+        te_push_u8(&bytes, str_byte_at(prefix, i));
         i = i + 1;
     }
-    bytes.push(226 as u8);
-    bytes.push(128 as u8);
-    bytes.push(166 as u8);
+    te_push_u8(&bytes, 226 as u8);
+    te_push_u8(&bytes, 128 as u8);
+    te_push_u8(&bytes, 166 as u8);
     return str_from_vec(bytes);
 }
 
@@ -667,7 +677,7 @@ fn te_fields_set(fields: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTFi
         fields[idx] = JsonTField { key: fields[idx].key, value: value };
         return fields;
     }
-    fields.push(JsonTField { key: key, value: value });
+    te_push_jsontfield(&fields, JsonTField { key: key, value: value });
     return fields;
 }
 
@@ -710,7 +720,7 @@ fn te_set_path_step(json: JsonT, path: Vec<Str>, idx: u64, key: Str, value: Json
 
 fn te_singleton_object(key: Str, value: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: key, value: value });
+    te_push_jsontfield(&fields, JsonTField { key: key, value: value });
     return JsonT::JObject(fields);
 }
 
@@ -774,7 +784,7 @@ fn te_fs_write(fs: TeFs, path: Str, content: Str) -> TeFs {
         }
         i = i + 1;
     }
-    files.push(TeFile { path: path, content: content });
+    te_push_file(&files, TeFile { path: path, content: content });
     return TeFs { files: files, dirs: fs.dirs };
 }
 
@@ -783,7 +793,7 @@ fn te_fs_remove(fs: TeFs, path: Str) -> TeFs {
     let i: u64 = 0;
     while i < fs.files.len() {
         if !te_str_eq(fs.files[i].path, path) {
-            out.push(fs.files[i]);
+            te_push_file(&out, fs.files[i]);
         }
         i = i + 1;
     }
@@ -892,7 +902,7 @@ fn te_merge_fields(base_fields: Vec<JsonTField>, overlay_fields: Vec<JsonTField>
         let existing: Option<JsonT> = te_fields_lookup(fields, key);
         match existing {
             Option::None => {
-                fields.push(JsonTField { key: key, value: value });
+                te_push_jsontfield(&fields, JsonTField { key: key, value: value });
             },
             Option::Some(existing_value) => {
                 let merged: JsonT = te_merge_pair(existing_value, value);
@@ -1016,13 +1026,13 @@ fn te_mkdir_p(fs: TeFs, dir: Str) -> TeMkdirResult {
         current = parent_result.fs;
         let i: u64 = 0;
         while i < parent_result.created.len() {
-            created.push(parent_result.created[i]);
+            te_push_str(&created, parent_result.created[i]);
             i = i + 1;
         }
         let dirs: Vec<Str> = current.dirs;
-        dirs.push(dir);
+        te_push_str(&dirs, dir);
         current = TeFs { files: current.files, dirs: dirs };
-        created.push(dir);
+        te_push_str(&created, dir);
     }
     return TeMkdirResult { fs: current, created: created };
 }
@@ -1112,7 +1122,7 @@ fn te_mcp_settle(loading: Vec<Str>, name: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < loading.len() {
         if !te_str_eq(loading[i], name) {
-            out.push(loading[i]);
+            te_push_str(&out, loading[i]);
         }
         i = i + 1;
     }
@@ -1149,17 +1159,17 @@ fn te_base64(input: Str) -> Str {
         let a: u64 = str_byte_at(input, i) as u64;
         let b: u64 = if i + 1 < len { str_byte_at(input, i + 1) as u64 } else { 0 };
         let c: u64 = if i + 2 < len { str_byte_at(input, i + 2) as u64 } else { 0 };
-        out.push(str_byte_at(alphabet, a >> 2));
-        out.push(str_byte_at(alphabet, ((a & 3) << 4) | (b >> 4)));
+        te_push_u8(&out, str_byte_at(alphabet, a >> 2));
+        te_push_u8(&out, str_byte_at(alphabet, ((a & 3) << 4) | (b >> 4)));
         if i + 1 < len {
-            out.push(str_byte_at(alphabet, ((b & 15) << 2) | (c >> 6)));
+            te_push_u8(&out, str_byte_at(alphabet, ((b & 15) << 2) | (c >> 6)));
         } else {
-            out.push(61 as u8);
+            te_push_u8(&out, 61 as u8);
         }
         if i + 2 < len {
-            out.push(str_byte_at(alphabet, c & 63));
+            te_push_u8(&out, str_byte_at(alphabet, c & 63));
         } else {
-            out.push(61 as u8);
+            te_push_u8(&out, 61 as u8);
         }
         i = i + 3;
     }
@@ -1168,14 +1178,14 @@ fn te_base64(input: Str) -> Str {
 
 fn te_osc52(text: Str) -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes.push(27 as u8);
+    te_push_u8(&bytes, 27 as u8);
     let mid: Str = str_cat(str_from_string("]52;c;"), te_base64(text));
     let i: u64 = 0;
     while i < mid.len {
-        bytes.push(str_byte_at(mid, i));
+        te_push_u8(&bytes, str_byte_at(mid, i));
         i = i + 1;
     }
-    bytes.push(7 as u8);
+    te_push_u8(&bytes, 7 as u8);
     return str_from_vec(bytes);
 }
 
@@ -1206,34 +1216,34 @@ fn te_osc52_wrapped(env: &Vec<TeEnvPair>, text: Str) -> Str {
     let seq: Str = te_osc52(text);
     if te_env_present(env, str_from_string("TMUX")) {
         let bytes: Vec<u8> = Vec::new();
-        bytes.push(27 as u8);
+        te_push_u8(&bytes, 27 as u8);
         let head: Str = str_from_string("Ptmux;");
         let i: u64 = 0;
         while i < head.len {
-            bytes.push(str_byte_at(head, i));
+            te_push_u8(&bytes, str_byte_at(head, i));
             i = i + 1;
         }
-        bytes.push(27 as u8);
+        te_push_u8(&bytes, 27 as u8);
         let j: u64 = 0;
         while j < seq.len {
-            bytes.push(str_byte_at(seq, j));
+            te_push_u8(&bytes, str_byte_at(seq, j));
             j = j + 1;
         }
-        bytes.push(27 as u8);
-        bytes.push(92 as u8);
+        te_push_u8(&bytes, 27 as u8);
+        te_push_u8(&bytes, 92 as u8);
         return str_from_vec(bytes);
     }
     if te_env_present(env, str_from_string("STY")) {
         let bytes: Vec<u8> = Vec::new();
-        bytes.push(27 as u8);
-        bytes.push(80 as u8);
+        te_push_u8(&bytes, 27 as u8);
+        te_push_u8(&bytes, 80 as u8);
         let j: u64 = 0;
         while j < seq.len {
-            bytes.push(str_byte_at(seq, j));
+            te_push_u8(&bytes, str_byte_at(seq, j));
             j = j + 1;
         }
-        bytes.push(27 as u8);
-        bytes.push(92 as u8);
+        te_push_u8(&bytes, 27 as u8);
+        te_push_u8(&bytes, 92 as u8);
         return str_from_vec(bytes);
     }
     return seq;
@@ -1249,8 +1259,8 @@ fn te_osc52_sequences(env: &Vec<TeEnvPair>, text: Str) -> Str {
 
 fn te_utf16le_bom(text: Str) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(255 as u8);
-    out.push(254 as u8);
+    te_push_u8(&out, 255 as u8);
+    te_push_u8(&out, 254 as u8);
     let len: u64 = text.len;
     let i: u64 = 0;
     while i < len {
@@ -1280,16 +1290,16 @@ fn te_utf16le_bom(text: Str) -> Str {
             }
         }
         if cp < 65536 {
-            out.push((cp & 255) as u8);
-            out.push((cp >> 8) as u8);
+            te_push_u8(&out, (cp & 255) as u8);
+            te_push_u8(&out, (cp >> 8) as u8);
         } else {
             let v: u64 = cp - 65536;
             let hi: u64 = 55296 | (v >> 10);
             let lo: u64 = 56320 | (v & 1023);
-            out.push((hi & 255) as u8);
-            out.push((hi >> 8) as u8);
-            out.push((lo & 255) as u8);
-            out.push((lo >> 8) as u8);
+            te_push_u8(&out, (hi & 255) as u8);
+            te_push_u8(&out, (hi >> 8) as u8);
+            te_push_u8(&out, (lo & 255) as u8);
+            te_push_u8(&out, (lo >> 8) as u8);
         }
         i = i + width;
     }
@@ -1298,11 +1308,11 @@ fn te_utf16le_bom(text: Str) -> Str {
 
 fn te_clipboard_commands() -> Vec<Str> {
     let commands: Vec<Str> = Vec::new();
-    commands.push(str_from_string("pbcopy"));
-    commands.push(str_from_string("wl-copy"));
-    commands.push(str_from_string("xclip -selection clipboard"));
-    commands.push(str_from_string("xsel --clipboard --input"));
-    commands.push(str_from_string("clip.exe"));
+    te_push_str(&commands, str_from_string("pbcopy"));
+    te_push_str(&commands, str_from_string("wl-copy"));
+    te_push_str(&commands, str_from_string("xclip -selection clipboard"));
+    te_push_str(&commands, str_from_string("xsel --clipboard --input"));
+    te_push_str(&commands, str_from_string("clip.exe"));
     return commands;
 }
 
@@ -1350,7 +1360,7 @@ fn te_command_exists(facts: &TeClipboardFacts, command: Str) -> bool {
 }
 
 fn te_run(facts: &TeClipboardFacts, runs: &Vec<TeRunCall>, command: Str, payload: Str) -> bool {
-    runs.push(TeRunCall { command: command, payload: payload });
+    te_push_runcall(&runs, TeRunCall { command: command, payload: payload });
     let i: u64 = 0;
     while i < facts.script.len() {
         if te_str_eq(facts.script[i].command, command) {
@@ -1369,7 +1379,7 @@ fn te_strip_nul(text: Str) -> Str {
     let i: u64 = 0;
     while i < text.len {
         if str_byte_at(text, i) != 0 {
-            out.push(str_byte_at(text, i));
+            te_push_u8(&out, str_byte_at(text, i));
         }
         i = i + 1;
     }
@@ -1390,7 +1400,7 @@ fn te_copy_to_clipboard(facts: TeClipboardFacts, text: Str) -> TeCopyResult {
     let wsl: bool = te_env_present(&facts.env, str_from_string("WSL_DISTRO_NAME")) || te_env_present(&facts.env, str_from_string("WSL_INTEROP"));
     let commands: Vec<Str> = Vec::new();
     if wsl {
-        commands.push(str_from_string("clip.exe"));
+        te_push_str(&commands, str_from_string("clip.exe"));
     } else {
         let all: Vec<Str> = te_clipboard_commands();
         let i: u64 = 0;
@@ -1405,7 +1415,7 @@ fn te_copy_to_clipboard(facts: TeClipboardFacts, text: Str) -> TeCopyResult {
                 }
             }
             if keep {
-                commands.push(command);
+                te_push_str(&commands, command);
             }
             i = i + 1;
         }
@@ -1493,12 +1503,12 @@ fn te_usage_lines(state: TeUsageState) -> Vec<Str> {
     return match state {
         TeUsageState::TeUsageLoading => {
             let lines: Vec<Str> = Vec::new();
-            lines.push(te_usage_loading());
+            te_push_str(&lines, te_usage_loading());
             lines
         },
         TeUsageState::TeUsageSignedOut => {
             let lines: Vec<Str> = Vec::new();
-            lines.push(te_usage_signed_out_line());
+            te_push_str(&lines, te_usage_signed_out_line());
             lines
         },
         TeUsageState::TeUsageLimitsState(limits) => { te_usage_limits_lines(limits) },
@@ -1510,38 +1520,38 @@ fn te_usage_limits_lines(limits: TeUsageLimits) -> Vec<Str> {
     match limits.workspace {
         Option::None => {},
         Option::Some(name) => {
-            lines.push(str_cat(str_from_string("Workspace: "), name));
+            te_push_str(&lines, str_cat(str_from_string("Workspace: "), name));
         },
     }
     match limits.resets {
         Option::None => {},
         Option::Some(resets) => {
-            lines.push(resets);
+            te_push_str(&lines, resets);
         },
     }
     if limits.go_rows.len() == 0 && limits.rows.len() == 0 {
-        lines.push(te_usage_empty_line());
+        te_push_str(&lines, te_usage_empty_line());
         return lines;
     }
     if limits.go_rows.len() > 0 {
-        lines.push(str_from_string("OpenCode Go"));
+        te_push_str(&lines, str_from_string("OpenCode Go"));
         let i: u64 = 0;
         while i < limits.go_rows.len() {
-            lines.push(str_cat(str_cat(str_cat(str_cat(limits.go_rows[i].title, str_from_string("  ")), limits.go_rows[i].description), str_from_string("  ")), limits.go_rows[i].footer));
+            te_push_str(&lines, str_cat(str_cat(str_cat(str_cat(limits.go_rows[i].title, str_from_string("  ")), limits.go_rows[i].description), str_from_string("  ")), limits.go_rows[i].footer));
             i = i + 1;
         }
     }
     if limits.go_rows.len() > 0 && limits.rows.len() > 0 {
-        lines.push(str_from_string("Console limits"));
+        te_push_str(&lines, str_from_string("Console limits"));
     }
     let j: u64 = 0;
     while j < limits.rows.len() {
         match limits.rows[j].footer {
             Option::None => {
-                lines.push(limits.rows[j].name);
+                te_push_str(&lines, limits.rows[j].name);
             },
             Option::Some(footer) => {
-                lines.push(str_cat(str_cat(limits.rows[j].name, str_from_string("  ")), footer));
+                te_push_str(&lines, str_cat(str_cat(limits.rows[j].name, str_from_string("  ")), footer));
             },
         }
         j = j + 1;
@@ -1553,17 +1563,17 @@ fn te_usage_lines_of_session(tokens: Option<i64>, cost_bits: u64, model_name: Op
     let lines: Vec<Str> = Vec::new();
     match tokens {
         Option::None => {
-            lines.push(str_from_string("Tokens: n/a"));
+            te_push_str(&lines, str_from_string("Tokens: n/a"));
         },
         Option::Some(count) => {
-            lines.push(str_cat(str_from_string("Tokens: "), te_int_to_string(count)));
+            te_push_str(&lines, str_cat(str_from_string("Tokens: "), te_int_to_string(count)));
         },
     }
-    lines.push(str_cat(str_from_string("Cost: $"), te_sprintf_2f(cost_bits)));
+    te_push_str(&lines, str_cat(str_from_string("Cost: $"), te_sprintf_2f(cost_bits)));
     match model_name {
         Option::None => {},
         Option::Some(name) => {
-            lines.push(te_usage_no_limits(name));
+            te_push_str(&lines, te_usage_no_limits(name));
         },
     }
     return lines;
@@ -1574,22 +1584,22 @@ fn te_settings_a(settings: &Vec<TeSetting>) {
 }
 
 fn te_settings_a1(settings: &Vec<TeSetting>) {
-    settings.push(te_mk_setting(str_from_string("Theme"), str_from_string("Appearance"), te_path2(str_from_string("theme"), str_from_string("name")), str_from_string("Color theme used across the interface"), TeSettingValue::TeSString(str_from_string("opencode"))));
-    settings.push(te_mk_setting(str_from_string("Color mode"), str_from_string("Appearance"), te_path2(str_from_string("theme"), str_from_string("mode")), str_from_string("Dark or light variant, or follow the system"), TeSettingValue::TeSString(str_from_string("system"))));
-    settings.push(te_mk_setting(str_from_string("Animations"), str_from_string("Appearance"), te_path1(str_from_string("animations")), str_from_string("Whether spinners and transitions animate"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("Sidebar"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("sidebar")), str_from_string("Whether the sidebar shows when there is room"), TeSettingValue::TeSString(str_from_string("auto"))));
-    settings.push(te_mk_setting(str_from_string("Scrollbar"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("scrollbar")), str_from_string("Whether a scrollbar is shown next to the chat"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("Scroll on send"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("submit_scroll")), str_from_string("Whether sending a prompt jumps to the latest message"), TeSettingValue::TeSString(str_from_string("bottom"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Theme"), str_from_string("Appearance"), te_path2(str_from_string("theme"), str_from_string("name")), str_from_string("Color theme used across the interface"), TeSettingValue::TeSString(str_from_string("opencode"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Color mode"), str_from_string("Appearance"), te_path2(str_from_string("theme"), str_from_string("mode")), str_from_string("Dark or light variant, or follow the system"), TeSettingValue::TeSString(str_from_string("system"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Animations"), str_from_string("Appearance"), te_path1(str_from_string("animations")), str_from_string("Whether spinners and transitions animate"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Sidebar"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("sidebar")), str_from_string("Whether the sidebar shows when there is room"), TeSettingValue::TeSString(str_from_string("auto"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Scrollbar"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("scrollbar")), str_from_string("Whether a scrollbar is shown next to the chat"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Scroll on send"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("submit_scroll")), str_from_string("Whether sending a prompt jumps to the latest message"), TeSettingValue::TeSString(str_from_string("bottom"))));
 }
 
 fn te_settings_a2(settings: &Vec<TeSetting>) {
-    settings.push(te_mk_setting(str_from_string("Thinking"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("thinking")), str_from_string("Whether model thinking is shown in the chat"), TeSettingValue::TeSString(str_from_string("hide"))));
-    settings.push(te_mk_setting(str_from_string("Markdown"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("markdown")), str_from_string("Whether chat markdown is rendered or shown as source"), TeSettingValue::TeSString(str_from_string("rendered"))));
-    settings.push(te_mk_setting(str_from_string("Tool grouping"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("grouping")), str_from_string("Whether consecutive reads and searches are grouped"), TeSettingValue::TeSString(str_from_string("auto"))));
-    settings.push(te_mk_setting(str_from_string("Verbosity"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("verbosity")), str_from_string("How much tool activity is shown in the chat"), TeSettingValue::TeSString(str_from_string("low"))));
-    settings.push(te_mk_setting(str_from_string("Transcript images"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("image_preview")), str_from_string("Whether images are shown in the chat"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("TPS"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("tps")), str_from_string("Whether tokens per second are shown for responses"), TeSettingValue::TeSBool(true)));
-    settings.push(te_mk_setting(str_from_string("New session location"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("new_location")), str_from_string("Directory new sessions start in"), TeSettingValue::TeSString(str_from_string("launch"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Thinking"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("thinking")), str_from_string("Whether model thinking is shown in the chat"), TeSettingValue::TeSString(str_from_string("hide"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Markdown"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("markdown")), str_from_string("Whether chat markdown is rendered or shown as source"), TeSettingValue::TeSString(str_from_string("rendered"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Tool grouping"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("grouping")), str_from_string("Whether consecutive reads and searches are grouped"), TeSettingValue::TeSString(str_from_string("auto"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Verbosity"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("verbosity")), str_from_string("How much tool activity is shown in the chat"), TeSettingValue::TeSString(str_from_string("low"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Transcript images"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("image_preview")), str_from_string("Whether images are shown in the chat"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("TPS"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("tps")), str_from_string("Whether tokens per second are shown for responses"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("New session location"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("new_location")), str_from_string("Directory new sessions start in"), TeSettingValue::TeSString(str_from_string("launch"))));
 }
 
 fn te_settings_b(settings: &Vec<TeSetting>) {
@@ -1598,22 +1608,22 @@ fn te_settings_b(settings: &Vec<TeSetting>) {
 }
 
 fn te_settings_b1(settings: &Vec<TeSetting>) {
-    settings.push(te_mk_setting(str_from_string("Permissions"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("permissions")), str_from_string("Whether permission requests ask you or auto accept"), TeSettingValue::TeSString(str_from_string("prompt"))));
-    settings.push(te_mk_setting(str_from_string("Mode"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("mode")), str_from_string("Whether sessions open in tabs"), TeSettingValue::TeSString(str_from_string("auto"))));
-    settings.push(te_mk_setting(str_from_string("Scope"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("scope")), str_from_string("Whether tabs are per directory or shared everywhere"), TeSettingValue::TeSString(str_from_string("cwd"))));
-    settings.push(te_mk_setting(str_from_string("Layout"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("layout")), str_from_string("Whether tabs run along the top or down the side"), TeSettingValue::TeSString(str_from_string("horizontal"))));
-    settings.push(te_mk_setting(str_from_string("Indicators"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("indicators")), str_from_string("Whether tabs show status icons or always numbers"), TeSettingValue::TeSString(str_from_string("status"))));
-    settings.push(te_mk_setting(str_from_string("Layout"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("view")), str_from_string("Whether diffs are side by side or in one column"), TeSettingValue::TeSString(str_from_string("auto"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Permissions"), str_from_string("Session"), te_path2(str_from_string("session"), str_from_string("permissions")), str_from_string("Whether permission requests ask you or auto accept"), TeSettingValue::TeSString(str_from_string("prompt"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Mode"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("mode")), str_from_string("Whether sessions open in tabs"), TeSettingValue::TeSString(str_from_string("auto"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Scope"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("scope")), str_from_string("Whether tabs are per directory or shared everywhere"), TeSettingValue::TeSString(str_from_string("cwd"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Layout"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("layout")), str_from_string("Whether tabs run along the top or down the side"), TeSettingValue::TeSString(str_from_string("horizontal"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Indicators"), str_from_string("Tabs"), te_path2(str_from_string("tabs"), str_from_string("indicators")), str_from_string("Whether tabs show status icons or always numbers"), TeSettingValue::TeSString(str_from_string("status"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Layout"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("view")), str_from_string("Whether diffs are side by side or in one column"), TeSettingValue::TeSString(str_from_string("auto"))));
 }
 
 fn te_settings_b2(settings: &Vec<TeSetting>) {
-    settings.push(te_mk_setting(str_from_string("Wrapping"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("wrap")), str_from_string("Whether long lines in diffs wrap"), TeSettingValue::TeSString(str_from_string("word"))));
-    settings.push(te_mk_setting(str_from_string("File tree"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("tree")), str_from_string("Whether a file tree is shown next to diffs"), TeSettingValue::TeSBool(true)));
-    settings.push(te_mk_setting(str_from_string("Single patch"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("single")), str_from_string("Whether diffs show one file at a time"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("Scroll speed"), str_from_string("Input"), te_path2(str_from_string("scroll"), str_from_string("speed")), str_from_string("How far each scroll step moves"), TeSettingValue::TeSNumber(f64_to_bits(3.0))));
-    settings.push(te_mk_setting(str_from_string("Acceleration"), str_from_string("Input"), te_path2(str_from_string("scroll"), str_from_string("acceleration")), str_from_string("Whether scrolling speeds up the faster you scroll"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("Mouse"), str_from_string("Input"), te_path1(str_from_string("mouse")), str_from_string("Whether the interface responds to the mouse"), TeSettingValue::TeSBool(true)));
-    settings.push(te_mk_setting(str_from_string("Editor context"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("editor")), str_from_string("Whether your editor's selection is added to prompts"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Wrapping"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("wrap")), str_from_string("Whether long lines in diffs wrap"), TeSettingValue::TeSString(str_from_string("word"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("File tree"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("tree")), str_from_string("Whether a file tree is shown next to diffs"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Single patch"), str_from_string("Diffs"), te_path2(str_from_string("diffs"), str_from_string("single")), str_from_string("Whether diffs show one file at a time"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Scroll speed"), str_from_string("Input"), te_path2(str_from_string("scroll"), str_from_string("speed")), str_from_string("How far each scroll step moves"), TeSettingValue::TeSNumber(f64_to_bits(3.0))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Acceleration"), str_from_string("Input"), te_path2(str_from_string("scroll"), str_from_string("acceleration")), str_from_string("Whether scrolling speeds up the faster you scroll"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Mouse"), str_from_string("Input"), te_path1(str_from_string("mouse")), str_from_string("Whether the interface responds to the mouse"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Editor context"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("editor")), str_from_string("Whether your editor's selection is added to prompts"), TeSettingValue::TeSBool(true)));
 }
 
 fn te_settings_c(settings: &Vec<TeSetting>) {
@@ -1622,19 +1632,19 @@ fn te_settings_c(settings: &Vec<TeSetting>) {
 }
 
 fn te_settings_c1(settings: &Vec<TeSetting>) {
-    settings.push(te_mk_setting(str_from_string("Large pastes"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("paste")), str_from_string("Whether large pastes are summarized or shown in full"), TeSettingValue::TeSString(str_from_string("compact"))));
-    settings.push(te_mk_setting(str_from_string("Image previews"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("image_preview")), str_from_string("Whether attached images are previewed in the prompt"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("Shortcut hints"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("hints")), str_from_string("Whether agent and command shortcuts are shown under the prompt"), TeSettingValue::TeSBool(true)));
-    settings.push(te_mk_setting(str_from_string("Leader timeout"), str_from_string("Input"), te_path2(str_from_string("leader"), str_from_string("timeout")), str_from_string("How long the leader key waits for the next key"), TeSettingValue::TeSNumber(f64_to_bits(2000.0))));
-    settings.push(te_mk_setting(str_from_string("Notifications"), str_from_string("Alerts"), te_path2(str_from_string("attention"), str_from_string("notifications")), str_from_string("Whether to notify when a session needs attention"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Large pastes"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("paste")), str_from_string("Whether large pastes are summarized or shown in full"), TeSettingValue::TeSString(str_from_string("compact"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Image previews"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("image_preview")), str_from_string("Whether attached images are previewed in the prompt"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Shortcut hints"), str_from_string("Input"), te_path2(str_from_string("prompt"), str_from_string("hints")), str_from_string("Whether agent and command shortcuts are shown under the prompt"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Leader timeout"), str_from_string("Input"), te_path2(str_from_string("leader"), str_from_string("timeout")), str_from_string("How long the leader key waits for the next key"), TeSettingValue::TeSNumber(f64_to_bits(2000.0))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Notifications"), str_from_string("Alerts"), te_path2(str_from_string("attention"), str_from_string("notifications")), str_from_string("Whether to notify when a session needs attention"), TeSettingValue::TeSBool(false)));
 }
 
 fn te_settings_c2(settings: &Vec<TeSetting>) {
-    settings.push(te_mk_setting(str_from_string("Sounds"), str_from_string("Alerts"), te_path2(str_from_string("attention"), str_from_string("sound")), str_from_string("Whether a sound plays when a session needs attention"), TeSettingValue::TeSBool(false)));
-    settings.push(te_mk_setting(str_from_string("Volume"), str_from_string("Alerts"), te_path2(str_from_string("attention"), str_from_string("volume")), str_from_string("Volume of alert sounds"), TeSettingValue::TeSNumber(f64_to_bits(0.4))));
-    settings.push(te_mk_setting(str_from_string("Release highlights"), str_from_string("Alerts"), te_path1(str_from_string("highlights")), str_from_string("Whether release highlights are shown after an update"), TeSettingValue::TeSBool(true)));
-    settings.push(te_mk_setting(str_from_string("Window title"), str_from_string("Terminal"), te_path2(str_from_string("terminal"), str_from_string("title")), str_from_string("Whether the window title shows the current session"), TeSettingValue::TeSBool(true)));
-    settings.push(te_mk_setting(str_from_string("Copy behavior"), str_from_string("Terminal"), te_path2(str_from_string("terminal"), str_from_string("copy")), str_from_string("Whether selecting text copies it"), TeSettingValue::TeSString(str_from_string("select"))));
-    settings.push(te_mk_setting(str_from_string("Developer tools"), str_from_string("Debug"), te_path2(str_from_string("debug"), str_from_string("devtools")), str_from_string("Whether the developer tools bar is shown"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Sounds"), str_from_string("Alerts"), te_path2(str_from_string("attention"), str_from_string("sound")), str_from_string("Whether a sound plays when a session needs attention"), TeSettingValue::TeSBool(false)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Volume"), str_from_string("Alerts"), te_path2(str_from_string("attention"), str_from_string("volume")), str_from_string("Volume of alert sounds"), TeSettingValue::TeSNumber(f64_to_bits(0.4))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Release highlights"), str_from_string("Alerts"), te_path1(str_from_string("highlights")), str_from_string("Whether release highlights are shown after an update"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Window title"), str_from_string("Terminal"), te_path2(str_from_string("terminal"), str_from_string("title")), str_from_string("Whether the window title shows the current session"), TeSettingValue::TeSBool(true)));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Copy behavior"), str_from_string("Terminal"), te_path2(str_from_string("terminal"), str_from_string("copy")), str_from_string("Whether selecting text copies it"), TeSettingValue::TeSString(str_from_string("select"))));
+    te_push_setting(&settings, te_mk_setting(str_from_string("Developer tools"), str_from_string("Debug"), te_path2(str_from_string("debug"), str_from_string("devtools")), str_from_string("Whether the developer tools bar is shown"), TeSettingValue::TeSBool(false)));
 }
 

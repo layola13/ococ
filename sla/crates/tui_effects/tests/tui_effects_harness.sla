@@ -8,6 +8,19 @@
 
 @import "../src/tui_effects.sla"
 
+// P2 face60: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_file(v: &Vec<TeFile>, x: TeFile) { v.push(x); }
+fn h_push_mcpserver(v: &Vec<TeMcpServer>, x: TeMcpServer) { v.push(x); }
+fn h_push_envpair(v: &Vec<TeEnvPair>, x: TeEnvPair) { v.push(x); }
+fn h_push_runscript(v: &Vec<TeRunScript>, x: TeRunScript) { v.push(x); }
+fn h_push_gorow(v: &Vec<TeGoRow>, x: TeGoRow) { v.push(x); }
+fn h_push_usagerow(v: &Vec<TeUsageRow>, x: TeUsageRow) { v.push(x); }
+
+
 fn h_hex_digit(n: u64) -> u8 {
     if n < 10 {
         return (48 + n) as u8;
@@ -21,12 +34,12 @@ fn h_esc(s: Str) -> Str {
     while i < s.len {
         let c: u8 = str_byte_at(s, i);
         if c >= 32 && c < 127 && c != 92 {
-            out.push(c);
+            h_push_u8(&out, c);
         } else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(h_hex_digit((c >> 4) as u64));
-            out.push(h_hex_digit((c & 15) as u64));
+            h_push_u8(&out, 92 as u8);
+            h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, h_hex_digit((c >> 4) as u64));
+            h_push_u8(&out, h_hex_digit((c & 15) as u64));
         }
         i = i + 1;
     }
@@ -38,8 +51,8 @@ fn h_hex(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: u8 = str_byte_at(s, i);
-        out.push(h_hex_digit((c >> 4) as u64));
-        out.push(h_hex_digit((c & 15) as u64));
+        h_push_u8(&out, h_hex_digit((c >> 4) as u64));
+        h_push_u8(&out, h_hex_digit((c & 15) as u64));
         i = i + 1;
     }
     return str_from_vec(out);
@@ -52,14 +65,14 @@ fn h_hex_u64(v: u64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let m: u64 = v;
     while m > 0 {
-        digits.push(h_hex_digit(m & 15));
+        h_push_u8(&digits, h_hex_digit(m & 15));
         m = m >> 4;
     }
     let out: Vec<u8> = Vec::new();
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        h_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
@@ -225,7 +238,7 @@ fn h_clone_json_items(items: Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: u64 = 0;
     while i < items.len() {
-        out.push(h_clone_json(items[i]));
+        h_push_jsont(&out, h_clone_json(items[i]));
         i = i + 1;
     }
     return out;
@@ -235,7 +248,7 @@ fn h_clone_json_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: u64 = 0;
     while i < fields.len() {
-        out.push(JsonTField { key: fields[i].key, value: h_clone_json(fields[i].value) });
+        h_push_jsontfield(&out, JsonTField { key: fields[i].key, value: h_clone_json(fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -270,9 +283,9 @@ fn h_main_b() {
     let empty_path2: Vec<Str> = Vec::new();
     h_sp(h_clone_json(cfg), empty_path2, h_json(str_from_string("\"root\"")));
     let path3: Vec<Str> = Vec::new();
-    path3.push(str_from_string("a"));
-    path3.push(str_from_string("c"));
-    path3.push(str_from_string("x"));
+    h_push_str(&path3, str_from_string("a"));
+    h_push_str(&path3, str_from_string("c"));
+    h_push_str(&path3, str_from_string("x"));
     h_sp(h_clone_json(cfg), path3, h_json(str_from_string("0")));
     h_mg(str_from_string("{\"a\":1,\"b\":{\"x\":1,\"y\":2}}"), str_from_string("{\"b\":{\"y\":3,\"z\":4},\"c\":5}"));
     h_mg(str_from_string("{\"a\":{\"x\":1}}"), str_from_string("{\"a\":5}"));
@@ -285,7 +298,7 @@ fn h_main_b() {
 
 fn h_fs0() -> TeFs {
     let dirs: Vec<Str> = Vec::new();
-    dirs.push(str_from_string("TMP"));
+    h_push_str(&dirs, str_from_string("TMP"));
     let files: Vec<TeFile> = Vec::new();
     return TeFs { files: files, dirs: dirs };
 }
@@ -299,13 +312,13 @@ fn h_clone_fs(fs: &TeFs) -> TeFs {
     let files: Vec<TeFile> = Vec::new();
     let i: u64 = 0;
     while i < fs.files.len() {
-        files.push(TeFile { path: fs.files[i].path, content: fs.files[i].content });
+        h_push_file(&files, TeFile { path: fs.files[i].path, content: fs.files[i].content });
         i = i + 1;
     }
     let dirs: Vec<Str> = Vec::new();
     let j: u64 = 0;
     while j < fs.dirs.len() {
-        dirs.push(fs.dirs[j]);
+        h_push_str(&dirs, fs.dirs[j]);
         j = j + 1;
     }
     return TeFs { files: files, dirs: dirs };
@@ -315,7 +328,7 @@ fn h_clone_str_vec(items: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < items.len() {
-        out.push(items[i]);
+        h_push_str(&out, items[i]);
         i = i + 1;
     }
     return out;
@@ -418,12 +431,12 @@ fn h_server(name: Str, status: Str, error: Option<Str>, integration_id: Option<S
 
 fn h_servers() -> Vec<TeMcpServer> {
     let servers: Vec<TeMcpServer> = Vec::new();
-    servers.push(h_server(str_from_string("a"), str_from_string("connected"), Option::None, Option::None));
-    servers.push(h_server(str_from_string("b"), str_from_string("failed"), Option::Some(str_from_string("boom")), Option::None));
-    servers.push(h_server(str_from_string("c"), str_from_string("needs_auth"), Option::None, Option::Some(str_from_string("int-1"))));
-    servers.push(h_server(str_from_string("d"), str_from_string("needs_auth"), Option::Some(str_from_string("nope")), Option::None));
-    servers.push(h_server(str_from_string("e"), str_from_string("pending"), Option::None, Option::None));
-    servers.push(h_server(str_from_string("f"), str_from_string("disabled"), Option::None, Option::None));
+    h_push_mcpserver(&servers, h_server(str_from_string("a"), str_from_string("connected"), Option::None, Option::None));
+    h_push_mcpserver(&servers, h_server(str_from_string("b"), str_from_string("failed"), Option::Some(str_from_string("boom")), Option::None));
+    h_push_mcpserver(&servers, h_server(str_from_string("c"), str_from_string("needs_auth"), Option::None, Option::Some(str_from_string("int-1"))));
+    h_push_mcpserver(&servers, h_server(str_from_string("d"), str_from_string("needs_auth"), Option::Some(str_from_string("nope")), Option::None));
+    h_push_mcpserver(&servers, h_server(str_from_string("e"), str_from_string("pending"), Option::None, Option::None));
+    h_push_mcpserver(&servers, h_server(str_from_string("f"), str_from_string("disabled"), Option::None, Option::None));
     return servers;
 }
 
@@ -431,7 +444,7 @@ fn h_clone_servers(servers: Vec<TeMcpServer>) -> Vec<TeMcpServer> {
     let out: Vec<TeMcpServer> = Vec::new();
     let i: u64 = 0;
     while i < servers.len() {
-        out.push(te_clone_mcp_server(servers[i]));
+        h_push_mcpserver(&out, te_clone_mcp_server(servers[i]));
         i = i + 1;
     }
     return out;
@@ -469,16 +482,16 @@ fn h_ed(server: TeMcpServer) {
 fn h_bytes(b0: u64, b1: u64, b2: u64, b3: u64, n: u64) -> Str {
     let bytes: Vec<u8> = Vec::new();
     if n > 0 {
-        bytes.push(b0 as u8);
+        h_push_u8(&bytes, b0 as u8);
     }
     if n > 1 {
-        bytes.push(b1 as u8);
+        h_push_u8(&bytes, b1 as u8);
     }
     if n > 2 {
-        bytes.push(b2 as u8);
+        h_push_u8(&bytes, b2 as u8);
     }
     if n > 3 {
-        bytes.push(b3 as u8);
+        h_push_u8(&bytes, b3 as u8);
     }
     return str_from_vec(bytes);
 }
@@ -489,14 +502,14 @@ fn h_b64(s: Str) {
 
 fn h_env1(name: Str, value: Str) -> Vec<TeEnvPair> {
     let env: Vec<TeEnvPair> = Vec::new();
-    env.push(TeEnvPair { name: name, value: value });
+    h_push_envpair(&env, TeEnvPair { name: name, value: value });
     return env;
 }
 
 fn h_env2(n1: Str, v1: Str, n2: Str, v2: Str) -> Vec<TeEnvPair> {
     let env: Vec<TeEnvPair> = Vec::new();
-    env.push(TeEnvPair { name: n1, value: v1 });
-    env.push(TeEnvPair { name: n2, value: v2 });
+    h_push_envpair(&env, TeEnvPair { name: n1, value: v1 });
+    h_push_envpair(&env, TeEnvPair { name: n2, value: v2 });
     return env;
 }
 
@@ -526,13 +539,13 @@ fn h_main_d() {
     h_tg(te_path1(str_from_string("a")), str_from_string("a"));
     h_tg(te_path2(str_from_string("x"), str_from_string("c")), str_from_string("c"));
     let settle1: Vec<Str> = Vec::new();
-    settle1.push(str_from_string("a"));
-    settle1.push(str_from_string("b"));
-    settle1.push(str_from_string("a"));
+    h_push_str(&settle1, str_from_string("a"));
+    h_push_str(&settle1, str_from_string("b"));
+    h_push_str(&settle1, str_from_string("a"));
     str_println(str_cat(str_from_string("settle [a,b,a] a -> ["), str_cat(h_join(te_mcp_settle(settle1, str_from_string("a")), str_from_string(",")), str_from_string("]"))));
     let settle2: Vec<Str> = Vec::new();
-    settle2.push(str_from_string("a"));
-    settle2.push(str_from_string("b"));
+    h_push_str(&settle2, str_from_string("a"));
+    h_push_str(&settle2, str_from_string("b"));
     str_println(str_cat(str_from_string("settle [a,b] z -> ["), str_cat(h_join(te_mcp_settle(settle2, str_from_string("z")), str_from_string(",")), str_from_string("]"))));
     h_ed(h_server(str_from_string("a"), str_from_string("connected"), Option::None, Option::None));
     h_ed(h_server(str_from_string("b"), str_from_string("failed"), Option::Some(str_from_string("boom")), Option::None));
@@ -545,12 +558,12 @@ fn h_main_d() {
     h_b64(str_from_string("fooba"));
     h_b64(str_from_string("foobar"));
     let bin: Vec<u8> = Vec::new();
-    bin.push(0 as u8);
-    bin.push(1 as u8);
-    bin.push(2 as u8);
-    bin.push(253 as u8);
-    bin.push(254 as u8);
-    bin.push(255 as u8);
+    h_push_u8(&bin, 0 as u8);
+    h_push_u8(&bin, 1 as u8);
+    h_push_u8(&bin, 2 as u8);
+    h_push_u8(&bin, 253 as u8);
+    h_push_u8(&bin, 254 as u8);
+    h_push_u8(&bin, 255 as u8);
     h_b64(str_from_vec(bin));
     let empty_env: Vec<TeEnvPair> = Vec::new();
     h_osc(str_from_string("plain"), empty_env);
@@ -569,11 +582,11 @@ fn h_main_d() {
     h_u16(h_bytes(195, 0, 0, 0, 1));
     h_u16(h_bytes(255, 120, 0, 0, 2));
     let mixed: Vec<u8> = Vec::new();
-    mixed.push(97 as u8);
-    mixed.push(228 as u8);
-    mixed.push(184 as u8);
-    mixed.push(173 as u8);
-    mixed.push(98 as u8);
+    h_push_u8(&mixed, 97 as u8);
+    h_push_u8(&mixed, 228 as u8);
+    h_push_u8(&mixed, 184 as u8);
+    h_push_u8(&mixed, 173 as u8);
+    h_push_u8(&mixed, 98 as u8);
     h_u16(str_from_vec(mixed));
     h_u16(h_bytes(224, 128, 0, 0, 2));
     h_u16(h_bytes(240, 159, 152, 0, 3));
@@ -588,7 +601,7 @@ fn h_cc(label: Str, facts: TeClipboardFacts, text: Str) {
     let runs_rendered: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < result.runs.len() {
-        runs_rendered.push(str_cat(str_cat(result.runs[i].command, str_from_string("=")), h_hex(result.runs[i].payload)));
+        h_push_str(&runs_rendered, str_cat(str_cat(result.runs[i].command, str_from_string("=")), h_hex(result.runs[i].payload)));
         i = i + 1;
     }
     let out: Str = str_cat(str_from_string("cc "), label);
@@ -603,7 +616,7 @@ fn h_cc(label: Str, facts: TeClipboardFacts, text: Str) {
 
 fn h_script1(command: Str, ok: bool, raises: bool) -> Vec<TeRunScript> {
     let script: Vec<TeRunScript> = Vec::new();
-    script.push(TeRunScript { command: command, ok: ok, raises: raises });
+    h_push_runscript(&script, TeRunScript { command: command, ok: ok, raises: raises });
     return script;
 }
 
@@ -626,7 +639,7 @@ fn h_ul(label: Str, state: TeUsageState) {
     let escaped: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < lines.len() {
-        escaped.push(h_esc(lines[i]));
+        h_push_str(&escaped, h_esc(lines[i]));
         i = i + 1;
     }
     let out: Str = str_cat(str_from_string("ul "), label);
@@ -641,7 +654,7 @@ fn h_us(label: Str, tokens: Option<i64>, cost_bits: u64, model_name: Option<Str>
     let escaped: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < lines.len() {
-        escaped.push(h_esc(lines[i]));
+        h_push_str(&escaped, h_esc(lines[i]));
         i = i + 1;
     }
     let out: Str = str_cat(str_from_string("us "), label);
@@ -661,10 +674,10 @@ fn h_main_e() {
     h_cc(str_from_string("tmux"), h_facts(h_env2(str_from_string("TMUX"), str_from_string("x"), str_from_string("DISPLAY"), str_from_string(":0")), te_path2(str_from_string("tmux"), str_from_string("xclip")), h_no_script()), str_from_string("hi"));
     h_cc(str_from_string("tmux-noexist"), h_facts(h_env2(str_from_string("TMUX"), str_from_string("x"), str_from_string("DISPLAY"), str_from_string(":0")), te_path1(str_from_string("xclip")), h_no_script()), str_from_string("hi"));
     let wsl_text: Vec<u8> = Vec::new();
-    wsl_text.push(97 as u8);
-    wsl_text.push(228 as u8);
-    wsl_text.push(184 as u8);
-    wsl_text.push(173 as u8);
+    h_push_u8(&wsl_text, 97 as u8);
+    h_push_u8(&wsl_text, 228 as u8);
+    h_push_u8(&wsl_text, 184 as u8);
+    h_push_u8(&wsl_text, 173 as u8);
     h_cc(str_from_string("wsl"), h_facts(h_env2(str_from_string("WSL_DISTRO_NAME"), str_from_string("Ubuntu"), str_from_string("DISPLAY"), str_from_string(":0")), te_path2(str_from_string("xclip"), str_from_string("clip.exe")), h_no_script()), str_from_vec(wsl_text));
     let empty_env2: Vec<TeEnvPair> = Vec::new();
     h_cc(str_from_string("pbcopy"), h_facts(empty_env2, te_path1(str_from_string("pbcopy")), h_no_script()), str_from_string("hi"));
@@ -672,10 +685,10 @@ fn h_main_e() {
     let no_existing: Vec<Str> = Vec::new();
     h_cc(str_from_string("none"), h_facts(empty_env3, no_existing, h_no_script()), str_from_string("hi"));
     let nul_text: Vec<u8> = Vec::new();
-    nul_text.push(97 as u8);
-    nul_text.push(0 as u8);
-    nul_text.push(98 as u8);
-    nul_text.push(0 as u8);
+    h_push_u8(&nul_text, 97 as u8);
+    h_push_u8(&nul_text, 0 as u8);
+    h_push_u8(&nul_text, 98 as u8);
+    h_push_u8(&nul_text, 0 as u8);
     h_cc(str_from_string("nul"), h_facts(h_env1(str_from_string("DISPLAY"), str_from_string(":0")), te_path1(str_from_string("xclip")), h_no_script()), str_from_vec(nul_text));
     let empty_env4: Vec<TeEnvPair> = Vec::new();
     h_cc(str_from_string("clip-no-wsl"), h_facts(empty_env4, te_path1(str_from_string("clip.exe")), h_no_script()), str_from_string("hi"));
@@ -690,9 +703,9 @@ fn h_main_e() {
     h_rs(h_bytes(9, 10, 13, 0, 3));
     h_rs(str_from_string("a b"));
     let ff: Vec<u8> = Vec::new();
-    ff.push(12 as u8);
-    ff.push(120 as u8);
-    ff.push(12 as u8);
+    h_push_u8(&ff, 12 as u8);
+    h_push_u8(&ff, 120 as u8);
+    h_push_u8(&ff, 12 as u8);
     h_rs(str_from_vec(ff));
     h_ul(str_from_string("loading"), TeUsageState::TeUsageLoading);
     h_ul(str_from_string("signed-out"), TeUsageState::TeUsageSignedOut);
@@ -700,18 +713,18 @@ fn h_main_e() {
     let empty_rows: Vec<TeUsageRow> = Vec::new();
     h_ul(str_from_string("empty"), TeUsageState::TeUsageLimitsState(TeUsageLimits { workspace: Option::None, resets: Option::None, go_rows: empty_go_rows, rows: empty_rows }));
     let go_full: Vec<TeGoRow> = Vec::new();
-    go_full.push(TeGoRow { title: str_from_string("5h"), description: str_from_string("resets in 2h"), footer: str_from_string("40% used") });
-    go_full.push(TeGoRow { title: str_from_string("7d"), description: str_from_string("resets Fri"), footer: str_from_string("10%") });
+    h_push_gorow(&go_full, TeGoRow { title: str_from_string("5h"), description: str_from_string("resets in 2h"), footer: str_from_string("40% used") });
+    h_push_gorow(&go_full, TeGoRow { title: str_from_string("7d"), description: str_from_string("resets Fri"), footer: str_from_string("10%") });
     let rows_full: Vec<TeUsageRow> = Vec::new();
-    rows_full.push(TeUsageRow { name: str_from_string("gpt-x"), footer: Option::Some(str_from_string("$3 left")) });
-    rows_full.push(TeUsageRow { name: str_from_string("claude-y"), footer: Option::None });
+    h_push_usagerow(&rows_full, TeUsageRow { name: str_from_string("gpt-x"), footer: Option::Some(str_from_string("$3 left")) });
+    h_push_usagerow(&rows_full, TeUsageRow { name: str_from_string("claude-y"), footer: Option::None });
     h_ul(str_from_string("full"), TeUsageState::TeUsageLimitsState(TeUsageLimits { workspace: Option::Some(str_from_string("acme")), resets: Option::Some(str_from_string("Resets Mon")), go_rows: go_full, rows: rows_full }));
     let go_none: Vec<TeGoRow> = Vec::new();
     let rows_one: Vec<TeUsageRow> = Vec::new();
-    rows_one.push(TeUsageRow { name: str_from_string("m1"), footer: Option::Some(str_from_string("f1")) });
+    h_push_usagerow(&rows_one, TeUsageRow { name: str_from_string("m1"), footer: Option::Some(str_from_string("f1")) });
     h_ul(str_from_string("rows-only"), TeUsageState::TeUsageLimitsState(TeUsageLimits { workspace: Option::None, resets: Option::Some(str_from_string("R")), go_rows: go_none, rows: rows_one }));
     let go_one: Vec<TeGoRow> = Vec::new();
-    go_one.push(TeGoRow { title: str_from_string("t"), description: str_from_string("d"), footer: str_from_string("f") });
+    h_push_gorow(&go_one, TeGoRow { title: str_from_string("t"), description: str_from_string("d"), footer: str_from_string("f") });
     let rows_none: Vec<TeUsageRow> = Vec::new();
     h_ul(str_from_string("go-only"), TeUsageState::TeUsageLimitsState(TeUsageLimits { workspace: Option::Some(str_from_string("w")), resets: Option::None, go_rows: go_one, rows: rows_none }));
     h_us(str_from_string("basic"), Option::Some(1234), f64_to_bits(1.005), Option::Some(str_from_string("gpt-x")));
