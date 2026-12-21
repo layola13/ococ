@@ -5,6 +5,32 @@
 // 2020..2998 on the oracle side.
 @import "../src/free_models.sla"
 
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn h_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_apientry(v: &Vec<FmApiEntry>, x: FmApiEntry) { v.push(x); }
+fn h_push_authmethod(v: &Vec<FmAuthMethod>, x: FmAuthMethod) { v.push(x); }
+fn h_push_cost(v: &Vec<FmCost>, x: FmCost) { v.push(x); }
+fn h_push_count(v: &Vec<FmCount>, x: FmCount) { v.push(x); }
+fn h_push_datecase(v: &Vec<FmDateCase>, x: FmDateCase) { v.push(x); }
+fn h_push_datecost(v: &Vec<FmDateCost>, x: FmDateCost) { v.push(x); }
+fn h_push_envpair(v: &Vec<FmEnvPair>, x: FmEnvPair) { v.push(x); }
+fn h_push_header(v: &Vec<FmHeader>, x: FmHeader) { v.push(x); }
+fn h_push_matchedoverride(v: &Vec<FmMatchedOverride>, x: FmMatchedOverride) { v.push(x); }
+fn h_push_model(v: &Vec<FmModel>, x: FmModel) { v.push(x); }
+fn h_push_route(v: &Vec<FmRoute>, x: FmRoute) { v.push(x); }
+fn h_push_snapshot(v: &Vec<FmSnapshot>, x: FmSnapshot) { v.push(x); }
+fn h_push_span(v: &Vec<FmSpan>, x: FmSpan) { v.push(x); }
+fn h_push_variant(v: &Vec<FmVariant>, x: FmVariant) { v.push(x); }
+fn h_push_vec_variant(v: &Vec<Vec<FmVariant>>, x: Vec<FmVariant>) { v.push(x); }
+fn h_push_vec_str(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn h_push_vec_header(v: &Vec<Vec<FmHeader>>, x: Vec<FmHeader>) { v.push(x); }
+fn h_push_vec_cost(v: &Vec<Vec<FmCost>>, x: Vec<FmCost>) { v.push(x); }
+
 fn h_today() -> Str { return fm_s("2026-12-20"); }
 
 fn h_c(a: Str, b: Str) -> Str { return str_cat(a, b); }
@@ -326,7 +352,7 @@ fn h_decode_text(body: Str) -> FmDecodeFetch {
 fn h_date_costs_clone(v: &Vec<FmDateCost>) -> Vec<FmDateCost> {
     let out: Vec<FmDateCost> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_date_cost_clone(&v[i])); i = i + 1; };
+    while i < len(v) { h_push_datecost(&out, fm_date_cost_clone(&v[i])); i = i + 1; };
     return out;
 }
 
@@ -358,15 +384,15 @@ fn h_env_pair(name: Str, value: Str) -> FmEnvPair {
 
 fn h_env(i: i64) -> Vec<FmEnvPair> {
     let out: Vec<FmEnvPair> = Vec::new();
-    if i == 1 { out.push(h_env_pair(fm_s("OPENCODE_API_KEY"), fm_s("sk-x"))); };
-    if i == 2 { out.push(h_env_pair(fm_s("OPENCODE_API_KEY"), fm_s(""))); };
-    if i == 3 { out.push(h_env_pair(fm_disable_env_name(), fm_s("1"))); };
+    if i == 1 { h_push_envpair(&out, h_env_pair(fm_s("OPENCODE_API_KEY"), fm_s("sk-x"))); };
+    if i == 2 { h_push_envpair(&out, h_env_pair(fm_s("OPENCODE_API_KEY"), fm_s(""))); };
+    if i == 3 { h_push_envpair(&out, h_env_pair(fm_disable_env_name(), fm_s("1"))); };
     if i == 4 {
-        out.push(h_env_pair(fm_disable_env_name(), fm_s("TRUE")));
-        out.push(h_env_pair(fm_s("OPENCODE_API_KEY"), fm_s("sk-x")));
+        h_push_envpair(&out, h_env_pair(fm_disable_env_name(), fm_s("TRUE")));
+        h_push_envpair(&out, h_env_pair(fm_s("OPENCODE_API_KEY"), fm_s("sk-x")));
     };
-    if i == 5 { out.push(h_env_pair(fm_disable_env_name(), fm_s(" true"))); };
-    if i == 6 { out.push(h_env_pair(fm_s("ANTHROPIC_API_KEY"), fm_s("sk-a"))); };
+    if i == 5 { h_push_envpair(&out, h_env_pair(fm_disable_env_name(), fm_s(" true"))); };
+    if i == 6 { h_push_envpair(&out, h_env_pair(fm_s("ANTHROPIC_API_KEY"), fm_s("sk-a"))); };
     return out;
 }
 
@@ -376,22 +402,22 @@ fn h_env_label(i: i64) -> Str {
 
 fn h_extra(i: i64) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    if i == 1 { out.push(fm_s("anthropic")); };
-    if i == 2 { out.push(fm_s("opencode")); };
+    if i == 1 { h_push_str(&out, fm_s("anthropic")); };
+    if i == 2 { h_push_str(&out, fm_s("opencode")); };
     return out;
 }
 
 fn h_bom_body() -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes.push(239 as u8);
-    bytes.push(187 as u8);
-    bytes.push(191 as u8);
+    h_push_u8(&bytes, 239 as u8);
+    h_push_u8(&bytes, 187 as u8);
+    h_push_u8(&bytes, 191 as u8);
     return str_cat(str_from_vec(bytes), fm_s("{}"));
 }
 
 fn h_ctrl_body() -> Str {
     let bytes: Vec<u8> = Vec::new();
-    bytes.push(9 as u8);
+    h_push_u8(&bytes, 9 as u8);
     let out: Str = fm_s("{\"a\":\"x");
     out = str_cat(out, str_from_vec(bytes));
     out = str_cat(out, fm_s("y\"}"));
@@ -769,7 +795,7 @@ fn h_section_disable() {
         let v: Option<Str> = h_disable_value(i);
         let env: Vec<FmEnvPair> = Vec::new();
         match v {
-            Some(x) => { env.push(h_env_pair(fm_disable_env_name(), x)); },
+            Some(x) => { h_push_envpair(&env, h_env_pair(fm_disable_env_name(), x)); },
             None => { }
         };
         let out: Str = fm_s("DISABLE ");
@@ -803,11 +829,11 @@ fn h_section_fetchbad() {
 
 fn h_types_vec() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(fm_s("chat"));
-    out.push(fm_s("image"));
-    out.push(fm_s("speech"));
-    out.push(fm_s("realtime"));
-    out.push(fm_s("embedding"));
+    h_push_str(&out, fm_s("chat"));
+    h_push_str(&out, fm_s("image"));
+    h_push_str(&out, fm_s("speech"));
+    h_push_str(&out, fm_s("realtime"));
+    h_push_str(&out, fm_s("embedding"));
     return out;
 }
 
@@ -989,15 +1015,15 @@ fn h_wpk_case(label: Str, settings: Option<JsonT>) {
 
 fn h_wpk_dup() {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("apiKey"), value: JsonT::JNumber(fm_s("1")) });
-    fields.push(JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_s("y")) });
-    fields.push(JsonTField { key: fm_s("other"), value: JsonT::JNumber(fm_s("2")) });
+    h_push_field(&fields, JsonTField { key: fm_s("apiKey"), value: JsonT::JNumber(fm_s("1")) });
+    h_push_field(&fields, JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_s("y")) });
+    h_push_field(&fields, JsonTField { key: fm_s("other"), value: JsonT::JNumber(fm_s("2")) });
     h_wpk_case(fm_s("dup"), Some(JsonT::JObject(fields)));
 }
 
 fn h_wpk_nokey() {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("other"), value: JsonT::JNumber(fm_s("2")) });
+    h_push_field(&fields, JsonTField { key: fm_s("other"), value: JsonT::JNumber(fm_s("2")) });
     h_wpk_case(fm_s("no_key"), Some(JsonT::JObject(fields)));
 }
 
@@ -1137,55 +1163,55 @@ fn h_section_refresh_coce2(entry: &FmCacheEntry, corrupt: &FmCacheEntry) {
 
 fn h_dc_date_obj() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("lt"), value: JsonT::JString(fm_s("2999-01-01")) });
+    h_push_field(&fields, JsonTField { key: fm_s("lt"), value: JsonT::JString(fm_s("2999-01-01")) });
     return JsonT::JObject(fields);
 }
 
 fn h_dc_cost_arr() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("input"), value: JsonT::JNumber(fm_s("9")) });
-    fields.push(JsonTField { key: fm_s("output"), value: JsonT::JNumber(fm_s("9")) });
+    h_push_field(&fields, JsonTField { key: fm_s("input"), value: JsonT::JNumber(fm_s("9")) });
+    h_push_field(&fields, JsonTField { key: fm_s("output"), value: JsonT::JNumber(fm_s("9")) });
     let items: Vec<JsonT> = Vec::new();
-    items.push(JsonT::JObject(fields));
+    h_push_json(&items, JsonT::JObject(fields));
     return JsonT::JArray(items);
 }
 
 fn h_dc_promo_obj() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("factor"), value: JsonT::JNumber(fm_s("0.9")) });
-    fields.push(JsonTField { key: fm_s("until"), value: JsonT::JString(fm_s("2999-01-01")) });
+    h_push_field(&fields, JsonTField { key: fm_s("factor"), value: JsonT::JNumber(fm_s("0.9")) });
+    h_push_field(&fields, JsonTField { key: fm_s("until"), value: JsonT::JString(fm_s("2999-01-01")) });
     return JsonT::JObject(fields);
 }
 
 fn h_dc_case_obj() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("date"), value: h_dc_date_obj() });
-    fields.push(JsonTField { key: fm_s("cost"), value: h_dc_cost_arr() });
-    fields.push(JsonTField { key: fm_s("promotion"), value: h_dc_promo_obj() });
+    h_push_field(&fields, JsonTField { key: fm_s("date"), value: h_dc_date_obj() });
+    h_push_field(&fields, JsonTField { key: fm_s("cost"), value: h_dc_cost_arr() });
+    h_push_field(&fields, JsonTField { key: fm_s("promotion"), value: h_dc_promo_obj() });
     return JsonT::JObject(fields);
 }
 
 fn h_dc_cases_arr() -> JsonT {
     let cases: Vec<JsonT> = Vec::new();
-    cases.push(h_dc_case_obj());
+    h_push_json(&cases, h_dc_case_obj());
     return JsonT::JArray(cases);
 }
 
 fn h_dc_obj() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("providerID"), value: JsonT::JString(fm_s("opencode")) });
-    fields.push(JsonTField { key: fm_s("modelID"), value: JsonT::JString(fm_s("paid-pro")) });
+    h_push_field(&fields, JsonTField { key: fm_s("providerID"), value: JsonT::JString(fm_s("opencode")) });
+    h_push_field(&fields, JsonTField { key: fm_s("modelID"), value: JsonT::JString(fm_s("paid-pro")) });
     return h_dc_obj2(fields);
 }
 
 fn h_dc_obj2(fields: Vec<JsonTField>) -> JsonT {
-    fields.push(JsonTField { key: fm_s("cases"), value: h_dc_cases_arr() });
+    h_push_field(&fields, JsonTField { key: fm_s("cases"), value: h_dc_cases_arr() });
     return JsonT::JObject(fields);
 }
 
 fn h_dc_json_value() -> JsonT {
     let root: Vec<JsonT> = Vec::new();
-    root.push(h_dc_obj());
+    h_push_json(&root, h_dc_obj());
     return JsonT::JArray(root);
 }
 
@@ -1410,10 +1436,10 @@ fn h_mk(cat: &FmCatalog, id: Str, released_bits: u64, cost_input_bits: u64, enab
     m.released_bits = released_bits;
     m.enabled = enabled;
     let input: Vec<Str> = Vec::new();
-    input.push(input_one);
+    h_push_str(&input, input_one);
     m.input = fm_cat_push_strs(cat, input);
     let costs: Vec<FmCost> = Vec::new();
-    costs.push(FmCost { tier_size: None, input_bits: cost_input_bits, output_bits: 0, cache_read_bits: 0, cache_write_bits: 0 });
+    h_push_cost(&costs, FmCost { tier_size: None, input_bits: cost_input_bits, output_bits: 0, cache_read_bits: 0, cache_write_bits: 0 });
     m.cost = fm_cat_push_costs(cat, costs);
     if has_speed {
         m.speed = Some(FmSpeed { base: speed_base, id: fm_s("fast"), faster: true });
@@ -1424,16 +1450,16 @@ fn h_mk(cat: &FmCatalog, id: Str, released_bits: u64, cost_input_bits: u64, enab
 
 
 fn h_manual_models1(cat: &FmCatalog, models: &Vec<FmModel>) {
-    models.push(h_mk(cat, fm_s("big-pickle"), f64_to_bits(2000.0), 9221120237041090560, true, fm_s("text"), false, fm_s("")));
-    models.push(h_mk(cat, fm_s("plain-free"), f64_to_bits(3000.0), 0, true, fm_s("text"), false, fm_s("")));
-    models.push(h_mk(cat, fm_s("audio-only"), f64_to_bits(4000.0), 0, true, fm_s("audio"), false, fm_s("")));
+    h_push_model(&models, h_mk(cat, fm_s("big-pickle"), f64_to_bits(2000.0), 9221120237041090560, true, fm_s("text"), false, fm_s("")));
+    h_push_model(&models, h_mk(cat, fm_s("plain-free"), f64_to_bits(3000.0), 0, true, fm_s("text"), false, fm_s("")));
+    h_push_model(&models, h_mk(cat, fm_s("audio-only"), f64_to_bits(4000.0), 0, true, fm_s("audio"), false, fm_s("")));
 }
 
 fn h_manual_models2(cat: &FmCatalog, models: &Vec<FmModel>) {
-    models.push(h_mk(cat, fm_s("fast-x"), f64_to_bits(5000.0), 0, true, fm_s("text"), true, fm_s("base-x")));
-    models.push(h_mk(cat, fm_s("base-x"), f64_to_bits(1000.0), 0, false, fm_s("text"), false, fm_s("")));
-    models.push(h_mk(cat, fm_s("fast-y"), f64_to_bits(6000.0), 0, true, fm_s("text"), true, fm_s("plain-free")));
-    models.push(h_mk(cat, fm_s("nan-released"), 9221120237041090560, 0, true, fm_s("text"), false, fm_s("")));
+    h_push_model(&models, h_mk(cat, fm_s("fast-x"), f64_to_bits(5000.0), 0, true, fm_s("text"), true, fm_s("base-x")));
+    h_push_model(&models, h_mk(cat, fm_s("base-x"), f64_to_bits(1000.0), 0, false, fm_s("text"), false, fm_s("")));
+    h_push_model(&models, h_mk(cat, fm_s("fast-y"), f64_to_bits(6000.0), 0, true, fm_s("text"), true, fm_s("plain-free")));
+    h_push_model(&models, h_mk(cat, fm_s("nan-released"), 9221120237041090560, 0, true, fm_s("text"), false, fm_s("")));
 }
 
 fn h_section_manual() {
@@ -1444,7 +1470,7 @@ fn h_section_manual() {
     let models: Vec<FmModel> = Vec::new();
     h_manual_models1(&cat, &models);
     h_manual_models2(&cat, &models);
-    cat.snapshots.push(FmSnapshot { provider: provider, models: models, environment: -1 });
+    h_push_snapshot(&cat.snapshots, FmSnapshot { provider: provider, models: models, environment: -1 });
     let avail: Vec<FmModel> = fm_available_models(&cat);
     h_print_ids(fm_s("MANUAL_AVAILABLE"), &avail);
     let env0: Vec<FmEnvPair> = h_env(0);

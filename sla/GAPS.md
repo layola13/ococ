@@ -5990,3 +5990,32 @@ modernized to the oracle + dump-sa + JS /
 SKIP_NATIVE pattern. Native leg not run locally (no
 bear SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-free_models-1. free_models volume convergence (P2 face16)
+
+Next in the face15 re-ranking (893210 dump-sa lines at
+99cc016). Converged by the face4-14 push method:
+shared fm_push_*/h_push_* helpers at 448 push sites
+(400 src + 48 harness; the Vec push + element copy
+expansion lives in the helper once; 2 sites left
+direct: fm_cat_push_headers cat.headers field-place
+and fm_multiplier_collect whens Vec<JsonTField>).
+Volume A/B (whole unit dump-sa, paired baseline
+99cc016): before 893210 lines / 33118147 B, after
+690437 lines / 25464124 B (-22.7% lines, -23.1%
+bytes); imported json*/gn_* volume untouched. Fn-size
+over-5000 0 -> 0, peak fm_refresh_same_digest_result
+4920, no raise. Oracle 812 lines byte-identical x2
+sha 7ec1eb29 unchanged. JS node --jitless at
+--fn-size-error 5000: whole run crashes (stack) after
+275 lines in the fetchbad deep-decode section,
+byte-identical prefix before and after the change;
+segmented union (seg1 275 + seg2 337 + seg3 87 +
+seg4 77) covers 776/812 with 0 diff, the missing 36
+lines are the fetchbad deep section (pre-existing JS
+stack crash, also under JIT; native rerun to judge).
+Runner modernized to the oracle + dump-sa + JS /
+SKIP_NATIVE pattern (JS leg reports the known crash
+and checks the prefix). Native leg not run locally
+(no bear SA build); pending xiaomao's serial rerun.
+WIP, not PASS.

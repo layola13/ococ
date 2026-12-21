@@ -38,6 +38,32 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../generation/src/generation.sla"
 
+fn fm_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn fm_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn fm_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn fm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn fm_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn fm_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn fm_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn fm_push_apientry(v: &Vec<FmApiEntry>, x: FmApiEntry) { v.push(x); }
+fn fm_push_authmethod(v: &Vec<FmAuthMethod>, x: FmAuthMethod) { v.push(x); }
+fn fm_push_cost(v: &Vec<FmCost>, x: FmCost) { v.push(x); }
+fn fm_push_count(v: &Vec<FmCount>, x: FmCount) { v.push(x); }
+fn fm_push_datecase(v: &Vec<FmDateCase>, x: FmDateCase) { v.push(x); }
+fn fm_push_datecost(v: &Vec<FmDateCost>, x: FmDateCost) { v.push(x); }
+fn fm_push_envpair(v: &Vec<FmEnvPair>, x: FmEnvPair) { v.push(x); }
+fn fm_push_header(v: &Vec<FmHeader>, x: FmHeader) { v.push(x); }
+fn fm_push_matchedoverride(v: &Vec<FmMatchedOverride>, x: FmMatchedOverride) { v.push(x); }
+fn fm_push_model(v: &Vec<FmModel>, x: FmModel) { v.push(x); }
+fn fm_push_route(v: &Vec<FmRoute>, x: FmRoute) { v.push(x); }
+fn fm_push_snapshot(v: &Vec<FmSnapshot>, x: FmSnapshot) { v.push(x); }
+fn fm_push_span(v: &Vec<FmSpan>, x: FmSpan) { v.push(x); }
+fn fm_push_variant(v: &Vec<FmVariant>, x: FmVariant) { v.push(x); }
+fn fm_push_vec_variant(v: &Vec<Vec<FmVariant>>, x: Vec<FmVariant>) { v.push(x); }
+fn fm_push_vec_str(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn fm_push_vec_header(v: &Vec<Vec<FmHeader>>, x: Vec<FmHeader>) { v.push(x); }
+fn fm_push_vec_cost(v: &Vec<Vec<FmCost>>, x: Vec<FmCost>) { v.push(x); }
+
 // ---------- small helpers ----------
 
 fn fm_s(s: string) -> Str {
@@ -50,7 +76,7 @@ fn fm_byte(s: Str, i: u64) -> i64 {
 
 fn fm_byte_str(c: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(c as u8);
+    fm_push_u8(&v, c as u8);
     return str_from_vec(v);
 }
 
@@ -61,14 +87,14 @@ fn fm_i64_str(v: i64) -> Str {
     if neg { n = (0 - v) as u64; } else { n = v as u64; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        fm_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { fm_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        fm_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -79,13 +105,13 @@ fn fm_u64_str(v: u64) -> Str {
     let n: u64 = v;
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        fm_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        fm_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -101,7 +127,7 @@ fn fm_bits_hex(bits: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let shift: i64 = 60;
     while shift >= 0 {
-        out.push(fm_hex_digit((bits >> (shift as u64)) & 15));
+        fm_push_u8(&out, fm_hex_digit((bits >> (shift as u64)) & 15));
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -112,7 +138,7 @@ fn fm_word_hex(w: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let shift: i64 = 28;
     while shift >= 0 {
-        out.push(fm_hex_digit((w >> (shift as u64)) & 15));
+        fm_push_u8(&out, fm_hex_digit((w >> (shift as u64)) & 15));
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -139,7 +165,7 @@ fn fm_lowercase(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = fm_byte(s, i);
-        if c >= 65 && c <= 90 { out.push((c + 32) as u8); } else { out.push(c as u8); };
+        if c >= 65 && c <= 90 { fm_push_u8(&out, (c + 32) as u8); } else { fm_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -193,12 +219,12 @@ fn fm_split_char(s: Str, sep: i64) -> Vec<Str> {
     let i: u64 = 0;
     while i < s.len {
         if fm_byte(s, i) == sep {
-            out.push(str_sub(s, start, i - start));
+            fm_push_str(&out, str_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(s, start, s.len - start));
+    fm_push_str(&out, str_sub(s, start, s.len - start));
     return out;
 }
 
@@ -337,7 +363,7 @@ struct FmDivMod {
 fn fm_bn_divmod_small(b: &Vec<u32>, d: u32) -> FmDivMod {
     let q: Vec<u32> = Vec::new();
     let i: i64 = 0;
-    while i < len(b) { q.push(0); i = i + 1; };
+    while i < len(b) { fm_push_u32(&q, 0); i = i + 1; };
     let rem: u64 = 0;
     let j: i64 = len(b) - 1;
     while j >= 0 {
@@ -350,7 +376,7 @@ fn fm_bn_divmod_small(b: &Vec<u32>, d: u32) -> FmDivMod {
     while top > 1 && q[top - 1] == 0 { top = top - 1; };
     let out: Vec<u32> = Vec::new();
     let k: i64 = 0;
-    while k < top { out.push(q[k]); k = k + 1; };
+    while k < top { fm_push_u32(&out, q[k]); k = k + 1; };
     return FmDivMod { q: out, r: rem as u32 };
 }
 
@@ -361,7 +387,7 @@ fn fm_bn_decimal_digits(b: &Vec<u32>) -> Str {
     let done: bool = false;
     while !done {
         let dm: FmDivMod = fm_bn_divmod_small(&work, 1000000000);
-        chunks.push(dm.r);
+        fm_push_u32(&chunks, dm.r);
         work = dm.q;
         if bn_is_zero(&work) { done = true; };
     }
@@ -440,7 +466,7 @@ fn fm_round15(digits: Str, exp10: i64) -> FmDecExp {
     // increment keep
     let buf: Vec<u8> = Vec::new();
     let i: u64 = 0;
-    while i < 15 { buf.push(fm_byte(keep, i) as u8); i = i + 1; };
+    while i < 15 { fm_push_u8(&buf, fm_byte(keep, i) as u8); i = i + 1; };
     let pos: i64 = 14;
     let carry: bool = true;
     while pos >= 0 && carry {
@@ -545,13 +571,13 @@ fn fm_sha256_padded(text: Str) -> Vec<u8> {
     let padded_len: u64 = ((len + 9 + 63) / 64) * 64;
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
-    while i < len { out.push(fm_byte(text, i) as u8); i = i + 1; };
-    out.push(128 as u8);
-    while len(out) < (padded_len as i64) - 8 { out.push(0 as u8); };
+    while i < len { fm_push_u8(&out, fm_byte(text, i) as u8); i = i + 1; };
+    fm_push_u8(&out, 128 as u8);
+    while len(out) < (padded_len as i64) - 8 { fm_push_u8(&out, 0 as u8); };
     let bitlen: u64 = len * 8;
     let shift: i64 = 56;
     while shift >= 0 {
-        out.push(((bitlen >> (shift as u64)) & 255) as u8);
+        fm_push_u8(&out, ((bitlen >> (shift as u64)) & 255) as u8);
         shift = shift - 8;
     }
     return out;
@@ -563,13 +589,13 @@ fn fm_sha256_block(h: &Vec<u64>, k: &Vec<u64>, padded: &Vec<u8>, block: i64) {
     while i < 16 {
         let o: i64 = block * 64 + i * 4;
         let word: u64 = ((padded[o] as u64) << 24) | ((padded[o + 1] as u64) << 16) | ((padded[o + 2] as u64) << 8) | (padded[o + 3] as u64);
-        w.push(word);
+        fm_push_u64(&w, word);
         i = i + 1;
     }
     while i < 64 {
         let s0: u64 = fm_rotr32(w[i - 15], 7) ^ fm_rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
         let s1: u64 = fm_rotr32(w[i - 2], 17) ^ fm_rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w.push(fm_mask32(w[i - 16] + s0 + w[i - 7] + s1));
+        fm_push_u64(&w, fm_mask32(w[i - 16] + s0 + w[i - 7] + s1));
         i = i + 1;
     }
     let a: u64 = h[0];
@@ -610,14 +636,14 @@ fn fm_sha256_block(h: &Vec<u64>, k: &Vec<u64>, padded: &Vec<u8>, block: i64) {
 
 fn fm_sha256_hex(text: Str) -> Str {
     let h: Vec<u64> = Vec::new();
-    h.push(1779033703);
-    h.push(3144134277);
-    h.push(1013904242);
-    h.push(2773480762);
-    h.push(1359893119);
-    h.push(2600822924);
-    h.push(528734635);
-    h.push(1541459225);
+    fm_push_u64(&h, 1779033703);
+    fm_push_u64(&h, 3144134277);
+    fm_push_u64(&h, 1013904242);
+    fm_push_u64(&h, 2773480762);
+    fm_push_u64(&h, 1359893119);
+    fm_push_u64(&h, 2600822924);
+    fm_push_u64(&h, 528734635);
+    fm_push_u64(&h, 1541459225);
     let k: Vec<u64> = fm_sha256_k();
     let padded: Vec<u8> = fm_sha256_padded(text);
     let blocks: i64 = len(padded) / 64;
@@ -643,11 +669,11 @@ fn fm_rotl32(x: u64, n: u64) -> u64 {
 
 fn fm_sha1_hex(text: Str) -> Str {
     let h: Vec<u64> = Vec::new();
-    h.push(1732584193);
-    h.push(4023233417);
-    h.push(2562383102);
-    h.push(271733878);
-    h.push(3285377520);
+    fm_push_u64(&h, 1732584193);
+    fm_push_u64(&h, 4023233417);
+    fm_push_u64(&h, 2562383102);
+    fm_push_u64(&h, 271733878);
+    fm_push_u64(&h, 3285377520);
     let padded: Vec<u8> = fm_sha256_padded(text);
     let blocks: i64 = len(padded) / 64;
     let block: i64 = 0;
@@ -656,11 +682,11 @@ fn fm_sha1_hex(text: Str) -> Str {
         let i: i64 = 0;
         while i < 16 {
             let o: i64 = block * 64 + i * 4;
-            w.push(((padded[o] as u64) << 24) | ((padded[o + 1] as u64) << 16) | ((padded[o + 2] as u64) << 8) | (padded[o + 3] as u64));
+            fm_push_u64(&w, ((padded[o] as u64) << 24) | ((padded[o + 1] as u64) << 16) | ((padded[o + 2] as u64) << 8) | (padded[o + 3] as u64));
             i = i + 1;
         }
         while i < 80 {
-            w.push(fm_rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1));
+            fm_push_u64(&w, fm_rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1));
             i = i + 1;
         }
         let a: u64 = h[0];
@@ -798,24 +824,24 @@ fn fm_p_expect(p: FmP, c: i64) -> FmP {
 
 fn fm_utf8_push(out: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        out.push(code as u8);
+        fm_push_u8(&out, code as u8);
         return out;
     };
     if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        fm_push_u8(&out, (192 | (code >> 6)) as u8);
+        fm_push_u8(&out, (128 | (code & 63)) as u8);
         return out;
     };
     if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        fm_push_u8(&out, (224 | (code >> 12)) as u8);
+        fm_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        fm_push_u8(&out, (128 | (code & 63)) as u8);
         return out;
     };
-    out.push((240 | (code >> 18)) as u8);
-    out.push((128 | ((code >> 12) & 63)) as u8);
-    out.push((128 | ((code >> 6) & 63)) as u8);
-    out.push((128 | (code & 63)) as u8);
+    fm_push_u8(&out, (240 | (code >> 18)) as u8);
+    fm_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+    fm_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+    fm_push_u8(&out, (128 | (code & 63)) as u8);
     return out;
 }
 
@@ -846,14 +872,14 @@ fn fm_p_string_escape(p: FmP, out: Vec<u8>) -> FmPStr {
     let esc: i64 = fm_byte(q.input, q.pos);
     q.pos = q.pos + 1;
     let buf: Vec<u8> = out;
-    if esc == 34 { buf.push(34 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 92 { buf.push(92 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 47 { buf.push(47 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 98 { buf.push(8 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 102 { buf.push(12 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 110 { buf.push(10 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 114 { buf.push(13 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
-    if esc == 116 { buf.push(9 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 34 { fm_push_u8(&buf, 34 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 92 { fm_push_u8(&buf, 92 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 47 { fm_push_u8(&buf, 47 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 98 { fm_push_u8(&buf, 8 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 102 { fm_push_u8(&buf, 12 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 110 { fm_push_u8(&buf, 10 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 114 { fm_push_u8(&buf, 13 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
+    if esc == 116 { fm_push_u8(&buf, 9 as u8); return FmPStr { p: q, value: str_from_vec(buf) }; };
     if esc == 117 {
         let h1: FmPHex = fm_p_hex4(q);
         if h1.p.failed { return FmPStr { p: h1.p, value: fm_s("") }; };
@@ -912,7 +938,7 @@ fn fm_p_string(p: FmP) -> FmPStr {
             } else {
                 let buf: Vec<u8> = Vec::new();
                 let i: u64 = 0;
-                while i < out.len { buf.push(fm_byte(out, i) as u8); i = i + 1; };
+                while i < out.len { fm_push_u8(&buf, fm_byte(out, i) as u8); i = i + 1; };
                 let r: FmPStr = fm_p_string_escape(q, buf);
                 q = r.p;
                 if !q.failed { out = r.value; };
@@ -986,7 +1012,7 @@ fn fm_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
         if found >= 0 {
             out[found] = JsonTField { key: key, value: json_t_clone(&fields[i].value) };
         } else {
-            out.push(JsonTField { key: key, value: json_t_clone(&fields[i].value) });
+            fm_push_field(&out, JsonTField { key: key, value: json_t_clone(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1051,7 +1077,7 @@ fn fm_p_array_sep(q0: FmP) -> FmPSep {
 fn fm_p_array_items(q0: FmP, depth: i64, items: Vec<JsonT>) -> FmPVal {
     let r: FmPVal = fm_p_value(q0, depth + 1);
     if r.p.failed { return FmPVal { p: r.p, value: JsonT::JArray(items) }; };
-    items.push(r.value);
+    fm_push_json(&items, r.value);
     let sep: FmPSep = fm_p_array_sep(r.p);
     if sep.done || sep.p.failed {
         return FmPVal { p: sep.p, value: JsonT::JArray(items) };
@@ -1123,7 +1149,7 @@ fn fm_p_object_field(q0: FmP, depth: i64) -> FmPField {
 fn fm_p_object_fields(q0: FmP, depth: i64, fields: Vec<JsonTField>) -> FmPVal {
     let fr: FmPField = fm_p_object_field(q0, depth);
     if fr.p.failed { return FmPVal { p: fr.p, value: JsonT::JObject(fields) }; };
-    fields.push(fr.field);
+    fm_push_field(&fields, fr.field);
     let sep: FmPSep = fm_p_object_sep(fr.p);
     if sep.done || sep.p.failed {
         return FmPVal { p: sep.p, value: JsonT::JObject(fm_dedup_fields(fields)) };
@@ -1294,7 +1320,7 @@ fn fm_field_string_list(name: Str, v: &JsonT) -> Option<Vec<Str>> {
                     let i: i64 = 0;
                     while i < len(items) {
                         match json_as_string(&items[i]) {
-                            Some(s) => { out.push(s); },
+                            Some(s) => { fm_push_str(&out, s); },
                             None => { all = false; }
                         };
                         i = i + 1;
@@ -1315,7 +1341,7 @@ fn fm_headers_of_json(v: &JsonT) -> Option<Vec<FmHeader>> {
             let i: i64 = 0;
             while i < len(fields) {
                 match json_as_string(&fields[i].value) {
-                    Some(s) => { out.push(FmHeader { key: fields[i].key, value: s }); },
+                    Some(s) => { fm_push_header(&out, FmHeader { key: fields[i].key, value: s }); },
                     None => { }
                 };
                 i = i + 1;
@@ -1341,7 +1367,7 @@ fn fm_merge_json(base: JsonT, overlay: JsonT) -> JsonT {
                 let merged: JsonT = fm_merge_json(json_t_clone(&out[idx].value), json_t_clone(&over[i].value));
                 out[idx] = JsonTField { key: key, value: merged };
             } else {
-                out.push(JsonTField { key: key, value: json_t_clone(&over[i].value) });
+                fm_push_field(&out, JsonTField { key: key, value: json_t_clone(&over[i].value) });
             };
             i = i + 1;
         }
@@ -1367,7 +1393,7 @@ fn fm_merge_overlay(base: Option<JsonT>, overlay: Option<JsonT>) -> Option<JsonT
 fn fm_opt_field_str(name: Str, v: Option<Str>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     match v {
-        Some(s) => { out.push(JsonTField { key: name, value: JsonT::JString(s) }); },
+        Some(s) => { fm_push_field(&out, JsonTField { key: name, value: JsonT::JString(s) }); },
         None => { }
     };
     return out;
@@ -1377,7 +1403,7 @@ fn fm_fields_cat(a: Vec<JsonTField>, b: Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = a;
     let i: i64 = 0;
     while i < len(b) {
-        out.push(JsonTField { key: b[i].key, value: json_t_clone(&b[i].value) });
+        fm_push_field(&out, JsonTField { key: b[i].key, value: json_t_clone(&b[i].value) });
         i = i + 1;
     }
     return out;
@@ -1392,7 +1418,7 @@ fn fm_pcc_bool_step(settings: Option<JsonT>, compatibility: &Option<JsonT>) -> O
     return match pcc {
         Some(v) => {
             let f: Vec<JsonTField> = Vec::new();
-            f.push(JsonTField { key: fm_s("supportsPromptCacheKey"), value: JsonT::JBool(v) });
+            fm_push_field(&f, JsonTField { key: fm_s("supportsPromptCacheKey"), value: JsonT::JBool(v) });
             fm_merge_overlay(settings, Some(JsonT::JObject(f)))
         },
         None => { settings }
@@ -1408,7 +1434,7 @@ fn fm_pcc_str_step(settings: Option<JsonT>, compatibility: &Option<JsonT>, name:
     return match val {
         Some(s) => {
             let f: Vec<JsonTField> = Vec::new();
-            f.push(JsonTField { key: name, value: JsonT::JString(s) });
+            fm_push_field(&f, JsonTField { key: name, value: JsonT::JString(s) });
             fm_merge_overlay(settings, Some(JsonT::JObject(f)))
         },
         None => { settings }
@@ -1440,7 +1466,7 @@ fn fm_filter_pcc_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(fields) {
         if !fm_is_pcc_key(fields[i].key) {
-            out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+            fm_push_field(&out, JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1461,14 +1487,14 @@ fn fm_order_settings_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, fm_s("apiKey")) {
-            out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+            fm_push_field(&out, JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
         };
         i = i + 1;
     }
     i = 0;
     while i < len(fields) {
         if !str_equal(fields[i].key, fm_s("apiKey")) {
-            out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+            fm_push_field(&out, JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1716,7 +1742,7 @@ fn fm_cat_new() -> FmCatalog {
 }
 
 fn fm_cat_push_json(cat: &FmCatalog, v: JsonT) -> i64 {
-    cat.json.push(v);
+    fm_push_json(&cat.json, v);
     return len(cat.json) - 1;
 }
 
@@ -1733,7 +1759,7 @@ fn fm_cat_json(cat: &FmCatalog, idx: i64) -> Option<JsonT> {
 }
 
 fn fm_cat_push_strs(cat: &FmCatalog, v: Vec<Str>) -> i64 {
-    cat.strs.push(v);
+    fm_push_vec_str(&cat.strs, v);
     return len(cat.strs) - 1;
 }
 
@@ -1760,7 +1786,7 @@ fn fm_cat_headers(cat: &FmCatalog, idx: i64) -> Option<Vec<FmHeader>> {
 }
 
 fn fm_cat_push_costs(cat: &FmCatalog, v: Vec<FmCost>) -> i64 {
-    cat.costs.push(v);
+    fm_push_vec_cost(&cat.costs, v);
     return len(cat.costs) - 1;
 }
 
@@ -1770,7 +1796,7 @@ fn fm_cat_costs(cat: &FmCatalog, idx: i64) -> Vec<FmCost> {
 }
 
 fn fm_cat_push_variants(cat: &FmCatalog, v: Vec<FmVariant>) -> i64 {
-    cat.variants.push(v);
+    fm_push_vec_variant(&cat.variants, v);
     return len(cat.variants) - 1;
 }
 
@@ -1792,14 +1818,14 @@ fn fm_cost_clone(c: &FmCost) -> FmCost {
 fn fm_costs_clone(v: &Vec<FmCost>) -> Vec<FmCost> {
     let out: Vec<FmCost> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_cost_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_cost(&out, fm_cost_clone(&v[i])); i = i + 1; };
     return out;
 }
 
 fn fm_strs_clone(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(v[i]); i = i + 1; };
+    while i < len(v) { fm_push_str(&out, v[i]); i = i + 1; };
     return out;
 }
 
@@ -1814,7 +1840,7 @@ fn fm_opt_json_clone(v: &Option<JsonT>) -> Option<JsonT> {
 fn fm_headers_clone(v: &Vec<FmHeader>) -> Vec<FmHeader> {
     let out: Vec<FmHeader> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(FmHeader { key: v[i].key, value: v[i].value }); i = i + 1; };
+    while i < len(v) { fm_push_header(&out, FmHeader { key: v[i].key, value: v[i].value }); i = i + 1; };
     return out;
 }
 
@@ -1829,7 +1855,7 @@ fn fm_variant_clone(v: &FmVariant) -> FmVariant {
 fn fm_variants_clone(v: &Vec<FmVariant>) -> Vec<FmVariant> {
     let out: Vec<FmVariant> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_variant_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_variant(&out, fm_variant_clone(&v[i])); i = i + 1; };
     return out;
 }
 
@@ -1880,7 +1906,7 @@ fn fm_model_clone(m: &FmModel) -> FmModel {
 fn fm_models_clone(v: &Vec<FmModel>) -> Vec<FmModel> {
     let out: Vec<FmModel> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_model_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_model(&out, fm_model_clone(&v[i])); i = i + 1; };
     return out;
 }
 
@@ -1906,35 +1932,35 @@ fn fm_snapshot_clone(s: &FmSnapshot) -> FmSnapshot {
 fn fm_snapshots_clone(v: &Vec<FmSnapshot>) -> Vec<FmSnapshot> {
     let out: Vec<FmSnapshot> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_snapshot_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_snapshot(&out, fm_snapshot_clone(&v[i])); i = i + 1; };
     return out;
 }
 
 fn fm_variants_arena_clone(v: &Vec<Vec<FmVariant>>) -> Vec<Vec<FmVariant>> {
     let out: Vec<Vec<FmVariant>> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_variants_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_vec_variant(&out, fm_variants_clone(&v[i])); i = i + 1; };
     return out;
 }
 
 fn fm_strs_arena_clone(v: &Vec<Vec<Str>>) -> Vec<Vec<Str>> {
     let out: Vec<Vec<Str>> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_strs_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_vec_str(&out, fm_strs_clone(&v[i])); i = i + 1; };
     return out;
 }
 
 fn fm_headers_arena_clone(v: &Vec<Vec<FmHeader>>) -> Vec<Vec<FmHeader>> {
     let out: Vec<Vec<FmHeader>> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_headers_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_vec_header(&out, fm_headers_clone(&v[i])); i = i + 1; };
     return out;
 }
 
 fn fm_costs_arena_clone(v: &Vec<Vec<FmCost>>) -> Vec<Vec<FmCost>> {
     let out: Vec<Vec<FmCost>> = Vec::new();
     let i: i64 = 0;
-    while i < len(v) { out.push(fm_costs_clone(&v[i])); i = i + 1; };
+    while i < len(v) { fm_push_vec_cost(&out, fm_costs_clone(&v[i])); i = i + 1; };
     return out;
 }
 
@@ -1966,10 +1992,10 @@ fn fm_empty_provider(id: Str) -> FmProvider {
 
 fn fm_empty_model(cat: &FmCatalog, provider_id: Str, id: Str) -> FmModel {
     let input: Vec<Str> = Vec::new();
-    input.push(fm_s("text"));
-    input.push(fm_s("image"));
+    fm_push_str(&input, fm_s("text"));
+    fm_push_str(&input, fm_s("image"));
     let output: Vec<Str> = Vec::new();
-    output.push(fm_s("text"));
+    fm_push_str(&output, fm_s("text"));
     return FmModel {
         id: id,
         model_id: id,
@@ -2023,22 +2049,22 @@ fn fm_supports_text(cat: &FmCatalog, m: &FmModel) -> bool {
 
 fn fm_model_types() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(fm_s("chat"));
-    v.push(fm_s("decision"));
-    v.push(fm_s("image"));
-    v.push(fm_s("video"));
-    v.push(fm_s("realtime"));
-    v.push(fm_s("embedding"));
-    v.push(fm_s("transcription"));
-    v.push(fm_s("speech"));
+    fm_push_str(&v, fm_s("chat"));
+    fm_push_str(&v, fm_s("decision"));
+    fm_push_str(&v, fm_s("image"));
+    fm_push_str(&v, fm_s("video"));
+    fm_push_str(&v, fm_s("realtime"));
+    fm_push_str(&v, fm_s("embedding"));
+    fm_push_str(&v, fm_s("transcription"));
+    fm_push_str(&v, fm_s("speech"));
     return v;
 }
 
 fn fm_preferred_free() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(fm_s("big-pickle"));
-    v.push(fm_s("deepseek-v4.1-flash-free"));
-    v.push(fm_s("muse-spark-1.3-contributor-free"));
+    fm_push_str(&v, fm_s("big-pickle"));
+    fm_push_str(&v, fm_s("deepseek-v4.1-flash-free"));
+    fm_push_str(&v, fm_s("muse-spark-1.3-contributor-free"));
     return v;
 }
 
@@ -2232,161 +2258,161 @@ fn fm_model_equal(cat: &FmCatalog, a: &FmModel, b: &FmModel) -> bool {
 
 fn fm_sha256_k_0(v: &Vec<u64>) {
 
-    v.push(1116352408);
+    fm_push_u64(&v, 1116352408);
 
-    v.push(1899447441);
+    fm_push_u64(&v, 1899447441);
 
-    v.push(3049323471);
+    fm_push_u64(&v, 3049323471);
 
-    v.push(3921009573);
+    fm_push_u64(&v, 3921009573);
 
-    v.push(961987163);
+    fm_push_u64(&v, 961987163);
 
-    v.push(1508970993);
+    fm_push_u64(&v, 1508970993);
 
-    v.push(2453635748);
+    fm_push_u64(&v, 2453635748);
 
-    v.push(2870763221);
+    fm_push_u64(&v, 2870763221);
 
 }
 
 fn fm_sha256_k_1(v: &Vec<u64>) {
 
-    v.push(3624381080);
+    fm_push_u64(&v, 3624381080);
 
-    v.push(310598401);
+    fm_push_u64(&v, 310598401);
 
-    v.push(607225278);
+    fm_push_u64(&v, 607225278);
 
-    v.push(1426881987);
+    fm_push_u64(&v, 1426881987);
 
-    v.push(1925078388);
+    fm_push_u64(&v, 1925078388);
 
-    v.push(2162078206);
+    fm_push_u64(&v, 2162078206);
 
-    v.push(2614888103);
+    fm_push_u64(&v, 2614888103);
 
-    v.push(3248222580);
+    fm_push_u64(&v, 3248222580);
 
 }
 
 fn fm_sha256_k_2(v: &Vec<u64>) {
 
-    v.push(3835390401);
+    fm_push_u64(&v, 3835390401);
 
-    v.push(4022224774);
+    fm_push_u64(&v, 4022224774);
 
-    v.push(264347078);
+    fm_push_u64(&v, 264347078);
 
-    v.push(604807628);
+    fm_push_u64(&v, 604807628);
 
-    v.push(770255983);
+    fm_push_u64(&v, 770255983);
 
-    v.push(1249150122);
+    fm_push_u64(&v, 1249150122);
 
-    v.push(1555081692);
+    fm_push_u64(&v, 1555081692);
 
-    v.push(1996064986);
+    fm_push_u64(&v, 1996064986);
 
 }
 
 fn fm_sha256_k_3(v: &Vec<u64>) {
 
-    v.push(2554220882);
+    fm_push_u64(&v, 2554220882);
 
-    v.push(2821834349);
+    fm_push_u64(&v, 2821834349);
 
-    v.push(2952996808);
+    fm_push_u64(&v, 2952996808);
 
-    v.push(3210313671);
+    fm_push_u64(&v, 3210313671);
 
-    v.push(3336571891);
+    fm_push_u64(&v, 3336571891);
 
-    v.push(3584528711);
+    fm_push_u64(&v, 3584528711);
 
-    v.push(113926993);
+    fm_push_u64(&v, 113926993);
 
-    v.push(338241895);
+    fm_push_u64(&v, 338241895);
 
 }
 
 fn fm_sha256_k_4(v: &Vec<u64>) {
 
-    v.push(666307205);
+    fm_push_u64(&v, 666307205);
 
-    v.push(773529912);
+    fm_push_u64(&v, 773529912);
 
-    v.push(1294757372);
+    fm_push_u64(&v, 1294757372);
 
-    v.push(1396182291);
+    fm_push_u64(&v, 1396182291);
 
-    v.push(1695183700);
+    fm_push_u64(&v, 1695183700);
 
-    v.push(1986661051);
+    fm_push_u64(&v, 1986661051);
 
-    v.push(2177026350);
+    fm_push_u64(&v, 2177026350);
 
-    v.push(2456956037);
+    fm_push_u64(&v, 2456956037);
 
 }
 
 fn fm_sha256_k_5(v: &Vec<u64>) {
 
-    v.push(2730485921);
+    fm_push_u64(&v, 2730485921);
 
-    v.push(2820302411);
+    fm_push_u64(&v, 2820302411);
 
-    v.push(3259730800);
+    fm_push_u64(&v, 3259730800);
 
-    v.push(3345764771);
+    fm_push_u64(&v, 3345764771);
 
-    v.push(3516065817);
+    fm_push_u64(&v, 3516065817);
 
-    v.push(3600352804);
+    fm_push_u64(&v, 3600352804);
 
-    v.push(4094571909);
+    fm_push_u64(&v, 4094571909);
 
-    v.push(275423344);
+    fm_push_u64(&v, 275423344);
 
 }
 
 fn fm_sha256_k_6(v: &Vec<u64>) {
 
-    v.push(430227734);
+    fm_push_u64(&v, 430227734);
 
-    v.push(506948616);
+    fm_push_u64(&v, 506948616);
 
-    v.push(659060556);
+    fm_push_u64(&v, 659060556);
 
-    v.push(883997877);
+    fm_push_u64(&v, 883997877);
 
-    v.push(958139571);
+    fm_push_u64(&v, 958139571);
 
-    v.push(1322822218);
+    fm_push_u64(&v, 1322822218);
 
-    v.push(1537002063);
+    fm_push_u64(&v, 1537002063);
 
-    v.push(1747873779);
+    fm_push_u64(&v, 1747873779);
 
 }
 
 fn fm_sha256_k_7(v: &Vec<u64>) {
 
-    v.push(1955562222);
+    fm_push_u64(&v, 1955562222);
 
-    v.push(2024104815);
+    fm_push_u64(&v, 2024104815);
 
-    v.push(2227730452);
+    fm_push_u64(&v, 2227730452);
 
-    v.push(2361852424);
+    fm_push_u64(&v, 2361852424);
 
-    v.push(2428436474);
+    fm_push_u64(&v, 2428436474);
 
-    v.push(2756734187);
+    fm_push_u64(&v, 2756734187);
 
-    v.push(3204031479);
+    fm_push_u64(&v, 3204031479);
 
-    v.push(3329325298);
+    fm_push_u64(&v, 3329325298);
 
 }
 
@@ -2756,58 +2782,58 @@ fn fm_aisdk_native(provider_id: Str, model_id: Str, shape: i64, npm: Str) -> Opt
 
 fn fm_known_env_names_a(provider_id: Str) -> Option<Vec<Str>> {
 
-    if str_equal(provider_id, fm_s("opencode")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("OPENCODE_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("opencode")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("OPENCODE_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("anthropic")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("ANTHROPIC_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("anthropic")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("ANTHROPIC_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("openai")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("OPENAI_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("openai")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("OPENAI_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("google")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("GOOGLE_API_KEY")); v.push(fm_s("GOOGLE_GENERATIVE_AI_API_KEY")); v.push(fm_s("GEMINI_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("google")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("GOOGLE_API_KEY")); fm_push_str(&v, fm_s("GOOGLE_GENERATIVE_AI_API_KEY")); fm_push_str(&v, fm_s("GEMINI_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("google-vertex")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("GOOGLE_VERTEX_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("google-vertex")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("GOOGLE_VERTEX_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("github-copilot")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("COPILOT_GITHUB_TOKEN")); return Some(v); };
+    if str_equal(provider_id, fm_s("github-copilot")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("COPILOT_GITHUB_TOKEN")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("azure")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("AZURE_API_KEY")); v.push(fm_s("AZURE_COGNITIVE_SERVICES_API_KEY")); v.push(fm_s("AZURE_OPENAI_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("azure")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("AZURE_API_KEY")); fm_push_str(&v, fm_s("AZURE_COGNITIVE_SERVICES_API_KEY")); fm_push_str(&v, fm_s("AZURE_OPENAI_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("amazon-bedrock")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("AWS_BEARER_TOKEN_BEDROCK")); return Some(v); };
+    if str_equal(provider_id, fm_s("amazon-bedrock")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("AWS_BEARER_TOKEN_BEDROCK")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("cloudflare-ai-gateway")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("CLOUDFLARE_API_TOKEN")); v.push(fm_s("CF_AIG_TOKEN")); return Some(v); };
+    if str_equal(provider_id, fm_s("cloudflare-ai-gateway")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("CLOUDFLARE_API_TOKEN")); fm_push_str(&v, fm_s("CF_AIG_TOKEN")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("alibaba")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("DASHSCOPE_API_KEY")); v.push(fm_s("ALIBABA_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("alibaba")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("DASHSCOPE_API_KEY")); fm_push_str(&v, fm_s("ALIBABA_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("openrouter")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("OPENROUTER_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("openrouter")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("OPENROUTER_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("groq")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("GROQ_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("groq")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("GROQ_API_KEY")); return Some(v); };
 
     return None;
 }
 
 fn fm_known_env_names_b(provider_id: Str) -> Option<Vec<Str>> {
 
-    if str_equal(provider_id, fm_s("mistral")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("MISTRAL_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("mistral")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("MISTRAL_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("xai")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("XAI_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("xai")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("XAI_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("meta")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("META_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("meta")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("META_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("deepseek")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("DEEPSEEK_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("deepseek")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("DEEPSEEK_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("bifrost")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("BIFROST_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("bifrost")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("BIFROST_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("kong")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("KONG_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("kong")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("KONG_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("litellm")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("LITELLM_API_KEY")); v.push(fm_s("LITELLM_PROXY_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("litellm")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("LITELLM_API_KEY")); fm_push_str(&v, fm_s("LITELLM_PROXY_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("portkey")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("PORTKEY_API_KEY")); return Some(v); };
+    if str_equal(provider_id, fm_s("portkey")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("PORTKEY_API_KEY")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("databricks")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("DATABRICKS_TOKEN")); return Some(v); };
+    if str_equal(provider_id, fm_s("databricks")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("DATABRICKS_TOKEN")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("neon")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("NEON_AI_GATEWAY_TOKEN")); return Some(v); };
+    if str_equal(provider_id, fm_s("neon")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("NEON_AI_GATEWAY_TOKEN")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("cloudflare-workers-ai")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("CLOUDFLARE_API_KEY")); v.push(fm_s("CLOUDFLARE_WORKERS_AI_TOKEN")); v.push(fm_s("CLOUDFLARE_API_TOKEN")); return Some(v); };
+    if str_equal(provider_id, fm_s("cloudflare-workers-ai")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("CLOUDFLARE_API_KEY")); fm_push_str(&v, fm_s("CLOUDFLARE_WORKERS_AI_TOKEN")); fm_push_str(&v, fm_s("CLOUDFLARE_API_TOKEN")); return Some(v); };
 
-    if str_equal(provider_id, fm_s("snowflake-cortex")) { let v: Vec<Str> = Vec::new(); v.push(fm_s("SNOWFLAKE_CORTEX_TOKEN")); v.push(fm_s("SNOWFLAKE_CORTEX_PAT")); return Some(v); };
+    if str_equal(provider_id, fm_s("snowflake-cortex")) { let v: Vec<Str> = Vec::new(); fm_push_str(&v, fm_s("SNOWFLAKE_CORTEX_TOKEN")); fm_push_str(&v, fm_s("SNOWFLAKE_CORTEX_PAT")); return Some(v); };
 
     return None;
 }
@@ -2884,9 +2910,9 @@ fn fm_is_opencode_tool_model(model_id: Str) -> bool {
 
 fn fm_tool_updates_all() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(fm_s("add"));
-    v.push(fm_s("remove"));
-    v.push(fm_s("replace"));
+    fm_push_str(&v, fm_s("add"));
+    fm_push_str(&v, fm_s("remove"));
+    fm_push_str(&v, fm_s("replace"));
     return v;
 }
 
@@ -2900,7 +2926,7 @@ fn fm_bundled_tool_updates(provider_id: Str, model_id: Str) -> Vec<Str> {
     if str_equal(provider_id, fm_s("opencode")) {
         if str_equal(model_id, fm_s("kimi-k3")) {
             let v: Vec<Str> = Vec::new();
-            v.push(fm_s("add"));
+            fm_push_str(&v, fm_s("add"));
             return v;
         };
         if fm_is_anthropic_tool_model(model_id) || fm_is_opencode_tool_model(model_id) {
@@ -2919,12 +2945,12 @@ fn fm_split_dash(s: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < s.len {
         if str_byte(s, i) == 45 {
-            out.push(str_sub(s, start, i - start));
+            fm_push_str(&out, str_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(s, start, s.len - start));
+    fm_push_str(&out, str_sub(s, start, s.len - start));
     return out;
 }
 
@@ -3134,7 +3160,7 @@ fn fm_tier_entry(tiers: &Vec<FmCost>, base: &FmCost, size: i64) -> i64 {
     if idx >= 0 { return idx; };
     let entry: FmCost = fm_cost_clone(base);
     entry.tier_size = Some(size);
-    tiers.push(entry);
+    fm_push_cost(&tiers, entry);
     return len(tiers) - 1;
 }
 
@@ -3262,14 +3288,14 @@ fn fm_cost_io_ok(input_v: &JsonT, output_v: &JsonT) -> bool {
 fn fm_decode_cost(value: &Option<JsonT>) -> Vec<FmCost> {
     let out: Vec<FmCost> = Vec::new();
     let io: FmCostIo = fm_cost_text_io(value);
-    let input_v: JsonT = match io.input { Some(x) => { x }, None => { out.push(fm_zero_cost()); return out; } };
-    let output_v: JsonT = match io.output { Some(x) => { x }, None => { out.push(fm_zero_cost()); return out; } };
-    if !fm_cost_io_ok(&input_v, &output_v) { out.push(fm_zero_cost()); return out; };
+    let input_v: JsonT = match io.input { Some(x) => { x }, None => { fm_push_cost(&out, fm_zero_cost()); return out; } };
+    let output_v: JsonT = match io.output { Some(x) => { x }, None => { fm_push_cost(&out, fm_zero_cost()); return out; } };
+    if !fm_cost_io_ok(&input_v, &output_v) { fm_push_cost(&out, fm_zero_cost()); return out; };
     let base: FmCost = fm_decode_cost_base(&input_v, &output_v);
     let tiers: Vec<FmCost> = fm_decode_cost_tiers(&input_v, &output_v, &base);
-    out.push(base);
+    fm_push_cost(&out, base);
     let k: i64 = 0;
-    while k < len(tiers) { out.push(fm_cost_clone(&tiers[k])); k = k + 1; };
+    while k < len(tiers) { fm_push_cost(&out, fm_cost_clone(&tiers[k])); k = k + 1; };
     return out;
 }
 
@@ -3330,20 +3356,20 @@ fn fm_scale_price(price_bits: u64, factor: &JsonT, path: &Vec<Str>) -> u64 {
 
 fn fm_path2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    fm_push_str(&v, a);
+    fm_push_str(&v, b);
     return v;
 }
 
 fn fm_path3(a: Str, b: Str, c: Str) -> Vec<Str> {
     let v: Vec<Str> = fm_path2(a, b);
-    v.push(c);
+    fm_push_str(&v, c);
     return v;
 }
 
 fn fm_path4(a: Str, b: Str, c: Str, d: Str) -> Vec<Str> {
     let v: Vec<Str> = fm_path3(a, b, c);
-    v.push(d);
+    fm_push_str(&v, d);
     return v;
 }
 
@@ -3362,9 +3388,9 @@ fn fm_scale_mode_cost(base: &Vec<FmCost>, factor: &JsonT) -> Vec<FmCost> {
         cache_read_bits: fm_scale_price(d.cache_read_bits, factor, &p_read),
         cache_write_bits: fm_scale_price(d.cache_write_bits, factor, &p_write),
     };
-    out.push(scaled);
+    fm_push_cost(&out, scaled);
     let i: i64 = 1;
-    while i < len(base) { out.push(fm_cost_clone(&base[i])); i = i + 1; };
+    while i < len(base) { fm_push_cost(&out, fm_cost_clone(&base[i])); i = i + 1; };
     return out;
 }
 
@@ -3433,7 +3459,7 @@ fn fm_with_promotions(cases: &Vec<FmDateCase>) -> Vec<FmDateCase> {
             },
             None => { fm_promotion_clone(&cases[i].case_promotion) }
         };
-        out.push(FmDateCase {
+        fm_push_datecase(&out, FmDateCase {
             date: fm_date_range_clone(&cases[i].date),
             case_cost: fm_costs_clone(&cases[i].case_cost),
             case_promotion: promotion,
@@ -3477,7 +3503,7 @@ fn fm_multiplier_collect(entry: &JsonT, whens: &Vec<Vec<JsonTField>>, factors: &
     let fields: Vec<JsonTField> = match fm_when_fields(entry) { Some(f) => { f }, None => { return; } };
     let factor_v: JsonT = match fm_multiplier_factor(entry) { Some(f) => { f }, None => { return; } };
     whens.push(fields);
-    factors.push(factor_v);
+    fm_push_json(&factors, factor_v);
 }
 
 fn fm_multipliers_entries(source_cost: &Option<JsonT>) -> Vec<JsonT> {
@@ -3515,7 +3541,7 @@ fn fm_promotion_cases(whens: &Vec<Vec<JsonTField>>, factors: &Vec<JsonT>, base: 
             let range: Option<FmDateRange> = fm_date_range_of_json(&date_json);
             match range {
                 Some(r) => {
-                    cases.push(FmDateCase {
+                    fm_push_datecase(&cases, FmDateCase {
                         date: Some(r),
                         case_cost: fm_scale_mode_cost(base, &factors[i]),
                         case_promotion: None,
@@ -3533,19 +3559,19 @@ fn fm_priced_cases(cases: &Vec<FmDateCase>, base: &Vec<FmCost>) -> Vec<FmDateCas
     let all: Vec<FmDateCase> = Vec::new();
     let i: i64 = 0;
     while i < len(cases) {
-        all.push(FmDateCase {
+        fm_push_datecase(&all, FmDateCase {
             date: fm_date_range_clone(&cases[i].date),
             case_cost: fm_costs_clone(&cases[i].case_cost),
             case_promotion: fm_promotion_clone(&cases[i].case_promotion),
         });
         i = i + 1;
     }
-    all.push(FmDateCase { date: None, case_cost: fm_costs_clone(base), case_promotion: None });
+    fm_push_datecase(&all, FmDateCase { date: None, case_cost: fm_costs_clone(base), case_promotion: None });
     let priced0: Vec<FmDateCase> = fm_with_promotions(&all);
     let priced: Vec<FmDateCase> = Vec::new();
     let j: i64 = 0;
     while j < len(priced0) {
-        priced.push(FmDateCase {
+        fm_push_datecase(&priced, FmDateCase {
             date: fm_date_range_clone(&priced0[j].date),
             case_cost: fm_costs_clone(base),
             case_promotion: fm_promotion_clone(&priced0[j].case_promotion),
@@ -3646,7 +3672,7 @@ fn fm_route_base_url(entry: &JsonT) -> Option<Str> {
 fn fm_compat_push_reasoning(fields: &Vec<JsonTField>, compat_v: &JsonT) {
     let reasoning_field: Option<Str> = fm_field_string(fm_s("reasoning_field"), compat_v);
     match reasoning_field {
-        Some(v) => { fields.push(JsonTField { key: fm_s("reasoningField"), value: JsonT::JString(v) }); },
+        Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("reasoningField"), value: JsonT::JString(v) }); },
         None => { }
     };
 }
@@ -3656,7 +3682,7 @@ fn fm_compat_push_max_tokens(fields: &Vec<JsonTField>, compat_v: &JsonT) {
     match max_tokens {
         Some(v) => {
             if str_equal(v, fm_s("max_completion_tokens")) || str_equal(v, fm_s("max_tokens")) {
-                fields.push(JsonTField { key: fm_s("maxTokensField"), value: JsonT::JString(v) });
+                fm_push_field(&fields, JsonTField { key: fm_s("maxTokensField"), value: JsonT::JString(v) });
             };
         },
         None => { }
@@ -3668,7 +3694,7 @@ fn fm_compat_push_media(fields: &Vec<JsonTField>, compat_v: &JsonT) {
     match media {
         Some(v) => {
             if str_equal(v, fm_s("assets")) || str_equal(v, fm_s("state")) || str_equal(v, fm_s("root")) {
-                fields.push(JsonTField { key: fm_s("mediaInput"), value: JsonT::JString(v) });
+                fm_push_field(&fields, JsonTField { key: fm_s("mediaInput"), value: JsonT::JString(v) });
             };
         },
         None => { }
@@ -3703,7 +3729,7 @@ fn fm_route_freeform(entry: &JsonT) -> Option<Vec<Str>> {
             let i: i64 = 0;
             while i < len(list) {
                 if str_equal(list[i], fm_s("text")) || str_equal(list[i], fm_s("lark")) || str_equal(list[i], fm_s("regex")) {
-                    out.push(list[i]);
+                    fm_push_str(&out, list[i]);
                 };
                 i = i + 1;
             }
@@ -3756,7 +3782,7 @@ fn fm_route_entries_collect(apis: &Vec<JsonTField>, entries: &Vec<FmApiEntry>) {
     while i < len(apis) {
         let is_object: bool = match apis[i].value { JsonT::JObject(_) => { true }, _ => { false } };
         if is_object {
-            entries.push(FmApiEntry { protocol: apis[i].key, entry: json_t_clone(&apis[i].value) });
+            fm_push_apientry(&entries, FmApiEntry { protocol: apis[i].key, entry: json_t_clone(&apis[i].value) });
         };
         i = i + 1;
     }
@@ -3853,7 +3879,7 @@ fn fm_modalities(values: &Vec<Str>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(values) {
         let kind: Str = fm_modality(values[i]);
-        if !fm_strs_contains(&out, kind) { out.push(kind); };
+        if !fm_strs_contains(&out, kind) { fm_push_str(&out, kind); };
         i = i + 1;
     }
     return out;
@@ -4031,10 +4057,10 @@ fn fm_decode_source_model_build(cat: &FmCatalog, collect: bool, today: Str, prov
     let base_cost: Vec<FmCost> = fm_decode_cost(&source_cost);
     let promo: FmBasePromo = fm_base_promotion(collect, today, provider_id, id, &source_cost, &base_cost);
     let model: FmModel = fm_model_construct(cat, provider_id, value, id, type_, name, release_date, input, output, tools, capabilities_v, route, base_cost, fm_promotion_clone(&promo.promotion));
-    out_models.push(model);
-    out_routes.push(fm_route_clone(route));
+    fm_push_model(&out_models, model);
+    fm_push_route(&out_routes, fm_route_clone(route));
     match promo.date_cost {
-        Some(dc) => { out_dcs.push(dc); },
+        Some(dc) => { fm_push_datecost(&out_dcs, dc); },
         None => { }
     };
 }
@@ -4086,17 +4112,17 @@ fn fm_counts_bump(counts: &Vec<FmCount>, value: Str) {
     }
     let out: Vec<FmCount> = Vec::new();
     if idx >= 0 {
-        out.push(FmCount { value: value, count: counts[idx].count + 1 });
+        fm_push_count(&out, FmCount { value: value, count: counts[idx].count + 1 });
         let j: i64 = 0;
         while j < len(counts) {
-            if j != idx { out.push(FmCount { value: counts[j].value, count: counts[j].count }); };
+            if j != idx { fm_push_count(&out, FmCount { value: counts[j].value, count: counts[j].count }); };
             j = j + 1;
         }
     } else {
-        out.push(FmCount { value: value, count: 1 });
+        fm_push_count(&out, FmCount { value: value, count: 1 });
         let j: i64 = 0;
         while j < len(counts) {
-            out.push(FmCount { value: counts[j].value, count: counts[j].count });
+            fm_push_count(&out, FmCount { value: counts[j].value, count: counts[j].count });
             j = j + 1;
         }
     }
@@ -4110,7 +4136,7 @@ fn fm_counts_replace(counts: &Vec<FmCount>, out: &Vec<FmCount>) {
             counts[i].value = out[i].value;
             counts[i].count = out[i].count;
         } else {
-            counts.push(FmCount { value: out[i].value, count: out[i].count });
+            fm_push_count(&counts, FmCount { value: out[i].value, count: out[i].count });
         };
         i = i + 1;
     }
@@ -4124,7 +4150,7 @@ fn fm_provider_base_url(routes: &Vec<FmRoute>) -> Option<Str> {
         let has_package: bool = match routes[i].package { Some(_) => { true }, None => { false } };
         if has_package {
             match routes[i].base_url {
-                Some(u) => { urls.push(u); },
+                Some(u) => { fm_push_str(&urls, u); },
                 None => { all_some = false; }
             };
         };
@@ -4147,7 +4173,7 @@ fn fm_model_settings_for_route(cat: &FmCatalog, provider_id: Str, route: &FmRout
     };
     if differing {
         let url: Str = match route.base_url { Some(u) => { u }, None => { fm_s("") } };
-        fields.push(JsonTField { key: fm_s("baseURL"), value: JsonT::JString(url) });
+        fm_push_field(&fields, JsonTField { key: fm_s("baseURL"), value: JsonT::JString(url) });
     };
     let compatible: bool = match route.package {
         Some(pkg) => {
@@ -4157,7 +4183,7 @@ fn fm_model_settings_for_route(cat: &FmCatalog, provider_id: Str, route: &FmRout
         None => { false }
     };
     if compatible {
-        fields.push(JsonTField { key: fm_s("provider"), value: JsonT::JString(provider_id) });
+        fm_push_field(&fields, JsonTField { key: fm_s("provider"), value: JsonT::JString(provider_id) });
     };
     let settings0: Option<JsonT> = if len(fields) == 0 { None } else { Some(JsonT::JObject(fields)) };
     let settings: Option<JsonT> = fm_with_prompt_cache_compatibility(settings0, fm_opt_json_clone(&route.compatibility));
@@ -4210,7 +4236,7 @@ fn fm_provider_models_out(cat: &FmCatalog, id_v: Str, decoded_models: &Vec<FmMod
             None => { None }
         };
         model.settings = fm_model_settings_for_route(cat, id_v, &decoded_routes[k], fm_opt_str_clone(&base_url));
-        models_out.push(model);
+        fm_push_model(&models_out, model);
         k = k + 1;
     }
     return models_out;
@@ -4223,7 +4249,7 @@ fn fm_provider_make(cat: &FmCatalog, id_v: Str, name_v: Str, package_v: Str, bas
     provider.settings = match base_url {
         Some(url) => {
             let fields: Vec<JsonTField> = Vec::new();
-            fields.push(JsonTField { key: fm_s("baseURL"), value: JsonT::JString(url) });
+            fm_push_field(&fields, JsonTField { key: fm_s("baseURL"), value: JsonT::JString(url) });
             fm_cat_push_json(cat, JsonT::JObject(fields))
         },
         None => { -1 }
@@ -4235,7 +4261,7 @@ fn fm_provider_package(decoded_routes: &Vec<FmRoute>) -> Option<Str> {
     let packaged: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(decoded_routes) {
-        match decoded_routes[j].package { Some(p) => { packaged.push(p); }, None => { } };
+        match decoded_routes[j].package { Some(p) => { fm_push_str(&packaged, p); }, None => { } };
         j = j + 1;
     }
     return fm_most_common(&packaged);
@@ -4285,31 +4311,31 @@ fn fm_is_v1_provider(value: &JsonT) -> bool {
 fn fm_v1_cache_fields(cc: &JsonT) -> Vec<JsonTField> {
     let cache_fields: Vec<JsonTField> = Vec::new();
     let cache_read: Option<u64> = fm_field_float_bits(fm_s("cache_read"), cc);
-    match cache_read { Some(b) => { cache_fields.push(JsonTField { key: fm_s("read"), value: fm_json_number(b) }); }, None => { } };
+    match cache_read { Some(b) => { fm_push_field(&cache_fields, JsonTField { key: fm_s("read"), value: fm_json_number(b) }); }, None => { } };
     let cache_write: Option<u64> = fm_field_float_bits(fm_s("cache_write"), cc);
-    match cache_write { Some(b) => { cache_fields.push(JsonTField { key: fm_s("write"), value: fm_json_number(b) }); }, None => { } };
+    match cache_write { Some(b) => { fm_push_field(&cache_fields, JsonTField { key: fm_s("write"), value: fm_json_number(b) }); }, None => { } };
     return cache_fields;
 }
 
 fn fm_v1_input_fields(cc: &JsonT) -> Vec<JsonTField> {
     let input_fields: Vec<JsonTField> = Vec::new();
     let input_price: Option<u64> = fm_field_float_bits(fm_s("input"), cc);
-    match input_price { Some(b) => { input_fields.push(JsonTField { key: fm_s("price"), value: fm_json_number(b) }); }, None => { } };
-    input_fields.push(JsonTField { key: fm_s("cache"), value: JsonT::JObject(fm_v1_cache_fields(cc)) });
+    match input_price { Some(b) => { fm_push_field(&input_fields, JsonTField { key: fm_s("price"), value: fm_json_number(b) }); }, None => { } };
+    fm_push_field(&input_fields, JsonTField { key: fm_s("cache"), value: JsonT::JObject(fm_v1_cache_fields(cc)) });
     return input_fields;
 }
 
 fn fm_v1_output_fields(cc: &JsonT) -> Vec<JsonTField> {
     let output_fields: Vec<JsonTField> = Vec::new();
     let output_price: Option<u64> = fm_field_float_bits(fm_s("output"), cc);
-    match output_price { Some(b) => { output_fields.push(JsonTField { key: fm_s("price"), value: fm_json_number(b) }); }, None => { } };
+    match output_price { Some(b) => { fm_push_field(&output_fields, JsonTField { key: fm_s("price"), value: fm_json_number(b) }); }, None => { } };
     return output_fields;
 }
 
 fn fm_v1_text_fields(cc: &JsonT) -> Vec<JsonTField> {
     let text_fields: Vec<JsonTField> = Vec::new();
-    text_fields.push(JsonTField { key: fm_s("input"), value: JsonT::JObject(fm_v1_input_fields(cc)) });
-    text_fields.push(JsonTField { key: fm_s("output"), value: JsonT::JObject(fm_v1_output_fields(cc)) });
+    fm_push_field(&text_fields, JsonTField { key: fm_s("input"), value: JsonT::JObject(fm_v1_input_fields(cc)) });
+    fm_push_field(&text_fields, JsonTField { key: fm_s("output"), value: JsonT::JObject(fm_v1_output_fields(cc)) });
     return text_fields;
 }
 
@@ -4317,14 +4343,14 @@ fn fm_v1_cost(model: &JsonT) -> JsonT {
     let cost: Option<JsonT> = fm_field(fm_s("cost"), model);
     let cc: JsonT = match cost { Some(c) => { c }, None => { return JsonT::JNull; } };
     let cost_fields: Vec<JsonTField> = Vec::new();
-    cost_fields.push(JsonTField { key: fm_s("text"), value: JsonT::JObject(fm_v1_text_fields(&cc)) });
+    fm_push_field(&cost_fields, JsonTField { key: fm_s("text"), value: JsonT::JObject(fm_v1_text_fields(&cc)) });
     return JsonT::JObject(cost_fields);
 }
 
 fn fm_strs_to_json_array(values: &Vec<Str>) -> JsonT {
     let items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(values) { items.push(JsonT::JString(values[i])); i = i + 1; };
+    while i < len(values) { fm_push_json(&items, JsonT::JString(values[i])); i = i + 1; };
     return JsonT::JArray(items);
 }
 
@@ -4371,34 +4397,34 @@ fn fm_v1_convert_model(npm: Str, provider_api: Option<Str>, key: Str, model: &Js
     };
     let cost: JsonT = fm_v1_cost(model);
     let converted: JsonT = fm_v1_build_model(model, id_v, name_v, release_v, &input, &output, package, api_url, cost);
-    out.push(JsonTField { key: key, value: converted });
+    fm_push_field(&out, JsonTField { key: key, value: converted });
 }
 
 fn fm_text_list() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(fm_s("text"));
+    fm_push_str(&v, fm_s("text"));
     return v;
 }
 
 fn fm_v1_push_head(fields: &Vec<JsonTField>, model: &JsonT, id: Str, name: Str, release_date: Str) {
-    fields.push(JsonTField { key: fm_s("id"), value: JsonT::JString(id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("id"), value: JsonT::JString(id) });
     let type_: Str = match fm_field_string(fm_s("type"), model) { Some(t) => { t }, None => { fm_s("chat") } };
-    fields.push(JsonTField { key: fm_s("type"), value: JsonT::JString(type_) });
-    fields.push(JsonTField { key: fm_s("name"), value: JsonT::JString(name) });
-    fields.push(JsonTField { key: fm_s("release_date"), value: JsonT::JString(release_date) });
+    fm_push_field(&fields, JsonTField { key: fm_s("type"), value: JsonT::JString(type_) });
+    fm_push_field(&fields, JsonTField { key: fm_s("name"), value: JsonT::JString(name) });
+    fm_push_field(&fields, JsonTField { key: fm_s("release_date"), value: JsonT::JString(release_date) });
 }
 
 fn fm_v1_push_modalities(fields: &Vec<JsonTField>, input: &Vec<Str>, output: &Vec<Str>) {
     let modality_fields: Vec<JsonTField> = Vec::new();
-    modality_fields.push(JsonTField { key: fm_s("input"), value: fm_strs_to_json_array(input) });
-    modality_fields.push(JsonTField { key: fm_s("output"), value: fm_strs_to_json_array(output) });
-    fields.push(JsonTField { key: fm_s("modalities"), value: JsonT::JObject(modality_fields) });
+    fm_push_field(&modality_fields, JsonTField { key: fm_s("input"), value: fm_strs_to_json_array(input) });
+    fm_push_field(&modality_fields, JsonTField { key: fm_s("output"), value: fm_strs_to_json_array(output) });
+    fm_push_field(&fields, JsonTField { key: fm_s("modalities"), value: JsonT::JObject(modality_fields) });
 }
 
 fn fm_v1_push_supported(capability_fields: &Vec<JsonTField>, key: Str, supported: bool) {
     let inner: Vec<JsonTField> = Vec::new();
-    inner.push(JsonTField { key: fm_s("supported"), value: JsonT::JBool(supported) });
-    capability_fields.push(JsonTField { key: key, value: JsonT::JObject(inner) });
+    fm_push_field(&inner, JsonTField { key: fm_s("supported"), value: JsonT::JBool(supported) });
+    fm_push_field(&capability_fields, JsonTField { key: key, value: JsonT::JObject(inner) });
 }
 
 fn fm_v1_capability_fields(model: &JsonT) -> Vec<JsonTField> {
@@ -4408,41 +4434,41 @@ fn fm_v1_capability_fields(model: &JsonT) -> Vec<JsonTField> {
     let reasoning: bool = match fm_field_bool(fm_s("reasoning"), model) { Some(b) => { b }, None => { false } };
     fm_v1_push_supported(&capability_fields, fm_s("reasoning"), reasoning);
     let temperature: Option<bool> = fm_field_bool(fm_s("temperature"), model);
-    match temperature { Some(b) => { capability_fields.push(JsonTField { key: fm_s("temperature"), value: JsonT::JBool(b) }); }, None => { } };
+    match temperature { Some(b) => { fm_push_field(&capability_fields, JsonTField { key: fm_s("temperature"), value: JsonT::JBool(b) }); }, None => { } };
     return capability_fields;
 }
 
 fn fm_v1_sdk_object(package: Str) -> JsonT {
     let sdk_fields: Vec<JsonTField> = Vec::new();
-    sdk_fields.push(JsonTField { key: fm_s("aisdk"), value: JsonT::JString(package) });
+    fm_push_field(&sdk_fields, JsonTField { key: fm_s("aisdk"), value: JsonT::JString(package) });
     return JsonT::JObject(sdk_fields);
 }
 
 fn fm_v1_api_entry_fields(package: Str, api_url: Option<Str>) -> Vec<JsonTField> {
     let entry_fields: Vec<JsonTField> = Vec::new();
-    match api_url { Some(u) => { entry_fields.push(JsonTField { key: fm_s("base_url"), value: JsonT::JString(u) }); }, None => { } };
-    entry_fields.push(JsonTField { key: fm_s("sdk"), value: fm_v1_sdk_object(package) });
+    match api_url { Some(u) => { fm_push_field(&entry_fields, JsonTField { key: fm_s("base_url"), value: JsonT::JString(u) }); }, None => { } };
+    fm_push_field(&entry_fields, JsonTField { key: fm_s("sdk"), value: fm_v1_sdk_object(package) });
     return entry_fields;
 }
 
 fn fm_v1_push_api(fields: &Vec<JsonTField>, package: Str, api_url: Option<Str>) {
     let api_fields: Vec<JsonTField> = Vec::new();
-    api_fields.push(JsonTField { key: fm_s("chat-completions"), value: JsonT::JObject(fm_v1_api_entry_fields(package, api_url)) });
-    fields.push(JsonTField { key: fm_s("api"), value: JsonT::JObject(api_fields) });
+    fm_push_field(&api_fields, JsonTField { key: fm_s("chat-completions"), value: JsonT::JObject(fm_v1_api_entry_fields(package, api_url)) });
+    fm_push_field(&fields, JsonTField { key: fm_s("api"), value: JsonT::JObject(api_fields) });
 }
 
 fn fm_v1_push_family_status(fields: &Vec<JsonTField>, model: &JsonT) {
     let family: Option<Str> = fm_field_string(fm_s("family"), model);
-    match family { Some(f) => { fields.push(JsonTField { key: fm_s("family"), value: JsonT::JString(f) }); }, None => { } };
+    match family { Some(f) => { fm_push_field(&fields, JsonTField { key: fm_s("family"), value: JsonT::JString(f) }); }, None => { } };
     let status: Option<Str> = fm_field_string(fm_s("status"), model);
-    match status { Some(s) => { fields.push(JsonTField { key: fm_s("status"), value: JsonT::JString(s) }); }, None => { } };
+    match status { Some(s) => { fm_push_field(&fields, JsonTField { key: fm_s("status"), value: JsonT::JString(s) }); }, None => { } };
 }
 
 fn fm_v1_push_limit_cost(fields: &Vec<JsonTField>, model: &JsonT, cost: JsonT) {
     let limit: Option<JsonT> = fm_field(fm_s("limit"), model);
-    match limit { Some(l) => { fields.push(JsonTField { key: fm_s("limit"), value: l }); }, None => { } };
+    match limit { Some(l) => { fm_push_field(&fields, JsonTField { key: fm_s("limit"), value: l }); }, None => { } };
     let cost_null: bool = match cost { JsonT::JNull => { true }, _ => { false } };
-    if !cost_null { fields.push(JsonTField { key: fm_s("cost"), value: cost }); };
+    if !cost_null { fm_push_field(&fields, JsonTField { key: fm_s("cost"), value: cost }); };
 }
 
 fn fm_v1_push_tail(fields: &Vec<JsonTField>, model: &JsonT, cost: JsonT) {
@@ -4454,7 +4480,7 @@ fn fm_v1_build_model(model: &JsonT, id: Str, name: Str, release_date: Str, input
     let fields: Vec<JsonTField> = Vec::new();
     fm_v1_push_head(&fields, model, id, name, release_date);
     fm_v1_push_modalities(&fields, input, output);
-    fields.push(JsonTField { key: fm_s("capabilities"), value: JsonT::JObject(fm_v1_capability_fields(model)) });
+    fm_push_field(&fields, JsonTField { key: fm_s("capabilities"), value: JsonT::JObject(fm_v1_capability_fields(model)) });
     fm_v1_push_api(&fields, package, api_url);
     fm_v1_push_tail(&fields, model, cost);
     return JsonT::JObject(fields);
@@ -4496,13 +4522,13 @@ fn fm_v1_provider_head(value: &JsonT) -> Option<FmV1Head> {
 }
 
 fn fm_v1_provider_push_id_name(fields: &Vec<JsonTField>, head: &FmV1Head) {
-    fields.push(JsonTField { key: fm_s("id"), value: JsonT::JString(head.id) });
-    fields.push(JsonTField { key: fm_s("name"), value: JsonT::JString(head.name) });
+    fm_push_field(&fields, JsonTField { key: fm_s("id"), value: JsonT::JString(head.id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("name"), value: JsonT::JString(head.name) });
 }
 
 fn fm_v1_provider_push_env_models(fields: &Vec<JsonTField>, head: &FmV1Head, converted_models: Vec<JsonTField>) {
-    fields.push(JsonTField { key: fm_s("env"), value: fm_strs_to_json_array(&head.environment) });
-    fields.push(JsonTField { key: fm_s("models"), value: JsonT::JObject(converted_models) });
+    fm_push_field(&fields, JsonTField { key: fm_s("env"), value: fm_strs_to_json_array(&head.environment) });
+    fm_push_field(&fields, JsonTField { key: fm_s("models"), value: JsonT::JObject(converted_models) });
 }
 
 fn fm_v1_provider_build(head: &FmV1Head, converted_models: Vec<JsonTField>) -> JsonT {
@@ -4659,7 +4685,7 @@ fn fm_scan_spans(text: Str) -> Option<Vec<FmSpan>> {
             let start: i64 = pos;
             pos = fm_scan_skip_value(text, pos);
             if pos < 0 { return None; };
-            spans.push(FmSpan { start: start, stop: pos });
+            fm_push_span(&spans, FmSpan { start: start, stop: pos });
             pos = fm_scan_skip_ws(text, pos);
             if pos < 0 { return None; };
             let c: i64 = fm_scan_byte(text, pos);
@@ -4699,9 +4725,9 @@ fn fm_decode_catalog_collect(cat: &FmCatalog, collect: bool, today: Str, value: 
         let decoded: Option<FmProviderDecode> = fm_decode_source_provider(cat, collect, today, &provider_value);
         match decoded {
             Some(d) => {
-                cat.snapshots.push(d.snapshot);
+                fm_push_snapshot(&cat.snapshots, d.snapshot);
                 let j: i64 = 0;
-                while j < len(d.date_costs) { out_dcs.push(fm_date_cost_clone(&d.date_costs[j])); j = j + 1; };
+                while j < len(d.date_costs) { fm_push_datecost(&out_dcs, fm_date_cost_clone(&d.date_costs[j])); j = j + 1; };
             },
             None => { }
         };
@@ -4713,7 +4739,7 @@ fn fm_date_cost_clone(dc: &FmDateCost) -> FmDateCost {
     let cases: Vec<FmDateCase> = Vec::new();
     let i: i64 = 0;
     while i < len(dc.cases) {
-        cases.push(FmDateCase {
+        fm_push_datecase(&cases, FmDateCase {
             date: fm_date_range_clone(&dc.cases[i].date),
             case_cost: fm_costs_clone(&dc.cases[i].case_cost),
             case_promotion: fm_promotion_clone(&dc.cases[i].case_promotion),
@@ -4775,9 +4801,9 @@ fn fm_decode_span(cat: &FmCatalog, collect: bool, today: Str, text: Str, span: &
     let decoded: Option<FmProviderDecode> = fm_decode_source_provider(cat, collect, today, &provider_value);
     match decoded {
         Some(d) => {
-            cat.snapshots.push(d.snapshot);
+            fm_push_snapshot(&cat.snapshots, d.snapshot);
             let j: i64 = 0;
-            while j < len(d.date_costs) { date_costs.push(fm_date_cost_clone(&d.date_costs[j])); j = j + 1; };
+            while j < len(d.date_costs) { fm_push_datecost(&date_costs, fm_date_cost_clone(&d.date_costs[j])); j = j + 1; };
         },
         None => { }
     };
@@ -4792,63 +4818,63 @@ fn fm_decode_span(cat: &FmCatalog, collect: bool, today: Str, text: Str, span: &
 fn fm_jw_lit(out: &Vec<u8>, lit: string) {
     let s: Str = fm_s(lit);
     let i: u64 = 0;
-    while i < s.len { out.push(str_byte(s, i) as u8); i = i + 1; };
+    while i < s.len { fm_push_u8(&out, str_byte(s, i) as u8); i = i + 1; };
 }
 
 fn fm_jw_str(out: &Vec<u8>, s: Str) {
     let i: u64 = 0;
-    while i < s.len { out.push(str_byte(s, i) as u8); i = i + 1; };
+    while i < s.len { fm_push_u8(&out, str_byte(s, i) as u8); i = i + 1; };
 }
 
 fn fm_jw_escape_byte(out: &Vec<u8>, c: i64) {
-    if c == 34 { out.push(92); out.push(34); return; };
-    if c == 92 { out.push(92); out.push(92); return; };
-    if c == 10 { out.push(92); out.push(110); return; };
-    if c == 13 { out.push(92); out.push(114); return; };
-    if c == 9 { out.push(92); out.push(116); return; };
-    if c == 8 { out.push(92); out.push(98); return; };
-    if c == 12 { out.push(92); out.push(102); return; };
+    if c == 34 { fm_push_u8(&out, 92); fm_push_u8(&out, 34); return; };
+    if c == 92 { fm_push_u8(&out, 92); fm_push_u8(&out, 92); return; };
+    if c == 10 { fm_push_u8(&out, 92); fm_push_u8(&out, 110); return; };
+    if c == 13 { fm_push_u8(&out, 92); fm_push_u8(&out, 114); return; };
+    if c == 9 { fm_push_u8(&out, 92); fm_push_u8(&out, 116); return; };
+    if c == 8 { fm_push_u8(&out, 92); fm_push_u8(&out, 98); return; };
+    if c == 12 { fm_push_u8(&out, 92); fm_push_u8(&out, 102); return; };
     if c < 32 {
-        out.push(92);
-        out.push(117);
-        out.push(48);
-        out.push(48);
-        out.push(fm_hex_digit((c >> 4) as u64));
-        out.push(fm_hex_digit((c & 15) as u64));
+        fm_push_u8(&out, 92);
+        fm_push_u8(&out, 117);
+        fm_push_u8(&out, 48);
+        fm_push_u8(&out, 48);
+        fm_push_u8(&out, fm_hex_digit((c >> 4) as u64));
+        fm_push_u8(&out, fm_hex_digit((c & 15) as u64));
         return;
     };
-    out.push(c as u8);
+    fm_push_u8(&out, c as u8);
 }
 
 fn fm_jw_escape(out: &Vec<u8>, s: Str) {
-    out.push(34);
+    fm_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len { fm_jw_escape_byte(out, str_byte(s, i)); i = i + 1; };
-    out.push(34);
+    fm_push_u8(&out, 34);
 }
 
 fn fm_jw_array(items: &Vec<JsonT>, out: &Vec<u8>) {
-    out.push(91);
+    fm_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { fm_push_u8(&out, 44); };
         fm_jw(&items[i], out);
         i = i + 1;
     }
-    out.push(93);
+    fm_push_u8(&out, 93);
 }
 
 fn fm_jw_object(fields: &Vec<JsonTField>, out: &Vec<u8>) {
-    out.push(123);
+    fm_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { fm_push_u8(&out, 44); };
         fm_jw_escape(out, fields[i].key);
-        out.push(58);
+        fm_push_u8(&out, 58);
         fm_jw(&fields[i].value, out);
         i = i + 1;
     }
-    out.push(125);
+    fm_push_u8(&out, 125);
 }
 
 fn fm_jw(v: &JsonT, out: &Vec<u8>) {
@@ -4920,7 +4946,7 @@ fn fm_available_catalog(env: &Vec<FmEnvPair>, connected_ids: &Vec<Str>, cat: &Fm
     let i: i64 = 0;
     while i < len(out.snapshots) {
         if fm_provider_available(env, connected_ids, &out, &out.snapshots[i]) {
-            kept.push(fm_snapshot_clone(&out.snapshots[i]));
+            fm_push_snapshot(&kept, fm_snapshot_clone(&out.snapshots[i]));
         };
         i = i + 1;
     }
@@ -4934,7 +4960,7 @@ fn fm_all_models(cat: &FmCatalog) -> Vec<FmModel> {
     while i < len(cat.snapshots) {
         let j: i64 = 0;
         while j < len(cat.snapshots[i].models) {
-            out.push(fm_model_clone(&cat.snapshots[i].models[j]));
+            fm_push_model(&out, fm_model_clone(&cat.snapshots[i].models[j]));
             j = j + 1;
         }
         i = i + 1;
@@ -5010,7 +5036,7 @@ fn fm_prefer_free(cat: &FmCatalog, models: &Vec<FmModel>) -> Vec<FmModel> {
         let found: bool = false;
         while j < len(models) {
             if str_equal(models[j].id, preferred[p]) {
-                picks.push(fm_model_clone(&models[j]));
+                fm_push_model(&picks, fm_model_clone(&models[j]));
                 found = true;
                 j = len(models);
             } else { j = j + 1; };
@@ -5021,7 +5047,7 @@ fn fm_prefer_free(cat: &FmCatalog, models: &Vec<FmModel>) -> Vec<FmModel> {
     let k: i64 = 0;
     while k < len(models) {
         if !fm_models_mem(cat, &picks, &models[k]) {
-            out.push(fm_model_clone(&models[k]));
+            fm_push_model(&out, fm_model_clone(&models[k]));
         };
         k = k + 1;
     }
@@ -5040,7 +5066,7 @@ fn fm_models_mem(cat: &FmCatalog, models: &Vec<FmModel>, m: &FmModel) -> bool {
 fn fm_sort_models_released_desc(models: &Vec<FmModel>) -> Vec<FmModel> {
     let order: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(models) { order.push(i); i = i + 1; };
+    while i < len(models) { fm_push_i64(&order, i); i = i + 1; };
     let a: i64 = 1;
     while a < len(order) {
         let key: i64 = order[a];
@@ -5054,7 +5080,7 @@ fn fm_sort_models_released_desc(models: &Vec<FmModel>) -> Vec<FmModel> {
     }
     let out: Vec<FmModel> = Vec::new();
     let k: i64 = 0;
-    while k < len(order) { out.push(fm_model_clone(&models[order[k]])); k = k + 1; };
+    while k < len(order) { fm_push_model(&out, fm_model_clone(&models[order[k]])); k = k + 1; };
     return out;
 }
 
@@ -5064,7 +5090,7 @@ fn fm_available_models(cat: &FmCatalog) -> Vec<FmModel> {
     let i: i64 = 0;
     while i < len(all) {
         if all[i].enabled && str_equal(all[i].type_, fm_s("chat")) && fm_speed_offered(cat, &all[i]) {
-            filtered.push(fm_model_clone(&all[i]));
+            fm_push_model(&filtered, fm_model_clone(&all[i]));
         };
         i = i + 1;
     }
@@ -5080,13 +5106,13 @@ fn fm_available_of_types(cat: &FmCatalog, types: &Vec<Str>) -> Vec<FmModel> {
         if str_equal(types[t], fm_s("chat")) {
             let chat_models: Vec<FmModel> = fm_available_models(cat);
             let i: i64 = 0;
-            while i < len(chat_models) { out.push(fm_model_clone(&chat_models[i])); i = i + 1; };
+            while i < len(chat_models) { fm_push_model(&out, fm_model_clone(&chat_models[i])); i = i + 1; };
         } else {
             let all: Vec<FmModel> = fm_all_models(cat);
             let i: i64 = 0;
             while i < len(all) {
                 if all[i].enabled && str_equal(all[i].type_, types[t]) {
-                    out.push(fm_model_clone(&all[i]));
+                    fm_push_model(&out, fm_model_clone(&all[i]));
                 };
                 i = i + 1;
             }
@@ -5153,7 +5179,7 @@ fn fm_headers_to_json(headers: &Vec<FmHeader>) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        fields.push(JsonTField { key: headers[i].key, value: JsonT::JString(headers[i].value) });
+        fm_push_field(&fields, JsonTField { key: headers[i].key, value: JsonT::JString(headers[i].value) });
         i = i + 1;
     }
     return JsonT::JObject(fields);
@@ -5161,29 +5187,29 @@ fn fm_headers_to_json(headers: &Vec<FmHeader>) -> JsonT {
 
 fn fm_cost_tier_object(size: i64) -> JsonT {
     let tier_fields: Vec<JsonTField> = Vec::new();
-    tier_fields.push(JsonTField { key: fm_s("type"), value: JsonT::JString(fm_s("context")) });
-    tier_fields.push(JsonTField { key: fm_s("size"), value: fm_json_number(f64_to_bits((size as f64))) });
+    fm_push_field(&tier_fields, JsonTField { key: fm_s("type"), value: JsonT::JString(fm_s("context")) });
+    fm_push_field(&tier_fields, JsonTField { key: fm_s("size"), value: fm_json_number(f64_to_bits((size as f64))) });
     return JsonT::JObject(tier_fields);
 }
 
 fn fm_cost_cache_object(cost: &FmCost) -> JsonT {
     let cache_fields: Vec<JsonTField> = Vec::new();
-    cache_fields.push(JsonTField { key: fm_s("read"), value: fm_json_number(cost.cache_read_bits) });
-    cache_fields.push(JsonTField { key: fm_s("write"), value: fm_json_number(cost.cache_write_bits) });
+    fm_push_field(&cache_fields, JsonTField { key: fm_s("read"), value: fm_json_number(cost.cache_read_bits) });
+    fm_push_field(&cache_fields, JsonTField { key: fm_s("write"), value: fm_json_number(cost.cache_write_bits) });
     return JsonT::JObject(cache_fields);
 }
 
 fn fm_cost_push_tier_input(fields: &Vec<JsonTField>, cost: &FmCost) {
     match cost.tier_size {
-        Some(size) => { fields.push(JsonTField { key: fm_s("tier"), value: fm_cost_tier_object(size) }); },
+        Some(size) => { fm_push_field(&fields, JsonTField { key: fm_s("tier"), value: fm_cost_tier_object(size) }); },
         None => { }
     };
-    fields.push(JsonTField { key: fm_s("input"), value: fm_json_number(cost.input_bits) });
+    fm_push_field(&fields, JsonTField { key: fm_s("input"), value: fm_json_number(cost.input_bits) });
 }
 
 fn fm_cost_push_output_cache(fields: &Vec<JsonTField>, cost: &FmCost) {
-    fields.push(JsonTField { key: fm_s("output"), value: fm_json_number(cost.output_bits) });
-    fields.push(JsonTField { key: fm_s("cache"), value: fm_cost_cache_object(cost) });
+    fm_push_field(&fields, JsonTField { key: fm_s("output"), value: fm_json_number(cost.output_bits) });
+    fm_push_field(&fields, JsonTField { key: fm_s("cache"), value: fm_cost_cache_object(cost) });
 }
 
 fn fm_cost_to_json(cost: &FmCost) -> JsonT {
@@ -5195,19 +5221,19 @@ fn fm_cost_to_json(cost: &FmCost) -> JsonT {
 
 fn fm_variant_push_settings(fields: &Vec<JsonTField>, cat: &FmCatalog, variant: &FmVariant) {
     let settings: Option<JsonT> = fm_cat_json(cat, variant.settings);
-    match settings { Some(s) => { fields.push(JsonTField { key: fm_s("settings"), value: s }); }, None => { } };
+    match settings { Some(s) => { fm_push_field(&fields, JsonTField { key: fm_s("settings"), value: s }); }, None => { } };
     let headers: Option<Vec<FmHeader>> = fm_cat_headers(cat, variant.headers);
-    match headers { Some(h) => { fields.push(JsonTField { key: fm_s("headers"), value: fm_headers_to_json(&h) }); }, None => { } };
+    match headers { Some(h) => { fm_push_field(&fields, JsonTField { key: fm_s("headers"), value: fm_headers_to_json(&h) }); }, None => { } };
 }
 
 fn fm_variant_push_body(fields: &Vec<JsonTField>, cat: &FmCatalog, variant: &FmVariant) {
     let body: Option<JsonT> = fm_cat_json(cat, variant.body);
-    match body { Some(b) => { fields.push(JsonTField { key: fm_s("body"), value: b }); }, None => { } };
+    match body { Some(b) => { fm_push_field(&fields, JsonTField { key: fm_s("body"), value: b }); }, None => { } };
 }
 
 fn fm_variant_to_json(cat: &FmCatalog, variant: &FmVariant) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("id"), value: JsonT::JString(variant.id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("id"), value: JsonT::JString(variant.id) });
     fm_variant_push_settings(&fields, cat, variant);
     fm_variant_push_body(&fields, cat, variant);
     return JsonT::JObject(fields);
@@ -5215,9 +5241,9 @@ fn fm_variant_to_json(cat: &FmCatalog, variant: &FmVariant) -> JsonT {
 
 fn fm_compat_push_settings_strings(fields: &Vec<JsonTField>, settings: &Option<JsonT>) {
     let reasoning_field: Option<Str> = fm_opt_field_string(settings, fm_s("reasoningField"));
-    match reasoning_field { Some(v) => { fields.push(JsonTField { key: fm_s("reasoningField"), value: JsonT::JString(v) }); }, None => { } };
+    match reasoning_field { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("reasoningField"), value: JsonT::JString(v) }); }, None => { } };
     let max_tokens: Option<Str> = fm_opt_field_string(settings, fm_s("maxTokensField"));
-    match max_tokens { Some(v) => { fields.push(JsonTField { key: fm_s("maxTokensField"), value: JsonT::JString(v) }); }, None => { } };
+    match max_tokens { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("maxTokensField"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_opt_field_string(v: &Option<JsonT>, name: Str) -> Option<Str> {
@@ -5228,16 +5254,16 @@ fn fm_opt_field_string(v: &Option<JsonT>, name: Str) -> Option<Str> {
 }
 
 fn fm_compat_push_caps_bools(fields: &Vec<JsonTField>, m: &FmModel) {
-    match m.reasoning_updates { Some(v) => { fields.push(JsonTField { key: fm_s("supportsEffortUpdates"), value: JsonT::JBool(v) }); }, None => { } };
-    match m.reasoning_block_binding { Some(v) => { fields.push(JsonTField { key: fm_s("supportsThinkingBlockBinding"), value: JsonT::JBool(v) }); }, None => { } };
+    match m.reasoning_updates { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("supportsEffortUpdates"), value: JsonT::JBool(v) }); }, None => { } };
+    match m.reasoning_block_binding { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("supportsThinkingBlockBinding"), value: JsonT::JBool(v) }); }, None => { } };
 }
 
 fn fm_compat_push_cache_system_media(fields: &Vec<JsonTField>, settings: &Option<JsonT>, m: &FmModel) {
     let prompt_cache: Option<bool> = fm_prompt_cache_compatibility(settings);
-    match prompt_cache { Some(v) => { fields.push(JsonTField { key: fm_s("supportsPromptCacheKey"), value: JsonT::JBool(v) }); }, None => { } };
-    match m.system_updates { Some(v) => { fields.push(JsonTField { key: fm_s("supportsSystemUpdates"), value: JsonT::JBool(v) }); }, None => { } };
+    match prompt_cache { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("supportsPromptCacheKey"), value: JsonT::JBool(v) }); }, None => { } };
+    match m.system_updates { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("supportsSystemUpdates"), value: JsonT::JBool(v) }); }, None => { } };
     let media: Option<Str> = fm_opt_field_string(settings, fm_s("mediaInput"));
-    match media { Some(v) => { fields.push(JsonTField { key: fm_s("mediaInput"), value: JsonT::JString(v) }); }, None => { } };
+    match media { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("mediaInput"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_model_compatibility_fields(cat: &FmCatalog, m: &FmModel) -> Vec<JsonTField> {
@@ -5251,39 +5277,39 @@ fn fm_model_compatibility_fields(cat: &FmCatalog, m: &FmModel) -> Vec<JsonTField
 
 fn fm_speed_object(speed: &FmSpeed) -> JsonT {
     let speed_fields: Vec<JsonTField> = Vec::new();
-    speed_fields.push(JsonTField { key: fm_s("base"), value: JsonT::JString(speed.base) });
-    speed_fields.push(JsonTField { key: fm_s("id"), value: JsonT::JString(speed.id) });
-    speed_fields.push(JsonTField { key: fm_s("faster"), value: JsonT::JBool(speed.faster) });
+    fm_push_field(&speed_fields, JsonTField { key: fm_s("base"), value: JsonT::JString(speed.base) });
+    fm_push_field(&speed_fields, JsonTField { key: fm_s("id"), value: JsonT::JString(speed.id) });
+    fm_push_field(&speed_fields, JsonTField { key: fm_s("faster"), value: JsonT::JBool(speed.faster) });
     return JsonT::JObject(speed_fields);
 }
 
 fn fm_model_experimental_fields(m: &FmModel) -> Vec<JsonTField> {
     let fields: Vec<JsonTField> = Vec::new();
     match m.speed {
-        Some(speed) => { let sc: FmSpeed = speed; fields.push(JsonTField { key: fm_s("speed"), value: fm_speed_object(&sc) }); },
+        Some(speed) => { let sc: FmSpeed = speed; fm_push_field(&fields, JsonTField { key: fm_s("speed"), value: fm_speed_object(&sc) }); },
         None => { }
     };
     match m.promotion {
-        Some(promotion) => { let pc: FmPromotion = promotion; fields.push(JsonTField { key: fm_s("promotion"), value: fm_promotion_to_json(&pc) }); },
+        Some(promotion) => { let pc: FmPromotion = promotion; fm_push_field(&fields, JsonTField { key: fm_s("promotion"), value: fm_promotion_to_json(&pc) }); },
         None => { }
     };
     return fields;
 }
 
 fn fm_caps_push_tools_freeform(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
-    fields.push(JsonTField { key: fm_s("tools"), value: JsonT::JBool(m.tools) });
+    fm_push_field(&fields, JsonTField { key: fm_s("tools"), value: JsonT::JBool(m.tools) });
     if m.tools_freeform >= 0 {
         let formats: Vec<Str> = fm_cat_strs(cat, m.tools_freeform);
-        fields.push(JsonTField { key: fm_s("freeform"), value: fm_strs_to_json_array(&formats) });
+        fm_push_field(&fields, JsonTField { key: fm_s("freeform"), value: fm_strs_to_json_array(&formats) });
     };
 }
 
 fn fm_caps_push_io_temp(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
     let input: Vec<Str> = fm_cat_strs(cat, m.input);
-    fields.push(JsonTField { key: fm_s("input"), value: fm_strs_to_json_array(&input) });
+    fm_push_field(&fields, JsonTField { key: fm_s("input"), value: fm_strs_to_json_array(&input) });
     let output: Vec<Str> = fm_cat_strs(cat, m.output);
-    fields.push(JsonTField { key: fm_s("output"), value: fm_strs_to_json_array(&output) });
-    match m.temperature { Some(v) => { fields.push(JsonTField { key: fm_s("temperature"), value: JsonT::JBool(v) }); }, None => { } };
+    fm_push_field(&fields, JsonTField { key: fm_s("output"), value: fm_strs_to_json_array(&output) });
+    match m.temperature { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("temperature"), value: JsonT::JBool(v) }); }, None => { } };
 }
 
 fn fm_model_capabilities_json(cat: &FmCatalog, m: &FmModel) -> JsonT {
@@ -5294,44 +5320,44 @@ fn fm_model_capabilities_json(cat: &FmCatalog, m: &FmModel) -> JsonT {
 }
 
 fn fm_model_push_ids(fields: &Vec<JsonTField>, m: &FmModel) {
-    fields.push(JsonTField { key: fm_s("id"), value: JsonT::JString(m.id) });
-    fields.push(JsonTField { key: fm_s("modelID"), value: JsonT::JString(m.model_id) });
-    fields.push(JsonTField { key: fm_s("providerID"), value: JsonT::JString(m.provider_id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("id"), value: JsonT::JString(m.id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("modelID"), value: JsonT::JString(m.model_id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("providerID"), value: JsonT::JString(m.provider_id) });
 }
 
 fn fm_model_push_canonical_type(fields: &Vec<JsonTField>, m: &FmModel) {
-    match m.canonical { Some(v) => { fields.push(JsonTField { key: fm_s("canonical"), value: JsonT::JString(v) }); }, None => { } };
-    fields.push(JsonTField { key: fm_s("type"), value: JsonT::JString(m.type_) });
+    match m.canonical { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("canonical"), value: JsonT::JString(v) }); }, None => { } };
+    fm_push_field(&fields, JsonTField { key: fm_s("type"), value: JsonT::JString(m.type_) });
     let family: Option<Str> = match m.family {
         Some(f) => { if f.len == 0 { None } else { Some(f) } },
         None => { None }
     };
-    match family { Some(v) => { fields.push(JsonTField { key: fm_s("family"), value: JsonT::JString(v) }); }, None => { } };
+    match family { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("family"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_model_push_name(fields: &Vec<JsonTField>, m: &FmModel) {
-    fields.push(JsonTField { key: fm_s("name"), value: JsonT::JString(m.name) });
+    fm_push_field(&fields, JsonTField { key: fm_s("name"), value: JsonT::JString(m.name) });
 }
 
 fn fm_model_push_compat_package(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
     let compatibility: Vec<JsonTField> = fm_model_compatibility_fields(cat, m);
     if len(compatibility) > 0 {
-        fields.push(JsonTField { key: fm_s("compatibility"), value: JsonT::JObject(compatibility) });
+        fm_push_field(&fields, JsonTField { key: fm_s("compatibility"), value: JsonT::JObject(compatibility) });
     };
-    match m.package { Some(v) => { fields.push(JsonTField { key: fm_s("package"), value: JsonT::JString(v) }); }, None => { } };
+    match m.package { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("package"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_model_push_settings_headers(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
     let settings: Option<JsonT> = fm_cat_json(cat, m.settings);
     let cleaned: Option<JsonT> = fm_order_settings(fm_without_prompt_cache_compatibility(settings));
-    match cleaned { Some(s) => { fields.push(JsonTField { key: fm_s("settings"), value: s }); }, None => { } };
+    match cleaned { Some(s) => { fm_push_field(&fields, JsonTField { key: fm_s("settings"), value: s }); }, None => { } };
     let headers: Option<Vec<FmHeader>> = fm_cat_headers(cat, m.headers);
-    match headers { Some(h) => { fields.push(JsonTField { key: fm_s("headers"), value: fm_headers_to_json(&h) }); }, None => { } };
+    match headers { Some(h) => { fm_push_field(&fields, JsonTField { key: fm_s("headers"), value: fm_headers_to_json(&h) }); }, None => { } };
 }
 
 fn fm_model_push_body(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
     let body: Option<JsonT> = fm_cat_json(cat, m.body);
-    match body { Some(b) => { fields.push(JsonTField { key: fm_s("body"), value: b }); }, None => { } };
+    match body { Some(b) => { fm_push_field(&fields, JsonTField { key: fm_s("body"), value: b }); }, None => { } };
 }
 
 fn fm_model_to_json_head(cat: &FmCatalog, m: &FmModel, fields: &Vec<JsonTField>) {
@@ -5344,39 +5370,39 @@ fn fm_model_to_json_head(cat: &FmCatalog, m: &FmModel, fields: &Vec<JsonTField>)
 }
 
 fn fm_model_push_caps_variants(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
-    fields.push(JsonTField { key: fm_s("capabilities"), value: fm_model_capabilities_json(cat, m) });
+    fm_push_field(&fields, JsonTField { key: fm_s("capabilities"), value: fm_model_capabilities_json(cat, m) });
     let variants: Vec<FmVariant> = fm_cat_variants(cat, m.variants);
     let variant_items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(variants) { variant_items.push(fm_variant_to_json(cat, &variants[i])); i = i + 1; };
-    fields.push(JsonTField { key: fm_s("variants"), value: JsonT::JArray(variant_items) });
+    while i < len(variants) { fm_push_json(&variant_items, fm_variant_to_json(cat, &variants[i])); i = i + 1; };
+    fm_push_field(&fields, JsonTField { key: fm_s("variants"), value: JsonT::JArray(variant_items) });
 }
 
 fn fm_model_push_experimental_time(fields: &Vec<JsonTField>, m: &FmModel) {
     let experimental: Vec<JsonTField> = fm_model_experimental_fields(m);
     if len(experimental) > 0 {
-        fields.push(JsonTField { key: fm_s("experimental"), value: JsonT::JObject(experimental) });
+        fm_push_field(&fields, JsonTField { key: fm_s("experimental"), value: JsonT::JObject(experimental) });
     };
     let time_fields: Vec<JsonTField> = Vec::new();
-    time_fields.push(JsonTField { key: fm_s("released"), value: fm_json_number(m.released_bits) });
-    fields.push(JsonTField { key: fm_s("time"), value: JsonT::JObject(time_fields) });
+    fm_push_field(&time_fields, JsonTField { key: fm_s("released"), value: fm_json_number(m.released_bits) });
+    fm_push_field(&fields, JsonTField { key: fm_s("time"), value: JsonT::JObject(time_fields) });
 }
 
 fn fm_model_push_cost_status(fields: &Vec<JsonTField>, cat: &FmCatalog, m: &FmModel) {
     let costs: Vec<FmCost> = fm_cat_costs(cat, m.cost);
     let cost_items: Vec<JsonT> = Vec::new();
     let j: i64 = 0;
-    while j < len(costs) { cost_items.push(fm_cost_to_json(&costs[j])); j = j + 1; };
-    fields.push(JsonTField { key: fm_s("cost"), value: JsonT::JArray(cost_items) });
-    fields.push(JsonTField { key: fm_s("status"), value: JsonT::JString(m.status) });
-    fields.push(JsonTField { key: fm_s("enabled"), value: JsonT::JBool(m.enabled) });
+    while j < len(costs) { fm_push_json(&cost_items, fm_cost_to_json(&costs[j])); j = j + 1; };
+    fm_push_field(&fields, JsonTField { key: fm_s("cost"), value: JsonT::JArray(cost_items) });
+    fm_push_field(&fields, JsonTField { key: fm_s("status"), value: JsonT::JString(m.status) });
+    fm_push_field(&fields, JsonTField { key: fm_s("enabled"), value: JsonT::JBool(m.enabled) });
 }
 
 fn fm_model_limit_object(m: &FmModel) -> JsonT {
     let limit_fields: Vec<JsonTField> = Vec::new();
-    limit_fields.push(JsonTField { key: fm_s("context"), value: fm_json_number(f64_to_bits((m.limit_context as f64))) });
-    match m.limit_input { Some(v) => { limit_fields.push(JsonTField { key: fm_s("input"), value: fm_json_number(f64_to_bits((v as f64))) }); }, None => { } };
-    limit_fields.push(JsonTField { key: fm_s("output"), value: fm_json_number(f64_to_bits((m.limit_output as f64))) });
+    fm_push_field(&limit_fields, JsonTField { key: fm_s("context"), value: fm_json_number(f64_to_bits((m.limit_context as f64))) });
+    match m.limit_input { Some(v) => { fm_push_field(&limit_fields, JsonTField { key: fm_s("input"), value: fm_json_number(f64_to_bits((v as f64))) }); }, None => { } };
+    fm_push_field(&limit_fields, JsonTField { key: fm_s("output"), value: fm_json_number(f64_to_bits((m.limit_output as f64))) });
     return JsonT::JObject(limit_fields);
 }
 
@@ -5384,7 +5410,7 @@ fn fm_model_to_json_tail(cat: &FmCatalog, m: &FmModel, fields: &Vec<JsonTField>)
     fm_model_push_caps_variants(fields, cat, m);
     fm_model_push_experimental_time(fields, m);
     fm_model_push_cost_status(fields, cat, m);
-    fields.push(JsonTField { key: fm_s("limit"), value: fm_model_limit_object(m) });
+    fm_push_field(&fields, JsonTField { key: fm_s("limit"), value: fm_model_limit_object(m) });
 }
 
 fn fm_model_to_json(cat: &FmCatalog, m: &FmModel) -> JsonT {
@@ -5395,16 +5421,16 @@ fn fm_model_to_json(cat: &FmCatalog, m: &FmModel) -> JsonT {
 }
 
 fn fm_provider_push_id_canonical(fields: &Vec<JsonTField>, provider: &FmProvider) {
-    fields.push(JsonTField { key: fm_s("id"), value: JsonT::JString(provider.id) });
-    match provider.canonical { Some(v) => { fields.push(JsonTField { key: fm_s("canonical"), value: JsonT::JString(v) }); }, None => { } };
+    fm_push_field(&fields, JsonTField { key: fm_s("id"), value: JsonT::JString(provider.id) });
+    match provider.canonical { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("canonical"), value: JsonT::JString(v) }); }, None => { } };
     let integration_id: Str = match provider.integration_id { Some(v) => { v }, None => { provider.id } };
-    fields.push(JsonTField { key: fm_s("integrationID"), value: JsonT::JString(integration_id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("integrationID"), value: JsonT::JString(integration_id) });
 }
 
 fn fm_provider_push_name_activation(fields: &Vec<JsonTField>, provider: &FmProvider) {
-    fields.push(JsonTField { key: fm_s("name"), value: JsonT::JString(provider.name) });
-    fields.push(JsonTField { key: fm_s("activation"), value: JsonT::JString(fm_activation_to_string(provider.activation)) });
-    fields.push(JsonTField { key: fm_s("package"), value: JsonT::JString(provider.package) });
+    fm_push_field(&fields, JsonTField { key: fm_s("name"), value: JsonT::JString(provider.name) });
+    fm_push_field(&fields, JsonTField { key: fm_s("activation"), value: JsonT::JString(fm_activation_to_string(provider.activation)) });
+    fm_push_field(&fields, JsonTField { key: fm_s("package"), value: JsonT::JString(provider.package) });
 }
 
 fn fm_provider_push_compat(fields: &Vec<JsonTField>, cat: &FmCatalog, provider: &FmProvider) {
@@ -5413,8 +5439,8 @@ fn fm_provider_push_compat(fields: &Vec<JsonTField>, cat: &FmCatalog, provider: 
     match prompt_cache {
         Some(v) => {
             let compat_fields: Vec<JsonTField> = Vec::new();
-            compat_fields.push(JsonTField { key: fm_s("supportsPromptCacheKey"), value: JsonT::JBool(v) });
-            fields.push(JsonTField { key: fm_s("compatibility"), value: JsonT::JObject(compat_fields) });
+            fm_push_field(&compat_fields, JsonTField { key: fm_s("supportsPromptCacheKey"), value: JsonT::JBool(v) });
+            fm_push_field(&fields, JsonTField { key: fm_s("compatibility"), value: JsonT::JObject(compat_fields) });
         },
         None => { }
     };
@@ -5423,19 +5449,19 @@ fn fm_provider_push_compat(fields: &Vec<JsonTField>, cat: &FmCatalog, provider: 
 fn fm_provider_push_settings_headers(fields: &Vec<JsonTField>, cat: &FmCatalog, provider: &FmProvider) {
     let settings: Option<JsonT> = fm_cat_json(cat, provider.settings);
     let cleaned: Option<JsonT> = fm_order_settings(fm_without_prompt_cache_compatibility(settings));
-    match cleaned { Some(s) => { fields.push(JsonTField { key: fm_s("settings"), value: s }); }, None => { } };
+    match cleaned { Some(s) => { fm_push_field(&fields, JsonTField { key: fm_s("settings"), value: s }); }, None => { } };
     let headers: Option<Vec<FmHeader>> = fm_cat_headers(cat, provider.headers);
-    match headers { Some(h) => { fields.push(JsonTField { key: fm_s("headers"), value: fm_headers_to_json(&h) }); }, None => { } };
+    match headers { Some(h) => { fm_push_field(&fields, JsonTField { key: fm_s("headers"), value: fm_headers_to_json(&h) }); }, None => { } };
 }
 
 fn fm_provider_push_body_identity(fields: &Vec<JsonTField>, cat: &FmCatalog, provider: &FmProvider) {
     let body: Option<JsonT> = fm_cat_json(cat, provider.body);
-    match body { Some(b) => { fields.push(JsonTField { key: fm_s("body"), value: b }); }, None => { } };
+    match body { Some(b) => { fm_push_field(&fields, JsonTField { key: fm_s("body"), value: b }); }, None => { } };
     match provider.identity {
         Some(identity) => {
             let experimental_fields: Vec<JsonTField> = Vec::new();
-            experimental_fields.push(JsonTField { key: fm_s("identity"), value: JsonT::JString(identity) });
-            fields.push(JsonTField { key: fm_s("experimental"), value: JsonT::JObject(experimental_fields) });
+            fm_push_field(&experimental_fields, JsonTField { key: fm_s("identity"), value: JsonT::JString(identity) });
+            fm_push_field(&fields, JsonTField { key: fm_s("experimental"), value: JsonT::JObject(experimental_fields) });
         },
         None => { }
     };
@@ -5454,23 +5480,23 @@ fn fm_provider_to_json(cat: &FmCatalog, provider: &FmProvider) -> JsonT {
 fn fm_snapshot_models_json(cat: &FmCatalog, snapshot: &FmSnapshot) -> JsonT {
     let model_items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(snapshot.models) { model_items.push(fm_model_to_json(cat, &snapshot.models[i])); i = i + 1; };
+    while i < len(snapshot.models) { fm_push_json(&model_items, fm_model_to_json(cat, &snapshot.models[i])); i = i + 1; };
     return JsonT::JArray(model_items);
 }
 
 fn fm_snapshot_to_json(cat: &FmCatalog, snapshot: &FmSnapshot) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("info"), value: fm_provider_to_json(cat, &snapshot.provider) });
-    fields.push(JsonTField { key: fm_s("models"), value: fm_snapshot_models_json(cat, snapshot) });
+    fm_push_field(&fields, JsonTField { key: fm_s("info"), value: fm_provider_to_json(cat, &snapshot.provider) });
+    fm_push_field(&fields, JsonTField { key: fm_s("models"), value: fm_snapshot_models_json(cat, snapshot) });
     let environment: Vec<Str> = fm_cat_strs(cat, snapshot.environment);
-    fields.push(JsonTField { key: fm_s("environment"), value: fm_strs_to_json_array(&environment) });
+    fm_push_field(&fields, JsonTField { key: fm_s("environment"), value: fm_strs_to_json_array(&environment) });
     return JsonT::JObject(fields);
 }
 
 fn fm_catalog_to_json(cat: &FmCatalog) -> JsonT {
     let items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(cat.snapshots) { items.push(fm_snapshot_to_json(cat, &cat.snapshots[i])); i = i + 1; };
+    while i < len(cat.snapshots) { fm_push_json(&items, fm_snapshot_to_json(cat, &cat.snapshots[i])); i = i + 1; };
     return JsonT::JArray(items);
 }
 
@@ -5527,7 +5553,7 @@ fn fm_known_freeform(formats: &Vec<Str>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(formats) {
         if str_equal(formats[i], fm_s("text")) || str_equal(formats[i], fm_s("lark")) || str_equal(formats[i], fm_s("regex")) {
-            out.push(formats[i]);
+            fm_push_str(&out, formats[i]);
         };
         i = i + 1;
     }
@@ -5536,8 +5562,8 @@ fn fm_known_freeform(formats: &Vec<Str>) -> Vec<Str> {
 
 fn fm_caps_default_input() -> Vec<Str> {
     let d: Vec<Str> = Vec::new();
-    d.push(fm_s("text"));
-    d.push(fm_s("image"));
+    fm_push_str(&d, fm_s("text"));
+    fm_push_str(&d, fm_s("image"));
     return d;
 }
 
@@ -5612,7 +5638,7 @@ fn fm_model_tail_variants(cat: &FmCatalog, value: &JsonT, model: &FmModel) {
     let i: i64 = 0;
     while i < len(variant_items) {
         let variant: Option<FmVariant> = fm_variant_of_json(cat, &variant_items[i]);
-        match variant { Some(v) => { variants.push(v); }, None => { } };
+        match variant { Some(v) => { fm_push_variant(&variants, v); }, None => { } };
         i = i + 1;
     }
     model.variants = fm_cat_push_variants(cat, variants);
@@ -5636,7 +5662,7 @@ fn fm_model_tail_cost(cat: &FmCatalog, value: &JsonT, model: &FmModel) {
     let j: i64 = 0;
     while j < len(cost_items) {
         let cost: Option<FmCost> = fm_cost_of_json(&cost_items[j]);
-        match cost { Some(c) => { costs.push(c); }, None => { } };
+        match cost { Some(c) => { fm_push_cost(&costs, c); }, None => { } };
         j = j + 1;
     }
     model.cost = fm_cat_push_costs(cat, costs);
@@ -5769,7 +5795,7 @@ fn fm_snapshot_models_of_json(cat: &FmCatalog, model_items: &Vec<JsonT>) -> Vec<
     let i: i64 = 0;
     while i < len(model_items) {
         let model: Option<FmModel> = fm_model_of_json(cat, &model_items[i]);
-        match model { Some(m) => { models.push(m); }, None => { } };
+        match model { Some(m) => { fm_push_model(&models, m); }, None => { } };
         i = i + 1;
     }
     return models;
@@ -5784,7 +5810,7 @@ fn fm_catalog_of_json(value: &JsonT) -> FmCatalog {
     let i: i64 = 0;
     while i < len(items) {
         let snapshot: Option<FmSnapshot> = fm_snapshot_of_json(&cat, &items[i]);
-        match snapshot { Some(s) => { cat.snapshots.push(s); }, None => { } };
+        match snapshot { Some(s) => { fm_push_snapshot(&cat.snapshots, s); }, None => { } };
         i = i + 1;
     }
     return cat;
@@ -5793,13 +5819,13 @@ fn fm_catalog_of_json(value: &JsonT) -> FmCatalog {
 // ---------- date costs JSON / apply ----------
 
 fn fm_range_push_lt_lte(fields: &Vec<JsonTField>, range: &FmDateRange) {
-    match range.lt { Some(v) => { fields.push(JsonTField { key: fm_s("lt"), value: JsonT::JString(v) }); }, None => { } };
-    match range.lte { Some(v) => { fields.push(JsonTField { key: fm_s("lte"), value: JsonT::JString(v) }); }, None => { } };
+    match range.lt { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("lt"), value: JsonT::JString(v) }); }, None => { } };
+    match range.lte { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("lte"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_range_push_gt_gte(fields: &Vec<JsonTField>, range: &FmDateRange) {
-    match range.gt { Some(v) => { fields.push(JsonTField { key: fm_s("gt"), value: JsonT::JString(v) }); }, None => { } };
-    match range.gte { Some(v) => { fields.push(JsonTField { key: fm_s("gte"), value: JsonT::JString(v) }); }, None => { } };
+    match range.gt { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("gt"), value: JsonT::JString(v) }); }, None => { } };
+    match range.gte { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("gte"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_date_range_to_json(range: &FmDateRange) -> JsonT {
@@ -5811,8 +5837,8 @@ fn fm_date_range_to_json(range: &FmDateRange) -> JsonT {
 
 fn fm_promotion_to_json(promotion: &FmPromotion) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("factor"), value: fm_json_number(promotion.factor_bits) });
-    fields.push(JsonTField { key: fm_s("until"), value: JsonT::JString(promotion.until) });
+    fm_push_field(&fields, JsonTField { key: fm_s("factor"), value: fm_json_number(promotion.factor_bits) });
+    fm_push_field(&fields, JsonTField { key: fm_s("until"), value: JsonT::JString(promotion.until) });
     return JsonT::JObject(fields);
 }
 
@@ -5833,22 +5859,22 @@ fn fm_promotion_of_json(value: &JsonT) -> Option<FmPromotion> {
 fn fm_case_cost_array(case_: &FmDateCase) -> JsonT {
     let cost_items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(case_.case_cost) { cost_items.push(fm_cost_to_json(&case_.case_cost[i])); i = i + 1; };
+    while i < len(case_.case_cost) { fm_push_json(&cost_items, fm_cost_to_json(&case_.case_cost[i])); i = i + 1; };
     return JsonT::JArray(cost_items);
 }
 
 fn fm_case_push_date(fields: &Vec<JsonTField>, case_: &FmDateCase) {
-    match case_.date { Some(r) => { let rc: FmDateRange = r; fields.push(JsonTField { key: fm_s("date"), value: fm_date_range_to_json(&rc) }); }, None => { } };
+    match case_.date { Some(r) => { let rc: FmDateRange = r; fm_push_field(&fields, JsonTField { key: fm_s("date"), value: fm_date_range_to_json(&rc) }); }, None => { } };
 }
 
 fn fm_case_push_promotion(fields: &Vec<JsonTField>, case_: &FmDateCase) {
-    match case_.case_promotion { Some(p) => { let pc: FmPromotion = p; fields.push(JsonTField { key: fm_s("promotion"), value: fm_promotion_to_json(&pc) }); }, None => { } };
+    match case_.case_promotion { Some(p) => { let pc: FmPromotion = p; fm_push_field(&fields, JsonTField { key: fm_s("promotion"), value: fm_promotion_to_json(&pc) }); }, None => { } };
 }
 
 fn fm_date_case_to_json(case_: &FmDateCase) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
     fm_case_push_date(&fields, case_);
-    fields.push(JsonTField { key: fm_s("cost"), value: fm_case_cost_array(case_) });
+    fm_push_field(&fields, JsonTField { key: fm_s("cost"), value: fm_case_cost_array(case_) });
     fm_case_push_promotion(&fields, case_);
     return JsonT::JObject(fields);
 }
@@ -5866,7 +5892,7 @@ fn fm_case_costs_of_json(value: &JsonT) -> Option<Vec<FmCost>> {
     let i: i64 = 0;
     while i < len(entries) {
         let cost: Option<FmCost> = fm_cost_of_json(&entries[i]);
-        match cost { Some(c) => { costs.push(c); }, None => { } };
+        match cost { Some(c) => { fm_push_cost(&costs, c); }, None => { } };
         i = i + 1;
     }
     if len(costs) != len(entries) { return None; };
@@ -5941,15 +5967,15 @@ enum FmPromoOpt {
 fn fm_date_cost_cases_json(override_: &FmDateCost) -> JsonT {
     let case_items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(override_.cases) { case_items.push(fm_date_case_to_json(&override_.cases[i])); i = i + 1; };
+    while i < len(override_.cases) { fm_push_json(&case_items, fm_date_case_to_json(&override_.cases[i])); i = i + 1; };
     return JsonT::JArray(case_items);
 }
 
 fn fm_date_cost_to_json(override_: &FmDateCost) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("providerID"), value: JsonT::JString(override_.provider_id) });
-    fields.push(JsonTField { key: fm_s("modelID"), value: JsonT::JString(override_.model_id) });
-    fields.push(JsonTField { key: fm_s("cases"), value: fm_date_cost_cases_json(override_) });
+    fm_push_field(&fields, JsonTField { key: fm_s("providerID"), value: JsonT::JString(override_.provider_id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("modelID"), value: JsonT::JString(override_.model_id) });
+    fm_push_field(&fields, JsonTField { key: fm_s("cases"), value: fm_date_cost_cases_json(override_) });
     return JsonT::JObject(fields);
 }
 
@@ -5972,7 +5998,7 @@ fn fm_date_cost_of_json(value: &JsonT) -> Option<FmDateCost> {
     let i: i64 = 0;
     while i < len(entries) {
         let case_: Option<FmDateCase> = fm_date_case_of_json(&entries[i]);
-        match case_ { Some(c) => { cases.push(c); }, None => { } };
+        match case_ { Some(c) => { fm_push_datecase(&cases, c); }, None => { } };
         i = i + 1;
     }
     if len(cases) != len(entries) { return None; };
@@ -5982,7 +6008,7 @@ fn fm_date_cost_of_json(value: &JsonT) -> Option<FmDateCost> {
 fn fm_date_costs_to_json(overrides: &Vec<FmDateCost>) -> JsonT {
     let items: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
-    while i < len(overrides) { items.push(fm_date_cost_to_json(&overrides[i])); i = i + 1; };
+    while i < len(overrides) { fm_push_json(&items, fm_date_cost_to_json(&overrides[i])); i = i + 1; };
     return JsonT::JArray(items);
 }
 
@@ -5995,7 +6021,7 @@ fn fm_date_costs_of_json(value: &JsonT) -> Option<Vec<FmDateCost>> {
     let i: i64 = 0;
     while i < len(entries) {
         let override_: Option<FmDateCost> = fm_date_cost_of_json(&entries[i]);
-        match override_ { Some(o) => { overrides.push(o); }, None => { } };
+        match override_ { Some(o) => { fm_push_datecost(&overrides, o); }, None => { } };
         i = i + 1;
     }
     if len(overrides) != len(entries) { return None; };
@@ -6034,7 +6060,7 @@ fn fm_apply_date_costs(cat: &FmCatalog, overrides: &Vec<FmDateCost>, today: Str)
     while i < len(overrides) {
         let case_: Option<FmDateCase> = fm_matched_case(&overrides[i], today);
         match case_ {
-            Some(c) => { matched.push(FmMatchedOverride { provider_id: overrides[i].provider_id, model_id: overrides[i].model_id, case_: c }); },
+            Some(c) => { fm_push_matchedoverride(&matched, FmMatchedOverride { provider_id: overrides[i].provider_id, model_id: overrides[i].model_id, case_: c }); },
             None => { }
         };
         i = i + 1;
@@ -6077,13 +6103,13 @@ fn fm_matched_lookup(matched: &Vec<FmMatchedOverride>, provider_id: Str, model_i
 // ---------- cache entry ----------
 
 fn fm_meta_push_updated_digest(fields: &Vec<JsonTField>, meta: &FmCacheMeta) {
-    fields.push(JsonTField { key: fm_s("updatedAt"), value: fm_json_number(meta.updated_at_bits) });
-    match meta.digest { Some(v) => { fields.push(JsonTField { key: fm_s("digest"), value: JsonT::JString(v) }); }, None => { } };
+    fm_push_field(&fields, JsonTField { key: fm_s("updatedAt"), value: fm_json_number(meta.updated_at_bits) });
+    match meta.digest { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("digest"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_meta_push_etag_version(fields: &Vec<JsonTField>, meta: &FmCacheMeta) {
-    match meta.etag { Some(v) => { fields.push(JsonTField { key: fm_s("etag"), value: JsonT::JString(v) }); }, None => { } };
-    match meta.version { Some(v) => { fields.push(JsonTField { key: fm_s("version"), value: JsonT::JString(v) }); }, None => { } };
+    match meta.etag { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("etag"), value: JsonT::JString(v) }); }, None => { } };
+    match meta.version { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("version"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_cache_meta_to_json(meta: &FmCacheMeta) -> JsonT {
@@ -6109,15 +6135,15 @@ fn fm_cache_meta_of_json(value: &JsonT) -> Option<FmCacheMeta> {
 }
 
 fn fm_entry_push_head(fields: &Vec<JsonTField>, entry: &FmCacheEntry) {
-    fields.push(JsonTField { key: fm_s("updatedAt"), value: fm_json_number(entry.meta.updated_at_bits) });
-    fields.push(JsonTField { key: fm_s("version"), value: JsonT::JString(entry.version) });
-    fields.push(JsonTField { key: fm_s("base"), value: JsonT::JString(entry.base) });
+    fm_push_field(&fields, JsonTField { key: fm_s("updatedAt"), value: fm_json_number(entry.meta.updated_at_bits) });
+    fm_push_field(&fields, JsonTField { key: fm_s("version"), value: JsonT::JString(entry.version) });
+    fm_push_field(&fields, JsonTField { key: fm_s("base"), value: JsonT::JString(entry.base) });
 }
 
 fn fm_entry_push_tail(fields: &Vec<JsonTField>, entry: &FmCacheEntry) {
-    fields.push(JsonTField { key: fm_s("dateCosts"), value: json_t_clone(&entry.date_costs) });
-    match entry.meta.digest { Some(v) => { fields.push(JsonTField { key: fm_s("digest"), value: JsonT::JString(v) }); }, None => { } };
-    match entry.meta.etag { Some(v) => { fields.push(JsonTField { key: fm_s("etag"), value: JsonT::JString(v) }); }, None => { } };
+    fm_push_field(&fields, JsonTField { key: fm_s("dateCosts"), value: json_t_clone(&entry.date_costs) });
+    match entry.meta.digest { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("digest"), value: JsonT::JString(v) }); }, None => { } };
+    match entry.meta.etag { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("etag"), value: JsonT::JString(v) }); }, None => { } };
 }
 
 fn fm_cache_entry_to_json(entry: &FmCacheEntry) -> JsonT {
@@ -6231,8 +6257,8 @@ struct FmAuthMethod {
 
 fn fm_auth_methods() -> Vec<FmAuthMethod> {
     let out: Vec<FmAuthMethod> = Vec::new();
-    out.push(FmAuthMethod { id: Some(fm_s("device")), type_: fm_s("oauth"), label: fm_s("OpenCode account") });
-    out.push(FmAuthMethod { id: None, type_: fm_s("key"), label: fm_s("API key (service account)") });
+    fm_push_authmethod(&out, FmAuthMethod { id: Some(fm_s("device")), type_: fm_s("oauth"), label: fm_s("OpenCode account") });
+    fm_push_authmethod(&out, FmAuthMethod { id: None, type_: fm_s("key"), label: fm_s("API key (service account)") });
     return out;
 }
 
@@ -6241,7 +6267,7 @@ fn fm_lowercase_ascii(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i) as i64;
-        if c >= 65 && c <= 90 { out.push((c + 32) as u8); } else { out.push(c as u8); };
+        if c >= 65 && c <= 90 { fm_push_u8(&out, (c + 32) as u8); } else { fm_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -6333,9 +6359,9 @@ fn fm_fields_replace_api_key(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let j: i64 = 0;
     while j < len(fields) {
         if str_equal(fields[j].key, fm_s("apiKey")) {
-            out.push(JsonTField { key: fields[j].key, value: JsonT::JString(fm_public_api_key()) });
+            fm_push_field(&out, JsonTField { key: fields[j].key, value: JsonT::JString(fm_public_api_key()) });
         } else {
-            out.push(JsonTField { key: fields[j].key, value: json_t_clone(&fields[j].value) });
+            fm_push_field(&out, JsonTField { key: fields[j].key, value: json_t_clone(&fields[j].value) });
         };
         j = j + 1;
     }
@@ -6357,14 +6383,14 @@ fn fm_with_public_api_key(settings: Option<JsonT>) -> Option<JsonT> {
     let has_api_key: bool = fm_fields_has_api_key(&fields);
     let out: Vec<JsonTField> = fm_fields_replace_api_key(&fields);
     if !has_api_key {
-        out.push(JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_public_api_key()) });
+        fm_push_field(&out, JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_public_api_key()) });
     };
     return Some(JsonT::JObject(out));
 }
 
 fn fm_public_only_object() -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_public_api_key()) });
+    fm_push_field(&fields, JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_public_api_key()) });
     return JsonT::JObject(fields);
 }
 
@@ -6421,7 +6447,7 @@ fn fm_apply_disable_free(env: &Vec<FmEnvPair>, cat: &FmCatalog) -> FmCatalog {
             let m: i64 = 0;
             while m < len(out.snapshots[s].models) {
                 if fm_model_has_paid_input(&out, &out.snapshots[s].models[m]) {
-                    kept.push(fm_model_clone(&out.snapshots[s].models[m]));
+                    fm_push_model(&kept, fm_model_clone(&out.snapshots[s].models[m]));
                 };
                 m = m + 1;
             }
@@ -6441,9 +6467,9 @@ fn fm_prepare(env: &Vec<FmEnvPair>, connected: bool, cat: &FmCatalog) -> FmCatal
 fn fm_connected_ids(connected: bool, extra: &Vec<Str>) -> Vec<Str> {
     if connected && !fm_strs_contains(extra, fm_provider_id()) {
         let out: Vec<Str> = Vec::new();
-        out.push(fm_provider_id());
+        fm_push_str(&out, fm_provider_id());
         let i: i64 = 0;
-        while i < len(extra) { out.push(extra[i]); i = i + 1; };
+        while i < len(extra) { fm_push_str(&out, extra[i]); i = i + 1; };
         return out;
     }
     return fm_strs_clone(extra);
@@ -6462,7 +6488,7 @@ fn fm_available_free_models(env: &Vec<FmEnvPair>, connected: bool, extra: &Vec<S
     let i: i64 = 0;
     while i < len(models) {
         if str_equal(models[i].provider_id, fm_provider_id()) && fm_model_is_free(&available, &models[i]) && !str_equal(models[i].status, fm_s("deprecated")) {
-            out.push(fm_model_clone(&models[i]));
+            fm_push_model(&out, fm_model_clone(&models[i]));
         };
         i = i + 1;
     }
@@ -6490,8 +6516,8 @@ struct FmFetchRequest {
 
 fn fm_fetch_request(source: Str, user_agent: Str, etag: Option<Str>) -> FmFetchRequest {
     let headers: Vec<FmHeader> = Vec::new();
-    headers.push(FmHeader { key: fm_s("User-Agent"), value: user_agent });
-    match etag { Some(e) => { headers.push(FmHeader { key: fm_s("If-None-Match"), value: e }); }, None => { } };
+    fm_push_header(&headers, FmHeader { key: fm_s("User-Agent"), value: user_agent });
+    match etag { Some(e) => { fm_push_header(&headers, FmHeader { key: fm_s("If-None-Match"), value: e }); }, None => { } };
     return FmFetchRequest { url: fm_catalog_url(source), headers: headers };
 }
 
