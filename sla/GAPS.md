@@ -4181,3 +4181,49 @@ yet fixed: harness server/catalog tail scenarios diverge
 from oracle labels/inputs and copy-expansion heap stops
 native at server.cancel_notif; tail rewrite + slimming
 still open.
+
+## AD4-sqlite_store-1. Host-injected faces
+
+lib/sqlite_store.ml drives the system sqlite3 CLI child;
+the oracle runs the real module against fake_sqlite3.py
+(scripted response queue, byte-exact SQL log) + real
+directory tree + stub dependency faces (message/session/
+session_store/fuzzy/message_json/credential/session_blob/
+session_asset/instructions/global_paths/sha256). The SLA
+crate injects the same queue/clock/id scripts/virtual FS/
+stub scripts into SqHost; SQL construction is diffed byte
+for byte via the log lines. No real sqlite3 on either side.
+
+## AD4-sqlite_store-2. Representation / copy expansion
+
+OCaml string -> Str, int/int64 -> i64, float -> u64 IEEE
+bits, Json.t -> JsonT (json.sla unchanged; local
+sq_json_parse reproduces Json.parse error text). Records
+are wide flat structs; value-copy expansion drives the
+fn-size profile below. Differential fixes this round:
+sq_push_unique_cp must return the grown Vec (Vec value-copy
+at call boundaries silently dropped title_pattern case
+variants); sq_connect logs spawn only after the
+exe_missing check (failed exec never reaches the fake);
+SqStore.saved_sessions marker set distinguishes an
+existing-but-empty incremental-save cache from no cache
+(save_session_first deleted list).
+
+## AD4-sqlite_store-3. fn-size raise 70000
+
+38 functions over fn-size 5000 in the dumped unit
+(1084277 lines, 561 functions), max sq_save_session
+65392, then sq_session_of_row 52339, sq_get_session
+49173, sq_list_sessions 41578, sq_message_of_json 40738.
+Crate-level --fn-size-error 70000 in
+run_sqlite_store_objdiff.sh, pending xiaomao ruling
+(raise vs split round), acp/mcp_remote precedent.
+
+## AD4-sqlite_store-4. Verification state; native pending
+
+Oracle 772 lines byte-identical x2; dump-sa unit
+1084277 lines; JS differential (dump-sa -> build-js ->
+node --jitless --stack-size=8000) 772/772 lines 0 diff,
+all oracle sections mirrored in the harness. Native leg
+written (70000 raise, 8-chunk object build) and pending
+xiaomao's bear SA rerun. WIP, not PASS.
