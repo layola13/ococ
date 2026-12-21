@@ -136,6 +136,26 @@ let auth_only = {|{"auth":{"command":["wk","login"],"env":"WK_TOKEN"}}|}
 let no_auth = {|{"config":{"a":1}}|}
 
 let () =
+  reset ();
+  seed_kv "wellknown:sources" "[\"https://a.example\"]";
+  script "https://a.example/.well-known/opencode"
+    [ Ok (200, "{\"config\":{\"n\":1e999}}") ];
+  step "entries-float-inf" (entries_canon (Wellknown.entries svc));
+  script "https://a.example/.well-known/opencode"
+    [ Ok (200, "{\"config\":{\"n\":2e999}}") ];
+  step "refresh-inf-equal" (string_of_bool (Wellknown.refresh svc));
+  script "https://a.example/.well-known/opencode"
+    [ Ok (200, "{\"config\":{\"n\":1.0}}") ];
+  step "refresh-to-one" (string_of_bool (Wellknown.refresh svc));
+  script "https://a.example/.well-known/opencode"
+    [ Ok (200, "{\"config\":{\"n\":1}}") ];
+  step "refresh-one-equal" (string_of_bool (Wellknown.refresh svc));
+  script "https://a.example/.well-known/opencode"
+    [ Ok (200, "{\"config\":{\"n\":9007199254740993}}") ];
+  step "refresh-to-2p53" (string_of_bool (Wellknown.refresh svc));
+  script "https://a.example/.well-known/opencode"
+    [ Ok (200, "{\"config\":{\"n\":9007199254740992}}") ];
+  step "refresh-2p53-equal" (string_of_bool (Wellknown.refresh svc));
   (* inspect variants *)
   reset ();
   script "https://a.example/.well-known/opencode" [ Ok (200, full_manifest) ];

@@ -15,9 +15,8 @@
 //   keys first-position/last-value, depth cap 512, and the
 //   same error messages with line/column), because the
 //   jsonm face exposes no error detail (G118). Printing
-//   reuses jsonm_to_string. Json.equal number comparison
-//   uses exact decimal normalization (G118: differs from
-//   float equality only for distinct decimals rounding to
+//   reuses jsonm_to_string. Json.equal delegates to the
+//   json crate json_t_equal (AD8-wellknown-1).
 //   the same f64).
 // - Manifest config and KV values are stored as printed
 //   JSON text (G62).
@@ -755,140 +754,17 @@ fn wk_json_is_null(value: &JsonT) -> bool {
     };
 }
 
-struct WkDecimal {
-    neg: bool,
-    digits: Str,
-    exp: i64,
-    zero: bool,
-}
-
-fn wk_decimal_normalize(raw: Str) -> WkDecimal {
-    let i: u64 = 0;
-    let neg: bool = false;
-    if wk_byte_at_str(raw, 0) == 45 {
-        neg = true;
-        i = 1;
-    };
-    let digits: Vec<u8> = Vec::new();
-    let exp: i64 = 0;
-    let frac_digits: i64 = 0;
-    let seen_dot: bool = false;
-    while i < raw.len {
-        let b: i64 = str_byte(raw, i);
-        if b == 46 {
-            seen_dot = true;
-        } else if b == 101 || b == 69 {
-            break;
-        } else if b >= 48 && b <= 57 {
-            digits.push(b as u8);
-            if seen_dot { frac_digits = frac_digits + 1; };
-        };
-        i = i + 1;
-    }
-    if i < raw.len {
-        i = i + 1;
-        let eneg: bool = false;
-        if wk_byte_at_str(raw, i) == 43 { i = i + 1; };
-        if wk_byte_at_str(raw, i) == 45 { eneg = true; i = i + 1; };
-        let e: i64 = 0;
-        while i < raw.len {
-            let b: i64 = str_byte(raw, i);
-            if b >= 48 && b <= 57 { e = e * 10 + (b - 48); };
-            i = i + 1;
-        }
-        if eneg { exp = 0 - e; } else { exp = e; };
-    };
-    exp = exp - frac_digits;
-    let lo: i64 = 0;
-    while lo < len(digits) && digits[lo] == 48 {
-        lo = lo + 1;
-    }
-    let hi: i64 = len(digits);
-    while hi > lo && digits[hi - 1] == 48 {
-        hi = hi - 1;
-        exp = exp + 1;
-    }
-    if lo >= hi {
-        return WkDecimal { neg: false, digits: wk_lit(""), exp: 0, zero: true };
-    };
-    let out: Vec<u8> = Vec::new();
-    let k: i64 = lo;
-    while k < hi {
-        out.push(digits[k]);
-        k = k + 1;
-    }
-    return WkDecimal { neg: neg, digits: str_from_vec(out), exp: exp, zero: false };
-}
-
 fn wk_byte_at_str(s: Str, at: u64) -> i64 {
     if at >= s.len { return 0 - 1; };
     return str_byte(s, at);
 }
 
-fn wk_number_equal(a: Str, b: Str) -> bool {
-    let da: WkDecimal = wk_decimal_normalize(a);
-    let db: WkDecimal = wk_decimal_normalize(b);
-    if da.zero && db.zero { return true; };
-    if da.zero || db.zero { return false; };
-    return da.neg == db.neg && da.exp == db.exp && wk_str_eq(da.digits, db.digits);
-}
-
+// Json.equal (lib/wellknown.ml:313-315 entry_equal): AD7
+// float-value number comparison via json crate json_t_equal
+// (1e999 = 2e999 as inf, 1.0 = 1, object order-insensitive).
+// AD8-wellknown-1; exact-decimal normalization deleted.
 fn wk_json_equal(a: &JsonT, b: &JsonT) -> bool {
-    return match a {
-        JsonT::JNull => { wk_json_is_null(b) },
-        JsonT::JBool(x) => {
-            match b {
-                JsonT::JBool(y) => { x == y },
-                _ => { false }
-            }
-        },
-        JsonT::JNumber(x) => {
-            match b {
-                JsonT::JNumber(y) => { wk_number_equal(x, y) },
-                _ => { false }
-            }
-        },
-        JsonT::JString(x) => {
-            match b {
-                JsonT::JString(y) => { wk_str_eq(x, y) },
-                _ => { false }
-            }
-        },
-        JsonT::JArray(xs) => { wk_json_array_equal(&xs, b) },
-        JsonT::JObject(xs) => { wk_json_object_equal(&xs, b) }
-    };
-}
-
-fn wk_json_array_equal(xs: &Vec<JsonT>, b: &JsonT) -> bool {
-    return match b {
-        JsonT::JArray(ys) => {
-            if len(xs) != len(ys) { return false; };
-            let i: i64 = 0;
-            while i < len(xs) {
-                if !wk_json_equal(&xs[i], &ys[i]) { return false; };
-                i = i + 1;
-            }
-            true
-        },
-        _ => { false }
-    };
-}
-
-fn wk_json_object_equal(xs: &Vec<JsonTField>, b: &JsonT) -> bool {
-    return match b {
-        JsonT::JObject(ys) => {
-            if len(xs) != len(ys) { return false; };
-            let i: i64 = 0;
-            while i < len(xs) {
-                let idx: i64 = wk_field_index(&ys, xs[i].key);
-                if idx < 0 { return false; };
-                if !wk_json_equal(&xs[i].value, &ys[idx].value) { return false; };
-                i = i + 1;
-            }
-            true
-        },
-        _ => { false }
-    };
+    return json_t_equal(a, b);
 }
 
 // --- manifest codec ---

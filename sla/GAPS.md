@@ -4982,3 +4982,38 @@ float_of_string_opt (正确舍入/-0 保号/inf/nan(payload)/hex/
   ORACLE_ONLY/SKIP_NATIVE).
 - Native leg pending xiaomao bear SA rerun (awaiting user
   release). WIP, not PASS.
+
+## AD8-wellknown-1. wk_json_equal unified to Json.equal float route; equal three-caliber verdict
+
+- Construct: entry_equal -> Json.equal (manifest_to_json)
+  (lib/wellknown.ml:313-315, refresh change detection).
+- Repro: exact-decimal normalization said 1e999 <> 2e999
+  and 9007199254740993 <> 9007199254740992; lib Json.equal
+  compares float values (inf = inf, same rounded double),
+  so refresh must report unchanged.
+- Fix: wk_json_equal delegates to json crate json_t_equal
+  (AD7); decimal helpers deleted. Oracle+harness refresh
+  float scenarios first (1e999->2e999 unchanged, ->1.0
+  changed, ->1 unchanged, ->9007199254740993 changed,
+  ->9007199254740992 unchanged), oracle 74 -> 80 lines
+  byte-identical x2, dump-sa 362397, fn-size peak 4919.
+  run_wellknown_objdiff.sh rewritten to AD8 template
+  (oracle-x2 + JS leg + ORACLE_ONLY/SKIP_NATIVE; stale
+  toolchain paths dropped).
+- JS leg: prefix 25/80 0 diff including the float refresh
+  scenarios, then pre-existing deep-nesting stack crash
+  (inspect-deep); full JS not claimed.
+- Equal three-caliber verdict (AD8-0 tail): only
+  wellknown was a true Json.equal divergence. The
+  structural faces are lib-original polymorphic equality
+  and stay: free_models fm_json_equal (record =),
+  models_catalog mc_json_struct_equal (snapshot <>
+  short-circuit, serialized form arbiter lib:2855-2868),
+  mcp mc_json_struct_equal (List.mem enum / const =
+  lib/mcp.ml:1725-1728), ai_async_tools at_json_equal
+  (part/message =), config_observers co_json_struct_equal
+  (select <> lib:62), acp ac_json_equal (serialized-form,
+  unused). ai_core/auth_login/config_load/decision
+  Json.equal users have no SLA crate yet.
+- Native leg pending xiaomao bear SA rerun (awaiting user
+  release). WIP, not PASS.

@@ -416,6 +416,23 @@ fn h_entries_scenarios_c() {
     service = h_origins_step(h_lit("origins-bad-json"), h_service(env));
 }
 
+
+fn h_entries_scenarios_d() {
+    let env: WkEnv = h_seed_kv(h_env(), h_lit("wellknown:sources"), h_lit("[\"https://a.example\"]"));
+    env = h_script(env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1e999}}"))));
+    let service: WkService = h_entries_step(h_lit("entries-float-inf"), h_service(env));
+    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":2e999}}"))));
+    service = h_refresh_step(h_lit("refresh-inf-equal"), service);
+    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1.0}}"))));
+    service = h_refresh_step(h_lit("refresh-to-one"), service);
+    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1}}"))));
+    service = h_refresh_step(h_lit("refresh-one-equal"), service);
+    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":9007199254740993}}"))));
+    service = h_refresh_step(h_lit("refresh-to-2p53"), service);
+    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":9007199254740992}}"))));
+    service = h_refresh_step(h_lit("refresh-2p53-equal"), service);
+}
+
 fn h_remove_scenarios() {
     let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
     let service: WkService = h_service(env);
@@ -475,6 +492,7 @@ fn h_hostnames() {
 }
 
 fn main() {
+    h_entries_scenarios_d();
     h_inspect_a();
     h_inspect_b();
     h_shapes();
