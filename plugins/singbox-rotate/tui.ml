@@ -209,6 +209,7 @@ let nodes_from_config () =
                             port;
                             transport;
                             group = "本机";
+                            region = "";
                             ms = 0;
                             speed = 0;
                             alive = true;
@@ -384,7 +385,8 @@ let status_table (state : Breaklimit_common.state) =
           [
             string_of_int (i + 1);
             (if n.name = "" then n.tag else n.name);
-            (if n.group = "" then "-" else n.group);
+            ((if n.group = "" then "-" else n.group)
+             ^ if n.region = "" then "" else "(" ^ n.region ^ ")");
             (if n.transport = "" || n.transport = "tcp" then n.kind
              else n.kind ^ "/" ^ n.transport);
             endpoint n;

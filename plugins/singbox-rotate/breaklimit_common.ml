@@ -42,13 +42,14 @@ type node = {
   port : int;
   transport : string; (* tcp, ws, grpc, http, ... *)
   group : string; (* subscription group, e.g. 订阅分组1 *)
+  region : string; (* country/region code from the node name flag, e.g. HK *)
   ms : int; (* latency *)
   speed : int; (* bytes per second, 0 = not measured *)
   alive : bool; (* last probe answered; dead nodes stay listed *)
 }
 
 let empty_node ~tag =
-  { tag; name = tag; host = ""; kind = ""; port = 0; transport = ""; group = ""; ms = 0; speed = 0; alive = true }
+  { tag; name = tag; host = ""; kind = ""; port = 0; transport = ""; group = ""; region = ""; ms = 0; speed = 0; alive = true }
 
 let pretty_speed bps =
   if bps <= 0 then "-"
@@ -144,6 +145,7 @@ let read_state () =
                               port = n "port";
                               transport = s "transport";
                               group = s "group";
+                              region = s "region";
                               ms = n "ms";
                               speed = n "speed";
                               alive =
@@ -199,6 +201,7 @@ let write_state (state : state) =
                ("port", Json.Number (string_of_int n.port));
                ("transport", Json.String n.transport);
                ("group", Json.String n.group);
+               ("region", Json.String n.region);
                ("ms", Json.Number (string_of_int n.ms));
                ("speed", Json.Number (string_of_int n.speed));
                ("alive", Json.Bool n.alive);

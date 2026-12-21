@@ -125,6 +125,13 @@ type cfg = {
      subscription URL (VPN_SUB_GROUPS, comma separated, in order),
      defaulting to 订阅分组1, 订阅分组2, ... when unset. *)
   sub_groups : string list;
+  (* Region codes never used for switching (VPN_EXCLUDE_REGIONS,
+     comma separated, e.g. "HK,CN"). Nodes from these regions stay
+     listed but are marked unavailable. *)
+  exclude_regions : string list;
+  (* Region codes sorted first (VPN_PREFER_REGIONS, default "US"),
+     in the listed order; everything else follows by latency. *)
+  prefer_regions : string list;
   port : int;
   api_port : int;
   rotate_status : int list;
@@ -217,11 +224,25 @@ let load_cfg () =
         | Some v -> split_multi ",;" v
         | None -> []
       in
+      let exclude_regions =
+        match get_opt tbl "VPN_EXCLUDE_REGIONS" with
+        | Some v ->
+            List.map String.uppercase_ascii (split_multi ",;" v)
+        | None -> [ "HK" ]
+      in
+      let prefer_regions =
+        match get_opt tbl "VPN_PREFER_REGIONS" with
+        | Some v ->
+            List.map String.uppercase_ascii (split_multi ",;" v)
+        | None -> [ "US" ]
+      in
       Some
         {
           sub_urls;
           nodes;
           sub_groups;
+          exclude_regions;
+          prefer_regions;
           port = get_int tbl "VPN_PORT" 10808;
           api_port = get_int tbl "VPN_API_PORT" 9090;
           rotate_status;
@@ -1067,12 +1088,30 @@ let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
             { node with alive = false })
       meta
   in
-  (* Usable nodes first, fastest first; dead ones trail by name. *)
+  (* Preferred regions first (in configured order), then usable
+     nodes by latency; dead ones trail by name. *)
+  let rank (n : Breaklimit_common.node) =
+    match
+      List.find_opt
+        (fun region -> region <> "" && region = n.region)
+        cfg.prefer_regions
+    with
+    | Some region ->
+        let rec index i = function
+          | r :: _ when r = region -> i
+          | _ :: rest -> index (i + 1) rest
+          | [] -> 0
+        in
+        index 0 cfg.prefer_regions
+    | None -> List.length cfg.prefer_regions
+  in
   let sorted =
     List.stable_sort
       (fun (a : Breaklimit_common.node) b ->
         match (a.alive, b.alive) with
-        | true, true -> compare a.ms b.ms
+        | true, true ->
+            let ra = rank a and rb = rank b in
+            if ra <> rb then compare ra rb else compare a.ms b.ms
         | true, false -> -1
         | false, true -> 1
         | false, false -> compare a.tag b.tag)
@@ -1194,6 +1233,48 @@ let build_config ~port ~api_port ~tags ?default_tag outbounds =
       ("experimental", Json.Object [ ("clash_api", clash_api) ]);
     ]
 
+(* Region code of a node name: the flag emoji (two regional
+   indicator code points, e.g. 🇭🇰 -> HK) when present, else a
+   known country/region word, else "". Nodes with an excluded
+   region are kept but marked unavailable. *)
+let region_of_name name =
+  let flag =
+    let rec go i =
+      if i + 7 >= String.length name then None
+      else
+        let hi = Char.code name.[i] in
+        let lo = Char.code name.[i + 3] in
+        if hi = 0xF0 && lo = 0xF0
+           && Char.code name.[i + 1] = 0x9F
+           && Char.code name.[i + 4] = 0x9F
+           && Char.code name.[i + 2] >= 0x87
+           && Char.code name.[i + 2] <= 0x86 + 26
+           && Char.code name.[i + 5] >= 0x87
+           && Char.code name.[i + 5] <= 0x86 + 26
+        then
+          Some
+            (Printf.sprintf "%c%c"
+               (Char.chr (Char.code 'A' + (Char.code name.[i + 2] - 0x87)))
+               (Char.chr (Char.code 'A' + (Char.code name.[i + 5] - 0x87))))
+        else go (i + 1)
+    in
+    go 0
+  in
+  match flag with
+  | Some code -> code
+  | None ->
+      let words =
+        [
+          ("香港", "HK"); ("台湾", "TW"); ("美国", "US"); ("日本", "JP");
+          ("新加坡", "SG"); ("韩国", "KR"); ("英国", "GB"); ("德国", "DE");
+        ]
+      in
+      (match
+         List.find_opt (fun (word, _) -> contains_ci name word) words
+       with
+       | Some (_, code) -> code
+       | None -> "")
+
 (* Human name of a node URI: the #fragment when present (percent
    decoded), else the host:port. Never echoes credentials. *)
 let node_name_of_uri uri =
@@ -1236,7 +1317,8 @@ let int_field_of obj key =
 (* Metadata for the status table, read back from the generated
    outbound object (server address/type/port/transport are already
    there). *)
-let node_meta_of_outbound ~tag ~name ~group (outbound : Json.t) =
+let node_meta_of_outbound ~tag ~name ~group ~exclude_regions
+    (outbound : Json.t) =
   let kind =
     Option.value (string_field_of outbound "type") ~default:""
   in
@@ -1262,9 +1344,12 @@ let node_meta_of_outbound ~tag ~name ~group (outbound : Json.t) =
     port;
     transport;
     group;
+    region = region_of_name name;
     ms = 0;
     speed = 0;
-    alive = true;
+    (* An excluded region is never switched to: keep it listed,
+       mark it unavailable. *)
+    alive = not (List.mem (region_of_name name) exclude_regions);
   }
 
 let collect_outbounds (cfg : cfg) =
@@ -1325,7 +1410,8 @@ let collect_outbounds (cfg : cfg) =
       | Some o ->
           tagged := (tag, o) :: !tagged;
           meta :=
-            node_meta_of_outbound ~tag ~name:(node_name_of_uri uri) ~group o
+            node_meta_of_outbound ~tag ~name:(node_name_of_uri uri) ~group
+              ~exclude_regions:cfg.exclude_regions o
             :: !meta
       | None -> ())
     uris;
@@ -1345,7 +1431,7 @@ let collect_outbounds (cfg : cfg) =
               ~name:
                 (Option.value (string_field_of outbound "server")
                    ~default:tag)
-              ~group outbound
+              ~group ~exclude_regions:cfg.exclude_regions outbound
             :: !meta
       | _ -> ())
     !extra_objs;
@@ -1617,14 +1703,45 @@ let replace_field key value = function
   | other -> other
 
 let retry_hook event =
-  if not state.pool_active then Ok event
-  else if not (Breaklimit_common.read_state ()).Breaklimit_common.enabled
-  then
+  (* The tui part (/breaklimit-next, /breaklimit-status 测速) writes the
+     shared state; fold its current selection and spent list in before
+     deciding, so a manual switch is not immediately undone here. *)
+  let shared = Breaklimit_common.read_state () in
+  (* Each host call is a fresh process here, so the in-memory pool_active
+     flag is never set: the running pool (Clash API answers for the pool
+     selector) is the real readiness signal, and the shared state file
+     carries the node order written by proxy/resolve. *)
+  if shared.Breaklimit_common.nodes = [] && state.tags = [] then Ok event
+  else begin
+  if state.tags = [] then
+    state.tags <-
+      List.map (fun (n : Breaklimit_common.node) -> n.tag) shared.nodes;
+  (let rec index_of i = function
+     | [] -> None
+     | tag :: _ when tag = shared.current -> Some i
+     | _ :: rest -> index_of (i + 1) rest
+   in
+   match index_of 0 state.tags with
+   | Some index when shared.current <> "" ->
+       state.idx <- index;
+       state.exhausted <- shared.exhausted
+   | _ -> ());
+  if not shared.Breaklimit_common.enabled then
     (* /breaklimit-stop: the user disabled interception; let the
        free-limit error settle as it would without the plugin. *)
     Ok event
   else
-    match state.cfg with
+    let cfg =
+      match state.cfg with
+      | Some _ as cfg -> cfg
+      | None ->
+          (* Fresh process: rebuild the runtime config from the
+             saved sing-box config (ports) and the env defaults. *)
+          (match load_cfg () with
+           | Some cfg -> Some { cfg with port = shared.port; api_port = shared.api_port }
+           | None -> None)
+    in
+    match cfg with
     | None -> Ok event
     | Some cfg ->
         let attempt =
@@ -1725,6 +1842,7 @@ let retry_hook event =
               else Ok event
         end
         else Ok event
+  end
 
 let () =
   serve_server
