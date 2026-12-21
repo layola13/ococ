@@ -6747,3 +6747,22 @@ vs oracle both before and after, byte-identical
 to the before run. Native leg not run locally
 (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-ai_tool_stream-1. ai_tool_stream volume convergence (P2 face50)
+
+Next unconverged crate in the face18 re-ranking
+(300226 dump-sa lines; baseline 2c5abb8).
+Converged by the face4-14 push method: shared
+at_push_*/h_push_* helpers at 44 push sites (35
+src + 9 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+2c5abb8): before 300226 lines / 10791027 B, after
+271141 lines / 9706683 B (-9.7% lines, -10.0%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was at_finish_push_call
+4181). Oracle 59 lines sha 16f625cc, runner
+double-run byte-identical. JS leg via the crate
+runner: 59 lines, 0 diff, byte-identical to the
+before run. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.

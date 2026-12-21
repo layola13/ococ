@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # ai_tool_stream object-mode differential (AD8): OCaml oracle (run
+# P2 face50 volume convergence: shared at_push_*/
+# h_push_* helpers at 44 push sites; dump-sa 300226
+# -> 271141 lines (10791027 -> 9706683 B,
+# -9.7%/-10.0%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 59 lines sha
+# 16f625cc (runner double-run byte-identical); JS
+# leg via this runner 59 lines 0 diff byte-identical
+# to before. Native pending (WIP, not PASS).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,

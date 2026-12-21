@@ -16,6 +16,14 @@
 // ignored by the fallback (the strict first pass rejects it).
 @import "../../json/src/json.sla"
 
+// P2 face50: shared push helpers (volume convergence).
+fn at_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn at_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn at_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn at_push_entry(v: &Vec<AtEntry>, x: AtEntry) { v.push(x); }
+fn at_push_event(v: &Vec<AtEvent>, x: AtEvent) { v.push(x); }
+
+
 // ---- partial JSON face (Ai_core.parse_partial) ----
 
 fn atp_is_blank(b: i64) -> bool {
@@ -57,11 +65,11 @@ fn atp_repair_json(input: Str) -> Str {
     while i < input.len {
         let c: i64 = str_byte(input, i);
         if quoted == false {
-            out.push(c as u8);
+            at_push_u8(&out, c as u8);
             if c == 34 { quoted = true; };
             i = i + 1;
         } else if c == 34 {
-            out.push(c as u8);
+            at_push_u8(&out, c as u8);
             quoted = false;
             i = i + 1;
         } else if c == 92 {
@@ -78,31 +86,31 @@ fn atp_repair_json(input: Str) -> Str {
             if is_u_hex {
                 let j: u64 = 0;
                 while j < 6 {
-                    out.push(str_byte(input, i + j) as u8);
+                    at_push_u8(&out, str_byte(input, i + j) as u8);
                     j = j + 1;
                 }
                 i = i + 6;
             } else if has_next && (next == 34 || next == 92 || next == 47
                 || next == 98 || next == 102 || next == 110 || next == 114
                 || next == 116 || next == 117) {
-                out.push(92);
-                out.push(next as u8);
+                at_push_u8(&out, 92);
+                at_push_u8(&out, next as u8);
                 i = i + 2;
             } else {
-                out.push(92);
-                out.push(92);
+                at_push_u8(&out, 92);
+                at_push_u8(&out, 92);
                 i = i + 1;
             };
         } else {
             if c <= 31 {
-                out.push(92);
-                out.push(117);
-                out.push(48);
-                out.push(48);
-                out.push(atp_hex_lower(c >> 4));
-                out.push(atp_hex_lower(c & 15));
+                at_push_u8(&out, 92);
+                at_push_u8(&out, 117);
+                at_push_u8(&out, 48);
+                at_push_u8(&out, 48);
+                at_push_u8(&out, atp_hex_lower(c >> 4));
+                at_push_u8(&out, atp_hex_lower(c & 15));
             } else {
-                out.push(c as u8);
+                at_push_u8(&out, c as u8);
             };
             i = i + 1;
         };
@@ -351,7 +359,7 @@ fn atp_remove_assoc(fields: Vec<JsonTField>, key: Str) -> Vec<JsonTField> {
         if removed == false && str_equal(fields[i].key, key) {
             removed = true;
         } else {
-            out.push(fields[i]);
+            at_push_jsontfield(&out, fields[i]);
         };
         i = i + 1;
     }
@@ -362,7 +370,7 @@ fn atp_rev_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = len(fields) - 1;
     while i >= 0 {
-        out.push(fields[i]);
+        at_push_jsontfield(&out, fields[i]);
         i = i - 1;
     }
     return out;
@@ -372,7 +380,7 @@ fn atp_rev_items(items: Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = len(items) - 1;
     while i >= 0 {
-        out.push(items[i]);
+        at_push_jsont(&out, items[i]);
         i = i - 1;
     }
     return out;
@@ -426,7 +434,7 @@ fn atp_obj_eof(w: AtpObjWork) -> AtpObjWork {
 fn atp_prepend_rest(next: Vec<JsonTField>, rest: Vec<JsonTField>) -> Vec<JsonTField> {
     let i: i64 = 0;
     while i < len(rest) {
-        next.push(rest[i]);
+        at_push_jsontfield(&next, rest[i]);
         i = i + 1;
     }
     return next;
@@ -434,7 +442,7 @@ fn atp_prepend_rest(next: Vec<JsonTField>, rest: Vec<JsonTField>) -> Vec<JsonTFi
 
 fn atp_obj_prepend1(key: Str, value: JsonT) -> Vec<JsonTField> {
     let next: Vec<JsonTField> = Vec::new();
-    next.push(JsonTField { key: key, value: value });
+    at_push_jsontfield(&next, JsonTField { key: key, value: value });
     return next;
 }
 
@@ -600,7 +608,7 @@ fn atp_arr_close(w: AtpArrWork) -> AtpArrWork {
 fn atp_prepend_items(next: Vec<JsonT>, items: Vec<JsonT>) -> Vec<JsonT> {
     let i: i64 = 0;
     while i < len(items) {
-        next.push(items[i]);
+        at_push_jsont(&next, items[i]);
         i = i + 1;
     }
     return next;
@@ -608,7 +616,7 @@ fn atp_prepend_items(next: Vec<JsonT>, items: Vec<JsonT>) -> Vec<JsonT> {
 
 fn atp_arr_prepend(items: Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
     let next: Vec<JsonT> = Vec::new();
-    next.push(value);
+    at_push_jsont(&next, value);
     return atp_prepend_items(next, items);
 }
 
@@ -912,7 +920,7 @@ fn at_event_call(id: Str, name: Str, input: JsonT, provider_executed: bool) -> A
 
 fn at_ev_push(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
     let k: Str = str_from_string(key);
-    fields.push(JsonTField { key: k, value: value });
+    at_push_jsontfield(&fields, JsonTField { key: k, value: value });
     return fields;
 }
 
@@ -985,10 +993,10 @@ fn at_clone_entry(entry: &AtEntry) -> AtEntry {
 
 fn at_replace_step(out: Vec<AtEntry>, state: &Vec<AtEntry>, entry: &AtEntry, i: i64) -> Vec<AtEntry> {
     if str_equal(state[i].key, entry.key) {
-        out.push(at_clone_entry(entry));
+        at_push_entry(&out, at_clone_entry(entry));
         return out;
     };
-    out.push(state[i]);
+    at_push_entry(&out, state[i]);
     return out;
 }
 
@@ -999,7 +1007,7 @@ fn at_replace(state: Vec<AtEntry>, entry: AtEntry) -> Vec<AtEntry> {
         out = at_replace_step(out, &state, &entry, i);
         i = i + 1;
     }
-    if at_find_index(&out, entry.key) < 0 { out.push(entry); };
+    if at_find_index(&out, entry.key) < 0 { at_push_entry(&out, entry); };
     return out;
 }
 
@@ -1059,7 +1067,7 @@ fn at_delta_event(e: &AtEntry, text: Str) -> AtEvent {
 fn at_append_at(state: Vec<AtEntry>, idx: i64, delta: AtDelta) -> AtStepResult {
     let entry: AtEntry = at_entry_appended(&state[idx], delta.d_text);
     let events: Vec<AtEvent> = Vec::new();
-    events.push(at_delta_event(&entry, delta.d_text));
+    at_push_event(&events, at_delta_event(&entry, delta.d_text));
     return at_step_ok(at_replace(state, entry), events);
 }
 
@@ -1080,13 +1088,13 @@ fn at_entry_from_delta(key: Str, id: Str, name: Str, text: Str) -> AtEntry {
 }
 
 fn at_start_push_delta(events: Vec<AtEvent>, entry: &AtEntry, text: Str) -> Vec<AtEvent> {
-    events.push(at_delta_event(entry, text));
+    at_push_event(&events, at_delta_event(entry, text));
     return events;
 }
 
 fn at_start_events(id: Str, name: Str, entry: &AtEntry, text: Str) -> Vec<AtEvent> {
     let events: Vec<AtEvent> = Vec::new();
-    events.push(at_event_start(id, name));
+    at_push_event(&events, at_event_start(id, name));
     return at_start_push_delta(events, entry, text);
 }
 
@@ -1129,7 +1137,7 @@ fn at_append_or_start(state: Vec<AtEntry>, key: Str, delta: AtDelta, missing: St
 fn at_append_existing_at(state: Vec<AtEntry>, idx: i64, text: Str) -> AtStepResult {
     let entry: AtEntry = at_entry_appended(&state[idx], text);
     let events: Vec<AtEvent> = Vec::new();
-    events.push(at_delta_event(&entry, text));
+    at_push_event(&events, at_delta_event(&entry, text));
     return at_step_ok(at_replace(state, entry), events);
 }
 
@@ -1159,13 +1167,13 @@ struct AtParsed {
 
 
 fn at_finish_push_call(events: Vec<AtEvent>, entry: &AtEntry, input: JsonT) -> Vec<AtEvent> {
-    events.push(at_event_call(entry.id, entry.name, input, entry.provider_executed));
+    at_push_event(&events, at_event_call(entry.id, entry.name, input, entry.provider_executed));
     return events;
 }
 
 fn at_finish_ok_events(entry: &AtEntry, input: JsonT) -> Vec<AtEvent> {
     let events: Vec<AtEvent> = Vec::new();
-    events.push(at_event_end(entry.id, entry.name));
+    at_push_event(&events, at_event_end(entry.id, entry.name));
     return at_finish_push_call(events, entry, input);
 }
 
@@ -1179,13 +1187,13 @@ fn at_finish_ok(entry: AtEntry, input: JsonT) -> AtFinishResult {
 
 
 fn at_finish_push_error(events: Vec<AtEvent>, entry: &AtEntry, raw: Str) -> Vec<AtEvent> {
-    events.push(at_event_error(entry.id, entry.name, raw));
+    at_push_event(&events, at_event_error(entry.id, entry.name, raw));
     return events;
 }
 
 fn at_finish_bad_events(entry: &AtEntry, raw: Str) -> Vec<AtEvent> {
     let events: Vec<AtEvent> = Vec::new();
-    events.push(at_event_end(entry.id, entry.name));
+    at_push_event(&events, at_event_end(entry.id, entry.name));
     return at_finish_push_error(events, entry, raw);
 }
 
@@ -1248,7 +1256,7 @@ fn at_without(state: Vec<AtEntry>, idx: i64) -> Vec<AtEntry> {
     let rest: Vec<AtEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(state) {
-        if i != idx { rest.push(state[i]); };
+        if i != idx { at_push_entry(&rest, state[i]); };
         i = i + 1;
     }
     return rest;
@@ -1288,7 +1296,7 @@ struct AtAllWork {
 fn at_all_append(w: AtAllWork, events: &Vec<AtEvent>) -> AtAllWork {
     let j: i64 = 0;
     while j < len(events) {
-        w.events.push(events[j]);
+        at_push_event(&w.events, events[j]);
         j = j + 1;
     }
     return w;
