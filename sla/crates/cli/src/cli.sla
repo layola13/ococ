@@ -4378,6 +4378,158 @@ fn cl_cmd_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_parent_dispatch_flow(st, cl_help_auth_help(), cl_s("opencode auth"), &subs, args);
 }
 
+
+// ---- AB7-S8: models command (lib/cli.ml models_command;
+// ---- bundled catalog modeled locally, GAPS).
+
+fn cl_models_push(lines: &Vec<Str>, provider: Str, model: Str) {
+    lines.push(cl_cat3(provider, cl_s("/"), model));
+}
+
+fn cl_models_free(lines: &Vec<Str>) {
+    cl_models_push(lines, cl_s("opencode"), cl_s("big-pickle"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("deepseek-v4.1-flash-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("flint-v1.1-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("hy4-flash-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("iceman-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("mimo-v2.6-flash-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("muse-ember-1.1-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("nemotron-3.5-lightning-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("nemotron-3.5-super-vl-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("seaglass-alpha-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("subq-savant-1.4-free"));
+    cl_models_push(lines, cl_s("opencode"), cl_s("tidepool-alpha-free"));
+}
+
+fn cl_models_openai_catalog(lines: &Vec<Str>) {
+    cl_models_push(lines, cl_s("openai"), cl_s("chat-latest"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5-search-api"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.2"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.2-pro"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.4"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.4-mini"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.4-pro"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.5"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.5-pro"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.6"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.6-cyber"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.6-luna"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.6-sol"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-5.6-terra"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6-astra"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6-astra-healthcare"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6-cyber"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6-luna"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6-sol"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.1-sol"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.1-sol-healthcare"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.1-terra"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.2-astra"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.2-astra-healthcare"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.2-sol"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.2-sol-healthcare"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-6.3-astra"));
+    cl_models_push(lines, cl_s("openai"), cl_s("gpt-audio-1.5"));
+}
+
+fn cl_models_provider_entry(lines: &Vec<Str>, pid: Str,
+                            value: &JsonT) {
+    if cl_eq(pid, cl_s("openai")) {
+        cl_models_openai_catalog(lines);
+    };
+    let models: Option<JsonT> = json_find(cl_s("models"), value);
+    match models {
+        Some(mv) => {
+            let mfields: Vec<JsonTField> = match mv {
+                JsonT::JObject(f) => { f },
+                _ => { Vec::new() }
+            };
+            let mi: i64 = 0;
+            while mi < mfields.len() as i64 {
+                cl_models_push(lines, pid, mfields[mi].key);
+                mi = mi + 1;
+            }
+        },
+        None => {}
+    }
+}
+
+fn cl_models_providers_map(lines: &Vec<Str>, value: &JsonT) {
+    let fields: Vec<JsonTField> = match json_t_clone(value) {
+        JsonT::JObject(f) => { f },
+        _ => { Vec::new() }
+    };
+    let fi: i64 = 0;
+    while fi < fields.len() as i64 {
+        cl_models_provider_entry(lines, fields[fi].key,
+            &fields[fi].value);
+        fi = fi + 1;
+    }
+}
+
+fn cl_models_config_models(lines: &Vec<Str>, st: &ClState) {
+    let entries: JsonT = cl_debug_config_entries(st);
+    let list: Vec<JsonT> = match entries {
+        JsonT::JArray(items) => { items },
+        _ => { Vec::new() }
+    };
+    let ei: i64 = 0;
+    while ei < list.len() as i64 {
+        let info: Option<JsonT> =
+            json_find(cl_s("info"), &list[ei]);
+        match info {
+            Some(iv) => {
+                let singular: Option<JsonT> =
+                    json_find(cl_s("provider"), &iv);
+                match singular {
+                    Some(pv) => {
+                        cl_models_providers_map(lines, &pv);
+                    },
+                    None => {}
+                }
+                let plural: Option<JsonT> =
+                    json_find(cl_s("providers"), &iv);
+                match plural {
+                    Some(pv) => {
+                        cl_models_providers_map(lines, &pv);
+                    },
+                    None => {}
+                }
+            },
+            None => {}
+        }
+        ei = ei + 1;
+    }
+}
+
+fn cl_models_run(st: &ClState) -> ClFlow {
+    let lines: Vec<Str> = Vec::new();
+    cl_models_config_models(&lines, st);
+    cl_models_free(&lines);
+    // insertion sort + dedup
+    let i: i64 = 1;
+    while i < lines.len() as i64 {
+        let key: Str = lines[i];
+        let j: i64 = i - 1;
+        while j >= 0 && cl_str_cmp(lines[j], key) > 0 {
+            lines[j + 1] = lines[j];
+            j = j - 1;
+        }
+        lines[j + 1] = key;
+        i = i + 1;
+    }
+    let out: Str = cl_s("");
+    let k: i64 = 0;
+    while k < lines.len() as i64 {
+        if k == 0 || !cl_eq(lines[k], lines[k - 1]) {
+            out = cl_cat3(out, lines[k], cl_s("\n"));
+        };
+        k = k + 1;
+    }
+    cl_print(st, out);
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_models_help());
@@ -4400,7 +4552,7 @@ fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if explicit.has {
         return cl_server_connection_error(true, cl_s("models"), cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"), explicit.value);
     };
-    return cl_post_parse(st, cl_s("models"));
+    return cl_models_run(st);
 }
 
 fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {

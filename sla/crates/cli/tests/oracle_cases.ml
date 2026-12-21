@@ -632,6 +632,8 @@ let setups : (string * setup) list = [
   ("ab7-auth-export-file", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-file", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "{\"credentials\":[]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-models", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-models-config", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"provider\":{\"openai\":{\"models\":{\"gpt-x\":{\"name\":\"GPT X\"}}}},\"model\":\"openai/gpt-x\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3401,5 +3403,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-import-file", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
+  );
+  ("ab7-models", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("ab7-models-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
   );
 ]
