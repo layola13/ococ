@@ -40,6 +40,19 @@
 @import "../../json/src/json.sla"
 @import "../../shared_cache/src/sha256_util.sla"
 
+// P2 face38: shared push helpers (volume convergence).
+fn ap_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn ap_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ap_push_provider(v: &Vec<ApProvider>, x: ApProvider) { v.push(x); }
+fn ap_push_resp(v: &Vec<ApResp>, x: ApResp) { v.push(x); }
+fn ap_push_req(v: &Vec<ApReq>, x: ApReq) { v.push(x); }
+fn ap_push_filesha(v: &Vec<ApFileSha>, x: ApFileSha) { v.push(x); }
+fn ap_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn ap_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn ap_push_kv(v: &Vec<ApKv>, x: ApKv) { v.push(x); }
+fn ap_push_file(v: &Vec<ApFile>, x: ApFile) { v.push(x); }
+
+
 fn ap_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -51,14 +64,14 @@ fn ap_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        ap_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { ap_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        ap_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -74,7 +87,7 @@ fn ap_lowercase(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        out.push(ap_lower_byte(str_byte(s, i)) as u8);
+        ap_push_u8(&out, ap_lower_byte(str_byte(s, i)) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -126,7 +139,7 @@ fn ap_str_vec_copy(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(v[i]);
+        ap_push_str(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -255,7 +268,7 @@ fn ap_registry_copy(r: &ApRegistry) -> ApRegistry {
     let providers: Vec<ApProvider> = Vec::new();
     let i: i64 = 0;
     while i < len(r.providers) {
-        providers.push(ap_provider_copy(&r.providers[i]));
+        ap_push_provider(&providers, ap_provider_copy(&r.providers[i]));
         i = i + 1;
     }
     return ApRegistry { providers: providers, default_id: r.default_id };
@@ -267,11 +280,11 @@ fn ap_add(r: ApRegistry, p: ApProvider) -> ApRegistry {
     let i: i64 = 0;
     while i < len(r.providers) {
         if !str_equal(r.providers[i].id, p.id) {
-            providers.push(ap_provider_copy(&r.providers[i]));
+            ap_push_provider(&providers, ap_provider_copy(&r.providers[i]));
         };
         i = i + 1;
     }
-    providers.push(ap_provider_copy(&p));
+    ap_push_provider(&providers, ap_provider_copy(&p));
     return ApRegistry { providers: providers, default_id: r.default_id };
 }
 
@@ -280,7 +293,7 @@ fn ap_remove(r: ApRegistry, id: Str) -> ApRegistry {
     let i: i64 = 0;
     while i < len(r.providers) {
         if !str_equal(r.providers[i].id, id) {
-            providers.push(ap_provider_copy(&r.providers[i]));
+            ap_push_provider(&providers, ap_provider_copy(&r.providers[i]));
         };
         i = i + 1;
     }
@@ -335,25 +348,25 @@ fn ap_render_create_description(r: &ApRegistry) -> Option<Str> {
     let didx: i64 = ap_default_idx(r);
     if didx < 0 { return None; };
     let lines: Vec<Str> = Vec::new();
-    lines.push(ap_s("Publish a new artifact to the default artifact provider or a named override."));
+    ap_push_str(&lines, ap_s("Publish a new artifact to the default artifact provider or a named override."));
     let dline: Str = str_cat(ap_s("Default provider ("), ap_describe(&r.providers[didx]));
     dline = str_cat(dline, ap_s("): "));
     dline = str_cat(dline, r.providers[didx].prompt);
-    lines.push(dline);
+    ap_push_str(&lines, dline);
     let others: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(r.providers) {
         if !str_equal(r.providers[i].id, r.providers[didx].id) {
-            others.push(ap_describe(&r.providers[i]));
+            ap_push_str(&others, ap_describe(&r.providers[i]));
         };
         i = i + 1;
     }
     if len(others) > 0 {
         let oline: Str = str_cat(ap_s("Other active providers (pass provider to override): "), ap_concat(ap_s(", "), &others));
         oline = str_cat(oline, ap_s("."));
-        lines.push(oline);
+        ap_push_str(&lines, oline);
     };
-    lines.push(ap_s("Without artifact.json, every file is served as is. With it, only the assets folder is public: {\"assets\": \"dist\", \"spa\": true, \"server\": \"server.js\", \"bindings\": [{\"name\": \"DB\", \"kind\": \"sqlite\" | \"kv\" | \"blob\", \"migrations\": [\"migrations\"]}], \"crons\": [{\"schedule\": \"0 * * * *\", \"path\": \"/tasks/hourly\"}]}. Every key is optional, but name assets, server, or both, and keep them, migrations and artifact.json apart. A provider refuses what its capabilities lack."));
+    ap_push_str(&lines, ap_s("Without artifact.json, every file is served as is. With it, only the assets folder is public: {\"assets\": \"dist\", \"spa\": true, \"server\": \"server.js\", \"bindings\": [{\"name\": \"DB\", \"kind\": \"sqlite\" | \"kv\" | \"blob\", \"migrations\": [\"migrations\"]}], \"crons\": [{\"schedule\": \"0 * * * *\", \"path\": \"/tasks/hourly\"}]}. Every key is optional, but name assets, server, or both, and keep them, migrations and artifact.json apart. A provider refuses what its capabilities lack."));
     return Some(ap_concat(ap_s("\n"), &lines));
 }
 
@@ -381,9 +394,9 @@ fn ap_slugify(name: Str) -> Option<Str> {
         let c: i64 = ap_lower_byte(str_byte(name, i));
         let valid: bool = (c >= 97 && c <= 122) || (c >= 48 && c <= 57);
         if valid {
-            if pending_dash { buf.push(45 as u8); };
+            if pending_dash { ap_push_u8(&buf, 45 as u8); };
             pending_dash = false;
-            buf.push(c as u8);
+            ap_push_u8(&buf, c as u8);
         } else {
             pending_dash = len(buf) > 0;
         };
@@ -518,13 +531,13 @@ fn ap_transport_copy(t: &ApTransport) -> ApTransport {
     let script: Vec<ApResp> = Vec::new();
     let i: i64 = 0;
     while i < len(t.script) {
-        script.push(ApResp { is_err: t.script[i].is_err, status: t.script[i].status, body: t.script[i].body, error: t.script[i].error });
+        ap_push_resp(&script, ApResp { is_err: t.script[i].is_err, status: t.script[i].status, body: t.script[i].body, error: t.script[i].error });
         i = i + 1;
     }
     let log: Vec<ApReq> = Vec::new();
     i = 0;
     while i < len(t.log) {
-        log.push(ApReq { method: t.log[i].method, path: t.log[i].path, has_body: t.log[i].has_body, body: t.log[i].body });
+        ap_push_req(&log, ApReq { method: t.log[i].method, path: t.log[i].path, has_body: t.log[i].has_body, body: t.log[i].body });
         i = i + 1;
     }
     return ApTransport { script: script, pos: t.pos, log: log };
@@ -573,7 +586,7 @@ fn ap_problem_of(body: Str) -> ApProblem {
 // succeeds.
 fn ap_console_send(t: ApTransport, slug: Str, method: Str, path: Str, has_body: bool, body: Str) -> ApSendOut {
     let out_t: ApTransport = ap_transport_copy(&t);
-    out_t.log.push(ApReq { method: method, path: path, has_body: has_body, body: body });
+    ap_push_req(&out_t.log, ApReq { method: method, path: path, has_body: has_body, body: body });
     if out_t.pos >= len(out_t.script) {
         return ApSendOut { transport: out_t, ok: false, text: ap_s("script exhausted") };
     };
@@ -629,7 +642,7 @@ fn ap_publish_files(input: &ApPublishInput) -> Vec<ApFileSha> {
     let files: Vec<ApFileSha> = Vec::new();
     let i: i64 = 0;
     while i < len(input.assets) {
-        files.push(ApFileSha { path: input.assets[i].path, bytes: input.assets[i].bytes, sha: sha256_hex(input.assets[i].bytes) });
+        ap_push_filesha(&files, ApFileSha { path: input.assets[i].path, bytes: input.assets[i].bytes, sha: sha256_hex(input.assets[i].bytes) });
         i = i + 1;
     }
     return files;
@@ -637,9 +650,9 @@ fn ap_publish_files(input: &ApPublishInput) -> Vec<ApFileSha> {
 
 fn ap_prepare_file_obj(f: &ApFileSha) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: ap_s("path"), value: JsonT::JString(f.path) });
-    fields.push(JsonTField { key: ap_s("sha256"), value: JsonT::JString(f.sha) });
-    fields.push(JsonTField { key: ap_s("bytes"), value: JsonT::JNumber(ap_i64_str(f.bytes.len as i64)) });
+    ap_push_jsontfield(&fields, JsonTField { key: ap_s("path"), value: JsonT::JString(f.path) });
+    ap_push_jsontfield(&fields, JsonTField { key: ap_s("sha256"), value: JsonT::JString(f.sha) });
+    ap_push_jsontfield(&fields, JsonTField { key: ap_s("bytes"), value: JsonT::JNumber(ap_i64_str(f.bytes.len as i64)) });
     return JsonT::JObject(fields);
 }
 
@@ -647,7 +660,7 @@ fn ap_prepare_files_json(files: &Vec<ApFileSha>) -> JsonT {
     let file_objs: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(files) {
-        file_objs.push(ap_prepare_file_obj(&files[i]));
+        ap_push_jsont(&file_objs, ap_prepare_file_obj(&files[i]));
         i = i + 1;
     }
     return JsonT::JArray(file_objs);
@@ -655,9 +668,9 @@ fn ap_prepare_files_json(files: &Vec<ApFileSha>) -> JsonT {
 
 fn ap_prepare_fields(slug: Str, files_json: JsonT, replace: bool) -> Vec<JsonTField> {
     let prepare_fields: Vec<JsonTField> = Vec::new();
-    prepare_fields.push(JsonTField { key: ap_s("slug"), value: JsonT::JString(slug) });
-    prepare_fields.push(JsonTField { key: ap_s("files"), value: files_json });
-    if replace { prepare_fields.push(JsonTField { key: ap_s("replace"), value: JsonT::JBool(true) }); };
+    ap_push_jsontfield(&prepare_fields, JsonTField { key: ap_s("slug"), value: JsonT::JString(slug) });
+    ap_push_jsontfield(&prepare_fields, JsonTField { key: ap_s("files"), value: files_json });
+    if replace { ap_push_jsontfield(&prepare_fields, JsonTField { key: ap_s("replace"), value: JsonT::JBool(true) }); };
     return prepare_fields;
 }
 
@@ -680,7 +693,7 @@ fn ap_missing_shas(body: Str) -> Vec<Str> {
                             while k < len(items) {
                                 let item_k: JsonT = items[k];
                                 match item_k {
-                                    JsonT::JString(sha) => { missing.push(sha); },
+                                    JsonT::JString(sha) => { ap_push_str(&missing, sha); },
                                     _ => {},
                                 }
                                 k = k + 1;
@@ -711,7 +724,7 @@ fn ap_uploads(files: &Vec<ApFileSha>, missing: &Vec<Str>) -> Vec<ApFileSha> {
                 k = k + 1;
             }
             if !seen {
-                uploads.push(ApFileSha { path: files[i].path, bytes: files[i].bytes, sha: files[i].sha });
+                ap_push_filesha(&uploads, ApFileSha { path: files[i].path, bytes: files[i].bytes, sha: files[i].sha });
             };
         };
         i = i + 1;
@@ -733,8 +746,8 @@ fn ap_upload_all(t: ApTransport, slug: Str, uploads: &Vec<ApFileSha>) -> ApSendO
 
 fn ap_publish_file_obj(f: &ApFileSha) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: ap_s("path"), value: JsonT::JString(f.path) });
-    fields.push(JsonTField { key: ap_s("sha256"), value: JsonT::JString(f.sha) });
+    ap_push_jsontfield(&fields, JsonTField { key: ap_s("path"), value: JsonT::JString(f.path) });
+    ap_push_jsontfield(&fields, JsonTField { key: ap_s("sha256"), value: JsonT::JString(f.sha) });
     return JsonT::JObject(fields);
 }
 
@@ -742,7 +755,7 @@ fn ap_publish_files_json(files: &Vec<ApFileSha>) -> JsonT {
     let pub_files: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(files) {
-        pub_files.push(ap_publish_file_obj(&files[i]));
+        ap_push_jsont(&pub_files, ap_publish_file_obj(&files[i]));
         i = i + 1;
     }
     return JsonT::JArray(pub_files);
@@ -750,15 +763,15 @@ fn ap_publish_files_json(files: &Vec<ApFileSha>) -> JsonT {
 
 fn ap_publish_fields_base(title: Str, files_json: JsonT) -> Vec<JsonTField> {
     let publish_fields: Vec<JsonTField> = Vec::new();
-    publish_fields.push(JsonTField { key: ap_s("title"), value: JsonT::JString(title) });
-    publish_fields.push(JsonTField { key: ap_s("files"), value: files_json });
+    ap_push_jsontfield(&publish_fields, JsonTField { key: ap_s("title"), value: JsonT::JString(title) });
+    ap_push_jsontfield(&publish_fields, JsonTField { key: ap_s("files"), value: files_json });
     return publish_fields;
 }
 
 fn ap_publish_fields_tail(publish_fields: Vec<JsonTField>, replace: bool, wakes_session: Option<Str>) -> Vec<JsonTField> {
-    if replace { publish_fields.push(JsonTField { key: ap_s("replace"), value: JsonT::JBool(true) }); };
+    if replace { ap_push_jsontfield(&publish_fields, JsonTField { key: ap_s("replace"), value: JsonT::JBool(true) }); };
     match wakes_session {
-        Some(session_id) => { publish_fields.push(JsonTField { key: ap_s("sessionID"), value: JsonT::JString(session_id) }); },
+        Some(session_id) => { ap_push_jsontfield(&publish_fields, JsonTField { key: ap_s("sessionID"), value: JsonT::JString(session_id) }); },
         None => {},
     }
     return publish_fields;
@@ -836,7 +849,7 @@ fn ap_storage_copy(s: &ApStorage) -> ApStorage {
     let entries: Vec<ApKv> = Vec::new();
     let i: i64 = 0;
     while i < len(s.entries) {
-        entries.push(ApKv { key: s.entries[i].key, value: s.entries[i].value });
+        ap_push_kv(&entries, ApKv { key: s.entries[i].key, value: s.entries[i].value });
         i = i + 1;
     }
     return ApStorage { entries: entries };
@@ -867,7 +880,7 @@ fn ap_storage_set(s: ApStorage, key: Str, value: Str) -> ApStorage {
         };
         i = i + 1;
     }
-    if !done { out.entries.push(ApKv { key: key, value: value }); };
+    if !done { ap_push_kv(&out.entries, ApKv { key: key, value: value }); };
     return out;
 }
 
@@ -876,7 +889,7 @@ fn ap_storage_remove(s: ApStorage, key: Str) -> ApStorage {
     let i: i64 = 0;
     while i < len(s.entries) {
         if !str_equal(s.entries[i].key, key) {
-            entries.push(ApKv { key: s.entries[i].key, value: s.entries[i].value });
+            ap_push_kv(&entries, ApKv { key: s.entries[i].key, value: s.entries[i].value });
         };
         i = i + 1;
     }
@@ -942,9 +955,9 @@ fn ap_slug_of(s: &ApStorage, id: Str) -> ApStrRes {
 
 fn ap_console_provider(wakes: bool) -> ApProvider {
     let capabilities: Vec<Str> = Vec::new();
-    capabilities.push(ap_s("static"));
+    ap_push_str(&capabilities, ap_s("static"));
     let audiences: Vec<Str> = Vec::new();
-    audiences.push(ap_s("private"));
+    ap_push_str(&audiences, ap_s("private"));
     let prompt: Str = ap_s("Artifacts are private pages the workspace's members open and comment on inside OpenCode Console. Each needs an index.html or index.md at its root.");
     if wakes { prompt = str_cat(prompt, ap_s(" Comments wake this session.")); };
     return ApProvider {
@@ -1053,7 +1066,7 @@ fn ap_read_collect(next: ApConsole, slug: Str, revision: Str, items: &Vec<JsonT>
                 match path {
                     Some(p) => {
                         match text {
-                            Some(tx) => { files.push(ApFile { path: p, bytes: tx }); },
+                            Some(tx) => { ap_push_file(&files, ApFile { path: p, bytes: tx }); },
                             None => {
                                 match sha {
                                     Some(sh) => {
@@ -1065,7 +1078,7 @@ fn ap_read_collect(next: ApConsole, slug: Str, revision: Str, items: &Vec<JsonT>
                                         let blob: ApSendOut = ap_console_send(next.transport, slug, ap_s("GET"), blob_path, false, str_empty());
                                         next.transport = ap_transport_copy(&blob.transport);
                                         if blob.ok {
-                                            files.push(ApFile { path: p, bytes: blob.text });
+                                            ap_push_file(&files, ApFile { path: p, bytes: blob.text });
                                         } else {
                                             failed = true;
                                             fail_text = blob.text;

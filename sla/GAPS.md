@@ -6499,3 +6499,23 @@ JS-only 1-ulp note). Runner ORACLE_ONLY/
 SKIP_NATIVE modes added. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-artifact_provider-1. artifact_provider volume convergence (P2 face38)
+
+Next unconverged crate in the face18 re-ranking
+(386871 dump-sa lines; baseline e5c4ad4).
+Converged by the face4-14 push method: shared
+ap_push_*/h_push_* helpers at 130 push sites (43
+src + 87 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+e5c4ad4): before 386871 lines / 14151321 B, after
+359189 lines / 13109771 B (-7.2% lines, -7.4%
+bytes). Fn-size over-5000 0 -> 0, peak
+ap_console_delete 4919 unchanged. Oracle 141
+lines sha 4274e7ca, double-run identical. JS node
+--jitless at --fn-size-error 5000: 141/141, 0
+diff vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

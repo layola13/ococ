@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # artifact_provider object-mode differential. The oracle
+# P2 face38 volume convergence: shared ap_push_*/
+# h_push_* helpers at 130 push sites; dump-sa 386871
+# -> 359189 lines (14151321 -> 13109771 B,
+# -7.2%/-7.4%), fn-size over5000 0 -> 0 peak
+# ap_console_delete 4919. Oracle 141 lines sha
+# 4274e7ca double-run identical; JS node --jitless
+# 141/141 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # compiles the real lib/artifact_provider.ml + lib/json.ml
 # with stub Credential/Connect/Provider_bedrock modules
 # carrying only the used surface verbatim (credential value
@@ -11,10 +20,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/artifact_provider"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-u-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -38,9 +47,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/artifact_provider_ocaml.txt"
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/artifact_provider_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/artifact_provider_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/artifact_provider_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/artifact_provider_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/artifact_provider_dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
