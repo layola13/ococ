@@ -1,4 +1,4 @@
 name = "server_gap"
-deps = ["str_util", "float_bits_util", "json"]
+deps = ["str_util", "float_bits_util", "json", "protocol"]
 entry = "src/server_gap.sla"
-oracle = "lib/server_gap.ml (server gap handlers: pair/connect, machine, collections+CRUD, pty/shell, fs, vcs, jobs, integration/mcp/plugin/push, artifact, automation, blob/secret/credential/permission, pv validation, handler dispatch; dependency faces scripted in tests/oracle_src)"
+oracle = "lib/server_gap.ml Stages A+B+C (helpers, error constructors, state skeleton: random_uuid/random_bytes/now_ms/unknown_error_ref with scripted urandom/clock/pid/Random.int seams, make_state/default_state/configure/attach_db, json/data/location envelopes, requested_directory, set_skill_provider, error/invalid/forbidden/unauthorized/unavailable/payload_error, parse_body/string_field, policy_statement/policy_effect/pair_denied_message; oracle_src verbatim Stage A+B+C slice + json/protocol, http_server header/query_param/percent_decode/trim/json_response verbatim, server9 guard/follow verbatim, permission wildcard verbatim, faces for server_auth/pty/machine_link/machine_iroh/sqlite_store/server_media/shell_registry/oauth_exec/push_sender/mcp mirrored in SLA)"

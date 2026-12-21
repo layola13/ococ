@@ -1,3 +1,7 @@
+(* Face for Websocket: verbatim lib/websocket.ml (wire codec);
+   Project_id.sha1_hex comes from the project_id face (verbatim
+   lib/project_id.ml sha1_hex). *)
+
 (* WebSocket transport (RFC 6455) for the PTY connect routes.
    The original serves these through Effect's Socket upgrade
    (packages/server/src/handlers/pty.ts, persistent-pty.ts,
