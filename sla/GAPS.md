@@ -6519,3 +6519,29 @@ Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-credential-1. credential volume convergence (P2 face39)
+
+Next unconverged crate in the face18 re-ranking
+(386680 dump-sa lines; baseline c4f4432). The
+volume was CrStore by-value threading through
+cr_subscribe/cr_publish/cr_set_active/cr_create*/
+cr_activate/cr_update/cr_remove* and the harness
+scenarios. Converted store to &CrStore in place;
+CrCreateResult/CrStoreResult/CrIdOf drop the
+store field. Volume A/B (whole unit dump-sa,
+paired baseline c4f4432): before 386680 lines /
+14075771 B, after 322501 lines / 11629620 B
+(-16.6% lines, -17.4% bytes). Fn-size over-5000
+0 -> 0, peak fe_requested_schema 4975 (imported
+form_elicitation) unchanged. Oracle 200 lines;
+generated cred ids are random per run, normalized
+(cred_* -> cred_X) sha 938f9ebe, double-run
+identical after normalization. JS node --jitless
+at --fn-size-error 5000: 200/200, 0 diff vs the
+normalized oracle, normalized-identical to the
+before run. Runner toolchain paths/OCAMLLIB
+modernized and ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

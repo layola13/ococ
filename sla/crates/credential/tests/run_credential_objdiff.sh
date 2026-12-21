@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
 # credential object-mode differential: oracle (lib/json.ml
+# P2 face39 volume convergence: CrStore by-value
+# threading -> &CrStore in place (result structs
+# drop store field); dump-sa 386680 -> 322501 lines
+# (14075771 -> 11629620 B, -16.6%/-17.4%), fn-size
+# over5000 0 -> 0 peak fe_requested_schema 4975
+# (imported form_elicitation). Oracle 200 lines,
+# random cred ids normalized sha 938f9ebe; JS node
+# --jitless 200/200 0 diff normalized, identical
+# to before. Runner paths/OCAMLLIB modernized +
+# ORACLE_ONLY/SKIP_NATIVE; native pending (WIP).
 # + lib/credential.ml) vs SLA port compiled natively.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/credential"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-s-evidence/credential}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="$HOME_TC/bin/ocamlc.opt"; OCAMLRUN="$HOME_TC/bin/ocamlrun"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 mkdir -p "$EVIDENCE"; WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
@@ -23,9 +35,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle.txt" 2> "$EVIDENCE/or
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/credential_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()
