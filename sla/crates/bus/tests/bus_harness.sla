@@ -4,23 +4,32 @@
 
 @import "../src/bus.sla"
 
+// P2 face51: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+fn h_push_publishinput(v: &Vec<BuPublishInput>, x: BuPublishInput) { v.push(x); }
+fn h_push_routinginput(v: &Vec<BuRoutingInput>, x: BuRoutingInput) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: u8 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b);
+            h_push_u8(&out, b);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: u64 = (b >> 4) as u64;
             let lo: u64 = (b & 15) as u64;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -47,12 +56,12 @@ fn bu_jbool(b: bool, _t: i64) -> JsonE { return JsonE::Bool(b); }
 
 fn jobj1(k1: string, v1: JsonE) -> JsonE {
     let fields: Vec<JsonEPair> = Vec::new();
-    fields.push(JsonEPair { key: bu_lit(k1), value: v1 });
+    h_push_jsonepair(&fields, JsonEPair { key: bu_lit(k1), value: v1 });
     return JsonE::Obj(fields);
 }
 
 fn jobj_add_fields(fields: Vec<JsonEPair>, k: string, v: JsonE) -> JsonE {
-    fields.push(JsonEPair { key: bu_lit(k), value: v });
+    h_push_jsonepair(&fields, JsonEPair { key: bu_lit(k), value: v });
     return JsonE::Obj(fields);
 }
 
@@ -96,7 +105,7 @@ fn trace_push(trace: Vec<Str>, notified: Vec<i64>, type_: Str) -> Vec<Str> {
     while i < notified.len() {
         let name: Str = bu_lit("L2:");
         if notified[i] == 1 { name = bu_lit("L1:"); };
-        trace.push(cat2(name, type_));
+        h_push_str(&trace, cat2(name, type_));
         i = i + 1;
     }
     return trace;
@@ -134,7 +143,7 @@ fn payloads_s(payloads: &Vec<BuPayload>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < payloads.len() {
-        parts.push(payload_s(payloads[i]));
+        h_push_str(&parts, payload_s(payloads[i]));
         i = i + 1;
     }
     return join_strs(&parts, ";");
@@ -144,7 +153,7 @@ fn stored_s(entries: Vec<BuStoredEntry>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < entries.len() {
-        parts.push(cat3(entries[i].type_, bu_lit(":"), entries[i].data_text));
+        h_push_str(&parts, cat3(entries[i].type_, bu_lit(":"), entries[i].data_text));
         i = i + 1;
     }
     return join_strs(&parts, ";");
@@ -172,7 +181,7 @@ fn received_ids(rt: &BuRouting, subscriber: i64) -> Str {
     let ids: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < events.len() {
-        ids.push(events[i].id);
+        h_push_str(&ids, events[i].id);
         i = i + 1;
     }
     return join_strs(&ids, ",");
@@ -220,14 +229,14 @@ fn scopes_s(scopes: Vec<Option<BuLocation>>) -> Str {
     let i: u64 = 0;
     while i < scopes.len() {
         match scopes[i] {
-            None => { parts.push(bu_lit("<bcast>")); },
+            None => { h_push_str(&parts, bu_lit("<bcast>")); },
             Some(l) => {
                 let ws: Str = bu_lit("-");
                 match l.workspace_id {
                     Some(w) => { ws = w; },
                     None => {},
                 };
-                parts.push(cat3(l.directory, bu_lit("|"), ws));
+                h_push_str(&parts, cat3(l.directory, bu_lit("|"), ws));
             },
         };
         i = i + 1;
@@ -361,7 +370,7 @@ fn clone_pairs(fields: &Vec<JsonEPair>) -> Vec<JsonEPair> {
     let out: Vec<JsonEPair> = Vec::new();
     let i: u64 = 0;
     while i < fields.len() {
-        out.push(JsonEPair { key: fields[i].key, value: clone_json(&fields[i].value) });
+        h_push_jsonepair(&out, JsonEPair { key: fields[i].key, value: clone_json(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -371,7 +380,7 @@ fn clone_items(items: &Vec<JsonE>) -> Vec<JsonE> {
     let out: Vec<JsonE> = Vec::new();
     let i: u64 = 0;
     while i < items.len() {
-        out.push(clone_json(&items[i]));
+        h_push_jsone(&out, clone_json(&items[i]));
         i = i + 1;
     }
     return out;
@@ -397,7 +406,7 @@ fn input_copy(item: &BuPublishInput) -> BuPublishInput {
 }
 
 fn inputs_push_step(out: Vec<BuPublishInput>, item: &BuPublishInput) -> Vec<BuPublishInput> {
-    out.push(input_copy(item));
+    h_push_publishinput(&out, input_copy(item));
     return out;
 }
 
@@ -503,12 +512,12 @@ fn b11(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Str) -> Replay
     rstate.rt = sub_out.routing;
     rstate.b = sub_out.subscriber;
     let types_at: Vec<Str> = Vec::new();
-    types_at.push(bu_lit("session.updated"));
+    h_push_str(&types_at, bu_lit("session.updated"));
     sub_out = bu_routing_subscribe(rstate.rt, Some(loc_a()), Some(types_at));
     rstate.rt = sub_out.routing;
     rstate.at = sub_out.subscriber;
     let types_t: Vec<Str> = Vec::new();
-    types_t.push(bu_lit("ping"));
+    h_push_str(&types_t, bu_lit("ping"));
     sub_out = bu_routing_subscribe(rstate.rt, None, Some(types_t));
     rstate.rt = sub_out.routing;
     rstate.t = sub_out.subscriber;
@@ -522,7 +531,7 @@ fn c01(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Vec<i64>) -> R
     rpub_lines2(bu_lit("r1"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c02(rstate, 0, 0, None, None);
@@ -535,7 +544,7 @@ fn c02(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Option<Str>) -
     rpub_lines2(bu_lit("r2"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c03(rstate, 0, bu_lit("x"), 0, 0);
@@ -548,7 +557,7 @@ fn c03(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: i64) -> ReplayState {
     rpub_lines2(bu_lit("r3"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c04(rstate, 0, bu_lit("x"), 0, bu_lit("x"));
@@ -561,7 +570,7 @@ fn c04(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Str) -> ReplayState {
     rpub_lines2(bu_lit("r4"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c05(rstate, 0, bu_lit("x"), 0, Vec::new());
@@ -574,7 +583,7 @@ fn c05(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Vec<i64>) -> ReplaySta
     rpub_lines2(bu_lit("r5"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c06(rstate, 0, bu_lit("x"), 0, None);
@@ -587,7 +596,7 @@ fn c06(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Option<Str>) -> Replay
     rpub_lines2(bu_lit("r6"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c07(rstate, 0, bu_lit("x"), bu_lit("x"), 0);
@@ -600,7 +609,7 @@ fn c07(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: i64) -> ReplayState {
     rpub_lines2(bu_lit("r7"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c08(rstate, 0, bu_lit("x"), bu_lit("x"), bu_lit("x"));
@@ -613,7 +622,7 @@ fn c08(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Str) -> ReplayState {
     rpub_lines2(bu_lit("r8"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c09(rstate, 0, bu_lit("x"), bu_lit("x"), Vec::new());
@@ -626,7 +635,7 @@ fn c09(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Vec<i64>) -> ReplaySta
     rpub_lines2(bu_lit("r9"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c10(rstate, 0, bu_lit("x"), bu_lit("x"), None);
@@ -639,7 +648,7 @@ fn c10(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Option<Str>) -> Replay
     rpub_lines2(bu_lit("r10"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c11(rstate, 0, bu_lit("x"), Vec::new(), 0);
@@ -652,7 +661,7 @@ fn c11(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: i64) -> ReplaySta
     rpub_lines2(bu_lit("r11"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c12(rstate, 0, bu_lit("x"), Vec::new(), bu_lit("x"));
@@ -665,7 +674,7 @@ fn c12(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Str) -> ReplaySta
     rpub_lines2(bu_lit("r12"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c13(rstate, 0, bu_lit("x"), Vec::new(), Vec::new());
@@ -678,7 +687,7 @@ fn c13(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Vec<i64>) -> Repl
     rpub_lines2(bu_lit("r13"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c14(rstate, 0, bu_lit("x"), Vec::new(), None);
@@ -691,7 +700,7 @@ fn c14(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Option<Str>) -> R
     rpub_lines2(bu_lit("r14"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     return c15(rstate, 0, bu_lit("x"), None, 0);
@@ -704,7 +713,7 @@ fn c15(rstate: RState, _d0: i64, _d1: Str, _d2: Option<Str>, _d3: i64) -> Replay
     rpub_lines2(bu_lit("r15"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
     while tk < res.notified {
-        rstate.trace.push(cat2(bu_lit("RL:"), res.event_id));
+        h_push_str(&rstate.trace, cat2(bu_lit("RL:"), res.event_id));
         tk = tk + 1;
     }
     line(bu_lit("rtrace"), join_strs(&rstate.trace, ","));
@@ -861,7 +870,7 @@ fn rinput_updated(_s: Str) -> BuRoutingInput {
 }
 
 fn rinputs_push_step(out: Vec<BuRoutingInput>, item: BuRoutingInput) -> Vec<BuRoutingInput> {
-    out.push(item);
+    h_push_routinginput(&out, item);
     return out;
 }
 
@@ -890,7 +899,7 @@ fn t02(st: RallState, _d0: Str, _d1: i64, _d2: Option<Str>, _d3: Vec<i64>) -> Re
     let ids: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < st.events.len() {
-        ids.push(st.events[i].id);
+        h_push_str(&ids, st.events[i].id);
         i = i + 1;
     }
     line(bu_lit("rall"), join_strs(&ids, ","));

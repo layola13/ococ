@@ -17,6 +17,18 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face51: shared push helpers (volume convergence).
+fn bu_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn bu_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn bu_push_seqentry(v: &Vec<BuSeqEntry>, x: BuSeqEntry) { v.push(x); }
+fn bu_push_storedentry(v: &Vec<BuStoredEntry>, x: BuStoredEntry) { v.push(x); }
+fn bu_push_payload(v: &Vec<BuPayload>, x: BuPayload) { v.push(x); }
+fn bu_push_ownerentry(v: &Vec<BuOwnerEntry>, x: BuOwnerEntry) { v.push(x); }
+fn bu_push_subscriber(v: &Vec<BuSubscriber>, x: BuSubscriber) { v.push(x); }
+fn bu_push_event(v: &Vec<BuEvent>, x: BuEvent) { v.push(x); }
+fn bu_push_optlocation(v: &Vec<Option<BuLocation>>, x: Option<BuLocation>) { v.push(x); }
+
+
 fn bu_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -29,27 +41,27 @@ fn bu_hex_digit(n: u64) -> u8 {
 }
 
 fn bu_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    bu_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b == 34 { out.push(92); out.push(34); }
-        else if b == 92 { out.push(92); out.push(92); }
-        else if b == 10 { out.push(92); out.push(110); }
-        else if b == 13 { out.push(92); out.push(114); }
-        else if b == 9 { out.push(92); out.push(116); }
-        else if b == 8 { out.push(92); out.push(98); }
-        else if b == 12 { out.push(92); out.push(102); }
+        if b == 34 { bu_push_u8(&out, 92); bu_push_u8(&out, 34); }
+        else if b == 92 { bu_push_u8(&out, 92); bu_push_u8(&out, 92); }
+        else if b == 10 { bu_push_u8(&out, 92); bu_push_u8(&out, 110); }
+        else if b == 13 { bu_push_u8(&out, 92); bu_push_u8(&out, 114); }
+        else if b == 9 { bu_push_u8(&out, 92); bu_push_u8(&out, 116); }
+        else if b == 8 { bu_push_u8(&out, 92); bu_push_u8(&out, 98); }
+        else if b == 12 { bu_push_u8(&out, 92); bu_push_u8(&out, 102); }
         else if b < 32 {
-            out.push(92); out.push(117); out.push(48); out.push(48);
-            out.push(bu_hex_digit((b >> 4) as u64));
-            out.push(bu_hex_digit((b & 15) as u64));
+            bu_push_u8(&out, 92); bu_push_u8(&out, 117); bu_push_u8(&out, 48); bu_push_u8(&out, 48);
+            bu_push_u8(&out, bu_hex_digit((b >> 4) as u64));
+            bu_push_u8(&out, bu_hex_digit((b & 15) as u64));
         } else {
-            out.push(b as u8);
+            bu_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
-    out.push(34);
+    bu_push_u8(&out, 34);
     return out;
 }
 
@@ -63,27 +75,27 @@ fn bu_json_write(out: Vec<u8>, value: &JsonE) -> Vec<u8> {
         JsonE::Number(raw) => { return bu_write_str(out, raw); },
         JsonE::Text(s) => { return bu_escape_into(out, s); },
         JsonE::Arr(items) => {
-            out.push(91);
+            bu_push_u8(&out, 91);
             let i: u64 = 0;
             while i < items.len() {
-                if i > 0 { out.push(44); };
+                if i > 0 { bu_push_u8(&out, 44); };
                 out = bu_json_write(out, &items[i]);
                 i = i + 1;
             }
-            out.push(93);
+            bu_push_u8(&out, 93);
             return out;
         },
         JsonE::Obj(fields) => {
-            out.push(123);
+            bu_push_u8(&out, 123);
             let i: u64 = 0;
             while i < fields.len() {
-                if i > 0 { out.push(44); };
+                if i > 0 { bu_push_u8(&out, 44); };
                 out = bu_escape_into(out, fields[i].key);
-                out.push(58);
+                bu_push_u8(&out, 58);
                 out = bu_json_write(out, &fields[i].value);
                 i = i + 1;
             }
-            out.push(125);
+            bu_push_u8(&out, 125);
             return out;
         },
     };
@@ -93,7 +105,7 @@ fn bu_json_write(out: Vec<u8>, value: &JsonE) -> Vec<u8> {
 fn bu_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        bu_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
@@ -136,9 +148,9 @@ fn bu_encode_text(encode: &BuEncode, payload_text: Str) -> Str {
         BuEncode::Identity => { return payload_text; },
         BuEncode::Wrap(key) => {
             let out: Vec<u8> = Vec::new();
-            out.push(123);
+            bu_push_u8(&out, 123);
             out = bu_escape_into(out, key);
-            out.push(58);
+            bu_push_u8(&out, 58);
             let wrapped: Str = str_from_vec(out);
             wrapped = str_cat(wrapped, payload_text);
             wrapped = str_cat(wrapped, bu_lit("}"));
@@ -200,7 +212,7 @@ fn bu_create(persist: bool) -> BuBus {
 }
 
 fn bu_listen(bus: BuBus, listener: i64) -> BuBus {
-    bus.listeners.push(listener);
+    bu_push_i64(&bus.listeners, listener);
     return bus;
 }
 
@@ -208,7 +220,7 @@ fn bu_unlisten(bus: BuBus, listener: i64) -> BuBus {
     let kept: Vec<i64> = Vec::new();
     let i: u64 = 0;
     while i < bus.listeners.len() {
-        if bus.listeners[i] != listener { kept.push(bus.listeners[i]); };
+        if bus.listeners[i] != listener { bu_push_i64(&kept, bus.listeners[i]); };
         i = i + 1;
     }
     bus.listeners = kept;
@@ -232,15 +244,15 @@ fn bu_seq_replace(sequences: Vec<BuSeqEntry>, aggregate_id: Str, seq: i64) -> Ve
     let i: u64 = 0;
     while i < sequences.len() {
         if str_equal(sequences[i].aggregate_id, aggregate_id) {
-            out.push(BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
+            bu_push_seqentry(&out, BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
             replaced = true;
         } else {
-            out.push(sequences[i]);
+            bu_push_seqentry(&out, sequences[i]);
         };
         i = i + 1;
     }
     if !replaced {
-        out.push(BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
+        bu_push_seqentry(&out, BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
     };
     return out;
 }
@@ -274,10 +286,10 @@ fn bu_publish(bus: BuBus, definition: &BuDefinition, data: &JsonE) -> BuPublishO
                     bus.sequences = bu_seq_replace(bus.sequences, id, seq);
                     if bus.persist {
                         let next_stored: Vec<BuStoredEntry> = Vec::new();
-                        next_stored.push(BuStoredEntry { type_: definition.type_, data_text: bu_encode_text(&definition.encode, str_sub(payload_text, 0, payload_text.len)) });
+                        bu_push_storedentry(&next_stored, BuStoredEntry { type_: definition.type_, data_text: bu_encode_text(&definition.encode, str_sub(payload_text, 0, payload_text.len)) });
                         let i: u64 = 0;
                         while i < bus.stored.len() {
-                            next_stored.push(bus.stored[i]);
+                            bu_push_storedentry(&next_stored, bus.stored[i]);
                             i = i + 1;
                         }
                         bus.stored = next_stored;
@@ -291,7 +303,7 @@ fn bu_publish(bus: BuBus, definition: &BuDefinition, data: &JsonE) -> BuPublishO
     let notified: Vec<i64> = Vec::new();
     let ni: u64 = 0;
     while ni < bus.listeners.len() {
-        notified.push(bus.listeners[ni]);
+        bu_push_i64(&notified, bus.listeners[ni]);
         ni = ni + 1;
     }
     return BuPublishOutcome { bus: bus, result: Ok(payload), notified: notified };
@@ -314,7 +326,7 @@ struct BuPublishAllAcc {
 }
 
 fn bu_publish_all_ok(payload: BuPayload, extra: &Vec<i64>, acc: BuPublishAllAcc) -> BuPublishAllAcc {
-    acc.payloads.push(payload);
+    bu_push_payload(&acc.payloads, payload);
     acc.notified = bu_notified_extend(acc.notified, extra);
     return acc;
 }
@@ -358,7 +370,7 @@ fn bu_publish_all(bus: BuBus, inputs: Vec<BuPublishInput>) -> BuPublishAllOutcom
 fn bu_notified_extend(notified: Vec<i64>, extra: &Vec<i64>) -> Vec<i64> {
     let j: u64 = 0;
     while j < extra.len() {
-        notified.push(extra[j]);
+        bu_push_i64(&notified, extra[j]);
         j = j + 1;
     }
     return notified;
@@ -369,7 +381,7 @@ fn bu_stored(bus: &BuBus) -> Vec<BuStoredEntry> {
     let i: u64 = bus.stored.len();
     while i > 0 {
         i = i - 1;
-        out.push(bus.stored[i]);
+        bu_push_storedentry(&out, bus.stored[i]);
     }
     return out;
 }
@@ -424,15 +436,15 @@ fn bu_owners_replace(owners: Vec<BuOwnerEntry>, session_id: Str, location: BuLoc
     let i: u64 = 0;
     while i < owners.len() {
         if str_equal(owners[i].session_id, session_id) {
-            out.push(BuOwnerEntry { session_id: session_id, location: location });
+            bu_push_ownerentry(&out, BuOwnerEntry { session_id: session_id, location: location });
             replaced = true;
         } else {
-            out.push(owners[i]);
+            bu_push_ownerentry(&out, owners[i]);
         };
         i = i + 1;
     }
     if !replaced {
-        out.push(BuOwnerEntry { session_id: session_id, location: location });
+        bu_push_ownerentry(&out, BuOwnerEntry { session_id: session_id, location: location });
     };
     return out;
 }
@@ -441,7 +453,7 @@ fn bu_owners_remove(owners: Vec<BuOwnerEntry>, session_id: Str) -> Vec<BuOwnerEn
     let out: Vec<BuOwnerEntry> = Vec::new();
     let i: u64 = 0;
     while i < owners.len() {
-        if !str_equal(owners[i].session_id, session_id) { out.push(owners[i]); };
+        if !str_equal(owners[i].session_id, session_id) { bu_push_ownerentry(&out, owners[i]); };
         i = i + 1;
     }
     return out;
@@ -471,12 +483,12 @@ struct BuSubscribeOutcome {
 fn bu_routing_subscribe(rt: BuRouting, scope: Option<BuLocation>, types: Option<Vec<Str>>) -> BuSubscribeOutcome {
     rt.next_sub = rt.next_sub + 1;
     let id: i64 = rt.next_sub;
-    rt.subscribers.push(BuSubscriber { id: id, scope: scope, types: types, queue: Vec::new() });
+    bu_push_subscriber(&rt.subscribers, BuSubscriber { id: id, scope: scope, types: types, queue: Vec::new() });
     return BuSubscribeOutcome { routing: rt, subscriber: id };
 }
 
 fn bu_routing_listen(rt: BuRouting, listener: i64) -> BuRouting {
-    rt.listeners.push(listener);
+    bu_push_i64(&rt.listeners, listener);
     return rt;
 }
 
@@ -489,7 +501,7 @@ fn bu_routing_received(rt: &BuRouting, subscriber: i64) -> Vec<BuEvent> {
             let j: u64 = queue.len();
             while j > 0 {
                 j = j - 1;
-                out.push(queue[j]);
+                bu_push_event(&out, queue[j]);
             }
             return out;
         };
@@ -580,14 +592,14 @@ fn bu_location_eq(a: BuLocation, b: BuLocation) -> bool {
 
 fn bu_scopes1(scope: Option<BuLocation>) -> Vec<Option<BuLocation>> {
     let out: Vec<Option<BuLocation>> = Vec::new();
-    out.push(scope);
+    bu_push_optlocation(&out, scope);
     return out;
 }
 
 fn bu_scopes2(a: BuLocation, b: BuLocation) -> Vec<Option<BuLocation>> {
     let out: Vec<Option<BuLocation>> = Vec::new();
-    out.push(Some(a));
-    out.push(Some(b));
+    bu_push_optlocation(&out, Some(a));
+    bu_push_optlocation(&out, Some(b));
     return out;
 }
 
@@ -743,15 +755,15 @@ fn bu_i64_s(n: i64) -> Str {
     if neg { v = (0 - n) as u64; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        bu_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { bu_push_u8(&out, 45); };
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        bu_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
@@ -786,7 +798,7 @@ fn bu_deliver_all(rt: &BuRouting, scopes: &Vec<Option<BuLocation>>, type_: Str, 
     let subscribers: Vec<BuSubscriber> = Vec::new();
     let i: u64 = 0;
     while i < rt.subscribers.len() {
-        subscribers.push(bu_deliver_to(rt.subscribers[i], scopes, type_, event));
+        bu_push_subscriber(&subscribers, bu_deliver_to(rt.subscribers[i], scopes, type_, event));
         i = i + 1;
     }
     return subscribers;
@@ -811,10 +823,10 @@ fn bu_deliver_to(subscriber: BuSubscriber, scopes: &Vec<Option<BuLocation>>, typ
             Some(l) => { ev_loc = Some(BuLocation { directory: l.directory, workspace_id: l.workspace_id }); },
             None => {},
         };
-        queue.push(BuEvent { id: event.id, type_: event.type_, data_text: event.data_text, location: ev_loc });
+        bu_push_event(&queue, BuEvent { id: event.id, type_: event.type_, data_text: event.data_text, location: ev_loc });
         let j: u64 = 0;
         while j < subscriber.queue.len() {
-            queue.push(subscriber.queue[j]);
+            bu_push_event(&queue, subscriber.queue[j]);
             j = j + 1;
         }
         subscriber.queue = queue;
@@ -826,7 +838,7 @@ fn bu_listeners_copy(rt: &BuRouting) -> Vec<i64> {
     let notified: Vec<i64> = Vec::new();
     let ni: u64 = 0;
     while ni < rt.listeners.len() {
-        notified.push(rt.listeners[ni]);
+        bu_push_i64(&notified, rt.listeners[ni]);
         ni = ni + 1;
     }
     return notified;
@@ -849,7 +861,7 @@ struct BuRoutingPublishAllAcc {
 }
 
 fn bu_routing_publish_all_acc(event: BuEvent, extra: &Vec<i64>, acc: BuRoutingPublishAllAcc) -> BuRoutingPublishAllAcc {
-    acc.events.push(event);
+    bu_push_event(&acc.events, event);
     acc.notified = bu_notified_extend(acc.notified, extra);
     return acc;
 }

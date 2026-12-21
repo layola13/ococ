@@ -6766,3 +6766,24 @@ runner: 59 lines, 0 diff, byte-identical to the
 before run. Native leg not run locally (no bear
 SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-bus-1. bus volume convergence (P2 face51)
+
+Next unconverged crate in the face18 re-ranking
+(300077 dump-sa lines; baseline 0052915).
+Converged by the face4-14 push method: shared
+bu_push_*/h_push_* helpers at 101 push sites (62
+src + 39 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+0052915): before 300077 lines / 10842265 B, after
+289030 lines / 10426522 B (-3.7% lines, -3.8%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was rinputs_push_step
+4345). Oracle 142 lines sha d32997a0, double-run
+identical. JS node --jitless at --fn-size-error
+5000: 142/142, 0 diff vs oracle, byte-identical
+to the before run. Runner toolchain paths
+modernized and ORACLE_ONLY/SKIP_NATIVE modes
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.
