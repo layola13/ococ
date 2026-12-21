@@ -7110,3 +7110,21 @@ the before run. Runner toolchain paths
 modernized and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-config_wire-1. config_wire volume convergence (P2 face67)
+
+Next unconverged crate in the face18 re-ranking
+(201232 dump-sa lines; baseline 5f38b4f).
+Converged by the face4-14 push method: shared
+cw_push_*/h_push_* helpers at 30 push sites (11
+src + 19 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+5f38b4f): before 201232 lines / 7144458 B, after
+194081 lines / 6885539 B (-3.6% lines, -3.6%
+bytes). Fn-size over-5000 0 -> 0, peak
+cw_json_find 4861 unchanged. Oracle 127 lines sha
+a357f025, runner double-run byte-identical. JS
+leg via the crate runner: 127 lines, 0 diff,
+byte-identical to the before run. Native leg not
+run locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

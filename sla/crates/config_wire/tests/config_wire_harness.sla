@@ -4,6 +4,14 @@
 // holds proj/.git) and normalizes it out of both outputs.
 @import "../src/config_wire.sla"
 
+// P2 face67: shared push helpers (volume convergence).
+fn h_push_field(v: &Vec<CwField>, x: CwField) { v.push(x); }
+fn h_push_cwjson(v: &Vec<CwJson>, x: CwJson) { v.push(x); }
+fn h_push_config(v: &Vec<CwConfig>, x: CwConfig) { v.push(x); }
+fn h_push_loadentry(v: &Vec<CwLoadEntry>, x: CwLoadEntry) { v.push(x); }
+fn h_push_obsentry(v: &Vec<CwObsEntry>, x: CwObsEntry) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn root() -> Str { return lit("__ROOT__"); }
@@ -13,19 +21,19 @@ fn jf(k: string, v: CwJson) -> CwField {
 }
 
 fn push_jf(fields: &Vec<CwField>, k: string, v: CwJson) {
-    fields.push(jf(k, v));
+    h_push_field(&fields, jf(k, v));
 }
 
 fn jobj1(a: CwField) -> CwJson {
     let v: Vec<CwField> = Vec::new();
-    v.push(a);
+    h_push_field(&v, a);
     return CwJson::Obj(v);
 }
 
 fn jobj2(a: CwField, b: CwField) -> CwJson {
     let v: Vec<CwField> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_field(&v, a);
+    h_push_field(&v, b);
     return CwJson::Obj(v);
 }
 
@@ -49,9 +57,9 @@ fn compaction_obj() -> CwJson {
 
 fn ignore_arr() -> CwJson {
     let v: Vec<CwJson> = Vec::new();
-    v.push(CwJson::Text(lit("*.log")));
-    v.push(CwJson::Number(lit("5")));
-    v.push(CwJson::Text(lit("tmp")));
+    h_push_cwjson(&v, CwJson::Text(lit("*.log")));
+    h_push_cwjson(&v, CwJson::Number(lit("5")));
+    h_push_cwjson(&v, CwJson::Text(lit("tmp")));
     return CwJson::Arr(v);
 }
 
@@ -70,7 +78,7 @@ fn cfg_b() -> CwConfig {
     let extra: Vec<CwField> = Vec::new();
     push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", CwJson::Number(lit("1024")))))));
     let ig: Vec<CwJson> = Vec::new();
-    ig.push(CwJson::Text(lit("build")));
+    h_push_cwjson(&ig, CwJson::Text(lit("build")));
     push_jf(&extra, "watcher", jobj1(jf("ignore", CwJson::Arr(ig))));
     push_jf(&extra, "worktree", jobj1(jf("directory", CwJson::Text(lit("rel/path")))));
     push_jf(&extra, "websearch", CwJson::Bool(false));
@@ -100,7 +108,7 @@ fn cfg_e() -> CwConfig {
 }
 
 fn add_config(state: &CwState, config: CwConfig) -> i64 {
-    state.configs.push(config);
+    h_push_config(&state.configs, config);
     return len(state.configs) - 1;
 }
 
@@ -146,10 +154,10 @@ fn print_final(state: &CwState) {
 
 fn entries1(state: &CwState) -> Vec<CwLoadEntry> {
     let v: Vec<CwLoadEntry> = Vec::new();
-    v.push(load_doc(add_config(state, cfg_a())));
-    v.push(load_dir(str_cat(root(), lit("/d1"))));
-    v.push(load_int(add_config(state, cfg_b())));
-    v.push(load_well(add_config(state, cfg_c())));
+    h_push_loadentry(&v, load_doc(add_config(state, cfg_a())));
+    h_push_loadentry(&v, load_dir(str_cat(root(), lit("/d1"))));
+    h_push_loadentry(&v, load_int(add_config(state, cfg_b())));
+    h_push_loadentry(&v, load_well(add_config(state, cfg_c())));
     return v;
 }
 
@@ -164,12 +172,12 @@ fn part_main(state: &CwState) -> i64 {
     str_println(str_cat(lit("after_add_available="), cw_bool(cw_ws_available(state))));
     cw_add_subscriber(state, 99);
     let e2: Vec<CwLoadEntry> = Vec::new();
-    e2.push(load_doc(add_config(state, cfg_d())));
+    h_push_loadentry(&e2, load_doc(add_config(state, cfg_d())));
     cw_reload(state, e2);
     printed = print_log_from(state, printed);
     print_final(state);
     let e3: Vec<CwLoadEntry> = Vec::new();
-    e3.push(load_doc(add_config(state, cfg_e())));
+    h_push_loadentry(&e3, load_doc(add_config(state, cfg_e())));
     cw_reload(state, e3);
     printed = print_log_from(state, printed);
     print_final(state);
@@ -186,15 +194,15 @@ fn part_layers(state: &CwState, flag: bool) {
     let i_idx: i64 = add_config(state, cfg_width("I", "100"));
     let j_idx: i64 = add_config(state, cfg_width("J", "200"));
     let e1: Vec<CwObsEntry> = Vec::new();
-    e1.push(cw_obs_integration_document(i_idx));
-    e1.push(cw_obs_document(j_idx));
+    h_push_obsentry(&e1, cw_obs_integration_document(i_idx));
+    h_push_obsentry(&e1, cw_obs_document(j_idx));
     state.core.loaded.entries = e1;
     state.core.image_limits = cw_empty_image();
     cw_apply_image(state);
     str_println(str_cat(lit("layers1:"), cw_render_image(state)));
     let e2: Vec<CwObsEntry> = Vec::new();
-    e2.push(cw_obs_document(j_idx));
-    e2.push(cw_obs_integration_document(i_idx));
+    h_push_obsentry(&e2, cw_obs_document(j_idx));
+    h_push_obsentry(&e2, cw_obs_integration_document(i_idx));
     state.core.loaded.entries = e2;
     state.core.image_limits = cw_empty_image();
     cw_apply_image(state);

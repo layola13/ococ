@@ -30,6 +30,14 @@
 @import "../../private_executable/src/private_executable.sla"
 @import "../../json/src/json.sla"
 
+// P2 face67: shared push helpers (volume convergence).
+fn cw_push_obsentry(v: &Vec<CwObsEntry>, x: CwObsEntry) { v.push(x); }
+fn cw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn cw_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn cw_push_provider(v: &Vec<CwProvider>, x: CwProvider) { v.push(x); }
+fn cw_push_loadentry(v: &Vec<CwLoadEntry>, x: CwLoadEntry) { v.push(x); }
+
+
 // ---- Json face (lib/json.ml, the faces the observers use) ----
 
 enum CwJson {
@@ -190,7 +198,7 @@ fn cw_clone_obs_entries(entries: &Vec<CwObsEntry>) -> Vec<CwObsEntry> {
     let out: Vec<CwObsEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out.push(entries[i]);
+        cw_push_obsentry(&out, entries[i]);
         i = i + 1;
     }
     return out;
@@ -260,10 +268,10 @@ fn cw_layers(state: &CwState, entries: &Vec<CwObsEntry>, key: Str) -> Vec<CwObsE
     while i < len(entries) {
         if entries[i].kind == 1 {
             if i == last {
-                out.push(entries[i]);
+                cw_push_obsentry(&out, entries[i]);
             };
         } else {
-            out.push(entries[i]);
+            cw_push_obsentry(&out, entries[i]);
         };
         i = i + 1;
     }
@@ -350,7 +358,7 @@ struct CwState {
 }
 
 fn cw_log(state: &CwState, line: Str) {
-    state.log.push(line);
+    cw_push_str(&state.log, line);
 }
 
 fn cw_render_entry(state: &CwState, entry: &CwObsEntry) -> Str {
@@ -409,9 +417,9 @@ fn cw_bool(v: bool) -> Str {
 
 fn cw_observer_entry(out: &Vec<CwObsEntry>, entry: &CwLoadEntry) {
     if entry.kind == 1 {
-        out.push(cw_obs_directory(entry.path));
+        cw_push_obsentry(&out, cw_obs_directory(entry.path));
     } else {
-        out.push(cw_obs_document(entry.config_idx));
+        cw_push_obsentry(&out, cw_obs_document(entry.config_idx));
     };
 }
 
@@ -447,10 +455,10 @@ fn cw_observe(state: &CwState) {
 
 fn cw_prepend_subscriber(subscribers: &Vec<i64>, id: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(id);
+    cw_push_i64(&out, id);
     let i: i64 = 0;
     while i < len(subscribers) {
-        out.push(subscribers[i]);
+        cw_push_i64(&out, subscribers[i]);
         i = i + 1;
     }
     return out;
@@ -627,7 +635,7 @@ fn cw_ws_add(state: &CwState, id: Str, name: Str) {
         i = i + 1;
     }
     if !present {
-        state.core.websearch.providers.push(CwProvider { id: id, name: name });
+        cw_push_provider(&state.core.websearch.providers, CwProvider { id: id, name: name });
     };
 }
 
@@ -815,7 +823,7 @@ fn cw_apply_location_watcher_entry(state: &CwState, entry: &CwObsEntry) {
                                     let i: i64 = 0;
                                     while i < len(items) {
                                         match cw_json_as_string(&items[i]) {
-                                            Some(s) => { out.push(s); },
+                                            Some(s) => { cw_push_str(&out, s); },
                                             None => {}
                                         };
                                         i = i + 1;
@@ -929,7 +937,7 @@ fn cw_clone_load_entries(entries: &Vec<CwLoadEntry>) -> Vec<CwLoadEntry> {
     let out: Vec<CwLoadEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out.push(entries[i]);
+        cw_push_loadentry(&out, entries[i]);
         i = i + 1;
     }
     return out;

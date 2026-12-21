@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # config_wire object-mode differential (AD8): OCaml oracle
+# P2 face67 volume convergence: shared cw_push_*/
+# h_push_* helpers at 30 push sites; dump-sa 201232
+# -> 194081 lines (7144458 -> 6885539 B,
+# -3.6%/-3.6%), fn-size over5000 0 -> 0 peak
+# cw_json_find 4861. Oracle 127 lines sha a357f025
+# (runner double-run byte-identical); JS leg via
+# this runner 127 lines 0 diff byte-identical to
+# before. Native pending (WIP, not PASS).
 # (lib/config_wire.ml + lib/config_observers.ml originals over
 # the tests-dir extracts, run twice in fresh scratch roots,
 # root-normalized, byte-identical) vs SLA port via dump-sa
