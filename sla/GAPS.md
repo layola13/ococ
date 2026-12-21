@@ -5983,3 +5983,13 @@ native, 8 expected lines 0 diff. Queued/large/host-surface
 crates and merged fn-size limits remain for later AE11
 sections. Local bear-sa is 6c6a162; bce7ff5 full-differential
 rerun is xiaomao's queue call.
+
+## AE11-S4. Assembly link smoke covers merged S1+S2+S3 leaf groups only (leaf-merged-04)
+
+ae11_s4.toml + ae11_s4_link_smoke.py assemble the 21 leaf/
+pure-logic crates of S1+S2+S3 (25 files with transitive
+imports) into one program and link whole+object native,
+22 expected lines 0 diff. Queued/large/host-surface crates
+and merged fn-size limits beyond these leaf groups remain
+for later AE11 sections. Local bear-sa is 6c6a162; bce7ff5
+full-differential rerun is xiaomao's queue call.

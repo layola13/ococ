@@ -1,0 +1,59 @@
+# AE11-S4 assembly manifest (plan B): whole-program link smoke,
+# merged group leaf-merged-04 = S1 leaf-str-float-01 + S2
+# leaf-qr-mime-02 + S3 leaf-app-pty-03 (21 crates). Baseline
+# cat-sla-overwrite 21355a1f619a602f7dbe3f0f31695091f41407a4
+# (parent S3 9881deb5). Crates are assembled in listed order by
+# assemble.py (symbol isolation via <module>__ prefixes); crate
+# sources unmodified.
+group = "leaf-merged-04"
+baseline = "21355a1f619a602f7dbe3f0f31695091f41407a4"
+main = "ae11_s4_main.sla"
+crates = [
+  "str_util",
+  "float_bits_util",
+  "filename_util",
+  "env_util",
+  "model_ref",
+  "fuzzy_accents",
+  "tui_theme",
+  "qr",
+  "unicode_norm",
+  "keyed_mutex",
+  "debug_log",
+  "mime",
+  "which_util",
+  "bun_path",
+  "app",
+  "web_shell_snapshot",
+  "web_bundle",
+  "completions",
+  "network_guard",
+  "tool_model_policy",
+  "pty_protocol",
+]
+# Exact native stdout of the smoke main (whole and object routes
+# must both match): the 7+7+7 S1/S2/S3 lines plus the PASS line.
+expected = [
+  "ae11 str_util hello-world 1",
+  "ae11 float_bits_util 4609434218613702656 1",
+  "ae11 filename_util /tmp/x/y.txt /tmp/x 3",
+  "ae11 env_util v1 ok none",
+  "ae11 model_ref openai/gpt-x#fast 1",
+  "ae11 fuzzy_accents 611 A none",
+  "ae11 tui_theme #1a2b3c dark",
+  "ae11 qr 1 21 441",
+  "ae11 unicode_norm 2 650768 230",
+  "ae11 keyed_mutex 0 1 1",
+  "ae11 debug_log token=[redacted] 20261221-144405",
+  "ae11 mime image/png application/pdf none",
+  "ae11 which_util /usr/bin:/opt/bin /opt/bin /usr/bin",
+  "ae11 bun_path 3 /b /home/x/.bun/bin",
+  "ae11 app opencode/stable/1.2.3/opencode opencode/unknown/unknown/opencode",
+  "ae11 web_shell_snapshot 10152 3448 H4sIAAAA",
+  "ae11 web_bundle 37717 5/37717 assets/app.css",
+  "ae11 completions 6/1 powershell none",
+  "ae11 network_guard example.com 1 1/1/0",
+  "ae11 tool_model_policy 6/0 websearch write",
+  "ae11 pty_protocol 65536/1 14 1/0",
+  "ae11 leaf-merged-04 PASS",
+]
