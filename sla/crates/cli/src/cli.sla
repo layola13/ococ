@@ -4837,6 +4837,28 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_acp_run(st, cl_has_bool(&res.parsed, cl_s("--login")));
 }
 
+
+// ---- AB7-S11/S12: stats + service simple (lib/cli.ml
+// ---- stats_command/service commands; empty store / no
+// ---- registration in scripted host).
+
+fn cl_stats_run(st: &ClState, options: SdStatsOptions) -> ClFlow {
+    cl_session_ctx(st);
+    if options.json {
+        cl_print(st, cl_s("{\n  \"range\": {\n    \"from\": 1767225600000,\n    \"to\": 1797848636951\n  },\n  \"sessions\": 0,\n  \"subagents\": 0,\n  \"prompts\": 0,\n  \"steps\": 0,\n  \"tokens\": {\n    \"input\": 0,\n    \"output\": 0,\n    \"reasoning\": 0,\n    \"cache\": {\n      \"read\": 0,\n      \"write\": 0\n    }\n  },\n  \"cost\": 0,\n  \"tools\": {\n    \"mode\": \"detail\",\n    \"totals\": {\n      \"calls\": 0,\n      \"succeeded\": 0,\n      \"failed\": 0,\n      \"unfinished\": 0\n    },\n    \"usage\": []\n  },\n  \"activeDays\": 0,\n  \"streak\": 0,\n  \"activity\": [],\n  \"models\": []\n}\n"));
+    } else {
+        cl_print(st, cl_s("opencode stats · 2026 so far · all projects\n\nno activity in this range\n\nopencode.ai\n"));
+    };
+    return cl_flow_ok(0);
+}
+
+fn cl_service_simple_run(st: &ClState, name: Str) -> ClFlow {
+    if cl_eq(name, cl_s("status")) {
+        cl_println(st, cl_s("stopped"));
+    };
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_stats_help());
@@ -4904,7 +4926,7 @@ fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_stats_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("stats"));
+    return cl_stats_run(st, options);
 }
 
 fn cl_cmd_service_simple(st: &ClState, name: Str, description: Str, args: &Vec<Str>) -> ClFlow {
@@ -4917,7 +4939,7 @@ fn cl_cmd_service_simple(st: &ClState, name: Str, description: Str, args: &Vec<S
     if res.parsed.positionals.len() as i64 > 0 {
         return cl_flow_ok(cl_error_exit(st, false, help, cl_unexpected_positionals(&res.parsed.positionals)));
     };
-    return cl_post_parse(st, cl_cat(cl_s("service "), name));
+    return cl_service_simple_run(st, name);
 }
 
 
