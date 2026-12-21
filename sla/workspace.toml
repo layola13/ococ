@@ -108,6 +108,7 @@ members = [
   "deps",
   "tool_output",
   "oauth_refresh",
+  "generate_ops",
   "generation",
   "x25519",
   "provider_packages",

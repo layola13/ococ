@@ -6168,3 +6168,92 @@ canonical duration millis) use the native f64->i64
 conversion; overflow behavior for absurd magnitudes
 (> 2^63) follows the hardware conversion on both
 sides and is not separately pinned.
+## AE7-generate_ops-1. fn-size guard / heap / source-size raises
+
+The differential runner raises bear's fn-size guard to
+--fn-size-error 600000 (the harness catalog builder alone is
+455149 instructions of GoModel/JsonT deep-copy glue), raises
+SA_HEAP_BYTES to 268435456 in the emitted asm, and sets
+SA_MAX_SOURCE_BYTES=268435456 for dump-sa. These raises are
+runner-local to this crate; the SLA source itself is
+unchanged by them.
+
+## AE7-generate_ops-2. Decision.generate is a scripted host face
+
+Decision/Embedding/Video_generation SLA crates are not
+imported. Decision.generate's protocol shaping (request body
+construction inside Decision) is scripted on both sides: the
+oracle stub and the SLA GoEnv decision queue carry the send
+calls (url+body), which are driven through the real
+post/overlay/error path, and the scripted answers/usage/
+native. Question/part/answer shaping in generate_ops itself
+is ported and differentially covered. The Decision crate's
+own body shaping is not re-verified here.
+
+## AE7-generate_ops-3. Embedding constructors/generate scripted
+
+Embedding model constructors (openai_model/google_model/
+vertex_model), Embedding.generate, and the vertex default-
+model lookup are scripted host faces with constructor log
+lines mirroring the oracle stub. The vertex queue can only
+script the default model or an error, not a custom vertex
+model. Provider_cohere's embed shapes are empty stubs in
+the oracle (unreached by the covered routes).
+
+## AE7-generate_ops-4. Video_generation service scripted
+
+The video service (store/start_polling/wake/tick/public_job/
+load/blob_bytes/cancel) is a scripted host face: no real
+persistence, leader election, or blob store. Tick actions
+drive the real status/download/cancel callbacks. The oracle
+stub's cancel only returns the scripted verdict and does not
+run the cancel callback, so service-cancel callback effects
+are not differentially covered. Background_jobs is only the
+register/settle log face; Sqlite/db/blob is only scripted
+presence plus blob_dir.
+
+## AE7-generate_ops-5. Injected host faces
+
+http, text_generate, clock, sleep, Random, Identifier
+(ascending/descending), retry jitter, and now_ms are
+injected queues in GoEnv, mirrored by scripted stubs in the
+oracle. Catalog and credentials are data tables in GoEnv.
+Provider_transport.make_request's lone-surrogate JSON
+sanitizing is not modeled on either side.
+
+## AE7-generate_ops-6. SSE framing-error message distinction
+
+SSE framing reuses ai_media_outcomes' amo_sse_payloads
+(verified against lib/stream.ml). The framing-error message
+distinction between an over-long line and an over-long
+event is not modeled: the SLA side always reports
+"SSE event exceeds 67108864 bytes". Only reachable past the
+64MiB caps, which the differential does not exercise.
+
+## AE7-generate_ops-7. Differential coverage limits
+
+Covered: text dispatch, image (openai/edits multipart/SSE/
+retry/missing/wrong-type/variant/keyless/cloudflare FLUX.2
+multipart/interactions poll+fail/google decode/URL
+download/azure), decisions (ok/send error/invalid JSON/no
+route), embedding (openai/google/vertex token+error/cohere/
+azure/no-base/unsupported), transcription (openai/google/
+deepgram/assemblyai poll/elevenlabs/validation/SSE),
+speech (openai raw+SSE+no-done/cartesia/google/elevenlabs
+timestamps/xAI timestamps/speed/deepgram/empty), video
+(create/get running+failed/minimax fail/no-id/unknown/
+cancel google+openrouter/download redirect/service
+create+get/tick status+download+cancel/wait/blob/service
+cancel), image+transcription job lifecycles, speech job
+unsupported, files openai+google, voice models and connect
+(realtime ephemeral+webrtc/live/xAI ephemeral/gemini
+ephemeral/custom direct/unsupported/missing key), configure,
+and helpers (origin/resolve/iso8601/ws/strip/query/questions/
+parts/answers/progress/reason-message).
+Not covered: guarded second-request image retry resubmission,
+alibaba image parameters merge, deepgram/assemblyai speech
+variants beyond the covered deepgram case, byteplus/
+volcengine video routes, files redirect credential
+stripping beyond the video download case, voice oauth and
+opencode-hosted connect paths beyond the models list, and
+>64MiB SSE framing errors (AE7-generate_ops-6).
