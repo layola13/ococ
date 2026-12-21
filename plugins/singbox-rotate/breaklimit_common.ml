@@ -177,11 +177,23 @@ let status_text (state : state) =
   if not state.enabled then
     "breaklimit: off · /breaklimit-start 开启"
   else
-    Printf.sprintf
-      "breaklimit: on · 当前 %s (%dms) · 节点 %d · 本轮已用尽 %d"
-      (if state.current = "" then "无" else state.current)
-      state.current_ms (List.length state.nodes)
-      (List.length state.exhausted)
+    let header =
+      Printf.sprintf "breaklimit: on · 当前 %s (%dms) · 节点 %d · 本轮已用尽 %d"
+        (if state.current = "" then "无" else state.current)
+        state.current_ms (List.length state.nodes)
+        (List.length state.exhausted)
+    in
+    let node_lines =
+      List.mapi
+        (fun i (n : node) ->
+          let marks =
+            (if n.tag = state.current then " ▶使用中" else "")
+            ^ if List.mem n.tag state.exhausted then " ✕本轮已用尽" else ""
+          in
+          Printf.sprintf "  #%d %s %dms%s" (i + 1) n.tag n.ms marks)
+        state.nodes
+    in
+    String.concat "\n" (header :: node_lines)
 
 (* ---------- process / Clash API helpers ---------- *)
 

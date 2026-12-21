@@ -103,31 +103,34 @@ let cmd_next =
     slash_name = Some "breaklimit-next";
     run =
       (fun _ ->
-        record (fun s ->
-            match s.nodes with
-            | [] -> s
-            | nodes ->
-                let n = List.length nodes in
-                let idx =
-                  let rec find i = function
-                    | [] -> 0
-                    | (node : Breaklimit_common.node) :: _
-                      when node.tag = s.current ->
-                        i
-                    | _ :: rest -> find (i + 1) rest
-                  in
-                  find 0 nodes
-                in
-                let next = List.nth nodes ((idx + 1) mod n) in
-                {
-                  s with
-                  current = next.tag;
-                  current_ms = next.ms;
-                  exhausted =
-                    (if s.current = "" then s.exhausted
-                     else s.current :: s.exhausted);
-                });
-        Ok [ Breaklimit_common.status_text (Breaklimit_common.read_state ()) ]);
+        let open Breaklimit_common in
+        let state = read_state () in
+        (match state.nodes with
+         | [] -> ()
+         | nodes ->
+             let n = List.length nodes in
+             let idx =
+               let rec find i = function
+                 | [] -> 0
+                 | (node : node) :: _ when node.tag = state.current -> i
+                 | _ :: rest -> find (i + 1) rest
+               in
+               find 0 nodes
+             in
+             let next = List.nth nodes ((idx + 1) mod n) in
+             (* Really move the selector, not just the display. *)
+             if next.tag <> "" then
+               ignore (clash_put_pool ~api_port:state.api_port next.tag);
+             write_state
+               {
+                 state with
+                 current = next.tag;
+                 current_ms = next.ms;
+                 exhausted =
+                   (if state.current = "" then state.exhausted
+                    else state.current :: state.exhausted);
+               });
+        Ok [ status_text (read_state ()) ]);
   }
 
 let cmd_status =
