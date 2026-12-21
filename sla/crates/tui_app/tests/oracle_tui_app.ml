@@ -301,3 +301,215 @@ let () =
     (fun (tab, entries) ->
       p "ids %s %s" (tab_id_name tab) (String.concat "|" entries))
     comp.Tui_sidebar.entry_ids
+  ;
+  (* ---- S2 dialogs ---- *)
+  let esc s =
+    String.concat "\\n" (String.split_on_char '\n' s)
+  in
+  let kind_name = function
+    | Tui_app.Palette -> "palette" | Tui_app.Models -> "models"
+    | Tui_app.Agents -> "agents" | Tui_app.Sessions -> "sessions"
+    | Tui_app.Themes -> "themes" | Tui_app.Connect -> "connect"
+    | Tui_app.Variants -> "variants" | Tui_app.Mcps -> "mcps"
+    | Tui_app.Skills -> "skills" | Tui_app.Settings -> "settings"
+    | Tui_app.Open -> "open" | Tui_app.Workspaces -> "workspaces"
+    | Tui_app.Experiments -> "experiments" | Tui_app.Stash -> "stash"
+    | Tui_app.Usage_select -> "usage_select" | Tui_app.Timeline -> "timeline"
+    | Tui_app.Fork -> "fork" | Tui_app.Message_actions -> "message_actions"
+    | Tui_app.Diff_source -> "diff_source" | Tui_app.Diff_base -> "diff_base"
+    | Tui_app.Queued_prompts -> "queued" | Tui_app.Pending_steer -> "pending_steer"
+    | Tui_app.Plugin_dialog -> "plugin_dialog" | Tui_app.Plugins_list -> "plugins_list"
+  in
+  let size_name = function
+    | Tui_dialog.Medium -> 0 | Tui_dialog.Large -> 1 | Tui_dialog.Xlarge -> 2
+  in
+  let dump_dialog st =
+    match st.Tui_app.dialog with
+    | None -> p "dialog none"
+    | Some (kind, d) ->
+        p "dialog.kind %s" (kind_name kind);
+        p "dialog.title %s" (esc d.Tui_dialog.title);
+        p "dialog.placeholder %s" (esc d.Tui_dialog.title_placeholder);
+        p "dialog.selected %d" d.Tui_dialog.selected;
+        p "dialog.filter %s" (esc d.Tui_dialog.filter);
+        p "dialog.size %d" (size_name d.Tui_dialog.size);
+        p "dialog.flat %d" (b01 d.Tui_dialog.flat);
+        p "dialog.search_in_title %d" (b01 d.Tui_dialog.search_in_title);
+        p "dialog.footer_actions %s"
+          (String.concat "," (List.map (fun (a, b) -> a ^ ":" ^ b) d.Tui_dialog.footer_actions));
+        p "dialog.footer_secondary %d" d.Tui_dialog.footer_secondary;
+        p "dialog.empty_view %s" (sopt (Option.map esc d.Tui_dialog.empty_view));
+        p "dialog.no_match_view %s" (sopt (Option.map esc d.Tui_dialog.no_match_view));
+        p "dialog.render_filter %d" (b01 d.Tui_dialog.render_filter);
+        p "dialog.current %s" (sopt d.Tui_dialog.current);
+        p "dialog.options %d" (List.length d.Tui_dialog.options);
+        List.iter
+          (fun (it : Tui_dialog.item) ->
+            p "item %s|%s|%s|%s|%s|%d|%d" (esc it.value) (esc it.title)
+              (sopt (Option.map esc it.description)) (sopt (Option.map esc it.footer))
+              (sopt it.category) (b01 it.current) (b01 it.disabled))
+          d.Tui_dialog.options
+  in
+  let now_ms = Unix.gettimeofday () *. 1000.0 in
+  p "case dialog_setup";
+  upd (fun s ->
+      { s with
+        Tui_app.models =
+          [ { Tui_dialog.provider_id = "opencode"; provider_name = "OpenCode";
+              model_id = "free-1"; name = "Free One"; favorite = false;
+              free = true; detail_text = None; recent_rank = None;
+              favorite_rank = None };
+            { Tui_dialog.provider_id = "prov"; provider_name = "Provider";
+              model_id = "mod1"; name = "Model One"; favorite = true;
+              free = false; detail_text = Some "200k ctx"; recent_rank = Some 0;
+              favorite_rank = Some 0 };
+            { Tui_dialog.provider_id = "opencode-go"; provider_name = "OpenCode Go";
+              model_id = "go-1"; name = "Go One"; favorite = false;
+              free = false; detail_text = None; recent_rank = Some 1;
+              favorite_rank = None } ];
+        agents = [ ("build", Some "Build agent"); ("plan", None) ];
+        sessions =
+          [ Tui_dialog.make_session_entry ~id:"ses_aaa" ~title:"First"
+              ~directory:"/work" ~project_id:"proj1" ~created_ms:1700000000000L
+              ~updated_ms:1700003600000L ();
+            Tui_dialog.make_session_entry ~id:"ses_bbb" ~title:"Second"
+              ~directory:"/work" ~project_id:"proj1" ~created_ms:1700000001000L
+              ~updated_ms:1700007200000L ();
+            Tui_dialog.make_session_entry ~id:"ses_ccc" ~title:"Old"
+              ~directory:"/other" ~project_id:"proj2" ~archived:true
+              ~created_ms:1690000000000L ~updated_ms:1690003600000L () ];
+        variants = [ "high"; "low" ];
+        variant_current = Some "high";
+        model_variants = [ ("prov/mod1", [ "high"; "low" ]) ];
+        mcp_servers =
+          [ { Tui_dialogs.name = "srv1"; status = "connected"; error = None;
+              integration_id = None };
+            { Tui_dialogs.name = "srv2"; status = "pending"; error = None;
+              integration_id = Some "int1" } ];
+        mcp_loading = [ "srv2" ];
+        integrations =
+          [ Connect.integration ~id:"int1" ~name:"Integration One"
+              ~methods:[] ~connections:[] () ];
+        usage_view =
+          Tui_dialogs.Usage_limits_view
+            { description = "Limits"; rows = [] };
+        screens =
+          { s.Tui_app.screens with
+            Tui_screens.home = "/home/u";
+            open_sessions =
+              [ { Tui_screens.session_id = "ses_bbb"; title = "Second";
+                  directory = "/work"; project_name = Some "Proj";
+                  project_canonical = Some "/work";
+                  updated_ms = now_ms -. 1800000.0; attention = true;
+                  running = false; in_tab = true; parent_id = None;
+                  archived = false };
+                { Tui_screens.session_id = "ses_aaa"; title = "First";
+                  directory = "/work/sub"; project_name = Some "Proj";
+                  project_canonical = Some "/work";
+                  updated_ms = now_ms -. 18000000.0; attention = false;
+                  running = false; in_tab = false; parent_id = None;
+                  archived = false };
+                { Tui_screens.session_id = "ses_ddd"; title = "Child";
+                  directory = "/work"; project_name = None;
+                  project_canonical = None;
+                  updated_ms = now_ms -. 259200000.0; attention = false;
+                  running = false; in_tab = false;
+                  parent_id = Some "ses_bbb"; archived = false } ];
+            open_projects =
+              [ { Tui_screens.project_id = Some "proj1"; canonical = "/work";
+                  name = Some "Proj"; vcs_git = true };
+                { Tui_screens.project_id = None; canonical = "/home/u/docs";
+                  name = None; vcs_git = false } ];
+            open_worktrees = [ ("proj1", [ "/work/wt1"; "/work" ]) ];
+            workspace_roots =
+              [ { Worktree.directory = "/work"; strategy = None } ];
+            workspace_sessions = [];
+            workspace_project_id = "proj1";
+            workspace_current_directory = Some "/work";
+            experiments_config = [ ("session-find", true) ];
+            stash_entries =
+              [ { Tui_screens.stash_id = "stash1"; text = "old note";
+                  timestamp_ms = now_ms -. 300000.0 };
+                { Tui_screens.stash_id = "stash2";
+                  text = "multi\nline\nnote";
+                  timestamp_ms = now_ms -. 7200000.0 } ] } });
+  let open_and_dump kind =
+    upd (fun s -> Tui_app.open_dialog s kind);
+    dump_dialog !st
+  in
+  p "case dialog_palette"; open_and_dump Tui_app.Palette;
+  p "case dialog_models"; open_and_dump Tui_app.Models;
+  p "case dialog_agents"; open_and_dump Tui_app.Agents;
+  p "case dialog_sessions"; open_and_dump Tui_app.Sessions;
+  p "diff_base_due %d" (b01 (!st.Tui_app.session_search_due <> None));
+  p "case dialog_themes"; open_and_dump Tui_app.Themes;
+  p "case dialog_connect"; open_and_dump Tui_app.Connect;
+  p "case dialog_variants"; open_and_dump Tui_app.Variants;
+  p "case dialog_mcps"; open_and_dump Tui_app.Mcps;
+  p "case dialog_skills"; open_and_dump Tui_app.Skills;
+  p "case dialog_settings"; open_and_dump Tui_app.Settings;
+  p "case dialog_open"; open_and_dump Tui_app.Open;
+  upd (fun s -> { s with Tui_app.open_view_project = Some "proj1" });
+  p "case dialog_open_worktrees"; open_and_dump Tui_app.Open;
+  upd (fun s -> { s with Tui_app.open_view_project = None });
+  p "case dialog_workspaces"; open_and_dump Tui_app.Workspaces;
+  p "case dialog_experiments"; open_and_dump Tui_app.Experiments;
+  p "case dialog_stash"; open_and_dump Tui_app.Stash;
+  p "case dialog_usage"; open_and_dump Tui_app.Usage_select;
+  p "case dialog_timeline"; open_and_dump Tui_app.Timeline;
+  p "case dialog_fork"; open_and_dump Tui_app.Fork;
+  p "case dialog_diff_source"; open_and_dump Tui_app.Diff_source;
+  p "case dialog_queued"; open_and_dump Tui_app.Queued_prompts;
+  p "case dialog_pending_steer"; open_and_dump Tui_app.Pending_steer;
+  p "case dialog_diff_base"; open_and_dump Tui_app.Diff_base;
+  p "diff_base_status %s"
+    (match !st.Tui_app.diff_base_status with
+     | `Idle -> "idle" | `Loading -> "loading" | `Error -> "error");
+  p "case dialog_message_actions"; open_and_dump Tui_app.Message_actions;
+  p "case dialog_plugins_list"; open_and_dump Tui_app.Plugins_list;
+  p "case dialog_plugin_dialog"; open_and_dump Tui_app.Plugin_dialog;
+  p "case dialog_reopen";
+  upd (fun s -> Tui_app.open_dialog s Tui_app.Sessions);
+  upd (fun s ->
+      match s.Tui_app.dialog with
+      | Some (k, d) ->
+          { s with Tui_app.dialog = Some (k, { d with Tui_dialog.filter = "sec"; selected = 0; navigated = true }) }
+      | None -> s);
+  upd (fun s -> Tui_app.reopen_dialog s Tui_app.Sessions);
+  dump_dialog !st;
+  p "case dialog_rebuild_sessions";
+  upd (fun s -> Tui_app.rebuild_sessions_dialog s);
+  dump_dialog !st;
+  p "case dialog_rebuild_palette";
+  upd (fun s -> Tui_app.open_dialog s Tui_app.Palette);
+  upd (fun s ->
+      match s.Tui_app.dialog with
+      | Some (k, d) ->
+          { s with Tui_app.dialog = Some (k, { d with Tui_dialog.filter = "ses_zzz" }) }
+      | None -> s);
+  upd (fun s -> Tui_app.rebuild_palette_dialog s);
+  dump_dialog !st;
+  p "palette_lookup %s"
+    (match !st.Tui_app.palette_lookup with
+     | Some (id, `Loading) -> id ^ " loading"
+     | Some (id, `Found _) -> id ^ " found"
+     | Some (id, `Missing) -> id ^ " missing"
+     | None -> "none");
+  p "palette_pending %d" (b01 !st.Tui_app.palette_lookup_pending);
+  p "case dialog_apply_lookup";
+  upd (fun s ->
+      Tui_app.apply_palette_lookup s "ses_zzz"
+        (Some
+           (Tui_dialog.make_session_entry ~id:"ses_zzz" ~title:"Remote"
+              ~directory:"/work" ~project_id:"proj1" ())));
+  dump_dialog !st;
+  p "palette_lookup %s"
+    (match !st.Tui_app.palette_lookup with
+     | Some (id, `Loading) -> id ^ " loading"
+     | Some (id, `Found _) -> id ^ " found"
+     | Some (id, `Missing) -> id ^ " missing"
+     | None -> "none");
+  p "case dialog_close";
+  upd (fun s -> Tui_app.close_dialog s);
+  dump_dialog !st;
+  p "panel %d" (b01 (!st.Tui_app.panel <> None))

@@ -121,6 +121,7 @@ fn main() {
     h_case_pending(&g, &st);
     h_case_tab_menu(&g, &st);
     h_case_composer_jobs(&g, &st);
+    h_case_dialogs(&g, &st);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -135,7 +136,16 @@ fn h_setup(g: &TaGlobals) -> TaState {
         tui: tui,
     };
     let st: TaState = ta_create_a();
-    ta_create_b(&g, &st, core, &default_theme, ta_s("opencode"), TtMode::Dark, ta_settings_empty(), tsc_default_data(), tt_empty_registry());
+    h_setup_create(g, &st, core, &default_theme);
+    return st;
+}
+
+fn h_setup_create(g: &TaGlobals, st: &TaState, core: TaCreateCore, default_theme: &TtTheme) {
+    ta_create_b(&g, &st, core, default_theme, ta_s("opencode"), TtMode::Dark, ta_settings_empty(), tsc_default_data(), tt_empty_registry());
+    h_setup_apply(st);
+}
+
+fn h_setup_apply(st: &TaState) {
     let data: TaCreateData = TaCreateData {
         candidates: ti_no_candidates(), commands: td_default_commands(),
         models: Vec::new(), agents: Vec::new(), agent_colors: Vec::new(),
@@ -149,7 +159,6 @@ fn h_setup(g: &TaGlobals) -> TaState {
         debug_entries: Vec::new(),
     };
     ta_create_apply_data(&st, data);
-    return st;
 }
 
 fn h_case_create_default(g: &TaGlobals, st: &TaState) {
@@ -444,3 +453,296 @@ fn ta_cat7(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str, g: Str) -> Str {
     return str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(a, b), c), d), e), f), g);
 }
 
+
+fn h_esc(s: Str) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < ta_len(s) {
+        if str_byte(s, i as u64) == 10 { out = ta_cat(out, ta_s("\\n")); } else { out = ta_cat(out, ta_sub(s, i, 1)); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_sopt_esc(v: &Option<Str>) -> Str {
+    return match v {
+        Some(s) => { h_esc(ta_str_copy(s)) },
+        None => { ta_s("-") }
+    };
+}
+
+fn h_kind_name(k: TaDialogKind) -> Str {
+    return match k {
+        TaDialogKind::TaPalette => { ta_s("palette") },
+        TaDialogKind::TaModels => { ta_s("models") },
+        TaDialogKind::TaAgents => { ta_s("agents") },
+        TaDialogKind::TaSessions => { ta_s("sessions") },
+        TaDialogKind::TaThemes => { ta_s("themes") },
+        TaDialogKind::TaConnect => { ta_s("connect") },
+        TaDialogKind::TaVariants => { ta_s("variants") },
+        TaDialogKind::TaMcps => { ta_s("mcps") },
+        TaDialogKind::TaSkills => { ta_s("skills") },
+        TaDialogKind::TaSettings => { ta_s("settings") },
+        TaDialogKind::TaOpen => { ta_s("open") },
+        TaDialogKind::TaWorkspaces => { ta_s("workspaces") },
+        TaDialogKind::TaExperiments => { ta_s("experiments") },
+        TaDialogKind::TaStash => { ta_s("stash") },
+        TaDialogKind::TaUsageSelect => { ta_s("usage_select") },
+        TaDialogKind::TaTimeline => { ta_s("timeline") },
+        TaDialogKind::TaFork => { ta_s("fork") },
+        TaDialogKind::TaMessageActions => { ta_s("message_actions") },
+        TaDialogKind::TaDiffSource => { ta_s("diff_source") },
+        TaDialogKind::TaDiffBase => { ta_s("diff_base") },
+        TaDialogKind::TaQueuedPrompts => { ta_s("queued") },
+        TaDialogKind::TaPendingSteer => { ta_s("pending_steer") },
+        TaDialogKind::TaPluginDialog => { ta_s("plugin_dialog") },
+        TaDialogKind::TaPluginsList => { ta_s("plugins_list") }
+    };
+}
+
+fn h_size_name(s: TdSize) -> i64 {
+    return match s {
+        TdSize::Medium => { 0 },
+        TdSize::Large => { 1 },
+        TdSize::Xlarge => { 2 }
+    };
+}
+
+fn h_dump_dialog(st: &TaState) {
+    if !(*st.dialog).has { h_p(ta_s("dialog none")); return; };
+    h_kv(ta_s("dialog.kind"), h_kind_name((*st.dialog).kind));
+    h_kv(ta_s("dialog.title"), h_esc((*st.dialog).dialog.title));
+    h_kv(ta_s("dialog.placeholder"), h_esc((*st.dialog).dialog.title_placeholder));
+    h_kvi(ta_s("dialog.selected"), (*st.dialog).dialog.selected);
+    h_kv(ta_s("dialog.filter"), h_esc((*st.dialog).dialog.filter));
+    h_kvi(ta_s("dialog.size"), h_size_name((*st.dialog).dialog.size));
+    h_kvi(ta_s("dialog.flat"), h_b01((*st.dialog).dialog.flat));
+    h_kvi(ta_s("dialog.search_in_title"), h_b01((*st.dialog).dialog.search_in_title));
+    h_kv(ta_s("dialog.footer_actions"), h_actions_str(&(*st.dialog).dialog.footer_actions));
+    h_kvi(ta_s("dialog.footer_secondary"), (*st.dialog).dialog.footer_secondary);
+    h_kv(ta_s("dialog.empty_view"), h_sopt_esc(&(*st.dialog).dialog.empty_view));
+    h_kv(ta_s("dialog.no_match_view"), h_sopt_esc(&(*st.dialog).dialog.no_match_view));
+    h_kvi(ta_s("dialog.render_filter"), h_b01((*st.dialog).dialog.render_filter));
+    h_kv(ta_s("dialog.current"), h_sopt(&(*st.dialog).dialog.current));
+    h_kvi(ta_s("dialog.options"), len((*st.dialog).dialog.options));
+    h_dump_items(st);
+}
+
+fn h_actions_str(actions: &Vec<TdStrPair>) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(actions) {
+        if i > 0 { out = ta_cat(out, ta_s(",")); };
+        out = ta_cat3(out, ta_str_copy(actions[i].a), ta_cat(ta_s(":"), ta_str_copy(actions[i].b)));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_dump_items(st: &TaState) {
+    let i: i64 = 0;
+    while i < len((*st.dialog).dialog.options) {
+        h_dump_item(&(*st.dialog).dialog.options[i]);
+        i = i + 1;
+    }
+}
+
+fn h_dump_item(it: &TdItem) {
+    let line: Str = ta_cat5(ta_s("item "), h_esc(it.value), ta_s("|"), h_esc(it.title), ta_s("|"));
+    line = ta_cat3(line, h_sopt_esc(&it.description), ta_s("|"));
+    line = ta_cat3(line, h_sopt(&it.footer), ta_s("|"));
+    line = ta_cat3(line, h_sopt(&it.category), ta_s("|"));
+    line = ta_cat3(line, ta_int_to_str(h_b01(it.current)), ta_s("|"));
+    line = ta_cat3(line, ta_int_to_str(h_b01(it.disabled)), ta_s(""));
+    h_p(line);
+}
+
+fn h_case_dialogs(g: &TaGlobals, st: &TaState) {
+    h_dialog_setup(g, st);
+    h_p(ta_s("case dialog_palette")); ta_open_dialog(g, st, TaDialogKind::TaPalette); h_dump_dialog(st);
+    h_p(ta_s("case dialog_models")); ta_open_dialog(g, st, TaDialogKind::TaModels); h_dump_dialog(st);
+    h_p(ta_s("case dialog_agents")); ta_open_dialog(g, st, TaDialogKind::TaAgents); h_dump_dialog(st);
+    h_p(ta_s("case dialog_sessions")); ta_open_dialog(g, st, TaDialogKind::TaSessions); h_dump_dialog(st);
+    h_kvi(ta_s("diff_base_due"), h_b01(ta_opt_u64_has(&(*st.scalars).session_search_due_bits)));
+    h_p(ta_s("case dialog_themes")); ta_open_dialog(g, st, TaDialogKind::TaThemes); h_dump_dialog(st);
+    h_p(ta_s("case dialog_connect")); ta_open_dialog(g, st, TaDialogKind::TaConnect); h_dump_dialog(st);
+    h_p(ta_s("case dialog_variants")); ta_open_dialog(g, st, TaDialogKind::TaVariants); h_dump_dialog(st);
+    h_p(ta_s("case dialog_mcps")); ta_open_dialog(g, st, TaDialogKind::TaMcps); h_dump_dialog(st);
+    h_p(ta_s("case dialog_skills")); ta_open_dialog(g, st, TaDialogKind::TaSkills); h_dump_dialog(st);
+    h_p(ta_s("case dialog_settings")); ta_open_dialog(g, st, TaDialogKind::TaSettings); h_dump_dialog(st);
+    h_p(ta_s("case dialog_open")); ta_open_dialog(g, st, TaDialogKind::TaOpen); h_dump_dialog(st);
+    (*st.scalars).open_view_project = Some(ta_s("proj1"));
+    h_p(ta_s("case dialog_open_worktrees")); ta_open_dialog(g, st, TaDialogKind::TaOpen); h_dump_dialog(st);
+    (*st.scalars).open_view_project = None;
+    h_p(ta_s("case dialog_workspaces")); ta_open_dialog(g, st, TaDialogKind::TaWorkspaces); h_dump_dialog(st);
+    h_p(ta_s("case dialog_experiments")); ta_open_dialog(g, st, TaDialogKind::TaExperiments); h_dump_dialog(st);
+    h_p(ta_s("case dialog_stash")); ta_open_dialog(g, st, TaDialogKind::TaStash); h_dump_dialog(st);
+    h_p(ta_s("case dialog_usage")); ta_open_dialog(g, st, TaDialogKind::TaUsageSelect); h_dump_dialog(st);
+    h_p(ta_s("case dialog_timeline")); ta_open_dialog(g, st, TaDialogKind::TaTimeline); h_dump_dialog(st);
+    h_p(ta_s("case dialog_fork")); ta_open_dialog(g, st, TaDialogKind::TaFork); h_dump_dialog(st);
+    h_p(ta_s("case dialog_diff_source")); ta_open_dialog(g, st, TaDialogKind::TaDiffSource); h_dump_dialog(st);
+    h_p(ta_s("case dialog_queued")); ta_open_dialog(g, st, TaDialogKind::TaQueuedPrompts); h_dump_dialog(st);
+    h_p(ta_s("case dialog_pending_steer")); ta_open_dialog(g, st, TaDialogKind::TaPendingSteer); h_dump_dialog(st);
+    h_p(ta_s("case dialog_diff_base")); ta_open_dialog(g, st, TaDialogKind::TaDiffBase); h_dump_dialog(st);
+    h_kv(ta_s("diff_base_status"), h_diff_base_status((*st.scalars).diff_base_status));
+    h_p(ta_s("case dialog_message_actions")); ta_open_dialog(g, st, TaDialogKind::TaMessageActions); h_dump_dialog(st);
+    h_p(ta_s("case dialog_plugins_list")); ta_open_dialog(g, st, TaDialogKind::TaPluginsList); h_dump_dialog(st);
+    h_p(ta_s("case dialog_plugin_dialog")); ta_open_dialog(g, st, TaDialogKind::TaPluginDialog); h_dump_dialog(st);
+    h_case_dialog_reopen(g, st);
+}
+
+fn h_diff_base_status(status: i64) -> Str {
+    if status == 1 { return ta_s("loading"); };
+    if status == 2 { return ta_s("error"); };
+    return ta_s("idle");
+}
+
+fn h_case_dialog_reopen(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case dialog_reopen"));
+    ta_open_dialog(g, st, TaDialogKind::TaSessions);
+    (*st.dialog).dialog.filter = ta_s("sec");
+    (*st.dialog).dialog.selected = 0;
+    (*st.dialog).dialog.navigated = true;
+    ta_reopen_dialog(g, st, TaDialogKind::TaSessions);
+    h_dump_dialog(st);
+    h_p(ta_s("case dialog_rebuild_sessions"));
+    ta_rebuild_sessions_dialog(g, st);
+    h_dump_dialog(st);
+    h_p(ta_s("case dialog_rebuild_palette"));
+    ta_open_dialog(g, st, TaDialogKind::TaPalette);
+    (*st.dialog).dialog.filter = ta_s("ses_zzz");
+    ta_rebuild_palette_dialog(g, st);
+    h_dump_dialog(st);
+    h_kv(ta_s("palette_lookup"), h_palette_lookup_str(st));
+    h_kvi(ta_s("palette_pending"), h_b01((*st.scalars).palette_lookup_pending));
+    h_p(ta_s("case dialog_apply_lookup"));
+    ta_apply_palette_lookup(g, st, ta_s("ses_zzz"), Some(h_mk_session_entry(ta_s("ses_zzz"), ta_s("Remote"), ta_s("/work"), ta_s("proj1"), false, 0, 0)));
+    h_dump_dialog(st);
+    h_kv(ta_s("palette_lookup"), h_palette_lookup_str(st));
+    h_p(ta_s("case dialog_close"));
+    ta_close_dialog(st);
+    h_dump_dialog(st);
+    h_kvi(ta_s("panel"), h_b01((*st.panel).has));
+}
+
+fn h_palette_lookup_str(st: &TaState) -> Str {
+    return match (*st.scalars).palette_lookup {
+        Some(lookup) => {
+            if lookup.tag == 0 { ta_cat(ta_str_copy(lookup.id), ta_s(" loading")) }
+            else if lookup.tag == 1 { ta_cat(ta_str_copy(lookup.id), ta_s(" found")) }
+            else { ta_cat(ta_str_copy(lookup.id), ta_s(" missing")) }
+        },
+        None => { ta_s("none") }
+    };
+}
+
+fn h_mk_session_entry(id: Str, title: Str, directory: Str, project_id: Str, archived: bool, created_ms: i64, updated_ms: i64) -> TdSessionEntry {
+    return TdSessionEntry {
+        id: id, title: title, directory: directory, project_id: project_id,
+        subpath: None, parent_id: None, archived: archived,
+        created_ms: created_ms, updated_ms: updated_ms, footer: None, gutter: None,
+    };
+}
+
+fn h_dialog_setup(g: &TaGlobals, st: &TaState) {
+    h_p(ta_s("case dialog_setup"));
+    g.host.now_bits = f64_to_bits(1767225600.0);
+    h_setup_models(st);
+    h_setup_agents_sessions(st);
+    h_setup_variants_mcp(st);
+    h_setup_catalog_usage(st);
+    h_setup_screens(st);
+}
+
+fn h_setup_models(st: &TaState) {
+    let models: Vec<TdModelEntry> = Vec::new();
+    models.push(TdModelEntry { provider_id: ta_s("opencode"), provider_name: ta_s("OpenCode"), model_id: ta_s("free-1"), name: ta_s("Free One"), favorite: false, free: true, detail_text: None, recent_rank: None, favorite_rank: None });
+    models.push(TdModelEntry { provider_id: ta_s("prov"), provider_name: ta_s("Provider"), model_id: ta_s("mod1"), name: ta_s("Model One"), favorite: true, free: false, detail_text: Some(ta_s("200k ctx")), recent_rank: Some(0), favorite_rank: Some(0) });
+    models.push(TdModelEntry { provider_id: ta_s("opencode-go"), provider_name: ta_s("OpenCode Go"), model_id: ta_s("go-1"), name: ta_s("Go One"), favorite: false, free: false, detail_text: None, recent_rank: Some(1), favorite_rank: None });
+    ta_set_models(st, models);
+}
+
+fn h_setup_agents_sessions(st: &TaState) {
+    let agents: Vec<TaStrOptPair> = Vec::new();
+    agents.push(TaStrOptPair { key: ta_s("build"), value: Some(ta_s("Build agent")) });
+    agents.push(TaStrOptPair { key: ta_s("plan"), value: None });
+    ta_set_agents(st, agents);
+    let sessions: Vec<TdSessionEntry> = Vec::new();
+    sessions.push(h_mk_session_entry(ta_s("ses_aaa"), ta_s("First"), ta_s("/work"), ta_s("proj1"), false, 1700000000000, 1700003600000));
+    sessions.push(h_mk_session_entry(ta_s("ses_bbb"), ta_s("Second"), ta_s("/work"), ta_s("proj1"), false, 1700000001000, 1700007200000));
+    sessions.push(h_mk_session_entry(ta_s("ses_ccc"), ta_s("Old"), ta_s("/other"), ta_s("proj2"), true, 1690000000000, 1690003600000));
+    ta_set_sessions(st, sessions);
+}
+
+fn h_setup_variants_mcp(st: &TaState) {
+    let variants: Vec<Str> = Vec::new();
+    variants.push(ta_s("high"));
+    variants.push(ta_s("low"));
+    ta_set_variants(st, variants, Some(ta_s("high")));
+    let mv: Vec<TaStrListPair> = Vec::new();
+    let mv_list: Vec<Str> = Vec::new();
+    mv_list.push(ta_s("high"));
+    mv_list.push(ta_s("low"));
+    mv.push(TaStrListPair { key: ta_s("prov/mod1"), value: mv_list });
+    (*st.lists_a).model_variants = mv;
+    let servers: Vec<TgMcpServer> = Vec::new();
+    servers.push(TgMcpServer { name: ta_s("srv1"), status: ta_s("connected"), error: None, integration_id: None });
+    servers.push(TgMcpServer { name: ta_s("srv2"), status: ta_s("pending"), error: None, integration_id: Some(ta_s("int1")) });
+    ta_set_mcp_servers(st, servers);
+    let loading: Vec<Str> = Vec::new();
+    loading.push(ta_s("srv2"));
+    (*st.lists_c).mcp_loading = loading;
+}
+
+fn h_setup_catalog_usage(st: &TaState) {
+    let catalog: CnCatalog = cn_cat_new();
+    catalog.integrations.push(CnIntegration { id: ta_s("int1"), name: ta_s("Integration One"), metadata_source: None, method_idx: Vec::new(), conn_idx: Vec::new(), experimental_status: None });
+    ta_set_catalog(st, catalog);
+    (*st.lists_a).usage_view = TgUsageView::TgUsageLimitsView(TgUsageLimits { description: ta_s("Limits"), rows: Vec::new() });
+}
+
+fn h_setup_screens(st: &TaState) {
+    (*st.screens).home = ta_s("/home/u");
+    h_setup_open_sessions(st);
+    h_setup_open_projects(st);
+    let worktrees: Vec<TscOpenWorktrees> = Vec::new();
+    let dirs: Vec<Str> = Vec::new();
+    dirs.push(ta_s("/work/wt1"));
+    dirs.push(ta_s("/work"));
+    worktrees.push(TscOpenWorktrees { project_id: ta_s("proj1"), directories: dirs });
+    (*st.screens).open_worktrees = worktrees;
+    let roots: Vec<WtDirEntry> = Vec::new();
+    roots.push(WtDirEntry { directory: ta_s("/work"), strategy: None });
+    (*st.screens).workspace_roots = roots;
+    (*st.screens).workspace_sessions = Vec::new();
+    (*st.screens).workspace_project_id = ta_s("proj1");
+    (*st.screens).workspace_current_directory = Some(ta_s("/work"));
+    let config: Vec<TscBoolPair> = Vec::new();
+    config.push(TscBoolPair { key: ta_s("session-find"), value: true });
+    (*st.screens).experiments_config = config;
+    h_setup_stash(st);
+}
+
+fn h_setup_open_sessions(st: &TaState) {
+    let now_ms: f64 = 1767225600000.0;
+    let sessions: Vec<TscOpenSession> = Vec::new();
+    sessions.push(TscOpenSession { session_id: ta_s("ses_bbb"), title: ta_s("Second"), directory: ta_s("/work"), project_name: Some(ta_s("Proj")), project_canonical: Some(ta_s("/work")), updated_ms_bits: f64_to_bits(now_ms - 1800000.0), attention: true, running: false, in_tab: true, parent_id: None, archived: false });
+    sessions.push(TscOpenSession { session_id: ta_s("ses_aaa"), title: ta_s("First"), directory: ta_s("/work/sub"), project_name: Some(ta_s("Proj")), project_canonical: Some(ta_s("/work")), updated_ms_bits: f64_to_bits(now_ms - 18000000.0), attention: false, running: false, in_tab: false, parent_id: None, archived: false });
+    sessions.push(TscOpenSession { session_id: ta_s("ses_ddd"), title: ta_s("Child"), directory: ta_s("/work"), project_name: None, project_canonical: None, updated_ms_bits: f64_to_bits(now_ms - 259200000.0), attention: false, running: false, in_tab: false, parent_id: Some(ta_s("ses_bbb")), archived: false });
+    (*st.screens).open_sessions = sessions;
+}
+
+fn h_setup_open_projects(st: &TaState) {
+    let projects: Vec<TscOpenProject> = Vec::new();
+    projects.push(TscOpenProject { project_id: Some(ta_s("proj1")), canonical: ta_s("/work"), name: Some(ta_s("Proj")), vcs_git: true });
+    projects.push(TscOpenProject { project_id: None, canonical: ta_s("/home/u/docs"), name: None, vcs_git: false });
+    (*st.screens).open_projects = projects;
+}
+
+fn h_setup_stash(st: &TaState) {
+    let now_ms: f64 = 1767225600000.0;
+    let entries: Vec<TscStashEntry> = Vec::new();
+    entries.push(TscStashEntry { stash_id: ta_s("stash1"), text: ta_s("old note"), timestamp_ms_bits: f64_to_bits(now_ms - 300000.0) });
+    entries.push(TscStashEntry { stash_id: ta_s("stash2"), text: ta_s("multi\nline\nnote"), timestamp_ms_bits: f64_to_bits(now_ms - 7200000.0) });
+    (*st.screens).stash_entries = entries;
+}

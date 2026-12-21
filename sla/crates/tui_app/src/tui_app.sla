@@ -48,7 +48,7 @@
 @import "../../background_jobs/src/background_jobs.sla";
 @import "../../global_paths/src/global_paths.sla";
 @import "../../auth_models/src/auth_models.sla";
-@import "../../connect/src/connect.sla";
+@import "connect_local.sla";
 @import "../../worktree/src/worktree.sla";
 
 extern "C" fn sa_math_exp(x: f64) -> f64;
@@ -1508,7 +1508,6 @@ struct TaBLists {
     agent_colors: Vec<TaStrOptPair>,
     sessions: Vec<TdSessionEntry>,
     session_pinned: Vec<Str>,
-    catalog: CnCatalog,
 }
 
 struct TaCLists {
@@ -1578,6 +1577,7 @@ struct TaState {
     scalars: RefCell<TaScalars>,
     lists_a: RefCell<TaALists>,
     lists_b: RefCell<TaBLists>,
+    catalog: RefCell<CnCatalog>,
     lists_c: RefCell<TaCLists>,
     lists_d: RefCell<TaDLists>,
     lists_e: RefCell<TaELists>,
@@ -3151,12 +3151,13 @@ fn ta_lists_a_blank() -> TaALists {
 }
 
 fn ta_lists_b_blank() -> TaBLists {
-    return TaBLists {
+    let lists: TaBLists = TaBLists {
         candidates: ti_no_candidates(), commands: Vec::new(),
         models: Vec::new(), agents: Vec::new(),
         agent_colors: Vec::new(), sessions: Vec::new(),
-        session_pinned: Vec::new(), catalog: cn_cat_new(),
+        session_pinned: Vec::new(),
     };
+    return lists;
 }
 
 fn ta_lists_c_blank() -> TaCLists {
@@ -3280,7 +3281,8 @@ fn ta_create_apply_composer(st: &TaState, has_composer: bool, composer: TsbCompo
 }
 
 fn ta_create_apply_data(st: &TaState, data: TaCreateData) {
-    ta_create_data(st, data.candidates, data.commands, data.models, data.agents, data.agent_colors, data.sessions, data.session_pinned, data.catalog);
+    ta_create_data(st, data.candidates, data.commands, data.models, data.agents, data.agent_colors, data.sessions, data.session_pinned);
+    ta_set_catalog(st, data.catalog);
     ta_create_data_b(st, data.variants, data.model_variants, data.mcp_servers, data.skills, data.has_usage_view, data.usage_view, data.usage_lines, data.debug_entries);
     (*st.scalars).plugin_failed = data.plugin_failed;
     (*st.scalars).session_all_projects = data.session_all_projects;
@@ -3299,6 +3301,7 @@ fn ta_create_shell() -> TaState {
     let c_scalars: TaCell_scalars = ta_cell_scalars();
     let c_lists_a: TaCell_lists_a = ta_cell_lists_a();
     let c_lists_b: TaCell_lists_b = ta_cell_lists_b();
+    let c_catalog: TaCell_catalog = ta_cell_catalog();
     let c_lists_c: TaCell_lists_c = ta_cell_lists_c();
     let c_lists_d: TaCell_lists_d = ta_cell_lists_d();
     let c_lists_e: TaCell_lists_e = ta_cell_lists_e();
@@ -3324,7 +3327,7 @@ fn ta_create_shell() -> TaState {
         wf: c_wf.cell,
         scalars: c_scalars.cell,
         lists_a: c_lists_a.cell,
-        lists_b: c_lists_b.cell,
+        lists_b: c_lists_b.cell, catalog: c_catalog.cell,
         lists_c: c_lists_c.cell,
         lists_d: c_lists_d.cell,
         lists_e: c_lists_e.cell,
@@ -3365,6 +3368,9 @@ fn ta_cell_scalars() -> TaCell_scalars { return TaCell_scalars { cell: RefCell::
 
 struct TaCell_lists_a { cell: RefCell<TaALists> }
 fn ta_cell_lists_a() -> TaCell_lists_a { return TaCell_lists_a { cell: RefCell::new(ta_lists_a_blank()) }; }
+
+struct TaCell_catalog { cell: RefCell<CnCatalog> }
+fn ta_cell_catalog() -> TaCell_catalog { return TaCell_catalog { cell: RefCell::new(cn_cat_new()) }; }
 
 struct TaCell_lists_b { cell: RefCell<TaBLists> }
 fn ta_cell_lists_b() -> TaCell_lists_b { return TaCell_lists_b { cell: RefCell::new(ta_lists_b_blank()) }; }
@@ -3491,7 +3497,7 @@ fn ta_create_input(g: &TaGlobals, st: &TaState, width: i64) {
     (*st.input) = ti_create(ta_max(1, width - 3), false, history);
 }
 
-fn ta_create_data(st: &TaState, candidates: TiCandidates, commands: Vec<TdCommand>, models: Vec<TdModelEntry>, agents: Vec<TaStrOptPair>, agent_colors: Vec<TaStrOptPair>, sessions: Vec<TdSessionEntry>, session_pinned: Vec<Str>, catalog: CnCatalog) {
+fn ta_create_data(st: &TaState, candidates: TiCandidates, commands: Vec<TdCommand>, models: Vec<TdModelEntry>, agents: Vec<TaStrOptPair>, agent_colors: Vec<TaStrOptPair>, sessions: Vec<TdSessionEntry>, session_pinned: Vec<Str>) {
     (*st.lists_b).candidates = candidates;
     (*st.lists_b).commands = commands;
     (*st.lists_b).models = models;
@@ -3499,7 +3505,6 @@ fn ta_create_data(st: &TaState, candidates: TiCandidates, commands: Vec<TdComman
     (*st.lists_b).agent_colors = agent_colors;
     (*st.lists_b).sessions = sessions;
     (*st.lists_b).session_pinned = session_pinned;
-    (*st.lists_b).catalog = catalog;
 }
 
 fn ta_create_data_b(st: &TaState, variants: Vec<Str>, model_variants: Vec<TaStrListPair>, mcp_servers: Vec<TgMcpServer>, skills: TgSkillLoad, has_usage_view: bool, usage_view: TgUsageView, usage_lines: Vec<Str>, debug_entries: Vec<TgDebugEntry>) {
@@ -3742,7 +3747,7 @@ fn ta_set_session_prefs(st: &TaState, pinned: Vec<Str>, tabs_enabled: bool) {
 }
 
 fn ta_set_catalog(st: &TaState, catalog: CnCatalog) {
-    (*st.lists_b).catalog = catalog;
+    (*st.catalog) = catalog;
 }
 
 fn ta_set_variants(st: &TaState, variants: Vec<Str>, variant_current: Option<Str>) {
@@ -5228,4 +5233,1472 @@ fn ta_theme_copy(t: &TtTheme) -> TtTheme {
         dialog_action_hovered: ta_copy_TtColor(&t.dialog_action_hovered),
         dialog_footer_text_muted: ta_copy_TtColor(&t.dialog_footer_text_muted),
     };
+}
+
+// ---- S2: dialog openers (lib 2216-2703) ----
+
+fn ta_tui(st: &TaState) -> TlTui {
+    return (*st.wb).states[ta_live_idx(st)].app.tui;
+}
+
+fn ta_stored_list(st: &TaState) -> Vec<TgStored> {
+    let settings: Vec<TgSetting> = tg_settings();
+    let out: Vec<TgStored> = Vec::new();
+    let i: i64 = 0;
+    while i < len(settings) {
+        out.push(TgStored { id: tg_setting_id(&settings[i]), value: ta_settings_stored(&(*st.settings), &settings[i]) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_f64_to_i64(x: f64) -> i64 {
+    return x as i64;
+}
+
+fn ta_now_sec(g: &TaGlobals) -> f64 {
+    return f64_from_bits(g.host.now_bits);
+}
+
+fn ta_now_ms(g: &TaGlobals) -> f64 {
+    return ta_now_sec(g) * 1000.0;
+}
+
+fn ta_td_host(g: &TaGlobals) -> TdHost {
+    return td_host_new(ta_f64_to_i64(ta_now_ms(g)), ta_now_sec(g), g.host.tz_offset_min * 60);
+}
+
+fn ta_tt_color(c: &TgColor) -> TtColor {
+    return TtColor { r: c.r, g: c.g, b: c.b, a: c.a };
+}
+
+fn ta_td_item_of_tg(it: &TgItem) -> TdItem {
+    return TdItem {
+        value: ta_str_copy(it.value),
+        title: ta_str_copy(it.title),
+        description: ta_opt_str_copy(&it.description),
+        search_description: ta_opt_str_copy(&it.search_description),
+        footer: ta_opt_str_copy(&it.footer),
+        search_footer: ta_opt_str_copy(&it.search_footer),
+        category: ta_opt_str_copy(&it.category),
+        search_text: ta_str_copy(it.search_text),
+        current: it.current,
+        disabled: it.disabled,
+        suggested: it.suggested,
+        footer_danger: it.footer_danger,
+        footer_selected_only: it.footer_selected_only,
+        details: ta_strs_copy(&it.details),
+        detail: ta_opt_str_copy(&it.detail),
+        gutter: ta_opt_str_copy(&it.gutter),
+        footer_warning: it.footer_warning,
+        row_bg: ta_opt_tt_color(&it.row_bg),
+        row_fg: ta_opt_tt_color(&it.row_fg),
+    };
+}
+
+fn ta_opt_tt_color(c: &Option<TgColor>) -> Option<TtColor> {
+    return match c {
+        Some(v) => { Some(ta_tt_color(&v)) },
+        None => { None }
+    };
+}
+
+fn ta_td_items_of_tg(items: &Vec<TgItem>) -> Vec<TdItem> {
+    let out: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(ta_td_item_of_tg(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_td_kind_of(i: i64) -> TdKind {
+    if i == 1 { return TdKind::Model; };
+    if i == 2 { return TdKind::Agent; };
+    if i == 3 { return TdKind::Sessions; };
+    return TdKind::Commands;
+}
+
+fn ta_td_size_of(i: i64) -> TdSize {
+    if i == 1 { return TdSize::Large; };
+    if i == 2 { return TdSize::Xlarge; };
+    return TdSize::Medium;
+}
+
+fn ta_td_actions_of_tg(actions: &Vec<TgAction>) -> Vec<TdStrPair> {
+    let out: Vec<TdStrPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(actions) {
+        out.push(TdStrPair { a: ta_str_copy(actions[i].title), b: ta_str_copy(actions[i].key) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_td_of_tg(d: &TgDialog, theme: &TtTheme) -> TdState {
+    return TdState {
+        kind: ta_td_kind_of(d.kind),
+        title: ta_str_copy(d.title),
+        title_placeholder: ta_str_copy(d.title_placeholder),
+        options: ta_td_items_of_tg(&d.options),
+        filter: ta_str_copy(d.filter),
+        selected: d.selected,
+        current: ta_opt_str_copy(&d.current),
+        flat: d.flat,
+        filter_threshold_bits: ta_i64_of_u64(d.filter_threshold_bits),
+        size: ta_td_size_of(d.size),
+        footer_actions: ta_td_actions_of_tg(&d.footer_actions),
+        footer_secondary: d.footer_secondary,
+        navigated: d.navigated,
+        scroll_offset: d.scroll_offset,
+        scroll_reveal: d.scroll_reveal,
+        description: ta_opt_str_copy(&d.description),
+        search_in_title: d.search_in_title,
+        render_filter: d.render_filter,
+        empty_view: ta_opt_str_copy(&d.empty_view),
+        no_match_view: ta_opt_str_copy(&d.no_match_view),
+        empty_error: d.empty_error,
+        skip_filter: d.skip_filter,
+        buttons: ta_strs_copy(&d.buttons),
+        footer_text: ta_opt_str_copy(&d.footer_text),
+        hide_list: d.hide_list,
+        centered: d.centered,
+        fit: d.fit,
+        new_designs: d.new_designs,
+        theme: td_theme_view_of(theme),
+        color_enabled: d.color_enabled,
+    };
+}
+
+fn ta_i64_of_u64(v: u64) -> i64 {
+    return v as i64;
+}
+
+fn ta_td_item_of_cn(it: &CnDlgItem) -> TdItem {
+    return TdItem {
+        value: ta_str_copy(it.value),
+        title: ta_str_copy(it.title),
+        description: ta_opt_str_copy(&it.description),
+        search_description: ta_opt_str_copy(&it.search_description),
+        footer: ta_opt_str_copy(&it.footer),
+        search_footer: ta_opt_str_copy(&it.search_footer),
+        category: ta_opt_str_copy(&it.category),
+        search_text: ta_str_copy(it.search_text),
+        current: it.current,
+        disabled: it.disabled,
+        suggested: it.suggested,
+        footer_danger: it.footer_danger,
+        footer_selected_only: it.footer_selected_only,
+        details: ta_strs_copy(&it.details),
+        detail: ta_opt_str_copy(&it.detail),
+        gutter: ta_opt_str_copy(&it.gutter),
+        footer_warning: it.footer_warning,
+        row_bg: ta_opt_color_copy(&it.row_bg),
+        row_fg: ta_opt_color_copy(&it.row_fg),
+    };
+}
+
+fn ta_td_items_of_cn(items: &Vec<CnDlgItem>) -> Vec<TdItem> {
+    let out: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(ta_td_item_of_cn(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_td_kind_of_cn(k: CnDlgKind) -> TdKind {
+    return match k {
+        CnDlgKind::Commands => { TdKind::Commands },
+        CnDlgKind::Model => { TdKind::Model },
+        CnDlgKind::Agent => { TdKind::Agent },
+        CnDlgKind::Sessions => { TdKind::Sessions }
+    };
+}
+
+fn ta_td_size_of_cn(s: CnDlgSize) -> TdSize {
+    return match s {
+        CnDlgSize::Medium => { TdSize::Medium },
+        CnDlgSize::Large => { TdSize::Large },
+        CnDlgSize::Xlarge => { TdSize::Xlarge }
+    };
+}
+
+fn ta_td_actions_of_cn(actions: &Vec<CnPair>) -> Vec<TdStrPair> {
+    let out: Vec<TdStrPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(actions) {
+        out.push(TdStrPair { a: ta_str_copy(actions[i].first), b: ta_str_copy(actions[i].second) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_td_of_cn(d: &CnDialog, theme: &TtTheme) -> TdState {
+    return TdState {
+        kind: ta_td_kind_of_cn(d.kind),
+        title: ta_str_copy(d.title),
+        title_placeholder: ta_str_copy(d.title_placeholder),
+        options: ta_td_items_of_cn(&d.options),
+        filter: ta_str_copy(d.filter),
+        selected: d.selected,
+        current: ta_opt_str_copy(&d.current),
+        flat: d.flat,
+        filter_threshold_bits: ta_i64_of_u64(d.filter_threshold_bits),
+        size: ta_td_size_of_cn(d.size),
+        footer_actions: ta_td_actions_of_cn(&d.footer_actions),
+        footer_secondary: d.footer_secondary,
+        navigated: d.navigated,
+        scroll_offset: d.scroll_offset,
+        scroll_reveal: d.scroll_reveal,
+        description: ta_opt_str_copy(&d.description),
+        search_in_title: d.search_in_title,
+        render_filter: d.render_filter,
+        empty_view: ta_opt_str_copy(&d.empty_view),
+        no_match_view: ta_opt_str_copy(&d.no_match_view),
+        empty_error: d.empty_error,
+        skip_filter: d.skip_filter,
+        buttons: ta_strs_copy(&d.buttons),
+        footer_text: ta_opt_str_copy(&d.footer_text),
+        hide_list: d.hide_list,
+        centered: d.centered,
+        fit: d.fit,
+        new_designs: d.new_designs,
+        theme: td_theme_view_of(theme),
+        color_enabled: d.color_enabled,
+    };
+}
+
+fn ta_dialog_create(theme: &TtTheme, color_enabled: bool, kind: TdKind, title: Str, title_placeholder: Str, options: Vec<TdItem>, current: Option<Str>) -> TdState {
+    let d: TdState = td_create(kind, title, title_placeholder, options, current);
+    d.theme = td_theme_view_of(theme);
+    d.color_enabled = color_enabled;
+    return d;
+}
+
+fn ta_item(value: Str, title: Str) -> TdItem {
+    return td_item_new(value, title);
+}
+
+
+fn ta_models_connected(st: &TaState) -> bool {
+    let i: i64 = 0;
+    while i < len((*st.lists_b).models) {
+        let m: TdModelEntry = (*st.lists_b).models[i];
+        if !(m.free && ta_eq(m.provider_id, ta_s("opencode"))) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_has_variants(st: &TaState) -> bool {
+    let tui: TlTui = ta_tui(st);
+    let key: Str = ta_cat3(ta_str_copy(tui.provider), ta_s("/"), ta_str_copy(tui.model));
+    let i: i64 = 0;
+    while i < len((*st.lists_a).model_variants) {
+        if ta_eq((*st.lists_a).model_variants[i].key, key) {
+            return len((*st.lists_a).model_variants[i].value) > 0;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_palette_settings() -> Vec<TdPaletteSetting> {
+    let settings: Vec<TgSetting> = tg_settings();
+    let out: Vec<TdPaletteSetting> = Vec::new();
+    let i: i64 = 0;
+    while i < len(settings) {
+        out.push(TdPaletteSetting {
+            setting_id: tg_setting_id(&settings[i]),
+            setting_title: ta_str_copy(settings[i].title),
+            setting_category: ta_str_copy(settings[i].category),
+            setting_keywords: ta_setting_keywords(&settings[i]),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_setting_keywords(setting: &TgSetting) -> Vec<Str> {
+    return ta_strs_copy(&setting.keywords);
+}
+
+fn ta_palette_args(st: &TaState, theme: &TtTheme, color_enabled: bool, filter: Str, remote_session: Option<TdSessionEntry>, searching: bool) -> TdPaletteArgs {
+    return TdPaletteArgs {
+        has_theme: true,
+        theme: td_theme_view_of(theme),
+        has_color: true,
+        color_enabled: color_enabled,
+        commands: ta_commands_copy(st),
+        home: ta_is_home(st),
+        has_sessions: len((*st.lists_b).sessions) > 0,
+        connected: ta_models_connected(st),
+        has_variants: ta_has_variants(st),
+        settings: ta_palette_settings(),
+        sessions: ta_sessions_copy(st),
+        projects: ta_palette_projects(st),
+        filter: filter,
+        remote_session: remote_session,
+        searching: searching,
+    };
+}
+
+fn ta_commands_copy(st: &TaState) -> Vec<TdCommand> {
+    let out: Vec<TdCommand> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_b).commands) {
+        out.push((*st.lists_b).commands[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_sessions_copy(st: &TaState) -> Vec<TdSessionEntry> {
+    let out: Vec<TdSessionEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_b).sessions) {
+        out.push((*st.lists_b).sessions[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_models_copy(st: &TaState) -> Vec<TdModelEntry> {
+    let out: Vec<TdModelEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_b).models) {
+        out.push((*st.lists_b).models[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_open_dialog(g: &TaGlobals, st: &TaState, kind: TaDialogKind) {
+    let tui: TlTui = ta_tui(st);
+    let theme: TtTheme = ta_current_theme(st);
+    let dialog: TdState = ta_build_dialog(g, st, kind, &theme, tui.color_enabled);
+    dialog.new_designs = ta_new_designs(st);
+    (*st.dialog).has = true;
+    (*st.dialog).kind = kind;
+    (*st.dialog).dialog = dialog;
+    (*st.panel).has = false;
+    (*st.scalars).footer_hover = None;
+    if ta_dialog_kind_eq(kind, TaDialogKind::TaDiffBase) {
+        (*st.scalars).diff_base_status = 1;
+        (*st.scalars).diff_base_due = Some(TaDiffBaseDue { due_bits: g.host.now_bits, query: ta_s(""), immediate: true });
+    } else if ta_dialog_kind_eq(kind, TaDialogKind::TaSessions) {
+        (*st.scalars).session_search_due_bits = Some(f64_to_bits(ta_now_sec(g) + 0.15));
+    };
+}
+
+fn ta_dialog_kind_eq(a: TaDialogKind, b: TaDialogKind) -> bool {
+    return ta_dialog_kind_tag(a) == ta_dialog_kind_tag(b);
+}
+
+fn ta_dialog_kind_tag(k: TaDialogKind) -> i64 {
+    return match k {
+        TaDialogKind::TaPalette => { 0 }, TaDialogKind::TaModels => { 1 },
+        TaDialogKind::TaAgents => { 2 }, TaDialogKind::TaSessions => { 3 },
+        TaDialogKind::TaThemes => { 4 }, TaDialogKind::TaConnect => { 5 },
+        TaDialogKind::TaVariants => { 6 }, TaDialogKind::TaMcps => { 7 },
+        TaDialogKind::TaSkills => { 8 }, TaDialogKind::TaSettings => { 9 },
+        TaDialogKind::TaOpen => { 10 }, TaDialogKind::TaWorkspaces => { 11 },
+        TaDialogKind::TaExperiments => { 12 }, TaDialogKind::TaStash => { 13 },
+        TaDialogKind::TaUsageSelect => { 14 }, TaDialogKind::TaTimeline => { 15 },
+        TaDialogKind::TaFork => { 16 }, TaDialogKind::TaMessageActions => { 17 },
+        TaDialogKind::TaDiffSource => { 18 }, TaDialogKind::TaDiffBase => { 19 },
+        TaDialogKind::TaQueuedPrompts => { 20 }, TaDialogKind::TaPendingSteer => { 21 },
+        TaDialogKind::TaPluginDialog => { 22 }, TaDialogKind::TaPluginsList => { 23 }
+    };
+}
+
+fn ta_build_dialog(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let tag: i64 = ta_dialog_kind_tag(kind);
+    if tag < 8 { return ta_build_dialog_a(g, st, kind, theme, color_enabled); };
+    if tag < 16 { return ta_build_dialog_b(g, st, kind, theme, color_enabled); };
+    return ta_build_dialog_c(g, st, kind, theme, color_enabled);
+}
+
+fn ta_build_dialog_a(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    if ta_dialog_kind_tag(kind) < 4 { return ta_build_dialog_a1(g, st, kind, theme, color_enabled); };
+    return ta_build_dialog_a2(g, st, kind, theme, color_enabled);
+}
+
+fn ta_build_dialog_a1(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match kind {
+        TaDialogKind::TaPalette => { ta_build_palette_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaModels => { ta_build_models_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaAgents => { ta_build_agents_dialog(st, theme, color_enabled) },
+        _ => { ta_build_sessions_dialog(g, st, theme, color_enabled, ta_s(""), 0, false, 0) }
+    };
+}
+
+fn ta_build_dialog_a2(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match kind {
+        TaDialogKind::TaThemes => { ta_build_themes_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaConnect => { ta_build_connect_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaVariants => { ta_build_variants_dialog(st, theme, color_enabled) },
+        _ => { ta_build_mcps_dialog(st, theme, color_enabled) }
+    };
+}
+
+fn ta_build_dialog_b(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    if ta_dialog_kind_tag(kind) < 12 { return ta_build_dialog_b1(g, st, kind, theme, color_enabled); };
+    return ta_build_dialog_b2(g, st, kind, theme, color_enabled);
+}
+
+fn ta_build_dialog_b1(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match kind {
+        TaDialogKind::TaSkills => { ta_build_skills_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaSettings => { ta_build_settings_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaOpen => { ta_build_open_dialog(g, st, theme, color_enabled) },
+        _ => { tsc_workspaces_dialog(theme, color_enabled, st) }
+    };
+}
+
+fn ta_build_dialog_b2(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match kind {
+        TaDialogKind::TaExperiments => { tsc_experiments_dialog(theme, color_enabled, st) },
+        TaDialogKind::TaStash => { tsc_stash_dialog(g, theme, color_enabled, st) },
+        TaDialogKind::TaUsageSelect => { ta_build_usage_dialog(st, theme, color_enabled) },
+        _ => { ta_build_timeline_dialog(g, st, theme, color_enabled) }
+    };
+}
+
+fn ta_build_dialog_c(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    if ta_dialog_kind_tag(kind) < 20 { return ta_build_dialog_c1(g, st, kind, theme, color_enabled); };
+    return ta_build_dialog_c2(g, st, kind, theme, color_enabled);
+}
+
+fn ta_build_dialog_c1(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match kind {
+        TaDialogKind::TaFork => { ta_build_fork_dialog(g, st, theme, color_enabled) },
+        TaDialogKind::TaMessageActions => { ta_build_message_actions_dialog(theme, color_enabled) },
+        TaDialogKind::TaDiffSource => { ta_build_diff_source_dialog(st, theme, color_enabled) },
+        _ => { ta_build_diff_base_dialog(st) }
+    };
+}
+
+fn ta_build_dialog_c2(g: &TaGlobals, st: &TaState, kind: TaDialogKind, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match kind {
+        TaDialogKind::TaQueuedPrompts => { ta_build_queued_dialog(st, theme, color_enabled) },
+        TaDialogKind::TaPendingSteer => { ta_build_pending_steer_dialog(theme, color_enabled) },
+        TaDialogKind::TaPluginDialog => { ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s(""), ta_s(""), Vec::new(), None) },
+        _ => { ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Plugins"), ta_s("Search"), Vec::new(), None) }
+    };
+}
+
+fn ta_build_diff_base_dialog(st: &TaState) -> TdState {
+    let names: Vec<Str> = Vec::new();
+    return ta_diff_base_dialog(st, 1, &names);
+}
+
+fn ta_build_palette_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let args: TdPaletteArgs = ta_palette_args(st, theme, color_enabled, ta_s(""), None, false);
+    return td_command_palette(&args);
+}
+
+fn ta_build_connect_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let d: CnDialog = cn_dialog(&(*st.catalog), None, Some(ta_theme_copy(theme)), Some(color_enabled));
+    return ta_td_of_cn(&d, theme);
+}
+
+fn ta_build_variants_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let d: TgDialog = tg_variant_dialog(Some(ta_tg_theme_of(theme)), Some(color_enabled), ta_opt_str_copy(&(*st.scalars).variant_current), &(*st.lists_a).variants);
+    return ta_td_of_tg(&d, theme);
+}
+
+fn ta_build_mcps_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let d: TgDialog = tg_mcp_dialog(Some(ta_tg_theme_of(theme)), Some(color_enabled), None, &(*st.lists_c).mcp_loading, &(*st.lists_a).mcp_servers);
+    return ta_td_of_tg(&d, theme);
+}
+
+fn ta_build_skills_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let d: TgDialog = tg_skill_dialog(Some(ta_tg_theme_of(theme)), Some(color_enabled), ta_skills_copy(st));
+    return ta_td_of_tg(&d, theme);
+}
+
+fn ta_build_settings_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let stored: Vec<TgStored> = ta_stored_list(st);
+    let d: TgDialog = tg_config_dialog(Some(ta_tg_theme_of(theme)), Some(color_enabled), ta_opt_str_copy(&(*st.scalars).settings_current), None, ta_new_designs(st), &stored);
+    return ta_td_of_tg(&d, theme);
+}
+
+fn ta_skills_copy(st: &TaState) -> TgSkillLoad {
+    let skills: TgSkillLoad = (*st.lists_a).skills;
+    return skills;
+}
+
+fn ta_build_models_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let tui: TlTui = ta_tui(st);
+    let current: Option<Str> = None;
+    if !ta_eq(tui.model, ta_s("")) {
+        current = Some(ta_cat3(ta_str_copy(tui.provider), ta_s("/"), ta_str_copy(tui.model)));
+    };
+    let filtered: Vec<TdModelEntry> = ta_models_filtered(st);
+    let discovering: bool = ta_opt_str_has(&(*st.scalars).model_integration)
+        && len(filtered) == 0
+        && ta_opt_u64_has(&(*st.scalars).model_discover_until_bits);
+    let models: Vec<TdModelEntry> = filtered;
+    if ta_opt_str_has(&(*st.scalars).model_integration) && len(filtered) == 0 && !discovering {
+        models = ta_models_copy(st);
+    };
+    let args: TdModelArgs = TdModelArgs {
+        has_theme: true,
+        theme: td_theme_view_of(theme),
+        has_color: true,
+        color_enabled: color_enabled,
+        current: current,
+        connected: ta_models_connected(st),
+        integration_id: ta_opt_str_copy(&(*st.scalars).model_integration),
+        integration_name: ta_integration_name(st),
+        discovering: discovering,
+        models: models,
+    };
+    return td_model_dialog(&args);
+}
+
+fn ta_opt_str_has(v: &Option<Str>) -> bool {
+    return match v { Some(_) => { true }, None => { false } };
+}
+
+fn ta_opt_u64_has(v: &Option<u64>) -> bool {
+    return match v { Some(_) => { true }, None => { false } };
+}
+
+fn ta_models_filtered(st: &TaState) -> Vec<TdModelEntry> {
+    return match (*st.scalars).model_integration {
+        None => { ta_models_copy(st) },
+        Some(integration) => {
+            let out: Vec<TdModelEntry> = Vec::new();
+            let i: i64 = 0;
+            while i < len((*st.lists_b).models) {
+                let m: TdModelEntry = (*st.lists_b).models[i];
+                if ta_eq(m.provider_id, integration)
+                    || (ta_eq(integration, ta_s("opencode")) && ta_eq(m.provider_id, ta_s("opencode-go"))) {
+                    out.push(m);
+                };
+                i = i + 1;
+            }
+            out
+        }
+    };
+}
+
+fn ta_integration_name(st: &TaState) -> Option<Str> {
+    return match (*st.scalars).model_integration {
+        None => { None },
+        Some(id) => {
+            let out: Option<Str> = None;
+            let i: i64 = 0;
+            while i < len((*st.catalog).integrations) {
+                if ta_eq((*st.catalog).integrations[i].id, id) {
+                    out = Some(ta_str_copy((*st.catalog).integrations[i].name));
+                    break;
+                };
+                i = i + 1;
+            }
+            out
+        }
+    };
+}
+
+fn ta_build_agents_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let tui: TlTui = ta_tui(st);
+    let agents: Vec<TdAgentArg> = ta_agents_args(st);
+    return td_agent_dialog(true, td_theme_view_of(theme), true, color_enabled, Some(ta_str_copy(tui.agent)), &agents);
+}
+
+fn ta_agents_args(st: &TaState) -> Vec<TdAgentArg> {
+    let out: Vec<TdAgentArg> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_b).agents) {
+        out.push(TdAgentArg { id: ta_str_copy((*st.lists_b).agents[i].key), description: ta_opt_str_copy(&(*st.lists_b).agents[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_build_sessions_dialog(g: &TaGlobals, st: &TaState, theme: &TtTheme, color_enabled: bool, filter: Str, selected: i64, navigated: bool, search_state: i64) -> TdState {
+    let tui: TlTui = ta_tui(st);
+    let host: TdHost = ta_td_host(g);
+    let sessions: Vec<TdSessionEntry> = ta_sessions_copy(st);
+    let args: TdSessionDialogArgs = TdSessionDialogArgs {
+        has_theme: true,
+        theme: td_theme_view_of(theme),
+        has_color: true,
+        color_enabled: color_enabled,
+        current: Some(ta_session_id(st)),
+        all_projects: (*st.scalars).session_all_projects,
+        tabs_enabled: (*st.scalars).session_tabs_enabled,
+        pinned: ta_strs_copy(&(*st.lists_b).session_pinned),
+        to_delete: ta_opt_str_copy(&(*st.scalars).session_to_delete),
+        filter: filter,
+        selected: selected,
+        navigated: navigated,
+        search_state: search_state,
+        directory: ta_str_copy(tui.directory),
+        project_id: ta_str_copy((*st.screens).workspace_project_id),
+        project_name: Some(ta_current_project_name(st)),
+        has_now: true,
+        now_ms: ta_f64_to_i64(ta_now_ms(g)),
+    };
+    return td_session_dialog(&host, &args, &sessions);
+}
+
+fn ta_build_open_dialog(g: &TaGlobals, st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match (*st.scalars).open_view_project {
+        Some(project_id) => { tsc_open_worktrees_dialog(theme, color_enabled, st, project_id) },
+        None => { tsc_open_dialog(g, theme, color_enabled, st) }
+    };
+}
+
+fn ta_build_usage_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    return match (*st.lists_a).usage_view {
+        TgUsageView::TgUsageLimitsView(limits) => {
+            let d: TgDialog = tg_usage_dialog(Some(ta_tg_theme_of(theme)), Some(color_enabled), ta_str_copy(limits.description), &limits.rows);
+            ta_td_of_tg(&d, theme)
+        },
+        _ => {
+            let no_rows: Vec<TgUsageRow> = Vec::new();
+            let d: TgDialog = tg_usage_dialog(Some(ta_tg_theme_of(theme)), Some(color_enabled), ta_s(""), &no_rows);
+            ta_td_of_tg(&d, theme)
+        }
+    };
+}
+
+fn ta_build_timeline_dialog(g: &TaGlobals, st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Sessions, ta_s("Timeline"), ta_s("Search timeline"), ta_user_message_options(g, st), None);
+    d.size = TdSize::Large;
+    d.search_in_title = true;
+    d.flat = true;
+    return d;
+}
+
+fn ta_build_fork_dialog(g: &TaGlobals, st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let options: Vec<TdItem> = Vec::new();
+    options.push(ta_item(ta_s(""), ta_s("Full session")));
+    let user_options: Vec<TdItem> = ta_user_message_options(g, st);
+    let i: i64 = 0;
+    while i < len(user_options) {
+        options.push(user_options[i]);
+        i = i + 1;
+    }
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Sessions, ta_s("Fork session"), ta_s("Search"), options, None);
+    d.size = TdSize::Large;
+    d.flat = true;
+    return d;
+}
+
+fn ta_build_diff_source_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let options: Vec<TdItem> = Vec::new();
+    ta_push_diff_source(&options, st, ta_s("branch"), ta_s("All"), ta_s("Branch + local changes"));
+    ta_push_diff_source(&options, st, ta_s("committed"), ta_s("Committed"), ta_s("Branch commits only"));
+    ta_push_diff_source(&options, st, ta_s("working"), ta_s("Uncommitted"), ta_s("Local changes only"));
+    ta_push_diff_source(&options, st, ta_s("turn"), ta_s("Last turn"), ta_s("Latest session turn"));
+    let base: TdItem = ta_item(ta_s("base"), ta_s("Base       "));
+    base.description = Some(match (*st.screens).diff_source_detail {
+        Some(detail) => { ta_str_copy(detail) },
+        None => { ta_s("Choose…") }
+    });
+    options.push(base);
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Diff source"), ta_s("Diff source"), options, None);
+    d.search_in_title = true;
+    d.flat = true;
+    return d;
+}
+
+fn ta_push_diff_source(options: &Vec<TdItem>, st: &TaState, id: Str, label: Str, description: Str) {
+    let pad: i64 = 11 - ta_len(label);
+    let title: Str = ta_str_copy(label);
+    if pad > 0 { title = ta_cat(title, ta_spaces(pad)); };
+    let item: TdItem = ta_item(id, title);
+    item.description = Some(description);
+    item.current = ta_eq(id, (*st.screens).diff_source);
+    options.push(item);
+}
+
+fn ta_spaces(n: i64) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < n {
+        out = ta_cat(out, ta_s(" "));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_build_queued_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let queued: Vec<TaIndexedPending> = ta_queued_for_current(st);
+    let count: i64 = len(queued);
+    let options: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        let item: TdItem = ta_item(ta_int_to_str(queued[i].index), ta_str_copy(queued[i].entry.pending_text));
+        item.footer = Some(ta_cat3(ta_int_to_str(i + 1), ta_s(" of "), ta_int_to_str(count)));
+        options.push(item);
+        i = i + 1;
+    }
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Queued prompts"), ta_s("Search queued prompts"), options, None);
+    d.search_in_title = true;
+    d.flat = true;
+    d.footer_actions = ta_actions3(ta_s("delete"), ta_s("ctrl+d"), ta_s("undo"), ta_s("ctrl+u"), ta_s("steer"), ta_s("enter"));
+    return d;
+}
+
+fn ta_actions3(a1: Str, b1: Str, a2: Str, b2: Str, a3: Str, b3: Str) -> Vec<TdStrPair> {
+    let out: Vec<TdStrPair> = Vec::new();
+    out.push(TdStrPair { a: a1, b: b1 });
+    out.push(TdStrPair { a: a2, b: b2 });
+    out.push(TdStrPair { a: a3, b: b3 });
+    return out;
+}
+
+fn ta_build_pending_steer_dialog(theme: &TtTheme, color_enabled: bool) -> TdState {
+    let options: Vec<TdItem> = Vec::new();
+    options.push(ta_item(ta_s("queue"), ta_s("Move to queue")));
+    options.push(ta_item(ta_s("cancel"), ta_s("Delete")));
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Pending steer"), ta_s("Search actions"), options, None);
+    d.search_in_title = true;
+    d.flat = true;
+    return d;
+}
+
+fn ta_build_message_actions_dialog(theme: &TtTheme, color_enabled: bool) -> TdState {
+    let options: Vec<TdItem> = Vec::new();
+    ta_push_action_item(&options, ta_s("message.jump"), ta_s("Jump to"), ta_s("view message in session"));
+    ta_push_action_item(&options, ta_s("session.revert"), ta_s("Revert"), ta_s("undo messages and file changes"));
+    ta_push_action_item(&options, ta_s("message.copy"), ta_s("Copy"), ta_s("message text to clipboard"));
+    ta_push_action_item(&options, ta_s("session.fork"), ta_s("Fork"), ta_s("create a new session"));
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Message Actions"), ta_s("Search actions"), options, None);
+    d.search_in_title = true;
+    d.flat = true;
+    return d;
+}
+
+fn ta_push_action_item(options: &Vec<TdItem>, value: Str, title: Str, description: Str) {
+    let item: TdItem = ta_item(value, title);
+    item.description = Some(description);
+    options.push(item);
+}
+
+fn ta_build_themes_dialog(st: &TaState, theme: &TtTheme, color_enabled: bool) -> TdState {
+    let names: Vec<Str> = tt_theme_list(&(*st.themes));
+    let options: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(names) {
+        let item: TdItem = ta_item(ta_str_copy(names[i]), ta_str_copy(names[i]));
+        item.current = ta_eq(names[i], (*st.scalars).theme_name);
+        options.push(item);
+        i = i + 1;
+    }
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, tt_theme_list_title(), tt_theme_list_placeholder(), options, Some(ta_str_copy((*st.scalars).theme_name)));
+    d.search_in_title = true;
+    return d;
+}
+
+fn ta_reopen_dialog(g: &TaGlobals, st: &TaState, kind: TaDialogKind) {
+    let has_old: bool = (*st.dialog).has && ta_dialog_kind_eq((*st.dialog).kind, kind);
+    let old_filter: Str = ta_s("");
+    let old_selected: i64 = 0;
+    let old_navigated: bool = false;
+    let old_value: Option<Str> = None;
+    if has_old {
+        old_filter = ta_str_copy((*st.dialog).dialog.filter);
+        old_selected = (*st.dialog).dialog.selected;
+        old_navigated = (*st.dialog).dialog.navigated;
+        old_value = ta_selected_value(&(*st.dialog).dialog);
+    };
+    ta_open_dialog(g, st, kind);
+    if has_old && (*st.dialog).has {
+        (*st.dialog).dialog.filter = old_filter;
+        let options: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+        let selected: i64 = ta_reopen_selected(&options, old_value, old_selected);
+        (*st.dialog).dialog.selected = selected;
+        (*st.dialog).dialog.navigated = old_navigated;
+    };
+}
+
+fn ta_selected_value(d: &TdState) -> Option<Str> {
+    return match td_selected_option(d) {
+        Some(item) => { Some(ta_str_copy(item.value)) },
+        None => { None }
+    };
+}
+
+fn ta_reopen_selected(options: &Vec<TdItem>, old_value: Option<Str>, old_selected: i64) -> i64 {
+    return match old_value {
+        None => { 0 },
+        Some(value) => {
+            let found: i64 = 0 - 1;
+            let i: i64 = 0;
+            while i < len(options) {
+                if ta_eq(options[i].value, value) { found = i; break; };
+                i = i + 1;
+            }
+            if found >= 0 { found } else { ta_max(0, ta_min(old_selected, len(options) - 1)) }
+        }
+    };
+}
+
+fn ta_rebuild_sessions_dialog(g: &TaGlobals, st: &TaState) {
+    if !(*st.dialog).has { return; };
+    if !ta_dialog_kind_eq((*st.dialog).kind, TaDialogKind::TaSessions) { return; };
+    let tui: TlTui = ta_tui(st);
+    let filter: Str = ta_str_copy((*st.dialog).dialog.filter);
+    let selected: i64 = (*st.dialog).dialog.selected;
+    let navigated: bool = (*st.dialog).dialog.navigated;
+    let scroll_offset: i64 = (*st.dialog).dialog.scroll_offset;
+    let scroll_reveal: bool = (*st.dialog).dialog.scroll_reveal;
+    let search_state: i64 = ta_sessions_search_state(g, st, filter);
+    let theme: TtTheme = ta_current_theme(st);
+    let rebuilt: TdState = ta_build_sessions_dialog(g, st, &theme, tui.color_enabled, filter, selected, navigated, search_state);
+    rebuilt.scroll_offset = scroll_offset;
+    rebuilt.scroll_reveal = scroll_reveal;
+    (*st.dialog).dialog = rebuilt;
+}
+
+fn ta_sessions_search_state(g: &TaGlobals, st: &TaState, filter: Str) -> i64 {
+    return match (*st.scalars).session_search_due_bits {
+        Some(due_bits) => {
+            if f64_from_bits(due_bits) > ta_now_sec(g) {
+                if ta_eq(ta_trim(filter), ta_s("")) { 1 } else { 2 }
+            } else { 0 }
+        },
+        None => { 0 }
+    };
+}
+
+fn ta_rebuild_palette_dialog(g: &TaGlobals, st: &TaState) {
+    if !(*st.dialog).has { return; };
+    if !ta_dialog_kind_eq((*st.dialog).kind, TaDialogKind::TaPalette) { return; };
+    let filter: Str = ta_str_copy((*st.dialog).dialog.filter);
+    let selected: i64 = (*st.dialog).dialog.selected;
+    let navigated: bool = (*st.dialog).dialog.navigated;
+    let scroll_offset: i64 = (*st.dialog).dialog.scroll_offset;
+    let scroll_reveal: bool = (*st.dialog).dialog.scroll_reveal;
+    ta_palette_lookup_arm(st, filter);
+    let remote_session: Option<TdSessionEntry> = ta_palette_remote_session(st);
+    let searching: bool = ta_palette_searching(st);
+    ta_open_dialog(g, st, TaDialogKind::TaPalette);
+    if !(*st.dialog).has { return; };
+    if !ta_eq(filter, ta_s("")) {
+        let tui: TlTui = ta_tui(st);
+        let theme: TtTheme = ta_current_theme(st);
+        let args: TdPaletteArgs = ta_palette_args(st, &theme, tui.color_enabled, filter, remote_session, searching);
+        (*st.dialog).dialog = td_command_palette(&args);
+    };
+    let count: i64 = len(td_visible_options(&(*st.dialog).dialog));
+    (*st.dialog).dialog.selected = ta_max(0, ta_min(selected, ta_max(0, count - 1)));
+    (*st.dialog).dialog.navigated = navigated;
+    (*st.dialog).dialog.scroll_offset = scroll_offset;
+    (*st.dialog).dialog.scroll_reveal = scroll_reveal;
+}
+
+fn ta_palette_lookup_arm(st: &TaState, filter: Str) {
+    let sessions: Vec<TdSessionEntry> = ta_sessions_copy(st);
+    let found_id: Option<Str> = td_palette_session_id(&sessions, filter);
+    match found_id {
+        Some(id) => {
+            if !ta_session_exists(st, id) {
+                let known: bool = match (*st.scalars).palette_lookup {
+                    Some(lookup) => { ta_eq(lookup.id, id) },
+                    None => { false }
+                };
+                if !known {
+                    (*st.scalars).palette_lookup = Some(TaPaletteLookup { id: ta_str_copy(id), tag: 0, entry: td_make_session_entry(ta_s(""), ta_s("")) });
+                    (*st.scalars).palette_lookup_pending = true;
+                };
+            };
+        },
+        None => { }
+    };
+}
+
+fn ta_session_exists(st: &TaState, id: Str) -> bool {
+    let i: i64 = 0;
+    while i < len((*st.lists_b).sessions) {
+        if ta_eq((*st.lists_b).sessions[i].id, id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_palette_remote_session(st: &TaState) -> Option<TdSessionEntry> {
+    return match (*st.scalars).palette_lookup {
+        Some(lookup) => {
+            if lookup.tag == 1 { Some(lookup.entry) } else { None }
+        },
+        None => { None }
+    };
+}
+
+fn ta_palette_searching(st: &TaState) -> bool {
+    return match (*st.scalars).palette_lookup {
+        Some(lookup) => { lookup.tag == 0 },
+        None => { false }
+    };
+}
+
+fn ta_apply_palette_lookup(g: &TaGlobals, st: &TaState, id: Str, entry: Option<TdSessionEntry>) {
+    let armed: bool = match (*st.scalars).palette_lookup {
+        Some(lookup) => { lookup.tag == 0 && ta_eq(lookup.id, id) },
+        None => { false }
+    };
+    if !armed { return; };
+    let tag: i64 = 2;
+    let found_entry: TdSessionEntry = td_make_session_entry(ta_s(""), ta_s(""));
+    match entry {
+        Some(e) => {
+            if ta_eq(e.id, id) { tag = 1; found_entry = e; };
+        },
+        None => { }
+    };
+    (*st.scalars).palette_lookup = Some(TaPaletteLookup { id: ta_str_copy(id), tag: tag, entry: found_entry });
+    ta_rebuild_palette_dialog(g, st);
+}
+
+fn ta_close_dialog(st: &TaState) {
+    (*st.dialog).has = false;
+    (*st.panel).has = false;
+    (*st.scalars).footer_hover = None;
+    (*st.connect_view).has = false;
+}
+
+// ---- S2: tui_screens dialog builders (mirror slice) ----
+
+fn tsc_truncate_locale(max_length: i64, text: Str) -> Str {
+    if tu_text_width(text) <= max_length { return text; };
+    if max_length <= 0 { return ta_s(""); };
+    return ta_cat(tu_truncate(max_length - 1, text), ta_s("…"));
+}
+
+fn tsc_open_time_ago(now_ms: f64, timestamp_ms: f64) -> Str {
+    let minutes: i64 = ta_f64_to_i64((now_ms - timestamp_ms) / 60000.0);
+    if minutes < 1 { return ta_s("now"); };
+    if minutes < 60 { return ta_cat(ta_int_to_str(minutes), ta_s("m")); };
+    let hours: i64 = minutes / 60;
+    if hours < 24 { return ta_cat(ta_int_to_str(hours), ta_s("h")); };
+    let days: i64 = hours / 24;
+    if days < 30 { return ta_cat(ta_int_to_str(days), ta_s("d")); };
+    let months: i64 = days / 30;
+    if months < 12 { return ta_cat(ta_int_to_str(months), ta_s("mo")); };
+    return ta_cat(ta_int_to_str(days / 365), ta_s("y"));
+}
+
+fn tsc_open_encode_session(id: Str) -> Str {
+    return ta_cat(ta_s("session:"), id);
+}
+
+fn tsc_open_encode_project(directory: Str, project_id: Option<Str>) -> Str {
+    let pid: Str = match project_id {
+        Some(id) => { ta_str_copy(id) },
+        None => { ta_s("") }
+    };
+    return ta_cat3(ta_s("project:"), pid, ta_cat(ta_s("\n"), directory));
+}
+
+fn tsc_open_visible_sessions(st: &TaState, filter: Str, matched_id: Option<Str>) -> Vec<TscOpenSession> {
+    let seen: Vec<Str> = Vec::new();
+    let list: Vec<TscOpenSession> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).open_sessions) {
+        let session: TscOpenSession = (*st.screens).open_sessions[i];
+        if !tsc_open_session_dropped(&seen, &session, matched_id) {
+            seen.push(ta_str_copy(session.session_id));
+            list.push(session);
+        };
+        i = i + 1;
+    }
+    tsc_open_sort_sessions(&list);
+    if !ta_eq(ta_trim(filter), ta_s("")) { return list; };
+    let candidates: Vec<TscOpenSession> = Vec::new();
+    i = 0;
+    while i < len(list) {
+        if !list[i].in_tab || list[i].attention { candidates.push(list[i]); };
+        i = i + 1;
+    }
+    let attention_count: i64 = 0;
+    i = 0;
+    while i < len(candidates) {
+        if candidates[i].attention { attention_count = attention_count + 1; };
+        i = i + 1;
+    }
+    let limit: i64 = ta_max(8, attention_count);
+    let out: Vec<TscOpenSession> = Vec::new();
+    i = 0;
+    while i < len(candidates) && i < limit {
+        out.push(candidates[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsc_open_session_dropped(seen: &Vec<Str>, session: &TscOpenSession, matched_id: Option<Str>) -> bool {
+    if ta_str_mem(seen, session.session_id) { return true; };
+    let matched: bool = match matched_id {
+        Some(id) => { ta_eq(id, session.session_id) },
+        None => { false }
+    };
+    if ta_opt_str_has(&session.parent_id) && !matched { return true; };
+    if session.archived && !matched { return true; };
+    return false;
+}
+
+fn ta_str_mem(v: &Vec<Str>, x: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(v) {
+        if ta_eq(v[i], x) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tsc_open_sort_sessions(list: &Vec<TscOpenSession>) {
+    let n: i64 = len(list);
+    let i: i64 = 1;
+    while i < n {
+        let x: TscOpenSession = list[i];
+        let j: i64 = i - 1;
+        while j >= 0 && tsc_open_session_before(&x, &list[j]) {
+            list[j + 1] = list[j];
+            j = j - 1;
+        }
+        list[j + 1] = x;
+        i = i + 1;
+    }
+}
+
+fn tsc_open_session_before(a: &TscOpenSession, b: &TscOpenSession) -> bool {
+    if a.attention != b.attention { return a.attention; };
+    return f64_from_bits(a.updated_ms_bits) > f64_from_bits(b.updated_ms_bits);
+}
+
+fn tsc_open_session_label(session: &TscOpenSession) -> Str {
+    let base: Str = ta_basename(ta_str_copy(session.directory));
+    return match session.project_name {
+        Some(name) => {
+            let dir_ne_canon: bool = match session.project_canonical {
+                Some(canon) => { !ta_eq(session.directory, canon) },
+                None => { true }
+            };
+            if dir_ne_canon && !ta_eq(ta_lower(name), ta_lower(base)) {
+                ta_cat3(ta_str_copy(name), ta_s(" · "), base)
+            } else { ta_str_copy(name) }
+        },
+        None => { base }
+    };
+}
+
+fn ta_lower(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < ta_len(s) {
+        let b: i64 = str_byte(s, i as u64);
+        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn tsc_open_dialog(g: &TaGlobals, theme: &TtTheme, color_enabled: bool, st: &TaState) -> TdState {
+    let tui: TlTui = ta_tui(st);
+    let options: Vec<TdItem> = Vec::new();
+    let sessions: Vec<TscOpenSession> = tsc_open_visible_sessions(st, ta_s(""), ta_opt_str_copy(&(*st.screens).open_matched_id));
+    let i: i64 = 0;
+    while i < len(sessions) {
+        options.push(tsc_open_session_item(g, &sessions[i], ta_session_id(st)));
+        i = i + 1;
+    }
+    tsc_open_push_projects(&options, st, ta_str_copy(tui.directory));
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Open"), ta_s("Search sessions and projects…"), options, None);
+    d.size = TdSize::Large;
+    return d;
+}
+
+fn tsc_open_session_item(g: &TaGlobals, session: &TscOpenSession, current_id: Str) -> TdItem {
+    let label: Str = tsc_open_session_label(session);
+    let footer: Str = ta_s("");
+    if !ta_eq(label, ta_s("")) { footer = ta_cat(tsc_truncate_locale(30, label), ta_s(" · ")); };
+    footer = ta_cat(footer, tsc_open_time_ago(ta_now_ms(g), f64_from_bits(session.updated_ms_bits)));
+    let item: TdItem = ta_item(tsc_open_encode_session(ta_str_copy(session.session_id)), ta_str_copy(session.title));
+    item.category = Some(ta_s("Sessions"));
+    item.footer = Some(footer);
+    item.search_text = ta_cat3(ta_str_copy(session.session_id), ta_s(" "), ta_str_copy(session.directory));
+    item.current = ta_eq(session.session_id, current_id);
+    return item;
+}
+
+fn tsc_open_push_projects(options: &Vec<TdItem>, st: &TaState, current_directory: Str) {
+    let seen: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).open_projects) {
+        let project: TscOpenProject = (*st.screens).open_projects[i];
+        if !ta_eq(project.canonical, ta_s("/")) && !ta_str_mem(&seen, project.canonical) {
+            seen.push(ta_str_copy(project.canonical));
+            options.push(tsc_open_project_item(st, &project, current_directory));
+        };
+        i = i + 1;
+    }
+}
+
+fn tsc_open_project_item(st: &TaState, project: &TscOpenProject, current_directory: Str) -> TdItem {
+    let title: Str = match project.name {
+        Some(name) => { ta_str_copy(name) },
+        None => { ta_basename(ta_str_copy(project.canonical)) }
+    };
+    let footer: Str = wt_abbreviate_home(ta_str_copy((*st.screens).home), ta_str_copy(project.canonical));
+    let project_id: Option<Str> = None;
+    if project.vcs_git { project_id = ta_opt_str_copy(&project.project_id); };
+    let item: TdItem = ta_item(tsc_open_encode_project(ta_str_copy(project.canonical), project_id), title);
+    item.category = Some(ta_s("Projects"));
+    let footer_full: Str = ta_str_copy(footer);
+    if project.vcs_git { footer_full = ta_cat(footer_full, ta_s(" →")); };
+    item.footer = Some(footer_full);
+    let name_text: Str = match project.name {
+        Some(name) => { ta_str_copy(name) },
+        None => { ta_s("") }
+    };
+    item.search_text = ta_cat3(footer, ta_s(" "), name_text);
+    item.current = ta_eq(project.canonical, current_directory);
+    return item;
+}
+
+fn tsc_open_worktrees_dialog(theme: &TtTheme, color_enabled: bool, st: &TaState, project_id: Str) -> TdState {
+    let tui: TlTui = ta_tui(st);
+    let project: Option<TscOpenProject> = tsc_find_open_project(st, project_id);
+    let directories: Vec<Str> = tsc_open_worktree_dirs(st, project_id);
+    let canonical: Str = match project {
+        Some(p) => { ta_str_copy(p.canonical) },
+        None => { ta_str_copy(tui.directory) }
+    };
+    let project_name: Option<Str> = match project {
+        Some(p) => { ta_opt_str_copy(&p.name) },
+        None => { None }
+    };
+    let sorted: Vec<Str> = tsc_sort_worktree_dirs(directories, canonical, ta_str_copy(tui.directory));
+    let options: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(sorted) {
+        options.push(tsc_worktree_item(st, sorted[i], canonical, project_name, ta_str_copy(tui.directory)));
+        i = i + 1;
+    }
+    let title: Str = ta_cat(match project_name {
+        Some(name) => { ta_str_copy(name) },
+        None => { ta_s("Project") }
+    }, ta_s(" / Worktrees"));
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, title, ta_s("Search worktrees…"), options, None);
+    d.size = TdSize::Large;
+    d.footer_actions = ta_actions1(ta_s("new worktree"), ta_s("ctrl+n"));
+    d.footer_secondary = 1;
+    d.empty_view = Some(ta_s("No recent sessions or projects"));
+    d.no_match_view = Some(ta_s("No matching worktrees"));
+    return d;
+}
+
+fn ta_actions1(a1: Str, b1: Str) -> Vec<TdStrPair> {
+    let out: Vec<TdStrPair> = Vec::new();
+    out.push(TdStrPair { a: a1, b: b1 });
+    return out;
+}
+
+fn tsc_find_open_project(st: &TaState, project_id: Str) -> Option<TscOpenProject> {
+    let i: i64 = 0;
+    while i < len((*st.screens).open_projects) {
+        let matches: bool = match (*st.screens).open_projects[i].project_id {
+            Some(id) => { ta_eq(id, project_id) },
+            None => { false }
+        };
+        if matches { return Some((*st.screens).open_projects[i]); };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn tsc_open_worktree_dirs(st: &TaState, project_id: Str) -> Vec<Str> {
+    let i: i64 = 0;
+    while i < len((*st.screens).open_worktrees) {
+        if ta_eq((*st.screens).open_worktrees[i].project_id, project_id) {
+            return ta_strs_copy(&(*st.screens).open_worktrees[i].directories);
+        };
+        i = i + 1;
+    }
+    return Vec::new();
+}
+
+fn tsc_sort_worktree_dirs(directories: Vec<Str>, canonical: Str, current_directory: Str) -> Vec<Str> {
+    let deduped: Vec<Str> = Vec::new();
+    deduped.push(ta_str_copy(canonical));
+    let i: i64 = 0;
+    while i < len(directories) {
+        if !ta_str_mem(&deduped, directories[i]) { deduped.push(ta_str_copy(directories[i])); };
+        i = i + 1;
+    }
+    let n: i64 = len(deduped);
+    i = 1;
+    while i < n {
+        let x: Str = deduped[i];
+        let j: i64 = i - 1;
+        while j >= 0 && tsc_worktree_dir_before(x, deduped[j], canonical, current_directory) {
+            deduped[j + 1] = deduped[j];
+            j = j - 1;
+        }
+        deduped[j + 1] = x;
+        i = i + 1;
+    }
+    return deduped;
+}
+
+fn tsc_worktree_dir_before(a: Str, b: Str, canonical: Str, current_directory: Str) -> bool {
+    if ta_eq(a, canonical) { return true; };
+    if ta_eq(b, canonical) { return false; };
+    if ta_eq(a, current_directory) { return true; };
+    if ta_eq(b, current_directory) { return false; };
+    return false;
+}
+
+fn tsc_worktree_item(st: &TaState, directory: Str, canonical: Str, project_name: Option<Str>, current_directory: Str) -> TdItem {
+    let title: Str = ta_basename(ta_str_copy(directory));
+    if ta_eq(directory, canonical) {
+        title = match project_name {
+            Some(name) => { ta_str_copy(name) },
+            None => { ta_basename(ta_str_copy(directory)) }
+        };
+    };
+    let item: TdItem = ta_item(tsc_open_encode_project(ta_str_copy(directory), None), title);
+    item.footer = Some(wt_abbreviate_home(ta_str_copy((*st.screens).home), ta_str_copy(directory)));
+    item.current = ta_eq(directory, current_directory);
+    return item;
+}
+
+fn tsc_workspaces_empty_lines(load: TscWorkspaceLoad) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    match load {
+        TscWorkspaceLoad::TscWorkspacesFailed(message) => {
+            out.push(wt_text(4));
+            out.push(ta_str_copy(message));
+            out.push(wt_text(5));
+        },
+        TscWorkspaceLoad::TscWorkspacesLoading => { out.push(wt_text(1)); },
+        TscWorkspaceLoad::TscWorkspacesLoaded => { out.push(wt_text(2)); }
+    };
+    return out;
+}
+
+fn tsc_workspaces_dialog(theme: &TtTheme, color_enabled: bool, st: &TaState) -> TdState {
+    let options_wt: Vec<WtDialogOption> = wt_dialog_options(
+        ta_wt_roots_copy(st),
+        ta_opt_str_copy(&(*st.screens).workspace_current_directory),
+        ta_wt_sessions_copy(st),
+        ta_str_copy((*st.screens).workspace_project_id),
+        ta_str_copy((*st.screens).home),
+        ta_opt_str_copy(&(*st.scalars).workspace_to_delete),
+        ta_opt_str_copy(&(*st.scalars).workspace_removing),
+        ta_s("ctrl+d"));
+    let options: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(options_wt) {
+        options.push(tsc_workspace_item(&options_wt[i], ta_opt_str_copy(&(*st.screens).workspace_current_directory)));
+        i = i + 1;
+    }
+    let footer_actions: Vec<TdStrPair> = Vec::new();
+    footer_actions.push(TdStrPair { a: ta_s("new"), b: ta_s("ctrl+a") });
+    footer_actions.push(TdStrPair { a: ta_s("refresh"), b: ta_s("ctrl+r") });
+    footer_actions.push(TdStrPair { a: ta_s("move"), b: ta_s("ctrl+m") });
+    footer_actions.push(TdStrPair { a: ta_s("delete"), b: ta_s("ctrl+d") });
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, wt_text(0), ta_s("Search"), options, None);
+    d.size = TdSize::Xlarge;
+    d.flat = true;
+    d.footer_actions = footer_actions;
+    d.footer_secondary = 2;
+    let empty_lines: Vec<Str> = tsc_workspaces_empty_lines((*st.screens).workspace_load);
+    d.empty_view = Some(ta_join_lines(&empty_lines));
+    d.no_match_view = Some(ta_s("No worktrees found"));
+    d.render_filter = match (*st.screens).workspace_load {
+        TscWorkspaceLoad::TscWorkspacesFailed(_) => { false },
+        _ => { true }
+    };
+    return d;
+}
+
+fn ta_wt_roots_copy(st: &TaState) -> Vec<WtDirEntry> {
+    let out: Vec<WtDirEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).workspace_roots) {
+        out.push((*st.screens).workspace_roots[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_wt_sessions_copy(st: &TaState) -> Vec<WtSessionBinding> {
+    let out: Vec<WtSessionBinding> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).workspace_sessions) {
+        out.push((*st.screens).workspace_sessions[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tsc_workspace_item(option: &WtDialogOption, current_directory: Option<Str>) -> TdItem {
+    let directory: Str = ta_str_copy(option.title);
+    let subdirectory: bool = false;
+    if !option.value.is_new {
+        directory = ta_str_copy(option.value.directory);
+        subdirectory = option.value.subdirectory;
+    };
+    let suffix: Str = ta_s("\nroot");
+    if subdirectory { suffix = ta_s("\nsub"); };
+    let title: Str = match option.title_view {
+        Some(view) => { ta_str_copy(view) },
+        None => { ta_str_copy(option.title) }
+    };
+    let item: TdItem = ta_item(ta_cat(directory, suffix), title);
+    item.category = Some(ta_str_copy(option.category));
+    item.current = match current_directory {
+        Some(dir) => { ta_eq(directory, dir) },
+        None => { false }
+    };
+    return item;
+}
+
+fn ta_join_lines(lines: &Vec<Str>) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < len(lines) {
+        if i > 0 { out = ta_cat(out, ta_s("\n")); };
+        out = ta_cat(out, ta_str_copy(lines[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+struct TscExperimentDef {
+    id: Str,
+    title: Str,
+    description: Str,
+    default_on: bool,
+    flag: Option<Str>,
+}
+
+fn tsc_experiments() -> Vec<TscExperimentDef> {
+    let out: Vec<TscExperimentDef> = Vec::new();
+    out.push(TscExperimentDef { id: ta_s("new-designs"), title: ta_s("New designs"), description: ta_s("Preview the new TUI designs"), default_on: true, flag: None });
+    out.push(TscExperimentDef { id: ta_s("client-mcp"), title: ta_s("TUI tools"), description: ta_s("Let the agent open terminals in this TUI (requires server support)"), default_on: false, flag: None });
+    out.push(TscExperimentDef { id: ta_s("session-find"), title: ta_s("Find in session"), description: ta_s("Search the open session's messages with /find or <leader>f"), default_on: false, flag: None });
+    out.push(TscExperimentDef { id: ta_s("compaction_fold"), title: ta_s("Fold compactions"), description: ta_s("Show a finished compaction as one line that opens its summary"), default_on: false, flag: None });
+    out.push(TscExperimentDef { id: ta_s("terminal-results"), title: ta_s("Terminal result badges"), description: ta_s("Report unread completions and errors to terminals that support OSC 7501"), default_on: false, flag: None });
+    out.push(TscExperimentDef { id: ta_s("rich_media"), title: ta_s("Rich media"), description: ta_s("Inline video, a fullscreen media viewer and picture-in-picture"), default_on: false, flag: Some(ta_s("rich_media")) });
+    return out;
+}
+
+fn tsc_experiment_enabled(st: &TaState, experiment: &TscExperimentDef) -> bool {
+    return match experiment.flag {
+        Some(flag) => { tsc_bool_pair_get(&(*st.screens).experiments_flag_enabled, flag) },
+        None => {
+            let found: bool = false;
+            let value: bool = experiment.default_on;
+            let i: i64 = 0;
+            while i < len((*st.screens).experiments_config) {
+                if ta_eq((*st.screens).experiments_config[i].key, experiment.id) {
+                    value = (*st.screens).experiments_config[i].value;
+                    found = true;
+                    break;
+                };
+                i = i + 1;
+            }
+            value
+        }
+    };
+}
+
+fn tsc_bool_pair_get(pairs: &Vec<TscBoolPair>, key: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(pairs) {
+        if ta_eq(pairs[i].key, key) { return pairs[i].value; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn tsc_experiments_dialog(theme: &TtTheme, color_enabled: bool, st: &TaState) -> TdState {
+    let experiments: Vec<TscExperimentDef> = tsc_experiments();
+    let options: Vec<TdItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(experiments) {
+        let item: TdItem = ta_item(ta_str_copy(experiments[i].id), ta_str_copy(experiments[i].title));
+        item.search_text = ta_str_copy(experiments[i].description);
+        item.footer = Some(if tsc_experiment_enabled(st, &experiments[i]) { ta_s("on") } else { ta_s("off") });
+        options.push(item);
+        i = i + 1;
+    }
+    return ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Experiments"), ta_s("Search"), options, None);
+}
+
+fn tsc_stash_relative_time(g: &TaGlobals, timestamp_ms: f64) -> Str {
+    let diff: f64 = ta_now_ms(g) - timestamp_ms;
+    let seconds: i64 = ta_f64_to_i64(diff / 1000.0);
+    let minutes: i64 = seconds / 60;
+    let hours: i64 = minutes / 60;
+    let days: i64 = hours / 24;
+    if seconds < 60 { return ta_s("just now"); };
+    if minutes < 60 { return ta_cat(ta_int_to_str(minutes), ta_s("m ago")); };
+    if hours < 24 { return ta_cat(ta_int_to_str(hours), ta_s("h ago")); };
+    if days < 7 { return ta_cat(ta_int_to_str(days), ta_s("d ago")); };
+    let host: TdHost = ta_td_host(g);
+    return td_locale_datetime(&host, timestamp_ms);
+}
+
+fn tsc_stash_preview(text: Str) -> Str {
+    let first_line: Str = ta_first_line(text);
+    return tsc_truncate_locale(50, ta_trim(first_line));
+}
+
+fn ta_first_line(text: Str) -> Str {
+    let i: i64 = 0;
+    while i < ta_len(text) {
+        if str_byte(text, i as u64) == 10 { return ta_sub(text, 0, i); };
+        i = i + 1;
+    }
+    return text;
+}
+
+fn tsc_stash_line_count(text: Str) -> i64 {
+    let count: i64 = 1;
+    let i: i64 = 0;
+    while i < ta_len(text) {
+        if str_byte(text, i as u64) == 10 { count = count + 1; };
+        i = i + 1;
+    }
+    return count;
+}
+
+fn tsc_stash_dialog(g: &TaGlobals, theme: &TtTheme, color_enabled: bool, st: &TaState) -> TdState {
+    let options: Vec<TdItem> = Vec::new();
+    let i: i64 = len((*st.screens).stash_entries) - 1;
+    while i >= 0 {
+        options.push(tsc_stash_item(g, st, &(*st.screens).stash_entries[i]));
+        i = i - 1;
+    }
+    let d: TdState = ta_dialog_create(theme, color_enabled, TdKind::Commands, ta_s("Stash"), ta_s("Search"), options, None);
+    d.footer_actions = ta_actions1(ta_s("delete"), ta_s("ctrl+d"));
+    return d;
+}
+
+fn tsc_stash_item(g: &TaGlobals, st: &TaState, entry: &TscStashEntry) -> TdItem {
+    let deleting: bool = match (*st.scalars).stash_to_delete {
+        Some(id) => { ta_eq(id, entry.stash_id) },
+        None => { false }
+    };
+    let title: Str = tsc_stash_preview(ta_str_copy(entry.text));
+    if deleting { title = ta_s("Press ctrl+d again to confirm"); };
+    let item: TdItem = ta_item(ta_str_copy(entry.stash_id), title);
+    item.description = Some(tsc_stash_relative_time(g, f64_from_bits(entry.timestamp_ms_bits)));
+    let lines: i64 = tsc_stash_line_count(entry.text);
+    if lines > 1 { item.footer = Some(ta_cat3(ta_s("~"), ta_int_to_str(lines), ta_s(" lines"))); };
+    return item;
 }
