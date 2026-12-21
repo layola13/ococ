@@ -144,6 +144,12 @@ type cfg = {
      per-try delay-test timeout in seconds. *)
   speed_tries : int;
   speed_timeout_s : float;
+  (* Parallel delay tests at startup (VPN_PROBE_WORKERS, default 8);
+     big subscriptions have hundreds of nodes. *)
+  probe_workers : int;
+  (* Above this many nodes, skip probing entirely and use them as
+     they are (VPN_PROBE_THRESHOLD, default 100; 0 = always probe). *)
+  probe_threshold : int;
   (* Throughput sample through the mixed proxy for the N fastest
      nodes only (0 disables), bounded by [speedtest_timeout_s]. *)
   speedtest_top : int;
@@ -207,12 +213,18 @@ let load_cfg () =
       let rotate_status =
         match get_opt tbl "VPN_ROTATE_STATUS" with
         | Some v -> List.filter_map int_of_string_opt (split_multi ",;" v)
-        | None -> []
+        | None -> [ 429 ]
       in
       let rotate_keywords =
         match get_opt tbl "VPN_ROTATE_KEYWORDS" with
         | Some v -> split_multi ",;" v
-        | None -> []
+        | None ->
+            [
+              "FreeUsageLimitError";
+              "Free usage limit reached";
+              "used today's free messages";
+              "not available in your country";
+            ]
       in
       let auto_install =
         match get_opt tbl "VPN_AUTO_INSTALL_SINGBOX" with
@@ -252,6 +264,11 @@ let load_cfg () =
           auto_install;
           singbox_url = get_opt tbl "VPN_SINGBOX_URL";
           speed_tries = get_int tbl "VPN_SPEED_TRIES" 3;
+          probe_workers = get_int tbl "VPN_PROBE_WORKERS" 8;
+          probe_threshold =
+            (match get_opt tbl "VPN_PROBE_THRESHOLD" with
+             | Some v -> Option.value (int_of_string_opt v) ~default:100
+             | None -> 100);
           speed_timeout_s =
             float_of_int (get_int tbl "VPN_SPEED_TIMEOUT" 5);
           speedtest_top = get_int tbl "VPN_SPEEDTEST_TOP" 5;
@@ -456,6 +473,26 @@ let tls_obj ?sni ?insecure ?fp ?(reality = None) enabled =
 
 let transport_of_query q =
   match qget q "type" with
+  | Some "grpc" ->
+      let svc =
+        match qget q "serviceName" with
+        | Some s when s <> "" -> s
+        | _ ->
+            (match qget q "path" with Some p when p <> "" -> p | _ -> "gun")
+      in
+      [
+        ( "transport",
+          Json.Object [ jstr "type" "grpc"; jstr "service_name" svc ] );
+      ]
+  | Some "httpupgrade" ->
+      let path = Option.value (qget q "path") ~default:"/" in
+      let fields = [ jstr "type" "httpupgrade"; jstr "path" path ] in
+      let fields =
+        match qget q "host" with
+        | Some h -> fields @ [ jstr "host" h ]
+        | None -> fields
+      in
+      [ ("transport", Json.Object fields) ]
   | Some "ws" ->
       let raw_path = Option.value (qget q "path") ~default:"/" in
       let path, ed =
@@ -598,7 +635,18 @@ let outbound_of_uri ~tag uri =
                       ]
                      @ tls_obj ?sni ?insecure true)))
       | "ss" -> (
-          match parse_uri_body rest with
+          (* Legacy form: ss://base64(method:password@host:port)#name
+             has no '@' in the outer authority, so parse_uri_body
+             fails; decode the whole rest first and re-parse. *)
+          let legacy =
+            match parse_uri_body rest with
+            | Some _ -> None
+            | None -> (
+                match base64_decode rest with
+                | None -> None
+                | Some decoded -> parse_uri_body decoded)
+          in
+          match (match parse_uri_body rest with Some u -> Some u | None -> legacy) with
           | None -> None
           | Some u ->
               if is_bogus_label u.fragment then None
@@ -667,41 +715,7 @@ let outbound_of_uri ~tag uri =
 
 (* ---------- subscription fetch & extraction ---------- *)
 
-let run_cmd_capture argv =
-  let r, w = Unix.pipe ~cloexec:true () in
-  let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
-  let pid =
-    try Unix.create_process argv.(0) argv devnull w w
-    with _ ->
-      Unix.close r;
-      Unix.close w;
-      Unix.close devnull;
-      -1
-  in
-  Unix.close devnull;
-  if pid < 0 then (127, "")
-  else begin
-    Unix.close w;
-    let buf = Buffer.create 4096 in
-    let tmp = Bytes.create 4096 in
-    let rec read_loop () =
-      match Unix.read r tmp 0 (Bytes.length tmp) with
-      | 0 -> ()
-      | n ->
-          Buffer.add_subbytes buf tmp 0 n;
-          read_loop ()
-      | exception Unix.Unix_error (Unix.EINTR, _, _) -> read_loop ()
-      | exception _ -> ()
-    in
-    read_loop ();
-    Unix.close r;
-    let code =
-      match snd (Unix.waitpid [] pid) with
-      | Unix.WEXITED c -> c
-      | _ -> 1
-    in
-    (code, Buffer.contents buf)
-  end
+let run_cmd_capture = Breaklimit_common.run_cmd_capture
 
 let fetch_url url =
   let code, body =
@@ -745,151 +759,212 @@ let extract_json_outbounds text =
       | _ -> [])
   | Error _ -> []
 
+(* Clash YAML proxy extractor. Handles both the inline form
+     - {name: ..., type: ss, server: ..., port: ...}
+   and the block form used by big subscriptions
+     - name: ...
+       type: vless
+       server: ...
+       port: 443
+       ws-opts:
+         path: /
+         headers:
+           Host: example.com
+   Parsed into the same sing-box outbound objects the node links
+   produce. Unknown fields are ignored; bogus info entries are dropped. *)
 let extract_clash_uris text =
-  (* Minimal extractor for single-line Clash YAML proxy entries:
-     - {name: ..., type: ss|trojan|vless|vmess|hysteria2, server: ..., port: ..., ...} *)
-  let parse_inline_map s =
-    match (String.index_opt s '{', String.rindex_opt s '}') with
-    | Some a, Some b when b > a ->
-        let inner = String.sub s (a + 1) (b - a - 1) in
-        String.split_on_char ',' inner
-        |> List.filter_map (fun pair ->
-               match String.index_opt pair ':' with
-               | Some i ->
-                   let k = String.trim (String.sub pair 0 i) in
-                   let v =
-                     String.trim (String.sub pair (i + 1) (String.length pair - i - 1))
-                     |> strip_quotes
-                   in
-                   Some (k, v)
-               | None -> None)
-    | _ -> []
+  let unquote v = strip_quotes (String.trim v) in
+  let split_kv line =
+    match String.index_opt line ':' with
+    | Some i ->
+        let k = String.trim (String.sub line 0 i) in
+        let v = String.trim (String.sub line (i + 1) (String.length line - i - 1)) in
+        Some (k, unquote v)
+    | None -> None
   in
-  String.split_on_char '\n' text
-  |> List.filter_map (fun raw ->
-         let l = String.trim raw in
-         if not (starts_with l "-" && contains_sub l "{") then None
+  let lines = String.split_on_char '\n' text in
+  (* Group entries: each "- " line starts one, later indented lines
+     belong to it until the next "- ". Nested maps are keyed by
+     "parent.child" (ws-opts.headers.Host). *)
+  let entries = ref [] in
+  let current = ref [] in
+  let stack = ref [] in
+  let flush () =
+    if !current <> [] then entries := List.rev !current :: !entries;
+    current := []
+  in
+  List.iter
+    (fun raw ->
+      let line = String.trim raw in
+      if line = "" || line.[0] = '#' then ()
+      else if starts_with line "- " then begin
+        flush ();
+        stack := [];
+        let rest = String.sub line 2 (String.length line - 2) |> String.trim in
+        if contains_sub rest "{" then
+          (* inline map on the same line *)
+          let inner =
+            String.sub rest (String.index rest '{' + 1)
+              (String.rindex rest '}' - String.index rest '{' - 1)
+          in
+          String.split_on_char ',' inner
+          |> List.iter (fun pair ->
+                 match split_kv pair with
+                 | Some (k, v) -> current := (k, v) :: !current
+                 | None -> ())
+        else (match split_kv rest with
+              | Some (k, v) ->
+                  current := (k, v) :: !current;
+                  if v = "" then stack := [ (0, k) ]
+              | None -> ())
+      end
+      else match split_kv line with
+        | None -> ()
+        | Some (k, v) ->
+            let indent =
+              let rec count i =
+                if i < String.length raw && raw.[i] = ' ' then count (i + 1)
+                else i
+              in
+              count 0
+            in
+            let rec pop () =
+              match !stack with
+              | (ind, _) :: rest when ind >= indent -> stack := rest; pop ()
+              | _ -> ()
+            in
+            pop ();
+            let prefix =
+              match !stack with
+              | [] -> ""
+              | (_, parent) :: _ ->
+                  let rec chain acc = function
+                    | [] -> acc
+                    | (_, name) :: rest -> chain (name ^ "." ^ acc) rest
+                  in
+                  chain parent (List.tl !stack) ^ parent ^ "."
+            in
+            let key = prefix ^ k in
+            if v = "" then stack := (indent, k) :: !stack
+            else current := (key, v) :: !current)
+    lines;
+  flush ();
+  List.rev !entries
+  |> List.filter_map (fun fields ->
+         let get k = List.assoc_opt k fields in
+         let name = Option.value (get "name") ~default:"" in
+         if is_bogus_label name then None
          else
-           let kv = parse_inline_map l in
-           let get k = List.assoc_opt k kv in
-           let name = Option.value (get "name") ~default:"" in
-           if is_bogus_label name then None
-           else
-             match (get "type", get "server", Option.bind (get "port") int_of_string_opt) with
-             | Some "trojan", Some server, Some port ->
-                 Option.map
-                   (fun pw ->
-                     Json.Object
-                       ([
-                          jstr "type" "trojan";
+           match (get "type", get "server", Option.bind (get "port") int_of_string_opt) with
+           | Some ("ss" | "shadowsocks"), Some server, Some port -> (
+               match (get "cipher", get "password") with
+               | Some cipher, Some pw ->
+                   Some
+                     (Json.Object
+                        [
+                          jstr "type" "shadowsocks";
+                          jstr "tag" "clash";
                           jstr "server" server;
                           jint "server_port" port;
+                          jstr "method" cipher;
                           jstr "password" pw;
-                        ]
-                       @ tls_obj ?sni:(get "sni") true))
-                   (get "password")
-             | Some "vless", Some server, Some port ->
-                 Option.map
-                   (fun uuid ->
-                     Json.Object
-                       ([
-                          jstr "type" "vless";
-                          jstr "server" server;
-                          jint "server_port" port;
-                          jstr "uuid" uuid;
-                        ]
-                       @ tls_obj ?sni:(get "servername") (get "tls" = Some "true")))
-                   (get "uuid")
-             | Some "ss", Some server, Some port -> (
-                 match (get "cipher", get "password") with
-                 | Some cipher, Some pw ->
-                     Some
-                       (Json.Object
-                          [
-                            jstr "type" "shadowsocks";
-                            jstr "server" server;
-                            jint "server_port" port;
-                            jstr "method" cipher;
-                            jstr "password" pw;
-                          ])
-                 | _ -> None)
-             | _ -> None)
-
+                        ])
+               | _ -> None)
+           | Some "trojan", Some server, Some port ->
+               Option.map
+                 (fun pw ->
+                   Json.Object
+                     ([
+                        jstr "type" "trojan";
+                        jstr "tag" "clash";
+                        jstr "server" server;
+                        jint "server_port" port;
+                        jstr "password" pw;
+                      ]
+                     @ tls_obj ?sni:(get "sni") true))
+                 (get "password")
+           | Some "vless", Some server, Some port ->
+               Option.map
+                 (fun uuid ->
+                   let transport =
+                     match get "network" with
+                     | Some "ws" ->
+                         let path = Option.value (get "ws-opts.path") ~default:"/" in
+                         let host = get "ws-opts.headers.Host" in
+                         [
+                           ("transport",
+                            Json.Object
+                              ([ jstr "type" "ws"; jstr "path" path ]
+                              @ match host with
+                                | Some h ->
+                                    [ ("headers", Json.Object [ jstr "Host" h ]) ]
+                                | None -> []));
+                         ]
+                     | _ -> []
+                   in
+                   let tls =
+                     Option.value (get "tls") ~default:"false" = "true"
+                   in
+                   Json.Object
+                     ([
+                        jstr "type" "vless";
+                        jstr "tag" "clash";
+                        jstr "server" server;
+                        jint "server_port" port;
+                        jstr "uuid" uuid;
+                      ]
+                     @ tls_obj ?sni:(get "servername") tls
+                     @ transport))
+                 (get "uuid")
+           | Some "vmess", Some server, Some port ->
+               Option.map
+                 (fun uuid ->
+                   Json.Object
+                     ([
+                        jstr "type" "vmess";
+                        jstr "tag" "clash";
+                        jstr "server" server;
+                        jint "server_port" port;
+                        jstr "uuid" uuid;
+                        jstr "security" "auto";
+                        jint "alter_id" 0;
+                      ]
+                     @ tls_obj ?sni:(get "servername")
+                         (Option.value (get "tls") ~default:"false" = "true")))
+                 (get "uuid")
+           | Some "http", Some server, Some port ->
+               Some
+                 (Json.Object
+                    ([
+                       jstr "type" "http";
+                       jstr "tag" "clash";
+                       jstr "server" server;
+                       jint "server_port" port;
+                     ]
+                    @ (match (get "username", get "password") with
+                       | Some u, Some pw ->
+                           [ jstr "username" u; jstr "password" pw ]
+                       | _ -> [])
+                    @ tls_obj
+                        (Option.value (get "tls") ~default:"false" = "true")))
+           | Some "hysteria2", Some server, Some port ->
+               Option.map
+                 (fun pw ->
+                   Json.Object
+                     ([
+                        jstr "type" "hysteria2";
+                        jstr "tag" "clash";
+                        jstr "server" server;
+                        jint "server_port" port;
+                        jstr "password" pw;
+                      ]
+                     @ tls_obj ?sni:(get "sni") true))
+                 (get "password")
+           | _ -> None)
 let log_line fmt =
   Printf.ksprintf (fun s -> prerr_endline ("[singbox-rotate] " ^ s)) fmt
 
 (* ---------- sing-box binary discovery & optional install ---------- *)
-
-let find_sing_box () =
-  let candidates =
-    (match Sys.getenv_opt "SINGBOX_BIN" with
-     | Some p when p <> "" -> [ p ]
-     | _ -> [])
-    @ [ Filename.concat (exe_dir ()) "sing-box" ]
-    @ (match Sys.getenv_opt "PATH" with
-       | Some path ->
-           String.split_on_char ':' path
-           |> List.map (fun d -> if d = "" then "sing-box" else Filename.concat d "sing-box")
-       | None -> [])
-    @ [
-        "/usr/local/bin/sing-box";
-        "/usr/bin/sing-box";
-        Filename.concat (Filename.concat (state_dir ()) "bin") "sing-box";
-      ]
-  in
-  List.find_opt
-    (fun path ->
-      try
-        Unix.access path [ Unix.X_OK ];
-        true
-      with Unix.Unix_error _ -> false)
-    candidates
-
-let detect_arch () =
-  let code, out = run_cmd_capture [| "uname"; "-m" |] in
-  if code <> 0 then None
-  else
-    match String.trim out with
-    | "x86_64" | "amd64" -> Some "amd64"
-    | "aarch64" | "arm64" -> Some "arm64"
-    | _ -> None
-
-let install_sing_box (cfg : cfg) =
-  match detect_arch () with
-  | None -> None
-  | Some arch ->
-      let url =
-        match cfg.singbox_url with
-        | Some u -> u
-        | None ->
-            Printf.sprintf
-              "https://github.com/SagerNet/sing-box/releases/download/v1.10.7/sing-box-1.10.7-linux-%s.tar.gz"
-              arch
-      in
-      let bin_dir = Filename.concat (state_dir ()) "bin" in
-      let target = Filename.concat bin_dir "sing-box" in
-      let tmp = Filename.temp_file "singbox-" ".tar.gz" in
-      let dl_code, _ =
-        run_cmd_capture [| "curl"; "-fsSL"; "--max-time"; "60"; "-o"; tmp; url |]
-      in
-      if dl_code <> 0 then begin
-        (try Sys.remove tmp with _ -> ());
-        None
-      end
-      else begin
-        (try Unix.mkdir (state_dir ()) 0o700 with _ -> ());
-        (try Unix.mkdir bin_dir 0o700 with _ -> ());
-        let ex_code, _ =
-          run_cmd_capture
-            [| "tar"; "-xzf"; tmp; "-C"; bin_dir; "--strip-components=1"; "--wildcards"; "*/sing-box" |]
-        in
-        (try Sys.remove tmp with _ -> ());
-        if ex_code = 0 && Sys.file_exists target then begin
-          (try Unix.chmod target 0o755 with _ -> ());
-          Some target
-        end
-        else None
-      end
 
 (* Only reached when this plugin is installed and its
    proxy/resolve hook fires. This hook runs before the TUI exists,
@@ -899,12 +974,12 @@ let install_sing_box (cfg : cfg) =
    lives in the tui part (/breaklimit-start asks via the host
    ui.dialog). VPN_AUTO_INSTALL_SINGBOX=1 installs silently. *)
 let ensure_sing_box (cfg : cfg) : string option =
-  match find_sing_box () with
+  match Breaklimit_common.find_sing_box () with
   | Some bin -> Some bin
   | None ->
       if cfg.auto_install then begin
         log_line "installing sing-box...";
-        match install_sing_box cfg with
+        match Breaklimit_common.install_sing_box ?mirror:cfg.singbox_url () with
         | Some bin ->
             log_line "sing-box installed at %s" bin;
             Some bin
@@ -960,86 +1035,11 @@ let clash_is_ours api_port =
   code = 0
 
 let start_sing_box bin config_path port api_port =
-  (* Reuse only when our own instance is up: the mixed port alone
-     may belong to another process, but the Clash API answering
-     means an instance with this config is running. *)
-  if port_listening port && port_listening api_port then true
-  else
-    let log_path = Filename.concat (state_dir ()) "sing-box.log" in
-    try
-      let log_fd =
-        Unix.openfile log_path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_APPEND ] 0o600
-      in
-      let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
-      let pid =
-        Unix.create_process bin [| bin; "run"; "-c"; config_path |] devnull log_fd log_fd
-      in
-      Unix.close log_fd;
-      Unix.close devnull;
-      let rec wait tries =
-        if port_listening port then true
-        else if tries <= 0 then false
-        else
-          match Unix.waitpid [ Unix.WNOHANG ] pid with
-          | 0, _ ->
-              Unix.sleepf 0.1;
-              wait (tries - 1)
-          | _, _ -> false
-      in
-      wait 50
-    with _ -> false
-
-let clash_put_pool api_port tag =
-  let url = Printf.sprintf "http://127.0.0.1:%d/proxies/pool" api_port in
-  let body = Json.to_string (Json.Object [ ("name", Json.String tag) ]) in
-  let code, _ =
-    run_cmd_capture
-      [|
-        "curl";
-        "-fsS";
-        "--max-time";
-        "5";
-        "-X";
-        "PUT";
-        "-H";
-        "Content-Type: application/json";
-        "-d";
-        body;
-        url;
-      |]
-  in
-  code = 0
+  Breaklimit_common.start_sing_box_process bin config_path port api_port
 
 (* ---------- startup node probe ---------- *)
 
-(* One delay test against the Clash API for a single outbound tag.
-   GET /proxies/<tag>/delay?url=...&timeout=<ms> answers
-   {"delay": N} on success. Any failure (non-2xx, timeout, dead
-   node) is None. Tags generated here are node-<n>, URL-safe. *)
-let clash_delay_once ~api_port ~timeout_ms tag =
-  let url =
-    Printf.sprintf
-      "http://127.0.0.1:%d/proxies/%s/delay?url=https://www.gstatic.com/generate_204&timeout=%d"
-      api_port tag timeout_ms
-  in
-  let code, body =
-    run_cmd_capture
-      [|
-        "curl";
-        "-sS";
-        "--max-time";
-        Printf.sprintf "%.1f" (float_of_int timeout_ms /. 1000. +. 2.);
-        url;
-      |]
-  in
-  if code <> 0 then None
-  else
-    match Json.parse body with
-    | Ok obj -> (
-        match Json.find "delay" obj with
-        | Some (Json.Number n) -> int_of_string_opt n
-        | _ -> None)
-    | Error _ -> None
+let clash_delay_once = Breaklimit_common.clash_delay_once
 
 let min_opt a b =
   match (a, b) with
@@ -1047,20 +1047,24 @@ let min_opt a b =
   | x, None -> x
   | Some x, Some y -> Some (min x y)
 
-(* Probe one node up to [tries] times; the best (smallest) latency
-   wins. A node that never answers is dead. *)
+(* Probe one node up to [tries] times; stop at the first success
+   (best-of-tries only ever helped dead-flaky nodes, and re-probing
+   a live node wastes the startup budget). *)
 let probe_latency ~api_port ~tries ~timeout_ms tag =
-  let rec loop left best =
-    if left <= 0 then best
+  let rec loop left =
+    if left <= 0 then None
     else
-      let next = clash_delay_once ~api_port ~timeout_ms tag in
-      loop (left - 1) (min_opt best next)
+      match clash_delay_once ~api_port ~timeout_ms tag with
+      | Some _ as ok -> ok
+      | None -> loop (left - 1)
   in
-  loop tries None
+  loop tries
 
 (* Throughput sample: shared with the tui part
    (Breaklimit_common.measure_speed), so /breaklimit-status's
    测速 button and the startup probe agree. *)
+let clash_put_pool ~api_port tag = Breaklimit_common.clash_put_pool ~api_port tag
+
 let measure_speed = Breaklimit_common.measure_speed
 
 (* Probe every node, drop dead ones, sort fastest-first and print
@@ -1071,21 +1075,42 @@ let measure_speed = Breaklimit_common.measure_speed
 let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
     Breaklimit_common.node list =
   let timeout_ms = int_of_float (cfg.speed_timeout_s *. 1000.) in
+  (* Huge subscriptions: skip every network measurement and use the
+     nodes as-is (VPN_PROBE_THRESHOLD, default 100; 0 disables).
+     Region preference still applies (it is parsed from the name),
+     but latency/speed stay 0 ("未测速") and no node is dropped. *)
+  if cfg.probe_threshold > 0 && List.length meta > cfg.probe_threshold then begin
+    log_line
+      "%d node(s) > threshold %d: skipping probe and speed test, using them as-is"
+      (List.length meta) cfg.probe_threshold;
+    let rank (n : Breaklimit_common.node) =
+      let rec index i = function
+        | r :: _ when r <> "" && r = n.region -> i
+        | _ :: rest -> index (i + 1) rest
+        | [] -> List.length cfg.prefer_regions
+      in
+      index 0 cfg.prefer_regions
+    in
+    List.stable_sort
+      (fun (a : Breaklimit_common.node) b -> compare (rank a) (rank b))
+      (List.map (fun (n : Breaklimit_common.node) -> { n with ms = 0; speed = 0 }) meta)
+  end
+  else
   (* Every node stays in the table: a failed probe marks it
      alive = false instead of dropping it (the table is never
      cleared). *)
   let results =
-    List.map
+    Breaklimit_common.pmap ~workers:cfg.probe_workers
       (fun (node : Breaklimit_common.node) ->
         match
           probe_latency ~api_port:cfg.api_port ~tries:cfg.speed_tries
             ~timeout_ms node.tag
         with
-        | Some ms -> { node with ms; alive = true }
+        | Some ms -> Some { node with ms; alive = true }
         | None ->
             log_line "probe %s (%s): dead (no response in %d tries)"
               node.name node.tag cfg.speed_tries;
-            { node with alive = false })
+            Some { node with alive = false })
       meta
   in
   (* Preferred regions first (in configured order), then usable
@@ -1105,16 +1130,22 @@ let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
         index 0 cfg.prefer_regions
     | None -> List.length cfg.prefer_regions
   in
+  (* Eligible-and-alive first (preferred region, then latency);
+     excluded-region nodes are kept for display but never lead. *)
   let sorted =
     List.stable_sort
       (fun (a : Breaklimit_common.node) b ->
-        match (a.alive, b.alive) with
-        | true, true ->
+        match
+          (a.eligible && a.alive, b.eligible && b.alive, a.alive, b.alive)
+        with
+        | true, true, _, _ ->
             let ra = rank a and rb = rank b in
             if ra <> rb then compare ra rb else compare a.ms b.ms
-        | true, false -> -1
-        | false, true -> 1
-        | false, false -> compare a.tag b.tag)
+        | true, false, _, _ -> -1
+        | false, true, _, _ -> 1
+        | false, false, true, false -> -1
+        | false, false, false, true -> 1
+        | false, false, _, _ -> compare a.tag b.tag)
       results
   in
   (* Throughput only where it informs the order the user sees:
@@ -1122,7 +1153,7 @@ let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
   let sorted =
     List.mapi
       (fun i (node : Breaklimit_common.node) ->
-        if i < cfg.speedtest_top then
+        if i < cfg.speedtest_top && node.eligible && node.alive then
           {
             node with
             speed =
@@ -1136,11 +1167,19 @@ let probe_and_sort_nodes cfg (meta : Breaklimit_common.node list) :
     (fun i (n : Breaklimit_common.node) ->
       log_line "%s" (Breaklimit_common.node_line ~current:"" i n))
     sorted;
-  (match sorted with
-   | [] -> log_line "probe: no usable node, plugin inactive"
-   | (n : Breaklimit_common.node) :: _ ->
+  (match
+     List.find_opt
+       (fun (n : Breaklimit_common.node) -> n.eligible && n.alive)
+       sorted
+   with
+   | None -> log_line "probe: no usable node, plugin inactive"
+   | Some n ->
        log_line "probe: %d usable node(s), fastest %s %dms selected first"
-         (List.length sorted) n.name n.ms);
+         (List.length
+            (List.filter
+               (fun (x : Breaklimit_common.node) -> x.eligible && x.alive)
+               sorted))
+         n.name n.ms);
   sorted
 
 (* ---------- runtime state ---------- *)
@@ -1178,21 +1217,25 @@ let state =
     chain_attempt = 0;
   }
 
-let build_config ~port ~api_port ~tags ?default_tag outbounds =
+let build_config ~port ~api_port ~tags ~eligible_tags ?default_tag outbounds =
   let tag_arr = Json.Array (List.map (fun t -> Json.String t) tags) in
   let urltest =
     Json.Object
       [
         jstr "type" "urltest";
         jstr "tag" "auto";
-        ("outbounds", tag_arr);
+        ("outbounds", Json.Array (List.map (fun t -> Json.String t) eligible_tags));
         jstr "url" "https://www.gstatic.com/generate_204";
         jstr "interval" "5m";
       ]
   in
+  (* The selector lists every node so manual picks keep working,
+     but urltest (auto) only contains eligible ones, so an excluded
+     region can never be auto-selected. *)
   let pool_tags =
     Json.Array (Json.String "auto" :: List.map (fun t -> Json.String t) tags)
   in
+  let _ = tag_arr in
   let selector =
     let base =
       [
@@ -1347,12 +1390,14 @@ let node_meta_of_outbound ~tag ~name ~group ~exclude_regions
     region = region_of_name name;
     ms = 0;
     speed = 0;
-    (* An excluded region is never switched to: keep it listed,
-       mark it unavailable. *)
-    alive = not (List.mem (region_of_name name) exclude_regions);
+    (* Probe reachability starts optimistic; the region policy is
+       tracked separately in [eligible] so a successful probe can
+       never resurrect an excluded node. *)
+    alive = true;
+    eligible = not (List.mem (region_of_name name) exclude_regions);
   }
 
-let collect_outbounds (cfg : cfg) =
+let collect_outbounds ~sub_urls ~nodes ~sub_groups ~exclude_regions =
   let raw_nodes = ref [] in
   let direct_proxies = ref [] in
   (* (uri, group) so each node carries its subscription group. *)
@@ -1360,12 +1405,12 @@ let collect_outbounds (cfg : cfg) =
     if is_direct_proxy_uri uri then direct_proxies := uri :: !direct_proxies
     else raw_nodes := (uri, group) :: !raw_nodes
   in
-  List.iter (add_uri "本地节点") cfg.nodes;
+  List.iter (add_uri "本地节点") nodes;
   let extra_objs = ref [] in
   List.iteri
     (fun index url ->
       let group =
-        match List.nth_opt cfg.sub_groups index with
+        match List.nth_opt sub_groups index with
         | Some g -> g
         | None -> Printf.sprintf "订阅分组%d" (index + 1)
       in
@@ -1384,14 +1429,27 @@ let collect_outbounds (cfg : cfg) =
                 !extra_objs
                 @ List.map (fun o -> (o, group)) (extract_clash_uris body)
           end)
-    cfg.sub_urls;
+    sub_urls;
+  (* Dedup by node identity, not the raw link: the same server often
+     appears under several names or in several subscriptions. *)
+  let identity uri =
+    match outbound_of_uri ~tag:"dedup" uri with
+    | Some o ->
+        let f name = Option.value (string_field_of o name) ~default:"" in
+        let secret = if f "uuid" <> "" then f "uuid" else f "password" in
+        Printf.sprintf "%s:%d:%s" (f "server")
+          (Option.value (int_field_of o "server_port") ~default:0)
+          secret
+    | None -> uri
+  in
   let seen = Hashtbl.create 32 in
   let uris =
     List.filter
       (fun (uri, _) ->
-        if Hashtbl.mem seen uri then false
+        let key = identity uri in
+        if Hashtbl.mem seen key then false
         else begin
-          Hashtbl.add seen uri ();
+          Hashtbl.add seen key ();
           true
         end)
       (List.rev !raw_nodes)
@@ -1411,10 +1469,28 @@ let collect_outbounds (cfg : cfg) =
           tagged := (tag, o) :: !tagged;
           meta :=
             node_meta_of_outbound ~tag ~name:(node_name_of_uri uri) ~group
-              ~exclude_regions:cfg.exclude_regions o
+              ~exclude_regions o
             :: !meta
       | None -> ())
     uris;
+  (* Same identity rule for outbound objects coming from Clash YAML /
+     sing-box JSON subscriptions: one entry per server:port:secret. *)
+  let extra_objs_dedup =
+    let seen = Hashtbl.create 32 in
+    List.filter
+      (fun (obj, _) ->
+        let f name =
+          match Json.find name obj with
+          | Some (Json.String v) -> v
+          | Some (Json.Number n) -> n
+          | _ -> ""
+        in
+        let secret = if f "uuid" <> "" then f "uuid" else f "password" in
+        let key = Printf.sprintf "%s:%s:%s" (f "server") (f "server_port") secret in
+        if Hashtbl.mem seen key then false
+        else begin Hashtbl.add seen key (); true end)
+      !extra_objs
+  in
   List.iter
     (fun (obj, group) ->
       match obj with
@@ -1431,10 +1507,10 @@ let collect_outbounds (cfg : cfg) =
               ~name:
                 (Option.value (string_field_of outbound "server")
                    ~default:tag)
-              ~group ~exclude_regions:cfg.exclude_regions outbound
+              ~group ~exclude_regions outbound
             :: !meta
       | _ -> ())
-    !extra_objs;
+    extra_objs_dedup;
   (List.rev !direct_proxies, List.rev !tagged, List.rev !meta)
 
 (* ---------- hooks ---------- *)
@@ -1524,7 +1600,10 @@ let proxy_resolve_hook _event =
       state.cfg <- Some cfg;
       if cfg.sub_urls = [] && cfg.nodes = [] then Ok (Json.Object [])
       else
-        let direct_proxies, outbounds, meta = collect_outbounds cfg in
+        let direct_proxies, outbounds, meta =
+          collect_outbounds ~sub_urls:cfg.sub_urls ~nodes:cfg.nodes
+            ~sub_groups:cfg.sub_groups ~exclude_regions:cfg.exclude_regions
+        in
         (* VPN_DEBUG_NODES=1: print the parsed node table (real
            subscription data, no probe, no state writes) and stop.
            Used to verify parsing on a machine without sing-box. *)
@@ -1602,16 +1681,56 @@ let proxy_resolve_hook _event =
                in
                let cfg = { cfg with api_port; port } in
                state.cfg <- Some cfg;
+               (* Eligible tags (region policy) feed urltest/auto so
+                  excluded nodes are never auto-selected. Direct
+                  proxies converted to outbounds above have no meta
+                  entry yet; give them one so the probe table covers
+                  every tag in the generated config. *)
+               let meta_tags = List.map (fun (n : Breaklimit_common.node) -> n.tag) meta in
+               let extra_meta =
+                 List.filter_map
+                   (fun tag ->
+                     if List.mem tag meta_tags then None
+                     else
+                       Some
+                         {
+                           (Breaklimit_common.empty_node ~tag) with
+                           Breaklimit_common.name = tag;
+                           Breaklimit_common.group = "本地节点";
+                         })
+                   tags
+               in
+               let meta = meta @ extra_meta in
+               let eligible_tags =
+                 List.filter_map
+                   (fun (n : Breaklimit_common.node) ->
+                     if n.eligible then Some n.tag else None)
+                   meta
+               in
                let config_json =
                  build_config ~port:cfg.port ~api_port:cfg.api_port
-                   ~tags obs
+                   ~tags ~eligible_tags obs
                in
                let config_path =
                  Filename.concat (state_dir ()) "sing-box.json"
                in
+               let config_text = Json.to_string_pretty config_json ^ "\n" in
+               let config_hash =
+                 Breaklimit_common.sha256_hex_of_string config_text
+               in
+               let shared_before = Breaklimit_common.read_state () in
+               (* Config changed since the running instance started:
+                  kill only our own instance so the new outbounds
+                  actually load instead of probing a stale config. *)
                if
-                 write_file_0600 config_path
-                   (Json.to_string_pretty config_json ^ "\n")
+                 shared_before.Breaklimit_common.config_hash <> ""
+                 && shared_before.Breaklimit_common.config_hash <> config_hash
+               then begin
+                 log_line "sing-box config changed, restarting own instance";
+                 ignore (Breaklimit_common.kill_own_sing_box ())
+               end;
+               if
+                 write_file_0600 config_path config_text
                  && start_sing_box bin_path config_path cfg.port cfg.api_port
                then begin
                  log_line
@@ -1627,7 +1746,11 @@ let proxy_resolve_hook _event =
                      (fun (n : Breaklimit_common.node) ->
                        if n.alive then Some n.tag else None)
                      probed;
-                 match List.find_opt (fun (n : Breaklimit_common.node) -> n.alive) probed with
+                 match
+                   List.find_opt
+                     (fun (n : Breaklimit_common.node) -> n.eligible && n.alive)
+                     probed
+                 with
                  | None ->
                      (* Nothing usable right now: stay inactive
                         and keep the previous node table (the
@@ -1636,7 +1759,7 @@ let proxy_resolve_hook _event =
                      state.pool_active <- false;
                      Ok (Json.Object [])
                  | Some fastest ->
-                     let _ = clash_put_pool cfg.api_port fastest.tag in
+                     let _ = clash_put_pool ~api_port:cfg.api_port fastest.tag in
                      state.tags <- List.map (fun (n : Breaklimit_common.node) -> n.tag) probed;
                      state.idx <- 0;
                      state.exhausted <- [];
@@ -1644,18 +1767,26 @@ let proxy_resolve_hook _event =
                      state.pool_active <- true;
                      (* Publish the probe table for the TUI part
                         (/breaklimit-status, /breaklimit-next). *)
-                     (let shared = Breaklimit_common.read_state () in
-                      Breaklimit_common.write_state
-                        {
-                          shared with
-                          Breaklimit_common.nodes = probed;
-                          current = fastest.tag;
-                          current_ms = fastest.ms;
-                          exhausted = [];
-                          index = 1;
-                          api_port = cfg.api_port;
-                          port = cfg.port;
-                        });
+                     ignore
+                       (Breaklimit_common.update_state (fun shared ->
+                            {
+                              shared with
+                              Breaklimit_common.nodes = probed;
+                              current = fastest.tag;
+                              current_ms = fastest.ms;
+                              exhausted = [];
+                              index = 1;
+                              api_port = cfg.api_port;
+                              port = cfg.port;
+                              speed_tries = cfg.speed_tries;
+                              speed_timeout_s =
+                                int_of_float cfg.speed_timeout_s;
+                              speedtest_top = cfg.speedtest_top;
+                              speedtest_url = cfg.speedtest_url;
+                              speedtest_timeout_s =
+                                int_of_float cfg.speedtest_timeout_s;
+                              config_hash;
+                            }));
                      let proxy_url =
                        Printf.sprintf "socks5h://127.0.0.1:%d" cfg.port
                      in
@@ -1680,10 +1811,10 @@ let error_matches (cfg : cfg) event =
         | Some s -> List.mem s cfg.rotate_status
         | None -> false
       in
-      (* A bare 429 also covers transient gateway throttling, which says
-         nothing about the node being usable: it only counts when the
-         body names a usage limit (kw_hit below). Other configured
-         statuses (e.g. 403 region refusal) still match on their own. *)
+      (* No bare-status shortcut: 429 also covers transient gateway
+         throttling and 404/403 can be unrelated routing errors, so
+         a status alone only counts for non-429 codes the user
+         explicitly configured. 429 always needs a body keyword. *)
       let status_hit =
         match status with
         | Some 429 -> false
@@ -1736,13 +1867,12 @@ let retry_hook event =
   in
   let shared =
     if session_id <> "" && shared.Breaklimit_common.chain_session <> session_id
-    then begin
-      let fresh =
-        { shared with Breaklimit_common.exhausted = []; chain_session = session_id }
-      in
-      Breaklimit_common.write_state fresh;
-      fresh
-    end
+    then
+      Breaklimit_common.update_state (fun s ->
+          { s with
+            Breaklimit_common.exhausted = [];
+            chain_session = session_id;
+          })
     else shared
   in
   (let rec index_of i = function
@@ -1793,16 +1923,29 @@ let retry_hook event =
           | None -> ""
         in
         let now = Unix.gettimeofday () in
+        (* New process each call: last_rotate lives in shared state,
+           not in memory (which would always be 0). *)
+        let last_rotate_s = shared.Breaklimit_common.last_rotate_s in
+        let node_of tag =
+          List.find_opt
+            (fun (n : Breaklimit_common.node) -> n.tag = tag)
+            shared.Breaklimit_common.nodes
+        in
+        let usable tag =
+          match node_of tag with
+          | Some n -> n.eligible && n.alive
+          | None -> false
+        in
         let usable_count =
           List.length
             (List.filter
-               (fun tag -> not (List.mem tag state.exhausted))
+               (fun tag -> usable tag && not (List.mem tag state.exhausted))
                state.tags)
         in
         if
           attempt <= cfg.max_retry
           && usable_count > 0
-          && now -. state.last_rotate >= cfg.cooldown_s
+          && now -. float_of_int last_rotate_s >= cfg.cooldown_s
           && error_matches cfg event
           (* Never replay a turn whose output the user has seen:
              the host settles partial output as failed and starts
@@ -1823,11 +1966,9 @@ let retry_hook event =
           (* Fresh process: alive_tags is empty, so fall back to the
              shared table (nodes marked unavailable are skipped). *)
           let alive tag =
-            if state.alive_tags <> [] then List.mem tag state.alive_tags
-            else
-              match List.find_opt (fun (n : Breaklimit_common.node) -> n.tag = tag) shared.Breaklimit_common.nodes with
-              | Some n -> n.alive
-              | None -> false
+            if state.alive_tags <> [] then
+              List.mem tag state.alive_tags && usable tag
+            else usable tag
           in
           (* Two passes: first skip cooling nodes (a recent failure on
              that egress), then accept them anyway if nothing else is
@@ -1857,7 +1998,7 @@ let retry_hook event =
                 (List.length state.exhausted);
               Ok event
           | Some (next_idx, next_tag) ->
-              if clash_put_pool cfg.api_port next_tag then begin
+              if clash_put_pool ~api_port:cfg.api_port next_tag then begin
                 state.idx <- next_idx;
                 state.last_rotate <- now;
                 log_line
@@ -1867,24 +2008,29 @@ let retry_hook event =
                    /breaklimit-status shows the live selection. *)
                 (* Persist both marks: the failed egress stays out of
                    the next chain even after a restart. *)
-                let shared =
-                  Breaklimit_common.mark_cooling
-                    (Breaklimit_common.prune_cooldown shared)
-                    current_tag
+                let exhausted = state.exhausted in
+                let next_ms =
+                  match node_of next_tag with
+                  | Some n -> n.ms
+                  | None -> 0
                 in
-                Breaklimit_common.write_state
-                  {
-                    shared with
-                    Breaklimit_common.current = next_tag;
-                    current_ms =
-                      (match List.assoc_opt next_tag state.speed_ms with
-                       | Some ms -> ms
-                       | None -> 0);
-                    exhausted = state.exhausted;
-                    index = next_idx + 1;
-                    api_port = cfg.api_port;
-                    port = cfg.port;
-                  };
+                ignore
+                  (Breaklimit_common.update_state (fun s ->
+                       let s =
+                         Breaklimit_common.mark_cooling
+                           (Breaklimit_common.prune_cooldown s)
+                           current_tag
+                       in
+                       {
+                         s with
+                         Breaklimit_common.current = next_tag;
+                         current_ms = next_ms;
+                         exhausted;
+                         index = next_idx + 1;
+                         api_port = cfg.api_port;
+                         port = cfg.port;
+                         last_rotate_s = int_of_float now;
+                       }));
                 let decision =
                   Json.Object
                     [

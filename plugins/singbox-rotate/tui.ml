@@ -52,9 +52,7 @@ let dialog_confirm ~title ~message ~confirm_label ~cancel_label ?size () =
   in
   await ()
 
-let record f =
-  let state = Breaklimit_common.read_state () in
-  Breaklimit_common.write_state (f state)
+let record f = ignore (Breaklimit_common.update_state f)
 
 (* 1-based position of [tag] in the speed-ordered table (br-N). *)
 let br_index nodes tag =
@@ -65,69 +63,114 @@ let br_index nodes tag =
   in
   go 0 nodes
 
+(* Delay-probe [tries] times, best latency wins. Mirrors the
+   server-side probe so startup and manual re-probe agree. *)
+let probe_latency ~api_port ~tries ~timeout_ms tag =
+  let rec loop left best =
+    if left <= 0 then best
+    else
+      let next =
+        Breaklimit_common.clash_delay_once ~api_port ~timeout_ms tag
+      in
+      let best =
+        match (best, next) with
+        | None, x -> x
+        | x, None -> x
+        | Some a, Some b -> Some (min a b)
+      in
+      if best <> None then best else loop (left - 1) best
+  in
+  loop tries None
+
 (* Re-probe every node from the tui process (Clash API on the recorded
    api_port), mark dead ones alive = false (never dropped), re-measure
    the fastest few, sort usable-by-latency first and persist. This is
    the "测速" button behind the status window and the tail of every
-   restart. *)
+   restart.
+
+   Parameters (tries/timeout/speedtest URL+top) come from the shared
+   state published by the server part, so both parts measure the
+   same way. Throughput sampling moves the pool selector, so the
+   previously selected node is restored afterwards. *)
 let reprobe () =
   let open Breaklimit_common in
   let state = read_state () in
   if state.nodes = [] then state
-  else
-    let timeout_ms = 5000 in
-    (* Every node stays in the table: a failed probe marks it
-       alive = false instead of dropping it (the table is never
-       cleared). *)
+  else begin
+    let timeout_ms = state.speed_timeout_s * 1000 in
     let probed =
-      List.map
+      pmap ~workers:8
         (fun (n : node) ->
           match
-            clash_delay_once ~api_port:state.api_port ~timeout_ms n.tag
+            probe_latency ~api_port:state.api_port
+              ~tries:state.speed_tries ~timeout_ms n.tag
           with
-          | Some ms -> { n with ms; alive = true }
-          | None -> { n with alive = false })
+          | Some ms -> Some { n with ms; alive = true }
+          | None -> Some { n with alive = false })
         state.nodes
     in
-    (* Usable nodes first, fastest first; dead ones trail by name. *)
+    (* Eligible-and-alive first (by latency), then the rest; dead
+       nodes trail by tag. Region-excluded nodes stay listed. *)
     let sorted =
       List.stable_sort
         (fun (a : node) b ->
-          match (a.alive, b.alive) with
-          | true, true -> compare a.ms b.ms
-          | true, false -> -1
-          | false, true -> 1
-          | false, false -> compare a.tag b.tag)
+          match
+            (a.eligible && a.alive, b.eligible && b.alive, a.alive, b.alive)
+          with
+          | true, true, _, _ -> compare a.ms b.ms
+          | true, false, _, _ -> -1
+          | false, true, _, _ -> 1
+          | false, false, true, false -> -1
+          | false, false, false, true -> 1
+          | false, false, _, _ -> compare a.tag b.tag)
         probed
     in
-    let sorted =
+    let measured =
       List.mapi
         (fun i (n : node) ->
-          if i < 5 && n.alive then
+          if i < state.speedtest_top && n.eligible && n.alive then
             {
               n with
               speed =
-                measure_speed ~port:state.port
-                  ~url:
-                    "https://speed.cloudflare.com/__down?bytes=1000000"
-                  ~timeout_s:3. n.tag state.api_port;
+                measure_speed ~port:state.port ~url:state.speedtest_url
+                  ~timeout_s:(float_of_int state.speedtest_timeout_s)
+                  n.tag state.api_port;
             }
           else n)
         sorted
     in
+    (* measure_speed switches the selector per sample: put the
+       user's node back so the displayed current node is really
+       the active egress. *)
     let current =
-      if List.exists (fun (n : node) -> n.tag = state.current) sorted then
-        state.current
-      else match sorted with n :: _ -> n.tag | [] -> ""
+      if
+        List.exists
+          (fun (n : node) -> n.tag = state.current && n.eligible && n.alive)
+          measured
+      then state.current
+      else
+        (match
+           List.find_opt
+             (fun (n : node) -> n.eligible && n.alive)
+             measured
+         with
+         | Some n -> n.tag
+         | None -> state.current)
     in
+    if current <> "" then
+      ignore (clash_put_pool ~api_port:state.api_port current);
     let current_ms =
-      match List.find_opt (fun (n : node) -> n.tag = current) sorted with
+      match List.find_opt (fun (n : node) -> n.tag = current) measured with
       | Some n -> n.ms
       | None -> 0
     in
-    let updated = { state with nodes = sorted; current; current_ms } in
+    let index = br_index measured current in
+    let updated =
+      { state with nodes = measured; current; current_ms; index }
+    in
     write_state updated;
     updated
+  end
 
 (* Read the saved sing-box config's ports so a restart reuses them. *)
 let saved_ports () =
@@ -222,6 +265,7 @@ let nodes_from_config () =
                             ms = 0;
                             speed = 0;
                             alive = true;
+                            eligible = true;
                           }
                   | _ -> None)
                 outbounds
@@ -299,10 +343,11 @@ let cmd_kill =
     slash_name = Some "breaklimit-kill";
     run =
       (fun _ ->
-        let killed = Breaklimit_common.kill_sing_box () in
+        let killed = Breaklimit_common.kill_own_sing_box () in
         Ok
           [
-            Printf.sprintf "breaklimit: 已杀掉 %d 个 sing-box 进程" killed;
+            Printf.sprintf "breaklimit: 已停止自有 sing-box 进程 (%s)"
+              (if killed then "已终止" else "未在运行");
           ]);
   }
 
@@ -333,29 +378,37 @@ let cmd_next =
         (match state.nodes with
          | [] -> ()
          | nodes ->
-             let n = List.length nodes in
-             let idx =
-               let rec find i = function
-                 | [] -> 0
-                 | (node : node) :: _ when node.tag = state.current -> i
-                 | _ :: rest -> find (i + 1) rest
-               in
-               find 0 nodes
+             (* Only eligible-and-alive nodes are candidates; dead
+                or region-excluded entries are displayed but never
+                landed on by /breaklimit-next. *)
+             let candidates =
+               List.filter (fun (n : node) -> n.eligible && n.alive) nodes
              in
-             let next = List.nth nodes ((idx + 1) mod n) in
-             (* Really move the selector, not just the display. *)
-             if next.tag <> "" then
-               ignore (clash_put_pool ~api_port:state.api_port next.tag);
-             (* A manual pick is the user's choice: the chain starts
-                over from it (no stale spent marks). *)
-             write_state
-               {
-                 state with
-                 current = next.tag;
-                 current_ms = next.ms;
-                 exhausted = [];
-                 index = br_index nodes next.tag;
-               });
+             (match candidates with
+              | [] -> ()
+              | _ ->
+                  let idx =
+                    let rec find i = function
+                      | [] -> 0
+                      | (node : node) :: _ when node.tag = state.current -> i
+                      | _ :: rest -> find (i + 1) rest
+                    in
+                    find 0 candidates
+                  in
+                  let next =
+                    List.nth candidates ((idx + 1) mod List.length candidates)
+                  in
+                  if next.tag <> "" then
+                    ignore (clash_put_pool ~api_port:state.api_port next.tag);
+                  ignore
+                    (update_state (fun s ->
+                         {
+                           s with
+                           current = next.tag;
+                           current_ms = next.ms;
+                           exhausted = [];
+                           index = br_index nodes next.tag;
+                         }))));
         Ok [ status_text (read_state ()) ]);
   }
 
@@ -413,6 +466,7 @@ let dialog_select ~title ~options ~current =
 let node_option (state : Breaklimit_common.state) (n : Breaklimit_common.node) =
   let mark =
     if n.tag = state.current then "▶ "
+    else if not n.eligible then "⊘ "
     else if not n.alive then "✕ "
     else if List.mem n.tag state.exhausted then "· "
     else "  "
@@ -422,7 +476,8 @@ let node_option (state : Breaklimit_common.state) (n : Breaklimit_common.node) =
     else n.kind ^ "/" ^ n.transport
   in
   let latency =
-    if not n.alive then "不可用"
+    if not n.eligible then "已排除"
+    else if not n.alive then "不可用"
     else if n.ms > 0 then Printf.sprintf "%dms" n.ms
     else "未测速"
   in
@@ -469,7 +524,9 @@ let cmd_status =
                   Printf.sprintf "breaklimit: 已重新测速，%d 个节点（%d 可用）"
                     (List.length updated.nodes)
                     (List.length
-                       (List.filter (fun (n : node) -> n.alive) updated.nodes));
+                       (List.filter
+                          (fun (n : node) -> n.eligible && n.alive)
+                          updated.nodes));
                 ]
           | Some choice -> (
               match List.nth_opt state.nodes (choice - 1) with
@@ -484,14 +541,15 @@ let cmd_status =
                     in
                     find 0 state.nodes
                   in
-                  write_state
-                    {
-                      state with
-                      current = target.tag;
-                      current_ms = target.ms;
-                      exhausted = [];
-                      index;
-                    };
+                  ignore
+                    (Breaklimit_common.update_state (fun s ->
+                         {
+                           s with
+                           current = target.tag;
+                           current_ms = target.ms;
+                           exhausted = [];
+                           index;
+                         }));
                   Ok
                     [
                       Printf.sprintf "breaklimit: 已切换到 %s (%dms)"
@@ -514,7 +572,7 @@ let cmd_restart =
     slash_name = Some "breaklimit-restart";
     run =
       (fun _ ->
-        let killed = Breaklimit_common.kill_sing_box () in
+        let killed = Breaklimit_common.kill_own_sing_box () in
         (* Keep the node identity table (tags do not change across a
            restart) and let the re-probe refresh latency/speed; only
            the runtime marks are reset. Clearing nodes here would
@@ -528,8 +586,9 @@ let cmd_restart =
             });
         Ok
           [
-            Printf.sprintf "breaklimit: 已杀掉 %d 个 sing-box 进程 · %s"
-              killed (restart_and_reprobe ());
+            Printf.sprintf "breaklimit: %s · %s"
+              (if killed then "已停止自有 sing-box" else "无自有 sing-box 在运行")
+              (restart_and_reprobe ());
           ]);
   }
 
@@ -564,6 +623,14 @@ let marker_text () =
   if (not state.Breaklimit_common.enabled) || state.index <= 0 then ""
   else Printf.sprintf "br-%d" state.index
 
+let slot_texts_now () =
+  [
+    ( "append",
+      "sidebar.content",
+      "breaklimit: /breaklimit-start · /breaklimit-next · /breaklimit-status · /breaklimit-stop" );
+    ( "append", "prompt.footer.status", marker_text () );
+  ]
+
 let () =
   serve_tui
     {
@@ -571,14 +638,7 @@ let () =
       commands = [ cmd_start; cmd_kill; cmd_restart; cmd_stop; cmd_next; cmd_status; cmd_probe ];
       toasts = [];
       slots = [ "append:sidebar.content"; "append:prompt.footer.status" ];
-      slot_texts =
-        [
-          ( "append",
-            "sidebar.content",
-            "breaklimit: /breaklimit-start · /breaklimit-next · /breaklimit-status · /breaklimit-stop" );
-          ( "append",
-            "prompt.footer.status",
-            marker_text () );
-        ];
+      slot_texts = slot_texts_now ();
+      slot_texts_fn = Some slot_texts_now;
       on_cleanup = (fun () -> ());
     }
