@@ -22,24 +22,69 @@
 // handle pattern (G10): EventLogger { cell } -> [count, cap,
 // (kind, id)...] with kind 0=External, 1=LogSink.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "sa_std/modstate.sai"
 
 // P2 face88: shared push helpers (volume convergence).
 fn elp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn elp_push_jsonbfield(v: &Vec<JsonBField>, x: JsonBField) { v.push(x); }
-fn elp_push_jsonb(v: &Vec<JsonB>, x: JsonB) { v.push(x); }
+fn elp_push_elfield(v: &Vec<ElField>, x: ElField) { v.push(x); }
+fn elp_push_elvalue(v: &Vec<ElValue>, x: ElValue) { v.push(x); }
 fn elp_push_delivery(v: &Vec<Delivery>, x: Delivery) { v.push(x); }
 
 
+
+// P2 face217: local slim recursive value replacing json
+// crate JsonB (only shape used here); json @import deleted.
+enum ElValue {
+    Null,
+    Bool(bool),
+    Number(Str),
+    Text(Str),
+    Arr(Vec<ElValue>),
+    Obj(Vec<ElField>),
+}
+
+struct ElField {
+    key: Str,
+    value: ElValue,
+}
+
+
+// Single clone point for ElValue (log_entry embeds event data).
+fn el_clone_value(v: &ElValue) -> ElValue {
+    return match v {
+        ElValue::Null => { ElValue::Null },
+        ElValue::Bool(b) => { ElValue::Bool(b) },
+        ElValue::Number(raw) => { ElValue::Number(raw) },
+        ElValue::Text(t) => { ElValue::Text(t) },
+        ElValue::Arr(items) => {
+            let out: Vec<ElValue> = Vec::new();
+            let i: i64 = 0;
+            while i < len(items) {
+                elp_push_elvalue(&out, el_clone_value(&items[i]));
+                i = i + 1;
+            }
+            ElValue::Arr(out)
+        },
+        ElValue::Obj(fields) => {
+            let out: Vec<ElField> = Vec::new();
+            let i: i64 = 0;
+            while i < len(fields) {
+                elp_push_elfield(&out, ElField { key: fields[i].key, value: el_clone_value(&fields[i].value) });
+                i = i + 1;
+            }
+            ElValue::Obj(out)
+        }
+    };
+}
+
 struct LogEvent {
     type_: Str,
-    data: JsonB,
+    data: ElValue,
 }
 
 enum Delivery {
     Notify(i64),
-    Log(JsonB),
+    Log(ElValue),
 }
 
 struct EventLogger {
@@ -105,23 +150,23 @@ fn event_logger_is_logged(event_type: Str) -> bool {
         || str_equal(event_type, str_from_string("config.updated"));
 }
 
-fn el_push_field(f: &Vec<JsonBField>, k: string, v: JsonB) { f.push(JsonBField { key: str_from_string(k), value: v }); }
+fn el_push_field(f: &Vec<ElField>, k: string, v: ElValue) { f.push(ElField { key: str_from_string(k), value: v }); }
 
-fn el_push_json(v: &Vec<JsonB>, j: JsonB) { v.push(j); }
+fn el_push_elvalue(v: &Vec<ElValue>, j: ElValue) { v.push(j); }
 
 // OCaml: log_entry event -- the structured log entry for a
 // listed event: ["event"; {event}] like Logger.formatStructured.
-fn event_logger_log_entry(event: LogEvent) -> Option<JsonB> {
+fn event_logger_log_entry(event: &LogEvent) -> Option<ElValue> {
     if !event_logger_is_logged(event.type_) { return None; };
-    let inner: Vec<JsonBField> = Vec::new();
-    el_push_field(&inner, "type", JsonB::Text(event.type_));
-    el_push_field(&inner, "data", event.data);
-    let mid: Vec<JsonBField> = Vec::new();
-    el_push_field(&mid, "event", JsonB::Obj(inner));
-    let arr: Vec<JsonB> = Vec::new();
-    el_push_json(&arr, JsonB::Text(str_from_string("event")));
-    el_push_json(&arr, JsonB::Obj(mid));
-    return Some(JsonB::Arr(arr));
+    let inner: Vec<ElField> = Vec::new();
+    el_push_field(&inner, "type", ElValue::Text(event.type_));
+    el_push_field(&inner, "data", el_clone_value(&event.data));
+    let mid: Vec<ElField> = Vec::new();
+    el_push_field(&mid, "event", ElValue::Obj(inner));
+    let arr: Vec<ElValue> = Vec::new();
+    el_push_elvalue(&arr, ElValue::Text(str_from_string("event")));
+    el_push_elvalue(&arr, ElValue::Obj(mid));
+    return Some(ElValue::Arr(arr));
 }
 
 // OCaml: create ()
@@ -191,7 +236,7 @@ fn el_push_delivery(out: &Vec<Delivery>, d: Delivery) { out.push(d); }
 // OCaml: publish t event -- List.iter over listeners in
 // registration order. Here: returns the deliveries in the same
 // order for the caller to dispatch.
-fn event_logger_publish(t: EventLogger, event: LogEvent) -> Vec<Delivery> {
+fn event_logger_publish(t: EventLogger, event: &LogEvent) -> Vec<Delivery> {
     let b: ElBlock = el_block(t);
     let count: i64 = el_word(b, 0) as i64;
     let out: Vec<Delivery> = Vec::new();

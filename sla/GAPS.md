@@ -10821,3 +10821,35 @@ the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face215); WIP, not PASS.
+
+## P2-event_logger-2. event_logger volume convergence round2 (P2 face217)
+
+Scheme A (xiaomao DM 82635, baseline relay
+82640, probe relay 82644, widen DM 82657):
+local slim recursive ElValue{Null,Bool,
+Number(Str),Text(Str),Arr(Vec<ElValue>),
+Obj(Vec<ElField>)}/ElField replaces
+JsonB/JsonBField; json @import deleted
+(str_util + modstate only; no external SLA
+consumers; LogEvent.data / Delivery::Log
+types change accordingly). Json family was
+~81% of the unit. Field order and number raw
+text preserved. Widened log_entry/publish/
+event and harness canon/trace/delivery value
+threading to & (single holders,
+el_clone_value single clone point).
+Volume A/B (whole unit dump-sa, paired
+baseline edf063d): before 147142 lines /
+5206884 B, probe 22361 lines (-84.8%),
+after 21222 lines / 715568 B (-85.6% /
+-86.3%). AGGCPY lines 17367 -> 2605.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> el_clone_value 3176, no
+raise. Oracle 29 lines sha 8e2a38e1,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+29/29, 0 diff vs oracle, byte-identical to
+the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face216); WIP, not PASS.
