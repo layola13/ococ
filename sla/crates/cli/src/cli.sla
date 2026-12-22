@@ -4211,13 +4211,7 @@ fn cl_cmd_auth_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, explicit.value);
         return cl_flow_ok(1);
     };
-    let ctx: ClFlow = cl_session_context(st);
-    if ctx.kind != 0 { return ctx; };
-    if format.has && cl_eq(format.value, cl_s("json")) {
-        cl_println(st, cl_s("[]"));
-    } else {
-        cl_println(st, cl_s("No authenticated integrations"));
-    };
+    cl_print(st, cl_auth_list_output(st, format));
     return cl_flow_ok(0);
 }
 
@@ -5487,7 +5481,8 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_acp_help(), cl_unexpected_positionals(&res.parsed.positionals)));
     };
     if cl_has_bool(&res.parsed, cl_s("--login")) {
-        return cl_post_parse(st, cl_s("acp"));
+        return cl_auth_fail(st, cl_s(
+            "Pass an integration ID or name when running without an interactive terminal"));
     };
     return cl_acp_exec(st);
 }
@@ -7870,7 +7865,8 @@ fn cl_cmd_debug_config(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_debug_config_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_dbg_config_exec(st);
+    cl_println(st, sd_debug_config_output(cl_debug_config_entries(st)));
+    return cl_flow_ok(0);
 }
 
 
