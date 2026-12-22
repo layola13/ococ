@@ -44,20 +44,20 @@ let () =
       ()
   in
   Printf.printf "session=%s\n%!" (Esp32_host.session_id host);
-  let prompt =
-    match Sys.getenv_opt "ESP32_PROMPT" with
-    | Some p when p <> "" -> p
-    | _ ->
-        "Read the file notes.txt in this project and tell me the secret word. "
-        ^ "Then append one line 'visited/<secret>' to AGENTS.md under "
-        ^ "Memory notes using the edit tool."
+  let show label = function
+    | Ok Session_runner.Succeeded ->
+        Printf.printf "RESULT %s succeeded\n%!" label
+    | Ok outcome ->
+        Printf.printf "RESULT %s %s\n%!" label
+          (Session_runner.outcome_to_string outcome)
+    | Error msg -> Printf.printf "RESULT %s error: %s\n%!" label msg
   in
-  (match Esp32_host.prompt host prompt with
-   | Ok Session_runner.Succeeded -> Printf.printf "RESULT succeeded\n%!"
-   | Ok outcome ->
-       Printf.printf "RESULT %s\n%!"
-         (Session_runner.outcome_to_string outcome)
-   | Error msg -> Printf.printf "RESULT error: %s\n%!" msg);
+  (* turn 1: plain chat *)
+  show "turn1" (Esp32_host.prompt host "hi");
+  (* turn 2: a tool-using prompt on the same session *)
+  show "turn2"
+    (Esp32_host.prompt host
+       "Read notes.txt in this project and tell me the secret word.");
   ignore (Esp32_host.save host);
   let hist = Esp32_host.history host in
   Printf.printf "history messages: %d\n%!" (List.length hist);

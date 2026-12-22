@@ -348,8 +348,17 @@ Session_runner.prompt runner ~session_id text
     `RESULT: PASS`。
   - 真实模型请求必须“合法组装成 OPENCODE 的格式再经 sqrequest”：
     服务器模式（`opencode serve` + `opencode api`）实测通过；
-    宿主直连进程同一请求被网关 429（`FreeUsageLimitError`），
-    逐项对齐过 URL/模型/工具/系统提示/max_output_tokens/UA/
-    project 头后仍复现，差异不在请求字段本身，留作后续排查
-    （用户指示不占用当前工作）。
+    宿主直连进程曾长期被网关 429（`FreeUsageLimitError`）。
+  - 429 根因（已修复）：宿主给 `Runner_provider.create` 传了默认的
+    请求身份，发出的头是 `User-Agent: opencode/unknown/unknown/opencode`、
+    `x-opencode-client: opencode`、`x-opencode-project: global`；
+    桌面 CLI 用的是 `opencode/latest/2.6.6/cli`、`cli`、以及
+    `Project_id.resolve cwd` 的真实项目哈希。网关按这些头判定，所以
+    请求体逐字节一致也照样 429。`Esp32_host.create` 现在用
+    `Cli_wire.release_identity ()` + `Project_id.resolve cwd` 组装
+    同样的身份（`app_name=cli`、真实 channel/version、真实 project id）。
+    修复后直连两轮均成功：
+    turn1 `hi` → “Hi! What can I help you with?”；
+    turn2 读 `notes.txt` → “The secret word is **KILOWATT-ESP32**”，
+    两轮 `IDLE outcome=succeeded`。
 - 待办：P1 解释器移植（`libcamlrun` 交叉编译到 ESP32-S3，需硬件）。

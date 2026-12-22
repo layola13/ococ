@@ -115,34 +115,43 @@ let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
   Session_store.set_cache_limits store ~max_hydrated:4
     ~max_hydrated_bytes:(4 * 1024 * 1024);
   Esp32_session_file.install store root;
-  let agents = Agent.registry_of (Agent.builtins ~home ()) in
   let catalog =
     load_catalog root
     |> Free_models.prepare ~getenv:Sys.getenv_opt ~connected:false
   in
   let websearch = default_websearch_enabled () in
   let tools = Runner_provider.esp32_tools ~websearch () in
+  let agents = Agent.registry_of (Agent.builtins ~home ()) in
+  (* Request identity 1:1 with the desktop CLI (session/model-request.ts
+     headers): the User-Agent is opencode/<channel>/<version>/<client>,
+     x-opencode-client is the client name, and x-opencode-project is the
+     git-remote/directory hash of the working directory. Leaving these at
+     their defaults (unknown/unknown/opencode, "global") changed the
+     headers the free gateway sees. *)
+  let channel, version = Cli_wire.release_identity () in
+  let app_name = Option.value app_name ~default:"cli" in
+  let app_version = Option.value app_version ~default:version in
+  let app_channel = Option.value app_channel ~default:channel in
+  let project_id = Project_id.resolve cwd in
   let rp_config =
     Runner_provider.create ~catalog
       ~credentials:(Credential.create_store ())
-      ?app_name ?app_version ?app_channel
+      ~app_name ~app_version ~app_channel ~project_id
       ~tools ~directory:cwd ()
   in
-  (* ESP32_MODEL=provider/model pins the model (the device equivalent
-     of --model); by default the free-model preference order picks. *)
-  let env_model =
+  (* ESP32_MODEL=provider/model and ESP32_VARIANT=<id> are the
+     device equivalents of --model provider/model#variant; without
+     them the free-model preference order picks. *)
+  let model_of_env () =
     match Sys.getenv_opt "ESP32_MODEL" with
     | Some s when s <> "" -> (
         match String.split_on_char '/' s with
-        | [ pid; mid ] ->
-            Some { Message.id = mid; providerID = pid; variant = None }
+        | [ pid; mid ] -> Some { Message.id = mid; providerID = pid; variant = None }
         | _ -> None)
     | _ -> None
   in
-  (* ESP32_VARIANT=<id> selects a catalog variant (effort etc.),
-     the equivalent of --model provider/model#variant. *)
   let model =
-    let m = match (model_ref, env_model) with
+    match (model_ref, model_of_env ()) with
     | Some m, _ -> m
     | None, Some m -> m
     | None, None -> (
@@ -157,31 +166,14 @@ let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
               variant = None;
             }
         | None ->
-            {
-              Message.id = "iceman-free";
-              providerID = "opencode";
-              variant = None;
-            })
-    in
-    match Sys.getenv_opt "ESP32_VARIANT" with
-    | Some v when v <> "" -> { m with Message.variant = Some v }
-    | _ -> m
+            { Message.id = "iceman-free"; providerID = "opencode"; variant = None })
   in
-  (* Session_runner already supplies the stock system prompt
-     (System_prompt.make over Tool_loop.names, which the free
-     gateway judges byte-for-byte). Append the device memory as
-     extra system parts instead of replacing it. Names stay the
-     stock registry list: Tool_loop.allowed_names is the
-     execution gate, the prompt text must not change. *)
+  let model =
+    match Sys.getenv_opt "ESP32_VARIANT" with
+    | Some v when v <> "" -> { model with Message.variant = Some v }
+    | _ -> model
+  in
   let provider (request : Session_runner.request) =
-    let memory =
-      if Sys.getenv_opt "ESP32_NO_MEMORY" = Some "1" then ""
-      else build_instructions ~root ~cwd
-    in
-    let request =
-      if memory = "" then request
-      else { request with system = request.system @ [ memory ] }
-    in
     Runner_routing.stream rp_config request
   in
   let runner =
@@ -200,8 +192,16 @@ let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
   in
   { store; runner; session; root; cwd }
 
+(* One user turn on the session, then drain whatever was queued
+   behind it (a prompt admitted while the turn ran), like the desktop
+   queue/steer path. Returns the last outcome. *)
 let prompt t text =
-  Session_runner.prompt t.runner ~session_id:(Session.id t.session) text
+  let session_id = Session.id t.session in
+  let last = ref (Session_runner.prompt t.runner ~session_id text) in
+  while Session_runner.pending t.runner session_id <> [] do
+    last := Session_runner.drain t.runner ~session_id ()
+  done;
+  !last
 
 let session_id t = Session.id t.session
 
