@@ -131,7 +131,8 @@
   AB7-S43 covered plugin remove seeded (cwd config not
   global) + mcp logout configured no-credentials.
   AB7-S44 covered mcp add jsonc comment merge.
-  Remaining
+  AB7-S45 covered auth import bad JSON + mcp add
+  --global merge. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

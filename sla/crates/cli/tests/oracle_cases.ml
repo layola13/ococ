@@ -706,6 +706,8 @@ let setups : (string * setup) list = [
   ("ab7-mcp-logout-configured", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add-jsonc", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // my theme\n  \"theme\": \"dark\"\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add-jsonc-mcp", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // servers here\n  \"mcp\": { \"old\": { \"type\": \"local\", \"command\": [\"ls\"] } }\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-import-bad", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/bad.json", "not json\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-global-merge", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3697,5 +3699,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-add-jsonc-mcp", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "newone"; "--"; "echo"; "hi"]))
+  );
+  ("ab7-auth-import-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "bad.json"]))
+  );
+  ("ab7-mcp-add-global-merge", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "--global"; "web"; "--url"; "https://example.com/mcp"]))
   );
 ]
