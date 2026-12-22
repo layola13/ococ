@@ -40,33 +40,13 @@ fn line3(a: Str, b: Str, c: Str) {
     str_println(s);
 }
 
+// Comma table (entries contain no commas; the empty path is
+// the empty field) over the src split helper, instead of 26
+// lit branches.
 fn path_at(i: i64) -> Str {
-    if i == 0 { return lit("plugin.js"); };
-    if i == 1 { return lit("PLUGIN.JS"); };
-    if i == 2 { return lit("a/b/c.mjs"); };
-    if i == 3 { return lit("x.cjs"); };
-    if i == 4 { return lit("x.jsx"); };
-    if i == 5 { return lit("x.ts"); };
-    if i == 6 { return lit("x.tsx"); };
-    if i == 7 { return lit("x.mts"); };
-    if i == 8 { return lit("x.cts"); };
-    if i == 9 { return lit("x.TS"); };
-    if i == 10 { return lit("x.js.map"); };
-    if i == 11 { return lit("js"); };
-    if i == 12 { return lit(".js"); };
-    if i == 13 { return lit("x.ml"); };
-    if i == 14 { return lit("x.ML"); };
-    if i == 15 { return lit("dir/x.ml"); };
-    if i == 16 { return lit("server"); };
-    if i == 17 { return lit("tui"); };
-    if i == 18 { return lit("index"); };
-    if i == 19 { return lit("x.txt"); };
-    if i == 20 { return lit(""); };
-    if i == 21 { return lit("a/b/"); };
-    if i == 22 { return lit("x.mli"); };
-    if i == 23 { return lit("x.json"); };
-    if i == 24 { return lit("x.jsx.bak"); };
-    return lit("UPPER.MJS");
+    let v: Vec<Str> = plugin_split_commas(lit(
+        "plugin.js,PLUGIN.JS,a/b/c.mjs,x.cjs,x.jsx,x.ts,x.tsx,x.mts,x.cts,x.TS,x.js.map,js,.js,x.ml,x.ML,dir/x.ml,server,tui,index,x.txt,,a/b/,x.mli,x.json,x.jsx.bak,UPPER.MJS"));
+    return v[i];
 }
 
 fn run_pure() {
@@ -86,14 +66,6 @@ fn run_pure() {
     }
 }
 
-fn bases3(a: Str, b: Str, c: Str) -> Vec<Str> {
-    let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
-    return v;
-}
-
 fn run_fs(dir: Str) {
     let server: Str = plugin_concat(dir, lit("server"));
     let plain: Str = plugin_concat(dir, lit("plain"));
@@ -104,10 +76,8 @@ fn run_fs(dir: Str) {
     line3(lit("classify-exec"), lit("dir"), kind(plugin_classify(dir)));
     line2(lit("resolve-server"), opt(plugin_resolve_server_entry(dir)));
     line2(lit("resolve-tui"), opt(plugin_resolve_tui_entry(dir)));
-    line2(lit("resolve-custom"), opt(plugin_resolve_entry(dir, bases3(lit("nope"), lit("index"), lit("tui")))));
-    let one: Vec<Str> = Vec::new();
-    one.push(lit("nope"));
-    line2(lit("resolve-none"), opt(plugin_resolve_entry(dir, one)));
+    line2(lit("resolve-custom"), opt(plugin_resolve_entry(dir, plugin_split_commas(lit("nope,index,tui")))));
+    line2(lit("resolve-none"), opt(plugin_resolve_entry(dir, plugin_split_commas(lit("nope")))));
 }
 
 fn concat_case(d: Str, b: Str) {

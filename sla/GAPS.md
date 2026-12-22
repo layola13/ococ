@@ -354,6 +354,18 @@ the xiaomao-sla segment through the five gates, not here.
   bytes helper (input_at 806 -> 192). Script literals in
   completions_data.sla unchanged. Differential 458 lines
   0 diff object+whole.
+- Update (AA-next volume): plugin_ocaml harness dump-sa
+  3565 -> 2522 lines, fn peak bases3 314 -> 267
+  (str_println, unchanged, now the peak; no fn raised).
+  One shared plugin_split_commas push site (171) builds the
+  server/tui base lists (305/133 -> 50/50; local split, so
+  no filename_util surface is pulled in) and the comma
+  tables behind js_extension_at (87 -> 31) and harness
+  path_at (285 -> 31, empty path kept as the empty field);
+  harness bases3/one pushes go through the same helper
+  (bases3 gone, run_fs 196 -> 106). lowercase_ascii builds
+  by str_cat accumulation instead of Vec<u8> pushes
+  (202 -> 65). Differential 144 lines 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
