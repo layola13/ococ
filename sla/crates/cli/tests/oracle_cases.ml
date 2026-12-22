@@ -722,6 +722,8 @@ let setups : (string * setup) list = [
   ("ab7-mcp-auth-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-update-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"plugin\":[\"somepkg\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-check-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"plugin\":[\"somepkg\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-remove-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove-global", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"plugin\":[\"somepkg\",\"other\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3761,5 +3763,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-check-seeded", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("ab7-mcp-remove-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "remove"; "srv"]))
+  );
+  ("ab7-plugin-remove-global", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "somepkg"]))
   );
 ]

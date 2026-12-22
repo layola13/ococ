@@ -15773,6 +15773,46 @@ fn h_case_707() {
     h_run_case(cl_s("ab7-plugin-check-seeded"), code, &st, &detail);
 }
 
+fn h_case_708() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_add_file(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mcp"));
+    argv.push(cl_s("remove"));
+    argv.push(cl_s("srv"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mcp-remove-seeded"), code, &st, &detail);
+}
+
+fn h_case_709() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_add_file(&st, cl_s("/tmp/clifix/home/.config/opencode/opencode.json"), cl_s("{\"plugin\":[\"somepkg\",\"other\"]}\n"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("plugin"));
+    argv.push(cl_s("remove"));
+    argv.push(cl_s("somepkg"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-plugin-remove-global"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -16482,5 +16522,7 @@ fn main() -> i64 {
     h_case_705();
     h_case_706();
     h_case_707();
+    h_case_708();
+    h_case_709();
     return 0;
 }
