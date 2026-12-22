@@ -342,6 +342,18 @@ the xiaomao-sla segment through the five gates, not here.
   than inline pushes at two sites (aggregate copy at each
   call), so the remaining w/split-line pushes stay inline.
   Differential 51 lines 0 diff object+whole.
+- Update (AA-next volume): completions harness dump-sa
+  5211 -> 2426 lines, fn peak completions_quote_s
+  1499 -> 252 (completions_script, unchanged, now the peak;
+  no fn raised). quote_s and harness esc build by str_cat
+  accumulation instead of Vec<u8> pushes (quote_s
+  1499 -> 200, esc 756 -> 107), the shell list is split-built
+  over a comma table with one shared push site (shells
+  563 -> small; local split, so no filename_util surface is
+  pulled in), and harness binary inputs share one packed-word
+  bytes helper (input_at 806 -> 192). Script literals in
+  completions_data.sla unchanged. Differential 458 lines
+  0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

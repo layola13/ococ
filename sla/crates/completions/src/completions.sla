@@ -8,15 +8,27 @@
 @import "../../str_util/src/str_util.sla"
 @import "completions_data.sla"
 
-fn completions_shells() -> Vec<Str> {
+// Split-built shell list (names contain no commas): one shared
+// Vec<Str> push site instead of six inline pushes (~90 dump
+// lines each; global_paths gp_names precedent). Local split so
+// no filename_util surface is pulled in.
+fn completions_split_commas(s: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(str_from_string("bash"));
-    v.push(str_from_string("zsh"));
-    v.push(str_from_string("fish"));
-    v.push(str_from_string("powershell"));
-    v.push(str_from_string("sh"));
-    v.push(str_from_string("pwsh"));
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len || str_byte(s, i) == 44 {
+            v.push(str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
     return v;
+}
+
+fn completions_shells() -> Vec<Str> {
+    return completions_split_commas(
+        str_from_string("bash,zsh,fish,powershell,sh,pwsh"));
 }
 
 fn completions_normalize(s: Str) -> Option<Str> {
@@ -32,29 +44,31 @@ fn completions_normalize(s: Str) -> Option<Str> {
 }
 
 // OCaml Printf %S: double-quoted, String.escaped body.
+// Built by str_cat accumulation (Vec<u8> pushes expand ~90 dump
+// lines per site; same shape as project_id esc).
 fn completions_quote_s(s: Str) -> Str {
-    let out: Vec<u8> = Vec::new();
-    out.push(34);
+    let digits: Str = str_from_string("0123456789");
+    let out: Str = str_from_string("\"");
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b == 34 { out.push(92); out.push(34); }
-        else if b == 92 { out.push(92); out.push(92); }
-        else if b == 10 { out.push(92); out.push(110); }
-        else if b == 13 { out.push(92); out.push(114); }
-        else if b == 9 { out.push(92); out.push(116); }
-        else if b == 8 { out.push(92); out.push(98); }
-        else if b >= 32 && b <= 126 { out.push(b as u8); }
+        if b == 34 { out = str_cat(out, str_from_string("\\\"")); }
+        else if b == 92 { out = str_cat(out, str_from_string("\\\\")); }
+        else if b == 10 { out = str_cat(out, str_from_string("\\n")); }
+        else if b == 13 { out = str_cat(out, str_from_string("\\r")); }
+        else if b == 9 { out = str_cat(out, str_from_string("\\t")); }
+        else if b == 8 { out = str_cat(out, str_from_string("\\b")); }
+        else if b >= 32 && b <= 126 { out = str_cat(out, str_sub(s, i, 1)); }
         else {
-            out.push(92);
-            out.push((48 + (b / 100)) as u8);
-            out.push((48 + ((b / 10) % 10)) as u8);
-            out.push((48 + (b % 10)) as u8);
+            out = str_cat(out, str_from_string("\\"));
+            out = str_cat(out, str_sub(digits, (b / 100) as u64, 1));
+            out = str_cat(out, str_sub(digits, ((b / 10) % 10) as u64, 1));
+            out = str_cat(out, str_sub(digits, (b % 10) as u64, 1));
         };
         i = i + 1;
     }
-    out.push(34);
-    return str_from_vec(out);
+    out = str_cat(out, str_from_string("\""));
+    return out;
 }
 
 fn completions_invalid_message(value: Str) -> Str {
