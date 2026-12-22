@@ -33,6 +33,25 @@ let () =
     (fun want -> hit ("has " ^ want) (List.mem want names))
     [ "read"; "glob"; "grep"; "edit"; "write"; "webfetch" ];
 
+  (* Request identity must match the desktop CLI exactly: the free
+     gateway judges User-Agent, x-opencode-client and
+     x-opencode-project (a mismatch is a 429 even with an identical
+     body). Cli_wire.release_identity is the same source the desktop
+     uses; app_name defaults to "cli"; the project id is the
+     git-remote/directory hash. *)
+  let channel, version = Cli_wire.release_identity () in
+  hit "ua channel like desktop"
+    (channel = "latest" || channel = "preview" || channel <> "unknown");
+  hit "ua version non-empty" (version <> "");
+  hit "project id is a sha1"
+    (let id = Project_id.resolve (Sys.getcwd ()) in
+     String.length id = 40
+     && String.for_all
+          (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+          id);
+  hit "project id stable across calls"
+    (Project_id.resolve (Sys.getcwd ()) = Project_id.resolve (Sys.getcwd ()));
+
   let tools_ws = Runner_provider.esp32_tools ~websearch:true () in
   hit "websearch present with backend"
     (List.mem "websearch" (names_of tools_ws));

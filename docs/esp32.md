@@ -361,4 +361,17 @@ Session_runner.prompt runner ~session_id text
     turn1 `hi` → “Hi! What can I help you with?”；
     turn2 读 `notes.txt` → “The secret word is **KILOWATT-ESP32**”，
     两轮 `IDLE outcome=succeeded`。
+  - 传输严格对比（sqrequest + opencode 规范）：
+    - 宿主走 `OPENCODE_SQREQUEST` 指定的 sqrequest（一个常驻 host
+      进程，无参数；每请求一帧
+      `{"id","url","method","headers","body_len"}` + 原始 body），
+      请求体与桌面逐字段一致，差异只剩会话相关的固有值
+      （session id、affinity、b3/traceparent）和项目目录哈希。
+    - `x-opencode-project` 是 `sha1("directory:<dir>")`
+      （`Project_id.resolve`），会随工作目录变化，这是设计如此。
+    - 工具集刻意少于桌面：7 个 direct 工具（桌面 12 个，多
+      `execute/question/shell/skill/subagent/websearch`），并带
+      `# Harness` 设备说明；这是 ESP32 的产品定义，不是组装错误。
+    - 回归：`test_esp32_host` 现在也断言请求身份
+      （UA channel/version 非空、project id 是稳定的 40 位 sha1）。
 - 待办：P1 解释器移植（`libcamlrun` 交叉编译到 ESP32-S3，需硬件）。
