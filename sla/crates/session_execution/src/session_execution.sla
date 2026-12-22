@@ -57,15 +57,35 @@ enum SeClaim {
     Busy,
 }
 
+// Shared volume-convergence helpers (face142): one copy of the
+// literal/cat/push expansions, reused by src and harness.
+fn se_lit(s: string) -> Str { return str_from_string(s); }
+fn se_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn se_cat_lit(a: Str, b: string) -> Str { return str_cat(a, se_lit(b)); }
+fn se_lit_cat(a: string, b: Str) -> Str { return str_cat(se_lit(a), b); }
+fn se_bs(v: bool) -> Str { if v { return se_lit("true"); }; return se_lit("false"); }
+fn se_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn se_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn se_push_running(v: &Vec<SeRunning>, session_id: Str, owner: i64, claimed: bool) {
+    v.push(SeRunning { session_id: session_id, owner: owner, claimed: claimed });
+}
+fn se_push_hook(v: &Vec<SeHookCall>, hook_id: i64, session_id: Str, failed: bool) {
+    v.push(SeHookCall { hook_id: hook_id, session_id: session_id, failed: failed });
+}
+fn se_vec_str() -> Vec<Str> { return Vec::new(); }
+fn se_vec_i64() -> Vec<i64> { return Vec::new(); }
+fn se_vec_running() -> Vec<SeRunning> { return Vec::new(); }
+fn se_vec_hook() -> Vec<SeHookCall> { return Vec::new(); }
+
 fn se_new() -> SeState {
     return SeState {
-        running: Vec::new(),
-        interrupted: Vec::new(),
-        deleted_hooks: Vec::new(),
-        settle_hooks: Vec::new(),
-        failing_hooks: Vec::new(),
-        hook_log: Vec::new(),
-        pending_finish: Vec::new(),
+        running: se_vec_running(),
+        interrupted: se_vec_str(),
+        deleted_hooks: se_vec_i64(),
+        settle_hooks: se_vec_i64(),
+        failing_hooks: se_vec_i64(),
+        hook_log: se_vec_hook(),
+        pending_finish: se_vec_str(),
         broadcasts: 0,
     };
 }
@@ -93,10 +113,10 @@ fn se_str_mem(v: &Vec<Str>, s: Str) -> bool {
 }
 
 fn se_interrupted_clear(state: &SeState, s: Str) {
-    let kept: Vec<Str> = Vec::new();
+    let kept: Vec<Str> = se_vec_str();
     let i: i64 = 0;
     while i < len(state.interrupted) {
-        if !str_equal(state.interrupted[i], s) { kept.push(state.interrupted[i]); };
+        if !str_equal(state.interrupted[i], s) { se_push_str(&kept, state.interrupted[i]); };
         i = i + 1;
     }
     state.interrupted = kept;
@@ -109,16 +129,12 @@ fn se_hook_invoke(state: &SeState, hook_id: i64, session_id: Str) {
         if state.failing_hooks[i] == hook_id { failed = true; };
         i = i + 1;
     }
-    state.hook_log.push(SeHookCall {
-        hook_id: hook_id,
-        session_id: session_id,
-        failed: failed,
-    });
+    se_push_hook(&state.hook_log, hook_id, session_id, failed);
 }
 
 // SessionEvent.Deleted subscribers.
 fn se_on_deleted(state: &SeState, hook_id: i64) {
-    state.deleted_hooks.push(hook_id);
+    se_push_i64(&state.deleted_hooks, hook_id);
 }
 
 // kind 0 = deleted hooks (notify_deleted), 1 = settle hooks
@@ -141,7 +157,7 @@ fn se_fire_hooks(state: &SeState, kind: i64, session_id: Str) {
 
 // InteractionSettlement seam.
 fn se_on_settle_asks(state: &SeState, hook_id: i64) {
-    state.settle_hooks.push(hook_id);
+    se_push_i64(&state.settle_hooks, hook_id);
 }
 
 // Mark a session's drain as started; false when one is already
@@ -150,11 +166,7 @@ fn se_begin_drain(state: &SeState, session_id: Str, me: i64) -> bool {
     let already: bool = se_running_mem(state, session_id);
     if !already {
         se_interrupted_clear(state, session_id);
-        state.running.push(SeRunning {
-            session_id: session_id,
-            owner: me,
-            claimed: false,
-        });
+        se_push_running(&state.running, session_id, me, false);
     };
     return !already;
 }
@@ -162,10 +174,10 @@ fn se_begin_drain(state: &SeState, session_id: Str, me: i64) -> bool {
 fn se_finish_drain(state: &SeState, session_id: Str) {
     let idx: i64 = se_running_index(state, session_id);
     if idx >= 0 {
-        let kept: Vec<SeRunning> = Vec::new();
+        let kept: Vec<SeRunning> = se_vec_running();
         let i: i64 = 0;
         while i < len(state.running) {
-            if i != idx { kept.push(state.running[i]); };
+            if i != idx { se_push_running(&kept, state.running[i].session_id, state.running[i].owner, state.running[i].claimed); };
             i = i + 1;
         }
         state.running = kept;
@@ -179,10 +191,10 @@ fn se_is_active(state: &SeState, session_id: Str) -> bool {
 }
 
 fn se_active(state: &SeState) -> Vec<Str> {
-    let out: Vec<Str> = Vec::new();
+    let out: Vec<Str> = se_vec_str();
     let i: i64 = 0;
     while i < len(state.running) {
-        out.push(state.running[i].session_id);
+        se_push_str(&out, state.running[i].session_id);
         i = i + 1;
     }
     return out;
@@ -194,10 +206,10 @@ fn se_active(state: &SeState) -> Vec<Str> {
 fn se_wait_idle(state: &SeState) -> bool {
     if len(state.pending_finish) == 0 { return false; };
     let sid: Str = state.pending_finish[0];
-    let rest: Vec<Str> = Vec::new();
+    let rest: Vec<Str> = se_vec_str();
     let i: i64 = 1;
     while i < len(state.pending_finish) {
-        rest.push(state.pending_finish[i]);
+        se_push_str(&rest, state.pending_finish[i]);
         i = i + 1;
     }
     state.pending_finish = rest;
@@ -218,7 +230,7 @@ fn se_interrupt(state: &SeState, session_id: Str) -> bool {
     let active: bool = se_running_mem(state, session_id);
     if active {
         if !se_str_mem(&state.interrupted, session_id) {
-            state.interrupted.push(session_id);
+            se_push_str(&state.interrupted, session_id);
         };
     };
     return active;
@@ -240,11 +252,7 @@ fn se_claim_drain(state: &SeState, session_id: Str, me: i64) -> SeClaim {
     let idx: i64 = se_running_index(state, session_id);
     if idx < 0 {
         se_interrupted_clear(state, session_id);
-        state.running.push(SeRunning {
-            session_id: session_id,
-            owner: me,
-            claimed: true,
-        });
+        se_push_running(&state.running, session_id, me, true);
         return SeClaim::Owned;
     };
     let cur: SeRunning = state.running[idx];
@@ -262,9 +270,9 @@ fn se_claim_drain(state: &SeState, session_id: Str, me: i64) -> SeClaim {
 
 fn se_claim_name(c: SeClaim) -> Str {
     return match c {
-        SeClaim::Owned => { str_from_string("Owned") },
-        SeClaim::Adopted => { str_from_string("Adopted") },
-        SeClaim::Reentry => { str_from_string("Reentry") },
-        SeClaim::Busy => { str_from_string("Busy") }
+        SeClaim::Owned => { se_lit("Owned") },
+        SeClaim::Adopted => { se_lit("Adopted") },
+        SeClaim::Reentry => { se_lit("Reentry") },
+        SeClaim::Busy => { se_lit("Busy") }
     };
 }
