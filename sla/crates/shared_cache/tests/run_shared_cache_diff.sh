@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/shared_cache.ml) vs SLA
+# P2 face107 volume convergence: shared scc_push_*/
+# h_push_* helpers at 22 push sites; dump-sa 35080
+# -> 33455 lines (1230130 -> 1170914 B,
+# -4.6%/-4.8%), fn-size over5000 0 -> 0 peak part_e
+# 3573. Oracle 36 lines sha e610388f double-run
+# identical (ORACLE_ONLY); JS node --jitless 36/36
+# 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # port. The oracle build extracts the SHA-256 section of
 # lib/provider_bedrock.ml mechanically into a Provider_bedrock
 # stub (shared_cache.fingerprint's only dependency there).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -24,8 +35,9 @@ PY
 cp lib/shared_cache.ml sla/crates/shared_cache/tests/shared_cache_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma \
   "$WORK/provider_bedrock.ml" "$WORK/shared_cache.ml" "$WORK/shared_cache_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/shared_cache_ocaml.txt" 2> "$EVIDENCE/shared_cache_exn_evidence.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/shared_cache_ocaml.txt" 2> "$EVIDENCE/shared_cache_exn_evidence.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/shared_cache/tests/shared_cache_harness.sla > "$EVIDENCE/shared_cache_sla_raw.txt" 2> "$EVIDENCE/shared_cache_sla_stderr.txt"
 python3 - "$EVIDENCE/shared_cache_sla_raw.txt" "$EVIDENCE/shared_cache_sla.txt" <<'PY'
 import sys

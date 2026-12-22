@@ -5,6 +5,11 @@
 // values masked to 32 bits.
 @import "../../str_util/src/str_util.sla"
 
+// P2 face107: shared push helpers (volume convergence).
+fn scc_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn scc_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+
 fn sha_m32(x: u64) -> u64 {
     return x & 4294967295;
 }
@@ -99,14 +104,14 @@ fn sha_padded(text: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < padded_len {
         if i < len {
-            out.push(PTR_BYTE_AT(text.ptr as ptr, i as i64) as u8);
+            scc_push_u8(&out, PTR_BYTE_AT(text.ptr as ptr, i as i64) as u8);
         } else if i == len {
-            out.push(128);
+            scc_push_u8(&out, 128);
         } else if i >= padded_len - 8 {
             let shift: u64 = (padded_len - 1 - i) * 8;
-            out.push(((len * 8) >> shift) as u8);
+            scc_push_u8(&out, ((len * 8) >> shift) as u8);
         } else {
-            out.push(0);
+            scc_push_u8(&out, 0);
         };
         i = i + 1;
     }
@@ -125,13 +130,13 @@ fn sha_schedule(padded: Vec<u8>, block: i64) -> Vec<u64> {
     let w: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < 16 {
-        w.push(sha_word_at(padded, (block * 64) + (i * 4)));
+        scc_push_u64(&w, sha_word_at(padded, (block * 64) + (i * 4)));
         i = i + 1;
     }
     while i < 64 {
         let s0: u64 = sha_rotr(w[i - 15], 7) ^ sha_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         let s1: u64 = sha_rotr(w[i - 2], 17) ^ sha_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w.push(sha_m32(w[i - 16] + s0 + w[i - 7] + s1));
+        scc_push_u64(&w, sha_m32(w[i - 16] + s0 + w[i - 7] + s1));
         i = i + 1;
     }
     return w;
@@ -160,7 +165,7 @@ fn sha256_hex(text: Str) -> Str {
     let h: Vec<u64> = Vec::new();
     let hi: i64 = 0;
     while hi < 8 {
-        h.push(sha_h0(hi));
+        scc_push_u64(&h, sha_h0(hi));
         hi = hi + 1;
     }
     let blocks: i64 = len(padded) / 64;
@@ -189,7 +194,7 @@ fn sha256_hex(text: Str) -> Str {
         let nib: i64 = 7;
         while nib >= 0 {
             let v: u64 = (h[wi] >> ((nib * 4) as u64)) & 15;
-            if v < 10 { out.push((48 + v) as u8); } else { out.push((87 + v) as u8); };
+            if v < 10 { scc_push_u8(&out, (48 + v) as u8); } else { scc_push_u8(&out, (87 + v) as u8); };
             nib = nib - 1;
         }
         wi = wi + 1;

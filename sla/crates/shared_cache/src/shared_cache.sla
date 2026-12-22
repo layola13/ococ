@@ -26,6 +26,11 @@
 @import "../../str_util/src/str_util.sla"
 @import "sha256_util.sla"
 
+// P2 face107: shared push helpers (volume convergence).
+fn scc_push_entry(v: &Vec<ScEntry>, x: ScEntry) { v.push(x); }
+fn scc_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+
 // interval_ms default 600000; unread_ms 86400000 (literals: many
 // () -> i64 helpers trip the G8 duplicate-function rejection).
 
@@ -151,7 +156,7 @@ fn sc_drop_stale(c: ScCache) -> ScCache {
     let i: i64 = 0;
     while i < len(c.entries) {
         let stale: bool = !c.entries[i].loading && (c.now - c.entries[i].read > c.entries[i].unread);
-        if !stale { kept.push(c.entries[i]); };
+        if !stale { scc_push_entry(&kept, c.entries[i]); };
         i = i + 1;
     }
     c.entries = kept;
@@ -236,7 +241,7 @@ fn sc_attempt(c: ScCache, outcomes: Vec<ScExit>, next_outcome: i64, pred_kind: i
         let retry: bool = exit.kind == 1 && sc_transient_pred(pred_kind, exit.failure) && retries < 3;
         if retry {
             let ms: i64 = 1000 << (retries as u64);
-            c.sleep_log.push(ms);
+            scc_push_i64(&c.sleep_log, ms);
             c.now = c.now + ms;
             retries = retries + 1;
         } else {
@@ -279,7 +284,7 @@ fn sc_prep_entry(c: ScCache, key: Str, interval_ms: i64) -> ScPrep {
     let now: i64 = c.now;
     let idx: i64 = sc_find(c, key);
     if idx < 0 {
-        c.entries.push(ScEntry {
+        scc_push_entry(&c.entries, ScEntry {
             key: key,
             has_last: false,
             last: ScLast { exit: sc_exit_interrupt(), time: 0 },

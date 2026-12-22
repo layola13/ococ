@@ -7935,3 +7935,25 @@ toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-shared_cache-1. shared_cache volume convergence (P2 face107)
+
+Next unconverged crate in the face18 re-ranking
+(35080 dump-sa lines; baseline 3523de8).
+Converged by the face4-14 push method: shared
+scc_push_*/h_push_* helpers at 22 push sites (3
+shared_cache.sla + 9 sha256_util.sla + 10
+harness, no unresolved sites). Volume A/B
+(whole unit dump-sa, paired baseline 3523de8):
+before 35080 lines / 1230130 B, after 33455
+lines / 1170914 B (-4.6% lines, -4.8% bytes).
+Fn-size over-5000 0 -> 0, peak part_e 3573
+unchanged. Oracle 36 lines sha e610388f,
+double-run identical via ORACLE_ONLY. JS node
+--jitless at --fn-size-error 5000: 36/36, 0 diff
+vs oracle, byte-identical to the before run.
+Runner toolchain paths modernized
+(CAML_LD_LIBRARY_PATH + ocamlrun added) and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
