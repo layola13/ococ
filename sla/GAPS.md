@@ -10521,3 +10521,24 @@ into cw_empty_state -> 145837 lines (6256089 ->
 pre-change JS; runner SKIP_NATIVE rc0. WIP not PASS,
 native pending xiaomao/bear serial rerun after
 face206.
+
+## P2-media_limit_wire-2. media_limit_wire volume convergence round2 (P2 face208)
+
+Vec<MlMessage>/Vec<HistMessage>/MlMeasured and all
+enum/struct value threading in src + harness converted
+to &/out-param in place (measure/notes/append/of_history
+chains, harness history/bounded/measure builder chains,
+dump chain by reference; MlwBoundResult carrier deleted,
+of_history/removed_notes/append_notes/measure_* take
+out-params; h_push_* duplicates of mlw_push_* deleted;
+imported message crate untouched, no external SLA
+consumers, public names kept with & inputs).
+Probe 140789 -> 70791 (-49.7%), widened -> 62809
+lines (4956528 -> 2189906 B, -55.4%/-55.8%), AGGCPY
+lines 19577 -> 6239, fn-size over5000 0 -> 0, peak
+mlw_append_note_rest 4898 -> ms_json_deepcopy 3866
+(import), no raise. Oracle 65 sha 32971998 double-run
+identical; JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: 65/65 0 diff byte-identical to
+oracle and pre-change JS. WIP not PASS, native pending
+xiaomao/bear serial rerun after face207.

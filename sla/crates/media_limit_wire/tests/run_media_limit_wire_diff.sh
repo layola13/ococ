@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/media_limit_wire.ml) vs SLA port
-# P2 face66 volume convergence: shared mlw_push_*/
-# h_push_* helpers at 83 push sites; dump-sa 211732
-# -> 141031 lines (7467898 -> 4965366 B,
-# -33.4%/-33.5%), fn-size over5000 0 -> 0 peak
-# mlw_append_note_rest 4898. Oracle 65 lines sha
-# 32971998 double-run identical (ORACLE_ONLY,
-# BH-EVIDENCE excluded); JS node --jitless 65/65
-# 0 diff byte-identical to before. Runner paths
-# modernized + ORACLE_ONLY; native pending bear SA
-# rerun (WIP, not PASS).
+# P2 face208 volume convergence round2: all
+# Vec/enum/struct value threading in src + harness
+# to &/out-param in place, MlwBoundResult deleted,
+# h_push_* duplicates of mlw_push_* deleted;
+# dump-sa 140789 -> 62809 lines (4956528 ->
+# 2189906 B, -55.4%), AGGCPY lines 19577 -> 6239,
+# fn-size over5000 0 -> 0 peak mlw_append_note_rest
+# 4898 -> ms_json_deepcopy 3866 (import). Oracle 65
+# lines sha 32971998 double-run identical
+# (ORACLE_ONLY, BH-EVIDENCE excluded); JS node
+# --jitless --stack-size=8000 65/65 0 diff
+# byte-identical to before/oracle. Native pending
+# xiaomao/bear serial rerun after face207 (WIP,
+# not PASS).
 # (sla/crates/media_limit_wire/src/media_limit_wire.sla). Exit 0 iff canonical outputs are identical.
 # Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
