@@ -440,7 +440,7 @@ let run_case id =
             add "GET" "http://127.0.0.1:8000/v1/models" 200
               "{\"data\":[{\"id\":\"meta-llama/Llama-3.1-8B\",\"owned_by\":\"vllm\",\"max_model_len\":131072}]}"
         | _ -> ()));
-  (* AE12-S2b: root-remote cases script the remote
+  (* AE12-S2b/S13: root-remote and api/reload cases script the remote
      server_endpoint success surface via OPENCODE_CLI_REMOTE;
      the case argv carries --server https://remote.test:4096
      so health + remote_request all ride the scripted
@@ -522,6 +522,27 @@ let run_case id =
                  add "POST" prompt_url 200 "{}";
                  add "GET" poll_url 500 "{}";
                  add "GET" poll_url 200 (poll_ok "succeeded" "")
+             | "api-ok" ->
+                 add "GET" (base ^ "/api/info") 200 "{\"ok\":true}";
+                 add "POST" (base ^ "/api/session") 200
+                   "{\"created\":true}";
+                 add "PUT" (base ^ "/api/session/ses_x") 200
+                   "{\"updated\":true}";
+                 add "HEAD" (base ^ "/api/info") 200 ""
+             | "api-500" ->
+                 add "DELETE" (base ^ "/api/session/ses_x") 500
+                   "{\"error\":\"boom\"}"
+             | "api-op" ->
+                 add "GET" (base ^ "/openapi.json") 200
+                   "{\"paths\":{\"/api/session/{id}\":{\"get\":{\"operationId\":\"getSession\"}}}}";
+                 add "GET" (base ^ "/api/session/ses_1?q=a%20b") 200
+                   "{\"id\":\"ses_1\"}"
+             | "api-openapi-500" ->
+                 add "GET" (base ^ "/openapi.json") 500 "boom"
+             | "reload-ok" ->
+                 add "POST" (base ^ "/api/location/reload") 204 ""
+             | "reload-500" ->
+                 add "POST" (base ^ "/api/location/reload") 500 "{}"
              | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in

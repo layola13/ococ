@@ -836,6 +836,20 @@ let setups : (string * setup) list = [
   ("auth-switch-known", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("auth-logout-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("auth-switch-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-get-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-post-data-header", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-put-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-delete-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-get-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-op-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-op")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-op-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-op")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-op-missing-param", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-op")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-openapi-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-openapi-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-op-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("api-head-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "api-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("reload-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "reload-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("reload-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "reload-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("reload-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4217,5 +4231,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("auth-switch-name", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "switch"; "Anthropic"; "cred1"]))
+  );
+  ("api-get-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "GET"; "/api/info"]))
+  );
+  ("api-post-data-header", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "POST"; "/api/session"; "-d"; "{\"a\":1}"; "-H"; "x-test: v"]))
+  );
+  ("api-put-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "PUT"; "/api/session/ses_x"]))
+  );
+  ("api-delete-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "DELETE"; "/api/session/ses_x"]))
+  );
+  ("api-get-unscripted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "GET"; "/api/info"]))
+  );
+  ("api-op-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "getSession"; "--param"; "id=ses_1"; "--param"; "q=a b"]))
+  );
+  ("api-op-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "nopeOp"]))
+  );
+  ("api-op-missing-param", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "getSession"]))
+  );
+  ("api-openapi-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "getSession"]))
+  );
+  ("api-op-unscripted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "getSession"]))
+  );
+  ("api-head-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "--server"; "https://remote.test:4096"; "HEAD"; "/api/info"]))
+  );
+  ("reload-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["reload"; "--server"; "https://remote.test:4096"]))
+  );
+  ("reload-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["reload"; "--server"; "https://remote.test:4096"]))
+  );
+  ("reload-unscripted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["reload"; "--server"; "https://remote.test:4096"]))
   );
 ]

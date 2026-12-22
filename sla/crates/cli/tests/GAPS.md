@@ -291,3 +291,15 @@
   and config renames unmodeled; login/import excluded;
   tty pickers POSTPARSE; export db-is-directory error
   unmodeled.
+- AE12-S13 api-reload-shell: 14 api-*/reload-* cases
+  (probed first, 14 oracle probe cases in
+  ae12-evidence-s13/): api get/post-data-header/put/
+  delete-500/get-unscripted/op-ok/op-missing/
+  op-missing-param/openapi-500/op-unscripted/head-ok,
+  reload ok/500/unscripted over the OPENCODE_CLI_REMOTE
+  scripted https face. Oracle http_engine stub now forks
+  a real child pid for scripted spawns (waitpid face).
+  Disclosed: no-server ensure/spawn hang, http
+  real-socket and standalone spawn excluded; operation
+  table scripted subset only; header values unobservable
+  in clog.
