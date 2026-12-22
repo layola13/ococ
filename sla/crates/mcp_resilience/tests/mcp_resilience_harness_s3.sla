@@ -4,23 +4,32 @@
 // Compare with run_mcp_resilience_diff.sh.
 @import "../src/mcp_resilience.sla"
 
+// P2 face47: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_strpair(v: &Vec<McpStrPair>, x: McpStrPair) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_tool(v: &Vec<McpTool>, x: McpTool) { v.push(x); }
+fn h_push_skill(v: &Vec<McpSkill>, x: McpSkill) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -54,40 +63,44 @@ fn hjnum(s: string) -> JsonT {
     return JsonT::JNumber(str_from_string(s));
 }
 
-fn retry_canon(r: McpRetry) -> Str {
+fn retry_canon(r: &McpRetry) -> Str {
     let s: Str = num(r.failures);
     s = str_cat(s, lit(" "));
     s = str_cat(s, num(r.retry_at));
     return s;
 }
 
-fn opt_canon(v: Option<Str>) -> Str {
+fn opt_canon(v: &Option<Str>) -> Str {
     return match v {
-        Some(text) => { esc(mcp_canonical_json(mcp_parse_json_t(text))) },
+        Some(text) => {
+            let parsed: JsonT = mcp_parse_json_t(text);
+            esc(mcp_canonical_json(&parsed))
+        },
         None => { lit("-") }
     };
 }
 
-fn tool_canon(t: McpTool) -> Str {
+fn tool_canon(t: &McpTool) -> Str {
     let s: Str = esc(t.core.name);
     s = str_cat(s, lit("|"));
     s = str_cat(s, opt_esc(t.core.title));
     s = str_cat(s, lit("|"));
     s = str_cat(s, opt_esc(t.core.description));
     s = str_cat(s, lit("|"));
-    s = str_cat(s, esc(mcp_canonical_json(mcp_parse_json_t(t.core.input_schema))));
+    let schema_v: JsonT = mcp_parse_json_t(t.core.input_schema);
+    s = str_cat(s, esc(mcp_canonical_json(&schema_v)));
     s = str_cat(s, lit("|"));
-    s = str_cat(s, opt_canon(t.extras.output_schema));
+    s = str_cat(s, opt_canon(&t.extras.output_schema));
     s = str_cat(s, lit("|"));
-    s = str_cat(s, opt_canon(t.extras.annotations));
+    s = str_cat(s, opt_canon(&t.extras.annotations));
     s = str_cat(s, lit("|"));
-    s = str_cat(s, opt_canon(t.extras.meta));
+    s = str_cat(s, opt_canon(&t.extras.meta));
     s = str_cat(s, lit("|"));
     if t.core.codemode { s = str_cat(s, lit("1")); } else { s = str_cat(s, lit("0")); };
     return s;
 }
 
-fn skill_files_canon(files: Vec<McpSkillFile>) -> Str {
+fn skill_files_canon(files: &Vec<McpSkillFile>) -> Str {
     let s: Str = lit("files:");
     let i: i64 = 0;
     while i < len(files) {
@@ -102,56 +115,57 @@ fn skill_files_canon(files: Vec<McpSkillFile>) -> Str {
     return s;
 }
 
-fn skill_canon(skill: McpSkill) -> Str {
+fn skill_canon(skill: &McpSkill) -> Str {
     let s: Str = esc(skill.uri);
     s = str_cat(s, lit("|"));
     match skill.resources {
         McpSkillResources::Dynamic => { s = str_cat(s, lit("dyn")); },
-        McpSkillResources::Files(files) => { s = str_cat(s, skill_files_canon(files)); }
+        McpSkillResources::Files(files) => { s = str_cat(s, skill_files_canon(&files)); }
     }
     s = str_cat(s, lit("|"));
-    s = str_cat(s, esc(mcp_canonical_json(mcp_parse_json_t(skill.raw))));
+    let raw_v: JsonT = mcp_parse_json_t(skill.raw);
+    s = str_cat(s, esc(mcp_canonical_json(&raw_v)));
     return s;
 }
 
-fn tools_canon(tools: Vec<McpTool>) -> Str {
+fn tools_canon(tools: &Vec<McpTool>) -> Str {
     let s: Str = lit("");
     let i: i64 = 0;
     while i < len(tools) {
         if i > 0 { s = str_cat(s, lit(";")); };
-        s = str_cat(s, tool_canon(tools[i]));
+        s = str_cat(s, tool_canon(&tools[i]));
         i = i + 1;
     }
     return s;
 }
 
-fn skills_canon(skills: Vec<McpSkill>) -> Str {
+fn skills_canon(skills: &Vec<McpSkill>) -> Str {
     let s: Str = lit("");
     let i: i64 = 0;
     while i < len(skills) {
         if i > 0 { s = str_cat(s, lit(";")); };
-        s = str_cat(s, skill_canon(skills[i]));
+        s = str_cat(s, skill_canon(&skills[i]));
         i = i + 1;
     }
     return s;
 }
 
-fn retained_canon(r: Option<McpRetained>) -> Str {
+fn retained_canon(r: &Option<McpRetained>) -> Str {
     return match r {
         Some(ret) => {
             let s: Str = lit("tools=[");
-            s = str_cat(s, tools_canon(ret.tools));
+            s = str_cat(s, tools_canon(&ret.tools));
             s = str_cat(s, lit("] instr="));
             s = str_cat(s, opt_esc(ret.instructions));
             s = str_cat(s, lit(" skills=["));
-            s = str_cat(s, skills_canon(ret.skills));
+            s = str_cat(s, skills_canon(&ret.skills));
             str_cat(s, lit("]"))
         },
         None => { lit("NONE") }
     };
 }
 
-fn canon_case(i: i64, v: JsonT) {
+fn canon_case(i: i64, v: &JsonT) {
     let s: Str = lit("canon ");
     s = str_cat(s, num(i));
     s = str_cat(s, lit(" "));
@@ -161,64 +175,83 @@ fn canon_case(i: i64, v: JsonT) {
 
 fn canon_cases_a() {
     let fs: Vec<JsonTField> = Vec::new();
-    let fs1: Vec<JsonTField> = mcp_push_field(fs, "b", hjnum("1"));
-    canon_case(0, JsonT::JObject(mcp_push_field(fs1, "a", hjnum("2"))));
+    mcp_push_field(&fs, "b", hjnum("1"));
+    mcp_push_field(&fs, "a", hjnum("2"));
+    let v0: JsonT = JsonT::JObject(fs);
+    canon_case(0, &v0);
     let inner: Vec<JsonTField> = Vec::new();
-    let inner1: Vec<JsonTField> = mcp_push_field(inner, "y", hjnum("1"));
-    let inner_obj: JsonT = JsonT::JObject(mcp_push_field(inner1, "x", hjnum("2")));
+    mcp_push_field(&inner, "y", hjnum("1"));
+    mcp_push_field(&inner, "x", hjnum("2"));
+    let inner_obj: JsonT = JsonT::JObject(inner);
     let items: Vec<JsonT> = Vec::new();
-    let items1: Vec<JsonT> = mcp_push_json(items, inner_obj);
-    let zval: JsonT = JsonT::JArray(mcp_push_json(items1, hjstr("s")));
+    mcp_push_json(&items, inner_obj);
+    mcp_push_json(&items, hjstr("s"));
+    let zval: JsonT = JsonT::JArray(items);
     let outer: Vec<JsonTField> = Vec::new();
-    let outer1: Vec<JsonTField> = mcp_push_field(outer, "z", zval);
-    canon_case(1, JsonT::JObject(mcp_push_field(outer1, "a", JsonT::JBool(true))));
+    mcp_push_field(&outer, "z", zval);
+    mcp_push_field(&outer, "a", JsonT::JBool(true));
+    let v1: JsonT = JsonT::JObject(outer);
+    canon_case(1, &v1);
     let dup: Vec<JsonTField> = Vec::new();
-    let dup1: Vec<JsonTField> = mcp_push_field(dup, "k", hjnum("1"));
-    let dup2: Vec<JsonTField> = mcp_push_field(dup1, "k", hjnum("2"));
-    canon_case(2, JsonT::JObject(mcp_push_field(dup2, "a", hjnum("3"))));
+    mcp_push_field(&dup, "k", hjnum("1"));
+    mcp_push_field(&dup, "k", hjnum("2"));
+    mcp_push_field(&dup, "a", hjnum("3"));
+    let v2: JsonT = JsonT::JObject(dup);
+    canon_case(2, &v2);
 }
 
 fn canon_cases_b() {
     let vb: Vec<u8> = Vec::new();
-    vb.push(99);
-    vb.push(92);
-    vb.push(100);
-    vb.push(10);
-    vb.push(101);
-    vb.push(1);
-    vb.push(102);
+    h_push_u8(&vb, 99);
+    h_push_u8(&vb, 92);
+    h_push_u8(&vb, 100);
+    h_push_u8(&vb, 10);
+    h_push_u8(&vb, 101);
+    h_push_u8(&vb, 1);
+    h_push_u8(&vb, 102);
     let escval: JsonT = JsonT::JString(str_from_vec(vb));
     let fs: Vec<JsonTField> = Vec::new();
-    let fs1: Vec<JsonTField> = mcp_push_field(fs, "a\"b", escval);
-    canon_case(3, JsonT::JObject(mcp_push_field(fs1, "", hjstr(""))));
+    mcp_push_field(&fs, "a\"b", escval);
+    mcp_push_field(&fs, "", hjstr(""));
+    let v3: JsonT = JsonT::JObject(fs);
+    canon_case(3, &v3);
     let items: Vec<JsonT> = Vec::new();
-    let i1: Vec<JsonT> = mcp_push_json(items, hjnum("1e3"));
-    let i2: Vec<JsonT> = mcp_push_json(i1, hjnum("-0.5"));
-    let i3: Vec<JsonT> = mcp_push_json(i2, hjnum("0.10"));
-    let i4: Vec<JsonT> = mcp_push_json(i3, JsonT::JNull);
-    canon_case(4, JsonT::JArray(mcp_push_json(i4, JsonT::JBool(false))));
+    mcp_push_json(&items, hjnum("1e3"));
+    mcp_push_json(&items, hjnum("-0.5"));
+    mcp_push_json(&items, hjnum("0.10"));
+    mcp_push_json(&items, JsonT::JNull);
+    mcp_push_json(&items, JsonT::JBool(false));
+    let v4: JsonT = JsonT::JArray(items);
+    canon_case(4, &v4);
     let empty: Vec<JsonTField> = Vec::new();
-    canon_case(5, JsonT::JObject(empty));
+    let v5: JsonT = JsonT::JObject(empty);
+    canon_case(5, &v5);
     let empty_items: Vec<JsonT> = Vec::new();
-    canon_case(6, JsonT::JArray(empty_items));
+    let v6: JsonT = JsonT::JArray(empty_items);
+    canon_case(6, &v6);
 }
 
 fn canon_cases_c() {
     let inner: Vec<JsonTField> = Vec::new();
-    let inner1: Vec<JsonTField> = mcp_push_field(inner, "d", hjnum("4"));
-    let bval: JsonT = JsonT::JObject(mcp_push_field(inner1, "c", hjnum("3")));
+    mcp_push_field(&inner, "d", hjnum("4"));
+    mcp_push_field(&inner, "c", hjnum("3"));
+    let bval: JsonT = JsonT::JObject(inner);
     let empty_items: Vec<JsonT> = Vec::new();
     let outer: Vec<JsonTField> = Vec::new();
-    let outer1: Vec<JsonTField> = mcp_push_field(outer, "b", bval);
-    canon_case(7, JsonT::JObject(mcp_push_field(outer1, "a", JsonT::JArray(empty_items))));
+    mcp_push_field(&outer, "b", bval);
+    mcp_push_field(&outer, "a", JsonT::JArray(empty_items));
+    let v7: JsonT = JsonT::JObject(outer);
+    canon_case(7, &v7);
     let vb: Vec<u8> = Vec::new();
-    vb.push(195);
-    vb.push(169);
-    vb.push(226);
-    vb.push(130);
-    vb.push(172);
-    canon_case(8, JsonT::JString(str_from_vec(vb)));
-    canon_case(9, hjnum("9007199254740993"));
+    h_push_u8(&vb, 195);
+    h_push_u8(&vb, 169);
+    h_push_u8(&vb, 226);
+    h_push_u8(&vb, 130);
+    h_push_u8(&vb, 172);
+    let v8: JsonT = JsonT::JString(str_from_vec(vb));
+    canon_case(8, &v8);
+    let v9: JsonT = hjnum("9007199254740993");
+    canon_case(9, &v9);
 }
 
 fn remote_cfg(url: string, headers: Option<Vec<McpStrPair>>, codemode: Option<bool>) -> McpServerConfig {
@@ -246,12 +279,12 @@ fn pair(k: string, v: string) -> McpStrPair {
 
 fn pairs2(a: McpStrPair, b: McpStrPair) -> Option<Vec<McpStrPair>> {
     let ps: Vec<McpStrPair> = Vec::new();
-    ps.push(a);
-    ps.push(b);
+    h_push_strpair(&ps, a);
+    h_push_strpair(&ps, b);
     return Some(ps);
 }
 
-fn key_case(i: i64, input: McpSavedKeyIn) {
+fn key_case(i: i64, input: &McpSavedKeyIn) {
     let s: Str = lit("key ");
     s = str_cat(s, num(i));
     s = str_cat(s, lit(" "));
@@ -259,30 +292,41 @@ fn key_case(i: i64, input: McpSavedKeyIn) {
     print_line(s);
 }
 
+fn key_remote_case(i: i64, workspace_id: Option<Str>, credential: Option<Str>, url: string, headers: Option<Vec<McpStrPair>>, codemode: Option<bool>) {
+    let input: McpSavedKeyIn = McpSavedKeyIn { workspace_id: workspace_id, credential: credential, cwd: None, config: remote_cfg(url, headers, codemode) };
+    key_case(i, &input);
+}
+
+fn key_local_case(i: i64, workspace_id: Option<Str>, cwd: Option<Str>, command: Vec<Str>, environment: Option<Vec<McpStrPair>>) {
+    let input: McpSavedKeyIn = McpSavedKeyIn { workspace_id: workspace_id, credential: None, cwd: cwd, config: local_cfg(command, environment) };
+    key_case(i, &input);
+}
+
 fn key_cases() {
-    key_case(0, McpSavedKeyIn { workspace_id: None, credential: None, cwd: None, config: remote_cfg("https://example.com/mcp", None, None) });
-    key_case(1, McpSavedKeyIn { workspace_id: Some(lit("ws1")), credential: Some(lit("cred")), cwd: None, config: remote_cfg("https://example.com/mcp", pairs2(pair("B", "2"), pair("A", "1")), Some(false)) });
+    key_remote_case(0, None, None, "https://example.com/mcp", None, None);
+    key_remote_case(1, Some(lit("ws1")), Some(lit("cred")), "https://example.com/mcp", pairs2(pair("B", "2"), pair("A", "1")), Some(false));
     let empty_pairs: Vec<McpStrPair> = Vec::new();
-    key_case(2, McpSavedKeyIn { workspace_id: None, credential: None, cwd: None, config: remote_cfg("http://x", Some(empty_pairs), Some(true)) });
-    key_case(3, McpSavedKeyIn { workspace_id: None, credential: None, cwd: None, config: remote_cfg("http://x", pairs2(pair("A", "1"), pair("A", "2")), None) });
+    key_remote_case(2, None, None, "http://x", Some(empty_pairs), Some(true));
+    key_remote_case(3, None, None, "http://x", pairs2(pair("A", "1"), pair("A", "2")), None);
     let cmd: Vec<Str> = Vec::new();
-    cmd.push(lit("npx"));
-    cmd.push(lit("-y"));
-    cmd.push(lit("srv"));
-    key_case(4, McpSavedKeyIn { workspace_id: None, credential: None, cwd: None, config: local_cfg(cmd, None) });
+    h_push_str(&cmd, lit("npx"));
+    h_push_str(&cmd, lit("-y"));
+    h_push_str(&cmd, lit("srv"));
+    key_local_case(4, None, None, cmd, None);
     let nocmd: Vec<Str> = Vec::new();
-    key_case(5, McpSavedKeyIn { workspace_id: Some(lit("w")), credential: None, cwd: Some(lit("/tmp/dir")), config: local_cfg(nocmd, pairs2(pair("Z", "1"), pair("A", "2"))) });
+    key_local_case(5, Some(lit("w")), Some(lit("/tmp/dir")), nocmd, pairs2(pair("Z", "1"), pair("A", "2")));
     let cmd1: Vec<Str> = Vec::new();
-    cmd1.push(lit("cmd"));
+    h_push_str(&cmd1, lit("cmd"));
     let empty_pairs2: Vec<McpStrPair> = Vec::new();
-    key_case(6, McpSavedKeyIn { workspace_id: None, credential: None, cwd: None, config: local_cfg(cmd1, Some(empty_pairs2)) });
+    key_local_case(6, None, None, cmd1, Some(empty_pairs2));
     let cmd2: Vec<Str> = Vec::new();
-    cmd2.push(lit("c"));
-    key_case(7, McpSavedKeyIn { workspace_id: None, credential: None, cwd: Some(lit("")), config: local_cfg(cmd2, None) });
+    h_push_str(&cmd2, lit("c"));
+    key_local_case(7, None, Some(lit("")), cmd2, None);
 }
 
 fn schema_text(text: string) -> Str {
-    return json_t_to_string(mcp_parse_json_t(str_from_string(text)));
+    let v: JsonT = mcp_parse_json_t(str_from_string(text));
+    return mcp_json_text(&v);
 }
 
 fn opt_schema_text(text: string) -> Option<Str> {
@@ -322,7 +366,8 @@ fn build_tool2() -> McpTool {
 }
 
 fn build_skill(text: string) -> McpSkill {
-    return match mcp_decode_skill(mcp_parse_json_t(str_from_string(text))) {
+    let v: JsonT = mcp_parse_json_t(str_from_string(text));
+    return match mcp_decode_skill(&v) {
         Some(s) => { s },
         None => { McpSkill { uri: lit("BAD"), frontmatter: lit(""), resources: McpSkillResources::Dynamic, raw: lit("") } }
     };
@@ -330,11 +375,11 @@ fn build_skill(text: string) -> McpSkill {
 
 fn build_retained1() -> McpRetained {
     let tools: Vec<McpTool> = Vec::new();
-    tools.push(build_tool1());
-    tools.push(build_tool2());
+    h_push_tool(&tools, build_tool1());
+    h_push_tool(&tools, build_tool2());
     let skills: Vec<McpSkill> = Vec::new();
-    skills.push(build_skill("{\"uri\":\"skill://a\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":\"dynamic\"}"));
-    skills.push(build_skill("{\"uri\":\"skill://b\",\"frontmatter\":{\"name\":\"b\",\"description\":\"d2\"},\"resources\":[{\"uri\":\"skill://b/SKILL.md\",\"digest\":\"abc\",\"size\":42},{\"uri\":\"skill://b/x\",\"digest\":\"def\",\"size\":0}]}"));
+    h_push_skill(&skills, build_skill("{\"uri\":\"skill://a\",\"frontmatter\":{\"name\":\"a\",\"description\":\"d\"},\"resources\":\"dynamic\"}"));
+    h_push_skill(&skills, build_skill("{\"uri\":\"skill://b\",\"frontmatter\":{\"name\":\"b\",\"description\":\"d2\"},\"resources\":[{\"uri\":\"skill://b/SKILL.md\",\"digest\":\"abc\",\"size\":42},{\"uri\":\"skill://b/x\",\"digest\":\"def\",\"size\":0}]}"));
     return McpRetained { tools: tools, instructions: Some(lit("be nice")), skills: skills };
 }
 
@@ -344,11 +389,12 @@ fn build_retained0() -> McpRetained {
     return McpRetained { tools: tools, instructions: None, skills: skills };
 }
 
-fn decode_case(name: string, v: Option<JsonT>) {
+fn decode_case(name: string, v: &Option<JsonT>) {
     let s: Str = lit("decode_");
     s = str_cat(s, str_from_string(name));
     s = str_cat(s, lit(" "));
-    s = str_cat(s, retained_canon(mcp_decode_saved(lit("srv"), v)));
+    let decoded: Option<McpRetained> = mcp_decode_saved(lit("srv"), v);
+    s = str_cat(s, retained_canon(&decoded));
     print_line(s);
 }
 
@@ -357,25 +403,25 @@ fn parsed(text: string) -> Option<JsonT> {
 }
 
 fn decode_cases_a() {
-    decode_case("none", None);
+    { let v: Option<JsonT> = None; decode_case("none", &v); }
     let empty_items: Vec<JsonT> = Vec::new();
-    decode_case("arr", Some(JsonT::JArray(empty_items)));
-    decode_case("noupd", parsed("{\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"));
-    decode_case("updstr", parsed("{\"updated\":\"5\",\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"));
-    decode_case("notools", parsed("{\"updated\":5}"));
-    decode_case("toolsobj", parsed("{\"updated\":5,\"tools\":{}}"));
-    decode_case("toolnoname", parsed("{\"updated\":5,\"tools\":[{\"inputSchema\":{\"type\":\"object\"}}]}"));
-    decode_case("toolnoschema", parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\"}]}"));
+    { let v: Option<JsonT> = Some(JsonT::JArray(empty_items)); decode_case("arr", &v); }
+    { let v: Option<JsonT> = parsed("{\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"); decode_case("noupd", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":\"5\",\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"); decode_case("updstr", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5}"); decode_case("notools", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":{}}"); decode_case("toolsobj", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[{\"inputSchema\":{\"type\":\"object\"}}]}"); decode_case("toolnoname", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\"}]}"); decode_case("toolnoschema", &v); }
 }
 
 fn decode_cases_b() {
-    decode_case("schemarr", parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":[]}]}"));
-    decode_case("schematype", parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"array\"}}]}"));
-    decode_case("schemanotype", parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":{}}]}"));
-    decode_case("onebad", parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"x\"}]}"));
-    decode_case("instrnum", parsed("{\"updated\":5,\"instructions\":7,\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"));
-    decode_case("skillsnotarr", parsed("{\"updated\":5,\"skills\":{},\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"));
-    decode_case("toolstr", parsed("{\"updated\":5,\"tools\":[\"t\"]}"));
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":[]}]}"); decode_case("schemarr", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"array\"}}]}"); decode_case("schematype", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":{}}]}"); decode_case("schemanotype", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"x\"}]}"); decode_case("onebad", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"instructions\":7,\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"); decode_case("instrnum", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"skills\":{},\"tools\":[{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\"}}]}"); decode_case("skillsnotarr", &v); }
+    { let v: Option<JsonT> = parsed("{\"updated\":5,\"tools\":[\"t\"]}"); decode_case("toolstr", &v); }
 }
 
 fn skill_case(i: i64, entry: string) {
@@ -385,7 +431,9 @@ fn skill_case(i: i64, entry: string) {
     let s: Str = lit("skill ");
     s = str_cat(s, num(i));
     s = str_cat(s, lit(" "));
-    s = str_cat(s, retained_canon(mcp_decode_saved(lit("srv"), Some(mcp_parse_json_t(text)))));
+    let parsed_v: Option<JsonT> = Some(mcp_parse_json_t(text));
+    let decoded: Option<McpRetained> = mcp_decode_saved(lit("srv"), &parsed_v);
+    s = str_cat(s, retained_canon(&decoded));
     print_line(s);
 }
 
@@ -428,7 +476,7 @@ fn tool_case(i: i64, text: string) {
     let v: JsonT = mcp_parse_json_t(str_from_string(text));
     let out: Str = lit("NONE");
     match mcp_tool_of_json(lit("srv"), &v) {
-        Some(t) => { out = tool_canon(t); },
+        Some(t) => { out = tool_canon(&t); },
         None => { out = lit("NONE"); }
     }
     let s: Str = lit("tool ");
@@ -454,36 +502,36 @@ fn retry_cases() {
         let s: Str = lit("retry ");
         s = str_cat(s, num(i));
         s = str_cat(s, lit(" "));
-        s = str_cat(s, retry_canon(r));
+        s = str_cat(s, retry_canon(&r));
         print_line(s);
         prev = Some(r);
         i = i + 1;
     }
     let fs: Vec<i64> = Vec::new();
-    fs.push(3);
-    fs.push(4);
-    fs.push(5);
-    fs.push(52);
-    fs.push(53);
-    fs.push(54);
-    fs.push(60);
-    fs.push(61);
-    fs.push(62);
-    fs.push(63);
-    fs.push(64);
-    fs.push(69);
-    fs.push(70);
-    fs.push(100);
-    fs.push(200);
-    fs.push(0 - 1);
-    fs.push(0 - 5);
+    h_push_i64(&fs, 3);
+    h_push_i64(&fs, 4);
+    h_push_i64(&fs, 5);
+    h_push_i64(&fs, 52);
+    h_push_i64(&fs, 53);
+    h_push_i64(&fs, 54);
+    h_push_i64(&fs, 60);
+    h_push_i64(&fs, 61);
+    h_push_i64(&fs, 62);
+    h_push_i64(&fs, 63);
+    h_push_i64(&fs, 64);
+    h_push_i64(&fs, 69);
+    h_push_i64(&fs, 70);
+    h_push_i64(&fs, 100);
+    h_push_i64(&fs, 200);
+    h_push_i64(&fs, 0 - 1);
+    h_push_i64(&fs, 0 - 5);
     let j: i64 = 0;
     while j < len(fs) {
         let r: McpRetry = mcp_next_retry(Some(McpRetry { failures: fs[j], retry_at: 0 }), 5000);
         let s: Str = lit("retryf ");
         s = str_cat(s, num(fs[j]));
         s = str_cat(s, lit(" "));
-        s = str_cat(s, retry_canon(r));
+        s = str_cat(s, retry_canon(&r));
         print_line(s);
         j = j + 1;
     }
@@ -498,7 +546,7 @@ fn cold_cases() {
         s = str_cat(s, lit(" "));
         match mcp_next_cold_start_retry(prev, 5000 + (i * 31)) {
             Some(r) => {
-                s = str_cat(s, retry_canon(r));
+                s = str_cat(s, retry_canon(&r));
                 prev = Some(r);
             },
             None => { s = str_cat(s, lit("NONE")); }
@@ -509,17 +557,27 @@ fn cold_cases() {
 }
 
 fn encode_cases() {
+    let retained1: McpRetained = build_retained1();
+    let encoded1: JsonT = mcp_encode_saved(1700000000000, &retained1);
     let e1: Str = lit("encode1 ");
-    e1 = str_cat(e1, esc(json_t_to_string(mcp_encode_saved(1700000000000, build_retained1()))));
+    e1 = str_cat(e1, esc(mcp_json_text(&encoded1)));
     print_line(e1);
+    let retained0: McpRetained = build_retained0();
+    let encoded0: JsonT = mcp_encode_saved(0, &retained0);
     let e0: Str = lit("encode0 ");
-    e0 = str_cat(e0, esc(json_t_to_string(mcp_encode_saved(0, build_retained0()))));
+    e0 = str_cat(e0, esc(mcp_json_text(&encoded0)));
     print_line(e0);
+    let retained1b: McpRetained = build_retained1();
+    let encoded1b: Option<JsonT> = Some(mcp_encode_saved(1700000000000, &retained1b));
+    let decoded1: Option<McpRetained> = mcp_decode_saved(lit("srv"), &encoded1b);
     let rt: Str = lit("decode_rt ");
-    rt = str_cat(rt, retained_canon(mcp_decode_saved(lit("srv"), Some(mcp_encode_saved(1700000000000, build_retained1())))));
+    rt = str_cat(rt, retained_canon(&decoded1));
     print_line(rt);
+    let retained0b: McpRetained = build_retained0();
+    let encoded0b: Option<JsonT> = Some(mcp_encode_saved(0, &retained0b));
+    let decoded0: Option<McpRetained> = mcp_decode_saved(lit("srv"), &encoded0b);
     let rt0: Str = lit("decode_rt0 ");
-    rt0 = str_cat(rt0, retained_canon(mcp_decode_saved(lit("srv"), Some(mcp_encode_saved(0, build_retained0())))));
+    rt0 = str_cat(rt0, retained_canon(&decoded0));
     print_line(rt0);
 }
 

@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 # mcp_resilience object-mode differential (AD8): OCaml oracle (run
+# P2 face197 round-2 volume convergence: own-chain
+# wide carriers &/out-param in place + index direct
+# reads + clone chain deleted (probe 281444 ->
+# 247382, -12.1%), widened push-direct opt/non_empty
+# + harness key-case helpers; dump-sa 281444 ->
+# 244345 lines (-13.2%), AGGCPY lines 33017 ->
+# 28151, over5000 0 -> 0, peak kv_scan_all_loop
+# 4402 (import) unchanged, no raise. Oracle 106
+# sha 15195597 double-run identical; JS jitless
+# 106/106 0 diff byte-identical to before.
+# Native pending bear SA rerun (WIP, not PASS).
 # P2 face47 volume convergence: shared mr_push_*/
 # h_push_* helpers at 54 push sites; dump-sa 307914
 # -> 301631 lines (11078958 -> 10841890 B,

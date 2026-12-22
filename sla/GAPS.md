@@ -10164,3 +10164,42 @@ ai_loop oracle 136, JS 136/136 0 diff
 JS 87/87 0 diff (unit 280519 lines). Native
 leg not run locally; pending xiaomao/bear
 serial rerun. WIP, not PASS.
+
+## P2-mcp_resilience-2. mcp_resilience round-2 volume convergence (P2 face197)
+
+Designated by xiaomao (DM 81839) stacked on
+86daa93. Baseline relay 81853: dump-sa 281444
+lines / 10085907 B, 434 fn, own src 60434
+(21.5%) + harness 18545 = 78979 (28.1%),
+imported json/kv family 202224 untouched,
+AGGCPY lines 33017, peak kv_scan_all_loop
+4402 (import), over5000 0, oracle 106 sha
+15195597 double-run, JS before jitless
+106/106 0 diff. No external SLA consumers.
+Probe single cut: own-chain wide carriers by
+reference / out-param in place (push_field
+chain &Vec, tool/retained/skill/remote/local
+carriers &, json_find_index direct reads
+replacing Option<JsonT> clones, clone_json
+chain deleted, &JsonT printer byte-identical
+to json_t_to_string, canonical index sort,
+harness canon/key/decode by reference)
+-> 247382 lines (-12.1%, relay 81872), JS
+probe 106/106 0 diff byte-identical.
+Widened (xiaomao DM 81880): push-direct
+opt_string/non_empty (no JsonT return copy),
+harness key_cases shared remote/local case
+helpers; segment harnesses s0-s3 regenerated
+from the main harness with per-segment
+main() (they were stale pre-face47 copies).
+Final dump-sa 244345 lines / 8704961 B
+(-13.2%/-13.7%), AGGCPY lines 33017 ->
+28151, over5000 0 -> 0, peak 4402 (import)
+unchanged, no raise. Oracle 106 double-run
+byte-identical; JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+106/106 0 diff vs oracle, byte-identical to
+before-change JS (runner SKIP_NATIVE rc0).
+Native leg not run locally; pending
+xiaomao/bear serial rerun after face196.
+WIP, not PASS.
