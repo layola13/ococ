@@ -30,7 +30,6 @@
 fn sb_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
 fn sb_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn sb_push_blob(v: &Vec<SbBlob>, x: SbBlob) { v.push(x); }
-fn sb_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
 fn sb_push_toolcontent(v: &Vec<SbToolContent>, x: SbToolContent) { v.push(x); }
 fn sb_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
 fn sb_push_part(v: &Vec<SbPart>, x: SbPart) { v.push(x); }
@@ -49,112 +48,104 @@ fn sb_sha_add(a: u64, b: u64) -> u64 {
     return (a + b) & 4294967295;
 }
 
-fn sb_sha_k_0(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 1116352408);
-    sb_push_u64(&k, 1899447441);
-    sb_push_u64(&k, 3049323471);
-    sb_push_u64(&k, 3921009573);
-    sb_push_u64(&k, 961987163);
-    sb_push_u64(&k, 1508970993);
-    sb_push_u64(&k, 2453635748);
-    sb_push_u64(&k, 2870763221);
-    return k;
+fn sb_sha_k_0(k: &Vec<u64>) {
+    sb_push_u64(k, 1116352408);
+    sb_push_u64(k, 1899447441);
+    sb_push_u64(k, 3049323471);
+    sb_push_u64(k, 3921009573);
+    sb_push_u64(k, 961987163);
+    sb_push_u64(k, 1508970993);
+    sb_push_u64(k, 2453635748);
+    sb_push_u64(k, 2870763221);
 }
 
-fn sb_sha_k_1(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 3624381080);
-    sb_push_u64(&k, 310598401);
-    sb_push_u64(&k, 607225278);
-    sb_push_u64(&k, 1426881987);
-    sb_push_u64(&k, 1925078388);
-    sb_push_u64(&k, 2162078206);
-    sb_push_u64(&k, 2614888103);
-    sb_push_u64(&k, 3248222580);
-    return k;
+fn sb_sha_k_1(k: &Vec<u64>) {
+    sb_push_u64(k, 3624381080);
+    sb_push_u64(k, 310598401);
+    sb_push_u64(k, 607225278);
+    sb_push_u64(k, 1426881987);
+    sb_push_u64(k, 1925078388);
+    sb_push_u64(k, 2162078206);
+    sb_push_u64(k, 2614888103);
+    sb_push_u64(k, 3248222580);
 }
 
-fn sb_sha_k_2(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 3835390401);
-    sb_push_u64(&k, 4022224774);
-    sb_push_u64(&k, 264347078);
-    sb_push_u64(&k, 604807628);
-    sb_push_u64(&k, 770255983);
-    sb_push_u64(&k, 1249150122);
-    sb_push_u64(&k, 1555081692);
-    sb_push_u64(&k, 1996064986);
-    return k;
+fn sb_sha_k_2(k: &Vec<u64>) {
+    sb_push_u64(k, 3835390401);
+    sb_push_u64(k, 4022224774);
+    sb_push_u64(k, 264347078);
+    sb_push_u64(k, 604807628);
+    sb_push_u64(k, 770255983);
+    sb_push_u64(k, 1249150122);
+    sb_push_u64(k, 1555081692);
+    sb_push_u64(k, 1996064986);
 }
 
-fn sb_sha_k_3(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 2554220882);
-    sb_push_u64(&k, 2821834349);
-    sb_push_u64(&k, 2952996808);
-    sb_push_u64(&k, 3210313671);
-    sb_push_u64(&k, 3336571891);
-    sb_push_u64(&k, 3584528711);
-    sb_push_u64(&k, 113926993);
-    sb_push_u64(&k, 338241895);
-    return k;
+fn sb_sha_k_3(k: &Vec<u64>) {
+    sb_push_u64(k, 2554220882);
+    sb_push_u64(k, 2821834349);
+    sb_push_u64(k, 2952996808);
+    sb_push_u64(k, 3210313671);
+    sb_push_u64(k, 3336571891);
+    sb_push_u64(k, 3584528711);
+    sb_push_u64(k, 113926993);
+    sb_push_u64(k, 338241895);
 }
 
-fn sb_sha_k_4(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 666307205);
-    sb_push_u64(&k, 773529912);
-    sb_push_u64(&k, 1294757372);
-    sb_push_u64(&k, 1396182291);
-    sb_push_u64(&k, 1695183700);
-    sb_push_u64(&k, 1986661051);
-    sb_push_u64(&k, 2177026350);
-    sb_push_u64(&k, 2456956037);
-    return k;
+fn sb_sha_k_4(k: &Vec<u64>) {
+    sb_push_u64(k, 666307205);
+    sb_push_u64(k, 773529912);
+    sb_push_u64(k, 1294757372);
+    sb_push_u64(k, 1396182291);
+    sb_push_u64(k, 1695183700);
+    sb_push_u64(k, 1986661051);
+    sb_push_u64(k, 2177026350);
+    sb_push_u64(k, 2456956037);
 }
 
-fn sb_sha_k_5(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 2730485921);
-    sb_push_u64(&k, 2820302411);
-    sb_push_u64(&k, 3259730800);
-    sb_push_u64(&k, 3345764771);
-    sb_push_u64(&k, 3516065817);
-    sb_push_u64(&k, 3600352804);
-    sb_push_u64(&k, 4094571909);
-    sb_push_u64(&k, 275423344);
-    return k;
+fn sb_sha_k_5(k: &Vec<u64>) {
+    sb_push_u64(k, 2730485921);
+    sb_push_u64(k, 2820302411);
+    sb_push_u64(k, 3259730800);
+    sb_push_u64(k, 3345764771);
+    sb_push_u64(k, 3516065817);
+    sb_push_u64(k, 3600352804);
+    sb_push_u64(k, 4094571909);
+    sb_push_u64(k, 275423344);
 }
 
-fn sb_sha_k_6(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 430227734);
-    sb_push_u64(&k, 506948616);
-    sb_push_u64(&k, 659060556);
-    sb_push_u64(&k, 883997877);
-    sb_push_u64(&k, 958139571);
-    sb_push_u64(&k, 1322822218);
-    sb_push_u64(&k, 1537002063);
-    sb_push_u64(&k, 1747873779);
-    return k;
+fn sb_sha_k_6(k: &Vec<u64>) {
+    sb_push_u64(k, 430227734);
+    sb_push_u64(k, 506948616);
+    sb_push_u64(k, 659060556);
+    sb_push_u64(k, 883997877);
+    sb_push_u64(k, 958139571);
+    sb_push_u64(k, 1322822218);
+    sb_push_u64(k, 1537002063);
+    sb_push_u64(k, 1747873779);
 }
 
-fn sb_sha_k_7(k: Vec<u64>) -> Vec<u64> {
-    sb_push_u64(&k, 1955562222);
-    sb_push_u64(&k, 2024104815);
-    sb_push_u64(&k, 2227730452);
-    sb_push_u64(&k, 2361852424);
-    sb_push_u64(&k, 2428436474);
-    sb_push_u64(&k, 2756734187);
-    sb_push_u64(&k, 3204031479);
-    sb_push_u64(&k, 3329325298);
-    return k;
+fn sb_sha_k_7(k: &Vec<u64>) {
+    sb_push_u64(k, 1955562222);
+    sb_push_u64(k, 2024104815);
+    sb_push_u64(k, 2227730452);
+    sb_push_u64(k, 2361852424);
+    sb_push_u64(k, 2428436474);
+    sb_push_u64(k, 2756734187);
+    sb_push_u64(k, 3204031479);
+    sb_push_u64(k, 3329325298);
 }
 
 fn sb_sha_k_table() -> Vec<u64> {
     let k: Vec<u64> = Vec::new();
-    k = sb_sha_k_0(k);
-    k = sb_sha_k_1(k);
-    k = sb_sha_k_2(k);
-    k = sb_sha_k_3(k);
-    k = sb_sha_k_4(k);
-    k = sb_sha_k_5(k);
-    k = sb_sha_k_6(k);
-    k = sb_sha_k_7(k);
+    sb_sha_k_0(&k);
+    sb_sha_k_1(&k);
+    sb_sha_k_2(&k);
+    sb_sha_k_3(&k);
+    sb_sha_k_4(&k);
+    sb_sha_k_5(&k);
+    sb_sha_k_6(&k);
+    sb_sha_k_7(&k);
     return k;
 }
 
@@ -180,7 +171,7 @@ fn sb_sha_padded(text: Str) -> Vec<u8> {
     return padded;
 }
 
-fn sb_sha_word(padded: Vec<u8>, o: i64) -> u64 {
+fn sb_sha_word(padded: &Vec<u8>, o: i64) -> u64 {
     let w: u64 = (padded[o] as u64) << 24;
     w = w | ((padded[o + 1] as u64) << 16);
     w = w | ((padded[o + 2] as u64) << 8);
@@ -188,20 +179,18 @@ fn sb_sha_word(padded: Vec<u8>, o: i64) -> u64 {
     return w;
 }
 
-fn sb_sha_schedule(padded: Vec<u8>, block: i64) -> Vec<u64> {
-    let w: Vec<u64> = Vec::new();
+fn sb_sha_schedule(padded: &Vec<u8>, block: i64, w: &Vec<u64>) {
     let i: i64 = 0;
     while i < 16 {
-        sb_push_u64(&w, sb_sha_word(padded, block * 64 + i * 4));
+        sb_push_u64(w, sb_sha_word(padded, block * 64 + i * 4));
         i = i + 1;
     }
     while i < 64 {
         let s0: u64 = sb_sha_rotr(w[i - 15], 7) ^ sb_sha_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         let s1: u64 = sb_sha_rotr(w[i - 2], 17) ^ sb_sha_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        sb_push_u64(&w, sb_sha_add(sb_sha_add(w[i - 16], s0), sb_sha_add(w[i - 7], s1)));
+        sb_push_u64(w, sb_sha_add(sb_sha_add(w[i - 16], s0), sb_sha_add(w[i - 7], s1)));
         i = i + 1;
     }
-    return w;
 }
 
 struct SbShaState {
@@ -234,7 +223,7 @@ fn sb_sha_round(st: SbShaState, k: u64, w: u64) -> SbShaState {
     };
 }
 
-fn sb_sha_compress(h: SbShaState, k: Vec<u64>, w: Vec<u64>) -> SbShaState {
+fn sb_sha_compress(h: SbShaState, k: &Vec<u64>, w: &Vec<u64>) -> SbShaState {
     let st: SbShaState = h;
     let i: i64 = 0;
     while i < 64 {
@@ -266,12 +255,11 @@ fn sb_sha_initial() -> SbShaState {
     };
 }
 
-fn sb_sha_push_word_bytes(out: Vec<u8>, word: u64) -> Vec<u8> {
-    sb_push_u8(&out, ((word >> 24) & 255) as u8);
-    sb_push_u8(&out, ((word >> 16) & 255) as u8);
-    sb_push_u8(&out, ((word >> 8) & 255) as u8);
-    sb_push_u8(&out, (word & 255) as u8);
-    return out;
+fn sb_sha_push_word_bytes(out: &Vec<u8>, word: u64) {
+    sb_push_u8(out, ((word >> 24) & 255) as u8);
+    sb_push_u8(out, ((word >> 16) & 255) as u8);
+    sb_push_u8(out, ((word >> 8) & 255) as u8);
+    sb_push_u8(out, (word & 255) as u8);
 }
 
 fn sb_sha_raw(text: Str) -> Vec<u8> {
@@ -281,18 +269,20 @@ fn sb_sha_raw(text: Str) -> Vec<u8> {
     let blocks: i64 = len(padded) / 64;
     let block: i64 = 0;
     while block < blocks {
-        h = sb_sha_compress(h, k, sb_sha_schedule(padded, block));
+        let w: Vec<u64> = Vec::new();
+        sb_sha_schedule(&padded, block, &w);
+        h = sb_sha_compress(h, &k, &w);
         block = block + 1;
     }
     let out: Vec<u8> = Vec::new();
-    out = sb_sha_push_word_bytes(out, h.a);
-    out = sb_sha_push_word_bytes(out, h.b);
-    out = sb_sha_push_word_bytes(out, h.c);
-    out = sb_sha_push_word_bytes(out, h.d);
-    out = sb_sha_push_word_bytes(out, h.e);
-    out = sb_sha_push_word_bytes(out, h.f);
-    out = sb_sha_push_word_bytes(out, h.g);
-    out = sb_sha_push_word_bytes(out, h.h);
+    sb_sha_push_word_bytes(&out, h.a);
+    sb_sha_push_word_bytes(&out, h.b);
+    sb_sha_push_word_bytes(&out, h.c);
+    sb_sha_push_word_bytes(&out, h.d);
+    sb_sha_push_word_bytes(&out, h.e);
+    sb_sha_push_word_bytes(&out, h.f);
+    sb_sha_push_word_bytes(&out, h.g);
+    sb_sha_push_word_bytes(&out, h.h);
     return out;
 }
 
@@ -348,7 +338,8 @@ struct SbPart {
 
 struct SbMessage {
     kind: i64,
-    files: Option<Vec<JsonE>>,
+    files: Vec<JsonE>,
+    files_present: bool,
     content: Vec<SbPart>,
 }
 
@@ -356,11 +347,6 @@ struct SbRef {
     hash: Str,
     mime: Str,
     name: Option<Str>,
-}
-
-struct SbSplit {
-    stored: SbMessage,
-    blobs: Vec<SbBlob>,
 }
 
 struct SbStageFacts {
@@ -386,8 +372,6 @@ struct SbExternalize {
     ok: bool,
     error: Str,
     stored: SbMessage,
-    blobs: Vec<SbBlob>,
-    staged: Vec<SbStageOutcome>,
 }
 
 // --- hash / ref helpers (session_blob.ml:18-32) ---
@@ -449,13 +433,59 @@ fn sb_base64_decode(value: Str) -> Str {
 }
 
 // --- take / file_ref / tool_ref / part_refs / split ---
+// P2 face203 round2 probe: pending/message/carriers by
+// reference in place (SbTake/SbFileRef/SbToolRef/
+// SbPartRefs/SbSplit carriers deleted); SbMessage.files
+// Option<Vec<JsonE>> -> Vec + files_present.
 
-struct SbTake {
-    uri: Str,
-    pending: Vec<SbBlob>,
+fn sb_clone_tool_content(item: &SbToolContent) -> SbToolContent {
+    return SbToolContent { kind: item.kind, text: item.text, uri: item.uri, mime: item.mime, name: item.name };
 }
 
-fn sb_take(pending: Vec<SbBlob>, bytes: Str, mime: Str, name: Option<Str>) -> SbTake {
+fn sb_clone_tool(tool: &SbTool) -> SbTool {
+    let items: Vec<SbToolContent> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tool.content) {
+        sb_push_toolcontent(&items, sb_clone_tool_content(&tool.content[i]));
+        i = i + 1;
+    }
+    return SbTool { state_kind: tool.state_kind, content: items, content_present: tool.content_present };
+}
+
+fn sb_clone_part(part: &SbPart) -> SbPart {
+    return SbPart { kind: part.kind, tool: sb_clone_tool(&part.tool) };
+}
+
+fn sb_clone_parts(parts: &Vec<SbPart>) -> Vec<SbPart> {
+    let out: Vec<SbPart> = Vec::new();
+    let i: i64 = 0;
+    while i < len(parts) {
+        sb_push_part(&out, sb_clone_part(&parts[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sb_clone_files(files: &Vec<JsonE>) -> Vec<JsonE> {
+    let out: Vec<JsonE> = Vec::new();
+    let i: i64 = 0;
+    while i < len(files) {
+        sb_push_jsone(&out, jsone_clone(&files[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sb_clone_message(message: &SbMessage) -> SbMessage {
+    return SbMessage {
+        kind: message.kind,
+        files: sb_clone_files(&message.files),
+        files_present: message.files_present,
+        content: sb_clone_parts(&message.content),
+    };
+}
+
+fn sb_take(pending: &Vec<SbBlob>, bytes: Str, mime: Str, name: Option<Str>) -> Str {
     let hash: Str = sb_sha_hex(bytes);
     let exists: bool = false;
     let i: i64 = 0;
@@ -464,60 +494,51 @@ fn sb_take(pending: Vec<SbBlob>, bytes: Str, mime: Str, name: Option<Str>) -> Sb
         i = i + 1;
     }
     if !exists {
-        sb_push_blob(&pending, SbBlob { hash: hash, bytes: bytes, mime: mime, name: name });
+        sb_push_blob(pending, SbBlob { hash: hash, bytes: bytes, mime: mime, name: name });
     };
-    return SbTake { uri: sb_ref_of_hash(hash), pending: pending };
+    return sb_ref_of_hash(hash);
+}
+
+fn sb_text_of(v: &JsonE) -> Option<Str> {
+    match v {
+        JsonE::Text(s) => { return Some(s); },
+        _ => { return None; },
+    };
+    return None;
 }
 
 fn sb_string_field(fields: &Vec<JsonEPair>, name: string) -> Option<Str> {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, sb_lit(name)) {
-            let v: JsonE = fields[i].value;
-            match v {
-                JsonE::Text(s) => { return Some(s); },
-                _ => { return None; },
-            };
+            return sb_text_of(&fields[i].value);
         };
         i = i + 1;
     }
-    return None;
-}
-
-struct SbFileRef {
-    file: JsonE,
-    pending: Vec<SbBlob>,
-}
-
-fn sb_obj_fields(file: &JsonE) -> Option<Vec<JsonEPair>> {
-    match file {
-        JsonE::Obj(fields) => { return Some(fields); },
-        _ => { return None; },
-    };
     return None;
 }
 
 fn sb_push_pair(out: &Vec<JsonEPair>, pair: JsonEPair) { out.push(pair); }
 
-fn sb_file_ref_rewrite(fields: Vec<JsonEPair>, pending: Vec<SbBlob>, mime: Str, data: Str) -> SbFileRef {
-    let name_o: Option<Str> = sb_string_field(&fields, "name");
-    let taken: SbTake = sb_take(pending, sb_base64_decode(data), mime, name_o);
+fn sb_file_ref_rewrite(fields: &Vec<JsonEPair>, pending: &Vec<SbBlob>, mime: Str, data: Str) -> JsonE {
+    let name_o: Option<Str> = sb_string_field(fields, "name");
+    let uri: Str = sb_take(pending, sb_base64_decode(data), mime, name_o);
     let out: Vec<JsonEPair> = Vec::new();
-    sb_push_pair(&out, JsonEPair { key: sb_lit("uri"), value: JsonE::Text(taken.uri) });
+    sb_push_pair(&out, JsonEPair { key: sb_lit("uri"), value: JsonE::Text(uri) });
     let i: i64 = 0;
     while i < len(fields) {
         let fname: Str = fields[i].key;
         if !str_equal(fname, sb_lit("data")) && !str_equal(fname, sb_lit("uri")) {
-            sb_push_pair(&out, JsonEPair { key: fname, value: fields[i].value });
+            sb_push_pair(&out, JsonEPair { key: fname, value: jsone_clone(&fields[i].value) });
         };
         i = i + 1;
     }
-    return SbFileRef { file: JsonE::Obj(out), pending: taken.pending };
+    return JsonE::Obj(out);
 }
 
-fn sb_file_ref(pending: Vec<SbBlob>, file: JsonE) -> SbFileRef {
-    match sb_obj_fields(&file) {
-        Some(fields) => {
+fn sb_file_ref(pending: &Vec<SbBlob>, file: &JsonE) -> JsonE {
+    match file {
+        JsonE::Obj(fields) => {
             let mime_o: Option<Str> = sb_string_field(&fields, "mime");
             let data_o: Option<Str> = sb_string_field(&fields, "data");
             let externalize: bool = false;
@@ -537,13 +558,13 @@ fn sb_file_ref(pending: Vec<SbBlob>, file: JsonE) -> SbFileRef {
                 None => {},
             };
             if !externalize {
-                return SbFileRef { file: JsonE::Obj(fields), pending: pending };
+                return JsonE::Obj(fields);
             };
-            return sb_file_ref_rewrite(fields, pending, mime, data);
+            return sb_file_ref_rewrite(&fields, pending, mime, data);
         },
-        None => { return SbFileRef { file: file, pending: pending }; },
+        _ => { return jsone_clone(file); },
     };
-    return SbFileRef { file: file, pending: pending };
+    return jsone_clone(file);
 }
 
 fn sb_data_uri_payload(uri: Str) -> Option<Str> {
@@ -565,54 +586,40 @@ fn sb_data_uri_payload(uri: Str) -> Option<Str> {
     return None;
 }
 
-struct SbToolRef {
-    item: SbToolContent,
-    pending: Vec<SbBlob>,
-}
-
-fn sb_tool_ref(pending: Vec<SbBlob>, item: SbToolContent) -> SbToolRef {
+fn sb_tool_ref(pending: &Vec<SbBlob>, item: &SbToolContent) -> SbToolContent {
     if item.kind != 1 {
-        return SbToolRef { item: item, pending: pending };
+        return sb_clone_tool_content(item);
     };
     match sb_data_uri_payload(item.uri) {
         Some(data) => {
-            let taken: SbTake = sb_take(pending, sb_base64_decode(data), item.mime, item.name);
-            let out: SbToolContent = SbToolContent {
+            let uri: Str = sb_take(pending, sb_base64_decode(data), item.mime, item.name);
+            return SbToolContent {
                 kind: 1,
                 text: item.text,
-                uri: taken.uri,
+                uri: uri,
                 mime: item.mime,
                 name: item.name,
             };
-            return SbToolRef { item: out, pending: taken.pending };
         },
-        None => { return SbToolRef { item: item, pending: pending }; },
+        None => { return sb_clone_tool_content(item); },
     };
-    return SbToolRef { item: item, pending: pending };
+    return sb_clone_tool_content(item);
 }
 
-struct SbPartRefs {
-    part: SbPart,
-    pending: Vec<SbBlob>,
-}
-
-fn sb_part_refs(pending: Vec<SbBlob>, part: SbPart) -> SbPartRefs {
+fn sb_part_refs(pending: &Vec<SbBlob>, part: &SbPart) -> SbPart {
     if part.kind != 0 {
-        return SbPartRefs { part: part, pending: pending };
+        return sb_clone_part(part);
     };
     let has_content: bool = false;
     if part.tool.state_kind == 2 { has_content = true; };
     if part.tool.state_kind == 3 && part.tool.content_present { has_content = true; };
     if !has_content {
-        return SbPartRefs { part: part, pending: pending };
+        return sb_clone_part(part);
     };
     let items: Vec<SbToolContent> = Vec::new();
-    let p: Vec<SbBlob> = pending;
     let i: i64 = 0;
     while i < len(part.tool.content) {
-        let r: SbToolRef = sb_tool_ref(p, part.tool.content[i]);
-        sb_push_toolcontent(&items, r.item);
-        p = r.pending;
+        sb_push_toolcontent(&items, sb_tool_ref(pending, &part.tool.content[i]));
         i = i + 1;
     }
     let tool: SbTool = SbTool {
@@ -620,65 +627,57 @@ fn sb_part_refs(pending: Vec<SbBlob>, part: SbPart) -> SbPartRefs {
         content: items,
         content_present: part.tool.content_present,
     };
-    return SbPartRefs { part: SbPart { kind: 0, tool: tool }, pending: p };
+    return SbPart { kind: 0, tool: tool };
 }
 
-fn sb_split_out(stored: SbMessage, blobs: Vec<SbBlob>) -> SbSplit {
-    return SbSplit { stored: stored, blobs: blobs };
-}
-
-fn sb_split_user(message: SbMessage) -> SbSplit {
-    let pending: Vec<SbBlob> = Vec::new();
-    match message.files {
-        Some(files) => {
-            let out: Vec<JsonE> = Vec::new();
-            let p: Vec<SbBlob> = pending;
-            let i: i64 = 0;
-            while i < len(files) {
-                let r: SbFileRef = sb_file_ref(p, files[i]);
-                sb_push_jsone(&out, r.file);
-                p = r.pending;
-                i = i + 1;
-            }
-            if len(p) == 0 {
-                return sb_split_out(message, p);
-            };
-            let stored: SbMessage = SbMessage { kind: 0, files: Some(out), content: message.content };
-            return sb_split_out(stored, p);
-        },
-        None => { return sb_split_out(message, pending); },
+fn sb_split_user(message: &SbMessage, pending: &Vec<SbBlob>) -> SbMessage {
+    if !message.files_present {
+        return sb_clone_message(message);
     };
-    return sb_split_out(message, pending);
-}
-
-fn sb_split_assistant(message: SbMessage) -> SbSplit {
-    let pending: Vec<SbBlob> = Vec::new();
-    let out: Vec<SbPart> = Vec::new();
-    let p: Vec<SbBlob> = pending;
+    let out: Vec<JsonE> = Vec::new();
     let i: i64 = 0;
-    while i < len(message.content) {
-        let r: SbPartRefs = sb_part_refs(p, message.content[i]);
-        sb_push_part(&out, r.part);
-        p = r.pending;
+    while i < len(message.files) {
+        sb_push_jsone(&out, sb_file_ref(pending, &message.files[i]));
         i = i + 1;
     }
-    if len(p) == 0 {
-        return sb_split_out(message, p);
+    if len(pending) == 0 {
+        return sb_clone_message(message);
     };
-    let stored: SbMessage = SbMessage { kind: 1, files: message.files, content: out };
-    return sb_split_out(stored, p);
+    return SbMessage {
+        kind: 0,
+        files: out,
+        files_present: true,
+        content: sb_clone_parts(&message.content),
+    };
 }
 
-fn sb_split(message: SbMessage) -> SbSplit {
-    if message.kind == 0 { return sb_split_user(message); };
-    if message.kind == 1 { return sb_split_assistant(message); };
-    let pending: Vec<SbBlob> = Vec::new();
-    return sb_split_out(message, pending);
+fn sb_split_assistant(message: &SbMessage, pending: &Vec<SbBlob>) -> SbMessage {
+    let out: Vec<SbPart> = Vec::new();
+    let i: i64 = 0;
+    while i < len(message.content) {
+        sb_push_part(&out, sb_part_refs(pending, &message.content[i]));
+        i = i + 1;
+    }
+    if len(pending) == 0 {
+        return sb_clone_message(message);
+    };
+    return SbMessage {
+        kind: 1,
+        files: sb_clone_files(&message.files),
+        files_present: message.files_present,
+        content: out,
+    };
+}
+
+fn sb_split(message: &SbMessage, pending: &Vec<SbBlob>) -> SbMessage {
+    if message.kind == 0 { return sb_split_user(message, pending); };
+    if message.kind == 1 { return sb_split_assistant(message, pending); };
+    return sb_clone_message(message);
 }
 
 // --- refs_of ---
 
-fn sb_add_ref(refs: Vec<SbRef>, uri: Str, mime: Str, name: Option<Str>) -> Vec<SbRef> {
+fn sb_add_ref(refs: &Vec<SbRef>, uri: Str, mime: Str, name: Option<Str>) {
     match sb_hash_of_ref(uri) {
         Some(hash) => {
             let exists: bool = false;
@@ -688,57 +687,53 @@ fn sb_add_ref(refs: Vec<SbRef>, uri: Str, mime: Str, name: Option<Str>) -> Vec<S
                 i = i + 1;
             }
             if !exists {
-                sb_push_ref(&refs, SbRef { hash: hash, mime: mime, name: name });
+                sb_push_ref(refs, SbRef { hash: hash, mime: mime, name: name });
             };
         },
         None => {},
     };
-    return refs;
 }
 
-fn sb_refs_of(message: SbMessage) -> Vec<SbRef> {
+fn sb_refs_file(refs: &Vec<SbRef>, file: &JsonE) {
+    match file {
+        JsonE::Obj(fields) => {
+            let uri_o: Option<Str> = sb_string_field(&fields, "uri");
+            let mime_o: Option<Str> = sb_string_field(&fields, "mime");
+            match uri_o {
+                Some(uri) => { match mime_o {
+                    Some(mime) => {
+                        sb_add_ref(refs, uri, mime, sb_string_field(&fields, "name"));
+                    },
+                    None => {},
+                }; },
+                None => {},
+            };
+        },
+        _ => {},
+    };
+}
+
+fn sb_refs_of(message: &SbMessage) -> Vec<SbRef> {
     let refs: Vec<SbRef> = Vec::new();
-    if message.kind == 0 {
-        match message.files {
-            Some(files) => {
-                let i: i64 = 0;
-                while i < len(files) {
-                    match files[i] {
-                        JsonE::Obj(fields) => {
-                            let uri_o: Option<Str> = sb_string_field(&fields, "uri");
-                            let mime_o: Option<Str> = sb_string_field(&fields, "mime");
-                            match uri_o {
-                                Some(uri) => { match mime_o {
-                                    Some(mime) => {
-                                        refs = sb_add_ref(refs, uri, mime, sb_string_field(&fields, "name"));
-                                    },
-                                    None => {},
-                                }; },
-                                None => {},
-                            };
-                        },
-                        _ => {},
-                    };
-                    i = i + 1;
-                }
-            },
-            None => {},
-        };
+    if message.kind == 0 && message.files_present {
+        let i: i64 = 0;
+        while i < len(message.files) {
+            sb_refs_file(&refs, &message.files[i]);
+            i = i + 1;
+        }
     };
     if message.kind == 1 {
         let i: i64 = 0;
         while i < len(message.content) {
-            let part: SbPart = message.content[i];
-            if part.kind == 0 {
+            if message.content[i].kind == 0 {
                 let has_items: bool = false;
-                if part.tool.state_kind == 2 { has_items = true; };
-                if part.tool.state_kind == 3 && part.tool.content_present { has_items = true; };
+                if message.content[i].tool.state_kind == 2 { has_items = true; };
+                if message.content[i].tool.state_kind == 3 && message.content[i].tool.content_present { has_items = true; };
                 if has_items {
                     let j: i64 = 0;
-                    while j < len(part.tool.content) {
-                        let item: SbToolContent = part.tool.content[j];
-                        if item.kind == 1 {
-                            refs = sb_add_ref(refs, item.uri, item.mime, item.name);
+                    while j < len(message.content[i].tool.content) {
+                        if message.content[i].tool.content[j].kind == 1 {
+                            sb_add_ref(&refs, message.content[i].tool.content[j].uri, message.content[i].tool.content[j].mime, message.content[i].tool.content[j].name);
                         };
                         j = j + 1;
                     }
@@ -752,7 +747,7 @@ fn sb_refs_of(message: SbMessage) -> Vec<SbRef> {
 
 // --- stage decision model (session_blob.ml:46-122) ---
 
-fn sb_stage(facts: SbStageFacts, blob: SbBlob) -> SbStageOutcome {
+fn sb_stage(facts: &SbStageFacts, blob: &SbBlob) -> SbStageOutcome {
     let actions: Vec<Str> = Vec::new();
     sb_push_str(&actions, sb_lit("mkdir_p"));
     match facts.mkdir_error {
@@ -833,50 +828,28 @@ fn sb_stage(facts: SbStageFacts, blob: SbBlob) -> SbStageOutcome {
 struct SbStageAll {
     ok: bool,
     error: Str,
-    outcomes: Vec<SbStageOutcome>,
 }
 
-fn sb_stage_all(facts_list: Vec<SbStageFacts>, blobs: Vec<SbBlob>) -> SbStageAll {
-    let outcomes: Vec<SbStageOutcome> = Vec::new();
+fn sb_stage_all(facts_list: &Vec<SbStageFacts>, blobs: &Vec<SbBlob>, outcomes: &Vec<SbStageOutcome>) -> SbStageAll {
     let i: i64 = 0;
     while i < len(blobs) {
-        let outcome: SbStageOutcome = sb_stage(facts_list[i], blobs[i]);
-        sb_push_stageoutcome(&outcomes, outcome);
-        if !outcome.ok {
-            return SbStageAll { ok: false, error: outcome.error, outcomes: outcomes };
+        let outcome: SbStageOutcome = sb_stage(&facts_list[i], &blobs[i]);
+        let ok: bool = outcome.ok;
+        let error: Str = outcome.error;
+        sb_push_stageoutcome(outcomes, outcome);
+        if !ok {
+            return SbStageAll { ok: false, error: error };
         };
         i = i + 1;
     }
-    return SbStageAll { ok: true, error: sb_lit(""), outcomes: outcomes };
+    return SbStageAll { ok: true, error: sb_lit("") };
 }
 
-fn sb_clone_blobs(blobs: &Vec<SbBlob>) -> Vec<SbBlob> {
-    let out: Vec<SbBlob> = Vec::new();
-    let i: i64 = 0;
-    while i < len(blobs) {
-        sb_push_blob(&out, SbBlob { hash: blobs[i].hash, bytes: blobs[i].bytes, mime: blobs[i].mime, name: blobs[i].name });
-        i = i + 1;
-    }
-    return out;
-}
-
-fn sb_externalize(enabled: bool, facts_list: Vec<SbStageFacts>, message: SbMessage) -> SbExternalize {
+fn sb_externalize(enabled: bool, facts_list: &Vec<SbStageFacts>, message: &SbMessage, blobs: &Vec<SbBlob>, staged: &Vec<SbStageOutcome>) -> SbExternalize {
     if !enabled {
-        return SbExternalize {
-            ok: true, error: sb_lit(""), stored: message,
-            blobs: Vec::new(), staged: Vec::new(),
-        };
+        return SbExternalize { ok: true, error: sb_lit(""), stored: sb_clone_message(message) };
     };
-    let split: SbSplit = sb_split(message);
-    let staged: SbStageAll = sb_stage_all(facts_list, sb_clone_blobs(&split.blobs));
-    if staged.ok {
-        return SbExternalize {
-            ok: true, error: sb_lit(""), stored: split.stored,
-            blobs: split.blobs, staged: staged.outcomes,
-        };
-    };
-    return SbExternalize {
-        ok: false, error: staged.error, stored: split.stored,
-        blobs: split.blobs, staged: staged.outcomes,
-    };
+    let stored: SbMessage = sb_split(message, blobs);
+    let all: SbStageAll = sb_stage_all(facts_list, blobs, staged);
+    return SbExternalize { ok: all.ok, error: all.error, stored: stored };
 }

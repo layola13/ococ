@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Differential run: OCaml lib/session_blob.ml vs SLA port.
-# P2 face64 volume convergence: shared sb_push_*/
-# h_push_* helpers at 123 push sites + sb_push_pair
-# -> &Vec in place; dump-sa 219584 -> 203882 lines
-# (7820671 -> 7252407 B, -7.1%/-7.3%), fn-size
-# over5000 0 -> 0 peak sb_externalize 4583. Oracle
-# 38 lines sha 80b650db double-run identical
-# (ORACLE_ONLY); JS node --jitless 38/38 0 diff
-# byte-identical to before. Runner paths
-# modernized + ORACLE_ONLY; native pending bear SA
+# P2 face203 volume convergence round2: pending/
+# message/carriers by reference in place (probe
+# 192081 -> 166624, -13.3%), widened push-helper
+# dedup + obj-fields direct match + sha chain &
+# threading (pair inline trial worse, reverted);
+# dump-sa 192081 -> 160889 lines (6826377 ->
+# 5704118 B, -16.2%), AGGCPY lines
+# 20692 -> 17730, fn-size over5000 0 -> 0 peak
+# jval_clone 3427 (import) no raise. Oracle 38
+# lines sha 80b650db double-run identical; JS
+# node --jitless --stack-size=8000 @fn-size-error
+# 5000 38/38 0 diff byte-identical to oracle and
+# before. Runner gained oracle double-run + JS
+# leg + SKIP_NATIVE; native pending bear SA
 # rerun (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
@@ -17,6 +22,8 @@ export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
+SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-n}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -29,8 +36,24 @@ cp sla/crates/session_blob/tests/session_blob_face.ml "$WORK/session_blob.ml"
 cp sla/crates/session_blob/tests/session_blob_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/message.ml" "$WORK/provider_bedrock.ml" "$WORK/mime.ml" "$WORK/session_blob.ml" "$WORK/session_blob_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/session_blob_ocaml.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/session_blob_ocaml2.txt"
+cmp "$EVIDENCE/session_blob_ocaml.txt" "$EVIDENCE/session_blob_ocaml2.txt" || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
+echo "oracle double-run byte-identical: $(wc -l < "$EVIDENCE/session_blob_ocaml.txt") lines"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
+timeout 120 "$SLA_TEST_SLA" --dump-sa sla/crates/session_blob/tests/session_blob_harness.sla > "$WORK/unit.sa" 2> "$EVIDENCE/session_blob_dump.err" \
+  || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/session_blob_dump.err"; exit 1; }
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/session_blob_harness.mjs") 2> "$EVIDENCE/session_blob_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/session_blob_buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/session_blob_harness.mjs" > "$EVIDENCE/session_blob_js.txt" 2> "$EVIDENCE/session_blob_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/session_blob_js.err"; exit 1; }
+if diff -u "$EVIDENCE/session_blob_ocaml.txt" "$EVIDENCE/session_blob_js.txt" > "$EVIDENCE/session_blob_js_diff.txt"; then
+  echo "JS differential: $(wc -l < "$EVIDENCE/session_blob_js.txt") lines, 0 diff"
+else
+  echo "FAIL session_blob JS differential"; head -60 "$EVIDENCE/session_blob_js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/session_blob/tests/session_blob_harness.sla > "$EVIDENCE/session_blob_sla_raw.txt" 2> "$EVIDENCE/session_blob_sla_stderr.txt"
 python3 - "$EVIDENCE/session_blob_sla_raw.txt" "$EVIDENCE/session_blob_sla.txt" <<'PY'
 import sys

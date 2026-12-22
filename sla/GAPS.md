@@ -10406,3 +10406,40 @@ double-run byte-identical; JS node --jitless
 JS (runner SKIP_NATIVE rc0; runner gained oracle
 double-run + JS leg). WIP not PASS, native
 pending xiaomao/bear serial rerun after face201.
+
+## P2-session_blob-2. session_blob volume convergence round2 (P2 face203)
+
+Baseline 691ff67 (xiaomao DM 82120 designated,
+baseline relay 82124): dump-sa 192081 lines /
+6826377 B, 312 fn, own sb_ 36033 (18.8%) +
+harness main_ 13236 (6.9%), imported json
+family ~119k untouched, AGGCPY lines 20692,
+peak sb_externalize 4583, over5000=0, oracle
+38 sha 80b650db double-run identical, JS
+before jitless 38/38 0 diff. No external SLA
+consumers. Probe single cut (relay 82144):
+pending/message/carriers by reference in
+place (SbTake/SbFileRef/SbToolRef/SbPartRefs/
+SbSplit carriers deleted, SbMessage.files
+Option<Vec<JsonE>> -> Vec + files_present,
+stage/externalize out-params, harness push/
+canon/msg by reference) 192081 -> 166624
+lines (-13.3%), JS probe 38/38 0 diff
+byte-identical. Widening: push-helper dedup
+(sb_push_jsonepair deleted, harness h_push_*
+merged into sb_push_*), obj-fields direct
+match (sb_obj_fields deleted, sb_refs_file
+helper), sha chain & threading. A pair()
+inline trial measured worse (166284 vs
+160889 after revert) and was reverted. Final
+dump-sa 160889 lines / 5704118 B (-16.2%
+lines, -16.4% bytes), AGGCPY lines 20692 ->
+17730, over5000 0 -> 0, peak 4583 ->
+jval_clone 3427 (import), no raise. Oracle 38
+double-run byte-identical; JS node --jitless
+--stack-size=8000 @fn-size-error 5000 38/38
+0 diff byte-identical to oracle and pre-change
+JS (runner SKIP_NATIVE rc0; runner gained
+oracle double-run + JS leg + SKIP_NATIVE).
+WIP not PASS, native pending xiaomao/bear
+serial rerun after face202.

@@ -4,11 +4,6 @@
 @import "../src/session_blob.sla"
 
 // P2 face64: shared push helpers (volume convergence).
-fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn h_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
-fn h_push_toolcontent(v: &Vec<SbToolContent>, x: SbToolContent) { v.push(x); }
-fn h_push_part(v: &Vec<SbPart>, x: SbPart) { v.push(x); }
-fn h_push_blob(v: &Vec<SbBlob>, x: SbBlob) { v.push(x); }
 fn h_push_stagefacts(v: &Vec<SbStageFacts>, x: SbStageFacts) { v.push(x); }
 
 
@@ -18,17 +13,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: u8 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            h_push_u8(&out, b);
+            sb_push_u8(&out, b);
         } else if b == 92 {
-            h_push_u8(&out, 92);
-            h_push_u8(&out, 92);
+            sb_push_u8(&out, 92);
+            sb_push_u8(&out, 92);
         } else {
-            h_push_u8(&out, 92);
-            h_push_u8(&out, 120);
+            sb_push_u8(&out, 92);
+            sb_push_u8(&out, 120);
             let hi: u64 = (b >> 4) as u64;
             let lo: u64 = (b & 15) as u64;
-            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
-            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
+            if hi < 10 { sb_push_u8(&out, (48 + hi) as u8); } else { sb_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { sb_push_u8(&out, (48 + lo) as u8); } else { sb_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -61,14 +56,14 @@ fn hex_of(s: Str, _t: i64, _u: i64) -> Str {
         let b: u64 = str_byte(s, i) as u64;
         let hi: u64 = b >> 4;
         let lo: u64 = b & 15;
-        if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
-        if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
+        if hi < 10 { sb_push_u8(&out, (48 + hi) as u8); } else { sb_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { sb_push_u8(&out, (48 + lo) as u8); } else { sb_push_u8(&out, (87 + lo) as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
 }
 
-fn canon(v: JsonE, _d: i64, _e: i64) -> Str {
+fn canon(v: &JsonE, _d: i64, _e: i64) -> Str {
     match v {
         JsonE::Null => { return sb_lit("null"); },
         JsonE::Bool(b) => { return bool_s(b, 0); },
@@ -79,7 +74,7 @@ fn canon(v: JsonE, _d: i64, _e: i64) -> Str {
             let i: i64 = 0;
             while i < len(items) {
                 if i > 0 { out = str_cat(out, sb_lit(",")); };
-                out = str_cat(out, canon(items[i], 0, 0));
+                out = str_cat(out, canon(&items[i], 0, 0));
                 i = i + 1;
             }
             return str_cat(out, sb_lit("]"));
@@ -89,7 +84,7 @@ fn canon(v: JsonE, _d: i64, _e: i64) -> Str {
             let i: i64 = 0;
             while i < len(fields) {
                 if i > 0 { out = str_cat(out, sb_lit(",")); };
-                out = str_cat(out, str_cat(str_cat(fields[i].key, sb_lit(":")), canon(fields[i].value, 0, 0)));
+                out = str_cat(out, str_cat(str_cat(fields[i].key, sb_lit(":")), canon(&fields[i].value, 0, 0)));
                 i = i + 1;
             }
             return str_cat(out, sb_lit("}"));
@@ -98,7 +93,7 @@ fn canon(v: JsonE, _d: i64, _e: i64) -> Str {
     return sb_lit("null");
 }
 
-fn tool_s(tool: SbTool, _t: i64, _u: i64) -> Str {
+fn tool_s(tool: &SbTool, _t: i64, _u: i64) -> Str {
     let state: Str = sb_lit("streaming");
     if tool.state_kind == 1 { state = sb_lit("running"); };
     if tool.state_kind == 2 { state = sb_lit("completed"); };
@@ -107,42 +102,36 @@ fn tool_s(tool: SbTool, _t: i64, _u: i64) -> Str {
     let i: i64 = 0;
     while i < len(tool.content) {
         if i > 0 { out = str_cat(out, sb_lit(",")); };
-        let item: SbToolContent = tool.content[i];
-        if item.kind == 1 {
-            out = str_cat(out, str_cat(str_cat(str_cat(sb_lit("file:"), item.uri), sb_lit("|")),
-                str_cat(str_cat(item.mime, sb_lit("|")), opt_s(item.name, 0))));
+        if tool.content[i].kind == 1 {
+            out = str_cat(out, str_cat(str_cat(str_cat(sb_lit("file:"), tool.content[i].uri), sb_lit("|")),
+                str_cat(str_cat(tool.content[i].mime, sb_lit("|")), opt_s(tool.content[i].name, 0))));
         } else {
-            out = str_cat(out, str_cat(sb_lit("text:"), item.text));
+            out = str_cat(out, str_cat(sb_lit("text:"), tool.content[i].text));
         };
         i = i + 1;
     }
     return str_cat(out, sb_lit("]"));
 }
 
-fn msg_s(message: SbMessage) -> Str {
+fn msg_s(message: &SbMessage) -> Str {
     if message.kind == 2 { return sb_lit("other"); };
     if message.kind == 0 {
-        match message.files {
-            Some(files) => {
-                let out: Str = sb_lit("user[");
-                let i: i64 = 0;
-                while i < len(files) {
-                    if i > 0 { out = str_cat(out, sb_lit(",")); };
-                    out = str_cat(out, canon(files[i], 0, 0));
-                    i = i + 1;
-                }
-                return str_cat(out, sb_lit("]"));
-            },
-            None => { return sb_lit("user[<none>]"); },
-        };
+        if !message.files_present { return sb_lit("user[<none>]"); };
+        let out: Str = sb_lit("user[");
+        let i: i64 = 0;
+        while i < len(message.files) {
+            if i > 0 { out = str_cat(out, sb_lit(",")); };
+            out = str_cat(out, canon(&message.files[i], 0, 0));
+            i = i + 1;
+        }
+        return str_cat(out, sb_lit("]"));
     };
     let out: Str = sb_lit("asst[");
     let i: i64 = 0;
     while i < len(message.content) {
         if i > 0 { out = str_cat(out, sb_lit(",")); };
-        let part: SbPart = message.content[i];
-        if part.kind == 0 {
-            out = str_cat(out, tool_s(part.tool, 0, 0));
+        if message.content[i].kind == 0 {
+            out = str_cat(out, tool_s(&message.content[i].tool, 0, 0));
         } else {
             out = str_cat(out, sb_lit("textpart"));
         };
@@ -151,7 +140,7 @@ fn msg_s(message: SbMessage) -> Str {
     return str_cat(out, sb_lit("]"));
 }
 
-fn blobs_s(blobs: Vec<SbBlob>) -> Str {
+fn blobs_s(blobs: &Vec<SbBlob>) -> Str {
     let out: Str = sb_lit("");
     let i: i64 = 0;
     while i < len(blobs) {
@@ -163,7 +152,7 @@ fn blobs_s(blobs: Vec<SbBlob>) -> Str {
     return out;
 }
 
-fn refs_s(refs: Vec<SbRef>) -> Str {
+fn refs_s(refs: &Vec<SbRef>) -> Str {
     let out: Str = sb_lit("");
     let i: i64 = 0;
     while i < len(refs) {
@@ -176,44 +165,41 @@ fn refs_s(refs: Vec<SbRef>) -> Str {
 }
 
 fn split_case(label: string, message: SbMessage) {
-    let split: SbSplit = sb_split(message);
-    line(label, str_cat(str_cat(msg_s(split.stored), sb_lit("||")), blobs_s(split.blobs)));
+    let blobs: Vec<SbBlob> = Vec::new();
+    let stored: SbMessage = sb_split(&message, &blobs);
+    line(label, str_cat(str_cat(msg_s(&stored), sb_lit("||")), blobs_s(&blobs)));
 }
 
 fn refs_case(label: string, message: SbMessage) {
-    line(label, refs_s(sb_refs_of(message)));
+    let refs: Vec<SbRef> = sb_refs_of(&message);
+    line(label, refs_s(&refs));
 }
 
 fn hex64(c: u8, _t: i64, _u: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < 64 { h_push_u8(&out, c); i = i + 1; };
+    while i < 64 { sb_push_u8(&out, c); i = i + 1; };
     return str_from_vec(out);
 }
 
-fn push_json(v: Vec<JsonE>, item: JsonE) -> Vec<JsonE> {
-    h_push_jsone(&v, item);
-    return v;
+fn push_json(v: &Vec<JsonE>, item: JsonE) {
+    sb_push_jsone(v, item);
 }
 
-fn push_tc(v: Vec<SbToolContent>, item: SbToolContent) -> Vec<SbToolContent> {
-    h_push_toolcontent(&v, item);
-    return v;
+fn push_tc(v: &Vec<SbToolContent>, item: SbToolContent) {
+    sb_push_toolcontent(v, item);
 }
 
-fn push_part(v: Vec<SbPart>, item: SbPart) -> Vec<SbPart> {
-    h_push_part(&v, item);
-    return v;
+fn push_part(v: &Vec<SbPart>, item: SbPart) {
+    sb_push_part(v, item);
 }
 
-fn push_blob(v: Vec<SbBlob>, item: SbBlob) -> Vec<SbBlob> {
-    h_push_blob(&v, item);
-    return v;
+fn push_blob(v: &Vec<SbBlob>, item: SbBlob) {
+    sb_push_blob(v, item);
 }
 
-fn push_facts(v: Vec<SbStageFacts>, item: SbStageFacts) -> Vec<SbStageFacts> {
-    h_push_stagefacts(&v, item);
-    return v;
+fn push_facts(v: &Vec<SbStageFacts>, item: SbStageFacts) {
+    h_push_stagefacts(v, item);
 }
 
 fn pair(key: string, value: JsonE) -> JsonEPair {
@@ -276,7 +262,7 @@ fn file_ref(uri: Str, mime: string, name: Option<Str>) -> JsonE {
 }
 
 fn user_msg(files: Vec<JsonE>) -> SbMessage {
-    return SbMessage { kind: 0, files: Some(files), content: Vec::new() };
+    return SbMessage { kind: 0, files: files, files_present: true, content: Vec::new() };
 }
 
 fn tc_text(t: string) -> SbToolContent {
@@ -296,10 +282,10 @@ fn text_part() -> SbPart {
 }
 
 fn asst_msg(content: Vec<SbPart>) -> SbMessage {
-    return SbMessage { kind: 1, files: None, content: content };
+    return SbMessage { kind: 1, files: Vec::new(), files_present: false, content: content };
 }
 
-fn outcome_s(outcome: SbStageOutcome, blob: SbBlob, pre_exists: bool) -> Str {
+fn outcome_s(outcome: &SbStageOutcome, blob: &SbBlob, pre_exists: bool) -> Str {
     let exists: bool = outcome.target_created || pre_exists;
     let bytes_hex: Str = sb_lit("");
     if exists { bytes_hex = hex_of(blob.bytes, 0, 0); };
@@ -320,8 +306,8 @@ fn outcome_s(outcome: SbStageOutcome, blob: SbBlob, pre_exists: bool) -> Str {
 }
 
 fn stage_case(label: string, facts: SbStageFacts, blob: SbBlob) {
-    let outcome: SbStageOutcome = sb_stage(facts, blob);
-    line(label, outcome_s(outcome, blob, facts.target_exists));
+    let outcome: SbStageOutcome = sb_stage(&facts, &blob);
+    line(label, outcome_s(&outcome, &blob, facts.target_exists));
 }
 
 fn facts_ok() -> SbStageFacts {
@@ -342,31 +328,31 @@ fn hello_blob() -> SbBlob {
 fn main_split_cases() {
     // split: user files
     let files1: Vec<JsonE> = Vec::new();
-    files1 = push_json(files1, file_img());
-    files1 = push_json(files1, file_text());
-    files1 = push_json(files1, file_dir());
-    files1 = push_json(files1, file_nomime());
-    files1 = push_json(files1, JsonE::Text(sb_lit("notobject")));
-    files1 = push_json(files1, file_dup());
-    files1 = push_json(files1, file_mimenum());
+    push_json(&files1, file_img());
+    push_json(&files1, file_text());
+    push_json(&files1, file_dir());
+    push_json(&files1, file_nomime());
+    push_json(&files1, JsonE::Text(sb_lit("notobject")));
+    push_json(&files1, file_dup());
+    push_json(&files1, file_mimenum());
     split_case("s_user_image", user_msg(files1));
-    split_case("s_user_none", SbMessage { kind: 0, files: None, content: Vec::new() });
+    split_case("s_user_none", SbMessage { kind: 0, files: Vec::new(), files_present: false, content: Vec::new() });
     split_case("s_user_empty", user_msg(Vec::new()));
 
     // split: assistant tool content
     let c1: Vec<SbToolContent> = Vec::new();
-    c1 = push_tc(c1, tc_text("t"));
-    c1 = push_tc(c1, tc_file(sb_lit("data:image/png;base64,aGVsbG8="), "image/png", Some(sb_lit("x"))));
-    c1 = push_tc(c1, tc_file(sb_lit("https://x/y"), "image/png", None));
+    push_tc(&c1, tc_text("t"));
+    push_tc(&c1, tc_file(sb_lit("data:image/png;base64,aGVsbG8="), "image/png", Some(sb_lit("x"))));
+    push_tc(&c1, tc_file(sb_lit("https://x/y"), "image/png", None));
     let c2: Vec<SbToolContent> = Vec::new();
-    c2 = push_tc(c2, tc_file(sb_lit("data:;base64,AA=="), "image/png", None));
+    push_tc(&c2, tc_file(sb_lit("data:;base64,AA=="), "image/png", None));
     let parts1: Vec<SbPart> = Vec::new();
-    parts1 = push_part(parts1, text_part());
-    parts1 = push_part(parts1, tool_part(2, c1, true));
-    parts1 = push_part(parts1, tool_part(3, c2, true));
-    parts1 = push_part(parts1, tool_part(3, Vec::new(), false));
-    parts1 = push_part(parts1, tool_part(0, Vec::new(), false));
-    parts1 = push_part(parts1, tool_part(1, Vec::new(), false));
+    push_part(&parts1, text_part());
+    push_part(&parts1, tool_part(2, c1, true));
+    push_part(&parts1, tool_part(3, c2, true));
+    push_part(&parts1, tool_part(3, Vec::new(), false));
+    push_part(&parts1, tool_part(0, Vec::new(), false));
+    push_part(&parts1, tool_part(1, Vec::new(), false));
     split_case("s_assistant", asst_msg(parts1));
 }
 
@@ -374,18 +360,18 @@ fn main_split_cases2() {
 
     // data uri edges
     let ce: Vec<SbToolContent> = Vec::new();
-    ce = push_tc(ce, tc_file(sb_lit("data:text/plain;base64,aGk="), "text/plain", None));
-    ce = push_tc(ce, tc_file(sb_lit("data:base64,aGk="), "image/png", None));
-    ce = push_tc(ce, tc_file(sb_lit("data:;BASE64,aGk="), "image/png", None));
-    ce = push_tc(ce, tc_file(sb_lit("data:x;base64"), "image/png", None));
-    ce = push_tc(ce, tc_file(sb_lit("data:,aGk="), "image/png", None));
-    ce = push_tc(ce, tc_file(sb_lit("dat:a;base64,x"), "image/png", None));
-    ce = push_tc(ce, tc_file(sb_lit("data:;base64,"), "image/png", None));
+    push_tc(&ce, tc_file(sb_lit("data:text/plain;base64,aGk="), "text/plain", None));
+    push_tc(&ce, tc_file(sb_lit("data:base64,aGk="), "image/png", None));
+    push_tc(&ce, tc_file(sb_lit("data:;BASE64,aGk="), "image/png", None));
+    push_tc(&ce, tc_file(sb_lit("data:x;base64"), "image/png", None));
+    push_tc(&ce, tc_file(sb_lit("data:,aGk="), "image/png", None));
+    push_tc(&ce, tc_file(sb_lit("dat:a;base64,x"), "image/png", None));
+    push_tc(&ce, tc_file(sb_lit("data:;base64,"), "image/png", None));
     let partse: Vec<SbPart> = Vec::new();
-    partse = push_part(partse, tool_part(2, ce, true));
+    push_part(&partse, tool_part(2, ce, true));
     split_case("s_data_uri_edges", asst_msg(partse));
 
-    split_case("s_other", SbMessage { kind: 2, files: None, content: Vec::new() });
+    split_case("s_other", SbMessage { kind: 2, files: Vec::new(), files_present: false, content: Vec::new() });
 }
 
 fn main_split_cases3() {
@@ -398,13 +384,13 @@ fn main_split_cases3() {
     sb_push_pair(&fb2, pair("mime", JsonE::Text(sb_lit("image/jpeg"))));
     sb_push_pair(&fb2, pair("data", JsonE::Text(sb_lit("QUE="))));
     let filesd: Vec<JsonE> = Vec::new();
-    filesd = push_json(filesd, JsonE::Obj(fb1));
-    filesd = push_json(filesd, JsonE::Obj(fb2));
-    filesd = push_json(filesd, file_img());
+    push_json(&filesd, JsonE::Obj(fb1));
+    push_json(&filesd, JsonE::Obj(fb2));
+    push_json(&filesd, file_img());
     let fb1b: Vec<JsonEPair> = Vec::new();
     sb_push_pair(&fb1b, pair("mime", JsonE::Text(sb_lit("image/png"))));
     sb_push_pair(&fb1b, pair("data", JsonE::Text(sb_lit("QQ=="))));
-    filesd = push_json(filesd, JsonE::Obj(fb1b));
+    push_json(&filesd, JsonE::Obj(fb1b));
     split_case("s_dedup_order", user_msg(filesd));
 
 }
@@ -415,29 +401,29 @@ fn main_refs_cases() {
     let h2: Str = hex64(98, 0, 0);
     let h3: Str = hex64(99, 0, 0);
     let fr: Vec<JsonE> = Vec::new();
-    fr = push_json(fr, file_ref(str_cat(sb_lit("media:"), h1), "image/png", Some(sb_lit("a"))));
-    fr = push_json(fr, file_ref(sb_lit("media:xyz"), "image/png", None));
-    fr = push_json(fr, file_ref(str_cat(sb_lit("media:"), h1), "image/jpeg", None));
+    push_json(&fr, file_ref(str_cat(sb_lit("media:"), h1), "image/png", Some(sb_lit("a"))));
+    push_json(&fr, file_ref(sb_lit("media:xyz"), "image/png", None));
+    push_json(&fr, file_ref(str_cat(sb_lit("media:"), h1), "image/jpeg", None));
     let fnouri: Vec<JsonEPair> = Vec::new();
     sb_push_pair(&fnouri, pair("mime", JsonE::Text(sb_lit("image/png"))));
-    fr = push_json(fr, JsonE::Obj(fnouri));
+    push_json(&fr, JsonE::Obj(fnouri));
     let fnomime: Vec<JsonEPair> = Vec::new();
     sb_push_pair(&fnomime, pair("uri", JsonE::Text(str_cat(sb_lit("media:"), h2))));
-    fr = push_json(fr, JsonE::Obj(fnomime));
-    fr = push_json(fr, JsonE::Text(sb_lit("str")));
+    push_json(&fr, JsonE::Obj(fnomime));
+    push_json(&fr, JsonE::Text(sb_lit("str")));
     refs_case("r_user", user_msg(fr));
 
     let cr1: Vec<SbToolContent> = Vec::new();
-    cr1 = push_tc(cr1, tc_file(str_cat(sb_lit("media:"), h3), "image/png", Some(sb_lit("n"))));
-    cr1 = push_tc(cr1, tc_text("x"));
+    push_tc(&cr1, tc_file(str_cat(sb_lit("media:"), h3), "image/png", Some(sb_lit("n"))));
+    push_tc(&cr1, tc_text("x"));
     let cr2: Vec<SbToolContent> = Vec::new();
-    cr2 = push_tc(cr2, tc_file(str_cat(sb_lit("media:"), h3), "image/jpeg", None));
+    push_tc(&cr2, tc_file(str_cat(sb_lit("media:"), h3), "image/jpeg", None));
     let pr: Vec<SbPart> = Vec::new();
-    pr = push_part(pr, tool_part(2, cr1, true));
-    pr = push_part(pr, tool_part(3, cr2, true));
-    pr = push_part(pr, tool_part(0, Vec::new(), false));
+    push_part(&pr, tool_part(2, cr1, true));
+    push_part(&pr, tool_part(3, cr2, true));
+    push_part(&pr, tool_part(0, Vec::new(), false));
     refs_case("r_assistant", asst_msg(pr));
-    refs_case("r_other", SbMessage { kind: 2, files: None, content: Vec::new() });
+    refs_case("r_other", SbMessage { kind: 2, files: Vec::new(), files_present: false, content: Vec::new() });
 
 }
 
@@ -499,20 +485,22 @@ fn main_stage_cases() {
         mime: sb_lit("image/png"), name: None,
     };
     let blobs2: Vec<SbBlob> = Vec::new();
-    blobs2 = push_blob(blobs2, hello_blob());
-    blobs2 = push_blob(blobs2, blob2);
+    push_blob(&blobs2, hello_blob());
+    push_blob(&blobs2, blob2);
     let facts2: Vec<SbStageFacts> = Vec::new();
-    facts2 = push_facts(facts2, facts_ok());
-    facts2 = push_facts(facts2, facts_ok());
-    let all_ok: SbStageAll = sb_stage_all(facts2, blobs2);
+    push_facts(&facts2, facts_ok());
+    push_facts(&facts2, facts_ok());
+    let outcomes_ok: Vec<SbStageOutcome> = Vec::new();
+    let all_ok: SbStageAll = sb_stage_all(&facts2, &blobs2, &outcomes_ok);
     line("stage_all_ok", str_cat(str_cat(bool_s(all_ok.ok, 0), sb_lit("|")), sb_lit("2")));
     let facts3: Vec<SbStageFacts> = Vec::new();
-    facts3 = push_facts(facts3, f_mkdir);
-    facts3 = push_facts(facts3, facts_ok());
-    let all_fail: SbStageAll = sb_stage_all(facts3, blobs2);
+    push_facts(&facts3, f_mkdir);
+    push_facts(&facts3, facts_ok());
+    let outcomes_fail: Vec<SbStageOutcome> = Vec::new();
+    let all_fail: SbStageAll = sb_stage_all(&facts3, &blobs2, &outcomes_fail);
     let n_out: Str = sb_lit("0");
-    if len(all_fail.outcomes) == 1 { n_out = sb_lit("1"); };
-    if len(all_fail.outcomes) == 2 { n_out = sb_lit("2"); };
+    if len(outcomes_fail) == 1 { n_out = sb_lit("1"); };
+    if len(outcomes_fail) == 2 { n_out = sb_lit("2"); };
     line("stage_all_fail", str_cat(str_cat(str_cat(bool_s(all_fail.ok, 0), sb_lit("|")), all_fail.error), str_cat(sb_lit("|"), n_out)));
 
 }
@@ -525,17 +513,24 @@ fn main_externalize_cases() {
     };
     // externalize
     let filesx: Vec<JsonE> = Vec::new();
-    filesx = push_json(filesx, file_img());
+    push_json(&filesx, file_img());
     let msgx: SbMessage = user_msg(filesx);
-    let x_off: SbExternalize = sb_externalize(false, Vec::new(), msgx);
-    line("x_disabled", str_cat(str_cat(bool_s(x_off.ok, 0), sb_lit("|")), str_cat(msg_s(x_off.stored), str_cat(sb_lit("||"), blobs_s(x_off.blobs)))));
+    let facts_empty: Vec<SbStageFacts> = Vec::new();
+    let blobs_off: Vec<SbBlob> = Vec::new();
+    let staged_off: Vec<SbStageOutcome> = Vec::new();
+    let x_off: SbExternalize = sb_externalize(false, &facts_empty, &msgx, &blobs_off, &staged_off);
+    line("x_disabled", str_cat(str_cat(bool_s(x_off.ok, 0), sb_lit("|")), str_cat(msg_s(&x_off.stored), str_cat(sb_lit("||"), blobs_s(&blobs_off)))));
     let factsx: Vec<SbStageFacts> = Vec::new();
-    factsx = push_facts(factsx, facts_ok());
-    let x_on: SbExternalize = sb_externalize(true, factsx, msgx);
-    line("x_enabled", str_cat(str_cat(bool_s(x_on.ok, 0), sb_lit("|")), str_cat(msg_s(x_on.stored), str_cat(sb_lit("||"), blobs_s(x_on.blobs)))));
+    push_facts(&factsx, facts_ok());
+    let blobs_on: Vec<SbBlob> = Vec::new();
+    let staged_on: Vec<SbStageOutcome> = Vec::new();
+    let x_on: SbExternalize = sb_externalize(true, &factsx, &msgx, &blobs_on, &staged_on);
+    line("x_enabled", str_cat(str_cat(bool_s(x_on.ok, 0), sb_lit("|")), str_cat(msg_s(&x_on.stored), str_cat(sb_lit("||"), blobs_s(&blobs_on)))));
     let factsxf: Vec<SbStageFacts> = Vec::new();
-    factsxf = push_facts(factsxf, f_mkdir);
-    let x_fail: SbExternalize = sb_externalize(true, factsxf, msgx);
+    push_facts(&factsxf, f_mkdir);
+    let blobs_fail: Vec<SbBlob> = Vec::new();
+    let staged_fail: Vec<SbStageOutcome> = Vec::new();
+    let x_fail: SbExternalize = sb_externalize(true, &factsxf, &msgx, &blobs_fail, &staged_fail);
     line("x_stage_fail", str_cat(str_cat(bool_s(x_fail.ok, 0), sb_lit("|")), x_fail.error));
 }
 
