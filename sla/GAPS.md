@@ -10570,3 +10570,31 @@ double-run identical; JS node --jitless
 section harnesses dump-sa rc0; runner SKIP_NATIVE
 modernized. WIP not PASS, native pending xiaomao/bear
 serial rerun after face208.
+
+## P2-npm_config-2. npm_config volume convergence round2 (P2 face210)
+
+JsonValue was used only as Null/Bool/Text/Array of
+scalars (Number/Object never constructed) and there
+are no external SLA consumers, yet the json @import
+emitted the whole json family (~82% of dump-sa).
+Replaced with local slim enum NpmValue{Null, Bool,
+Text, Array(Vec<NpmValue>)}, json @import -> str_util
+(Str source only), harness json_canon Number/Object
+arms deleted (public-surface change: NpmConfigEntry
+.value / npm_config_lookup / entry_new type JsonValue
+-> NpmValue, approved by xiaomao DM 82408). Widened:
+entries Vec value threading -> &/out-param
+(find/set_copy_rest/set/reverse/array_items/apply_*
+by reference, identity copy helper for unchanged
+lines), lookup/registry_from_config/config_canon by
+reference. Probe 154389 -> 9391 (-93.9%), widened ->
+7344 lines (5469191 -> 244210 B, -95.2%/-95.5%),
+AGGCPY lines 18298 -> 604, fn-size over5000 0 -> 0,
+peak jval_clone 3427 (import) ->
+npm_config_apply_line 764, no raise. Oracle 17 sha
+868dbdb0 double-run identical; JS node --jitless
+--stack-size=8000 at --fn-size-error 5000: 17/17
+0 diff byte-identical to oracle and pre-change JS;
+runner gained oracle double-run + JS leg +
+SKIP_NATIVE. WIP not PASS, native pending
+xiaomao/bear serial rerun after face209.

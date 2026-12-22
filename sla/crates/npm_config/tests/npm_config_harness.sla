@@ -26,13 +26,12 @@ fn esc(s: Str) -> Str {
     return str_from_vec(out);
 }
 
-fn json_canon(v: JsonValue) -> Str {
+fn json_canon(v: NpmValue) -> Str {
     return match v {
-        JsonValue::Null => { lit("null") },
-        JsonValue::Bool(b) => { if b { lit("true") } else { lit("false") } },
-        JsonValue::Number(n) => { str_cat(lit("num:"), esc(n)) },
-        JsonValue::Text(s) => { str_cat(lit("str:"), esc(s)) },
-        JsonValue::Array(items) => {
+        NpmValue::Null => { lit("null") },
+        NpmValue::Bool(b) => { if b { lit("true") } else { lit("false") } },
+        NpmValue::Text(s) => { str_cat(lit("str:"), esc(s)) },
+        NpmValue::Array(items) => {
             let out: Str = lit("[");
             let i: i64 = 0;
             while i < len(items) {
@@ -42,11 +41,10 @@ fn json_canon(v: JsonValue) -> Str {
             }
             str_cat(out, lit("]"))
         },
-        JsonValue::Object(fields) => { lit("{}") }
     };
 }
 
-fn config_canon(config: Vec<NpmConfigEntry>) -> Str {
+fn config_canon(config: &Vec<NpmConfigEntry>) -> Str {
     let out: Str = lit("[");
     let i: i64 = 0;
     while i < len(config) {
@@ -64,9 +62,9 @@ fn print_case(i: i64, content: string) {
     let line: Str = lit("N");
     line = str_cat(line, num(i));
     line = str_cat(line, lit(" config="));
-    line = str_cat(line, config_canon(config));
+    line = str_cat(line, config_canon(&config));
     line = str_cat(line, lit(" registry="));
-    line = str_cat(line, esc(npm_config_registry_from_config(config)));
+    line = str_cat(line, esc(npm_config_registry_from_config(&config)));
     str_println(line);
 }
 
@@ -89,9 +87,9 @@ fn main() -> i32 {
     print_case(15, "registry=https://first.test/\nregistry=https://second.test/\n");
     let missing: Vec<NpmConfigEntry> = npm_config_load_outcome(false, lit("registry=x\n"));
     let line: Str = lit("N16 config=");
-    line = str_cat(line, config_canon(missing));
+    line = str_cat(line, config_canon(&missing));
     line = str_cat(line, lit(" registry="));
-    line = str_cat(line, esc(npm_config_registry_from_config(missing)));
+    line = str_cat(line, esc(npm_config_registry_from_config(&missing)));
     str_println(line);
     return 0;
 }

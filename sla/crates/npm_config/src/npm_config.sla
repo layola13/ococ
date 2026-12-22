@@ -6,20 +6,31 @@
 // contents, npm_config_load_outcome maps a host read outcome
 // (load failure is the empty config), and the host load stub traps
 // loudly instead of fabricating contents.
-@import "../../json/src/json.sla"
+
+@import "../../str_util/src/str_util.sla"
 
 // P2 face79: shared push helpers (volume convergence).
 fn npm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn npm_push_entry(v: &Vec<NpmConfigEntry>, x: NpmConfigEntry) { v.push(x); }
-fn npm_push_jsonvalue(v: &Vec<JsonValue>, x: JsonValue) { v.push(x); }
+fn npm_push_npmvalue(v: &Vec<NpmValue>, x: NpmValue) { v.push(x); }
+
+// P2 face210: local slim value enum replacing imported NpmValue
+// (only Null/Bool/Text/Array-of-scalars ever constructed; no
+// external SLA consumers). Drops the json family import.
+enum NpmValue {
+    Null,
+    Bool(bool),
+    Text(Str),
+    Array(Vec<NpmValue>),
+}
 
 
 struct NpmConfigEntry {
     key: Str,
-    value: JsonValue,
+    value: NpmValue,
 }
 
-fn npm_config_entry_new(key: Str, value: JsonValue) -> NpmConfigEntry {
+fn npm_config_entry_new(key: Str, value: NpmValue) -> NpmConfigEntry {
     return NpmConfigEntry { key: key, value: value };
 }
 
@@ -66,15 +77,15 @@ fn npm_config_camel(key: Str) -> Str {
     return str_from_vec(out);
 }
 
-fn npm_config_parse_value(raw: Str) -> JsonValue {
+fn npm_config_parse_value(raw: Str) -> NpmValue {
     let value: Str = npm_config_trim(raw);
-    if str_equal(value, str_from_string("true")) { return JsonValue::Bool(true); };
-    if str_equal(value, str_from_string("false")) { return JsonValue::Bool(false); };
-    if str_equal(value, str_from_string("null")) { return JsonValue::Null; };
-    return JsonValue::Text(value);
+    if str_equal(value, str_from_string("true")) { return NpmValue::Bool(true); };
+    if str_equal(value, str_from_string("false")) { return NpmValue::Bool(false); };
+    if str_equal(value, str_from_string("null")) { return NpmValue::Null; };
+    return NpmValue::Text(value);
 }
 
-fn npm_config_find_entry(entries: Vec<NpmConfigEntry>, key: Str) -> i64 {
+fn npm_config_find_entry(entries: &Vec<NpmConfigEntry>, key: Str) -> i64 {
     let i: i64 = 0;
     while i < len(entries) {
         if str_equal(entries[i].key, key) { return i; };
@@ -86,31 +97,31 @@ fn npm_config_find_entry(entries: Vec<NpmConfigEntry>, key: Str) -> i64 {
 // The original set: prepend the entry, drop any older entry with
 // the same key; the final List.rev makes an updated key land last.
 fn npm_config_set_copy_rest(
-    out: Vec<NpmConfigEntry>,
-    entries: Vec<NpmConfigEntry>,
+    out: &Vec<NpmConfigEntry>,
+    entries: &Vec<NpmConfigEntry>,
     key: Str
-) -> Vec<NpmConfigEntry> {
+) {
     let i: i64 = 0;
     while i < len(entries) {
         if !str_equal(entries[i].key, key) {
-            npm_push_entry(&out, entries[i]);
+            npm_push_entry(out, entries[i]);
         };
         i = i + 1;
     }
-    return out;
 }
 
 fn npm_config_set(
-    entries: Vec<NpmConfigEntry>,
+    entries: &Vec<NpmConfigEntry>,
     key: Str,
-    value: JsonValue
+    value: NpmValue
 ) -> Vec<NpmConfigEntry> {
     let out: Vec<NpmConfigEntry> = Vec::new();
     npm_push_entry(&out, npm_config_entry_new(key, value));
-    return npm_config_set_copy_rest(out, entries, key);
+    npm_config_set_copy_rest(&out, entries, key);
+    return out;
 }
 
-fn npm_config_reverse(entries: Vec<NpmConfigEntry>) -> Vec<NpmConfigEntry> {
+fn npm_config_reverse(entries: &Vec<NpmConfigEntry>) -> Vec<NpmConfigEntry> {
     let out: Vec<NpmConfigEntry> = Vec::new();
     let i: i64 = len(entries) - 1;
     while i >= 0 {
@@ -120,33 +131,43 @@ fn npm_config_reverse(entries: Vec<NpmConfigEntry>) -> Vec<NpmConfigEntry> {
     return out;
 }
 
+fn npm_config_reverse_copy(entries: &Vec<NpmConfigEntry>) -> Vec<NpmConfigEntry> {
+    let out: Vec<NpmConfigEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entries) {
+        npm_push_entry(&out, entries[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
 fn npm_config_ends_with_array_marker(key: Str) -> bool {
     if key.len <= 2 { return false; };
     return str_byte(key, key.len - 2) == 91 && str_byte(key, key.len - 1) == 93;
 }
 
-fn npm_config_array_items(entries: Vec<NpmConfigEntry>, key: Str) -> Vec<JsonValue> {
+fn npm_config_array_items(entries: &Vec<NpmConfigEntry>, key: Str) -> Vec<NpmValue> {
     let i: i64 = npm_config_find_entry(entries, key);
     if i < 0 { return Vec::new(); };
     return match entries[i].value {
-        JsonValue::Array(items) => { items },
+        NpmValue::Array(items) => { items },
         _ => { Vec::new() }
     };
 }
 
 fn npm_config_apply_array(
-    entries: Vec<NpmConfigEntry>,
+    entries: &Vec<NpmConfigEntry>,
     key: Str,
     raw: Str
 ) -> Vec<NpmConfigEntry> {
     let base_key: Str = npm_config_camel(str_sub(key, 0, key.len - 2));
-    let items: Vec<JsonValue> = npm_config_array_items(entries, base_key);
-    npm_push_jsonvalue(&items, npm_config_parse_value(raw));
-    return npm_config_set(entries, base_key, JsonValue::Array(items));
+    let items: Vec<NpmValue> = npm_config_array_items(entries, base_key);
+    npm_push_npmvalue(&items, npm_config_parse_value(raw));
+    return npm_config_set(entries, base_key, NpmValue::Array(items));
 }
 
 fn npm_config_apply_key_value(
-    entries: Vec<NpmConfigEntry>,
+    entries: &Vec<NpmConfigEntry>,
     key: Str,
     raw: Str
 ) -> Vec<NpmConfigEntry> {
@@ -161,16 +182,16 @@ fn npm_config_apply_key_value(
 }
 
 fn npm_config_apply_line(
-    entries: Vec<NpmConfigEntry>,
+    entries: &Vec<NpmConfigEntry>,
     line: Str
 ) -> Vec<NpmConfigEntry> {
     let trimmed: Str = npm_config_trim(line);
-    if trimmed.len == 0 { return entries; };
+    if trimmed.len == 0 { return npm_config_reverse_copy(entries); };
     let first: i64 = str_byte(trimmed, 0);
-    if first == 35 || first == 59 { return entries; };
+    if first == 35 || first == 59 { return npm_config_reverse_copy(entries); };
     let eq: i64 = str_find_byte(trimmed, 0, 61);
     if eq < 0 {
-        return npm_config_set(entries, npm_config_camel(trimmed), JsonValue::Bool(true));
+        return npm_config_set(entries, npm_config_camel(trimmed), NpmValue::Bool(true));
     };
     let key: Str = npm_config_trim(str_sub(trimmed, 0, eq as u64));
     let raw: Str = str_sub(trimmed, (eq + 1) as u64, trimmed.len - (eq + 1) as u64);
@@ -186,13 +207,13 @@ fn npm_config_parse(content: Str) -> Vec<NpmConfigEntry> {
     while i <= content.len {
         if i == content.len || str_byte(content, i) == 10 {
             if i > start || i < content.len {
-                entries = npm_config_apply_line(entries, str_sub(content, start, i - start));
+                entries = npm_config_apply_line(&entries, str_sub(content, start, i - start));
             };
             start = i + 1;
         };
         i = i + 1;
     }
-    return npm_config_reverse(entries);
+    return npm_config_reverse(&entries);
 }
 
 // load: a host read failure (missing/unreadable .npmrc) is {}.
@@ -202,20 +223,20 @@ fn npm_config_load_outcome(read_ok: bool, content: Str) -> Vec<NpmConfigEntry> {
 }
 
 fn npm_config_lookup(
-    config: Vec<NpmConfigEntry>,
+    config: &Vec<NpmConfigEntry>,
     key: Str
-) -> Option<JsonValue> {
+) -> Option<NpmValue> {
     let i: i64 = npm_config_find_entry(config, key);
     if i < 0 { return None; };
     return Some(config[i].value);
 }
 
-fn npm_config_registry_from_config(config: Vec<NpmConfigEntry>) -> Str {
+fn npm_config_registry_from_config(config: &Vec<NpmConfigEntry>) -> Str {
     let registry: Str = str_from_string("https://registry.npmjs.org");
     match npm_config_lookup(config, str_from_string("registry")) {
         Some(value) => {
             match value {
-                JsonValue::Text(text) => { registry = text; },
+                NpmValue::Text(text) => { registry = text; },
                 _ => {}
             }
         },
@@ -228,7 +249,8 @@ fn npm_config_registry_from_config(config: Vec<NpmConfigEntry>) -> Str {
 }
 
 fn npm_config_registry_from_content(content: Str) -> Str {
-    return npm_config_registry_from_config(npm_config_parse(content));
+    let config: Vec<NpmConfigEntry> = npm_config_parse(content);
+    return npm_config_registry_from_config(&config);
 }
 
 // Host .npmrc reading is unavailable in the SLA subset (G10).
