@@ -2,9 +2,11 @@
 # Differential run: OCaml stdlib Filename/String vs SLA filename_util.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-c}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -12,7 +14,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp sla/crates/filename_util/tests/filename_util_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/filename_util_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/filename_util_ocaml.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/filename_util_ocaml.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/filename_util/tests/filename_util_harness.sla > "$EVIDENCE/filename_util_sla_raw.txt" 2> "$EVIDENCE/filename_util_sla_stderr.txt"
 python3 - "$EVIDENCE/filename_util_sla_raw.txt" "$EVIDENCE/filename_util_sla.txt" <<'PY'

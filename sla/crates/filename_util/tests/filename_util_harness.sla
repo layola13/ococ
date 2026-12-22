@@ -3,65 +3,40 @@
 // OCaml stdlib Filename/String.
 @import "../src/filename_util.sla"
 
-fn esc(s: Str) -> Str {
-    let out: Vec<u8> = Vec::new();
-    let i: u64 = 0;
-    while i < s.len {
-        let b: i64 = str_byte(s, i);
-        if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
-        } else if b == 92 {
-            out.push(92);
-            out.push(92);
-        } else {
-            out.push(92);
-            out.push(120);
-            let hi: i64 = b >> 4;
-            let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
-        };
-        i = i + 1;
-    }
-    return str_from_vec(out);
-}
-
-fn lit(s: string) -> Str { return str_from_string(s); }
-
 fn cat_case(d: string, f: string) {
-    let ds: Str = lit(d);
-    let fs: Str = lit(f);
-    let out: Str = lit("concat(");
-    out = str_cat(out, esc(ds));
-    out = str_cat(out, lit(","));
-    out = str_cat(out, esc(fs));
-    out = str_cat(out, lit(")="));
-    out = str_cat(out, esc(filename_concat(ds, fs)));
+    let ds: Str = fn_lit(d);
+    let fs: Str = fn_lit(f);
+    let out: Str = fn_lit("concat(");
+    out = fn_cat(out, fn_esc(ds));
+    out = fn_cat_lit(out, ",");
+    out = fn_cat(out, fn_esc(fs));
+    out = fn_cat_lit(out, ")=");
+    out = fn_cat(out, fn_esc(filename_concat(ds, fs)));
     str_println(out);
 }
 
 fn dir_case(p: string) {
-    let ps: Str = lit(p);
-    let out: Str = lit("dirname(");
-    out = str_cat(out, esc(ps));
-    out = str_cat(out, lit(")="));
-    out = str_cat(out, esc(filename_dirname(ps)));
+    let ps: Str = fn_lit(p);
+    let out: Str = fn_lit("dirname(");
+    out = fn_cat(out, fn_esc(ps));
+    out = fn_cat_lit(out, ")=");
+    out = fn_cat(out, fn_esc(filename_dirname(ps)));
     str_println(out);
 }
 
 fn split_case(s: string) {
-    let ss: Str = lit(s);
+    let ss: Str = fn_lit(s);
     let parts: Vec<Str> = str_split_on_char(58, ss);
-    let out: Str = lit("split(");
-    out = str_cat(out, esc(ss));
-    out = str_cat(out, lit(")=["));
+    let out: Str = fn_lit("split(");
+    out = fn_cat(out, fn_esc(ss));
+    out = fn_cat_lit(out, ")=[");
     let i: i64 = 0;
     while i < len(parts) {
-        if i > 0 { out = str_cat(out, lit(";")); };
-        out = str_cat(out, esc(parts[i]));
+        if i > 0 { out = fn_cat_lit(out, ";"); };
+        out = fn_cat(out, fn_esc(parts[i]));
         i = i + 1;
     }
-    out = str_cat(out, lit("]"));
+    out = fn_cat_lit(out, "]");
     str_println(out);
 }
 

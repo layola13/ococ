@@ -10,10 +10,41 @@
 //   dirname "/" = "/"         dirname "" = "."
 @import "../../str_util/src/str_util.sla"
 
+// Shared volume-convergence helpers (face147): one expansion
+// each, reused by harness instead of per-site str_cat/lit/esc.
+fn fn_lit(s: string) -> Str { return str_from_string(s); }
+fn fn_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn fn_cat_lit(a: Str, s: string) -> Str { return str_cat(a, str_from_string(s)); }
+fn fn_lit_cat(s: string, b: Str) -> Str { return str_cat(str_from_string(s), b); }
+fn fn_push_u8(out: &Vec<u8>, b: u8) { out.push(b); }
+fn fn_push_str(out: &Vec<Str>, v: Str) { out.push(v); }
+fn fn_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            fn_push_u8(&out, b as u8);
+        } else if b == 92 {
+            fn_push_u8(&out, 92);
+            fn_push_u8(&out, 92);
+        } else {
+            fn_push_u8(&out, 92);
+            fn_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { fn_push_u8(&out, (48 + hi) as u8); } else { fn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { fn_push_u8(&out, (48 + lo) as u8); } else { fn_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
 fn filename_concat(dir: Str, file: Str) -> Str {
     if dir.len == 0 { return file; };
-    if str_byte(dir, dir.len - 1) == 47 { return str_cat(dir, file); };
-    return str_cat(str_cat(dir, str_from_string("/")), file);
+    if str_byte(dir, dir.len - 1) == 47 { return fn_cat(dir, file); };
+    return fn_cat(fn_cat_lit(dir, "/"), file);
 }
 
 fn filename_dirname(path: Str) -> Str {
@@ -23,8 +54,8 @@ fn filename_dirname(path: Str) -> Str {
         end = end - 1;
     }
     if end == 0 {
-        if path.len == 0 { return str_from_string("."); };
-        return str_from_string("/");
+        if path.len == 0 { return fn_lit("."); };
+        return fn_lit("/");
     };
     // Last slash within [0, end).
     let slash: i64 = -1;
@@ -33,14 +64,14 @@ fn filename_dirname(path: Str) -> Str {
         if str_byte(path, i) == 47 { slash = i as i64; };
         i = i + 1;
     }
-    if slash < 0 { return str_from_string("."); };
-    if slash == 0 { return str_from_string("/"); };
+    if slash < 0 { return fn_lit("."); };
+    if slash == 0 { return fn_lit("/"); };
     // Prefix up to slash, with its own trailing slashes stripped.
     let pend: u64 = slash as u64;
     while pend > 0 && str_byte(path, pend - 1) == 47 {
         pend = pend - 1;
     }
-    if pend == 0 { return str_from_string("/"); };
+    if pend == 0 { return fn_lit("/"); };
     return str_sub(path, 0, pend);
 }
 
@@ -52,11 +83,11 @@ fn str_split_on_char(sep: i64, s: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < s.len {
         if str_byte(s, i) == sep {
-            out.push(str_sub(s, start, i - start));
+            fn_push_str(&out, str_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(s, start, s.len - start));
+    fn_push_str(&out, str_sub(s, start, s.len - start));
     return out;
 }
