@@ -55,7 +55,7 @@ fn instr_apply_changed(kind: InstrChangedKind, value: Str) -> Str {
     };
 }
 
-fn instr_box(lines: Vec<Str>) -> Str {
+fn instr_box(lines: &Vec<Str>) -> Str {
     let s: Str = str_from_string("<env>");
     let i: i64 = 0;
     while i < len(lines) {
@@ -75,14 +75,14 @@ fn instr_prefer_temporary(path: Str) -> Str {
 
 fn instr_push_str(v: &Vec<Str>, item: Str) { v.push(item); }
 
-fn instr_local_box(local: InstrLocal) -> Str {
+fn instr_local_box(local: &InstrLocal) -> Str {
     let lines: Vec<Str> = Vec::new();
     instr_push_str(&lines, str_cat(str_from_string("  Working directory: "), local.directory));
     instr_push_str(&lines, str_cat(str_from_string("  Workspace root folder: "), local.project_directory));
     instr_push_str(&lines, instr_git_line(local.git));
     instr_push_str(&lines, str_cat(str_from_string("  Platform: "), local.platform));
     instr_push_str(&lines, instr_prefer_temporary(local.temporary));
-    return instr_box(lines);
+    return instr_box(&lines);
 }
 
 fn instr_git_line(git: bool) -> Str {
@@ -92,19 +92,19 @@ fn instr_git_line(git: bool) -> Str {
     return str_from_string("  Is directory a git repo: no");
 }
 
-fn instr_environment(cwd: Option<InstrCwd>, local: InstrLocal) -> Str {
+fn instr_environment(cwd: &Option<InstrCwd>, local: &InstrLocal) -> Str {
     match cwd {
         None => {
             return instr_local_box(local);
         },
         Some(c) => {
-            return instr_environment_some(c, local);
+            return instr_environment_some(&c, local);
         }
     }
     return instr_local_box(local);
 }
 
-fn instr_environment_some(c: InstrCwd, local: InstrLocal) -> Str {
+fn instr_environment_some(c: &InstrCwd, local: &InstrLocal) -> Str {
     match c.machine {
         Some(machine) => {
             return instr_machine_box(c.path, machine);
@@ -124,7 +124,7 @@ fn instr_machine_box(path: Str, machine: Str) -> Str {
     instr_push_str(&lines, str_cat(str_from_string("  Working directory: "), path));
     instr_push_str(&lines, str_cat(str_from_string("  Machine: "), machine));
     instr_push_str(&lines, instr_machine_note(machine));
-    return instr_box(lines);
+    return instr_box(&lines);
 }
 
 fn instr_machine_note(machine: Str) -> Str {
@@ -134,12 +134,12 @@ fn instr_machine_note(machine: Str) -> Str {
     return s;
 }
 
-fn instr_other_dir_box(path: Str, local: InstrLocal) -> Str {
+fn instr_other_dir_box(path: Str, local: &InstrLocal) -> Str {
     let lines: Vec<Str> = Vec::new();
     instr_push_str(&lines, str_cat(str_from_string("  Working directory: "), path));
     instr_push_str(&lines, str_cat(str_from_string("  Platform: "), local.platform));
     instr_push_str(&lines, instr_prefer_temporary(local.temporary));
-    return instr_box(lines);
+    return instr_box(&lines);
 }
 
 fn instr_weekday(wday: i64) -> Str {
@@ -224,18 +224,18 @@ fn instr_env_entry(env: Str) -> InstrEntry {
 
 // load core with explicit date string (the OCaml load derives
 // it from Unix.localtime now; see G11).
-fn instr_load_with_date(cwd: Option<InstrCwd>, date: Str, local: InstrLocal) -> Vec<InstrEntry> {
+fn instr_load_with_date(cwd: &Option<InstrCwd>, date: Str, local: &InstrLocal) -> Vec<InstrEntry> {
     let entries: Vec<InstrEntry> = Vec::new();
     instr_push_entry(&entries, instr_date_entry(date));
     instr_push_entry(&entries, instr_env_entry(instr_environment(cwd, local)));
     return entries;
 }
 
-fn instr_load_with_parts(cwd: Option<InstrCwd>, wday: i64, mon: i64, mday: i64, year_since_1900: i64, local: InstrLocal) -> Vec<InstrEntry> {
+fn instr_load_with_parts(cwd: &Option<InstrCwd>, wday: i64, mon: i64, mday: i64, year_since_1900: i64, local: &InstrLocal) -> Vec<InstrEntry> {
     return instr_load_with_date(cwd, instr_date_string_parts(wday, mon, mday, year_since_1900), local);
 }
 
-fn instr_join_blank(parts: Vec<Str>) -> Str {
+fn instr_join_blank(parts: &Vec<Str>) -> Str {
     let s: Str = str_from_string("");
     let i: i64 = 0;
     while i < len(parts) {
@@ -246,14 +246,14 @@ fn instr_join_blank(parts: Vec<Str>) -> Str {
     return s;
 }
 
-fn instr_render_initial(entries: Vec<InstrEntry>) -> Str {
+fn instr_render_initial(entries: &Vec<InstrEntry>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
         instr_push_str(&parts, entries[i].initial);
         i = i + 1;
     }
-    return instr_join_blank(parts);
+    return instr_join_blank(&parts);
 }
 
 struct InstrUpdate {
@@ -263,22 +263,22 @@ struct InstrUpdate {
 
 // OCaml render_update returns (changed <> [], concat). The
 // pair maps to InstrUpdate (no tuple types, G2).
-fn instr_render_update(previous: Vec<InstrEntry>, entries: Vec<InstrEntry>) -> InstrUpdate {
+fn instr_render_update(previous: &Vec<InstrEntry>, entries: &Vec<InstrEntry>) -> InstrUpdate {
     let changed: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        if instr_entry_changed(previous, entries[i]) {
+        if instr_entry_changed(previous, &entries[i]) {
             instr_push_str(&changed, instr_apply_changed(entries[i].changed, entries[i].value));
         };
         i = i + 1;
     }
     return InstrUpdate {
         any: len(changed) > 0,
-        text: instr_join_blank(changed),
+        text: instr_join_blank(&changed),
     };
 }
 
-fn instr_entry_changed(previous: Vec<InstrEntry>, entry: InstrEntry) -> bool {
+fn instr_entry_changed(previous: &Vec<InstrEntry>, entry: &InstrEntry) -> bool {
     let i: i64 = 0;
     while i < len(previous) {
         if str_equal(previous[i].key, entry.key) {

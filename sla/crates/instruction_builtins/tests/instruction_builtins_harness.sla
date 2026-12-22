@@ -1,7 +1,6 @@
 // Differential harness for instruction_builtins. Date parts
 // are the UTC parts of the oracle's epochs (TZ=UTC).
 @import "../src/instruction_builtins.sla"
-@import "../../json/src/json.sla"
 
 fn lit(s: string) -> Str {
     return str_from_string(s);
@@ -23,11 +22,33 @@ fn bracket(s: Str) -> Str {
     return str_cat(str_cat(lit("["), s), lit("]"));
 }
 
+// Local copy of json jsong_esc semantics: strings escaped as
+// \xNN outside printable ASCII, backslash doubled. Keeps the
+// harness free of the json @import (face218 probe).
 fn esc(s: Str) -> Str {
-    return jsong_esc(s);
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            out.push(b as u8);
+        } else if b == 92 {
+            out.push(92);
+            out.push(92);
+        } else {
+            out.push(92);
+            out.push(120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
+            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
 }
 
-fn canon_entry(e: InstrEntry) -> Str {
+fn canon_entry(e: &InstrEntry) -> Str {
     let s: Str = lit("(");
     s = str_cat(s, esc(e.key));
     s = str_cat(s, lit("|"));
@@ -40,12 +61,12 @@ fn canon_entry(e: InstrEntry) -> Str {
     return s;
 }
 
-fn canon_entries(es: Vec<InstrEntry>) -> Str {
+fn canon_entries(es: &Vec<InstrEntry>) -> Str {
     let s: Str = lit("[");
     let i: i64 = 0;
     while i < len(es) {
         if i > 0 { s = str_cat(s, lit(",")); };
-        s = str_cat(s, canon_entry(es[i]));
+        s = str_cat(s, canon_entry(&es[i]));
         i = i + 1;
     }
     return str_cat(s, lit("]"));
@@ -105,13 +126,16 @@ fn label_at(i: i64) -> Str {
 fn run_envs() {
     let i: i64 = 0;
     while i < 6 {
-        line3(lit("env"), label_at(i), bracket(esc(instr_environment(cwd_at(i), local()))));
-        line3(lit("env-nogit"), label_at(i), bracket(esc(instr_environment(cwd_at(i), local_nogit()))));
+        let c: Option<InstrCwd> = cwd_at(i);
+        let l: InstrLocal = local();
+        line3(lit("env"), label_at(i), bracket(esc(instr_environment(&c, &l))));
+        let l2: InstrLocal = local_nogit();
+        line3(lit("env-nogit"), label_at(i), bracket(esc(instr_environment(&c, &l2))));
         i = i + 1;
     }
 }
 
-fn update_case(label: Str, previous: Vec<InstrEntry>, entries: Vec<InstrEntry>) {
+fn update_case(label: Str, previous: &Vec<InstrEntry>, entries: &Vec<InstrEntry>) {
     let u: InstrUpdate = instr_render_update(previous, entries);
     let flag: Str = lit("false");
     if u.any { flag = lit("true"); };
@@ -121,15 +145,19 @@ fn update_case(label: Str, previous: Vec<InstrEntry>, entries: Vec<InstrEntry>) 
 fn main() -> i32 {
     run_dates();
     run_envs();
-    let loaded: Vec<InstrEntry> = instr_load_with_parts(None, 2, 10, 14, 123, local());
-    str_println(str_cat(str_cat(lit("load"), lit(" ")), canon_entries(loaded)));
-    str_println(str_cat(str_cat(lit("initial"), lit(" ")), bracket(esc(instr_render_initial(loaded)))));
-    let loaded2: Vec<InstrEntry> = instr_load_with_parts(Some(InstrCwd { path: lit("/remote/dir"), machine: Some(lit("devbox")) }), 3, 0, 1, 125, local());
-    str_println(str_cat(str_cat(lit("load2"), lit(" ")), canon_entries(loaded2)));
-    update_case(lit("1"), loaded, loaded2);
-    update_case(lit("2"), loaded, loaded);
-    update_case(lit("3"), Vec::new(), loaded);
-    let loaded3: Vec<InstrEntry> = instr_load_with_parts(None, 3, 0, 1, 125, local());
-    update_case(lit("4"), loaded, loaded3);
+    let none_cwd: Option<InstrCwd> = None;
+    let loc: InstrLocal = local();
+    let loaded: Vec<InstrEntry> = instr_load_with_parts(&none_cwd, 2, 10, 14, 123, &loc);
+    str_println(str_cat(str_cat(lit("load"), lit(" ")), canon_entries(&loaded)));
+    str_println(str_cat(str_cat(lit("initial"), lit(" ")), bracket(esc(instr_render_initial(&loaded)))));
+    let remote_cwd: Option<InstrCwd> = Some(InstrCwd { path: lit("/remote/dir"), machine: Some(lit("devbox")) });
+    let loaded2: Vec<InstrEntry> = instr_load_with_parts(&remote_cwd, 3, 0, 1, 125, &loc);
+    str_println(str_cat(str_cat(lit("load2"), lit(" ")), canon_entries(&loaded2)));
+    update_case(lit("1"), &loaded, &loaded2);
+    update_case(lit("2"), &loaded, &loaded);
+    let empty: Vec<InstrEntry> = Vec::new();
+    update_case(lit("3"), &empty, &loaded);
+    let loaded3: Vec<InstrEntry> = instr_load_with_parts(&none_cwd, 3, 0, 1, 125, &loc);
+    update_case(lit("4"), &loaded, &loaded3);
     return 0;
 }

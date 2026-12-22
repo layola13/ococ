@@ -1,16 +1,33 @@
 #!/usr/bin/env bash
-# Differential run: OCaml original (lib/instruction_builtins.ml) vs
-# P2 face94 volume convergence:
-# instr_push_str/entry -> &Vec in place at 15 call
-# sites; dump-sa 142429 -> 141413 lines (5043815
-# -> 5006974 B, -0.7%/-0.7%), fn-size over5000
-# 0 -> 0 peak jsonm_object_fields 3445. Oracle 25
-# lines sha 2e8be2ed double-run identical
-# (ORACLE_ONLY); JS node --jitless 25/25 0 diff
-# byte-identical to before. Runner paths
-# modernized + ORACLE_ONLY; native pending bear SA
-# rerun (WIP, not PASS).
-# SLA port. Oracle runs with cwd /tmp/gcwd.
+# Differential run: OCaml original
+# (lib/instruction_builtins.ml) vs SLA port.
+# P2 face218 volume convergence round2:
+# harness local esc copy (byte-identical to
+# json jsong_esc), json @import deleted (src
+# already str_util only, no external SLA
+# consumers, public surface unchanged except
+# InstrLocal/InstrCwd/Vec params -> &,
+# xiaomao DM 82674, baseline relay 82678,
+# probe relay 82681, widen DM 82683);
+# widened src box/join_blank/render_initial/
+# render_update/entry_changed Vec threading
+# and environment/load InstrLocal/InstrCwd
+# params to &, harness canon/update to &
+# (single holders); dump-sa 129612 -> 4178
+# lines (4580910 -> 137802 B, -96.8%), probe
+# 5083 (-96.1%), AGGCPY lines 14810 -> 125,
+# over5000 0 -> 0 peak jval_clone 3427
+# (import) -> esc 756 no raise, oracle 25
+# sha 2e8be2ed double-run identical, JS
+# jitless 25/25 0 diff byte-identical to
+# before, runner gained oracle double-run +
+# JS leg; GAPS P2-instruction_builtins-2;
+# native pending xiaomao bear SA rerun after
+# face217, WIP not PASS.
+# Oracle runs with cwd /tmp/gcwd, TZ=UTC.
+# Env: OCAMLC (default: home toolchain
+# ocamlc.opt), SLA_TEST_SLA (default:
+# ocaml-sci-merge test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
@@ -24,7 +41,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/instruction_builtins.ml sla/crates/instruction_builtins/tests/instruction_builtins_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" unix.cma "$WORK/instruction_builtins.ml" "$WORK/instruction_builtins_oracle.ml"
-TZ=UTC "$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/instruction_builtins_ocaml.txt"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+TZ=UTC "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/instruction_builtins_ocaml.txt"
+TZ=UTC "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/instruction_builtins_ocaml2.txt"
+cmp "$EVIDENCE/instruction_builtins_ocaml.txt" "$EVIDENCE/instruction_builtins_ocaml2.txt"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/instruction_builtins/tests/instruction_builtins_harness.sla > "$EVIDENCE/instruction_builtins_sla_raw.txt" 2> "$EVIDENCE/instruction_builtins_sla_stderr.txt"
@@ -65,3 +85,20 @@ else
   cat "$EVIDENCE/instruction_builtins_diff.txt"
   exit 1
 fi
+
+# JS leg: dump-sa + build-js + node jitless vs oracle.
+SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}" \
+  timeout 300 "$SLA_TEST_SLA" --dump-sa sla/crates/instruction_builtins/tests/instruction_builtins_harness.sla > "$WORK/unit.sa" 2> "$EVIDENCE/instruction_builtins_dump.err" \
+  || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/instruction_builtins_dump.err"; exit 1; }
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/instruction_builtins_harness.mjs") 2> "$EVIDENCE/instruction_builtins_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/instruction_builtins_buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/instruction_builtins_harness.mjs" > "$EVIDENCE/instruction_builtins_js.txt" 2> "$EVIDENCE/instruction_builtins_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/instruction_builtins_js.err"; exit 1; }
+if diff -u "$EVIDENCE/instruction_builtins_ocaml.txt" "$EVIDENCE/instruction_builtins_js.txt" > "$EVIDENCE/instruction_builtins_js_diff.txt"; then
+  echo "instruction_builtins JS differential: $(wc -l < "$EVIDENCE/instruction_builtins_js.txt") lines, 0 diff"
+else
+  echo "instruction_builtins JS differential: FAIL"; head -60 "$EVIDENCE/instruction_builtins_js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + interp + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi

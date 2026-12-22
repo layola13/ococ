@@ -10853,3 +10853,37 @@ the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face216); WIP, not PASS.
+
+## P2-instruction_builtins-2. instruction_builtins volume convergence round2 (P2 face218)
+
+Scheme A (xiaomao DM 82674, baseline relay
+82678, probe relay 82681, widen DM 82683):
+src was already str_util-only; the harness
+imported the whole json family (~94.1% of
+the unit) for a single jsong_esc call.
+Harness now carries a local esc copy
+(byte-identical semantics: \\xNN outside
+printable ASCII, backslash doubled) and
+the json @import is deleted; no external
+SLA consumers. Widened src
+box/join_blank/render_initial/
+render_update/entry_changed Vec threading
+and environment/load InstrLocal/InstrCwd
+params to & (public param types change
+accordingly), harness canon/update to &
+(single holders).
+Volume A/B (whole unit dump-sa, paired
+baseline 9ccdce2): before 129612 lines /
+4580910 B, probe 5083 lines (-96.1%),
+after 4178 lines / 137802 B (-96.8% /
+-97.0%). AGGCPY lines 14810 -> 125.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> esc 756, no raise.
+Oracle 25 lines sha 2e8be2ed, double-run
+identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+25/25, 0 diff vs oracle, byte-identical to
+the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face217); WIP, not PASS.
