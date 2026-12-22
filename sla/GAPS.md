@@ -7337,3 +7337,23 @@ ORACLE_ONLY/SKIP_NATIVE modes added to the
 runner. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-generation-1. generation volume convergence (P2 face78)
+
+Next unconverged crate in the face18 re-ranking
+(174378 dump-sa lines; baseline 09dda86).
+Converged by the face4-14 push method: shared
+gn_push_*/h_push_* helpers at 40 push sites (29
+src + 11 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+09dda86): before 174378 lines / 6205680 B, after
+164963 lines / 5860867 B (-5.4% lines, -5.6%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was seq3 3764). Oracle
+256 lines sha 5bb24f38, double-run identical. JS
+node --jitless at --fn-size-error 5000: 256/256,
+0 diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

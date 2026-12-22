@@ -21,6 +21,15 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face78: shared push helpers (volume convergence).
+fn gn_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn gn_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn gn_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn gn_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn gn_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn gn_push_observation(v: &Vec<GnObservation>, x: GnObservation) { v.push(x); }
+
+
 fn gn_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -32,14 +41,14 @@ fn gn_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        gn_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { gn_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        gn_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -51,7 +60,7 @@ fn gn_u64_hex(v: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let nib: u64 = (v >> (shift as u64)) & 15;
-        out.push(str_byte(hex, nib) as u8);
+        gn_push_u8(&out, str_byte(hex, nib) as u8);
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -61,7 +70,7 @@ fn gn_u64_hex(v: u64) -> Str {
 
 fn bn_zero() -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(0);
+    gn_push_u32(&b, 0);
     return b;
 }
 
@@ -98,7 +107,7 @@ fn bn_mul_small(b: &Vec<u32>, m: u32) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295) as u32);
+        gn_push_u32(&b, (carry & 4294967295) as u32);
         carry = carry >> 32;
     }
 }
@@ -107,7 +116,7 @@ fn bn_add_small(b: &Vec<u32>, a: u32) {
     let carry: u64 = a as u64;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(b) { b.push(0); };
+        if i >= len(b) { gn_push_u32(&b, 0); };
         let cur: u64 = (b[i] as u64) + carry;
         b[i] = (cur & 4294967295) as u32;
         carry = cur >> 32;
@@ -119,7 +128,7 @@ fn bn_copy(b: &Vec<u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        gn_push_u32(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -132,7 +141,7 @@ fn bn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        gn_push_u32(&out, 0);
         i = i + 1;
     }
     // carry is u64, not u32: a u32 variable initialized from a
@@ -143,11 +152,11 @@ fn bn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
-        out.push((cur & 4294967295) as u32);
+        gn_push_u32(&out, (cur & 4294967295) as u32);
         carry = cur >> 32;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry as u32); };
+    if carry > 0 { gn_push_u32(&out, carry as u32); };
     return out;
 }
 
@@ -287,8 +296,8 @@ fn gn_f64_parts(f: f64) -> GnParts {
 
 fn bn_from_u64(v: u64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push((v & 4294967295) as u32);
-    b.push((v >> 32) as u32);
+    gn_push_u32(&b, (v & 4294967295) as u32);
+    gn_push_u32(&b, (v >> 32) as u32);
     return b;
 }
 
@@ -298,7 +307,7 @@ fn gn_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
     if m == 0 { return 0; };
     let num: Vec<u32> = bn_from_u64(m);
     let den: Vec<u32> = Vec::new();
-    den.push(1);
+    gn_push_u32(&den, 1);
     let exp2: i64 = e + k;
     if k >= 0 {
         let p5: Vec<u32> = bn_pow5(k);
@@ -332,7 +341,7 @@ fn gn_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
 
 fn bn_pow5(e: i64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(1);
+    gn_push_u32(&b, 1);
     let i: i64 = 0;
     while i < e {
         bn_mul_small(&b, 5);
@@ -513,7 +522,7 @@ fn gn_float_bits_of_string(s: Str) -> GnParse {
         if exp2 > 10000 { return GnParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
         if exp2 < -10000 { return GnParse { ok: true, bits: sign_bits }; };
         let one: Vec<u32> = Vec::new();
-        one.push(1);
+        gn_push_u32(&one, 1);
         return GnParse { ok: true, bits: sign_bits | gn_round_ratio(&mant, &one, exp2) };
     };
     let int_part: GnDigits = gn_scan_decimal_digits(s, i);
@@ -548,7 +557,7 @@ fn gn_float_bits_of_string(s: Str) -> GnParse {
         let p5: Vec<u32> = bn_pow5(exp10);
         bn_mul_bn(&num, &p5);
         let one: Vec<u32> = Vec::new();
-        one.push(1);
+        gn_push_u32(&one, 1);
         return GnParse { ok: true, bits: sign_bits | gn_round_ratio(&num, &one, exp10) };
     };
     if total_digits + exp10 < -330 {
@@ -562,7 +571,7 @@ fn bn_add_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let carry: u64 = 0;
     let i: i64 = 0;
     while i < len(b) || carry > 0 {
-        if i >= len(a) { a.push(0); };
+        if i >= len(a) { gn_push_u32(&a, 0); };
         let bv: u64 = 0;
         if i < len(b) { bv = b[i] as u64; };
         let cur: u64 = (a[i] as u64) + bv + carry;
@@ -577,7 +586,7 @@ fn bn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let total: i64 = len(a) + len(b);
     let z: i64 = 0;
     while z < total {
-        out.push(0);
+        gn_push_u32(&out, 0);
         z = z + 1;
     }
     let i: i64 = 0;
@@ -601,7 +610,7 @@ fn bn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     }
     let n: i64 = 0;
     while n < len(out) {
-        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        if n < len(a) { a[n] = out[n]; } else { gn_push_u32(&a, out[n]); };
         n = n + 1;
     }
 }
@@ -627,7 +636,7 @@ fn gn_digits6(m: i64) -> Str {
     let div: i64 = 100000;
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        gn_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -798,7 +807,7 @@ fn gn_duration_of_string(input: Str) -> GnParse {
     while i <= trimmed.len {
         if i == trimmed.len || str_byte(trimmed, i) == 32 {
             if i > start {
-                tokens.push(str_sub(trimmed, start, i - start));
+                gn_push_str(&tokens, str_sub(trimmed, start, i - start));
             };
             start = i + 1;
         };
@@ -1022,13 +1031,13 @@ fn gn_observation(id: Str, r: &GnRunning) -> GnObservation {
 
 fn gn_obs_number(fields: &Vec<JsonTField>, name: Str, v: GnOptF) {
     if v.has {
-        fields.push(JsonTField { key: name, value: JsonT::JNumber(gn_format_g(f64_from_bits(v.bits))) });
+        gn_push_jsontfield(&fields, JsonTField { key: name, value: JsonT::JNumber(gn_format_g(f64_from_bits(v.bits))) });
     };
 }
 
 fn gn_obs_json_head(fields: &Vec<JsonTField>, obs: &GnObservation) {
-    fields.push(JsonTField { key: gn_s("type"), value: JsonT::JString(gn_s("generation-progress")) });
-    fields.push(JsonTField { key: gn_s("id"), value: JsonT::JString(obs.id) });
+    gn_push_jsontfield(&fields, JsonTField { key: gn_s("type"), value: JsonT::JString(gn_s("generation-progress")) });
+    gn_push_jsontfield(&fields, JsonTField { key: gn_s("id"), value: JsonT::JString(obs.id) });
     gn_obs_number(fields, gn_s("progress"), obs.progress);
     gn_obs_number(fields, gn_s("window"), obs.window);
 }
@@ -1038,7 +1047,7 @@ fn gn_obs_json_mid(fields: &Vec<JsonTField>, obs: &GnObservation) {
     gn_obs_number(fields, gn_s("renderedSeconds"), obs.rendered_seconds);
     gn_obs_number(fields, gn_s("etaSeconds"), obs.eta_seconds);
     if obs.has_phase {
-        fields.push(JsonTField { key: gn_s("phase"), value: JsonT::JString(obs.phase) });
+        gn_push_jsontfield(&fields, JsonTField { key: gn_s("phase"), value: JsonT::JString(obs.phase) });
     };
 }
 
@@ -1049,10 +1058,10 @@ fn gn_obs_json_tail(fields: &Vec<JsonTField>, obs: &GnObservation) {
         let urls: Vec<JsonT> = Vec::new();
         let i: i64 = 0;
         while i < len(obs.preview_urls) {
-            urls.push(JsonT::JString(obs.preview_urls[i]));
+            gn_push_jsont(&urls, JsonT::JString(obs.preview_urls[i]));
             i = i + 1;
         }
-        fields.push(JsonTField { key: gn_s("previewUrls"), value: JsonT::JArray(urls) });
+        gn_push_jsontfield(&fields, JsonTField { key: gn_s("previewUrls"), value: JsonT::JArray(urls) });
     };
 }
 
@@ -1219,7 +1228,7 @@ fn gn_drive(poll: &GnPolling, has_interrupt: bool, at: f64, has_take: bool, take
                     result = gn_fetch_result(started, poll, has_interrupt, at, now, emitted);
                     done = true;
                 } else {
-                    observations.push(gn_observation(started.id, &so.status.running));
+                    gn_push_observation(&observations, gn_observation(started.id, &so.status.running));
                     emitted = emitted + 1;
                     if has_take && emitted >= take {
                         now = gn_best_effort_cancel(started, now);

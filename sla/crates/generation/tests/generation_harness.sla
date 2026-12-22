@@ -3,13 +3,19 @@
 // drive runs on the virtual clock with scripted routes.
 @import "../src/generation.sla"
 
+// P2 face78: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_statusoutcome(v: &Vec<GnStatusOutcome>, x: GnStatusOutcome) { v.push(x); }
+
+
 fn hs(s: string) -> Str {
     return gn_s(s);
 }
 
 fn tab_str() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(9 as u8);
+    h_push_u8(&v, 9 as u8);
     return str_from_vec(v);
 }
 
@@ -236,8 +242,8 @@ fn obs_cases_1() {
     r.refine_step = gn_optf(2.0);
     r.refine_total = gn_optf(4.0);
     r.has_preview = true;
-    r.preview_urls.push(hs("https://x/1.png"));
-    r.preview_urls.push(hs("https://x/2.png"));
+    h_push_str(&r.preview_urls, hs("https://x/1.png"));
+    h_push_str(&r.preview_urls, hs("https://x/2.png"));
     obs_case(hs("gen2"), r);
     obs_case(hs("gen3"), obs_progress(1e20));
     obs_case(hs("gen4"), obs_progress(1234567.0));
@@ -267,7 +273,7 @@ fn obs_cases_2() {
     r22.has_phase = true;
     r22.phase = hs("");
     r22.has_preview = true;
-    r22.preview_urls.push(hs("u"));
+    h_push_str(&r22.preview_urls, hs("u"));
     obs_case(hs("gen22"), r22);
 }
 
@@ -291,7 +297,7 @@ fn full_running() -> GnRunning {
     r.refine_step = gn_optf(1.0);
     r.refine_total = gn_optf(3.0);
     r.has_preview = true;
-    r.preview_urls.push(hs("https://p/a.png"));
+    h_push_str(&r.preview_urls, hs("https://p/a.png"));
     return r;
 }
 
@@ -356,22 +362,22 @@ fn run_case(name: Str, poll: GnPolling, has_interrupt: bool, at: f64, has_take: 
 
 fn seq1(a: GnStatusOutcome) -> Vec<GnStatusOutcome> {
     let v: Vec<GnStatusOutcome> = Vec::new();
-    v.push(a);
+    h_push_statusoutcome(&v, a);
     return v;
 }
 
 fn seq2(a: GnStatusOutcome, b: GnStatusOutcome) -> Vec<GnStatusOutcome> {
     let v: Vec<GnStatusOutcome> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_statusoutcome(&v, a);
+    h_push_statusoutcome(&v, b);
     return v;
 }
 
 fn seq3(a: GnStatusOutcome, b: GnStatusOutcome, c: GnStatusOutcome) -> Vec<GnStatusOutcome> {
     let v: Vec<GnStatusOutcome> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_statusoutcome(&v, a);
+    h_push_statusoutcome(&v, b);
+    h_push_statusoutcome(&v, c);
     return v;
 }
 
