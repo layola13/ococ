@@ -9261,3 +9261,35 @@ node --jitless --stack-size=8000 at --fn-size-error
 before-change JS (runner SKIP_NATIVE rc0). Native
 leg not run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-blob_store-2. blob_store second volume convergence (P2 face171)
+
+Stacked on 6b1e56c (xiaomao DM 80720). Info/list
+results and update metadata no longer carry typed
+JsonT: BsOkInfo(Str) and BsListOk.infos Vec<Str>
+hold JSON text built from entry tables
+(bs_entry/bs_str_entry/bs_num_entry/bs_object_json,
+bs_json_escape mirroring jsonm_to_string escaping
+byte for byte); bs_info_of_row takes &BsRow and
+builds entries directly (metadata still parsed then
+re-serialized via jsonm_to_string, so normalization
+and duplicate-key behavior are unchanged);
+bs_cursor_of_anchor builds JSON text entries;
+bs_update metadata is Option<Str> JSON text stored
+verbatim (callers build it with the same entry
+helpers, duplicate keys preserved). bs_push_field/
+bs_json_field and the JsonT push helpers deleted.
+Cursor decode still parses JsonT (json_find
+semantics unchanged). No external SLA consumers.
+Volume A/B (whole unit dump-sa): before 214811
+lines / 7645205 B, after 186371 lines / 6625215 B
+(-13.2% lines, -13.3% bytes), own bs+bsp+h
+82795 -> 54354, AGGCPY 24180 -> 20278. Fn-size
+over-5000 0 -> 0, peak bs_write 4872 ->
+bs_content 4265, no raise. Oracle 2046 lines sha
+37317049 double-run byte-identical; JS node
+--jitless at --fn-size-error 5000: 2046/2046
+0 diff vs oracle, byte-identical to before-change
+JS (runner SKIP_NATIVE rc0). Native leg not run
+locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.

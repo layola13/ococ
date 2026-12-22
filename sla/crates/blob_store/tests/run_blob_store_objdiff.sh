@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # blob_store object-mode differential. The oracle drives the
+# P2 face171 second convergence (stacked 6b1e56c):
+# BsOkInfo/BsListOk infos and bs_update metadata carry
+# JSON text entry tables instead of typed JsonT
+# (bs_entry/bs_object_json, escaping mirrors
+# jsonm_to_string); dump-sa 214811 -> 186371 lines
+# (7645205 -> 6625215 B, -13.2%/-13.3%), own
+# 82795 -> 54354, over5000 0 peak bs_content 4265,
+# oracle 2046 sha 37317049 double-run, JS jitless
+# 2046/2046 0 diff byte-identical to before.
+# GAPS P2-blob_store-2. WIP, not PASS.
 # P2 face48 volume convergence: shared bsp_push_*/
 # h_push_* helpers at 492 push sites (3 nested-Vec
 # sites left direct); dump-sa 306261 -> 229659

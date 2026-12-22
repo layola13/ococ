@@ -14,8 +14,6 @@ fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
 fn h_push_dbrow(v: &Vec<BsDbRow>, x: BsDbRow) { v.push(x); }
 fn h_push_anchor(v: &Vec<BsAnchor>, x: BsAnchor) { v.push(x); }
 fn h_push_row(v: &Vec<BsRow>, x: BsRow) { v.push(x); }
-fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
 
 
 fn h_s(s: string) -> Str { return str_from_string(s); }
@@ -107,7 +105,7 @@ fn h_dump_error(error: BsError) -> Str {
 fn h_out_info_result(name: Str, result: BsInfoResult) {
     match result {
         BsInfoResult::BsOkInfo(info) => {
-            h_out_raw(name, bs_cat(h_s("ok:"), h_esc(jsonm_to_string(&info))));
+            h_out_raw(name, bs_cat(h_s("ok:"), h_esc(info)));
         },
         BsInfoResult::BsErrInfo(error) => {
             h_out_raw(name, bs_cat(h_s("error:"), h_dump_error(error)));
@@ -142,7 +140,7 @@ fn h_out_list_result(name: Str, result: BsListResult) {
             let i: i64 = 0;
             while i < len(ok.infos) {
                 if i > 0 { infos = bs_cat(infos, h_s(";")); };
-                infos = bs_cat(infos, h_esc(jsonm_to_string(&ok.infos[i])));
+                infos = bs_cat(infos, h_esc(ok.infos[i]));
                 i = i + 1;
             }
             let prev: Str = h_s("-");
@@ -689,8 +687,8 @@ fn h_pure_infos() {
     let infos: Vec<BsRow> = h_append_rows(h_append_rows(h_infos_a(), h_infos_b()), h_infos_c());
     i = 0;
     while i < len(infos) {
-        let info: JsonT = bs_info_of_row(infos[i]);
-        h_out(h_name("info", i), jsonm_to_string(&info));
+        let info: Str = bs_info_of_row(&infos[i]);
+        h_out(h_name("info", i), info);
         i = i + 1;
     }
 }
@@ -1175,17 +1173,15 @@ fn h_upd_calls(host: &BsHost) {
 }
 
 fn h_upd_metadata(host: &BsHost) {
-    let metadata_fields: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&metadata_fields, JsonTField { key: h_s("k"), value: JsonT::JNumber(h_s("1.50")) });
-    h_push_jsontfield(&metadata_fields, JsonTField { key: h_s("s"), value: JsonT::JString(bs_cat(h_s("v"), h_unhex("0a"))) });
+    let metadata_entries: Vec<Str> = Vec::new();
+    h_push_str(&metadata_entries, bs_num_entry("k", h_s("1.50")));
+    h_push_str(&metadata_entries, bs_str_entry("s", bs_cat(h_s("v"), h_unhex("0a"))));
     h_out_info_result(h_s("upd.metadata"),
-        bs_update(&host, h_id_of(501), None, Some(JsonT::JObject(metadata_fields))));
+        bs_update(&host, h_id_of(501), None, Some(bs_object_json(&metadata_entries))));
     h_out_info_result(h_s("upd.metadata_null"),
-        bs_update(&host, h_id_of(501), None, Some(JsonT::JNull)));
-    let metadata_items: Vec<JsonT> = Vec::new();
-    h_push_jsont(&metadata_items, JsonT::JBool(true));
+        bs_update(&host, h_id_of(501), None, Some(h_s("null"))));
     h_out_info_result(h_s("upd.both"),
-        bs_update(&host, h_id_of(501), Some(h_s("both.txt")), Some(JsonT::JArray(metadata_items))));
+        bs_update(&host, h_id_of(501), Some(h_s("both.txt")), Some(h_s("[true]"))));
     h_out_info_result(h_s("upd.missing"),
         bs_update(&host, h_id_of(999), Some(h_s("x")), None));
     host.fail_exec = Some(h_s("readonly database"));
@@ -1532,8 +1528,8 @@ fn h_pure2c(host: &BsHost) {
     infos = h_infos2_c(infos);
     let i: i64 = 0;
     while i < len(infos) {
-        let info: JsonT = bs_info_of_row(infos[i]);
-        h_out(h_name("info2", i), jsonm_to_string(&info));
+        let info: Str = bs_info_of_row(&infos[i]);
+        h_out(h_name("info2", i), info);
         i = i + 1;
     }
     h_pure2d(host);
@@ -1850,16 +1846,16 @@ fn h_update_remove2_section() {
         bs_write(&host, h_s("blobs"), None, None, None, h_s("upd2 two")));
     h_out_info_result(h_s("upd2.meta_string"),
         bs_update(&host, h_id_of(1001), None,
-            Some(JsonT::JString(bs_cat3(h_s("v"), h_unhex("00"), h_unhex("c3a9"))))));
+            Some(bs_json_escape(bs_cat3(h_s("v"), h_unhex("00"), h_unhex("c3a9"))))));
     h_out_info_result(h_s("upd2.meta_number"),
-        bs_update(&host, h_id_of(1001), None, Some(JsonT::JNumber(h_s("1e400")))));
+        bs_update(&host, h_id_of(1001), None, Some(h_s("1e400"))));
     h_out_info_result(h_s("upd2.meta_bool"),
-        bs_update(&host, h_id_of(1001), None, Some(JsonT::JBool(false))));
-    let dup_fields: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&dup_fields, JsonTField { key: h_s("a"), value: JsonT::JNumber(h_s("1")) });
-    h_push_jsontfield(&dup_fields, JsonTField { key: h_s("a"), value: JsonT::JNumber(h_s("2")) });
+        bs_update(&host, h_id_of(1001), None, Some(h_s("false"))));
+    let dup_entries: Vec<Str> = Vec::new();
+    h_push_str(&dup_entries, bs_num_entry("a", h_s("1")));
+    h_push_str(&dup_entries, bs_num_entry("a", h_s("2")));
     h_out_info_result(h_s("upd2.meta_dup"),
-        bs_update(&host, h_id_of(1001), None, Some(JsonT::JObject(dup_fields))));
+        bs_update(&host, h_id_of(1001), None, Some(bs_object_json(&dup_entries))));
     h_out_info_result(h_s("upd2.name_quoted"),
         bs_update(&host, h_id_of(1001),
             Some(bs_cat(h_s("n'\""), h_unhex("0a00"))), None));

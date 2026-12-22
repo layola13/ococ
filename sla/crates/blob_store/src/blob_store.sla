@@ -48,9 +48,7 @@ fn bsp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn bsp_push_fsentry(v: &Vec<BsFsEntry>, x: BsFsEntry) { v.push(x); }
 fn bsp_push_dbrow(v: &Vec<BsDbRow>, x: BsDbRow) { v.push(x); }
 fn bsp_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
-fn bsp_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
 fn bsp_push_row(v: &Vec<BsRow>, x: BsRow) { v.push(x); }
-fn bsp_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
 
 
 // ---------- types (lib/blob_store.ml:11-15, 138-151, 384-390) ----------
@@ -87,7 +85,7 @@ struct BsAnchor {
 
 // Result shapes (OCaml result/option returns).
 enum BsInfoResult {
-    BsOkInfo(JsonT),
+    BsOkInfo(Str),
     BsErrInfo(BsError),
 }
 
@@ -102,7 +100,7 @@ enum BsUnitResult {
 }
 
 struct BsListOk {
-    infos: Vec<JsonT>,
+    infos: Vec<Str>,
     previous_cursor: Option<Str>,
     next_cursor: Option<Str>,
 }
@@ -1383,34 +1381,75 @@ fn bs_kind_of_mime(mime: Str) -> Str {
     return bs_s("file");
 }
 
-fn bs_json_field(key: string, value: JsonT) -> JsonTField {
-    return JsonTField { key: bs_s(key), value: value };
+
+// P2 face171: info/cursor JSON built as text entry tables
+// (bs_entry/bs_object_json) instead of typed JsonT carriers;
+// metadata parameters carry JSON text. Escaping mirrors
+// jsonm_to_string byte for byte.
+fn bs_json_escape(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    bsp_push_u8(&out, 34);
+    let i: i64 = 0;
+    while i < bs_len(s) {
+        let c: i64 = bs_byte(s, i);
+        if c == 34 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 34); }
+        else if c == 92 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 92); }
+        else if c == 10 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 110); }
+        else if c == 13 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 114); }
+        else if c == 9 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 116); }
+        else if c == 8 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 98); }
+        else if c == 12 { bsp_push_u8(&out, 92); bsp_push_u8(&out, 102); }
+        else if c < 32 {
+            bsp_push_u8(&out, 92); bsp_push_u8(&out, 117);
+            bsp_push_u8(&out, 48); bsp_push_u8(&out, 48);
+            bsp_push_u8(&out, bs_hex_digit(c >> 4));
+            bsp_push_u8(&out, bs_hex_digit(c & 15));
+        } else { bsp_push_u8(&out, c as u8); };
+        i = i + 1;
+    }
+    bsp_push_u8(&out, 34);
+    return str_from_vec(out);
+}
+fn bs_hex_digit(v: i64) -> u8 {
+    if v < 10 { return (48 + v) as u8; };
+    return (87 + v) as u8;
+}
+fn bs_entry(key: string, value_json: Str) -> Str {
+    return bs_cat3(bs_json_escape(bs_s(key)), bs_s(":"), value_json);
+}
+fn bs_str_entry(key: string, v: Str) -> Str {
+    return bs_entry(key, bs_json_escape(v));
+}
+fn bs_num_entry(key: string, raw: Str) -> Str {
+    return bs_entry(key, raw);
+}
+fn bs_object_json(entries: &Vec<Str>) -> Str {
+    let out: Str = bs_s("{");
+    let i: i64 = 0;
+    while i < len(entries) {
+        if i > 0 { out = bs_cat(out, bs_s(",")); };
+        out = bs_cat(out, entries[i]);
+        i = i + 1;
+    }
+    return bs_cat(out, bs_s("}"));
 }
 
-// Item helper: keeps by-value JsonT transfers out of callers
-// (fn-size guard, cf. prompt_attach AD5).
-fn bs_push_field(fields: Vec<JsonTField>, key: string, value: JsonT)
-    -> Vec<JsonTField> {
-    bsp_push_jsontfield(&fields, bs_json_field(key, value));
-    return fields;
-}
-
-fn bs_info_of_row(row: BsRow) -> JsonT {
+fn bs_info_of_row(row: &BsRow) -> Str {
     let kind: Str = bs_kind_of_mime(row.mime);
-    let fields: Vec<JsonTField> = Vec::new();
-    fields = bs_push_field(fields, "type", JsonT::JString(kind));
-    fields = bs_push_field(fields, "id", JsonT::JString(row.id));
+    let entries: Vec<Str> = Vec::new();
+    bsp_push_str(&entries, bs_str_entry("type", kind));
+    bsp_push_str(&entries, bs_str_entry("id", row.id));
     match row.session_id {
         Some(session_id) => {
-            fields = bs_push_field(fields, "sessionID", JsonT::JString(session_id));
+            bsp_push_str(&entries, bs_str_entry("sessionID", session_id));
         },
         None => {}
     };
-    fields = bs_push_field(fields, "mime", JsonT::JString(row.mime));
-    fields = bs_push_field(fields, "bytes", JsonT::JNumber(row.bytes));
+    bsp_push_str(&entries, bs_str_entry("mime", row.mime));
+    bsp_push_str(&entries, bs_num_entry("bytes", row.bytes));
     match row.name {
         Some(name) => {
-            fields = bs_push_field(fields, "name", JsonT::JString(name));
+            bsp_push_str(&entries, bs_str_entry("name", name));
         },
         None => {}
     };
@@ -1418,24 +1457,23 @@ fn bs_info_of_row(row: BsRow) -> JsonT {
         Some(raw) => {
             match jsonm_parse(raw) {
                 Some(value) => {
-                    fields = bs_push_field(fields, "metadata", value);
+                    bsp_push_str(&entries,
+                        bs_entry("metadata", jsonm_to_string(&value)));
                 },
                 None => {}
             };
         },
         None => {}
     };
-    let time_fields: Vec<JsonTField> = Vec::new();
-    time_fields = bs_push_field(time_fields, "created", JsonT::JNumber(row.created));
-    time_fields = bs_push_field(time_fields, "updated", JsonT::JNumber(row.updated));
-    fields = bs_push_field(fields, "time", JsonT::JObject(time_fields));
-    fields = bs_info_extras(fields, row, kind);
-    return JsonT::JObject(fields);
+    let time_entries: Vec<Str> = Vec::new();
+    bsp_push_str(&time_entries, bs_num_entry("created", row.created));
+    bsp_push_str(&time_entries, bs_num_entry("updated", row.updated));
+    bsp_push_str(&entries, bs_entry("time", bs_object_json(&time_entries)));
+    bs_info_extras(&entries, row, kind);
+    return bs_object_json(&entries);
 }
 
-fn bs_info_extras(fields: Vec<JsonTField>, row: BsRow, kind: Str)
-    -> Vec<JsonTField> {
-    // size / duration extras by kind
+fn bs_info_extras(entries: &Vec<Str>, row: &BsRow, kind: Str) {
     let has_size: bool = false;
     let width: Str = bs_s("");
     let height: Str = bs_s("");
@@ -1451,22 +1489,21 @@ fn bs_info_extras(fields: Vec<JsonTField>, row: BsRow, kind: Str)
     let want_size: bool = str_equal(kind, bs_s("image"))
         || str_equal(kind, bs_s("video"));
     if want_size && has_size {
-        let size_fields: Vec<JsonTField> = Vec::new();
-        size_fields = bs_push_field(size_fields, "width", JsonT::JNumber(width));
-        size_fields = bs_push_field(size_fields, "height", JsonT::JNumber(height));
-        fields = bs_push_field(fields, "size", JsonT::JObject(size_fields));
+        let size_entries: Vec<Str> = Vec::new();
+        bsp_push_str(&size_entries, bs_num_entry("width", width));
+        bsp_push_str(&size_entries, bs_num_entry("height", height));
+        bsp_push_str(entries, bs_entry("size", bs_object_json(&size_entries)));
     };
     let want_duration: bool = str_equal(kind, bs_s("video"))
         || str_equal(kind, bs_s("audio"));
     if want_duration {
         match row.duration_ms {
             Some(duration) => {
-                fields = bs_push_field(fields, "durationMs", JsonT::JNumber(duration));
+                bsp_push_str(entries, bs_num_entry("durationMs", duration));
             },
             None => {}
         };
     };
-    return fields;
 }
 
 fn bs_find_row(host: &BsHost, id: Str) -> Option<BsRow> {
@@ -1481,7 +1518,7 @@ fn bs_find_row(host: &BsHost, id: Str) -> Option<BsRow> {
 
 fn bs_get(host: &BsHost, id: Str) -> BsInfoResult {
     match bs_find_row(host, id) {
-        Some(row) => { return BsInfoResult::BsOkInfo(bs_info_of_row(row)); },
+        Some(row) => { return BsInfoResult::BsOkInfo(bs_info_of_row(&row)); },
         None => {
             return BsInfoResult::BsErrInfo(BsError::BsNotFound(id));
         }
@@ -1570,7 +1607,7 @@ fn bs_write(host: &BsHost, dir: Str, session_id: Option<Str>,
             bs_unlink(host, part);
             return BsInfoResult::BsErrInfo(bs_unavailable(id, message));
         },
-        None => { return BsInfoResult::BsOkInfo(bs_info_of_row(row)); }
+        None => { return BsInfoResult::BsOkInfo(bs_info_of_row(&row)); }
     };
 }
 
@@ -1663,26 +1700,25 @@ fn bs_base64url_decode(s: Str) -> Option<Str> {
 }
 
 fn bs_cursor_of_anchor(anchor: BsAnchor) -> Str {
-    let fields: Vec<JsonTField> = Vec::new();
+    let entries: Vec<Str> = Vec::new();
     match anchor.session_id {
         Some(session_id) => {
-            fields = bs_push_field(fields, "sessionID", JsonT::JString(session_id));
+            bsp_push_str(&entries, bs_str_entry("sessionID", session_id));
         },
         None => {}
     };
     match anchor.mime {
         Some(mime) => {
-            fields = bs_push_field(fields, "mime", JsonT::JString(mime));
+            bsp_push_str(&entries, bs_str_entry("mime", mime));
         },
         None => {}
     };
-    fields = bs_push_field(fields, "time", JsonT::JNumber(anchor.time));
-    fields = bs_push_field(fields, "id", JsonT::JString(anchor.id));
+    bsp_push_str(&entries, bs_num_entry("time", anchor.time));
+    bsp_push_str(&entries, bs_str_entry("id", anchor.id));
     let direction: Str = bs_s("next");
     if anchor.previous { direction = bs_s("previous"); };
-    fields = bs_push_field(fields, "direction", JsonT::JString(direction));
-    let json: JsonT = JsonT::JObject(fields);
-    return bs_base64url_encode(jsonm_to_string(&json));
+    bsp_push_str(&entries, bs_str_entry("direction", direction));
+    return bs_base64url_encode(bs_object_json(&entries));
 }
 
 fn bs_json_string_field(json: &JsonT, name: string) -> Option<Str> {
@@ -1864,10 +1900,10 @@ fn bs_list_assemble(result: BsQueryResult, previous: bool,
             i = i - 1;
         }
     };
-    let infos: Vec<JsonT> = Vec::new();
+    let infos: Vec<Str> = Vec::new();
     i = 0;
     while i < len(ordered_rows) {
-        bsp_push_jsont(&infos, bs_info_of_row(ordered_rows[i]));
+        bsp_push_str(&infos, bs_info_of_row(&ordered_rows[i]));
         i = i + 1;
     }
     let previous_cursor: Option<Str> = None;
@@ -1972,7 +2008,7 @@ fn bs_content(host: &BsHost, dir: Str, id: Str, range: Option<BsRange>)
 // ---------- update / remove (lib/blob_store.ml:588-661) ----------
 
 fn bs_update(host: &BsHost, id: Str, name: Option<Str>,
-    metadata: Option<JsonT>) -> BsInfoResult {
+    metadata: Option<Str>) -> BsInfoResult {
     let has_name: bool = false;
     match name { Some(value) => { has_name = true; }, None => {} };
     let has_metadata: bool = false;
@@ -1995,7 +2031,7 @@ fn bs_update(host: &BsHost, id: Str, name: Option<Str>,
     match metadata {
         Some(value) => {
             bsp_push_str(&assignments, bs_cat(bs_s("metadata = "),
-                bs_sql_text(jsonm_to_string(&value))));
+                bs_sql_text(value)));
         },
         None => {}
     };
