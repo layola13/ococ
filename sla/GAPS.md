@@ -8262,3 +8262,29 @@ JS node --jitless at --fn-size-error 5000:
 the before run. Native leg not run locally
 (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-openapi_snapshot-1. openapi_snapshot volume convergence (P2 face121)
+
+Next unconverged crate in the chain (12657
+dump-sa lines; baseline 03853fc). The crate
+reuses openapi's data face
+(openapi_snapshot_face.sla): 714 chunk fns of
+100 chars plus group/super str_cat trees.
+Regrouped the same base64 text into 72 chunk
+fns of 1000 chars plus 9 groups; data
+byte-identical (71340 chars, sha256
+84023a92...aaf14d before and after), public
+names unchanged, openapi harness still dumps.
+Volume A/B (whole unit dump-sa, paired
+baseline 03853fc): before 12657 lines /
+475115 B, after 2097 lines / 135259 B
+(-83.4% lines, -71.5% bytes). Fn-size
+over-5000 0 -> 0, peak main 252 unchanged.
+Oracle 731 lines sha 873af9bc, double-run
+identical via ORACLE_ONLY (objdiff runner
+ORACLE_ONLY added). JS node --jitless at
+--fn-size-error 5000: 731/731, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.

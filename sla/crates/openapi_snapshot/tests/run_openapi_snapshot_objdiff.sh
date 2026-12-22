@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# P2 face121 volume convergence: snapshot
+# chunks regrouped 100 -> 1000 chars; dump-sa
+# 12657 -> 2097 lines (475115 -> 135259 B,
+# -83.4%/-71.5%), fn-size over5000 0 -> 0
+# peak 252. Oracle 731 lines sha 873af9bc
+# double-run identical (ORACLE_ONLY); JS
+# node --jitless 731/731 0 diff
+# byte-identical. Runner ORACLE_ONLY added;
+# native pending bear SA rerun (WIP, not PASS).
 # openapi_snapshot object-mode differential. The oracle drives the
 # real lib/openapi_snapshot.ml (pure data, no dependencies, no
 # stubs): raw_length, b64 census/checksum, every 100-char slice
@@ -35,6 +44,7 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/openapi_snapshot_ocaml.txt" 
   2> "$EVIDENCE/openapi_snapshot_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/openapi_snapshot_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/openapi_snapshot_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/openapi_snapshot_harness.sla" \
