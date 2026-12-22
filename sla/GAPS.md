@@ -9334,3 +9334,32 @@ cfea4c78 double-run byte-identical; JS node
 JS (runner SKIP_NATIVE rc0). Native leg not run
 locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-config_observers-2. config_observers second volume convergence (P2 face173)
+
+Stacked on 10c7dac (xiaomao DM 80869). CoConfig.extra
+carries lossless packed JsonE text instead of typed
+JsonE (N|T|F|R<len>:raw|S<len>:text|A<count>:items|
+O<count>:fields; duplicate keys and raw number text
+preserved, blank = absent, so packed equality is the
+old structural equality). Readers are direct packed
+scans (co_packed_field first-match, co_packed_as_string/
+bool/int with the same Json.as_int caliber via
+jsone_parse_number_bits, co_packed_array_strings);
+co_clone_json/co_find/co_as_*/co_json_struct_equal
+deleted. Harness builders construct packed values
+directly (jnum/co_jstr/jbool/jobj1-3/extra1-2, ignore
+items Vec<Str>); opt_json_s renders via co_packed_text.
+No external SLA consumers.
+Volume A/B (whole unit dump-sa): before 441296
+lines / 16034094 B, after 204604 lines / 7280773 B
+(-53.6% lines, -54.6% bytes), own co+h about
+314809 -> 78113, AGGCPY 67724 -> 25601. Fn-size
+over-5000 0 -> 0, peak co_ws_apply_editor_ref 4590
+-> jval_clone 3427 (import), no raise. Oracle 110
+lines sha 2385db96 double-run byte-identical; JS
+node --jitless at --fn-size-error 5000: 110/110
+0 diff vs oracle, byte-identical to before-change
+JS (runner SKIP_NATIVE rc0). Native leg not run
+locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.

@@ -22,7 +22,7 @@ fn co_lit(s: string) -> Str {
 struct CoConfig {
     shell: Option<Str>,
     snapshots: Option<bool>,
-    extra: JsonE,
+    extra: Str,
 }
 
 struct CoEntry {
@@ -31,89 +31,161 @@ struct CoEntry {
     path: Str,
 }
 
-// ---- JsonE helpers (Json.find / as_string / as_bool / as_int) ----
-
-fn co_clone_json_push(out: &Vec<JsonE>, item: &JsonE) {
-    out.push(co_clone_json(item));
-
+// ---- packed JsonE text (face173): extra carries lossless
+// packed text instead of typed JsonE. Format: N | T | F |
+// R<len>:<raw> | S<len>:<text> | A<count>:<item>* |
+// O<count>:(<klen>:<key><value>)*. Duplicate keys and raw
+// number text are preserved, so packed equality is exactly
+// the old structural equality. Blank means absent.
+fn co_pk_byte(out: &Vec<u8>, b: i64) { out.push(b as u8); }
+fn co_pk_len(out: &Vec<u8>, n: u64) {
+    let digits: Vec<u8> = Vec::new();
+    let v: u64 = n;
+    if v == 0 { digits.push(48); };
+    while v > 0 { digits.push((48 + (v % 10)) as u8); v = v / 10; }
+    let i: u64 = digits.len();
+    while i > 0 { i = i - 1; out.push(digits[i]); }
+    out.push(58);
 }
-
-fn co_clone_json_arr(items: &Vec<JsonE>) -> JsonE {
-    let out: Vec<JsonE> = Vec::new();
+fn co_pk_str(out: &Vec<u8>, t: Str) {
     let i: u64 = 0;
-    while i < items.len() {
-        co_clone_json_push(&out, &items[i]);
+    while i < t.len { co_pk_byte(out, str_byte(t, i)); i = i + 1; }
+}
+fn co_pk_tagged(out: &Vec<u8>, tag: i64, t: Str) {
+    co_pk_byte(out, tag);
+    co_pk_len(out, t.len);
+    co_pk_str(out, t);
+}
+fn co_packed_number(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    co_pk_tagged(&out, 82, raw);
+    return str_from_vec(out);
+}
+fn co_packed_string(text: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    co_pk_tagged(&out, 83, text);
+    return str_from_vec(out);
+}
+fn co_packed_bool(b: bool) -> Str {
+    if b { return co_lit("T"); };
+    return co_lit("F");
+}
+fn co_packed_null() -> Str { return co_lit("N"); }
+fn co_packed_obj0() -> Str { return co_lit("O0:"); }
+fn co_pk_field(out: &Vec<u8>, key: Str, packed: Str) {
+    co_pk_len(out, key.len);
+    co_pk_str(out, key);
+    co_pk_str(out, packed);
+}
+fn co_packed_obj1(k1: Str, v1: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    co_pk_byte(&out, 79); co_pk_len(&out, 1);
+    co_pk_field(&out, k1, v1);
+    return str_from_vec(out);
+}
+fn co_packed_obj2(k1: Str, v1: Str, k2: Str, v2: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    co_pk_byte(&out, 79); co_pk_len(&out, 2);
+    co_pk_field(&out, k1, v1);
+    co_pk_field(&out, k2, v2);
+    return str_from_vec(out);
+}
+fn co_packed_obj3(k1: Str, v1: Str, k2: Str, v2: Str, k3: Str, v3: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    co_pk_byte(&out, 79); co_pk_len(&out, 3);
+    co_pk_field(&out, k1, v1);
+    co_pk_field(&out, k2, v2);
+    co_pk_field(&out, k3, v3);
+    return str_from_vec(out);
+}
+fn co_packed_array(items: &Vec<Str>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    co_pk_byte(&out, 65); co_pk_len(&out, items.len());
+    let i: u64 = 0;
+    while i < items.len() { co_pk_str(&out, items[i]); i = i + 1; }
+    return str_from_vec(out);
+}
+fn co_packed_array_empty() -> Str { return co_lit("A0:"); }
+struct CoScan {
+    text: Str,
+    pos: u64,
+}
+fn co_scan_len(hd: &CoScan) -> u64 {
+    let n: u64 = 0;
+    while hd.pos < hd.text.len {
+        let b: i64 = str_byte(hd.text, hd.pos);
+        hd.pos = hd.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn co_scan_skip(hd: &CoScan) {
+    if hd.pos >= hd.text.len { return; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 || tag == 84 || tag == 70 { return; };
+    if tag == 82 || tag == 83 {
+        let n: u64 = co_scan_len(hd);
+        hd.pos = hd.pos + n;
+        return;
+    };
+    let count: u64 = co_scan_len(hd);
+    let i: u64 = 0;
+    if tag == 65 {
+        while i < count { co_scan_skip(hd); i = i + 1; }
+        return;
+    };
+    while i < count {
+        let klen: u64 = co_scan_len(hd);
+        hd.pos = hd.pos + klen;
+        co_scan_skip(hd);
         i = i + 1;
     }
-    return JsonE::Arr(out);
 }
-
-fn co_clone_json_pair_push(out: &Vec<JsonEPair>, pair: &JsonEPair) {
-    out.push(JsonEPair { key: pair.key, value: co_clone_json(&pair.value) });
-
-}
-
-fn co_clone_json_obj(fields: &Vec<JsonEPair>) -> JsonE {
-    let out: Vec<JsonEPair> = Vec::new();
+fn co_copy_range(t: Str, start: u64, n: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
-    while i < fields.len() {
-        co_clone_json_pair_push(&out, &fields[i]);
+    while i < n { co_pk_byte(&out, str_byte(t, start + i)); i = i + 1; }
+    return str_from_vec(out);
+}
+// Json.find first match on packed object text; blank absent.
+fn co_packed_field(packed: Str, key: Str) -> Str {
+    if packed.len == 0 || str_byte(packed, 0) != 79 { return co_lit(""); };
+    let hd: CoScan = CoScan { text: packed, pos: 1 };
+    let count: u64 = co_scan_len(&hd);
+    let i: u64 = 0;
+    while i < count {
+        let klen: u64 = co_scan_len(&hd);
+        let kstart: u64 = hd.pos;
+        hd.pos = hd.pos + klen;
+        let vstart: u64 = hd.pos;
+        co_scan_skip(&hd);
+        if klen == key.len && str_equal(co_copy_range(packed, kstart, klen), key) {
+            return co_copy_range(packed, vstart, hd.pos - vstart);
+        };
         i = i + 1;
     }
-    return JsonE::Obj(out);
+    return co_lit("");
 }
-
-fn co_clone_json(value: &JsonE) -> JsonE {
-    return match value {
-        JsonE::Null => { JsonE::Null },
-        JsonE::Bool(b) => { JsonE::Bool(b) },
-        JsonE::Number(raw) => { JsonE::Number(raw) },
-        JsonE::Text(text) => { JsonE::Text(text) },
-        JsonE::Arr(items) => { co_clone_json_arr(&items) },
-        JsonE::Obj(fields) => { co_clone_json_obj(&fields) },
-    };
+fn co_packed_as_string(packed: Str) -> Option<Str> {
+    if packed.len == 0 || str_byte(packed, 0) != 83 { return None; };
+    let hd: CoScan = CoScan { text: packed, pos: 1 };
+    let n: u64 = co_scan_len(&hd);
+    return Some(co_copy_range(packed, hd.pos, n));
 }
-
-fn co_find(value: &JsonE, key: Str) -> Option<JsonE> {
-    return match value {
-        JsonE::Obj(fields) => {
-            let found: Option<JsonE> = None;
-            let i: u64 = 0;
-            while i < fields.len() {
-                if str_equal(fields[i].key, key) {
-                    found = Some(co_clone_json(&fields[i].value));
-                    i = fields.len();
-                } else {
-                    i = i + 1;
-                };
-            }
-            found
-        },
-        _ => { None },
-    };
+fn co_packed_as_bool(packed: Str) -> Option<bool> {
+    if packed.len == 1 && str_byte(packed, 0) == 84 { return Some(true); };
+    if packed.len == 1 && str_byte(packed, 0) == 70 { return Some(false); };
+    return None;
 }
-
-fn co_as_string(value: &JsonE) -> Option<Str> {
-    return match value {
-        JsonE::Text(text) => { Some(text) },
-        _ => { None },
-    };
-}
-
-fn co_as_bool(value: &JsonE) -> Option<bool> {
-    return match value {
-        JsonE::Bool(b) => { Some(b) },
-        _ => { None },
-    };
-}
-
 // Json.as_int: float_of_string_opt, integer-valued, |f| < 2^53.
-fn co_as_int(value: &JsonE) -> Option<i64> {
-    let bits: Option<u64> = match value {
-        JsonE::Number(raw) => { jsone_parse_number_bits(raw) },
-        _ => { None },
-    };
-    return match bits {
+fn co_packed_as_int(packed: Str) -> Option<i64> {
+    if packed.len == 0 || str_byte(packed, 0) != 82 { return None; };
+    let hd: CoScan = CoScan { text: packed, pos: 1 };
+    let n: u64 = co_scan_len(&hd);
+    let raw: Str = co_copy_range(packed, hd.pos, n);
+    return match jsone_parse_number_bits(raw) {
         Some(b) => {
             let f: f64 = f64_from_bits(b);
             let bound: f64 = 9007199254740992.0;
@@ -127,50 +199,83 @@ fn co_as_int(value: &JsonE) -> Option<i64> {
         None => { None },
     };
 }
-
-// Structural equality on JsonE (OCaml <> on Json.t, used by the
-// observe select comparison): Number raw text must match.
-fn co_json_struct_equal(a: &JsonE, b: &JsonE) -> bool {
-    return match a {
-        JsonE::Null => { match b { JsonE::Null => { true }, _ => { false } } },
-        JsonE::Bool(x) => { match b { JsonE::Bool(y) => { x == y }, _ => { false } } },
-        JsonE::Number(x) => { match b { JsonE::Number(y) => { str_equal(x, y) }, _ => { false } } },
-        JsonE::Text(x) => { match b { JsonE::Text(y) => { str_equal(x, y) }, _ => { false } } },
-        JsonE::Arr(xs) => {
-            match b {
-                JsonE::Arr(ys) => {
-                    let same: bool = xs.len() == ys.len();
-                    let i: u64 = 0;
-                    while same && i < xs.len() {
-                        if !co_json_struct_equal(&xs[i], &ys[i]) { same = false; };
-                        i = i + 1;
-                    }
-                    same
-                },
-                _ => { false },
-            }
-        },
-        JsonE::Obj(xs) => {
-            match b {
-                JsonE::Obj(ys) => {
-                    let same: bool = xs.len() == ys.len();
-                    let i: u64 = 0;
-                    while same && i < xs.len() {
-                        if !str_equal(xs[i].key, ys[i].key) || !co_json_struct_equal(&xs[i].value, &ys[i].value) { same = false; };
-                        i = i + 1;
-                    }
-                    same
-                },
-                _ => { false },
-            }
-        },
+fn co_packed_array_strings(packed: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if packed.len == 0 || str_byte(packed, 0) != 65 { return out; };
+    let hd: CoScan = CoScan { text: packed, pos: 1 };
+    let count: u64 = co_scan_len(&hd);
+    let i: u64 = 0;
+    while i < count {
+        let vstart: u64 = hd.pos;
+        co_scan_skip(&hd);
+        match co_packed_as_string(co_copy_range(packed, vstart, hd.pos - vstart)) {
+            Some(text) => { out.push(text); },
+            None => {},
+        };
+        i = i + 1;
+    }
+    return out;
+}
+// Compact JSON text of a packed value (harness canonical
+// lines; test values are escape-free).
+fn co_packed_text_at(hd: &CoScan, out: &Vec<u8>) {
+    if hd.pos >= hd.text.len { return; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 { co_pk_str(out, co_lit("null")); return; };
+    if tag == 84 { co_pk_str(out, co_lit("true")); return; };
+    if tag == 70 { co_pk_str(out, co_lit("false")); return; };
+    if tag == 82 {
+        let n: u64 = co_scan_len(hd);
+        co_pk_str(out, co_copy_range(hd.text, hd.pos, n));
+        hd.pos = hd.pos + n;
+        return;
     };
+    if tag == 83 {
+        let n: u64 = co_scan_len(hd);
+        co_pk_byte(out, 34);
+        co_pk_str(out, co_copy_range(hd.text, hd.pos, n));
+        hd.pos = hd.pos + n;
+        co_pk_byte(out, 34);
+        return;
+    };
+    let count: u64 = co_scan_len(hd);
+    let i: u64 = 0;
+    if tag == 65 {
+        co_pk_byte(out, 91);
+        while i < count {
+            if i > 0 { co_pk_byte(out, 44); };
+            co_packed_text_at(hd, out);
+            i = i + 1;
+        }
+        co_pk_byte(out, 93);
+        return;
+    };
+    co_pk_byte(out, 123);
+    while i < count {
+        if i > 0 { co_pk_byte(out, 44); };
+        let klen: u64 = co_scan_len(hd);
+        co_pk_byte(out, 34);
+        co_pk_str(out, co_copy_range(hd.text, hd.pos, klen));
+        hd.pos = hd.pos + klen;
+        co_pk_byte(out, 34);
+        co_pk_byte(out, 58);
+        co_packed_text_at(hd, out);
+        i = i + 1;
+    }
+    co_pk_byte(out, 125);
+}
+fn co_packed_text(packed: Str) -> Str {
+    let hd: CoScan = CoScan { text: packed, pos: 0 };
+    let out: Vec<u8> = Vec::new();
+    co_packed_text_at(&hd, &out);
+    return str_from_vec(out);
 }
 
 // ---- entries: latest / extra / layers ----
 
 fn co_clone_config(config: &CoConfig) -> CoConfig {
-    return CoConfig { shell: co_clone_opt_str(&config.shell), snapshots: config.snapshots, extra: co_clone_json(&config.extra) };
+    return CoConfig { shell: co_clone_opt_str(&config.shell), snapshots: config.snapshots, extra: config.extra };
 }
 
 fn co_entry_document(config: CoConfig) -> CoEntry {
@@ -182,7 +287,7 @@ fn co_entry_integration(config: CoConfig) -> CoEntry {
 }
 
 fn co_entry_directory(path: Str) -> CoEntry {
-    return CoEntry { kind: 2, config: CoConfig { shell: None, snapshots: None, extra: JsonE::Obj(Vec::new()) }, path: path };
+    return CoEntry { kind: 2, config: CoConfig { shell: None, snapshots: None, extra: co_packed_obj0() }, path: path };
 }
 
 fn co_clone_entry(entry: &CoEntry) -> CoEntry {
@@ -314,24 +419,22 @@ fn co_latest_snapshots(entries: &Vec<CoEntry>) -> Option<bool> {
 }
 
 // extra key config = List.assoc_opt key config.extra (first match).
-fn co_extra_of(config: &CoConfig, key: Str) -> Option<JsonE> {
-    return co_find(&config.extra, key);
+fn co_extra_of(config: &CoConfig, key: Str) -> Str {
+    return co_packed_field(config.extra, key);
 }
 
-fn co_entry_extra(entry: &CoEntry, key: Str) -> Option<JsonE> {
-    if entry.kind == 2 { return None; };
+fn co_entry_extra(entry: &CoEntry, key: Str) -> Str {
+    if entry.kind == 2 { return co_lit(""); };
     return co_extra_of(&entry.config, key);
 }
 
 // Config.latest (extra key): last document defining the key wins.
-fn co_latest_extra(entries: &Vec<CoEntry>, key: Str) -> Option<JsonE> {
-    let found: Option<JsonE> = None;
+fn co_latest_extra(entries: &Vec<CoEntry>, key: Str) -> Str {
+    let found: Str = co_lit("");
     let i: u64 = 0;
     while i < entries.len() {
-        match co_entry_extra(&entries[i], key) {
-            Some(value) => { found = Some(value); },
-            None => {},
-        };
+        let value: Str = co_entry_extra(&entries[i], key);
+        if value.len > 0 { found = value; };
         i = i + 1;
     }
     return found;
@@ -343,10 +446,7 @@ fn co_layers_indices(entries: &Vec<CoEntry>, key: Str) -> Vec<i64> {
     let last: i64 = -1;
     let i: u64 = 0;
     while i < entries.len() {
-        match co_entry_extra(&entries[i], key) {
-            Some(_value) => { last = i as i64; },
-            None => {},
-        };
+        if co_entry_extra(&entries[i], key).len > 0 { last = i as i64; };
         i = i + 1;
     }
     let out: Vec<i64> = Vec::new();
@@ -446,12 +546,9 @@ fn co_select_changed(select_kind: &CoSelect, before: &Vec<CoEntry>, next: &Vec<C
             }
         },
         CoSelect::CoSelectExtra(key) => {
-            let a: Option<JsonE> = co_latest_extra(before, key);
-            let b: Option<JsonE> = co_latest_extra(next, key);
-            match a {
-                Some(x) => { match b { Some(y) => { !co_json_struct_equal(&x, &y) }, None => { true } } },
-                None => { match b { Some(_y) => { true }, None => { false } } },
-            }
+            let a: Str = co_latest_extra(before, key);
+            let b: Str = co_latest_extra(next, key);
+            if a.len == 0 || b.len == 0 { a.len != b.len } else { !str_equal(a, b) }
         },
     };
 }
@@ -709,33 +806,30 @@ struct CoToolCell {
     max_bytes: i64,
 }
 
-fn co_tool_cell_field(cell: CoToolCell, configured: &JsonE, is_lines: bool) -> CoToolCell {
+fn co_tool_cell_field(cell: CoToolCell, configured: Str, is_lines: bool) -> CoToolCell {
     let key: Str = co_lit("max_bytes");
     if is_lines { key = co_lit("max_lines"); };
-    match co_find(configured, key) {
-        Some(v) => {
-            match co_as_int(&v) {
-                Some(n) => {
-                    if is_lines { cell.max_lines = n; } else { cell.max_bytes = n; };
-                },
-                None => {},
-            };
-        },
-        None => {},
+    let v: Str = co_packed_field(configured, key);
+    if v.len > 0 {
+        match co_packed_as_int(v) {
+            Some(n) => {
+                if is_lines { cell.max_lines = n; } else { cell.max_bytes = n; };
+            },
+            None => {},
+        };
     };
     return cell;
 }
 
-fn co_tool_cell_apply2(cell: CoToolCell, configured: &JsonE) -> CoToolCell {
+fn co_tool_cell_apply2(cell: CoToolCell, configured: Str) -> CoToolCell {
     cell = co_tool_cell_field(cell, configured, true);
     return co_tool_cell_field(cell, configured, false);
 }
 
 fn co_tool_cell_apply(cell: CoToolCell, tool: &CoToolOutput) -> CoToolCell {
-    return match co_latest_extra(&tool.loaded, co_lit("tool_output")) {
-        Some(configured) => { co_tool_cell_apply2(cell, &configured) },
-        None => { cell },
-    };
+    let configured: Str = co_latest_extra(&tool.loaded, co_lit("tool_output"));
+    if configured.len > 0 { return co_tool_cell_apply2(cell, configured); };
+    return cell;
 }
 
 fn co_tool_cell_set(cell: CoToolCell, max_lines: &Option<i64>, max_bytes: &Option<i64>) -> CoToolCell {
@@ -956,25 +1050,19 @@ fn co_ws_clone_providers(providers: &Vec<CoWsPair>) -> Vec<CoWsPair> {
     return out;
 }
 
-fn co_ws_config_disabled(configured: &JsonE) -> bool {
-    return match co_clone_json(configured) {
-        JsonE::Bool(b) => { !b },
-        _ => { false },
-    };
+fn co_ws_config_disabled(configured: Str) -> bool {
+    return str_equal(configured, co_lit("F"));
 }
 
-fn co_ws_provider_selection(configured: &JsonE, fallback: Option<CoWsSelection>) -> Option<CoWsSelection> {
-    return match co_find(configured, co_lit("provider")) {
-        Some(v) => {
-            match co_as_string(&v) {
-                Some(provider) => {
-                    if str_equal(provider, co_lit("random")) {
-                        Some(CoWsSelection::CoWsRandom)
-                    } else {
-                        Some(CoWsSelection::CoWsProvider(provider))
-                    }
-                },
-                None => { fallback },
+fn co_ws_provider_selection(configured: Str, fallback: Option<CoWsSelection>) -> Option<CoWsSelection> {
+    let v: Str = co_packed_field(configured, co_lit("provider"));
+    if v.len == 0 { return fallback; };
+    return match co_packed_as_string(v) {
+        Some(provider) => {
+            if str_equal(provider, co_lit("random")) {
+                Some(CoWsSelection::CoWsRandom)
+            } else {
+                Some(CoWsSelection::CoWsProvider(provider))
             }
         },
         None => { fallback },
@@ -982,16 +1070,12 @@ fn co_ws_provider_selection(configured: &JsonE, fallback: Option<CoWsSelection>)
 }
 
 fn co_ws_apply_selection(ws: &CoWebsearch) -> Option<CoWsSelection> {
-    return match co_latest_extra(&ws.loaded, co_lit("websearch")) {
-        Some(configured) => {
-            if co_ws_config_disabled(&configured) {
-                Some(CoWsSelection::CoWsDisabled)
-            } else {
-                co_ws_provider_selection(&configured, co_ws_clone_selection(&ws.selection))
-            }
-        },
-        None => { co_ws_clone_selection(&ws.selection) },
+    let configured: Str = co_latest_extra(&ws.loaded, co_lit("websearch"));
+    if configured.len == 0 { return co_ws_clone_selection(&ws.selection); };
+    if co_ws_config_disabled(configured) {
+        return Some(CoWsSelection::CoWsDisabled);
     };
+    return co_ws_provider_selection(configured, co_ws_clone_selection(&ws.selection));
 }
 
 fn co_ws_add_provider(providers: &Vec<CoWsPair>, id: Str, name: Str) -> Vec<CoWsPair> {
@@ -1205,32 +1289,18 @@ fn co_apply_image(limits: CoImageLimits, entries: &Vec<CoEntry>) -> CoImageLimit
     let indices: Vec<i64> = co_layers_indices(entries, co_lit("media"));
     let k: u64 = 0;
     while k < indices.len() {
-        match co_entry_extra(&entries[indices[k] as u64], co_lit("media")) {
-            Some(media) => {
-                match co_find(&media, co_lit("image")) {
-                    Some(configured) => {
-                        match co_find(&configured, co_lit("auto_resize")) {
-                            Some(v) => { limits.auto_resize = co_as_bool(&v); },
-                            None => {},
-                        };
-                        match co_find(&configured, co_lit("max_width")) {
-                            Some(v) => { limits.max_width = co_as_int(&v); },
-                            None => {},
-                        };
-                        match co_find(&configured, co_lit("max_height")) {
-                            Some(v) => { limits.max_height = co_as_int(&v); },
-                            None => {},
-                        };
-                        match co_find(&configured, co_lit("max_base64_bytes")) {
-                            Some(v) => { limits.max_base64_bytes = co_as_int(&v); },
-                            None => {},
-                        };
-                    },
-                    None => {},
-                };
-            },
-            None => {},
-        };
+        let media: Str = co_entry_extra(&entries[indices[k] as u64], co_lit("media"));
+        if media.len > 0 {
+                let configured: Str = co_packed_field(media, co_lit("image"));
+                    if configured.len > 0 {
+                        let v_auto_resize: Str = co_packed_field(configured, co_lit("auto_resize")); if v_auto_resize.len > 0 { limits.auto_resize = co_packed_as_bool(v_auto_resize); };
+                        let v_max_width: Str = co_packed_field(configured, co_lit("max_width")); if v_max_width.len > 0 { limits.max_width = co_packed_as_int(v_max_width); };
+                        let v_max_height: Str = co_packed_field(configured, co_lit("max_height")); if v_max_height.len > 0 { limits.max_height = co_packed_as_int(v_max_height); };
+                        let v_max_base64_bytes: Str = co_packed_field(configured, co_lit("max_base64_bytes")); if v_max_base64_bytes.len > 0 { limits.max_base64_bytes = co_packed_as_int(v_max_base64_bytes); };
+                    };
+                    
+            };
+            
         k = k + 1;
     }
     return limits;
@@ -1251,32 +1321,18 @@ fn co_apply_compaction(settings: CoCompaction, entries: &Vec<CoEntry>) -> CoComp
     let indices: Vec<i64> = co_layers_indices(entries, co_lit("compaction"));
     let k: u64 = 0;
     while k < indices.len() {
-        match co_entry_extra(&entries[indices[k] as u64], co_lit("compaction")) {
-            Some(configured) => {
-                match co_find(&configured, co_lit("auto")) {
-                    Some(v) => { settings.auto = co_as_bool(&v); },
-                    None => {},
-                };
-                match co_find(&configured, co_lit("background")) {
-                    Some(v) => { settings.background = co_as_bool(&v); },
-                    None => {},
-                };
-                match co_find(&configured, co_lit("buffer")) {
-                    Some(v) => { settings.buffer = co_as_int(&v); },
-                    None => {},
-                };
-                match co_find(&configured, co_lit("keep")) {
-                    Some(keep) => {
-                        match co_find(&keep, co_lit("tokens")) {
-                            Some(v) => { settings.keep = co_as_int(&v); },
-                            None => {},
-                        };
-                    },
-                    None => {},
-                };
-            },
-            None => {},
-        };
+        let configured: Str = co_entry_extra(&entries[indices[k] as u64], co_lit("compaction"));
+        if configured.len > 0 {
+                let v_auto: Str = co_packed_field(configured, co_lit("auto")); if v_auto.len > 0 { settings.auto = co_packed_as_bool(v_auto); };
+                let v_background: Str = co_packed_field(configured, co_lit("background")); if v_background.len > 0 { settings.background = co_packed_as_bool(v_background); };
+                let v_buffer: Str = co_packed_field(configured, co_lit("buffer")); if v_buffer.len > 0 { settings.buffer = co_packed_as_int(v_buffer); };
+                let keep: Str = co_packed_field(configured, co_lit("keep"));
+                    if keep.len > 0 {
+                        let v_tokens: Str = co_packed_field(keep, co_lit("tokens")); if v_tokens.len > 0 { settings.keep = co_packed_as_int(v_tokens); };
+                    };
+                    
+            };
+            
         k = k + 1;
     }
     return settings;
@@ -1289,31 +1345,17 @@ fn co_apply_location_watcher(entries: &Vec<CoEntry>) -> Vec<Vec<Str>> {
     let trace: Vec<Vec<Str>> = Vec::new();
     let i: u64 = 0;
     while i < entries.len() {
-        match co_entry_extra(&entries[i], co_lit("watcher")) {
-            Some(watcher) => {
-                match co_find(&watcher, co_lit("ignore")) {
-                    Some(ignore_v) => {
-                        match ignore_v {
-                            JsonE::Arr(items) => {
-                                let filtered: Vec<Str> = Vec::new();
-                                let j: u64 = 0;
-                                while j < items.len() {
-                                    match co_as_string(&items[j]) {
-                                        Some(text) => { filtered.push(text); },
-                                        None => {},
-                                    };
-                                    j = j + 1;
-                                }
-                                trace.push(filtered);
-                            },
-                            _ => {},
+        let watcher: Str = co_entry_extra(&entries[i], co_lit("watcher"));
+        if watcher.len > 0 {
+                let ignore_v: Str = co_packed_field(watcher, co_lit("ignore"));
+                    if ignore_v.len > 0 {
+                        if str_byte(ignore_v, 0) == 65 {
+                            trace.push(co_packed_array_strings(ignore_v));
                         };
-                    },
-                    None => {},
-                };
-            },
-            None => {},
-        };
+                    };
+                    
+            };
+            
         i = i + 1;
     }
     return trace;
@@ -1328,27 +1370,23 @@ fn co_apply_worktree(entries: &Vec<CoEntry>, home: Str, project_canonical: Str) 
     let trace: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < entries.len() {
-        match co_entry_extra(&entries[i], co_lit("worktree")) {
-            Some(worktree) => {
-                match co_find(&worktree, co_lit("directory")) {
-                    Some(v) => {
-                        match co_as_string(&v) {
-                            Some(directory) => {
-                                let resolved: Str = directory;
-                                if directory.len >= 2 && str_equal(str_sub(directory, 0, 2), co_lit("~/")) {
-                                    resolved = filename_concat(home, str_sub(directory, 2, directory.len - 2));
-                                } else if co_is_relative(directory) {
-                                    resolved = filename_concat(project_canonical, directory);
-                                };
-                                trace.push(resolved);
-                            },
-                            None => {},
+        let worktree: Str = co_entry_extra(&entries[i], co_lit("worktree"));
+        if worktree.len > 0 {
+            let v: Str = co_packed_field(worktree, co_lit("directory"));
+            if v.len > 0 {
+                match co_packed_as_string(v) {
+                    Some(directory) => {
+                        let resolved: Str = directory;
+                        if directory.len >= 2 && str_equal(str_sub(directory, 0, 2), co_lit("~/")) {
+                            resolved = filename_concat(home, str_sub(directory, 2, directory.len - 2));
+                        } else if co_is_relative(directory) {
+                            resolved = filename_concat(project_canonical, directory);
                         };
+                        trace.push(resolved);
                     },
                     None => {},
                 };
-            },
-            None => {},
+            };
         };
         i = i + 1;
     }

@@ -2,10 +2,13 @@
 # config_observers object-mode differential: dump-sa -> bear build-asm --object
 # + runtime -> ld -> native run. Every step capped at 120s.
 # P2 face26 volume convergence: Vec-by-value push/set
-# helpers (co_*_push/set, harness *_push_step) ->
-# &Vec in place; dump-sa 525068 -> 452977 lines
-# (19154480 -> 16472261 B, -13.7%/-14.0%), fn-size
-# over5000 0 -> 0 peak co_ws_apply_editor_ref 4590.
+# helpers -> &Vec in place (525068 -> 452977 lines).
+# P2 face173 second convergence: CoConfig.extra as
+# lossless packed JsonE text + packed direct readers,
+# clone/find/as_* deleted; dump-sa 441296 -> 204604
+# lines (16034094 -> 7280773 B, -53.6%/-54.6%),
+# fn-size over5000 0 -> 0 peak 4590 -> jval_clone
+# 3427 (import), no raise.
 # Oracle 110 lines sha 2385db96 double-run identical;
 # JS node --jitless 110/110 0 diff byte-identical.
 # Runner paths modernized + ORACLE_ONLY/SKIP_NATIVE;
