@@ -256,8 +256,7 @@ fn h_action_s(action: DgActionResult) -> Str {
     };
 }
 
-fn h_dump_step(name: Str, step: DgStep) {
-    let state: DgDialog = step.state;
+fn h_dump_step(name: Str, state: &DgDialog, step: DgStep) {
     let parts: Vec<Str> = Vec::new();
     h_push_str(&parts, str_cat(h_s("filter="), h_esc(state.filter)));
     h_push_str(&parts, str_cat(h_s("selected="), dg_i64_str(state.selected)));
@@ -266,6 +265,28 @@ fn h_dump_step(name: Str, step: DgStep) {
     h_push_str(&parts, str_cat(h_s("reveal="), h_bool_s(state.scroll_reveal)));
     h_push_str(&parts, str_cat(h_s("action="), h_action_s(step.action)));
     h_out(name, h_join(&parts, h_s(" ")));
+}
+
+
+fn h_step_case(name: Str, state_in: &DgDialog, key: DgKey) {
+    let state: DgDialog = dg_clone_dialog(state_in);
+    h_dump_step(name, &state, dg_step(&state, key));
+}
+
+fn h_bound_case(name: Str, bindings: &Vec<DgBinding>, key_string: Option<Str>, state_in: &DgDialog, key: DgKey) {
+    let state: DgDialog = dg_clone_dialog(state_in);
+    h_dump_step(name, &state, dg_step_bound(bindings, key_string, &state, key));
+}
+
+fn h_mouse_case(name: string, state_in: &DgDialog, kind: DgMouseKind, x: i64, y: i64) {
+    let state: DgDialog = dg_clone_dialog(state_in);
+    h_dump_mouse(name, &state, dg_mouse_step(80, 24, &state, kind, x, y));
+}
+
+fn h_move_selected(state_in: &DgDialog, delta: i64) -> i64 {
+    let state: DgDialog = dg_clone_dialog(state_in);
+    dg_move(&state, delta);
+    return state.selected;
 }
 
 fn h_opt_int_s(v: Option<i64>) -> Str {
@@ -316,21 +337,21 @@ fn h_cat_item(v: string, t: string, c: string) -> DgItem {
     return item;
 }
 
-fn h_theme_s(theme: DgTheme) -> Str {
+fn h_theme_s(theme: Str) -> Str {
     let parts: Vec<Str> = Vec::new();
-    h_push_str(&parts, h_color_s(theme.text_base));
-    h_push_str(&parts, h_color_s(theme.text_muted));
-    h_push_str(&parts, h_color_s(theme.dialog_background_base));
-    h_push_str(&parts, h_color_s(theme.dialog_background_raised_high));
-    h_push_str(&parts, h_color_s(theme.background_action_primary_focused));
-    h_push_str(&parts, h_color_s(theme.text_action_primary_focused));
-    h_push_str(&parts, h_color_s(theme.text_action_secondary_focused));
-    h_push_str(&parts, h_color_s(theme.text_formfield_focused));
-    h_push_str(&parts, h_color_s(theme.text_formfield_selected));
-    h_push_str(&parts, h_color_s(theme.text_feedback_error_base));
-    h_push_str(&parts, h_color_s(theme.text_feedback_warning_base));
-    h_push_str(&parts, h_color_s(theme.background_action_destructive_base));
-    h_push_str(&parts, h_color_s(theme.text_action_destructive_base));
+    h_push_str(&parts, h_color_s(dg_th(theme, 0)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 1)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 2)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 3)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 4)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 5)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 6)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 7)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 8)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 9)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 10)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 11)));
+    h_push_str(&parts, h_color_s(dg_th(theme, 12)));
     return h_join(&parts, h_s("|"));
 }
 
@@ -642,16 +663,17 @@ fn h_section_palette() {
     h_out_opt(h_s("palette_session_id.local"), dg_palette_session_id(&sessions, h_s("ses_local1")));
     h_out_opt(h_s("palette_session_id.miss"), dg_palette_session_id(&sessions, h_s("ses_nope")));
     h_out_opt(h_s("palette_session_id.empty"), dg_palette_session_id(&sessions, h_s("  ")));
-    h_dump_state(h_s("palette.default"), dg_command_palette(dg_palette_opts_default()));
+    let palette_default_opts: DgPaletteOpts = dg_palette_opts_default();
+    h_dump_state(h_s("palette.default"), dg_command_palette(&palette_default_opts));
     let home: DgPaletteOpts = dg_palette_opts_default();
     home.home = true;
     home.has_sessions = true;
     home.connected = true;
     home.has_variants = true;
-    h_dump_state(h_s("palette.home"), dg_command_palette(home));
+    h_dump_state(h_s("palette.home"), dg_command_palette(&home));
     let filter_model: DgPaletteOpts = dg_palette_opts_default();
     filter_model.filter = h_s("model");
-    h_dump_state(h_s("palette.filter_model"), dg_command_palette(filter_model));
+    h_dump_state(h_s("palette.filter_model"), dg_command_palette(&filter_model));
     let settings_opts: DgPaletteOpts = dg_palette_opts_default();
     let settings: Vec<DgPaletteSetting> = Vec::new();
     h_push_palettesetting(&settings, DgPaletteSetting {
@@ -668,23 +690,23 @@ fn h_section_palette() {
     });
     settings_opts.settings = settings;
     settings_opts.filter = h_s("theme");
-    h_dump_state(h_s("palette.settings"), dg_command_palette(settings_opts));
+    h_dump_state(h_s("palette.settings"), dg_command_palette(&settings_opts));
     let local_opts: DgPaletteOpts = dg_palette_opts_default();
     local_opts.sessions = h_palette_sessions();
     local_opts.filter = h_s("ses_local1");
-    h_dump_state(h_s("palette.session_local"), dg_command_palette(local_opts));
+    h_dump_state(h_s("palette.session_local"), dg_command_palette(&local_opts));
     let archived_opts: DgPaletteOpts = dg_palette_opts_default();
     archived_opts.sessions = h_palette_sessions();
     let projects: Vec<DgProject> = Vec::new();
     h_push_project(&projects, DgProject { id: h_s("prj_2"), name: Option::Some(h_s("Other Project")), canonical: Option::Some(h_s("/elsewhere")) });
     archived_opts.projects = projects;
     archived_opts.filter = h_s("ses_archived1");
-    h_dump_state(h_s("palette.session_archived_project"), dg_command_palette(archived_opts));
+    h_dump_state(h_s("palette.session_archived_project"), dg_command_palette(&archived_opts));
     let searching_opts: DgPaletteOpts = dg_palette_opts_default();
     searching_opts.sessions = h_palette_sessions();
     searching_opts.filter = h_s("ses_12345678901234567");
     searching_opts.searching = true;
-    h_dump_state(h_s("palette.session_remote_searching"), dg_command_palette(searching_opts));
+    h_dump_state(h_s("palette.session_remote_searching"), dg_command_palette(&searching_opts));
     let remote_opts: DgPaletteOpts = dg_palette_opts_default();
     remote_opts.sessions = h_palette_sessions();
     remote_opts.filter = h_s("ses_12345678901234567");
@@ -694,7 +716,7 @@ fn h_section_palette() {
     let remote_projects: Vec<DgProject> = Vec::new();
     h_push_project(&remote_projects, DgProject { id: h_s("prj_9"), name: Option::Some(h_s("remote-dir")), canonical: Option::Some(h_s("/srv/remote-dir")) });
     remote_opts.projects = remote_projects;
-    h_dump_state(h_s("palette.session_remote"), dg_command_palette(remote_opts));
+    h_dump_state(h_s("palette.session_remote"), dg_command_palette(&remote_opts));
     let custom_opts: DgPaletteOpts = dg_palette_opts_default();
     let custom_commands: Vec<DgCommand> = Vec::new();
     h_push_command(&custom_commands, dg_make_command_min(h_s("command.palette.show"), h_s("Palette"), h_s("System")));
@@ -703,7 +725,7 @@ fn h_section_palette() {
         true, true, false, h_s("base"), 0, true, true, false,
         h_s("custom.do"), h_s("Do custom"), h_s("Custom")));
     custom_opts.commands = custom_commands;
-    h_dump_state(h_s("palette.custom_commands"), dg_command_palette(custom_opts));
+    h_dump_state(h_s("palette.custom_commands"), dg_command_palette(&custom_opts));
 }
 
 fn h_model(provider_id: string, provider_name: string, model_id: string, name: string, favorite: bool, free: bool) -> DgModelEntry {
@@ -722,11 +744,11 @@ fn h_section_model() {
     h_push_modelentry(&models, h_model("anthropic", "Anthropic", "claude-x", "Claude X", false, false));
     let free_opts: DgModelOpts = dg_model_opts_default();
     free_opts.connected = false;
-    h_dump_state(h_s("model.free"), dg_model_dialog(free_opts, &models));
+    h_dump_state(h_s("model.free"), dg_model_dialog(&free_opts, &models));
     let free_current: DgModelOpts = dg_model_opts_default();
     free_current.connected = false;
     free_current.current = Option::Some(h_s("opencode/free-a"));
-    h_dump_state(h_s("model.free_current_fav"), dg_model_dialog(free_current, &models));
+    h_dump_state(h_s("model.free_current_fav"), dg_model_dialog(&free_current, &models));
     h_section_model_connected();
 }
 
@@ -746,26 +768,27 @@ fn h_section_model_connected() {
     h_push_modelentry(&connected_models, h_model("opencode-go", "OpenCode Go", "go-1", "Go One", false, false));
     h_push_modelentry(&connected_models, h_model("zeta", "Zeta", "z-1", "Z One", false, true));
     h_push_modelentry(&connected_models, h_model("zeta", "Zeta", "z-2", "Z Two", false, false));
-    h_dump_state(h_s("model.connected"), dg_model_dialog(dg_model_opts_default(), &connected_models));
+    let model_default_opts: DgModelOpts = dg_model_opts_default();
+    h_dump_state(h_s("model.connected"), dg_model_dialog(&model_default_opts, &connected_models));
     let current_opts: DgModelOpts = dg_model_opts_default();
     current_opts.current = Option::Some(h_s("openai/gpt-y"));
-    h_dump_state(h_s("model.connected_current"), dg_model_dialog(current_opts, &connected_models));
+    h_dump_state(h_s("model.connected_current"), dg_model_dialog(&current_opts, &connected_models));
     let discovering_opts: DgModelOpts = dg_model_opts_default();
     discovering_opts.discovering = true;
     let no_models: Vec<DgModelEntry> = Vec::new();
-    h_dump_state(h_s("model.discovering"), dg_model_dialog(discovering_opts, &no_models));
+    h_dump_state(h_s("model.discovering"), dg_model_dialog(&discovering_opts, &no_models));
     let integration_opts: DgModelOpts = dg_model_opts_default();
     integration_opts.integration_id = Option::Some(h_s("anthropic"));
     integration_opts.integration_name = Option::Some(h_s("Anthropic"));
-    h_dump_state(h_s("model.integration"), dg_model_dialog(integration_opts, &connected_models));
+    h_dump_state(h_s("model.integration"), dg_model_dialog(&integration_opts, &connected_models));
     let unnamed_opts: DgModelOpts = dg_model_opts_default();
     unnamed_opts.integration_id = Option::Some(h_s("anthropic"));
     unnamed_opts.integration_name = Option::Some(str_empty());
-    h_dump_state(h_s("model.integration_unnamed"), dg_model_dialog(unnamed_opts, &connected_models));
+    h_dump_state(h_s("model.integration_unnamed"), dg_model_dialog(&unnamed_opts, &connected_models));
     let not_connected_opts: DgModelOpts = dg_model_opts_default();
     not_connected_opts.connected = false;
     not_connected_opts.integration_id = Option::Some(h_s("anthropic"));
-    h_dump_state(h_s("model.not_connected_integration"), dg_model_dialog(not_connected_opts, &connected_models));
+    h_dump_state(h_s("model.not_connected_integration"), dg_model_dialog(&not_connected_opts, &connected_models));
     let agents: Vec<DgAgent> = Vec::new();
     h_push_agent(&agents, DgAgent { id: h_s("build"), description: Option::Some(h_s("Build agent")) });
     h_push_agent(&agents, DgAgent { id: h_s("plan"), description: Option::None });
@@ -884,16 +907,17 @@ fn h_section_sessions() {
         i = i + 1;
     }
     h_dump_opts("session_options.capped", dg_session_options(&scoped_opts, &many));
-    h_dump_state(h_s("session_dialog.default"), dg_session_dialog(h_session_dialog_opts(), &sessions));
+    let session_default_opts: DgSessionDialogOpts = h_session_dialog_opts();
+    h_dump_state(h_s("session_dialog.default"), dg_session_dialog(&session_default_opts, &sessions));
     let named: DgSessionDialogOpts = h_session_dialog_opts();
     named.project_name = Option::Some(h_s("My Project"));
-    h_dump_state(h_s("session_dialog.project_name"), dg_session_dialog(named, &sessions));
+    h_dump_state(h_s("session_dialog.project_name"), dg_session_dialog(&named, &sessions));
     let all: DgSessionDialogOpts = h_session_dialog_opts();
     all.all_projects = true;
     all.tabs_enabled = false;
     all.pinned = dg_str_list1("ses_b");
     all.project_name = Option::Some(h_s("My Project"));
-    h_dump_state(h_s("session_dialog.all_projects"), dg_session_dialog(all, &sessions));
+    h_dump_state(h_s("session_dialog.all_projects"), dg_session_dialog(&all, &sessions));
     h_session_dialog_state("session_dialog.idle_empty", 0, "");
     h_session_dialog_state("session_dialog.idle_filter", 0, "abc");
     h_session_dialog_state("session_dialog.loading", 1, "");
@@ -904,7 +928,7 @@ fn h_section_sessions() {
     selected.selected = 99;
     selected.navigated = true;
     selected.current = Option::Some(h_s("ses_b"));
-    h_dump_state(h_s("session_dialog.selected"), dg_session_dialog(selected, &sessions));
+    h_dump_state(h_s("session_dialog.selected"), dg_session_dialog(&selected, &sessions));
 }
 
 fn h_session2(id: Str, title: Str, updated: i64) -> DgSessionEntry {
@@ -938,7 +962,7 @@ fn h_session_dialog_state(name: string, search_state: i64, filter: string) {
     opts.search_state = search_state;
     opts.filter = h_s(filter);
     let no_sessions: Vec<DgSessionEntry> = Vec::new();
-    h_dump_state(h_s(name), dg_session_dialog(opts, &no_sessions));
+    h_dump_state(h_s(name), dg_session_dialog(&opts, &no_sessions));
 }
 
 fn h_base_state() -> DgDialog {
@@ -964,58 +988,59 @@ fn h_with_filter(state: &DgDialog, filter: string) -> DgDialog {
 
 fn h_section_step() {
     let state: DgDialog = h_base_state();
-    h_dump_step(h_s("step.down"), dg_step(&state, DgKey::DgDown));
-    h_dump_step(h_s("step.up_wrap"), dg_step(&state, DgKey::DgUp));
-    h_dump_step(h_s("step.ctrl_n"), dg_step(&state, DgKey::DgCtrlN));
-    h_dump_step(h_s("step.ctrl_p"), dg_step(&state, DgKey::DgCtrlP));
-    h_dump_step(h_s("step.page_down"), dg_step(&state, DgKey::DgPageDown));
+    h_step_case(h_s("step.down"), &state, DgKey::DgDown);
+    h_step_case(h_s("step.up_wrap"), &state, DgKey::DgUp);
+    h_step_case(h_s("step.ctrl_n"), &state, DgKey::DgCtrlN);
+    h_step_case(h_s("step.ctrl_p"), &state, DgKey::DgCtrlP);
+    h_step_case(h_s("step.page_down"), &state, DgKey::DgPageDown);
     let tmp_state_0: DgDialog = h_with_selected(&state, 2);
-    h_dump_step(h_s("step.page_up_from_2"), dg_step(&tmp_state_0, DgKey::DgPageUp));
+    h_step_case(h_s("step.page_up_from_2"), &tmp_state_0, DgKey::DgPageUp);
     let tmp_state_1: DgDialog = h_with_selected(&state, 3);
-    h_dump_step(h_s("step.home"), dg_step(&tmp_state_1, DgKey::DgHome));
-    h_dump_step(h_s("step.end"), dg_step(&state, DgKey::DgEnd));
-    h_dump_step(h_s("step.enter_suggested"), dg_step(&state, DgKey::DgEnter));
+    h_step_case(h_s("step.home"), &tmp_state_1, DgKey::DgHome);
+    h_step_case(h_s("step.end"), &state, DgKey::DgEnd);
+    h_step_case(h_s("step.enter_suggested"), &state, DgKey::DgEnter);
     let tmp_state_2: DgDialog = h_with_selected(&state, 1);
-    h_dump_step(h_s("step.enter_second"), dg_step(&tmp_state_2, DgKey::DgEnter));
-    h_dump_step(h_s("step.escape"), dg_step(&state, DgKey::DgEscape));
-    h_dump_step(h_s("step.ctrl_c_empty"), dg_step(&state, DgKey::DgCtrlC));
+    h_step_case(h_s("step.enter_second"), &tmp_state_2, DgKey::DgEnter);
+    h_step_case(h_s("step.escape"), &state, DgKey::DgEscape);
+    h_step_case(h_s("step.ctrl_c_empty"), &state, DgKey::DgCtrlC);
     let tmp_state_3: DgDialog = h_with_filter(&state, "alp");
-    h_dump_step(h_s("step.ctrl_c_filter"), dg_step(&tmp_state_3, DgKey::DgCtrlC));
-    h_dump_step(h_s("step.char"), dg_step(&state, DgKey::DgChar(h_s("a"))));
+    h_step_case(h_s("step.ctrl_c_filter"), &tmp_state_3, DgKey::DgCtrlC);
+    h_step_case(h_s("step.char"), &state, DgKey::DgChar(h_s("a")));
     let tmp_state_4: DgDialog = h_with_filter(&state, "al");
-    h_dump_step(h_s("step.char_filter"), dg_step(&tmp_state_4, DgKey::DgChar(h_s("p"))));
+    h_step_case(h_s("step.char_filter"), &tmp_state_4, DgKey::DgChar(h_s("p")));
     let tmp_state_5: DgDialog = h_with_filter(&state, "alp");
-    h_dump_step(h_s("step.backspace"), dg_step(&tmp_state_5, DgKey::DgBackspace));
-    h_dump_step(h_s("step.backspace_empty"), dg_step(&state, DgKey::DgBackspace));
+    h_step_case(h_s("step.backspace"), &tmp_state_5, DgKey::DgBackspace);
+    h_step_case(h_s("step.backspace_empty"), &state, DgKey::DgBackspace);
     let tmp_state_6: DgDialog = h_with_filter(&state, "café");
-    h_dump_step(h_s("step.backspace_combining"), dg_step(&tmp_state_6, DgKey::DgBackspace));
+    h_step_case(h_s("step.backspace_combining"), &tmp_state_6, DgKey::DgBackspace);
     let tmp_state_7: DgDialog = h_with_filter(&state, "a😀");
-    h_dump_step(h_s("step.backspace_emoji"), dg_step(&tmp_state_7, DgKey::DgBackspace));
-    h_dump_step(h_s("step.left"), dg_step(&state, DgKey::DgLeft));
-    h_dump_step(h_s("step.right"), dg_step(&state, DgKey::DgRight));
-    h_dump_step(h_s("step.tab"), dg_step(&state, DgKey::DgTab));
-    h_dump_step(h_s("step.ctrl_r"), dg_step(&state, DgKey::DgCtrlR));
-    h_dump_step(h_s("step.ctrl_d"), dg_step(&state, DgKey::DgCtrlD));
-    h_dump_step(h_s("step.other"), dg_step(&state, DgKey::DgOther));
+    h_step_case(h_s("step.backspace_emoji"), &tmp_state_7, DgKey::DgBackspace);
+    h_step_case(h_s("step.left"), &state, DgKey::DgLeft);
+    h_step_case(h_s("step.right"), &state, DgKey::DgRight);
+    h_step_case(h_s("step.tab"), &state, DgKey::DgTab);
+    h_step_case(h_s("step.ctrl_r"), &state, DgKey::DgCtrlR);
+    h_step_case(h_s("step.ctrl_d"), &state, DgKey::DgCtrlD);
+    h_step_case(h_s("step.other"), &state, DgKey::DgOther);
     let no_filter: DgDialog = dg_clone_dialog(&state);
     no_filter.render_filter = false;
-    h_dump_step(h_s("step.char_no_render"), dg_step(&no_filter, DgKey::DgChar(h_s("a"))));
+    h_step_case(h_s("step.char_no_render"), &no_filter, DgKey::DgChar(h_s("a")));
     let no_filter2: DgDialog = dg_clone_dialog(&no_filter);
     no_filter2.filter = h_s("alp");
-    h_dump_step(h_s("step.backspace_no_render"), dg_step(&no_filter2, DgKey::DgBackspace));
+    h_step_case(h_s("step.backspace_no_render"), &no_filter2, DgKey::DgBackspace);
     let empty: DgDialog = dg_create(dg_create_opts(), 2, h_s("A"), h_s("S"), Vec::new());
-    h_dump_step(h_s("step.enter_empty"), dg_step(&empty, DgKey::DgEnter));
-    h_dump_step(h_s("step.down_empty"), dg_step(&empty, DgKey::DgDown));
-    h_dump_step(h_s("step.end_empty"), dg_step(&empty, DgKey::DgEnd));
+    h_step_case(h_s("step.enter_empty"), &empty, DgKey::DgEnter);
+    h_step_case(h_s("step.down_empty"), &empty, DgKey::DgDown);
+    h_step_case(h_s("step.end_empty"), &empty, DgKey::DgEnd);
     h_out(h_s("strip_suggested.yes"), dg_strip_suggested(h_s("suggested:model.list")));
     h_out(h_s("strip_suggested.no"), dg_strip_suggested(h_s("model.list")));
     h_out(h_s("strip_suggested.exact"), dg_strip_suggested(h_s("suggested:")));
     h_out(h_s("drop_last_char.empty"), dg_drop_last_char(str_empty()));
     h_out(h_s("drop_last_char.ascii"), dg_drop_last_char(h_s("abc")));
-    h_out_int(h_s("move.one"), dg_move(dg_clone_dialog(&state), 1).selected);
-    h_out_int(h_s("move.wrap"), dg_move(h_with_selected(&state, 3), 1).selected);
-    h_out_int(h_s("move.page_wrap"), dg_move(dg_clone_dialog(&state), 10).selected);
-    h_out_int(h_s("move.empty"), dg_move(dg_clone_dialog(&empty), 1).selected);
+    h_out_int(h_s("move.one"), h_move_selected(&state, 1));
+    let wrap_state: DgDialog = h_with_selected(&state, 3);
+    h_out_int(h_s("move.wrap"), h_move_selected(&wrap_state, 1));
+    h_out_int(h_s("move.page_wrap"), h_move_selected(&state, 10));
+    h_out_int(h_s("move.empty"), h_move_selected(&empty, 1));
 }
 
 fn h_binding(name: string, keys: Vec<Str>) -> DgBinding {
@@ -1032,20 +1057,19 @@ fn h_section_step_bound() {
     h_push_binding(&bindings, h_binding("dialog.select.home", dg_str_list1("home")));
     h_push_binding(&bindings, h_binding("dialog.select.end", dg_str_list1("shift+g")));
     h_push_binding(&bindings, h_binding("dialog.select.submit", dg_str_list1("enter")));
-    h_dump_step(h_s("bound.prev"), dg_step_bound(&bindings, Option::Some(h_s("ctrl+k")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.next"), dg_step_bound(&bindings, Option::Some(h_s("ctrl+j")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.page_up_alias"), dg_step_bound(&bindings, Option::Some(h_s("pageup")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.page_down"), dg_step_bound(&bindings, Option::Some(h_s("pagedown")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.home"), dg_step_bound(&bindings, Option::Some(h_s("home")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.end_shift"), dg_step_bound(&bindings, Option::Some(h_s("G")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.submit_alias"), dg_step_bound(&bindings, Option::Some(h_s("return")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.unbound_key"), dg_step_bound(&bindings, Option::Some(h_s("ctrl+z")), &state, DgKey::DgEscape));
-    h_dump_step(h_s("bound.none_key_string"), dg_step_bound(&bindings, Option::None, &state, DgKey::DgDown));
-    h_dump_step(h_s("bound.char_fallback"), dg_step_bound(&bindings, Option::Some(h_s("x")), &state, DgKey::DgChar(h_s("x"))));
+    h_bound_case(h_s("bound.prev"), &bindings, Option::Some(h_s("ctrl+k")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.next"), &bindings, Option::Some(h_s("ctrl+j")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.page_up_alias"), &bindings, Option::Some(h_s("pageup")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.page_down"), &bindings, Option::Some(h_s("pagedown")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.home"), &bindings, Option::Some(h_s("home")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.end_shift"), &bindings, Option::Some(h_s("G")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.submit_alias"), &bindings, Option::Some(h_s("return")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.unbound_key"), &bindings, Option::Some(h_s("ctrl+z")), &state, DgKey::DgEscape);
+    h_bound_case(h_s("bound.none_key_string"), &bindings, Option::None, &state, DgKey::DgDown);
+    h_bound_case(h_s("bound.char_fallback"), &bindings, Option::Some(h_s("x")), &state, DgKey::DgChar(h_s("x")));
     let leader_bindings: Vec<DgBinding> = Vec::new();
     h_push_binding(&leader_bindings, h_binding("dialog.select.next", dg_str_list1("<leader>n")));
-    h_dump_step(h_s("bound.leader_excluded"),
-        dg_step_bound(&leader_bindings, Option::Some(h_s("<leader>n")), &state, DgKey::DgOther));
+    h_bound_case(h_s("bound.leader_excluded"), &leader_bindings, Option::Some(h_s("<leader>n")), &state, DgKey::DgOther);
     h_section_step_bound_resolved(&state);
 }
 
@@ -1060,9 +1084,9 @@ fn h_section_step_bound_resolved(state: &DgDialog) {
     h_push_binding(&resolved, h_binding("dialog.select.home", dg_str_list1("home")));
     h_push_binding(&resolved, h_binding("dialog.select.end", dg_str_list1("end")));
     h_push_binding(&resolved, h_binding("dialog.select.submit", dg_str_list1("return")));
-    h_dump_step(h_s("bound.resolved_next"), dg_step_bound(&resolved, Option::Some(h_s("down")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.resolved_prev"), dg_step_bound(&resolved, Option::Some(h_s("ctrl+p")), &state, DgKey::DgOther));
-    h_dump_step(h_s("bound.resolved_submit"), dg_step_bound(&resolved, Option::Some(h_s("return")), &state, DgKey::DgOther));
+    h_bound_case(h_s("bound.resolved_next"), &resolved, Option::Some(h_s("down")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.resolved_prev"), &resolved, Option::Some(h_s("ctrl+p")), &state, DgKey::DgOther);
+    h_bound_case(h_s("bound.resolved_submit"), &resolved, Option::Some(h_s("return")), &state, DgKey::DgOther);
 }
 
 fn h_dump_global(name: string, step: DgGlobalStep) {
@@ -1374,16 +1398,16 @@ fn h_dump_option_at(name: string, state: &DgDialog, x: i64, y: i64) {
     };
 }
 
-fn h_dump_mouse(name: string, step: DgMouseStep) {
+fn h_dump_mouse(name: string, state: &DgDialog, step: DgMouseStep) {
     let action_s: Str = match step.action {
         DgMouseAction::DgMouseContinue => { h_s("continue") },
         DgMouseAction::DgMouseClose => { h_s("close") },
         DgMouseAction::DgMouseSelect(v) => { str_cat(h_s("select:"), v) },
         DgMouseAction::DgMouseFooter(i) => { str_cat(h_s("footer:"), dg_i64_str(i)) },
     };
-    h_out(h_s(name), str_cat(h_s("selected="), str_cat(dg_i64_str(step.state.selected),
-        str_cat(h_s(" scroll="), str_cat(dg_i64_str(step.state.scroll_offset),
-        str_cat(h_s(" reveal="), str_cat(h_bool_s(step.state.scroll_reveal),
+    h_out(h_s(name), str_cat(h_s("selected="), str_cat(dg_i64_str(state.selected),
+        str_cat(h_s(" scroll="), str_cat(dg_i64_str(state.scroll_offset),
+        str_cat(h_s(" reveal="), str_cat(h_bool_s(state.scroll_reveal),
         str_cat(h_s(" action="), action_s))))))));
 }
 
@@ -1412,16 +1436,16 @@ fn h_section_mouse() {
         i = i + 1;
     }
     h_out(h_s("footer_action_at.above"), h_opt_int_s2(dg_footer_action_at(80, 24, &state, lay.box_x, 0)));
-    h_dump_mouse("mouse.move_row", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseMove, lay.box_x + 5, lay.list_y + 2));
-    h_dump_mouse("mouse.down_row", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseDown, lay.box_x + 5, lay.list_y + 1));
-    h_dump_mouse("mouse.move_outside", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseMove, 0, 0));
-    h_dump_mouse("mouse.up_row", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseUp, lay.box_x + 5, lay.list_y));
-    h_dump_mouse("mouse.up_close", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseUp,
-        lay.box_x + lay.box_width - dg_dialog_list_inset() - 2, lay.header_y));
-    h_dump_mouse("mouse.up_footer", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseUp,
-        lay.box_x + cells[0].x + 1, footer_y));
-    h_dump_mouse("mouse.up_inside", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseUp, lay.box_x + 5, lay.box_y + 1));
-    h_dump_mouse("mouse.up_outside", dg_mouse_step(80, 24, &state, DgMouseKind::DgMouseUp, 0, 0));
+    h_mouse_case("mouse.move_row", &state, DgMouseKind::DgMouseMove, lay.box_x + 5, lay.list_y + 2);
+    h_mouse_case("mouse.down_row", &state, DgMouseKind::DgMouseDown, lay.box_x + 5, lay.list_y + 1);
+    h_mouse_case("mouse.move_outside", &state, DgMouseKind::DgMouseMove, 0, 0);
+    h_mouse_case("mouse.up_row", &state, DgMouseKind::DgMouseUp, lay.box_x + 5, lay.list_y);
+    h_mouse_case("mouse.up_close", &state, DgMouseKind::DgMouseUp,
+        lay.box_x + lay.box_width - dg_dialog_list_inset() - 2, lay.header_y);
+    h_mouse_case("mouse.up_footer", &state, DgMouseKind::DgMouseUp,
+        lay.box_x + cells[0].x + 1, footer_y);
+    h_mouse_case("mouse.up_inside", &state, DgMouseKind::DgMouseUp, lay.box_x + 5, lay.box_y + 1);
+    h_mouse_case("mouse.up_outside", &state, DgMouseKind::DgMouseUp, 0, 0);
 }
 
 fn h_opt_int_s2(v: Option<i64>) -> Str {
@@ -1435,12 +1459,12 @@ fn h_section_render() {
     let palette_opts: DgPaletteOpts = dg_palette_opts_default();
     palette_opts.home = true;
     palette_opts.has_sessions = true;
-    let palette: DgDialog = dg_command_palette(palette_opts);
+    let palette: DgDialog = dg_command_palette(&palette_opts);
     h_dump_lines(h_s("render.palette_plain"), dg_render_lines(Option::Some(false), 80, 24, &palette));
     h_dump_lines(h_s("render.palette_color"), dg_render_lines(Option::None, 80, 24, &palette));
     let filter_opts: DgPaletteOpts = dg_palette_opts_default();
     filter_opts.filter = h_s("model");
-    let palette_filter: DgDialog = dg_command_palette(filter_opts);
+    let palette_filter: DgDialog = dg_command_palette(&filter_opts);
     h_dump_lines(h_s("render.palette_filter"), dg_render_lines(Option::Some(false), 80, 24, &palette_filter));
     h_dump_lines(h_s("render.palette_narrow"), dg_render_lines(Option::Some(false), 40, 20, &palette));
     let render_models: Vec<DgModelEntry> = Vec::new();
@@ -1449,14 +1473,14 @@ fn h_section_render() {
     h_push_modelentry(&render_models, h_model("opencode", "OpenCode", "oc-free", "OC Free", false, true));
     let model_opts: DgModelOpts = dg_model_opts_default();
     model_opts.current = Option::Some(h_s("anthropic/claude-x"));
-    let models: DgDialog = dg_model_dialog(model_opts, &render_models);
+    let models: DgDialog = dg_model_dialog(&model_opts, &render_models);
     h_dump_lines(h_s("render.model_plain"), dg_render_lines(Option::Some(false), 80, 24, &models));
     h_dump_lines(h_s("render.model_color"), dg_render_lines(Option::None, 80, 24, &models));
     let light_models: Vec<DgModelEntry> = Vec::new();
     h_push_modelentry(&light_models, h_model("anthropic", "Anthropic", "claude-x", "Claude X", true, false));
     let light_opts: DgModelOpts = dg_model_opts_default();
     light_opts.theme = Option::Some(dg_theme_light());
-    let light_dialog: DgDialog = dg_model_dialog(light_opts, &light_models);
+    let light_dialog: DgDialog = dg_model_dialog(&light_opts, &light_models);
     h_dump_lines(h_s("render.model_light"), dg_render_lines(Option::None, 80, 24, &light_dialog));
     h_section_render_mid();
 }
@@ -1467,7 +1491,7 @@ fn h_section_render_mid() {
     h_push_sessionentry(&render_sessions, h_session("ses_b", "Beta session", "/proj", "prj_1", h_now_ms() - 90000000));
     let session_opts: DgSessionDialogOpts = h_session_dialog_opts();
     session_opts.project_name = Option::Some(h_s("My Project"));
-    let sessions_dialog: DgDialog = dg_session_dialog(session_opts, &render_sessions);
+    let sessions_dialog: DgDialog = dg_session_dialog(&session_opts, &render_sessions);
     h_dump_lines(h_s("render.sessions_plain"), dg_render_lines(Option::Some(false), 100, 24, &sessions_dialog));
     let agents: Vec<DgAgent> = Vec::new();
     h_push_agent(&agents, DgAgent { id: h_s("build"), description: Option::Some(h_s("Build agent")) });
@@ -1510,7 +1534,7 @@ fn h_section_render_tail() {
     let palette_opts: DgPaletteOpts = dg_palette_opts_default();
     palette_opts.home = true;
     palette_opts.has_sessions = true;
-    let palette: DgDialog = dg_command_palette(palette_opts);
+    let palette: DgDialog = dg_command_palette(&palette_opts);
     let agents: Vec<DgAgent> = Vec::new();
     h_push_agent(&agents, DgAgent { id: h_s("build"), description: Option::Some(h_s("Build agent")) });
     h_push_agent(&agents, DgAgent { id: h_s("plan"), description: Option::Some(h_s("Plan agent")) });

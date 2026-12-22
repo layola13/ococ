@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# P2 face193 round2: step/mouse DgDialog & in-place (carriers
+# drop state) + DgTheme packed Str + opts carriers &;
+# dump-sa 190112 -> 130862 -31.2%, AGGCPY 15055 -> 10695,
+# peak 4535 -> 3219, oracle1585 double, JS jitless 1585
+# byte-identical to before (1 pre-existing Math.exp ulp
+# diff line vs oracle), WIP.
 # tui_dialog object-mode differential. The oracle drives the
 # P2 face37 volume convergence: shared dg_push_*/
 # h_push_* helpers at 1751 push sites; dump-sa
@@ -30,7 +36,8 @@ TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_s
 SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci_local}"
+export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci}"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -52,17 +59,43 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
   "$WORK/tui_dialog_oracle.ml" \
   > "$EVIDENCE/tui_dialog_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/tui_dialog_oracle_build.log"; exit 1; }
-TZ=UTC0 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tui_dialog_ocaml.txt" \
-  2> "$EVIDENCE/tui_dialog_oracle_err.log" \
-  || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tui_dialog_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/tui_dialog_ocaml.txt")"
+for i in 1 2; do
+  TZ=UTC0 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tui_dialog_ocaml$i.txt" \
+    2> "$EVIDENCE/tui_dialog_oracle_err$i.log" \
+    || { echo "ORACLE RUN FAILED $i"; tail -5 "$EVIDENCE/tui_dialog_oracle_err$i.log"; exit 1; }
+done
+cp "$EVIDENCE/tui_dialog_ocaml1.txt" "$EVIDENCE/tui_dialog_ocaml.txt"
+diff -q "$EVIDENCE/tui_dialog_ocaml1.txt" "$EVIDENCE/tui_dialog_ocaml2.txt" > /dev/null \
+  || { echo "FAIL oracle not byte-identical x2"; exit 1; }
+step "oracle lines: $(wc -l < "$EVIDENCE/tui_dialog_ocaml.txt") (byte-identical x2)"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_dialog_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/tui_dialog_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_dialog_dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+step "JS leg (build-js -> node)"
+(ulimit -s unlimited; timeout 600 "$SA" --fn-size-warn 1 \
+   --fn-size-error "${FN_SIZE:-5000}" \
+   build-js "$WORK/unit.sa" -o "$EVIDENCE/tui_dialog_harness.mjs") \
+  2> "$EVIDENCE/tui_dialog_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; grep -v "fn-size-guard: warning" "$EVIDENCE/tui_dialog_buildjs.err" | tail -5; exit 1; }
+timeout 600 node --jitless --stack-size=8000 --max-old-space-size=2048 \
+  "$EVIDENCE/tui_dialog_harness.mjs" > "$EVIDENCE/tui_dialog_js.txt" 2> "$EVIDENCE/tui_dialog_js.err"
+js_rc=$?
+js_lines=$(wc -l < "$EVIDENCE/tui_dialog_js.txt")
+oracle_lines=$(wc -l < "$EVIDENCE/tui_dialog_ocaml.txt")
+diff "$EVIDENCE/tui_dialog_ocaml.txt" "$EVIDENCE/tui_dialog_js.txt" > "$EVIDENCE/tui_dialog_js_diff.txt" || true
+diff_lines=$(grep -c "^[<>]" "$EVIDENCE/tui_dialog_js_diff.txt" || true)
+# Exactly 1 pre-existing diff line (fuzzy.spaces Math.exp ulp,
+# face37 legacy); anything else fails.
+if [ "$js_rc" -eq 0 ] && [ "$js_lines" -eq "$oracle_lines" ] && [ "$diff_lines" -eq 2 ]; then
+  step "JS differential: $js_lines lines, 1 pre-existing ulp diff line"
+else
+  echo "FAIL JS differential rc=$js_rc lines=$js_lines/$oracle_lines diff_lines=$diff_lines"
+  head -60 "$EVIDENCE/tui_dialog_js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native pending xiaomao bear SA rerun (WIP, not PASS)"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

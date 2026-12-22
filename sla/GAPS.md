@@ -9997,3 +9997,40 @@ oracle, byte-identical to before-change JS
 (runner SKIP_NATIVE rc0). Native leg not
 run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-tui_dialog-2. tui_dialog round2 (P2 face193)
+
+Baseline head 6747d17: dump-sa 190112
+lines / 6912722 B, 420 fn, own dg+h ~99%,
+AGGCPY lines 15055, peak
+dg_mouse_plain_step 4535, over5000 0,
+oracle 1585 sha 1f86862d double-run
+identical, JS before jitless 1585 lines
+with the same 1 pre-existing Math.exp ulp
+diff line vs oracle (face37 legacy). No
+external SLA consumers.
+Probe single cut: step/mouse chains
+DgDialog & in-place mutation (DgStep /
+DgMouseStep drop the state field, dg_move
+by &, harness clones a holder per case to
+keep value semantics) -> 144829 lines
+(-23.8%), AGGCPY 15055 -> 10800, JS probe
+byte-identical to before-change JS.
+Widened: DgTheme (13 DgColor) -> packed
+Str (13 rgba byte quads, dg_th reads by
+index; DgDialog.theme Str, opts theme
+Option<Str>) -> 131709; palette/model/
+session opts carriers by & -> 130862.
+Final dump-sa 130862 lines / 4703956 B
+(-31.2%/-32.0%), AGGCPY lines 15055 ->
+10695, over5000 0 -> 0, peak 4535 ->
+dg_visible_options 3219, no raise. Oracle
+1585 double-run byte-identical. JS node
+--jitless --stack-size=8000 at
+--fn-size-error 5000: 1585 lines
+byte-identical to before-change JS, same
+1 pre-existing ulp diff line vs oracle
+(runner SKIP_NATIVE rc0; JS leg checks
+exactly that one line). Native leg not
+run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

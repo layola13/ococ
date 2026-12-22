@@ -211,59 +211,135 @@ fn dg_clamp_channel(v: i64) -> i64 {
     return dg_max_i64(0, dg_min_i64(255, v));
 }
 
-struct DgTheme {
-    text_base: DgColor,
-    text_muted: DgColor,
-    dialog_background_base: DgColor,
-    dialog_background_raised_high: DgColor,
-    background_action_primary_focused: DgColor,
-    text_action_primary_focused: DgColor,
-    text_action_secondary_focused: DgColor,
-    text_formfield_focused: DgColor,
-    text_formfield_selected: DgColor,
-    text_feedback_error_base: DgColor,
-    text_feedback_warning_base: DgColor,
-    background_action_destructive_base: DgColor,
-    text_action_destructive_base: DgColor,
-}
+// DgTheme packed: 13 colors x rgba bytes in one Str
+// (dg_th reads by index); wide struct copy floor cut.
 
 // opencode dark: neutral 100/300, raised_base neutral 700,
 // raised_high neutral 600 (lib/tui_theme.ml opencode Dark).
-fn dg_theme_default() -> DgTheme {
-    return DgTheme {
-        text_base: dg_rgb(255, 255, 255),
-        text_muted: dg_rgb(128, 128, 128),
-        dialog_background_base: dg_rgb(20, 20, 20),
-        dialog_background_raised_high: dg_rgb(32, 32, 32),
-        background_action_primary_focused: dg_rgb(250, 178, 131),
-        text_action_primary_focused: dg_rgb(10, 10, 10),
-        text_action_secondary_focused: dg_rgb(147, 162, 183),
-        text_formfield_focused: dg_rgb(250, 178, 131),
-        text_formfield_selected: dg_rgb(250, 178, 131),
-        text_feedback_error_base: dg_rgb(239, 108, 108),
-        text_feedback_warning_base: dg_rgb(245, 167, 66),
-        background_action_destructive_base: dg_rgb(239, 108, 108),
-        text_action_destructive_base: dg_rgb(8, 8, 8),
-    };
+fn dg_theme_default() -> Str {
+    let out: Vec<u8> = Vec::new();
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 20 as u8);
+    dg_push_u8(&out, 20 as u8);
+    dg_push_u8(&out, 20 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 32 as u8);
+    dg_push_u8(&out, 32 as u8);
+    dg_push_u8(&out, 32 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 250 as u8);
+    dg_push_u8(&out, 178 as u8);
+    dg_push_u8(&out, 131 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 10 as u8);
+    dg_push_u8(&out, 10 as u8);
+    dg_push_u8(&out, 10 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 147 as u8);
+    dg_push_u8(&out, 162 as u8);
+    dg_push_u8(&out, 183 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 250 as u8);
+    dg_push_u8(&out, 178 as u8);
+    dg_push_u8(&out, 131 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 250 as u8);
+    dg_push_u8(&out, 178 as u8);
+    dg_push_u8(&out, 131 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 239 as u8);
+    dg_push_u8(&out, 108 as u8);
+    dg_push_u8(&out, 108 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 245 as u8);
+    dg_push_u8(&out, 167 as u8);
+    dg_push_u8(&out, 66 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 239 as u8);
+    dg_push_u8(&out, 108 as u8);
+    dg_push_u8(&out, 108 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 8 as u8);
+    dg_push_u8(&out, 8 as u8);
+    dg_push_u8(&out, 8 as u8);
+    dg_push_u8(&out, 255 as u8);
+    return str_from_vec(out);
 }
 
 // opencode light: neutral 100/300, dialog bg neutral 800,
 // raised_high neutral 700.
-fn dg_theme_light() -> DgTheme {
-    return DgTheme {
-        text_base: dg_rgb(16, 16, 16),
-        text_muted: dg_rgb(128, 128, 128),
-        dialog_background_base: dg_rgb(250, 250, 250),
-        dialog_background_raised_high: dg_rgb(242, 242, 242),
-        background_action_primary_focused: dg_rgb(59, 125, 216),
-        text_action_primary_focused: dg_rgb(255, 255, 255),
-        text_action_secondary_focused: dg_rgb(110, 115, 128),
-        text_formfield_focused: dg_rgb(59, 125, 216),
-        text_formfield_selected: dg_rgb(59, 125, 216),
-        text_feedback_error_base: dg_rgb(236, 98, 98),
-        text_feedback_warning_base: dg_rgb(214, 140, 39),
-        background_action_destructive_base: dg_rgb(236, 98, 98),
-        text_action_destructive_base: dg_rgb(255, 255, 255),
+fn dg_theme_light() -> Str {
+    let out: Vec<u8> = Vec::new();
+    dg_push_u8(&out, 16 as u8);
+    dg_push_u8(&out, 16 as u8);
+    dg_push_u8(&out, 16 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 250 as u8);
+    dg_push_u8(&out, 250 as u8);
+    dg_push_u8(&out, 250 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 242 as u8);
+    dg_push_u8(&out, 242 as u8);
+    dg_push_u8(&out, 242 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 59 as u8);
+    dg_push_u8(&out, 125 as u8);
+    dg_push_u8(&out, 216 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 110 as u8);
+    dg_push_u8(&out, 115 as u8);
+    dg_push_u8(&out, 128 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 59 as u8);
+    dg_push_u8(&out, 125 as u8);
+    dg_push_u8(&out, 216 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 59 as u8);
+    dg_push_u8(&out, 125 as u8);
+    dg_push_u8(&out, 216 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 236 as u8);
+    dg_push_u8(&out, 98 as u8);
+    dg_push_u8(&out, 98 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 214 as u8);
+    dg_push_u8(&out, 140 as u8);
+    dg_push_u8(&out, 39 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 236 as u8);
+    dg_push_u8(&out, 98 as u8);
+    dg_push_u8(&out, 98 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    dg_push_u8(&out, 255 as u8);
+    return str_from_vec(out);
+}
+
+
+fn dg_th(theme: Str, idx: i64) -> DgColor {
+    let o: i64 = idx * 4;
+    return DgColor {
+        r: dg_byte(theme, o),
+        g: dg_byte(theme, o + 1),
+        b: dg_byte(theme, o + 2),
+        a: dg_byte(theme, o + 3),
     };
 }
 
@@ -988,7 +1064,7 @@ struct DgDialog {
     centered: bool,
     fit: bool,
     new_designs: bool,
-    theme: DgTheme,
+    theme: Str,
     color_enabled: bool,
 }
 
@@ -1012,7 +1088,7 @@ struct DgCreateOpts {
     centered: bool,
     fit: bool,
     new_designs: bool,
-    theme: Option<DgTheme>,
+    theme: Option<Str>,
     color_enabled: Option<bool>,
 }
 
@@ -1101,7 +1177,7 @@ fn dg_create(opts: DgCreateOpts, kind: i64, title: Str, title_placeholder: Str, 
             }
         },
     };
-    let theme: DgTheme = dg_theme_default();
+    let theme: Str = dg_theme_default();
     match opts.theme {
         Option::Some(t) => {
             theme = t;
@@ -1785,7 +1861,7 @@ struct DgProject {
 }
 
 struct DgPaletteOpts {
-    theme: Option<DgTheme>,
+    theme: Option<Str>,
     color_enabled: Option<bool>,
     commands: Vec<DgCommand>,
     home: bool,
@@ -1942,12 +2018,12 @@ fn dg_palette_session_options(opts: &DgPaletteOpts) -> Vec<DgItem> {
     };
 }
 
-fn dg_command_palette(opts: DgPaletteOpts) -> DgDialog {
-    let options: Vec<DgItem> = dg_palette_session_options(&opts);
-    let command_options: Vec<DgItem> = dg_palette_command_options(&opts);
+fn dg_command_palette(opts: &DgPaletteOpts) -> DgDialog {
+    let options: Vec<DgItem> = dg_palette_session_options(opts);
+    let command_options: Vec<DgItem> = dg_palette_command_options(opts);
     let i: i64 = 0;
     while i < len(command_options) { dg_push_item(&options, command_options[i]); i = i + 1; }
-    let setting_options: Vec<DgItem> = dg_palette_setting_options(&opts);
+    let setting_options: Vec<DgItem> = dg_palette_setting_options(opts);
     i = 0;
     while i < len(setting_options) { dg_push_item(&options, setting_options[i]); i = i + 1; }
     let create_opts: DgCreateOpts = dg_create_opts();
@@ -2067,7 +2143,7 @@ fn dg_make_model_entry(provider_id: Str, provider_name: Str, model_id: Str, name
 }
 
 struct DgModelOpts {
-    theme: Option<DgTheme>,
+    theme: Option<Str>,
     color_enabled: Option<bool>,
     current: Option<Str>,
     connected: bool,
@@ -2308,15 +2384,15 @@ options = dg_model_listed_options(opts, models, &listed_idx, integration_none, o
     return options;
 }
 
-fn dg_model_dialog(opts: DgModelOpts, models: &Vec<DgModelEntry>) -> DgDialog {
+fn dg_model_dialog(opts: &DgModelOpts, models: &Vec<DgModelEntry>) -> DgDialog {
     let integration_none: bool = match opts.integration_id {
         Option::None => { true },
         Option::Some(s) => { false },
     };
     if !opts.connected && integration_none {
-        return dg_model_dialog_free(&opts, models);
+        return dg_model_dialog_free(opts, models);
     };
-    let options: Vec<DgItem> = dg_model_options_connected(&opts, models, integration_none);
+    let options: Vec<DgItem> = dg_model_options_connected(opts, models, integration_none);
     let title: Str = dg_lit("Select model");
     match opts.integration_name {
         Option::Some(name) => {
@@ -2350,7 +2426,7 @@ struct DgAgent {
     description: Option<Str>,
 }
 
-fn dg_agent_dialog(theme: Option<DgTheme>, color_enabled: Option<bool>, current: Option<Str>, agents: &Vec<DgAgent>) -> DgDialog {
+fn dg_agent_dialog(theme: Option<Str>, color_enabled: Option<bool>, current: Option<Str>, agents: &Vec<DgAgent>) -> DgDialog {
     let options: Vec<DgItem> = Vec::new();
     let i: i64 = 0;
     while i < len(agents) {
@@ -2523,7 +2599,7 @@ fn dg_session_exact_id(text: Str) -> Option<Str> {
 }
 
 struct DgSessionOpts {
-    theme: Option<DgTheme>,
+    theme: Option<Str>,
     now_ms: i64,
     tz_offset_min: i64,
     all_projects: bool,
@@ -2583,8 +2659,8 @@ fn dg_session_option(opts: &DgSessionOpts, sessions: &Vec<DgSessionEntry>, categ
     if deleting {
         match opts.theme {
             Option::Some(theme) => {
-                item.row_bg = Option::Some(theme.background_action_destructive_base);
-                item.row_fg = Option::Some(theme.text_action_destructive_base);
+                item.row_bg = Option::Some(dg_th(theme, 11));
+                item.row_fg = Option::Some(dg_th(theme, 12));
             },
             Option::None => {},
         };
@@ -2719,7 +2795,7 @@ fn dg_session_options(opts: &DgSessionOpts, sessions: &Vec<DgSessionEntry>) -> V
 }
 
 struct DgSessionDialogOpts {
-    theme: Option<DgTheme>,
+    theme: Option<Str>,
     color_enabled: Option<bool>,
     current: Option<Str>,
     all_projects: bool,
@@ -2737,7 +2813,7 @@ struct DgSessionDialogOpts {
     tz_offset_min: i64,
 }
 
-fn dg_session_dialog(opts: DgSessionDialogOpts, sessions: &Vec<DgSessionEntry>) -> DgDialog {
+fn dg_session_dialog(opts: &DgSessionDialogOpts, sessions: &Vec<DgSessionEntry>) -> DgDialog {
     let session_opts: DgSessionOpts = DgSessionOpts {
         theme: opts.theme,
         now_ms: opts.now_ms,
@@ -2837,7 +2913,6 @@ enum DgActionResult {
 }
 
 struct DgStep {
-    state: DgDialog,
     action: DgActionResult,
 }
 
@@ -2849,9 +2924,9 @@ fn dg_strip_suggested(value: Str) -> Str {
     return value;
 }
 
-fn dg_move(state: DgDialog, delta: i64) -> DgDialog {
-    let count: i64 = len(dg_visible_options(&state));
-    if count == 0 { return state; };
+fn dg_move(state: &DgDialog, delta: i64) {
+    let count: i64 = len(dg_visible_options(state));
+    if count == 0 { return; };
     let raw: i64 = state.selected + delta;
     let next: i64 = raw;
     if raw < 0 { next = count - 1; }
@@ -2859,7 +2934,6 @@ fn dg_move(state: DgDialog, delta: i64) -> DgDialog {
     state.selected = next;
     state.navigated = true;
     state.scroll_reveal = true;
-    return state;
 }
 
 fn dg_drop_last_char(s: Str) -> Str {
@@ -3015,60 +3089,56 @@ fn dg_clone_dialog(state: &DgDialog) -> DgDialog {
     };
 }
 
-fn dg_step_continue(state: DgDialog) -> DgStep {
-    return DgStep { state: state, action: DgActionResult::DgContinue };
+fn dg_step_continue() -> DgStep {
+    return DgStep { action: DgActionResult::DgContinue };
 }
 
-fn dg_step_close(state: DgDialog) -> DgStep {
-    return DgStep { state: state, action: DgActionResult::DgClose };
+fn dg_step_close() -> DgStep {
+    return DgStep { action: DgActionResult::DgClose };
 }
 
 fn dg_step_move(state: &DgDialog, delta: i64) -> DgStep {
-    return dg_step_continue(dg_move(dg_clone_dialog(state), delta));
+    dg_move(state, delta);
+    return dg_step_continue();
 }
 
-fn dg_step_home(state_in: &DgDialog) -> DgStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
+fn dg_step_home(state: &DgDialog) -> DgStep {
     state.selected = 0;
     state.navigated = true;
     state.scroll_reveal = true;
-    return dg_step_continue(state);
+    return dg_step_continue();
 }
 
-fn dg_step_end(state_in: &DgDialog) -> DgStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
-    let count: i64 = len(dg_visible_options(&state));
+fn dg_step_end(state: &DgDialog) -> DgStep {
+    let count: i64 = len(dg_visible_options(state));
     state.selected = dg_max_i64(0, count - 1);
     state.navigated = true;
     state.scroll_reveal = true;
-    return dg_step_continue(state);
+    return dg_step_continue();
 }
 
-fn dg_step_submit(state_in: &DgDialog) -> DgStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
-    match dg_selected_option(&state) {
-        Option::None => { return dg_step_continue(state); },
+fn dg_step_submit(state: &DgDialog) -> DgStep {
+    match dg_selected_option(state) {
+        Option::None => { return dg_step_continue(); },
         Option::Some(item) => {
-            return DgStep { state: state, action: DgActionResult::DgSelect(dg_strip_suggested(item.value)) };
+            return DgStep { action: DgActionResult::DgSelect(dg_strip_suggested(item.value)) };
         },
     };
 }
 
-fn dg_step_ctrl_c(state_in: &DgDialog) -> DgStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
+fn dg_step_ctrl_c(state: &DgDialog) -> DgStep {
     if dg_len(state.filter) > 0 {
         state.filter = str_empty();
         state.selected = 0;
         state.navigated = true;
         state.scroll_offset = 0;
         state.scroll_reveal = true;
-        return dg_step_continue(state);
+        return dg_step_continue();
     };
-    return dg_step_close(state);
+    return dg_step_close();
 }
 
-fn dg_step_backspace(state_in: &DgDialog) -> DgStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
+fn dg_step_backspace(state: &DgDialog) -> DgStep {
     if state.render_filter {
         state.filter = dg_drop_last_char(state.filter);
         state.selected = 0;
@@ -3076,11 +3146,10 @@ fn dg_step_backspace(state_in: &DgDialog) -> DgStep {
         state.scroll_offset = 0;
         state.scroll_reveal = true;
     };
-    return dg_step_continue(state);
+    return dg_step_continue();
 }
 
-fn dg_step_char(state_in: &DgDialog, text: Str) -> DgStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
+fn dg_step_char(state: &DgDialog, text: Str) -> DgStep {
     if state.render_filter {
         state.filter = str_cat(state.filter, text);
         state.selected = 0;
@@ -3088,7 +3157,7 @@ fn dg_step_char(state_in: &DgDialog, text: Str) -> DgStep {
         state.scroll_offset = 0;
         state.scroll_reveal = true;
     };
-    return dg_step_continue(state);
+    return dg_step_continue();
 }
 
 fn dg_key_code(key: DgKey) -> i64 {
@@ -3121,11 +3190,11 @@ fn dg_key_text(key: DgKey) -> Str {
 
 fn dg_step_fallback(state: &DgDialog, key: DgKey) -> DgStep {
     let code: i64 = dg_key_code(key);
-    if code == 0 { return dg_step_close(dg_clone_dialog(state)); };
+    if code == 0 { return dg_step_close(); };
     if code == 1 { return dg_step_ctrl_c(state); };
     if code == 2 { return dg_step_backspace(state); };
     if code == 3 { return dg_step_char(state, dg_key_text(key)); };
-    return dg_step_continue(dg_clone_dialog(state));
+    return dg_step_continue();
 }
 
 fn dg_bound_name(bindings: &Vec<DgBinding>, key_string: Option<Str>) -> Str {
@@ -3181,7 +3250,7 @@ fn dg_step_rest(state: &DgDialog, code: i64, key: DgKey) -> DgStep {
 
 fn dg_step(state: &DgDialog, key: DgKey) -> DgStep {
     let code: i64 = dg_key_code(key);
-    if code == 0 { return dg_step_close(dg_clone_dialog(state)); };
+    if code == 0 { return dg_step_close(); };
     if code == 1 { return dg_step_ctrl_c(state); };
     return dg_step_rest(state, code, key);
 }
@@ -3736,27 +3805,24 @@ enum DgMouseAction {
 }
 
 struct DgMouseStep {
-    state: DgDialog,
     action: DgMouseAction,
 }
 
-fn dg_mouse_select_step(state_in: &DgDialog, index: i64, scroll_offset: i64, value: Str) -> DgMouseStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
+fn dg_mouse_select_step(state: &DgDialog, index: i64, scroll_offset: i64, value: Str) -> DgMouseStep {
     state.selected = index;
     state.scroll_offset = scroll_offset;
     state.scroll_reveal = false;
-    return DgMouseStep { state: state, action: DgMouseAction::DgMouseSelect(dg_strip_suggested(value)) };
+    return DgMouseStep { action: DgMouseAction::DgMouseSelect(dg_strip_suggested(value)) };
 }
 
-fn dg_mouse_plain_step(state_in: &DgDialog, action_kind: i64, footer_index: i64) -> DgMouseStep {
-    let state: DgDialog = dg_clone_dialog(state_in);
+fn dg_mouse_plain_step(action_kind: i64, footer_index: i64) -> DgMouseStep {
     if action_kind == 1 {
-        return DgMouseStep { state: state, action: DgMouseAction::DgMouseClose };
+        return DgMouseStep { action: DgMouseAction::DgMouseClose };
     };
     if action_kind == 2 {
-        return DgMouseStep { state: state, action: DgMouseAction::DgMouseFooter(footer_index) };
+        return DgMouseStep { action: DgMouseAction::DgMouseFooter(footer_index) };
     };
-    return DgMouseStep { state: state, action: DgMouseAction::DgMouseContinue };
+    return DgMouseStep { action: DgMouseAction::DgMouseContinue };
 }
 
 fn dg_mouse_up(width: i64, height: i64, state: &DgDialog, x: i64, y: i64) -> DgMouseStep {
@@ -3768,16 +3834,16 @@ fn dg_mouse_up(width: i64, height: i64, state: &DgDialog, x: i64, y: i64) -> DgM
         Option::None => {},
     };
     if dg_close_at(width, height, state, x, y) {
-        return dg_mouse_plain_step(state, 1, -1);
+        return dg_mouse_plain_step(1, -1);
     };
     match dg_footer_action_at(width, height, state, x, y) {
-        Option::Some(index) => { return dg_mouse_plain_step(state, 2, index); },
+        Option::Some(index) => { return dg_mouse_plain_step(2, index); },
         Option::None => {},
     };
     if dg_inside_box(width, height, state, x, y) {
-        return dg_mouse_plain_step(state, 0, -1);
+        return dg_mouse_plain_step(0, -1);
     };
-    return dg_mouse_plain_step(state, 1, -1);
+    return dg_mouse_plain_step(1, -1);
 }
 
 fn dg_mouse_step(width: i64, height: i64, state: &DgDialog, kind: DgMouseKind, x: i64, y: i64) -> DgMouseStep {
@@ -3792,14 +3858,13 @@ fn dg_mouse_hover(width: i64, height: i64, state: &DgDialog, x: i64, y: i64) -> 
     match dg_option_at(width, height, state, x, y) {
         Option::Some(at) => {
             let lay: DgLayout = dg_layout(width, height, state);
-            let next: DgDialog = dg_clone_dialog(state);
-            next.selected = at.index;
-            next.scroll_offset = lay.scroll_offset;
-            next.scroll_reveal = false;
-            return DgMouseStep { state: next, action: DgMouseAction::DgMouseContinue };
+            state.selected = at.index;
+            state.scroll_offset = lay.scroll_offset;
+            state.scroll_reveal = false;
+            return DgMouseStep { action: DgMouseAction::DgMouseContinue };
         },
         Option::None => {
-            return DgMouseStep { state: dg_clone_dialog(state), action: DgMouseAction::DgMouseContinue };
+            return DgMouseStep { action: DgMouseAction::DgMouseContinue };
         },
     };
 }
@@ -3849,11 +3914,11 @@ fn dg_inset_line(ctx: &DgRenderCtx, inset: i64, text: Str, fg: DgColor, bold: bo
 }
 
 fn dg_render_header(ctx: &DgRenderCtx, state: &DgDialog) -> Str {
-    let theme: DgTheme = state.theme;
+    let theme: Str = state.theme;
     let search_visible: Str = state.filter;
     if dg_len(state.filter) == 0 { search_visible = state.title_placeholder; };
-    let search_fg: DgColor = theme.text_base;
-    if dg_len(state.filter) == 0 { search_fg = theme.text_muted; };
+    let search_fg: DgColor = dg_th(theme, 0);
+    if dg_len(state.filter) == 0 { search_fg = dg_th(theme, 1); };
     let inner: i64 = ctx.box_width - dg_dialog_list_inset() * 2;
     let shown: Str = dg_truncate(dg_max_i64(0, inner - 4), search_visible);
     let gap: i64 = dg_max_i64(1, inner - dg_text_width(shown) - 3);
@@ -3861,26 +3926,26 @@ fn dg_render_header(ctx: &DgRenderCtx, state: &DgDialog) -> Str {
     dg_push_seg(&segments, DgSeg { w: dg_dialog_list_inset(), text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(dg_dialog_list_inset())) });
     dg_push_seg(&segments, DgSeg { w: dg_text_width(shown), text: dg_rstyle(ctx, Option::Some(search_fg), Option::Some(ctx.bg), false, shown) });
     dg_push_seg(&segments, DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(ctx.bg), false, dg_spaces(gap)) });
-    dg_push_seg(&segments, DgSeg { w: 3, text: dg_rstyle(ctx, Option::Some(theme.text_muted), Option::Some(ctx.bg), false, dg_lit("esc")) });
+    dg_push_seg(&segments, DgSeg { w: 3, text: dg_rstyle(ctx, Option::Some(dg_th(theme, 1)), Option::Some(ctx.bg), false, dg_lit("esc")) });
     return dg_dialog_line(ctx, &segments);
 }
 
 fn dg_render_row(ctx: &DgRenderCtx, state: &DgDialog, index: i64, item: &DgItem) -> Str {
-    let theme: DgTheme = state.theme;
+    let theme: Str = state.theme;
     let active: bool = index == state.selected;
     let current: bool = item.current || dg_opt_eq_str(state.current, item.value);
     let description: Option<Str> = dg_option_description(state, item);
     let footer: Option<Str> = Option::None;
     if dg_footer_visible(active, item) { footer = dg_option_footer(state, item); };
     let row_bg: DgColor = ctx.bg;
-    if active { row_bg = theme.background_action_primary_focused; };
-    let title_fg: DgColor = theme.text_base;
-    if active { title_fg = theme.text_action_primary_focused; }
-    else if current && !state.new_designs { title_fg = theme.text_formfield_selected; };
-    let secondary_fg: DgColor = theme.text_muted;
-    if active { secondary_fg = theme.text_action_secondary_focused; };
+    if active { row_bg = dg_th(theme, 4); };
+    let title_fg: DgColor = dg_th(theme, 0);
+    if active { title_fg = dg_th(theme, 5); }
+    else if current && !state.new_designs { title_fg = dg_th(theme, 8); };
+    let secondary_fg: DgColor = dg_th(theme, 1);
+    if active { secondary_fg = dg_th(theme, 6); };
     let footer_fg: DgColor = secondary_fg;
-    if item.footer_danger && !active { footer_fg = theme.text_feedback_error_base; };
+    if item.footer_danger && !active { footer_fg = dg_th(theme, 9); };
     let bar: Str = dg_lit(" ");
     if active && state.new_designs { bar = dg_lit("┃"); };
     let marker: Str = dg_lit(" ");
@@ -3907,9 +3972,9 @@ fn dg_render_row(ctx: &DgRenderCtx, state: &DgDialog, index: i64, item: &DgItem)
     let used: i64 = title_col + dg_text_width(title_visible) + dg_text_width(description_visible);
     let gap: i64 = dg_max_i64(0, ctx.box_width - dg_dialog_list_inset() - dg_text_width(footer_text) - used);
     let segments: Vec<DgSeg> = Vec::new();
-    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(theme.text_formfield_focused), Option::Some(row_bg), false, bar) });
+    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(dg_th(theme, 7)), Option::Some(row_bg), false, bar) });
     dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_lit(" ")) });
-    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(theme.text_formfield_selected), Option::Some(row_bg), false, marker) });
+    dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::Some(dg_th(theme, 8)), Option::Some(row_bg), false, marker) });
     dg_push_seg(&segments, DgSeg { w: 1, text: dg_rstyle(ctx, Option::None, Option::Some(row_bg), false, dg_lit(" ")) });
     dg_push_seg(&segments, DgSeg { w: dg_text_width(title_visible), text: dg_rstyle(ctx, Option::Some(title_fg), Option::Some(row_bg), active && !state.new_designs, title_visible) });
     dg_push_seg(&segments, DgSeg { w: dg_text_width(description_visible), text: dg_rstyle(ctx, Option::Some(secondary_fg), Option::Some(row_bg), false, description_visible) });
@@ -3923,8 +3988,8 @@ fn dg_render_list_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     if state.hide_list { return out; };
     let options: Vec<DgItem> = dg_visible_options(state);
     if len(options) == 0 {
-        let fg: DgColor = state.theme.text_muted;
-        if state.empty_error { fg = state.theme.text_feedback_error_base; };
+        let fg: DgColor = dg_th(state.theme, 1);
+        if state.empty_error { fg = dg_th(state.theme, 9); };
         dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), dg_empty_message(state), fg, false));
         return out;
     };
@@ -3933,7 +3998,7 @@ fn dg_render_list_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     let g: i64 = 0;
     while g < len(groups) {
         if dg_len(groups[g].category) > 0 {
-            dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), groups[g].category, state.theme.text_muted, true));
+            dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), groups[g].category, dg_th(state.theme, 1), true));
             // Blank separator after a non-first category header:
             // lib/tui_dialog.ml builds header_lines as
             // [blank; header] but its rev_append fold emits
@@ -3955,7 +4020,7 @@ fn dg_render_list_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
 }
 
 fn dg_render_footer_buttons(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
-    let theme: DgTheme = state.theme;
+    let theme: Str = state.theme;
     let out: Vec<Str> = Vec::new();
     if !ctx.tight {
         let empty: Vec<DgSeg> = Vec::new();
@@ -3966,11 +4031,11 @@ fn dg_render_footer_buttons(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(state.buttons) {
         let active: bool = i == state.selected;
-        let fg: DgColor = theme.text_muted;
+        let fg: DgColor = dg_th(theme, 1);
         let bg: DgColor = ctx.bg;
         if active {
-            fg = theme.text_action_primary_focused;
-            bg = theme.background_action_primary_focused;
+            fg = dg_th(theme, 5);
+            bg = dg_th(theme, 4);
         };
         rendered = str_cat(rendered, dg_rstyle(ctx, Option::Some(fg), Option::Some(bg), false,
             str_cat(dg_lit(" "), str_cat(state.buttons[i], dg_lit(" ")))));
@@ -3986,10 +4051,10 @@ fn dg_render_footer_buttons(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
 }
 
 fn dg_render_footer_actions(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
-    let theme: DgTheme = state.theme;
+    let theme: Str = state.theme;
     let out: Vec<Str> = Vec::new();
     let band_bg: DgColor = ctx.bg;
-    if state.new_designs { band_bg = theme.dialog_background_raised_high; };
+    if state.new_designs { band_bg = dg_th(theme, 3); };
     let cells: Vec<DgFooterCell> = dg_footer_cells(state.new_designs, 1, ctx.box_width, ctx.width, state.footer_secondary, &state.footer_actions);
     let rows: i64 = 1;
     let i: i64 = 0;
@@ -4028,9 +4093,9 @@ fn dg_render_footer_actions(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
             let action: DgAction = state.footer_actions[cell.index];
             let gap: i64 = dg_max_i64(0, cell.x - cursor);
             let label: Str = dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(pad));
-            label = str_cat(label, dg_rstyle(ctx, Option::Some(theme.text_base), Option::Some(band_bg), false, action.title));
+            label = str_cat(label, dg_rstyle(ctx, Option::Some(dg_th(theme, 0)), Option::Some(band_bg), false, action.title));
             if dg_len(action.key) > 0 {
-                label = str_cat(label, dg_rstyle(ctx, Option::Some(theme.text_muted), Option::Some(band_bg), false, str_cat(dg_lit(" "), action.key)));
+                label = str_cat(label, dg_rstyle(ctx, Option::Some(dg_th(theme, 1)), Option::Some(band_bg), false, str_cat(dg_lit(" "), action.key)));
             };
             label = str_cat(label, dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(pad)));
             dg_push_seg(&segments, DgSeg { w: gap, text: dg_rstyle(ctx, Option::None, Option::Some(band_bg), false, dg_spaces(gap)) });
@@ -4067,7 +4132,7 @@ fn dg_render_footer_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
                     let empty: Vec<DgSeg> = Vec::new();
                     dg_push_str(&out, dg_dialog_line(ctx, &empty));
                 };
-                dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), footer, state.theme.text_muted, false));
+                dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), footer, dg_th(state.theme, 1), false));
                 return out;
             },
             Option::None => { return Vec::new(); },
@@ -4079,11 +4144,11 @@ fn dg_render_footer_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
 fn dg_render_body_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if dg_search_in_title(state) { return out; };
-    dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), state.title, state.theme.text_base, !state.new_designs));
+    dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), state.title, dg_th(state.theme, 0), !state.new_designs));
     if state.new_designs {
         match state.description {
             Option::Some(text) => {
-                dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), text, state.theme.text_muted, false));
+                dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), text, dg_th(state.theme, 1), false));
             },
             Option::None => {},
         };
@@ -4092,10 +4157,10 @@ fn dg_render_body_lines(ctx: &DgRenderCtx, state: &DgDialog) -> Vec<Str> {
         let empty: Vec<DgSeg> = Vec::new();
         dg_push_str(&out, dg_dialog_line(ctx, &empty));
         let shown: Str = state.filter;
-        let fg: DgColor = state.theme.text_base;
+        let fg: DgColor = dg_th(state.theme, 0);
         if dg_len(state.filter) == 0 {
             shown = state.title_placeholder;
-            fg = state.theme.text_muted;
+            fg = dg_th(state.theme, 1);
         };
         dg_push_str(&out, dg_inset_line(ctx, dg_dialog_list_inset(), shown, fg, false));
     };
@@ -4119,7 +4184,7 @@ fn dg_render_lines(color: Option<bool>, width_in: i64, height_in: i64, state: &D
         height: height,
         box_width: box_width,
         left: left,
-        bg: state.theme.dialog_background_base,
+        bg: dg_th(state.theme, 2),
         enabled: enabled,
         tight: lay.tight,
     };
