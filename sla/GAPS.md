@@ -10078,3 +10078,44 @@ before-change JS (runner RUN_JS+SKIP_NATIVE
 rc0; runner gained oracle double-run + JS
 leg). Native leg not run locally; pending
 xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-config_update-2. config_update round2 (P2 face195)
+
+Baseline 45823b4: dump-sa 210127 lines /
+7476490 B, 447 fn, own cu_ 57386 (27.3%),
+AGGCPY lines 23140 (own 7048), peak
+cu_parse_scalar 4050, over5000 0, oracle
+57 sha fe8b6825 double-run identical, JS
+before jitless 57/57 0 diff. No external
+SLA consumers; imported json/jsonc_edit/
+config_discovery families untouched.
+Probe single cut: parser carriers
+(CuPVal/CuPStr/CuHex/CuHead/CuSep) deleted,
+&CuParser in-place mutation with value/scalar
+direct return (literal kind scalar, dedup
+&fields, array/object accumulators &Vec)
+-> 188951 lines (-10.1%), over the 10% line,
+JS probe byte-identical.
+Widened: cu_lookup index direct-read
+(cu_lookup_idx/cu_field_value single clone
+point, cu_own_record_idx, cu_has_own/
+cu_lookup_or_null/cu_small_model_is_string
+clone-free, cu_object_fields -> len/key_at,
+cu_read_safe entry index direct) -> 185205;
+nested index helpers (cu_nested_own_record/
+cu_nested_has) replacing legacy/native/entry
+value clones in agent-model patch chain
+-> 184416.
+Final dump-sa 184416 lines / 6541136 B
+(-12.2%/-12.5%), AGGCPY lines 23140 ->
+19931, over5000 0 -> 0, peak 4050 ->
+jval_clone 3427 (import), no raise. Oracle
+57 double-run byte-identical (fresh fixture
+per run; shared fixture is mutated by run 1).
+JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: 57/57 0 diff vs oracle,
+byte-identical to before-change JS (runner
+RUN_JS+SKIP_NATIVE rc0; runner gained oracle
+double-run + JS leg, SA path fixed). Native
+leg not run locally; pending xiaomao/bear
+serial rerun. WIP, not PASS.
