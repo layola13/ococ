@@ -6,65 +6,40 @@
 @import "../../env_util/src/env_util.sla"
 @import "../../filename_util/src/filename_util.sla"
 
-fn esc(s: Str) -> Str {
-    let out: Vec<u8> = Vec::new();
-    let i: u64 = 0;
-    while i < s.len {
-        let b: i64 = str_byte(s, i);
-        if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
-        } else if b == 92 {
-            out.push(92);
-            out.push(92);
-        } else {
-            out.push(92);
-            out.push(120);
-            let hi: i64 = b >> 4;
-            let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
-        };
-        i = i + 1;
-    }
-    return str_from_vec(out);
-}
-
-fn lit(s: string) -> Str { return str_from_string(s); }
-
 fn bool_s(b: bool) -> Str {
-    if b { return lit("true"); };
-    return lit("false");
+    if b { return fs_lit("true"); };
+    return fs_lit("false");
 }
 
 fn fixdir() -> Str {
-    return match sys_getenv_opt(lit("FIXDIR")) {
+    return match sys_getenv_opt(fs_lit("FIXDIR")) {
         Some(d) => { d },
-        None => { lit("/nonexistent-fixdir") }
+        None => { fs_lit("/nonexistent-fixdir") }
     };
 }
 
 fn in_fix(name: string) -> Str {
-    return filename_concat(fixdir(), lit(name));
+    return filename_concat(fixdir(), fs_lit(name));
 }
 
 fn stat_case(path: Str, tag: string) {
-    let out: Str = lit("stat[");
-    out = str_cat(out, lit(tag));
-    out = str_cat(out, lit("]="));
-    out = str_cat(out, match fs_stat_follow(path) {
+    let out: Str = fs_lit("stat[");
+    out = fs_cat(out, fs_lit(tag));
+    out = fs_cat_lit(out, "]=");
+    out = fs_cat(out, match fs_stat_follow(path) {
         Some(st) => {
-            let o: Str = lit("dir:");
-            o = str_cat(o, bool_s(st.is_dir));
-            o = str_cat(o, lit(",file:"));
-            o = str_cat(o, bool_s(st.is_file));
-            o = str_cat(o, lit(",mode:"));
-            o = str_cat(o, lit(format("{}", st.mode)));
+            let o: Str = fs_lit("dir:");
+            o = fs_cat(o, bool_s(st.is_dir));
+            o = fs_cat_lit(o, ",file:");
+            o = fs_cat(o, bool_s(st.is_file));
+            o = fs_cat_lit(o, ",mode:");
+            o = fs_cat(o, fs_lit(format("{}", st.mode)));
             o
         },
-        None => { lit("-") }
+        None => { fs_lit("-") }
     });
-    out = str_cat(out, lit(",xok:"));
-    out = str_cat(out, bool_s(fs_access_x_ok(path)));
+    out = fs_cat_lit(out, ",xok:");
+    out = fs_cat(out, bool_s(fs_access_x_ok(path)));
     str_println(out);
 }
 
@@ -77,5 +52,5 @@ fn main() {
     stat_case(in_fix("dangling"), "dangling");
     stat_case(in_fix("loop"), "loop");
     stat_case(in_fix("missing"), "missing");
-    stat_case(lit(""), "empty");
+    stat_case(fs_lit(""), "empty");
 }

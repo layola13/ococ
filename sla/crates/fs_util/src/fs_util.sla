@@ -9,6 +9,35 @@
 // message (G3), while the Result forms carry the exact text.
 @import "../../str_util/src/str_util.sla"
 
+// Shared lit/cat/push/eq/esc helpers (also reused by harnesses)
+// so each literal/cat/push expansion exists once (P2 face137).
+fn fs_lit(s: string) -> Str { return str_from_string(s); }
+fn fs_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn fs_cat_lit(a: Str, b: string) -> Str { return str_cat(a, fs_lit(b)); }
+fn fs_lit_cat(a: string, b: Str) -> Str { return str_cat(fs_lit(a), b); }
+fn fs_eq_lit(a: Str, b: string) -> bool { return str_equal(a, fs_lit(b)); }
+fn fs_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn fs_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn fs_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn fs_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 { fs_push_u8(&out, b as u8); }
+        else if b == 92 { fs_push_u8(&out, 92); fs_push_u8(&out, 92); }
+        else {
+            fs_push_u8(&out, 92); fs_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { fs_push_u8(&out, (48 + hi) as u8); } else { fs_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { fs_push_u8(&out, (48 + lo) as u8); } else { fs_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
 struct FsFailure {
     tag: Str,
     code: Option<Str>,
@@ -31,16 +60,16 @@ fn fs_failure_new(tag: Str, code: Option<Str>, method_name: Str, path: Str) -> F
 }
 
 fn fs_is_access_denied(failure: FsFailure) -> bool {
-    if str_equal(failure.tag, str_from_string("PermissionDenied")) { return true; };
-    if !str_equal(failure.tag, str_from_string("Unknown")) { return false; };
+    if fs_eq_lit(failure.tag, "PermissionDenied") { return true; };
+    if !fs_eq_lit(failure.tag, "Unknown") { return false; };
     return match failure.code {
-        Some(code) => { str_equal(code, str_from_string("EPERM")) },
+        Some(code) => { fs_eq_lit(code, "EPERM") },
         None => { false }
     };
 }
 
 fn fs_recoverable(failure: FsFailure) -> bool {
-    if str_equal(failure.tag, str_from_string("NotFound")) { return true; };
+    if fs_eq_lit(failure.tag, "NotFound") { return true; };
     return fs_is_access_denied(failure);
 }
 
@@ -49,11 +78,11 @@ fn fs_segment(path: Str, start: u64, end: u64) -> Str {
 }
 
 fn fs_join_segments(segments: Vec<Str>) -> Str {
-    let out: Str = str_from_string("/");
+    let out: Str = fs_lit("/");
     let i: i64 = 0;
     while i < len(segments) {
-        if i > 0 { out = str_cat(out, str_from_string("/")); };
-        out = str_cat(out, segments[i]);
+        if i > 0 { out = fs_cat_lit(out, "/"); };
+        out = fs_cat(out, segments[i]);
         i = i + 1;
     }
     return out;
@@ -65,7 +94,7 @@ fn fs_path_resolve_from(cwd: Str, path: Str) -> Str {
     let absolute: bool = path.len > 0 && str_byte(path, 0) == 47;
     let full: Str = path;
     if !absolute {
-        full = str_cat(str_cat(cwd, str_from_string("/")), path);
+        full = fs_cat(fs_cat_lit(cwd, "/"), path);
     };
     let segments: Vec<Str> = Vec::new();
     let start: u64 = 0;
@@ -73,13 +102,13 @@ fn fs_path_resolve_from(cwd: Str, path: Str) -> Str {
     while i <= full.len {
         if i == full.len || str_byte(full, i) == 47 {
             let segment: Str = fs_segment(full, start, i);
-            if segment.len == 0 || str_equal(segment, str_from_string(".")) {
-            } else if str_equal(segment, str_from_string("..")) {
+            if segment.len == 0 || fs_eq_lit(segment, ".") {
+            } else if fs_eq_lit(segment, "..") {
                 if len(segments) > 0 {
                     let dropped: Str = segments.pop().unwrap();
                 };
             } else {
-                segments.push(segment);
+                fs_push_str(&segments, segment);
             };
             start = i + 1;
         };
@@ -101,19 +130,16 @@ fn fs_lowercase_ascii(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 { b = b + 32; };
-        out.push(b as u8);
+        fs_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
 }
 
 fn fs_resolve_fatal_message(failure: FsFailure) -> Str {
-    let message: Str = str_cat(
-        str_from_string("Filesystem operation failed: "),
-        failure.method_name
-    );
+    let message: Str = fs_lit_cat("Filesystem operation failed: ", failure.method_name);
     return match failure.code {
-        Some(code) => { str_cat(str_cat(message, str_from_string(": ")), code) },
+        Some(code) => { fs_cat(fs_cat_lit(message, ": "), code) },
         None => { message }
     };
 }
@@ -128,8 +154,8 @@ fn fs_resolve_finish(
 ) -> Result<Str, Str> {
     return match outcome {
         FsStrOutcome::Ok(real) => {
-            if str_equal(platform, str_from_string("win32"))
-                && str_equal(fs_lowercase_ascii(real), fs_lowercase_ascii(resolved)) {
+            if fs_eq_lit(platform, "win32")
+                && fs_eq(fs_lowercase_ascii(real), fs_lowercase_ascii(resolved)) {
                 Ok(resolved)
             } else {
                 Ok(real)
@@ -196,19 +222,16 @@ fn fs_exists_safe(outcome: FsBoolOutcome) -> bool {
     };
 }
 
-fn fs_is_dir(outcome: FsStrOutcome) -> bool {
+fn fs_kind_is(outcome: FsStrOutcome, want: string) -> bool {
     return match outcome {
-        FsStrOutcome::Ok(kind) => { str_equal(kind, str_from_string("Directory")) },
+        FsStrOutcome::Ok(kind) => { fs_eq_lit(kind, want) },
         FsStrOutcome::Failed(failure) => { false }
     };
 }
 
-fn fs_is_file(outcome: FsStrOutcome) -> bool {
-    return match outcome {
-        FsStrOutcome::Ok(kind) => { str_equal(kind, str_from_string("File")) },
-        FsStrOutcome::Failed(failure) => { false }
-    };
-}
+fn fs_is_dir(outcome: FsStrOutcome) -> bool { return fs_kind_is(outcome, "Directory"); }
+
+fn fs_is_file(outcome: FsStrOutcome) -> bool { return fs_kind_is(outcome, "File"); }
 
 // ---- stat-follow surface (batch C merge): lstat semantics via
 // ---- read_link chain; fs_is_dir(path) renamed fs_path_is_dir to
