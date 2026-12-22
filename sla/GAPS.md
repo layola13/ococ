@@ -11144,3 +11144,29 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face224); WIP, not PASS.
+
+## P2-pty_info-2. pty_info volume convergence round2 (P2 face226)
+
+Scheme A (xiaomao DM 82966, baseline relay
+82975, probe relay 82980): local slim
+PiValue/PiField replace JsonE/JsonEPair, json
+@import deleted (no external SLA consumers;
+pty_info_decode parameter type changes JsonE ->
+&PiValue). pi_find first-match, field order and
+raw number text preserved; pi_as_int over exact
+float_of_string mirror copied from face213
+tool_media block renamed pi_ (round-to-nearest-
+even preserved). Widened src PiValue threading
+to & (decode/head/finish, args strings &Vec
+in-place) and harness decode_line &PiValue temp
+holders. dump-sa 149420 -> 37283 lines
+(5290344 -> 1277349 B, -75.0%), probe 40445
+(-72.9%), AGGCPY lines 17287 -> 3960, over5000
+0 -> 0, peak jval_clone 3427 (import) ->
+pi_clone_value 2865, no raise. Oracle 30 sha
+8db04811 double-run identical; JS node
+--jitless 30/30, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face225); WIP, not PASS.

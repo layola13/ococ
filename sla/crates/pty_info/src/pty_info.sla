@@ -6,7 +6,705 @@
 // Pty.info record (lib/pty.ml); its mutable fields there
 // (title/status/exit_code) are plain fields here.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+// P2 face226: local slim value (scheme A) replacing JsonE so the
+// json @import (whole json family) leaves this unit. Variant and
+// field order / raw number text preserved; pi_find first-match.
+enum PiValue {
+    Null,
+    Bool(bool),
+    Number(Str),
+    Text(Str),
+    Arr(Vec<PiValue>),
+    Obj(Vec<PiField>),
+}
+
+struct PiField {
+    key: Str,
+    value: PiValue,
+}
+
+fn pi_s(s: string) -> Str { return str_from_string(s); }
+
+fn pi_clone_value(v: &PiValue) -> PiValue {
+    return match v {
+        PiValue::Null => { PiValue::Null },
+        PiValue::Bool(b) => { PiValue::Bool(b) },
+        PiValue::Number(s) => { PiValue::Number(s) },
+        PiValue::Text(s) => { PiValue::Text(s) },
+        PiValue::Arr(items) => { PiValue::Arr(pi_clone_values(&items)) },
+        PiValue::Obj(fields) => { PiValue::Obj(pi_clone_fields(&fields)) }
+    };
+}
+
+fn pi_clone_values(items: &Vec<PiValue>) -> Vec<PiValue> {
+    let out: Vec<PiValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(pi_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pi_clone_fields(fields: &Vec<PiField>) -> Vec<PiField> {
+    let out: Vec<PiField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        out.push(PiField { key: fields[i].key, value: pi_clone_value(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pi_find_from(fields: &Vec<PiField>, key: Str, i: i64) -> Option<PiValue> {
+    if i >= len(fields) { return None; };
+    if str_equal(fields[i].key, key) { return Some(pi_clone_value(&fields[i].value)); };
+    return pi_find_from(fields, key, i + 1);
+}
+
+fn pi_find(key: Str, value: &PiValue) -> Option<PiValue> {
+    return match value {
+        PiValue::Obj(fields) => { pi_find_from(&fields, key, 0) },
+        _ => { None }
+    };
+}
+
+fn pi_as_string(value: PiValue) -> Option<Str> {
+    return match value {
+        PiValue::Text(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn pi_as_array(value: PiValue) -> Option<Vec<PiValue>> {
+    return match value {
+        PiValue::Arr(items) => { Some(items) },
+        _ => { None }
+    };
+}
+
+// Json.as_int on PiValue (lib/json.ml): as_float then integer
+// and |f| < 9007199254740992.0 (2^53).
+fn pi_as_int(value: PiValue) -> Option<i64> {
+    let raw: Str = str_empty();
+    let is_number: bool = false;
+    match value {
+        PiValue::Number(r) => { raw = r; is_number = true; },
+        _ => {}
+    }
+    if !is_number { return None; };
+    let parsed: PiParse = pi_float_of_string(raw);
+    if !parsed.ok { return None; };
+    let f: f64 = pi_f64_from_bits(parsed.bits);
+    let bound: f64 = 9007199254740992.0;
+    if f < bound && f > (0.0 - bound) {
+        let i: i64 = f as i64;
+        if (i as f64) == f { return Some(i); };
+        return None;
+    }
+    return None;
+}
+
+// ---- exact float_of_string mirror (P2 face213) ----
+// Copied from generation's gn_float_of_string chain and
+// float_bits_util, renamed pi_, so pty_info no longer
+// imports json. Rounding is
+// round-to-nearest-even via bignum ratio rounding,
+// identical to the generation copy (as_int edge
+// 4503599627370496.5 -> Some(4503599627370496)).
+fn pi_scale_pow2(v: f64, e: i64) -> f64 {
+    let r: f64 = v;
+    let i: i64 = 0;
+    if e > 0 {
+        while i < e {
+            r = r * 2.0;
+            i = i + 1;
+        }
+    } else {
+        while i < (0 - e) {
+            r = r / 2.0;
+            i = i + 1;
+        }
+    };
+    return r;
+}
+
+fn pi_f64_to_bits(x: f64) -> u64 {
+    if x != x { return 9221120237041090560; };
+    let sign: u64 = 0;
+    if x < 0.0 { sign = 1; };
+    if x == 0.0 {
+        if (1.0 / x) < 0.0 { sign = 1; };
+    };
+    let ax: f64 = x;
+    if ax < 0.0 { ax = 0.0 - ax; };
+    if ax == 0.0 { return sign << (63 as u64); };
+    if ax > 1.7976931348623157e308 {
+        return (sign << (63 as u64)) | ((2047 as u64) << (52 as u64));
+    };
+    let e: i64 = 0;
+    while ax >= 2.0 {
+        ax = ax / 2.0;
+        e = e + 1;
+    }
+    while ax < 1.0 {
+        ax = ax * 2.0;
+        e = e - 1;
+    }
+    let biased: i64 = e + 1023;
+    if biased >= 1 {
+        let frac: u64 = ((ax - 1.0) * 4503599627370496.0) as u64;
+        return (sign << (63 as u64)) | ((biased as u64) << (52 as u64)) | frac;
+    };
+    // Subnormal: value = ax * 2^e with ax in [1,2); the stored
+    // fraction is value / 2^-1074 = ax * 2^(e+1074), an integer.
+    let m: f64 = ax;
+    let steps: i64 = e + 1074;
+    let i: i64 = 0;
+    while i < steps {
+        m = m * 2.0;
+        i = i + 1;
+    }
+    return (sign << (63 as u64)) | (m as u64);
+}
+
+fn pi_f64_from_bits(bits: u64) -> f64 {
+    let sign: u64 = bits >> (63 as u64);
+    let biased: u64 = (bits >> (52 as u64)) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    let v: f64 = 0.0;
+    if biased == 2047 {
+        if frac == 0 { v = 1.0 / 0.0; } else { v = 0.0 / 0.0; };
+    } else if biased == 0 {
+        v = pi_scale_pow2(frac as f64, -1074);
+    } else {
+        v = pi_scale_pow2(1.0 + (frac as f64) / 4503599627370496.0,
+                          (biased as i64) - 1023);
+    };
+    if sign == 1 { v = v * -1.0; };
+    return v;
+}
+
+fn pi_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+
+fn pi_bn_zero() -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    pi_push_u32(&b, 0);
+    return b;
+}
+
+fn pi_bn_is_zero(b: &Vec<u32>) -> bool {
+    let i: i64 = 0;
+    let zero: bool = true;
+    while i < len(b) {
+        if b[i] != 0 { zero = false; };
+        i = i + 1;
+    }
+    return zero;
+}
+
+fn pi_bn_bitlen(b: &Vec<u32>) -> i64 {
+    let i: i64 = len(b) - 1;
+    while i > 0 && b[i] == 0 { i = i - 1; }
+    let top: u32 = b[i];
+    let bits: i64 = 0;
+    let t: u32 = top;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return i * 32 + bits;
+}
+
+fn pi_bn_mul_small(b: &Vec<u32>, m: u32) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) {
+        let cur: u64 = (b[i] as u64) * (m as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        pi_push_u32(&b, (carry & 4294967295) as u32);
+        carry = carry >> 32;
+    }
+}
+
+fn pi_bn_add_small(b: &Vec<u32>, a: u32) {
+    let carry: u64 = a as u64;
+    let i: i64 = 0;
+    while carry > 0 {
+        if i >= len(b) { pi_push_u32(&b, 0); };
+        let cur: u64 = (b[i] as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn pi_bn_copy(b: &Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < len(b) {
+        pi_push_u32(&out, b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pi_bn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
+    if k == 0 { return pi_bn_copy(b); };
+    let limb_shift: i64 = k / 32;
+    let bit_shift: u64 = (k % 32) as u64;
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < limb_shift {
+        pi_push_u32(&out, 0);
+        i = i + 1;
+    }
+    // carry is u64, not u32: a u32 variable initialized from a
+    // literal and reassigned in the loop merges i64/u32 tracked
+    // types at the (carry as u64) zext and build-asm rejects it
+    // (batch AD, catalog_fetch differential). Value stays < 2^32.
+    let carry: u64 = 0;
+    let j: i64 = 0;
+    while j < len(b) {
+        let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
+        pi_push_u32(&out, (cur & 4294967295) as u32);
+        carry = cur >> 32;
+        j = j + 1;
+    }
+    if carry > 0 { pi_push_u32(&out, carry as u32); };
+    return out;
+}
+
+fn pi_bn_cmp(a: &Vec<u32>, b: &Vec<u32>) -> i64 {
+    let la: i64 = pi_bn_bitlen(a);
+    let lb: i64 = pi_bn_bitlen(b);
+    if la < lb { return -1; };
+    if la > lb { return 1; };
+    let i: i64 = len(a) - 1;
+    if len(b) - 1 > i { i = len(b) - 1; };
+    while i >= 0 {
+        let av: u32 = 0;
+        if i < len(a) { av = a[i]; };
+        let bv: u32 = 0;
+        if i < len(b) { bv = b[i]; };
+        if av < bv { return -1; };
+        if av > bv { return 1; };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn pi_bn_sub(a: &Vec<u32>, b: &Vec<u32>) {
+    let borrow: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: i64 = 0;
+        if i < len(b) { bv = b[i] as i64; };
+        let cur: i64 = (a[i] as i64) - bv - borrow;
+        if cur < 0 {
+            a[i] = (cur & 4294967295) as u32;
+            borrow = 1;
+        } else {
+            a[i] = cur as u32;
+            borrow = 0;
+        };
+        i = i + 1;
+    }
+}
+
+struct PiDiv {
+    q: u64,
+    sticky: bool,
+}
+
+// Quotient must fit in 62 bits (callers scale accordingly).
+fn pi_bn_div_q(num: &Vec<u32>, den: &Vec<u32>) -> PiDiv {
+    let rem: Vec<u32> = pi_bn_copy(num);
+    let q: u64 = 0;
+    let shift: i64 = pi_bn_bitlen(num) - pi_bn_bitlen(den);
+    let i: i64 = shift;
+    while i >= 0 {
+        let d: Vec<u32> = pi_bn_shl(den, i);
+        if pi_bn_cmp(&rem, &d) >= 0 {
+            pi_bn_sub(&rem, &d);
+            q = q | (1 << (i as u64));
+        };
+        i = i - 1;
+    }
+    return PiDiv { q: q, sticky: !pi_bn_is_zero(&rem) };
+}
+
+fn pi_u64_bitlen(v: u64) -> i64 {
+    let bits: i64 = 0;
+    let t: u64 = v;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return bits;
+}
+
+// Round num/den * 2^exp2 to f64 bits (positive, round to
+// nearest even, subnormals and overflow included).
+fn pi_round_ratio(num: &Vec<u32>, den: &Vec<u32>, exp2: i64) -> u64 {
+    if pi_bn_is_zero(num) { return 0; };
+    let bl: i64 = pi_bn_bitlen(num) - pi_bn_bitlen(den);
+    let k: i64 = 60 - bl;
+    let n2: Vec<u32> = pi_bn_copy(num);
+    let d2: Vec<u32> = pi_bn_copy(den);
+    if k >= 0 {
+        n2 = pi_bn_shl(num, k);
+    } else {
+        d2 = pi_bn_shl(den, 0 - k);
+    };
+    let div: PiDiv = pi_bn_div_q(&n2, &d2);
+    let q: u64 = div.q;
+    let e2: i64 = exp2 - k;
+    let qbits: i64 = pi_u64_bitlen(q);
+    let shift: i64 = qbits - 53;
+    let e: i64 = e2 + shift + 52;
+    if e < -1022 {
+        let s: i64 = 0 - (e2 + 1074);
+        let units: u64 = q >> (s as u64);
+        let dropped: u64 = q & ((1 << (s as u64)) - 1);
+        let halfway: u64 = 1 << ((s - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || units % 2 == 1)) {
+            units = units + 1;
+        };
+        return units;
+    };
+    let mant: u64 = q;
+    if shift > 0 {
+        mant = q >> (shift as u64);
+        let dropped: u64 = q & ((1 << (shift as u64)) - 1);
+        let halfway: u64 = 1 << ((shift - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || mant % 2 == 1)) {
+            mant = mant + 1;
+        };
+    } else if shift < 0 {
+        mant = q << ((0 - shift) as u64);
+    };
+    let ee: i64 = e;
+    if mant == 9007199254740992 {
+        mant = mant >> 1;
+        ee = ee + 1;
+    };
+    if ee > 1023 { return 9218868437227405312; };
+    return (((ee + 1023) as u64) << 52) | (mant - 4503599627370496);
+}
+
+struct PiParts {
+    m: u64,
+    e: i64,
+}
+
+// Decompose positive finite f64: value = m * 2^e.
+fn pi_f64_parts(f: f64) -> PiParts {
+    let bits: u64 = pi_f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp_field == 0 {
+        return PiParts { m: frac, e: -1074 };
+    };
+    return PiParts { m: frac | 4503599627370496, e: (exp_field as i64) - 1075 };
+}
+
+fn pi_bn_from_u64(v: u64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    pi_push_u32(&b, (v & 4294967295) as u32);
+    pi_push_u32(&b, (v >> 32) as u32);
+    return b;
+}
+
+// Exact round-half-even of m * 2^e * 10^k to an integer
+// (result assumed to fit i64 comfortably).
+fn pi_bn_pow5(e: i64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    pi_push_u32(&b, 1);
+    let i: i64 = 0;
+    while i < e {
+        pi_bn_mul_small(&b, 5);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn pi_is_space(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13;
+}
+
+fn pi_lower(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+fn pi_match_word(s: Str, start: u64, word: Str) -> bool {
+    if start + word.len != s.len { return false; };
+    let i: u64 = 0;
+    let ok: bool = true;
+    while i < word.len && ok {
+        if pi_lower(str_byte(s, start + i)) != str_byte(word, i) { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn pi_hex_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
+struct PiParse {
+    ok: bool,
+    bits: u64,
+}
+
+fn pi_parse_fail() -> PiParse {
+    return PiParse { ok: false, bits: 0 };
+}
+
+// Decimal digit run with underscores: returns digits value
+// accumulated into bn and count via struct.
+struct PiDigits {
+    bn: Vec<u32>,
+    count: i64,
+    next: u64,
+}
+
+fn pi_scan_decimal_digits(s: Str, start: u64) -> PiDigits {
+    let bn: Vec<u32> = pi_bn_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            pi_bn_mul_small(&bn, 10);
+            pi_bn_add_small(&bn, (c - 48) as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return PiDigits { bn: bn, count: count, next: i };
+}
+
+fn pi_scan_hex_digits(s: Str, start: u64) -> PiDigits {
+    let bn: Vec<u32> = pi_bn_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = pi_hex_val(c);
+        if v >= 0 {
+            pi_bn_mul_small(&bn, 16);
+            pi_bn_add_small(&bn, v as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return PiDigits { bn: bn, count: count, next: i };
+}
+
+// Exponent digits (decimal, underscores allowed); value
+// capped at 1000000 in magnitude.
+struct PiExp {
+    ok: bool,
+    value: i64,
+    next: u64,
+}
+
+fn pi_scan_exponent(s: Str, start: u64) -> PiExp {
+    let i: u64 = start;
+    let neg: bool = false;
+    if i < s.len && (str_byte(s, i) == 43 || str_byte(s, i) == 45) {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let value: i64 = 0;
+    let count: i64 = 0;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            if value < 1000000 {
+                value = value * 10 + (c - 48);
+            };
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    if count == 0 { return PiExp { ok: false, value: 0, next: i }; };
+    if neg { value = 0 - value; };
+    return PiExp { ok: true, value: value, next: i };
+}
+
+fn pi_float_bits_of_string(s: Str) -> PiParse {
+    let i: u64 = 0;
+    while i < s.len && pi_is_space(str_byte(s, i)) { i = i + 1; }
+    if i >= s.len { return pi_parse_fail(); };
+    let neg: bool = false;
+    if str_byte(s, i) == 43 || str_byte(s, i) == 45 {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let sign_bits: u64 = 0;
+    if neg { sign_bits = 9223372036854775808; };
+    if pi_match_word(s, i, pi_s("inf")) || pi_match_word(s, i, pi_s("infinity")) {
+        return PiParse { ok: true, bits: sign_bits | 9218868437227405312 };
+    };
+    if pi_match_word(s, i, pi_s("nan")) {
+        return PiParse { ok: true, bits: sign_bits | 9221120237041090560 };
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48 && (str_byte(s, i + 1) == 120 || str_byte(s, i + 1) == 88) {
+        let int_part: PiDigits = pi_scan_hex_digits(s, i + 2);
+        let frac_part: PiDigits = PiDigits { bn: pi_bn_zero(), count: 0, next: int_part.next };
+        let mant: Vec<u32> = int_part.bn;
+        let frac_digits: i64 = 0;
+        let next: u64 = int_part.next;
+        if next < s.len && str_byte(s, next) == 46 {
+            frac_part = pi_scan_hex_digits(s, next + 1);
+            let j: i64 = 0;
+            while j < frac_part.count {
+                pi_bn_mul_small(&mant, 16);
+                j = j + 1;
+            }
+            pi_bn_add_bn(&mant, &frac_part.bn);
+            frac_digits = frac_part.count;
+            next = frac_part.next;
+        };
+        if int_part.count + frac_digits == 0 { return pi_parse_fail(); };
+        let pexp: i64 = 0;
+        if next < s.len && (str_byte(s, next) == 112 || str_byte(s, next) == 80) {
+            let e: PiExp = pi_scan_exponent(s, next + 1);
+            if !e.ok { return pi_parse_fail(); };
+            pexp = e.value;
+            next = e.next;
+        };
+        if next != s.len { return pi_parse_fail(); };
+        if pi_bn_is_zero(&mant) { return PiParse { ok: true, bits: sign_bits }; };
+        let exp2: i64 = pexp - 4 * frac_digits;
+        if exp2 > 10000 { return PiParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
+        if exp2 < -10000 { return PiParse { ok: true, bits: sign_bits }; };
+        let one: Vec<u32> = Vec::new();
+        pi_push_u32(&one, 1);
+        return PiParse { ok: true, bits: sign_bits | pi_round_ratio(&mant, &one, exp2) };
+    };
+    let int_part: PiDigits = pi_scan_decimal_digits(s, i);
+    let digits: Vec<u32> = int_part.bn;
+    let frac_digits: i64 = 0;
+    let next: u64 = int_part.next;
+    if next < s.len && str_byte(s, next) == 46 {
+        let frac_part: PiDigits = pi_scan_decimal_digits(s, next + 1);
+        let j: i64 = 0;
+        while j < frac_part.count {
+            pi_bn_mul_small(&digits, 10);
+            j = j + 1;
+        }
+        pi_bn_add_bn(&digits, &frac_part.bn);
+        frac_digits = frac_part.count;
+        next = frac_part.next;
+    };
+    if int_part.count + frac_digits == 0 { return pi_parse_fail(); };
+    let exp10: i64 = 0 - frac_digits;
+    if next < s.len && (str_byte(s, next) == 101 || str_byte(s, next) == 69) {
+        let e: PiExp = pi_scan_exponent(s, next + 1);
+        if !e.ok { return pi_parse_fail(); };
+        exp10 = exp10 + e.value;
+        next = e.next;
+    };
+    if next != s.len { return pi_parse_fail(); };
+    if pi_bn_is_zero(&digits) { return PiParse { ok: true, bits: sign_bits }; };
+    let total_digits: i64 = int_part.count + frac_digits;
+    if exp10 >= 0 {
+        if exp10 > 400 { return PiParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
+        let num: Vec<u32> = pi_bn_copy(&digits);
+        let p5: Vec<u32> = pi_bn_pow5(exp10);
+        pi_bn_mul_bn(&num, &p5);
+        let one: Vec<u32> = Vec::new();
+        pi_push_u32(&one, 1);
+        return PiParse { ok: true, bits: sign_bits | pi_round_ratio(&num, &one, exp10) };
+    };
+    if total_digits + exp10 < -330 {
+        return PiParse { ok: true, bits: sign_bits };
+    };
+    let den: Vec<u32> = pi_bn_pow5(0 - exp10);
+    return PiParse { ok: true, bits: sign_bits | pi_round_ratio(&digits, &den, exp10) };
+}
+
+fn pi_bn_add_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) || carry > 0 {
+        if i >= len(a) { pi_push_u32(&a, 0); };
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i] as u64; };
+        let cur: u64 = (a[i] as u64) + bv + carry;
+        a[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn pi_bn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let out: Vec<u32> = Vec::new();
+    let total: i64 = len(a) + len(b);
+    let z: i64 = 0;
+    while z < total {
+        pi_push_u32(&out, 0);
+        z = z + 1;
+    }
+    let i: i64 = 0;
+    while i < len(a) {
+        let carry: u64 = 0;
+        let j: i64 = 0;
+        while j < len(b) {
+            let cur: u64 = (out[i + j] as u64) + (a[i] as u64) * (b[j] as u64) + carry;
+            out[i + j] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            j = j + 1;
+        }
+        let k: i64 = i + len(b);
+        while carry > 0 {
+            let cur: u64 = (out[k] as u64) + carry;
+            out[k] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    let n: i64 = 0;
+    while n < len(out) {
+        if n < len(a) { a[n] = out[n]; } else { pi_push_u32(&a, out[n]); };
+        n = n + 1;
+    }
+}
+
+// float_of_string_opt equivalent: PiParse { ok, bits }
+// (Option<f64> is outside the SLA subset, GAPS.md G6).
+fn pi_float_of_string(s: Str) -> PiParse {
+    return pi_float_bits_of_string(s);
+}
+
 
 // P2 face85: shared push helpers (volume convergence).
 fn pi_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
@@ -23,17 +721,17 @@ struct PtyInfo {
     exit_code: Option<i64>,
 }
 
-fn pi_string_field(value: JsonE, key: Str) -> Option<Str> {
-    return match jsone_find(key, &value) {
-        Some(v) => { jsone_as_string(v) },
+fn pi_string_field(value: &PiValue, key: Str) -> Option<Str> {
+    return match pi_find(key, value) {
+        Some(v) => { pi_as_string(v) },
         None => { None }
     };
 }
 
-fn pi_non_negative_int(json: Option<JsonE>) -> Option<i64> {
+fn pi_non_negative_int(json: Option<PiValue>) -> Option<i64> {
     return match json {
         Some(v) => {
-            match jsone_as_int(v) {
+            match pi_as_int(v) {
                 Some(n) => {
                     if n >= 0 { Some(n) } else { None }
                 },
@@ -44,28 +742,28 @@ fn pi_non_negative_int(json: Option<JsonE>) -> Option<i64> {
     };
 }
 
-fn pi_args_field(value: JsonE) -> Option<Vec<JsonE>> {
-    return match jsone_find(str_from_string("args"), &value) {
-        Some(v) => { jsone_as_array(v) },
+fn pi_args_field(value: &PiValue) -> Option<Vec<PiValue>> {
+    return match pi_find(str_from_string("args"), value) {
+        Some(v) => { pi_as_array(v) },
         None => { None }
     };
 }
 
-fn pi_args_strings_from(args: Vec<JsonE>, i: i64, acc: Vec<Str>) -> Option<Vec<Str>> {
-    if i >= len(args) { return Some(acc); };
+fn pi_args_strings_from(args: &Vec<PiValue>, i: i64, acc: &Vec<Str>) -> bool {
+    if i >= len(args) { return true; };
     return match args[i] {
-        JsonE::Text(s) => {
-            pi_push_str(&acc, s);
+        PiValue::Text(s) => {
+            pi_push_str(acc, s);
             pi_args_strings_from(args, i + 1, acc)
         },
-        _ => { None }
+        _ => { false }
     };
 }
 
 // Outer Some = exitCode acceptable (inner = the code); None =
 // present but invalid.
-fn pi_exit_code(value: JsonE) -> Option<Option<i64>> {
-    return match jsone_find(str_from_string("exitCode"), &value) {
+fn pi_exit_code(value: &PiValue) -> Option<Option<i64>> {
+    return match pi_find(str_from_string("exitCode"), value) {
         None => { Some(None) },
         Some(v) => {
             match pi_non_negative_int(Some(v)) {
@@ -101,7 +799,7 @@ struct PiHeadA {
     command: Str,
 }
 
-fn pi_head_a(value: JsonE) -> Option<PiHeadA> {
+fn pi_head_a(value: &PiValue) -> Option<PiHeadA> {
     let id: Option<Str> = pi_string_field(value, str_from_string("id"));
     let title: Option<Str> = pi_string_field(value, str_from_string("title"));
     let command: Option<Str> = pi_string_field(value, str_from_string("command"));
@@ -121,10 +819,10 @@ fn pi_head_a(value: JsonE) -> Option<PiHeadA> {
     };
 }
 
-fn pi_head_b(value: JsonE, a: PiHeadA) -> Option<PiHead> {
+fn pi_head_b(value: &PiValue, a: PiHeadA) -> Option<PiHead> {
     let cwd: Option<Str> = pi_string_field(value, str_from_string("cwd"));
     let status: Option<Str> = pi_string_field(value, str_from_string("status"));
-    let pid: Option<i64> = pi_non_negative_int(jsone_find(str_from_string("pid"), &value));
+    let pid: Option<i64> = pi_non_negative_int(pi_find(str_from_string("pid"), value));
     return match cwd {
         Some(cwd_v) => {
             match status {
@@ -147,7 +845,7 @@ fn pi_head_b(value: JsonE, a: PiHeadA) -> Option<PiHead> {
     };
 }
 
-fn pi_head(value: JsonE) -> Option<PiHead> {
+fn pi_head(value: &PiValue) -> Option<PiHead> {
     return match pi_head_a(value) {
         Some(a) => { pi_head_b(value, a) },
         None => { None }
@@ -167,24 +865,24 @@ fn pi_build_info(head: PiHead, args_v: Vec<Str>, exit_v: Option<i64>) -> PtyInfo
     };
 }
 
-fn pi_finish_exit(value: JsonE, head: PiHead, args_v: Vec<Str>) -> Result<PtyInfo, Str> {
+fn pi_finish_exit(value: &PiValue, head: PiHead, args_v: Vec<Str>) -> Result<PtyInfo, Str> {
     return match pi_exit_code(value) {
         Some(exit_v) => { Ok(pi_build_info(head, args_v, exit_v)) },
         None => { Err(str_from_string("Pty.Info: invalid args or exitCode")) }
     };
 }
 
-fn pi_finish(value: JsonE, head: PiHead, args: Vec<JsonE>) -> Result<PtyInfo, Str> {
+fn pi_finish(value: &PiValue, head: PiHead, args: Vec<PiValue>) -> Result<PtyInfo, Str> {
     let acc: Vec<Str> = Vec::new();
-    return match pi_args_strings_from(args, 0, acc) {
-        Some(args_v) => { pi_finish_exit(value, head, args_v) },
-        None => { Err(str_from_string("Pty.Info: invalid args or exitCode")) }
+    if pi_args_strings_from(&args, 0, &acc) {
+        return pi_finish_exit(value, head, acc);
     };
+    return Err(str_from_string("Pty.Info: invalid args or exitCode"));
 }
 
-fn pty_info_decode(value: JsonE) -> Result<PtyInfo, Str> {
+fn pty_info_decode(value: &PiValue) -> Result<PtyInfo, Str> {
     let head: Option<PiHead> = pi_head(value);
-    let args: Option<Vec<JsonE>> = pi_args_field(value);
+    let args: Option<Vec<PiValue>> = pi_args_field(value);
     return match head {
         Some(head_v) => {
             match args {

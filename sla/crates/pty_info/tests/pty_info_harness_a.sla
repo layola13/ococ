@@ -26,25 +26,25 @@ fn esc(s: Str) -> Str {
 
 fn lit(s: string) -> Str { return str_from_string(s); }
 
-fn push_pair(fields: Vec<JsonEPair>, key: Str, value: JsonE) -> Vec<JsonEPair> {
-    fields.push(JsonEPair { key: key, value: value });
+fn push_pair(fields: Vec<PiField>, key: Str, value: PiValue) -> Vec<PiField> {
+    fields.push(PiField { key: key, value: value });
     return fields;
 }
 
-fn txt(s: Str) -> JsonE { return JsonE::Text(s); }
-fn num(s: Str) -> JsonE { return JsonE::Number(s); }
+fn txt(s: Str) -> PiValue { return PiValue::Text(s); }
+fn num(s: Str) -> PiValue { return PiValue::Number(s); }
 
-fn args_arr(items: Vec<JsonE>) -> JsonE { return JsonE::Arr(items); }
+fn args_arr(items: Vec<PiValue>) -> PiValue { return PiValue::Arr(items); }
 
-fn base_fields_a(f: Vec<JsonEPair>) -> Vec<JsonEPair> {
+fn base_fields_a(f: Vec<PiField>) -> Vec<PiField> {
     f = push_pair(f, lit("id"), txt(lit("pty_1")));
     f = push_pair(f, lit("title"), txt(lit("shell")));
     f = push_pair(f, lit("command"), txt(lit("bash")));
     return f;
 }
 
-fn base_fields_b(f: Vec<JsonEPair>) -> Vec<JsonEPair> {
-    let a: Vec<JsonE> = Vec::new();
+fn base_fields_b(f: Vec<PiField>) -> Vec<PiField> {
+    let a: Vec<PiValue> = Vec::new();
     a.push(txt(lit("-l")));
     f = push_pair(f, lit("args"), args_arr(a));
     f = push_pair(f, lit("cwd"), txt(lit("/home/u")));
@@ -53,12 +53,12 @@ fn base_fields_b(f: Vec<JsonEPair>) -> Vec<JsonEPair> {
     return f;
 }
 
-fn base_fields() -> Vec<JsonEPair> {
-    let f: Vec<JsonEPair> = Vec::new();
+fn base_fields() -> Vec<PiField> {
+    let f: Vec<PiField> = Vec::new();
     return base_fields_b(base_fields_a(f));
 }
 
-fn find_key_index(fields: Vec<JsonEPair>, key: Str) -> i64 {
+fn find_key_index(fields: Vec<PiField>, key: Str) -> i64 {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, key) { return i; };
@@ -67,28 +67,28 @@ fn find_key_index(fields: Vec<JsonEPair>, key: Str) -> i64 {
     return -1;
 }
 
-fn with_field_fields(fields: Vec<JsonEPair>, key: Str, value: JsonE) -> Vec<JsonEPair> {
+fn with_field_fields(fields: Vec<PiField>, key: Str, value: PiValue) -> Vec<PiField> {
     let idx: i64 = find_key_index(fields, key);
     if idx >= 0 {
-        fields[idx] = JsonEPair { key: key, value: value };
+        fields[idx] = PiField { key: key, value: value };
     } else {
-        fields.push(JsonEPair { key: key, value: value });
+        fields.push(PiField { key: key, value: value });
     };
     return fields;
 }
 
-fn with_field(fields: Vec<JsonEPair>, key: Str, value: JsonE) -> JsonE {
-    return JsonE::Obj(with_field_fields(fields, key, value));
+fn with_field(fields: Vec<PiField>, key: Str, value: PiValue) -> PiValue {
+    return PiValue::Obj(with_field_fields(fields, key, value));
 }
 
-fn without_field(fields: Vec<JsonEPair>, key: Str) -> JsonE {
-    let out: Vec<JsonEPair> = Vec::new();
+fn without_field(fields: Vec<PiField>, key: Str) -> PiValue {
+    let out: Vec<PiField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         if !str_equal(fields[i].key, key) { out.push(fields[i]); };
         i = i + 1;
     }
-    return JsonE::Obj(out);
+    return PiValue::Obj(out);
 }
 
 fn args_canon(args: Vec<Str>, i: i64, acc: Str) -> Str {
@@ -123,7 +123,7 @@ fn info_canon(info: PtyInfo) -> Str {
     return s;
 }
 
-fn decode_line(tag: Str, value: JsonE) {
+fn decode_line(tag: Str, value: &PiValue) {
     let line: Str = str_cat(tag, lit(" -> "));
     line = str_cat(line, match pty_info_decode(value) {
         Ok(info) => { str_cat(lit("Ok "), info_canon(info)) },
@@ -133,30 +133,45 @@ fn decode_line(tag: Str, value: JsonE) {
 }
 
 fn cases_a_0() {
-    decode_line(lit("D00"), JsonE::Obj(base_fields()));
-    decode_line(lit("D01"), with_field(base_fields(), lit("pid"), num(lit("-1"))));
-    decode_line(lit("D02"), with_field(base_fields(), lit("pid"), num(lit("42"))));
-    decode_line(lit("D03"), with_field(base_fields(), lit("status"), txt(lit("exited"))));
+    let _v1: PiValue = PiValue::Obj(base_fields());
+    decode_line(lit("D00"), &_v1);
+    let _v2: PiValue = with_field(base_fields(), lit("pid"), num(lit("-1")));
+    decode_line(lit("D01"), &_v2);
+    let _v3: PiValue = with_field(base_fields(), lit("pid"), num(lit("42")));
+    decode_line(lit("D02"), &_v3);
+    let _v4: PiValue = with_field(base_fields(), lit("status"), txt(lit("exited")));
+    decode_line(lit("D03"), &_v4);
 }
 
 fn cases_a_1() {
-    decode_line(lit("D04"), with_field(with_field_fields(base_fields(), lit("status"), txt(lit("exited"))), lit("exitCode"), num(lit("3"))));
-    decode_line(lit("D05"), with_field(base_fields(), lit("exitCode"), num(lit("0"))));
-    decode_line(lit("D06"), with_field(base_fields(), lit("exitCode"), num(lit("-1"))));
-    decode_line(lit("D07"), with_field(base_fields(), lit("exitCode"), txt(lit("3"))));
+    let _v5: PiValue = with_field(with_field_fields(base_fields(), lit("status"), txt(lit("exited"))), lit("exitCode"), num(lit("3")));
+    decode_line(lit("D04"), &_v5);
+    let _v6: PiValue = with_field(base_fields(), lit("exitCode"), num(lit("0")));
+    decode_line(lit("D05"), &_v6);
+    let _v7: PiValue = with_field(base_fields(), lit("exitCode"), num(lit("-1")));
+    decode_line(lit("D06"), &_v7);
+    let _v8: PiValue = with_field(base_fields(), lit("exitCode"), txt(lit("3")));
+    decode_line(lit("D07"), &_v8);
 }
 
 fn cases_a_2() {
-    decode_line(lit("D08"), with_field(base_fields(), lit("exitCode"), num(lit("2.0"))));
-    decode_line(lit("D09"), with_field(base_fields(), lit("pid"), num(lit("3.5"))));
-    decode_line(lit("D10"), with_field(base_fields(), lit("pid"), txt(lit("12"))));
-    decode_line(lit("D11"), without_field(base_fields(), lit("title")));
+    let _v9: PiValue = with_field(base_fields(), lit("exitCode"), num(lit("2.0")));
+    decode_line(lit("D08"), &_v9);
+    let _v10: PiValue = with_field(base_fields(), lit("pid"), num(lit("3.5")));
+    decode_line(lit("D09"), &_v10);
+    let _v11: PiValue = with_field(base_fields(), lit("pid"), txt(lit("12")));
+    decode_line(lit("D10"), &_v11);
+    let _v12: PiValue = without_field(base_fields(), lit("title"));
+    decode_line(lit("D11"), &_v12);
 }
 
 fn cases_a_3() {
-    decode_line(lit("D12"), with_field(base_fields(), lit("id"), txt(lit("pt"))));
-    decode_line(lit("D13"), with_field(base_fields(), lit("id"), txt(lit("pty"))));
-    decode_line(lit("D14"), with_field(base_fields(), lit("id"), txt(lit("PTY1"))));
+    let _v13: PiValue = with_field(base_fields(), lit("id"), txt(lit("pt")));
+    decode_line(lit("D12"), &_v13);
+    let _v14: PiValue = with_field(base_fields(), lit("id"), txt(lit("pty")));
+    decode_line(lit("D13"), &_v14);
+    let _v15: PiValue = with_field(base_fields(), lit("id"), txt(lit("PTY1")));
+    decode_line(lit("D14"), &_v15);
 }
 
 fn cases_a() {
