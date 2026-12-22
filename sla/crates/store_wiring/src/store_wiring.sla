@@ -384,7 +384,7 @@ struct SwCredValue {
     access: Str,
     expires: i64,
     has_meta: bool,
-    meta: Vec<JsonTField>,
+    meta: Str,
 }
 
 struct SwCredEntry {
@@ -404,7 +404,7 @@ fn sw_cred_key(key: Str) -> SwCredValue {
         access: str_empty(),
         expires: 0,
         has_meta: false,
-        meta: Vec::new(),
+        meta: str_empty(),
     };
 }
 
@@ -532,7 +532,7 @@ struct SwResCreds {
 
 struct SwInstrEntry {
     key: Str,
-    json: JsonT,
+    json: Str,
 }
 
 struct SwResInstr {
@@ -1105,19 +1105,156 @@ fn sw_json_as_int(value: &JsonT) -> Option<i64> {
     };
 }
 
+
+// P2 face178: lossless packed JsonT text codec (length-
+// prefixed; duplicate keys and raw number text preserved).
+// Credential metadata rides as packed text (blank = absent
+// fields) instead of Vec<JsonTField> by value in every
+// SwCredValue/SwMetaRes carrier copy.
+fn sw_pk_len(out: &Vec<u8>, n: u64) -> void {
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    if m == 0 { sw_push_u8(&digits, 48 as u8); };
+    while m > 0 {
+        sw_push_u8(&digits, (48 + (m % 10)) as u8);
+        m = m / 10;
+    }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        sw_push_u8(out, digits[i]);
+        i = i - 1;
+    }
+    sw_push_u8(out, 58 as u8);
+}
+fn sw_pk_str(out: &Vec<u8>, t: Str) -> void {
+    let i: u64 = 0;
+    while i < t.len {
+        sw_push_u8(out, str_byte(t, i) as u8);
+        i = i + 1;
+    }
+}
+fn sw_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+    match v {
+        JsonT::JNull => { sw_push_u8(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { sw_push_u8(out, 84 as u8); } else { sw_push_u8(out, 70 as u8); };
+        },
+        JsonT::JNumber(raw) => {
+            sw_push_u8(out, 35 as u8);
+            sw_pk_len(out, raw.len);
+            sw_pk_str(out, raw);
+        },
+        JsonT::JString(text) => {
+            sw_push_u8(out, 83 as u8);
+            sw_pk_len(out, text.len);
+            sw_pk_str(out, text);
+        },
+        JsonT::JArray(items) => {
+            sw_push_u8(out, 65 as u8);
+            sw_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                sw_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            sw_push_u8(out, 79 as u8);
+            sw_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) {
+                sw_pk_len(out, fields[i].key.len);
+                sw_pk_str(out, fields[i].key);
+                sw_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+fn sw_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    sw_pk_value(&out, v);
+    return str_from_vec(out);
+}
+fn sw_pack_fields(fields: &Vec<JsonTField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    sw_push_u8(&out, 79 as u8);
+    sw_pk_len(&out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) {
+        sw_pk_len(&out, fields[i].key.len);
+        sw_pk_str(&out, fields[i].key);
+        sw_pk_value(&out, &fields[i].value);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+struct SwUnpack {
+    text: Str,
+    pos: u64,
+}
+fn sw_up_len(hd: &SwUnpack) -> u64 {
+    let n: u64 = 0;
+    while hd.pos < hd.text.len {
+        let b: i64 = str_byte(hd.text, hd.pos);
+        hd.pos = hd.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn sw_up_bytes(hd: &SwUnpack, n: u64) -> Str {
+    let t: Str = str_sub(hd.text, hd.pos, n);
+    hd.pos = hd.pos + n;
+    return t;
+}
+fn sw_up_value(hd: &SwUnpack) -> JsonT {
+    if hd.pos >= hd.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 { return JsonT::JNumber(sw_up_bytes(hd, sw_up_len(hd))); };
+    if tag == 83 { return JsonT::JString(sw_up_bytes(hd, sw_up_len(hd))); };
+    if tag == 65 {
+        let count: u64 = sw_up_len(hd);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            sw_push_jsont(&items, sw_up_value(hd));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = sw_up_len(hd);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = sw_up_bytes(hd, sw_up_len(hd));
+        let value: JsonT = sw_up_value(hd);
+        sw_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+fn sw_unpack_json(t: Str) -> JsonT {
+    let hd: SwUnpack = SwUnpack { text: t, pos: 0 };
+    return sw_up_value(&hd);
+}
+fn sw_unpack_fields(t: Str) -> Vec<JsonTField> {
+    let empty: Vec<JsonTField> = Vec::new();
+    if t.len == 0 { return empty; };
+    return match sw_unpack_json(t) {
+        JsonT::JObject(fields) => { fields },
+        _ => { empty }
+    };
+}
+
 // ---- credential value JSON ----
 
 fn sw_meta_fields(v: &SwCredValue) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    let i: i64 = 0;
-    while i < len(v.meta) {
-        sw_push_jsontfield(&out, JsonTField {
-            key: v.meta[i].key,
-            value: json_t_clone(&v.meta[i].value),
-        });
-        i = i + 1;
-    }
-    return out;
+    return sw_unpack_fields(v.meta);
 }
 
 fn sw_jstr_field(key: Str, value: Str) -> JsonTField {
@@ -1208,11 +1345,11 @@ struct SwMetaRes {
     ok: bool,
     err: Str,
     has_meta: bool,
-    meta: Vec<JsonTField>,
+    meta: Str,
 }
 
 fn sw_ok_value(tag: i64, key: Str, method: Str, refresh: Str, access: Str,
-               expires: i64, has_meta: bool, meta: Vec<JsonTField>) -> SwResValue {
+               expires: i64, has_meta: bool, meta: Str) -> SwResValue {
     return SwResValue {
         ok: true,
         err: str_empty(),
@@ -1241,13 +1378,13 @@ fn sw_clone_fields_into(src: &Vec<JsonTField>, out: &Vec<JsonTField>) {
 }
 
 fn sw_value_meta(fields: &Vec<JsonTField>) -> SwMetaRes {
-    let meta: Vec<JsonTField> = Vec::new();
+    let meta: Str = str_empty();
     let meta_found: Option<JsonT> = json_find_in_fields(sw_s("metadata"), fields);
     match meta_found {
         Some(mv) => {
             match mv {
                 JsonT::JObject(mfs) => {
-                    sw_clone_fields_into(&mfs, &meta);
+                    meta = sw_pack_fields(&mfs);
                     return SwMetaRes {
                         ok: true, err: str_empty(), has_meta: true, meta: meta,
                     };
@@ -1290,7 +1427,7 @@ fn sw_merge_meta(meta: &Vec<JsonTField>, cfs: &Vec<JsonTField>) -> Vec<JsonTFiel
 }
 
 fn sw_value_key(fields: &Vec<JsonTField>, has_meta: bool,
-                meta: Vec<JsonTField>) -> SwResValue {
+                meta: Str) -> SwResValue {
     let key_r: SwResValue = sw_required_string(fields, sw_s("key"));
     if !key_r.ok { return key_r; };
     let cfg_found: Option<JsonT> =
@@ -1299,7 +1436,10 @@ fn sw_value_key(fields: &Vec<JsonTField>, has_meta: bool,
         Some(cv) => {
             match cv {
                 JsonT::JObject(cfs) => {
-                    let merged: Vec<JsonTField> = sw_merge_meta(&meta, &cfs);
+                    let meta_fields: Vec<JsonTField> = sw_unpack_fields(meta);
+                    let merged_fields: Vec<JsonTField> =
+                        sw_merge_meta(&meta_fields, &cfs);
+                    let merged: Str = sw_pack_fields(&merged_fields);
                     return sw_ok_value(0, key_r.value.key, str_empty(),
                         str_empty(), str_empty(), 0, true, merged);
                 },
@@ -1313,7 +1453,7 @@ fn sw_value_key(fields: &Vec<JsonTField>, has_meta: bool,
 }
 
 fn sw_value_oauth(fields: &Vec<JsonTField>, has_meta: bool,
-                  meta: Vec<JsonTField>) -> SwResValue {
+                  meta: Str) -> SwResValue {
     let method_r: SwResValue = sw_required_string(fields, sw_s("methodID"));
     if !method_r.ok { return method_r; };
     let refresh_r: SwResValue = sw_required_string(fields, sw_s("refresh"));
@@ -1345,7 +1485,7 @@ fn sw_value_oauth(fields: &Vec<JsonTField>, has_meta: bool,
 }
 
 fn sw_value_external(fields: &Vec<JsonTField>, has_meta: bool,
-                     meta: Vec<JsonTField>) -> SwResValue {
+                     meta: Str) -> SwResValue {
     let method_r: SwResValue = sw_required_string(fields, sw_s("methodID"));
     if !method_r.ok { return method_r; };
     return sw_ok_value(2, str_empty(), method_r.value.key, str_empty(),
@@ -2560,7 +2700,7 @@ fn sw_instr_collect_row(row: &SwInstrRow, sid: Str, out: &Vec<SwInstrEntry>) {
                     let parsed: Option<JsonT> = jsonm_parse(value);
                     match parsed {
                         Some(json) => {
-                            sw_push_instrentry(&out, SwInstrEntry { key: row.key, json: json });
+                            sw_push_instrentry(&out, SwInstrEntry { key: row.key, json: sw_pack_json(&json) });
                         },
                         None => {}
                     };
@@ -3198,8 +3338,6 @@ fn sw_cred_cache_set_active(cache: &SwCredCache, integration: Str, active_id: St
 // path never presents one (database ids are unique), so
 // the mirror returns the existing entry instead.
 fn sw_cred_entry_clone(entry: &SwCredEntry) -> SwCredEntry {
-    let meta_copy: Vec<JsonTField> = Vec::new();
-    sw_clone_fields_into(&entry.value.meta, &meta_copy);
     return SwCredEntry {
         id: entry.id,
         integration: entry.integration,
@@ -3213,7 +3351,7 @@ fn sw_cred_entry_clone(entry: &SwCredEntry) -> SwCredEntry {
             access: entry.value.access,
             expires: entry.value.expires,
             has_meta: entry.value.has_meta,
-            meta: meta_copy,
+            meta: entry.value.meta,
         },
     };
 }
@@ -4304,7 +4442,7 @@ fn sw_kv_set(w: &SwWorld, disk: i64, key: Str, value: Str) {
 
 struct SwLegacyEntries {
     found: bool,
-    entries: Vec<JsonTField>,
+    entries: Str,
 }
 
 fn sw_legacy_read_entries(w: &SwWorld, disk: i64, filepath: Str) -> SwLegacyEntries {
@@ -4318,7 +4456,7 @@ fn sw_legacy_read_entries(w: &SwWorld, disk: i64, filepath: Str) -> SwLegacyEntr
     }
     let text: Str = match content {
         Some(v) => { v },
-        None => { return SwLegacyEntries { found: false, entries: Vec::new() }; }
+        None => { return SwLegacyEntries { found: false, entries: str_empty() }; }
     };
     let parsed: Option<JsonT> = jsonm_parse(text);
     let entries: Vec<JsonTField> = Vec::new();
@@ -4339,7 +4477,7 @@ fn sw_legacy_read_entries(w: &SwWorld, disk: i64, filepath: Str) -> SwLegacyEntr
         },
         None => {}
     };
-    return SwLegacyEntries { found: is_object, entries: entries };
+    return SwLegacyEntries { found: is_object, entries: sw_pack_fields(&entries) };
 }
 
 fn sw_legacy_build_value(legacy: &SwLegacy, integration: Str) -> SwCredValue {
@@ -4348,14 +4486,16 @@ fn sw_legacy_build_value(legacy: &SwLegacy, integration: Str) -> SwCredValue {
         value.tag = 0;
         value.key = legacy.key;
         value.has_meta = legacy.has_meta;
+        let meta_fields: Vec<JsonTField> = Vec::new();
         let m: i64 = 0;
         while m < len(legacy.meta) {
-            sw_push_jsontfield(&value.meta, JsonTField {
+            sw_push_jsontfield(&meta_fields, JsonTField {
                 key: legacy.meta[m].key,
                 value: JsonT::JString(legacy.meta[m].value),
             });
             m = m + 1;
         }
+        value.meta = sw_pack_fields(&meta_fields);
     } else if legacy.kind == 2 {
         value.tag = 0;
         value.key = legacy.token;
@@ -4383,9 +4523,10 @@ fn sw_legacy_build_oauth_meta(legacy: &SwLegacy, value: &SwCredValue) {
     };
     if has_any {
         value.has_meta = true;
+        let meta_fields: Vec<JsonTField> = Vec::new();
         match legacy.account {
             Some(av) => {
-                sw_push_jsontfield(&value.meta, JsonTField {
+                sw_push_jsontfield(&meta_fields, JsonTField {
                     key: sw_s("accountID"),
                     value: JsonT::JString(av),
                 });
@@ -4394,13 +4535,14 @@ fn sw_legacy_build_oauth_meta(legacy: &SwLegacy, value: &SwCredValue) {
         };
         match legacy.enterprise {
             Some(ev) => {
-                sw_push_jsontfield(&value.meta, JsonTField {
+                sw_push_jsontfield(&meta_fields, JsonTField {
                     key: sw_s("enterpriseUrl"),
                     value: JsonT::JString(ev),
                 });
             },
             None => {}
         };
+        value.meta = sw_pack_fields(&meta_fields);
     };
 }
 
@@ -4493,9 +4635,10 @@ fn sw_import_legacy(w: &SwWorld, conn: &SwConn, filepath: Str) -> SwResSqlUnit {
         return SwResSqlUnit { ok: true, err: sw_sqlite_error(str_empty()) };
     };
     let origins: Vec<Str> = Vec::new();
+    let read_entries: Vec<JsonTField> = sw_unpack_fields(read.entries);
     let e: i64 = 0;
-    while e < len(read.entries) {
-        sw_legacy_import_entry(w, disk, &read.entries[e], &origins);
+    while e < len(read_entries) {
+        sw_legacy_import_entry(w, disk, &read_entries[e], &origins);
         e = e + 1;
     }
     if len(origins) > 0 {

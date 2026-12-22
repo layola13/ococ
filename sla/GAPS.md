@@ -9474,3 +9474,30 @@ at --fn-size-error 5000: 87/87 0 diff vs oracle,
 byte-identical to before-change JS (runner
 SKIP_NATIVE rc0). Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-store_wiring-2. store_wiring second volume convergence (P2 face178)
+
+Baseline 3c60eef: dump-sa 357070 lines /
+12970404 B, own sw_ 200219 (56.1%), fn-size
+over-5000 0, peak sw_open_store 4653,
+AGGCPY 39381. Probe single cut (SwCredValue /
+SwMetaRes metadata Vec<JsonTField> by value ->
+lossless packed JsonT text, blank = absent,
+has_meta retained, duplicate keys and raw number
+text preserved; merge/legacy/clone read points
+unpack on demand) measured 309134 (-13.4%),
+past the 10% line. Widened same round:
+SwInstrEntry.json JsonT and SwLegacyEntries
+entries Vec<JsonTField> to the same packed text.
+Final dump-sa 300762 lines / 10862342 B
+(-15.8% / -16.3%), own sw_ 200219 -> 148960,
+AGGCPY 39381 -> 30897, fn-size over-5000 0,
+peak sw_open_store 4653 -> sw_push_disk 4381,
+no raise. No external SLA consumers; imported
+json family untouched. Oracle 533 lines sha
+7b29200e double-run byte-identical. JS via
+runner (build-js --fn-size-error 5000 -> node):
+533/533 0 diff vs oracle, byte-identical to
+before-change JS (runner SKIP_NATIVE rc0).
+Native leg not run locally; pending xiaomao/bear
+serial rerun. WIP, not PASS.

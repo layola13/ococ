@@ -1260,8 +1260,9 @@ fn print_instr(label: Str, r: SwResInstr) {
     let texts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(r.entries) {
+        let entry_json: JsonT = sw_unpack_json(r.entries[i].json);
         h_push_str(&texts, sw_cat3(r.entries[i].key, hs("="),
-            jsonm_to_string(&r.entries[i].json)));
+            jsonm_to_string(&entry_json)));
         i = i + 1;
     }
     let parts: Vec<Str> = Vec::new();

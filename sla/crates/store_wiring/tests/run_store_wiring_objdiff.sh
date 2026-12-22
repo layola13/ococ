@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # store_wiring object-mode differential (AD8): OCaml oracle (run
-# P2 face33 volume convergence: shared sw_push_*/
-# h_push_* helpers at 585 push sites; dump-sa 439874
-# -> 368871 lines (16092143 -> 13411535 B,
-# -16.1%/-16.7%), fn-size over5000 0 -> 0 peak
-# sw_open_store 4653. Oracle 533 lines sha 7b29200e
-# (runner double-run byte-identical); JS leg via
-# this runner 533/533 0 diff byte-identical to
-# before. Native pending bear SA rerun (WIP).
+# P2 face178 second volume convergence: credential
+# metadata / instruction-entry json / legacy entries
+# Vec<JsonTField>/JsonT by value -> lossless packed
+# JsonT text (probe meta single cut 357070 ->
+# 309134 lines, -13.4%); dump-sa 357070 -> 300762
+# lines (12970404 -> 10862342 B, -15.8%/-16.3%),
+# fn-size over5000 0 -> 0 peak sw_open_store 4653
+# -> sw_push_disk 4381. Oracle 533 lines sha
+# 7b29200e (runner double-run byte-identical); JS
+# leg via this runner 533/533 0 diff byte-identical
+# to before. Native pending bear SA rerun (WIP).
 # twice, byte-identical) vs SLA port via dump-sa -> build-js
 # -> node (JS leg) and, unless SKIP_NATIVE=1, dump-sa ->
 # build-asm --object + runtime -> ld -> run (native leg,
