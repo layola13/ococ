@@ -10276,3 +10276,47 @@ JS node --jitless --stack-size=8000
 to oracle and pre-change JS (runner SKIP_NATIVE
 rc0). WIP not PASS, native pending xiaomao/bear
 serial rerun after face198.
+
+## P2-mcp_skill-2. mcp_skill round-2 volume convergence (P2 face200)
+
+Designated by xiaomao (DM 81958; tui_pixel
+deferred, tu_step peak 11756 + face128 risk)
+stacked on c50b2fb. Baseline relay 81966:
+dump-sa 291632 lines / 10633018 B, 388 fn, own
+ms+h 164448 (56.4%), AGGCPY lines 16718 (own
+only 2058), peak ms_skills_loop 4874,
+over5000 0, oracle 70 sha 5e27b0f4 double-run,
+JS before jitless 70/70 0 diff. External mcp
+crate only @imports this crate and uses none of
+its ms_ symbols (its ms_ prefix is its own);
+mcp harness dump-sa re-verified rc0 after the
+change. Imported json family untouched.
+Probe single cut: MsRegistry / MsEnv value
+threading -> & in-place mutation; outcome
+carriers drop registry/env fields
+(MsRegistrations / MsChangedResult /
+MsSkillsOutcome / MsSkillsStep deleted,
+registrations/skills return Vec directly,
+changed returns bool, MsRead/Materialize/
+ResolveOutcome drop registry, MsReadCall/
+MsGetCall drop env, registered/cache set
+&Vec void, harness single holder) -> 160685
+lines (-44.9%, relay 81968), JS probe 70/70
+0 diff byte-identical. Widened same round:
+MsServed / MsSkill / MsGroup remaining
+by-value params -> & (parse_entry, group_pairs,
+materialize chain, resolve_register) with
+ms_clone_skill as the single clone point where
+a served/pair record must own its entry.
+Final dump-sa 160248 lines / 5690858 B
+(-45.0% lines, -46.5% bytes), own ms+h
+164448 -> 34144, AGGCPY lines 16718 -> 15243,
+over5000 0 -> 0, peak 4874 -> jval_clone 3427
+(import), no raise. Oracle 70 double-run
+byte-identical; JS node --jitless
+--stack-size=8000 @fn-size-error 5000 70/70
+0 diff byte-identical to oracle and pre-change
+JS (runner SKIP_NATIVE rc0; runner gained
+oracle double-run + JS leg, SA path fixed).
+WIP not PASS, native pending xiaomao/bear
+serial rerun after face199.

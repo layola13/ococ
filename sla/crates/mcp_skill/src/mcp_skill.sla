@@ -681,7 +681,17 @@ fn ms_rejected(server: Str, uri: Str, reason: i64) -> MsParsed {
     return MsParsed { served_ok: false, served: ms_empty_served(), rej_server: server, rej_uri: uri, rej_reason: reason };
 }
 
-fn ms_parse_entry(server: Str, entry: MsSkill) -> MsParsed {
+fn ms_clone_skill(entry: &MsSkill) -> MsSkill {
+    let files: Vec<MsFileEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(entry.files) {
+        files.push(entry.files[i]);
+        i = i + 1;
+    }
+    return MsSkill { uri: entry.uri, frontmatter_text: entry.frontmatter_text, dynamic: entry.dynamic, files: files, raw_text: entry.raw_text };
+}
+
+fn ms_parse_entry(server: Str, entry: &MsSkill) -> MsParsed {
     if entry.dynamic {
         return ms_rejected(server, entry.uri, 0);
     };
@@ -690,16 +700,16 @@ fn ms_parse_entry(server: Str, entry: MsSkill) -> MsParsed {
     if slash >= 0 {
         root = str_sub(entry.uri, 0, (slash as u64) + 1);
     };
-    let listed: Vec<MsFileDigest> = ms_listed_files(&entry, root);
+    let listed: Vec<MsFileDigest> = ms_listed_files(entry, root);
     match ms_find_manifest(&listed) {
         None => { return ms_rejected(server, entry.uri, 1); },
         Some(manifest) => {
-            let name: Str = ms_frontmatter_string(&entry, ms_lit("name"));
-            let description: Str = ms_frontmatter_string(&entry, ms_lit("description"));
-            let version: Str = str_cat(ms_lit("sha256:"), ms_sha256_hex(ms_version_input(server, &entry)));
+            let name: Str = ms_frontmatter_string(entry, ms_lit("name"));
+            let description: Str = ms_frontmatter_string(entry, ms_lit("description"));
+            let version: Str = str_cat(ms_lit("sha256:"), ms_sha256_hex(ms_version_input(server, entry)));
             let served: MsServed = MsServed {
                 server: server,
-                entry: entry,
+                entry: ms_clone_skill(entry),
                 name: name,
                 description: description,
                 manifest: manifest,
@@ -716,7 +726,7 @@ fn ms_accept(entries: &Vec<MsEntryPair>) -> MsAccept {
     let rejected: Vec<MsRejection> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        let parsed: MsParsed = ms_parse_entry(entries[i].server, entries[i].entry);
+        let parsed: MsParsed = ms_parse_entry(entries[i].server, &entries[i].entry);
         if parsed.served_ok {
             ms_push_served(&served, parsed.served);
         } else {
@@ -907,13 +917,13 @@ fn ms_group_labels(group: &MsGroup) -> Vec<Str> {
     return labels;
 }
 
-fn ms_group_pairs(group: MsGroup) -> Vec<MsIdPair> {
+fn ms_group_pairs(group: &MsGroup) -> Vec<MsIdPair> {
     let out: Vec<MsIdPair> = Vec::new();
     if len(group.members) == 1 {
         ms_push_idpair(&out, MsIdPair { skill: group.members[0], id: group.id });
         return out;
     };
-    let labels: Vec<Str> = ms_group_labels(&group);
+    let labels: Vec<Str> = ms_group_labels(group);
     let i: i64 = 0;
     while i < len(group.members) {
         let id: Str = str_cat(str_cat(ms_label(group.members[i].server), ms_lit(":")), labels[i]);
@@ -928,7 +938,7 @@ fn ms_ids(listed: &Vec<MsServed>) -> Vec<MsIdPair> {
     let out: Vec<MsIdPair> = Vec::new();
     let i: i64 = 0;
     while i < len(groups) {
-        let pairs: Vec<MsIdPair> = ms_group_pairs(groups[i]);
+        let pairs: Vec<MsIdPair> = ms_group_pairs(&groups[i]);
         let j: i64 = 0;
         while j < len(pairs) {
             ms_push_idpair(&out, pairs[j]);
@@ -1024,25 +1034,19 @@ fn ms_id_taken(taken: &Vec<Str>, id: Str) -> bool {
     return false;
 }
 
-fn ms_registered_set(registered: Vec<MsRegEntry>, key: Str, id: Str) -> Vec<MsRegEntry> {
+fn ms_registered_set(registered: &Vec<MsRegEntry>, key: Str, id: Str) {
     let i: i64 = 0;
     while i < len(registered) {
         if ms_str_eq(registered[i].key, key) {
             registered[i].id = id;
-            return registered;
+            return;
         };
         i = i + 1;
     }
-    ms_push_regentry(&registered, MsRegEntry { key: key, id: id });
-    return registered;
+    ms_push_regentry(registered, MsRegEntry { key: key, id: id });
 }
 
-struct MsRegistrations {
-    registry: MsRegistry,
-    pairs: Vec<MsIdPair>,
-}
-
-fn ms_registrations(registry: MsRegistry) -> MsRegistrations {
+fn ms_registrations(registry: &MsRegistry) -> Vec<MsIdPair> {
     registry.registered = Vec::new();
     let all: Vec<MsIdPair> = ms_ids(&registry.listed);
     let confirmed: Vec<MsIdPair> = ms_confirmed_pairs(&registry.confirmed);
@@ -1051,10 +1055,10 @@ fn ms_registrations(registry: MsRegistry) -> MsRegistrations {
         ms_push_idpair(&all, confirmed[i]);
         i = i + 1;
     }
-    return ms_registrations_filter(registry, all);
+    return ms_registrations_filter(registry, &all);
 }
 
-fn ms_registrations_filter(registry: MsRegistry, all: Vec<MsIdPair>) -> MsRegistrations {
+fn ms_registrations_filter(registry: &MsRegistry, all: &Vec<MsIdPair>) -> Vec<MsIdPair> {
     let taken: Vec<Str> = Vec::new();
     let out: Vec<MsIdPair> = Vec::new();
     let i: i64 = 0;
@@ -1062,12 +1066,12 @@ fn ms_registrations_filter(registry: MsRegistry, all: Vec<MsIdPair>) -> MsRegist
         let id: Str = all[i].id;
         if ms_is_safe_segment(id) && !ms_id_taken(&taken, id) {
             ms_push_str(&taken, id);
-            registry.registered = ms_registered_set(registry.registered, ms_key(all[i].skill.server, all[i].skill.entry.uri), id);
+            ms_registered_set(&registry.registered, ms_key(all[i].skill.server, all[i].skill.entry.uri), id);
             ms_push_idpair(&out, all[i]);
         };
         i = i + 1;
     }
-    return MsRegistrations { registry: registry, pairs: out };
+    return out;
 }
 
 fn ms_registered_find(registered: &Vec<MsRegEntry>, key: Str) -> Option<Str> {
@@ -1114,24 +1118,19 @@ fn ms_strs_equal(a: &Vec<Str>, b: &Vec<Str>) -> bool {
     return true;
 }
 
-struct MsChangedResult {
-    registry: MsRegistry,
-    changed: bool,
-}
-
-fn ms_skills_changed(registry: MsRegistry, server: Str, entries: &Vec<MsEntryPair>) -> MsChangedResult {
+fn ms_skills_changed(registry: &MsRegistry, server: Str, entries: &Vec<MsEntryPair>) -> bool {
     let accepted: MsAccept = ms_accept(entries);
     let next: Vec<MsServed> = ms_filter_server(&accepted.served, server, true);
     let before_skills: Vec<MsServed> = ms_filter_server(&registry.listed, server, true);
     let before: Vec<Str> = ms_versions(&before_skills);
     let next_versions: Vec<Str> = ms_versions(&next);
     if len(next) > 0 && ms_strs_equal(&next_versions, &before) {
-        return MsChangedResult { registry: registry, changed: false };
+        return false;
     };
-    return ms_skills_replace(registry, server, next);
+    return ms_skills_replace(registry, server, &next);
 }
 
-fn ms_skills_replace(registry: MsRegistry, server: Str, next: Vec<MsServed>) -> MsChangedResult {
+fn ms_skills_replace(registry: &MsRegistry, server: Str, next: &Vec<MsServed>) -> bool {
     registry.confirmed = ms_filter_server(&registry.confirmed, server, false);
     let kept: Vec<MsServed> = ms_filter_server(&registry.listed, server, false);
     let i: i64 = 0;
@@ -1140,36 +1139,34 @@ fn ms_skills_replace(registry: MsRegistry, server: Str, next: Vec<MsServed>) -> 
         i = i + 1;
     }
     registry.listed = kept;
-    return MsChangedResult { registry: registry, changed: true };
+    return true;
 }
 
-fn ms_log(env: MsEnv, entry: Str) -> MsEnv {
+fn ms_log(env: &MsEnv, entry: Str) {
     ms_push_str(&env.log, entry);
-    return env;
 }
 
 struct MsReadCall {
-    env: MsEnv,
     kind: i64,
     result: MsReadResult,
     detail: Str,
 }
 
-fn ms_read_skill(env: MsEnv, server: Str, entry: &MsSkill, file: Option<Str>) -> MsReadCall {
+fn ms_read_skill(env: &MsEnv, server: Str, entry: &MsSkill, file: Option<Str>) -> MsReadCall {
     let file_key: Str = match file {
         Some(f) => { f },
         None => { ms_lit("-") }
     };
-    env = ms_log(env, str_cat(str_cat(str_cat(str_cat(str_cat(ms_lit("read("), server), ms_lit("|")), entry.uri), ms_lit("|")), str_cat(file_key, ms_lit(")"))));
+    ms_log(env, str_cat(str_cat(str_cat(str_cat(str_cat(ms_lit("read("), server), ms_lit("|")), entry.uri), ms_lit("|")), str_cat(file_key, ms_lit(")"))));
     let i: i64 = 0;
     while i < len(env.reads) {
         if ms_str_eq(env.reads[i].server, server) && ms_str_eq(env.reads[i].uri, entry.uri) && ms_str_eq(env.reads[i].file_key, file_key) {
             let script: MsReadScript = env.reads[i];
-            return MsReadCall { env: env, kind: script.kind, result: MsReadResult { body: script.body, bytes: script.bytes }, detail: script.detail };
+            return MsReadCall { kind: script.kind, result: MsReadResult { body: script.body, bytes: script.bytes }, detail: script.detail };
         };
         i = i + 1;
     }
-    return MsReadCall { env: env, kind: 2, result: MsReadResult { body: None, bytes: ms_lit("") }, detail: ms_lit("no scripted read") };
+    return MsReadCall { kind: 2, result: MsReadResult { body: None, bytes: ms_lit("") }, detail: ms_lit("no scripted read") };
 }
 
 fn ms_cache_find(cache: &Vec<MsCacheEntry>, key: Str) -> Option<MsReadResult> {
@@ -1183,31 +1180,29 @@ fn ms_cache_find(cache: &Vec<MsCacheEntry>, key: Str) -> Option<MsReadResult> {
     return None;
 }
 
-fn ms_cache_set(cache: Vec<MsCacheEntry>, key: Str, result: MsReadResult) -> Vec<MsCacheEntry> {
+fn ms_cache_set(cache: &Vec<MsCacheEntry>, key: Str, result: MsReadResult) {
     let i: i64 = 0;
     while i < len(cache) {
         if ms_str_eq(cache[i].key, key) {
             cache[i].result = result;
-            return cache;
+            return;
         };
         i = i + 1;
     }
-    ms_push_cacheentry(&cache, MsCacheEntry { key: key, result: result });
-    return cache;
+    ms_push_cacheentry(cache, MsCacheEntry { key: key, result: result });
 }
 
 struct MsReadOutcome {
-    registry: MsRegistry,
     ok: bool,
     err: Str,
     result: MsReadResult,
 }
 
-fn ms_read(registry: MsRegistry, skill: &MsServed, id: Str, digest: Str, file: Option<Str>) -> MsReadOutcome {
+fn ms_read(registry: &MsRegistry, skill: &MsServed, id: Str, digest: Str, file: Option<Str>) -> MsReadOutcome {
     let key: Str = ms_cache_key(skill, digest, file);
     match ms_cache_find(&registry.cache, key) {
         Some(cached) => {
-            return MsReadOutcome { registry: registry, ok: true, err: ms_lit(""), result: cached };
+            return MsReadOutcome { ok: true, err: ms_lit(""), result: cached };
         },
         None => {
             return ms_read_miss(registry, skill, id, key, file);
@@ -1215,41 +1210,38 @@ fn ms_read(registry: MsRegistry, skill: &MsServed, id: Str, digest: Str, file: O
     };
 }
 
-fn ms_read_miss(registry: MsRegistry, skill: &MsServed, id: Str, key: Str, file: Option<Str>) -> MsReadOutcome {
-    let call: MsReadCall = ms_read_skill(registry.env, skill.server, &skill.entry, file);
-    registry.env = call.env;
+fn ms_read_miss(registry: &MsRegistry, skill: &MsServed, id: Str, key: Str, file: Option<Str>) -> MsReadOutcome {
+    let call: MsReadCall = ms_read_skill(&registry.env, skill.server, &skill.entry, file);
     if call.kind == 0 {
-        registry.cache = ms_cache_set(registry.cache, key, call.result);
-        return MsReadOutcome { registry: registry, ok: true, err: ms_lit(""), result: call.result };
+        ms_cache_set(&registry.cache, key, call.result);
+        return MsReadOutcome { ok: true, err: ms_lit(""), result: call.result };
     };
     return ms_read_error(registry, id, file, call.detail);
 }
 
-fn ms_read_error(registry: MsRegistry, id: Str, file: Option<Str>, detail: Str) -> MsReadOutcome {
+fn ms_read_error(registry: &MsRegistry, id: Str, file: Option<Str>, detail: Str) -> MsReadOutcome {
     let name: Str = match file {
         Some(f) => { f },
         None => { ms_manifest_name() }
     };
     let err: Str = str_cat(str_cat(str_cat(str_cat(str_cat(ms_lit("Failed to load "), name), ms_lit(" of skill ")), id), ms_lit(": ")), detail);
-    return MsReadOutcome { registry: registry, ok: false, err: err, result: MsReadResult { body: None, bytes: ms_lit("") } };
+    return MsReadOutcome { ok: false, err: err, result: MsReadResult { body: None, bytes: ms_lit("") } };
 }
 
-fn ms_register_origin_version(env: MsEnv, id: Str, version: Str) -> MsEnv {
-    env = ms_log(env, str_cat(str_cat(str_cat(ms_lit("origin("), id), ms_lit("|")), str_cat(version, ms_lit(")"))));
+fn ms_register_origin_version(env: &MsEnv, id: Str, version: Str) {
+    ms_log(env, str_cat(str_cat(str_cat(ms_lit("origin("), id), ms_lit("|")), str_cat(version, ms_lit(")"))));
     let i: i64 = 0;
     while i < len(env.origin_versions) {
         if ms_str_eq(env.origin_versions[i].id, id) {
             env.origin_versions[i].version = version;
-            return env;
+            return;
         };
         i = i + 1;
     }
     ms_push_originversion(&env.origin_versions, MsOriginVersion { id: id, version: version });
-    return env;
 }
 
 struct MsMaterializeOutcome {
-    registry: MsRegistry,
     ok: bool,
     err: Str,
     record: MsSkillRecord,
@@ -1295,29 +1287,28 @@ fn ms_body_or_empty(body: Option<Str>) -> Str {
     };
 }
 
-fn ms_materialize_finish(registry: MsRegistry, skill: &MsServed, id: Str, content: Str) -> MsMaterializeOutcome {
-    registry.env = ms_register_origin_version(registry.env, id, skill.version);
-    return MsMaterializeOutcome { registry: registry, ok: true, err: ms_lit(""), record: ms_make_record(skill, id, content) };
+fn ms_materialize_finish(registry: &MsRegistry, skill: &MsServed, id: Str, content: Str) -> MsMaterializeOutcome {
+    ms_register_origin_version(&registry.env, id, skill.version);
+    return MsMaterializeOutcome { ok: true, err: ms_lit(""), record: ms_make_record(skill, id, content) };
 }
 
-fn ms_materialize_fail(registry: MsRegistry, err: Str) -> MsMaterializeOutcome {
-    return MsMaterializeOutcome { registry: registry, ok: false, err: err, record: ms_empty_record() };
+fn ms_materialize_fail(registry: &MsRegistry, err: Str) -> MsMaterializeOutcome {
+    return MsMaterializeOutcome { ok: false, err: err, record: ms_empty_record() };
 }
 
-fn ms_materialize_read(registry: MsRegistry, skill: MsServed, id: Str) -> MsMaterializeOutcome {
-    let read: MsReadOutcome = ms_read(registry, &skill, id, skill.manifest, None);
-    registry = read.registry;
+fn ms_materialize_read(registry: &MsRegistry, skill: &MsServed, id: Str) -> MsMaterializeOutcome {
+    let read: MsReadOutcome = ms_read(registry, skill, id, skill.manifest, None);
     if !read.ok {
         return ms_materialize_fail(registry, read.err);
     };
-    return ms_materialize_finish(registry, &skill, id, ms_body_or_empty(read.result.body));
+    return ms_materialize_finish(registry, skill, id, ms_body_or_empty(read.result.body));
 }
 
-fn ms_materialize(registry: MsRegistry, skill: MsServed, id: Str) -> MsMaterializeOutcome {
-    let key: Str = ms_cache_key(&skill, skill.manifest, None);
+fn ms_materialize(registry: &MsRegistry, skill: &MsServed, id: Str) -> MsMaterializeOutcome {
+    let key: Str = ms_cache_key(skill, skill.manifest, None);
     match ms_cache_find(&registry.cache, key) {
         Some(cached) => {
-            return ms_materialize_finish(registry, &skill, id, ms_body_or_empty(cached.body));
+            return ms_materialize_finish(registry, skill, id, ms_body_or_empty(cached.body));
         },
         None => {
             return ms_materialize_read(registry, skill, id);
@@ -1325,82 +1316,59 @@ fn ms_materialize(registry: MsRegistry, skill: MsServed, id: Str) -> MsMateriali
     };
 }
 
-struct MsSkillsOutcome {
-    registry: MsRegistry,
-    records: Vec<MsSkillRecord>,
-}
-
-fn ms_skills(registry: MsRegistry) -> MsSkillsOutcome {
-    let registrations: MsRegistrations = ms_registrations(registry);
-    registry = registrations.registry;
-    return ms_skills_loop(registry, registrations.pairs, 0, Vec::new());
-}
-
-struct MsSkillsStep {
-    registry: MsRegistry,
-    records: Vec<MsSkillRecord>,
-}
-
-fn ms_skills_push(records: Vec<MsSkillRecord>, ok: bool, record: MsSkillRecord) -> Vec<MsSkillRecord> {
-    if ok {
-        ms_push_skillrecord(&records, record);
-    };
+fn ms_skills(registry: &MsRegistry) -> Vec<MsSkillRecord> {
+    let pairs: Vec<MsIdPair> = ms_registrations(registry);
+    let records: Vec<MsSkillRecord> = Vec::new();
+    ms_skills_loop(registry, &pairs, 0, &records);
     return records;
 }
 
-fn ms_skills_step(registry: MsRegistry, pair: MsIdPair, records: Vec<MsSkillRecord>) -> MsSkillsStep {
-    let outcome: MsMaterializeOutcome = ms_materialize(registry, pair.skill, pair.id);
-    registry = outcome.registry;
-    records = ms_skills_push(records, outcome.ok, outcome.record);
-    return MsSkillsStep { registry: registry, records: records };
-}
-
-fn ms_skills_loop(registry: MsRegistry, pairs: Vec<MsIdPair>, index: i64, records: Vec<MsSkillRecord>) -> MsSkillsOutcome {
+fn ms_skills_loop(registry: &MsRegistry, pairs: &Vec<MsIdPair>, index: i64, records: &Vec<MsSkillRecord>) {
     if index >= len(pairs) {
-        return MsSkillsOutcome { registry: registry, records: records };
+        return;
     };
-    let step: MsSkillsStep = ms_skills_step(registry, pairs[index], records);
-    return ms_skills_loop(step.registry, pairs, index + 1, step.records);
+    let outcome: MsMaterializeOutcome = ms_materialize(registry, &pairs[index].skill, pairs[index].id);
+    if outcome.ok {
+        ms_push_skillrecord(records, outcome.record);
+    };
+    ms_skills_loop(registry, pairs, index + 1, records);
 }
 
 struct MsGetCall {
-    env: MsEnv,
     ok: bool,
     entry: MsSkill,
     err: Str,
 }
 
-fn ms_get_skill(env: MsEnv, server: Str, uri: Str) -> MsGetCall {
-    env = ms_log(env, str_cat(str_cat(str_cat(ms_lit("get("), server), ms_lit("|")), str_cat(uri, ms_lit(")"))));
+fn ms_get_skill(env: &MsEnv, server: Str, uri: Str) -> MsGetCall {
+    ms_log(env, str_cat(str_cat(str_cat(ms_lit("get("), server), ms_lit("|")), str_cat(uri, ms_lit(")"))));
     let i: i64 = 0;
     while i < len(env.gets) {
         if ms_str_eq(env.gets[i].server, server) && ms_str_eq(env.gets[i].uri, uri) {
             let script: MsGetScript = env.gets[i];
-            return MsGetCall { env: env, ok: script.ok, entry: script.entry, err: script.err };
+            return MsGetCall { ok: script.ok, entry: script.entry, err: script.err };
         };
         i = i + 1;
     }
-    return MsGetCall { env: env, ok: false, entry: ms_empty_skill(), err: ms_lit("no scripted get") };
+    return MsGetCall { ok: false, entry: ms_empty_skill(), err: ms_lit("no scripted get") };
 }
 
 struct MsResolveOutcome {
-    registry: MsRegistry,
     ok: bool,
     err: Str,
     id: Option<Str>,
 }
 
-fn ms_resolve(registry: MsRegistry, id: Str) -> MsResolveOutcome {
+fn ms_resolve(registry: &MsRegistry, id: Str) -> MsResolveOutcome {
     let addr: MsAddress = ms_address(id);
     if !addr.ok {
-        return MsResolveOutcome { registry: registry, ok: true, err: ms_lit(""), id: None };
+        return MsResolveOutcome { ok: true, err: ms_lit(""), id: None };
     };
     return ms_resolve_known(registry, addr.server, addr.uri);
 }
 
-fn ms_resolve_known(registry: MsRegistry, server: Str, uri: Str) -> MsResolveOutcome {
-    let registrations: MsRegistrations = ms_registrations(registry);
-    registry = registrations.registry;
+fn ms_resolve_known(registry: &MsRegistry, server: Str, uri: Str) -> MsResolveOutcome {
+    ms_registrations(registry);
     match ms_registered_find(&registry.registered, ms_key(server, uri)) {
         Some(known) => {
             return ms_resolve_found(registry, known);
@@ -1411,41 +1379,38 @@ fn ms_resolve_known(registry: MsRegistry, server: Str, uri: Str) -> MsResolveOut
     };
 }
 
-fn ms_resolve_found(registry: MsRegistry, known: Str) -> MsResolveOutcome {
-    return MsResolveOutcome { registry: registry, ok: true, err: ms_lit(""), id: Some(known) };
+fn ms_resolve_found(registry: &MsRegistry, known: Str) -> MsResolveOutcome {
+    return MsResolveOutcome { ok: true, err: ms_lit(""), id: Some(known) };
 }
 
-fn ms_resolve_confirm(registry: MsRegistry, server: Str, uri: Str) -> MsResolveOutcome {
-    let call: MsGetCall = ms_get_skill(registry.env, server, uri);
-    registry.env = call.env;
+fn ms_resolve_confirm(registry: &MsRegistry, server: Str, uri: Str) -> MsResolveOutcome {
+    let call: MsGetCall = ms_get_skill(&registry.env, server, uri);
     if !call.ok {
         let err: Str = str_cat(str_cat(str_cat(str_cat(str_cat(ms_lit("MCP server \""), server), ms_lit("\" did not confirm ")), uri), ms_lit(": ")), call.err);
-        return MsResolveOutcome { registry: registry, ok: false, err: err, id: None };
+        return MsResolveOutcome { ok: false, err: err, id: None };
     };
-    return ms_resolve_register(registry, server, call.entry);
+    return ms_resolve_register(registry, server, &call.entry);
 }
 
-fn ms_append_confirmed(registry: MsRegistry, served: Vec<MsServed>) -> MsRegistry {
+fn ms_append_confirmed(registry: &MsRegistry, served: &Vec<MsServed>) {
     let i: i64 = 0;
     while i < len(served) {
         ms_push_served(&registry.confirmed, served[i]);
         i = i + 1;
     }
-    return registry;
 }
 
-fn ms_resolve_register(registry: MsRegistry, server: Str, entry: MsSkill) -> MsResolveOutcome {
+fn ms_resolve_register(registry: &MsRegistry, server: Str, entry: &MsSkill) -> MsResolveOutcome {
     let entry_uri: Str = entry.uri;
     let pairs: Vec<MsEntryPair> = Vec::new();
-    ms_push_entrypair(&pairs, MsEntryPair { server: server, entry: entry });
+    ms_push_entrypair(&pairs, MsEntryPair { server: server, entry: ms_clone_skill(entry) });
     let accepted: MsAccept = ms_accept(&pairs);
-    registry = ms_append_confirmed(registry, accepted.served);
+    ms_append_confirmed(registry, &accepted.served);
     return ms_resolve_finish(registry, server, entry_uri);
 }
 
-fn ms_resolve_finish(registry: MsRegistry, server: Str, entry_uri: Str) -> MsResolveOutcome {
-    let registrations: MsRegistrations = ms_registrations(registry);
-    registry = registrations.registry;
+fn ms_resolve_finish(registry: &MsRegistry, server: Str, entry_uri: Str) -> MsResolveOutcome {
+    ms_registrations(registry);
     let found: Option<Str> = ms_registered_find(&registry.registered, ms_key(server, entry_uri));
-    return MsResolveOutcome { registry: registry, ok: true, err: ms_lit(""), id: found };
+    return MsResolveOutcome { ok: true, err: ms_lit(""), id: found };
 }
