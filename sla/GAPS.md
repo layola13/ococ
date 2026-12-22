@@ -478,6 +478,17 @@ the xiaomao-sla segment through the five gates, not here.
   456 -> 41, durable 276 -> 193; pt_push_str 65 new).
   Differential 526 lines 0 diff object+whole.
 
+- Update (AA-next volume): state_group harness
+  dump-sa 41899 -> 4776 lines (-88.6%), fn peak
+  part2 4062 -> esc 761 (unchanged fn, now the peak;
+  no fn raised). Src state is threaded as
+  &Vec<SgDomain> / &SgGroup / &SgBatch and mutated in
+  place (mirroring the original mutable records)
+  instead of by-value deep copies at every call/return
+  site; only small outcome records return by value,
+  and sg_push_* helpers are the single push sites.
+  Differential 25 lines 0 diff object+whole.
+
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
 - Construct: OCaml heap records with mutable fields and
