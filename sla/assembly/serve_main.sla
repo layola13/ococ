@@ -1981,6 +1981,435 @@ fn sv_expected(name: Str) -> Str {
     return sv_s("a value");
 }
 
+// ---- L5 config entries (load_context minimal slice) ----
+// Discovery/load transcribed subset: lib/config_discovery.ml,
+// lib/config_load.ml load/load_directory/load_file entry order,
+// lib/server_seed.ml entry_json, lib/config.ml info_to_json field
+// order. Boundaries: managed /etc/opencode policies split, project
+// overlay, {env:}/{file:} substitution, legacy normalize beyond
+// provider->providers/options->settings/npm->package/api->baseURL,
+// agent/provider nested field reorder beyond provider fields.
+fn sv_strip_jsonc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    let in_str: bool = false;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if in_str {
+            out.push(c as u8);
+            if c == 92 && i + 1 < s.len {
+                out.push(str_byte(s, i + 1) as u8);
+                i = i + 1;
+            } else if c == 34 { in_str = false; };
+        } else if c == 34 {
+            in_str = true;
+            out.push(c as u8);
+        } else if c == 47 && i + 1 < s.len && str_byte(s, i + 1) == 47 {
+            while i < s.len && str_byte(s, i) != 10 { i = i + 1; }
+            continue;
+        } else if c == 47 && i + 1 < s.len && str_byte(s, i + 1) == 42 {
+            i = i + 2;
+            while i + 1 < s.len && !(str_byte(s, i) == 42 && str_byte(s, i + 1) == 47) { i = i + 1; }
+            i = i + 1;
+        } else if c == 44 {
+            // trailing comma: look ahead past ws/comments-free gap
+            let j: u64 = i + 1;
+            while j < s.len && (str_byte(s, j) == 32 || str_byte(s, j) == 9 || str_byte(s, j) == 10 || str_byte(s, j) == 13) { j = j + 1; }
+            if j < s.len && (str_byte(s, j) == 125 || str_byte(s, j) == 93) {
+                // drop
+            } else { out.push(c as u8); };
+        } else { out.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_json_compact(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    let in_str: bool = false;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if in_str {
+            out.push(c as u8);
+            if c == 92 && i + 1 < s.len {
+                out.push(str_byte(s, i + 1) as u8);
+                i = i + 1;
+            } else if c == 34 { in_str = false; };
+        } else if c == 34 {
+            in_str = true;
+            out.push(c as u8);
+        } else if c != 32 && c != 9 && c != 10 && c != 13 {
+            out.push(c as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// raw value (any JSON) for key in doc, compact; "" if absent
+fn sv_raw_value(doc: Str, key: Str) -> Str {
+    let at: i64 = sv_field_at(doc, key);
+    if at < 0 { return sv_s(""); };
+    let c: i64 = str_byte(doc, at as u64);
+    if c == 123 || c == 91 {
+        return sv_json_compact(sv_raw_field(doc, key));
+    };
+    if c == 34 {
+        let v: Str = sv_json_string_at(doc, at as u64);
+        return sv_cat3(sv_s("\""), sv_json_escape(v), sv_s("\""));
+    };
+    let i: u64 = at as u64;
+    while i < doc.len {
+        let b: i64 = str_byte(doc, i);
+        if b == 44 || b == 125 || b == 93 || b == 32 || b == 10 || b == 13 || b == 9 { break; };
+        i = i + 1;
+    }
+    return str_sub(doc, at as u64, i - (at as u64));
+}
+
+fn sv_info_field(out: Str, first: bool, doc: Str, key: Str) -> Str {
+    let v: Str = sv_raw_value(doc, key);
+    if v.len == 0 || str_equal(v, sv_s("null")) { return out; };
+    let r: Str = out;
+    if !first { r = sv_cat(r, sv_s(",")); };
+    r = sv_cat(r, sv_cat3(sv_s("\""), key, sv_s("\":")));
+    return sv_cat(r, v);
+}
+
+fn sv_provider_obj(pdoc: Str) -> Str {
+    // provider_to_json order; legacy options->settings, npm->package,
+    // api->settings.baseURL (config_load normalize subset)
+    let out: Str = sv_s("{");
+    let first: bool = true;
+    let keys: Vec<Str> = Vec::new();
+    keys.push(sv_s("canonical")); keys.push(sv_s("name"));
+    keys.push(sv_s("env")); keys.push(sv_s("package"));
+    keys.push(sv_s("compatibility"));
+    let i: i64 = 0;
+    while i < keys.len() as i64 {
+        let before: u64 = out.len;
+        out = sv_info_field(out, first, pdoc, keys[i]);
+        if out.len > before { first = false; };
+        i = i + 1;
+    }
+    if sv_raw_value(pdoc, sv_s("package")).len == 0 {
+        let npm: Str = sv_raw_value(pdoc, sv_s("npm"));
+        if npm.len > 0 {
+            if !first { out = sv_cat(out, sv_s(",")); };
+            out = sv_cat3(out, sv_s("\"package\":"), npm);
+            first = false;
+        };
+    };
+    let settings: Str = sv_raw_value(pdoc, sv_s("settings"));
+    let options: Str = sv_raw_value(pdoc, sv_s("options"));
+    let api: Str = sv_string_field(pdoc, sv_s("api"));
+    let merged: Str = if settings.len > 0 { settings } else { options };
+    if merged.len > 0 || api.len > 0 {
+        if !first { out = sv_cat(out, sv_s(",")); };
+        first = false;
+        if merged.len > 0 && api.len > 0 && sv_find(merged, sv_s("\"baseURL\""), 0) < 0 {
+            let inner: Str = str_sub(merged, 1, merged.len - 2);
+            out = sv_cat(out, sv_s("\"settings\":{"));
+            if inner.len > 0 { out = sv_cat3(out, inner, sv_s(",")); };
+            out = sv_cat(sv_cat3(out, sv_s("\"baseURL\":\""), sv_json_escape(api)), sv_s("\"}"));
+        } else if merged.len > 0 {
+            out = sv_cat3(out, sv_s("\"settings\":"), merged);
+        } else {
+            out = sv_cat(sv_cat3(out, sv_s("\"settings\":{\"baseURL\":\""), sv_json_escape(api)), sv_s("\"}"));
+        };
+    };
+    let keys2: Vec<Str> = Vec::new();
+    keys2.push(sv_s("headers")); keys2.push(sv_s("body"));
+    keys2.push(sv_s("identity")); keys2.push(sv_s("discovery"));
+    keys2.push(sv_s("models"));
+    i = 0;
+    while i < keys2.len() as i64 {
+        let before2: u64 = out.len;
+        out = sv_info_field(out, first, pdoc, keys2[i]);
+        if out.len > before2 { first = false; };
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("}"));
+}
+
+fn sv_providers_json(doc: Str) -> Str {
+    let raw: Str = sv_raw_value(doc, sv_s("providers"));
+    let src: Str = if raw.len > 0 { raw } else { sv_raw_value(doc, sv_s("provider")) };
+    if src.len == 0 { return sv_s(""); };
+    // iterate top-level keys of src object
+    let out: Str = sv_s("{");
+    let first: bool = true;
+    let i: u64 = 1;
+    let depth: i64 = 1;
+    while i < src.len {
+        let c: i64 = str_byte(src, i);
+        if c == 34 && depth == 1 {
+            let name: Str = sv_json_string_at(src, i);
+            // skip to colon
+            let j: u64 = i + 1;
+            let in_s: bool = true;
+            while j < src.len && in_s {
+                let b: i64 = str_byte(src, j);
+                if b == 92 { j = j + 1; } else if b == 34 { in_s = false; };
+                j = j + 1;
+            }
+            while j < src.len && str_byte(src, j) != 58 { j = j + 1; }
+            j = j + 1;
+            while j < src.len && str_byte(src, j) == 32 { j = j + 1; }
+            if j < src.len && str_byte(src, j) == 123 {
+                let sub: Str = sv_raw_field(str_sub(src, j - 1, src.len - j + 1), name);
+                // raw_field needs key before value; instead balance-scan
+                let d: i64 = 0;
+                let k: u64 = j;
+                let ins: bool = false;
+                while k < src.len {
+                    let b2: i64 = str_byte(src, k);
+                    if ins {
+                        if b2 == 92 { k = k + 1; } else if b2 == 34 { ins = false; };
+                    } else if b2 == 34 { ins = true; }
+                    else if b2 == 123 || b2 == 91 { d = d + 1; }
+                    else if b2 == 125 || b2 == 93 {
+                        d = d - 1;
+                        if d == 0 { break; };
+                    };
+                    k = k + 1;
+                }
+                let pdoc: Str = str_sub(src, j, k - j + 1);
+                if !first { out = sv_cat(out, sv_s(",")); };
+                first = false;
+                out = sv_cat4(out, sv_s("\""), sv_json_escape(name), sv_s("\":"));
+                out = sv_cat(out, sv_provider_obj(pdoc));
+                i = k + 1;
+                continue;
+            };
+            i = j;
+            continue;
+        };
+        if c == 123 || c == 91 { depth = depth + 1; };
+        if c == 125 || c == 93 { depth = depth - 1; };
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("}"));
+}
+
+fn sv_info_json(text: Str) -> Str {
+    let doc: Str = sv_strip_jsonc(text);
+    let t: Str = sv_trim_ws(doc);
+    if t.len == 0 || str_byte(t, 0) != 123 { return sv_s(""); };
+    if !sv_json_sane(doc) { return sv_s(""); };
+    let out: Str = sv_s("{");
+    let first: bool = true;
+    let keys: Vec<Str> = Vec::new();
+    keys.push(sv_s("$schema")); keys.push(sv_s("shell"));
+    let i: i64 = 0;
+    while i < keys.len() as i64 {
+        let before: u64 = out.len;
+        out = sv_info_field(out, first, doc, keys[i]);
+        if out.len > before { first = false; };
+        i = i + 1;
+    }
+    // model: "provider/model" -> selection object
+    let model_s: Str = sv_string_field(doc, sv_s("model"));
+    let model_raw: Str = sv_raw_value(doc, sv_s("model"));
+    if model_s.len > 0 {
+        let slash: i64 = sv_find(model_s, sv_s("/"), 0);
+        if !first { out = sv_cat(out, sv_s(",")); };
+        first = false;
+        if slash > 0 {
+            out = sv_cat4(out, sv_s("\"model\":{\"providerID\":\""),
+                sv_json_escape(str_sub(model_s, 0, slash as u64)), sv_s("\",\"model\":\""));
+            out = sv_cat3(out, sv_json_escape(str_sub(model_s, (slash as u64) + 1, model_s.len - (slash as u64) - 1)), sv_s("\"}"));
+        } else {
+            out = sv_cat3(out, sv_s("\"model\":"), model_raw);
+        };
+    } else if model_raw.len > 0 {
+        let before_m: u64 = out.len;
+        out = sv_info_field(out, first, doc, sv_s("model"));
+        if out.len > before_m { first = false; };
+    };
+    let keys2: Vec<Str> = Vec::new();
+    keys2.push(sv_s("default_agent")); keys2.push(sv_s("update"));
+    keys2.push(sv_s("share")); keys2.push(sv_s("enterprise"));
+    keys2.push(sv_s("username")); keys2.push(sv_s("timezone"));
+    keys2.push(sv_s("automations")); keys2.push(sv_s("permissions"));
+    keys2.push(sv_s("policies")); keys2.push(sv_s("agents"));
+    keys2.push(sv_s("snapshots")); keys2.push(sv_s("watcher"));
+    keys2.push(sv_s("formatter")); keys2.push(sv_s("lsp"));
+    keys2.push(sv_s("media")); keys2.push(sv_s("tool_output"));
+    keys2.push(sv_s("mcp")); keys2.push(sv_s("compaction"));
+    keys2.push(sv_s("skills")); keys2.push(sv_s("commands"));
+    keys2.push(sv_s("instructions")); keys2.push(sv_s("references"));
+    keys2.push(sv_s("websearch")); keys2.push(sv_s("plugins"));
+    keys2.push(sv_s("worktree")); keys2.push(sv_s("warming"));
+    i = 0;
+    while i < keys2.len() as i64 {
+        let before2: u64 = out.len;
+        out = sv_info_field(out, first, doc, keys2[i]);
+        if out.len > before2 { first = false; };
+        i = i + 1;
+    }
+    let providers: Str = sv_providers_json(doc);
+    if providers.len > 0 {
+        if !first { out = sv_cat(out, sv_s(",")); };
+        first = false;
+        out = sv_cat3(out, sv_s("\"providers\":"), providers);
+    };
+    let keys3: Vec<Str> = Vec::new();
+    keys3.push(sv_s("identities")); keys3.push(sv_s("experimental"));
+    i = 0;
+    while i < keys3.len() as i64 {
+        let before3: u64 = out.len;
+        out = sv_info_field(out, first, doc, keys3[i]);
+        if out.len > before3 { first = false; };
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("}"));
+}
+
+fn sv_path_exists(path: Str) -> bool {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_metadata(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return false; };
+    sa_std_fs_metadata_free(handle);
+    return true;
+}
+
+extern fn sa_fs_metadata_is_directory(handle: u64) -> i32;
+fn sv_is_dir(path: Str) -> bool {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_metadata(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return false; };
+    let is_dir: i32 = sa_fs_metadata_is_directory(handle);
+    sa_std_fs_metadata_free(handle);
+    return is_dir != 0;
+}
+
+fn sv_doc_entry(path: Str, has_path: bool, text: Str) -> Str {
+    let info: Str = sv_info_json(text);
+    if info.len == 0 { return sv_s(""); };
+    let out: Str = sv_s("{\"type\":\"document\"");
+    if has_path {
+        out = sv_cat4(out, sv_s(",\"path\":\""), sv_json_escape(path), sv_s("\""));
+    };
+    out = sv_cat4(out, sv_s(",\"info\":"), info, sv_s("}"));
+    return out;
+}
+
+fn sv_load_directory_entries(dir: Str) -> Vec<Str> {
+    let entries: Vec<Str> = Vec::new();
+    let names: Vec<Str> = Vec::new();
+    names.push(sv_s("opencode.json")); names.push(sv_s("opencode.jsonc"));
+    let i: i64 = 0;
+    while i < names.len() as i64 {
+        let path: Str = sv_cat3(dir, sv_s("/"), names[i]);
+        if sv_path_exists(path) && !sv_is_dir(path) {
+            let text: Str = sv_read_file(path, 1048576);
+            let e: Str = sv_doc_entry(path, true, text);
+            if e.len > 0 { entries.push(e); };
+        };
+        i = i + 1;
+    }
+    let d: Str = sv_cat3(sv_s("{\"type\":\"directory\",\"path\":\""),
+        sv_json_escape(dir), sv_s("\"}"));
+    entries.push(d);
+    return entries;
+}
+
+fn sv_parent_dir(dir: Str) -> Str {
+    let i: i64 = dir.len as i64 - 1;
+    while i > 0 {
+        if str_byte(dir, i as u64) == 47 {
+            return str_sub(dir, 0, i as u64);
+        };
+        i = i - 1;
+    }
+    return sv_s("/");
+}
+
+fn sv_config_entries_body(ctx: &SvCtx) -> Str {
+    let entries: Vec<Str> = Vec::new();
+    let home: Str = sv_env(sv_s("HOME"));
+    let config_dir: Str = sv_env(sv_s("OPENCODE_CONFIG_DIR"));
+    if config_dir.len == 0 {
+        let xdg: Str = sv_env(sv_s("XDG_CONFIG_HOME"));
+        if xdg.len > 0 {
+            config_dir = sv_cat(xdg, sv_s("/opencode"));
+        } else {
+            config_dir = sv_cat(home, sv_s("/.config/opencode"));
+        };
+    };
+    // global directory
+    let g: Vec<Str> = sv_load_directory_entries(config_dir);
+    let i: i64 = 0;
+    while i < g.len() as i64 { entries.push(g[i]); i = i + 1; }
+    // explicit file
+    let explicit: Str = sv_env(sv_s("OPENCODE_CONFIG"));
+    if explicit.len > 0 {
+        let path: Str = explicit;
+        if str_byte(path, 0) != 47 {
+            path = sv_cat3(ctx.directory, sv_s("/"), explicit);
+        };
+        if sv_path_exists(path) && !sv_is_dir(path) {
+            let e: Str = sv_doc_entry(path, true, sv_read_file(path, 1048576));
+            if e.len > 0 { entries.push(e); };
+        };
+    };
+    // directories up from ctx.directory, near first
+    let dirs: Vec<Str> = Vec::new();
+    let cur: Str = ctx.directory;
+    let guard: i64 = 0;
+    while guard < 64 {
+        dirs.push(cur);
+        let up: Str = sv_parent_dir(cur);
+        if str_equal(up, cur) { break; };
+        cur = up;
+        guard = guard + 1;
+    }
+    // direct files far->near, json before jsonc per directory
+    let di: i64 = dirs.len() as i64 - 1;
+    while di >= 0 {
+        let names: Vec<Str> = Vec::new();
+        names.push(sv_s("opencode.json")); names.push(sv_s("opencode.jsonc"));
+        let ni: i64 = 0;
+        while ni < names.len() as i64 {
+            let path2: Str = sv_cat3(dirs[di], sv_s("/"), names[ni]);
+            let global_file: bool = str_equal(dirs[di], config_dir);
+            if !global_file && sv_path_exists(path2) && !sv_is_dir(path2) {
+                let e2: Str = sv_doc_entry(path2, true, sv_read_file(path2, 1048576));
+                if e2.len > 0 { entries.push(e2); };
+            };
+            ni = ni + 1;
+        }
+        di = di - 1;
+    }
+    // project .opencode directories far->near (present only)
+    di = dirs.len() as i64 - 1;
+    while di >= 0 {
+        let pdir: Str = sv_cat(dirs[di], sv_s("/.opencode"));
+        if sv_is_dir(pdir) {
+            let pe: Vec<Str> = sv_load_directory_entries(pdir);
+            let pi: i64 = 0;
+            while pi < pe.len() as i64 { entries.push(pe[pi]); pi = pi + 1; }
+        };
+        di = di - 1;
+    }
+    // inline content
+    let content: Str = sv_env(sv_s("OPENCODE_CONFIG_CONTENT"));
+    if content.len > 0 {
+        let e3: Str = sv_doc_entry(sv_s(""), false, content);
+        if e3.len > 0 { entries.push(e3); };
+    };
+    let out: Str = sv_s("[");
+    i = 0;
+    while i < entries.len() as i64 {
+        if i > 0 { out = sv_cat(out, sv_s(",")); };
+        out = sv_cat(out, entries[i]);
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("]"));
+}
+
 fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
     // request line: METHOD SP PATH SP VERSION
     let sp1: i64 = sv_find(raw, sv_s(" "), 0);
@@ -2011,6 +2440,11 @@ fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
         let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
         headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
         return sv_render(200, headers, sv_shells_body(), head);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/config")) {
+        let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+        headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+        return sv_render(200, headers, sv_config_entries_body(ctx), head);
     };
     // L3 session routes (real in-memory store)
     if str_equal(path, sv_s("/api/session")) {
