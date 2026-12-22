@@ -674,6 +674,8 @@ let setups : (string * setup) list = [
   ("ab7-pair-url-invalid", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-serve-port", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-serve-conflict", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-reload-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-reload-conflict", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3569,5 +3571,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-serve-conflict", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"; "--stdio"]))
+  );
+  ("ab7-reload-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["reload"]))
+  );
+  ("ab7-reload-conflict", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["reload"; "--server"; "http://127.0.0.1:4096"; "--standalone"]))
   );
 ]
