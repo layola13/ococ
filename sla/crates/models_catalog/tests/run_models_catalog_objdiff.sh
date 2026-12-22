@@ -8,13 +8,33 @@
 # Service surface models_catalog uses). Fixed today, fixed
 # getenv assoc, cache files in a fresh temp dir; SLA harness
 # mirrors with injected today/env and a virtual FS.
+# P2 face236 third convergence (scheme A, baseline relay
+# 83429, probe relay 83456): local slim McValue/McField +
+# local clone/find/as_string/find_index/render and exact
+# float parse (renamed json/generation closures) replace
+# JsonT/JsonTField/json_find/json_find_index/json_as_string/
+# json_t_clone*/jsonm_to_string/gn_float_of_string/bn_*;
+# json + generation @imports deleted (parser mc_json_parse
+# already local; no external SLA @import consumers).
+# Widening mc_pack_json &McValue measured unsupported
+# (&temporary call sites) and was reverted; probe is final.
+# dump-sa 807386 -> 681784 lines (30051577 -> 25339282 B,
+# -15.6%), AGGCPY lines 69721 -> 56046, over5000 0 -> 0
+# peak mc_multipliers_of_cost_x1 4686 unchanged no raise,
+# oracle 466 sha a875c2ba double-run identical, JS before
+# jitless prefix 283 + JIT prefix 381 byte-identical to
+# oracle (whole-unit jitless very slow, JIT OOM at 381 on
+# this VM), JS after seven-segment JIT union 466/466
+# 0 diff byte-identical to oracle. GAPS P2-models_catalog-3;
+# native pending xiaomao bear SA rerun after face235,
+# WIP not PASS.
 # ORACLE_ONLY=1 stops after the oracle leg; SKIP_NATIVE=1
 # stops after oracle + dump-sa + JS. Native leg written,
 # pending bear SA rerun by xiaomao (WIP).
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/models_catalog"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad4/models_catalog}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face236-models_catalog}"
 # Tool locations are machine-specific: env override wins, the
 # defaults probe the known layouts (tui_input lesson: do not
 # hard-code one machine's toolchain/ocaml-sci paths).

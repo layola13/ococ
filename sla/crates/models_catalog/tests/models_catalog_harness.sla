@@ -54,18 +54,18 @@ fn h_opt_bits(value: Option<u64>) -> Str {
     };
 }
 
-fn h_json_text(j: &JsonT) -> Str { return jsonm_to_string(j); }
+fn h_json_text(j: &McValue) -> Str { return mcv_to_string(j); }
 
 fn h_opt_json(value: McOptJson) -> Str {
     if !value.has { return h_s("none"); };
-    let j: JsonT = mc_unpack_json(value.packed);
-    return str_cat(h_s("some:"), jsonm_to_string(&j));
+    let j: McValue = mc_unpack_json(value.packed);
+    return str_cat(h_s("some:"), mcv_to_string(&j));
 }
 
-fn h_opt_json_opt(value: Option<JsonT>) -> Str {
+fn h_opt_json_opt(value: Option<McValue>) -> Str {
     return match value {
         None => { h_s("none") },
-        Some(j) => { str_cat(h_s("some:"), jsonm_to_string(&j)) }
+        Some(j) => { str_cat(h_s("some:"), mcv_to_string(&j)) }
     };
 }
 
@@ -84,35 +84,35 @@ fn h_headers_text(headers: McOptHeaders) -> Str {
 }
 
 fn h_costs_text(costs: Vec<McCost>) -> Str {
-    let items: Vec<JsonT> = Vec::new();
+    let items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(costs) {
         mc_push_json(&items, mc_cost_to_json(&costs[i]));
         i = i + 1;
     }
-    let arr: JsonT = JsonT::JArray(items);
-    return jsonm_to_string(&arr);
+    let arr: McValue = McValue::JArray(items);
+    return mcv_to_string(&arr);
 }
 
 fn h_variants_text(variants: Vec<McVariant>) -> Str {
-    let items: Vec<JsonT> = Vec::new();
+    let items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(variants) {
         mc_push_json(&items, mc_variant_to_json(&variants[i]));
         i = i + 1;
     }
-    let arr: JsonT = JsonT::JArray(items);
-    return jsonm_to_string(&arr);
+    let arr: McValue = McValue::JArray(items);
+    return mcv_to_string(&arr);
 }
 
 fn h_catalog_text(catalog: Vec<McSnapshot>) -> Str {
-    let json: JsonT = mc_catalog_to_json(&catalog);
-    return jsonm_to_string(&json);
+    let json: McValue = mc_catalog_to_json(&catalog);
+    return mcv_to_string(&json);
 }
 
 fn h_model_text(model: McModel) -> Str {
-    let json: JsonT = mc_model_to_json(&model);
-    return jsonm_to_string(&json);
+    let json: McValue = mc_model_to_json(&model);
+    return mcv_to_string(&json);
 }
 
 fn h_opt_model(model: Option<McModel>) -> Str {
@@ -132,16 +132,16 @@ fn h_promotion_text(has: bool, factor_bits: u64, until: Str) -> Str {
 
 fn h_date_cost_text(has: bool, date_cost: &McDateCost) -> Str {
     if !has { return h_s("none"); };
-    let json: JsonT = mc_date_cost_to_json(date_cost);
-    return str_cat(h_s("some:"), jsonm_to_string(&json));
+    let json: McValue = mc_date_cost_to_json(date_cost);
+    return str_cat(h_s("some:"), mcv_to_string(&json));
 }
 
-fn h_parse(text: string) -> JsonT {
+fn h_parse(text: string) -> McValue {
     let parsed: McJsonParse = mc_json_parse(h_s(text));
     return parsed.value;
 }
 
-fn h_parse_str(text: Str) -> JsonT {
+fn h_parse_str(text: Str) -> McValue {
     let parsed: McJsonParse = mc_json_parse(text);
     return parsed.value;
 }
@@ -226,7 +226,7 @@ fn h_main_1() {
     h_out("cache_meta_key.other",
         mc_cache_meta_key(h_s("https://example.com")));
     let empty_p: McProvider = mc_empty_provider(h_s("p1"));
-    let empty_p_json: JsonT = mc_provider_to_json(&empty_p);
+    let empty_p_json: McValue = mc_provider_to_json(&empty_p);
     h_out("empty_provider", h_json_text(&empty_p_json));
     let empty_m: McModel = mc_empty_model(h_s("p1"), h_s("m1"));
     h_out("empty_model", h_model_text(empty_m));
@@ -247,12 +247,12 @@ fn h_main_1() {
     let m5: McModel = mc_clone_model(&m);
     m5.capabilities.output = h_one("tex");
     h_out_bool("supports_text.short", mc_supports_text(&m5));
-    let doc: JsonT = h_parse(
+    let doc: McValue = h_parse(
         "{\"s\":\"x\",\"b\":true,\"n\":1.5,\"i\":42,\"arr\":[\"a\",\"b\"],\"mixed\":[\"a\",1],\"obj\":{\"k\":\"v\"},\"dup\":1,\"dup\":2}");
     h_out("field.s", h_opt_json_opt(mc_field(h_s("s"), &doc)));
     h_out("field.missing", h_opt_json_opt(mc_field(h_s("zz"), &doc)));
     h_out("field.dup", h_opt_json_opt(mc_field(h_s("dup"), &doc)));
-    let arr: JsonT = JsonT::JArray(Vec::new());
+    let arr: McValue = McValue::JArray(Vec::new());
     h_out("field.nonobj", h_opt_json_opt(mc_field(h_s("s"), &arr)));
     h_out("field_string", h_opt_str(mc_field_string(h_s("s"), &doc)));
     h_out("field_string.wrong",
@@ -271,7 +271,7 @@ fn h_main_1() {
         h_opt_strs(mc_field_string_list(h_s("mixed"), &doc)));
     h_out("field_string_list.nonarr",
         h_opt_strs(mc_field_string_list(h_s("s"), &doc)));
-    let headers_doc: JsonT = h_parse("{\"A\":\"1\",\"B\":2,\"C\":\"3\"}");
+    let headers_doc: McValue = h_parse("{\"A\":\"1\",\"B\":2,\"C\":\"3\"}");
     h_out("headers_of_json",
         h_headers_text(h_opt_headers(mc_headers_of_json(&headers_doc))));
     h_out("headers_of_json.nonobj",
@@ -295,19 +295,19 @@ fn h_main_1_x1() {
     h_json_number("json_number.nan", 0.0 / 0.0);
     h_json_number("json_number.released", 1700000000000.0);
     h_json_number("json_number.third", 1.0 / 3.0);
-    let merge_a: JsonT = h_parse("{\"a\":{\"x\":1,\"y\":2},\"b\":1}");
-    let merge_b: JsonT = h_parse("{\"a\":{\"y\":3,\"z\":4},\"c\":2}");
-    let merged: JsonT = mc_merge_json(merge_a, merge_b);
+    let merge_a: McValue = h_parse("{\"a\":{\"x\":1,\"y\":2},\"b\":1}");
+    let merge_b: McValue = h_parse("{\"a\":{\"y\":3,\"z\":4},\"c\":2}");
+    let merged: McValue = mc_merge_json(merge_a, merge_b);
     h_out("merge_json", h_json_text(&merged));
-    let scalar_base: JsonT = h_parse("{\"a\":1}");
-    let merged2: JsonT = mc_merge_json(scalar_base,
-        JsonT::JNumber(h_s("5")));
+    let scalar_base: McValue = h_parse("{\"a\":1}");
+    let merged2: McValue = mc_merge_json(scalar_base,
+        McValue::JNumber(h_s("5")));
     h_out("merge_json.scalar", h_json_text(&merged2));
     h_out("merge_overlay.none_left", h_opt_json(mc_merge_overlay(
         McOptJson { packed: mc_s("N"), has: false },
-        McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))), has: true })));
+        McOptJson { packed: mc_pack_json(McValue::JNumber(h_s("1"))), has: true })));
     h_out("merge_overlay.none_right", h_opt_json(mc_merge_overlay(
-        McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))), has: true },
+        McOptJson { packed: mc_pack_json(McValue::JNumber(h_s("1"))), has: true },
         McOptJson { packed: mc_s("N"), has: false })));
     h_out("merge_overlay.both_none", h_opt_json(mc_merge_overlay(
         McOptJson { packed: mc_s("N"), has: false },
@@ -329,7 +329,7 @@ fn h_main_1_x1() {
         mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(h_parse("{\"supportsPromptCacheKey\":false}")),
             has: true })));
     h_out("without_prompt_cache.scalar", h_opt_json(
-        mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("3"))), has: true })));
+        mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(McValue::JNumber(h_s("3"))), has: true })));
     h_out("order_settings", h_opt_json(mc_order_settings(McOptJson { packed: mc_pack_json(h_parse("{\"x\":1,\"apiKey\":\"k\",\"y\":2}")), has: true })));
     h_out("order_settings.none", h_opt_json(mc_order_settings(
         McOptJson { packed: mc_s("N"), has: false })));
@@ -397,7 +397,7 @@ fn h_main_1_x2() {
     h_dcost("decode_cost.missing_price",
         "{\"text\":{\"input\":{},\"output\":{\"price\":2}}}");
     h_dcost("decode_cost.empty", "{}");
-    let no_cost_opt: Option<JsonT> = None;
+    let no_cost_opt: Option<McValue> = None;
     let no_cost: Vec<McCost> = mc_decode_cost(&no_cost_opt);
     h_out("decode_cost.none", h_costs_text(no_cost));
 }
@@ -426,7 +426,7 @@ fn h_opt_headers(value: Option<Vec<McHeader>>) -> McOptHeaders {
 }
 
 fn h_json_number(label: string, value: f64) {
-    let json: JsonT = mc_json_number(f64_to_bits(value));
+    let json: McValue = mc_json_number(f64_to_bits(value));
     h_out(format("{}", label), h_json_text(&json));
 }
 
@@ -455,12 +455,12 @@ fn h_released(label: string, date: string) {
 }
 
 fn h_cwp(label: string, text: string) {
-    let doc: JsonT = h_parse(text);
+    let doc: McValue = h_parse(text);
     h_out(format("{}", label), h_opt_bits(mc_cache_write_price(&doc)));
 }
 
 fn h_dcost(label: string, text: string) {
-    let cost_opt: Option<JsonT> = Some(h_parse(text));
+    let cost_opt: Option<McValue> = Some(h_parse(text));
     let costs: Vec<McCost> = mc_decode_cost(&cost_opt);
     h_out(format("{}", label), h_costs_text(costs));
 }
@@ -491,7 +491,7 @@ fn h_main_2() {
     h_drj("date_range_of_json.nonobj", "[]");
     let full_range: McDateRange = h_range(Some(h_s("a")),
         Some(h_s("b")), Some(h_s("c")), Some(h_s("d")));
-    let range_json: JsonT = mc_date_range_to_json(&full_range);
+    let range_json: McValue = mc_date_range_to_json(&full_range);
     h_out("date_range_to_json", h_json_text(&range_json));
     h_factor("factor_at.number", "0.5", 3);
     h_factor("factor_at.object",
@@ -507,10 +507,10 @@ fn h_main_2() {
     h_valid_factor("valid_factor.mixed", "{\"a\":\"x\"}");
     h_valid_factor("valid_factor.empty_obj", "{}");
     let base_costs: Vec<McCost> = h_base_costs();
-    let half: JsonT = JsonT::JNumber(h_s("0.5"));
+    let half: McValue = McValue::JNumber(h_s("0.5"));
     let scaled: Vec<McCost> = mc_scale_mode_cost(&base_costs, &half);
     h_out("scale_mode_cost.number", h_costs_text(scaled));
-    let scale_factor: JsonT =
+    let scale_factor: McValue =
         h_parse("{\"text\":{\"input\":{\"price\":0.1}}}");
     let scaled2: Vec<McCost> =
         mc_scale_mode_cost(&base_costs, &scale_factor);
@@ -550,18 +550,18 @@ fn h_main_2() {
     h_mult("multipliers_of_cost.none", "{}");
     let no_mult: Vec<McMultiplier> = mc_multipliers_of_cost(None);
     h_out("multipliers_of_cost.null", mc_i64_str(len(no_mult)));
-    let dated_cost: JsonT = h_parse(
+    let dated_cost: McValue = h_parse(
         "{\"text\":{\"input\":{\"price\":3},\"output\":{\"price\":15}},\"multipliers\":[{\"when\":{\"date\":{\"lt\":\"2026-07-01\"}},\"factor\":0.5}]}");
-    h_bp("base_promotion.runtime", false, h_today(), Some(json_t_clone(&dated_cost)));
-    h_bp("base_promotion.collect", true, h_today(), Some(json_t_clone(&dated_cost)));
+    h_bp("base_promotion.runtime", false, h_today(), Some(mcv_clone_value(&dated_cost)));
+    h_bp("base_promotion.collect", true, h_today(), Some(mcv_clone_value(&dated_cost)));
     h_bp("base_promotion.after", false, h_s("2026-08-01"),
-        Some(json_t_clone(&dated_cost)));
+        Some(mcv_clone_value(&dated_cost)));
     h_bp("base_promotion.none", false, h_today(), None);
-    let tier_source: JsonT = h_parse(
+    let tier_source: McValue = h_parse(
         "{\"text\":{\"input\":{\"price\":3,\"overrides\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"price\":6,\"cache\":{\"read\":0.6,\"write\":7}},{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"context\":{\"gt\":200000}},\"price\":12}]},\"output\":{\"price\":15,\"overrides\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"}},\"price\":30},{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"context\":{\"gt\":200000}},\"price\":60}]}}}");
-    h_tier("tier_prices.base", Some(json_t_clone(&tier_source)), 0, "priority");
-    h_tier("tier_prices.tier", Some(json_t_clone(&tier_source)), 1, "priority");
-    h_tier("tier_prices.other", Some(json_t_clone(&tier_source)), 0, "flex");
+    h_tier("tier_prices.base", Some(mcv_clone_value(&tier_source)), 0, "priority");
+    h_tier("tier_prices.tier", Some(mcv_clone_value(&tier_source)), 1, "priority");
+    h_tier("tier_prices.other", Some(mcv_clone_value(&tier_source)), 0, "flex");
     h_tier("tier_prices.none", None, 0, "priority");
     h_mode("mode_cost.own", false, None, "fast", None,
         Some(h_parse("{\"text\":{\"input\":{\"price\":1},\"output\":{\"price\":2}}}")));
@@ -574,9 +574,9 @@ fn h_main_2() {
     h_mode("mode_cost.dated_runtime", false,
         Some(h_parse("{\"multipliers\":[{\"when\":{\"service_tier\":{\"equals\":\"priority\"},\"date\":{\"lt\":\"2026-07-01\"}},\"factor\":0.5}]}")),
         "priority", None, None);
-    h_mode("mode_cost.tier_prices_fallback", false, Some(json_t_clone(&tier_source)),
+    h_mode("mode_cost.tier_prices_fallback", false, Some(mcv_clone_value(&tier_source)),
         "priority", None, None);
-    h_mode("mode_cost.service_tier_name", false, Some(json_t_clone(&tier_source)),
+    h_mode("mode_cost.service_tier_name", false, Some(mcv_clone_value(&tier_source)),
         "fast", Some(h_s("priority")), None);
     h_mode("mode_cost.no_match", false,
         Some(h_parse("{\"multipliers\":[{\"when\":{\"service_tier\":{\"equals\":\"other\"}},\"factor\":2}]}")),
@@ -615,18 +615,18 @@ fn h_next_day(label: string, date: string) {
 }
 
 fn h_drj(label: string, text: string) {
-    let doc: JsonT = h_parse(text);
+    let doc: McValue = h_parse(text);
     match mc_date_range_of_json(&doc) {
         None => { h_out(format("{}", label), h_s("none")); },
         Some(d) => {
-            let json: JsonT = mc_date_range_to_json(&d);
+            let json: McValue = mc_date_range_to_json(&d);
             h_out(format("{}", label), str_cat(h_s("some:"), h_json_text(&json)));
         }
     };
 }
 
 fn h_factor(label: string, text: string, path_len: i64) {
-    let factor: JsonT = h_parse(text);
+    let factor: McValue = h_parse(text);
     let path: Vec<Str> = Vec::new();
     if path_len == 1 { mc_push_str(&path, h_s("text")); };
     if path_len == 3 {
@@ -644,19 +644,19 @@ fn h_factor(label: string, text: string, path_len: i64) {
 }
 
 fn h_valid_factor(label: string, text: string) {
-    let factor: JsonT = h_parse(text);
+    let factor: McValue = h_parse(text);
     h_out_bool(label, mc_valid_factor(&factor));
 }
 
 fn h_cases_text(cases: Vec<McDateCase>) -> Str {
-    let items: Vec<JsonT> = Vec::new();
+    let items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(cases) {
         mc_push_json(&items, mc_date_case_to_json(&cases[i]));
         i = i + 1;
     }
-    let arr: JsonT = JsonT::JArray(items);
-    return jsonm_to_string(&arr);
+    let arr: McValue = McValue::JArray(items);
+    return mcv_to_string(&arr);
 }
 
 fn h_mult(label: string, text: string) {
@@ -680,7 +680,7 @@ fn h_mult(label: string, text: string) {
 }
 
 fn h_bp(label: string, collect: bool, today: Str,
-        source: Option<JsonT>) {
+        source: Option<McValue>) {
     let base_costs: Vec<McCost> = h_base_costs();
     let result: McPromotionResult = mc_base_promotion(collect, today,
         h_s("prov"), h_s("mod"), source, &base_costs);
@@ -692,16 +692,16 @@ fn h_bp(label: string, collect: bool, today: Str,
     h_out(format("{}", label), out);
 }
 
-fn h_tier(label: string, source: Option<JsonT>, at: i64, tier: string) {
+fn h_tier(label: string, source: Option<McValue>, at: i64, tier: string) {
     let base_costs: Vec<McCost> = h_base_costs();
     let costs: Vec<McCost> = Vec::new();
     mc_push_cost(&costs, mc_tier_prices(&source, &base_costs[at], h_s(tier)));
     h_out(format("{}", label), h_costs_text(costs));
 }
 
-fn h_mode(label: string, collect: bool, source: Option<JsonT>,
+fn h_mode(label: string, collect: bool, source: Option<McValue>,
         name: string, service_tier: Option<Str>,
-        mode_json: Option<JsonT>) {
+        mode_json: Option<McValue>) {
     let base_costs: Vec<McCost> = h_base_costs();
     let result: McModeCostResult = mc_mode_cost(collect, h_today(),
         h_s("prov"), h_s("mod"), source, &base_costs, h_s(name),
@@ -754,13 +754,13 @@ fn h_snap(provider: McProvider, models: Vec<McModel>) -> McSnapshot {
 }
 
 fn h_decoded() -> Vec<McSnapshot> {
-    let value: JsonT = h_parse_str(h_catalog_json());
+    let value: McValue = h_parse_str(h_catalog_json());
     return mc_decode_catalog(h_today(), &value);
 }
 
 fn h_route(label: string, provider_id: string, model_id: string,
         type_: string, recommended: Option<Str>, text: string) {
-    let doc: JsonT = h_parse(text);
+    let doc: McValue = h_parse(text);
     match mc_decode_route(h_s(provider_id), h_s(model_id), h_s(type_),
             recommended, &doc) {
         None => { h_out(format("{}", label), h_s("none")); },
@@ -814,7 +814,7 @@ fn h_main_3() {
         "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"},\"base_url\":\"\"}}}");
     h_route("route.compat_filtered", "p", "m", "chat", None,
         "{\"api\":{\"chat-completions\":{\"sdk\":{\"aisdk\":\"a\"},\"compatibility\":{\"max_tokens_field\":\"bogus\",\"media_input\":\"bogus\"}}}}");
-    let catalog_value: JsonT = h_parse_str(h_catalog_json());
+    let catalog_value: McValue = h_parse_str(h_catalog_json());
     let decoded: Vec<McSnapshot> = mc_decode_catalog(h_today(),
         &catalog_value);
     h_out("decode_catalog", h_catalog_text(decoded));
@@ -822,21 +822,21 @@ fn h_main_3() {
         mc_decode_catalog_for_compile(h_today(), &catalog_value);
     h_out("decode_catalog_for_compile.catalog",
         h_catalog_text(compiled.catalog));
-    let costs_json: JsonT = mc_date_costs_to_json(&compiled.date_costs);
+    let costs_json: McValue = mc_date_costs_to_json(&compiled.date_costs);
     h_out("decode_catalog_for_compile.costs", h_json_text(&costs_json));
-    let nonobj: JsonT = JsonT::JArray(Vec::new());
+    let nonobj: McValue = McValue::JArray(Vec::new());
     h_out("decode_catalog.nonobj", h_catalog_text(mc_decode_catalog(h_today(), &nonobj)));
-    let v1_value: JsonT = h_parse_str(h_v1_json());
+    let v1_value: McValue = h_parse_str(h_v1_json());
     h_out_bool("is_v1_provider", mc_is_v1_provider(&v1_value));
-    let not_v1: JsonT = h_parse("{\"id\":\"x\"}");
+    let not_v1: McValue = h_parse("{\"id\":\"x\"}");
     h_out_bool("is_v1_provider.no", mc_is_v1_provider(&not_v1));
     h_out("convert_v1_provider",
         h_opt_json_opt(mc_convert_v1_provider(&v1_value)));
     h_out("convert_v1_provider.invalid",
         h_opt_json_opt(mc_convert_v1_provider(&not_v1)));
-    let v1_fields: Vec<JsonTField> = Vec::new();
-    mc_push_json_field(&v1_fields, JsonTField { key: h_s("legacy"), value: v1_value });
-    let v1_catalog: JsonT = JsonT::JObject(v1_fields);
+    let v1_fields: Vec<McField> = Vec::new();
+    mc_push_json_field(&v1_fields, McField { key: h_s("legacy"), value: v1_value });
+    let v1_catalog: McValue = McValue::JObject(v1_fields);
     h_out("decode_catalog.v1", h_catalog_text(mc_decode_catalog(h_today(), &v1_catalog)));
     h_text("decode_text.sharded", false, h_catalog_json());
     h_text("decode_text.sharded_collect", true, h_catalog_json());
@@ -887,7 +887,7 @@ fn h_text(label: string, collect: bool, text: Str) {
             mc_i64_str(result.count));
         out = str_cat(out, h_s(" catalog="));
         out = str_cat(out, h_catalog_text(result.catalog));
-        let costs_json: JsonT =
+        let costs_json: McValue =
             mc_date_costs_to_json(&result.date_costs);
         out = str_cat(out, h_s(" costs="));
         out = str_cat(out, h_json_text(&costs_json));
@@ -972,18 +972,18 @@ fn h_base_model() -> McModel {
 
 fn h_overlay(label: string, provider_package: Option<Str>,
         base: Option<McModel>, config: string) {
-    let doc: JsonT = h_parse(config);
+    let doc: McValue = h_parse(config);
     let updated: McModel = mc_overlay_model(provider_package,
         h_s("prov"), h_s("m1"), base, &doc);
     h_out(format("{}", label), h_model_text(updated));
 }
 
 fn h_main_4() {
-    let oc1: JsonT = h_parse("[{\"input\":1,\"output\":2,\"cache\":{\"read\":0.1,\"write\":0.2},\"tier\":{\"size\":100}},{\"input\":3}]");
+    let oc1: McValue = h_parse("[{\"input\":1,\"output\":2,\"cache\":{\"read\":0.1,\"write\":0.2},\"tier\":{\"size\":100}},{\"input\":3}]");
     h_out("overlay_cost.array", h_costs_text(mc_overlay_cost(&oc1)));
-    let oc2: JsonT = h_parse("{\"input\":1,\"output\":2}");
+    let oc2: McValue = h_parse("{\"input\":1,\"output\":2}");
     h_out("overlay_cost.single", h_costs_text(mc_overlay_cost(&oc2)));
-    let oc3: JsonT = h_parse("{\"input\":1}");
+    let oc3: McValue = h_parse("{\"input\":1}");
     h_out("overlay_cost.invalid", h_costs_text(mc_overlay_cost(&oc3)));
     h_overlay("overlay_model.full", None, Some(h_base_model()),
         "{\"modelID\":\"m1-wire\",\"type\":\"chat\",\"family\":\"fam\",\"name\":\"Renamed\",\"settings\":{\"temperature\":0.5},\"headers\":{\"X-A\":\"1\"},\"body\":{\"top_p\":0.9},\"capabilities\":{\"tools\":false,\"input\":[\"text\"],\"output\":[\"text\",\"image\"],\"temperature\":true,\"freeform\":[\"text\",\"bogus\"]},\"compatibility\":{\"supportsEffortUpdates\":false,\"supportsAsyncTools\":true,\"supportsThinkingBlockBinding\":true,\"supportsSystemUpdates\":false,\"supportsPromptCacheKey\":true,\"reasoningField\":\"rc\"},\"releaseDate\":\"2025-03\",\"cost\":{\"input\":9,\"output\":18},\"disabled\":true,\"limit\":{\"context\":50000,\"input\":40000,\"output\":4000},\"realtime\":{\"voice\":\"alloy\"}}");
@@ -1018,7 +1018,7 @@ fn h_main_4_x1() {
         McOptJson { packed: mc_pack_json(h_parse("{\"baseURL\":\"u\"}")),
             has: true })));
     h_out("remove_base_url.scalar", h_opt_json(mc_remove_base_url(
-        McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))), has: true })));
+        McOptJson { packed: mc_pack_json(McValue::JNumber(h_s("1"))), has: true })));
     let rw1: McProvider = mc_empty_provider(h_s("anthropic"));
     rw1.package = h_s("@ai-sdk/anthropic");
     rw1.settings = mc_pack_json(h_parse("{\"apiKey\":\"k\"}"));
@@ -1062,7 +1062,7 @@ fn h_main_4_x2() {
 
 fn h_rw_provider(label: string, provider: McProvider) {
     let rewritten: McProvider = mc_rewrite_provider(&provider);
-    let json: JsonT = mc_provider_to_json(&rewritten);
+    let json: McValue = mc_provider_to_json(&rewritten);
     h_out(format("{}", label), h_json_text(&json));
 }
 
@@ -1274,7 +1274,7 @@ fn h_main_5() {
         settings_doc)));
     let omit_keys: Vec<Str> = h_one("a");
     h_out("omit_settings.scalar", h_opt_json(mc_omit_settings(
-        &omit_keys, McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))),
+        &omit_keys, McOptJson { packed: mc_pack_json(McValue::JNumber(h_s("1"))),
             has: true })));
     h_timeouts("provider_timeouts.defaults", McOptJson { packed: mc_s("N"), has: false }, None);
     h_timeouts("provider_timeouts.gemini", McOptJson { packed: mc_s("N"), has: false },
@@ -1544,7 +1544,7 @@ fn h_encode() {
     h_out("activation_of_string.other", mc_activation_to_string(
         mc_activation_of_string(h_s("bogus"))));
     let ab_headers: Vec<McHeader> = h_headers2("A", "1", "B", "2");
-    let header_json: JsonT = mc_headers_to_json(&ab_headers);
+    let header_json: McValue = mc_headers_to_json(&ab_headers);
     h_out("headers_to_json", h_json_text(&header_json));
     h_out("cost_to_json", h_costs_text(h_base_costs()));
     let variants: Vec<McVariant> = Vec::new();
@@ -1565,13 +1565,13 @@ fn h_encode() {
     h_out("model_to_json.empty_family",
         h_model_text(rich_empty_family));
     let rich_provider: McProvider = h_rich_provider();
-    let provider_json: JsonT = mc_provider_to_json(&rich_provider);
+    let provider_json: McValue = mc_provider_to_json(&rich_provider);
     h_out("provider_to_json.rich", h_json_text(&provider_json));
     let rich_models: Vec<McModel> = Vec::new();
     mc_push_model(&rich_models, h_rich_model());
     let rich_snap: McSnapshot = h_snap(h_rich_provider(), rich_models);
     rich_snap.environment = h_one("KEY");
-    let snap_json: JsonT = mc_snapshot_to_json(&rich_snap);
+    let snap_json: McValue = mc_snapshot_to_json(&rich_snap);
     h_out("snapshot_to_json", h_json_text(&snap_json));
     let snap_provider: McProvider = h_rich_provider();
     let snap_empty: McModel = mc_empty_model(h_s("prov"), h_s("m"));
@@ -1579,7 +1579,7 @@ fn h_encode() {
         &snap_empty);
     h_out("snapshot_model", h_model_text(snapshot_model));
     let snap_rich: McModel = h_rich_model();
-    let snapshot_model_json: JsonT = mc_snapshot_model_json(
+    let snapshot_model_json: McValue = mc_snapshot_model_json(
         &snap_provider, &snap_rich);
     h_out("snapshot_model_json", h_json_text(&snapshot_model_json));
     let decoded: Vec<McSnapshot> = h_decoded();
@@ -1670,7 +1670,7 @@ fn h_nan_snap() -> McSnapshot {
 }
 
 fn h_json_decode(decoded: &Vec<McSnapshot>) {
-    let cost_doc: JsonT = h_parse("{\"tier\":{\"size\":100},\"input\":1,\"output\":2,\"cache\":{\"read\":0.1,\"write\":0.2}}");
+    let cost_doc: McValue = h_parse("{\"tier\":{\"size\":100},\"input\":1,\"output\":2,\"cache\":{\"read\":0.1,\"write\":0.2}}");
     match mc_cost_of_json(&cost_doc) {
         None => { h_out("cost_of_json", h_s("none")); },
         Some(c) => {
@@ -1679,7 +1679,7 @@ fn h_json_decode(decoded: &Vec<McSnapshot>) {
             h_out("cost_of_json", h_costs_text(costs));
         }
     };
-    let cost_bad: JsonT = h_parse("{\"input\":1}");
+    let cost_bad: McValue = h_parse("{\"input\":1}");
     match mc_cost_of_json(&cost_bad) {
         None => { h_out("cost_of_json.invalid", h_s("none")); },
         Some(c) => {
@@ -1688,7 +1688,7 @@ fn h_json_decode(decoded: &Vec<McSnapshot>) {
             h_out("cost_of_json.invalid", h_costs_text(costs));
         }
     };
-    let variant_doc: JsonT = h_parse("{\"id\":\"v\",\"settings\":{\"a\":1},\"headers\":{\"H\":\"x\"},\"body\":{\"b\":2}}");
+    let variant_doc: McValue = h_parse("{\"id\":\"v\",\"settings\":{\"a\":1},\"headers\":{\"H\":\"x\"},\"body\":{\"b\":2}}");
     match mc_variant_of_json(&variant_doc) {
         None => { h_out("variant_of_json", h_s("none")); },
         Some(v) => {
@@ -1697,7 +1697,7 @@ fn h_json_decode(decoded: &Vec<McSnapshot>) {
             h_out("variant_of_json", h_variants_text(variants));
         }
     };
-    let variant_bad: JsonT = h_parse("{}");
+    let variant_bad: McValue = h_parse("{}");
     match mc_variant_of_json(&variant_bad) {
         None => { h_out("variant_of_json.invalid", h_s("none")); },
         Some(v) => {
@@ -1707,29 +1707,29 @@ fn h_json_decode(decoded: &Vec<McSnapshot>) {
         }
     };
     let rich_for_json: McModel = h_rich_model();
-    let rich_json: JsonT = mc_model_to_json(&rich_for_json);
+    let rich_json: McValue = mc_model_to_json(&rich_for_json);
     h_out("model_of_json.roundtrip",
         h_opt_model(mc_model_of_json(&rich_json)));
-    let minimal: JsonT = h_parse("{\"id\":\"m\",\"providerID\":\"p\",\"name\":\"M\"}");
+    let minimal: McValue = h_parse("{\"id\":\"m\",\"providerID\":\"p\",\"name\":\"M\"}");
     h_out("model_of_json.minimal",
         h_opt_model(mc_model_of_json(&minimal)));
-    let model_bad: JsonT = h_parse("{\"id\":\"m\"}");
+    let model_bad: McValue = h_parse("{\"id\":\"m\"}");
     h_out("model_of_json.invalid",
         h_opt_model(mc_model_of_json(&model_bad)));
     let provider_for_json: McProvider = h_rich_provider();
-    let provider_json: JsonT = mc_provider_to_json(&provider_for_json);
+    let provider_json: McValue = mc_provider_to_json(&provider_for_json);
     match mc_provider_of_json(&provider_json) {
         None => { h_out("provider_of_json.roundtrip", h_s("none")); },
         Some(p) => {
-            let json: JsonT = mc_provider_to_json(&p);
+            let json: McValue = mc_provider_to_json(&p);
             h_out("provider_of_json.roundtrip", h_json_text(&json));
         }
     };
-    let provider_bad: JsonT = h_parse("{\"id\":\"p\"}");
+    let provider_bad: McValue = h_parse("{\"id\":\"p\"}");
     match mc_provider_of_json(&provider_bad) {
         None => { h_out("provider_of_json.invalid", h_s("none")); },
         Some(p) => {
-            let json: JsonT = mc_provider_to_json(&p);
+            let json: McValue = mc_provider_to_json(&p);
             h_out("provider_of_json.invalid", h_json_text(&json));
         }
     };
@@ -1737,25 +1737,25 @@ fn h_json_decode(decoded: &Vec<McSnapshot>) {
     mc_push_model(&rich_models, h_rich_model());
     let rich_snap: McSnapshot = h_snap(h_rich_provider(), rich_models);
     rich_snap.environment = h_one("KEY");
-    let snap_json: JsonT = mc_snapshot_to_json(&rich_snap);
+    let snap_json: McValue = mc_snapshot_to_json(&rich_snap);
     match mc_snapshot_of_json(&snap_json) {
         None => { h_out("snapshot_of_json.roundtrip", h_s("none")); },
         Some(s) => {
-            let json: JsonT = mc_snapshot_to_json(&s);
+            let json: McValue = mc_snapshot_to_json(&s);
             h_out("snapshot_of_json.roundtrip", h_json_text(&json));
         }
     };
-    let snap_bad: JsonT = h_parse("{\"info\":{\"id\":\"p\",\"name\":\"P\"}}");
+    let snap_bad: McValue = h_parse("{\"info\":{\"id\":\"p\",\"name\":\"P\"}}");
     match mc_snapshot_of_json(&snap_bad) {
         None => { h_out("snapshot_of_json.invalid", h_s("none")); },
         Some(s) => {
-            let json: JsonT = mc_snapshot_to_json(&s);
+            let json: McValue = mc_snapshot_to_json(&s);
             h_out("snapshot_of_json.invalid", h_json_text(&json));
         }
     };
-    let catalog_json: JsonT = mc_catalog_to_json(decoded);
+    let catalog_json: McValue = mc_catalog_to_json(decoded);
     h_out("catalog_of_json.roundtrip", h_catalog_text(mc_catalog_of_json(&catalog_json)));
-    let nonarr: JsonT = JsonT::JObject(Vec::new());
+    let nonarr: McValue = McValue::JObject(Vec::new());
     h_out("catalog_of_json.nonarr", h_catalog_text(mc_catalog_of_json(&nonarr)));
     let catalog_text: Str = h_json_text(&catalog_json);
     h_catalog_text_opt("catalog_of_json_text", catalog_text);
@@ -1806,65 +1806,65 @@ fn h_main_6() {
     h_out("view.promotions", h_catalog_text(mc_view(true, &decoded)));
     let promotion: McPromotion = McPromotion {
         factor_bits: f64_to_bits(0.5), until: h_s("2026-07-01") };
-    let promotion_json: JsonT = mc_promotion_to_json(&promotion);
+    let promotion_json: McValue = mc_promotion_to_json(&promotion);
     h_out("promotion_to_json", h_json_text(&promotion_json));
-    let promotion_doc: JsonT =
+    let promotion_doc: McValue =
         h_parse("{\"factor\":0.5,\"until\":\"2026-07-01\"}");
     h_out("promotion_of_json", h_promotion_opt(
         mc_promotion_of_json(&promotion_doc)));
-    let promotion_bad: JsonT = h_parse("{\"factor\":0.5}");
+    let promotion_bad: McValue = h_parse("{\"factor\":0.5}");
     h_out("promotion_of_json.invalid", h_promotion_opt(
         mc_promotion_of_json(&promotion_bad)));
     let first_case: McDateCase = overrides[0].cases[0];
-    let case_json: JsonT = mc_date_case_to_json(&first_case);
+    let case_json: McValue = mc_date_case_to_json(&first_case);
     h_out("date_case_to_json", h_json_text(&case_json));
     match mc_date_case_of_json(&case_json) {
         None => { h_out("date_case_of_json.roundtrip", h_s("none")); },
         Some(c) => {
-            let json: JsonT = mc_date_case_to_json(&c);
+            let json: McValue = mc_date_case_to_json(&c);
             h_out("date_case_of_json.roundtrip", h_json_text(&json));
         }
     };
-    let case_bad: JsonT = h_parse("{\"cost\":[{\"input\":1}]}");
+    let case_bad: McValue = h_parse("{\"cost\":[{\"input\":1}]}");
     match mc_date_case_of_json(&case_bad) {
         None => {
             h_out("date_case_of_json.invalid_cost", h_s("none"));
         },
         Some(c) => {
-            let json: JsonT = mc_date_case_to_json(&c);
+            let json: McValue = mc_date_case_to_json(&c);
             h_out("date_case_of_json.invalid_cost", h_json_text(&json));
         }
     };
-    let date_cost_json: JsonT = mc_date_cost_to_json(&overrides[0]);
+    let date_cost_json: McValue = mc_date_cost_to_json(&overrides[0]);
     h_out("date_cost_of_json.roundtrip", h_date_cost_opt(
         mc_date_cost_of_json(&date_cost_json)));
-    let date_costs_json: JsonT = mc_date_costs_to_json(&overrides);
+    let date_costs_json: McValue = mc_date_costs_to_json(&overrides);
     h_date_costs_opt("date_costs_of_json.roundtrip", &date_costs_json);
-    let date_costs_bad: JsonT = h_parse("[{\"providerID\":\"p\"}]");
+    let date_costs_bad: McValue = h_parse("[{\"providerID\":\"p\"}]");
     h_date_costs_opt("date_costs_of_json.invalid", &date_costs_bad);
-    let nonarr: JsonT = JsonT::JObject(Vec::new());
+    let nonarr: McValue = McValue::JObject(Vec::new());
     h_date_costs_opt("date_costs_of_json.nonarr", &nonarr);
     let compiled: McCompiledSnapshot = McCompiledSnapshot {
         base: h_s("base64data"), date_costs: h_overrides() };
-    let compiled_json: JsonT = mc_compiled_snapshot_to_json(&compiled);
+    let compiled_json: McValue = mc_compiled_snapshot_to_json(&compiled);
     h_out("compiled_snapshot_to_json", h_json_text(&compiled_json));
     match mc_compiled_snapshot_of_json(&compiled_json) {
         None => {
             h_out("compiled_snapshot_of_json.roundtrip", h_s("none"));
         },
         Some(c) => {
-            let json: JsonT = mc_compiled_snapshot_to_json(&c);
+            let json: McValue = mc_compiled_snapshot_to_json(&c);
             h_out("compiled_snapshot_of_json.roundtrip",
                 h_json_text(&json));
         }
     };
-    let compiled_bad: JsonT = h_parse("{\"base\":\"x\"}");
+    let compiled_bad: McValue = h_parse("{\"base\":\"x\"}");
     match mc_compiled_snapshot_of_json(&compiled_bad) {
         None => {
             h_out("compiled_snapshot_of_json.invalid", h_s("none"));
         },
         Some(c) => {
-            let json: JsonT = mc_compiled_snapshot_to_json(&c);
+            let json: McValue = mc_compiled_snapshot_to_json(&c);
             h_out("compiled_snapshot_of_json.invalid",
                 h_json_text(&json));
         }
@@ -1888,17 +1888,17 @@ fn h_date_cost_opt(value: Option<McDateCost>) -> Str {
     return match value {
         None => { h_s("none") },
         Some(dc) => {
-            let json: JsonT = mc_date_cost_to_json(&dc);
+            let json: McValue = mc_date_cost_to_json(&dc);
             return str_cat(h_s("some:"), h_json_text(&json));
         }
     };
 }
 
-fn h_date_costs_opt(label: string, doc: &JsonT) {
+fn h_date_costs_opt(label: string, doc: &McValue) {
     match mc_date_costs_of_json(doc) {
         None => { h_out(format("{}", label), h_s("none")); },
         Some(overrides) => {
-            let json: JsonT = mc_date_costs_to_json(&overrides);
+            let json: McValue = mc_date_costs_to_json(&overrides);
             h_out(format("{}", label), h_json_text(&json));
         }
     };
@@ -1909,20 +1909,20 @@ fn h_cache(decoded: &Vec<McSnapshot>) {
         updated_at_bits: f64_to_bits(1700000000000.0),
         digest: Some(h_s("digest-1")), etag: Some(h_s("etag-1")),
         version: Some(h_s("1.0")) };
-    let meta_json: JsonT = mc_cache_meta_to_json(&meta);
+    let meta_json: McValue = mc_cache_meta_to_json(&meta);
     h_out("cache_meta_to_json", h_json_text(&meta_json));
     match mc_cache_meta_of_json(&meta_json) {
         None => { h_out("cache_meta_of_json.roundtrip", h_s("none")); },
         Some(m) => {
-            let json: JsonT = mc_cache_meta_to_json(&m);
+            let json: McValue = mc_cache_meta_to_json(&m);
             h_out("cache_meta_of_json.roundtrip", h_json_text(&json));
         }
     };
-    let meta_bad: JsonT = h_parse("{}");
+    let meta_bad: McValue = h_parse("{}");
     match mc_cache_meta_of_json(&meta_bad) {
         None => { h_out("cache_meta_of_json.invalid", h_s("none")); },
         Some(m) => {
-            let json: JsonT = mc_cache_meta_to_json(&m);
+            let json: McValue = mc_cache_meta_to_json(&m);
             h_out("cache_meta_of_json.invalid", h_json_text(&json));
         }
     };
@@ -1930,22 +1930,22 @@ fn h_cache(decoded: &Vec<McSnapshot>) {
     let entry: McCacheEntry = mc_make_cache_entry(&entry_overrides,
         f64_to_bits(1700000000000.0), h_s("1.0"),
         Some(h_s("digest-1")), Some(h_s("etag-1")), decoded);
-    let entry_json: JsonT = mc_cache_entry_to_json(&entry);
+    let entry_json: McValue = mc_cache_entry_to_json(&entry);
     h_out("make_cache_entry", h_json_text(&entry_json));
     match mc_cache_entry_of_json(&entry_json) {
         None => {
             h_out("cache_entry_of_json.roundtrip", h_s("none"));
         },
         Some(e) => {
-            let json: JsonT = mc_cache_entry_to_json(&e);
+            let json: McValue = mc_cache_entry_to_json(&e);
             h_out("cache_entry_of_json.roundtrip", h_json_text(&json));
         }
     };
-    let entry_bad: JsonT = h_parse("{\"version\":\"1\"}");
+    let entry_bad: McValue = h_parse("{\"version\":\"1\"}");
     match mc_cache_entry_of_json(&entry_bad) {
         None => { h_out("cache_entry_of_json.invalid", h_s("none")); },
         Some(e) => {
-            let json: JsonT = mc_cache_entry_to_json(&e);
+            let json: McValue = mc_cache_entry_to_json(&e);
             h_out("cache_entry_of_json.invalid", h_json_text(&json));
         }
     };
@@ -1954,11 +1954,11 @@ fn h_cache(decoded: &Vec<McSnapshot>) {
         version: entry.version, base: h_s("{bad"),
         date_costs: entry.date_costs };
     h_catalog_entry_opt("catalog_of_cache_entry.bad_base", &bad_base);
-    let bad_costs_items: Vec<JsonT> = Vec::new();
-    mc_push_json(&bad_costs_items, JsonT::JNumber(h_s("1")));
+    let bad_costs_items: Vec<McValue> = Vec::new();
+    mc_push_json(&bad_costs_items, McValue::JNumber(h_s("1")));
     let bad_costs: McCacheEntry = McCacheEntry { meta: entry.meta,
         version: entry.version, base: entry.base,
-        date_costs: mc_pack_json(JsonT::JArray(bad_costs_items)) };
+        date_costs: mc_pack_json(McValue::JArray(bad_costs_items)) };
     h_catalog_entry_opt("catalog_of_cache_entry.bad_costs", &bad_costs);
     h_out_bool("cache_usable.yes", mc_cache_usable(h_s("1.0"), &entry));
     h_out_bool("cache_usable.no", mc_cache_usable(h_s("2.0"), &entry));
@@ -2000,14 +2000,14 @@ fn h_read_cache(label: string, host: &McHost, path: string) {
     match mc_read_cache_file(host, h_s(path)) {
         None => { h_out(format("{}", label), h_s("none")); },
         Some(e) => {
-            let json: JsonT = mc_cache_entry_to_json(&e);
+            let json: McValue = mc_cache_entry_to_json(&e);
             h_out(format("{}", label), h_json_text(&json));
         }
     };
 }
 
 fn h_supports(label: string, text: string) {
-    let doc: JsonT = h_parse(text);
+    let doc: McValue = h_parse(text);
     let supports: Vec<McSupport> = mc_var_supports(&doc);
     let out: Str = h_s("");
     let i: i64 = 0;

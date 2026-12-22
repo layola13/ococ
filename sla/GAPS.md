@@ -11389,3 +11389,33 @@ byte-identical to before + segmented union
 776/812 0 diff (fetchbad deep 36 pre-existing
 stack crash). Native pending xiaomao bear SA
 rerun after face234, WIP not PASS.
+
+## P2-models_catalog-3. models_catalog volume convergence round3 (P2 face236)
+
+Scheme A (baseline relay 83429, probe relay
+83456): local slim McValue/McField + local
+clone/find/as_string/find_index/render and
+exact float parse (renamed json/generation
+closures) replace JsonT/JsonTField/json_find/
+json_find_index/json_as_string/json_t_clone*/
+jsonm_to_string/gn_float_of_string/bn_*;
+json + generation @imports deleted. Parser
+(mc_json_parse) was already local; aisdk_native
+only called with None. No external SLA
+@import consumers. Field order, duplicate
+keys, raw number text and float bits
+preserved. Widening mc_pack_json &McValue
+measured unsupported (&temporary call sites)
+and was reverted; probe is final. dump-sa
+807386 -> 681784 lines (30051577 -> 25339282
+B, -15.6%), AGGCPY lines 69721 -> 56046,
+over5000 0 -> 0, peak
+mc_multipliers_of_cost_x1 4686 unchanged, no
+raise. Oracle 466 sha a875c2ba double-run
+identical; JS before jitless prefix 283 +
+JIT prefix 381 byte-identical to oracle
+(whole-unit jitless very slow, JIT OOM at
+381 on this VM), JS after seven-segment JIT
+union 466/466 0 diff byte-identical to
+oracle. Native pending xiaomao bear SA
+rerun after face235, WIP not PASS.

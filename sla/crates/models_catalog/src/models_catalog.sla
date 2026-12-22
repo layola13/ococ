@@ -4,7 +4,7 @@
 // default/small/resolve, snapshot/cache JSON shapes, discovery
 // overlay, sharded text decode, cache files).
 //
-// Dependencies reused: json (JsonT face), aisdk_native
+// Dependencies reused: json (McValue face), aisdk_native
 // (native/rewrite), provider_packages (mem_all/all/get via a
 // PpDb rebuilt per use -- SLA has no module state; the OCaml
 // indexes are built once), provider_env (credential names +
@@ -23,11 +23,11 @@
 //
 // Representation mappings (behavior identical):
 //   - string -> Str; string list -> Vec<Str>; (string*string)
-//     list -> Vec<McHeader>; Json.t -> JsonT; catalog ->
+//     list -> Vec<McHeader>; Json.t -> McValue; catalog ->
 //     Vec<McSnapshot>.
 //   - float fields -> u64 IEEE-754 bits (G6); float option ->
 //     has_* + bits, or Option<u64> where standalone.
-//   - Option<JsonT> / Option<Vec<...>> struct fields -> flat
+//   - Option<McValue> / Option<Vec<...>> struct fields -> flat
 //     has_* + value slot (deep-copy/fn-size discipline, cf.
 //     aisdk_native). Option<Str>/Option<bool>/Option<i64>
 //     stay Option.
@@ -50,9 +50,706 @@
 //   - Gc.minor / Thread.yield in the sharded decoders are
 //     unobservable and dropped.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
-@import "../../generation/src/generation.sla"
+
+// P2 face236 third convergence (scheme A, baseline relay
+// 83429): local slim McValue/McField replace JsonT/JsonTField,
+// local find/find_index/as_string/clone/render (renamed copies
+// of the json crate faces) replace json_find/json_find_index/
+// json_as_string/json_t_clone*/jsonm_to_string, local exact
+// float parse (renamed generation closure) replaces
+// gn_float_of_string/bn_*; json + generation @imports deleted.
+// Parser (mc_json_parse) was already local. Field order,
+// duplicate keys, raw number text and float bits preserved;
+// no external SLA @import consumers.
+enum McValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<McValue>),
+    JObject(Vec<McField>),
+}
+
+struct McField {
+    key: Str,
+    value: McValue,
+}
+
+fn jn_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn jn_push_jsont(v: &Vec<McValue>, x: McValue) { v.push(x); }
+
+fn jn_push_jsontfield(v: &Vec<McField>, x: McField) { v.push(x); }
+
+fn mcv_find_in_fields(key: Str, fields: &Vec<McField>) -> Option<McValue> {
+    let found: Option<McValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(mcv_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn mcv_find(key: Str, value: &McValue) -> Option<McValue> {
+    return match value {
+        McValue::JObject(fields) => {
+            let fs: Vec<McField> = fields;
+            mcv_find_in_fields(key, &fs)
+        },
+        _ => { None }
+    };
+}
+
+fn mcv_as_string(value: &McValue) -> Option<Str> {
+    return match value {
+        McValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn mcv_find_index(key: Str, fields: &Vec<McField>) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn mcv_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn mcv_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    jn_push_u8(&out, 92);
+    jn_push_u8(&out, 117);
+    jn_push_u8(&out, 48);
+    jn_push_u8(&out, 48);
+    jn_push_u8(&out, mcv_hex_lower(c >> 4));
+    jn_push_u8(&out, mcv_hex_lower(c & 15));
+    return out;
+}
+
+fn mcv_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { jn_push_u8(&out, 92); jn_push_u8(&out, 34); return out; };
+    if c == 92 { jn_push_u8(&out, 92); jn_push_u8(&out, 92); return out; };
+    if c == 10 { jn_push_u8(&out, 92); jn_push_u8(&out, 110); return out; };
+    if c == 13 { jn_push_u8(&out, 92); jn_push_u8(&out, 114); return out; };
+    if c == 9 { jn_push_u8(&out, 92); jn_push_u8(&out, 116); return out; };
+    if c == 8 { jn_push_u8(&out, 92); jn_push_u8(&out, 98); return out; };
+    if c == 12 { jn_push_u8(&out, 92); jn_push_u8(&out, 102); return out; };
+    if c < 32 { return mcv_escape_ctrl(out, c); };
+    jn_push_u8(&out, c as u8);
+    return out;
+}
+
+fn mcv_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    jn_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = mcv_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    jn_push_u8(&out, 34);
+    return out;
+}
+
+fn mcv_write(j: &McValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        McValue::JNull => { mcv_write_lit(out, "null") },
+        McValue::JBool(b) => {
+            if b { mcv_write_lit(out, "true") } else { mcv_write_lit(out, "false") }
+        },
+        McValue::JNumber(raw) => { mcv_write_str(out, raw) },
+        McValue::JString(s) => { mcv_escape_into(out, s) },
+        McValue::JArray(items) => { mcv_write_array(&items, out) },
+        McValue::JObject(fields) => { mcv_write_object(&fields, out) }
+    };
+}
+
+fn mcv_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return mcv_write_str(out, str_from_string(lit));
+}
+
+fn mcv_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        jn_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mcv_write_array(items: &Vec<McValue>, out: Vec<u8>) -> Vec<u8> {
+    jn_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { jn_push_u8(&out, 44); };
+        out = mcv_write(&items[i], out);
+        i = i + 1;
+    }
+    jn_push_u8(&out, 93);
+    return out;
+}
+
+fn mcv_write_object(fields: &Vec<McField>, out: Vec<u8>) -> Vec<u8> {
+    jn_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { jn_push_u8(&out, 44); };
+        out = mcv_escape_into(out, fields[i].key);
+        jn_push_u8(&out, 58);
+        out = mcv_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    jn_push_u8(&out, 125);
+    return out;
+}
+
+fn mcv_to_string(j: &McValue) -> Str {
+    return str_from_vec(mcv_write(j, Vec::new()));
+}
+
+fn mcv_clone_items(items: &Vec<McValue>) -> Vec<McValue> {
+    let out: Vec<McValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        jn_push_jsont(&out, mcv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mcv_clone_fields(fields: &Vec<McField>) -> Vec<McField> {
+    let out: Vec<McField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        jn_push_jsontfield(&out, McField { key: fields[i].key, value: mcv_clone_value(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mcv_clone_value(j: &McValue) -> McValue {
+    return match j {
+        McValue::JNull => { McValue::JNull },
+        McValue::JBool(b) => { McValue::JBool(b) },
+        McValue::JNumber(s) => { McValue::JNumber(s) },
+        McValue::JString(s) => { McValue::JString(s) },
+        McValue::JArray(items) => {
+            let its: Vec<McValue> = items;
+            McValue::JArray(mcv_clone_items(&its))
+        },
+        McValue::JObject(fields) => {
+            let fs: Vec<McField> = fields;
+            McValue::JObject(mcv_clone_fields(&fs))
+        }
+    };
+}
+
+fn mcg_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+
+fn mcg_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn mcb_zero() -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    mcg_push_u32(&b, 0);
+    return b;
+}
+
+fn mcb_is_zero(b: &Vec<u32>) -> bool {
+    let i: i64 = 0;
+    let zero: bool = true;
+    while i < len(b) {
+        if b[i] != 0 { zero = false; };
+        i = i + 1;
+    }
+    return zero;
+}
+
+fn mcb_bitlen(b: &Vec<u32>) -> i64 {
+    let i: i64 = len(b) - 1;
+    while i > 0 && b[i] == 0 { i = i - 1; }
+    let top: u32 = b[i];
+    let bits: i64 = 0;
+    let t: u32 = top;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return i * 32 + bits;
+}
+
+fn mcb_mul_small(b: &Vec<u32>, m: u32) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) {
+        let cur: u64 = (b[i] as u64) * (m as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        mcg_push_u32(&b, (carry & 4294967295) as u32);
+        carry = carry >> 32;
+    }
+}
+
+fn mcb_add_small(b: &Vec<u32>, a: u32) {
+    let carry: u64 = a as u64;
+    let i: i64 = 0;
+    while carry > 0 {
+        if i >= len(b) { mcg_push_u32(&b, 0); };
+        let cur: u64 = (b[i] as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn mcb_copy(b: &Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < len(b) {
+        mcg_push_u32(&out, b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn mcb_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
+    if k == 0 { return mcb_copy(b); };
+    let limb_shift: i64 = k / 32;
+    let bit_shift: u64 = (k % 32) as u64;
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < limb_shift {
+        mcg_push_u32(&out, 0);
+        i = i + 1;
+    }
+    // carry is u64, not u32: a u32 variable initialized from a
+    // literal and reassigned in the loop merges i64/u32 tracked
+    // types at the (carry as u64) zext and build-asm rejects it
+    // (batch AD, catalog_fetch differential). Value stays < 2^32.
+    let carry: u64 = 0;
+    let j: i64 = 0;
+    while j < len(b) {
+        let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
+        mcg_push_u32(&out, (cur & 4294967295) as u32);
+        carry = cur >> 32;
+        j = j + 1;
+    }
+    if carry > 0 { mcg_push_u32(&out, carry as u32); };
+    return out;
+}
+
+fn mcb_cmp(a: &Vec<u32>, b: &Vec<u32>) -> i64 {
+    let la: i64 = mcb_bitlen(a);
+    let lb: i64 = mcb_bitlen(b);
+    if la < lb { return -1; };
+    if la > lb { return 1; };
+    let i: i64 = len(a) - 1;
+    if len(b) - 1 > i { i = len(b) - 1; };
+    while i >= 0 {
+        let av: u32 = 0;
+        if i < len(a) { av = a[i]; };
+        let bv: u32 = 0;
+        if i < len(b) { bv = b[i]; };
+        if av < bv { return -1; };
+        if av > bv { return 1; };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn mcb_sub(a: &Vec<u32>, b: &Vec<u32>) {
+    let borrow: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: i64 = 0;
+        if i < len(b) { bv = b[i] as i64; };
+        let cur: i64 = (a[i] as i64) - bv - borrow;
+        if cur < 0 {
+            a[i] = (cur & 4294967295) as u32;
+            borrow = 1;
+        } else {
+            a[i] = cur as u32;
+            borrow = 0;
+        };
+        i = i + 1;
+    }
+}
+
+struct GnDiv {
+    q: u64,
+    sticky: bool,
+}
+
+fn mcb_div_q(num: &Vec<u32>, den: &Vec<u32>) -> GnDiv {
+    let rem: Vec<u32> = mcb_copy(num);
+    let q: u64 = 0;
+    let shift: i64 = mcb_bitlen(num) - mcb_bitlen(den);
+    let i: i64 = shift;
+    while i >= 0 {
+        let d: Vec<u32> = mcb_shl(den, i);
+        if mcb_cmp(&rem, &d) >= 0 {
+            mcb_sub(&rem, &d);
+            q = q | (1 << (i as u64));
+        };
+        i = i - 1;
+    }
+    return GnDiv { q: q, sticky: !mcb_is_zero(&rem) };
+}
+
+fn u64_bitlen(v: u64) -> i64 {
+    let bits: i64 = 0;
+    let t: u64 = v;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return bits;
+}
+
+fn mcg_round_ratio(num: &Vec<u32>, den: &Vec<u32>, exp2: i64) -> u64 {
+    if mcb_is_zero(num) { return 0; };
+    let bl: i64 = mcb_bitlen(num) - mcb_bitlen(den);
+    let k: i64 = 60 - bl;
+    let n2: Vec<u32> = mcb_copy(num);
+    let d2: Vec<u32> = mcb_copy(den);
+    if k >= 0 {
+        n2 = mcb_shl(num, k);
+    } else {
+        d2 = mcb_shl(den, 0 - k);
+    };
+    let div: GnDiv = mcb_div_q(&n2, &d2);
+    let q: u64 = div.q;
+    let e2: i64 = exp2 - k;
+    let qbits: i64 = u64_bitlen(q);
+    let shift: i64 = qbits - 53;
+    let e: i64 = e2 + shift + 52;
+    if e < -1022 {
+        let s: i64 = 0 - (e2 + 1074);
+        let units: u64 = q >> (s as u64);
+        let dropped: u64 = q & ((1 << (s as u64)) - 1);
+        let halfway: u64 = 1 << ((s - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || units % 2 == 1)) {
+            units = units + 1;
+        };
+        return units;
+    };
+    let mant: u64 = q;
+    if shift > 0 {
+        mant = q >> (shift as u64);
+        let dropped: u64 = q & ((1 << (shift as u64)) - 1);
+        let halfway: u64 = 1 << ((shift - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || mant % 2 == 1)) {
+            mant = mant + 1;
+        };
+    } else if shift < 0 {
+        mant = q << ((0 - shift) as u64);
+    };
+    let ee: i64 = e;
+    if mant == 9007199254740992 {
+        mant = mant >> 1;
+        ee = ee + 1;
+    };
+    if ee > 1023 { return 9218868437227405312; };
+    return (((ee + 1023) as u64) << 52) | (mant - 4503599627370496);
+}
+
+fn mcb_from_u64(v: u64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    mcg_push_u32(&b, (v & 4294967295) as u32);
+    mcg_push_u32(&b, (v >> 32) as u32);
+    return b;
+}
+
+fn mcb_pow5(e: i64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    mcg_push_u32(&b, 1);
+    let i: i64 = 0;
+    while i < e {
+        mcb_mul_small(&b, 5);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn mcg_is_space(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13;
+}
+
+fn mcg_lower(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+fn mcg_match_word(s: Str, start: u64, word: Str) -> bool {
+    if start + word.len != s.len { return false; };
+    let i: u64 = 0;
+    let ok: bool = true;
+    while i < word.len && ok {
+        if mcg_lower(str_byte(s, start + i)) != str_byte(word, i) { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn mcg_hex_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
+struct McGnParse {
+    ok: bool,
+    bits: u64,
+}
+
+fn mcg_parse_fail() -> McGnParse {
+    return McGnParse { ok: false, bits: 0 };
+}
+
+struct GnDigits {
+    bn: Vec<u32>,
+    count: i64,
+    next: u64,
+}
+
+fn mcg_scan_decimal_digits(s: Str, start: u64) -> GnDigits {
+    let bn: Vec<u32> = mcb_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            mcb_mul_small(&bn, 10);
+            mcb_add_small(&bn, (c - 48) as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return GnDigits { bn: bn, count: count, next: i };
+}
+
+fn mcg_scan_hex_digits(s: Str, start: u64) -> GnDigits {
+    let bn: Vec<u32> = mcb_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = mcg_hex_val(c);
+        if v >= 0 {
+            mcb_mul_small(&bn, 16);
+            mcb_add_small(&bn, v as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return GnDigits { bn: bn, count: count, next: i };
+}
+
+struct GnExp {
+    ok: bool,
+    value: i64,
+    next: u64,
+}
+
+fn mcg_scan_exponent(s: Str, start: u64) -> GnExp {
+    let i: u64 = start;
+    let neg: bool = false;
+    if i < s.len && (str_byte(s, i) == 43 || str_byte(s, i) == 45) {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let value: i64 = 0;
+    let count: i64 = 0;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            if value < 1000000 {
+                value = value * 10 + (c - 48);
+            };
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    if count == 0 { return GnExp { ok: false, value: 0, next: i }; };
+    if neg { value = 0 - value; };
+    return GnExp { ok: true, value: value, next: i };
+}
+
+fn mcg_float_bits_of_string(s: Str) -> McGnParse {
+    let i: u64 = 0;
+    while i < s.len && mcg_is_space(str_byte(s, i)) { i = i + 1; }
+    if i >= s.len { return mcg_parse_fail(); };
+    let neg: bool = false;
+    if str_byte(s, i) == 43 || str_byte(s, i) == 45 {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let sign_bits: u64 = 0;
+    if neg { sign_bits = 9223372036854775808; };
+    if mcg_match_word(s, i, mcg_s("inf")) || mcg_match_word(s, i, mcg_s("infinity")) {
+        return McGnParse { ok: true, bits: sign_bits | 9218868437227405312 };
+    };
+    if mcg_match_word(s, i, mcg_s("nan")) {
+        return McGnParse { ok: true, bits: sign_bits | 9221120237041090560 };
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48 && (str_byte(s, i + 1) == 120 || str_byte(s, i + 1) == 88) {
+        let int_part: GnDigits = mcg_scan_hex_digits(s, i + 2);
+        let frac_part: GnDigits = GnDigits { bn: mcb_zero(), count: 0, next: int_part.next };
+        let mant: Vec<u32> = int_part.bn;
+        let frac_digits: i64 = 0;
+        let next: u64 = int_part.next;
+        if next < s.len && str_byte(s, next) == 46 {
+            frac_part = mcg_scan_hex_digits(s, next + 1);
+            let j: i64 = 0;
+            while j < frac_part.count {
+                mcb_mul_small(&mant, 16);
+                j = j + 1;
+            }
+            mcb_add_bn(&mant, &frac_part.bn);
+            frac_digits = frac_part.count;
+            next = frac_part.next;
+        };
+        if int_part.count + frac_digits == 0 { return mcg_parse_fail(); };
+        let pexp: i64 = 0;
+        if next < s.len && (str_byte(s, next) == 112 || str_byte(s, next) == 80) {
+            let e: GnExp = mcg_scan_exponent(s, next + 1);
+            if !e.ok { return mcg_parse_fail(); };
+            pexp = e.value;
+            next = e.next;
+        };
+        if next != s.len { return mcg_parse_fail(); };
+        if mcb_is_zero(&mant) { return McGnParse { ok: true, bits: sign_bits }; };
+        let exp2: i64 = pexp - 4 * frac_digits;
+        if exp2 > 10000 { return McGnParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
+        if exp2 < -10000 { return McGnParse { ok: true, bits: sign_bits }; };
+        let one: Vec<u32> = Vec::new();
+        mcg_push_u32(&one, 1);
+        return McGnParse { ok: true, bits: sign_bits | mcg_round_ratio(&mant, &one, exp2) };
+    };
+    let int_part: GnDigits = mcg_scan_decimal_digits(s, i);
+    let digits: Vec<u32> = int_part.bn;
+    let frac_digits: i64 = 0;
+    let next: u64 = int_part.next;
+    if next < s.len && str_byte(s, next) == 46 {
+        let frac_part: GnDigits = mcg_scan_decimal_digits(s, next + 1);
+        let j: i64 = 0;
+        while j < frac_part.count {
+            mcb_mul_small(&digits, 10);
+            j = j + 1;
+        }
+        mcb_add_bn(&digits, &frac_part.bn);
+        frac_digits = frac_part.count;
+        next = frac_part.next;
+    };
+    if int_part.count + frac_digits == 0 { return mcg_parse_fail(); };
+    let exp10: i64 = 0 - frac_digits;
+    if next < s.len && (str_byte(s, next) == 101 || str_byte(s, next) == 69) {
+        let e: GnExp = mcg_scan_exponent(s, next + 1);
+        if !e.ok { return mcg_parse_fail(); };
+        exp10 = exp10 + e.value;
+        next = e.next;
+    };
+    if next != s.len { return mcg_parse_fail(); };
+    if mcb_is_zero(&digits) { return McGnParse { ok: true, bits: sign_bits }; };
+    let total_digits: i64 = int_part.count + frac_digits;
+    if exp10 >= 0 {
+        if exp10 > 400 { return McGnParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
+        let num: Vec<u32> = mcb_copy(&digits);
+        let p5: Vec<u32> = mcb_pow5(exp10);
+        mcb_mul_bn(&num, &p5);
+        let one: Vec<u32> = Vec::new();
+        mcg_push_u32(&one, 1);
+        return McGnParse { ok: true, bits: sign_bits | mcg_round_ratio(&num, &one, exp10) };
+    };
+    if total_digits + exp10 < -330 {
+        return McGnParse { ok: true, bits: sign_bits };
+    };
+    let den: Vec<u32> = mcb_pow5(0 - exp10);
+    return McGnParse { ok: true, bits: sign_bits | mcg_round_ratio(&digits, &den, exp10) };
+}
+
+fn mcb_add_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) || carry > 0 {
+        if i >= len(a) { mcg_push_u32(&a, 0); };
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i] as u64; };
+        let cur: u64 = (a[i] as u64) + bv + carry;
+        a[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn mcb_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let out: Vec<u32> = Vec::new();
+    let total: i64 = len(a) + len(b);
+    let z: i64 = 0;
+    while z < total {
+        mcg_push_u32(&out, 0);
+        z = z + 1;
+    }
+    let i: i64 = 0;
+    while i < len(a) {
+        let carry: u64 = 0;
+        let j: i64 = 0;
+        while j < len(b) {
+            let cur: u64 = (out[i + j] as u64) + (a[i] as u64) * (b[j] as u64) + carry;
+            out[i + j] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            j = j + 1;
+        }
+        let k: i64 = i + len(b);
+        while carry > 0 {
+            let cur: u64 = (out[k] as u64) + carry;
+            out[k] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    let n: i64 = 0;
+    while n < len(out) {
+        if n < len(a) { a[n] = out[n]; } else { mcg_push_u32(&a, out[n]); };
+        n = n + 1;
+    }
+}
+
+fn mcg_float_of_string(s: Str) -> McGnParse {
+    return mcg_float_bits_of_string(s);
+}
+
 @import "../../aisdk_native/src/aisdk_native.sla"
 @import "../../provider_packages/src/provider_packages.sla"
 @import "../../provider_env/src/provider_env.sla"
@@ -187,13 +884,13 @@ struct McCacheEntry {
     meta: McCacheMeta,
     version: Str,
     base: Str,
-    // P2 face152: packed JsonT text (mc_pack_json format).
+    // P2 face152: packed McValue text (mc_pack_json format).
     date_costs: Str,
 }
 
 struct McPairJson {
     key: Str,
-    // P2 face152: packed JsonT text (mc_pack_json format).
+    // P2 face152: packed McValue text (mc_pack_json format).
     packed: Str,
 }
 
@@ -292,12 +989,12 @@ fn mc_u64_str(v: u64) -> Str {
     return str_from_vec(out);
 }
 
-// ---------- packed JsonT (P2 face6 volume convergence) ----------
+// ---------- packed McValue (P2 face6 volume convergence) ----------
 // Wide aggregate structs (McModel/McProvider/McVariant/
 // McConfigProvider) store settings/body/discovery/
-// compatibility as packed text instead of JsonT: a JsonT
+// compatibility as packed text instead of McValue: a McValue
 // field makes every by-value copy/push of the aggregate
-// expand the full JsonT deepcopy inline. The packing is
+// expand the full McValue deepcopy inline. The packing is
 // lossless (duplicate keys, raw number text such as
 // nan/inf, arbitrary string bytes all round-trip), unlike
 // print+parse. Format: N | T | F | #len:raw | Slen:bytes |
@@ -320,24 +1017,24 @@ fn mc_pk_len(out: &Vec<u8>, n: u64) -> void {
     mc_pk_byte(out, 58 as u8);
 }
 
-fn mc_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+fn mc_pk_value(out: &Vec<u8>, v: &McValue) -> void {
     match v {
-        JsonT::JNull => { mc_pk_byte(out, 78 as u8); },
-        JsonT::JBool(b) => {
+        McValue::JNull => { mc_pk_byte(out, 78 as u8); },
+        McValue::JBool(b) => {
             if b { mc_pk_byte(out, 84 as u8); }
             else { mc_pk_byte(out, 70 as u8); };
         },
-        JsonT::JNumber(raw) => {
+        McValue::JNumber(raw) => {
             mc_pk_byte(out, 35 as u8);
             mc_pk_len(out, raw.len);
             mc_pk_str(out, raw);
         },
-        JsonT::JString(s) => {
+        McValue::JString(s) => {
             mc_pk_byte(out, 83 as u8);
             mc_pk_len(out, s.len);
             mc_pk_str(out, s);
         },
-        JsonT::JArray(items) => {
+        McValue::JArray(items) => {
             mc_pk_byte(out, 65 as u8);
             mc_pk_len(out, len(items) as u64);
             let i: i64 = 0;
@@ -346,7 +1043,7 @@ fn mc_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
                 i = i + 1;
             }
         },
-        JsonT::JObject(fields) => {
+        McValue::JObject(fields) => {
             mc_pk_byte(out, 79 as u8);
             mc_pk_len(out, len(fields) as u64);
             let i: i64 = 0;
@@ -360,7 +1057,7 @@ fn mc_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
     };
 }
 
-fn mc_pack_json(v: JsonT) -> Str {
+fn mc_pack_json(v: McValue) -> Str {
     let out: Vec<u8> = Vec::new();
     mc_pk_value(&out, &v);
     return str_from_vec(out);
@@ -388,42 +1085,42 @@ fn mc_up_bytes(h: &McUnpack, n: u64) -> Str {
     return s;
 }
 
-fn mc_up_value(h: &McUnpack) -> JsonT {
-    if h.pos >= h.text.len { return JsonT::JNull; };
+fn mc_up_value(h: &McUnpack) -> McValue {
+    if h.pos >= h.text.len { return McValue::JNull; };
     let tag: i64 = str_byte(h.text, h.pos);
     h.pos = h.pos + 1;
-    if tag == 78 { return JsonT::JNull; };
-    if tag == 84 { return JsonT::JBool(true); };
-    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 78 { return McValue::JNull; };
+    if tag == 84 { return McValue::JBool(true); };
+    if tag == 70 { return McValue::JBool(false); };
     if tag == 35 {
-        return JsonT::JNumber(mc_up_bytes(h, mc_up_len(h)));
+        return McValue::JNumber(mc_up_bytes(h, mc_up_len(h)));
     };
     if tag == 83 {
-        return JsonT::JString(mc_up_bytes(h, mc_up_len(h)));
+        return McValue::JString(mc_up_bytes(h, mc_up_len(h)));
     };
     if tag == 65 {
         let count: u64 = mc_up_len(h);
-        let items: Vec<JsonT> = Vec::new();
+        let items: Vec<McValue> = Vec::new();
         let i: u64 = 0;
         while i < count {
             mc_push_json(&items, mc_up_value(h));
             i = i + 1;
         }
-        return JsonT::JArray(items);
+        return McValue::JArray(items);
     };
     let count: u64 = mc_up_len(h);
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<McField> = Vec::new();
     let i: u64 = 0;
     while i < count {
         let key: Str = mc_up_bytes(h, mc_up_len(h));
-        let value: JsonT = mc_up_value(h);
-        mc_push_json_field(&fields, JsonTField { key: key, value: value });
+        let value: McValue = mc_up_value(h);
+        mc_push_json_field(&fields, McField { key: key, value: value });
         i = i + 1;
     }
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_unpack_json(s: Str) -> JsonT {
+fn mc_unpack_json(s: Str) -> McValue {
     let h: McUnpack = McUnpack { text: s, pos: 0 };
     return mc_up_value(&h);
 }
@@ -432,10 +1129,10 @@ fn mc_unpack_json(s: Str) -> JsonT {
 // expansion lives once here instead of at every call site.
 fn mc_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
 fn mc_push_byte(v: &Vec<u8>, x: u8) -> void { v.push(x); }
-fn mc_push_json_field(v: &Vec<JsonTField>, x: JsonTField) -> void {
+fn mc_push_json_field(v: &Vec<McField>, x: McField) -> void {
     v.push(x);
 }
-fn mc_push_json(v: &Vec<JsonT>, x: JsonT) -> void { v.push(x); }
+fn mc_push_json(v: &Vec<McValue>, x: McValue) -> void { v.push(x); }
 fn mc_push_variant(v: &Vec<McVariant>, x: McVariant) -> void {
     v.push(x);
 }
@@ -761,14 +1458,14 @@ fn mc_bn_divmod_small(b: &Vec<u32>, d: u32) -> McDivMod {
 
 fn mc_bn_decimal_digits(b: &Vec<u32>) -> Str {
     // exact decimal digits of a positive bignum, no leading zeros
-    let work: Vec<u32> = bn_copy(b);
+    let work: Vec<u32> = mcb_copy(b);
     let chunks: Vec<u32> = Vec::new();
     let done: bool = false;
     while !done {
         let dm: McDivMod = mc_bn_divmod_small(&work, 1000000000);
         chunks.push(dm.r);
         work = dm.q;
-        if bn_is_zero(&work) { done = true; };
+        if mcb_is_zero(&work) { done = true; };
     }
     let out: Str = mc_s("");
     let i: i64 = len(chunks) - 1;
@@ -805,15 +1502,15 @@ fn mc_exact_decimal(bits: u64) -> McDecExp {
         m = frac + 4503599627370496;
         e2 = (exp_field as i64) - 1075;
     };
-    let bn: Vec<u32> = bn_from_u64(m);
+    let bn: Vec<u32> = mcb_from_u64(m);
     if e2 >= 0 {
         let i: i64 = 0;
-        while i < e2 { bn_mul_small(&bn, 2); i = i + 1; };
+        while i < e2 { mcb_mul_small(&bn, 2); i = i + 1; };
         let digits: Str = mc_bn_decimal_digits(&bn);
         return McDecExp { digits: digits, exp10: (digits.len as i64) - 1 };
     };
     let i: i64 = 0;
-    while i < 0 - e2 { bn_mul_small(&bn, 5); i = i + 1; };
+    while i < 0 - e2 { mcb_mul_small(&bn, 5); i = i + 1; };
     let digits: Str = mc_bn_decimal_digits(&bn);
     return McDecExp { digits: digits, exp10: (digits.len as i64) - 1 + e2 };
 }
@@ -931,8 +1628,8 @@ fn mc_json_number_text(bits: u64) -> Str {
     return mc_format_g15(bits);
 }
 
-fn mc_json_number(bits: u64) -> JsonT {
-    return JsonT::JNumber(mc_json_number_text(bits));
+fn mc_json_number(bits: u64) -> McValue {
+    return McValue::JNumber(mc_json_number_text(bits));
 }
 fn mc_mask32(x: u64) -> u64 {
     return x & 4294967295;
@@ -1042,7 +1739,7 @@ struct McP {
 
 struct McPVal {
     p: McP,
-    value: JsonT,
+    value: McValue,
 }
 
 struct McPStr {
@@ -1256,7 +1953,7 @@ fn mc_p_number(p: McP) -> McPVal {
     let start: u64 = q.pos;
     if mc_p_peek_is(&q, 45) { q.pos = q.pos + 1; };
     if q.pos >= q.input.len {
-        return McPVal { p: mc_p_fail_at(q, start, mc_s("Invalid number")), value: JsonT::JNull };
+        return McPVal { p: mc_p_fail_at(q, start, mc_s("Invalid number")), value: McValue::JNull };
     };
     let c: i64 = mc_byte(q.input, q.pos);
     if c == 48 {
@@ -1264,12 +1961,12 @@ fn mc_p_number(p: McP) -> McPVal {
     } else if c >= 49 && c <= 57 {
         while mc_p_digit_at(&q, q.pos) { q.pos = q.pos + 1; };
     } else {
-        return McPVal { p: mc_p_fail_at(q, start, mc_s("Invalid number")), value: JsonT::JNull };
+        return McPVal { p: mc_p_fail_at(q, start, mc_s("Invalid number")), value: McValue::JNull };
     };
     if mc_p_peek_is(&q, 46) {
         q.pos = q.pos + 1;
         if !mc_p_digit_at(&q, q.pos) {
-            return McPVal { p: mc_p_fail(q, mc_s("Invalid number")), value: JsonT::JNull };
+            return McPVal { p: mc_p_fail(q, mc_s("Invalid number")), value: McValue::JNull };
         };
         while mc_p_digit_at(&q, q.pos) { q.pos = q.pos + 1; };
     };
@@ -1283,36 +1980,36 @@ fn mc_p_number_x1(p: &McP, q: &McP, start: u64) -> McPVal {
             q.pos = q.pos + 1;
             if mc_p_peek_is(&q, 43) || mc_p_peek_is(&q, 45) { q.pos = q.pos + 1; };
             if !mc_p_digit_at(&q, q.pos) {
-                return McPVal { p: mc_p_fail(q, mc_s("Invalid number")), value: JsonT::JNull };
+                return McPVal { p: mc_p_fail(q, mc_s("Invalid number")), value: McValue::JNull };
             };
             while mc_p_digit_at(&q, q.pos) { q.pos = q.pos + 1; };
         };
     };
-    return McPVal { p: q, value: JsonT::JNumber(str_sub(q.input, start, q.pos - start)) };
+    return McPVal { p: q, value: McValue::JNumber(str_sub(q.input, start, q.pos - start)) };
 }
 
 
-fn mc_p_literal(p: McP, word: Str, value: JsonT) -> McPVal {
+fn mc_p_literal(p: McP, word: Str, value: McValue) -> McPVal {
     let start: u64 = p.pos;
     if p.pos + word.len <= p.input.len && str_equal(str_sub(p.input, p.pos, word.len), word) {
         let q: McP = p;
         q.pos = q.pos + word.len;
         return McPVal { p: q, value: value };
     };
-    return McPVal { p: mc_p_fail_at(p, start, str_cat(mc_s("Expected "), word)), value: JsonT::JNull };
+    return McPVal { p: mc_p_fail_at(p, start, str_cat(mc_s("Expected "), word)), value: McValue::JNull };
 }
 
-fn mc_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
+fn mc_dedup_fields(fields: Vec<McField>) -> Vec<McField> {
     if len(fields) < 2 { return fields; };
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<McField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         let key: Str = fields[i].key;
-        let found: i64 = json_find_index(key, &out);
+        let found: i64 = mcv_find_index(key, &out);
         if found >= 0 {
-            out[found] = JsonTField { key: key, value: json_t_clone(&fields[i].value) };
+            out[found] = McField { key: key, value: mcv_clone_value(&fields[i].value) };
         } else {
-            mc_push_json_field(&out, JsonTField { key: key, value: json_t_clone(&fields[i].value) });
+            mc_push_json_field(&out, McField { key: key, value: mcv_clone_value(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1322,33 +2019,33 @@ fn mc_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
 fn mc_p_value_scalar(q: McP, c: i64) -> McPVal {
     if c == 34 {
         let r: McPStr = mc_p_string(q);
-        return McPVal { p: r.p, value: JsonT::JString(r.value) };
+        return McPVal { p: r.p, value: McValue::JString(r.value) };
     };
-    if c == 116 { return mc_p_literal(q, mc_s("true"), JsonT::JBool(true)); };
+    if c == 116 { return mc_p_literal(q, mc_s("true"), McValue::JBool(true)); };
     return mc_p_value_scalar_x1(&q, c);
 }
 
 fn mc_p_value_scalar_x1(q: &McP, c: i64) -> McPVal {
-    if c == 102 { return mc_p_literal(q, mc_s("false"), JsonT::JBool(false)); };
-    if c == 110 { return mc_p_literal(q, mc_s("null"), JsonT::JNull); };
+    if c == 102 { return mc_p_literal(q, mc_s("false"), McValue::JBool(false)); };
+    if c == 110 { return mc_p_literal(q, mc_s("null"), McValue::JNull); };
     if c == 45 || (c >= 48 && c <= 57) { return mc_p_number(q); };
     let msg: Str = str_cat(mc_s("Unexpected character '"), str_cat(mc_byte_str(c), mc_s("'")));
-    return McPVal { p: mc_p_fail(q, msg), value: JsonT::JNull };
+    return McPVal { p: mc_p_fail(q, msg), value: McValue::JNull };
 }
 
 
 fn mc_p_value(p: McP, depth: i64) -> McPVal {
     if depth > 512 {
-        return McPVal { p: mc_p_fail(p, mc_s("Maximum JSON nesting depth exceeded")), value: JsonT::JNull };
+        return McPVal { p: mc_p_fail(p, mc_s("Maximum JSON nesting depth exceeded")), value: McValue::JNull };
     };
     let q: McP = mc_p_skip(p);
-    if q.failed { return McPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return McPVal { p: q, value: McValue::JNull }; };
     return mc_p_value_x1(&p, depth, &q);
 }
 
 fn mc_p_value_x1(p: &McP, depth: i64, q: &McP) -> McPVal {
     if q.pos >= q.input.len {
-        return McPVal { p: mc_p_fail(q, mc_s("Unexpected end of input")), value: JsonT::JNull };
+        return McPVal { p: mc_p_fail(q, mc_s("Unexpected end of input")), value: McValue::JNull };
     };
     let c: i64 = mc_byte(q.input, q.pos);
     if c == 123 { return mc_p_object(q, depth); };
@@ -1388,25 +2085,25 @@ fn mc_p_array_sep(q0: McP) -> McPSep {
     return McPSep { p: mc_p_fail(q, mc_s("Expected ',' or ']'")), done: false };
 }
 
-fn mc_p_array_items(q0: McP, depth: i64, items: Vec<JsonT>) -> McPVal {
+fn mc_p_array_items(q0: McP, depth: i64, items: Vec<McValue>) -> McPVal {
     let r: McPVal = mc_p_value(q0, depth + 1);
-    if r.p.failed { return McPVal { p: r.p, value: JsonT::JArray(items) }; };
+    if r.p.failed { return McPVal { p: r.p, value: McValue::JArray(items) }; };
     mc_push_json(&items, r.value);
     let sep: McPSep = mc_p_array_sep(r.p);
     if sep.done || sep.p.failed {
-        return McPVal { p: sep.p, value: JsonT::JArray(items) };
+        return McPVal { p: sep.p, value: McValue::JArray(items) };
     };
     return mc_p_array_items(sep.p, depth, items);
 }
 
 fn mc_p_array(p: McP, depth: i64) -> McPVal {
     let q: McP = mc_p_expect(p, 91);
-    if q.failed { return McPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return McPVal { p: q, value: McValue::JNull }; };
     q = mc_p_skip(q);
-    if q.failed { return McPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return McPVal { p: q, value: McValue::JNull }; };
     if mc_p_peek_is(&q, 93) {
         q.pos = q.pos + 1;
-        return McPVal { p: q, value: JsonT::JArray(Vec::new()) };
+        return McPVal { p: q, value: McValue::JArray(Vec::new()) };
     };
     return mc_p_array_items(q, depth, Vec::new());
 }
@@ -1435,7 +2132,7 @@ fn mc_p_object_sep(q0: McP) -> McPSep {
 
 struct McPField {
     p: McP,
-    field: JsonTField,
+    field: McField,
 }
 
 fn mc_p_object_key(q0: McP) -> McPStr {
@@ -1455,37 +2152,37 @@ fn mc_p_object_key(q0: McP) -> McPStr {
 
 fn mc_p_object_field(q0: McP, depth: i64) -> McPField {
     let kr: McPStr = mc_p_object_key(q0);
-    if kr.p.failed { return McPField { p: kr.p, field: JsonTField { key: mc_s(""), value: JsonT::JNull } }; };
+    if kr.p.failed { return McPField { p: kr.p, field: McField { key: mc_s(""), value: McValue::JNull } }; };
     let vr: McPVal = mc_p_value(kr.p, depth + 1);
-    return McPField { p: vr.p, field: JsonTField { key: kr.value, value: vr.value } };
+    return McPField { p: vr.p, field: McField { key: kr.value, value: vr.value } };
 }
 
-fn mc_p_object_fields(q0: McP, depth: i64, fields: Vec<JsonTField>) -> McPVal {
+fn mc_p_object_fields(q0: McP, depth: i64, fields: Vec<McField>) -> McPVal {
     let fr: McPField = mc_p_object_field(q0, depth);
-    if fr.p.failed { return McPVal { p: fr.p, value: JsonT::JObject(fields) }; };
+    if fr.p.failed { return McPVal { p: fr.p, value: McValue::JObject(fields) }; };
     mc_push_json_field(&fields, fr.field);
     let sep: McPSep = mc_p_object_sep(fr.p);
     if sep.done || sep.p.failed {
-        return McPVal { p: sep.p, value: JsonT::JObject(mc_dedup_fields(fields)) };
+        return McPVal { p: sep.p, value: McValue::JObject(mc_dedup_fields(fields)) };
     };
     return mc_p_object_fields(sep.p, depth, fields);
 }
 
 fn mc_p_object(p: McP, depth: i64) -> McPVal {
     let q: McP = mc_p_expect(p, 123);
-    if q.failed { return McPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return McPVal { p: q, value: McValue::JNull }; };
     q = mc_p_skip(q);
-    if q.failed { return McPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return McPVal { p: q, value: McValue::JNull }; };
     if mc_p_peek_is(&q, 125) {
         q.pos = q.pos + 1;
-        return McPVal { p: q, value: JsonT::JObject(Vec::new()) };
+        return McPVal { p: q, value: McValue::JObject(Vec::new()) };
     };
     return mc_p_object_fields(q, depth, Vec::new());
 }
 
 struct McJsonParse {
     ok: bool,
-    value: JsonT,
+    value: McValue,
     err_msg: Str,
     err_off: u64,
 }
@@ -1501,7 +2198,7 @@ fn mc_json_parse(input: Str) -> McJsonParse {
         q = mc_p_fail(q, mc_s("Unexpected trailing content"));
     };
     if q.failed {
-        return McJsonParse { ok: false, value: JsonT::JNull, err_msg: q.err_msg, err_off: q.err_off };
+        return McJsonParse { ok: false, value: McValue::JNull, err_msg: q.err_msg, err_off: q.err_off };
     };
     return McJsonParse { ok: true, value: r.value, err_msg: mc_s(""), err_off: 0 };
 }
@@ -1533,47 +2230,47 @@ fn mc_json_error_string(input: Str, msg: Str, offset: u64) -> Str {
 
 // ---------- Json.t helpers (lib/json.ml faces used here) ----------
 
-fn mc_json_is_object(v: &JsonT) -> bool {
-    return match v { JsonT::JObject(_) => { true }, _ => { false } };
+fn mc_json_is_object(v: &McValue) -> bool {
+    return match v { McValue::JObject(_) => { true }, _ => { false } };
 }
 
-fn mc_json_is_array(v: &JsonT) -> bool {
-    return match v { JsonT::JArray(_) => { true }, _ => { false } };
+fn mc_json_is_array(v: &McValue) -> bool {
+    return match v { McValue::JArray(_) => { true }, _ => { false } };
 }
 
-fn mc_json_fields(v: &JsonT) -> Vec<JsonTField> {
+fn mc_json_fields(v: &McValue) -> Vec<McField> {
     return match v {
-        JsonT::JObject(fields) => { json_t_clone_fields(&fields) },
+        McValue::JObject(fields) => { mcv_clone_fields(&fields) },
         _ => { Vec::new() }
     };
 }
 
-fn mc_json_items(v: &JsonT) -> Vec<JsonT> {
+fn mc_json_items(v: &McValue) -> Vec<McValue> {
     return match v {
-        JsonT::JArray(items) => { json_t_clone_items(&items) },
+        McValue::JArray(items) => { mcv_clone_items(&items) },
         _ => { Vec::new() }
     };
 }
 
-fn mc_field(name: Str, v: &JsonT) -> Option<JsonT> {
-    return json_find(name, v);
+fn mc_field(name: Str, v: &McValue) -> Option<McValue> {
+    return mcv_find(name, v);
 }
 
-fn mc_field_string(name: Str, v: &JsonT) -> Option<Str> {
+fn mc_field_string(name: Str, v: &McValue) -> Option<Str> {
     return match mc_field(name, v) {
-        Some(x) => { json_as_string(&x) },
+        Some(x) => { mcv_as_string(&x) },
         None => { None }
     };
 }
 
-fn mc_as_bool(v: &JsonT) -> Option<bool> {
+fn mc_as_bool(v: &McValue) -> Option<bool> {
     return match v {
-        JsonT::JBool(b) => { Some(b) },
+        McValue::JBool(b) => { Some(b) },
         _ => { None }
     };
 }
 
-fn mc_field_bool(name: Str, v: &JsonT) -> Option<bool> {
+fn mc_field_bool(name: Str, v: &McValue) -> Option<bool> {
     return match mc_field(name, v) {
         Some(x) => { mc_as_bool(&x) },
         None => { None }
@@ -1581,24 +2278,24 @@ fn mc_field_bool(name: Str, v: &JsonT) -> Option<bool> {
 }
 
 // Json.as_float as bits (exact float_of_string via generation).
-fn mc_as_float_bits(v: &JsonT) -> Option<u64> {
+fn mc_as_float_bits(v: &McValue) -> Option<u64> {
     return match v {
-        JsonT::JNumber(raw) => {
-            let r: GnParse = gn_float_of_string(raw);
+        McValue::JNumber(raw) => {
+            let r: McGnParse = mcg_float_of_string(raw);
             if r.ok { Some(r.bits) } else { None }
         },
         _ => { None }
     };
 }
 
-fn mc_field_float_bits(name: Str, v: &JsonT) -> Option<u64> {
+fn mc_field_float_bits(name: Str, v: &McValue) -> Option<u64> {
     return match mc_field(name, v) {
         Some(x) => { mc_as_float_bits(&x) },
         None => { None }
     };
 }
 
-fn mc_as_int(v: &JsonT) -> Option<i64> {
+fn mc_as_int(v: &McValue) -> Option<i64> {
     return match mc_as_float_bits(v) {
         Some(bits) => {
             let x: f64 = f64_from_bits(bits);
@@ -1612,7 +2309,7 @@ fn mc_as_int(v: &JsonT) -> Option<i64> {
     };
 }
 
-fn mc_field_int(name: Str, v: &JsonT) -> Option<i64> {
+fn mc_field_int(name: Str, v: &McValue) -> Option<i64> {
     return match mc_field(name, v) {
         Some(x) => { mc_as_int(&x) },
         None => { None }
@@ -1620,25 +2317,25 @@ fn mc_field_int(name: Str, v: &JsonT) -> Option<i64> {
 }
 
 fn mc_field_string_packed(name: Str, packed: Str) -> Option<Str> {
-    let v: JsonT = mc_unpack_json(packed);
+    let v: McValue = mc_unpack_json(packed);
     return mc_field_string(name, &v);
 }
 
 fn mc_field_bool_packed(name: Str, packed: Str) -> Option<bool> {
-    let v: JsonT = mc_unpack_json(packed);
+    let v: McValue = mc_unpack_json(packed);
     return mc_field_bool(name, &v);
 }
 
-fn mc_field_string_list(name: Str, v: &JsonT) -> Option<Vec<Str>> {
+fn mc_field_string_list(name: Str, v: &McValue) -> Option<Vec<Str>> {
     return match mc_field(name, v) {
         Some(x) => {
             match x {
-                JsonT::JArray(items) => {
+                McValue::JArray(items) => {
                     let out: Vec<Str> = Vec::new();
                     let all: bool = true;
                     let i: i64 = 0;
                     while i < len(items) {
-                        match json_as_string(&items[i]) {
+                        match mcv_as_string(&items[i]) {
                             Some(s) => { mc_push_str(&out, s); },
                             None => { all = false; }
                         };
@@ -1653,13 +2350,13 @@ fn mc_field_string_list(name: Str, v: &JsonT) -> Option<Vec<Str>> {
     };
 }
 
-fn mc_headers_of_json(v: &JsonT) -> Option<Vec<McHeader>> {
+fn mc_headers_of_json(v: &McValue) -> Option<Vec<McHeader>> {
     return match v {
-        JsonT::JObject(fields) => {
+        McValue::JObject(fields) => {
             let out: Vec<McHeader> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
-                match json_as_string(&fields[i].value) {
+                match mcv_as_string(&fields[i].value) {
                     Some(s) => {
                         mc_push_header(&out, McHeader { key: fields[i].key, value: s });
                     },
@@ -1673,7 +2370,7 @@ fn mc_headers_of_json(v: &JsonT) -> Option<Vec<McHeader>> {
     };
 }
 
-fn mc_opt_json(value: JsonT, has: bool) -> Option<JsonT> {
+fn mc_opt_json(value: McValue, has: bool) -> Option<McValue> {
     if has { return Some(value); };
     return None;
 }
@@ -1746,8 +2443,8 @@ fn mc_default_capabilities() -> McCapabilities {
     };
 }
 
-fn mc_model_literal(caps: McCapabilities, settings: JsonT,
-        body: JsonT) -> McModel {
+fn mc_model_literal(caps: McCapabilities, settings: McValue,
+        body: McValue) -> McModel {
     let empty: Str = mc_s("");
     return McModel {
         id: empty, model_id: empty, provider_id: empty,
@@ -1768,8 +2465,8 @@ fn mc_model_literal(caps: McCapabilities, settings: JsonT,
 }
 
 fn mc_blank_model() -> McModel {
-    return mc_model_literal(mc_default_capabilities(), JsonT::JNull,
-        JsonT::JNull);
+    return mc_model_literal(mc_default_capabilities(), McValue::JNull,
+        McValue::JNull);
 }
 
 fn mc_empty_model(provider_id: Str, id: Str) -> McModel {
@@ -1801,32 +2498,32 @@ fn mc_supports_text(model: &McModel) -> bool {
 
 // ---------- merge helpers ----------
 
-fn mc_merge_json(base: JsonT, overlay: JsonT) -> JsonT {
+fn mc_merge_json(base: McValue, overlay: McValue) -> McValue {
     let both: bool = mc_json_is_object(&base) && mc_json_is_object(&overlay);
     if !both { return overlay; };
-    let acc: Vec<JsonTField> = mc_json_fields(&base);
-    let right: Vec<JsonTField> = mc_json_fields(&overlay);
+    let acc: Vec<McField> = mc_json_fields(&base);
+    let right: Vec<McField> = mc_json_fields(&overlay);
     let i: i64 = 0;
     while i < len(right) {
-        let found: i64 = json_find_index(right[i].key, &acc);
+        let found: i64 = mcv_find_index(right[i].key, &acc);
         if found >= 0 {
-            let merged: JsonT = mc_merge_json(acc[found].value,
-                json_t_clone(&right[i].value));
-            acc[found] = JsonTField { key: acc[found].key, value: merged };
+            let merged: McValue = mc_merge_json(acc[found].value,
+                mcv_clone_value(&right[i].value));
+            acc[found] = McField { key: acc[found].key, value: merged };
         } else {
-            mc_push_json_field(&acc, JsonTField {
-                key: right[i].key, value: json_t_clone(&right[i].value)
+            mc_push_json_field(&acc, McField {
+                key: right[i].key, value: mcv_clone_value(&right[i].value)
             });
         };
         i = i + 1;
     }
-    return JsonT::JObject(acc);
+    return McValue::JObject(acc);
 }
 
-// P2 face152: McOptJson stores the JsonT packed as text
+// P2 face152: McOptJson stores the McValue packed as text
 // (mc_pack_json format, "N" = JNull) instead of by value:
-// a JsonT field made every copy/return of McOptJson /
-// McOverlay expand the full JsonT deepcopy inline across
+// a McValue field made every copy/return of McOptJson /
+// McOverlay expand the full McValue deepcopy inline across
 // the mc_var/mc_overlay/mc_apply chains. Reads unpack on
 // demand (mc_opt_is_object/mc_opt_fields/*_packed).
 struct McOptJson {
@@ -1835,17 +2532,17 @@ struct McOptJson {
 }
 
 fn mc_opt_is_object(v: &McOptJson) -> bool {
-    let j: JsonT = mc_unpack_json(v.packed);
+    let j: McValue = mc_unpack_json(v.packed);
     return mc_json_is_object(&j);
 }
 
-fn mc_opt_fields(v: &McOptJson) -> Vec<JsonTField> {
-    let j: JsonT = mc_unpack_json(v.packed);
+fn mc_opt_fields(v: &McOptJson) -> Vec<McField> {
+    let j: McValue = mc_unpack_json(v.packed);
     return mc_json_fields(&j);
 }
 
-fn mc_opt_field(name: Str, v: &McOptJson) -> Option<JsonT> {
-    let j: JsonT = mc_unpack_json(v.packed);
+fn mc_opt_field(name: Str, v: &McOptJson) -> Option<McValue> {
+    let j: McValue = mc_unpack_json(v.packed);
     return mc_field(name, &j);
 }
 
@@ -1857,7 +2554,7 @@ fn mc_merge_overlay(base: McOptJson, overlay: McOptJson) -> McOptJson {
     };
 }
 
-fn mc_opt_of(value: Option<JsonT>) -> McOptJson {
+fn mc_opt_of(value: Option<McValue>) -> McOptJson {
     return match value {
         Some(v) => { McOptJson { packed: mc_pack_json(v), has: true } },
         None => { McOptJson { packed: mc_s("N"), has: false } }
@@ -1876,12 +2573,12 @@ fn mc_with_prompt_cache_compatibility(settings: McOptJson,
 fn mc_with_prompt_cache_compatibility_b1(compatibility: &McOptJson, out: &McOptJson) {
     match mc_field_bool_packed(mc_s("supportsPromptCacheKey"), compatibility.packed) {
         Some(value) => {
-            let fields: Vec<JsonTField> = Vec::new();
-            mc_push_json_field(&fields, JsonTField {
+            let fields: Vec<McField> = Vec::new();
+            mc_push_json_field(&fields, McField {
                 key: mc_s("supportsPromptCacheKey"),
-                value: JsonT::JBool(value)
+                value: McValue::JBool(value)
             });
-            out = mc_merge_overlay(out, McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true
+            out = mc_merge_overlay(out, McOptJson { packed: mc_pack_json(McValue::JObject(fields)), has: true
             });
         },
         None => { }
@@ -1894,11 +2591,11 @@ fn mc_with_prompt_cache_compatibility_b1(compatibility: &McOptJson, out: &McOptJ
     while i < len(names) {
         match mc_field_string_packed(names[i], compatibility.packed) {
             Some(value) => {
-                let fields: Vec<JsonTField> = Vec::new();
-                mc_push_json_field(&fields, JsonTField {
-                    key: names[i], value: JsonT::JString(value)
+                let fields: Vec<McField> = Vec::new();
+                mc_push_json_field(&fields, McField {
+                    key: names[i], value: McValue::JString(value)
                 });
-                out = mc_merge_overlay(out, McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true
+                out = mc_merge_overlay(out, McOptJson { packed: mc_pack_json(McValue::JObject(fields)), has: true
                 });
             }
         , None => { } };
@@ -1919,8 +2616,8 @@ fn mc_prompt_cache_compatibility(settings: McOptJson) -> Option<bool> {
 
 fn mc_without_prompt_cache_compatibility(settings: McOptJson) -> McOptJson {
     if settings.has && mc_opt_is_object(&settings) {
-        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
-        let kept: Vec<JsonTField> = Vec::new();
+        let fields: Vec<McField> = mc_opt_fields(&settings);
+        let kept: Vec<McField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
             let drop: bool = str_equal(fields[i].key,
@@ -1934,15 +2631,15 @@ fn mc_without_prompt_cache_compatibility(settings: McOptJson) -> McOptJson {
         if len(kept) == 0 {
             return McOptJson { packed: mc_s("N"), has: false };
         };
-        return McOptJson { packed: mc_pack_json(JsonT::JObject(kept)), has: true };
+        return McOptJson { packed: mc_pack_json(McValue::JObject(kept)), has: true };
     };
     return settings;
 }
 
 fn mc_order_settings(settings: McOptJson) -> McOptJson {
     if settings.has && mc_opt_is_object(&settings) {
-        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
-        let out: Vec<JsonTField> = Vec::new();
+        let fields: Vec<McField> = mc_opt_fields(&settings);
+        let out: Vec<McField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
             if str_equal(fields[i].key, mc_s("apiKey")) {
@@ -1957,7 +2654,7 @@ fn mc_order_settings(settings: McOptJson) -> McOptJson {
             };
             i = i + 1;
         }
-        return McOptJson { packed: mc_pack_json(JsonT::JObject(out)), has: true };
+        return McOptJson { packed: mc_pack_json(McValue::JObject(out)), has: true };
     };
     return settings;
 }
@@ -2074,7 +2771,7 @@ fn mc_zero_cost() -> McCost {
     };
 }
 
-fn mc_cache_write_price(cache: &JsonT) -> Option<u64> {
+fn mc_cache_write_price(cache: &McValue) -> Option<u64> {
     let first: Option<u64> = mc_cache_write_first(mc_field(mc_s("write"),
         cache));
     match first {
@@ -2089,12 +2786,12 @@ fn mc_cache_write_price(cache: &JsonT) -> Option<u64> {
     };
 }
 
-fn mc_cache_write_first(value: Option<JsonT>) -> Option<u64> {
+fn mc_cache_write_first(value: Option<McValue>) -> Option<u64> {
     return match value {
         Some(v) => {
             match v {
-                JsonT::JNumber(_) => { mc_as_float_bits(&v) },
-                JsonT::JObject(fields) => {
+                McValue::JNumber(_) => { mc_as_float_bits(&v) },
+                McValue::JObject(fields) => {
                     if len(fields) > 0 {
                         mc_as_float_bits(&fields[0].value)
                     } else { None }
@@ -2106,17 +2803,17 @@ fn mc_cache_write_first(value: Option<JsonT>) -> Option<u64> {
     };
 }
 
-fn mc_per_token(entry: &JsonT) -> bool {
+fn mc_per_token(entry: &McValue) -> bool {
     return match mc_field_string(mc_s("unit"), entry) {
         None => { true },
         Some(unit) => { str_equal(unit, mc_s("token")) }
     };
 }
 
-fn mc_tier_size_of(when_fields: &Vec<JsonTField>) -> Option<i64> {
+fn mc_tier_size_of(when_fields: &Vec<McField>) -> Option<i64> {
     if len(when_fields) == 1
         && str_equal(when_fields[0].key, mc_s("context")) {
-        let context: JsonT = when_fields[0].value;
+        let context: McValue = when_fields[0].value;
         let size: Option<u64> = mc_field_float_bits(mc_s("gt"), &context);
         match size {
             Some(bits) => { return Some(f64_from_bits(bits) as i64); },
@@ -2135,27 +2832,27 @@ struct McTierEntry {
     cost: McCost,
 }
 
-fn mc_decode_cost(value: &Option<JsonT>) -> Vec<McCost> {
+fn mc_decode_cost(value: &Option<McValue>) -> Vec<McCost> {
     let out: Vec<McCost> = Vec::new();
-    let text: Option<JsonT> = match value {
+    let text: Option<McValue> = match value {
         Some(v) => { mc_field(mc_s("text"), &v) },
         None => { None }
     };
-    let input: Option<JsonT> = match text {
+    let input: Option<McValue> = match text {
         Some(v) => { mc_field(mc_s("input"), &v) },
         None => { None }
     };
-    let output: Option<JsonT> = match text {
+    let output: Option<McValue> = match text {
         Some(v) => { mc_field(mc_s("output"), &v) },
         None => { None }
     };
     return mc_decode_cost_x3(&out, &input, &output);
 }
 
-fn mc_decode_cost_x3(out: &Vec<McCost>, input: &Option<JsonT>, output: &Option<JsonT>) -> Vec<McCost> {
+fn mc_decode_cost_x3(out: &Vec<McCost>, input: &Option<McValue>, output: &Option<McValue>) -> Vec<McCost> {
     let ok: bool = false;
-    let in_j: JsonT = JsonT::JNull;
-    let out_j: JsonT = JsonT::JNull;
+    let in_j: McValue = McValue::JNull;
+    let out_j: McValue = McValue::JNull;
     match input { Some(v) => { in_j = v; }, None => { } };
     match output { Some(v) => { out_j = v; }, None => { } };
     match input {
@@ -2176,17 +2873,17 @@ fn mc_decode_cost_x3(out: &Vec<McCost>, input: &Option<JsonT>, output: &Option<J
     return mc_decode_cost_x4(&out, ok, &in_j, &out_j);
 }
 
-fn mc_decode_cost_x4(out: &Vec<McCost>, ok: bool, in_j: &JsonT, out_j: &JsonT) -> Vec<McCost> {
+fn mc_decode_cost_x4(out: &Vec<McCost>, ok: bool, in_j: &McValue, out_j: &McValue) -> Vec<McCost> {
     return mc_decode_cost_x1(&out, ok, &in_j, &out_j);
 }
 
 
-fn mc_decode_cost_x1(out: &Vec<McCost>, ok: bool, in_j: &JsonT, out_j: &JsonT) -> Vec<McCost> {
+fn mc_decode_cost_x1(out: &Vec<McCost>, ok: bool, in_j: &McValue, out_j: &McValue) -> Vec<McCost> {
     if !ok {
         mc_push_cost(&out, mc_zero_cost());
         return out;
     };
-    let cache: Option<JsonT> = mc_field(mc_s("cache"), &in_j);
+    let cache: Option<McValue> = mc_field(mc_s("cache"), &in_j);
     let base: McCost = McCost {
         tier_size: None,
         input_bits: mc_float_or(mc_field_float_bits(mc_s("price"), &in_j), 0),
@@ -2221,14 +2918,14 @@ fn mc_float_or(v: Option<u64>, fallback: u64) -> u64 {
     return match v { Some(bits) => { bits }, None => { fallback } };
 }
 
-fn mc_bind_field_float(value: Option<JsonT>, name: Str) -> Option<u64> {
+fn mc_bind_field_float(value: Option<McValue>, name: Str) -> Option<u64> {
     return match value {
         Some(v) => { mc_field_float_bits(name, &v) },
         None => { None }
     };
 }
 
-fn mc_bind_cache_write(value: Option<JsonT>) -> Option<u64> {
+fn mc_bind_cache_write(value: Option<McValue>) -> Option<u64> {
     return match value {
         Some(v) => { mc_cache_write_price(&v) },
         None => { None }
@@ -2253,8 +2950,8 @@ fn mc_tier_entry(tiers: &Vec<McTierEntry>, base: &McCost, size: i64)
 }
 
 fn mc_apply_cost_overrides(tiers: &Vec<McTierEntry>, base: &McCost,
-        entry: &JsonT, is_input: bool) {
-    let overrides: Vec<JsonT> = match mc_field(mc_s("overrides"), entry) {
+        entry: &McValue, is_input: bool) {
+    let overrides: Vec<McValue> = match mc_field(mc_s("overrides"), entry) {
         Some(v) => {
             if mc_json_is_array(&v) { mc_json_items(&v) }
             else { Vec::new() }
@@ -2266,13 +2963,13 @@ fn mc_apply_cost_overrides(tiers: &Vec<McTierEntry>, base: &McCost,
         match mc_field(mc_s("when"), &overrides[i]) {
             Some(when_j) => {
                 if mc_json_is_object(&when_j) {
-                    let fields: Vec<JsonTField> = mc_json_fields(&when_j);
+                    let fields: Vec<McField> = mc_json_fields(&when_j);
                     match mc_tier_size_of(&fields) {
                         Some(size) => {
                             let at: i64 = mc_tier_entry(tiers, base, size);
                             let cost: McCost = tiers[at].cost;
                             if is_input {
-                                let cache: Option<JsonT> =
+                                let cache: Option<McValue> =
                                     mc_field(mc_s("cache"), &overrides[i]);
                                 cost.input_bits = mc_float_or(
                                     mc_field_float_bits(mc_s("price"),
@@ -2397,11 +3094,11 @@ struct McOptOptStr {
     value: Option<Str>,
 }
 
-fn mc_date_field_opt(name: Str, value: &JsonT) -> McOptOptStr {
+fn mc_date_field_opt(name: Str, value: &McValue) -> McOptOptStr {
     return match mc_field(name, value) {
         None => { McOptOptStr { ok: true, value: None } },
         Some(v) => {
-            match json_as_string(&v) {
+            match mcv_as_string(&v) {
                 Some(text) => {
                     McOptOptStr { ok: true, value: Some(text) }
                 },
@@ -2411,7 +3108,7 @@ fn mc_date_field_opt(name: Str, value: &JsonT) -> McOptOptStr {
     };
 }
 
-fn mc_date_range_of_json(value: &JsonT) -> Option<McDateRange> {
+fn mc_date_range_of_json(value: &McValue) -> Option<McDateRange> {
     if !mc_json_is_object(value) { return None; };
     let lt: McOptOptStr = mc_date_field_opt(mc_s("lt"), value);
     let lte: McOptOptStr = mc_date_field_opt(mc_s("lte"), value);
@@ -2425,36 +3122,36 @@ fn mc_date_range_of_json(value: &JsonT) -> Option<McDateRange> {
     return None;
 }
 
-fn mc_push_opt_str_field(fields: &Vec<JsonTField>, name: Str,
+fn mc_push_opt_str_field(fields: &Vec<McField>, name: Str,
         value: Option<Str>) {
     match value {
         Some(s) => {
-            mc_push_json_field(&fields, JsonTField { key: name, value: JsonT::JString(s) });
+            mc_push_json_field(&fields, McField { key: name, value: McValue::JString(s) });
         },
         None => { }
     };
 }
 
-fn mc_date_range_to_json(date: &McDateRange) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_date_range_to_json(date: &McDateRange) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     mc_push_opt_str_field(&fields, mc_s("lt"), date.lt);
     mc_push_opt_str_field(&fields, mc_s("lte"), date.lte);
     mc_push_opt_str_field(&fields, mc_s("gt"), date.gt);
     mc_push_opt_str_field(&fields, mc_s("gte"), date.gte);
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_factor_at(factor: &JsonT, path: &Vec<Str>, at: i64) -> f64 {
+fn mc_factor_at(factor: &McValue, path: &Vec<Str>, at: i64) -> f64 {
     return match factor {
-        JsonT::JNumber(_) => {
+        McValue::JNumber(_) => {
             match mc_as_float_bits(factor) {
                 Some(bits) => { f64_from_bits(bits) },
                 None => { 1.0 }
             }
         },
-        JsonT::JObject(fields) => {
+        McValue::JObject(fields) => {
             if at < len(path) {
-                let found: i64 = json_find_index(path[at], &fields);
+                let found: i64 = mcv_find_index(path[at], &fields);
                 if found >= 0 {
                     mc_factor_at(&fields[found].value, path, at + 1)
                 } else { 1.0 }
@@ -2469,10 +3166,10 @@ fn mc_factor_at(factor: &JsonT, path: &Vec<Str>, at: i64) -> f64 {
     };
 }
 
-fn mc_valid_factor(factor: &JsonT) -> bool {
+fn mc_valid_factor(factor: &McValue) -> bool {
     return match factor {
-        JsonT::JNumber(_) => { mc_has_float(mc_as_float_bits(factor)) },
-        JsonT::JObject(fields) => {
+        McValue::JNumber(_) => { mc_has_float(mc_as_float_bits(factor)) },
+        McValue::JObject(fields) => {
             let ok: bool = true;
             let i: i64 = 0;
             while i < len(fields) {
@@ -2485,7 +3182,7 @@ fn mc_valid_factor(factor: &JsonT) -> bool {
     };
 }
 
-fn mc_scale_price(price_bits: u64, factor: &JsonT, path: &Vec<Str>) -> u64 {
+fn mc_scale_price(price_bits: u64, factor: &McValue, path: &Vec<Str>) -> u64 {
     let scaled: f64 = mc_float_round(
         f64_from_bits(price_bits) * mc_factor_at(factor, path, 0)
             * 10000000000.0) / 10000000000.0;
@@ -2519,7 +3216,7 @@ fn mc_clone_costs(costs: &Vec<McCost>) -> Vec<McCost> {
     return out;
 }
 
-fn mc_scale_mode_cost(base: &Vec<McCost>, factor: &JsonT) -> Vec<McCost> {
+fn mc_scale_mode_cost(base: &Vec<McCost>, factor: &McValue) -> Vec<McCost> {
     if len(base) == 0 { return mc_clone_costs(base); };
     let d: McCost = base[0];
     let path_in: Vec<Str> = mc_path3("text", "input", "price");
@@ -2631,13 +3328,13 @@ fn mc_with_promotions(cases: &Vec<McDateCase>) -> Vec<McDateCase> {
 }
 
 struct McMultiplier {
-    when_fields: Vec<JsonTField>,
-    factor: JsonT,
+    when_fields: Vec<McField>,
+    factor: McValue,
 }
 
-fn mc_multipliers_of_cost(value: Option<JsonT>) -> Vec<McMultiplier> {
+fn mc_multipliers_of_cost(value: Option<McValue>) -> Vec<McMultiplier> {
     let out: Vec<McMultiplier> = Vec::new();
-    let entries: Vec<JsonT> = match value {
+    let entries: Vec<McValue> = match value {
         Some(v) => {
             match mc_field(mc_s("multipliers"), &v) {
                 Some(m) => {
@@ -2652,7 +3349,7 @@ fn mc_multipliers_of_cost(value: Option<JsonT>) -> Vec<McMultiplier> {
     return mc_multipliers_of_cost_x1(&out, &entries);
 }
 
-fn mc_multipliers_of_cost_x1(out: &Vec<McMultiplier>, entries: &Vec<JsonT>) -> Vec<McMultiplier> {
+fn mc_multipliers_of_cost_x1(out: &Vec<McMultiplier>, entries: &Vec<McValue>) -> Vec<McMultiplier> {
     let i: i64 = 0;
     while i < len(entries) {
         match mc_field(mc_s("when"), &entries[i]) {
@@ -2702,7 +3399,7 @@ fn mc_no_promotion() -> McPromotionResult {
 }
 
 fn mc_base_promotion(collect: bool, today: Str, provider_id: Str,
-        model_id: Str, source_cost: Option<JsonT>,
+        model_id: Str, source_cost: Option<McValue>,
         base: &Vec<McCost>) -> McPromotionResult {
     let multipliers: Vec<McMultiplier> =
         mc_multipliers_of_cost(source_cost);
@@ -2771,41 +3468,41 @@ fn mc_base_promotion(collect: bool, today: Str, provider_id: Str,
     return result;
 }
 
-fn mc_tier_prices(source_cost: &Option<JsonT>, base: &McCost, tier: Str)
+fn mc_tier_prices(source_cost: &Option<McValue>, base: &McCost, tier: Str)
         -> McCost {
-    let text: Option<JsonT> = match source_cost {
+    let text: Option<McValue> = match source_cost {
         Some(v) => { mc_field(mc_s("text"), &v) },
         None => { None }
     };
-    let text_input: Option<JsonT> = match text {
+    let text_input: Option<McValue> = match text {
         Some(v) => { mc_field(mc_s("input"), &v) },
         None => { None }
     };
-    let text_output: Option<JsonT> = match text {
+    let text_output: Option<McValue> = match text {
         Some(v) => { mc_field(mc_s("output"), &v) },
         None => { None }
     };
     return mc_tier_prices_x1(base, &tier, &text_input, &text_output);
 }
 
-fn mc_tier_prices_x1(base: &McCost, tier: &Str, text_input: &Option<JsonT>, text_output: &Option<JsonT>) -> McCost {
+fn mc_tier_prices_x1(base: &McCost, tier: &Str, text_input: &Option<McValue>, text_output: &Option<McValue>) -> McCost {
     let ok: bool = mc_opt_per_token(text_input)
         && mc_opt_per_token(text_output)
         && mc_has_float(mc_bind_field_float(text_input, mc_s("price")))
         && mc_has_float(mc_bind_field_float(text_output, mc_s("price")));
     if !ok { return base; };
-    let input: Option<JsonT> =
+    let input: Option<McValue> =
         mc_find_tier_override(text_input, base, tier);
-    let output: Option<JsonT> =
+    let output: Option<McValue> =
         mc_find_tier_override(text_output, base, tier);
-    let cache: Option<JsonT> = match input {
+    let cache: Option<McValue> = match input {
         Some(v) => { mc_field(mc_s("cache"), &v) },
         None => { None }
     };
     return mc_tier_prices_x2(base, &input, &output, &cache);
 }
 
-fn mc_tier_prices_x2(base: &McCost, input: &Option<JsonT>, output: &Option<JsonT>, cache: &Option<JsonT>) -> McCost {
+fn mc_tier_prices_x2(base: &McCost, input: &Option<McValue>, output: &Option<McValue>, cache: &Option<McValue>) -> McCost {
     return McCost {
         tier_size: base.tier_size,
         input_bits: mc_float_or(mc_bind_field_float(input, mc_s("price")),
@@ -2821,21 +3518,21 @@ fn mc_tier_prices_x2(base: &McCost, input: &Option<JsonT>, output: &Option<JsonT
 }
 
 
-fn mc_opt_per_token(entry: Option<JsonT>) -> bool {
+fn mc_opt_per_token(entry: Option<McValue>) -> bool {
     return match entry {
         Some(v) => { mc_per_token(&v) },
         None => { true }
     };
 }
 
-fn mc_tier_matches(when_fields: &Vec<JsonTField>, base: &McCost,
+fn mc_tier_matches(when_fields: &Vec<McField>, base: &McCost,
         tier: Str) -> bool {
     let context_size: Option<u64> = None;
     let service_tier: Option<Str> = None;
     let i: i64 = 0;
     while i < len(when_fields) {
         if str_equal(when_fields[i].key, mc_s("context")) {
-            let context: JsonT = when_fields[i].value;
+            let context: McValue = when_fields[i].value;
             context_size = mc_field_float_bits(mc_s("gt"), &context);
             match context_size {
                 Some(_) => { },
@@ -2876,9 +3573,9 @@ fn mc_tier_matches(when_fields: &Vec<JsonTField>, base: &McCost,
     };
 }
 
-fn mc_find_tier_override(entry: Option<JsonT>, base: &McCost, tier: Str)
-        -> Option<JsonT> {
-    let overrides: Vec<JsonT> = match entry {
+fn mc_find_tier_override(entry: Option<McValue>, base: &McCost, tier: Str)
+        -> Option<McValue> {
+    let overrides: Vec<McValue> = match entry {
         Some(v) => {
             match mc_field(mc_s("overrides"), &v) {
                 Some(o) => {
@@ -2894,12 +3591,12 @@ fn mc_find_tier_override(entry: Option<JsonT>, base: &McCost, tier: Str)
     return mc_find_tier_override_x1(base, &tier, &overrides, i);
 }
 
-fn mc_find_tier_override_x1(base: &McCost, tier: &Str, overrides: &Vec<JsonT>, i: i64) -> Option<JsonT> {
+fn mc_find_tier_override_x1(base: &McCost, tier: &Str, overrides: &Vec<McValue>, i: i64) -> Option<McValue> {
     while i < len(overrides) {
         match mc_field(mc_s("when"), &overrides[i]) {
             Some(when_j) => {
                 if mc_json_is_object(&when_j) {
-                    let fields: Vec<JsonTField> = mc_json_fields(&when_j);
+                    let fields: Vec<McField> = mc_json_fields(&when_j);
                     if mc_tier_matches(&fields, base, tier) {
                         return Some(overrides[i]);
                     };
@@ -2911,7 +3608,7 @@ fn mc_find_tier_override_x1(base: &McCost, tier: &Str, overrides: &Vec<JsonT>, i
     return mc_find_tier_override_x2();
 }
 
-fn mc_find_tier_override_x2() -> Option<JsonT> {
+fn mc_find_tier_override_x2() -> Option<McValue> {
     return None;
 }
 
@@ -2937,9 +3634,9 @@ fn mc_mode_cost_result(cost: Vec<McCost>) -> McModeCostResult {
 }
 
 fn mc_mode_cost(collect: bool, today: Str, provider_id: Str,
-        model_id: Str, source_cost: Option<JsonT>,
+        model_id: Str, source_cost: Option<McValue>,
         base: &Vec<McCost>, name: Str, service_tier: Option<Str>,
-        mode_cost_json: Option<JsonT>) -> McModeCostResult {
+        mode_cost_json: Option<McValue>) -> McModeCostResult {
     match mode_cost_json {
         Some(_) => {
             let decoded: Vec<McCost> = mc_decode_cost(&mode_cost_json);
@@ -2972,7 +3669,7 @@ fn mc_mode_cost(collect: bool, today: Str, provider_id: Str,
     let stopped: bool = false;
     let i: i64 = 0;
     while i < len(multipliers) && !stopped {
-        let when_fields: Vec<JsonTField> = multipliers[i].when_fields;
+        let when_fields: Vec<McField> = multipliers[i].when_fields;
         let keys_ok: bool = true;
         let j: i64 = 0;
         while j < len(when_fields) {
@@ -2984,7 +3681,7 @@ fn mc_mode_cost(collect: bool, today: Str, provider_id: Str,
         }
         if keys_ok {
             let equals: Option<Str> = None;
-            let date_json: Option<JsonT> = None;
+            let date_json: Option<McValue> = None;
             j = 0;
             while j < len(when_fields) {
                 if str_equal(when_fields[j].key, mc_s("service_tier")) {
@@ -3041,7 +3738,7 @@ fn mc_mode_cost(collect: bool, today: Str, provider_id: Str,
     return mc_mode_cost_x1(collect, &today, &provider_id, &model_id, &source_cost, base, &tier, &cases, dated);
 }
 
-fn mc_mode_cost_x1(collect: bool, today: &Str, provider_id: &Str, model_id: &Str, source_cost: &Option<JsonT>, base: &Vec<McCost>, tier: &Str, cases: &Vec<McDateCase>, dated: bool) -> McModeCostResult {
+fn mc_mode_cost_x1(collect: bool, today: &Str, provider_id: &Str, model_id: &Str, source_cost: &Option<McValue>, base: &Vec<McCost>, tier: &Str, cases: &Vec<McDateCase>, dated: bool) -> McModeCostResult {
     let last_undated: bool = len(cases) > 0
         && !cases[len(cases) - 1].has_date;
     let fallback: Vec<McCost> = Vec::new();
@@ -3217,37 +3914,37 @@ fn mc_var_no_overlay() -> McOverlay {
     };
 }
 
-fn mc_var_settings_overlay(fields: Vec<JsonTField>) -> McOverlay {
+fn mc_var_settings_overlay(fields: Vec<McField>) -> McOverlay {
     let out: McOverlay = mc_var_no_overlay();
-    out.settings = McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true };
+    out.settings = McOptJson { packed: mc_pack_json(McValue::JObject(fields)), has: true };
     return out;
 }
 
-fn mc_var_body_overlay(fields: Vec<JsonTField>) -> McOverlay {
+fn mc_var_body_overlay(fields: Vec<McField>) -> McOverlay {
     let out: McOverlay = mc_var_no_overlay();
-    out.body = McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true };
+    out.body = McOptJson { packed: mc_pack_json(McValue::JObject(fields)), has: true };
     return out;
 }
 
-fn mc_jf(key: string, value: JsonT) -> JsonTField {
-    return JsonTField { key: mc_s(key), value: value };
+fn mc_jf(key: string, value: McValue) -> McField {
+    return McField { key: mc_s(key), value: value };
 }
 
-fn mc_jstr(value: Str) -> JsonT { return JsonT::JString(value); }
-fn mc_jstrs(value: string) -> JsonT { return JsonT::JString(mc_s(value)); }
-fn mc_jint(value: i64) -> JsonT {
-    return JsonT::JNumber(mc_i64_str(value));
+fn mc_jstr(value: Str) -> McValue { return McValue::JString(value); }
+fn mc_jstrs(value: string) -> McValue { return McValue::JString(mc_s(value)); }
+fn mc_jint(value: i64) -> McValue {
+    return McValue::JNumber(mc_i64_str(value));
 }
-fn mc_jbool(value: bool) -> JsonT { return JsonT::JBool(value); }
+fn mc_jbool(value: bool) -> McValue { return McValue::JBool(value); }
 
-fn mc_fields1(a: JsonTField) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn mc_fields1(a: McField) -> Vec<McField> {
+    let out: Vec<McField> = Vec::new();
     mc_push_json_field(&out, a);
     return out;
 }
 
-fn mc_fields2(a: JsonTField, b: JsonTField) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn mc_fields2(a: McField, b: McField) -> Vec<McField> {
+    let out: Vec<McField> = Vec::new();
     mc_push_json_field(&out, a);
     mc_push_json_field(&out, b);
     return out;
@@ -3261,13 +3958,13 @@ fn mc_var_merge_json(base: McOptJson, overlay: McOptJson) -> McOptJson {
     if !overlay.has { return base; };
     if mc_opt_is_object(&base)
         && mc_opt_is_object(&overlay) {
-        let base_fields: Vec<JsonTField> = mc_opt_fields(&base);
-        let overlay_fields: Vec<JsonTField> =
+        let base_fields: Vec<McField> = mc_opt_fields(&base);
+        let overlay_fields: Vec<McField> =
             mc_opt_fields(&overlay);
-        let out: Vec<JsonTField> = Vec::new();
+        let out: Vec<McField> = Vec::new();
         let i: i64 = 0;
         while i < len(base_fields) {
-            if json_find_index(base_fields[i].key, &overlay_fields) < 0 {
+            if mcv_find_index(base_fields[i].key, &overlay_fields) < 0 {
                 mc_push_json_field(&out, base_fields[i]);
             };
             i = i + 1;
@@ -3277,7 +3974,7 @@ fn mc_var_merge_json(base: McOptJson, overlay: McOptJson) -> McOptJson {
             mc_push_json_field(&out, overlay_fields[i]);
             i = i + 1;
         }
-        return McOptJson { packed: mc_pack_json(JsonT::JObject(out)), has: true };
+        return McOptJson { packed: mc_pack_json(McValue::JObject(out)), has: true };
     };
     return mc_var_merge_json_x1(&overlay);
 }
@@ -3322,8 +4019,8 @@ fn mc_var_toggle(off: McOverlay, on: McOverlay) -> Vec<McVariant> {
     return out;
 }
 
-fn mc_var_thinking(type_: Str, extra: Vec<JsonTField>) -> McOverlay {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_var_thinking(type_: Str, extra: Vec<McField>) -> McOverlay {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("type", mc_jstr(type_)));
     let i: i64 = 0;
     while i < len(extra) {
@@ -3331,7 +4028,7 @@ fn mc_var_thinking(type_: Str, extra: Vec<JsonTField>) -> McOverlay {
         i = i + 1;
     }
     return mc_var_settings_overlay(mc_fields1(
-        mc_jf("thinking", JsonT::JObject(fields))));
+        mc_jf("thinking", McValue::JObject(fields))));
 }
 
 fn mc_var_thinking_budget(tokens: i64) -> McOverlay {
@@ -3341,7 +4038,7 @@ fn mc_var_thinking_budget(tokens: i64) -> McOverlay {
 
 fn mc_var_thinking_body(type_: Str) -> McOverlay {
     return mc_var_body_overlay(mc_fields1(mc_jf("thinking",
-        JsonT::JObject(mc_fields1(mc_jf("type", mc_jstr(type_)))))));
+        McValue::JObject(mc_fields1(mc_jf("type", mc_jstr(type_)))))));
 }
 
 fn mc_var_reasoning_effort(effort: Str) -> McOverlay {
@@ -3351,7 +4048,7 @@ fn mc_var_reasoning_effort(effort: Str) -> McOverlay {
 
 fn mc_var_reasoning_enabled(enabled: bool) -> McOverlay {
     return mc_var_settings_overlay(mc_fields1(mc_jf("reasoning",
-        JsonT::JObject(mc_fields1(mc_jf("enabled",
+        McValue::JObject(mc_fields1(mc_jf("enabled",
             mc_jbool(enabled)))))));
 }
 
@@ -3360,9 +4057,9 @@ fn mc_var_enable_thinking(enabled: bool) -> McOverlay {
         mc_jf("enableThinking", mc_jbool(enabled))));
 }
 
-fn mc_var_chat_template(kwargs: Vec<JsonTField>) -> McOverlay {
+fn mc_var_chat_template(kwargs: Vec<McField>) -> McOverlay {
     return mc_var_body_overlay(mc_fields1(
-        mc_jf("chat_template_kwargs", JsonT::JObject(kwargs))));
+        mc_jf("chat_template_kwargs", McValue::JObject(kwargs))));
 }
 
 fn mc_var_template_toggle(key: Str) -> Vec<McVariant> {
@@ -3371,22 +4068,22 @@ fn mc_var_template_toggle(key: Str) -> Vec<McVariant> {
         mc_var_chat_template(mc_fields1(mc_jf2(key, mc_jbool(true)))));
 }
 
-fn mc_jf2(key: Str, value: JsonT) -> JsonTField {
-    return JsonTField { key: key, value: value };
+fn mc_jf2(key: Str, value: McValue) -> McField {
+    return McField { key: key, value: value };
 }
 
 fn mc_var_efforts_default() -> Vec<Str> {
     return mc_strs_of("low", "medium", "high");
 }
 
-fn mc_var_encrypted_reasoning() -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
+fn mc_var_encrypted_reasoning() -> McValue {
+    let items: Vec<McValue> = Vec::new();
     mc_push_json(&items, mc_jstrs("reasoning.encrypted_content"));
-    return JsonT::JArray(items);
+    return McValue::JArray(items);
 }
 
-fn mc_var_adaptive_thinking() -> JsonT {
-    return JsonT::JObject(mc_fields2(mc_jf("type", mc_jstrs("adaptive")),
+fn mc_var_adaptive_thinking() -> McValue {
+    return McValue::JObject(mc_fields2(mc_jf("type", mc_jstrs("adaptive")),
         mc_jf("display", mc_jstrs("summarized"))));
 }
 
@@ -3397,7 +4094,7 @@ fn mc_var_model_id(model: &McVariantModel) -> Str {
     };
 }
 
-fn mc_var_supports(reasoning: &JsonT) -> Vec<McSupport> {
+fn mc_var_supports(reasoning: &McValue) -> Vec<McSupport> {
     let out: Vec<McSupport> = Vec::new();
     let supported: bool = false;
     match mc_field(mc_s("supported"), reasoning) {
@@ -3428,11 +4125,11 @@ fn mc_var_supports(reasoning: &JsonT) -> Vec<McSupport> {
     match mc_field(mc_s("effort"), reasoning) {
         Some(v) => {
             if mc_json_is_array(&v) {
-                let items: Vec<JsonT> = mc_json_items(&v);
+                let items: Vec<McValue> = mc_json_items(&v);
                 let values: Vec<Str> = Vec::new();
                 let i: i64 = 0;
                 while i < len(items) {
-                    match json_as_string(&items[i]) {
+                    match mcv_as_string(&items[i]) {
                         Some(s) => {
                             if !str_equal(s, mc_s("default")) {
                                 values.push(s);
@@ -3502,7 +4199,7 @@ fn mc_var_budgets(model: &McVariantModel, min_budget: Option<i64>,
 fn mc_var_budget_spell(spell: i64, tokens: i64) -> McOverlay {
     if spell == 1 {
         return mc_var_body_overlay(mc_fields2(
-            mc_jf("chat_template_kwargs", JsonT::JObject(mc_fields1(
+            mc_jf("chat_template_kwargs", McValue::JObject(mc_fields1(
                 mc_jf("enable_thinking", mc_jbool(true))))),
             mc_jf("reasoning_budget", mc_jint(tokens))));
     };
@@ -3517,13 +4214,13 @@ fn mc_var_budget_spell(spell: i64, tokens: i64) -> McOverlay {
 fn mc_var_budget_spell_x1(spell: i64, tokens: i64) -> McOverlay {
     if spell == 3 {
         return mc_var_settings_overlay(mc_fields1(
-            mc_jf("thinkingConfig", JsonT::JObject(mc_fields2(
+            mc_jf("thinkingConfig", McValue::JObject(mc_fields2(
                 mc_jf("includeThoughts", mc_jbool(true)),
                 mc_jf("thinkingBudget", mc_jint(tokens)))))));
     };
     if spell == 4 {
         return mc_var_settings_overlay(mc_fields1(mc_jf("reasoning",
-            JsonT::JObject(mc_fields1(
+            McValue::JObject(mc_fields1(
                 mc_jf("max_tokens", mc_jint(tokens)))))));
     };
     return mc_var_budget_spell_x2(spell, tokens);
@@ -3533,8 +4230,8 @@ fn mc_var_budget_spell_x2(spell: i64, tokens: i64) -> McOverlay {
     if spell == 5 {
         return mc_var_body_overlay(mc_fields1(
             mc_jf("additionalModelRequestFields",
-                JsonT::JObject(mc_fields1(mc_jf("reasoningConfig",
-                    JsonT::JObject(mc_fields2(
+                McValue::JObject(mc_fields1(mc_jf("reasoningConfig",
+                    McValue::JObject(mc_fields2(
                         mc_jf("type", mc_jstrs("enabled")),
                         mc_jf("budgetTokens", mc_jint(tokens))))))))));
     };
@@ -3548,10 +4245,10 @@ fn mc_var_budget_spell_x3(spell: i64, tokens: i64) -> McOverlay {
     };
     if spell == 7 {
         return mc_var_settings_overlay(mc_fields1(mc_jf("modelParams",
-            JsonT::JObject(mc_fields1(
+            McValue::JObject(mc_fields1(
                 mc_jf("additionalModelRequestFields",
-                    JsonT::JObject(mc_fields1(mc_jf("thinking",
-                        JsonT::JObject(mc_fields2(
+                    McValue::JObject(mc_fields1(mc_jf("thinking",
+                        McValue::JObject(mc_fields2(
                             mc_jf("type", mc_jstrs("enabled")),
                             mc_jf("budget_tokens",
                                 mc_jint(tokens)))))))))))));
@@ -3562,15 +4259,15 @@ fn mc_var_budget_spell_x3(spell: i64, tokens: i64) -> McOverlay {
 fn mc_var_budget_spell_x4(spell: i64, tokens: i64) -> McOverlay {
     if spell == 8 {
         return mc_var_settings_overlay(mc_fields1(mc_jf("modelParams",
-            JsonT::JObject(mc_fields1(mc_jf("thinkingConfig",
-                JsonT::JObject(mc_fields2(
+            McValue::JObject(mc_fields1(mc_jf("thinkingConfig",
+                McValue::JObject(mc_fields2(
                     mc_jf("includeThoughts", mc_jbool(true)),
                     mc_jf("thinkingBudget", mc_jint(tokens))))))))));
     };
     if spell == 9 {
         return mc_var_settings_overlay(mc_fields1(mc_jf("modelParams",
-            JsonT::JObject(mc_fields1(mc_jf("thinking",
-                JsonT::JObject(mc_fields2(
+            McValue::JObject(mc_fields1(mc_jf("thinking",
+                McValue::JObject(mc_fields2(
                     mc_jf("type", mc_jstrs("enabled")),
                     mc_jf("token_budget", mc_jint(tokens))))))))));
     };
@@ -3830,7 +4527,7 @@ fn mc_var_vertex_chat(model: &McVariantModel, support: &McSupport)
 }
 
 fn mc_var_responses_effort(effort: Str) -> McOverlay {
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("reasoningEffort", mc_jstr(effort)));
     mc_push_json_field(&fields, mc_jf("reasoningSummary", mc_jstrs("auto")));
     mc_push_json_field(&fields, mc_jf("include", mc_var_encrypted_reasoning()));
@@ -3870,11 +4567,11 @@ fn mc_var_google_interactions(support: &McSupport,
         if images {
             return mc_var_toggle(
                 mc_var_settings_overlay(mc_fields1(
-                    mc_jf("generation_config", JsonT::JObject(
+                    mc_jf("generation_config", McValue::JObject(
                         mc_fields1(mc_jf("thinking_level",
                             mc_jstrs("minimal"))))))),
                 mc_var_settings_overlay(mc_fields1(
-                    mc_jf("generation_config", JsonT::JObject(
+                    mc_jf("generation_config", McValue::JObject(
                         mc_fields1(mc_jf("thinking_level",
                             mc_jstrs("high"))))))));
         };
@@ -3893,7 +4590,7 @@ fn mc_var_google_interactions(support: &McSupport,
             if images {
                 mc_push_variant(&out, mc_var_variant(values[i],
                     mc_var_settings_overlay(mc_fields1(
-                        mc_jf("generation_config", JsonT::JObject(
+                        mc_jf("generation_config", McValue::JObject(
                             mc_fields1(mc_jf("thinking_level",
                                 mc_jstr(values[i])))))))));
             } else {
@@ -4111,7 +4808,7 @@ fn mc_var_nvidia_chat(model: &McVariantModel, support: &McSupport,
 
 fn mc_var_workers_template(enabled: bool) -> McOverlay {
     return mc_var_body_overlay(mc_fields1(
-        mc_jf("chat_template_kwargs", JsonT::JObject(mc_fields2(
+        mc_jf("chat_template_kwargs", McValue::JObject(mc_fields2(
             mc_jf("enable_thinking", mc_jbool(enabled)),
             mc_jf("thinking", mc_jbool(enabled)))))));
 }
@@ -4143,7 +4840,7 @@ fn mc_var_workers_ai_chat(support: &McSupport) -> Vec<McVariant> {
 
 fn mc_var_baseten_template(enable: bool) -> McOverlay {
     return mc_var_body_overlay(mc_fields1(
-        mc_jf("chat_template_args", JsonT::JObject(mc_fields1(
+        mc_jf("chat_template_args", McValue::JObject(mc_fields1(
             mc_jf("enable_thinking", mc_jbool(enable)))))));
 }
 
@@ -4197,10 +4894,10 @@ fn mc_var_deepinfra_chat(model: &McVariantModel, support: &McSupport)
     if support.kind == 1 {
         return mc_var_toggle(
             mc_var_body_overlay(mc_fields1(mc_jf("reasoning",
-                JsonT::JObject(mc_fields1(
+                McValue::JObject(mc_fields1(
                     mc_jf("enabled", mc_jbool(false))))))),
             mc_var_body_overlay(mc_fields1(mc_jf("reasoning",
-                JsonT::JObject(mc_fields1(
+                McValue::JObject(mc_fields1(
                     mc_jf("enabled", mc_jbool(true))))))));
     };
     return Vec::new();
@@ -4402,7 +5099,7 @@ fn mc_var_zai_chat(model: &McVariantModel, support: &McSupport)
             } else {
                 mc_push_variant(&out, mc_var_variant(values[i],
                     mc_var_settings_overlay(mc_fields2(
-                        mc_jf("thinking", JsonT::JObject(mc_fields2(
+                        mc_jf("thinking", McValue::JObject(mc_fields2(
                             mc_jf("type", mc_jstrs("enabled")),
                             mc_jf("clear_thinking",
                                 mc_jbool(false))))),
@@ -4538,9 +5235,9 @@ fn mc_var_zai_messages(model: &McVariantModel, support: &McSupport)
     return out;
 }
 
-fn mc_var_gemini_config(fields: Vec<JsonTField>) -> McOverlay {
+fn mc_var_gemini_config(fields: Vec<McField>) -> McOverlay {
     return mc_var_settings_overlay(mc_fields1(
-        mc_jf("thinkingConfig", JsonT::JObject(fields))));
+        mc_jf("thinkingConfig", McValue::JObject(fields))));
 }
 
 fn mc_var_gemini(model: &McVariantModel, support: &McSupport)
@@ -4581,7 +5278,7 @@ fn mc_var_openrouter(model: &McVariantModel, support: &McSupport)
         while i < len(values) {
             mc_push_variant(&out, mc_var_variant(values[i],
                 mc_var_settings_overlay(mc_fields1(mc_jf("reasoning",
-                    JsonT::JObject(mc_fields1(
+                    McValue::JObject(mc_fields1(
                         mc_jf("effort", mc_jstr(values[i])))))))));
             i = i + 1;
         }
@@ -4594,9 +5291,9 @@ fn mc_var_openrouter(model: &McVariantModel, support: &McSupport)
     return mc_var_budgets(model, support.min, support.max, 4, None);
 }
 
-fn mc_var_bedrock_fields(fields: Vec<JsonTField>) -> McOverlay {
+fn mc_var_bedrock_fields(fields: Vec<McField>) -> McOverlay {
     return mc_var_body_overlay(mc_fields1(
-        mc_jf("additionalModelRequestFields", JsonT::JObject(fields))));
+        mc_jf("additionalModelRequestFields", McValue::JObject(fields))));
 }
 
 fn mc_var_bedrock_converse(model: &McVariantModel,
@@ -4610,13 +5307,13 @@ fn mc_var_bedrock_converse(model: &McVariantModel,
         let i: i64 = 0;
         while i < len(values) {
             if claude {
-                let fields: Vec<JsonTField> = Vec::new();
+                let fields: Vec<McField> = Vec::new();
                 if !mc_var_claude_info(model).manual {
                     mc_push_json_field(&fields, mc_jf("thinking",
                         mc_var_adaptive_thinking()));
                 };
                 mc_push_json_field(&fields, mc_jf("output_config",
-                    JsonT::JObject(mc_fields1(
+                    McValue::JObject(mc_fields1(
                         mc_jf("effort", mc_jstr(values[i]))))));
                 mc_push_variant(&out, mc_var_variant(values[i],
                     mc_var_bedrock_fields(fields)));
@@ -4629,14 +5326,14 @@ fn mc_var_bedrock_converse(model: &McVariantModel,
                 || mc_contains(id, mc_s("xai.")) {
                 mc_push_variant(&out, mc_var_variant(values[i],
                     mc_var_bedrock_fields(mc_fields1(
-                        mc_jf("reasoning", JsonT::JObject(mc_fields1(
+                        mc_jf("reasoning", McValue::JObject(mc_fields1(
                             mc_jf("effort",
                                 mc_jstr(values[i])))))))));
             } else {
                 mc_push_variant(&out, mc_var_variant(values[i],
                     mc_var_bedrock_fields(mc_fields1(
                         mc_jf("reasoningConfig",
-                            JsonT::JObject(mc_fields2(
+                            McValue::JObject(mc_fields2(
                                 mc_jf("type", mc_jstrs("enabled")),
                                 mc_jf("maxReasoningEffort",
                                     mc_jstr(values[i])))))))));
@@ -4649,17 +5346,17 @@ fn mc_var_bedrock_converse(model: &McVariantModel,
         if claude {
             return mc_var_toggle(
                 mc_var_bedrock_fields(mc_fields1(mc_jf("thinking",
-                    JsonT::JObject(mc_fields1(
+                    McValue::JObject(mc_fields1(
                         mc_jf("type", mc_jstrs("disabled"))))))),
                 mc_var_bedrock_fields(mc_fields1(
                     mc_jf("thinking", mc_var_adaptive_thinking()))));
         };
         return mc_var_toggle(
             mc_var_bedrock_fields(mc_fields1(mc_jf("reasoningConfig",
-                JsonT::JObject(mc_fields1(
+                McValue::JObject(mc_fields1(
                     mc_jf("type", mc_jstrs("disabled"))))))),
             mc_var_bedrock_fields(mc_fields1(mc_jf("reasoningConfig",
-                JsonT::JObject(mc_fields1(
+                McValue::JObject(mc_fields1(
                     mc_jf("type", mc_jstrs("enabled"))))))));
     };
     if claude {
@@ -4723,9 +5420,9 @@ fn mc_var_vercel_responses(model: &McVariantModel,
     return mc_var_responses(support, false);
 }
 
-fn mc_var_sap(fields: Vec<JsonTField>) -> McOverlay {
+fn mc_var_sap(fields: Vec<McField>) -> McOverlay {
     return mc_var_settings_overlay(mc_fields1(
-        mc_jf("modelParams", JsonT::JObject(fields))));
+        mc_jf("modelParams", McValue::JObject(fields))));
 }
 
 fn mc_var_sap_ai_core(model: &McVariantModel, support: &McSupport)
@@ -4738,30 +5435,30 @@ fn mc_var_sap_ai_core(model: &McVariantModel, support: &McSupport)
         let i: i64 = 0;
         while i < len(values) {
             if mc_contains(id, mc_s("anthropic")) {
-                let inner: Vec<JsonTField> = Vec::new();
+                let inner: Vec<McField> = Vec::new();
                 if !mc_var_claude_info(model).manual {
                     mc_push_json_field(&inner, mc_jf("thinking",
                         mc_var_adaptive_thinking()));
                 };
                 mc_push_json_field(&inner, mc_jf("output_config",
-                    JsonT::JObject(mc_fields1(
+                    McValue::JObject(mc_fields1(
                         mc_jf("effort", mc_jstr(values[i]))))));
                 mc_push_variant(&out, mc_var_variant(values[i], mc_var_sap(
                     mc_fields1(mc_jf("additionalModelRequestFields",
-                        JsonT::JObject(inner))))));
+                        McValue::JObject(inner))))));
             } else if mc_contains(id, mc_s("gemini")) {
                 mc_push_variant(&out, mc_var_variant(values[i], mc_var_sap(
                     mc_fields1(mc_jf("thinkingConfig",
-                        JsonT::JObject(mc_fields2(
+                        McValue::JObject(mc_fields2(
                             mc_jf("includeThoughts", mc_jbool(true)),
                             mc_jf("thinkingLevel",
                                 mc_jstr(values[i])))))))));
             } else if mc_contains(id, mc_s("amazon--nova")) {
                 mc_push_variant(&out, mc_var_variant(values[i], mc_var_sap(
                     mc_fields1(mc_jf("additionalModelRequestFields",
-                        JsonT::JObject(mc_fields1(
+                        McValue::JObject(mc_fields1(
                             mc_jf("output_config",
-                                JsonT::JObject(mc_fields1(mc_jf(
+                                McValue::JObject(mc_fields1(mc_jf(
                                     "effort",
                                     mc_jstr(values[i]))))))))))));
             } else {
@@ -4781,46 +5478,46 @@ fn mc_var_sap_ai_core_x1(model: &McVariantModel, support: &McSupport, id: &Str, 
         if mc_contains(id, mc_s("gemini")) {
             return mc_var_toggle(
                 mc_var_sap(mc_fields1(mc_jf("thinkingConfig",
-                    JsonT::JObject(mc_fields2(
+                    McValue::JObject(mc_fields2(
                         mc_jf("includeThoughts", mc_jbool(false)),
                         mc_jf("thinkingBudget", mc_jint(0))))))),
                 mc_var_sap(mc_fields1(mc_jf("thinkingConfig",
-                    JsonT::JObject(mc_fields2(
+                    McValue::JObject(mc_fields2(
                         mc_jf("includeThoughts", mc_jbool(true)),
                         mc_jf("thinkingBudget", mc_jint(-1))))))));
         };
         if mc_contains(id, mc_s("cohere")) {
             return mc_var_toggle(
                 mc_var_sap(mc_fields1(mc_jf("thinking",
-                    JsonT::JObject(mc_fields1(
+                    McValue::JObject(mc_fields1(
                         mc_jf("type", mc_jstrs("disabled"))))))),
                 mc_var_sap(mc_fields1(mc_jf("thinking",
-                    JsonT::JObject(mc_fields1(
+                    McValue::JObject(mc_fields1(
                         mc_jf("type", mc_jstrs("enabled"))))))));
         };
         if mc_contains(id, mc_s("amazon--nova")) {
             return mc_var_toggle(
                 mc_var_sap(mc_fields1(
                     mc_jf("additionalModelRequestFields",
-                        JsonT::JObject(mc_fields1(mc_jf("thinking",
-                            JsonT::JObject(mc_fields1(mc_jf("type",
+                        McValue::JObject(mc_fields1(mc_jf("thinking",
+                            McValue::JObject(mc_fields1(mc_jf("type",
                                 mc_jstrs("disabled")))))))))),
                 mc_var_sap(mc_fields1(
                     mc_jf("additionalModelRequestFields",
-                        JsonT::JObject(mc_fields1(mc_jf("thinking",
-                            JsonT::JObject(mc_fields1(mc_jf("type",
+                        McValue::JObject(mc_fields1(mc_jf("thinking",
+                            McValue::JObject(mc_fields1(mc_jf("type",
                                 mc_jstrs("enabled")))))))))));
         };
         if mc_contains(id, mc_s("anthropic")) {
             return mc_var_toggle(
                 mc_var_sap(mc_fields1(
                     mc_jf("additionalModelRequestFields",
-                        JsonT::JObject(mc_fields1(mc_jf("thinking",
-                            JsonT::JObject(mc_fields1(mc_jf("type",
+                        McValue::JObject(mc_fields1(mc_jf("thinking",
+                            McValue::JObject(mc_fields1(mc_jf("type",
                                 mc_jstrs("disabled")))))))))),
                 mc_var_sap(mc_fields1(
                     mc_jf("additionalModelRequestFields",
-                        JsonT::JObject(mc_fields1(mc_jf("thinking",
+                        McValue::JObject(mc_fields1(mc_jf("thinking",
                             mc_var_adaptive_thinking())))))));
         };
         return out;
@@ -5210,14 +5907,14 @@ fn mc_known_freeform_formats(formats: &Vec<Str>) -> Vec<Str> {
     return out;
 }
 
-fn mc_sdk(entry: &JsonT, name: Str) -> Option<Str> {
+fn mc_sdk(entry: &McValue, name: Str) -> Option<Str> {
     return match mc_field(mc_s("sdk"), entry) {
         Some(sdk) => { mc_field_string(name, &sdk) },
         None => { None }
     };
 }
 
-fn mc_loadable(entry: &JsonT) -> Option<Str> {
+fn mc_loadable(entry: &McValue) -> Option<Str> {
     return match mc_sdk(entry, mc_s("opencodeai")) {
         None => { None },
         Some(name) => {
@@ -5240,7 +5937,7 @@ fn mc_loadable(entry: &JsonT) -> Option<Str> {
 }
 
 fn mc_package_of(provider_id: Str, model_id: Str, protocol: Str,
-        entry: &JsonT) -> Option<Str> {
+        entry: &McValue) -> Option<Str> {
     match mc_loadable(entry) {
         Some(name) => { return Some(name); },
         None => { }
@@ -5272,7 +5969,7 @@ fn mc_package_of(provider_id: Str, model_id: Str, protocol: Str,
     };
 }
 
-fn mc_route_base_url(entry: &JsonT) -> Option<Str> {
+fn mc_route_base_url(entry: &McValue) -> Option<Str> {
     return match mc_field_string(mc_s("base_url"), entry) {
         Some(url) => {
             if url.len == 0 { None } else { Some(url) }
@@ -5282,7 +5979,7 @@ fn mc_route_base_url(entry: &JsonT) -> Option<Str> {
 }
 
 fn mc_route_eligible(provider_id: Str, model_id: Str, type_: Str,
-        suffix: Str, protocol: Str, entry: &JsonT) -> bool {
+        suffix: Str, protocol: Str, entry: &McValue) -> bool {
     if str_equal(type_, mc_s("chat")) {
         return match mc_package_of(provider_id, model_id, protocol,
                 entry) {
@@ -5297,15 +5994,15 @@ fn mc_route_eligible(provider_id: Str, model_id: Str, type_: Str,
 }
 
 fn mc_decode_route(provider_id: Str, model_id: Str, type_: Str,
-        recommended: Option<Str>, model: &JsonT) -> Option<McRoute> {
-    let apis: Vec<JsonTField> = match mc_field(mc_s("api"), model) {
+        recommended: Option<Str>, model: &McValue) -> Option<McRoute> {
+    let apis: Vec<McField> = match mc_field(mc_s("api"), model) {
         Some(v) => {
             if mc_json_is_object(&v) { mc_json_fields(&v) }
             else { return None; }
         },
         None => { return None; }
     };
-    let entries: Vec<JsonTField> = Vec::new();
+    let entries: Vec<McField> = Vec::new();
     let i: i64 = 0;
     while i < len(apis) {
         if mc_json_is_object(&apis[i].value) {
@@ -5323,7 +6020,7 @@ fn mc_decode_route(provider_id: Str, model_id: Str, type_: Str,
     return mc_decode_route_x1(&provider_id, &model_id, &type_, &recommended, &entries, i);
 }
 
-fn mc_decode_route_b1(entries: &Vec<JsonTField>) -> Option<Option<McRoute>> {
+fn mc_decode_route_b1(entries: &Vec<McField>) -> Option<Option<McRoute>> {
     if len(entries) == 0 { return Some(None); };
     return Some(Some(McRoute {
         package: Some(entries[0].key),
@@ -5336,7 +6033,7 @@ fn mc_decode_route_b1(entries: &Vec<JsonTField>) -> Option<Option<McRoute>> {
 }
 
 
-fn mc_decode_route_x1(provider_id: &Str, model_id: &Str, type_: &Str, recommended: &Option<Str>, entries: &Vec<JsonTField>, i: i64) -> Option<McRoute> {
+fn mc_decode_route_x1(provider_id: &Str, model_id: &Str, type_: &Str, recommended: &Option<Str>, entries: &Vec<McField>, i: i64) -> Option<McRoute> {
     let suffix: Str = mc_s("/speech");
     if !str_equal(type_, mc_s("speech")) {
         suffix = str_cat(str_cat(mc_s("/"), type_), mc_s("s"));
@@ -5371,11 +6068,11 @@ fn mc_decode_route_x1(provider_id: &Str, model_id: &Str, type_: &Str, recommende
     return mc_decode_route_x2(&provider_id, &model_id, &entries, chosen);
 }
 
-fn mc_decode_route_x2(provider_id: &Str, model_id: &Str, entries: &Vec<JsonTField>, chosen: i64) -> Option<McRoute> {
+fn mc_decode_route_x2(provider_id: &Str, model_id: &Str, entries: &Vec<McField>, chosen: i64) -> Option<McRoute> {
     if chosen < 0 { return None; };
     let protocol: Str = entries[chosen].key;
-    let entry: JsonT = entries[chosen].value;
-    let caps: Option<JsonT> = mc_field(mc_s("capabilities"), &entry);
+    let entry: McValue = entries[chosen].value;
+    let caps: Option<McValue> = mc_field(mc_s("capabilities"), &entry);
     let effort_updates: Option<bool> = None;
     match caps {
         Some(c) => {
@@ -5418,16 +6115,16 @@ fn mc_decode_route_x2(provider_id: &Str, model_id: &Str, entries: &Vec<JsonTFiel
     return mc_decode_route_x3(&provider_id, &model_id, &protocol, &entry, &effort_updates, &system_updates, &freeform);
 }
 
-fn mc_decode_route_x3(provider_id: &Str, model_id: &Str, protocol: &Str, entry: &JsonT, effort_updates: &Option<bool>, system_updates: &Option<bool>, freeform: &Option<Vec<Str>>) -> Option<McRoute> {
-    let compat_fields: Vec<JsonTField> = Vec::new();
-    let compat: Option<JsonT> = mc_field(mc_s("compatibility"), &entry);
+fn mc_decode_route_x3(provider_id: &Str, model_id: &Str, protocol: &Str, entry: &McValue, effort_updates: &Option<bool>, system_updates: &Option<bool>, freeform: &Option<Vec<Str>>) -> Option<McRoute> {
+    let compat_fields: Vec<McField> = Vec::new();
+    let compat: Option<McValue> = mc_field(mc_s("compatibility"), &entry);
     match compat {
         Some(c) => {
             match mc_field_string(mc_s("reasoning_field"), &c) {
                 Some(value) => {
-                    mc_push_json_field(&compat_fields, JsonTField {
+                    mc_push_json_field(&compat_fields, McField {
                         key: mc_s("reasoningField"),
-                        value: JsonT::JString(value)
+                        value: McValue::JString(value)
                     });
                 },
                 None => { }
@@ -5436,9 +6133,9 @@ fn mc_decode_route_x3(provider_id: &Str, model_id: &Str, protocol: &Str, entry: 
                 Some(value) => {
                     if str_equal(value, mc_s("max_completion_tokens"))
                         || str_equal(value, mc_s("max_tokens")) {
-                        mc_push_json_field(&compat_fields, JsonTField {
+                        mc_push_json_field(&compat_fields, McField {
                             key: mc_s("maxTokensField"),
-                            value: JsonT::JString(value)
+                            value: McValue::JString(value)
                         });
                     };
                 },
@@ -5449,9 +6146,9 @@ fn mc_decode_route_x3(provider_id: &Str, model_id: &Str, protocol: &Str, entry: 
                     if str_equal(value, mc_s("assets"))
                         || str_equal(value, mc_s("state"))
                         || str_equal(value, mc_s("root")) {
-                        mc_push_json_field(&compat_fields, JsonTField {
+                        mc_push_json_field(&compat_fields, McField {
                             key: mc_s("mediaInput"),
-                            value: JsonT::JString(value)
+                            value: McValue::JString(value)
                         });
                     };
                 },
@@ -5463,11 +6160,11 @@ fn mc_decode_route_x3(provider_id: &Str, model_id: &Str, protocol: &Str, entry: 
     return mc_decode_route_x4(&provider_id, &model_id, &protocol, &entry, &effort_updates, &system_updates, &freeform, &compat_fields);
 }
 
-fn mc_decode_route_x4(provider_id: &Str, model_id: &Str, protocol: &Str, entry: &JsonT, effort_updates: &Option<bool>, system_updates: &Option<bool>, freeform: &Option<Vec<Str>>, compat_fields: &Vec<JsonTField>) -> Option<McRoute> {
+fn mc_decode_route_x4(provider_id: &Str, model_id: &Str, protocol: &Str, entry: &McValue, effort_updates: &Option<bool>, system_updates: &Option<bool>, freeform: &Option<Vec<Str>>, compat_fields: &Vec<McField>) -> Option<McRoute> {
     let compatibility: McOptJson = McOptJson { packed: mc_s("N"), has: false
     };
     if len(compat_fields) > 0 {
-        compatibility = McOptJson { packed: mc_pack_json(JsonT::JObject(compat_fields)), has: true
+        compatibility = McOptJson { packed: mc_pack_json(McValue::JObject(compat_fields)), has: true
         };
     };
     return Some(McRoute {
@@ -5511,7 +6208,7 @@ struct McSourceModel {
 }
 
 fn mc_decode_source_model(collect: bool, today: Str, provider_id: Str,
-        value: &JsonT, out: &McSourceModel) -> bool {
+        value: &McValue, out: &McSourceModel) -> bool {
     let id: Str = mc_s("");
     let type_: Str = mc_s("");
     let name: Str = mc_s("");
@@ -5527,7 +6224,7 @@ fn mc_decode_source_model(collect: bool, today: Str, provider_id: Str,
     return mc_decode_source_model_x1(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, out);
 }
 
-fn mc_decode_source_model_x1(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x1(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, out: &McSourceModel) -> bool {
     match mc_field_string(mc_s("name"), value) {
         Some(v) => { name = v; },
         None => { return false; }
@@ -5536,7 +6233,7 @@ fn mc_decode_source_model_x1(collect: bool, today: &Str, provider_id: &Str, valu
         Some(v) => { release_date = v; },
         None => { return false; }
     };
-    let modalities_json: JsonT = JsonT::JNull;
+    let modalities_json: McValue = McValue::JNull;
     match mc_field(mc_s("modalities"), value) {
         Some(v) => { modalities_json = v; },
         None => { return false; }
@@ -5544,8 +6241,8 @@ fn mc_decode_source_model_x1(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x2(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &modalities_json, out);
 }
 
-fn mc_decode_source_model_x2(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, modalities_json: &JsonT, out: &McSourceModel) -> bool {
-    let capabilities_json: JsonT = JsonT::JNull;
+fn mc_decode_source_model_x2(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, modalities_json: &McValue, out: &McSourceModel) -> bool {
+    let capabilities_json: McValue = McValue::JNull;
     match mc_field(mc_s("capabilities"), value) {
         Some(v) => { capabilities_json = v; },
         None => { return false; }
@@ -5560,7 +6257,7 @@ fn mc_decode_source_model_x2(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x3(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &modalities_json, &capabilities_json, &types, out);
 }
 
-fn mc_decode_source_model_x3(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, modalities_json: &JsonT, capabilities_json: &JsonT, types: &Vec<Str>, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x3(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, modalities_json: &McValue, capabilities_json: &McValue, types: &Vec<Str>, out: &McSourceModel) -> bool {
     if !mc_strs_contains(&types, type_) { return false; };
     let input: Vec<Str> = Vec::new();
     match mc_field_string_list(mc_s("input"), &modalities_json) {
@@ -5576,7 +6273,7 @@ fn mc_decode_source_model_x3(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x4(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &capabilities_json, &input, &output, tools, out);
 }
 
-fn mc_decode_source_model_x4(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x4(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, out: &McSourceModel) -> bool {
     match mc_field(mc_s("tools"), &capabilities_json) {
         Some(tools_j) => {
             match mc_field_bool(mc_s("supported"), &tools_j) {
@@ -5586,7 +6283,7 @@ fn mc_decode_source_model_x4(collect: bool, today: &Str, provider_id: &Str, valu
         },
         None => { return false; }
     };
-    let reasoning: JsonT = JsonT::JNull;
+    let reasoning: McValue = McValue::JNull;
     match mc_field(mc_s("reasoning"), &capabilities_json) {
         Some(v) => { reasoning = v; },
         None => { return false; }
@@ -5594,11 +6291,11 @@ fn mc_decode_source_model_x4(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x5(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &capabilities_json, &input, &output, tools, &reasoning, out);
 }
 
-fn mc_decode_source_model_x5(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, reasoning: &JsonT, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x5(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, reasoning: &McValue, out: &McSourceModel) -> bool {
     let recommended: Option<Str> = None;
     match mc_field(mc_s("recommended_api"), value) {
         Some(v) => {
-            match json_as_string(&v) {
+            match mcv_as_string(&v) {
                 Some(s) => { recommended = Some(s); },
                 None => { }
             };
@@ -5613,13 +6310,13 @@ fn mc_decode_source_model_x5(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x6(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &capabilities_json, &input, &output, tools, &reasoning, &recommended, &route, out);
 }
 
-fn mc_decode_source_model_x6(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, reasoning: &JsonT, recommended: &Option<Str>, route: &McRoute, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x6(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, reasoning: &McValue, recommended: &Option<Str>, route: &McRoute, out: &McSourceModel) -> bool {
     match mc_decode_route(provider_id, id, type_, recommended, value) {
         Some(r) => { route = r; },
         None => { return false; }
     };
     let route_saved: McRoute = mc_clone_route(&route);
-    let limit: Option<JsonT> = mc_field(mc_s("limit"), value);
+    let limit: Option<McValue> = mc_field(mc_s("limit"), value);
     let limit_output: i64 = 0;
     match mc_bind_field_int(limit, mc_s("output")) {
         Some(v) => { limit_output = v; },
@@ -5629,7 +6326,7 @@ fn mc_decode_source_model_x6(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x7(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &capabilities_json, &input, &output, tools, &route, &route_saved, &limit, limit_output, &supports, out);
 }
 
-fn mc_decode_source_model_x7(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, supports: &Vec<McSupport>, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x7(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<McValue>, limit_output: i64, supports: &Vec<McSupport>, out: &McSourceModel) -> bool {
     let variant_model: McVariantModel = McVariantModel {
         provider_id: provider_id, id: id, model_id: Some(id),
         package: route.package, limit_output: limit_output
@@ -5650,8 +6347,8 @@ fn mc_decode_source_model_x7(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x8(collect, &today, &provider_id, value, &id, &type_, &name, &release_date, &capabilities_json, &input, &output, tools, &route, &route_saved, &limit, limit_output, &variants, &status, out);
 }
 
-fn mc_decode_source_model_x8(collect: bool, today: &Str, provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, out: &McSourceModel) -> bool {
-    let cost_json: Option<JsonT> = mc_field(mc_s("cost"), value);
+fn mc_decode_source_model_x8(collect: bool, today: &Str, provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<McValue>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, out: &McSourceModel) -> bool {
+    let cost_json: Option<McValue> = mc_field(mc_s("cost"), value);
     let base_cost: Vec<McCost> = mc_decode_cost(&cost_json);
     let promotion: McPromotionResult = mc_base_promotion(collect, today,
         provider_id, id, cost_json, &base_cost);
@@ -5659,7 +6356,7 @@ fn mc_decode_source_model_x8(collect: bool, today: &Str, provider_id: &Str, valu
     };
     match route.base_url {
         Some(url) => {
-            settings0 = McOptJson { packed: mc_pack_json(JsonT::JObject(mc_fields1(
+            settings0 = McOptJson { packed: mc_pack_json(McValue::JObject(mc_fields1(
                     mc_jf("baseURL", mc_jstr(url))))),
                 has: true
             };
@@ -5669,7 +6366,7 @@ fn mc_decode_source_model_x8(collect: bool, today: &Str, provider_id: &Str, valu
     return mc_decode_source_model_x9(&provider_id, value, &id, &type_, &name, &release_date, &capabilities_json, &input, &output, tools, &route, &route_saved, &limit, limit_output, &variants, &status, &base_cost, &promotion, &settings0, out);
 }
 
-fn mc_decode_source_model_x9(provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, settings0: &McOptJson, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x9(provider_id: &Str, value: &McValue, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<McValue>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, settings0: &McOptJson, out: &McSourceModel) -> bool {
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
         mc_clone_opt_json(settings0),
         McOptJson { packed: mc_pack_json(mc_unpack_json(route.compatibility)),
@@ -5688,7 +6385,7 @@ fn mc_decode_source_model_x9(provider_id: &Str, value: &JsonT, id: &Str, type_: 
     return mc_decode_source_model_x10(&provider_id, value, &id, &name, &release_date, &capabilities_json, &input, &output, tools, &route, &route_saved, &limit, limit_output, &variants, &status, &base_cost, &promotion, &settings, &tools_async, &model, out);
 }
 
-fn mc_decode_source_model_x10(provider_id: &Str, value: &JsonT, id: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, settings: &McOptJson, tools_async: &Option<bool>, model: &McModel, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x10(provider_id: &Str, value: &McValue, id: &Str, name: &Str, release_date: &Str, capabilities_json: &McValue, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<McValue>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, settings: &McOptJson, tools_async: &Option<bool>, model: &McModel, out: &McSourceModel) -> bool {
     model.family = mc_field_string(mc_s("family"), value);
     model.name = name;
     model.package = route.package;
@@ -5710,7 +6407,7 @@ fn mc_decode_source_model_x10(provider_id: &Str, value: &JsonT, id: &Str, name: 
     return mc_decode_source_model_x11(value, &release_date, &route, &route_saved, &limit, limit_output, &variants, &status, &base_cost, &promotion, &model, out);
 }
 
-fn mc_decode_source_model_x11(value: &JsonT, release_date: &Str, route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, model: &McModel, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x11(value: &McValue, release_date: &Str, route: &McRoute, route_saved: &McRoute, limit: &Option<McValue>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, model: &McModel, out: &McSourceModel) -> bool {
     model.variants = variants;
     model.released_bits = mc_released_ms_bits(release_date);
     model.cost = base_cost;
@@ -5759,7 +6456,7 @@ fn mc_decode_source_model_x11(value: &JsonT, release_date: &Str, route: &McRoute
     return mc_decode_source_model_x12(&route, &route_saved, &limit, limit_output, &promotion, &model, out);
 }
 
-fn mc_decode_source_model_x12(route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, promotion: &McPromotionResult, model: &McModel, out: &McSourceModel) -> bool {
+fn mc_decode_source_model_x12(route: &McRoute, route_saved: &McRoute, limit: &Option<McValue>, limit_output: i64, promotion: &McPromotionResult, model: &McModel, out: &McSourceModel) -> bool {
     model.limit_context = 0;
     match mc_bind_field_int(limit, mc_s("context")) {
         Some(v) => { model.limit_context = v; },
@@ -5775,7 +6472,7 @@ fn mc_decode_source_model_x12(route: &McRoute, route_saved: &McRoute, limit: &Op
 }
 
 
-fn mc_bind_field_int(value: Option<JsonT>, name: Str) -> Option<i64> {
+fn mc_bind_field_int(value: Option<McValue>, name: Str) -> Option<i64> {
     return match value {
         Some(v) => { mc_field_int(name, &v) },
         None => { None }
@@ -5848,7 +6545,7 @@ struct McSourceProvider {
     date_costs: Vec<McDateCost>,
 }
 
-fn mc_decode_source_provider(collect: bool, today: Str, value: &JsonT, out: &McSourceProvider)
+fn mc_decode_source_provider(collect: bool, today: Str, value: &McValue, out: &McSourceProvider)
         -> bool {
     let id: Str = mc_s("");
     let name: Str = mc_s("");
@@ -5868,8 +6565,8 @@ fn mc_decode_source_provider(collect: bool, today: Str, value: &JsonT, out: &McS
     return mc_decode_source_provider_x1(collect, &today, value, &id, &name, &environment, out);
 }
 
-fn mc_decode_source_provider_x1(collect: bool, today: &Str, value: &JsonT, id: &Str, name: &Str, environment: &Vec<Str>, out: &McSourceProvider) -> bool {
-    let models: Vec<JsonTField> = Vec::new();
+fn mc_decode_source_provider_x1(collect: bool, today: &Str, value: &McValue, id: &Str, name: &Str, environment: &Vec<Str>, out: &McSourceProvider) -> bool {
+    let models: Vec<McField> = Vec::new();
     match mc_field(mc_s("models"), value) {
         Some(v) => {
             if mc_json_is_object(&v) { models = mc_json_fields(&v); }
@@ -5884,7 +6581,7 @@ fn mc_decode_source_provider_x1(collect: bool, today: &Str, value: &JsonT, id: &
     return mc_decode_source_provider_x2(collect, &today, value, &id, &name, &environment, &models, out);
 }
 
-fn mc_decode_source_provider_x2(collect: bool, today: &Str, value: &JsonT, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<JsonTField>, out: &McSourceProvider) -> bool {
+fn mc_decode_source_provider_x2(collect: bool, today: &Str, value: &McValue, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<McField>, out: &McSourceProvider) -> bool {
     let decoded: Vec<McSourceModel> = Vec::new();
     let i: i64 = 0;
     while i < len(models) {
@@ -5895,7 +6592,7 @@ fn mc_decode_source_provider_x2(collect: bool, today: &Str, value: &JsonT, id: &
     return mc_decode_source_provider_x3(value, &id, &name, &environment, &models, &decoded, i, &packaged, out);
 }
 
-fn mc_decode_source_provider_x2_i1(collect: bool, today: &Str, id: &Str, models: &Vec<JsonTField>, decoded: &Vec<McSourceModel>, i: &i64) {
+fn mc_decode_source_provider_x2_i1(collect: bool, today: &Str, id: &Str, models: &Vec<McField>, decoded: &Vec<McSourceModel>, i: &i64) {
     let d: McSourceModel = mc_blank_source_model();
     if mc_decode_source_model(collect, today, id,
             &models[i].value, &d) {
@@ -5905,7 +6602,7 @@ fn mc_decode_source_provider_x2_i1(collect: bool, today: &Str, id: &Str, models:
 }
 
 
-fn mc_decode_source_provider_x3(value: &JsonT, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<JsonTField>, decoded: &Vec<McSourceModel>, i: i64, packaged: &Vec<Str>, out: &McSourceProvider) -> bool {
+fn mc_decode_source_provider_x3(value: &McValue, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<McField>, decoded: &Vec<McSourceModel>, i: i64, packaged: &Vec<Str>, out: &McSourceProvider) -> bool {
     i = 0;
     while i < len(decoded) {
         match decoded[i].route.package {
@@ -5923,7 +6620,7 @@ fn mc_decode_source_provider_x3(value: &JsonT, id: &Str, name: &Str, environment
     return mc_decode_source_provider_x4(value, &id, &name, &environment, &models, &decoded, i, &package, out);
 }
 
-fn mc_decode_source_provider_x4(value: &JsonT, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<JsonTField>, decoded: &Vec<McSourceModel>, i: i64, package: &Str, out: &McSourceProvider) -> bool {
+fn mc_decode_source_provider_x4(value: &McValue, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<McField>, decoded: &Vec<McSourceModel>, i: i64, package: &Str, out: &McSourceProvider) -> bool {
     let url_values: Vec<Str> = Vec::new();
     let url_all_some: bool = true;
     let url_count: i64 = 0;
@@ -5943,7 +6640,7 @@ fn mc_decode_source_provider_x4(value: &JsonT, id: &Str, name: &Str, environment
     return mc_decode_source_provider_x5(value, &id, &name, &environment, &models, &decoded, i, &package, &url_values, url_all_some, out);
 }
 
-fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<JsonTField>, decoded: &Vec<McSourceModel>, i: i64, package: &Str, url_values: &Vec<Str>, url_all_some: bool, out: &McSourceProvider) -> bool {
+fn mc_decode_source_provider_x5(value: &McValue, id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<McField>, decoded: &Vec<McSourceModel>, i: i64, package: &Str, url_values: &Vec<Str>, url_all_some: bool, out: &McSourceProvider) -> bool {
     let base_url: Option<Str> = None;
     if url_all_some {
         base_url = mc_most_common(&url_values);
@@ -5952,7 +6649,7 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
     i = 0;
     while i < len(decoded) {
         let model: McModel = decoded[i].model;
-        let fields: Vec<JsonTField> = Vec::new();
+        let fields: Vec<McField> = Vec::new();
         match decoded[i].route.base_url {
             Some(url) => {
                 let same: bool = false;
@@ -5962,9 +6659,9 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
                     }
                 , None => { } };
                 if !same {
-                    mc_push_json_field(&fields, JsonTField {
+                    mc_push_json_field(&fields, McField {
                         key: mc_s("baseURL"),
-                        value: JsonT::JString(url)
+                        value: McValue::JString(url)
                     });
                 };
         }, None => { } };
@@ -5974,9 +6671,9 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
                         mc_s("@opencode/ai/providers/openai-compatible"))
                     || str_equal(pkg,
                         mc_s("@opencode/ai/providers/anthropic-compatible")) {
-                    mc_push_json_field(&fields, JsonTField {
+                    mc_push_json_field(&fields, McField {
                         key: mc_s("provider"),
-                        value: JsonT::JString(id)
+                        value: McValue::JString(id)
                     });
                 };
             }
@@ -5984,7 +6681,7 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
         let settings0: McOptJson = McOptJson { packed: mc_s("N"), has: false
         };
         if len(fields) > 0 {
-            settings0 = McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true
+            settings0 = McOptJson { packed: mc_pack_json(McValue::JObject(fields)), has: true
             };
         };
         let settings: McOptJson = mc_with_prompt_cache_compatibility(
@@ -6007,14 +6704,14 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
     return mc_decode_source_provider_x6(&id, &name, &environment, &models, &decoded, i, &package, &base_url, &out_models, out);
 }
 
-fn mc_decode_source_provider_x6(id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<JsonTField>, decoded: &Vec<McSourceModel>, i: i64, package: &Str, base_url: &Option<Str>, out_models: &Vec<McModel>, out: &McSourceProvider) -> bool {
+fn mc_decode_source_provider_x6(id: &Str, name: &Str, environment: &Vec<Str>, models: &Vec<McField>, decoded: &Vec<McSourceModel>, i: i64, package: &Str, base_url: &Option<Str>, out_models: &Vec<McModel>, out: &McSourceProvider) -> bool {
     let provider: McProvider = mc_empty_provider(id);
     provider.name = name;
     provider.activation = 0;
     provider.package = package;
     match base_url {
         Some(url) => {
-            provider.settings = mc_pack_json(JsonT::JObject(
+            provider.settings = mc_pack_json(McValue::JObject(
                 mc_fields1(mc_jf("baseURL", mc_jstr(url)))));
             provider.has_settings = true;
         },
@@ -6023,7 +6720,7 @@ fn mc_decode_source_provider_x6(id: &Str, name: &Str, environment: &Vec<Str>, mo
     return mc_decode_source_provider_x7(&environment, &models, &decoded, i, &out_models, &provider, out);
 }
 
-fn mc_decode_source_provider_x7(environment: &Vec<Str>, models: &Vec<JsonTField>, decoded: &Vec<McSourceModel>, i: i64, out_models: &Vec<McModel>, provider: &McProvider, out: &McSourceProvider) -> bool {
+fn mc_decode_source_provider_x7(environment: &Vec<Str>, models: &Vec<McField>, decoded: &Vec<McSourceModel>, i: i64, out_models: &Vec<McModel>, provider: &McProvider, out: &McSourceProvider) -> bool {
     let date_costs: Vec<McDateCost> = Vec::new();
     i = 0;
     while i < len(decoded) {
@@ -6042,25 +6739,25 @@ fn mc_decode_source_provider_x7(environment: &Vec<Str>, models: &Vec<JsonTField>
 }
 
 
-fn mc_is_v1_provider(value: &JsonT) -> bool {
+fn mc_is_v1_provider(value: &McValue) -> bool {
     return match mc_field_string(mc_s("npm"), value) {
         Some(_) => { true },
         None => { false }
     };
 }
 
-fn mc_str_array_json(values: &Vec<Str>) -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
+fn mc_str_array_json(values: &Vec<Str>) -> McValue {
+    let items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        mc_push_json(&items, JsonT::JString(values[i]));
+        mc_push_json(&items, McValue::JString(values[i]));
         i = i + 1;
     }
-    return JsonT::JArray(items);
+    return McValue::JArray(items);
 }
 
-fn mc_convert_v1_model(key: Str, model: &JsonT, npm: Str,
-        provider_api: Option<Str>) -> Option<JsonTField> {
+fn mc_convert_v1_model(key: Str, model: &McValue, npm: Str,
+        provider_api: Option<Str>) -> Option<McField> {
     let model_id: Str = mc_s("");
     let model_name: Str = mc_s("");
     let release_date: Str = mc_s("");
@@ -6076,7 +6773,7 @@ fn mc_convert_v1_model(key: Str, model: &JsonT, npm: Str,
         Some(v) => { release_date = v; },
         None => { return None; }
     };
-    let model_provider: Option<JsonT> = mc_field(mc_s("provider"), model);
+    let model_provider: Option<McValue> = mc_field(mc_s("provider"), model);
     let package: Str = npm;
     match model_provider {
         Some(mp) => {
@@ -6100,8 +6797,8 @@ fn mc_convert_v1_model(key: Str, model: &JsonT, npm: Str,
     return mc_convert_v1_model_x1(&key, model, &model_id, &model_name, &release_date, &package, &api_url);
 }
 
-fn mc_convert_v1_model_x1(key: &Str, model: &JsonT, model_id: &Str, model_name: &Str, release_date: &Str, package: &Str, api_url: &Option<Str>) -> Option<JsonTField> {
-    let modalities_json: Option<JsonT> =
+fn mc_convert_v1_model_x1(key: &Str, model: &McValue, model_id: &Str, model_name: &Str, release_date: &Str, package: &Str, api_url: &Option<Str>) -> Option<McField> {
+    let modalities_json: Option<McValue> =
         mc_field(mc_s("modalities"), model);
     let input: Vec<Str> = Vec::new();
     mc_push_str(&input, mc_s("text"));
@@ -6125,14 +6822,14 @@ fn mc_convert_v1_model_x1(key: &Str, model: &JsonT, model_id: &Str, model_name: 
         },
         None => { }
     };
-    let cost: JsonT = JsonT::JNull;
+    let cost: McValue = McValue::JNull;
     let has_cost: bool = false;
     match mc_field(mc_s("cost"), model) {
         Some(cost_j) => {
-            let cache_fields: Vec<JsonTField> = Vec::new();
+            let cache_fields: Vec<McField> = Vec::new();
             match mc_field_float_bits(mc_s("cache_read"), &cost_j) {
                 Some(bits) => {
-                    mc_push_json_field(&cache_fields, JsonTField {
+                    mc_push_json_field(&cache_fields, McField {
                         key: mc_s("read"), value: mc_json_number(bits)
                     });
                 },
@@ -6140,39 +6837,39 @@ fn mc_convert_v1_model_x1(key: &Str, model: &JsonT, model_id: &Str, model_name: 
             };
             match mc_field_float_bits(mc_s("cache_write"), &cost_j) {
                 Some(bits) => {
-                    mc_push_json_field(&cache_fields, JsonTField {
+                    mc_push_json_field(&cache_fields, McField {
                         key: mc_s("write"), value: mc_json_number(bits)
                     });
                 },
                 None => { }
             };
-            let input_fields: Vec<JsonTField> = Vec::new();
+            let input_fields: Vec<McField> = Vec::new();
             match mc_field_float_bits(mc_s("input"), &cost_j) {
                 Some(bits) => {
-                    mc_push_json_field(&input_fields, JsonTField {
+                    mc_push_json_field(&input_fields, McField {
                         key: mc_s("price"), value: mc_json_number(bits)
                     });
                 },
                 None => { }
             };
-            mc_push_json_field(&input_fields, JsonTField {
+            mc_push_json_field(&input_fields, McField {
                 key: mc_s("cache"),
-                value: JsonT::JObject(cache_fields)
+                value: McValue::JObject(cache_fields)
             });
-            let output_fields: Vec<JsonTField> = Vec::new();
+            let output_fields: Vec<McField> = Vec::new();
             match mc_field_float_bits(mc_s("output"), &cost_j) {
                 Some(bits) => {
-                    mc_push_json_field(&output_fields, JsonTField {
+                    mc_push_json_field(&output_fields, McField {
                         key: mc_s("price"), value: mc_json_number(bits)
                     });
                 },
                 None => { }
             };
-            cost = JsonT::JObject(mc_fields1(mc_jf("text",
-                JsonT::JObject(mc_fields2(
-                    mc_jf("input", JsonT::JObject(input_fields)),
+            cost = McValue::JObject(mc_fields1(mc_jf("text",
+                McValue::JObject(mc_fields2(
+                    mc_jf("input", McValue::JObject(input_fields)),
                     mc_jf("output",
-                        JsonT::JObject(output_fields)))))));
+                        McValue::JObject(output_fields)))))));
             has_cost = true;
         },
         None => { }
@@ -6180,7 +6877,7 @@ fn mc_convert_v1_model_x1(key: &Str, model: &JsonT, model_id: &Str, model_name: 
     return mc_convert_v1_model_x2(&key, model, &model_id, &model_name, &release_date, &package, &api_url, &input, &output, &cost, has_cost);
 }
 
-fn mc_convert_v1_model_x2(key: &Str, model: &JsonT, model_id: &Str, model_name: &Str, release_date: &Str, package: &Str, api_url: &Option<Str>, input: &Vec<Str>, output: &Vec<Str>, cost: &JsonT, has_cost: bool) -> Option<JsonTField> {
+fn mc_convert_v1_model_x2(key: &Str, model: &McValue, model_id: &Str, model_name: &Str, release_date: &Str, package: &Str, api_url: &Option<Str>, input: &Vec<Str>, output: &Vec<Str>, cost: &McValue, has_cost: bool) -> Option<McField> {
     let type_: Str = mc_s("chat");
     match mc_field_string(mc_s("type"), model) {
         Some(v) => { type_ = v; },
@@ -6196,10 +6893,10 @@ fn mc_convert_v1_model_x2(key: &Str, model: &JsonT, model_id: &Str, model_name: 
         Some(v) => { reasoning_supported = v; },
         None => { }
     };
-    let caps_fields: Vec<JsonTField> = Vec::new();
-    mc_push_json_field(&caps_fields, mc_jf("tools", JsonT::JObject(mc_fields1(
+    let caps_fields: Vec<McField> = Vec::new();
+    mc_push_json_field(&caps_fields, mc_jf("tools", McValue::JObject(mc_fields1(
         mc_jf("supported", mc_jbool(tools_supported))))));
-    mc_push_json_field(&caps_fields, mc_jf("reasoning", JsonT::JObject(mc_fields1(
+    mc_push_json_field(&caps_fields, mc_jf("reasoning", McValue::JObject(mc_fields1(
         mc_jf("supported", mc_jbool(reasoning_supported))))));
     match mc_field_bool(mc_s("temperature"), model) {
         Some(v) => {
@@ -6207,30 +6904,30 @@ fn mc_convert_v1_model_x2(key: &Str, model: &JsonT, model_id: &Str, model_name: 
         },
         None => { }
     };
-    let api_fields: Vec<JsonTField> = Vec::new();
+    let api_fields: Vec<McField> = Vec::new();
     match api_url {
         Some(url) => {
             mc_push_json_field(&api_fields, mc_jf("base_url", mc_jstr(url)));
         },
         None => { }
     };
-    mc_push_json_field(&api_fields, mc_jf("sdk", JsonT::JObject(mc_fields1(
+    mc_push_json_field(&api_fields, mc_jf("sdk", McValue::JObject(mc_fields1(
         mc_jf("aisdk", mc_jstr(package))))));
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<McField> = Vec::new();
     return mc_convert_v1_model_x3(&key, model, &model_id, &model_name, &release_date, &input, &output, &cost, has_cost, &type_, &caps_fields, &api_fields, &fields);
 }
 
-fn mc_convert_v1_model_x3(key: &Str, model: &JsonT, model_id: &Str, model_name: &Str, release_date: &Str, input: &Vec<Str>, output: &Vec<Str>, cost: &JsonT, has_cost: bool, type_: &Str, caps_fields: &Vec<JsonTField>, api_fields: &Vec<JsonTField>, fields: &Vec<JsonTField>) -> Option<JsonTField> {
+fn mc_convert_v1_model_x3(key: &Str, model: &McValue, model_id: &Str, model_name: &Str, release_date: &Str, input: &Vec<Str>, output: &Vec<Str>, cost: &McValue, has_cost: bool, type_: &Str, caps_fields: &Vec<McField>, api_fields: &Vec<McField>, fields: &Vec<McField>) -> Option<McField> {
     mc_push_json_field(&fields, mc_jf("id", mc_jstr(model_id)));
     mc_push_json_field(&fields, mc_jf("type", mc_jstr(type_)));
     mc_push_json_field(&fields, mc_jf("name", mc_jstr(model_name)));
     mc_push_json_field(&fields, mc_jf("release_date", mc_jstr(release_date)));
-    mc_push_json_field(&fields, mc_jf("modalities", JsonT::JObject(mc_fields2(
+    mc_push_json_field(&fields, mc_jf("modalities", McValue::JObject(mc_fields2(
         mc_jf("input", mc_str_array_json(&input)),
         mc_jf("output", mc_str_array_json(&output))))));
-    mc_push_json_field(&fields, mc_jf("capabilities", JsonT::JObject(caps_fields)));
-    mc_push_json_field(&fields, mc_jf("api", JsonT::JObject(mc_fields1(
-        mc_jf("chat-completions", JsonT::JObject(api_fields))))));
+    mc_push_json_field(&fields, mc_jf("capabilities", McValue::JObject(caps_fields)));
+    mc_push_json_field(&fields, mc_jf("api", McValue::JObject(mc_fields1(
+        mc_jf("chat-completions", McValue::JObject(api_fields))))));
     match mc_field_string(mc_s("family"), model) {
         Some(v) => { mc_push_json_field(&fields, mc_jf("family", mc_jstr(v))); },
         None => { }
@@ -6244,11 +6941,11 @@ fn mc_convert_v1_model_x3(key: &Str, model: &JsonT, model_id: &Str, model_name: 
         None => { }
     };
     if has_cost { mc_push_json_field(&fields, mc_jf("cost", cost)); };
-    return Some(JsonTField { key: key, value: JsonT::JObject(fields) });
+    return Some(McField { key: key, value: McValue::JObject(fields) });
 }
 
 
-fn mc_convert_v1_provider(value: &JsonT) -> Option<JsonT> {
+fn mc_convert_v1_provider(value: &McValue) -> Option<McValue> {
     let id: Str = mc_s("");
     let name: Str = mc_s("");
     let environment: Vec<Str> = Vec::new();
@@ -6268,12 +6965,12 @@ fn mc_convert_v1_provider(value: &JsonT) -> Option<JsonT> {
     return mc_convert_v1_provider_x1(value, &id, &name, &environment, &npm);
 }
 
-fn mc_convert_v1_provider_x1(value: &JsonT, id: &Str, name: &Str, environment: &Vec<Str>, npm: &Str) -> Option<JsonT> {
+fn mc_convert_v1_provider_x1(value: &McValue, id: &Str, name: &Str, environment: &Vec<Str>, npm: &Str) -> Option<McValue> {
     match mc_field_string(mc_s("npm"), value) {
         Some(v) => { npm = v; },
         None => { return None; }
     };
-    let models: Vec<JsonTField> = Vec::new();
+    let models: Vec<McField> = Vec::new();
     match mc_field(mc_s("models"), value) {
         Some(v) => {
             if mc_json_is_object(&v) { models = mc_json_fields(&v); }
@@ -6282,7 +6979,7 @@ fn mc_convert_v1_provider_x1(value: &JsonT, id: &Str, name: &Str, environment: &
         None => { return None; }
     };
     let provider_api: Option<Str> = mc_field_string(mc_s("api"), value);
-    let converted: Vec<JsonTField> = Vec::new();
+    let converted: Vec<McField> = Vec::new();
     let i: i64 = 0;
     while i < len(models) {
         match mc_convert_v1_model(models[i].key, &models[i].value, npm,
@@ -6295,13 +6992,13 @@ fn mc_convert_v1_provider_x1(value: &JsonT, id: &Str, name: &Str, environment: &
     return mc_convert_v1_provider_x2(&id, &name, &environment, &converted);
 }
 
-fn mc_convert_v1_provider_x2(id: &Str, name: &Str, environment: &Vec<Str>, converted: &Vec<JsonTField>) -> Option<JsonT> {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_convert_v1_provider_x2(id: &Str, name: &Str, environment: &Vec<Str>, converted: &Vec<McField>) -> Option<McValue> {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("id", mc_jstr(id)));
     mc_push_json_field(&fields, mc_jf("name", mc_jstr(name)));
     mc_push_json_field(&fields, mc_jf("env", mc_str_array_json(&environment)));
-    mc_push_json_field(&fields, mc_jf("models", JsonT::JObject(converted)));
-    return Some(JsonT::JObject(fields));
+    mc_push_json_field(&fields, mc_jf("models", McValue::JObject(converted)));
+    return Some(McValue::JObject(fields));
 }
 
 
@@ -6310,7 +7007,7 @@ struct McCatalogDateCosts {
     date_costs: Vec<McDateCost>,
 }
 
-fn mc_decode_catalog_collect(collect: bool, today: Str, value: &JsonT)
+fn mc_decode_catalog_collect(collect: bool, today: Str, value: &McValue)
         -> McCatalogDateCosts {
     let catalog: Vec<McSnapshot> = Vec::new();
     let date_costs: Vec<McDateCost> = Vec::new();
@@ -6319,18 +7016,18 @@ fn mc_decode_catalog_collect(collect: bool, today: Str, value: &JsonT)
             catalog: catalog, date_costs: date_costs
         };
     };
-    let providers: Vec<JsonTField> = mc_json_fields(value);
+    let providers: Vec<McField> = mc_json_fields(value);
     let i: i64 = 0;
     return mc_decode_catalog_collect_x1(collect, &today, &catalog, &date_costs, &providers, i);
 }
 
-fn mc_decode_catalog_collect_x1(collect: bool, today: &Str, catalog: &Vec<McSnapshot>, date_costs: &Vec<McDateCost>, providers: &Vec<JsonTField>, i: i64) -> McCatalogDateCosts {
+fn mc_decode_catalog_collect_x1(collect: bool, today: &Str, catalog: &Vec<McSnapshot>, date_costs: &Vec<McDateCost>, providers: &Vec<McField>, i: i64) -> McCatalogDateCosts {
     while i < len(providers) {
-        let item: JsonT = providers[i].value;
+        let item: McValue = providers[i].value;
         if mc_is_v1_provider(&item) {
             match mc_convert_v1_provider(&item) {
                 Some(converted) => { item = converted; },
-                None => { item = JsonT::JNull; }
+                None => { item = McValue::JNull; }
             };
         };
         let decoded: McSourceProvider =
@@ -6356,13 +7053,13 @@ fn mc_decode_catalog_collect_x2(catalog: &Vec<McSnapshot>, date_costs: &Vec<McDa
 }
 
 
-fn mc_decode_catalog(today: Str, value: &JsonT) -> Vec<McSnapshot> {
+fn mc_decode_catalog(today: Str, value: &McValue) -> Vec<McSnapshot> {
     let decoded: McCatalogDateCosts =
         mc_decode_catalog_collect(false, today, value);
     return decoded.catalog;
 }
 
-fn mc_decode_catalog_for_compile(today: Str, value: &JsonT)
+fn mc_decode_catalog_for_compile(today: Str, value: &McValue)
         -> McCatalogDateCosts {
     return mc_decode_catalog_collect(true, today, value);
 }
@@ -6653,11 +7350,11 @@ fn mc_decode_catalog_text_collect(today: Str, collect: bool,
                         text, out);
                     return;
                 };
-                let item: JsonT = parsed.value;
+                let item: McValue = parsed.value;
                 if mc_is_v1_provider(&item) {
                     match mc_convert_v1_provider(&item) {
                         Some(converted) => { item = converted; },
-                        None => { item = JsonT::JNull; }
+                        None => { item = McValue::JNull; }
                     };
                 };
                 let decoded: McSourceProvider =
@@ -6758,14 +7455,14 @@ fn mc_prepare(catalog: &Vec<McSnapshot>) -> Vec<McSnapshot> {
 
 // ---------- config overlay ----------
 
-fn mc_overlay_cost_one(entry: &JsonT) -> Option<McCost> {
+fn mc_overlay_cost_one(entry: &McValue) -> Option<McCost> {
     let input: Option<u64> = mc_field_float_bits(mc_s("input"), entry);
     let output: Option<u64> = mc_field_float_bits(mc_s("output"), entry);
     return match input {
         Some(input_bits) => {
             match output {
                 Some(output_bits) => {
-                    let cache: Option<JsonT> =
+                    let cache: Option<McValue> =
                         mc_field(mc_s("cache"), entry);
                     let tier_size: Option<i64> = None;
                     match mc_field(mc_s("tier"), entry) {
@@ -6793,10 +7490,10 @@ fn mc_overlay_cost_one(entry: &JsonT) -> Option<McCost> {
     };
 }
 
-fn mc_overlay_cost(value: &JsonT) -> Vec<McCost> {
+fn mc_overlay_cost(value: &McValue) -> Vec<McCost> {
     let out: Vec<McCost> = Vec::new();
     if mc_json_is_array(value) {
-        let items: Vec<JsonT> = mc_json_items(value);
+        let items: Vec<McValue> = mc_json_items(value);
         let i: i64 = 0;
         while i < len(items) {
             match mc_overlay_cost_one(&items[i]) {
@@ -6916,7 +7613,7 @@ fn mc_clone_catalog(catalog: &Vec<McSnapshot>) -> Vec<McSnapshot> {
     return out;
 }
 
-fn mc_overlay_capabilities(model: &McModel, config: &JsonT)
+fn mc_overlay_capabilities(model: &McModel, config: &McValue)
         -> McCapabilities {
     let caps: McCapabilities = mc_clone_capabilities(
         &model.capabilities);
@@ -6974,7 +7671,7 @@ fn mc_overlay_capabilities(model: &McModel, config: &JsonT)
 }
 
 fn mc_overlay_final_package(provider_package: Option<Str>,
-        model: &McModel, config: &JsonT) -> Option<Str> {
+        model: &McModel, config: &McValue) -> Option<Str> {
     match mc_field_string(mc_s("package"), config) {
         Some(v) => { return Some(v); },
         None => { }
@@ -6987,8 +7684,8 @@ fn mc_overlay_final_package(provider_package: Option<Str>,
 }
 
 fn mc_overlay_variant_model(provider_id: Str, id: Str,
-        model: &McModel, config: &JsonT, package: Option<Str>,
-        limit: Option<JsonT>) -> McVariantModel {
+        model: &McModel, config: &McValue, package: Option<Str>,
+        limit: Option<McValue>) -> McVariantModel {
     let model_id: Str = model.model_id;
     match mc_field_string(mc_s("modelID"), config) {
         Some(v) => { model_id = v; },
@@ -7007,9 +7704,9 @@ fn mc_overlay_variant_model(provider_id: Str, id: Str,
 
 fn mc_overlay_base_variants(provider_package: Option<Str>,
         provider_id: Str, id: Str, base: Option<McModel>,
-        model: &McModel, config: &JsonT, limit: Option<JsonT>)
+        model: &McModel, config: &McValue, limit: Option<McValue>)
         -> Vec<McVariant> {
-    let reasoning: Option<JsonT> = None;
+    let reasoning: Option<McValue> = None;
     match mc_field(mc_s("capabilities"), config) {
         Some(caps) => { reasoning = mc_field(mc_s("reasoning"), &caps); },
         None => { }
@@ -7069,41 +7766,41 @@ fn mc_overlay_base_variants(provider_package: Option<Str>,
 }
 
 fn mc_overlay_variants(base_variants: &Vec<McVariant>,
-        config: &JsonT, out: &Vec<McVariant>) {
+        config: &McValue, out: &Vec<McVariant>) {
     match mc_field(mc_s("variants"), config) {
         Some(v) => {
             if mc_json_is_object(&v) {
-                let fields: Vec<JsonTField> = mc_json_fields(&v);
+                let fields: Vec<McField> = mc_json_fields(&v);
                 let acc: Vec<McVariant> = mc_clone_variants(base_variants);
                 let i: i64 = 0;
                 while i < len(fields) {
-                    let entry: JsonT = JsonT::JNull;
+                    let entry: McValue = McValue::JNull;
                     let shaped: bool = false;
                     if mc_json_is_object(&fields[i].value) {
-                        let entry_fields: Vec<JsonTField> =
+                        let entry_fields: Vec<McField> =
                             mc_json_fields(&fields[i].value);
-                        if json_find_index(mc_s("settings"),
+                        if mcv_find_index(mc_s("settings"),
                                 &entry_fields) >= 0
-                            || json_find_index(mc_s("headers"),
+                            || mcv_find_index(mc_s("headers"),
                                 &entry_fields) >= 0
-                            || json_find_index(mc_s("body"),
+                            || mcv_find_index(mc_s("body"),
                                 &entry_fields) >= 0 {
                             shaped = true;
-                            let merged: Vec<JsonTField> = Vec::new();
-                            mc_push_json_field(&merged, JsonTField {
+                            let merged: Vec<McField> = Vec::new();
+                            mc_push_json_field(&merged, McField {
                                 key: mc_s("id"),
-                                value: JsonT::JString(fields[i].key)
+                                value: McValue::JString(fields[i].key)
                             });
                             let j: i64 = 0;
                             while j < len(entry_fields) {
                                 mc_push_json_field(&merged, entry_fields[j]);
                                 j = j + 1;
                             }
-                            entry = JsonT::JObject(merged);
+                            entry = McValue::JObject(merged);
                         };
                     };
                     if !shaped {
-                        entry = JsonT::JObject(mc_fields2(
+                        entry = McValue::JObject(mc_fields2(
                             mc_jf("id", mc_jstr(fields[i].key)),
                             mc_jf("settings", fields[i].value)));
                     };
@@ -7167,7 +7864,7 @@ fn mc_overlay_variants(base_variants: &Vec<McVariant>,
                 out = acc; return;
             };
             if mc_json_is_array(&v) {
-                let entries: Vec<JsonT> = mc_json_items(&v);
+                let entries: Vec<McValue> = mc_json_items(&v);
                 let acc: Vec<McVariant> = mc_clone_variants(base_variants);
                 let i: i64 = 0;
                 while i < len(entries) {
@@ -7261,7 +7958,7 @@ fn mc_overlay_variants(base_variants: &Vec<McVariant>,
 }
 
 fn mc_overlay_model(provider_package: Option<Str>, provider_id: Str,
-        id: Str, base: Option<McModel>, config: &JsonT) -> McModel {
+        id: Str, base: Option<McModel>, config: &McValue) -> McModel {
     let model: McModel = mc_empty_model(provider_id, id);
     match base {
         Some(b) => { model = mc_clone_model(&b); },
@@ -7269,7 +7966,7 @@ fn mc_overlay_model(provider_package: Option<Str>, provider_id: Str,
     };
     let capabilities: McCapabilities =
         mc_overlay_capabilities(&model, config);
-    let limit: Option<JsonT> = mc_field(mc_s("limit"), config);
+    let limit: Option<McValue> = mc_field(mc_s("limit"), config);
     let base_variants: Vec<McVariant> = mc_overlay_base_variants(
         provider_package, provider_id, id, base, &model, config, limit);
     let variants: Vec<McVariant> = Vec::new();
@@ -7302,7 +7999,7 @@ fn mc_overlay_model(provider_package: Option<Str>, provider_id: Str,
     return mc_overlay_model_x1(config, &model, &capabilities, &limit, &variants, &out);
 }
 
-fn mc_overlay_model_x1(config: &JsonT, model: &McModel, capabilities: &McCapabilities, limit: &Option<JsonT>, variants: &Vec<McVariant>, out: &McModel) -> McModel {
+fn mc_overlay_model_x1(config: &McValue, model: &McModel, capabilities: &McCapabilities, limit: &Option<McValue>, variants: &Vec<McVariant>, out: &McModel) -> McModel {
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
         mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(model.settings)), has: model.has_settings
         }, mc_opt_of(mc_field(mc_s("settings"), config))),
@@ -7334,7 +8031,7 @@ fn mc_overlay_model_x1(config: &JsonT, model: &McModel, capabilities: &McCapabil
     };
     match mc_field(mc_s("realtime"), config) {
         Some(r) => {
-            realtime = McOptJson { packed: mc_pack_json(JsonT::JObject(mc_fields1(
+            realtime = McOptJson { packed: mc_pack_json(McValue::JObject(mc_fields1(
                     mc_jf("realtime", r)))),
                 has: true
             };
@@ -7344,7 +8041,7 @@ fn mc_overlay_model_x1(config: &JsonT, model: &McModel, capabilities: &McCapabil
     return mc_overlay_model_x2(config, &model, &capabilities, &limit, &variants, &out, &realtime);
 }
 
-fn mc_overlay_model_x2(config: &JsonT, model: &McModel, capabilities: &McCapabilities, limit: &Option<JsonT>, variants: &Vec<McVariant>, out: &McModel, realtime: &McOptJson) -> McModel {
+fn mc_overlay_model_x2(config: &McValue, model: &McModel, capabilities: &McCapabilities, limit: &Option<McValue>, variants: &Vec<McVariant>, out: &McModel, realtime: &McOptJson) -> McModel {
     let body: McOptJson = mc_merge_overlay(
         mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(model.body)), has: model.has_body
         }, mc_opt_of(mc_field(mc_s("body"), config))),
@@ -7393,8 +8090,8 @@ fn mc_overlay_model_x3(out: &McModel) -> McModel {
 
 fn mc_remove_base_url(settings: McOptJson) -> McOptJson {
     if settings.has && mc_opt_is_object(&settings) {
-        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
-        let kept: Vec<JsonTField> = Vec::new();
+        let fields: Vec<McField> = mc_opt_fields(&settings);
+        let kept: Vec<McField> = Vec::new();
         let i: i64 = 0;
         let removed: bool = false;
         while i < len(fields) {
@@ -7409,7 +8106,7 @@ fn mc_remove_base_url(settings: McOptJson) -> McOptJson {
         if len(kept) == 0 {
             return McOptJson { packed: mc_s("N"), has: false };
         };
-        return McOptJson { packed: mc_pack_json(JsonT::JObject(kept)), has: true };
+        return McOptJson { packed: mc_pack_json(McValue::JObject(kept)), has: true };
     };
     return settings;
 }
@@ -7799,7 +8496,7 @@ fn mc_apply_config_i1_x3(catalog: &Vec<McSnapshot>, acc: &Vec<McSnapshot>, e: &i
 
 fn mc_apply_config_i1_x3_i1(catalog: &Vec<McSnapshot>, provider_id: &Str, source_at: i64, provider: &McProvider, models: &Vec<McModel>, i: &i64, item_models: &Vec<McPairJson>, m: &i64) {
     let model_id: Str = item_models[m].key;
-    let model_config: JsonT = mc_unpack_json(item_models[m].packed);
+    let model_config: McValue = mc_unpack_json(item_models[m].packed);
     let wanted: Str = model_id;
     match mc_field_string(mc_s("modelID"), &model_config) {
         Some(v) => { wanted = v; },
@@ -7845,7 +8542,7 @@ fn mc_apply_config_i1_x3_i1(catalog: &Vec<McSnapshot>, provider_id: &Str, source
     mc_apply_config_i1_x3_i1_x1(provider_id, provider, models, i, m, &model_id, &model_config, &base);
 }
 
-fn mc_apply_config_i1_x3_i1_x1(provider_id: &Str, provider: &McProvider, models: &Vec<McModel>, i: &i64, m: &i64, model_id: &Str, model_config: &JsonT, base: &Option<McModel>) {
+fn mc_apply_config_i1_x3_i1_x1(provider_id: &Str, provider: &McProvider, models: &Vec<McModel>, i: &i64, m: &i64, model_id: &Str, model_config: &McValue, base: &Option<McModel>) {
     let overlaid: McModel = mc_overlay_model(
         Some(provider.package), provider_id, model_id, base,
         &model_config);
@@ -7992,7 +8689,7 @@ fn mc_model_equal(a: &McModel, b: &McModel) -> bool {
     // Structural equality over the fields List.mem observes in
     // prefer_free (whole record). Floats compare as OCaml
     // polymorphic compare (NaN equal, -0 = 0) via mc_float_cmp;
-    // JsonT compares structurally with Number by float value
+    // McValue compares structurally with Number by float value
     // only where Json.equal would -- here plain structural
     // equality of the record compares Number source text.
     if !str_equal(a.id, b.id) || !str_equal(a.model_id, b.model_id)
@@ -8130,32 +8827,32 @@ fn mc_headers_equal(a: &Vec<McHeader>, b: &Vec<McHeader>) -> bool {
     return true;
 }
 
-fn mc_json_struct_equal(a: &JsonT, b: &JsonT) -> bool {
+fn mc_json_struct_equal(a: &McValue, b: &McValue) -> bool {
     return match a {
-        JsonT::JNull => {
-            match b { JsonT::JNull => { true }, _ => { false } }
+        McValue::JNull => {
+            match b { McValue::JNull => { true }, _ => { false } }
         },
-        JsonT::JBool(x) => {
+        McValue::JBool(x) => {
             match b {
-                JsonT::JBool(y) => { x == y },
+                McValue::JBool(y) => { x == y },
                 _ => { false }
             }
         },
-        JsonT::JNumber(x) => {
+        McValue::JNumber(x) => {
             match b {
-                JsonT::JNumber(y) => { str_equal(x, y) },
+                McValue::JNumber(y) => { str_equal(x, y) },
                 _ => { false }
             }
         },
-        JsonT::JString(x) => {
+        McValue::JString(x) => {
             match b {
-                JsonT::JString(y) => { str_equal(x, y) },
+                McValue::JString(y) => { str_equal(x, y) },
                 _ => { false }
             }
         },
-        JsonT::JArray(xs) => {
+        McValue::JArray(xs) => {
             match b {
-                JsonT::JArray(ys) => {
+                McValue::JArray(ys) => {
                     if len(xs) != len(ys) { false } else {
                         let ok: bool = true;
                         let i: i64 = 0;
@@ -8171,9 +8868,9 @@ fn mc_json_struct_equal(a: &JsonT, b: &JsonT) -> bool {
                 _ => { false }
             }
         },
-        JsonT::JObject(xs) => {
+        McValue::JObject(xs) => {
             match b {
-                JsonT::JObject(ys) => {
+                McValue::JObject(ys) => {
                     if len(xs) != len(ys) { false } else {
                         let ok: bool = true;
                         let i: i64 = 0;
@@ -8344,8 +9041,8 @@ fn mc_model_settings_keys() -> Vec<Str> {
 
 fn mc_omit_settings(keys: &Vec<Str>, settings: McOptJson) -> McOptJson {
     if settings.has && mc_opt_is_object(&settings) {
-        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
-        let kept: Vec<JsonTField> = Vec::new();
+        let fields: Vec<McField> = mc_opt_fields(&settings);
+        let kept: Vec<McField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
             if !mc_strs_contains(keys, fields[i].key) {
@@ -8353,7 +9050,7 @@ fn mc_omit_settings(keys: &Vec<Str>, settings: McOptJson) -> McOptJson {
             };
             i = i + 1;
         }
-        return McOptJson { packed: mc_pack_json(JsonT::JObject(kept)), has: true };
+        return McOptJson { packed: mc_pack_json(McValue::JObject(kept)), has: true };
     };
     return settings;
 }
@@ -8394,7 +9091,7 @@ fn mc_timeout_value(settings: McOptJson, name: Str) -> McTimeoutValue {
         None => { none },
         Some(v) => {
             match v {
-                JsonT::JBool(false) => {
+                McValue::JBool(false) => {
                     McTimeoutValue {
                         present: true, disabled: true, ms: 0
                     }
@@ -8885,24 +9582,24 @@ fn mc_activation_of_string(s: Str) -> i64 {
     return 0;
 }
 
-fn mc_headers_to_json(headers: &Vec<McHeader>) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_headers_to_json(headers: &Vec<McHeader>) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        mc_push_json_field(&fields, JsonTField {
+        mc_push_json_field(&fields, McField {
             key: headers[i].key,
-            value: JsonT::JString(headers[i].value)
+            value: McValue::JString(headers[i].value)
         });
         i = i + 1;
     }
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_cost_to_json(cost: &McCost) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_cost_to_json(cost: &McCost) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     match cost.tier_size {
         Some(size) => {
-            mc_push_json_field(&fields, mc_jf("tier", JsonT::JObject(mc_fields2(
+            mc_push_json_field(&fields, mc_jf("tier", McValue::JObject(mc_fields2(
                 mc_jf("type", mc_jstrs("context")),
                 mc_jf("size",
                     mc_json_number(f64_to_bits(size as f64)))))));
@@ -8911,14 +9608,14 @@ fn mc_cost_to_json(cost: &McCost) -> JsonT {
     };
     mc_push_json_field(&fields, mc_jf("input", mc_json_number(cost.input_bits)));
     mc_push_json_field(&fields, mc_jf("output", mc_json_number(cost.output_bits)));
-    mc_push_json_field(&fields, mc_jf("cache", JsonT::JObject(mc_fields2(
+    mc_push_json_field(&fields, mc_jf("cache", McValue::JObject(mc_fields2(
         mc_jf("read", mc_json_number(cost.cache_read_bits)),
         mc_jf("write", mc_json_number(cost.cache_write_bits))))));
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_variant_to_json(variant: &McVariant) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_variant_to_json(variant: &McVariant) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("id", mc_jstr(variant.id)));
     if variant.has_settings {
         mc_push_json_field(&fields, mc_jf("settings", mc_unpack_json(variant.settings)));
@@ -8930,11 +9627,11 @@ fn mc_variant_to_json(variant: &McVariant) -> JsonT {
     if variant.has_body {
         mc_push_json_field(&fields, mc_jf("body", mc_unpack_json(variant.body)));
     };
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_model_compatibility_fields(model: &McModel) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_model_compatibility_fields(model: &McModel) -> Vec<McField> {
+    let fields: Vec<McField> = Vec::new();
     if model.has_settings {
         match mc_field_string_packed(mc_s("reasoningField"), model.settings) {
             Some(v) => {
@@ -8982,8 +9679,8 @@ fn mc_model_compatibility_fields(model: &McModel) -> Vec<JsonTField> {
     return fields;
 }
 
-fn mc_model_to_json(model: &McModel) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_model_to_json(model: &McModel) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("id", mc_jstr(model.id)));
     mc_push_json_field(&fields, mc_jf("modelID", mc_jstr(model.model_id)));
     mc_push_json_field(&fields, mc_jf("providerID", mc_jstr(model.provider_id)));
@@ -9001,11 +9698,11 @@ fn mc_model_to_json(model: &McModel) -> JsonT {
         None => { }
     };
     mc_push_json_field(&fields, mc_jf("name", mc_jstr(model.name)));
-    let compatibility: Vec<JsonTField> =
+    let compatibility: Vec<McField> =
         mc_model_compatibility_fields(model);
     if len(compatibility) > 0 {
         mc_push_json_field(&fields, mc_jf("compatibility",
-            JsonT::JObject(compatibility)));
+            McValue::JObject(compatibility)));
     };
     match model.package {
         Some(v) => { mc_push_json_field(&fields, mc_jf("package", mc_jstr(v))); },
@@ -9024,7 +9721,7 @@ fn mc_model_to_json(model: &McModel) -> JsonT {
     if model.has_body {
         mc_push_json_field(&fields, mc_jf("body", mc_unpack_json(model.body)));
     };
-    let caps_fields: Vec<JsonTField> = Vec::new();
+    let caps_fields: Vec<McField> = Vec::new();
     mc_push_json_field(&caps_fields, mc_jf("tools", mc_jbool(model.capabilities.tools)));
     match model.capabilities.tools_freeform {
         Some(formats) => {
@@ -9043,25 +9740,25 @@ fn mc_model_to_json(model: &McModel) -> JsonT {
         },
         None => { }
     };
-    mc_push_json_field(&fields, mc_jf("capabilities", JsonT::JObject(caps_fields)));
-    let variant_items: Vec<JsonT> = Vec::new();
+    mc_push_json_field(&fields, mc_jf("capabilities", McValue::JObject(caps_fields)));
+    let variant_items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(model.variants) {
         mc_push_json(&variant_items, mc_variant_to_json(&model.variants[i]));
         i = i + 1;
     }
-    mc_push_json_field(&fields, mc_jf("variants", JsonT::JArray(variant_items)));
-    let experimental: Vec<JsonTField> = Vec::new();
+    mc_push_json_field(&fields, mc_jf("variants", McValue::JArray(variant_items)));
+    let experimental: Vec<McField> = Vec::new();
     if model.has_speed {
-        let speed_fields: Vec<JsonTField> = Vec::new();
+        let speed_fields: Vec<McField> = Vec::new();
         mc_push_json_field(&speed_fields, mc_jf("base", mc_jstr(model.speed_base)));
         mc_push_json_field(&speed_fields, mc_jf("id", mc_jstr(model.speed_id)));
         mc_push_json_field(&speed_fields, mc_jf("faster", mc_jbool(model.speed_faster)));
         mc_push_json_field(&experimental, mc_jf("speed",
-            JsonT::JObject(speed_fields)));
+            McValue::JObject(speed_fields)));
     };
     if model.has_promotion {
-        mc_push_json_field(&experimental, mc_jf("promotion", JsonT::JObject(
+        mc_push_json_field(&experimental, mc_jf("promotion", McValue::JObject(
             mc_fields2(
                 mc_jf("factor",
                     mc_json_number(model.promotion_factor_bits)),
@@ -9069,20 +9766,20 @@ fn mc_model_to_json(model: &McModel) -> JsonT {
     };
     if len(experimental) > 0 {
         mc_push_json_field(&fields, mc_jf("experimental",
-            JsonT::JObject(experimental)));
+            McValue::JObject(experimental)));
     };
-    mc_push_json_field(&fields, mc_jf("time", JsonT::JObject(mc_fields1(
+    mc_push_json_field(&fields, mc_jf("time", McValue::JObject(mc_fields1(
         mc_jf("released", mc_json_number(model.released_bits))))));
-    let cost_items: Vec<JsonT> = Vec::new();
+    let cost_items: Vec<McValue> = Vec::new();
     i = 0;
     while i < len(model.cost) {
         mc_push_json(&cost_items, mc_cost_to_json(&model.cost[i]));
         i = i + 1;
     }
-    mc_push_json_field(&fields, mc_jf("cost", JsonT::JArray(cost_items)));
+    mc_push_json_field(&fields, mc_jf("cost", McValue::JArray(cost_items)));
     mc_push_json_field(&fields, mc_jf("status", mc_jstr(model.status)));
     mc_push_json_field(&fields, mc_jf("enabled", mc_jbool(model.enabled)));
-    let limit_fields: Vec<JsonTField> = Vec::new();
+    let limit_fields: Vec<McField> = Vec::new();
     mc_push_json_field(&limit_fields, mc_jf("context",
         mc_json_number(f64_to_bits(model.limit_context as f64))));
     match model.limit_input {
@@ -9094,8 +9791,8 @@ fn mc_model_to_json(model: &McModel) -> JsonT {
     };
     mc_push_json_field(&limit_fields, mc_jf("output",
         mc_json_number(f64_to_bits(model.limit_output as f64))));
-    mc_push_json_field(&fields, mc_jf("limit", JsonT::JObject(limit_fields)));
-    return JsonT::JObject(fields);
+    mc_push_json_field(&fields, mc_jf("limit", McValue::JObject(limit_fields)));
+    return McValue::JObject(fields);
 }
 
 fn mc_snapshot_model(provider: &McProvider, model: &McModel)
@@ -9137,13 +9834,13 @@ fn mc_snapshot_model(provider: &McProvider, model: &McModel)
 }
 
 fn mc_snapshot_model_json(provider: &McProvider, model: &McModel)
-        -> JsonT {
+        -> McValue {
     let merged: McModel = mc_snapshot_model(provider, model);
     return mc_model_to_json(&merged);
 }
 
-fn mc_provider_to_json(provider: &McProvider) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_provider_to_json(provider: &McProvider) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("id", mc_jstr(provider.id)));
     match provider.canonical {
         Some(v) => { mc_push_json_field(&fields, mc_jf("canonical", mc_jstr(v))); },
@@ -9161,7 +9858,7 @@ fn mc_provider_to_json(provider: &McProvider) -> JsonT {
     mc_push_json_field(&fields, mc_jf("package", mc_jstr(provider.package)));
     match mc_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(mc_unpack_json(provider.settings)), has: provider.has_settings }) {
         Some(v) => {
-            mc_push_json_field(&fields, mc_jf("compatibility", JsonT::JObject(
+            mc_push_json_field(&fields, mc_jf("compatibility", McValue::JObject(
                 mc_fields1(mc_jf("supportsPromptCacheKey",
                     mc_jbool(v))))));
         },
@@ -9182,34 +9879,34 @@ fn mc_provider_to_json(provider: &McProvider) -> JsonT {
     };
     match provider.identity {
         Some(v) => {
-            mc_push_json_field(&fields, mc_jf("experimental", JsonT::JObject(
+            mc_push_json_field(&fields, mc_jf("experimental", McValue::JObject(
                 mc_fields1(mc_jf("identity", mc_jstr(v))))));
         },
         None => { }
     };
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_snapshot_to_json(snapshot: &McSnapshot) -> JsonT {
-    let model_items: Vec<JsonT> = Vec::new();
+fn mc_snapshot_to_json(snapshot: &McSnapshot) -> McValue {
+    let model_items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(snapshot.models) {
         mc_push_json(&model_items, mc_model_to_json(&snapshot.models[i]));
         i = i + 1;
     }
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("info", mc_provider_to_json(&snapshot.provider)));
-    mc_push_json_field(&fields, mc_jf("models", JsonT::JArray(model_items)));
+    mc_push_json_field(&fields, mc_jf("models", McValue::JArray(model_items)));
     mc_push_json_field(&fields, mc_jf("environment",
         mc_str_array_json(&snapshot.environment)));
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
 fn mc_snapshot_changed(other: &McSnapshot, snap: &McSnapshot) -> bool {
-    let a_json: JsonT = mc_snapshot_to_json(other);
-    let b_json: JsonT = mc_snapshot_to_json(snap);
-    let a: Str = jsonm_to_string(&a_json);
-    let b: Str = jsonm_to_string(&b_json);
+    let a_json: McValue = mc_snapshot_to_json(other);
+    let b_json: McValue = mc_snapshot_to_json(snap);
+    let a: Str = mcv_to_string(&a_json);
+    let b: Str = mcv_to_string(&b_json);
     return !str_equal(a, b);
 }
 
@@ -9218,10 +9915,10 @@ fn mc_discovery_changed(overlay: &Vec<McSnapshot>,
     if len(overlay) != len(previous) { return true; };
     let i: i64 = 0;
     while i < len(overlay) {
-        let a_json: JsonT = mc_snapshot_to_json(&overlay[i]);
-        let b_json: JsonT = mc_snapshot_to_json(&previous[i]);
-        let a: Str = jsonm_to_string(&a_json);
-        let b: Str = jsonm_to_string(&b_json);
+        let a_json: McValue = mc_snapshot_to_json(&overlay[i]);
+        let b_json: McValue = mc_snapshot_to_json(&previous[i]);
+        let a: Str = mcv_to_string(&a_json);
+        let b: Str = mcv_to_string(&b_json);
         if !str_equal(a, b) { return true; };
         i = i + 1;
     }
@@ -9298,21 +9995,21 @@ fn mc_apply_discovery_overlay(catalog: &Vec<McSnapshot>,
     return acc;
 }
 
-fn mc_catalog_to_json(catalog: &Vec<McSnapshot>) -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
+fn mc_catalog_to_json(catalog: &Vec<McSnapshot>) -> McValue {
+    let items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(catalog) {
         mc_push_json(&items, mc_snapshot_to_json(&catalog[i]));
         i = i + 1;
     }
-    return JsonT::JArray(items);
+    return McValue::JArray(items);
 }
 
-fn mc_cost_of_json(value: &JsonT) -> Option<McCost> {
+fn mc_cost_of_json(value: &McValue) -> Option<McCost> {
     return mc_overlay_cost_one(value);
 }
 
-fn mc_variant_of_json(value: &JsonT) -> Option<McVariant> {
+fn mc_variant_of_json(value: &McValue) -> Option<McVariant> {
     return match mc_field_string(mc_s("id"), value) {
         Some(id) => {
             let variant: McVariant = McVariant {
@@ -9352,7 +10049,7 @@ fn mc_variant_of_json(value: &JsonT) -> Option<McVariant> {
     };
 }
 
-fn mc_model_of_json(value: &JsonT) -> Option<McModel> {
+fn mc_model_of_json(value: &McValue) -> Option<McModel> {
     let id: Str = mc_s("");
     let provider_id: Str = mc_s("");
     let name: Str = mc_s("");
@@ -9368,9 +10065,9 @@ fn mc_model_of_json(value: &JsonT) -> Option<McModel> {
         Some(v) => { name = v; },
         None => { return None; }
     };
-    let capabilities: Option<JsonT> =
+    let capabilities: Option<McValue> =
         mc_field(mc_s("capabilities"), value);
-    let limit: Option<JsonT> = mc_field(mc_s("limit"), value);
+    let limit: Option<McValue> = mc_field(mc_s("limit"), value);
     let model: McModel = mc_empty_model(provider_id, id);
     match mc_field_string(mc_s("modelID"), value) {
         Some(v) => { model.model_id = v; },
@@ -9437,7 +10134,7 @@ fn mc_model_of_json(value: &JsonT) -> Option<McModel> {
     return mc_model_of_json_x1(value, &id, &provider_id, &limit, &model, &caps);
 }
 
-fn mc_model_of_json_x1(value: &JsonT, id: &Str, provider_id: &Str, limit: &Option<JsonT>, model: &McModel, caps: &McCapabilities) -> Option<McModel> {
+fn mc_model_of_json_x1(value: &McValue, id: &Str, provider_id: &Str, limit: &Option<McValue>, model: &McModel, caps: &McCapabilities) -> Option<McModel> {
     match mc_field(mc_s("compatibility"), value) {
         Some(compat) => {
             caps.reasoning_updates = mc_field_bool(
@@ -9457,7 +10154,7 @@ fn mc_model_of_json_x1(value: &JsonT, id: &Str, provider_id: &Str, limit: &Optio
     match mc_field(mc_s("variants"), value) {
         Some(v) => {
             if mc_json_is_array(&v) {
-                let items: Vec<JsonT> = mc_json_items(&v);
+                let items: Vec<McValue> = mc_json_items(&v);
                 let i: i64 = 0;
                 while i < len(items) {
                     match mc_variant_of_json(&items[i]) {
@@ -9485,7 +10182,7 @@ fn mc_model_of_json_x1(value: &JsonT, id: &Str, provider_id: &Str, limit: &Optio
     match mc_field(mc_s("cost"), value) {
         Some(v) => {
             if mc_json_is_array(&v) {
-                let items: Vec<JsonT> = mc_json_items(&v);
+                let items: Vec<McValue> = mc_json_items(&v);
                 let i: i64 = 0;
                 while i < len(items) {
                     match mc_cost_of_json(&items[i]) {
@@ -9502,7 +10199,7 @@ fn mc_model_of_json_x1(value: &JsonT, id: &Str, provider_id: &Str, limit: &Optio
     return mc_model_of_json_x2(value, &limit, &model);
 }
 
-fn mc_model_of_json_x2(value: &JsonT, limit: &Option<JsonT>, model: &McModel) -> Option<McModel> {
+fn mc_model_of_json_x2(value: &McValue, limit: &Option<McValue>, model: &McModel) -> Option<McModel> {
     match mc_field_string(mc_s("status"), value) {
         Some(v) => { model.status = v; },
         None => { model.status = mc_s("active"); }
@@ -9572,7 +10269,7 @@ fn mc_model_of_json_x2(value: &JsonT, limit: &Option<JsonT>, model: &McModel) ->
     return mc_model_of_json_x3(&limit, &model);
 }
 
-fn mc_model_of_json_x3(limit: &Option<JsonT>, model: &McModel) -> Option<McModel> {
+fn mc_model_of_json_x3(limit: &Option<McValue>, model: &McModel) -> Option<McModel> {
     model.limit_context = 0;
     match mc_bind_field_int(limit, mc_s("context")) {
         Some(v) => { model.limit_context = v; },
@@ -9588,7 +10285,7 @@ fn mc_model_of_json_x3(limit: &Option<JsonT>, model: &McModel) -> Option<McModel
 }
 
 
-fn mc_provider_of_json(value: &JsonT) -> Option<McProvider> {
+fn mc_provider_of_json(value: &McValue) -> Option<McProvider> {
     let id: Str = mc_s("");
     let name: Str = mc_s("");
     match mc_field_string(mc_s("id"), value) {
@@ -9642,7 +10339,7 @@ fn mc_provider_of_json(value: &JsonT) -> Option<McProvider> {
     return Some(provider);
 }
 
-fn mc_snapshot_of_json(value: &JsonT) -> Option<McSnapshot> {
+fn mc_snapshot_of_json(value: &McValue) -> Option<McSnapshot> {
     let provider: McProvider = mc_empty_provider(mc_s(""));
     match mc_field(mc_s("info"), value) {
         Some(info) => {
@@ -9656,8 +10353,8 @@ fn mc_snapshot_of_json(value: &JsonT) -> Option<McSnapshot> {
     return mc_snapshot_of_json_x1(value, &provider);
 }
 
-fn mc_snapshot_of_json_x1(value: &JsonT, provider: &McProvider) -> Option<McSnapshot> {
-    let model_items: Vec<JsonT> = Vec::new();
+fn mc_snapshot_of_json_x1(value: &McValue, provider: &McProvider) -> Option<McSnapshot> {
+    let model_items: Vec<McValue> = Vec::new();
     match mc_field(mc_s("models"), value) {
         Some(v) => {
             if mc_json_is_array(&v) { model_items = mc_json_items(&v); }
@@ -9668,7 +10365,7 @@ fn mc_snapshot_of_json_x1(value: &JsonT, provider: &McProvider) -> Option<McSnap
     return mc_snapshot_of_json_x2(value, &provider, &model_items);
 }
 
-fn mc_snapshot_of_json_x2(value: &JsonT, provider: &McProvider, model_items: &Vec<JsonT>) -> Option<McSnapshot> {
+fn mc_snapshot_of_json_x2(value: &McValue, provider: &McProvider, model_items: &Vec<McValue>) -> Option<McSnapshot> {
     let models: Vec<McModel> = Vec::new();
     let i: i64 = 0;
     while i < len(model_items) {
@@ -9681,7 +10378,7 @@ fn mc_snapshot_of_json_x2(value: &JsonT, provider: &McProvider, model_items: &Ve
     return mc_snapshot_of_json_x3(value, &provider, &models);
 }
 
-fn mc_snapshot_of_json_x3(value: &JsonT, provider: &McProvider, models: &Vec<McModel>) -> Option<McSnapshot> {
+fn mc_snapshot_of_json_x3(value: &McValue, provider: &McProvider, models: &Vec<McModel>) -> Option<McSnapshot> {
     let environment: Vec<Str> = Vec::new();
     match mc_field_string_list(mc_s("environment"), value) {
         Some(v) => { environment = v; },
@@ -9693,10 +10390,10 @@ fn mc_snapshot_of_json_x3(value: &JsonT, provider: &McProvider, models: &Vec<McM
 }
 
 
-fn mc_catalog_of_json(value: &JsonT) -> Vec<McSnapshot> {
+fn mc_catalog_of_json(value: &McValue) -> Vec<McSnapshot> {
     let out: Vec<McSnapshot> = Vec::new();
     if !mc_json_is_array(value) { return out; };
-    let items: Vec<JsonT> = mc_json_items(value);
+    let items: Vec<McValue> = mc_json_items(value);
     let i: i64 = 0;
     while i < len(items) {
         match mc_snapshot_of_json(&items[i]) {
@@ -9708,7 +10405,7 @@ fn mc_catalog_of_json(value: &JsonT) -> Vec<McSnapshot> {
     return out;
 }
 
-fn mc_catalog_text_valid(item: &JsonT) -> bool {
+fn mc_catalog_text_valid(item: &McValue) -> bool {
     if !mc_json_is_object(item) { return false; };
     let info_ok: bool = false;
     match mc_field(mc_s("info"), item) {
@@ -9716,7 +10413,7 @@ fn mc_catalog_text_valid(item: &JsonT) -> bool {
             if mc_json_is_object(&info) {
                 match mc_field(mc_s("id"), &info) {
                     Some(id) => {
-                        match json_as_string(&id) {
+                        match mcv_as_string(&id) {
                             Some(_) => { info_ok = true; },
                             None => { }
                         };
@@ -9877,13 +10574,13 @@ struct McPromotion {
     until: Str,
 }
 
-fn mc_promotion_to_json(promotion: &McPromotion) -> JsonT {
-    return JsonT::JObject(mc_fields2(
+fn mc_promotion_to_json(promotion: &McPromotion) -> McValue {
+    return McValue::JObject(mc_fields2(
         mc_jf("factor", mc_json_number(promotion.factor_bits)),
         mc_jf("until", mc_jstr(promotion.until))));
 }
 
-fn mc_promotion_of_json(value: &JsonT) -> Option<McPromotion> {
+fn mc_promotion_of_json(value: &McValue) -> Option<McPromotion> {
     let factor: Option<u64> = mc_field_float_bits(mc_s("factor"), value);
     let until: Option<Str> = mc_field_string(mc_s("until"), value);
     return match factor {
@@ -9899,18 +10596,18 @@ fn mc_promotion_of_json(value: &JsonT) -> Option<McPromotion> {
     };
 }
 
-fn mc_date_case_to_json(case: &McDateCase) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_date_case_to_json(case: &McDateCase) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     if case.has_date {
         mc_push_json_field(&fields, mc_jf("date", mc_date_range_to_json(&case.date)));
     };
-    let cost_items: Vec<JsonT> = Vec::new();
+    let cost_items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(case.case_cost) {
         mc_push_json(&cost_items, mc_cost_to_json(&case.case_cost[i]));
         i = i + 1;
     }
-    mc_push_json_field(&fields, mc_jf("cost", JsonT::JArray(cost_items)));
+    mc_push_json_field(&fields, mc_jf("cost", McValue::JArray(cost_items)));
     if case.has_promotion {
         let promotion: McPromotion = McPromotion {
             factor_bits: case.promotion_factor_bits,
@@ -9919,11 +10616,11 @@ fn mc_date_case_to_json(case: &McDateCase) -> JsonT {
         mc_push_json_field(&fields, mc_jf("promotion",
             mc_promotion_to_json(&promotion)));
     };
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_date_case_of_json(value: &JsonT) -> Option<McDateCase> {
-    let entries: Vec<JsonT> = Vec::new();
+fn mc_date_case_of_json(value: &McValue) -> Option<McDateCase> {
+    let entries: Vec<McValue> = Vec::new();
     match mc_field(mc_s("cost"), value) {
         Some(v) => {
             if mc_json_is_array(&v) { entries = mc_json_items(&v); }
@@ -9975,21 +10672,21 @@ fn mc_date_case_of_json(value: &JsonT) -> Option<McDateCase> {
     });
 }
 
-fn mc_date_cost_to_json(override: &McDateCost) -> JsonT {
-    let case_items: Vec<JsonT> = Vec::new();
+fn mc_date_cost_to_json(override: &McDateCost) -> McValue {
+    let case_items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(override.cases) {
         mc_push_json(&case_items, mc_date_case_to_json(&override.cases[i]));
         i = i + 1;
     }
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("providerID", mc_jstr(override.provider_id)));
     mc_push_json_field(&fields, mc_jf("modelID", mc_jstr(override.model_id)));
-    mc_push_json_field(&fields, mc_jf("cases", JsonT::JArray(case_items)));
-    return JsonT::JObject(fields);
+    mc_push_json_field(&fields, mc_jf("cases", McValue::JArray(case_items)));
+    return McValue::JObject(fields);
 }
 
-fn mc_date_cost_of_json(value: &JsonT) -> Option<McDateCost> {
+fn mc_date_cost_of_json(value: &McValue) -> Option<McDateCost> {
     let provider_id: Str = mc_s("");
     let model_id: Str = mc_s("");
     match mc_field_string(mc_s("providerID"), value) {
@@ -10000,7 +10697,7 @@ fn mc_date_cost_of_json(value: &JsonT) -> Option<McDateCost> {
         Some(v) => { model_id = v; },
         None => { return None; }
     };
-    let entries: Vec<JsonT> = Vec::new();
+    let entries: Vec<McValue> = Vec::new();
     match mc_field(mc_s("cases"), value) {
         Some(v) => {
             if mc_json_is_array(&v) { entries = mc_json_items(&v); }
@@ -10023,19 +10720,19 @@ fn mc_date_cost_of_json(value: &JsonT) -> Option<McDateCost> {
     });
 }
 
-fn mc_date_costs_to_json(overrides: &Vec<McDateCost>) -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
+fn mc_date_costs_to_json(overrides: &Vec<McDateCost>) -> McValue {
+    let items: Vec<McValue> = Vec::new();
     let i: i64 = 0;
     while i < len(overrides) {
         mc_push_json(&items, mc_date_cost_to_json(&overrides[i]));
         i = i + 1;
     }
-    return JsonT::JArray(items);
+    return McValue::JArray(items);
 }
 
-fn mc_date_costs_of_json(value: &JsonT) -> Option<Vec<McDateCost>> {
+fn mc_date_costs_of_json(value: &McValue) -> Option<Vec<McDateCost>> {
     if !mc_json_is_array(value) { return None; };
-    let entries: Vec<JsonT> = mc_json_items(value);
+    let entries: Vec<McValue> = mc_json_items(value);
     let out: Vec<McDateCost> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
@@ -10050,13 +10747,13 @@ fn mc_date_costs_of_json(value: &JsonT) -> Option<Vec<McDateCost>> {
 }
 
 fn mc_compiled_snapshot_to_json(compiled: &McCompiledSnapshot)
-        -> JsonT {
-    return JsonT::JObject(mc_fields2(
+        -> McValue {
+    return McValue::JObject(mc_fields2(
         mc_jf("base", mc_jstr(compiled.base)),
         mc_jf("dateCosts", mc_date_costs_to_json(&compiled.date_costs))));
 }
 
-fn mc_compiled_snapshot_of_json(value: &JsonT)
+fn mc_compiled_snapshot_of_json(value: &McValue)
         -> Option<McCompiledSnapshot> {
     let base: Str = mc_s("");
     match mc_field_string(mc_s("base"), value) {
@@ -10078,17 +10775,17 @@ fn mc_compiled_snapshot_of_json(value: &JsonT)
     };
 }
 
-fn mc_cache_meta_to_json(meta: &McCacheMeta) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_cache_meta_to_json(meta: &McCacheMeta) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("updatedAt",
         mc_json_number(meta.updated_at_bits)));
     mc_push_opt_str_field(&fields, mc_s("digest"), meta.digest);
     mc_push_opt_str_field(&fields, mc_s("etag"), meta.etag);
     mc_push_opt_str_field(&fields, mc_s("version"), meta.version);
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_cache_meta_of_json(value: &JsonT) -> Option<McCacheMeta> {
+fn mc_cache_meta_of_json(value: &McValue) -> Option<McCacheMeta> {
     return match mc_field_float_bits(mc_s("updatedAt"), value) {
         Some(bits) => {
             Some(McCacheMeta {
@@ -10102,8 +10799,8 @@ fn mc_cache_meta_of_json(value: &JsonT) -> Option<McCacheMeta> {
     };
 }
 
-fn mc_cache_entry_to_json(entry: &McCacheEntry) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mc_cache_entry_to_json(entry: &McCacheEntry) -> McValue {
+    let fields: Vec<McField> = Vec::new();
     mc_push_json_field(&fields, mc_jf("updatedAt",
         mc_json_number(entry.meta.updated_at_bits)));
     mc_push_json_field(&fields, mc_jf("version", mc_jstr(entry.version)));
@@ -10111,10 +10808,10 @@ fn mc_cache_entry_to_json(entry: &McCacheEntry) -> JsonT {
     mc_push_json_field(&fields, mc_jf("dateCosts", mc_unpack_json(entry.date_costs)));
     mc_push_opt_str_field(&fields, mc_s("digest"), entry.meta.digest);
     mc_push_opt_str_field(&fields, mc_s("etag"), entry.meta.etag);
-    return JsonT::JObject(fields);
+    return McValue::JObject(fields);
 }
 
-fn mc_cache_entry_of_json(value: &JsonT) -> Option<McCacheEntry> {
+fn mc_cache_entry_of_json(value: &McValue) -> Option<McCacheEntry> {
     let meta: McCacheMeta = McCacheMeta {
         updated_at_bits: 0, digest: None, etag: None, version: None
     };
@@ -10130,13 +10827,13 @@ fn mc_cache_entry_of_json(value: &JsonT) -> Option<McCacheEntry> {
     return mc_cache_entry_of_json_x1(value, &meta, &version);
 }
 
-fn mc_cache_entry_of_json_x1(value: &JsonT, meta: &McCacheMeta, version: &Str) -> Option<McCacheEntry> {
+fn mc_cache_entry_of_json_x1(value: &McValue, meta: &McCacheMeta, version: &Str) -> Option<McCacheEntry> {
     let base: Str = mc_s("");
     match mc_field_string(mc_s("base"), value) {
         Some(v) => { base = v; },
         None => { return None; }
     };
-    let date_costs: JsonT = JsonT::JNull;
+    let date_costs: McValue = McValue::JNull;
     match mc_field(mc_s("dateCosts"), value) {
         Some(v) => {
             if mc_json_is_array(&v) { date_costs = v; }
@@ -10147,7 +10844,7 @@ fn mc_cache_entry_of_json_x1(value: &JsonT, meta: &McCacheMeta, version: &Str) -
     return mc_cache_entry_of_json_x2(&meta, &version, &base, &date_costs);
 }
 
-fn mc_cache_entry_of_json_x2(meta: &McCacheMeta, version: &Str, base: &Str, date_costs: &JsonT) -> Option<McCacheEntry> {
+fn mc_cache_entry_of_json_x2(meta: &McCacheMeta, version: &Str, base: &Str, date_costs: &McValue) -> Option<McCacheEntry> {
     meta.version = Some(version);
     return Some(McCacheEntry {
         meta: meta, version: version, base: base,
@@ -10157,8 +10854,8 @@ fn mc_cache_entry_of_json_x2(meta: &McCacheMeta, version: &Str, base: &Str, date
 
 
 fn mc_catalog_json_text(catalog: &Vec<McSnapshot>) -> Str {
-    let json: JsonT = mc_catalog_to_json(catalog);
-    return jsonm_to_string(&json);
+    let json: McValue = mc_catalog_to_json(catalog);
+    return mcv_to_string(&json);
 }
 
 fn mc_make_cache_entry(date_costs: &Vec<McDateCost>,
@@ -10187,7 +10884,7 @@ fn mc_catalog_of_cache_entry(today: Str, entry: &McCacheEntry,
 fn mc_catalog_of_cache_entry_x1(today: &Str, entry: &McCacheEntry,
         catalog: &Vec<McSnapshot>,
         out: &Vec<McSnapshot>) -> bool {
-    let dc_json: JsonT = mc_unpack_json(entry.date_costs);
+    let dc_json: McValue = mc_unpack_json(entry.date_costs);
     match mc_date_costs_of_json(&dc_json) {
         Some(overrides) => {
             out = mc_apply_date_costs(today, catalog, &overrides);
@@ -10223,8 +10920,8 @@ fn mc_write_cache_file(host: &McHost, path: Str, entry: &McCacheEntry)
             host: McHost { files: files }, ok: false
         };
     };
-    let entry_json: JsonT = mc_cache_entry_to_json(entry);
-    let content: Str = jsonm_to_string(&entry_json);
+    let entry_json: McValue = mc_cache_entry_to_json(entry);
+    let content: Str = mcv_to_string(&entry_json);
     let at: i64 = -1;
     i = 0;
     while i < len(files) {
