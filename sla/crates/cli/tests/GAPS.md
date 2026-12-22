@@ -349,3 +349,17 @@
   fn-size warnings remain on cl_dispatch_with_precheck (4247),
   cl_completions_help_for (2392), cl_cmd_root (2189); all under
   the 5000 error limit.
+- AE12-S9 acp-shell: 15 acp-* cases (probed first, 30
+  oracle probe cases in ae12-evidence-s9/): deps gate +
+  load_context host-injected + JSON-RPC line dispatch
+  (initialize/authenticate/session/new bundled tables/
+  list-empty/missing-session and shape errors/parse and
+  method errors/cancel notify). Disclosed: original
+  dispatch is concurrent per message (response order is
+  a race face, probed new-after-list; port answers in
+  line order, set is single-request per case after an
+  oracle double-run order flip);
+  prompt turn, load/resume/fork of a created session,
+  list rows after new, mcpServers connection, model
+  selection beyond the bundled table, composite ids
+  verbatim, and --login are unmodeled.
