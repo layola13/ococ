@@ -13,6 +13,35 @@
 // traps loudly; it never fabricates a callback result.
 @import "../../str_util/src/str_util.sla"
 
+// Shared lit/cat/push/eq/esc helpers (also reused by harness)
+// so each literal/cat/push expansion exists once (P2 face138).
+fn cs_lit(s: string) -> Str { return str_from_string(s); }
+fn cs_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn cs_cat_lit(a: Str, b: string) -> Str { return str_cat(a, cs_lit(b)); }
+fn cs_lit_cat(a: string, b: Str) -> Str { return str_cat(cs_lit(a), b); }
+fn cs_eq_lit(a: Str, b: string) -> bool { return str_equal(a, cs_lit(b)); }
+fn cs_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn cs_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn cs_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn cs_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 { cs_push_u8(&out, b as u8); }
+        else if b == 92 { cs_push_u8(&out, 92); cs_push_u8(&out, 92); }
+        else {
+            cs_push_u8(&out, 92); cs_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { cs_push_u8(&out, (48 + hi) as u8); } else { cs_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { cs_push_u8(&out, (48 + lo) as u8); } else { cs_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
 struct CommandInvocation {
     session_id: Str,
     prompt_text: Str,
@@ -45,6 +74,9 @@ struct CommandService {
     definitions: Vec<CommandDefinition>,
 }
 
+fn cs_push_def(v: &Vec<CommandDefinition>, x: CommandDefinition) { v.push(x); }
+fn cs_push_info(v: &Vec<CommandInfo>, x: CommandInfo) { v.push(x); }
+
 fn command_invocation_new(
     session_id: Str,
     prompt_text: Str,
@@ -73,8 +105,8 @@ fn command_definition_new(
 
 fn command_error_tag(error: CommandError) -> Str {
     return match error {
-        CommandError::NotFound(fields) => { str_from_string("Command.NotFoundError") },
-        CommandError::Execution(fields) => { str_from_string("Command.ExecutionError") }
+        CommandError::NotFound(fields) => { cs_lit("Command.NotFoundError") },
+        CommandError::Execution(fields) => { cs_lit("Command.ExecutionError") }
     };
 }
 
@@ -96,13 +128,17 @@ fn command_service_create() -> CommandService {
     return CommandService { definitions: Vec::new() };
 }
 
-fn command_service_has(service: CommandService, name: Str) -> bool {
+fn command_service_find_index(service: CommandService, name: Str) -> i64 {
     let i: i64 = 0;
     while i < len(service.definitions) {
-        if str_equal(service.definitions[i].name, name) { return true; };
+        if cs_eq(service.definitions[i].name, name) { return i; };
         i = i + 1;
     }
-    return false;
+    return -1;
+}
+
+fn command_service_has(service: CommandService, name: Str) -> bool {
+    return command_service_find_index(service, name) >= 0;
 }
 
 // editor.add: replace in place when the name exists (every match,
@@ -116,13 +152,13 @@ fn command_service_add(
     if command_service_has(out, definition.name) {
         let i: i64 = 0;
         while i < len(out.definitions) {
-            if str_equal(out.definitions[i].name, definition.name) {
+            if cs_eq(out.definitions[i].name, definition.name) {
                 out.definitions[i] = definition;
             };
             i = i + 1;
         }
     } else {
-        out.definitions.push(definition);
+        cs_push_def(&out.definitions, definition);
     };
     return out;
 }
@@ -143,15 +179,6 @@ fn command_info_of(definition: CommandDefinition) -> CommandInfo {
     };
 }
 
-fn command_service_find_index(service: CommandService, name: Str) -> i64 {
-    let i: i64 = 0;
-    while i < len(service.definitions) {
-        if str_equal(service.definitions[i].name, name) { return i; };
-        i = i + 1;
-    }
-    return -1;
-}
-
 fn command_service_get(service: CommandService, name: Str) -> Option<CommandInfo> {
     let i: i64 = command_service_find_index(service, name);
     if i < 0 { return None; };
@@ -162,7 +189,7 @@ fn command_service_list(service: CommandService) -> Vec<CommandInfo> {
     let out: Vec<CommandInfo> = Vec::new();
     let i: i64 = 0;
     while i < len(service.definitions) {
-        out.push(command_info_of(service.definitions[i]));
+        cs_push_info(&out, command_info_of(service.definitions[i]));
         i = i + 1;
     }
     return out;
@@ -171,7 +198,7 @@ fn command_service_list(service: CommandService) -> Vec<CommandInfo> {
 fn command_not_found(name: Str) -> CommandError {
     return CommandError::NotFound(CommandErrorFields {
         command: name,
-        message: str_cat(str_from_string("Command not found: "), name),
+        message: cs_lit_cat("Command not found: ", name),
     });
 }
 
