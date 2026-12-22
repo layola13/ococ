@@ -281,6 +281,7 @@ fn sv_reason(status: i64) -> Str {
     if status == 401 { return sv_s("Unauthorized"); };
     if status == 404 { return sv_s("Not Found"); };
     if status == 405 { return sv_s("Method Not Allowed"); };
+    if status == 409 { return sv_s("Conflict"); };
     if status == 500 { return sv_s("Internal Server Error"); };
     return sv_s("Unknown");
 }
@@ -311,12 +312,1039 @@ fn sv_json_escape(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c == 34 || c == 92 { out.push(92 as u8); };
-        out.push(c as u8);
+        if c == 34 || c == 92 { out.push(92 as u8); out.push(c as u8); }
+        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
+        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
+        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
+        else if c == 8 { out.push(92 as u8); out.push(98 as u8); }
+        else if c == 12 { out.push(92 as u8); out.push(102 as u8); }
+        else if c < 32 {
+            out.push(92 as u8); out.push(117 as u8);
+            out.push(48 as u8); out.push(48 as u8);
+            let hex: Str = sv_s("0123456789abcdef");
+            out.push(str_byte(hex, (c / 16) as u64) as u8);
+            out.push(str_byte(hex, (c % 16) as u64) as u8);
+        }
+        else { out.push(c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
 }
+
+// ---- L3 session store (in-memory, real state) ----
+// Subset transcribed from lib/server_handlers.ml session_create/
+// list/get/remove/prompt + lib/session.ml info_json +
+// lib/session_store.ml create/list/remove semantics. Directory
+// comes from PWD env (getcwd extern unwired), projectID "global"
+// (Project_id.resolve unwired); persist/remove hooks unwired.
+extern fn sa_time_unix_ms() -> i64;
+extern fn sa_std_net_tcp_stream_set_read_timeout(stream: u64, timeout_ns: u64) -> i32;
+
+struct SvMsg {
+    id: Str,
+    text: Str,
+    created: i64,
+    delivery: Str,
+}
+
+struct SvSession {
+    id: Str,
+    parent: Str,
+    title: Str,
+    agent: Str,
+    model: Str,
+    directory: Str,
+    workspace: Str,
+    metadata: Str,
+    permissions: Str,
+    created: i64,
+    updated: i64,
+    deleted: bool,
+    msgs: Vec<SvMsg>,
+}
+
+fn sv_now_ms() -> i64 {
+    return sa_time_unix_ms();
+}
+
+fn sv_json_headers(ctx: &SvCtx, raw: Str) -> Str {
+    let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+    return sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+}
+
+fn sv_err_body(tag: Str, fields: Str, message: Str) -> Str {
+    // TaggedError order: InvalidRequest/Conflict/Unknown message
+    // first then fields; others fields then message.
+    if str_equal(tag, sv_s("InvalidRequestError")) || str_equal(tag, sv_s("ConflictError")) || str_equal(tag, sv_s("UnknownError")) {
+        let out: Str = sv_cat3(sv_s("{\"_tag\":\""), tag, sv_s("\",\"message\":\""));
+        out = sv_cat3(out, sv_json_escape(message), sv_s("\""));
+        if fields.len > 0 { out = sv_cat3(out, sv_s(","), fields); };
+        return sv_cat(out, sv_s("}"));
+    };
+    let out2: Str = sv_cat3(sv_s("{\"_tag\":\""), tag, sv_s("\""));
+    if fields.len > 0 { out2 = sv_cat3(out2, sv_s(","), fields); };
+    out2 = sv_cat3(out2, sv_s(",\"message\":\""), sv_json_escape(message));
+    return sv_cat(out2, sv_s("\"}"));
+}
+
+fn sv_session_not_found(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let fields: Str = sv_cat3(sv_s("\"sessionID\":\""), sv_json_escape(id), sv_s("\""));
+    let body: Str = sv_err_body(sv_s("SessionNotFoundError"), fields,
+        sv_cat(sv_s("Session not found: "), id));
+    return sv_render(404, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_payload_error(ctx: &SvCtx, raw: Str, message: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"_tag\":\"InvalidRequestError\",\"message\":\""),
+        sv_json_escape(message), sv_s("\",\"kind\":\"Payload\"}"));
+    return sv_render(400, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_kind_error(ctx: &SvCtx, raw: Str, kind: Str, message: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"_tag\":\"InvalidRequestError\",\"message\":\""),
+        sv_json_escape(message), sv_cat3(sv_s("\",\"kind\":\""), kind, sv_s("\"}")));
+    return sv_render(400, sv_json_headers(ctx, raw), body, false);
+}
+
+// request body after head terminator
+fn sv_body(raw: Str) -> Str {
+    let at: i64 = sv_find(raw, sv_s("\r\n\r\n"), 0);
+    if at < 0 { return sv_s(""); };
+    let start: u64 = (at as u64) + 4;
+    return str_sub(raw, start, raw.len - start);
+}
+
+fn sv_trim_ws(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b {
+        let c: i64 = str_byte(s, a);
+        if c == 32 || c == 9 || c == 10 || c == 13 { a = a + 1; } else { break; };
+    }
+    while b > a {
+        let c2: i64 = str_byte(s, b - 1);
+        if c2 == 32 || c2 == 9 || c2 == 10 || c2 == 13 { b = b - 1; } else { break; };
+    }
+    return str_sub(s, a, b - a);
+}
+
+// balance/quote sanity for the payload subset
+fn sv_json_sane(s: Str) -> bool {
+    let depth: i64 = 0;
+    let in_str: bool = false;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if in_str {
+            if c == 92 { i = i + 1; }
+            else if c == 34 { in_str = false; };
+        } else if c == 34 { in_str = true; }
+        else if c == 123 || c == 91 { depth = depth + 1; }
+        else if c == 125 || c == 93 {
+            depth = depth - 1;
+            if depth < 0 { return false; };
+        };
+        i = i + 1;
+    }
+    return !in_str && depth == 0;
+}
+
+// decode a JSON string starting at quote index; returns value and
+// sets end via sv_last_end hack avoided: caller rescans.
+fn sv_json_string_at(s: Str, at: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = at + 1;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 { return str_from_vec(out); };
+        if c == 92 && i + 1 < s.len {
+            let e: i64 = str_byte(s, i + 1);
+            if e == 110 { out.push(10 as u8); }
+            else if e == 114 { out.push(13 as u8); }
+            else if e == 116 { out.push(9 as u8); }
+            else if e == 98 { out.push(8 as u8); }
+            else if e == 102 { out.push(12 as u8); }
+            else if e == 117 && i + 5 < s.len {
+                let cp: i64 = 0;
+                let k: u64 = 0;
+                while k < 4 {
+                    let h: i64 = str_byte(s, i + 2 + k);
+                    let v: i64 = 0;
+                    if h >= 48 && h <= 57 { v = h - 48; };
+                    if h >= 97 && h <= 102 { v = h - 87; };
+                    if h >= 65 && h <= 70 { v = h - 55; };
+                    cp = cp * 16 + v;
+                    k = k + 1;
+                }
+                if cp < 128 { out.push(cp as u8); }
+                else if cp < 2048 {
+                    out.push((192 + cp / 64) as u8);
+                    out.push((128 + cp % 64) as u8);
+                } else {
+                    out.push((224 + cp / (4096 as i64)) as u8);
+                    out.push((128 + (cp / (64 as i64)) % (64 as i64)) as u8);
+                    out.push((128 + cp % 64) as u8);
+                };
+                i = i + 4;
+            }
+            else { out.push(e as u8); };
+            i = i + 2;
+        } else {
+            out.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+// find "key" : value start index, -1 absent (top-level scan is
+// approximated by first occurrence; subset payloads are flat
+// except model/location handled by raw extraction)
+fn sv_field_at(body: Str, key: Str) -> i64 {
+    let needle: Str = sv_cat3(sv_s("\""), key, sv_s("\""));
+    let from: u64 = 0;
+    while true {
+        let at: i64 = sv_find(body, needle, from);
+        if at < 0 { return -1; };
+        let i: u64 = (at as u64) + needle.len;
+        while i < body.len && (str_byte(body, i) == 32 || str_byte(body, i) == 9) { i = i + 1; }
+        if i < body.len && str_byte(body, i) == 58 {
+            i = i + 1;
+            while i < body.len && (str_byte(body, i) == 32 || str_byte(body, i) == 9 || str_byte(body, i) == 10 || str_byte(body, i) == 13) { i = i + 1; }
+            return i as i64;
+        };
+        from = (at as u64) + 1;
+    }
+    return -1;
+}
+
+// string field: returns value; state via sv_field_state:
+// 0 absent/null, 1 string, 2 wrong type
+fn sv_field_state(body: Str, key: Str) -> i64 {
+    let at: i64 = sv_field_at(body, key);
+    if at < 0 { return 0; };
+    let c: i64 = str_byte(body, at as u64);
+    if c == 34 { return 1; };
+    if sv_starts(str_sub(body, at as u64, body.len - (at as u64)), sv_s("null")) { return 0; };
+    return 2;
+}
+
+fn sv_string_field(body: Str, key: Str) -> Str {
+    let at: i64 = sv_field_at(body, key);
+    if at < 0 { return sv_s(""); };
+    if str_byte(body, at as u64) != 34 { return sv_s(""); };
+    return sv_json_string_at(body, at as u64);
+}
+
+// raw balanced {...} or [...] value for key, "" if absent/other
+fn sv_raw_field(body: Str, key: Str) -> Str {
+    let at: i64 = sv_field_at(body, key);
+    if at < 0 { return sv_s(""); };
+    let open: i64 = str_byte(body, at as u64);
+    if open != 123 && open != 91 { return sv_s(""); };
+    let depth: i64 = 0;
+    let in_str: bool = false;
+    let i: u64 = at as u64;
+    while i < body.len {
+        let c: i64 = str_byte(body, i);
+        if in_str {
+            if c == 92 { i = i + 1; }
+            else if c == 34 { in_str = false; };
+        } else if c == 34 { in_str = true; }
+        else if c == 123 || c == 91 { depth = depth + 1; }
+        else if c == 125 || c == 93 {
+            depth = depth - 1;
+            if depth == 0 {
+                return str_sub(body, at as u64, i - (at as u64) + 1);
+            };
+        };
+        i = i + 1;
+    }
+    return sv_s("");
+}
+
+fn sv_find_session(ctx: &SvCtx, id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < ctx.sessions.len() as i64 {
+        if !ctx.sessions[i].deleted && str_equal(ctx.sessions[i].id, id) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn sv_session_info(s: &SvSession) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(s.id), sv_s("\""));
+    if s.parent.len > 0 {
+        out = sv_cat3(out, sv_s(",\"parentID\":\""), sv_json_escape(s.parent));
+        out = sv_cat(out, sv_s("\""));
+    };
+    out = sv_cat(out, sv_s(",\"projectID\":\"global\""));
+    if s.agent.len > 0 {
+        out = sv_cat3(out, sv_s(",\"agent\":\""), sv_json_escape(s.agent));
+        out = sv_cat(out, sv_s("\""));
+    };
+    if s.model.len > 0 {
+        out = sv_cat3(out, sv_s(",\"model\":"), s.model);
+    };
+    out = sv_cat(out, sv_s(",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}"));
+    out = sv_cat3(out, sv_s(",\"time\":{\"created\":"), sv_int(s.created));
+    out = sv_cat3(out, sv_s(",\"updated\":"), sv_int(s.updated));
+    out = sv_cat(out, sv_s("}"));
+    if s.title.len > 0 {
+        out = sv_cat3(out, sv_s(",\"title\":\""), sv_json_escape(s.title));
+        out = sv_cat(out, sv_s("\""));
+    };
+    if s.metadata.len > 0 {
+        out = sv_cat3(out, sv_s(",\"metadata\":"), s.metadata);
+    };
+    if s.permissions.len > 0 {
+        out = sv_cat3(out, sv_s(",\"permissions\":"), s.permissions);
+    };
+    out = sv_cat3(out, sv_s(",\"location\":{\"directory\":\""), sv_json_escape(s.directory));
+    out = sv_cat(out, sv_s("\""));
+    if s.workspace.len > 0 {
+        out = sv_cat3(out, sv_s(",\"workspaceID\":\""), sv_json_escape(s.workspace));
+        out = sv_cat(out, sv_s("\""));
+    };
+    out = sv_cat(out, sv_s("}}"));
+    return out;
+}
+
+fn sv_data(ctx: &SvCtx, raw: Str, value: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"data\":"), value, sv_s("}"));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+// parse_body subset: returns "" ok body, or error response text
+// distinguished by leading HTTP marker check in caller via code:
+// we return body and set ok through sv_body_ok re-check.
+fn sv_payload_body(raw: Str) -> Str {
+    let body: Str = sv_trim_ws(sv_body(raw));
+    if body.len == 0 { return sv_s("{}"); };
+    return body;
+}
+
+fn sv_payload_check(ctx: &SvCtx, raw: Str, body: Str) -> Str {
+    if str_byte(body, 0) != 123 {
+        let c: i64 = str_byte(body, 0);
+        if c == 91 || c == 34 || (c >= 48 && c <= 57) || c == 45
+            || sv_starts(body, sv_s("true")) || sv_starts(body, sv_s("false"))
+            || sv_starts(body, sv_s("null")) {
+            return sv_payload_error(ctx, raw, sv_s("Expected object"));
+        };
+        return sv_payload_error(ctx, raw, sv_s("Expected a valid JSON body"));
+    };
+    if !sv_json_sane(body) {
+        return sv_payload_error(ctx, raw, sv_s("Expected a valid JSON body"));
+    };
+    return sv_s("");
+}
+
+fn sv_expected_err(ctx: &SvCtx, raw: Str, expected: Str, key: Str) -> Str {
+    let msg: Str = sv_cat3(sv_s("Expected "), expected, sv_cat3(sv_s("\n  at [\""), key, sv_s("\"]")));
+    return sv_payload_error(ctx, raw, msg);
+}
+
+fn sv_session_create(ctx: &SvCtx, raw: Str) -> Str {
+    let body: Str = sv_payload_body(raw);
+    let chk: Str = sv_payload_check(ctx, raw, body);
+    if chk.len > 0 { return chk; };
+    // field order: id, parentID, title, agent, location, model
+    if sv_field_state(body, sv_s("id")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("id"));
+    };
+    if sv_field_state(body, sv_s("parentID")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("parentID"));
+    };
+    if sv_field_state(body, sv_s("title")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("title"));
+    };
+    if sv_field_state(body, sv_s("agent")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("Agent.ID | null"), sv_s("agent"));
+    };
+    let id: Str = sv_string_field(body, sv_s("id"));
+    let parent: Str = sv_string_field(body, sv_s("parentID"));
+    let title: Str = sv_string_field(body, sv_s("title"));
+    let agent: Str = sv_string_field(body, sv_s("agent"));
+    // location
+    let directory: Str = ctx.directory;
+    let workspace: Str = sv_s("");
+    let loc_raw: Str = sv_raw_field(body, sv_s("location"));
+    let loc_state: i64 = sv_field_state(body, sv_s("location"));
+    if loc_state == 2 && loc_raw.len == 0 {
+        return sv_expected_err(ctx, raw, sv_s("Location.PublicRef | null"), sv_s("location"));
+    };
+    if loc_raw.len > 0 {
+        if sv_field_state(loc_raw, sv_s("directory")) == 1 {
+            let d: Str = sv_string_field(loc_raw, sv_s("directory"));
+            if d.len == 0 || str_byte(d, 0) != 47 {
+                let headers: Str = sv_json_headers(ctx, raw);
+                let b: Str = sv_cat3(sv_s("{\"_tag\":\"UnknownError\",\"message\":\"Server failed to handle the request. Check server logs for details.\",\"ref\":\""),
+                    sv_defect_ref(), sv_s("\"}"));
+                return sv_render(500, headers, b, false);
+            };
+            directory = d;
+        };
+        workspace = sv_string_field(loc_raw, sv_s("workspaceID"));
+    };
+    // model ref
+    let model: Str = sv_s("");
+    let model_raw: Str = sv_raw_field(body, sv_s("model"));
+    let model_state: i64 = sv_field_state(body, sv_s("model"));
+    if model_state == 2 && model_raw.len == 0 {
+        return sv_expected_err(ctx, raw, sv_s("Model.Ref | null"), sv_s("model"));
+    };
+    if model_raw.len > 0 {
+        if sv_field_state(model_raw, sv_s("id")) == 0 {
+            return sv_payload_error(ctx, raw, sv_s("Missing key\n  at [\"model\"][\"id\"]"));
+        };
+        if sv_field_state(model_raw, sv_s("providerID")) == 0 {
+            return sv_payload_error(ctx, raw, sv_s("Missing key\n  at [\"model\"][\"providerID\"]"));
+        };
+        if sv_field_state(model_raw, sv_s("id")) == 2 {
+            return sv_payload_error(ctx, raw, sv_s("Expected Model.ID\n  at [\"model\"][\"id\"]"));
+        };
+        let variant: Str = sv_string_field(model_raw, sv_s("variant"));
+        if variant.len == 0 { variant = sv_s("default"); };
+        model = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(sv_string_field(model_raw, sv_s("id"))), sv_s("\",\"providerID\":\""));
+        model = sv_cat3(model, sv_json_escape(sv_string_field(model_raw, sv_s("providerID"))), sv_s("\",\"variant\":\""));
+        model = sv_cat3(model, sv_json_escape(variant), sv_s("\"}"));
+    };
+    if id.len == 0 {
+        // Message.create_session_id: ses_ + descending identifier;
+        // slice uses urandom hex (shape only, normalized in diff)
+        let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 12);
+        let hex: Str = sv_s("0123456789abcdef");
+        id = sv_s("ses_");
+        let i: u64 = 0;
+        while i < rawb.len {
+            let c: i64 = str_byte(rawb, i);
+            let pair: Vec<u8> = Vec::new();
+            pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+            pair.push(str_byte(hex, (c & 15) as u64) as u8);
+            id = sv_cat(id, str_from_vec(pair));
+            i = i + 1;
+        }
+    };
+    let existing: i64 = sv_find_session(ctx, id);
+    if existing >= 0 {
+        return sv_data(ctx, raw, sv_session_info(&ctx.sessions[existing]));
+    };
+    if parent.len > 0 && sv_find_session(ctx, parent) < 0 {
+        return sv_session_not_found(ctx, raw, parent);
+    };
+    let metadata: Str = sv_raw_field(body, sv_s("metadata"));
+    let permissions: Str = sv_raw_field(body, sv_s("permissions"));
+    let now: i64 = sv_now_ms();
+    let sess: SvSession = SvSession {
+        id: id, parent: parent, title: title, agent: agent,
+        model: model, directory: directory, workspace: workspace,
+        metadata: metadata, permissions: permissions,
+        created: now, updated: now, deleted: false, msgs: Vec::new(),
+    };
+    ctx.sessions.push(sess);
+    let at: i64 = ctx.sessions.len() as i64 - 1;
+    return sv_data(ctx, raw, sv_session_info(&ctx.sessions[at]));
+}
+
+fn sv_query_param(target: Str, name: Str) -> Str {
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    if q < 0 { return sv_s(""); };
+    let query: Str = str_sub(target, (q + 1) as u64, target.len - (q + 1) as u64);
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= query.len {
+        if i == query.len || str_byte(query, i) == 38 {
+            let pair: Str = str_sub(query, start, i - start);
+            let eq: i64 = sv_find(pair, sv_s("="), 0);
+            if eq >= 0 {
+                let k: Str = str_sub(pair, 0, eq as u64);
+                if str_equal(sv_url_decode(k), name) {
+                    return sv_url_decode(str_sub(pair, (eq + 1) as u64, pair.len - (eq + 1) as u64));
+                };
+            } else if str_equal(sv_url_decode(pair), name) {
+                return sv_s("");
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return sv_s("");
+}
+
+fn sv_query_has(target: Str, name: Str) -> bool {
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    if q < 0 { return false; };
+    let query: Str = str_sub(target, (q + 1) as u64, target.len - (q + 1) as u64);
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= query.len {
+        if i == query.len || str_byte(query, i) == 38 {
+            let pair: Str = str_sub(query, start, i - start);
+            let eq: i64 = sv_find(pair, sv_s("="), 0);
+            let k: Str = if eq >= 0 { str_sub(pair, 0, eq as u64) } else { pair };
+            if str_equal(sv_url_decode(k), name) { return true; };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sv_query_dup(target: Str, name: Str) -> bool {
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    if q < 0 { return false; };
+    let query: Str = str_sub(target, (q + 1) as u64, target.len - (q + 1) as u64);
+    let count: i64 = 0;
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= query.len {
+        if i == query.len || str_byte(query, i) == 38 {
+            let pair: Str = str_sub(query, start, i - start);
+            let eq: i64 = sv_find(pair, sv_s("="), 0);
+            let k: Str = if eq >= 0 { str_sub(pair, 0, eq as u64) } else { pair };
+            if str_equal(sv_url_decode(k), name) { count = count + 1; };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return count > 1;
+}
+
+fn sv_url_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 37 && i + 2 < s.len {
+            let v: i64 = 0;
+            let k: u64 = 0;
+            while k < 2 {
+                let h: i64 = str_byte(s, i + 1 + k);
+                let d: i64 = 0;
+                if h >= 48 && h <= 57 { d = h - 48; };
+                if h >= 97 && h <= 102 { d = h - 87; };
+                if h >= 65 && h <= 70 { d = h - 55; };
+                v = v * 16 + d;
+                k = k + 1;
+            }
+            out.push(v as u8);
+            i = i + 3;
+        } else if c == 43 {
+            out.push(32 as u8);
+            i = i + 1;
+        } else {
+            out.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn sv_b64url_encode(s: Str) -> Str {
+    let alpha: Str = sv_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let a: i64 = str_byte(s, i);
+        let b: i64 = if i + 1 < s.len { str_byte(s, i + 1) } else { 0 };
+        let c: i64 = if i + 2 < s.len { str_byte(s, i + 2) } else { 0 };
+        out.push(str_byte(alpha, (a >> 2) as u64) as u8);
+        out.push(str_byte(alpha, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < s.len {
+            out.push(str_byte(alpha, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        };
+        if i + 2 < s.len {
+            out.push(str_byte(alpha, (c & 63) as u64) as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_b64url_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let acc: i64 = 0;
+    let nbits: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = -1;
+        if c >= 65 && c <= 90 { v = c - 65; };
+        if c >= 97 && c <= 122 { v = c - 71; };
+        if c >= 48 && c <= 57 { v = c + 4; };
+        if c == 45 { v = 62; };
+        if c == 95 { v = 63; };
+        if c == 61 { v = -2; };
+        if v == -1 { return sv_s(""); };
+        if v >= 0 {
+            acc = (acc << 6) | v;
+            nbits = nbits + 6;
+            if nbits >= 8 {
+                nbits = nbits - 8;
+                out.push(((acc >> nbits) & 255) as u8);
+            };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_list_cursor(order: Str, search: Str, parent: Str, has_parent: bool,
+                  archived: Str, direction: Str, anchor: &SvSession) -> Str {
+    let fields: Str = sv_s("{");
+    let first: bool = true;
+    if order.len > 0 {
+        fields = sv_cat3(fields, sv_s("\"order\":\""), sv_json_escape(order));
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if search.len > 0 {
+        if !first { fields = sv_cat(fields, sv_s(",")); };
+        fields = sv_cat3(fields, sv_s("\"search\":\""), sv_json_escape(search));
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if has_parent {
+        if !first { fields = sv_cat(fields, sv_s(",")); };
+        fields = sv_cat3(fields, sv_s("\"parentID\":\""), sv_json_escape(parent));
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if archived.len > 0 {
+        if !first { fields = sv_cat(fields, sv_s(",")); };
+        fields = sv_cat3(fields, sv_s("\"archived\":\""), archived);
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if !first { fields = sv_cat(fields, sv_s(",")); };
+    fields = sv_cat3(fields, sv_s("\"anchor\":{\"id\":\""), sv_json_escape(anchor.id));
+    fields = sv_cat3(fields, sv_s("\",\"time\":"), sv_int(anchor.updated));
+    fields = sv_cat3(fields, sv_s(",\"direction\":\""), direction);
+    fields = sv_cat(fields, sv_s("\"}}"));
+    return sv_b64url_encode(fields);
+}
+
+// glob match % _ case-insensitive ascii (title_matches subset)
+fn sv_title_match(search: Str, title: Str) -> bool {
+    let pat: Str = sv_cat3(sv_s("%"), sv_lower(search), sv_s("%"));
+    let text: Str = sv_lower(title);
+    return sv_glob(pat, 0, text, 0);
+}
+
+fn sv_glob(pat: Str, pi: u64, text: Str, ti: u64) -> bool {
+    if pi >= pat.len { return ti >= text.len; };
+    let pc: i64 = str_byte(pat, pi);
+    if pc == 37 {
+        let k: u64 = ti;
+        while k <= text.len {
+            if sv_glob(pat, pi + 1, text, k) { return true; };
+            k = k + 1;
+        }
+        return false;
+    };
+    if ti >= text.len { return false; };
+    if pc == 95 || pc == str_byte(text, ti) {
+        return sv_glob(pat, pi + 1, text, ti + 1);
+    };
+    return false;
+}
+
+fn sv_session_list(ctx: &SvCtx, raw: Str, target: Str) -> Str {
+    // validation order: limit, order, search, parentID, archived,
+    // directory, project, subpath, cursor (dup checks interleaved)
+    let names: Vec<Str> = Vec::new();
+    names.push(sv_s("limit")); names.push(sv_s("order"));
+    names.push(sv_s("search")); names.push(sv_s("parentID"));
+    names.push(sv_s("archived")); names.push(sv_s("directory"));
+    names.push(sv_s("project")); names.push(sv_s("subpath"));
+    names.push(sv_s("cursor"));
+    let limit: i64 = 50;
+    let order: Str = sv_s("desc");
+    let ni: i64 = 0;
+    while ni < names.len() as i64 {
+        let name: Str = names[ni];
+        if sv_query_dup(target, name) {
+            let msg: Str = sv_cat3(sv_s("Expected string\n  at [\""), name, sv_s("\"]"));
+            return sv_kind_error(ctx, raw, sv_s("Query"), msg);
+        };
+        if str_equal(name, sv_s("limit")) && sv_query_has(target, name) {
+            let v: i64 = sv_parse_port_value(sv_query_param(target, name));
+            if v == -1000001 || v == -1000002 {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected an integer\n  at [\"limit\"]"));
+            };
+            if v <= 0 {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected a value greater than 0\n  at [\"limit\"]"));
+            };
+            limit = v;
+        };
+        if str_equal(name, sv_s("order")) && sv_query_has(target, name) {
+            let v2: Str = sv_query_param(target, name);
+            if !str_equal(v2, sv_s("asc")) && !str_equal(v2, sv_s("desc")) {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected \"asc\" | \"desc\"\n  at [\"order\"]"));
+            };
+            order = v2;
+        };
+        if str_equal(name, sv_s("parentID")) && sv_query_has(target, name) {
+            let v3: Str = sv_query_param(target, name);
+            if !str_equal(v3, sv_s("null")) && !sv_starts(v3, sv_s("ses")) {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected a string starting with \"ses\"\n  at [\"parentID\"]"));
+            };
+        };
+        if str_equal(name, sv_s("archived")) && sv_query_has(target, name) {
+            let v4: Str = sv_query_param(target, name);
+            if !str_equal(v4, sv_s("true")) && !str_equal(v4, sv_s("false")) {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected \"true\" | \"false\"\n  at [\"archived\"]"));
+            };
+        };
+        ni = ni + 1;
+    }
+    let search: Str = sv_query_param(target, sv_s("search"));
+    let has_parent: bool = sv_query_has(target, sv_s("parentID"));
+    let parent: Str = sv_query_param(target, sv_s("parentID"));
+    let archived: Str = sv_query_param(target, sv_s("archived"));
+    let directory: Str = sv_query_param(target, sv_s("directory"));
+    let has_directory: bool = sv_query_has(target, sv_s("directory"));
+    // cursor
+    let anchor_id: Str = sv_s("");
+    let anchor_time: i64 = 0;
+    let anchor_dir: Str = sv_s("");
+    let cursor_order: Str = sv_s("");
+    let has_cursor: bool = sv_query_has(target, sv_s("cursor"));
+    if has_cursor {
+        let decoded: Str = sv_b64url_decode(sv_query_param(target, sv_s("cursor")));
+        let ok: bool = decoded.len > 0 && str_byte(decoded, 0) == 123 && sv_json_sane(decoded);
+        if ok {
+            let anchor_raw: Str = sv_raw_field(decoded, sv_s("anchor"));
+            if anchor_raw.len == 0 { ok = false; }
+            else {
+                anchor_id = sv_string_field(anchor_raw, sv_s("id"));
+                anchor_dir = sv_string_field(anchor_raw, sv_s("direction"));
+                let t_at: i64 = sv_field_at(anchor_raw, sv_s("time"));
+                if t_at >= 0 {
+                    let tstr: Str = sv_s("");
+                    let ti: u64 = t_at as u64;
+                    while ti < anchor_raw.len {
+                        let c: i64 = str_byte(anchor_raw, ti);
+                        if (c >= 48 && c <= 57) || c == 45 {
+                            let one: Vec<u8> = Vec::new();
+                            one.push(c as u8);
+                            tstr = sv_cat(tstr, str_from_vec(one));
+                            ti = ti + 1;
+                        } else { break; };
+                    }
+                    anchor_time = sv_parse_i64(tstr);
+                };
+                if !sv_starts(anchor_id, sv_s("ses"))
+                    || (!str_equal(anchor_dir, sv_s("previous")) && !str_equal(anchor_dir, sv_s("next"))) {
+                    ok = false;
+                };
+            };
+            // cursor filters replace query filters
+            let c_order: Str = sv_string_field(decoded, sv_s("order"));
+            cursor_order = c_order;
+            if c_order.len > 0 { order = c_order; } else { order = sv_s("desc"); };
+            search = sv_string_field(decoded, sv_s("search"));
+            if sv_field_state(decoded, sv_s("parentID")) == 1 {
+                has_parent = true;
+                parent = sv_string_field(decoded, sv_s("parentID"));
+            } else {
+                has_parent = false;
+                parent = sv_s("");
+            };
+            archived = sv_string_field(decoded, sv_s("archived"));
+        };
+        if !ok {
+            let body: Str = sv_err_body(sv_s("InvalidCursorError"), sv_s(""), sv_s("Invalid cursor"));
+            return sv_render(400, sv_json_headers(ctx, raw), body, false);
+        };
+    };
+    // collect matching indices
+    let idxs: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < ctx.sessions.len() as i64 {
+        let s: SvSession = ctx.sessions[i];
+        let keep: bool = !s.deleted;
+        if keep && has_parent {
+            if str_equal(parent, sv_s("null")) {
+                if s.parent.len > 0 { keep = false; };
+            } else if !str_equal(s.parent, parent) { keep = false; };
+        };
+        if keep && search.len > 0 && !sv_title_match(search, s.title) {
+            keep = false;
+        };
+        if keep && has_directory && !str_equal(s.directory, directory) {
+            keep = false;
+        };
+        if keep && str_equal(archived, sv_s("true")) { keep = false; };
+        if keep { idxs.push(i); };
+        i = i + 1;
+    }
+    // sort by (updated, id) in order direction (insertion sort)
+    let a: i64 = 1;
+    while a < idxs.len() as i64 {
+        let key: i64 = idxs[a];
+        let b: i64 = a - 1;
+        while b >= 0 && sv_session_after(ctx, idxs[b], key, order) {
+            idxs[b + 1] = idxs[b];
+            b = b - 1;
+        }
+        idxs[b + 1] = key;
+        a = a + 1;
+    }
+    // cursor page
+    let page: Vec<i64> = Vec::new();
+    if !has_cursor {
+        let k: i64 = 0;
+        while k < idxs.len() as i64 && k < limit {
+            page.push(idxs[k]);
+            k = k + 1;
+        }
+    } else if str_equal(anchor_dir, sv_s("next")) {
+        let k2: i64 = 0;
+        while k2 < idxs.len() as i64 && page.len() as i64 < limit {
+            let s2: SvSession = ctx.sessions[idxs[k2]];
+            let after: bool = false;
+            if str_equal(order, sv_s("asc")) {
+                after = s2.updated > anchor_time
+                    || (s2.updated == anchor_time && sv_str_gt(s2.id, anchor_id));
+            } else {
+                after = s2.updated < anchor_time
+                    || (s2.updated == anchor_time && sv_str_gt(anchor_id, s2.id));
+            };
+            if after { page.push(idxs[k2]); };
+            k2 = k2 + 1;
+        }
+    } else {
+        let before: Vec<i64> = Vec::new();
+        let k3: i64 = 0;
+        while k3 < idxs.len() as i64 {
+            let s3: SvSession = ctx.sessions[idxs[k3]];
+            let bef: bool = false;
+            if str_equal(order, sv_s("asc")) {
+                bef = s3.updated < anchor_time
+                    || (s3.updated == anchor_time && sv_str_gt(anchor_id, s3.id));
+            } else {
+                bef = s3.updated > anchor_time
+                    || (s3.updated == anchor_time && sv_str_gt(s3.id, anchor_id));
+            };
+            if bef { before.push(idxs[k3]); };
+            k3 = k3 + 1;
+        }
+        let start_at: i64 = before.len() as i64 - limit;
+        if start_at < 0 { start_at = 0; };
+        let k4: i64 = start_at;
+        while k4 < before.len() as i64 {
+            page.push(before[k4]);
+            k4 = k4 + 1;
+        }
+    };
+    let data: Str = sv_s("[");
+    let p: i64 = 0;
+    while p < page.len() as i64 {
+        if p > 0 { data = sv_cat(data, sv_s(",")); };
+        data = sv_cat(data, sv_session_info(&ctx.sessions[page[p]]));
+        p = p + 1;
+    }
+    data = sv_cat(data, sv_s("]"));
+    let cursor_json: Str = sv_s("");
+    if page.len() as i64 == 0 {
+        cursor_json = sv_s("{\"previous\":null,\"next\":null}");
+    } else {
+        let first: SvSession = ctx.sessions[page[0]];
+        let last: SvSession = ctx.sessions[page[page.len() as i64 - 1]];
+        // make_cursor order: cursor.order else query order (absent
+        // stays absent even though effective order is desc)
+        let order_q: Str = if has_cursor { cursor_order }
+            else if sv_query_has(target, sv_s("order")) { order }
+            else { sv_s("") };
+        cursor_json = sv_cat3(sv_s("{\"previous\":\""),
+            sv_list_cursor(order_q, search, parent, has_parent, archived, sv_s("previous"), &first),
+            sv_s("\",\"next\":\""));
+        cursor_json = sv_cat3(cursor_json,
+            sv_list_cursor(order_q, search, parent, has_parent, archived, sv_s("next"), &last),
+            sv_s("\"}"));
+    };
+    let body: Str = sv_cat3(sv_s("{\"data\":"), data, sv_cat3(sv_s(",\"cursor\":"), cursor_json, sv_s("}")));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_str_gt(a: Str, b: Str) -> bool {
+    let n: u64 = if a.len < b.len { a.len } else { b.len };
+    let i: u64 = 0;
+    while i < n {
+        let ca: i64 = str_byte(a, i);
+        let cb: i64 = str_byte(b, i);
+        if ca != cb { return ca > cb; };
+        i = i + 1;
+    }
+    return a.len > b.len;
+}
+
+// true when x should sort after y
+fn sv_session_after(ctx: &SvCtx, x: i64, y: i64, order: Str) -> bool {
+    let sx: SvSession = ctx.sessions[x];
+    let sy: SvSession = ctx.sessions[y];
+    if sx.updated != sy.updated {
+        if str_equal(order, sv_s("asc")) { return sx.updated > sy.updated; };
+        return sx.updated < sy.updated;
+    };
+    if str_equal(order, sv_s("asc")) { return sv_str_gt(sx.id, sy.id); };
+    return sv_str_gt(sy.id, sx.id);
+}
+
+fn sv_session_remove(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let at: i64 = sv_find_session(ctx, id);
+    if at < 0 { return sv_session_not_found(ctx, raw, id); };
+    // recursive: children removed too (store.remove)
+    sv_mark_deleted(ctx, id);
+    return sv_render(204, sv_cat(sv_cors_header(ctx, raw), sv_s("vary: Origin, Accept-Encoding\r\n")), sv_s(""), false);
+}
+
+fn sv_mark_deleted(ctx: &SvCtx, id: Str) {
+    let i: i64 = 0;
+    while i < ctx.sessions.len() as i64 {
+        if !ctx.sessions[i].deleted
+            && (str_equal(ctx.sessions[i].id, id) || str_equal(ctx.sessions[i].parent, id)) {
+            let copy: SvSession = ctx.sessions[i];
+            let child_id: Str = copy.id;
+            copy.deleted = true;
+            ctx.sessions[i] = copy;
+            if !str_equal(child_id, id) {
+                sv_mark_deleted(ctx, child_id);
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn sv_session_prompt(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let at: i64 = sv_find_session(ctx, id);
+    if at < 0 { return sv_session_not_found(ctx, raw, id); };
+    let body: Str = sv_payload_body(raw);
+    let chk: Str = sv_payload_check(ctx, raw, body);
+    if chk.len > 0 { return chk; };
+    if sv_field_state(body, sv_s("id")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("id"));
+    };
+    if sv_field_state(body, sv_s("text")) == 0 {
+        return sv_payload_error(ctx, raw, sv_s("Missing key\n  at [\"text\"]"));
+    };
+    if sv_field_state(body, sv_s("text")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string"), sv_s("text"));
+    };
+    if sv_field_state(body, sv_s("delivery")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("delivery"));
+    };
+    let delivery: Str = sv_string_field(body, sv_s("delivery"));
+    if delivery.len == 0 { delivery = sv_s("steer"); };
+    if !str_equal(delivery, sv_s("steer")) && !str_equal(delivery, sv_s("queue")) {
+        let b: Str = sv_err_body(sv_s("InvalidRequestError"),
+            sv_s("\"field\":\"delivery\""),
+            sv_s("delivery must be steer or queue"));
+        return sv_render(400, sv_json_headers(ctx, raw), b, false);
+    };
+    let text: Str = sv_string_field(body, sv_s("text"));
+    let msg_id: Str = sv_string_field(body, sv_s("id"));
+    // idempotent retry / conflict across sessions
+    if msg_id.len > 0 {
+        let i: i64 = 0;
+        while i < ctx.sessions.len() as i64 {
+            if !ctx.sessions[i].deleted {
+                let j: i64 = 0;
+                while j < ctx.sessions[i].msgs.len() as i64 {
+                    if str_equal(ctx.sessions[i].msgs[j].id, msg_id) {
+                        if i != at {
+                            let b2: Str = sv_err_body(sv_s("ConflictError"),
+                                sv_cat3(sv_s("\"resource\":\""), sv_json_escape(msg_id), sv_s("\"")),
+                                sv_cat(sv_s("Prompt message ID conflicts with an existing durable record: "), msg_id));
+                            return sv_render(409, sv_json_headers(ctx, raw), b2, false);
+                        };
+                        let m: SvMsg = ctx.sessions[i].msgs[j];
+                        return sv_data(ctx, raw, sv_inbox_item(id, &m));
+                    };
+                    j = j + 1;
+                }
+            };
+            i = i + 1;
+        }
+    };
+    if msg_id.len == 0 {
+        let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 12);
+        let hex: Str = sv_s("0123456789abcdef");
+        msg_id = sv_s("msg_");
+        let i2: u64 = 0;
+        while i2 < rawb.len {
+            let c: i64 = str_byte(rawb, i2);
+            let pair: Vec<u8> = Vec::new();
+            pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+            pair.push(str_byte(hex, (c & 15) as u64) as u8);
+            msg_id = sv_cat(msg_id, str_from_vec(pair));
+            i2 = i2 + 1;
+        }
+    };
+    let msg: SvMsg = SvMsg { id: msg_id, text: text, created: sv_now_ms(), delivery: delivery };
+    let copy: SvSession = ctx.sessions[at];
+    copy.msgs.push(msg);
+    copy.updated = msg.created;
+    ctx.sessions[at] = copy;
+    // wake: no model wired in this slice; admission is the
+    // observable contract here, runner error path lands with
+    // model/catalog wiring (disclosed, not faked).
+    return sv_data(ctx, raw, sv_inbox_item(id, &msg));
+}
+
+fn sv_inbox_item(session_id: Str, m: &SvMsg) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(m.id), sv_s("\",\"sessionID\":\""));
+    out = sv_cat3(out, sv_json_escape(session_id), sv_s("\",\"time\":{\"created\":"));
+    out = sv_cat(out, sv_int(m.created));
+    out = sv_cat3(out, sv_s("},\"type\":\"user\",\"payload\":{\"text\":\""), sv_json_escape(m.text));
+    out = sv_cat3(out, sv_s("\"},\"delivery\":\""), m.delivery);
+    out = sv_cat(out, sv_s("\"}"));
+    return out;
+}
+
+// session messages list minimal: GET /api/session/:id/message
+// item shape Message_json.to_json User: id,time{created},text,type
+fn sv_session_messages(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let at: i64 = sv_find_session(ctx, id);
+    if at < 0 { return sv_session_not_found(ctx, raw, id); };
+    let sess: SvSession = ctx.sessions[at];
+    let data: Str = sv_s("[");
+    let i: i64 = sess.msgs.len() as i64 - 1;
+    let first: bool = true;
+    while i >= 0 {
+        if !first { data = sv_cat(data, sv_s(",")); };
+        first = false;
+        let m: SvMsg = sess.msgs[i];
+        let item: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(m.id), sv_s("\",\"time\":{\"created\":"));
+        item = sv_cat(item, sv_int(m.created));
+        item = sv_cat3(item, sv_s("},\"text\":\""), sv_json_escape(m.text));
+        item = sv_cat(item, sv_s("\",\"type\":\"user\"}"));
+        data = sv_cat(data, item);
+        i = i - 1;
+    }
+    data = sv_cat(data, sv_s("]"));
+    let cursor_json: Str = sv_s("{\"previous\":null,\"next\":null}");
+    if sess.msgs.len() as i64 > 0 {
+        let newest: SvMsg = sess.msgs[sess.msgs.len() as i64 - 1];
+        let oldest: SvMsg = sess.msgs[0];
+        let prev: Str = sv_b64url_encode(sv_cat3(
+            sv_cat3(sv_s("{\"id\":\""), sv_json_escape(newest.id), sv_s("\",\"order\":\"desc\",\"direction\":\"previous\"}")),
+            sv_s(""), sv_s("")));
+        let next: Str = sv_b64url_encode(sv_cat3(
+            sv_cat3(sv_s("{\"id\":\""), sv_json_escape(oldest.id), sv_s("\",\"order\":\"desc\",\"direction\":\"next\"}")),
+            sv_s(""), sv_s("")));
+        cursor_json = sv_cat3(sv_s("{\"previous\":\""), prev, sv_s("\",\"next\":\""));
+        cursor_json = sv_cat3(cursor_json, next, sv_s("\"}"));
+    };
+    let body: Str = sv_cat3(sv_s("{\"data\":"), data,
+        sv_cat3(sv_s(",\"cursor\":"), cursor_json, sv_s("}")));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
 
 struct SvCtx {
     password: Str,
@@ -324,6 +1352,8 @@ struct SvCtx {
     tmp: Str,
     url: Str,
     cors: Vec<Str>,
+    directory: Str,
+    sessions: Vec<SvSession>,
 }
 
 fn sv_info_body(ctx: &SvCtx) -> Str {
@@ -674,6 +1704,49 @@ fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
         headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
         return sv_render(200, headers, sv_shells_body(), head);
     };
+    // L3 session routes (real in-memory store)
+    if str_equal(path, sv_s("/api/session")) {
+        if str_equal(eff_method, sv_s("GET")) {
+            return sv_session_list(ctx, raw, target);
+        };
+        if str_equal(method, sv_s("POST")) {
+            return sv_session_create(ctx, raw);
+        };
+        return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/session/active")) {
+        return sv_data(ctx, raw, sv_s("{}"));
+    };
+    if sv_starts(path, sv_s("/api/session/")) {
+        let rest: Str = str_sub(path, 13, path.len - 13);
+        let slash: i64 = sv_find(rest, sv_s("/"), 0);
+        let sid: Str = if slash >= 0 { str_sub(rest, 0, slash as u64) } else { rest };
+        let tail: Str = if slash >= 0 { str_sub(rest, slash as u64, rest.len - (slash as u64)) } else { sv_s("") };
+        sid = sv_url_decode(sid);
+        if tail.len == 0 {
+            if str_equal(eff_method, sv_s("GET")) {
+                let at: i64 = sv_find_session(ctx, sid);
+                if at < 0 { return sv_session_not_found(ctx, raw, sid); };
+                return sv_data(ctx, raw, sv_session_info(&ctx.sessions[at]));
+            };
+            if str_equal(method, sv_s("DELETE")) {
+                return sv_session_remove(ctx, raw, sid);
+            };
+            return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+        };
+        if str_equal(tail, sv_s("/prompt")) && str_equal(method, sv_s("POST")) {
+            return sv_session_prompt(ctx, raw, sid);
+        };
+        if str_equal(tail, sv_s("/message")) && str_equal(eff_method, sv_s("GET")) {
+            return sv_session_messages(ctx, raw, sid);
+        };
+        if str_equal(tail, sv_s("/interrupt")) && str_equal(method, sv_s("POST")) {
+            let at2: i64 = sv_find_session(ctx, sid);
+            if at2 < 0 { return sv_session_not_found(ctx, raw, sid); };
+            return sv_render(200, sv_json_headers(ctx, raw),
+                sv_s("{\"interrupted\":false}"), false);
+        };
+    };
     if sv_known_api_route(path) && sv_starts(path, sv_s("/api/")) {
         // route known but handler not wired: defect shape, except
         // unmatched method on an /api route is plain 404 in the
@@ -702,26 +1775,126 @@ fn sv_write_all(stream: u64, data: Str) {
     }
 }
 
+fn sv_content_length(raw: Str) -> i64 {
+    let v: Str = sv_header(raw, sv_s("content-length"));
+    if v.len == 0 { return 0; };
+    let n: i64 = sv_parse_port(v);
+    if n < 0 { return 0; };
+    return n;
+}
+
+fn sv_uuid() -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 16);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < 16 {
+        let c: i64 = if i < rawb.len { str_byte(rawb, i) } else { 0 };
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push(45 as u8); };
+        let hi: i64 = c >> 4;
+        let lo: i64 = c & 15;
+        if i == 6 { hi = 4; };
+        if i == 8 { hi = 8 + (hi & 3); };
+        out.push(str_byte(hex, hi as u64) as u8);
+        out.push(str_byte(hex, lo as u64) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_chunk(text: Str) -> Str {
+    // hex length chunk framing (server_sse chunk_frame)
+    let n: i64 = text.len as i64;
+    let hex: Str = sv_s("0123456789abcdef");
+    let digits: Vec<u8> = Vec::new();
+    if n == 0 { digits.push(48 as u8); };
+    while n > 0 {
+        digits.push(str_byte(hex, (n % 16) as u64) as u8);
+        n = n / 16;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = digits.len() as i64 - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    let head: Str = sv_cat(str_from_vec(out), sv_s("\r\n"));
+    return sv_cat3(head, text, sv_s("\r\n"));
+}
+
+// SSE first frames: response head + server.connected chunk +
+// heartbeat chunk, then heartbeat every 15s until client leaves.
+// Single-threaded slice: other requests wait while a stream is
+// open (original serves concurrently; disclosed boundary).
+fn sv_serve_sse(ctx: &SvCtx, stream: u64, raw: Str) {
+    let head: Str = sv_s("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache, no-transform\r\nx-accel-buffering: no\r\nx-content-type-options: nosniff\r\nvary: Origin\r\n");
+    head = sv_cat(head, sv_cors_header(ctx, raw));
+    head = sv_cat3(head, sv_s("date: "), sv_http_date());
+    head = sv_cat(head, sv_s("\r\nconnection: keep-alive\r\ntransfer-encoding: chunked\r\n\r\n"));
+    sv_write_all(stream, head);
+    let evt_id: Str = sv_cat(sv_s("evt_"), sv_uuid());
+    let frame: Str = sv_cat3(sv_s("data: {\"id\":\""), evt_id, sv_s("\",\"type\":\"server.connected\",\"data\":{\"stream\":\""));
+    frame = sv_cat3(frame, sv_uuid(), sv_s("\"}}\n\n"));
+    sv_write_all(stream, sv_chunk(frame));
+    sv_write_all(stream, sv_chunk(sv_s(": heartbeat\n\n")));
+    let rc: i32 = sa_std_net_tcp_stream_set_read_timeout(stream, 1000000000);
+    let last_beat: i64 = sv_now_ms();
+    let buf = RAW_ALLOC(4096 as i64);
+    while true {
+        let t0: i64 = sv_now_ms();
+        let nread: u64 = 0;
+        let rrc: i32 = sa_std_net_tcp_stream_read(stream, buf, 4096, &nread);
+        let elapsed: i64 = sv_now_ms() - t0;
+        if rrc == 0 && nread == 0 { return; };
+        if rrc != 0 && elapsed < 900 { return; };
+        if sv_now_ms() - last_beat >= 15000 {
+            sv_write_all(stream, sv_chunk(sv_s(": heartbeat\n\n")));
+            last_beat = sv_now_ms();
+        };
+    }
+}
+
+fn sv_is_sse_request(raw: Str) -> bool {
+    let sp1: i64 = sv_find(raw, sv_s(" "), 0);
+    if sp1 < 0 { return false; };
+    let method: Str = str_sub(raw, 0, sp1 as u64);
+    if !str_equal(method, sv_s("GET")) { return false; };
+    let sp2: i64 = sv_find(raw, sv_s(" "), (sp1 as u64) + 1);
+    if sp2 < 0 { return false; };
+    let target: Str = str_sub(raw, (sp1 as u64) + 1, (sp2 as u64) - (sp1 as u64) - 1);
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    let path: Str = if q >= 0 { str_sub(target, 0, q as u64) } else { target };
+    return str_equal(path, sv_s("/api/event"));
+}
+
 fn sv_serve_conn(ctx: &SvCtx, stream: u64) {
-    let buf = RAW_ALLOC(65536);
+    let buf = RAW_ALLOC(262144 as i64);
     let total: u64 = 0;
     let done: bool = false;
-    while !done && total < 60000 {
+    while !done && total < 250000 {
         let nread: u64 = 0;
         let rc: i32 = sa_std_net_tcp_stream_read(
-            stream, PTR_BYTE_ADD(buf, total as i64), 60000 - total, &nread);
+            stream, PTR_BYTE_ADD(buf, total as i64), 250000 - total, &nread);
         if rc != 0 || nread == 0 { done = true; }
         else {
             total = total + nread;
             let h: u64 = sa_string_from_bytes(buf, total);
             let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
-            if sv_find(raw, sv_s("\r\n\r\n"), 0) >= 0 { done = true; };
+            let head_end: i64 = sv_find(raw, sv_s("\r\n\r\n"), 0);
+            if head_end >= 0 {
+                let need: u64 = (head_end as u64) + 4 + (sv_content_length(raw) as u64);
+                if total >= need { done = true; };
+            };
         };
     }
     if total > 0 {
         let h: u64 = sa_string_from_bytes(buf, total);
         let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
-        sv_write_all(stream, sv_handle(ctx, raw));
+        if sv_is_sse_request(raw) && sv_authorized(ctx, raw) {
+            sv_serve_sse(ctx, stream, raw);
+        } else {
+            sv_write_all(stream, sv_handle(ctx, raw));
+        };
     };
     // sa_net_tcp_stream_close segfaults in bce7ff5 runtime (probed
     // 2026-12-22); shutdown write side so clients see EOF.
@@ -739,6 +1912,19 @@ fn sv_parse_port(s: Str) -> i64 {
         i = i + 1;
     }
     return n;
+}
+
+fn sv_parse_i64(text: Str) -> i64 {
+    let v: i64 = 0;
+    let i: u64 = 0;
+    let neg: bool = false;
+    if text.len > 0 && str_byte(text, 0) == 45 { neg = true; i = 1; };
+    while i < text.len && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+        v = v * 10 + (str_byte(text, i) - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
 }
 
 fn sv_parse_port_value(text: Str) -> i64 {
@@ -1118,7 +2304,9 @@ fn main() -> i64 {
             str_println(sv_cat(sv_s("server password "), password));
         };
     };
-    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors };
+    let directory: Str = sv_env(sv_s("PWD"));
+    if directory.len == 0 { directory = sv_s("/"); };
+    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors, directory: directory, sessions: Vec::new() };
     while true {
         let stream: u64 = 0;
         let arc: i32 = sa_std_net_tcp_accept(listener, &stream);
