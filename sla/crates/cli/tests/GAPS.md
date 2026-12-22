@@ -120,7 +120,8 @@
   ported api valid method/path + pair plain spawn
   failures. AB7-S37 covered serve extra positional
   + negative port (hostname/cors start a real server,
-  not isolable). Remaining
+  not isolable). AB7-S38 covered run --attach
+  unrecognized + session export unknown. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
