@@ -151,7 +151,8 @@ let normalize s =
    sequence (from the double kitty-pop to the end), and the
    visible text lines (escape sequences stripped, whitespace
    collapsed, duplicates dropped in first-appearance order; the
-   rotating placeholder suggestion, slash-menu descriptions and
+   rotating placeholder suggestions (Ask anything / shell
+   Run a command), slash-menu descriptions and
    the input-box rule length are normalized away). Layout,
    colors, cursor positions and frame bytes are not compared. *)
 let find_sub s needle start =
@@ -239,6 +240,7 @@ let tty_vis_lines s =
       let line = collapse_ws line in
       let line =
         if starts_with "Ask anything" line then "Ask anything\xe2\x80\xa6"
+        else if starts_with "Run a command" line then "Run a command\xe2\x80\xa6"
         else if starts_with "\xe2\x95\xb9" line then "\xe2\x95\xb9"
         else if starts_with "\xe2\x94\x83 /" line then begin
           match String.index_opt line ' ' with

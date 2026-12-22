@@ -6496,7 +6496,13 @@ fn cl_tty_draw_input(st: &ClState, base: &Vec<Str>, in_session: bool,
         tail.push(cl_s("esc"));
         tail.push(cl_s("exit shell mode"));
     };
-    cl_tty_draw_tail(st, base, &menu, input, &tail);
+    // AE12-S6: empty shell input shows the rotating
+    // Run-a-command placeholder suggestion (canonical
+    // normalization folds the suggestion on both sides).
+    let echo: Str = if shell_mode && cl_len(input) == 0 {
+        cl_s("Run a command… \"ls -la\"")
+    } else { input };
+    cl_tty_draw_tail(st, base, &menu, echo, &tail);
 }
 
 fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
@@ -6521,7 +6527,17 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
         let b: i64 = cl_byte(st.stdin_data, st.stdin_pos);
         st.stdin_pos = st.stdin_pos + 1;
         if b == 3 {
-            if cl_len(input) == 0 { break; };
+            if cl_len(input) == 0 {
+                // AE12-S6: Ctrl-C on empty shell input exits
+                // shell mode and draws; empty normal exits.
+                if !shell_mode { break; };
+                shell_mode = false;
+                hist_index = 0;
+                tab_blocked = false;
+                cl_tty_draw_input(st, &base, in_session, submitted,
+                    input, cursor, shell_mode);
+                continue;
+            };
             // clear_prompt: a long draft is retained in the
             // in-memory history (file append unobservable).
             if cl_len(cl_trim(input)) >= 20 {
@@ -6672,6 +6688,19 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
             continue;
         };
         if b == 4 { break; };
+        if b == 33 && !shell_mode && !submitted && cl_len(input) == 0 {
+            // AE12-S6: ! on empty normal input enters shell
+            // mode; the ! itself is not inserted. After a
+            // submit the ! is literal (probed reenter). A second !
+            // inside shell, or ! with text present, is literal
+            // (insertion below).
+            shell_mode = true;
+            tab_blocked = false;
+            menu_sel = 0;
+            cl_tty_draw_input(st, &base, in_session, submitted,
+                input, cursor, shell_mode);
+            continue;
+        };
         if b >= 32 && b != 127 {
             input = cl_cat3(cl_sub(input, 0, cursor),
                 cl_sub(st.stdin_data, st.stdin_pos - 1, 1),
