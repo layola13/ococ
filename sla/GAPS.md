@@ -8085,3 +8085,26 @@ to the before run. Runner toolchain paths
 modernized and ORACLE_ONLY mode added. Native
 leg not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-deps-1. deps volume convergence (P2 face114)
+
+Next unconverged crate in the chain (18343
+dump-sa lines; baseline 3372429). Converged by
+the face4-14 push method: shared dp_push_*
+helpers at 38 src push sites (plus 15 harness
+reuses) and h_push_opt_str (DpAnswer) at 3
+harness sites. Volume A/B (whole unit dump-sa,
+paired baseline 3372429): before 18343 lines /
+626291 B, after 13488 lines / 456883 B (-26.5%
+lines, -27.0% bytes). Fn-size over-5000 0 -> 0,
+peak main 2760 -> 1529. Oracle 96 lines sha
+3e49e80f, double-run identical via ORACLE_ONLY
+(objdiff runner; fixture copied out for the JS
+leg, gate scenarios mutate their own tree so
+the fixture is rebuilt before each JS run). JS
+node --jitless at --fn-size-error 5000: 96/96,
+0 diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

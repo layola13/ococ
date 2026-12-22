@@ -4,6 +4,8 @@
 // OPENCODE_RIPGREP_PATH point into it for the real-env cases.
 @import "../src/deps.sla"
 
+fn h_push_opt_str(v: &Vec<DpAnswer>, x: DpAnswer) { v.push(x); }
+
 fn esc(s: Str) -> Str {
     let out: Str = str_empty();
     let i: u64 = 0;
@@ -15,7 +17,7 @@ fn esc(s: Str) -> Str {
         else if c == 9 { out = str_cat(out, dp_s("\\t")); }
         else {
             let b: Vec<u8> = Vec::new();
-            b.push(c as u8);
+            dp_push_u8(&b, c as u8);
             out = str_cat(out, str_from_vec(b));
         };
         i = i + 1;
@@ -48,7 +50,7 @@ fn ge_table(pairs: Vec<EnvPair>) -> DpGetenv {
 
 fn ge_one(key: string, value: Str) -> DpGetenv {
     let pairs: Vec<EnvPair> = Vec::new();
-    pairs.push(EnvPair { key: dp_s(key), value: value });
+    dp_push_pair(&pairs, EnvPair { key: dp_s(key), value: value });
     return ge_table(pairs);
 }
 
@@ -81,14 +83,14 @@ fn argv_str(a: &DpArgv) -> Str {
 
 fn names2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dp_s(a));
-    v.push(dp_s(b));
+    dp_push_str(&v, dp_s(a));
+    dp_push_str(&v, dp_s(b));
     return v;
 }
 
 fn names1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dp_s(a));
+    dp_push_str(&v, dp_s(a));
     return v;
 }
 
@@ -214,8 +216,8 @@ fn main() {
     line("frm2", esc(dp_first_run_message(Some(bin1), None, &ge, false)));
     line("frm3", esc(dp_first_run_message(Some(bin5), None, &ge, true)));
     let mlm: Vec<DpDep> = Vec::new();
-    mlm.push(DpDep { name: dp_s("sqlite3"), purpose: dp_s("db"), required: true });
-    mlm.push(DpDep { name: dp_s("rg"), purpose: dp_s("grep"), required: false });
+    dp_push_dep(&mlm, DpDep { name: dp_s("sqlite3"), purpose: dp_s("db"), required: true });
+    dp_push_dep(&mlm, DpDep { name: dp_s("rg"), purpose: dp_s("grep"), required: false });
     line("mlm1", esc(dp_missing_list_message(&mlm)));
     line("yes1", bstr(dp_yes_answer(None)));
     line("yes2", bstr(dp_yes_answer(Some(dp_s("y")))));
@@ -245,16 +247,16 @@ fn main() {
     }
     let bin3: Str = str_cat(fix, dp_s("/bin3"));
     let creates1: Vec<Str> = Vec::new();
-    creates1.push(str_cat(bin3, dp_s("/sqlite3")));
-    creates1.push(str_cat(bin3, dp_s("/curl")));
-    creates1.push(str_cat(bin3, dp_s("/zstd")));
-    creates1.push(str_cat(bin3, dp_s("/gzip")));
-    creates1.push(str_cat(bin3, dp_s("/ffmpeg")));
-    creates1.push(str_cat(bin3, dp_s("/git")));
-    creates1.push(str_cat(bin3, dp_s("/openssl")));
-    creates1.push(str_cat(bin3, dp_s("/rg")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/sqlite3")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/curl")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/zstd")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/gzip")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/ffmpeg")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/git")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/openssl")));
+    dp_push_str(&creates1, str_cat(bin3, dp_s("/rg")));
     let ans1: Vec<DpAnswer> = Vec::new();
-    ans1.push(ans_some("y"));
+    h_push_opt_str(&ans1, ans_some("y"));
     gate_case("g1", str_cat(fix, dp_s("/state3")), bin3, true, ans1, creates1, 0, 1000);
     let noans: Vec<DpAnswer> = Vec::new();
     let nocreates: Vec<Str> = Vec::new();
@@ -266,7 +268,7 @@ fn main() {
     let nocreates3: Vec<Str> = Vec::new();
     gate_case("g4", str_cat(fix, dp_s("/state5")), bin5, true, noans3, nocreates3, 0, 1000);
     let ans5: Vec<DpAnswer> = Vec::new();
-    ans5.push(ans_some("n"));
+    h_push_opt_str(&ans5, ans_some("n"));
     let nocreates5: Vec<Str> = Vec::new();
     gate_case("g5", str_cat(fix, dp_s("/state6")), str_cat(fix, dp_s("/bin6")), true, ans5, nocreates5, 0, 0);
     let noans6: Vec<DpAnswer> = Vec::new();
@@ -276,7 +278,7 @@ fn main() {
     let nocreates7: Vec<Str> = Vec::new();
     gate_case("g7", str_cat(fix, dp_s("/state7")), str_cat(fix, dp_s("/bin6")), false, noans7, nocreates7, 0, 0);
     let ans8: Vec<DpAnswer> = Vec::new();
-    ans8.push(ans_some("yes"));
+    h_push_opt_str(&ans8, ans_some("yes"));
     let nocreates8: Vec<Str> = Vec::new();
     gate_case("g8", str_cat(fix, dp_s("/state8")), str_cat(fix, dp_s("/bin8")), true, ans8, nocreates8, 3, 1000);
 }

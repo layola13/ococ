@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# P2 face114 volume convergence: shared dp_push_* helpers
+# at 56 push sites; dump-sa 18343 -> 13488 lines
+# (626291 -> 456883 B, -26.5%/-27.0%), fn-size over5000
+# 0 -> 0 peak 2760 -> 1529. Oracle 96 lines sha 3e49e80f
+# double-run identical (ORACLE_ONLY); JS node --jitless
+# 96/96 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # deps object-mode differential: OCaml oracle vs SLA port,
 # each against its own identical fixture tree (fix/ for the
 # oracle, fixsla/ for the SLA binary) with tool dirs,
@@ -10,11 +18,11 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/deps"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-p-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
+HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -62,6 +70,7 @@ timeout 120 env FIXDIR="$WORK/fix" PATH="$WORK/fix/bin1" OPENCODE_RIPGREP_PATH="
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/deps_oracle_err.log"; exit 1; }
 sed -i "s|$WORK/fix|/fix|g" "$EVIDENCE/deps_ocaml.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/deps_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then rm -rf "$EVIDENCE/fixsla"; cp -a "$WORK/fixsla" "$EVIDENCE/fixsla"; echo "ORACLE_ONLY done"; exit 0; fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/deps_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/deps_dump.err" \

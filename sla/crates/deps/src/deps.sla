@@ -39,6 +39,13 @@ struct DpDep {
     required: bool,
 }
 
+// P2 face114 volume convergence: shared push helpers so the
+// element-copy expansion is emitted once per element type.
+fn dp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn dp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn dp_push_dep(v: &Vec<DpDep>, x: DpDep) { v.push(x); }
+fn dp_push_pair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+
 fn dp_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -50,14 +57,14 @@ fn dp_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        dp_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { dp_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        dp_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -65,7 +72,7 @@ fn dp_i64_str(v: i64) -> Str {
 
 fn dp_required_deps() -> Vec<DpDep> {
     let deps: Vec<DpDep> = Vec::new();
-    deps.push(DpDep {
+    dp_push_dep(&deps, DpDep {
         name: dp_s("sqlite3"),
         purpose: dp_s("session and credential database"),
         required: true,
@@ -75,13 +82,13 @@ fn dp_required_deps() -> Vec<DpDep> {
 
 fn dp_optional_deps() -> Vec<DpDep> {
     let deps: Vec<DpDep> = Vec::new();
-    deps.push(DpDep { name: dp_s("curl"), purpose: dp_s("HTTP fallback if sqrequest is missing"), required: false });
-    deps.push(DpDep { name: dp_s("zstd"), purpose: dp_s("request compression (falls back to plain)"), required: false });
-    deps.push(DpDep { name: dp_s("gzip"), purpose: dp_s("request compression (falls back to plain)"), required: false });
-    deps.push(DpDep { name: dp_s("ffmpeg"), purpose: dp_s("image resizing"), required: false });
-    deps.push(DpDep { name: dp_s("git"), purpose: dp_s("project, worktree and snapshot features"), required: false });
-    deps.push(DpDep { name: dp_s("openssl"), purpose: dp_s("cloud credential signing"), required: false });
-    deps.push(DpDep { name: dp_s("rg"), purpose: dp_s("fast grep tool"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("curl"), purpose: dp_s("HTTP fallback if sqrequest is missing"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("zstd"), purpose: dp_s("request compression (falls back to plain)"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("gzip"), purpose: dp_s("request compression (falls back to plain)"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("ffmpeg"), purpose: dp_s("image resizing"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("git"), purpose: dp_s("project, worktree and snapshot features"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("openssl"), purpose: dp_s("cloud credential signing"), required: false });
+    dp_push_dep(&deps, DpDep { name: dp_s("rg"), purpose: dp_s("fast grep tool"), required: false });
     return deps;
 }
 
@@ -151,7 +158,7 @@ fn dp_readdir(path: Str) -> Option<Vec<Str>> {
         if rc2 == 0 {
             let np: u64 = sa_fs_dir_entry_name_ptr(entry) as u64;
             let nl: u64 = sa_fs_dir_entry_name_len(entry);
-            names.push(Str { ptr: np, len: nl });
+            dp_push_str(&names, Str { ptr: np, len: nl });
             sa_fs_dir_entry_free(entry);
         };
         i = i + 1;
@@ -211,7 +218,7 @@ fn dp_find_tool(path: Option<Str>, bin: Option<Str>, ge: &DpGetenv, name: Str) -
     match path {
         Some(p) => {
             let pairs: Vec<EnvPair> = Vec::new();
-            pairs.push(EnvPair { key: dp_s("PATH"), value: p });
+            dp_push_pair(&pairs, EnvPair { key: dp_s("PATH"), value: p });
             env = Some(pairs);
         },
         None => {}
@@ -271,7 +278,7 @@ fn dp_missing(path: Option<Str>, bin: Option<Str>, ge: &DpGetenv, deps: &Vec<DpD
     let i: i64 = 0;
     while i < len(deps) {
         if !dp_present(path, bin, ge, deps[i].name) {
-            out.push(deps[i]);
+            dp_push_dep(&out, deps[i]);
         };
         i = i + 1;
     }
@@ -325,7 +332,7 @@ fn dp_install_hint(path: Option<Str>, names: &Vec<Str>) -> Str {
             let pkgs: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(names) {
-                pkgs.push(dp_package_name(manager, names[i]));
+                dp_push_str(&pkgs, dp_package_name(manager, names[i]));
                 i = i + 1;
             }
             let joined: Str = dp_join_strs(&pkgs, dp_s(" "));
@@ -350,21 +357,21 @@ fn dp_install_argv(path: Option<Str>, euid: i64, manager: DpManager, names: &Vec
     let base: Vec<Str> = Vec::new();
     match manager {
         DpManager::DpApt => {
-            base.push(dp_s("apt-get")); base.push(dp_s("install")); base.push(dp_s("-y"));
+            dp_push_str(&base, dp_s("apt-get")); dp_push_str(&base, dp_s("install")); dp_push_str(&base, dp_s("-y"));
         },
         DpManager::DpBrew => {
-            base.push(dp_s("brew")); base.push(dp_s("install"));
+            dp_push_str(&base, dp_s("brew")); dp_push_str(&base, dp_s("install"));
         },
         DpManager::DpPacman => {
-            base.push(dp_s("pacman")); base.push(dp_s("-S")); base.push(dp_s("--noconfirm"));
+            dp_push_str(&base, dp_s("pacman")); dp_push_str(&base, dp_s("-S")); dp_push_str(&base, dp_s("--noconfirm"));
         },
         DpManager::DpDnf => {
-            base.push(dp_s("dnf")); base.push(dp_s("install")); base.push(dp_s("-y"));
+            dp_push_str(&base, dp_s("dnf")); dp_push_str(&base, dp_s("install")); dp_push_str(&base, dp_s("-y"));
         }
     }
     let i: i64 = 0;
     while i < len(names) {
-        base.push(dp_package_name(manager, names[i]));
+        dp_push_str(&base, dp_package_name(manager, names[i]));
         i = i + 1;
     }
     let is_brew: bool = false;
@@ -378,10 +385,10 @@ fn dp_install_argv(path: Option<Str>, euid: i64, manager: DpManager, names: &Vec
     let ge: DpGetenv = dp_getenv_default();
     if dp_present(path, None, &ge, dp_s("sudo")) {
         let argv: Vec<Str> = Vec::new();
-        argv.push(dp_s("sudo"));
+        dp_push_str(&argv, dp_s("sudo"));
         let j: i64 = 0;
         while j < len(base) {
-            argv.push(base[j]);
+            dp_push_str(&argv, base[j]);
             j = j + 1;
         }
         return DpArgv { has: true, argv: argv };
@@ -399,7 +406,7 @@ fn dp_names_of(deps: &Vec<DpDep>) -> Vec<Str> {
     let names: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(deps) {
-        names.push(deps[i].name);
+        dp_push_str(&names, deps[i].name);
         i = i + 1;
     }
     return names;
@@ -472,9 +479,9 @@ fn dp_first_run_message(path: Option<Str>, bin: Option<Str>, ge: &DpGetenv, hint
     }
     let all: Vec<DpDep> = Vec::new();
     let k: i64 = 0;
-    while k < len(required) { all.push(required[k]); k = k + 1; }
+    while k < len(required) { dp_push_dep(&all, required[k]); k = k + 1; }
     let m: i64 = 0;
-    while m < len(optional) { all.push(optional[m]); m = m + 1; }
+    while m < len(optional) { dp_push_dep(&all, optional[m]); m = m + 1; }
     let missing_deps: Vec<DpDep> = dp_missing(path, bin, ge, &all);
     let missing_names: Vec<Str> = dp_names_of(&missing_deps);
     if len(missing_names) == 0 {
@@ -509,9 +516,9 @@ fn dp_missing_all(path: Option<Str>, bin: Option<Str>, ge: &DpGetenv) -> Vec<DpD
     let optional: Vec<DpDep> = dp_optional_deps();
     let all: Vec<DpDep> = Vec::new();
     let i: i64 = 0;
-    while i < len(required) { all.push(required[i]); i = i + 1; }
+    while i < len(required) { dp_push_dep(&all, required[i]); i = i + 1; }
     let j: i64 = 0;
-    while j < len(optional) { all.push(optional[j]); j = j + 1; }
+    while j < len(optional) { dp_push_dep(&all, optional[j]); j = j + 1; }
     return dp_missing(path, bin, ge, &all);
 }
 
@@ -560,9 +567,9 @@ fn dp_lowercase_ascii(s: Str) -> Str {
     while i < s.len {
         let c: i64 = str_byte(s, i);
         if c >= 65 && c <= 90 {
-            out.push((c + 32) as u8);
+            dp_push_u8(&out, (c + 32) as u8);
         } else {
-            out.push(c as u8);
+            dp_push_u8(&out, c as u8);
         };
         i = i + 1;
     }
@@ -611,11 +618,11 @@ fn dp_io_read_line(io: &DpGateIo) -> Option<Str> {
 }
 
 fn dp_io_write(io: &DpGateIo, text: Str) {
-    io.writes.push(text);
+    dp_push_str(&io.writes, text);
 }
 
 fn dp_io_run_command(io: &DpGateIo, argv: &Vec<Str>) -> i64 {
-    io.ran.push(dp_join_strs(argv, dp_s(" ")));
+    dp_push_str(&io.ran, dp_join_strs(argv, dp_s(" ")));
     let i: i64 = 0;
     while i < len(io.run_creates) {
         let path: Str = io.run_creates[i];
