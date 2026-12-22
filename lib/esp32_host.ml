@@ -107,7 +107,7 @@ let load_catalog root =
 
 let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
     (Permission.Reject, Some Permission.permission_rejected_feedback))
-    ?model_ref () =
+    ?model_ref ?app_name ?app_version ?app_channel () =
   Esp32_session_file.ensure_dir root;
   Tool_loop.allowed_names := Some keep_tools;
   let home = Option.value (Sys.getenv_opt "HOME") ~default:root in
@@ -121,32 +121,28 @@ let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
     |> Free_models.prepare ~getenv:Sys.getenv_opt ~connected:false
   in
   let websearch = default_websearch_enabled () in
-  let tools =
-    if Sys.getenv_opt "ESP32_FULL_TOOLS" = Some "1" then
-      Runner_provider.model_tools ~websearch ()
-    else Runner_provider.esp32_tools ~websearch ()
-  in
+  let tools = Runner_provider.esp32_tools ~websearch () in
   let rp_config =
     Runner_provider.create ~catalog
       ~credentials:(Credential.create_store ())
+      ?app_name ?app_version ?app_channel
       ~tools ~directory:cwd ()
   in
+  (* ESP32_MODEL=provider/model pins the model (the device equivalent
+     of --model); by default the free-model preference order picks. *)
   let env_model =
     match Sys.getenv_opt "ESP32_MODEL" with
     | Some s when s <> "" -> (
         match String.split_on_char '/' s with
         | [ pid; mid ] ->
-            Some
-              {
-                Message.id = mid;
-                providerID = pid;
-                variant = None;
-              }
+            Some { Message.id = mid; providerID = pid; variant = None }
         | _ -> None)
     | _ -> None
   in
+  (* ESP32_VARIANT=<id> selects a catalog variant (effort etc.),
+     the equivalent of --model provider/model#variant. *)
   let model =
-    match (model_ref, env_model) with
+    let m = match (model_ref, env_model) with
     | Some m, _ -> m
     | None, Some m -> m
     | None, None -> (
@@ -166,14 +162,18 @@ let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
               providerID = "opencode";
               variant = None;
             })
+    in
+    match Sys.getenv_opt "ESP32_VARIANT" with
+    | Some v when v <> "" -> { m with Message.variant = Some v }
+    | _ -> m
   in
+  (* Session_runner already supplies the stock system prompt
+     (System_prompt.make over Tool_loop.names, which the free
+     gateway judges byte-for-byte). Append the device memory as
+     extra system parts instead of replacing it. Names stay the
+     stock registry list: Tool_loop.allowed_names is the
+     execution gate, the prompt text must not change. *)
   let provider (request : Session_runner.request) =
-    (* Session_runner already supplies the stock system prompt
-       (System_prompt.make over Tool_loop.names, which the free
-       gateway judges byte-for-byte). Append the device memory as
-       extra system parts instead of replacing it. Names stay the
-       stock registry list: Tool_loop.allowed_names is the
-       execution gate, the prompt text must not change. *)
     let memory =
       if Sys.getenv_opt "ESP32_NO_MEMORY" = Some "1" then ""
       else build_instructions ~root ~cwd

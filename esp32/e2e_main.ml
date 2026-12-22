@@ -34,8 +34,9 @@ let () =
            | None -> "")
     | _ -> ()
   in
+  let app_name = Sys.getenv_opt "ESP32_APP_NAME" in
   let host =
-    Esp32_host.create ~root ~cwd ~on_event
+    Esp32_host.create ~root ~cwd ~on_event ?app_name
       ~ask:(fun req ->
         Printf.printf "ASK %s %s -> Once\n%!" req.Permission.action
           (String.concat "," req.Permission.resources);
@@ -44,9 +45,12 @@ let () =
   in
   Printf.printf "session=%s\n%!" (Esp32_host.session_id host);
   let prompt =
-    "Read the file notes.txt in this project and tell me the secret word. "
-    ^ "Then append one line 'visited/<secret>' to AGENTS.md under "
-    ^ "Memory notes using the edit tool."
+    match Sys.getenv_opt "ESP32_PROMPT" with
+    | Some p when p <> "" -> p
+    | _ ->
+        "Read the file notes.txt in this project and tell me the secret word. "
+        ^ "Then append one line 'visited/<secret>' to AGENTS.md under "
+        ^ "Memory notes using the edit tool."
   in
   (match Esp32_host.prompt host prompt with
    | Ok Session_runner.Succeeded -> Printf.printf "RESULT succeeded\n%!"

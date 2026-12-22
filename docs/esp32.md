@@ -338,5 +338,18 @@ Session_runner.prompt runner ~session_id text
   - 已知：`esp32/e2e_main` 对真实 free 模型发请求会被网关判
     free-limit（桌面 occ 同模型同出口正常），按用户指示暂不追查；
     网关外验收以 mock 流程测试为准。
-- 待办：`test_esp32_backend` 已入 `test/dune`；下一步是 `list`
-  过滤器补全、P1 解释器移植。
+- 2026-12-22 验收（桌面）：
+  - `esp32/accept.sh` 一键验收：三项 esp32 测试 + 服务器模式真实模型
+    对话/工具往返。最新一次运行：
+    `test_esp32_backend/test_esp32_host/test_esp32_flow OK`；
+    server mode（`opencode/subq-savant-1.4-free`）：
+    `tools called: ['read']`，回复
+    `The secret word is **KILOWATT** (from notes.txt).`，无错误 →
+    `RESULT: PASS`。
+  - 真实模型请求必须“合法组装成 OPENCODE 的格式再经 sqrequest”：
+    服务器模式（`opencode serve` + `opencode api`）实测通过；
+    宿主直连进程同一请求被网关 429（`FreeUsageLimitError`），
+    逐项对齐过 URL/模型/工具/系统提示/max_output_tokens/UA/
+    project 头后仍复现，差异不在请求字段本身，留作后续排查
+    （用户指示不占用当前工作）。
+- 待办：P1 解释器移植（`libcamlrun` 交叉编译到 ESP32-S3，需硬件）。
