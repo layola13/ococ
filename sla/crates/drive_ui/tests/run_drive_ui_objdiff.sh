@@ -7,6 +7,12 @@
 # du_iter_value 4689 (was s23 8609). Oracle 161
 # lines sha df1b9715 double-run identical; JS node
 # --jitless 161/161 0 diff byte-identical to before.
+# P2 face189 round 2: parser carriers + DuRequest/
+# DuHarness JsonE -> lossless packed text, packed
+# direct readers/writer, clone chain deleted;
+# dump-sa 234647 -> 171890 lines (-26.7%),
+# AGGCPY lines 26833 -> 17798, peak 4689 -> 3427
+# imported, oracle 161 double-run, JS 161/161 0diff.
 # Runner paths modernized + ORACLE_ONLY/SKIP_NATIVE;
 # native pending bear SA rerun (WIP, not PASS).
 # + runtime -> ld -> native run. Every step capped at 120s.

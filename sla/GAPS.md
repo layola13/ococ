@@ -9850,3 +9850,38 @@ byte-identical. JS node --jitless
 445/445 0 diff vs oracle, byte-identical to
 before-change JS. Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-drive_ui-2. drive_ui round-2 volume convergence (P2 face189)
+
+Baseline 7f8bf73: dump-sa 234647 lines / 8349005 B,
+453 fns, own du+harness ~41.2%, AGGCPY lines 26833,
+over5000 0, peak du_iter_value 4689, oracle 161
+sha df1b9715 double-run, JS jitless before 161/161
+0 diff. No external SLA consumers; imported json
+family untouched.
+Probe single cut: parser carriers JsonE -> lossless
+packed JsonE text (N|T|F|R<len>:raw|S<len>:text|
+A<count>;elems|O<count>;<klen>:key<packed>; duplicate
+keys and raw number text preserved; DuParse/
+DuValueRes/frame stacks/slot/dedup entries packed,
+scalars built packed directly, du_parse boundary
+unpacks, signatures unchanged) -> 194863 lines
+(-17.0%), JS probe 161/161 0 diff byte-identical.
+Widened (xiaomao confirmed): DuRequest id/params
+packed (blank id = absent; id/method first-match,
+params last-match preserved) + packed direct readers
+(du_pk_field/text_of/arr_elems, du_pk_write_into
+writer byte-identical to du_json_write), clone chain
+deleted (du_clone_arr/obj/json, typed scan/field
+family); DuHarness capture/state/snapshot packed
+(harness builders construct packed directly);
+du_dispatch runs on du_parse_packed without the
+typed round-trip. Final dump-sa 171890 lines /
+6099984 B (-26.7%/-26.9%), AGGCPY lines 26833 ->
+17798, over5000 0 -> 0, peak 4689 -> jval_clone
+3427 (imported), no raise. Oracle 161 double-run
+byte-identical. JS node --jitless --stack-size=8000
+at --fn-size-error 5000: 161/161 0 diff vs oracle,
+byte-identical to before-change JS. Runner
+SKIP_NATIVE rc0. Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.

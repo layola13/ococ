@@ -76,23 +76,23 @@ fn deep_input(depth: i64) -> Str {
     return str_from_vec(out);
 }
 
-fn harness_capture(_t: i64) -> JsonE {
-    let fields: Vec<JsonEPair> = Vec::new();
-    h_push_jsonepair(&fields, JsonEPair { key: du_lit("cap"), value: JsonE::Number(du_lit("1")) });
-    return JsonE::Obj(fields);
+fn harness_capture(_t: i64) -> Str {
+    let entries: Vec<Str> = Vec::new();
+    h_push_str(&entries, du_pk_entry(du_lit("cap"), du_pk_number(du_lit("1"))));
+    return du_pk_join(du_lit("O"), &entries);
 }
 
-fn harness_state(_b: bool) -> JsonE {
-    let fields: Vec<JsonEPair> = Vec::new();
-    h_push_jsonepair(&fields, JsonEPair { key: du_lit("st"), value: JsonE::Bool(true) });
-    return JsonE::Obj(fields);
+fn harness_state(_b: bool) -> Str {
+    let entries: Vec<Str> = Vec::new();
+    h_push_str(&entries, du_pk_entry(du_lit("st"), du_lit("T")));
+    return du_pk_join(du_lit("O"), &entries);
 }
 
-fn harness_snapshot(_s: Str) -> JsonE {
-    let items: Vec<JsonE> = Vec::new();
-    h_push_jsone(&items, JsonE::Number(du_lit("1")));
-    h_push_jsone(&items, JsonE::Number(du_lit("2")));
-    return JsonE::Arr(items);
+fn harness_snapshot(_s: Str) -> Str {
+    let items: Vec<Str> = Vec::new();
+    h_push_str(&items, du_pk_number(du_lit("1")));
+    h_push_str(&items, du_pk_number(du_lit("2")));
+    return du_pk_join(du_lit("A"), &items);
 }
 
 fn harness_matches() -> Vec<DuMatchRule> {
