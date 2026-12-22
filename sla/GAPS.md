@@ -11453,3 +11453,27 @@ ai_tool_stream unit 61858 lines JS 59/59 and
 ai_freeform unit 125965 lines JS 2271/2271,
 both 0 diff. Native pending xiaomao bear SA
 rerun after face236, WIP not PASS.
+
+## P2-worktree_wire-3. worktree_wire volume convergence round3 (P2 face238)
+
+Scheme A (baseline relay 83612, probe relay
+83613): local slim WwValue/WwField + JSONC
+parser/render/find/clone/exact float bits
+chain replacing the json crate
+JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+json_find; json @import deleted (harness
+synced). No external SLA @import consumers of
+worktree_wire (tui_* mentions are comments
+only). Duplicate keys first-position/
+last-value, raw number text and float bits
+preserved. Widening direct-scan scalar
+accessors (wwv_field_string/bool) measured
+worse (+587 lines) and was reverted; probe is
+final. dump-sa 224543 -> 129135 lines
+(8032661 -> 4606803 B, -42.5%), AGGCPY lines
+18402 -> 6743, over5000 0 -> 0, peak
+ww_dialog_key 3541 unchanged, no raise.
+Oracle 209 sha 0a2badca double-run identical;
+JS jitless 209/209 0 diff byte-identical to
+before. Native pending xiaomao bear SA rerun
+after face237, WIP not PASS.

@@ -9,15 +9,1101 @@
 // filesystem table, git subprocess results, start-command exit
 // codes, slug randomness, project-id resolution (GAPS.md G121).
 // Http_server/Protocol/Config surfaces are mirrored as data.
-// JSON values cross as JsonT; config crosses as printed JSON text
+// JSON values cross as WwValue; config crosses as printed JSON text
 // (G62 pattern).
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+// P2 face238 scheme A: local slim WwValue/WwField +
+// JSONC parser/render/find/clone/exact float bits
+// chain replacing the json crate WwValue/WwField/
+// jsonm_parse/jsonm_to_string/json_find; json
+// @import deleted. Semantics mirror lib/json.ml
+// (duplicate keys first-position/last-value, raw
+// number text, float bits preserved). No external
+// SLA @import consumers of worktree_wire.
+// P2 face238: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate WwValue/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (WwValue local to worktree_wire).
+enum WwValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<WwValue>),
+    JObject(Vec<WwField>),
+}
+
+struct WwField {
+    key: Str,
+    value: WwValue,
+}
+
+struct WwValueParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn wwv_push_sqvalue(v: &Vec<WwValue>, x: WwValue) { v.push(x); }
+fn wwv_push_sqfield(v: &Vec<WwField>, x: WwField) { v.push(x); }
+
+fn wwv_clone_value(v: &WwValue) -> WwValue {
+    return match v {
+        WwValue::JNull => { WwValue::JNull },
+        WwValue::JBool(b) => { WwValue::JBool(b) },
+        WwValue::JNumber(n) => { WwValue::JNumber(n) },
+        WwValue::JString(t) => { WwValue::JString(t) },
+        WwValue::JArray(items) => { WwValue::JArray(wwv_clone_items(&items)) },
+        WwValue::JObject(fields) => { WwValue::JObject(wwv_clone_fields(&fields)) }
+    };
+}
+
+fn wwv_clone_items(items: &Vec<WwValue>) -> Vec<WwValue> {
+    let out: Vec<WwValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        wwv_push_sqvalue(&out, wwv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn wwv_clone_fields(fields: &Vec<WwField>) -> Vec<WwField> {
+    let out: Vec<WwField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        wwv_push_sqfield(&out, WwField {
+            key: fields[i].key,
+            value: wwv_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn wwv_byte(p: &WwValueParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn wwv_peek(p: &WwValueParser) -> i64 {
+    return wwv_byte(p, p.pos);
+}
+
+fn wwv_skip_block_comment(p: &WwValueParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn wwv_skip(p: &WwValueParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if wwv_peek(p) == 32 || wwv_peek(p) == 9
+            || wwv_peek(p) == 10 || wwv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if wwv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if wwv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            wwv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn wwv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        wwv_push_u8(out, code as u8);
+    } else if code < 2048 {
+        wwv_push_u8(out, (192 | (code >> 6)) as u8);
+        wwv_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        wwv_push_u8(out, (224 | (code >> 12)) as u8);
+        wwv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        wwv_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        wwv_push_u8(out, (240 | (code >> 18)) as u8);
+        wwv_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        wwv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        wwv_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn wwv_hex4(p: &WwValueParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn wwv_string_unicode(p: &WwValueParser, out: &Vec<u8>) {
+    let code: i64 = wwv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = wwv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                wwv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                wwv_utf8_encode(out, 65533);
+            };
+        } else {
+            wwv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        wwv_utf8_encode(out, 65533);
+    } else {
+        wwv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn wwv_string_escape(p: &WwValueParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { wwv_push_u8(out, 34); }
+    else if esc == 92 { wwv_push_u8(out, 92); }
+    else if esc == 47 { wwv_push_u8(out, 47); }
+    else if esc == 98 { wwv_push_u8(out, 8); }
+    else if esc == 102 { wwv_push_u8(out, 12); }
+    else if esc == 110 { wwv_push_u8(out, 10); }
+    else if esc == 114 { wwv_push_u8(out, 13); }
+    else if esc == 116 { wwv_push_u8(out, 9); }
+    else if esc == 117 { wwv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn wwv_parse_string(p: &WwValueParser) -> Str {
+    if wwv_peek(p) != 34 {
+        p.failed = true;
+        return wwv_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                wwv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                wwv_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn wwv_digit_at(p: &WwValueParser, at: u64) -> bool {
+    let c: i64 = wwv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn wwv_scan_digits(p: &WwValueParser) {
+    while wwv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn wwv_number_tail(p: &WwValueParser) {
+    if wwv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !wwv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        wwv_scan_digits(p);
+    };
+    let e: i64 = wwv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if wwv_peek(p) == 43 || wwv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !wwv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        wwv_scan_digits(p);
+    };
+}
+
+fn wwv_parse_number(p: &WwValueParser) -> WwValue {
+    let start: u64 = p.pos;
+    if wwv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = wwv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        wwv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return WwValue::JNull;
+    };
+    wwv_number_tail(p);
+    if p.failed { return WwValue::JNull; };
+    return WwValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn wwv_parse_literal(p: &WwValueParser, word: Str, value: WwValue) -> WwValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if wwv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return WwValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn wwv_sep(p: &WwValueParser, close_b: i64) -> bool {
+    wwv_skip(p);
+    let b: i64 = wwv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        wwv_skip(p);
+        if wwv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn wwv_parse_array(p: &WwValueParser, depth: i64) -> WwValue {
+    p.pos = p.pos + 1;
+    wwv_skip(p);
+    let items: Vec<WwValue> = Vec::new();
+    if wwv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return WwValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: WwValue = wwv_parse_value(p, depth + 1);
+        if !p.failed {
+            wwv_push_sqvalue(&items, v);
+            done = wwv_sep(p, 93);
+        };
+    }
+    if p.failed { return WwValue::JNull; };
+    return WwValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn wwv_field_insert(fields: &Vec<WwField>, field: WwField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = WwField { key: fields[found].key, value: field.value };
+    } else {
+        wwv_push_sqfield(fields, field);
+    };
+}
+
+fn wwv_parse_object(p: &WwValueParser, depth: i64) -> WwValue {
+    p.pos = p.pos + 1;
+    wwv_skip(p);
+    let fields: Vec<WwField> = Vec::new();
+    if wwv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return WwValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        wwv_skip(p);
+        if wwv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = wwv_parse_string(p);
+            if !p.failed {
+                wwv_skip(p);
+                if wwv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: WwValue = wwv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        wwv_field_insert(&fields, WwField { key: key, value: v });
+                        done = wwv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return WwValue::JNull; };
+    return WwValue::JObject(fields);
+}
+
+fn wwv_parse_value(p: &WwValueParser, depth: i64) -> WwValue {
+    if depth > 512 {
+        p.failed = true;
+        return WwValue::JNull;
+    };
+    wwv_skip(p);
+    if p.failed { return WwValue::JNull; };
+    let b: i64 = wwv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return WwValue::JNull;
+    };
+    if b == 123 { return wwv_parse_object(p, depth); };
+    if b == 91 { return wwv_parse_array(p, depth); };
+    if b == 34 { return WwValue::JString(wwv_parse_string(p)); };
+    if b == 116 { return wwv_parse_literal(p, wwv_s("true"), WwValue::JBool(true)); };
+    if b == 102 { return wwv_parse_literal(p, wwv_s("false"), WwValue::JBool(false)); };
+    if b == 110 { return wwv_parse_literal(p, wwv_s("null"), WwValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return wwv_parse_number(p); };
+    p.failed = true;
+    return WwValue::JNull;
+}
+
+fn wwv_parse(input: Str) -> Option<WwValue> {
+    let p: WwValueParser = WwValueParser { input: input, pos: 0, failed: false };
+    let v: WwValue = wwv_parse_value(&p, 0);
+    if !p.failed {
+        wwv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+fn wwv_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn wwv_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+fn wwv_push_jsont(v: &Vec<WwValue>, x: WwValue) { v.push(x); }
+
+fn wwv_push_jsontfield(v: &Vec<WwField>, x: WwField) { v.push(x); }
+
+fn wwv_find_in_fields(key: Str, fields: &Vec<WwField>) -> Option<WwValue> {
+    let found: Option<WwValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(wwv_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn wwv_as_string(value: &WwValue) -> Option<Str> {
+    return match value {
+        WwValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn wwv_pow10(k: i64) -> f64 {
+    // Exact for 0 <= k <= 22.
+    let v: f64 = 1.0;
+    let i: i64 = 0;
+    while i < k { v = v * 10.0; i = i + 1; };
+    return v;
+}
+
+fn wwv_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn wwv_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { wwv_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn wwv_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if wwv_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn wwv_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn wwv_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { wwv_push_u64(&out, a[i]); i = i + 1; }
+    return out;
+}
+
+fn wwv_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        wwv_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn wwv_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        wwv_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn wwv_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn wwv_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn wwv_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn wwv_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= wwv_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn wwv_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { wwv_push_u64(&out, 0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        wwv_push_u64(&out, cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { wwv_push_u64(&out, carry); };
+    return wwv_big_trim(out);
+}
+
+fn wwv_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn wwv_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        wwv_push_u64(&out, cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return wwv_big_trim(out);
+}
+
+struct WwvBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn wwv_big_divmod(num: Vec<u64>, den: Vec<u64>) -> WwvBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = wwv_big_bitlen(num) - wwv_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = wwv_big_shl(den, i);
+        if wwv_big_cmp(rem, shifted) >= 0 {
+            rem = wwv_big_sub(rem, shifted);
+            while len(q) <= i / 32 { wwv_push_u64(&q, 0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return WwvBigDiv { q: wwv_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn wwv_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = wwv_fp_sign_bit(neg);
+    let bits_len: i64 = wwv_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = wwv_big_shl(n, 0 - shift);
+        kept = wwv_big_shr_u64(shifted, 0);
+    } else {
+        kept = wwv_big_shr_u64(n, shift);
+        round_bit = wwv_big_bit(n, shift - 1);
+        if wwv_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct WwvFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn wwv_fp_scan_digits(s: Str, at: u64, hex: bool) -> WwvFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = wwv_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { wwv_push_u64(&digits, d as u64); i = i + 1; };
+    }
+    return WwvFpDigits { digits: digits, next: i };
+}
+
+struct WwvFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn wwv_fp_scan_exp(s: Str, at: u64) -> WwvFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: WwvFpDigits = wwv_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return WwvFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return WwvFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn wwv_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    wwv_push_u64(&a, 0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = wwv_big_mul_small(a, base);
+        a = wwv_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return wwv_big_trim(a);
+}
+
+fn wwv_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: WwvFpDigits = wwv_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: WwvFpDigits = wwv_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { wwv_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && wwv_fp_lower(str_byte(s, i)) == 112 {
+        let es: WwvFpExp = wwv_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { wwv_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = wwv_fp_big_of_digits(digits, 16);
+    return Some(wwv_fp_round(neg, n, exp2, sticky));
+}
+
+fn wwv_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { wwv_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = wwv_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = wwv_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = wwv_big_mul_small(n, small);
+        return wwv_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = wwv_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = wwv_big_mul_small(den, small);
+    let shift: i64 = wwv_big_bitlen(den) - wwv_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: WwvBigDiv = wwv_big_divmod(wwv_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return wwv_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn wwv_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: WwvFpDigits = wwv_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: WwvFpDigits = wwv_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { wwv_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && wwv_fp_lower(str_byte(s, i)) == 101 {
+        let es: WwvFpExp = wwv_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp10 = exp10 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(wwv_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { wwv_push_u64(&sig, digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(wwv_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(wwv_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * wwv_pow10(exp10); }
+            else if exp10 < 0 { value = value / wwv_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
+    };
+    return Some(wwv_fp_decimal_big(neg, sig, exp10));
+}
+
+fn wwv_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = wwv_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && wwv_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = wwv_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn wwv_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = wwv_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if wwv_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(wwv_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if wwv_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(wwv_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if wwv_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(wwv_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = wwv_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(wwv_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && wwv_fp_lower(str_byte(s, i + 1)) == 120 {
+        return wwv_fp_hex(s, i + 2, neg);
+    };
+    return wwv_fp_decimal(s, i, neg);
+}
+
+fn wwv_find_index(key: Str, fields: &Vec<WwField>) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn wwv_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn wwv_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    wwv_push_u8(&out, 92);
+    wwv_push_u8(&out, 117);
+    wwv_push_u8(&out, 48);
+    wwv_push_u8(&out, 48);
+    wwv_push_u8(&out, wwv_hex_lower(c >> 4));
+    wwv_push_u8(&out, wwv_hex_lower(c & 15));
+    return out;
+}
+
+fn wwv_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 34); return out; };
+    if c == 92 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 92); return out; };
+    if c == 10 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 110); return out; };
+    if c == 13 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 114); return out; };
+    if c == 9 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 116); return out; };
+    if c == 8 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 98); return out; };
+    if c == 12 { wwv_push_u8(&out, 92); wwv_push_u8(&out, 102); return out; };
+    if c < 32 { return wwv_escape_ctrl(out, c); };
+    wwv_push_u8(&out, c as u8);
+    return out;
+}
+
+fn wwv_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    wwv_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = wwv_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    wwv_push_u8(&out, 34);
+    return out;
+}
+
+fn wwv_write(j: &WwValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        WwValue::JNull => { wwv_write_lit(out, "null") },
+        WwValue::JBool(b) => {
+            if b { wwv_write_lit(out, "true") } else { wwv_write_lit(out, "false") }
+        },
+        WwValue::JNumber(raw) => { wwv_write_str(out, raw) },
+        WwValue::JString(s) => { wwv_escape_into(out, s) },
+        WwValue::JArray(items) => { wwv_write_array(&items, out) },
+        WwValue::JObject(fields) => { wwv_write_object(&fields, out) }
+    };
+}
+
+fn wwv_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return wwv_write_str(out, str_from_string(lit));
+}
+
+fn wwv_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        wwv_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn wwv_write_array(items: &Vec<WwValue>, out: Vec<u8>) -> Vec<u8> {
+    wwv_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { wwv_push_u8(&out, 44); };
+        out = wwv_write(&items[i], out);
+        i = i + 1;
+    }
+    wwv_push_u8(&out, 93);
+    return out;
+}
+
+fn wwv_write_object(fields: &Vec<WwField>, out: Vec<u8>) -> Vec<u8> {
+    wwv_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { wwv_push_u8(&out, 44); };
+        out = wwv_escape_into(out, fields[i].key);
+        wwv_push_u8(&out, 58);
+        out = wwv_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    wwv_push_u8(&out, 125);
+    return out;
+}
+
+fn wwv_to_string(j: &WwValue) -> Str {
+    return str_from_vec(wwv_write(j, Vec::new()));
+}
+
+
+fn wwv_s(s: string) -> Str { return str_from_string(s); }
+
+// Mirrors json_find (first-match, clone).
+fn wwv_find(key: Str, value: &WwValue) -> Option<WwValue> {
+    return match value {
+        WwValue::JObject(fields) => {
+            let fs: Vec<WwField> = fields;
+            wwv_find_in_fields(key, &fs)
+        },
+        _ => { None }
+    };
+}
+
 @import "../../float_bits_util/src/float_bits_util.sla"
 
-fn ww_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
-fn ww_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn ww_push_json(v: &Vec<WwValue>, x: WwValue) { v.push(x); }
+fn ww_push_field(v: &Vec<WwField>, x: WwField) { v.push(x); }
 fn ww_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn ww_push_configfield(v: &Vec<WwConfigField>, x: WwConfigField) { v.push(x); }
 fn ww_push_dialogaction3(v: &Vec<WwDialogAction3>, x: WwDialogAction3) { v.push(x); }
@@ -1172,11 +2258,11 @@ fn ww_apply_plugin_strategies(settings: &WwSettings, definitions: &Vec<WwStrateg
 
 // config_directory: directory only, trimmed non-empty; relative to
 // the primary checkout when not absolute.
-fn ww_config_directory(primary_checkout: Str, json: &JsonT) -> Option<Str> {
-    match json_find(ww_lit("directory"), json) {
+fn ww_config_directory(primary_checkout: Str, json: &WwValue) -> Option<Str> {
+    match wwv_find(ww_lit("directory"), json) {
         Some(value) => {
             match value {
-                JsonT::JString(text) => {
+                WwValue::JString(text) => {
                     let trimmed: Str = ww_trim(text);
                     if ww_eq(trimmed, ww_lit("")) { return None; };
                     if ww_is_absolute(trimmed) { return Some(trimmed); };
@@ -1193,7 +2279,7 @@ fn ww_load_settings(data_dir: Str, project_id: Str, primary_checkout: Str, confi
     let settings: WwSettings = ww_default_settings(data_dir, project_id);
     match config {
         Some(text) => {
-            match jsonm_parse(text) {
+            match wwv_parse(text) {
                 Some(json) => {
                     match ww_config_directory(primary_checkout, &json) {
                         Some(directory) => { ww_settings_configure(&settings, directory); },
@@ -1514,11 +2600,11 @@ struct WwRemoveInput {
     force: bool,
 }
 
-fn ww_opt_string(json: &JsonT, key: Str) -> Option<Str> {
-    match json_find(key, json) {
+fn ww_opt_string(json: &WwValue, key: Str) -> Option<Str> {
+    match wwv_find(key, json) {
         Some(value) => {
             match value {
-                JsonT::JString(text) => { return Some(text); },
+                WwValue::JString(text) => { return Some(text); },
                 _ => { return None; }
             };
         },
@@ -1536,7 +2622,7 @@ fn ww_create_input_empty() -> WwCreateInput {
     return WwCreateInput { project_id: ww_lit(""), from: None, branch: None, directory: None, name: None };
 }
 
-fn ww_create_input_of_json(json: &JsonT) -> WwCreateInputOut {
+fn ww_create_input_of_json(json: &WwValue) -> WwCreateInputOut {
     match ww_opt_string(json, ww_lit("projectID")) {
         None => {
             return WwCreateInputOut { ok: false, input: ww_create_input_empty(), err: ww_lit("worktree create requires projectID") };
@@ -1568,7 +2654,7 @@ struct WwRemoveInputOut {
     err: Str,
 }
 
-fn ww_remove_input_of_json(json: &JsonT) -> WwRemoveInputOut {
+fn ww_remove_input_of_json(json: &WwValue) -> WwRemoveInputOut {
     let project_id: Option<Str> = ww_opt_string(json, ww_lit("projectID"));
     let directory: Option<Str> = ww_opt_string(json, ww_lit("directory"));
     match project_id {
@@ -1576,10 +2662,10 @@ fn ww_remove_input_of_json(json: &JsonT) -> WwRemoveInputOut {
             match directory {
                 Some(dir) => {
                     let force: bool = false;
-                    match json_find(ww_lit("force"), json) {
+                    match wwv_find(ww_lit("force"), json) {
                         Some(value) => {
                             match value {
-                                JsonT::JBool(b) => { force = b; },
+                                WwValue::JBool(b) => { force = b; },
                                 _ => {}
                             };
                         },
@@ -1595,32 +2681,32 @@ fn ww_remove_input_of_json(json: &JsonT) -> WwRemoveInputOut {
     return WwRemoveInputOut { ok: false, input: WwRemoveInput { project_id: ww_lit(""), directory: ww_lit(""), force: false }, err: ww_lit("worktree remove requires projectID and directory") };
 }
 
-fn ww_info_to_json(directory: Str) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    ww_push_field(&fields, JsonTField { key: ww_lit("directory"), value: JsonT::JString(directory) });
-    return JsonT::JObject(fields);
+fn ww_info_to_json(directory: Str) -> WwValue {
+    let fields: Vec<WwField> = Vec::new();
+    ww_push_field(&fields, WwField { key: ww_lit("directory"), value: WwValue::JString(directory) });
+    return WwValue::JObject(fields);
 }
 
-fn ww_directory_entry_to_json(entry: &WwDirectoryEntry) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    ww_push_field(&fields, JsonTField { key: ww_lit("directory"), value: JsonT::JString(entry.directory) });
+fn ww_directory_entry_to_json(entry: &WwDirectoryEntry) -> WwValue {
+    let fields: Vec<WwField> = Vec::new();
+    ww_push_field(&fields, WwField { key: ww_lit("directory"), value: WwValue::JString(entry.directory) });
     match entry.strategy {
         Some(strategy) => {
-            ww_push_field(&fields, JsonTField { key: ww_lit("strategy"), value: JsonT::JString(strategy) });
+            ww_push_field(&fields, WwField { key: ww_lit("strategy"), value: WwValue::JString(strategy) });
         },
         None => {}
     };
-    return JsonT::JObject(fields);
+    return WwValue::JObject(fields);
 }
 
-fn ww_list_to_json(entries: &Vec<WwDirectoryEntry>) -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
+fn ww_list_to_json(entries: &Vec<WwDirectoryEntry>) -> WwValue {
+    let items: Vec<WwValue> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
         ww_push_json(&items, ww_directory_entry_to_json(&entries[i]));
         i = i + 1;
     }
-    return JsonT::JArray(items);
+    return WwValue::JArray(items);
 }
 
 // ---------- service ----------
@@ -2099,8 +3185,8 @@ fn ww_seed_root(wiring: &WwWiring, project: &WwProject) -> i64 {
     return 0;
 }
 
-fn ww_json_response(status: i64, json: JsonT) -> WwResponse {
-    return WwResponse { status: status, headers: ww_lit("content-type=application/json"), body: jsonm_to_string(&json) };
+fn ww_json_response(status: i64, json: WwValue) -> WwResponse {
+    return WwResponse { status: status, headers: ww_lit("content-type=application/json"), body: wwv_to_string(&json) };
 }
 
 fn ww_json_response_text(status: i64, body: Str) -> WwResponse {
@@ -2140,8 +3226,8 @@ fn ww_resolve_project(wiring: &WwWiring, project_id: Str) -> Option<WwProject> {
     return found;
 }
 
-fn ww_parse_body(body: Str) -> Option<JsonT> {
-    return jsonm_parse(body);
+fn ww_parse_body(body: Str) -> Option<WwValue> {
+    return wwv_parse(body);
 }
 
 struct WwHandlerOut {
@@ -2195,7 +3281,7 @@ fn ww_handle_create(env: &WwEnv, wiring: &WwWiring, request: &WwRequest) -> WwHa
     };
 }
 
-fn ww_handle_create_parsed(env: &WwEnv, wiring: &WwWiring, json: &JsonT) -> WwHandlerOut {
+fn ww_handle_create_parsed(env: &WwEnv, wiring: &WwWiring, json: &WwValue) -> WwHandlerOut {
     let parsed: WwCreateInputOut = ww_create_input_of_json(json);
     if !parsed.ok {
         return ww_handler_op_error(&env, &wiring, parsed.err);
@@ -2233,7 +3319,7 @@ fn ww_handle_remove(env: &WwEnv, wiring: &WwWiring, request: &WwRequest) -> WwHa
     };
 }
 
-fn ww_handle_remove_parsed(env: &WwEnv, wiring: &WwWiring, json: &JsonT) -> WwHandlerOut {
+fn ww_handle_remove_parsed(env: &WwEnv, wiring: &WwWiring, json: &WwValue) -> WwHandlerOut {
     let parsed: WwRemoveInputOut = ww_remove_input_of_json(json);
     if !parsed.ok {
         return ww_handler_op_error(&env, &wiring, parsed.err);
@@ -2271,7 +3357,7 @@ fn ww_handle_refresh(env: &WwEnv, wiring: &WwWiring, request: &WwRequest) -> WwH
     };
 }
 
-fn ww_handle_refresh_parsed(env: &WwEnv, wiring: &WwWiring, json: &JsonT) -> WwHandlerOut {
+fn ww_handle_refresh_parsed(env: &WwEnv, wiring: &WwWiring, json: &WwValue) -> WwHandlerOut {
     match ww_opt_string(json, ww_lit("projectID")) {
         None => {
             return ww_handler_not_found(&env, &wiring, ww_lit(""));

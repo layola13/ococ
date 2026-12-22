@@ -5,8 +5,8 @@
 
 @import "../src/worktree_wire.sla"
 
-fn h_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
-fn h_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_json(v: &Vec<WwValue>, x: WwValue) { v.push(x); }
+fn h_push_field(v: &Vec<WwField>, x: WwField) { v.push(x); }
 fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn h_push_configfield(v: &Vec<WwConfigField>, x: WwConfigField) { v.push(x); }
 fn h_push_dialogaction3(v: &Vec<WwDialogAction3>, x: WwDialogAction3) { v.push(x); }

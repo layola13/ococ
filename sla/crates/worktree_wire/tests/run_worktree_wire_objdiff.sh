@@ -1,4 +1,22 @@
 #!/usr/bin/env bash
+# P2 face238 third convergence (scheme A, baseline
+# relay 83612, probe relay 83613): local slim
+# WwValue/WwField + JSONC parser/render/find/clone/
+# exact float bits chain replacing the json crate
+# JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+# json_find; json @import deleted (harness synced).
+# No external SLA @import consumers of
+# worktree_wire. Widening direct-scan scalar
+# accessors measured worse (+587 lines) and was
+# reverted; probe is final.
+# dump-sa 224543 -> 129135 lines (8032661 ->
+# 4606803 B, -42.5%), AGGCPY lines 18402 -> 6743,
+# over5000 0 -> 0 peak ww_dialog_key 3541
+# unchanged no raise, oracle 209 sha 0a2badca
+# double-run identical, JS jitless 209/209 0 diff
+# byte-identical to before.
+# GAPS P2-worktree_wire-3; native pending xiaomao
+# bear SA rerun after face237, WIP not PASS.
 # worktree_wire object-mode differential. The oracle
 # drives the real lib/worktree_wire.ml + lib/fuzzy.ml +
 # lib/json.ml with stubs. P2 face17 volume
@@ -29,7 +47,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/worktree_wire"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face17-worktree_wire}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face238-worktree_wire}"
 if [ -z "${HOME_TC:-}" ]; then
   for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
               "$HOME/workspace/toolchain/root/usr"; do
