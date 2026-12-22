@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# P2 face119 volume convergence: shared
+# fa_push_* helpers; dump-sa 13661 -> 7395
+# lines (475966 -> 257334 B, -45.9%/-45.9%),
+# fn-size over5000 0 -> 0 peak 3842 -> 1525.
+# Oracle 90 lines sha 929a1977 double-run
+# identical (ORACLE_ONLY); JS node --jitless
+# 90/90 0 diff byte-identical. Runner paths
+# modernized + ORACLE_ONLY; native pending
+# bear SA rerun (WIP, not PASS).
 # file_access object-mode differential: OCaml oracle (real
 # fixture tree under FIXDIR) vs SLA port compiled natively
 # (dump-sa -> bear build-asm --object + runtime -> ld -> run)
@@ -9,10 +18,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/file_access"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-p-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -33,6 +42,7 @@ FIXDIR="$WORK/fix" timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/file_acce
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/file_access_oracle_err.log"; exit 1; }
 sed -i "s|$WORK/fix|/fix|g" "$EVIDENCE/file_access_ocaml.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/file_access_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/file_access_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/file_access_dump.err" \

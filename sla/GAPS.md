@@ -8214,3 +8214,25 @@ not claimed 0 diff, native rerun decides.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-file_access-1. file_access volume convergence (P2 face119)
+
+Next unconverged crate in the chain (13661
+dump-sa lines; baseline 7deab61). Converged
+by shared fa_push_u8 / fa_push_str /
+fa_push_entry / fa_push_target /
+fa_push_extdir helpers in src, reused by the
+harness: 13 src push sites plus 29 harness
+sites. Volume A/B (whole unit dump-sa,
+paired baseline 7deab61): before 13661 lines
+/ 475966 B, after 7395 lines / 257334 B
+(-45.9% lines, -45.9% bytes). Fn-size
+over-5000 0 -> 0, peak main 3842 -> 1525.
+Oracle 90 lines sha 929a1977, double-run
+identical via ORACLE_ONLY (objdiff runner
+paths modernized + ORACLE_ONLY). JS node
+--jitless at --fn-size-error 5000: 90/90, 0
+diff vs oracle, byte-identical to the before
+run. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.

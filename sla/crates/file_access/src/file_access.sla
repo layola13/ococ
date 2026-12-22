@@ -24,6 +24,31 @@
 //     step for step over those facts.
 @import "../../str_util/src/str_util.sla"
 
+// ---- P2 face119 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn fa_push_u8(v: &Vec<u8>, x: u8) {
+    v.push(x);
+}
+
+fn fa_push_str(v: &Vec<Str>, x: Str) {
+    v.push(x);
+}
+
+fn fa_push_entry(v: &Vec<FaFsEntry>, x: FaFsEntry) {
+    v.push(x);
+}
+
+fn fa_push_target(v: &Vec<FaTarget>, x: FaTarget) {
+    v.push(x);
+}
+
+fn fa_push_extdir(v: &Vec<FaExternalDirectory>, x: FaExternalDirectory) {
+    v.push(x);
+}
+
+
 enum FaKind {
     FaFile,
     FaDirectory,
@@ -93,14 +118,14 @@ fn fa_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        fa_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { fa_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        fa_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -117,7 +142,7 @@ fn fa_split(path: Str) -> Vec<Str> {
         let is_sep: bool = false;
         if !at_end { is_sep = str_byte(path, i) == 47; };
         if at_end || is_sep {
-            if i > start { parts.push(str_sub(path, start, i - start)); };
+            if i > start { fa_push_str(&parts, str_sub(path, start, i - start)); };
             start = i + 1;
         };
         i = i + 1;
@@ -137,7 +162,7 @@ fn fa_normalize_absolute(path: Str) -> Str {
         } else if str_equal(part, fa_s("..")) {
             if n > 0 { n = n - 1; };
         } else {
-            if n < len(acc) { acc[n] = part; } else { acc.push(part); };
+            if n < len(acc) { acc[n] = part; } else { fa_push_str(&acc, part); };
             n = n + 1;
         };
         i = i + 1;
@@ -226,9 +251,9 @@ fn fa_drive(rest: Str) -> Option<Str> {
     let upper: i64 = letter;
     if letter >= 97 { upper = letter - 32; };
     let out: Vec<u8> = Vec::new();
-    out.push(upper as u8);
-    out.push(58 as u8);
-    out.push(47 as u8);
+    fa_push_u8(&out, upper as u8);
+    fa_push_u8(&out, 58 as u8);
+    fa_push_u8(&out, 47 as u8);
     let head: Str = str_from_vec(out);
     return Some(str_cat(head, str_sub(rest, 1, rest.len - 1)));
 }
@@ -247,7 +272,7 @@ fn fa_after_drive(rest: Str) -> Option<Str> {
     if c1 == 47 { return fa_drive(rest); };
     if c1 == 58 && (rest.len == 2 || str_byte(rest, 2) == 47 || str_byte(rest, 2) == 92) {
         let head: Vec<u8> = Vec::new();
-        head.push(str_byte(rest, 0) as u8);
+        fa_push_u8(&head, str_byte(rest, 0) as u8);
         return fa_drive(str_cat(str_from_vec(head), str_sub(rest, 2, rest.len - 2)));
     };
     return None;
@@ -315,7 +340,7 @@ fn fa_external_directory_request(targets: &Vec<FaTarget>) -> Option<FaExtRequest
                 if str_equal(items[j].resource, item.resource) { seen = true; };
                 j = j + 1;
             }
-            if !seen { items.push(item); };
+            if !seen { fa_push_extdir(&items, item); };
         };
         i = i + 1;
     }
@@ -325,8 +350,8 @@ fn fa_external_directory_request(targets: &Vec<FaTarget>) -> Option<FaExtRequest
     let all_save: bool = true;
     let k: i64 = 0;
     while k < len(items) {
-        resources.push(items[k].resource);
-        if items[k].has_save { saves.push(items[k].save); } else { all_save = false; };
+        fa_push_str(&resources, items[k].resource);
+        if items[k].has_save { fa_push_str(&saves, items[k].save); } else { all_save = false; };
         k = k + 1;
     }
     return Some(FaExtRequest {
@@ -458,7 +483,7 @@ fn fa_real_prefix_depth(facts: &FaFsFacts, depth: i64, path_in: Str) -> Str {
                 if str_equal(parent, current) { return path; };
                 let start: u64 = parent.len;
                 if !str_equal(parent, fa_s("/")) { start = start + 1; };
-                suffix.push(str_sub(current, start, current.len - start));
+                fa_push_str(&suffix, str_sub(current, start, current.len - start));
                 current = parent;
             }
         }
