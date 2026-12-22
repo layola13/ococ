@@ -7,6 +7,25 @@
 // the mantissa extraction stays inside the 53-bit exact-integer
 // range, so no rounding occurs anywhere.
 
+// Shared volume-convergence helper (face148): one exact
+// power-of-two scaling loop instead of three inline copies.
+fn fb_scale_pow2(v: f64, e: i64) -> f64 {
+    let r: f64 = v;
+    let i: i64 = 0;
+    if e > 0 {
+        while i < e {
+            r = r * 2.0;
+            i = i + 1;
+        }
+    } else {
+        while i < (0 - e) {
+            r = r / 2.0;
+            i = i + 1;
+        }
+    };
+    return r;
+}
+
 fn f64_to_bits(x: f64) -> u64 {
     if x != x { return 9221120237041090560; };
     let sign: u64 = 0;
@@ -54,27 +73,10 @@ fn f64_from_bits(bits: u64) -> f64 {
     if biased == 2047 {
         if frac == 0 { v = 1.0 / 0.0; } else { v = 0.0 / 0.0; };
     } else if biased == 0 {
-        v = frac as f64;
-        let i: i64 = 0;
-        while i < 1074 {
-            v = v / 2.0;
-            i = i + 1;
-        }
+        v = fb_scale_pow2(frac as f64, -1074);
     } else {
-        v = 1.0 + (frac as f64) / 4503599627370496.0;
-        let e: i64 = (biased as i64) - 1023;
-        let i: i64 = 0;
-        if e > 0 {
-            while i < e {
-                v = v * 2.0;
-                i = i + 1;
-            }
-        } else {
-            while i < (0 - e) {
-                v = v / 2.0;
-                i = i + 1;
-            }
-        };
+        v = fb_scale_pow2(1.0 + (frac as f64) / 4503599627370496.0,
+                          (biased as i64) - 1023);
     };
     if sign == 1 { v = v * -1.0; };
     return v;

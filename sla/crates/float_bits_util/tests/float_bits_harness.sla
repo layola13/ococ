@@ -5,20 +5,20 @@
 @import "../src/float_bits_util.sla"
 @import "../../str_util/src/str_util.sla"
 
-fn lit(s: string) -> Str {
-    return str_from_string(s);
-}
-
-fn idx_str(i: i64) -> Str {
-    return str_from_string(format("{}", i));
-}
+// Shared volume-convergence helpers (face148): one expansion
+// each instead of per-site lit/str_cat/push copies.
+fn fb_lit(s: string) -> Str { return str_from_string(s); }
+fn fb_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn fb_cat_lit(a: Str, s: string) -> Str { return str_cat(a, str_from_string(s)); }
+fn fb_num(i: i64) -> Str { return str_from_string(format("{}", i)); }
+fn fb_push_u8(out: &Vec<u8>, b: u8) { out.push(b); }
 
 fn hex16(v: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let shift: i64 = 60;
     while shift >= 0 {
         let d: i64 = ((v >> (shift as u64)) & 15) as i64;
-        if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+        if d < 10 { fb_push_u8(&out, (48 + d) as u8); } else { fb_push_u8(&out, (87 + d) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -27,17 +27,14 @@ fn hex16(v: u64) -> Str {
 fn print_float_case(i: i64, x: f64) {
     let bits: u64 = f64_to_bits(x);
     let rt: u64 = f64_to_bits(f64_from_bits(bits));
-    let line: Str = lit("F");
-    line = str_cat(line, idx_str(i));
-    line = str_cat(line, lit(" bits="));
-    line = str_cat(line, hex16(bits));
-    line = str_cat(line, lit(" rt="));
-    line = str_cat(line, hex16(rt));
-    line = str_cat(line, lit(" eq="));
+    let line: Str = fb_cat(fb_lit("F"), fb_num(i));
+    line = fb_cat(fb_cat_lit(line, " bits="), hex16(bits));
+    line = fb_cat(fb_cat_lit(line, " rt="), hex16(rt));
+    line = fb_cat_lit(line, " eq=");
     if f64_from_bits(bits) == x {
-        line = str_cat(line, lit("1"));
+        line = fb_cat_lit(line, "1");
     } else {
-        line = str_cat(line, lit("0"));
+        line = fb_cat_lit(line, "0");
     };
     str_println(line);
 }
