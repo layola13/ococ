@@ -188,7 +188,8 @@
   session list/debug config seeded4 (seeded4
   increment only). AB7-S93 covered service
   status/stop seeded4 (seeded4 increment only).
-  Remaining
+  AB7-S94 covered wizard/mini seeded4 (seeded4
+  increment only). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
