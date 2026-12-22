@@ -5516,7 +5516,164 @@ fn cl_cmd_mcp_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 == 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_mcp_add_help(), cl_s("Missing required argument: name")));
     };
-    return cl_post_parse(st, cl_s("mcp add"));
+    return cl_mcp_add_run(st, &res.parsed);
+}
+
+// ---- AB7-S20: mcp add (validation + fresh config write).
+
+fn cl_mcp_add_fail(message: Str, site: Str) -> ClFlow {
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_cat3(cl_s("at <anonymous> (/$bunfs/root/chunk-8zpbk6kj.js:"), site, cl_s(")")));
+    frames.push(cl_s("at cli.mcp.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+    frames.push(cl_s("at cli.mcp.add (definition) (/$bunfs/root/chunk-8zpbk6kj.js:2:352)"));
+    return cl_flow_handler_error(0, message, frames);
+}
+
+fn cl_mcp_url_can_parse(url: Str) -> bool {
+    let colon: i64 = cl_index_opt(url, 0, 58);
+    if colon <= 0 { return false; };
+    if cl_len(url) <= colon + 1 { return false; };
+    let first: i64 = cl_byte(url, 0);
+    if !((first >= 97 && first <= 122) || (first >= 65 && first <= 90)) {
+        return false;
+    };
+    let i: i64 = 0;
+    while i < colon {
+        let c: i64 = cl_byte(url, i);
+        let ok: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57) || c == 43 || c == 45 || c == 46;
+        if !ok { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn cl_mcp_collect(parsed: &ClParsed, flag: Str) -> Vec<ClStrPair> {
+    let out: Vec<ClStrPair> = Vec::new();
+    let i: i64 = 0;
+    while i < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[i].name, flag) {
+            let value: Str = parsed.values[i].value;
+            let eq: i64 = cl_index_opt(value, 0, 61);
+            if eq >= 0 {
+                out.push(ClStrPair {
+                    name: cl_sub(value, 0, eq),
+                    value: cl_sub(value, eq + 1, cl_len(value) - eq - 1),
+                });
+            };
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_mcp_has_flag(parsed: &ClParsed, flag: Str) -> bool {
+    let i: i64 = 0;
+    while i < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[i].name, flag) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cl_mcp_pairs_json(pairs: &Vec<ClStrPair>) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < pairs.len() as i64 {
+        parts.push(cl_cat4(
+            cl_cat3(cl_s("          \""), cl_json_escape(pairs[i].name), cl_s("\": \"")),
+            cl_json_escape(pairs[i].value), cl_s("\""), cl_s("")));
+        i = i + 1;
+    }
+    return cl_join_strs(&parts, cl_s(",\n"));
+}
+
+fn cl_mcp_add_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let name: Str = parsed.positionals[0];
+    let command: Vec<Str> = Vec::new();
+    let i: i64 = 1;
+    while i < parsed.positionals.len() as i64 {
+        command.push(parsed.positionals[i]);
+        i = i + 1;
+    }
+    let url_opt: ClOptStr = cl_value_of(parsed, cl_s("--url"));
+    let has_url: bool = url_opt.has && cl_len(url_opt.value) > 0;
+    let has_headers: bool = cl_mcp_has_flag(parsed, cl_s("--header"));
+    let has_env: bool = cl_mcp_has_flag(parsed, cl_s("--env"));
+    if has_url && command.len() as i64 > 0 {
+        return cl_mcp_add_fail(
+            cl_s("Provide either --url <url> or a command after --, not both"),
+            cl_s("2:542"));
+    };
+    if !has_url && command.len() as i64 == 0 {
+        return cl_mcp_add_fail(
+            cl_s("Provide either --url <url> or a command after --"),
+            cl_s("2:636"));
+    };
+    if has_url && !cl_mcp_url_can_parse(url_opt.value) {
+        return cl_mcp_add_fail(
+            cl_cat(cl_s("Invalid URL: "), url_opt.value), cl_s("2:733"));
+    };
+    if has_url && has_env {
+        return cl_mcp_add_fail(
+            cl_s("--env is only valid for local MCP servers"), cl_s("2:784"));
+    };
+    if !has_url && has_headers {
+        return cl_mcp_add_fail(
+            cl_s("--header is only valid for remote MCP servers"), cl_s("2:859"));
+    };
+    let directory: Str = st.cwd;
+    if cl_has_bool(parsed, cl_s("--global")) {
+        let paths: GlobalPaths = cl_global_paths(st);
+        directory = paths.config;
+    };
+    let config_path: Str = cl_cat(directory, cl_s("/opencode.json"));
+    if cl_fs_is_file(st, cl_cat(directory, cl_s("/opencode.jsonc"))) {
+        config_path = cl_cat(directory, cl_s("/opencode.jsonc"));
+    };
+    if cl_fs_is_file(st, cl_cat(directory, cl_s("/.opencode/opencode.json"))) {
+        if !cl_fs_is_file(st, cl_cat(directory, cl_s("/opencode.json")))
+            && !cl_fs_is_file(st, cl_cat(directory, cl_s("/opencode.jsonc"))) {
+            config_path = cl_cat(directory, cl_s("/.opencode/opencode.json"));
+        };
+    };
+    let server: Str = cl_s("");
+    if has_url {
+        server = cl_cat3(
+            cl_s("        \"type\": \"remote\",\n        \"url\": \""),
+            cl_json_escape(url_opt.value), cl_s("\""));
+        if has_headers {
+            let pairs: Vec<ClStrPair> = cl_mcp_collect(parsed, cl_s("--header"));
+            server = cl_cat4(server, cl_s(",\n        \"headers\": {\n"),
+                cl_mcp_pairs_json(&pairs), cl_s("\n        }"));
+        };
+    } else {
+        let cmd_parts: Vec<Str> = Vec::new();
+        let j: i64 = 0;
+        while j < command.len() as i64 {
+            cmd_parts.push(cl_cat3(cl_s("          \""),
+                cl_json_escape(command[j]), cl_s("\"")));
+            j = j + 1;
+        }
+        server = cl_cat3(
+            cl_s("        \"type\": \"local\",\n        \"command\": [\n"),
+            cl_join_strs(&cmd_parts, cl_s(",\n")), cl_s("\n        ]"));
+        if has_env {
+            let pairs: Vec<ClStrPair> = cl_mcp_collect(parsed, cl_s("--env"));
+            server = cl_cat4(server, cl_s(",\n        \"environment\": {\n"),
+                cl_mcp_pairs_json(&pairs), cl_s("\n        }"));
+        };
+    };
+    let text: Str = cl_cat4(
+        cl_s("{\n  \"mcp\": {\n    \"servers\": {\n      \""),
+        cl_json_escape(name),
+        cl_cat3(cl_s("\": {\n"), server, cl_s("\n      }\n    }\n  }\n}\n")),
+        cl_s(""));
+    cl_fs_add_file(st, config_path, text);
+    cl_real_write(st, config_path);
+    cl_print(st, cl_cat4(cl_s("MCP server \""), name,
+        cl_cat3(cl_s("\" added to "), config_path, cl_s("\n")), cl_s("")));
+    return cl_flow_ok(0);
 }
 
 fn cl_cmd_mcp_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {

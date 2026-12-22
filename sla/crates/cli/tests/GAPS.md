@@ -91,6 +91,9 @@
   ported mcp auth (unknown server in empty config:
   intro + ctx side effects + clack fail; configured
   server OAuth authorize flow not yet modeled).
+  AB7-S20 ported mcp add (validation order + handler
+  frames, local/remote fresh config write; merging
+  into an existing non-empty config not yet modeled).
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
