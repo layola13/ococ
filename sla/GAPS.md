@@ -8356,3 +8356,26 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-repository_cache-1. repository_cache volume convergence (P2 face125)
+
+Rerank Top4 remaining crate (154344 dump-sa
+lines; baseline 633df7e). Imported json.sla
+dominates the unit and is untouched here
+(json body is its own next face). Converged
+by shared rc_push_u8 / rc_push_str /
+rc_push_field helpers in src, reused by the
+harness: 9 src push sites plus 42 harness
+sites. Volume A/B (whole unit dump-sa,
+paired baseline 633df7e): before 154344 lines
+/ 5468339 B, after 150566 lines / 5331650 B
+(-2.4% lines, -2.5% bytes). Fn-size
+over-5000 0 -> 0, peak at_kv 3627 ->
+jsonm_object_fields 3445 (import). Oracle
+116 lines sha 37256bc9, double-run identical
+via ORACLE_ONLY. JS node --jitless at
+--fn-size-error 5000: 116/116, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.

@@ -11,17 +11,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            rc_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            rc_push_u8(&out, 92);
+            rc_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            rc_push_u8(&out, 92);
+            rc_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { rc_push_u8(&out, (48 + hi) as u8); } else { rc_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { rc_push_u8(&out, (48 + lo) as u8); } else { rc_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -47,8 +47,8 @@ fn ref_default() -> RcReference {
 
 fn ref_local() -> RcReference {
     let segs: Vec<Str> = Vec::new();
-    segs.push(lit("o"));
-    segs.push(lit("r"));
+    rc_push_str(&segs, lit("o"));
+    rc_push_str(&segs, lit("r"));
     return RcReference {
         host: lit("local.test"),
         path: lit("o/r"),
@@ -76,11 +76,11 @@ fn vb_at(k: i64, unused: bool) -> Str {
     if k == 12 { return lit(".a"); };
     if k == 13 { return lit("a//b"); };
     let v: Vec<u8> = Vec::new();
-    v.push(99);
-    v.push(97);
-    v.push(102);
-    v.push(195);
-    v.push(169);
+    rc_push_u8(&v, 99);
+    rc_push_u8(&v, 97);
+    rc_push_u8(&v, 102);
+    rc_push_u8(&v, 195);
+    rc_push_u8(&v, 169);
     return str_from_vec(v);
 }
 
@@ -92,11 +92,11 @@ fn eu_at(k: i64, unused: i64) -> Str {
     if k == 4 { return lit("100%"); };
     if k == 5 {
         let v: Vec<u8> = Vec::new();
-        v.push(99);
-        v.push(97);
-        v.push(102);
-        v.push(195);
-        v.push(169);
+        rc_push_u8(&v, 99);
+        rc_push_u8(&v, 97);
+        rc_push_u8(&v, 102);
+        rc_push_u8(&v, 195);
+        rc_push_u8(&v, 169);
         return str_from_vec(v);
     };
     if k == 6 { return str_empty(); };
@@ -107,8 +107,8 @@ fn eu_at(k: i64, unused: i64) -> Str {
 
 fn segs2(a: string, b: string) -> Vec<Str> {
     let s: Vec<Str> = Vec::new();
-    s.push(lit(a));
-    s.push(lit(b));
+    rc_push_str(&s, lit(a));
+    rc_push_str(&s, lit(b));
     return s;
 }
 
@@ -140,13 +140,13 @@ fn cp_case_b1(k: i64) -> Str {
     if k == 4 {
         r.host = lit("h");
         let s: Vec<Str> = Vec::new();
-        s.push(lit("a"));
+        rc_push_str(&s, lit("a"));
         r.segments = s;
         return repository_cache_cache_path(lit("/r"), r, Some(str_empty()));
     };
     r.host = lit(":lead");
     let s: Vec<Str> = Vec::new();
-    s.push(lit("a"));
+    rc_push_str(&s, lit("a"));
     r.segments = s;
     return repository_cache_cache_path(lit("/r"), r, None);
 }
@@ -156,15 +156,15 @@ fn cp_case_b2(k: i64) -> Str {
     if k == 6 {
         r.host = lit("trail:");
         let s: Vec<Str> = Vec::new();
-        s.push(lit("a"));
+        rc_push_str(&s, lit("a"));
         r.segments = s;
         return repository_cache_cache_path(lit("/r"), r, Some(lit("b")));
     };
     r.host = lit("h");
     let s: Vec<Str> = Vec::new();
-    s.push(lit("x"));
-    s.push(lit("y"));
-    s.push(lit("z"));
+    rc_push_str(&s, lit("x"));
+    rc_push_str(&s, lit("y"));
+    rc_push_str(&s, lit("z"));
     r.segments = s;
     return repository_cache_cache_path(lit("rel"), r, Some(lit("dev")));
 }
@@ -238,7 +238,7 @@ fn at_kv(k: i64) -> Option<JsonT> {
     if k == 0 { return None; };
     if k == 17 { return Some(JsonT::JNull); };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(at_kv_field(k));
+    rc_push_field(&fields, at_kv_field(k));
     return Some(JsonT::JObject(fields));
 }
 
@@ -262,30 +262,30 @@ fn tr_at(k: i64, unused: Str) -> Str {
     if k == 0 { return lit("  hello  "); };
     if k == 1 {
         let v: Vec<u8> = Vec::new();
-        v.push(9);
-        v.push(10);
-        v.push(13);
-        v.push(32);
-        v.push(120);
-        v.push(32);
-        v.push(12);
+        rc_push_u8(&v, 9);
+        rc_push_u8(&v, 10);
+        rc_push_u8(&v, 13);
+        rc_push_u8(&v, 32);
+        rc_push_u8(&v, 120);
+        rc_push_u8(&v, 32);
+        rc_push_u8(&v, 12);
         return str_from_vec(v);
     };
     if k == 2 {
         let v: Vec<u8> = Vec::new();
-        v.push(11);
-        v.push(32);
-        v.push(120);
-        v.push(32);
-        v.push(11);
+        rc_push_u8(&v, 11);
+        rc_push_u8(&v, 32);
+        rc_push_u8(&v, 120);
+        rc_push_u8(&v, 32);
+        rc_push_u8(&v, 11);
         return str_from_vec(v);
     };
     if k == 3 { return str_empty(); };
     if k == 4 { return lit("   "); };
     if k == 5 { return lit("a b"); };
     let v: Vec<u8> = Vec::new();
-    v.push(12);
-    v.push(12);
+    rc_push_u8(&v, 12);
+    rc_push_u8(&v, 12);
     return str_from_vec(v);
 }
 

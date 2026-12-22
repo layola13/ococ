@@ -36,6 +36,15 @@
 @import "../../filename_util/src/filename_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// ---- P2 face125 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn rc_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn rc_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn rc_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+
+
 enum RcRefresh {
     Daily,
     Forced,
@@ -152,11 +161,11 @@ fn repository_cache_encode_uri_component(text: Str) -> Str {
     while i < text.len {
         let b: i64 = str_byte(text, i);
         if rc_uri_unreserved(b) {
-            out.push(b as u8);
+            rc_push_u8(&out, b as u8);
         } else {
-            out.push(37);
-            out.push(rc_hex_digit(b >> 4));
-            out.push(rc_hex_digit(b & 15));
+            rc_push_u8(&out, 37);
+            rc_push_u8(&out, rc_hex_digit(b >> 4));
+            rc_push_u8(&out, rc_hex_digit(b & 15));
         };
         i = i + 1;
     }
@@ -169,12 +178,12 @@ fn rc_split_colon(s: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < s.len {
         if str_byte(s, i) == 58 {
-            out.push(str_sub(s, start, i - start));
+            rc_push_str(&out, str_sub(s, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(s, start, s.len - start));
+    rc_push_str(&out, str_sub(s, start, s.len - start));
     return out;
 }
 
@@ -300,14 +309,14 @@ fn rc_i64_str(n: i64, unused: bool) -> Str {
     if neg { m = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while m > 0 {
-        digits.push((48 + (m % 10)) as u8);
+        rc_push_u8(&digits, (48 + (m % 10)) as u8);
         m = m / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { rc_push_u8(&out, 45); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        rc_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
