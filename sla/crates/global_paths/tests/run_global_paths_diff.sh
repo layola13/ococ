@@ -2,10 +2,10 @@
 # Differential run: OCaml Global_paths vs SLA global_paths.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-i}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/global_paths_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

@@ -7,13 +7,20 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/global_paths"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-i-evidence-obj}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
-OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
-OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
-export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
+SIBLING="$(dirname "$REPO_ROOT")"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/global_paths_vol}"
+pick() {
+  if [ -n "$1" ]; then echo "$1"; return; fi
+  shift
+  for c in "$@"; do if [ -e "$c" ]; then echo "$c"; return; fi; done
+}
+TEST_SLA="$(pick "${TEST_SLA:-}" "$SIBLING/sla-frontend/_build/default/test/test_sla.exe" "test_sla")"
+SA="$(pick "${SA:-}" "$SIBLING/bear-sa/_build/default/bin/main.exe" "sa")"
+OCAMLC="$(pick "${OCAMLC:-}" "$HOME/.opam/5.3.0/bin/ocamlc" "ocamlc")"
+OCAMLRUN="$(pick "${OCAMLRUN:-}" "$HOME/.opam/5.3.0/bin/ocamlrun" "ocamlrun")"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_STD_PATH="${SA_STD_PATH:-}"
+export SA_MAX_SOURCE_BYTES=400000000
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -22,8 +29,7 @@ step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 
 step "build oracle"
 cp "$REPO_ROOT/lib/global_paths.ml" "$CRATE/tests/global_paths_oracle.ml" "$WORK/"
-(cd "$WORK" && OCAMLLIB="$HOME_TC/lib/ocaml" CAML_LD_LIBRARY_PATH="$HOME_TC/lib/ocaml/stublibs:$HOME_TC/lib/ocaml" \
-  timeout 120 "$OCAMLC" -I "$WORK" -o oracle unix.cma global_paths.ml global_paths_oracle.ml) \
+(cd "$WORK" && timeout 120 "$OCAMLC" -I "$WORK" -o oracle unix.cma global_paths.ml global_paths_oracle.ml) \
   > "$EVIDENCE/global_paths_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/global_paths_oracle_build.log"; exit 1; }
 
@@ -31,8 +37,7 @@ FIX="$EVIDENCE/fix"
 rm -rf "$FIX"
 mkdir -p "$FIX/cwd"
 PASSWD_HOME="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
-(cd "$FIX/cwd" && FIXDIR="$FIX" CAML_LD_LIBRARY_PATH="$HOME_TC/lib/ocaml/stublibs:$HOME_TC/lib/ocaml" \
-  timeout 120 "$OCAMLRUN" "$WORK/oracle") > "$EVIDENCE/global_paths_ocaml.txt" 2> "$EVIDENCE/global_paths_ocaml_stderr.txt" \
+(cd "$FIX/cwd" && FIXDIR="$FIX" timeout 120 "$OCAMLRUN" "$WORK/oracle") > "$EVIDENCE/global_paths_ocaml.txt" 2> "$EVIDENCE/global_paths_ocaml_stderr.txt" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/global_paths_ocaml_stderr.txt"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/global_paths_ocaml.txt")"
 

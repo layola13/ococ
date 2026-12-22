@@ -295,6 +295,14 @@ the xiaomao-sla segment through the five gates, not here.
   and differential-verified, including against the real
   OCaml save_variant/toggle_favorite running through temp
   files (model_preference 30/30).
+- Update (AA-next volume): Global_paths itself is ported
+  (sla/crates/global_paths, differential 54 lines 0 diff
+  object+whole). Volume convergence 2026-12-22: dump-sa
+  harness 10740 -> 8487 lines, gp_entries peak 1421 -> 223
+  via shared push helper + split key/name lists + gp_field
+  index loop; gp_parts2 is split-built (comma-free parts
+  only, callers ".local"/"share"|"state"). model_preference
+  load/save wiring remains as above.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
