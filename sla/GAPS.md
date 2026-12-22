@@ -8820,3 +8820,43 @@ Oracle 324 lines sha 68734f29, double-run identical.
 JS runner leg 324/324, 0 diff vs oracle. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-ai_async_tools-2. ai_async_tools second volume convergence (P2 face159)
+
+Baseline 83d5cb3: dump-sa 426724 lines /
+15456775 B, own at+add+aa+h 279251 (65.4%),
+peak add_call_native 4981, over5000=0, AGGCPY
+54798. AtToolCall.input / AtToolResult.result /
+AtTool.input_schema store lossless packed text
+(aa_pack_json codec, N|T|F|R|S|A|O length-prefixed,
+exact inverse aa_unpack_json; duplicate keys and
+raw number text preserved, so packed-text equality
+is the old at_json_equal) instead of JsonT by
+value; the at_json_* equality family is deleted.
+By-value wrappers (at_has_async/at_ordinary/
+at_entry_*/at_part_*/at_part_equal/at_messages_
+equal/at_fold_results/at_normalize_tool_history/
+at_responses_tools/at_responses_input/
+at_anthropic_messages) now take references and
+delegate to the existing _ref forms;
+at_push_str_field/at_function_call_id/at_mark_
+fields mutate in place; at_fields_assoc returns
+packed text; the mark/native/override families
+take &JsonT and clone through aa_clone_json/
+aa_clone_fields; aa_push_part/aa_push_message
+shared push helpers (the face28 fn-size blocker
+is gone with the slimmer AtPart/AtMessage). No
+external SLA consumer crate; json/str_util
+imports untouched. Volume A/B (whole unit
+dump-sa, paired baseline 83d5cb3): before 426724
+lines / 15456775 B, after 201877 lines /
+7162740 B (-52.7% lines, -53.7% bytes). Fn-size
+over-5000 0 -> 0, peak add_call_native 4981 ->
+jval_clone 3427 (import), no raise; AGGCPY
+54798 -> 22796. Oracle 50 lines sha 60518d9b,
+double-run identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+50/50, 0 diff vs oracle, byte-identical to the
+before run. Runner toolchain paths modernized.
+Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.

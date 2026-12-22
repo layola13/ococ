@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # ai_async_tools object-mode differential: OCaml oracle vs SLA port compiled
-# P2 face28 volume convergence: shared aa_push_*/
-# h_push_* helpers at 67 push sites (AtMessage/
-# AtPart pushes left direct: their helpers alone
-# exceed fn-size 5000); dump-sa 488358 -> 438525
-# lines (17755687 -> 15898808 B, -10.2%/-10.5%),
-# fn-size over5000 0 -> 0 peak add_call_native 4981.
-# Oracle 50 lines sha 60518d9b double-run identical;
-# JS node --jitless 50/50 0 diff byte-identical.
+# P2 face159 second volume convergence: JsonT
+# fields packed text (aa_pack_json) + by-reference
+# threading; dump-sa 426724 -> 201877 lines
+# (15456775 -> 7162740 B, -52.7%/-53.7%), fn-size
+# over5000 0 -> 0 peak add_call_native 4981 ->
+# jval_clone 3427 (import). Oracle 50 lines sha
+# 60518d9b double-run identical; JS node --jitless
+# 50/50 0 diff byte-identical to before.
 # Runner paths modernized + ORACLE_ONLY/SKIP_NATIVE;
 # native leg pending bear SA rerun (WIP, not PASS).
 # natively (dump-sa -> bear build-asm --object + runtime -> ld -> run).
@@ -17,15 +17,50 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/ai_async_tools"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-t-evidence}"
-HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face159-ai_async_tools}"
+if [ -z "${HOME_TC:-}" ]; then
+  for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
+              "$HOME/workspace/toolchain/root/usr"; do
+    if [ -x "$cand/bin/ocamlc.opt" ]; then HOME_TC="$cand"; break; fi
+  done
+  HOME_TC="${HOME_TC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr}"
+fi
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
-export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+probe_tool() { # $1 = path under _build/default, $2 = fallback
+  for root in "$HOME/workspace/ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci-js" \
+              "$REPO_ROOT/../ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci" \
+              "$REPO_ROOT/../ocaml-sci"; do
+    if [ -x "$root/_build/default/$1" ]; then
+      echo "$root/_build/default/$1"; return
+    fi
+  done
+  echo "$2"
+}
+TEST_SLA="${TEST_SLA:-$(probe_tool test/test_sla.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe")}"
+SA="${SA:-$(probe_tool bin/main.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe")}"
+if [ -z "${OCAMLLIB:-}" ]; then
+  ocaml_lib="$(dirname "$(dirname "$OCAMLC")")/lib/ocaml"
+  if [ -d "$ocaml_lib" ]; then OCAMLLIB="$ocaml_lib";
+  else OCAMLLIB="$HOME_TC/lib/ocaml"; fi
+fi
+export OCAMLLIB
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
+missing=0
+for tool in "OCAMLC:$OCAMLC" "OCAMLRUN:$OCAMLRUN" "TEST_SLA:$TEST_SLA"; do
+  if [ ! -x "${tool#*:}" ]; then
+    echo "MISSING TOOL ${tool%%:*}: ${tool#*:} (set ${tool%%:*} or HOME_TC)"
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+if [ ! -x "$SA" ]; then
+  echo "WARNING SA not found: $SA (set SA; native leg will fail)"
+fi
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

@@ -35,7 +35,7 @@ fn render_call(part: &AtPart) -> Str {
     let c: AtToolCall = at_part_call_ref(part);
     let out: Str = str_cat(str_from_string("call("), c.id);
     out = str_cat(str_cat(out, str_from_string(",")), c.name);
-    out = str_cat(str_cat(out, str_from_string(",")), json_t_to_string(c.input));
+    out = str_cat(str_cat(out, str_from_string(",")), json_t_to_string(aa_unpack_json(c.input)));
     out = str_cat(str_cat(out, str_from_string(",")), opt_str(c.native_item_id));
     out = str_cat(str_cat(out, str_from_string(",")), bool_str(c.native_async));
     return str_cat(out, str_from_string(")"));
@@ -45,7 +45,7 @@ fn render_result(part: &AtPart) -> Str {
     let r: AtToolResult = at_part_result_ref(part);
     let out: Str = str_cat(str_from_string("result("), r.id);
     out = str_cat(str_cat(out, str_from_string(",")), r.name);
-    out = str_cat(str_cat(out, str_from_string(",")), json_t_to_string(r.result));
+    out = str_cat(str_cat(out, str_from_string(",")), json_t_to_string(aa_unpack_json(r.result)));
     out = str_cat(str_cat(out, str_from_string(",")), r.result_type);
     out = str_cat(str_cat(out, str_from_string(",")), bool_str(r.running));
     return str_cat(out, str_from_string(")"));
@@ -91,7 +91,7 @@ fn render_plain_tool(entry: &AtToolEntry) -> Str {
     let t: AtTool = at_entry_tool_ref(entry);
     let out: Str = str_cat(str_from_string("tool("), t.name);
     out = str_cat(str_cat(out, str_from_string(",")), t.description);
-    out = str_cat(str_cat(out, str_from_string(",")), json_t_to_string(t.input_schema));
+    out = str_cat(str_cat(out, str_from_string(",")), json_t_to_string(aa_unpack_json(t.input_schema)));
     out = str_cat(str_cat(out, str_from_string(",")), async_str(t.async_flag));
     return str_cat(out, str_from_string(")"));
 }
@@ -139,7 +139,7 @@ fn add_call(v: &Vec<AtPart>, id: Str, name: Str, input: JsonT) {
     v.push(AtPart::AtToolCall(AtToolCall {
         id: id,
         name: name,
-        input: input,
+        input: aa_pack_json(&input),
         native_item_id: None,
         native_async: false,
     }));
@@ -149,7 +149,7 @@ fn add_call_native(v: &Vec<AtPart>, id: Str, name: Str, input: JsonT, item_id: S
     v.push(AtPart::AtToolCall(AtToolCall {
         id: id,
         name: name,
-        input: input,
+        input: aa_pack_json(&input),
         native_item_id: Some(item_id),
         native_async: true,
     }));
@@ -159,7 +159,7 @@ fn add_call_async(v: &Vec<AtPart>, id: Str, name: Str, input: JsonT) {
     v.push(AtPart::AtToolCall(AtToolCall {
         id: id,
         name: name,
-        input: input,
+        input: aa_pack_json(&input),
         native_item_id: None,
         native_async: true,
     }));
@@ -169,7 +169,7 @@ fn add_result(v: &Vec<AtPart>, id: Str, name: Str, res: JsonT) {
     v.push(AtPart::AtToolResult(AtToolResult {
         id: id,
         name: name,
-        result: res,
+        result: aa_pack_json(&res),
         result_type: str_from_string("text"),
         running: false,
     }));
@@ -179,7 +179,7 @@ fn add_result_running(v: &Vec<AtPart>, id: Str, name: Str, res: JsonT) {
     v.push(AtPart::AtToolResult(AtToolResult {
         id: id,
         name: name,
-        result: res,
+        result: aa_pack_json(&res),
         result_type: str_from_string("text"),
         running: true,
     }));
@@ -189,7 +189,7 @@ fn add_result_typed(v: &Vec<AtPart>, id: Str, name: Str, res: JsonT, result_type
     v.push(AtPart::AtToolResult(AtToolResult {
         id: id,
         name: name,
-        result: res,
+        result: aa_pack_json(&res),
         result_type: result_type,
         running: false,
     }));
@@ -200,19 +200,21 @@ fn add_msg(v: &Vec<AtMessage>, role: Str, content: &Vec<AtPart>) {
 }
 
 fn add_tool(v: &Vec<AtToolEntry>, name: Str) {
+    let schema: JsonT = schema_obj();
     h_push_toolentry(&v, AtToolEntry::AtToolEntryTool(AtTool {
         name: name,
         description: str_cat(str_from_string("d-"), name),
-        input_schema: schema_obj(),
+        input_schema: aa_pack_json(&schema),
         async_flag: None,
     }));
 }
 
 fn add_tool_async(v: &Vec<AtToolEntry>, name: Str, flag: bool) {
+    let schema: JsonT = schema_obj();
     h_push_toolentry(&v, AtToolEntry::AtToolEntryTool(AtTool {
         name: name,
         description: str_cat(str_from_string("d-"), name),
-        input_schema: schema_obj(),
+        input_schema: aa_pack_json(&schema),
         async_flag: Some(flag),
     }));
 }
@@ -291,7 +293,7 @@ fn anth_case(name: Str, messages: &Vec<AtMessage>) {
 }
 
 fn native_case(name: Str, item: JsonT) {
-    let n: AtNative = at_native_of_responses_item(item);
+    let n: AtNative = at_native_of_responses_item(&item);
     let out: Str = str_cat(str_cat(name, str_from_string(" id=")), opt_str(n.item_id));
     out = str_cat(str_cat(out, str_from_string(" async=")), bool_str(n.async_flag));
     line(out);
@@ -319,7 +321,7 @@ fn join_names(names: Vec<Str>) -> Str {
 }
 
 fn mark_case(name: Str, async_names: Vec<Str>, running_ids: Vec<Str>, body: JsonT) {
-    line(str_cat(str_cat(name, str_from_string(" ")), json_t_to_string(at_mark_responses_body(async_names, running_ids, body))));
+    line(str_cat(str_cat(name, str_from_string(" ")), json_t_to_string(at_mark_responses_body(&async_names, &running_ids, &body))));
 }
 
 fn main() {
@@ -706,7 +708,7 @@ fn mk_result(res: JsonT, result_type: Str) -> AtToolResult {
     return AtToolResult {
         id: str_from_string("c"),
         name: str_from_string("t"),
-        result: res,
+        result: aa_pack_json(&res),
         result_type: result_type,
         running: false,
     };
