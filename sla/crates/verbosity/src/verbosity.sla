@@ -6,6 +6,10 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face91: shared push helpers (volume convergence).
+fn vb_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+
 // OCaml String.lowercase_ascii (crate-local copy; consolidation
 // with tool_model_policy's helper is a fix-round cleanup).
 fn verbosity_lowercase_ascii(s: Str) -> Str {
@@ -14,9 +18,9 @@ fn verbosity_lowercase_ascii(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 {
-            out.push((b + 32) as u8);
+            vb_push_u8(&out, (b + 32) as u8);
         } else {
-            out.push(b as u8);
+            vb_push_u8(&out, b as u8);
         };
         i = i + 1;
     }

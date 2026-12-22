@@ -7605,3 +7605,23 @@ the before run. Runner toolchain paths
 modernized and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-verbosity-1. verbosity volume convergence (P2 face91)
+
+Next unconverged crate in the face18 re-ranking
+(155205 dump-sa lines; baseline ec63f10).
+Converged by the face4-14 push method: shared
+vb_push_*/h_push_* helpers at 12 push sites (2
+src + 10 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+ec63f10): before 155205 lines / 5501048 B, after
+154497 lines / 5475106 B (-0.5% lines, -0.5%
+bytes). Fn-size over-5000 0 -> 0, peak
+json_opt_at 4888 unchanged. Oracle 58 lines sha
+9f61ffcb, double-run identical via ORACLE_ONLY.
+JS node --jitless at --fn-size-error 5000: 58/58,
+0 diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

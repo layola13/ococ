@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/verbosity.ml) vs SLA port
+# P2 face91 volume convergence: shared vb_push_*/
+# h_push_* helpers at 12 push sites; dump-sa 155205
+# -> 154497 lines (5501048 -> 5475106 B,
+# -0.5%/-0.5%), fn-size over5000 0 -> 0 peak
+# json_opt_at 4888. Oracle 58 lines sha 9f61ffcb
+# double-run identical (ORACLE_ONLY); JS node
+# --jitless 58/58 0 diff byte-identical to before.
+# Runner paths modernized + ORACLE_ONLY; native
+# pending bear SA rerun (WIP, not PASS).
 # (sla/crates/verbosity/src/verbosity.sla). Exit 0 iff canonical outputs are identical.
 # Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,8 +25,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/verbosity.ml lib/json.ml sla/crates/verbosity/tests/verbosity_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/verbosity.ml" "$WORK/verbosity_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/verbosity_ocaml.txt" 2> "$EVIDENCE/verbosity_exn_evidence.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/verbosity_ocaml.txt" 2> "$EVIDENCE/verbosity_exn_evidence.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/verbosity/tests/verbosity_harness.sla > "$EVIDENCE/verbosity_sla_raw.txt" 2> "$EVIDENCE/verbosity_sla_stderr.txt"
 python3 - "$EVIDENCE/verbosity_sla_raw.txt" "$EVIDENCE/verbosity_sla.txt" <<'PY'
 import sys
