@@ -41,12 +41,168 @@
 //     is i64 here (G93). Probes stay inside the 63-bit range;
 //     stats_main_sql's %Ld is int64 and exact.
 //
-// Dependency surface: Json.t event payloads reuse JsonT from
-// the json crate (json_t_clone / json_t_to_string); the
-// THIRD_PARTY_NOTICES.md name in static_asset_files is data,
-// ported verbatim.
+// Dependency surface: Json.t event payloads use the local
+// slim S9Value face (P2 face222 round2: json @import deleted,
+// no external SLA consumers; field order, duplicate keys and
+// raw number text preserved, render replicates
+// json_t_to_string byte for byte); the THIRD_PARTY_NOTICES.md
+// name in static_asset_files is data, ported verbatim.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+enum S9Value {
+    S9Null,
+    S9Bool(bool),
+    S9Num(Str),
+    S9Str(Str),
+    S9Arr(Vec<S9Value>),
+    S9Obj(Vec<S9Field>),
+}
+
+struct S9Field {
+    key: Str,
+    value: S9Value,
+}
+
+fn s9_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn s9_push_s9value(v: &Vec<S9Value>, x: S9Value) { v.push(x); }
+fn s9_push_s9field(v: &Vec<S9Field>, x: S9Field) { v.push(x); }
+
+fn s9_value_clone_items(items: &Vec<S9Value>) -> Vec<S9Value> {
+    let out: Vec<S9Value> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        s9_push_s9value(&out, s9_value_clone(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn s9_value_clone_fields(fields: &Vec<S9Field>) -> Vec<S9Field> {
+    let out: Vec<S9Field> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        s9_push_s9field(&out, S9Field { key: fields[i].key, value: s9_value_clone(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn s9_value_clone(j: &S9Value) -> S9Value {
+    return match j {
+        S9Value::S9Null => { S9Value::S9Null },
+        S9Value::S9Bool(b) => { S9Value::S9Bool(b) },
+        S9Value::S9Num(s) => { S9Value::S9Num(s) },
+        S9Value::S9Str(s) => { S9Value::S9Str(s) },
+        S9Value::S9Arr(items) => {
+            let its: Vec<S9Value> = items;
+            S9Value::S9Arr(s9_value_clone_items(&its))
+        },
+        S9Value::S9Obj(fields) => {
+            let fs: Vec<S9Field> = fields;
+            S9Value::S9Obj(s9_value_clone_fields(&fs))
+        }
+    };
+}
+
+fn s9_value_escape_into(out: &Vec<u8>, s: Str) {
+    s9_push_u8(out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 34);
+        } else if b == 92 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 92);
+        } else if b == 10 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 110);
+        } else if b == 13 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 114);
+        } else if b == 9 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 116);
+        } else if b == 8 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 98);
+        } else if b == 12 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 102);
+        } else if b < 32 {
+            s9_push_u8(out, 92);
+            s9_push_u8(out, 117);
+            s9_push_u8(out, 48);
+            s9_push_u8(out, 48);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { s9_push_u8(out, (48 + hi) as u8); } else { s9_push_u8(out, (87 + hi) as u8); };
+            if lo < 10 { s9_push_u8(out, (48 + lo) as u8); } else { s9_push_u8(out, (87 + lo) as u8); };
+        } else {
+            s9_push_u8(out, b as u8);
+        };
+        i = i + 1;
+    }
+    s9_push_u8(out, 34);
+}
+
+fn s9_value_push_str(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        s9_push_u8(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn s9_value_write(out: &Vec<u8>, v: &S9Value) {
+    match v {
+        S9Value::S9Null => { s9_value_push_str(out, str_from_string("null")); },
+        S9Value::S9Bool(b) => {
+            if b { s9_value_push_str(out, str_from_string("true")); } else { s9_value_push_str(out, str_from_string("false")); }
+        },
+        S9Value::S9Num(raw) => { s9_value_push_str(out, raw); },
+        S9Value::S9Str(s) => { s9_value_escape_into(out, s); },
+        S9Value::S9Arr(items) => {
+            let its: Vec<S9Value> = items;
+            s9_value_write_array(out, &its);
+        },
+        S9Value::S9Obj(fields) => {
+            let fs: Vec<S9Field> = fields;
+            s9_value_write_object(out, &fs);
+        }
+    };
+}
+
+fn s9_value_write_array(out: &Vec<u8>, items: &Vec<S9Value>) {
+    s9_push_u8(out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { s9_push_u8(out, 44); };
+        s9_value_write(out, &items[i]);
+        i = i + 1;
+    }
+    s9_push_u8(out, 93);
+}
+
+fn s9_value_write_object(out: &Vec<u8>, fields: &Vec<S9Field>) {
+    s9_push_u8(out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { s9_push_u8(out, 44); };
+        s9_value_escape_into(out, fields[i].key);
+        s9_push_u8(out, 58);
+        s9_value_write(out, &fields[i].value);
+        i = i + 1;
+    }
+    s9_push_u8(out, 125);
+}
+
+fn s9_value_to_string(v: &S9Value) -> Str {
+    let out: Vec<u8> = Vec::new();
+    s9_value_write(&out, v);
+    return str_from_vec(out);
+}
 
 // P2 face68: shared push helpers (volume convergence).
 fn s9_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
@@ -183,11 +339,11 @@ fn s9_retry_after_ms() -> i64 { return 30000; }
 struct S9Event {
     id: i64,
     ev_type: Str,
-    ev_data: JsonT,
+    ev_data: S9Value,
     ev_seq: i64,
 }
 
-fn s9_event(id: i64, ev_type: Str, ev_data: JsonT, ev_seq: i64) -> S9Event {
+fn s9_event(id: i64, ev_type: Str, ev_data: S9Value, ev_seq: i64) -> S9Event {
     return S9Event { id: id, ev_type: ev_type, ev_data: ev_data, ev_seq: ev_seq };
 }
 
@@ -195,7 +351,7 @@ fn s9_event_clone(e: &S9Event) -> S9Event {
     return S9Event {
         id: e.id,
         ev_type: e.ev_type,
-        ev_data: json_t_clone(&e.ev_data),
+        ev_data: s9_value_clone(&e.ev_data),
         ev_seq: e.ev_seq,
     };
 }

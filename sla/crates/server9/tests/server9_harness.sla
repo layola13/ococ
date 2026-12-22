@@ -4,8 +4,8 @@
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
 fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_s9field(v: &Vec<S9Field>, x: S9Field) { v.push(x); }
+fn h_push_s9value(v: &Vec<S9Value>, x: S9Value) { v.push(x); }
 fn h_push_etcase(v: &Vec<EtCase>, x: EtCase) { v.push(x); }
 fn h_push_imcase(v: &Vec<ImCase>, x: ImCase) { v.push(x); }
 fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
@@ -30,7 +30,7 @@ fn ev_s(e: &S9Event) -> Str {
     let out: Str = str_cat(e.ev_type, s9_lit("|"));
     out = str_cat(out, s9_i64_str(e.ev_seq));
     out = str_cat(out, s9_lit("|"));
-    out = str_cat(out, json_t_to_string(json_t_clone(&e.ev_data)));
+    out = str_cat(out, s9_value_to_string(&e.ev_data));
     return out;
 }
 
@@ -113,54 +113,54 @@ fn s3(a: string, b: string, c: string) -> Vec<Str> {
     return v;
 }
 
-fn jfield(k: string, v: JsonT) -> JsonTField {
-    return JsonTField { key: s9_lit(k), value: v };
+fn jfield(k: string, v: S9Value) -> S9Field {
+    return S9Field { key: s9_lit(k), value: v };
 }
 
 fn mk_e1() -> S9Event {
-    let fs1: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&fs1, jfield("n", JsonT::JNumber(s9_lit("1"))));
-    return s9_event(1, s9_lit("tick"), JsonT::JObject(fs1), 10);
+    let fs1: Vec<S9Field> = Vec::new();
+    h_push_s9field(&fs1, jfield("n", S9Value::S9Num(s9_lit("1"))));
+    return s9_event(1, s9_lit("tick"), S9Value::S9Obj(fs1), 10);
 }
 
-fn e2_push_a(v: &Vec<JsonT>) {
-    h_push_jsont(&v, JsonT::JNumber(s9_lit("1")));
-    h_push_jsont(&v, JsonT::JString(s9_lit("x")));
+fn e2_push_a(v: &Vec<S9Value>) {
+    h_push_s9value(&v, S9Value::S9Num(s9_lit("1")));
+    h_push_s9value(&v, S9Value::S9Str(s9_lit("x")));
 }
 
-fn e2_push_b(v: &Vec<JsonT>) {
-    h_push_jsont(&v, JsonT::JBool(true));
-    h_push_jsont(&v, JsonT::JNull);
+fn e2_push_b(v: &Vec<S9Value>) {
+    h_push_s9value(&v, S9Value::S9Bool(true));
+    h_push_s9value(&v, S9Value::S9Null);
 }
 
 fn mk_e2() -> S9Event {
-    let arr2: Vec<JsonT> = Vec::new();
+    let arr2: Vec<S9Value> = Vec::new();
     e2_push_a(&arr2);
     e2_push_b(&arr2);
-    return s9_event(2, s9_lit("tock"), JsonT::JArray(arr2), 11);
+    return s9_event(2, s9_lit("tock"), S9Value::S9Arr(arr2), 11);
 }
 
 fn mk_e3() -> S9Event {
-    return s9_event(3, s9_lit("tick"), JsonT::JString(e3_text()), 12);
+    return s9_event(3, s9_lit("tick"), S9Value::S9Str(e3_text()), 12);
 }
 
 fn mk_e3_copy() -> S9Event {
-    return s9_event(99, s9_lit("tick"), JsonT::JString(e3_text()), 12);
+    return s9_event(99, s9_lit("tick"), S9Value::S9Str(e3_text()), 12);
 }
 
 fn mk_e4() -> S9Event {
-    return s9_event(4, s9_lit("empty-obj"), JsonT::JObject(Vec::new()), 13);
+    return s9_event(4, s9_lit("empty-obj"), S9Value::S9Obj(Vec::new()), 13);
 }
 
 fn mk_e5() -> S9Event {
-    return s9_event(5, s9_lit("empty-arr"), JsonT::JArray(Vec::new()), 14);
+    return s9_event(5, s9_lit("empty-arr"), S9Value::S9Arr(Vec::new()), 14);
 }
 
 fn mk_e6() -> S9Event {
-    let fs6: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&fs6, jfield("a", JsonT::JNumber(s9_lit("1.50e+3"))));
-    h_push_jsontfield(&fs6, jfield("a", JsonT::JString(s9_lit(""))));
-    return s9_event(6, s9_lit("dup"), JsonT::JObject(fs6), 15);
+    let fs6: Vec<S9Field> = Vec::new();
+    h_push_s9field(&fs6, jfield("a", S9Value::S9Num(s9_lit("1.50e+3"))));
+    h_push_s9field(&fs6, jfield("a", S9Value::S9Str(s9_lit(""))));
+    return s9_event(6, s9_lit("dup"), S9Value::S9Obj(fs6), 15);
 }
 
 fn sec_queue_a(f: &S9Follow) {
@@ -232,7 +232,7 @@ fn sec_queue() {
 fn sec_wait() {
     let f: S9Follow = s9_make_follow();
     line(s9_lit("wi01"), if s9_follow_wait_idle(&f) { s9_lit("returned") } else { s9_lit("blocked") });
-    let e7: S9Event = s9_event(7, s9_lit("wait"), JsonT::JString(s9_lit("")), 20);
+    let e7: S9Event = s9_event(7, s9_lit("wait"), S9Value::S9Str(s9_lit("")), 20);
     let started: bool = s9_follow_enqueue(&f, e7);
     line(s9_lit("wi02"), if s9_follow_wait_idle(&f) { s9_lit("woke") } else { s9_lit("blocked") });
     let d1: Option<S9Event> = s9_follow_dequeue(&f);

@@ -10997,3 +10997,39 @@ the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face220); WIP, not PASS.
+
+## P2-server9-2. server9 volume convergence round2 (P2 face222)
+
+Scheme A (xiaomao DM 82849, recon relay
+82842, probe relay 82856): local slim
+S9Value/S9Field replace the json crate
+JsonT/JsonTField event-payload face, local
+clone+render replicate json_t_clone /
+json_t_to_string byte for byte, and the json
+@import is deleted (json family was ~76.6%
+of the unit; src used JsonT only as
+S9Event.ev_data plus one json_t_clone, the
+harness rendered it with json_t_to_string;
+no parser or find surface, no external SLA
+consumers; public S9Event/s9_event types
+change to S9Value). Field order, duplicate
+keys and raw number text preserved.
+Widened the render chain (escape/write/
+write_array/write_object/to_string) value
+threading to & and the harness render drops
+the clone.
+Volume A/B (whole unit dump-sa, paired
+baseline e347a94): before 155955 lines /
+5529629 B, probe 40339 lines (-74.1%),
+after 38982 lines / 1347273 B (-75.0% /
+-75.6%). AGGCPY lines 17856 -> 4226.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> s9_value_clone 3427, no
+raise. Oracle 320 lines sha 0667e321,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+320/320, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face221); WIP, not PASS.
