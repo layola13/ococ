@@ -25,7 +25,7 @@ let () =
   Sys.remove dir;
   Unix.mkdir dir 0o700;
   let options =
-    Catalog_fetch.default_options ~app_version:"2.5.1"
+    Catalog_fetch.default_options ~app_version:"2.5.1" ()
       ~user_agent:"test" ~cache_dir:dir
   in
   let payload = "payload-under-test" in

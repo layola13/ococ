@@ -1,7 +1,7 @@
 open Ocaml_opencode_lib
 let () =
   Gc.set {(Gc.get()) with Gc.space_overhead=40; Gc.max_overhead=500};
-  let opts = Catalog_fetch.default_options ~app_version:"2.5.1" ~user_agent:"x" ~cache_dir:"/tmp/lm-cache-none" in
+  let opts = Catalog_fetch.default_options ~app_version:"2.5.1" ~user_agent:"x" ~cache_dir:"/tmp/lm-cache-none" () in
   match Catalog_fetch.get (Catalog_fetch.create opts) with
   | Error e -> failwith e.Catalog_fetch.message
   | Ok cat ->

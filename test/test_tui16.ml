@@ -121,7 +121,7 @@ let () =
   Sys.remove dir;
   Unix.mkdir dir 0o755;
   let options =
-    Catalog_fetch.default_options ~app_version:"2.5.1"
+    Catalog_fetch.default_options ~app_version:"2.5.1" ()
       ~user_agent:"opencode/latest/2.5.1/cli" ~cache_dir:dir
   in
   let fetch = Catalog_fetch.create options in

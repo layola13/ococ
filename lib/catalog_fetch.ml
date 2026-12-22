@@ -44,7 +44,10 @@ type options = {
   retry_base_ms : int;
 }
 
-let default_options ~app_version ~user_agent ~cache_dir =
+(* [bundled] is the caller's embedded snapshot: the desktop passes the
+   full Catalog_snapshot via Catalog_defaults, the esp32 host its
+   trimmed one, so a device build never links the full catalog. *)
+let default_options ?bundled ~app_version ~user_agent ~cache_dir () =
   {
     source = Models_catalog.default_source;
     file = None;
@@ -53,7 +56,7 @@ let default_options ~app_version ~user_agent ~cache_dir =
     app_version;
     user_agent;
     cache_dir;
-    bundled = Some (Raw_gzip_base64 Catalog_snapshot.gzip_base64);
+    bundled;
     curl_path = "curl";
     timeout_seconds = 10;
     retries = 2;

@@ -89,14 +89,18 @@ type t = {
   cwd : string;
 }
 
+(* The embedded full catalog snapshot (Catalog_snapshot) is a megabyte
+   of DATA the device cannot afford, so the device passes no bundled
+   snapshot and instead writes the trimmed catalog text into the cache
+   on first boot; Catalog_fetch reads it from there. *)
 let load_catalog root =
   let cache_dir = Filename.concat root "cache" in
   let options =
     {
-      (Catalog_fetch.default_options ~app_version:"esp32"
-         ~user_agent:"opencode-esp32/0.1" ~cache_dir) with
-      Catalog_fetch.bundled =
-        Some (Catalog_fetch.Raw_gzip_base64 Catalog_snapshot_esp32.gzip_base64);
+      (Catalog_fetch.default_options
+         ~bundled:
+           (Catalog_fetch.Raw_gzip_base64 Catalog_snapshot_esp32.gzip_base64)
+         ~app_version:"esp32" ~user_agent:"opencode-esp32/0.1" ~cache_dir ()) with
       fetch_enabled = false;
     }
   in

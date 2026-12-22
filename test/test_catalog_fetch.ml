@@ -108,7 +108,7 @@ let temp_dir () =
 
 let options ~port ~cache_dir =
   {
-    (Catalog_fetch.default_options ~app_version:"2.5.1"
+    (Catalog_fetch.default_options ~app_version:"2.5.1" ()
        ~user_agent:"opencode/2.5.1" ~cache_dir) with
     Catalog_fetch.source = Printf.sprintf "http://127.0.0.1:%d" port;
     retry_base_ms = 1;

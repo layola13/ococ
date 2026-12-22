@@ -2717,8 +2717,10 @@ let catalog_singleton_mutex = Mutex.create ()
 let catalog_fetch_of (paths : Global_paths.t) =
   let options =
     {
-      (Catalog_fetch.default_options ~app_version:version
-         ~user_agent:(user_agent ()) ~cache_dir:paths.cache) with
+      (Catalog_fetch.default_options
+         ?bundled:(Catalog_defaults.bundled ())
+         ~app_version:version ~user_agent:(user_agent ()) ~cache_dir:paths.cache
+         ()) with
       Catalog_fetch.source =
         Option.value (env_nonempty "OPENCODE_MODELS_URL")
           ~default:Models_catalog.default_source;

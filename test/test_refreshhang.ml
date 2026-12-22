@@ -95,7 +95,7 @@ let () =
   Unix.mkdir cache_dir 0o755;
   let options =
     {
-      (Catalog_fetch.default_options ~app_version:"test"
+      (Catalog_fetch.default_options ~app_version:"test" ()
          ~user_agent:"test" ~cache_dir) with
       Catalog_fetch.fetch_enabled = false;
     }

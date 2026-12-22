@@ -46,7 +46,7 @@ let () =
   let cache_dir = temp_dir () in
   let opts =
     {
-      (Catalog_fetch.default_options ~app_version:"2.5.1"
+      (Catalog_fetch.default_options ~app_version:"2.5.1" ()
          ~user_agent:"opencode/latest/2.5.1/cli" ~cache_dir) with
       Catalog_fetch.fetch_enabled = false;
     }
