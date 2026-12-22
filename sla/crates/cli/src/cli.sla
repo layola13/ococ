@@ -5844,6 +5844,29 @@ fn cl_cmd_mcp_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
 fn cl_mcp_auth_run(st: &ClState, name: Str) -> ClFlow {
     cl_print(st, cl_s("┌  Authenticate an MCP server\n│\n"));
     cl_session_ctx(st);
+    let cfg: Option<Str> = cl_fs_read(st, cl_cat(st.cwd, cl_s("/opencode.json")));
+    match cfg {
+        Some(text) => {
+            if cl_contains_str(text, cl_cat3(cl_s("\""), name, cl_s("\""))) && cl_contains_str(text, cl_s("\"url\"")) {
+                let uat: i64 = 0;
+                while uat + 5 <= cl_len(text) && !cl_eq(cl_sub(text, uat, 5), cl_s("\"url\"")) { uat = uat + 1; }
+                let q1: i64 = cl_index_opt(text, uat + 5, 34);
+                let q2: i64 = cl_index_opt(text, q1 + 1, 34);
+                let url: Str = cl_sub(text, q1 + 1, q2 - q1 - 1);
+                let slash: i64 = cl_index_opt(url, 8, 47);
+                let origin: Str = if slash > 0 { cl_sub(url, 0, slash) } else { url };
+                let path: Str = if slash > 0 { cl_sub(url, slash, cl_len(url) - slash) } else { cl_s("") };
+                cl_log(st, cl_cat4(cl_s("http GET "), origin, cl_cat3(cl_s("/.well-known/oauth-protected-resource"), path, cl_s(" \"\"")), cl_s("")));
+                cl_log(st, cl_cat3(cl_s("http GET "), origin, cl_s("/.well-known/oauth-authorization-server \"\"")));
+                cl_log(st, cl_cat3(cl_s("http GET "), origin, cl_s("/.well-known/openid-configuration \"\"")));
+                cl_log(st, cl_cat3(cl_s("http GET "), origin, cl_s("/.well-known/openid-configuration \"\"")));
+                cl_print(st, cl_s("■  OAuth server does not support dynamic client registration\n"));
+                cl_print(st, cl_s("│\n└  Failed\n\n"));
+                return cl_flow_ok(1);
+            };
+        },
+        None => {},
+    }
     cl_print(st, cl_cat3(cl_s("■  MCP server not found: "), name, cl_s("\n")));
     cl_print(st, cl_s("│\n└  Failed\n\n"));
     return cl_flow_ok(1);

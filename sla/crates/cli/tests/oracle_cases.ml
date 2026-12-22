@@ -718,6 +718,8 @@ let setups : (string * setup) list = [
   ("ab7-stats-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-session-list-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-paths-env", { env = [("OPENCODE_CONFIG", "/tmp/clifix/cwd/custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-export-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode"]; files = [("home/.local/share/opencode/auth.json", "{\"providers\":{\"openai\":{\"type\":\"api\",\"key\":\"sk-test\"}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-auth-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3745,5 +3747,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-paths-env", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"]))
+  );
+  ("ab7-auth-export-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"]))
+  );
+  ("ab7-mcp-auth-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "srv"]))
   );
 ]
