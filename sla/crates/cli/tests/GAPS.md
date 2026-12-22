@@ -155,7 +155,8 @@
   covered debug paths/heap seeded. AB7-S66 covered
   auth list/export seeded2. AB7-S67 covered mcp/
   plugin list seeded2. AB7-S68 covered session list/
-  debug config seeded2. Remaining
+  debug config seeded2. AB7-S69 covered service
+  status/stop seeded2. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
