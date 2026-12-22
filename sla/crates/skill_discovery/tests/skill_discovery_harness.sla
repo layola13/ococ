@@ -90,7 +90,6 @@ fn cache_b_dir() -> Str { return lit("/fix/cacheB"); }
 // ---- harness state threading ----
 
 struct HOut {
-    state: SdState,
     ev: i64,
 }
 
@@ -120,13 +119,13 @@ fn cat2(a: Str, b: string) -> Str { return str_cat(a, lit(b)); }
 
 fn setup_state() -> SdState {
     let state: SdState = sd_make_state();
-    state = setup_rand(state);
-    state = setup_seeds_a(state);
-    state = setup_seeds_b(state);
+    setup_rand(&state);
+    setup_seeds_a(&state);
+    setup_seeds_b(&state);
     return state;
 }
 
-fn setup_seeds_a(state: SdState) -> SdState {
+fn setup_seeds_a(state: &SdState) {
     let h: Str = sd_sha1_hex(b1s());
     let sr: Str = str_cat(cat2(cache_dir(), "/skills/"), h);
     seed_dir(&state.fs.entries, lit("/fix"));
@@ -140,10 +139,10 @@ fn setup_seeds_a(state: SdState) -> SdState {
     seed_dir(&state.fs.entries, cat2(sr, "/eta"));
     seed_file(&state.fs.entries, cat2(sr, "/eta/SKILL.md"), lit("OLDV1\n"));
     seed_file(&state.fs.entries, cat2(sr, "/eta/.opencode-version"), lit("v1"));
-    return state;
+    return;
 }
 
-fn setup_seeds_b(state: SdState) -> SdState {
+fn setup_seeds_b(state: &SdState) {
     let h: Str = sd_sha1_hex(b1s());
     let sr: Str = str_cat(cat2(cache_dir(), "/skills/"), h);
     seed_dir(&state.fs.entries, cat2(sr, "/theta"));
@@ -163,14 +162,14 @@ fn setup_seeds_b(state: SdState) -> SdState {
     seed_file(&state.fs.entries, lit("/fix/dl/exist.txt"), lit("HERE\n"));
     seed_file(&state.fs.entries, lit("/fix/dl/block"), lit("BLOCK\n"));
     seed_dir(&state.fs.entries, lit("/fix/dl/adir"));
-    return state;
+    return;
 }
 
 fn rf(bits: &Vec<u64>, v: f64) {
     h_push_u64(&bits, f64_to_bits(v));
 }
 
-fn setup_rand(state: SdState) -> SdState {
+fn setup_rand(state: &SdState) {
     rf(&state.rand_float_bits, 0.0);
     rf(&state.rand_float_bits, 0.25);
     rf(&state.rand_float_bits, 0.5);
@@ -211,7 +210,7 @@ fn setup_rand(state: SdState) -> SdState {
     h_push_i64(&state.rand_ints, 606);
     h_push_i64(&state.rand_ints, 707);
     h_push_i64(&state.rand_ints, 808);
-    return state;
+    return;
 }
 
 // ---- script builders ----
@@ -232,7 +231,7 @@ fn fr(url: Str, responses: Vec<Option<SdResp>>) -> SdFetchRule {
     return SdFetchRule { url: url, responses: responses };
 }
 
-fn set_fetch(state: SdState, rules: Vec<SdFetchRule>) -> SdState {
+fn set_fetch(state: &SdState, rules: Vec<SdFetchRule>) {
     let cursors: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(rules) {
@@ -241,7 +240,7 @@ fn set_fetch(state: SdState, rules: Vec<SdFetchRule>) -> SdState {
     }
     state.fetch_rules = rules;
     state.fetch_cursors = cursors;
-    return state;
+    return;
 }
 
 fn oc_ok(raw: Str, kind: i64, code: i64) -> SdHttpOutcome {
@@ -259,7 +258,7 @@ fn hr(url: Str, outcomes: Vec<SdHttpOutcome>) -> SdHttpRule {
     return SdHttpRule { url: url, outcomes: outcomes };
 }
 
-fn set_http(state: SdState, rules: Vec<SdHttpRule>) -> SdState {
+fn set_http(state: &SdState, rules: Vec<SdHttpRule>) {
     let cursors: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(rules) {
@@ -268,7 +267,7 @@ fn set_http(state: SdState, rules: Vec<SdHttpRule>) -> SdState {
     }
     state.http_rules = rules;
     state.http_cursors = cursors;
-    return state;
+    return;
 }
 
 fn skill_json(name: Str, version: Option<Str>, files: Vec<Str>) -> Str {
@@ -413,12 +412,12 @@ fn roots_str(roots: &Vec<Str>) -> Str {
     return out;
 }
 
-fn do_pull(config: &SdConfig, state: SdState, ev: i64, label: Str, cache: Option<Str>, url: Str) -> HOut {
+fn do_pull(config: &SdConfig, state: &SdState, ev: i64, label: Str, cache: Option<Str>, url: Str) -> HOut {
     let out: SdPullOut = sd_pull(config, state, 0, cache, url);
     line(label, roots_str(&out.roots));
-    let ev2: i64 = flush_events(&out.state, ev);
-    dump_tree(&out.state);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    dump_tree(state);
+    return HOut { ev: ev2 };
 }
 
 // ---- A. origin ----
@@ -744,26 +743,26 @@ fn sec_head() {
 
 // ---- G. fetch_ok direct ----
 
-fn run_fetch_ok(state: SdState, ev: i64, label: Str, url: Str, responses: Vec<Option<SdResp>>, headers: &Vec<SdHeader>) -> HOut {
+fn run_fetch_ok(state: &SdState, ev: i64, label: Str, url: Str, responses: Vec<Option<SdResp>>, headers: &Vec<SdHeader>) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(url, responses));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     let out: SdBodyOut = sd_fetch_ok(state, 0, url, headers);
     line(label, optesc(out.body));
-    let ev2: i64 = flush_events(&out.state, ev);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    return HOut { ev: ev2 };
 }
 
 fn no_headers() -> Vec<SdHeader> { return Vec::new(); }
 
-fn sc_f01(state: SdState, ev: i64) -> HOut {
+fn sc_f01(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(200, lit("OK")));
     let h: Vec<SdHeader> = no_headers();
     return run_fetch_ok(state, ev, lit("f01"), lit("http://f.example/a"), v, &h);
 }
 
-fn sc_f02(state: SdState, ev: i64) -> HOut {
+fn sc_f02(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(500, lit("e")));
     h_push_optresp(&v, rs(500, lit("e")));
@@ -772,7 +771,7 @@ fn sc_f02(state: SdState, ev: i64) -> HOut {
     return run_fetch_ok(state, ev, lit("f02"), lit("http://f.example/b"), v, &h);
 }
 
-fn sc_f03(state: SdState, ev: i64) -> HOut {
+fn sc_f03(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(404, lit("e")));
     h_push_optresp(&v, rs(404, lit("e")));
@@ -781,7 +780,7 @@ fn sc_f03(state: SdState, ev: i64) -> HOut {
     return run_fetch_ok(state, ev, lit("f03"), lit("http://f.example/c"), v, &h);
 }
 
-fn sc_f04(state: SdState, ev: i64) -> HOut {
+fn sc_f04(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, noresp());
     h_push_optresp(&v, rs(201, lit("CREATED")));
@@ -789,7 +788,7 @@ fn sc_f04(state: SdState, ev: i64) -> HOut {
     return run_fetch_ok(state, ev, lit("f04"), lit("http://f.example/d"), v, &h);
 }
 
-fn sc_f05(state: SdState, ev: i64) -> HOut {
+fn sc_f05(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(300, lit("e")));
     h_push_optresp(&v, rs(300, lit("e")));
@@ -798,7 +797,7 @@ fn sc_f05(state: SdState, ev: i64) -> HOut {
     return run_fetch_ok(state, ev, lit("f05"), lit("http://f.example/e"), v, &h);
 }
 
-fn sc_f06(state: SdState, ev: i64) -> HOut {
+fn sc_f06(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(199, lit("e")));
     h_push_optresp(&v, rs(204, lit("")));
@@ -806,16 +805,16 @@ fn sc_f06(state: SdState, ev: i64) -> HOut {
     return run_fetch_ok(state, ev, lit("f06"), lit("http://f.example/f"), v, &h);
 }
 
-fn sc_f07(state: SdState, ev: i64) -> HOut {
-    state = set_fetch(state, Vec::new());
+fn sc_f07(state: &SdState, ev: i64) -> HOut {
+    set_fetch(state, Vec::new());
     let h: Vec<SdHeader> = no_headers();
     let out: SdBodyOut = sd_fetch_ok(state, 0, lit("http://f.example/g"), &h);
     line(lit("f07"), optesc(out.body));
-    let ev2: i64 = flush_events(&out.state, ev);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    return HOut { ev: ev2 };
 }
 
-fn sc_f08(state: SdState, ev: i64) -> HOut {
+fn sc_f08(state: &SdState, ev: i64) -> HOut {
     let h: Vec<SdHeader> = Vec::new();
     h_push_header(&h, SdHeader { name: lit("Accept"), value: lit("application/json") });
     h_push_header(&h, SdHeader { name: lit("X-A"), value: lit("1") });
@@ -824,47 +823,47 @@ fn sc_f08(state: SdState, ev: i64) -> HOut {
     return run_fetch_ok(state, ev, lit("f08"), lit("http://f.example/h"), v, &h);
 }
 
-fn sc_f09(state: SdState, ev: i64) -> HOut {
+fn sc_f09(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(500, lit("e")));
     let h: Vec<SdHeader> = no_headers();
     return run_fetch_ok(state, ev, lit("f09"), lit("http://f.example/i"), v, &h);
 }
 
-fn sc_f10(state: SdState, ev: i64) -> HOut {
+fn sc_f10(state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(299, lit("edge")));
     let h: Vec<SdHeader> = no_headers();
     return run_fetch_ok(state, ev, lit("f10"), lit("http://f.example/j"), v, &h);
 }
 
-fn grp_f1(state: SdState, ev: i64) -> HOut {
+fn grp_f1(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_f01(state, ev);
-    o = sc_f02(o.state, o.ev);
-    return sc_f03(o.state, o.ev);
+    o = sc_f02(state, o.ev);
+    return sc_f03(state, o.ev);
 }
 
-fn grp_f2(state: SdState, ev: i64) -> HOut {
+fn grp_f2(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_f04(state, ev);
-    o = sc_f05(o.state, o.ev);
-    return sc_f06(o.state, o.ev);
+    o = sc_f05(state, o.ev);
+    return sc_f06(state, o.ev);
 }
 
-fn grp_f3(state: SdState, ev: i64) -> HOut {
+fn grp_f3(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_f07(state, ev);
-    return sc_f08(o.state, o.ev);
+    return sc_f08(state, o.ev);
 }
 
-fn grp_f4(state: SdState, ev: i64) -> HOut {
+fn grp_f4(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_f09(state, ev);
-    return sc_f10(o.state, o.ev);
+    return sc_f10(state, o.ev);
 }
 
-fn sec_fetch_ok(state: SdState, ev: i64) -> HOut {
+fn sec_fetch_ok(state: &SdState, ev: i64) -> HOut {
     let o: HOut = grp_f1(state, ev);
-    o = grp_f2(o.state, o.ev);
-    o = grp_f3(o.state, o.ev);
-    return grp_f4(o.state, o.ev);
+    o = grp_f2(state, o.ev);
+    o = grp_f3(state, o.ev);
+    return grp_f4(state, o.ev);
 }
 
 // ---- H. http_fetch direct ----
@@ -876,15 +875,15 @@ fn resp_str(resp: &Option<SdResp>) -> Str {
     };
 }
 
-fn run_http(state: SdState, ev: i64, label: Str, url: Str, outcomes: Vec<SdHttpOutcome>) -> HOut {
+fn run_http(state: &SdState, ev: i64, label: Str, url: Str, outcomes: Vec<SdHttpOutcome>) -> HOut {
     let rules: Vec<SdHttpRule> = Vec::new();
     h_push_httprule(&rules, hr(url, outcomes));
-    state = set_http(state, rules);
+    set_http(state, rules);
     let h: Vec<SdHeader> = no_headers();
     let out: SdFetchOut = sd_http_fetch(state, url, &h);
     line(label, resp_str(&out.resp));
-    let ev2: i64 = flush_events(&out.state, ev);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    return HOut { ev: ev2 };
 }
 
 fn oc1(o: SdHttpOutcome) -> Vec<SdHttpOutcome> {
@@ -893,102 +892,102 @@ fn oc1(o: SdHttpOutcome) -> Vec<SdHttpOutcome> {
     return v;
 }
 
-fn sc_w01(state: SdState, ev: i64) -> HOut {
+fn sc_w01(state: &SdState, ev: i64) -> HOut {
     return run_http(state, ev, lit("w01"), lit("http://w.example/a"), oc1(oc_ok(raw200(lit("BODY")), 0, 0)));
 }
 
-fn sc_w02(state: SdState, ev: i64) -> HOut {
+fn sc_w02(state: &SdState, ev: i64) -> HOut {
     return run_http(state, ev, lit("w02"), lit("http://w.example/b"), oc1(oc_err(lit("boom"))));
 }
 
-fn sc_w03(state: SdState, ev: i64) -> HOut {
+fn sc_w03(state: &SdState, ev: i64) -> HOut {
     return run_http(state, ev, lit("w03"), lit("http://w.example/c"), oc1(oc_ok(raw200(lit("BODY")), 0, 1)));
 }
 
-fn sc_w04(state: SdState, ev: i64) -> HOut {
+fn sc_w04(state: &SdState, ev: i64) -> HOut {
     return run_http(state, ev, lit("w04"), lit("http://w.example/d"), oc1(oc_ok(raw200(lit("BODY")), 1, 9)));
 }
 
-fn sc_w05(state: SdState, ev: i64) -> HOut {
+fn sc_w05(state: &SdState, ev: i64) -> HOut {
     return run_http(state, ev, lit("w05"), lit("http://w.example/e"), oc1(oc_ok(lit("junk"), 0, 0)));
 }
 
-fn sc_w06(state: SdState, ev: i64) -> HOut {
+fn sc_w06(state: &SdState, ev: i64) -> HOut {
     let raw: Str = str_cat(str_cat(lit("HTTP/1.1 100 Continue"), crlf()), str_cat(crlf(), str_cat(lit("HTTP/1.1 200 OK"), str_cat(crlf(), str_cat(lit("X: y"), str_cat(crlf(), str_cat(crlf(), lit("AFTER"))))))));
     return run_http(state, ev, lit("w06"), lit("http://w.example/f"), oc1(oc_ok(raw, 0, 0)));
 }
 
-fn sc_w07(state: SdState, ev: i64) -> HOut {
+fn sc_w07(state: &SdState, ev: i64) -> HOut {
     let raw: Str = str_cat(str_cat(lit("HTTP/1.1 404 NF"), crlf()), str_cat(crlf(), lit("missing")));
     return run_http(state, ev, lit("w07"), lit("http://w.example/g"), oc1(oc_ok(raw, 0, 0)));
 }
 
-fn sc_w08(state: SdState, ev: i64) -> HOut {
-    state = set_http(state, Vec::new());
+fn sc_w08(state: &SdState, ev: i64) -> HOut {
+    set_http(state, Vec::new());
     let h: Vec<SdHeader> = no_headers();
     let out: SdFetchOut = sd_http_fetch(state, lit("http://w.example/h"), &h);
     line(lit("w08"), resp_str(&out.resp));
-    let ev2: i64 = flush_events(&out.state, ev);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    return HOut { ev: ev2 };
 }
 
-fn sc_w09(state: SdState, ev: i64) -> HOut {
+fn sc_w09(state: &SdState, ev: i64) -> HOut {
     return run_http(state, ev, lit("w09"), lit("http://w.example/i"), oc1(oc_ok(raw200(lit("BODY")), 2, 19)));
 }
 
-fn sc_w10(state: SdState, ev: i64) -> HOut {
+fn sc_w10(state: &SdState, ev: i64) -> HOut {
     let raw: Str = str_cat(str_cat(lit("HTTP/1.1 200 Connection Established"), crlf()), str_cat(crlf(), str_cat(lit("HTTP/1.1 200 OK"), str_cat(crlf(), str_cat(lit("X-Header: 1234567"), str_cat(crlf(), str_cat(crlf(), lit("PROXIED"))))))));
     return run_http(state, ev, lit("w10"), lit("http://w.example/j"), oc1(oc_ok(raw, 0, 0)));
 }
 
-fn grp_w1(state: SdState, ev: i64) -> HOut {
+fn grp_w1(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_w01(state, ev);
-    o = sc_w02(o.state, o.ev);
-    return sc_w03(o.state, o.ev);
+    o = sc_w02(state, o.ev);
+    return sc_w03(state, o.ev);
 }
 
-fn grp_w2(state: SdState, ev: i64) -> HOut {
+fn grp_w2(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_w04(state, ev);
-    o = sc_w05(o.state, o.ev);
-    return sc_w06(o.state, o.ev);
+    o = sc_w05(state, o.ev);
+    return sc_w06(state, o.ev);
 }
 
-fn grp_w3(state: SdState, ev: i64) -> HOut {
+fn grp_w3(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_w07(state, ev);
-    return sc_w08(o.state, o.ev);
+    return sc_w08(state, o.ev);
 }
 
-fn grp_w4(state: SdState, ev: i64) -> HOut {
+fn grp_w4(state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_w09(state, ev);
-    return sc_w10(o.state, o.ev);
+    return sc_w10(state, o.ev);
 }
 
-fn sec_http(state: SdState, ev: i64) -> HOut {
+fn sec_http(state: &SdState, ev: i64) -> HOut {
     let o: HOut = grp_w1(state, ev);
-    o = grp_w2(o.state, o.ev);
-    o = grp_w3(o.state, o.ev);
-    return grp_w4(o.state, o.ev);
+    o = grp_w2(state, o.ev);
+    o = grp_w3(state, o.ev);
+    return grp_w4(state, o.ev);
 }
 
 // ---- I. filesystem primitives ----
 
-fn try_write(config: &SdConfig, state: SdState, label: Str, path: Str, text: Str) -> SdState {
+fn try_write(config: &SdConfig, state: &SdState, label: Str, path: Str, text: Str) {
     let w: SdFsBoolOut = sd_write_file(config, state.fs, path, text);
     let ok: bool = w.ok;
     state.fs = w.fs;
     if ok { line(label, lit("ok")); } else { line(label, lit("raise")); };
-    return state;
+    return;
 }
 
-fn try_rename(config: &SdConfig, state: SdState, label: Str, from_path: Str, to_path: Str) -> SdState {
+fn try_rename(config: &SdConfig, state: &SdState, label: Str, from_path: Str, to_path: Str) {
     let r: SdFsBoolOut = sd_rename(config, state.fs, from_path, to_path);
     let ok: bool = r.ok;
     state.fs = r.fs;
     if ok { line(label, lit("ok")); } else { line(label, lit("fail")); };
-    return state;
+    return;
 }
 
-fn fs_seeds(state: SdState) -> SdState {
+fn fs_seeds(state: &SdState) {
     let t: Str = lit("/fix/t");
     seed_dir(&state.fs.entries, t);
     seed_dir(&state.fs.entries, cat2(t, "/realdir"));
@@ -999,10 +998,10 @@ fn fs_seeds(state: SdState) -> SdState {
     seed_link(&state.fs.entries, cat2(t, "/dangle"), lit("nope.txt"));
     seed_link(&state.fs.entries, cat2(t, "/loop1"), lit("loop2"));
     seed_link(&state.fs.entries, cat2(t, "/loop2"), lit("loop1"));
-    return state;
+    return;
 }
 
-fn fs_probes_a(config: &SdConfig, state: SdState) -> SdState {
+fn fs_probes_a(config: &SdConfig, state: &SdState) {
     let t: Str = lit("/fix/t");
     line(lit("t01"), b2s(sd_exists(config, &state.fs, cat2(t, "/real.txt"))));
     line(lit("t02"), b2s(sd_exists(config, &state.fs, cat2(t, "/missing.txt"))));
@@ -1011,10 +1010,10 @@ fn fs_probes_a(config: &SdConfig, state: SdState) -> SdState {
     line(lit("t05"), b2s(sd_exists(config, &state.fs, cat2(t, "/loop1"))));
     line(lit("t06"), b2s(sd_exists(config, &state.fs, cat2(t, "/realdir/inner.txt"))));
     line(lit("t07"), b2s(sd_exists(config, &state.fs, cat2(t, "/real.txt/sub"))));
-    return state;
+    return;
 }
 
-fn fs_probes_b(config: &SdConfig, state: SdState) -> SdState {
+fn fs_probes_b(config: &SdConfig, state: &SdState) {
     let t: Str = lit("/fix/t");
     line(lit("t08"), optesc(sd_read_opt(config, &state.fs, cat2(t, "/real.txt"))));
     line(lit("t09"), optesc(sd_read_opt(config, &state.fs, cat2(t, "/realdir"))));
@@ -1022,56 +1021,56 @@ fn fs_probes_b(config: &SdConfig, state: SdState) -> SdState {
     line(lit("t11"), optesc(sd_read_opt(config, &state.fs, cat2(t, "/dangle"))));
     line(lit("t12"), optesc(sd_read_opt(config, &state.fs, cat2(t, "/missing.txt"))));
     line(lit("t13"), optesc(sd_read_opt(config, &state.fs, cat2(t, "/loop1"))));
-    return state;
+    return;
 }
 
-fn fs_writes_a(config: &SdConfig, state: SdState) -> SdState {
+fn fs_writes_a(config: &SdConfig, state: &SdState) {
     let t: Str = lit("/fix/t");
-    state = try_write(config, state, lit("t14"), cat2(t, "/new.txt"), lit("NEW\n"));
-    state = try_write(config, state, lit("t15"), cat2(t, "/real.txt/sub/x.txt"), lit("X\n"));
-    state = try_write(config, state, lit("t16"), cat2(t, "/realdir"), lit("X\n"));
-    return state;
+    try_write(config, state, lit("t14"), cat2(t, "/new.txt"), lit("NEW\n"));
+    try_write(config, state, lit("t15"), cat2(t, "/real.txt/sub/x.txt"), lit("X\n"));
+    try_write(config, state, lit("t16"), cat2(t, "/realdir"), lit("X\n"));
+    return;
 }
 
-fn fs_writes_b(config: &SdConfig, state: SdState) -> SdState {
+fn fs_writes_b(config: &SdConfig, state: &SdState) {
     let t: Str = lit("/fix/t");
-    state = try_write(config, state, lit("t17"), cat2(t, "/dangle"), lit("MADE\n"));
-    state = try_write(config, state, lit("t18"), cat2(t, "/linkfile"), lit("CHANGED\n"));
-    state = try_write(config, state, lit("t19"), cat2(t, "/a/b/c.txt"), lit("DEEP\n"));
-    dump_tree(&state);
-    return state;
+    try_write(config, state, lit("t17"), cat2(t, "/dangle"), lit("MADE\n"));
+    try_write(config, state, lit("t18"), cat2(t, "/linkfile"), lit("CHANGED\n"));
+    try_write(config, state, lit("t19"), cat2(t, "/a/b/c.txt"), lit("DEEP\n"));
+    dump_tree(state);
+    return;
 }
 
-fn fs_mkdir_remove_a(config: &SdConfig, state: SdState) -> SdState {
+fn fs_mkdir_remove_a(config: &SdConfig, state: &SdState) {
     let t: Str = lit("/fix/t");
     state.fs = sd_mkdir_p(config, state.fs, cat2(t, "/x/y/z"));
     line(lit("t21"), lit("done"));
     state.fs = sd_mkdir_p(config, state.fs, cat2(t, "/real.txt/sub"));
     line(lit("t22"), lit("done"));
-    dump_tree(&state);
+    dump_tree(state);
     state.fs = sd_remove_tree(config, state.fs, cat2(t, "/linkdir"));
     line(lit("t23"), lit("done"));
-    dump_tree(&state);
-    return state;
+    dump_tree(state);
+    return;
 }
 
-fn fs_mkdir_remove_b(config: &SdConfig, state: SdState) -> SdState {
+fn fs_mkdir_remove_b(config: &SdConfig, state: &SdState) {
     let t: Str = lit("/fix/t");
     state.fs = sd_remove_tree(config, state.fs, cat2(t, "/realdir"));
     line(lit("t24"), lit("done"));
-    dump_tree(&state);
+    dump_tree(state);
     state.fs = sd_remove_tree(config, state.fs, cat2(t, "/missing-dir"));
     line(lit("t25"), lit("done"));
     state.fs = sd_remove_tree(config, state.fs, cat2(t, "/loop1"));
     line(lit("t26"), lit("done"));
-    dump_tree(&state);
+    dump_tree(state);
     state.fs = sd_remove_tree(config, state.fs, t);
     line(lit("t27"), lit("done"));
-    dump_tree(&state);
-    return state;
+    dump_tree(state);
+    return;
 }
 
-fn fs_rename(config: &SdConfig, state: SdState) -> SdState {
+fn fs_rename(config: &SdConfig, state: &SdState) {
     let rn: Str = lit("/fix/rn");
     seed_dir(&state.fs.entries, rn);
     seed_file(&state.fs.entries, cat2(rn, "/a.txt"), lit("A\n"));
@@ -1080,84 +1079,84 @@ fn fs_rename(config: &SdConfig, state: SdState) -> SdState {
     seed_dir(&state.fs.entries, cat2(rn, "/d2"));
     seed_file(&state.fs.entries, cat2(rn, "/d2/f.txt"), lit("F\n"));
     seed_dir(&state.fs.entries, cat2(rn, "/d3"));
-    state = try_rename(config, state, lit("rn01"), cat2(rn, "/a.txt"), cat2(rn, "/b.txt"));
-    state = try_rename(config, state, lit("rn02"), cat2(rn, "/d2"), cat2(rn, "/d1"));
-    state = try_rename(config, state, lit("rn03"), cat2(rn, "/d1"), cat2(rn, "/d3"));
-    state = fs_rename_b(config, state);
-    return state;
+    try_rename(config, state, lit("rn01"), cat2(rn, "/a.txt"), cat2(rn, "/b.txt"));
+    try_rename(config, state, lit("rn02"), cat2(rn, "/d2"), cat2(rn, "/d1"));
+    try_rename(config, state, lit("rn03"), cat2(rn, "/d1"), cat2(rn, "/d3"));
+    fs_rename_b(config, state);
+    return;
 }
 
-fn fs_rename_b(config: &SdConfig, state: SdState) -> SdState {
+fn fs_rename_b(config: &SdConfig, state: &SdState) {
     let rn: Str = lit("/fix/rn");
-    state = try_rename(config, state, lit("rn04"), cat2(rn, "/b.txt"), cat2(rn, "/d3"));
-    state = try_rename(config, state, lit("rn05"), cat2(rn, "/d3"), cat2(rn, "/b.txt"));
-    state = try_rename(config, state, lit("rn06"), cat2(rn, "/missing"), cat2(rn, "/x"));
-    state = fs_rename_c(config, state);
-    return state;
+    try_rename(config, state, lit("rn04"), cat2(rn, "/b.txt"), cat2(rn, "/d3"));
+    try_rename(config, state, lit("rn05"), cat2(rn, "/d3"), cat2(rn, "/b.txt"));
+    try_rename(config, state, lit("rn06"), cat2(rn, "/missing"), cat2(rn, "/x"));
+    fs_rename_c(config, state);
+    return;
 }
 
-fn fs_rename_c(config: &SdConfig, state: SdState) -> SdState {
+fn fs_rename_c(config: &SdConfig, state: &SdState) {
     let rn: Str = lit("/fix/rn");
-    state = try_rename(config, state, lit("rn07"), cat2(rn, "/d3"), cat2(rn, "/d3/sub"));
-    state = try_rename(config, state, lit("rn08"), cat2(rn, "/b.txt"), cat2(rn, "/b.txt"));
-    state = try_rename(config, state, lit("rn09"), cat2(rn, "/d3"), cat2(rn, "/nope/x"));
-    dump_tree(&state);
-    return state;
+    try_rename(config, state, lit("rn07"), cat2(rn, "/d3"), cat2(rn, "/d3/sub"));
+    try_rename(config, state, lit("rn08"), cat2(rn, "/b.txt"), cat2(rn, "/b.txt"));
+    try_rename(config, state, lit("rn09"), cat2(rn, "/d3"), cat2(rn, "/nope/x"));
+    dump_tree(state);
+    return;
 }
 
-fn fs_log(config: &SdConfig, state: SdState) -> SdState {
+fn fs_log(config: &SdConfig, state: &SdState) {
     state.fs = sd_log_error(config, state.fs, lit("probe one"));
     line(lit("t30"), lit("done"));
-    dump_tree(&state);
+    dump_tree(state);
     state.fs = sd_log_error(config, state.fs, lit("probe two"));
     line(lit("t31"), lit("done"));
-    dump_tree(&state);
-    return state;
+    dump_tree(state);
+    return;
 }
 
-fn sec_fs_a(config: &SdConfig, state: SdState, ev: i64) -> HOut {
-    state = fs_seeds(state);
-    state = fs_probes_a(config, state);
-    return HOut { state: state, ev: ev };
+fn sec_fs_a(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
+    fs_seeds(state);
+    fs_probes_a(config, state);
+    return HOut { ev: ev };
 }
 
-fn sec_fs_a2(config: &SdConfig, state: SdState, ev: i64) -> HOut {
-    state = fs_probes_b(config, state);
-    state = fs_writes_a(config, state);
-    state = fs_writes_b(config, state);
-    return HOut { state: state, ev: ev };
+fn sec_fs_a2(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
+    fs_probes_b(config, state);
+    fs_writes_a(config, state);
+    fs_writes_b(config, state);
+    return HOut { ev: ev };
 }
 
-fn sec_fs_b(config: &SdConfig, state: SdState, ev: i64) -> HOut {
-    state = fs_mkdir_remove_a(config, state);
-    state = fs_mkdir_remove_b(config, state);
-    state = fs_rename(config, state);
-    state = fs_log(config, state);
-    return HOut { state: state, ev: ev };
+fn sec_fs_b(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
+    fs_mkdir_remove_a(config, state);
+    fs_mkdir_remove_b(config, state);
+    fs_rename(config, state);
+    fs_log(config, state);
+    return HOut { ev: ev };
 }
 
 // ---- J. download direct ----
 
-fn run_download(config: &SdConfig, state: SdState, ev: i64, label: Str, url: Str, destination: Str, responses: Vec<Option<SdResp>>) -> HOut {
+fn run_download(config: &SdConfig, state: &SdState, ev: i64, label: Str, url: Str, destination: Str, responses: Vec<Option<SdResp>>) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(url, responses));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     let out: SdBoolOut = sd_download(config, state, 0, url, destination);
     line(label, b2s(out.ok));
-    let ev2: i64 = flush_events(&out.state, ev);
-    dump_tree(&out.state);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    dump_tree(state);
+    return HOut { ev: ev2 };
 }
 
-fn sc_n01(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_n01(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return run_download(config, state, ev, lit("n01"), lit("http://n.example/exist"), lit("/fix/dl/exist.txt"), r200(lit("SHOULD-NOT-FETCH")));
 }
 
-fn sc_n02(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_n02(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return run_download(config, state, ev, lit("n02"), lit("http://n.example/new"), lit("/fix/dl/new.txt"), r200(lit("DL\n")));
 }
 
-fn sc_n03(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_n03(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(500, lit("e")));
     h_push_optresp(&v, rs(500, lit("e")));
@@ -1165,23 +1164,23 @@ fn sc_n03(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     return run_download(config, state, ev, lit("n03"), lit("http://n.example/fail"), lit("/fix/dl/fail.txt"), v);
 }
 
-fn sc_n04(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_n04(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return run_download(config, state, ev, lit("n04"), lit("http://n.example/blocked"), lit("/fix/dl/block/x.txt"), r200(lit("X\n")));
 }
 
-fn sc_n05(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_n05(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return run_download(config, state, ev, lit("n05"), lit("http://n.example/dir"), lit("/fix/dl/adir"), r200(lit("SHOULD-NOT-FETCH")));
 }
 
-fn sec_download_a(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sec_download_a(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_n01(config, state, ev);
-    o = sc_n02(config, o.state, o.ev);
-    return sc_n03(config, o.state, o.ev);
+    o = sc_n02(config, state, o.ev);
+    return sc_n03(config, state, o.ev);
 }
 
-fn sec_download_b(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sec_download_b(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_n04(config, state, ev);
-    return sc_n05(config, o.state, o.ev);
+    return sc_n05(config, state, o.ev);
 }
 
 // ---- K. pull scenarios ----
@@ -1192,118 +1191,118 @@ fn idx1(skill: Str) -> Str {
     return idx(v);
 }
 
-fn sc_p01(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p01(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("alpha"), None, strs2("SKILL.md", "guide.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("alpha"), lit("SKILL.md")), r200(lit("ALPHA\n"))));
     h_push_fetchrule(&rules, fr(file_url(lit("alpha"), lit("guide.md")), r200(lit("GUIDE\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p01"), Some(cache_dir()), b1());
 }
 
-fn sc_p02(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p02(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(404, lit("e")));
     h_push_optresp(&v, rs(404, lit("e")));
     h_push_optresp(&v, rs(404, lit("e")));
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), v));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p02"), Some(cache_dir()), b1());
 }
 
-fn sc_p03(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p03(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(500, lit("e")));
     h_push_optresp(&v, rs(200, idx1(skill_json(lit("beta"), None, strs1("beta.md")))));
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), v));
     h_push_fetchrule(&rules, fr(file_url(lit("beta"), lit("beta.md")), r200(lit("BETA\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p03"), Some(cache_dir()), b1());
 }
 
-fn sc_p04(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p04(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(lit("not json"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p04"), Some(cache_dir()), b1());
 }
 
-fn sc_p05(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p05(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(lit("{// c\n\"skills\":[{\"name\":\"gamma\",\"files\":[\"SKILL.md\",],],}"))));
     h_push_fetchrule(&rules, fr(file_url(lit("gamma"), lit("SKILL.md")), r200(lit("GAMMA\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p05"), Some(cache_dir()), b1());
 }
 
-fn sc_p06(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p06(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(lit("{\"skills\":[{\"name\":\"a\",\"version\":3,\"files\":[]}]}"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p06"), Some(cache_dir()), b1());
 }
 
-fn sc_p07(config: &SdConfig, state: SdState, ev: i64) -> HOut {
-    state = set_fetch(state, Vec::new());
+fn sc_p07(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
+    set_fetch(state, Vec::new());
     return do_pull(config, state, ev, lit("p07"), Some(cache_dir()), lit("not-a-url"));
 }
 
-fn sc_p08(config: &SdConfig, state: SdState, ev: i64) -> HOut {
-    state = set_fetch(state, Vec::new());
+fn sc_p08(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
+    set_fetch(state, Vec::new());
     return do_pull(config, state, ev, lit("p08"), Some(cache_dir()), lit(""));
 }
 
-fn sc_p09(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p09(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let skills: Vec<Str> = Vec::new();
     h_push_str(&skills, skill_json(lit("../evil"), None, strs1("SKILL.md")));
     h_push_str(&skills, skill_json(lit("gamma2"), None, strs1("SKILL.md")));
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx(skills))));
     h_push_fetchrule(&rules, fr(file_url(lit("gamma2"), lit("SKILL.md")), r200(lit("G2\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p09"), Some(cache_dir()), b1());
 }
 
-fn sc_p10(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p10(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("nomanifest"), None, strs1("readme.md"))))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p10"), Some(cache_dir()), b1());
 }
 
-fn sc_p11(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p11(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("escaper"), None, strs2("SKILL.md", "../escape.md"))))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p11"), Some(cache_dir()), b1());
 }
 
-fn sc_p12(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p12(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("gapper"), None, strs2("SKILL.md", "sub//x.md"))))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p12"), Some(cache_dir()), b1());
 }
 
-fn sc_p13(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p13(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("pct"), None, strs2("SKILL.md", "%2e%2e/x.md"))))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p13"), Some(cache_dir()), b1());
 }
 
-fn sc_p14(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p14(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("delta"), None, strs2("SKILL.md", "new.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("delta"), lit("SKILL.md")), r200(lit("SHOULD-NOT-FETCH"))));
     h_push_fetchrule(&rules, fr(file_url(lit("delta"), lit("new.md")), r200(lit("NEW\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p14"), Some(cache_dir()), b1());
 }
 
-fn sc_p15(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p15(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(500, lit("e")));
     h_push_optresp(&v, rs(500, lit("e")));
@@ -1311,11 +1310,11 @@ fn sc_p15(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("epsilon"), None, strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("epsilon"), lit("SKILL.md")), v));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p15"), Some(cache_dir()), b1());
 }
 
-fn sc_p16(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p16(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(404, lit("e")));
     h_push_optresp(&v, rs(404, lit("e")));
@@ -1324,29 +1323,29 @@ fn sc_p16(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("zeta"), None, strs2("SKILL.md", "extra.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("zeta"), lit("SKILL.md")), r200(lit("ZETA\n"))));
     h_push_fetchrule(&rules, fr(file_url(lit("zeta"), lit("extra.md")), v));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p16"), Some(cache_dir()), b1());
 }
 
-fn sc_p17(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p17(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("eta"), Some(lit("v1")), strs2("SKILL.md", "fill.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("eta"), lit("SKILL.md")), r200(lit("SHOULD-NOT-FETCH"))));
     h_push_fetchrule(&rules, fr(file_url(lit("eta"), lit("fill.md")), r200(lit("FILL\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p17"), Some(cache_dir()), b1());
 }
 
-fn sc_p18(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p18(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("theta"), Some(lit("v2")), strs2("SKILL.md", "doc.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("theta"), lit("SKILL.md")), r200(lit("V2\n"))));
     h_push_fetchrule(&rules, fr(file_url(lit("theta"), lit("doc.md")), r200(lit("DOC\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p18"), Some(cache_dir()), b1());
 }
 
-fn sc_p19(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p19(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(500, lit("e")));
     h_push_optresp(&v, rs(500, lit("e")));
@@ -1355,47 +1354,47 @@ fn sc_p19(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("iota"), Some(lit("v2")), strs2("SKILL.md", "doc.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("iota"), lit("SKILL.md")), r200(lit("V2I\n"))));
     h_push_fetchrule(&rules, fr(file_url(lit("iota"), lit("doc.md")), v));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p19"), Some(cache_dir()), b1());
 }
 
-fn sc_p20(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p20(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("kappa"), Some(lit("v1")), strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("kappa"), lit("SKILL.md")), r200(lit("KAPPA\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p20"), Some(cache_dir()), b1());
 }
 
-fn sc_p21(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p21(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("lambda"), Some(lit("v9")), strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("lambda"), lit("SKILL.md")), r200(lit("LAMBDA\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p21"), Some(cache_dir()), b1());
 }
 
-fn sc_p22(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p22(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("mu"), None, strs2("SKILL.md", "sub/x.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("mu"), lit("SKILL.md")), r200(lit("MU\n"))));
     h_push_fetchrule(&rules, fr(file_url(lit("mu"), lit("sub/x.md")), r200(lit("X\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p22"), Some(cache_dir()), b1());
 }
 
-fn sc_p23(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p23(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let skills: Vec<Str> = Vec::new();
     h_push_str(&skills, skill_json(lit("nu"), None, strs1("SKILL.md")));
     h_push_str(&skills, skill_json(lit("nu"), None, strs1("SKILL.md")));
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx(skills))));
     h_push_fetchrule(&rules, fr(file_url(lit("nu"), lit("SKILL.md")), r200(lit("NU\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p23"), Some(cache_dir()), b1());
 }
 
-fn sc_p24(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p24(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let skills: Vec<Str> = Vec::new();
     h_push_str(&skills, skill_json(lit("my skill"), None, strs1("SKILL.md")));
     h_push_str(&skills, skill_json(lit("a+b"), None, strs1("SKILL.md")));
@@ -1405,87 +1404,87 @@ fn sc_p24(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     h_push_fetchrule(&rules, fr(str_cat(b1s(), lit("my%20skill/SKILL.md")), r200(lit("MS\n"))));
     h_push_fetchrule(&rules, fr(str_cat(b1s(), lit("a%2Bb/SKILL.md")), r200(lit("AB\n"))));
     h_push_fetchrule(&rules, fr(str_cat(b1s(), lit("%252e%252e/SKILL.md")), r200(lit("PCT\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p24"), Some(cache_dir()), b1());
 }
 
-fn sc_p25(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p25(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let b2: Str = lit("https://EXAMPLE.org:8443/skills/");
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(str_cat(b2, lit("index.json")), r200(idx1(skill_json(lit("xi"), None, strs2("SKILL.md", "a/b/c.md"))))));
     h_push_fetchrule(&rules, fr(str_cat(b2, lit("xi/SKILL.md")), r200(lit("XI\n"))));
     h_push_fetchrule(&rules, fr(str_cat(b2, lit("xi/a/b/c.md")), r200(lit("DEEP\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p25"), Some(cache_dir()), b2);
 }
 
-fn sc_p26(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p26(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let b3: Str = lit("http://user@host.example/base/");
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(str_cat(b3, lit("index.json")), r200(idx1(skill_json(lit("upsilon"), None, strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(str_cat(b3, lit("upsilon/SKILL.md")), r200(lit("UP\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p26"), Some(cache_dir()), b3);
 }
 
-fn sc_p27(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p27(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("omicron"), None, strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("omicron"), lit("SKILL.md")), r200(lit("OMI\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p27"), None, b1());
 }
 
-fn sc_p28(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p28(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("pi"), None, strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("pi"), lit("SKILL.md")), r200(lit("PI\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p28"), Some(lit("relcache")), b1());
 }
 
-fn sc_p29(config: &SdConfig, state: SdState, ev: i64) -> HOut {
-    state = set_fetch(state, Vec::new());
+fn sc_p29(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
+    set_fetch(state, Vec::new());
     return do_pull(config, state, ev, lit("p29"), Some(cache_dir()), b1());
 }
 
-fn sc_p30(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p30(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(lit("{\"skills\":[]}"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p30"), Some(cache_dir()), b1());
 }
 
-fn sc_p31(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p31(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("emptyfiles"), None, Vec::new())))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p31"), Some(cache_dir()), b1());
 }
 
-fn sc_p32(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p32(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("subman"), None, strs1("sub/SKILL.md"))))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p32"), Some(cache_dir()), b1());
 }
 
-fn sc_p33(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p33(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(lit("{\"skills\":[{\"name\":\"a\",\"version\":null,\"files\":[]}]}"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p33"), Some(cache_dir()), b1());
 }
 
-fn sc_p34(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p34(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(lit("{\"skills\":[{\"name\":\"dupkey\",\"files\":[\"SKILL.md\"]}],\"skills\":[]}"))));
     h_push_fetchrule(&rules, fr(file_url(lit("dupkey"), lit("SKILL.md")), r200(lit("DK\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p34"), Some(cache_dir()), b1());
 }
 
-fn sc_p35(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p35(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let v: Vec<Option<SdResp>> = Vec::new();
     h_push_optresp(&v, rs(300, lit("e")));
     h_push_optresp(&v, rs(300, lit("e")));
@@ -1493,20 +1492,20 @@ fn sc_p35(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), v));
     h_push_fetchrule(&rules, fr(file_url(lit("sigma2"), lit("SKILL.md")), r200(lit("S2\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p35"), Some(cache_dir()), b1());
 }
 
-fn sc_p36(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p36(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("rho"), None, strs2("SKILL.md", "a@b.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("rho"), lit("SKILL.md")), r200(lit("RHO\n"))));
     h_push_fetchrule(&rules, fr(file_url(lit("rho"), lit("a@b.md")), r200(lit("AT\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p36"), Some(cache_dir()), b1());
 }
 
-fn sc_p37(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p37(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let log_dir: Str = config.paths.log;
     state.fs = sd_remove_tree(config, state.fs, log_dir);
     seed_file(&state.fs.entries, log_dir, lit("BLOCK\n"));
@@ -1516,189 +1515,188 @@ fn sc_p37(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     h_push_optresp(&v, rs(404, lit("e")));
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), v));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     let o: HOut = do_pull(config, state, ev, lit("p37"), Some(cache_dir()), b1());
-    state = o.state;
     let un: SdFsBoolOut = sd_unlink(config, state.fs, log_dir);
     state.fs = un.fs;
-    return HOut { state: state, ev: o.ev };
+    return HOut { ev: o.ev };
 }
 
-fn sc_p38(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p38(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("tau"), Some(lit("v1")), strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("tau"), lit("SKILL.md")), r200(lit("TAU\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p38"), Some(cache_b_dir()), b1());
 }
 
-fn sc_p39(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p39(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(idx_url(), r200(idx1(skill_json(lit("phi"), None, strs2("SKILL.md", "SKILL.md"))))));
     h_push_fetchrule(&rules, fr(file_url(lit("phi"), lit("SKILL.md")), r200(lit("PHI\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p39"), Some(cache_dir()), b1());
 }
 
-fn sc_p40(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p40(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let rules: Vec<SdFetchRule> = Vec::new();
     h_push_fetchrule(&rules, fr(lit("://x/index.json"), r200(idx1(skill_json(lit("chi"), None, strs1("SKILL.md"))))));
     h_push_fetchrule(&rules, fr(lit("://x/chi/SKILL.md"), r200(lit("CHI\n"))));
-    state = set_fetch(state, rules);
+    set_fetch(state, rules);
     return do_pull(config, state, ev, lit("p40"), Some(cache_dir()), lit("://x"));
 }
 
-fn sc_p41(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_p41(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let hrules: Vec<SdHttpRule> = Vec::new();
     h_push_httprule(&hrules, hr(idx_url(), oc1(oc_ok(raw200(idx1(skill_json(lit("psi"), None, strs1("SKILL.md")))), 0, 0))));
     h_push_httprule(&hrules, hr(file_url(lit("psi"), lit("SKILL.md")), oc1(oc_ok(raw200(lit("PSI\n")), 0, 0))));
-    state = set_http(state, hrules);
+    set_http(state, hrules);
     let out: SdPullOut = sd_pull(config, state, 1, Some(cache_dir()), b1());
     line(lit("p41"), roots_str(&out.roots));
-    let ev2: i64 = flush_events(&out.state, ev);
-    dump_tree(&out.state);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    dump_tree(state);
+    return HOut { ev: ev2 };
 }
 
-fn grp_p1(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p1(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p01(config, state, ev);
-    o = sc_p02(config, o.state, o.ev);
-    return sc_p03(config, o.state, o.ev);
+    o = sc_p02(config, state, o.ev);
+    return sc_p03(config, state, o.ev);
 }
 
-fn grp_p2(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p2(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p04(config, state, ev);
-    o = sc_p05(config, o.state, o.ev);
-    return sc_p06(config, o.state, o.ev);
+    o = sc_p05(config, state, o.ev);
+    return sc_p06(config, state, o.ev);
 }
 
-fn grp_p3(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p3(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p07(config, state, ev);
-    o = sc_p08(config, o.state, o.ev);
-    return sc_p09(config, o.state, o.ev);
+    o = sc_p08(config, state, o.ev);
+    return sc_p09(config, state, o.ev);
 }
 
-fn grp_p4(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p4(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p10(config, state, ev);
-    o = sc_p11(config, o.state, o.ev);
-    return sc_p12(config, o.state, o.ev);
+    o = sc_p11(config, state, o.ev);
+    return sc_p12(config, state, o.ev);
 }
 
-fn grp_p5(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p5(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p13(config, state, ev);
-    o = sc_p14(config, o.state, o.ev);
-    return sc_p15(config, o.state, o.ev);
+    o = sc_p14(config, state, o.ev);
+    return sc_p15(config, state, o.ev);
 }
 
-fn grp_p6(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p6(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p16(config, state, ev);
-    o = sc_p17(config, o.state, o.ev);
-    return sc_p18(config, o.state, o.ev);
+    o = sc_p17(config, state, o.ev);
+    return sc_p18(config, state, o.ev);
 }
 
-fn grp_p7(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p7(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p19(config, state, ev);
-    o = sc_p20(config, o.state, o.ev);
-    return sc_p21(config, o.state, o.ev);
+    o = sc_p20(config, state, o.ev);
+    return sc_p21(config, state, o.ev);
 }
 
-fn grp_p8(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p8(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p22(config, state, ev);
-    o = sc_p23(config, o.state, o.ev);
-    return sc_p24(config, o.state, o.ev);
+    o = sc_p23(config, state, o.ev);
+    return sc_p24(config, state, o.ev);
 }
 
-fn grp_p9(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p9(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p25(config, state, ev);
-    o = sc_p26(config, o.state, o.ev);
-    return sc_p27(config, o.state, o.ev);
+    o = sc_p26(config, state, o.ev);
+    return sc_p27(config, state, o.ev);
 }
 
-fn grp_p10(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p10(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p28(config, state, ev);
-    o = sc_p29(config, o.state, o.ev);
-    return sc_p30(config, o.state, o.ev);
+    o = sc_p29(config, state, o.ev);
+    return sc_p30(config, state, o.ev);
 }
 
-fn grp_p11(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p11(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p31(config, state, ev);
-    o = sc_p32(config, o.state, o.ev);
-    return sc_p33(config, o.state, o.ev);
+    o = sc_p32(config, state, o.ev);
+    return sc_p33(config, state, o.ev);
 }
 
-fn grp_p12(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p12(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p34(config, state, ev);
-    o = sc_p35(config, o.state, o.ev);
-    return sc_p36(config, o.state, o.ev);
+    o = sc_p35(config, state, o.ev);
+    return sc_p36(config, state, o.ev);
 }
 
-fn grp_p13(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p13(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p37(config, state, ev);
-    o = sc_p38(config, o.state, o.ev);
-    return sc_p39(config, o.state, o.ev);
+    o = sc_p38(config, state, o.ev);
+    return sc_p39(config, state, o.ev);
 }
 
-fn grp_p14(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_p14(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_p40(config, state, ev);
-    return sc_p41(config, o.state, o.ev);
+    return sc_p41(config, state, o.ev);
 }
 
-fn stage_p1(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_p1(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = grp_p1(config, state, ev);
-    o = grp_p2(config, o.state, o.ev);
-    o = grp_p3(config, o.state, o.ev);
-    return grp_p4(config, o.state, o.ev);
+    o = grp_p2(config, state, o.ev);
+    o = grp_p3(config, state, o.ev);
+    return grp_p4(config, state, o.ev);
 }
 
-fn stage_p2(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_p2(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = grp_p5(config, state, ev);
-    o = grp_p6(config, o.state, o.ev);
-    o = grp_p7(config, o.state, o.ev);
-    return grp_p8(config, o.state, o.ev);
+    o = grp_p6(config, state, o.ev);
+    o = grp_p7(config, state, o.ev);
+    return grp_p8(config, state, o.ev);
 }
 
-fn stage_p3(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_p3(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = grp_p9(config, state, ev);
-    o = grp_p10(config, o.state, o.ev);
-    o = grp_p11(config, o.state, o.ev);
-    return grp_p12(config, o.state, o.ev);
+    o = grp_p10(config, state, o.ev);
+    o = grp_p11(config, state, o.ev);
+    return grp_p12(config, state, o.ev);
 }
 
-fn stage_p4(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_p4(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = grp_p13(config, state, ev);
-    return grp_p14(config, o.state, o.ev);
+    return grp_p14(config, state, o.ev);
 }
 
 // ---- L. pull_memoized ----
 
-fn do_memo(config: &SdConfig, state: SdState, ev: i64, label: Str, url: Str) -> HOut {
+fn do_memo(config: &SdConfig, state: &SdState, ev: i64, label: Str, url: Str) -> HOut {
     let out: SdPullOut = sd_pull_memoized(config, state, url);
     line(label, roots_str(&out.roots));
-    let ev2: i64 = flush_events(&out.state, ev);
-    dump_tree(&out.state);
-    return HOut { state: out.state, ev: ev2 };
+    let ev2: i64 = flush_events(state, ev);
+    dump_tree(state);
+    return HOut { ev: ev2 };
 }
 
-fn sc_z01(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z01(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let hrules: Vec<SdHttpRule> = Vec::new();
     h_push_httprule(&hrules, hr(idx_url(), oc1(oc_ok(raw200(idx1(skill_json(lit("sigma"), None, strs1("SKILL.md")))), 0, 0))));
     h_push_httprule(&hrules, hr(file_url(lit("sigma"), lit("SKILL.md")), oc1(oc_ok(raw200(lit("SIGMA\n")), 0, 0))));
-    state = set_http(state, hrules);
+    set_http(state, hrules);
     return do_memo(config, state, ev, lit("z01"), b1());
 }
 
-fn sc_z02(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z02(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return do_memo(config, state, ev, lit("z02"), b1());
 }
 
-fn sc_z03(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z03(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let hrules: Vec<SdHttpRule> = Vec::new();
     h_push_httprule(&hrules, hr(idx_url(), oc1(oc_ok(raw200(idx1(skill_json(lit("sigma"), None, strs1("SKILL.md")))), 0, 0))));
-    state = set_http(state, hrules);
+    set_http(state, hrules);
     return do_memo(config, state, ev, lit("z03"), b1s());
 }
 
-fn sc_z04(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z04(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let down: Str = lit("http://down.example/");
     let raw500: Str = str_cat(str_cat(lit("HTTP/1.1 500 E"), crlf()), str_cat(crlf(), lit("e")));
     let ocs: Vec<SdHttpOutcome> = Vec::new();
@@ -1707,72 +1705,72 @@ fn sc_z04(config: &SdConfig, state: SdState, ev: i64) -> HOut {
     h_push_httpoutcome(&ocs, oc_ok(raw500, 0, 0));
     let hrules: Vec<SdHttpRule> = Vec::new();
     h_push_httprule(&hrules, hr(str_cat(down, lit("index.json")), ocs));
-    state = set_http(state, hrules);
+    set_http(state, hrules);
     return do_memo(config, state, ev, lit("z04"), down);
 }
 
-fn sc_z05(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z05(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let down: Str = lit("http://down.example/");
     let hrules: Vec<SdHttpRule> = Vec::new();
     h_push_httprule(&hrules, hr(str_cat(down, lit("index.json")), oc1(oc_ok(raw200(idx1(skill_json(lit("omega"), None, strs1("SKILL.md")))), 0, 0))));
     h_push_httprule(&hrules, hr(str_cat(down, lit("omega/SKILL.md")), oc1(oc_ok(raw200(lit("OMEGA\n")), 0, 0))));
-    state = set_http(state, hrules);
+    set_http(state, hrules);
     return do_memo(config, state, ev, lit("z05"), down);
 }
 
-fn sc_z06(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z06(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return do_memo(config, state, ev, lit("z06"), lit("http://down.example/"));
 }
 
-fn sc_z07(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z07(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return do_memo(config, state, ev, lit("z07"), lit("not-a-url"));
 }
 
-fn sc_z08(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn sc_z08(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     return do_memo(config, state, ev, lit("z08"), lit("not-a-url"));
 }
 
-fn grp_z1(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_z1(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_z01(config, state, ev);
-    o = sc_z02(config, o.state, o.ev);
-    return sc_z03(config, o.state, o.ev);
+    o = sc_z02(config, state, o.ev);
+    return sc_z03(config, state, o.ev);
 }
 
-fn grp_z2(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_z2(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_z04(config, state, ev);
-    o = sc_z05(config, o.state, o.ev);
-    return sc_z06(config, o.state, o.ev);
+    o = sc_z05(config, state, o.ev);
+    return sc_z06(config, state, o.ev);
 }
 
-fn grp_z3(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn grp_z3(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sc_z07(config, state, ev);
-    return sc_z08(config, o.state, o.ev);
+    return sc_z08(config, state, o.ev);
 }
 
-fn stage_a(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_a(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sec_fetch_ok(state, ev);
-    return sec_http(o.state, o.ev);
+    return sec_http(state, o.ev);
 }
 
-fn stage_b(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_b(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = sec_fs_a(config, state, ev);
-    o = sec_fs_a2(config, o.state, o.ev);
-    o = sec_fs_b(config, o.state, o.ev);
-    o = sec_download_a(config, o.state, o.ev);
-    return sec_download_b(config, o.state, o.ev);
+    o = sec_fs_a2(config, state, o.ev);
+    o = sec_fs_b(config, state, o.ev);
+    o = sec_download_a(config, state, o.ev);
+    return sec_download_b(config, state, o.ev);
 }
 
-fn stage_c(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_c(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = stage_p1(config, state, ev);
-    return stage_p2(config, o.state, o.ev);
+    return stage_p2(config, state, o.ev);
 }
 
-fn stage_d(config: &SdConfig, state: SdState, ev: i64) -> HOut {
+fn stage_d(config: &SdConfig, state: &SdState, ev: i64) -> HOut {
     let o: HOut = stage_p3(config, state, ev);
-    o = stage_p4(config, o.state, o.ev);
-    o = grp_z1(config, o.state, o.ev);
-    o = grp_z2(config, o.state, o.ev);
-    return grp_z3(config, o.state, o.ev);
+    o = stage_p4(config, state, o.ev);
+    o = grp_z1(config, state, o.ev);
+    o = grp_z2(config, state, o.ev);
+    return grp_z3(config, state, o.ev);
 }
 
 fn main() {
@@ -1786,8 +1784,8 @@ fn main() {
     sec_head();
     let config: SdConfig = test_config();
     let state: SdState = setup_state();
-    let o: HOut = stage_a(&config, state, 0);
-    o = stage_b(&config, o.state, o.ev);
-    o = stage_c(&config, o.state, o.ev);
-    o = stage_d(&config, o.state, o.ev);
+    let o: HOut = stage_a(&config, &state, 0);
+    o = stage_b(&config, &state, o.ev);
+    o = stage_c(&config, &state, o.ev);
+    o = stage_d(&config, &state, o.ev);
 }

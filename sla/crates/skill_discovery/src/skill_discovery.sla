@@ -906,7 +906,6 @@ fn sd_make_state() -> SdState {
 }
 
 struct SdBoolOut {
-    state: SdState,
     ok: bool,
 }
 
@@ -916,17 +915,14 @@ struct SdFsBoolOut {
 }
 
 struct SdFetchOut {
-    state: SdState,
     resp: Option<SdResp>,
 }
 
 struct SdBodyOut {
-    state: SdState,
     body: Option<Str>,
 }
 
 struct SdPullOut {
-    state: SdState,
     roots: Vec<Str>,
 }
 
@@ -1437,14 +1433,14 @@ fn sd_fetch_resp_at(state: &SdState, idx: i64, cursor: i64) -> Option<SdResp> {
     return state.fetch_rules[idx].responses[cursor];
 }
 
-fn sd_fetch(state: SdState, url: Str, headers: &Vec<SdHeader>) -> SdFetchOut {
+fn sd_fetch(state: &SdState, url: Str, headers: &Vec<SdHeader>) -> SdFetchOut {
     sd_push_str(&state.events, sd_fetch_event(url, headers));
-    let idx: i64 = sd_fetch_rule_index(&state, url);
-    if idx < 0 { return SdFetchOut { state: state, resp: None }; };
+    let idx: i64 = sd_fetch_rule_index(state, url);
+    if idx < 0 { return SdFetchOut { resp: None }; };
     let cursor: i64 = state.fetch_cursors[idx];
     state.fetch_cursors[idx] = cursor + 1;
-    let resp: Option<SdResp> = sd_fetch_resp_at(&state, idx, cursor);
-    return SdFetchOut { state: state, resp: resp };
+    let resp: Option<SdResp> = sd_fetch_resp_at(state, idx, cursor);
+    return SdFetchOut { resp: resp };
 }
 
 // ---- Http_engine.request script + http_fetch ----
@@ -1459,7 +1455,6 @@ fn sd_http_rule_index(state: &SdState, url: Str) -> i64 {
 }
 
 struct SdHttpOut {
-    state: SdState,
     outcome: SdHttpOutcome,
 }
 
@@ -1494,7 +1489,7 @@ fn sd_http_outcome_at(state: &SdState, idx: i64, cursor: i64, url: Str) -> SdHtt
 }
 
 fn sd_http_request(
-    state: SdState,
+    state: &SdState,
     method: Str,
     url: Str,
     headers: &Vec<SdHeader>,
@@ -1503,17 +1498,16 @@ fn sd_http_request(
     argv: &Vec<Str>
 ) -> SdHttpOut {
     sd_push_str(&state.events, sd_http_event(method, url, headers, body, redirects, argv));
-    let idx: i64 = sd_http_rule_index(&state, url);
+    let idx: i64 = sd_http_rule_index(state, url);
     if idx < 0 {
         return SdHttpOut {
-            state: state,
             outcome: SdHttpOutcome::Err(str_cat(sd_lit("unscripted url: "), url)),
         };
     };
     let cursor: i64 = state.http_cursors[idx];
     state.http_cursors[idx] = cursor + 1;
-    let outcome: SdHttpOutcome = sd_http_outcome_at(&state, idx, cursor, url);
-    return SdHttpOut { state: state, outcome: outcome };
+    let outcome: SdHttpOutcome = sd_http_outcome_at(state, idx, cursor, url);
+    return SdHttpOut { outcome: outcome };
 }
 
 fn sd_curl_argv(config: Str, url: Str) -> Vec<Str> {
@@ -1549,52 +1543,50 @@ fn sd_http_collected_resp(collected: SdHttpCollected) -> Option<SdResp> {
     return None;
 }
 
-fn sd_http_fetch(state: SdState, url: Str, headers: &Vec<SdHeader>) -> SdFetchOut {
+fn sd_http_fetch(state: &SdState, url: Str, headers: &Vec<SdHeader>) -> SdFetchOut {
     let argv: Vec<Str> = sd_curl_argv(sd_lit("CFG"), url);
     let out: SdHttpOut = sd_http_request(state, sd_lit("GET"), url, headers, None, 20, &argv);
     let resp: Option<SdResp> = match out.outcome {
         SdHttpOutcome::Err(_) => { None },
         SdHttpOutcome::Ok(collected) => { sd_http_collected_resp(collected) }
     };
-    return SdFetchOut { state: out.state, resp: resp };
+    return SdFetchOut { resp: resp };
 }
 
 // ---- Random / sleep host facts ----
 
 struct SdFloatOut {
-    state: SdState,
     bits: u64,
 }
 
-fn sd_rand_float(state: SdState) -> SdFloatOut {
+fn sd_rand_float(state: &SdState) -> SdFloatOut {
     let cursor: i64 = state.rand_float_cursor;
     state.rand_float_cursor = cursor + 1;
     if cursor >= len(state.rand_float_bits) {
-        return SdFloatOut { state: state, bits: f64_to_bits(0.0) };
+        return SdFloatOut { bits: f64_to_bits(0.0) };
     };
     let bits: u64 = state.rand_float_bits[cursor];
-    return SdFloatOut { state: state, bits: bits };
+    return SdFloatOut { bits: bits };
 }
 
 struct SdIntOut {
-    state: SdState,
     value: i64,
 }
 
-fn sd_rand_int(state: SdState) -> SdIntOut {
+fn sd_rand_int(state: &SdState) -> SdIntOut {
     let cursor: i64 = state.rand_int_cursor;
     state.rand_int_cursor = cursor + 1;
     if cursor >= len(state.rand_ints) {
-        return SdIntOut { state: state, value: 0 };
+        return SdIntOut { value: 0 };
     };
     let value: i64 = state.rand_ints[cursor];
-    return SdIntOut { state: state, value: value };
+    return SdIntOut { value: value };
 }
 
 // fetch_ok: 2 retries, exponential 200ms jittered, on
 // transport errors and non-2xx responses. fetch_kind 0 is the
 // scripted `fetch` parameter, 1 is http_fetch.
-fn sd_fetch_attempt(state: SdState, fetch_kind: i64, url: Str, headers: &Vec<SdHeader>) -> SdFetchOut {
+fn sd_fetch_attempt(state: &SdState, fetch_kind: i64, url: Str, headers: &Vec<SdHeader>) -> SdFetchOut {
     if fetch_kind == 0 {
         return sd_fetch(state, url, headers);
     };
@@ -1610,16 +1602,15 @@ fn sd_resp_ok_body(resp: &Option<SdResp>) -> Option<Str> {
     };
 }
 
-fn sd_record_sleep(state: SdState, delay: f64) -> SdState {
+fn sd_record_sleep(state: &SdState, delay: f64) {
     let rf: SdFloatOut = sd_rand_float(state);
-    state = rf.state;
     let duration: f64 = delay * (0.5 + f64_from_bits(rf.bits));
     let event: Str = str_cat(sd_lit("SLEEP "), sd_hex16(f64_to_bits(duration)));
     sd_push_str(&state.events, event);
-    return state;
+    return;
 }
 
-fn sd_fetch_ok(state: SdState, fetch_kind: i64, url: Str, headers: &Vec<SdHeader>) -> SdBodyOut {
+fn sd_fetch_ok(state: &SdState, fetch_kind: i64, url: Str, headers: &Vec<SdHeader>) -> SdBodyOut {
     let retries_left: i64 = 2;
     let delay: f64 = 0.2;
     let result: Option<Str> = None;
@@ -1627,7 +1618,6 @@ fn sd_fetch_ok(state: SdState, fetch_kind: i64, url: Str, headers: &Vec<SdHeader
     while !done {
         let out: SdFetchOut = sd_fetch_attempt(state, fetch_kind, url, headers);
         let ok_body: Option<Str> = sd_resp_ok_body(&out.resp);
-        state = out.state;
         match ok_body {
             Some(body) => {
                 result = Some(body);
@@ -1637,14 +1627,14 @@ fn sd_fetch_ok(state: SdState, fetch_kind: i64, url: Str, headers: &Vec<SdHeader
                 if retries_left <= 0 {
                     done = true;
                 } else {
-                    state = sd_record_sleep(state, delay);
+                    sd_record_sleep(state, delay);
                     retries_left = retries_left - 1;
                     delay = delay * 2.0;
                 };
             }
         }
     }
-    return SdBodyOut { state: state, body: result };
+    return SdBodyOut { body: result };
 }
 
 // ---- decode_index ----
@@ -1743,15 +1733,15 @@ fn sd_decode_index(body: Str) -> Option<Vec<SdIndexSkill>> {
 
 // ---- download ----
 
-fn sd_download_failed(config: &SdConfig, state: SdState, url: Str) -> SdBoolOut {
+fn sd_download_failed(config: &SdConfig, state: &SdState, url: Str) -> SdBoolOut {
     let msg: Str = str_cat(sd_lit("failed to download skill file url="), url);
     state.fs = sd_log_error(config, state.fs, msg);
-    return SdBoolOut { state: state, ok: false };
+    return SdBoolOut { ok: false };
 }
 
 fn sd_download_fetched(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     url: Str,
     destination: Str,
     body: Option<Str>
@@ -1765,23 +1755,23 @@ fn sd_download_fetched(
         },
         None => {}
     }
-    if ok { return SdBoolOut { state: state, ok: true }; };
+    if ok { return SdBoolOut { ok: true }; };
     return sd_download_failed(config, state, url);
 }
 
 fn sd_download(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     url: Str,
     destination: Str
 ) -> SdBoolOut {
     if sd_exists(config, &state.fs, destination) {
-        return SdBoolOut { state: state, ok: true };
+        return SdBoolOut { ok: true };
     };
     let headers: Vec<SdHeader> = Vec::new();
     let out: SdBodyOut = sd_fetch_ok(state, fetch_kind, url, &headers);
-    return sd_download_fetched(config, out.state, url, destination, out.body);
+    return sd_download_fetched(config, state, url, destination, out.body);
 }
 
 // ---- pull ----
@@ -1842,21 +1832,19 @@ fn sd_validate_files(
 
 fn sd_download_inplace(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     plans: &Vec<SdFilePlan>
-) -> SdState {
+) {
     let i: i64 = 0;
     while i < len(plans) {
         let out: SdBoolOut = sd_download(config, state, fetch_kind, plans[i].resource, plans[i].destination);
-        state = out.state;
         i = i + 1;
     }
-    return state;
+    return;
 }
 
 struct SdSkillOut {
-    state: SdState,
     root: Option<Str>,
 }
 
@@ -1866,15 +1854,14 @@ struct SdSkillOut {
 // untouched. Staging is removed on every path.
 fn sd_refresh_versioned(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     root: Str,
     name: Str,
     version: Str,
     plans: &Vec<SdFilePlan>
-) -> SdState {
+) {
     let ri: SdIntOut = sd_rand_int(state);
-    state = ri.state;
     let token: Str = str_cat(str_cat(sd_i64_str(config.pid), sd_lit("-")), sd_i64_str(ri.value));
     let staging: Str = str_cat(str_cat(root, sd_lit(".tmp-")), token);
     let backup: Str = str_cat(str_cat(root, sd_lit(".old-")), token);
@@ -1883,7 +1870,6 @@ fn sd_refresh_versioned(
     while i < len(plans) {
         let dest: Str = sd_destination_of(staging, plans[i].file);
         let out: SdBoolOut = sd_download(config, state, fetch_kind, plans[i].resource, dest);
-        state = out.state;
         if !out.ok { all_ok = false; };
         i = i + 1;
     }
@@ -1926,7 +1912,7 @@ fn sd_refresh_versioned(
         state.fs = sd_log_error(config, state.fs, msg);
     };
     state.fs = sd_remove_tree(config, state.fs, staging);
-    return state;
+    return;
 }
 
 struct SdSkillPlan {
@@ -1966,36 +1952,36 @@ fn sd_skill_inplace(config: &SdConfig, state: &SdState, root: Str, skill: &SdInd
     };
 }
 
-fn sd_skill_finish(config: &SdConfig, state: SdState, root: Str, name: Str) -> SdSkillOut {
+fn sd_skill_finish(config: &SdConfig, state: &SdState, root: Str, name: Str) -> SdSkillOut {
     let present: bool = sd_exists(config, &state.fs, gp_join(root, sd_lit("SKILL.md")))
         || sd_exists(config, &state.fs, gp_join(root, str_cat(name, sd_lit(".md"))));
     let root_opt: Option<Str> = None;
     if present { root_opt = Some(root); };
-    return SdSkillOut { state: state, root: root_opt };
+    return SdSkillOut { root: root_opt };
 }
 
 fn sd_skill_apply(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     skill: &SdIndexSkill,
     plan: &SdSkillPlan
 ) -> SdSkillOut {
-    if sd_skill_inplace(config, &state, plan.root, skill) {
-        state = sd_download_inplace(config, state, fetch_kind, &plan.plans);
+    if sd_skill_inplace(config, state, plan.root, skill) {
+        sd_download_inplace(config, state, fetch_kind, &plan.plans);
     } else {
         let version: Str = match skill.version {
             Some(v) => { v },
             None => { sd_lit("") }
         };
-        state = sd_refresh_versioned(config, state, fetch_kind, plan.root, skill.name, version, &plan.plans);
+        sd_refresh_versioned(config, state, fetch_kind, plan.root, skill.name, version, &plan.plans);
     };
     return sd_skill_finish(config, state, plan.root, skill.name);
 }
 
 fn sd_pull_skill(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     base: Str,
     base_origin: Str,
@@ -2004,16 +1990,15 @@ fn sd_pull_skill(
 ) -> SdSkillOut {
     return match sd_skill_plan(config, base, base_origin, source_root, skill) {
         Some(plan) => { sd_skill_apply(config, state, fetch_kind, skill, &plan) },
-        None => { SdSkillOut { state: state, root: None } }
+        None => { SdSkillOut { root: None } }
     };
 }
 
 struct SdIndexOut {
-    state: SdState,
     skills: Option<Vec<SdIndexSkill>>,
 }
 
-fn sd_pull_index(state: SdState, fetch_kind: i64, index_url: Str) -> SdIndexOut {
+fn sd_pull_index(state: &SdState, fetch_kind: i64, index_url: Str) -> SdIndexOut {
     let headers: Vec<SdHeader> = Vec::new();
     sd_push_header(&headers, SdHeader { name: sd_lit("Accept"), value: sd_lit("application/json") });
     let fetched: SdBodyOut = sd_fetch_ok(state, fetch_kind, index_url, &headers);
@@ -2021,18 +2006,18 @@ fn sd_pull_index(state: SdState, fetch_kind: i64, index_url: Str) -> SdIndexOut 
         Some(body) => { sd_decode_index(body) },
         None => { None }
     };
-    return SdIndexOut { state: fetched.state, skills: skills };
+    return SdIndexOut { skills: skills };
 }
 
-fn sd_pull_fail(config: &SdConfig, state: SdState, index_url: Str) -> SdPullOut {
+fn sd_pull_fail(config: &SdConfig, state: &SdState, index_url: Str) -> SdPullOut {
     let msg: Str = str_cat(sd_lit("failed to fetch skill index url="), index_url);
     state.fs = sd_log_error(config, state.fs, msg);
-    return SdPullOut { state: state, roots: Vec::new() };
+    return SdPullOut { roots: Vec::new() };
 }
 
 fn sd_pull_skills(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     base: Str,
     base_origin: Str,
@@ -2043,14 +2028,13 @@ fn sd_pull_skills(
     let i: i64 = 0;
     while i < len(skills) {
         let out: SdSkillOut = sd_pull_skill(config, state, fetch_kind, base, base_origin, source_root, &skills[i]);
-        state = out.state;
         match out.root {
             Some(r) => { sd_push_str(&roots, r); },
             None => {}
         }
         i = i + 1;
     }
-    return SdPullOut { state: state, roots: roots };
+    return SdPullOut { roots: roots };
 }
 
 fn sd_source_root(config: &SdConfig, cache: Option<Str>, base: Str) -> Str {
@@ -2068,7 +2052,7 @@ fn sd_source_root(config: &SdConfig, cache: Option<Str>, base: Str) -> Str {
 // http_fetch; cache None = Global_paths.current cache.
 fn sd_pull(
     config: &SdConfig,
-    state: SdState,
+    state: &SdState,
     fetch_kind: i64,
     cache: Option<Str>,
     url: Str
@@ -2087,9 +2071,9 @@ fn sd_pull(
     return match idx.skills {
         Some(skills) => {
             let source_root: Str = sd_source_root(config, cache, base);
-            sd_pull_skills(config, idx.state, fetch_kind, base, base_origin, source_root, &skills)
+            sd_pull_skills(config, state, fetch_kind, base, base_origin, source_root, &skills)
         },
-        None => { sd_pull_fail(config, idx.state, index_url) }
+        None => { sd_pull_fail(config, state, index_url) }
     };
 }
 
@@ -2097,7 +2081,7 @@ fn sd_pull(
 // re-pulled until the sources change; one that returned no
 // directories is retried on the next load. The mutex is a
 // no-op in the single-threaded port (G90 pattern).
-fn sd_pull_memoized(config: &SdConfig, state: SdState, url: Str) -> SdPullOut {
+fn sd_pull_memoized(config: &SdConfig, state: &SdState, url: Str) -> SdPullOut {
     let i: i64 = 0;
     while i < len(state.memo) {
         if str_equal(state.memo[i].url, url) {
@@ -2107,12 +2091,11 @@ fn sd_pull_memoized(config: &SdConfig, state: SdState, url: Str) -> SdPullOut {
                 sd_push_str(&dirs, state.memo[i].dirs[j]);
                 j = j + 1;
             }
-            return SdPullOut { state: state, roots: dirs };
+            return SdPullOut { roots: dirs };
         };
         i = i + 1;
     }
     let out: SdPullOut = sd_pull(config, state, 1, None, url);
-    state = out.state;
     if len(out.roots) > 0 {
         let dirs: Vec<Str> = Vec::new();
         let j: i64 = 0;
@@ -2122,5 +2105,5 @@ fn sd_pull_memoized(config: &SdConfig, state: SdState, url: Str) -> SdPullOut {
         }
         sd_push_memoentry(&state.memo, SdMemoEntry { url: url, dirs: dirs });
     };
-    return SdPullOut { state: state, roots: out.roots };
+    return SdPullOut { roots: out.roots };
 }

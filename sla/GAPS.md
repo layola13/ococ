@@ -8730,3 +8730,37 @@ lines are the fetchbad deep section (pre-existing JS
 stack crash; native rerun to judge). Native leg not
 run locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-skill_discovery-2. skill_discovery second volume convergence (P2 face156)
+
+Designated by xiaomao (pty deferred, mcp round-2
+avoided for Kit S40 overlap), stacked on dda70b0.
+Root cause: SdState value threading -- 21 src +
+137 harness `state: SdState` parameters and ten
+Out carriers (SdBoolOut/SdFetchOut/SdBodyOut/
+SdPullOut/SdIndexOut/SdHttpOut/SdFloatOut/
+SdIntOut/SdSkillOut/HOut) embedding the whole
+state, so every call inlined a full aggregate
+copy of fs entries + fetch/http rules + events +
+rand + memo. Converged by the goal_wire/ai_executor
+method: state parameters become &SdState mutated
+in place, Out carriers drop the state field,
+SdState-returning helpers (sd_record_sleep,
+sd_download_inplace, sd_refresh_versioned,
+setup_*/set_*/try_*/fs_*) return void, harness
+scenario chains pass the single holder by
+reference. No external SLA consumer crate;
+sd_make_state/setup_state constructors unchanged.
+Volume A/B (whole unit dump-sa, paired baseline
+dda70b0): before 499921 lines / 18612889 B, after
+177107 lines / 6299041 B (-64.6% lines, -66.2%
+bytes); imported json family (~122847) untouched
+and now the majority. Fn-size over-5000 0 -> 0,
+peak sec_fs_b 4546 -> jval_clone 3427 (imported),
+no raise. Oracle 4322 lines sha bcd628ed,
+double-run identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+4322/4322, 0 diff vs oracle, byte-identical to
+the before run. Native leg not run locally (no
+bear SA build); pending xiaomao's serial rerun.
+WIP, not PASS.

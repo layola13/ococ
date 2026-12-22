@@ -38,6 +38,15 @@
 # 0 diff byte-identical to before. Runner paths
 # modernized + ORACLE_ONLY/SKIP_NATIVE modes; native
 # leg pending bear SA rerun (WIP, not PASS).
+# P2 face156 second convergence: SdState threaded
+# by reference in place (21 src + 137 harness
+# params), Out carriers drop the state field,
+# SdState-returning helpers return void; dump-sa
+# 499921 -> 177107 lines (18612889 -> 6299041 B,
+# -64.6%/-66.2%), fn-size over5000 0 -> 0 peak
+# jval_clone 3427. Oracle 4322 sha bcd628ed
+# double-run identical; JS jitless 4322/4322
+# 0 diff byte-identical. Native pending rerun.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/skill_discovery"
