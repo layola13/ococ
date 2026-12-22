@@ -10,10 +10,6 @@
 // P2 face62: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
-fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn h_push_meta(v: &Vec<ToMeta>, x: ToMeta) { v.push(x); }
-fn h_push_content(v: &Vec<ToContent>, x: ToContent) { v.push(x); }
-fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
 
 
 fn esc(s: Str) -> Str {
@@ -76,7 +72,7 @@ fn show_content(content: &Vec<ToContent>) -> Str {
         if i > 0 { out = str_cat(out, to_s("|")); };
         if content[i].is_file {
             out = str_cat(out, to_s("F:"));
-            out = str_cat(out, json_t_to_string(content[i].file));
+            out = str_cat(out, content[i].file);
         } else {
             out = str_cat(out, to_s("T:"));
             out = str_cat(out, esc(content[i].text));
@@ -87,14 +83,18 @@ fn show_content(content: &Vec<ToContent>) -> Str {
 }
 
 fn show_result(name: string, r: &ToResult) {
-    let fields: Vec<JsonTField> = Vec::new();
+    let meta: Str = to_s("{");
     let i: i64 = 0;
     while i < len(r.metadata) {
-        h_push_jsontfield(&fields, JsonTField { key: r.metadata[i].key, value: r.metadata[i].value });
+        if i > 0 { meta = str_cat(meta, to_s(",")); };
+        meta = str_cat(meta, json_t_to_string(JsonT::JString(r.metadata[i].key)));
+        meta = str_cat(meta, to_s(":"));
+        meta = str_cat(meta, r.metadata[i].value);
         i = i + 1;
     }
+    meta = str_cat(meta, to_s("}"));
     line2(str_cat(str_from_string(format("{}", name)), to_s(".content")), show_content(&r.content));
-    line2(str_cat(str_from_string(format("{}", name)), to_s(".meta")), json_t_to_string(JsonT::JObject(fields)));
+    line2(str_cat(str_from_string(format("{}", name)), to_s(".meta")), meta);
 }
 
 fn line2(name: Str, value: Str) {
@@ -102,20 +102,20 @@ fn line2(name: Str, value: Str) {
 }
 
 fn text_item(s: string) -> ToContent {
-    return ToContent { is_file: false, text: to_s(s), file: JsonT::JNull };
+    return ToContent { is_file: false, text: to_s(s), file: to_s("null") };
 }
 
 fn text_item_str(s: Str) -> ToContent {
-    return ToContent { is_file: false, text: s, file: JsonT::JNull };
+    return ToContent { is_file: false, text: s, file: to_s("null") };
 }
 
 fn file_item(j: JsonT) -> ToContent {
-    return ToContent { is_file: true, text: str_empty(), file: j };
+    return ToContent { is_file: true, text: str_empty(), file: json_t_to_string(j) };
 }
 
 fn meta1(key: string, value: JsonT) -> Vec<ToMeta> {
     let m: Vec<ToMeta> = Vec::new();
-    h_push_meta(&m, ToMeta { key: to_s(key), value: value });
+    to_push_meta(&m, ToMeta { key: to_s(key), value: json_t_to_string(value) });
     return m;
 }
 
@@ -142,20 +142,24 @@ fn cfg(lines: i64, bytes: i64) -> ToEditor {
 
 fn c_text1(s: string) -> Vec<ToContent> {
     let c: Vec<ToContent> = Vec::new();
-    h_push_content(&c, text_item(s));
+    to_push_content(&c, text_item(s));
     return c;
 }
 
 fn c_push(c: &Vec<ToContent>, s: string) {
-    h_push_content(&c, text_item(s));
+    to_push_content(&c, text_item(s));
 }
 
 fn c_push_file(c: &Vec<ToContent>, j: JsonT) {
-    h_push_content(&c, file_item(j));
+    to_push_content(&c, file_item(j));
+}
+
+fn c_push_file_text(c: &Vec<ToContent>, text: Str) {
+    to_push_content(&c, ToContent { is_file: true, text: str_empty(), file: text });
 }
 
 fn m_push(m: &Vec<ToMeta>, key: string, value: JsonT) {
-    h_push_meta(&m, ToMeta { key: to_s(key), value: value });
+    to_push_meta(&m, ToMeta { key: to_s(key), value: json_t_to_string(value) });
 }
 
 fn c_text2(a: string, b: string) -> Vec<ToContent> {
@@ -305,7 +309,7 @@ fn case_2(fix: Str) {
     let bi: i64 = 0;
     while bi < 100 { h_push_u8(&big, 120 as u8); bi = bi + 1; }
     let c: Vec<ToContent> = Vec::new();
-    h_push_content(&c, text_item_str(str_from_vec(big)));
+    to_push_content(&c, text_item_str(str_from_vec(big)));
     let r2: ToResult = tresult(c, meta1("truncated", JsonT::JBool(false)));
     run_case("t2", fix, "/data", false, cfg(0, 0), &r2);
 }
@@ -332,9 +336,7 @@ fn case_6(fix: Str) {
     let c: Vec<ToContent> = Vec::new();
     c_push(&c, "ab");
     c_push(&c, "cd\nef");
-    let jf: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&jf, JsonTField { key: to_s("a"), value: JsonT::JNumber(to_s("1")) });
-    c_push_file(&c, JsonT::JObject(jf));
+    c_push_file_text(&c, to_s("{\"a\":1}"));
     c_push(&c, "gh");
     let r: ToResult = tresult(c, meta1("m", JsonT::JString(to_s("v"))));
     run_case_ms("t6", fix, "/data", true, cfg(100, 7), &r, 1700000003000);
@@ -377,9 +379,7 @@ fn case_13(fix: Str) {
 
 fn case_14(fix: Str) {
     let c: Vec<ToContent> = Vec::new();
-    let arr: Vec<JsonT> = Vec::new();
-    h_push_jsont(&arr, JsonT::JBool(true));
-    c_push_file(&c, JsonT::JArray(arr));
+    c_push_file_text(&c, to_s("[true]"));
     let r: ToResult = tresult(c, no_meta());
     run_case_ms("t14", fix, "/data", true, cfg(100, -5), &r, 1700000011000);
 }

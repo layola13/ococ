@@ -10474,3 +10474,25 @@ split A/B leg PASS 75 canonical lines (runner
 SKIP_NATIVE rc0; runner gained oracle double-run +
 JS leg + SKIP_NATIVE). WIP not PASS, native pending
 xiaomao/bear serial rerun after face203.
+
+## P2-tool_output-2. tool_output volume convergence round2 (P2 face206)
+
+Stacked on 82d6eac (face204; face205 video_generation
+probe -5.8% registered, not delivered, its two files
+left dirty and excluded). ToContent.file and
+ToMeta.value JsonT -> canonical JSON text
+(json_t_to_string form packed at the construction
+boundary; no field reads anywhere, harness only
+serialized them), h_push_content/h_push_meta deduped
+to the to_ helpers, h_push_jsontfield/h_push_jsont
+deleted (literal text at the two sites). Probe
+178773 -> 144807 (-19.0%), widened -> 141998 lines
+(6333029 -> 5015369 B, -20.6%/-20.8%), AGGCPY lines
+20443 -> 15190, fn-size over5000 0 -> 0, peak
+to_truncate 4006 -> jval_clone 3427 (import), no
+raise. Oracle 121 sha 612e480d double-run identical;
+JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: 121/121, normalized (tool
+ids/time/fs env) identical to the before run; runner
+SKIP_NATIVE rc0. WIP not PASS, native pending
+xiaomao/bear serial rerun after face204.

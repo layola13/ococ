@@ -941,15 +941,17 @@ fn to_file_name(st: &ToIdState) -> Str {
     return str_cat(to_s("tool_"), to_identifier_create(st, false, 0));
 }
 
+// P2 face206: file/value are canonical JSON text
+// (json_t_to_string form at the construction boundary).
 struct ToContent {
     is_file: bool,
     text: Str,
-    file: JsonT,
+    file: Str,
 }
 
 struct ToMeta {
     key: Str,
-    value: JsonT,
+    value: Str,
 }
 
 struct ToResult {
@@ -1276,7 +1278,7 @@ fn to_build_marker(sh: &ToShown, failed: bool, failure: Str, file: Str) -> Str {
 }
 
 fn to_push_text(bounded: &Vec<ToContent>, text: Str) {
-    to_push_content(&bounded, ToContent { is_file: false, text: text, file: JsonT::JNull });
+    to_push_content(&bounded, ToContent { is_file: false, text: text, file: to_s("null") });
 }
 
 fn to_push_item(bounded: &Vec<ToContent>, item: &ToContent) {
@@ -1325,7 +1327,7 @@ fn to_bounded_content(result: &ToResult, shown_len: i64, marker: Str) -> Vec<ToC
     return bounded;
 }
 
-fn to_meta_push(meta: &Vec<ToMeta>, key: Str, value: JsonT) {
+fn to_meta_push(meta: &Vec<ToMeta>, key: Str, value: Str) {
     to_push_meta(&meta, ToMeta { key: key, value: value });
 }
 
@@ -1362,14 +1364,14 @@ fn to_truncate(st: &ToState, result: &ToResult) -> ToResult {
 }
 
 fn to_finish_plain(result: &ToResult, meta: Vec<ToMeta>) -> ToResult {
-    to_meta_push(&meta, to_s("truncated"), JsonT::JBool(false));
+    to_meta_push(&meta, to_s("truncated"), to_s("false"));
     return ToResult { content: result.content, metadata: meta };
 }
 
 fn to_finish_truncated(meta: Vec<ToMeta>, bounded: Vec<ToContent>, failed: bool, file: Str) -> ToResult {
-    to_meta_push(&meta, to_s("truncated"), JsonT::JBool(true));
+    to_meta_push(&meta, to_s("truncated"), to_s("true"));
     if !failed {
-        to_meta_push(&meta, to_s("outputPath"), JsonT::JString(file));
+        to_meta_push(&meta, to_s("outputPath"), json_t_to_string(JsonT::JString(file)));
     };
     return ToResult { content: bounded, metadata: meta };
 }

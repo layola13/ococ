@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 # tool_output object-mode differential. Two identical
+# P2 face206 volume convergence round2:
+# ToContent.file/ToMeta.value JsonT -> canonical JSON
+# text (pack at construction boundary), h_push_content/
+# h_push_meta dedup to to_ helpers, JsonT push helpers
+# deleted; dump-sa 178773 -> 141998 lines
+# (6333029 -> 5015369 B, -20.6%/-20.8%), AGGCPY
+# 20443 -> 15190, over5000 0 peak to_truncate 4006
+# -> jval_clone 3427 (import). Oracle 121 sha
+# 612e480d double-run identical; JS jitless 121/121
+# normalized identical to before (tool ids/time/fs
+# env differ from oracle both before/after). Native
+# pending bear SA rerun (WIP, not PASS).
 # P2 face62 volume convergence: shared to_push_*/
 # h_push_* helpers at 584 push sites; dump-sa 242064
 # -> 190008 lines (8547495 -> 6740556 B,
