@@ -11170,3 +11170,26 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face225); WIP, not PASS.
+
+## P2-verbosity-2. verbosity volume convergence round2 (P2 face227)
+
+Scheme A (baseline relay 82994, probe relay
+82998): local slim VbValue/VbField replace
+JsonB/JsonBField, json @import deleted (no
+external SLA consumers; verbosity_decide/default
+parameter types change Option<JsonB> ->
+&Option<VbValue>). vb_find_present first-match
+presence mirror of jsonb_find (explicit null
+counts present; only presence observable).
+Widened has/decide/default to &Option<VbValue>,
+harness holders + fld_push in-place. dump-sa
+142696 -> 13770 lines (5049076 -> 463305 B,
+-90.4%), probe 17989 (-87.4%), AGGCPY lines
+16645 -> 1455, over5000 0 -> 0, peak json_opt_at
+4888 (harness) -> json_opt_at 4888, no raise.
+Oracle 58 sha 9f61ffcb double-run identical; JS
+node --jitless 58/58, 0 diff vs oracle,
+byte-identical to the before run. Runner gained
+oracle double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun after
+face226); WIP, not PASS.

@@ -3,7 +3,7 @@
 
 // P2 face91: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn h_push_jsonbfield(v: &Vec<JsonBField>, x: JsonBField) { v.push(x); }
+fn h_push_vbfield(v: &Vec<VbField>, x: VbField) { v.push(x); }
 
 
 fn lit(s: string) -> Str {
@@ -151,46 +151,49 @@ fn run_ocase(k: i64) {
     str_println(line);
 }
 
-// JsonB option codes: 0=None, 1=obj without textVerbosity,
+// VbValue option codes: 0=None, 1=obj without textVerbosity,
 // 2=obj textVerbosity=null, 3=obj textVerbosity="high",
 // 4=Number 1, 5=obj with nested-only textVerbosity.
-fn fld_push(f: Vec<JsonBField>, k: string, v: JsonB) -> Vec<JsonBField> {
-    h_push_jsonbfield(&f, JsonBField { key: lit(k), value: v });
-    return f;
+fn fld_push(f: &Vec<VbField>, k: string, v: VbValue) {
+    h_push_vbfield(f, VbField { key: lit(k), value: v });
 }
 
-fn json_nested_tv() -> JsonB {
-    let inner: Vec<JsonBField> = Vec::new();
-    let inner2: Vec<JsonBField> = fld_push(inner, "textVerbosity", JsonB::Text(lit("high")));
-    return JsonB::Obj(inner2);
+fn json_nested_tv() -> VbValue {
+    let inner: Vec<VbField> = Vec::new();
+    fld_push(&inner, "textVerbosity", VbValue::Text(lit("high")));
+    return VbValue::Obj(inner);
 }
 
-fn json_opt_obj_temp() -> JsonB {
-    let f: Vec<JsonBField> = Vec::new();
-    return JsonB::Obj(fld_push(f, "temperature", JsonB::Number(lit("1"))));
+fn json_opt_obj_temp() -> VbValue {
+    let f: Vec<VbField> = Vec::new();
+    fld_push(&f, "temperature", VbValue::Number(lit("1")));
+    return VbValue::Obj(f);
 }
 
-fn json_opt_obj_tv_null() -> JsonB {
-    let f: Vec<JsonBField> = Vec::new();
-    return JsonB::Obj(fld_push(f, "textVerbosity", JsonB::Null));
+fn json_opt_obj_tv_null() -> VbValue {
+    let f: Vec<VbField> = Vec::new();
+    fld_push(&f, "textVerbosity", VbValue::Null);
+    return VbValue::Obj(f);
 }
 
-fn json_opt_obj_tv_high() -> JsonB {
-    let f: Vec<JsonBField> = Vec::new();
-    return JsonB::Obj(fld_push(f, "textVerbosity", JsonB::Text(lit("high"))));
+fn json_opt_obj_tv_high() -> VbValue {
+    let f: Vec<VbField> = Vec::new();
+    fld_push(&f, "textVerbosity", VbValue::Text(lit("high")));
+    return VbValue::Obj(f);
 }
 
-fn json_opt_obj_nested() -> JsonB {
-    let f: Vec<JsonBField> = Vec::new();
-    return JsonB::Obj(fld_push(f, "nested", json_nested_tv()));
+fn json_opt_obj_nested() -> VbValue {
+    let f: Vec<VbField> = Vec::new();
+    fld_push(&f, "nested", json_nested_tv());
+    return VbValue::Obj(f);
 }
 
-fn json_opt_at(code: i64) -> Option<JsonB> {
+fn json_opt_at(code: i64) -> Option<VbValue> {
     if code == 0 { return None; };
     if code == 1 { return Some(json_opt_obj_temp()); };
     if code == 2 { return Some(json_opt_obj_tv_null()); };
     if code == 3 { return Some(json_opt_obj_tv_high()); };
-    if code == 4 { return Some(JsonB::Number(lit("1"))); };
+    if code == 4 { return Some(VbValue::Number(lit("1"))); };
     return Some(json_opt_obj_nested());
 }
 
@@ -250,7 +253,10 @@ fn dcase_head(k: i64, c: DCase) -> Str {
 
 fn run_dcase(k: i64) {
     let c: DCase = dcase_at(k);
-    let r: Option<Str> = verbosity_default(c.package, c.model_id, json_opt_at(c.options), json_opt_at(c.settings), json_opt_at(c.variant));
+    let o: Option<VbValue> = json_opt_at(c.options);
+    let st: Option<VbValue> = json_opt_at(c.settings);
+    let va: Option<VbValue> = json_opt_at(c.variant);
+    let r: Option<Str> = verbosity_default(c.package, c.model_id, &o, &st, &va);
     str_println(str_cat(dcase_head(k, c), opt_esc(r)));
 }
 

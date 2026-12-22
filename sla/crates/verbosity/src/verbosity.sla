@@ -4,7 +4,41 @@
 // or variant settings already carry textVerbosity (explicit null
 // included). Behavior-equivalent; OCaml string maps to Str.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+
+// P2 face227 scheme A: local slim value replaces JsonB/JsonBField,
+// json @import deleted (no external SLA consumers; public
+// verbosity_decide/default parameter types change accordingly).
+enum VbValue {
+    Null,
+    Bool(bool),
+    Number(Str),
+    Text(Str),
+    Arr(Vec<VbValue>),
+    Obj(Vec<VbField>),
+}
+
+struct VbField {
+    key: Str,
+    value: VbValue,
+}
+
+// Presence mirror of jsonb_find: first field whose key equals wins;
+// non-objects yield false. Only presence is observable here
+// (explicit null counts as present).
+fn vb_find_present(key: Str, j: &VbValue) -> bool {
+    return match j {
+        VbValue::Obj(fields) => {
+            let i: i64 = 0;
+            let found: bool = false;
+            while i < len(fields) {
+                if str_equal(fields[i].key, key) { found = true; i = len(fields); } else { i = i + 1; };
+            }
+            found
+        },
+        _ => { false }
+    };
+}
 
 // P2 face91: shared push helpers (volume convergence).
 fn vb_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
@@ -132,23 +166,20 @@ fn verbosity_supports(id: Str) -> bool {
     return verbosity_scan(id);
 }
 
-// OCaml: has_text_verbosity -- JsonB.find "textVerbosity" present
+// OCaml: has_text_verbosity -- VbValue find "textVerbosity" present
 // (an explicit null counts as present).
-fn verbosity_has_text_verbosity(j: Option<JsonB>) -> bool {
+fn verbosity_has_text_verbosity(j: &Option<VbValue>) -> bool {
     return match j {
         Some(v) => {
-            match jsonb_find(str_from_string("textVerbosity"), &v) {
-                Some(x) => { true },
-                None => { false }
-            }
+            vb_find_present(str_from_string("textVerbosity"), &v)
         },
         None => { false }
     };
 }
 
 // The settings/variant half of default, split out so each
-// function carries at most two by-value JsonB copies (G9).
-fn verbosity_decide(id: Str, settings: Option<JsonB>, variant_settings: Option<JsonB>) -> Option<Str> {
+// function carries at most two by-value VbValue copies (G9).
+fn verbosity_decide(id: Str, settings: &Option<VbValue>, variant_settings: &Option<VbValue>) -> Option<Str> {
     if !verbosity_supports(id) { return None; };
     if verbosity_has_text_verbosity(settings) { return None; };
     if verbosity_has_text_verbosity(variant_settings) { return None; };
@@ -157,7 +188,7 @@ fn verbosity_decide(id: Str, settings: Option<JsonB>, variant_settings: Option<J
 
 // OCaml: default ~package ~model_id ~options ~settings
 // ~variant_settings -- Some "low" when the default applies.
-fn verbosity_default(package: Str, model_id: Str, options: Option<JsonB>, settings: Option<JsonB>, variant_settings: Option<JsonB>) -> Option<Str> {
+fn verbosity_default(package: Str, model_id: Str, options: &Option<VbValue>, settings: &Option<VbValue>, variant_settings: &Option<VbValue>) -> Option<Str> {
     if verbosity_has_text_verbosity(options) { return None; };
     let id_opt: Option<Str> = verbosity_openai_model_id(package, model_id);
     return match id_opt {
