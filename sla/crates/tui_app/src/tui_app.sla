@@ -26630,9 +26630,3072 @@ fn ta_session_project_id(st: &TaState) -> Str {
     return ta_str_copy((*st.wa).sessions[ta_session_idx_of(st)].project_id);
 }
 
-fn ta_step_key_stub(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
-    // TODO(S8): Key arm of step_term_event lands in S8.
-    ta_act_set_0(cell, 0, ta_s(""));
+// ---- S8 Paste/Key: conversions, action setters, prechain ----
+
+struct TaS8Sel {
+    has: bool,
+    value: Str,
+    title: Str,
+}
+
+struct TaS8Media {
+    has: bool,
+    item: TscMediaItem,
+    playable: bool,
+    is_image: bool,
+    shift: bool,
+}
+
+struct TaS8PluginFocus {
+    has: bool,
+    entry: TfPluginEntry,
+    selected: i64,
+    count: i64,
+}
+
+struct TaS8QueuedHit {
+    has: bool,
+    index: i64,
+    entry: TaPendingPrompt,
+}
+
+struct TaS8DiffWork {
+    body: TaDiffBody,
+    tree: TfFileTree,
+    rows: Vec<TfTreeRow>,
+    ordered: Vec<i64>,
+    total: i64,
+    view: i64,
+    max_scroll: i64,
+    current_has: bool,
+    current: i64,
+}
+
+fn ta_s8_media_blank() -> TscMediaItem {
+    return TscMediaItem {
+        media_id: ta_s(""), kind: TscMediaKind::TscMediaOther, mime: ta_s(""),
+        uri: ta_s(""), name: None, path: None, source: None, mention: None,
+    };
+}
+
+fn ta_s8_plugin_blank() -> TfPluginEntry {
+    return TfPluginEntry {
+        key: ta_s(""), is_tui: false, internal: false, has_id: false, id: ta_s(""),
+        target: ta_s(""), status: ta_s(""), has_error: false, error: ta_s(""),
+        has_error_ref: false, error_ref: ta_s(""), has_version: false, version: ta_s(""),
+        outdated: false, updating: false, local: false, has_package_target: false,
+        package_target: ta_s(""),
+    };
+}
+
+fn ta_s8_pending_blank() -> TaPendingPrompt {
+    return TaPendingPrompt {
+        pending_session_id: ta_s(""), pending_id: ta_s(""), pending_text: ta_s(""),
+        pending_files: Vec::new(), pending_mentions: Vec::new(),
+        pending_delivery: TaDelivery::TaQueue, pending_admitted_at: 0,
+    };
+}
+
+fn ta_s8_td_tag(key: TdKey) -> i64 {
+    return match key {
+        TdKey::Char(_) => { 0 },
+        TdKey::Enter => { 1 },
+        TdKey::Escape => { 2 },
+        TdKey::Up => { 3 },
+        TdKey::Down => { 4 },
+        TdKey::Left => { 5 },
+        TdKey::Right => { 6 },
+        TdKey::CtrlP => { 7 },
+        TdKey::CtrlN => { 8 },
+        TdKey::PageUp => { 9 },
+        TdKey::PageDown => { 10 },
+        TdKey::Home => { 11 },
+        TdKey::End => { 12 },
+        TdKey::Backspace => { 13 },
+        TdKey::CtrlC => { 14 },
+        TdKey::CtrlR => { 15 },
+        TdKey::CtrlD => { 16 },
+        TdKey::Tab => { 17 },
+        TdKey::Other => { 18 }
+    };
+}
+
+fn ta_s8_td_char(key: TdKey) -> Option<Str> {
+    return match key {
+        TdKey::Char(text) => { Some(ta_str_copy(text)) },
+        _ => { None }
+    };
+}
+
+fn ta_s8_td_is_char(key: TdKey, text: Str) -> bool {
+    match ta_s8_td_char(key) {
+        Some(found) => { return ta_eq(found, text); },
+        None => { return false; }
+    }
+}
+
+fn ta_s8_td_digit(key: TdKey) -> i64 {
+    match ta_s8_td_char(key) {
+        Some(text) => {
+            if text.len != 1 { return 0 - 1; };
+            let b: i64 = str_byte(text, 0);
+            if b >= 48 && b <= 57 { return b - 48; };
+            return 0 - 1;
+        },
+        None => { return 0 - 1; }
+    }
+}
+
+fn ta_s8_ev_escape_any(ev: TaEvent) -> bool {
+    return ev.kind == 0 && ev.key_kind == 4;
+}
+
+fn ta_s8_ev_ctrl_c_exact(ev: TaEvent) -> bool {
+    return ev.kind == 0 && ev.key_kind == 0 && ev.cp == 99 && ta_ev_has(ev, 2);
+}
+
+fn ta_s8_ev_ctrl_m_exact(ev: TaEvent) -> bool {
+    return ev.kind == 0 && ev.key_kind == 0 && ev.cp == 109 && len(ev.mods) == 1 && ev.mods[0] == 2;
+}
+
+fn ta_s8_ev_shift_tab(ev: TaEvent) -> bool {
+    return ev.kind == 0 && ev.key_kind == 3 && ta_ev_has(ev, 0);
+}
+
+fn ta_s8_ev_insert_ctrl(ev: TaEvent) -> bool {
+    return ev.kind == 0 && ev.key_kind == 6 && ta_ev_has(ev, 2);
+}
+
+fn ta_s8_ev_text_or_key(ev: TaEvent) -> Option<Str> {
+    match ta_ev_text(ev) {
+        Some(text) => { return Some(text); },
+        None => { return ta_event_key_string(ev); }
+    };
+    return None;
+}
+
+fn ta_s8_dialog_key(ev: TaEvent) -> TdKey {
+    if ta_ev_is_return(ev) { return TdKey::Enter; };
+    if ta_ev_is_ctrl(ev, 112) { return TdKey::CtrlP; };
+    if ta_ev_is_ctrl(ev, 110) { return TdKey::CtrlN; };
+    if ta_ev_is_ctrl(ev, 99) { return TdKey::CtrlC; };
+    if ta_ev_is_ctrl(ev, 114) { return TdKey::CtrlR; };
+    if ta_ev_is_ctrl(ev, 100) { return TdKey::CtrlD; };
+    if ev.key_kind == 3 { return TdKey::Tab; };
+    if ev.key_kind == 4 && len(ev.mods) == 0 { return TdKey::Escape; };
+    if ev.key_kind == 10 {
+        if ev.cp == 0 { return TdKey::Up; };
+        if ev.cp == 1 { return TdKey::Down; };
+        if ev.cp == 2 { return TdKey::Left; };
+        return TdKey::Right;
+    };
+    if ev.key_kind == 11 {
+        if ev.cp == 0 { return TdKey::PageUp; };
+        return TdKey::PageDown;
+    };
+    if ev.key_kind == 8 { return TdKey::Home; };
+    if ev.key_kind == 9 { return TdKey::End; };
+    if ev.key_kind == 5 { return TdKey::Backspace; };
+    match ta_ev_text(ev) {
+        Some(text) => { return TdKey::Char(text); },
+        None => { return TdKey::Other; }
+    };
+    return TdKey::Other;
+}
+
+fn ta_s8_td_to_tg(key: TdKey) -> TgKey {
+    return match key {
+        TdKey::Char(text) => { TgKey::TgChar(ta_str_copy(text)) },
+        TdKey::Enter => { TgKey::TgEnter },
+        TdKey::Escape => { TgKey::TgEscape },
+        TdKey::Up => { TgKey::TgUp },
+        TdKey::Down => { TgKey::TgDown },
+        TdKey::Left => { TgKey::TgLeft },
+        TdKey::Right => { TgKey::TgRight },
+        TdKey::CtrlP => { TgKey::TgCtrlP },
+        TdKey::CtrlN => { TgKey::TgCtrlN },
+        TdKey::PageUp => { TgKey::TgPageUp },
+        TdKey::PageDown => { TgKey::TgPageDown },
+        TdKey::Home => { TgKey::TgHome },
+        TdKey::End => { TgKey::TgEnd },
+        TdKey::Backspace => { TgKey::TgBackspace },
+        TdKey::CtrlC => { TgKey::TgCtrlC },
+        TdKey::CtrlR => { TgKey::TgCtrlR },
+        TdKey::CtrlD => { TgKey::TgCtrlD },
+        TdKey::Tab => { TgKey::TgTab },
+        TdKey::Other => { TgKey::TgOther }
+    };
+}
+
+fn ta_s8_tl_mods(ev: TaEvent) -> Vec<i64> {
+    let mods: Vec<i64> = Vec::new();
+    if ta_ev_has(ev, 0) { mods.push(0); };
+    if ta_ev_has(ev, 2) { mods.push(1); };
+    if ta_ev_has(ev, 1) { mods.push(2); };
+    return mods;
+}
+
+fn ta_s8_tl_key(ev: TaEvent) -> TlTermEvent {
+    let key: i64 = 10;
+    let arg: i64 = 0;
+    if ev.key_kind == 0 { key = 4; arg = ev.cp; };
+    if ev.key_kind == 1 { key = 5; arg = ev.cp; };
+    if ev.key_kind == 2 { key = 3; };
+    if ev.key_kind == 3 { key = 2; };
+    if ev.key_kind == 4 { key = 0; };
+    if ev.key_kind == 5 { key = 1; };
+    if ev.key_kind == 8 { key = 8; };
+    if ev.key_kind == 9 { key = 9; };
+    if ev.key_kind == 10 {
+        key = 6;
+        if ev.cp == 0 { arg = 2; };
+        if ev.cp == 1 { arg = 3; };
+        if ev.cp == 2 { arg = 0; };
+        if ev.cp == 3 { arg = 1; };
+    };
+    if ev.key_kind == 11 { key = 7; arg = ev.cp; };
+    return tl_key(key, arg, ta_s8_tl_mods(ev));
+}
+
+fn ta_s8_tl_event(ev: TaEvent) -> TlTermEvent {
+    return ta_s8_tl_key(ev);
+}
+
+fn ta_s8_tf_mods(ev: TaEvent) -> i64 {
+    let mods: i64 = 0;
+    if ta_ev_has(ev, 2) { mods = mods + 1; };
+    if ta_ev_has(ev, 1) { mods = mods + 2; };
+    if ta_ev_has(ev, 0) { mods = mods + 4; };
+    return mods;
+}
+
+fn ta_s8_tf_key(ev: TaEvent) -> TfKey {
+    let kind: i64 = 0;
+    let code: i64 = ev.cp;
+    if ev.key_kind == 1 { kind = 1; };
+    if ev.key_kind == 2 { kind = 2; code = 0; };
+    if ev.key_kind == 4 { kind = 3; code = 0; };
+    if ev.key_kind == 3 { kind = 4; code = 0; };
+    if ev.key_kind == 5 { kind = 5; code = 0; };
+    if ev.key_kind == 10 {
+        kind = 6;
+        if ev.cp == 0 { code = 0; };
+        if ev.cp == 1 { code = 1; };
+        if ev.cp == 3 { code = 2; };
+        if ev.cp == 2 { code = 3; };
+    };
+    if ev.key_kind == 8 { kind = 7; code = 0; };
+    if ev.key_kind == 9 { kind = 8; code = 0; };
+    if ev.key_kind == 11 { kind = 9; code = ev.cp; };
+    if ev.key_kind == 6 { kind = 10; code = 0; };
+    if ev.key_kind == 7 { kind = 11; code = 0; };
+    if ev.key_kind == 12 { kind = 12; code = ev.cp; };
+    return TfKey { kind: kind, code: code, mods: ta_s8_tf_mods(ev) };
+}
+
+fn ta_s8_key_bytes(ev: TaEvent) -> Str {
+    return tf_key_to_bytes(ta_s8_tf_key(ev));
+}
+
+fn ta_s8_continue(cell: &TaActionCell) { ta_act_set_0(cell, 0, ta_s("")); }
+fn ta_s8_exit(cell: &TaActionCell) { ta_act_set_0(cell, 1, ta_s("")); }
+fn ta_s8_command(cell: &TaActionCell, text: Str) { ta_act_set_2(cell, 2, text); }
+fn ta_s8_copy(cell: &TaActionCell, text: Str) { ta_act_set_4(cell, 5, text); }
+fn ta_s8_act_terminal_input(cell: &TaActionCell, text: Str) { cell.action = TaAction::TaTerminalInput(text); }
+fn ta_s8_act_paste_clipboard(cell: &TaActionCell) { cell.action = TaAction::TaPasteClipboard; }
+fn ta_s8_act_background(cell: &TaActionCell) { cell.action = TaAction::TaBackground; }
+fn ta_s8_act_interrupt(cell: &TaActionCell) { cell.action = TaAction::TaInterrupt; }
+fn ta_s8_act_permission_reply(cell: &TaActionCell, reply: MsPermReply) { cell.action = TaAction::TaPermissionReply(reply); }
+fn ta_s8_act_palette_lookup(cell: &TaActionCell, id: Str) { cell.action = TaAction::TaPaletteSessionLookup(id); }
+fn ta_s8_act_composer_select(cell: &TaActionCell, tab: TsbComposerTabId, index: i64) { cell.action = TaAction::TaComposerSelect(tab, index); }
+fn ta_s8_act_composer_interrupt(cell: &TaActionCell, tab: TsbComposerTabId, index: i64) { cell.action = TaAction::TaComposerInterrupt(tab, index); }
+fn ta_s8_act_mcp_toggle(cell: &TaActionCell, name: Str) { cell.action = TaAction::TaMcpToggle(name); }
+fn ta_s8_act_mcp_sign_in(cell: &TaActionCell, name: Str) { cell.action = TaAction::TaMcpSignIn(name); }
+fn ta_s8_act_debug_copy(cell: &TaActionCell, text: Str) { cell.action = TaAction::TaDebugCopy(text); }
+fn ta_s8_act_rename_submit(cell: &TaActionCell, id: Str, title: Str) { cell.action = TaAction::TaRenameSubmit(id, title); }
+fn ta_s8_act_session_delete(cell: &TaActionCell, id: Str) { cell.action = TaAction::TaSessionDelete(id); }
+fn ta_s8_act_session_pin_toggle(cell: &TaActionCell, id: Str) { cell.action = TaAction::TaSessionPinToggle(id); }
+fn ta_s8_act_session_all_projects(cell: &TaActionCell, value: bool) { cell.action = TaAction::TaSessionAllProjects(value); }
+fn ta_s8_act_secret_submit(cell: &TaActionCell, name: Str, text: Str) { cell.action = TaAction::TaSecretSubmit(name, text); }
+fn ta_s8_act_open_new_worktree(cell: &TaActionCell, project: Str, name: Option<Str>) { cell.action = TaAction::TaOpenNewWorktree(project, name); }
+fn ta_s8_act_workspace_selected(cell: &TaActionCell, selection: WtSelection) { cell.action = TaAction::TaWorkspaceSelected(selection); }
+fn ta_s8_act_workspace_delete(cell: &TaActionCell, directory: Str) { cell.action = TaAction::TaWorkspaceDelete(directory); }
+fn ta_s8_act_workspace_refresh(cell: &TaActionCell) { cell.action = TaAction::TaWorkspaceRefresh; }
+fn ta_s8_act_workspace_move(cell: &TaActionCell, directory: Str) { cell.action = TaAction::TaWorkspaceMove(directory); }
+fn ta_s8_act_stash_delete(cell: &TaActionCell, id: Str) { cell.action = TaAction::TaStashDelete(id); }
+fn ta_s8_act_update(cell: &TaActionCell, action: TscUpdateAction) { cell.action = TaAction::TaUpdateAction(action); }
+fn ta_s8_act_shell_copy(cell: &TaActionCell, kind: TscShellCopy, text: Str) { cell.action = TaAction::TaShellCopy(kind, text); }
+fn ta_s8_act_error_copy(cell: &TaActionCell, text: Str) { cell.action = TaAction::TaErrorCopy(text); }
+fn ta_s8_act_error_investigate(cell: &TaActionCell, text: Str) { cell.action = TaAction::TaErrorInvestigate(text); }
+fn ta_s8_act_error_back(cell: &TaActionCell) { cell.action = TaAction::TaErrorBack; }
+fn ta_s8_act_go_connect_copy(cell: &TaActionCell, text: Str) { cell.action = TaAction::TaGoConnectCopy(text); }
+fn ta_s8_act_go_connect_open(cell: &TaActionCell, url: Str) { cell.action = TaAction::TaGoConnectOpen(url); }
+fn ta_s8_act_go_connect_cancel(cell: &TaActionCell) { cell.action = TaAction::TaGoConnectCancel; }
+fn ta_s8_act_btw_copy(cell: &TaActionCell, text: Str) { cell.action = TaAction::TaBtwCopy(text); }
+fn ta_s8_act_goal_command(cell: &TaActionCell, command: Str) { cell.action = TaAction::TaGoalCommand(command); }
+fn ta_s8_act_execute_copy(cell: &TaActionCell, kind: TscExecuteCopy, text: Str) { cell.action = TaAction::TaExecuteCopy(kind, text); }
+fn ta_s8_act_alert_confirm(cell: &TaActionCell) { cell.action = TaAction::TaAlertConfirm; }
+fn ta_s8_act_export_confirm(cell: &TaActionCell, options: TscExportOptions, action: Str) { cell.action = TaAction::TaExportConfirm(options, action); }
+fn ta_s8_act_export_result_copy(cell: &TaActionCell, path: Str) { cell.action = TaAction::TaExportResultCopy(path); }
+fn ta_s8_act_export_result_close(cell: &TaActionCell) { cell.action = TaAction::TaExportResultClose; }
+fn ta_s8_act_ws_choice(cell: &TaActionCell, choice: Str) { cell.action = TaAction::TaWorkspaceChangesChoice(choice); }
+fn ta_s8_act_ws_cancel(cell: &TaActionCell) { cell.action = TaAction::TaWorkspaceChangesCancel; }
+
+fn ta_s8_dispatch(g: &TaGlobals, st: &TaState, command: Str, cell: &TaActionCell) {
+    let effect: TaEffect = ta_dispatch_command(g, st, command);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_s8_select(g: &TaGlobals, st: &TaState, kind: TaDialogKind, value: Str, cell: &TaActionCell) {
+    cell.action = ta_select_dialog(g, st, kind, value);
+}
+
+fn ta_s8_change_setting(g: &TaGlobals, st: &TaState, dir: i64, cell: &TaActionCell) {
+    let effect: TaEffect = ta_change_setting(g, st, dir);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_s8_cycle_agent(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
+    let effect: TaEffect = ta_cycle_agent(st);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_s8_cycle_agent_dir(g: &TaGlobals, st: &TaState, dir: i64, cell: &TaActionCell) {
+    let effect: TaEffect = ta_cycle_agent_dir(st, dir);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_s8_cycle_variant(g: &TaGlobals, st: &TaState, cell: &TaActionCell) {
+    let effect: TaEffect = ta_cycle_variant(st);
+    ta_action_of_effect_into(&effect, cell);
+}
+
+fn ta_s8_strs_prepend(list: &Vec<Str>, value: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    out.push(ta_str_copy(value));
+    let i: i64 = 0;
+    while i < len(list) {
+        out.push(ta_str_copy(list[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s8_strs_filter_ne(list: &Vec<Str>, value: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        if !ta_eq(list[i], value) { out.push(ta_str_copy(list[i])); };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s8_i64s_contains(list: &Vec<i64>, value: i64) -> bool {
+    let i: i64 = 0;
+    while i < len(list) {
+        if list[i] == value { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn ta_s8_i64s_union_sorted(a: &Vec<i64>, b: &Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(a) {
+        if !ta_s8_i64s_contains(&out, a[i]) { out.push(a[i]); };
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(b) {
+        if !ta_s8_i64s_contains(&out, b[j]) { out.push(b[j]); };
+        j = j + 1;
+    }
+    let n: i64 = len(out);
+    let x: i64 = 1;
+    while x < n {
+        let v: i64 = out[x];
+        let y: i64 = x - 1;
+        while y >= 0 && out[y] > v {
+            out[y + 1] = out[y];
+            y = y - 1;
+        }
+        out[y + 1] = v;
+        x = x + 1;
+    }
+    return out;
+}
+
+fn ta_s8_clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { return lo; };
+    if v > hi { return hi; };
+    return v;
+}
+
+fn ta_s8_round1(v: f64) -> f64 {
+    let scaled: f64 = v * 10.0;
+    let floored: i64 = ta_int_of_float(scaled + 0.5);
+    return floored as f64 / 10.0;
+}
+
+fn ta_s8_pct(v: f64) -> i64 {
+    return ta_int_of_float(v * 100.0);
+}
+
+fn ta_s8_slug_local() -> Str {
+    // TODO(G416): deterministic slug_create mirror (oracle Random.init 245).
+    let adjs: Vec<Str> = wt_slug_list(0);
+    let nouns: Vec<Str> = wt_slug_list(1);
+    return ta_cat3(ta_str_copy(adjs[0]), ta_s("-"), ta_str_copy(nouns[0]));
+}
+
+fn ta_s8_paste_sanitize(text: Str) -> Str {
+    let out: Str = ta_s("");
+    let i: i64 = 0;
+    while i < text.len {
+        let b: i64 = str_byte(text, i as u64);
+        if b == 10 || b == 13 { b = 32; };
+        out = str_cat(out, ta_ev_byte_str(b));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s8_selected_text(st: &TaState) -> Str {
+    let range: TiRangeOpt = ti_selection_range(&(*st.input));
+    if !range.has { return ta_s(""); };
+    let text: Str = ta_str_copy((*st.input).text);
+    let a: i64 = ta_max(0, ta_min(range.a, text.len));
+    let b: i64 = ta_max(0, ta_min(range.b, text.len));
+    if b <= a { return ta_s(""); };
+    return ta_sub(text, a, b - a);
+}
+
+fn ta_s8_opt_str(value: &Option<Str>) -> Str {
+    return match value {
+        Some(text) => { ta_str_copy(text) },
+        None => { ta_s("") }
+    };
+}
+
+fn ta_s8_panel_kind(tag: i64) -> TaPanelKind {
+    if tag == 1 { return TaPanelKind::TaStatus; };
+    if tag == 2 { return TaPanelKind::TaDebug; };
+    if tag == 3 { return TaPanelKind::TaUsage; };
+    if tag == 4 { return TaPanelKind::TaRename; };
+    if tag == 5 { return TaPanelKind::TaMcpDetail; };
+    if tag == 6 { return TaPanelKind::TaHighlights; };
+    if tag == 7 { return TaPanelKind::TaPair; };
+    if tag == 8 { return TaPanelKind::TaUpdate; };
+    if tag == 9 { return TaPanelKind::TaImagePreview; };
+    if tag == 10 { return TaPanelKind::TaShellOutput; };
+    if tag == 11 { return TaPanelKind::TaErrorDetails; };
+    if tag == 12 { return TaPanelKind::TaUsageModel; };
+    if tag == 13 { return TaPanelKind::TaSecret; };
+    if tag == 14 { return TaPanelKind::TaGoUpsell; };
+    if tag == 15 { return TaPanelKind::TaGoUpsellConnect; };
+    if tag == 16 { return TaPanelKind::TaBtw; };
+    if tag == 17 { return TaPanelKind::TaBtwPrompt; };
+    if tag == 18 { return TaPanelKind::TaWorktreeName; };
+    if tag == 19 { return TaPanelKind::TaGoalPanel; };
+    if tag == 20 { return TaPanelKind::TaExecutePanel; };
+    if tag == 21 { return TaPanelKind::TaAlert; };
+    if tag == 22 { return TaPanelKind::TaExportOptions; };
+    if tag == 23 { return TaPanelKind::TaExportResult; };
+    if tag == 24 { return TaPanelKind::TaWorkspaceChanges; };
+    if tag == 25 { return TaPanelKind::TaCompact; };
+    if tag == 26 { return TaPanelKind::TaDiff; };
+    if tag == 27 { return TaPanelKind::TaPlugins; };
+    if tag == 28 { return TaPanelKind::TaStats; };
+    if tag == 29 { return TaPanelKind::TaTerminal; };
+    if tag == 30 { return TaPanelKind::TaOpenNewWorktree; };
+    return TaPanelKind::TaHelp;
+}
+
+fn ta_s8_editor_cursor(st: &TaState) -> i64 {
+    return ta_max(0, ta_min((*st.scalars).rename_cursor, (*st.scalars).rename_text.len));
+}
+
+fn ta_s8_editor_set(st: &TaState, text: Str, cursor: i64, reopen: bool, kind: TaPanelKind) {
+    (*st.scalars).rename_text = text;
+    (*st.scalars).rename_cursor = cursor;
+    if reopen { ta_open_panel(st, kind); };
+}
+
+fn ta_s8_editor_insert(st: &TaState, text: Str, reopen: bool, kind: TaPanelKind) {
+    let current: Str = ta_str_copy((*st.scalars).rename_text);
+    let cursor: i64 = ta_s8_editor_cursor(st);
+    let next: Str = str_cat(str_cat(ta_sub(current, 0, cursor), text), ta_sub(current, cursor, current.len - cursor));
+    ta_s8_editor_set(st, next, cursor + text.len, reopen, kind);
+}
+
+fn ta_s8_editor_backspace(st: &TaState, kind: TaPanelKind) {
+    let current: Str = ta_str_copy((*st.scalars).rename_text);
+    let cursor: i64 = ta_s8_editor_cursor(st);
+    let head: Str = ta_sub(current, 0, cursor);
+    let dropped: Str = td_drop_last_char(head);
+    let next: Str = str_cat(dropped, ta_sub(current, cursor, current.len - cursor));
+    ta_s8_editor_set(st, next, dropped.len, true, kind);
+}
+
+fn ta_s8_editor_left(st: &TaState) {
+    let current: Str = ta_str_copy((*st.scalars).rename_text);
+    let cursor: i64 = ta_s8_editor_cursor(st);
+    let head: Str = ta_sub(current, 0, cursor);
+    (*st.scalars).rename_cursor = td_drop_last_char(head).len;
+}
+
+fn ta_s8_editor_right(st: &TaState) {
+    let current: Str = ta_str_copy((*st.scalars).rename_text);
+    let cursor: i64 = ta_s8_editor_cursor(st);
+    if cursor >= current.len { return; };
+    let lead: i64 = str_byte(current, cursor);
+    let step: i64 = 1;
+    if lead >= 240 { step = 4; } else if lead >= 224 { step = 3; } else if lead >= 192 { step = 2; };
+    if cursor + step > current.len { step = current.len - cursor; };
+    (*st.scalars).rename_cursor = cursor + step;
+}
+
+fn ta_s8_composer_entries_len(composer: &TsbComposer, tab: TsbComposerTabId) -> i64 {
+    let i: i64 = 0;
+    while i < len(composer.entries) {
+        if tsb_composer_tab_eq(composer.entries[i].tab, tab) {
+            return len(composer.entries[i].entries);
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn ta_s8_composer_entry_id(composer: &TsbComposer, tab: TsbComposerTabId, index: i64) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(composer.entry_ids) {
+        if tsb_composer_tab_eq(composer.entry_ids[i].tab, tab) {
+            if index >= 0 && index < len(composer.entry_ids[i].entries) {
+                return Some(ta_str_copy(composer.entry_ids[i].entries[index]));
+            };
+            return None;
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn ta_s8_composer_switch(composer: &TsbComposer, dir: i64) {
+    let n: i64 = len(composer.registered);
+    if n <= 1 { return; };
+    let index: i64 = 0;
+    let i: i64 = 0;
+    while i < n {
+        if tsb_composer_tab_eq(composer.registered[i], composer.active_tab) { index = i; };
+        i = i + 1;
+    }
+    let next: i64 = index + dir;
+    if next < 0 { next = next + n; };
+    if next >= n { next = next - n; };
+    composer.active_tab = composer.registered[next];
+    composer.chosen = true;
+    composer.selected = 0;
+}
+
+fn ta_s8_step_composer(composer: &TsbComposer, key: TsbComposerKey) -> TsbComposerAction {
+    if !composer.open_ { return TsbComposerAction::TsbComposerContinue; };
+    return match key {
+        TsbComposerKey::TsbCLeft => { ta_s8_composer_switch(composer, 0 - 1); TsbComposerAction::TsbComposerContinue },
+        TsbComposerKey::TsbCRight => { ta_s8_composer_switch(composer, 1); TsbComposerAction::TsbComposerContinue },
+        TsbComposerKey::TsbCComposerEscape => { composer.open_ = false; TsbComposerAction::TsbCloseComposer },
+        TsbComposerKey::TsbCComposerCtrlC => { composer.open_ = false; TsbComposerAction::TsbCloseComposer },
+        TsbComposerKey::TsbCUp => { composer.selected = ta_max(0, composer.selected - 1); TsbComposerAction::TsbComposerContinue },
+        TsbComposerKey::TsbCDown => {
+            let last: i64 = ta_max(0, ta_s8_composer_entries_len(composer, composer.active_tab) - 1);
+            composer.selected = ta_min(last, composer.selected + 1);
+            TsbComposerAction::TsbComposerContinue
+        },
+        TsbComposerKey::TsbCReturn => {
+            if ta_s8_composer_entries_len(composer, composer.active_tab) == 0 {
+                TsbComposerAction::TsbComposerContinue
+            } else {
+                TsbComposerAction::TsbSelectEntry(composer.active_tab, composer.selected)
+            }
+        },
+        TsbComposerKey::TsbCCtrlD => {
+            if ta_s8_composer_entries_len(composer, composer.active_tab) == 0 {
+                TsbComposerAction::TsbComposerContinue
+            } else {
+                TsbComposerAction::TsbInterruptEntry(composer.active_tab, composer.selected)
+            }
+        },
+        TsbComposerKey::TsbCOtherComposerKey => { TsbComposerAction::TsbComposerContinue }
+    };
+}
+
+fn ta_s8_composer_writeback(st: &TaState, composer: &TsbComposer) {
+    (*st.composer).open_ = composer.open_;
+    (*st.composer).registered = composer.registered;
+    (*st.composer).active_tab = composer.active_tab;
+    (*st.composer).chosen = composer.chosen;
+    (*st.composer).entries = composer.entries;
+    (*st.composer).entry_ids = composer.entry_ids;
+    (*st.composer).selected = composer.selected;
+}
+
+fn ta_s8_global_composer(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    if !(*st.composer).open_ { return false; };
+    if ta_awaiting_visible_permission(st) { return false; };
+    if ta_form_visible(st) { return false; };
+    let composer: TsbComposer = ta_composer_with_live_jobs(g, st);
+    let action: TsbComposerAction = ta_s8_step_composer(&composer, ta_composer_key_of_event(ev));
+    ta_s8_composer_writeback(st, &composer);
+    match action {
+        TsbComposerAction::TsbSelectEntry(tab, index) => {
+            if tsb_composer_tab_eq(tab, TsbComposerTabId::TsbShell) {
+                match ta_s8_composer_entry_id(&composer, tab, index) {
+                    Some(job_id) => { ta_open_shell_output(g, st, job_id); },
+                    None => {}
+                }
+                ta_s8_continue(cell);
+            } else {
+                ta_s8_act_composer_select(cell, tab, index);
+            }
+        },
+        TsbComposerAction::TsbInterruptEntry(tab, index) => {
+            ta_s8_act_composer_interrupt(cell, tab, index);
+        },
+        _ => { ta_s8_continue(cell); }
+    }
+    return true;
+}
+
+fn ta_s8_sidebar_escape(st: &TaState, cell: &TaActionCell) {
+    if (*st.sidebar).visible {
+        let layout: TaLayout = ta_layout_of(st, ta_width(st));
+        if ta_width(st) - layout.tabs_width <= 120 {
+            (*st.sidebar).visible = false;
+        };
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_step_paste(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
+    let li: i64 = ta_live_idx(st);
+    if ev.paste_start {
+        (*st.wb).states[li].app.pasting = true;
+        (*st.scalars).paste_buffer = ta_s("");
+        ta_s8_continue(cell);
+        return;
+    };
+    (*st.wb).states[li].app.pasting = false;
+    let text: Str = ta_str_copy((*st.scalars).paste_buffer);
+    (*st.scalars).paste_buffer = ta_s("");
+    if text.len == 0 {
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_awaiting_visible_permission(st) {
+        tl_permission_paste(&(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, text);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_form_visible(st) {
+        ta_s8_continue(cell);
+        return;
+    };
+    if (*st.connect_view).has {
+        ta_step_connect_view(g, st, TdKey::Char(text), cell);
+        return;
+    };
+    if (*st.panel).has {
+        let tag: i64 = ta_panel_kind_tag((*st.panel).kind);
+        if tag == 4 || tag == 13 || tag == 17 || tag == 18 || tag == 30 {
+            ta_s8_editor_insert(st, ta_s8_paste_sanitize(text), false, (*st.panel).kind);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if (*st.dialog).has {
+        let result: TdStepResult = td_step(&(*st.dialog).dialog, TdKey::Char(text));
+        (*st.dialog).dialog = result.state;
+        (*st.panel).has = false;
+        (*st.scalars).footer_hover = None;
+        ta_s8_continue(cell);
+        return;
+    };
+    ta_step_input(g, st, TiKey::TiPaste(text), cell);
+}
+
+fn ta_s8_terminal_key(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
+    if ta_leader_pending(st) {
+        ta_clear_leader(st);
+        let close: bool = false;
+        match ta_ev_text(ev) {
+            Some(text) => { if ta_eq(text, ta_s("t")) { close = true; }; },
+            None => {}
+        }
+        if ev.key_kind == 10 && ev.cp == 0 { close = true; };
+        if close {
+            ta_close_terminal_pane(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        ta_s8_act_terminal_input(cell, str_cat(ta_ev_byte_str(24), ta_s8_key_bytes(ev)));
+        return;
+    };
+    if ta_ev_is_ctrl(ev, 120) {
+        ta_arm_leader(st, now);
+        ta_s8_continue(cell);
+        return;
+    };
+    let bytes: Str = ta_s("");
+    if ta_ev_is_return(ev) { bytes = ta_s("\r"); } else { bytes = ta_s8_key_bytes(ev); };
+    if bytes.len == 0 {
+        ta_s8_continue(cell);
+        return;
+    };
+    ta_s8_act_terminal_input(cell, bytes);
+}
+
+fn ta_s8_permission_key(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
+    let apphost: TlAppHost = TlAppHost { script: Vec::new(), pos: 0 };
+    let li: i64 = ta_live_idx(st);
+    let action: TlAction = tl_step_term_event(&apphost, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), li, now, ta_s8_tl_event(ev));
+    match action {
+        TlAction::PermissionReply(reply) => {
+            (*st.scalars).permission_owner = None;
+            ta_s8_act_permission_reply(cell, ta_ms_perm_reply(reply));
+        },
+        TlAction::Exit => { ta_s8_exit(cell); },
+        _ => { ta_s8_continue(cell); }
+    }
+}
+
+fn ta_s8_key_location(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    match ta_location_unavailable(g, st) {
+        Some(loc) => {
+            if (*st.dialog).has || (*st.panel).has || (*st.connect_view).has { return false; };
+            if ta_form_visible(st) { return false; };
+            if ta_awaiting_visible_permission(st) { return false; };
+            match ta_tab_key_of_event(ev) {
+                Some(_) => { return false; },
+                None => {}
+            }
+            if ta_ev_is_return(ev) {
+                (*st.scalars).workspace_recovery = true;
+                (*st.screens).workspace_project_id = ta_session_project_id(st);
+                (*st.screens).workspace_current_directory = Some(loc);
+                ta_open_dialog(g, st, TaDialogKind::TaWorkspaces);
+            };
+            ta_s8_continue(cell);
+            return true;
+        },
+        None => { return false; }
+    }
+}
+
+fn ta_s8_key_selection(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    match (*st.scalars).text_selection {
+        Some(selection) => {
+            if !ta_s8_ev_ctrl_c_exact(ev) && !ta_s8_ev_escape_any(ev) { return false; };
+            if ta_s8_ev_ctrl_c_exact(ev) && !ta_copy_on_select_enabled(st) {
+                let text: Str = ta_selection_copy_text(g, st, selection);
+                if text.len == 0 {
+                    (*st.scalars).text_selection = None;
+                    ta_s8_continue(cell);
+                    return true;
+                };
+                ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastInfo, ta_s("Copied to clipboard")));
+                ta_s8_copy(cell, text);
+                return true;
+            };
+            (*st.scalars).text_selection = None;
+            ta_s8_continue(cell);
+            return true;
+        },
+        None => { return false; }
+    }
+}
+
+fn ta_step_key(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
+    match (*st.scalars).tab_menu {
+        Some(_) => {
+            if ta_s8_ev_escape_any(ev) || ta_s8_ev_ctrl_c_exact(ev) {
+                (*st.scalars).tab_menu = None;
+                ta_s8_continue(cell);
+                return;
+            };
+        },
+        None => {}
+    }
+    if ta_s8_key_location(g, st, ev, cell) { return; };
+    if ta_s8_key_selection(g, st, ev, cell) { return; };
+    let li: i64 = ta_live_idx(st);
+    if (*st.wb).states[li].app.pasting {
+        if ta_ev_is_return(ev) || ta_ev_is_newline(ev) {
+            (*st.scalars).paste_buffer = str_cat((*st.scalars).paste_buffer, ta_s("\n"));
+        } else {
+            match ta_ev_text(ev) {
+                Some(text) => { (*st.scalars).paste_buffer = str_cat((*st.scalars).paste_buffer, text); },
+                None => {}
+            }
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_s8_ev_insert_ctrl(ev) && !(*st.dialog).has && !(*st.panel).has {
+        let text: Str = ta_s8_selected_text(st);
+        if text.len == 0 { ta_s8_continue(cell); } else { ta_s8_copy(cell, text); };
+        return;
+    };
+    match ta_tab_key_of_event(ev) {
+        Some(tab_key) => {
+            ta_step_tabs_key(g, st, tab_key, cell);
+            return;
+        },
+        None => {}
+    }
+    if (*st.scalars).terminal_active && !(*st.panel).has && !(*st.dialog).has && !(*st.connect_view).has {
+        ta_s8_terminal_key(g, st, now, ev, cell);
+        return;
+    };
+    if ta_awaiting_visible_permission(st) && !(*st.dialog).has && !(*st.panel).has && !(*st.connect_view).has && !ta_form_navigation_key(st, ev) {
+        ta_s8_permission_key(g, st, now, ev, cell);
+        return;
+    };
+    let key: TdKey = ta_s8_dialog_key(ev);
+    if (*st.connect_view).has {
+        ta_step_connect_view(g, st, key, cell);
+        return;
+    };
+    if (*st.panel).has {
+        ta_s8_panel_key(g, st, now, ev, key, cell);
+        return;
+    };
+    if (*st.dialog).has {
+        ta_s8_dialog_key(g, st, now, ev, key, cell);
+        return;
+    };
+    ta_s8_global_key(g, st, now, ev, key, cell);
+}
+
+// ---- S8 panel key dispatch ----
+
+fn ta_s8_panel_editor_enter(g: &TaGlobals, st: &TaState, tag: i64, cell: &TaActionCell) {
+    if tag == 30 {
+        let name: Str = ta_trim(ta_str_copy((*st.scalars).rename_text));
+        let project: Str = ta_s8_opt_str(&(*st.scalars).open_view_project);
+        ta_close_dialog(st);
+        (*st.scalars).rename_text = ta_s("");
+        (*st.scalars).rename_cursor = 0;
+        (*st.scalars).open_view_project = None;
+        (*st.scalars).open_snapshot = None;
+        if name.len == 0 {
+            ta_s8_act_open_new_worktree(cell, project, None);
+        } else {
+            ta_s8_act_open_new_worktree(cell, project, Some(name));
+        };
+        return;
+    };
+    if tag == 18 {
+        let slug: Str = wt_slugify(ta_str_copy((*st.scalars).rename_text));
+        ta_close_dialog(st);
+        (*st.scalars).rename_text = ta_s("");
+        (*st.scalars).rename_cursor = 0;
+        let final_slug: Str = slug;
+        if final_slug.len == 0 { final_slug = ta_s8_slug_local(); };
+        ta_s8_act_workspace_selected(cell, WtSelection { is_new: true, directory: ta_s(""), subdirectory: false, name: final_slug });
+        return;
+    };
+    if tag == 17 {
+        let query: Str = ta_trim(ta_str_copy((*st.scalars).rename_text));
+        if query.len == 0 {
+            ta_close_dialog(st);
+            (*st.scalars).rename_text = ta_s("");
+            (*st.scalars).rename_cursor = 0;
+            ta_s8_continue(cell);
+            return;
+        };
+        (*st.scalars).rename_text = ta_s("");
+        (*st.scalars).rename_cursor = 0;
+        ta_open_btw(st, ta_str_copy(query), ta_s(""));
+        ta_s8_command(cell, str_cat(ta_s("btw:"), query));
+        return;
+    };
+    if tag == 13 {
+        if (*st.scalars).rename_text.len == 0 {
+            ta_s8_continue(cell);
+            return;
+        };
+        let name: Str = ta_str_copy((*st.scalars).secret_name);
+        let text: Str = ta_str_copy((*st.scalars).rename_text);
+        ta_close_dialog(st);
+        (*st.scalars).rename_text = ta_s("");
+        ta_s8_act_secret_submit(cell, name, text);
+        return;
+    };
+    match ta_rename_submit(ta_str_copy((*st.scalars).rename_text)) {
+        Some(title) => {
+            let session_id: Str = ta_session_id_of(st);
+            let target_str: Str = ta_s8_opt_str(&(*st.scalars).rename_target);
+            if target_str.len > 0 { session_id = target_str; };
+            let i: i64 = 0;
+            while i < len((*st.lists_b).sessions) {
+                if ta_eq((*st.lists_b).sessions[i].id, session_id) {
+                    (*st.lists_b).sessions[i].title = ta_str_copy(title);
+                };
+                i = i + 1;
+            }
+            ta_s8_act_rename_submit(cell, str_cat(ta_s(""), session_id), str_cat(ta_s(""), title));
+            ta_close_dialog(st);
+            (*st.scalars).rename_target = None;
+            (*st.scalars).rename_text = ta_s("");
+        },
+        None => { ta_s8_continue(cell); }
+    }
+}
+
+fn ta_s8_panel_editor(g: &TaGlobals, st: &TaState, tag: i64, kind: TaPanelKind, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ktag == 14 && (*st.scalars).rename_text.len > 0 {
+        ta_s8_editor_set(st, ta_s(""), 0, true, kind);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 2 || ktag == 14 {
+        if tag == 30 {
+            (*st.scalars).rename_text = ta_s("");
+            (*st.scalars).rename_cursor = 0;
+            ta_open_dialog(g, st, TaDialogKind::TaOpen);
+        } else {
+            ta_close_dialog(st);
+            (*st.scalars).rename_text = ta_s("");
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 1 {
+        ta_s8_panel_editor_enter(g, st, tag, cell);
+        return;
+    };
+    if ktag == 17 && tag == 18 {
+        let slug: Str = ta_s8_slug_local();
+        ta_s8_editor_set(st, ta_str_copy(slug), slug.len, true, kind);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 13 {
+        ta_s8_editor_backspace(st, kind);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 5 { ta_s8_editor_left(st); ta_s8_continue(cell); return; };
+    if ktag == 6 { ta_s8_editor_right(st); ta_s8_continue(cell); return; };
+    if ktag == 11 { (*st.scalars).rename_cursor = 0; ta_s8_continue(cell); return; };
+    if ktag == 12 { (*st.scalars).rename_cursor = (*st.scalars).rename_text.len; ta_s8_continue(cell); return; };
+    match ta_s8_td_char(key) {
+        Some(text) => { ta_s8_editor_insert(st, text, true, kind); },
+        None => {}
+    }
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_go(g: &TaGlobals, st: &TaState, tag: i64, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if tag == 14 {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 1 {
+            ta_go_upsell_run(st, ta_str_copy((*st.scalars).go_selected), cell);
+            return;
+        };
+        if ktag == 5 || ktag == 3 {
+            (*st.scalars).go_selected = ta_go_upsell_step_selected(ta_str_copy((*st.scalars).go_selected), 0 - 1);
+            ta_open_panel(st, TaPanelKind::TaGoUpsell);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 6 || ktag == 4 {
+            (*st.scalars).go_selected = ta_go_upsell_step_selected(ta_str_copy((*st.scalars).go_selected), 1);
+            ta_open_panel(st, TaPanelKind::TaGoUpsell);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 17 {
+            let by: i64 = 1;
+            if ta_s8_ev_shift_tab(ev) { by = 0 - 1; };
+            (*st.scalars).go_selected = ta_go_upsell_step_selected(ta_str_copy((*st.scalars).go_selected), by);
+            ta_open_panel(st, TaPanelKind::TaGoUpsell);
+            ta_s8_continue(cell);
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_act_go_connect_cancel(cell);
+        return;
+    };
+    match (*st.scalars).go_attempt {
+        Some(attempt) => {
+            if ta_s8_td_is_char(key, ta_s("c")) {
+                ta_s8_act_go_connect_copy(cell, ta_go_connect_copy_value(&attempt));
+                return;
+            };
+            if ktag == 1 && ta_new_designs(st) {
+                ta_s8_act_go_connect_open(cell, ta_str_copy(attempt.go_url));
+                return;
+            };
+            if ta_s8_td_is_char(key, ta_s("o")) && !ta_new_designs(st) {
+                ta_s8_act_go_connect_open(cell, ta_str_copy(attempt.go_url));
+                return;
+            };
+        },
+        None => {}
+    }
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_feature_a(g: &TaGlobals, st: &TaState, tag: i64, key: TdKey, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if tag == 16 {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ta_s8_td_is_char(key, ta_s("c")) {
+            (*st.scalars).btw_copied = true;
+            ta_open_panel(st, TaPanelKind::TaBtw);
+            ta_s8_act_btw_copy(cell, ta_str_copy((*st.scalars).btw_answer));
+            return;
+        };
+        let total: i64 = len(ta_split_char(ta_str_copy((*st.scalars).btw_answer), 10));
+        ta_panel_scroll(st, TaPanelKind::TaBtw, total, tsc_btw_max_height(ta_height(st)), true, key, cell);
+        return;
+    };
+    if tag == 19 {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        let status: i64 = 0 - 1;
+        let total: i64 = 0;
+        match (*st.scalars).goal_view {
+            Some(view) => {
+                total = len(ta_split_char(ta_str_copy(view.goal_objective), 10)) + 2;
+                status = match view.goal_status {
+                    TscGoalStatus::TscGoalActive => { 0 },
+                    TscGoalStatus::TscGoalPaused => { 1 },
+                    TscGoalStatus::TscGoalComplete => { 2 }
+                };
+            },
+            None => {}
+        }
+        if ta_s8_td_is_char(key, ta_s("p")) && status == 0 {
+            ta_s8_act_goal_command(cell, ta_s("pause"));
+            return;
+        };
+        if ta_s8_td_is_char(key, ta_s("r")) && status == 1 {
+            ta_s8_act_goal_command(cell, ta_s("resume"));
+            return;
+        };
+        if ta_s8_td_is_char(key, ta_s("x")) && status >= 0 {
+            ta_close_dialog(st);
+            ta_s8_act_goal_command(cell, ta_s("clear"));
+            return;
+        };
+        ta_panel_scroll(st, TaPanelKind::TaGoalPanel, total, tsc_goal_max_height(ta_height(st)), true, key, cell);
+        return;
+    };
+    if tag == 20 {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ta_s8_td_is_char(key, ta_s("c")) || ta_s8_td_is_char(key, ta_s("o")) {
+            match (*st.scalars).execute_view {
+                Some(view) => {
+                    let kind: TscExecuteCopy = TscExecuteCopy::TscExecuteCopyOutput;
+                    let value: Option<Str> = ta_opt_str_copy(&view.execute_output);
+                    if ta_s8_td_is_char(key, ta_s("c")) {
+                        kind = TscExecuteCopy::TscExecuteCopyCode;
+                        value = ta_opt_str_copy(&view.execute_code);
+                    };
+                    match value {
+                        Some(text) => {
+                            if text.len > 0 {
+                                (*st.scalars).execute_copied = Some(kind);
+                                ta_open_panel(st, TaPanelKind::TaExecutePanel);
+                                ta_s8_act_execute_copy(cell, kind, text);
+                                return;
+                            };
+                        },
+                        None => {}
+                    }
+                },
+                None => {}
+            }
+            ta_s8_continue(cell);
+            return;
+        };
+        let total: i64 = 0;
+        match (*st.scalars).execute_view {
+            Some(view) => {
+                total = len(ta_split_char(ta_s8_opt_str(&view.execute_code), 10)) + len(ta_split_char(ta_s8_opt_str(&view.execute_output), 10)) + 5;
+            },
+            None => {}
+        }
+        ta_panel_scroll(st, TaPanelKind::TaExecutePanel, total, tsc_execute_max_height(ta_height(st)), false, key, cell);
+        return;
+    };
+    if ktag == 1 {
+        ta_close_dialog(st);
+        ta_s8_act_alert_confirm(cell);
+        return;
+    };
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_export_options(g: &TaGlobals, st: &TaState, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_new_designs(st) {
+        if ta_s8_td_is_char(key, ta_s("c")) {
+            let options: TscExportOptions = (*st.lists_e).export_options;
+            ta_close_dialog(st);
+            ta_s8_act_export_confirm(cell, options, ta_s("copy"));
+            return;
+        };
+        if ktag == 1 {
+            let options: TscExportOptions = (*st.lists_e).export_options;
+            ta_close_dialog(st);
+            ta_s8_act_export_confirm(cell, options, ta_s("export"));
+            return;
+        };
+        if ktag == 3 || ktag == 7 {
+            let rows: Vec<Str> = ta_export_rows(&(*st.lists_e).export_options);
+            (*st.scalars).export_row = ta_cycle_in(&rows, ta_str_copy((*st.scalars).export_row), 0 - 1);
+            ta_open_panel(st, TaPanelKind::TaExportOptions);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 4 || ktag == 8 {
+            let rows: Vec<Str> = ta_export_rows(&(*st.lists_e).export_options);
+            (*st.scalars).export_row = ta_cycle_in(&rows, ta_str_copy((*st.scalars).export_row), 1);
+            ta_open_panel(st, TaPanelKind::TaExportOptions);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 5 || ktag == 6 || ta_s8_td_is_char(key, ta_s(" ")) {
+            let row: Str = ta_str_copy((*st.scalars).export_row);
+            ta_export_change(&(*st.lists_e).export_options, ta_str_copy(row));
+            let rows: Vec<Str> = ta_export_rows(&(*st.lists_e).export_options);
+            if ta_strs_contains(&rows, row) {
+                (*st.scalars).export_row = row;
+            } else {
+                (*st.scalars).export_row = ta_s("format");
+            };
+            ta_open_panel(st, TaPanelKind::TaExportOptions);
+            ta_s8_continue(cell);
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 17 {
+        let by: i64 = 1;
+        if ta_s8_ev_shift_tab(ev) { by = 0 - 1; };
+        let order: Vec<Str> = ta_export_legacy_order(&(*st.lists_e).export_options);
+        (*st.lists_e).export_options.export_active = ta_cycle_in(&order, ta_str_copy((*st.lists_e).export_options.export_active), by);
+        ta_open_panel(st, TaPanelKind::TaExportOptions);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 1 {
+        let active: Str = ta_str_copy((*st.lists_e).export_options.export_active);
+        if ta_eq(active, ta_s("markdown")) {
+            (*st.lists_e).export_options.export_format = TscExportFormat::TscExportMarkdown;
+            ta_open_panel(st, TaPanelKind::TaExportOptions);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ta_eq(active, ta_s("json")) {
+            (*st.lists_e).export_options.export_format = TscExportFormat::TscExportJson;
+            ta_open_panel(st, TaPanelKind::TaExportOptions);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ta_eq(active, ta_s("thinking")) || ta_eq(active, ta_s("tools")) || ta_eq(active, ta_s("sanitize")) {
+            ta_export_change(&(*st.lists_e).export_options, active);
+            ta_open_panel(st, TaPanelKind::TaExportOptions);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ta_eq(active, ta_s("copy")) || ta_eq(active, ta_s("export")) {
+            let options: TscExportOptions = (*st.lists_e).export_options;
+            ta_close_dialog(st);
+            ta_s8_act_export_confirm(cell, options, active);
+            return;
+        };
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_export_ws(g: &TaGlobals, st: &TaState, tag: i64, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if tag == 22 {
+        ta_s8_panel_export_options(g, st, key, ev, cell);
+        return;
+    };
+    if tag == 23 {
+        if ktag == 1 || ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_act_export_result_close(cell);
+            return;
+        };
+        if ta_s8_td_is_char(key, ta_s("c")) && ta_new_designs(st) {
+            (*st.scalars).export_copied = true;
+            ta_open_panel(st, TaPanelKind::TaExportResult);
+            ta_s8_act_export_result_copy(cell, ta_str_copy((*st.scalars).export_path));
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_new_designs(st) {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_act_ws_cancel(cell);
+            return;
+        };
+        let confirm_key: Str = ta_str_copy((*st.scalars).workspace_changes_confirm.second);
+        if ktag == 1 && ta_eq(confirm_key, ta_s("enter")) {
+            ta_close_dialog(st);
+            ta_s8_act_ws_choice(cell, ta_s("yes"));
+            return;
+        };
+        match ta_s8_td_char(key) {
+            Some(text) => {
+                if ta_eq(text, confirm_key) {
+                    ta_close_dialog(st);
+                    ta_s8_act_ws_choice(cell, ta_s("yes"));
+                    return;
+                };
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_act_ws_cancel(cell);
+        return;
+    };
+    if ktag == 1 {
+        let choice: Str = ta_str_copy((*st.scalars).workspace_changes_active);
+        ta_close_dialog(st);
+        ta_s8_act_ws_choice(cell, choice);
+        return;
+    };
+    if ktag == 5 {
+        (*st.scalars).workspace_changes_active = ta_s("no");
+        ta_open_panel(st, TaPanelKind::TaWorkspaceChanges);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 6 {
+        (*st.scalars).workspace_changes_active = ta_s("yes");
+        ta_open_panel(st, TaPanelKind::TaWorkspaceChanges);
+        ta_s8_continue(cell);
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_update(g: &TaGlobals, st: &TaState, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 1 {
+        let action: TscUpdateAction = tsc_update_confirm(&(*st.screens).update_state, (*st.scalars).update_active);
+        match action {
+            TscUpdateAction::TscUpdateNone => { ta_s8_continue(cell); },
+            TscUpdateAction::TscUpdateSkip => {
+                ta_close_dialog(st);
+                ta_s8_act_update(cell, action);
+            },
+            _ => { ta_s8_act_update(cell, action); }
+        }
+        return;
+    };
+    if ktag == 5 {
+        (*st.scalars).update_active = tsc_update_move(&(*st.screens).update_state, (*st.scalars).update_active, 0 - 1);
+        ta_open_panel(st, TaPanelKind::TaUpdate);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 6 {
+        (*st.scalars).update_active = tsc_update_move(&(*st.screens).update_state, (*st.scalars).update_active, 1);
+        ta_open_panel(st, TaPanelKind::TaUpdate);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 17 {
+        let by: i64 = 1;
+        if ta_s8_ev_shift_tab(ev) { by = 0 - 1; };
+        (*st.scalars).update_active = tsc_update_move(&(*st.screens).update_state, (*st.scalars).update_active, by);
+        ta_open_panel(st, TaPanelKind::TaUpdate);
+        ta_s8_continue(cell);
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_media_ctx(st: &TaState, ev: TaEvent) -> TaS8Media {
+    let ctx: TaS8Media = TaS8Media {
+        has: false, item: ta_s8_media_blank(), playable: false, is_image: false,
+        shift: ev.key_kind == 10 && ta_ev_has(ev, 0),
+    };
+    let index: i64 = (*st.scalars).image_index;
+    if index >= 0 && index < len((*st.lists_c).media_items) {
+        ctx.has = true;
+        ctx.item = (*st.lists_c).media_items[index];
+        ctx.playable = ta_media_is_playable(&ctx.item);
+        ctx.is_image = match ctx.item.kind {
+            TscMediaKind::TscMediaImage => { true },
+            _ => { false }
+        };
+    };
+    return ctx;
+}
+
+fn ta_s8_media_flash(st: &TaState, now: f64, message: Str, cell: &TaActionCell) {
+    (*st.scalars).media_osd = Some(TaMediaOsd { message: message, expiry_bits: f64_to_bits(now + 1.2) });
+    ta_open_panel(st, TaPanelKind::TaImagePreview);
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_media_keep(st: &TaState, cell: &TaActionCell) {
+    ta_open_panel(st, TaPanelKind::TaImagePreview);
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_media_go(st: &TaState, dir: i64, cell: &TaActionCell) {
+    let count: i64 = len((*st.lists_c).media_items);
+    if count < 2 {
+        ta_s8_continue(cell);
+        return;
+    };
+    (*st.scalars).image_index = tsc_image_move(count, (*st.scalars).image_index, dir);
+    (*st.scalars).media_position_bits = f64_to_bits(0.0);
+    (*st.scalars).media_playing = true;
+    (*st.scalars).media_zoom_bits = f64_to_bits(1.0);
+    (*st.scalars).media_osd = None;
+    ta_s8_media_keep(st, cell);
+}
+
+fn ta_s8_media_seek(st: &TaState, now: f64, ctx: &TaS8Media, target_in: f64, message: Str, cell: &TaActionCell) {
+    if !ctx.playable {
+        ta_s8_continue(cell);
+        return;
+    };
+    let duration: f64 = f64_from_bits((*st.scalars).media_duration_bits);
+    let target: f64 = target_in;
+    if duration > 0.0 && target > duration { target = duration; };
+    if target < 0.0 { target = 0.0; };
+    (*st.scalars).media_position_bits = f64_to_bits(target);
+    ta_s8_media_flash(st, now, message, cell);
+}
+
+fn ta_s8_media_arrow(st: &TaState, now: f64, ctx: &TaS8Media, dx: i64, dy: i64, cell: &TaActionCell) {
+    if (*st.scalars).media_keys && dy != 0 {
+        (*st.scalars).media_keys_scroll = ta_max(0, (*st.scalars).media_keys_scroll + dy);
+        ta_s8_media_keep(st, cell);
+        return;
+    };
+    if !ctx.has || ctx.is_image {
+        ta_s8_continue(cell);
+        return;
+    };
+    if dx != 0 {
+        let position: f64 = f64_from_bits((*st.scalars).media_position_bits);
+        let message: Str = ta_s("+5s");
+        if dx < 0 { message = str_cat(ta_ev_utf8(8722), ta_s("5s")); };
+        ta_s8_media_seek(st, now, ctx, position + (dx as f64) * 5.0, message, cell);
+        return;
+    };
+    if !ctx.playable {
+        ta_s8_continue(cell);
+        return;
+    };
+    let volume: f64 = ta_s8_round1(ta_s8_clamp_f64(f64_from_bits((*st.scalars).media_volume_bits) - (dy as f64) * 0.1, 0.0, 1.0));
+    (*st.scalars).media_volume_bits = f64_to_bits(volume);
+    ta_s8_media_flash(st, now, ta_cat3(ta_s("Volume "), ta_i64_s(ta_s8_pct(volume)), ta_s("%")), cell);
+}
+
+fn ta_s8_panel_image(g: &TaGlobals, st: &TaState, now: f64, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if !(*st.scalars).media_viewer {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 5 {
+            (*st.scalars).image_index = tsc_image_move(len((*st.screens).images), (*st.scalars).image_index, 0 - 1);
+            ta_open_panel(st, TaPanelKind::TaImagePreview);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 6 {
+            (*st.scalars).image_index = tsc_image_move(len((*st.screens).images), (*st.scalars).image_index, 1);
+            ta_open_panel(st, TaPanelKind::TaImagePreview);
+            ta_s8_continue(cell);
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    let ctx: TaS8Media = ta_s8_media_ctx(st, ev);
+    if ktag == 2 || ktag == 14 || ta_s8_td_is_char(key, ta_s("q")) {
+        if (*st.scalars).media_keys || (*st.scalars).media_info {
+            (*st.scalars).media_keys = false;
+            (*st.scalars).media_info = false;
+            ta_s8_media_keep(st, cell);
+        } else {
+            ta_close_dialog(st);
+            (*st.scalars).media_viewer = false;
+            ta_s8_continue(cell);
+        };
+        return;
+    };
+    if ctx.shift {
+        if ev.cp == 2 { ta_s8_media_arrow(st, now, &ctx, 0 - 1, 0, cell); return; };
+        if ev.cp == 3 { ta_s8_media_arrow(st, now, &ctx, 1, 0, cell); return; };
+        if ev.cp == 0 { ta_s8_media_arrow(st, now, &ctx, 0, 0 - 1, cell); return; };
+        ta_s8_media_arrow(st, now, &ctx, 0, 1, cell);
+        return;
+    };
+    if ktag == 5 || ktag == 9 || ta_s8_td_is_char(key, ta_s("[")) {
+        ta_s8_media_go(st, 0 - 1, cell);
+        return;
+    };
+    if ktag == 6 || ktag == 10 || ta_s8_td_is_char(key, ta_s("]")) {
+        ta_s8_media_go(st, 1, cell);
+        return;
+    };
+    if ktag == 3 { ta_s8_media_arrow(st, now, &ctx, 0, 0 - 1, cell); return; };
+    if ktag == 4 { ta_s8_media_arrow(st, now, &ctx, 0, 1, cell); return; };
+    if ta_s8_td_is_char(key, ta_s(" ")) {
+        if !ctx.playable {
+            ta_s8_continue(cell);
+            return;
+        };
+        let playing: bool = !(*st.scalars).media_playing;
+        if playing && f64_from_bits((*st.scalars).media_duration_bits) > 0.0 && f64_from_bits((*st.scalars).media_position_bits) >= f64_from_bits((*st.scalars).media_duration_bits) {
+            (*st.scalars).media_position_bits = f64_to_bits(0.0);
+        };
+        (*st.scalars).media_playing = playing;
+        ta_s8_media_keep(st, cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s(".")) {
+        if !ctx.playable { ta_s8_continue(cell); return; };
+        ta_s8_media_seek(st, now, &ctx, f64_from_bits((*st.scalars).media_position_bits) + 1.0 / 30.0, ta_s("Next frame"), cell);
+        (*st.scalars).media_playing = false;
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s(",")) {
+        if !ctx.playable { ta_s8_continue(cell); return; };
+        ta_s8_media_seek(st, now, &ctx, f64_from_bits((*st.scalars).media_position_bits) - 1.0 / 30.0, ta_s("Previous frame"), cell);
+        (*st.scalars).media_playing = false;
+        return;
+    };
+    let digit: i64 = ta_s8_td_digit(key);
+    if digit >= 0 {
+        if !ctx.playable { ta_s8_continue(cell); return; };
+        (*st.scalars).media_position_bits = f64_to_bits(f64_from_bits((*st.scalars).media_duration_bits) * (digit as f64) / 10.0);
+        ta_s8_media_keep(st, cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("m")) {
+        (*st.scalars).media_muted = !(*st.scalars).media_muted;
+        if (*st.scalars).media_muted {
+            ta_s8_media_flash(st, now, ta_s("Muted"), cell);
+        } else {
+            ta_s8_media_flash(st, now, ta_cat3(ta_s("Volume "), ta_i64_s(ta_s8_pct(f64_from_bits((*st.scalars).media_volume_bits))), ta_s("%")), cell);
+        };
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("l")) {
+        (*st.scalars).media_loop = !(*st.scalars).media_loop;
+        if (*st.scalars).media_loop {
+            ta_s8_media_flash(st, now, ta_s("Loop on"), cell);
+        } else {
+            ta_s8_media_flash(st, now, ta_s("Loop off"), cell);
+        };
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("+")) || ta_s8_td_is_char(key, ta_s("=")) {
+        let zoom: f64 = f64_from_bits((*st.scalars).media_zoom_bits) * 1.5;
+        if zoom > 32.0 { zoom = 32.0; };
+        (*st.scalars).media_zoom_bits = f64_to_bits(zoom);
+        ta_s8_media_flash(st, now, ta_cat3(ta_s("Zoom "), ta_i64_s(ta_s8_pct(zoom)), ta_s("%")), cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("-")) {
+        let zoom: f64 = f64_from_bits((*st.scalars).media_zoom_bits) / 1.5;
+        if zoom < 1.0 { zoom = 1.0; };
+        (*st.scalars).media_zoom_bits = f64_to_bits(zoom);
+        if zoom <= 1.0 {
+            ta_s8_media_flash(st, now, ta_s("Fit"), cell);
+        } else {
+            ta_s8_media_flash(st, now, ta_cat3(ta_s("Zoom "), ta_i64_s(ta_s8_pct(zoom)), ta_s("%")), cell);
+        };
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("r")) {
+        (*st.scalars).media_zoom_bits = f64_to_bits(1.0);
+        ta_s8_media_flash(st, now, ta_s("Fit"), cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("f")) {
+        let zoom: f64 = f64_from_bits((*st.scalars).media_zoom_bits);
+        if zoom <= 1.0 {
+            (*st.scalars).media_zoom_bits = f64_to_bits(1.5);
+            ta_s8_media_flash(st, now, ta_s("Fill"), cell);
+        } else if zoom < 3.0 {
+            (*st.scalars).media_zoom_bits = f64_to_bits(3.0);
+            ta_s8_media_flash(st, now, ta_s("Actual size"), cell);
+        } else {
+            (*st.scalars).media_zoom_bits = f64_to_bits(1.0);
+            ta_s8_media_flash(st, now, ta_s("Fit"), cell);
+        };
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("i")) {
+        (*st.scalars).media_info = !(*st.scalars).media_info;
+        ta_s8_media_keep(st, cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("c")) {
+        let path: Option<Str> = None;
+        if ctx.has { path = ta_media_path(&ctx.item); };
+        match path {
+            Some(found) => { ta_s8_copy(cell, found); },
+            None => { ta_s8_media_flash(st, now, ta_s("No file to copy"), cell); }
+        }
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("?")) {
+        (*st.scalars).media_keys = !(*st.scalars).media_keys;
+        (*st.scalars).media_keys_scroll = 0;
+        ta_s8_media_keep(st, cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("p")) {
+        cell.action = ta_media_to_pip(g, st);
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_shell(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if (ta_s8_td_is_char(key, ta_s("c")) || ta_s8_td_is_char(key, ta_s("o"))) && ta_new_designs(st) {
+        match (*st.screens).shell_view {
+            Some(view) => {
+                let kind: TscShellCopy = TscShellCopy::TscShellCopyOutput;
+                let value: Str = tsc_shell_text(ta_s8_opt_str(&view.shell_output));
+                if ta_s8_td_is_char(key, ta_s("c")) {
+                    kind = TscShellCopy::TscShellCopyCommand;
+                    value = ta_str_copy(view.shell_command);
+                };
+                if value.len == 0 {
+                    ta_s8_continue(cell);
+                    return;
+                };
+                (*st.scalars).shell_copied = Some(kind);
+                ta_open_panel(st, TaPanelKind::TaShellOutput);
+                ta_s8_act_shell_copy(cell, kind, value);
+                return;
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return;
+    };
+    let total: i64 = 0;
+    match (*st.screens).shell_view {
+        Some(view) => {
+            total = len(ta_split_char(tsc_shell_text(ta_s8_opt_str(&view.shell_output)), 10));
+        },
+        None => {}
+    }
+    ta_panel_scroll(st, TaPanelKind::TaShellOutput, total, tsc_shell_height(ta_height(st)), false, key, cell);
+}
+
+fn ta_s8_panel_terminal(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    let count: i64 = len((*st.lists_d).terminal_entries) + 1;
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 3 || ta_s8_td_is_char(key, ta_s("k")) {
+        (*st.scalars).screen_scroll = ta_max(0, (*st.scalars).screen_scroll - 1);
+        ta_open_panel(st, TaPanelKind::TaTerminal);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 4 || ta_s8_td_is_char(key, ta_s("j")) {
+        (*st.scalars).screen_scroll = ta_min(count - 1, (*st.scalars).screen_scroll + 1);
+        ta_open_panel(st, TaPanelKind::TaTerminal);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 1 {
+        let scroll: i64 = (*st.scalars).screen_scroll;
+        ta_close_dialog(st);
+        if scroll >= 0 && scroll < len((*st.lists_d).terminal_entries) {
+            ta_s8_command(cell, str_cat(ta_s("session.terminal:"), ta_str_copy((*st.lists_d).terminal_entries[scroll].key)));
+        } else {
+            ta_s8_command(cell, ta_s("session.terminal"));
+        };
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_error(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ktag == 2 {
+        match (*st.scalars).plugin_detail {
+            Some(_) => {
+                ta_open_plugins_dialog(g, st, Some((*st.scalars).plugin_selected));
+                ta_s8_continue(cell);
+                return;
+            },
+            None => {}
+        }
+        ta_close_dialog(st);
+        ta_s8_act_error_back(cell);
+        return;
+    };
+    if ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("c")) {
+        match (*st.screens).error_details {
+            Some(details) => {
+                (*st.scalars).error_copied = true;
+                ta_open_panel(st, TaPanelKind::TaErrorDetails);
+                ta_s8_act_error_copy(cell, tsc_error_details_text(&details));
+                return;
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("i")) {
+        match (*st.screens).error_details {
+            Some(details) => {
+                ta_close_dialog(st);
+                ta_s8_act_error_investigate(cell, tsc_error_details_prompt(&details));
+                return;
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return;
+    };
+    let total: i64 = 0;
+    match (*st.screens).error_details {
+        Some(details) => {
+            total = len(ta_split_char(ta_str_copy(details.error), 10));
+        },
+        None => {}
+    }
+    ta_panel_scroll(st, TaPanelKind::TaErrorDetails, total, 20, false, key, cell);
+}
+
+fn ta_s8_plugin_focus(st: &TaState) -> TaS8PluginFocus {
+    let entries: Vec<TfPluginEntry> = ta_visible_plugin_entries(st);
+    let count: i64 = len(entries);
+    let selected: i64 = ta_max(0, ta_min((*st.scalars).plugin_selected, ta_max(0, count - 1)));
+    let focus: TaS8PluginFocus = TaS8PluginFocus { has: false, entry: ta_s8_plugin_blank(), selected: selected, count: count };
+    if count > 0 {
+        focus.has = true;
+        focus.entry = entries[selected];
+    };
+    return focus;
+}
+
+fn ta_s8_panel_plugins(g: &TaGlobals, st: &TaState, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let ktag: i64 = ta_s8_td_tag(key);
+    match (*st.scalars).plugin_detail {
+        Some(_) => {
+            if ktag == 2 || ktag == 14 {
+                ta_open_plugins_dialog(g, st, Some((*st.scalars).plugin_selected));
+            };
+            ta_s8_continue(cell);
+            return;
+        },
+        None => {}
+    }
+    let focus: TaS8PluginFocus = ta_s8_plugin_focus(st);
+    let selected: i64 = focus.selected;
+    let count: i64 = focus.count;
+    if ktag == 2 || ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.select.next"), ev) {
+        (*st.scalars).plugin_selected = ta_min(ta_max(0, count - 1), selected + 1);
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.select.prev"), ev) {
+        (*st.scalars).plugin_selected = ta_max(0, selected - 1);
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.select.page_down"), ev) {
+        (*st.scalars).plugin_selected = ta_min(ta_max(0, count - 1), selected + 10);
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.select.page_up"), ev) {
+        (*st.scalars).plugin_selected = ta_max(0, selected - 10);
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.select.home"), ev) {
+        (*st.scalars).plugin_selected = 0;
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.select.end"), ev) {
+        (*st.scalars).plugin_selected = ta_max(0, count - 1);
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_ev_is_ctrl(ev, 97) {
+        (*st.scalars).plugin_show_internal = !(*st.scalars).plugin_show_internal;
+        (*st.scalars).plugin_selected = 0;
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.plugins.check"), ev) {
+        if (*st.scalars).plugin_checking {
+            ta_s8_continue(cell);
+            return;
+        };
+        (*st.scalars).plugin_checking = true;
+        ta_open_panel(st, TaPanelKind::TaPlugins);
+        ta_s8_command(cell, ta_s("dialog.plugins.check"));
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.plugins.update"), ev) {
+        if focus.has && tf_plugin_updatable(&focus.entry) {
+            (*st.lists_c).plugin_updating = ta_s8_strs_prepend(&(*st.lists_c).plugin_updating, ta_str_copy(focus.entry.key));
+            ta_open_panel(st, TaPanelKind::TaPlugins);
+            let target: Str = ta_s("");
+            if focus.entry.has_package_target { target = ta_str_copy(focus.entry.package_target); };
+            ta_s8_command(cell, str_cat(ta_s("dialog.plugins.update:"), target));
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("dialog.plugins.error"), ev) {
+        if focus.has && focus.entry.has_error {
+            ta_open_plugin_detail(g, st, focus.entry, selected);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("plugins.toggle"), ev) {
+        if focus.has && focus.entry.is_tui && focus.entry.has_id {
+            let id: Str = ta_str_copy(focus.entry.id);
+            if ta_strs_contains(&(*st.lists_c).plugin_disabled, ta_str_copy(id)) {
+                (*st.lists_c).plugin_disabled = ta_s8_strs_filter_ne(&(*st.lists_c).plugin_disabled, ta_str_copy(id));
+            } else {
+                (*st.lists_c).plugin_disabled = ta_s8_strs_prepend(&(*st.lists_c).plugin_disabled, ta_str_copy(id));
+            };
+            ta_open_panel(st, TaPanelKind::TaPlugins);
+            ta_s8_command(cell, str_cat(ta_s("plugins.toggle:"), id));
+            return;
+        };
+        if focus.has && focus.entry.has_error {
+            ta_open_plugin_detail(g, st, focus.entry, selected);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_diff_work(st: &TaState) -> TaS8DiffWork {
+    let body: TaDiffBody = ta_diff_body(st, ta_width(st));
+    let total: i64 = len(body.lines);
+    let view: i64 = ta_max(1, ta_height(st) - 1);
+    let max_scroll: i64 = ta_max(0, total - view);
+    let tree: TfFileTree = tf_build_file_tree(&(*st.screens).diff_files);
+    let rows: Vec<TfTreeRow> = tf_flatten_file_tree(&tree, true, &(*st.lists_c).diff_expanded);
+    let ordered: Vec<i64> = tf_ordered_patch_file_indexes(&rows);
+    let current_has: bool = false;
+    let current: i64 = 0;
+    match (*st.scalars).diff_selected {
+        Some(index) => { current_has = true; current = index; },
+        None => {
+            let i: i64 = 0;
+            while i < len(body.file_anchors) {
+                if body.file_anchors[i].line <= (*st.scalars).diff_scroll + 1 {
+                    current_has = true;
+                    current = body.file_anchors[i].file_index;
+                };
+                i = i + 1;
+            }
+            if !current_has && len(ordered) > 0 {
+                current_has = true;
+                current = ordered[0];
+            };
+        }
+    }
+    return TaS8DiffWork {
+        body: body, tree: tree, rows: rows, ordered: ordered, total: total,
+        view: view, max_scroll: max_scroll, current_has: current_has, current: current,
+    };
+}
+
+fn ta_s8_diff_clamp(work: &TaS8DiffWork, n: i64) -> i64 {
+    return ta_max(0, ta_min(n, work.max_scroll));
+}
+
+fn ta_s8_diff_scroll_to_file(st: &TaState, work: &TaS8DiffWork, index: i64) {
+    let found: bool = false;
+    let line: i64 = 0;
+    let i: i64 = 0;
+    while i < len(work.body.file_anchors) {
+        if !found && work.body.file_anchors[i].file_index == index {
+            found = true;
+            line = work.body.file_anchors[i].line;
+        };
+        i = i + 1;
+    }
+    (*st.scalars).diff_selected = Some(index);
+    if found {
+        let target: i64 = 0;
+        if line > 0 { target = line - 1; };
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(work, target);
+        (*st.scalars).diff_hunk = None;
+        let parents: Vec<i64> = tf_file_parent_directories(&work.tree, index);
+        (*st.lists_c).diff_expanded = ta_s8_i64s_union_sorted(&(*st.lists_c).diff_expanded, &parents);
+    };
+    ta_open_panel(st, TaPanelKind::TaDiff);
+}
+
+fn ta_s8_diff_clear_selection(st: &TaState) {
+    (*st.scalars).diff_hunk = None;
+    if !(*st.scalars).diff_single {
+        (*st.scalars).diff_selected = None;
+    };
+}
+
+fn ta_s8_diff_move_file(st: &TaState, work: &TaS8DiffWork, offset: i64, cell: &TaActionCell) {
+    let moved: TfOptI = tf_move_patch_file_index(&work.ordered, work.current_has, work.current, offset);
+    if !moved.has {
+        ta_s8_continue(cell);
+        return;
+    };
+    if (*st.scalars).diff_single {
+        (*st.scalars).diff_selected = Some(moved.value);
+        (*st.scalars).diff_scroll = 0;
+        (*st.scalars).diff_hunk = None;
+        ta_open_panel(st, TaPanelKind::TaDiff);
+    } else {
+        ta_s8_diff_scroll_to_file(st, work, moved.value);
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_diff(g: &TaGlobals, st: &TaState, key: TdKey, ev: TaEvent, cell: &TaActionCell) {
+    let work: TaS8DiffWork = ta_s8_diff_work(st);
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ta_bound(st, ta_s("diff.close"), ev) && !(*st.scalars).diff_g_pending {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 14 {
+        ta_close_dialog(st);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.help"), ev) {
+        (*st.scalars).diff_help = !(*st.scalars).diff_help;
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if (*st.scalars).diff_help {
+        ta_s8_continue(cell);
+        return;
+    };
+    let next_file: bool = ta_bound(st, ta_s("diff.next_file"), ev);
+    let prev_file: bool = ta_bound(st, ta_s("diff.previous_file"), ev);
+    if (next_file || prev_file) && ev.key_kind == 10 {
+        let offset: i64 = 0 - 1;
+        if next_file { offset = 1; };
+        ta_s8_diff_move_file(st, &work, offset, cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.down"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(&work, (*st.scalars).diff_scroll + 1);
+        (*st.scalars).diff_g_pending = false;
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.up"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(&work, (*st.scalars).diff_scroll - 1);
+        (*st.scalars).diff_g_pending = false;
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.page.down"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(&work, (*st.scalars).diff_scroll + work.view);
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.page.up"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(&work, (*st.scalars).diff_scroll - work.view);
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.half_page.down"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(&work, (*st.scalars).diff_scroll + ta_max(1, work.view / 2));
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.half_page.up"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = ta_s8_diff_clamp(&work, (*st.scalars).diff_scroll - ta_max(1, work.view / 2));
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.first"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = 0;
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.last"), ev) {
+        ta_s8_diff_clear_selection(st);
+        (*st.scalars).diff_scroll = work.max_scroll;
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_s8_td_is_char(key, ta_s("g")) {
+        let first_keys: Vec<Str> = kb_keys_for(&(*st.screens).keybinds, ta_s("diff.first"));
+        if ta_strs_contains(&first_keys, ta_s("gg")) {
+            if (*st.scalars).diff_g_pending {
+                ta_s8_diff_clear_selection(st);
+                (*st.scalars).diff_scroll = 0;
+                (*st.scalars).diff_g_pending = false;
+            } else {
+                (*st.scalars).diff_g_pending = true;
+            };
+            ta_open_panel(st, TaPanelKind::TaDiff);
+            ta_s8_continue(cell);
+            return;
+        };
+    };
+    let next_hunk: bool = ta_bound(st, ta_s("diff.next_hunk"), ev);
+    let prev_hunk: bool = ta_bound(st, ta_s("diff.previous_hunk"), ev);
+    if next_hunk || prev_hunk {
+        let offset: i64 = 0 - 1;
+        if next_hunk { offset = 1; };
+        let anchors: Vec<TfHunkAnchor> = Vec::new();
+        let i: i64 = 0;
+        while i < len(work.body.hunk_anchors) {
+            anchors.push(TfHunkAnchor {
+                file_index: work.body.hunk_anchors[i].file_index,
+                hunk_index: work.body.hunk_anchors[i].hunk_index,
+                line: work.body.hunk_anchors[i].line,
+            });
+            i = i + 1;
+        }
+        let has_selected: bool = false;
+        let sel_file: i64 = 0;
+        let sel_hunk: i64 = 0;
+        let sel_line: i64 = 0;
+        match (*st.scalars).diff_hunk {
+            Some(hunk) => {
+                has_selected = true;
+                sel_file = hunk.file;
+                sel_hunk = hunk.hunk;
+                sel_line = hunk.line;
+            },
+            None => {}
+        }
+        let jumped: TfJumpResult = tf_jump_hunk(&anchors, has_selected, sel_file, sel_hunk, sel_line, (*st.scalars).diff_scroll, offset);
+        if !jumped.has {
+            ta_s8_continue(cell);
+            return;
+        };
+        let scroll: i64 = ta_s8_diff_clamp(&work, ta_max(0, jumped.anchor.line - 2));
+        (*st.scalars).diff_selected = Some(jumped.anchor.file_index);
+        (*st.scalars).diff_scroll = scroll;
+        (*st.scalars).diff_hunk = Some(TaDiffHunk { file: jumped.anchor.file_index, hunk: jumped.anchor.hunk_index, line: scroll });
+        let parents: Vec<i64> = tf_file_parent_directories(&work.tree, jumped.anchor.file_index);
+        (*st.lists_c).diff_expanded = ta_s8_i64s_union_sorted(&(*st.lists_c).diff_expanded, &parents);
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if next_file || prev_file {
+        let offset: i64 = 0 - 1;
+        if next_file { offset = 1; };
+        ta_s8_diff_move_file(st, &work, offset, cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.mark_reviewed"), ev) {
+        if !work.current_has || work.current < 0 || work.current >= len((*st.screens).diff_files) {
+            ta_s8_continue(cell);
+            return;
+        };
+        let file: Str = ta_str_copy((*st.screens).diff_files[work.current].file);
+        let reviewed: bool = ta_strs_contains(&(*st.lists_c).diff_reviewed, ta_str_copy(file));
+        if reviewed {
+            (*st.lists_c).diff_reviewed = ta_s8_strs_filter_ne(&(*st.lists_c).diff_reviewed, ta_str_copy(file));
+        } else {
+            (*st.lists_c).diff_reviewed = ta_s8_strs_prepend(&(*st.lists_c).diff_reviewed, ta_str_copy(file));
+        };
+        (*st.scalars).diff_hunk = None;
+        if (*st.scalars).diff_single && !reviewed {
+            let moved: TfOptI = tf_move_patch_file_index(&work.ordered, true, work.current, 1);
+            if moved.has && moved.value != work.current {
+                (*st.scalars).diff_selected = Some(moved.value);
+                (*st.scalars).diff_scroll = 0;
+            } else {
+                (*st.scalars).diff_selected = Some(work.current);
+            };
+        } else {
+            (*st.scalars).diff_selected = Some(work.current);
+        };
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.toggle_file_tree"), ev) {
+        if ta_width(st) >= 110 {
+            (*st.scalars).diff_tree = !(*st.scalars).diff_tree;
+            ta_open_panel(st, TaPanelKind::TaDiff);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.single_patch"), ev) {
+        if (*st.scalars).diff_single {
+            (*st.scalars).diff_single = false;
+            (*st.scalars).diff_hunk = None;
+        } else {
+            (*st.scalars).diff_single = true;
+            if work.current_has {
+                (*st.scalars).diff_selected = Some(work.current);
+            } else {
+                (*st.scalars).diff_selected = None;
+            };
+            (*st.scalars).diff_scroll = 0;
+            (*st.scalars).diff_hunk = None;
+        };
+        ta_open_panel(st, TaPanelKind::TaDiff);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.switch_source"), ev) {
+        ta_open_dialog(g, st, TaDialogKind::TaDiffSource);
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.toggle_view"), ev) {
+        if ta_width(st) >= 100 {
+            if ta_eq((*st.scalars).diff_view, ta_s("split")) {
+                (*st.scalars).diff_view = ta_s("unified");
+            } else {
+                (*st.scalars).diff_view = ta_s("split");
+            };
+            (*st.scalars).diff_hunk = None;
+            ta_open_panel(st, TaPanelKind::TaDiff);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("diff.toggle_fullscreen"), ev) {
+        ta_s8_continue(cell);
+        return;
+    };
+    if ktag == 5 || ktag == 6 {
+        if work.current_has {
+            let parents: Vec<i64> = tf_file_parent_directories(&work.tree, work.current);
+            if len(parents) > 0 {
+                let parent: i64 = parents[len(parents) - 1];
+                (*st.lists_c).diff_expanded = tf_toggle_directory(&work.tree, &(*st.lists_c).diff_expanded, true, parent);
+                ta_open_panel(st, TaPanelKind::TaDiff);
+            };
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+fn ta_s8_panel_key(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, key: TdKey, cell: &TaActionCell) {
+    let tag: i64 = ta_panel_kind_tag((*st.panel).kind);
+    let kind: TaPanelKind = (*st.panel).kind;
+    let ktag: i64 = ta_s8_td_tag(key);
+    if tag == 0 {
+        if tg_help_step(ta_s8_td_to_tg(key)) == 0 {
+            ta_close_dialog(st);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if tag == 2 {
+        let step: TgDebugStep = tg_debug_step(ta_new_designs(st), (*st.scalars).debug_copied, ta_s8_td_to_tg(key));
+        if step.kind == 0 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if step.kind == 1 {
+            (*st.scalars).debug_copied = true;
+            ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastInfo, tg_debug_copied_toast()));
+            ta_open_panel(st, TaPanelKind::TaDebug);
+            ta_s8_act_debug_copy(cell, tg_debug_copy_text(&(*st.lists_a).debug_entries));
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if tag == 4 || tag == 13 || tag == 17 || tag == 18 || tag == 30 {
+        ta_s8_panel_editor(g, st, tag, kind, key, ev, cell);
+        return;
+    };
+    if tag == 14 || tag == 15 {
+        ta_s8_panel_go(g, st, tag, key, ev, cell);
+        return;
+    };
+    if tag == 16 || tag == 19 || tag == 20 || tag == 21 {
+        ta_s8_panel_feature_a(g, st, tag, key, cell);
+        return;
+    };
+    if tag == 22 || tag == 23 || tag == 24 {
+        ta_s8_panel_export_ws(g, st, tag, key, ev, cell);
+        return;
+    };
+    if tag == 1 || tag == 3 || tag == 12 || tag == 5 || tag == 7 {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if tag == 6 {
+        if ktag == 2 || ktag == 14 || ktag == 1 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        let lines: Vec<Str> = tsc_highlights_lines(ta_max(1, ta_width(st) - 8), &(*st.screens).highlights_items);
+        ta_panel_scroll(st, TaPanelKind::TaHighlights, len(lines), tsc_highlights_max_height(ta_height(st)), true, key, cell);
+        return;
+    };
+    if tag == 8 {
+        ta_s8_panel_update(g, st, key, ev, cell);
+        return;
+    };
+    if tag == 9 {
+        ta_s8_panel_image(g, st, now, key, ev, cell);
+        return;
+    };
+    if tag == 10 {
+        ta_s8_panel_shell(g, st, key, cell);
+        return;
+    };
+    if tag == 25 {
+        if ktag == 2 || ktag == 14 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 1 {
+            ta_close_dialog(st);
+            ta_s8_command(cell, ta_s("session.compact"));
+            return;
+        };
+        ta_s8_continue(cell);
+        return;
+    };
+    if tag == 29 {
+        ta_s8_panel_terminal(g, st, key, cell);
+        return;
+    };
+    if tag == 26 {
+        ta_s8_panel_diff(g, st, key, ev, cell);
+        return;
+    };
+    if tag == 27 {
+        ta_s8_panel_plugins(g, st, key, ev, cell);
+        return;
+    };
+    if tag == 28 {
+        if ktag == 2 {
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+            return;
+        };
+        if ktag == 14 {
+            ta_s8_exit(cell);
+            return;
+        };
+        ta_panel_scroll(st, TaPanelKind::TaStats, 100000, ta_height(st), true, key, cell);
+        return;
+    };
+    if tag == 11 {
+        ta_s8_panel_error(g, st, key, cell);
+        return;
+    };
+    ta_s8_continue(cell);
+}
+
+// ---- S8 dialog key dispatch ----
+
+fn ta_s8_dialog_selected(st: &TaState) -> TaS8Sel {
+    match td_selected_option(&(*st.dialog).dialog) {
+        Some(item) => {
+            return TaS8Sel { has: true, value: ta_str_copy(item.value), title: ta_str_copy(item.title) };
+        },
+        None => {
+            return TaS8Sel { has: false, value: ta_s(""), title: ta_s("") };
+        }
+    };
+    return TaS8Sel { has: false, value: ta_s(""), title: ta_s("") };
+}
+
+fn ta_s8_dialog_focus(st: &TaState, value: Str) {
+    let options: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+    let i: i64 = 0;
+    while i < len(options) {
+        if ta_eq(options[i].value, value) {
+            (*st.dialog).dialog.selected = i;
+        };
+        i = i + 1;
+    }
+    (*st.dialog).dialog.navigated = true;
+}
+
+fn ta_s8_dialog_open_arm(g: &TaGlobals, st: &TaState, key: TdKey, cell: &TaActionCell) -> bool {
+    let ktag: i64 = ta_s8_td_tag(key);
+    let view_none: bool = match (*st.scalars).open_view_project {
+        Some(_) => { false },
+        None => { true }
+    };
+    if view_none && ktag == 6 {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if !sel.has { return false; };
+        match tsc_open_decode_target(ta_str_copy(sel.value)) {
+            Some(target) => {
+                match target {
+                    TscOpenTarget::TscOpenProject(directory, project) => {
+                        match project {
+                            Some(project_id) => {
+                                (*st.scalars).open_snapshot = Some(TaOpenSnapshot {
+                                    filter: ta_str_copy((*st.dialog).dialog.filter),
+                                    selected: Some(ta_str_copy(sel.value)),
+                                });
+                                (*st.scalars).open_view_project = Some(ta_str_copy(project_id));
+                                ta_open_dialog(g, st, TaDialogKind::TaOpen);
+                                ta_s8_dialog_focus(st, tsc_open_encode_project(ta_str_copy(directory), None));
+                                ta_s8_continue(cell);
+                                return true;
+                            },
+                            None => { return false; }
+                        }
+                    },
+                    _ => { return false; }
+                }
+            },
+            None => { return false; }
+        }
+    };
+    if !view_none && (ktag == 5 || ktag == 2) {
+        let snap_filter: Str = ta_s("");
+        let snap_selected: Option<Str> = None;
+        match (*st.scalars).open_snapshot {
+            Some(snapshot) => {
+                snap_filter = ta_str_copy(snapshot.filter);
+                snap_selected = ta_opt_str_copy(&snapshot.selected);
+            },
+            None => {}
+        };
+        (*st.scalars).open_view_project = None;
+        (*st.scalars).open_snapshot = None;
+        ta_open_dialog(g, st, TaDialogKind::TaOpen);
+        (*st.dialog).dialog.filter = snap_filter;
+        match snap_selected {
+            Some(value) => { ta_s8_dialog_focus(st, value); },
+            None => { (*st.dialog).dialog.navigated = true; }
+        }
+        ta_s8_continue(cell);
+        return true;
+    };
+    if !view_none && ktag == 8 {
+        (*st.scalars).rename_text = ta_s("");
+        (*st.scalars).rename_cursor = 0;
+        ta_open_panel(st, TaPanelKind::TaOpenNewWorktree);
+        ta_s8_continue(cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_s8_dialog_mcps_arm(g: &TaGlobals, st: &TaState, cell: &TaActionCell) -> bool {
+    let sel: TaS8Sel = ta_s8_dialog_selected(st);
+    if !sel.has {
+        ta_s8_continue(cell);
+        return true;
+    };
+    let servers: Vec<TeMcpServer> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_a).mcp_servers) {
+        servers.push(TeMcpServer {
+            name: ta_str_copy((*st.lists_a).mcp_servers[i].name),
+            status: ta_str_copy((*st.lists_a).mcp_servers[i].status),
+            error: ta_opt_str_copy(&(*st.lists_a).mcp_servers[i].error),
+            integration_id: ta_opt_str_copy(&(*st.lists_a).mcp_servers[i].integration_id),
+        });
+        i = i + 1;
+    }
+    let result: TeMcpToggle = te_mcp_toggle(ta_strs_copy(&(*st.lists_c).mcp_loading), servers, ta_str_copy(sel.value));
+    match result {
+        TeMcpToggle::TeMcpSignIn(integration_id) => {
+            ta_s8_act_mcp_sign_in(cell, integration_id);
+        },
+        TeMcpToggle::TeMcpConnect(name) => {
+            (*st.lists_c).mcp_loading = ta_s8_strs_prepend(&(*st.lists_c).mcp_loading, ta_str_copy(name));
+            ta_reopen_dialog(g, st, TaDialogKind::TaMcps);
+            ta_s8_act_mcp_toggle(cell, name);
+        },
+        TeMcpToggle::TeMcpDisconnect(name) => {
+            (*st.lists_c).mcp_loading = ta_s8_strs_prepend(&(*st.lists_c).mcp_loading, ta_str_copy(name));
+            ta_reopen_dialog(g, st, TaDialogKind::TaMcps);
+            ta_s8_act_mcp_toggle(cell, name);
+        },
+        _ => { ta_s8_continue(cell); }
+    }
+    return true;
+}
+
+fn ta_s8_dialog_queued_arm(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    let sel: TaS8Sel = ta_s8_dialog_selected(st);
+    if !sel.has {
+        ta_s8_continue(cell);
+        return true;
+    };
+    match ta_parse_i64_opt(ta_str_copy(sel.value)) {
+        Some(wanted) => {
+            let queued: Vec<TaIndexedPending> = ta_queued_for_current(st);
+            let hit: TaS8QueuedHit = TaS8QueuedHit { has: false, index: 0 - 1, entry: ta_s8_pending_blank() };
+            let i: i64 = 0;
+            while i < len(queued) {
+                if queued[i].index == wanted {
+                    hit.has = true;
+                    hit.index = queued[i].index;
+                    hit.entry = queued[i].entry;
+                };
+                i = i + 1;
+            }
+            if !hit.has {
+                ta_s8_continue(cell);
+                return true;
+            };
+            let undo: bool = ta_bound(st, ta_s("queued_prompt.undo"), ev);
+            let shell_mode: bool = match (*st.input).mode {
+                TiMode::TiShell => { true },
+                TiMode::TiNormal => { false }
+            };
+            if undo && shell_mode && (*st.input).text.len > 0 {
+                ta_show_toast(g, st, false, 0.0, tsc_toast_make(None, 5000, None, TscToastVariant::TscToastError, ta_s("Leave shell mode before undoing a queued prompt")));
+                ta_s8_continue(cell);
+                return true;
+            };
+            ta_pending_update(g, ta_str_copy(hit.entry.pending_session_id), ta_str_copy(hit.entry.pending_id), ta_s("cancel"));
+            let kept: Vec<TaPendingPrompt> = Vec::new();
+            let j: i64 = 0;
+            while j < len((*st.lists_c).queued) {
+                if j != hit.index {
+                    kept.push((*st.lists_c).queued[j]);
+                };
+                j = j + 1;
+            }
+            (*st.lists_c).queued = kept;
+            if undo {
+                let input: TiState = ti_create((*st.input).width, false, Vec::new());
+                input.text = ta_str_copy(hit.entry.pending_text);
+                input.cursor = input.text.len;
+                input.files = hit.entry.pending_files;
+                (*st.input) = input;
+                ta_sync_input(st);
+            };
+            if len(ta_queued_for_current(st)) == 0 {
+                ta_close_dialog(st);
+            } else {
+                ta_reopen_dialog(g, st, TaDialogKind::TaQueuedPrompts);
+            };
+            ta_s8_continue(cell);
+            return true;
+        },
+        None => {
+            ta_s8_continue(cell);
+            return true;
+        }
+    }
+}
+
+fn ta_s8_dialog_stash_arm(g: &TaGlobals, st: &TaState, cell: &TaActionCell) -> bool {
+    let sel: TaS8Sel = ta_s8_dialog_selected(st);
+    if !sel.has {
+        ta_s8_continue(cell);
+        return true;
+    };
+    let armed: bool = match (*st.scalars).stash_to_delete {
+        Some(current) => { ta_eq(current, sel.value) },
+        None => { false }
+    };
+    if armed {
+        let kept: Vec<TscStashEntry> = Vec::new();
+        let i: i64 = 0;
+        while i < len((*st.screens).stash_entries) {
+            if !ta_eq((*st.screens).stash_entries[i].stash_id, sel.value) {
+                kept.push((*st.screens).stash_entries[i]);
+            };
+            i = i + 1;
+        }
+        (*st.screens).stash_entries = kept;
+        (*st.scalars).stash_to_delete = None;
+        ta_reopen_dialog(g, st, TaDialogKind::TaStash);
+        ta_s8_act_stash_delete(cell, sel.value);
+        return true;
+    };
+    (*st.scalars).stash_to_delete = Some(ta_str_copy(sel.value));
+    ta_reopen_dialog(g, st, TaDialogKind::TaStash);
+    ta_s8_continue(cell);
+    return true;
+}
+
+fn ta_s8_dialog_plugins_arm(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    if ta_ev_is_ctrl(ev, 97) {
+        (*st.scalars).plugin_show_internal = !(*st.scalars).plugin_show_internal;
+        let dialog_copy: TdState = td_state_clone(&(*st.dialog).dialog);
+        ta_rebuild_plugins_dialog(g, st, &dialog_copy);
+        ta_s8_continue(cell);
+        return true;
+    };
+    if ta_bound(st, ta_s("dialog.plugins.check"), ev) {
+        if (*st.scalars).plugin_checking {
+            ta_s8_continue(cell);
+            return true;
+        };
+        let any_target: bool = false;
+        let i: i64 = 0;
+        while i < len((*st.screens).plugin_entries) {
+            if (*st.screens).plugin_entries[i].has_package_target { any_target = true; };
+            i = i + 1;
+        }
+        if !any_target {
+            ta_s8_continue(cell);
+            return true;
+        };
+        (*st.scalars).plugin_checking = true;
+        let dialog_copy: TdState = td_state_clone(&(*st.dialog).dialog);
+        ta_rebuild_plugins_dialog(g, st, &dialog_copy);
+        ta_s8_command(cell, ta_s("dialog.plugins.check"));
+        return true;
+    };
+    if ta_bound(st, ta_s("dialog.plugins.update"), ev) {
+        match ta_focused_plugin_entry(st, &(*st.dialog).dialog) {
+            Some(entry) => {
+                if tf_plugin_updatable(&entry) {
+                    (*st.lists_c).plugin_updating = ta_s8_strs_prepend(&(*st.lists_c).plugin_updating, ta_str_copy(entry.key));
+                    let dialog_copy: TdState = td_state_clone(&(*st.dialog).dialog);
+                    ta_rebuild_plugins_dialog(g, st, &dialog_copy);
+                    let target: Str = ta_s("");
+                    if entry.has_package_target { target = ta_str_copy(entry.package_target); };
+                    ta_s8_command(cell, str_cat(ta_s("dialog.plugins.update:"), target));
+                    return true;
+                };
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return true;
+    };
+    if ta_bound(st, ta_s("dialog.plugins.error"), ev) {
+        match ta_focused_plugin_entry(st, &(*st.dialog).dialog) {
+            Some(entry) => {
+                if entry.has_error && entry.is_tui {
+                    let visible: Vec<TfPluginEntry> = ta_visible_plugin_entries(st);
+                    let index: i64 = 0;
+                    let i: i64 = 0;
+                    while i < len(visible) {
+                        if ta_eq(visible[i].key, entry.key) { index = i; };
+                        i = i + 1;
+                    }
+                    ta_open_plugin_detail(g, st, entry, index);
+                };
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_s8_dialog_sessions_arm(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    if ta_ev_is_ctrl(ev, 97) {
+        (*st.scalars).session_all_projects = !(*st.scalars).session_all_projects;
+        (*st.scalars).session_to_delete = None;
+        ta_rebuild_sessions_dialog(g, st);
+        ta_s8_act_session_all_projects(cell, (*st.scalars).session_all_projects);
+        return true;
+    };
+    if ta_bound(st, ta_s("session.delete"), ev) {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if !sel.has {
+            ta_s8_continue(cell);
+            return true;
+        };
+        let armed: bool = match (*st.scalars).session_to_delete {
+            Some(current) => { ta_eq(current, sel.value) },
+            None => { false }
+        };
+        if !armed {
+            (*st.scalars).session_to_delete = Some(ta_str_copy(sel.value));
+            ta_rebuild_sessions_dialog(g, st);
+            ta_s8_continue(cell);
+            return true;
+        };
+        let kept: Vec<TdSessionEntry> = Vec::new();
+        let i: i64 = 0;
+        while i < len((*st.lists_b).sessions) {
+            if !ta_eq((*st.lists_b).sessions[i].id, sel.value) {
+                kept.push((*st.lists_b).sessions[i]);
+            };
+            i = i + 1;
+        }
+        (*st.lists_b).sessions = kept;
+        (*st.lists_b).session_pinned = ta_s8_strs_filter_ne(&(*st.lists_b).session_pinned, ta_str_copy(sel.value));
+        (*st.scalars).session_to_delete = None;
+        ta_rebuild_sessions_dialog(g, st);
+        ta_s8_act_session_delete(cell, sel.value);
+        return true;
+    };
+    if ta_bound(st, ta_s("session.pin.toggle"), ev) && !(*st.scalars).session_tabs_enabled {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if !sel.has {
+            ta_s8_continue(cell);
+            return true;
+        };
+        if ta_strs_contains(&(*st.lists_b).session_pinned, ta_str_copy(sel.value)) {
+            (*st.lists_b).session_pinned = ta_s8_strs_filter_ne(&(*st.lists_b).session_pinned, ta_str_copy(sel.value));
+        } else {
+            let pinned: Vec<Str> = ta_strs_copy(&(*st.lists_b).session_pinned);
+            pinned.push(ta_str_copy(sel.value));
+            (*st.lists_b).session_pinned = pinned;
+        };
+        (*st.scalars).session_to_delete = None;
+        ta_rebuild_sessions_dialog(g, st);
+        ta_s8_act_session_pin_toggle(cell, sel.value);
+        return true;
+    };
+    if ta_bound(st, ta_s("session.rename"), ev) {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if !sel.has {
+            ta_s8_continue(cell);
+            return true;
+        };
+        let title: Str = ta_str_copy(sel.title);
+        let i: i64 = 0;
+        while i < len((*st.lists_b).sessions) {
+            if ta_eq((*st.lists_b).sessions[i].id, sel.value) {
+                title = ta_str_copy((*st.lists_b).sessions[i].title);
+            };
+            i = i + 1;
+        }
+        (*st.scalars).rename_target = Some(ta_str_copy(sel.value));
+        (*st.scalars).rename_text = ta_str_copy(title);
+        (*st.scalars).rename_cursor = title.len;
+        (*st.scalars).session_to_delete = None;
+        ta_open_panel(st, TaPanelKind::TaRename);
+        ta_s8_continue(cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_s8_dialog_models_arm(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) -> bool {
+    if ta_bound(st, ta_s("model.dialog.provider"), ev) {
+        ta_s8_dispatch(g, st, ta_s("provider.connect"), cell);
+        return true;
+    };
+    if ta_bound(st, ta_s("model.dialog.favorite"), ev) {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if sel.has {
+            ta_s8_command(cell, str_cat(ta_s("model.favorite:"), sel.value));
+        } else {
+            ta_s8_continue(cell);
+        };
+        return true;
+    };
+    return false;
+}
+
+fn ta_s8_dialog_workspaces_arm(g: &TaGlobals, st: &TaState, key: TdKey, ev: TaEvent, cell: &TaActionCell) -> bool {
+    let ktag: i64 = ta_s8_td_tag(key);
+    if ktag == 16 {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if !sel.has {
+            ta_s8_continue(cell);
+            return true;
+        };
+        match tsc_workspace_decode(ta_str_copy(sel.value)) {
+            Some(selection) => {
+                let step: WtRemoveStep = wt_dialog_remove_step(
+                    &(*st.screens).workspace_roots,
+                    ta_opt_str_copy(&(*st.scalars).workspace_to_delete),
+                    ta_opt_str_copy(&(*st.scalars).workspace_removing),
+                    selection);
+                if step.kind == 1 {
+                    (*st.scalars).workspace_to_delete = Some(ta_str_copy(step.directory));
+                    ta_reopen_dialog(g, st, TaDialogKind::TaWorkspaces);
+                    ta_s8_continue(cell);
+                    return true;
+                };
+                if step.kind == 2 {
+                    (*st.scalars).workspace_to_delete = None;
+                    (*st.scalars).workspace_removing = Some(ta_str_copy(step.directory));
+                    ta_reopen_dialog(g, st, TaDialogKind::TaWorkspaces);
+                    ta_s8_act_workspace_delete(cell, step.directory);
+                    return true;
+                };
+            },
+            None => {}
+        }
+        ta_s8_continue(cell);
+        return true;
+    };
+    if ta_ev_is_ctrl(ev, 97) {
+        (*st.scalars).rename_text = ta_s("");
+        (*st.scalars).rename_cursor = 0;
+        ta_open_panel(st, TaPanelKind::TaWorktreeName);
+        ta_s8_continue(cell);
+        return true;
+    };
+    if ktag == 15 {
+        ta_s8_act_workspace_refresh(cell);
+        return true;
+    };
+    if ta_s8_ev_ctrl_m_exact(ev) {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if sel.has {
+            match tsc_workspace_decode(ta_str_copy(sel.value)) {
+                Some(selection) => {
+                    if !selection.is_new {
+                        ta_close_dialog(st);
+                        ta_s8_act_workspace_move(cell, selection.directory);
+                        return true;
+                    };
+                },
+                None => {}
+            }
+        };
+        ta_s8_continue(cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_s8_plugin_dispatch(g: &TaGlobals, st: &TaState, ev: TaEvent, priority_only: bool, cell: &TaActionCell) -> bool {
+    match ta_plugin_command_for_key(st, ev) {
+        Some(command) => {
+            if priority_only && command.layer_priority <= 0 {
+                return false;
+            };
+            ta_s8_dispatch(g, st, ta_str_copy(command.id), cell);
+            return true;
+        },
+        None => { return false; }
+    }
+}
+
+fn ta_s8_dialog_generic(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, key: TdKey, cell: &TaActionCell) {
+    let kind: TaDialogKind = (*st.dialog).kind;
+    let tag: i64 = ta_dialog_kind_tag(kind);
+    let old_filter: Str = ta_str_copy((*st.dialog).dialog.filter);
+    let result: TdStepResult = td_step_bound(&(*st.screens).keybinds, ta_event_key_string(ev), &(*st.dialog).dialog, key);
+    let synced: TdState = td_sync_scroll(ta_width(st), ta_height(st), &result.state);
+    match result.action {
+        TdAction::Continue => {
+            (*st.dialog).dialog = synced;
+            (*st.panel).has = false;
+            (*st.scalars).footer_hover = None;
+            ta_dialog_on_move(g, st);
+            if tag == 19 {
+                (*st.scalars).diff_base_due = Some(TaDiffBaseDue {
+                    due_bits: f64_to_bits(ta_now_sec(g) + 0.15),
+                    query: ta_str_copy((*st.dialog).dialog.filter),
+                    immediate: false,
+                });
+            };
+            if tag == 0 && !ta_eq((*st.dialog).dialog.filter, old_filter) {
+                ta_rebuild_palette_dialog(g, st);
+            };
+            if tag == 23 {
+                let dialog_copy: TdState = td_state_clone(&(*st.dialog).dialog);
+                ta_rebuild_plugins_dialog(g, st, &dialog_copy);
+            };
+            if tag == 3 {
+                if !ta_eq((*st.dialog).dialog.filter, old_filter) {
+                    (*st.scalars).session_search_due_bits = Some(f64_to_bits(ta_now_sec(g) + 0.15));
+                };
+                match (*st.scalars).session_to_delete {
+                    Some(to_delete) => {
+                        match ta_selected_value(&(*st.dialog).dialog) {
+                            Some(selected) => {
+                                if !ta_eq(selected, to_delete) {
+                                    (*st.scalars).session_to_delete = None;
+                                };
+                            },
+                            None => { (*st.scalars).session_to_delete = None; }
+                        }
+                    },
+                    None => {}
+                }
+                ta_rebuild_sessions_dialog(g, st);
+            };
+            if (*st.scalars).palette_lookup_pending {
+                (*st.scalars).palette_lookup_pending = false;
+                match (*st.scalars).palette_lookup {
+                    Some(lookup) => {
+                        if lookup.tag == 0 {
+                            ta_s8_act_palette_lookup(cell, ta_str_copy(lookup.id));
+                            return;
+                        };
+                    },
+                    None => {}
+                }
+            };
+            ta_s8_continue(cell);
+        },
+        TdAction::Close => {
+            if tag == 4 {
+                let ignored: TaAction = ta_set_theme(st, ta_s8_opt_str(&(*st.dialog).dialog.current));
+                if (*st.scalars).themes_return_settings {
+                    (*st.scalars).themes_return_settings = false;
+                    ta_open_dialog(g, st, TaDialogKind::TaSettings);
+                    ta_s8_continue(cell);
+                    return;
+                };
+            };
+            ta_close_dialog(st);
+            ta_s8_continue(cell);
+        },
+        TdAction::Select(value) => {
+            ta_s8_select(g, st, kind, value, cell);
+        }
+    }
+}
+
+fn ta_s8_dialog_key(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, key: TdKey, cell: &TaActionCell) {
+    let tag: i64 = ta_dialog_kind_tag((*st.dialog).kind);
+    let ktag: i64 = ta_s8_td_tag(key);
+    if tag == 9 && ktag == 5 {
+        ta_s8_change_setting(g, st, 0 - 1, cell);
+        return;
+    };
+    if tag == 9 && ktag == 6 {
+        ta_s8_change_setting(g, st, 1, cell);
+        return;
+    };
+    if tag == 10 && ta_s8_dialog_open_arm(g, st, key, cell) { return; };
+    if tag == 7 && ta_s8_td_is_char(key, ta_s(" ")) && ta_s8_dialog_mcps_arm(g, st, cell) { return; };
+    if tag == 20 && (ta_bound(st, ta_s("queued_prompt.delete"), ev) || ta_bound(st, ta_s("queued_prompt.undo"), ev)) && ta_s8_dialog_queued_arm(g, st, ev, cell) { return; };
+    if tag == 13 && ktag == 16 && ta_s8_dialog_stash_arm(g, st, cell) { return; };
+    if tag == 23 && ta_s8_dialog_plugins_arm(g, st, ev, cell) { return; };
+    if tag == 3 && ta_s8_dialog_sessions_arm(g, st, ev, cell) { return; };
+    if tag == 1 && ta_s8_dialog_models_arm(g, st, ev, cell) { return; };
+    if tag == 11 && ta_s8_dialog_workspaces_arm(g, st, key, ev, cell) { return; };
+    if tag == 12 && (ktag == 5 || ktag == 6) {
+        let sel: TaS8Sel = ta_s8_dialog_selected(st);
+        if sel.has {
+            ta_s8_select(g, st, TaDialogKind::TaExperiments, sel.value, cell);
+        } else {
+            ta_s8_continue(cell);
+        };
+        return;
+    };
+    if ta_s8_plugin_dispatch(g, st, ev, true, cell) { return; };
+    ta_s8_dialog_generic(g, st, now, ev, key, cell);
+}
+
+// ---- S8 global key dispatch ----
+
+fn ta_s8_no_autocomplete(st: &TaState) -> bool {
+    return match (*st.input).autocomplete {
+        Some(_) => { false },
+        None => { true }
+    };
+}
+
+fn ta_s8_mode_normal(st: &TaState) -> bool {
+    return match (*st.input).mode {
+        TiMode::TiNormal => { true },
+        TiMode::TiShell => { false }
+    };
+}
+
+fn ta_s8_bound_dispatch(g: &TaGlobals, st: &TaState, ev: TaEvent, name: Str, cell: &TaActionCell) -> bool {
+    if ta_bound(st, name, ev) {
+        ta_s8_dispatch(g, st, name, cell);
+        return true;
+    };
+    return false;
+}
+
+fn ta_s8_leader_key(g: &TaGlobals, st: &TaState, ev: TaEvent, cell: &TaActionCell) {
+    match ta_s8_ev_text_or_key(ev) {
+        Some(key) => {
+            if ta_eq(key, ta_s("escape")) || ta_eq(key, ta_s("backspace")) {
+                ta_s8_continue(cell);
+                return;
+            };
+            if key.len == 1 {
+                let b: i64 = str_byte(key, 0);
+                if b >= 48 && b <= 57 {
+                    let digit: i64 = b - 48;
+                    if digit == 0 { digit = 10; };
+                    ta_step_tabs_key(g, st, TsbKey::TsbLeaderDigit(digit), cell);
+                    return;
+                };
+            };
+            if ta_eq(key, ta_s("w")) {
+                ta_step_tabs_key(g, st, TsbKey::TsbLeaderW, cell);
+                return;
+            };
+            let leader_shortcut: Str = str_cat(ta_s("<leader>"), ta_str_copy(key));
+            let ctrl_shortcut: Str = str_cat(ta_s("ctrl+x "), ta_str_copy(key));
+            let i: i64 = 0;
+            while i < len((*st.lists_b).commands) {
+                if ta_eq((*st.lists_b).commands[i].shortcut, leader_shortcut) || ta_eq((*st.lists_b).commands[i].shortcut, ctrl_shortcut) {
+                    ta_s8_dispatch(g, st, ta_str_copy((*st.lists_b).commands[i].id), cell);
+                    return;
+                };
+                i = i + 1;
+            }
+            let leader_commands: Vec<Str> = kb_leader_commands(&(*st.screens).keybinds, ta_str_copy(key));
+            if ta_strs_contains(&leader_commands, ta_s("session.queued_prompts")) && len(ta_queued_for_current(st)) > 0 {
+                ta_s8_dispatch(g, st, ta_s("session.queued_prompts"), cell);
+                return;
+            };
+            let chosen: Str = ta_s("");
+            let has_chosen: bool = false;
+            let j: i64 = 0;
+            while j < len(leader_commands) {
+                if !has_chosen && !ta_eq(leader_commands[j], ta_s("session.queued_prompts")) && (!ta_eq(leader_commands[j], ta_s("app.exit")) || (*st.input).text.len == 0) {
+                    chosen = ta_str_copy(leader_commands[j]);
+                    has_chosen = true;
+                };
+                j = j + 1;
+            }
+            if !has_chosen {
+                ta_s8_continue(cell);
+                return;
+            };
+            if ta_eq(chosen, ta_s("session.media.view")) {
+                let has_media: bool = false;
+                if ta_rich_media(st) {
+                    if len(ta_draft_media(st)) > 0 { has_media = true; };
+                } else {
+                    if len(ta_draft_images(st)) > 0 { has_media = true; };
+                };
+                if has_media { chosen = ta_s("prompt.images.view"); };
+            };
+            ta_s8_dispatch(g, st, chosen, cell);
+        },
+        None => { ta_s8_continue(cell); }
+    }
+}
+
+fn ta_s8_global_tail(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, cell: &TaActionCell) {
+    match ta_tab_key_of_event(ev) {
+        Some(tab_key) => {
+            ta_step_tabs_key(g, st, tab_key, cell);
+            return;
+        },
+        None => {}
+    }
+    if ta_s8_plugin_dispatch(g, st, ev, true, cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.page.up"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.page.down"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.line.up"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.line.down"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.half.page.up"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.half.page.down"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.first"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.last"), cell) { return; };
+    if ta_s8_plugin_dispatch(g, st, ev, false, cell) { return; };
+    if ta_bound(st, ta_s("command.palette.show"), ev) && ta_s8_no_autocomplete(st) {
+        ta_open_dialog(g, st, TaDialogKind::TaPalette);
+        ta_s8_continue(cell);
+        return;
+    };
+    match ta_event_key_string(ev) {
+        Some(key) => {
+            if kb_is_leader_key(&(*st.screens).keybinds, key) != 0 {
+                ta_arm_leader(st, now);
+                ta_s8_continue(cell);
+                return;
+            };
+        },
+        None => {}
+    }
+    let expanded_empty: bool = ti_expanded_text(&(*st.input)).len == 0;
+    if ta_bound(st, ta_s("session.child.first"), ev) && expanded_empty {
+        cell.action = ta_open_subagents_composer(g, st);
+        return;
+    };
+    if ta_bound(st, ta_s("session.parent"), ev) && expanded_empty {
+        let has_parent: bool = match (*st.wa).sessions[ta_session_idx_of(st)].parent_id {
+            Some(_) => { true },
+            None => { false }
+        };
+        if has_parent {
+            ta_s8_dispatch(g, st, ta_s("session.parent"), cell);
+            return;
+        };
+    };
+    if ta_bound(st, ta_s("agent.cycle"), ev) {
+        ta_s8_cycle_agent(g, st, cell);
+        return;
+    };
+    if ta_bound(st, ta_s("agent.cycle.reverse"), ev) {
+        ta_s8_cycle_agent_dir(g, st, 0 - 1, cell);
+        return;
+    };
+    if ta_bound(st, ta_s("variant.cycle"), ev) {
+        ta_s8_cycle_variant(g, st, cell);
+        return;
+    };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("model.cycle_recent"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("model.cycle_recent_reverse"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("model.cycle_favorite"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("model.cycle_favorite_reverse"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("session.messages_last_user"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("terminal.suspend"), cell) { return; };
+    if ta_s8_bound_dispatch(g, st, ev, ta_s("open.menu"), cell) { return; };
+    if ta_bound(st, ta_s("session.background"), ev) && ta_s8_no_autocomplete(st) && ta_is_running(st) {
+        ta_s8_act_background(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("session.interrupt"), ev) && ta_s8_no_autocomplete(st) && ta_s8_mode_normal(st) && ta_is_running(st) {
+        let apphost: TlAppHost = TlAppHost { script: Vec::new(), pos: 0 };
+        let action: TlAction = tl_step_term_event(&apphost, &(*st.wa), &(*st.wb), &(*st.wc), &(*st.wd), &(*st.we), &(*st.wf), ta_live_idx(st), now, ta_s8_tl_event(ev));
+        match action {
+            TlAction::Interrupt => { ta_s8_act_interrupt(cell); },
+            _ => { ta_s8_continue(cell); }
+        }
+        return;
+    };
+    if ev.key_kind == 4 && len(ev.mods) == 0 && ta_s8_no_autocomplete(st) && ta_s8_mode_normal(st) && (*st.sidebar).visible {
+        ta_s8_sidebar_escape(st, cell);
+        return;
+    };
+    if ta_bound(st, ta_s("app.exit"), ev) && (*st.input).text.len == 0 && ta_s8_mode_normal(st) {
+        ta_s8_exit(cell);
+        return;
+    };
+    if ta_bound(st, ta_s("prompt.paste"), ev) {
+        ta_s8_act_paste_clipboard(cell);
+        return;
+    };
+    ta_step_input(g, st, ta_input_key_of_event(ev), cell);
+}
+
+fn ta_s8_global_key(g: &TaGlobals, st: &TaState, now: f64, ev: TaEvent, key: TdKey, cell: &TaActionCell) {
+    if ta_s8_global_composer(g, st, ev, cell) { return; };
+    if ta_leader_pending(st) {
+        let expired: bool = match ta_leader_deadline(st) {
+            Some(bits) => { now >= f64_from_bits(bits) },
+            None => { false }
+        };
+        ta_clear_leader(st);
+        if expired {
+            ta_step_key(g, st, now, ev, cell);
+            return;
+        };
+        ta_s8_leader_key(g, st, ev, cell);
+        return;
+    };
+    ta_s8_global_tail(g, st, now, ev, cell);
 }
 
 fn ta_key_ascii_event(cp: i64, ctrl: bool) -> TaEvent {
@@ -27061,12 +30124,11 @@ fn ta_step_term_event(g: &TaGlobals, st: &TaState, now: f64, hover: bool, ev: Ta
         return;
     };
     if ev.kind == 5 {
-        // TODO(S8): Paste arm lands in S8.
-        ta_act_set_0(cell, 0, ta_s(""));
+        ta_step_paste(g, st, now, ev, cell);
         return;
     };
     if ev.kind == 0 {
-        ta_step_key_stub(g, st, now, ev, cell);
+        ta_step_key(g, st, now, ev, cell);
         return;
     };
     if ev.kind == 1 {

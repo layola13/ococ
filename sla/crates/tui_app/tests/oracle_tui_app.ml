@@ -934,10 +934,11 @@ let () =
         (match sel with
          | Worktree.Directory { directory; subdirectory } ->
              p "action workspace %s %d" (esc directory) (b01 subdirectory)
-         | _ -> p "action workspace other")
+         | Worktree.New name -> p "action workspace_new %s" (esc name))
     | Tui_app.Permission_reply r ->
-        p "action permission_reply %s %s" r.Mini_service.request_id
+        p "action permission_reply %s %s %s" r.Mini_service.request_id
           (match r.Mini_service.decision with Permission.Once -> "once" | Permission.Always -> "always" | Permission.Reject -> "reject")
+          (Option.value r.Mini_service.message ~default:"none")
     | Tui_app.Open_url u -> p "action open_url %s" u
     | Tui_app.Toast_action l -> p "action toast_action %s" l
     | Tui_app.Sidebar_mcp_open_changed open_ -> p "action sidebar_mcp %d" (b01 open_)
@@ -950,6 +951,79 @@ let () =
     | Tui_app.Export_result_close -> p "action export_result_close"
     | Tui_app.Go_upsell_action a -> p "action go_upsell %s" a
     | Tui_app.Debug_copy t -> p "action debug_copy %s" t
+    | Tui_app.Terminal_input t -> p "action terminal_input %s" (esc t)
+    | Tui_app.Paste_clipboard -> p "action paste_clipboard"
+    | Tui_app.Background -> p "action background"
+    | Tui_app.Interrupt -> p "action interrupt"
+    | Tui_app.Secret_submit (n, v) -> p "action secret_submit %s %s" n (esc v)
+    | Tui_app.Open_new_worktree (pid, name) ->
+        p "action open_new_worktree %s %s" (esc pid)
+          (Option.value name ~default:"none")
+    | Tui_app.Mcp_toggle id -> p "action mcp_toggle %s" id
+    | Tui_app.Session_delete id -> p "action session_delete %s" id
+    | Tui_app.Session_pin_toggle id -> p "action session_pin_toggle %s" id
+    | Tui_app.Session_all_projects on ->
+        p "action session_all_projects %d" (b01 on)
+    | Tui_app.Workspace_delete d -> p "action workspace_delete %s" (esc d)
+    | Tui_app.Workspace_refresh -> p "action workspace_refresh"
+    | Tui_app.Workspace_move d -> p "action workspace_move %s" (esc d)
+    | Tui_app.Stash_delete id -> p "action stash_delete %s" id
+    | Tui_app.Update_action a ->
+        p "action update_action %s"
+          (match a with
+           | Tui_screens.Update_skip -> "skip"
+           | Tui_screens.Update_install -> "install"
+           | Tui_screens.Update_restart -> "restart"
+           | Tui_screens.Update_none -> "none")
+    | Tui_app.Shell_copy (k, t) ->
+        p "action shell_copy %s %s"
+          (match k with
+           | Tui_screens.Shell_copy_command -> "command"
+           | Tui_screens.Shell_copy_output -> "output")
+          (esc t)
+    | Tui_app.Error_copy t -> p "action error_copy %s" (esc t)
+    | Tui_app.Error_investigate t -> p "action error_investigate %s" (esc t)
+    | Tui_app.Error_back -> p "action error_back"
+    | Tui_app.Go_connect_copy t -> p "action go_connect_copy %s" (esc t)
+    | Tui_app.Go_connect_open t -> p "action go_connect_open %s" (esc t)
+    | Tui_app.Btw_copy t -> p "action btw_copy %s" (esc t)
+    | Tui_app.Goal_command t -> p "action goal_command %s" (esc t)
+    | Tui_app.Execute_copy (k, t) ->
+        p "action execute_copy %s %s"
+          (match k with
+           | Tui_screens.Execute_copy_code -> "code"
+           | Tui_screens.Execute_copy_output -> "output")
+          (esc t)
+    | Tui_app.Alert_confirm -> p "action alert_confirm"
+    | Tui_app.Export_result_copy t -> p "action export_result_copy %s" (esc t)
+    | Tui_app.Composer_select (tab, idx) ->
+        p "action composer_select %s %d" (tab_id_name tab) idx
+    | Tui_app.Composer_interrupt (tab, idx) ->
+        p "action composer_interrupt %s %d" (tab_id_name tab) idx
+    | Tui_app.Palette_session_lookup id -> p "action palette_lookup %s" id
+    | Tui_app.Theme_selected n -> p "action theme_selected %s" n
+    | Tui_app.Setting_changed (id, v) ->
+        p "action setting_changed %s %s" id
+          (match v with
+           | Tui_dialogs.SBool b -> "bool:" ^ (if b then "true" else "false")
+           | Tui_dialogs.SString s -> "str:" ^ s
+           | Tui_dialogs.SNumber f ->
+               "num:" ^ string_of_int (Int64.to_int (Int64.bits_of_float f)))
+    | Tui_app.Setting_open_picker id -> p "action setting_picker %s" id
+    | Tui_app.Mcp_selected id -> p "action mcp_selected %s" id
+    | Tui_app.Connect_key_submit (id, v) ->
+        p "action connect_key_submit %s %s" id (esc v)
+    | Tui_app.Connect_account_activate id ->
+        p "action connect_account_activate %s" id
+    | Tui_app.Connect_oauth_open id -> p "action connect_oauth_open %s" id
+    | Tui_app.Connect_oauth_copy t -> p "action connect_oauth_copy %s" (esc t)
+    | Tui_app.Connect_oauth_complete (id, v) ->
+        p "action connect_oauth_complete %s %s" id (esc v)
+    | Tui_app.Connect_account_rename (id, n) ->
+        p "action connect_account_rename %s %s" id (esc n)
+    | Tui_app.Connect_account_delete id ->
+        p "action connect_account_delete %s" id
+    | Tui_app.Open_editor t -> p "action open_editor %s" (esc t)
     | _ -> p "action other"
   in
   let dump_connect st =
@@ -5039,4 +5113,1438 @@ sub";
     in
     s7_step "misc.inst_press" 1003.0 (`Mouse (`Press `Left, (40, s7_inst_y), []));
     s7_step "misc.inst_release" 1003.1 (`Mouse (`Release, (40, s7_inst_y), []))
+;
+    let s8_updates = ref [] in
+    Tui_app.pending_update_hook :=
+      (fun _sid pid d ->
+        s8_updates :=
+          !s8_updates
+          @ [
+              Printf.sprintf "CUR|%s|%s" pid
+                (match d with
+                 | `Steer -> "steer"
+                 | `Queue -> "queue"
+                 | `Cancel -> "cancel");
+            ]);
+    let s8_bucket diff threshold =
+      if diff <= 0.0 then "past"
+      else if diff <= threshold then "soon"
+      else "far"
+    in
+    let s8_f4 v = int_of_float (v *. 10000.0) in
+    let s8_digest now st =
+      s7_digest st;
+      let live = st.Tui_app.live in
+      p "e.pasting %d" (b01 live.Tui_live.app.Tui_notty.pasting);
+      p "e.paste_buffer %s" (esc st.Tui_app.paste_buffer);
+      p "e.leader %s"
+        (match live.Tui_live.app.Tui_notty.leader with
+         | Tui_dialog.Leader_pending deadline ->
+             s8_bucket (deadline -. now) 3.0
+         | Tui_dialog.Idle -> "-");
+      p "e.input_text %s" (esc st.Tui_app.input.Tui_input.text);
+      p "e.input_cursor %d" st.Tui_app.input.Tui_input.cursor;
+      p "e.input_mode %d"
+        (match st.Tui_app.input.Tui_input.mode with
+         | Tui_input.Normal -> 0
+         | Tui_input.Shell -> 1);
+      p "e.input_ac %s"
+        (match st.Tui_app.input.Tui_input.autocomplete with
+         | Some a ->
+             Printf.sprintf "%d|%s|%d" a.Tui_input.selected
+               (esc a.Tui_input.query)
+               (List.length a.Tui_input.options)
+         | None -> "-");
+      p "e.input_files %d" (List.length st.Tui_app.input.Tui_input.files);
+      p "e.input_mentions %d"
+        (List.length st.Tui_app.input.Tui_input.mentions);
+      p "e.input_anchor %s" (iopt st.Tui_app.input.Tui_input.anchor);
+      p "e.rename_cursor %d" st.Tui_app.rename_cursor;
+      p "e.rename_target %s" (sopt st.Tui_app.rename_target);
+      p "e.secret_name %s" st.Tui_app.secret_name;
+      p "e.debug_copied %d" (b01 st.Tui_app.debug_copied);
+      p "e.btw_copied %d" (b01 st.Tui_app.btw_copied);
+      p "e.btw_q %s" (esc st.Tui_app.btw_question);
+      p "e.btw_a %s" (esc st.Tui_app.btw_answer);
+      p "e.go_attempt %s"
+        (match st.Tui_app.go_attempt with
+         | Some a -> a.Tui_screens.go_url
+         | None -> "-");
+      p "e.execute_copied %s"
+        (match st.Tui_app.execute_copied with
+         | Some Tui_screens.Execute_copy_code -> "code"
+         | Some Tui_screens.Execute_copy_output -> "output"
+         | None -> "-");
+      p "e.goal_status %s"
+        (match st.Tui_app.goal_view with
+         | Some v ->
+             (match v.Tui_screens.goal_status with
+              | Tui_screens.Goal_active -> "active"
+              | Tui_screens.Goal_paused -> "paused"
+              | Tui_screens.Goal_complete -> "complete")
+         | None -> "-");
+      p "e.export_format %s"
+        (match st.Tui_app.export_options.Tui_screens.export_format with
+         | Tui_screens.Export_markdown -> "markdown"
+         | Tui_screens.Export_json -> "json");
+      p "e.export_location %s"
+        (match st.Tui_app.export_options.Tui_screens.export_location with
+         | Tui_screens.Export_project -> "project"
+         | Tui_screens.Export_temp -> "temp");
+      p "e.export_thinking %d"
+        (b01 st.Tui_app.export_options.Tui_screens.export_thinking);
+      p "e.export_tools %d"
+        (b01 st.Tui_app.export_options.Tui_screens.export_tools);
+      p "e.export_sanitize %d"
+        (b01 st.Tui_app.export_options.Tui_screens.export_sanitize);
+      p "e.export_active %s" st.Tui_app.export_options.Tui_screens.export_active;
+      p "e.export_row %s" st.Tui_app.export_row;
+      p "e.export_path %s" (esc st.Tui_app.export_path);
+      p "e.export_copied %d" (b01 st.Tui_app.export_copied);
+      p "e.update_active %d" st.Tui_app.update_active;
+      p "e.image_index %d" st.Tui_app.image_index;
+      p "e.media_viewer %d" (b01 st.Tui_app.media_viewer);
+      p "e.media_info %d" (b01 st.Tui_app.media_info);
+      p "e.media_keys %d" (b01 st.Tui_app.media_keys);
+      p "e.media_keys_scroll %d" st.Tui_app.media_keys_scroll;
+      p "e.media_osd %s"
+        (match st.Tui_app.media_osd with
+         | Some (msg, expiry) ->
+             Printf.sprintf "%s|%s" (esc msg) (s8_bucket (expiry -. now) 2.0)
+         | None -> "-");
+      p "e.media_playing %d" (b01 st.Tui_app.media_playing);
+      p "e.media_pos %d" (s8_f4 st.Tui_app.media_position);
+      p "e.media_dur %d" (s8_f4 st.Tui_app.media_duration);
+      p "e.media_muted %d" (b01 st.Tui_app.media_muted);
+      p "e.media_vol %d" (s8_f4 st.Tui_app.media_volume);
+      p "e.media_loop %d" (b01 st.Tui_app.media_loop);
+      p "e.media_zoom %d" (s8_f4 st.Tui_app.media_zoom);
+      p "e.pip %d" (b01 (st.Tui_app.pip_item <> None));
+      p "e.diff_selected %s" (iopt st.Tui_app.diff_selected);
+      p "e.diff_scroll %d" st.Tui_app.diff_scroll;
+      p "e.diff_tree %d" (b01 st.Tui_app.diff_tree);
+      p "e.diff_single %d" (b01 st.Tui_app.diff_single);
+      p "e.diff_hunk %s"
+        (match st.Tui_app.diff_hunk with
+         | Some (f, h, l) -> Printf.sprintf "%d,%d,%d" f h l
+         | None -> "-");
+      p "e.diff_view %s" st.Tui_app.diff_view;
+      p "e.diff_help %d" (b01 st.Tui_app.diff_help);
+      p "e.diff_g %d" (b01 st.Tui_app.diff_g_pending);
+      p "e.diff_reviewed %s" (String.concat "," st.Tui_app.diff_reviewed);
+      p "e.diff_expanded %s"
+        (String.concat "," (List.map string_of_int st.Tui_app.diff_expanded));
+      p "e.plugin_selected %d" st.Tui_app.plugin_selected;
+      p "e.plugin_internal %d" (b01 st.Tui_app.plugin_show_internal);
+      p "e.plugin_detail %s"
+        (match st.Tui_app.plugin_detail with
+         | Some e -> e.Tui_feature.key
+         | None -> "-");
+      p "e.plugin_checking %d" (b01 st.Tui_app.plugin_checking);
+      p "e.plugin_updating %s" (String.concat "," st.Tui_app.plugin_updating);
+      p "e.plugin_disabled %s" (String.concat "," st.Tui_app.plugin_disabled);
+      p "e.terminal_active %d" (b01 st.Tui_app.terminal_active);
+      p "e.composer_open %d" (b01 st.Tui_app.composer.Tui_sidebar.open_);
+      p "e.composer_active %s"
+        (tab_id_name st.Tui_app.composer.Tui_sidebar.active_tab);
+      p "e.composer_selected %d" st.Tui_app.composer.Tui_sidebar.selected;
+      p "e.composer_chosen %d" (b01 st.Tui_app.composer.Tui_sidebar.chosen);
+      p "e.composer_entries %d"
+        (match
+           List.assoc_opt st.Tui_app.composer.Tui_sidebar.active_tab
+             st.Tui_app.composer.Tui_sidebar.entries
+         with
+         | Some entries -> List.length entries
+         | None -> 0);
+      p "e.composer_registered %s"
+        (String.concat ","
+           (List.map tab_id_name st.Tui_app.composer.Tui_sidebar.registered));
+      p "e.queued %s"
+        (String.concat ";"
+           (List.map
+              (fun q ->
+                Printf.sprintf "%s:%s:%s" q.Tui_app.pending_id
+                  (esc q.Tui_app.pending_text)
+                  (match q.Tui_app.pending_delivery with
+                   | Tui_app.Queue -> "queue"
+                   | Tui_app.Steer -> "steer"))
+              st.Tui_app.queued));
+      p "e.pending_updates %s" (String.concat "|" !s8_updates);
+      p "e.sessions %s"
+        (String.concat ";"
+           (List.map
+              (fun s ->
+                Printf.sprintf "%s=%s" s.Tui_dialog.id (esc s.Tui_dialog.title))
+              st.Tui_app.sessions));
+      p "e.pinned %s" (String.concat "," st.Tui_app.session_pinned);
+      p "e.session_to_delete %s" (sopt st.Tui_app.session_to_delete);
+      p "e.all_projects %d" (b01 st.Tui_app.session_all_projects);
+      p "e.stash_to_delete %s" (sopt st.Tui_app.stash_to_delete);
+      p "e.stash_ids %s"
+        (String.concat ","
+           (List.map
+              (fun e -> e.Tui_screens.stash_id)
+              st.Tui_app.screens.Tui_screens.stash_entries));
+      p "e.ws_to_delete %s" (sopt st.Tui_app.workspace_to_delete);
+      p "e.ws_removing %s" (sopt st.Tui_app.workspace_removing);
+      p "e.open_view %s" (sopt st.Tui_app.open_view_project);
+      p "e.open_snapshot %s"
+        (match st.Tui_app.open_snapshot with
+         | Some (filter, selected) ->
+             Printf.sprintf "%s|%s" (esc filter) (sopt selected)
+         | None -> "-");
+      p "e.mcp_loading %s" (String.concat "," st.Tui_app.mcp_loading);
+      (match st.Tui_app.dialog with
+       | Some (_, d) ->
+           p "e.dialog_filter %s" (esc d.Tui_dialog.filter);
+           p "e.dialog_navigated %d" (b01 d.Tui_dialog.navigated);
+           p "e.dialog_current %s" (sopt d.Tui_dialog.current);
+           p "e.dialog_opts %s"
+             (String.concat ","
+                (List.map
+                   (fun it -> esc it.Tui_dialog.value)
+                   (Tui_dialog.visible_options d)))
+       | None ->
+           p "e.dialog_filter -";
+           p "e.dialog_navigated -";
+           p "e.dialog_current -";
+           p "e.dialog_opts -");
+      p "e.panel_lines %d"
+        (match st.Tui_app.panel with
+         | Some (_, panel) -> List.length panel.Tui_dialogs.lines
+         | None -> -1);
+      p "e.theme_name %s" st.Tui_app.theme_name;
+      p "e.themes_return %d" (b01 st.Tui_app.themes_return_settings);
+      p "e.palette_pending %d" (b01 st.Tui_app.palette_lookup_pending);
+      p "e.palette_lookup %s"
+        (match st.Tui_app.palette_lookup with
+         | Some (id, `Loading) -> id ^ "|0"
+         | Some (id, `Found _) -> id ^ "|1"
+         | Some (id, `Missing) -> id ^ "|2"
+         | None -> "-");
+      p "e.diff_base_due %s"
+        (match st.Tui_app.diff_base_due with
+         | Some (due, query, immediate) ->
+             Printf.sprintf "%s|%d|%s" (esc query) (b01 immediate)
+               (s8_bucket (due -. now) 0.2)
+         | None -> "-");
+      p "e.session_due %s"
+        (match st.Tui_app.session_search_due with
+         | Some due -> s8_bucket (due -. now) 0.2
+         | None -> "-");
+      p "e.sidebar_visible %d" (b01 st.Tui_app.sidebar.Tui_sidebar.visible);
+      p "e.perm_text %s"
+        (match live.Tui_live.permission with
+         | Some pf -> esc pf.Tui_live.footer.Mini_service.message
+         | None -> "-");
+      p "e.hist %s"
+        (String.concat ","
+           (List.map
+              (fun (h : Tui_input.history_entry) -> esc h.Tui_input.text)
+              st.Tui_app.input.Tui_input.history));
+      p "e.connect_filter %s"
+        (match st.Tui_app.connect_view with
+         | Some (Tui_app.Connect_accounts { dialog; _ }) ->
+             esc dialog.Tui_dialog.filter
+         | Some (Tui_app.Connect_methods { dialog; _ }) ->
+             esc dialog.Tui_dialog.filter
+         | Some (Tui_app.Connect_key prompt) -> esc prompt.Tui_app.cp_text
+         | Some (Tui_app.Connect_oauth_code (prompt, _)) ->
+             esc prompt.Tui_app.cp_text
+         | Some (Tui_app.Connect_oauth_paste (prompt, _)) ->
+             esc prompt.Tui_app.cp_text
+         | Some (Tui_app.Connect_rename_account { text; _ }) -> esc text
+         | _ -> "-")
+    in
+    let s8_step tag now event =
+      let next, action = Tui_app.step_term_event ~now !st event in
+      st := next;
+      p "step %s" tag;
+      dump_action action;
+      s8_digest now !st
+    in
+    let s8_type tag now text =
+      String.iter (fun c -> s8_step tag now (`Key (`ASCII c, []))) text
+    in
+    let s8_ascii c = `Key (`ASCII c, []) in
+    let s8_ctrl c = `Key (`ASCII c, [ `Ctrl ]) in
+    let s8_ret = `Key (`ASCII 'M', [ `Ctrl ]) in
+    let s8_enter = `Key (`Enter, []) in
+    let s8_esc = `Key (`Escape, []) in
+    let s8_tab = `Key (`Tab, []) in
+    let s8_shift_tab = `Key (`Tab, [ `Shift ]) in
+    let s8_bs = `Key (`Backspace, []) in
+    let s8_up = `Key (`Arrow `Up, []) in
+    let s8_down = `Key (`Arrow `Down, []) in
+    let s8_left = `Key (`Arrow `Left, []) in
+    let s8_right = `Key (`Arrow `Right, []) in
+    let s8_pgup = `Key (`Page `Up, []) in
+    let s8_pgdn = `Key (`Page `Down, []) in
+    let s8_home = `Key (`Home, []) in
+    let s8_end = `Key (`End, []) in
+    let s8_insert_ctrl = `Key (`Insert, [ `Ctrl ]) in
+    let s8_alt_down = `Key (`Arrow `Down, [ `Meta ]) in
+    let s8_ctrl_tab = `Key (`Tab, [ `Ctrl ]) in
+    let s8_ctrl_shift_tab = `Key (`Tab, [ `Ctrl; `Shift ]) in
+    let s8_ctrl_digit d = `Key (`ASCII (Char.chr (48 + d)), [ `Ctrl ]) in
+    let s8_ctrl_shift_t = `Key (`ASCII 't', [ `Ctrl; `Shift ]) in
+    let s8_f n = `Key (`Function n, []) in
+    let s8_shift_f n = `Key (`Function n, [ `Shift ]) in
+    let s8_shift_right = `Key (`Arrow `Right, [ `Shift ]) in
+    let s8_shift_g = `Key (`ASCII 'G', [ `Shift ]) in
+    let s8_dialog_setup () =
+      upd (fun s ->
+          { s with
+            Tui_app.models =
+              [ { Tui_dialog.provider_id = "opencode"; provider_name = "OpenCode";
+                  model_id = "free-1"; name = "Free One"; favorite = false;
+                  free = true; detail_text = None; recent_rank = None;
+                  favorite_rank = None };
+                { Tui_dialog.provider_id = "prov"; provider_name = "Provider";
+                  model_id = "mod1"; name = "Model One"; favorite = true;
+                  free = false; detail_text = Some "200k ctx"; recent_rank = Some 0;
+                  favorite_rank = Some 0 };
+                { Tui_dialog.provider_id = "google-ai-plan";
+                  provider_name = "Google AI Plan"; model_id = "gemini-4-hydrogen";
+                  name = "Gemini 4 Hydrogen"; favorite = false; free = false;
+                  detail_text = None; recent_rank = None; favorite_rank = None };
+                { Tui_dialog.provider_id = "opencode-go"; provider_name = "OpenCode Go";
+                  model_id = "go-1"; name = "Go One"; favorite = false;
+                  free = false; detail_text = None; recent_rank = Some 1;
+                  favorite_rank = None } ];
+            agents = [ ("build", Some "Build agent"); ("plan", None) ];
+            sessions =
+              [ Tui_dialog.make_session_entry ~id:"ses_aaa" ~title:"First"
+                  ~directory:"/work" ~project_id:"proj1" ~created_ms:1700000000000L
+                  ~updated_ms:1700003600000L ();
+                Tui_dialog.make_session_entry ~id:"ses_bbb" ~title:"Second"
+                  ~directory:"/work" ~project_id:"proj1" ~created_ms:1700000001000L
+                  ~updated_ms:1700007200000L ();
+                Tui_dialog.make_session_entry ~id:"ses_ccc" ~title:"Old"
+                  ~directory:"/other" ~project_id:"proj2" ~archived:true
+                  ~created_ms:1690000000000L ~updated_ms:1690003600000L () ];
+            variants = [ "high"; "low" ];
+            variant_current = Some "high";
+            model_variants =
+              [ ("prov/mod1", [ "high"; "low" ]);
+                ("google-ai-plan/gemini-4-hydrogen", [ "high"; "low" ]) ];
+            mcp_servers =
+              [ { Tui_dialogs.name = "srv1"; status = "connected"; error = None;
+                  integration_id = None };
+                { Tui_dialogs.name = "srv2"; status = "pending"; error = None;
+                  integration_id = Some "int1" } ];
+            mcp_loading = [ "srv2" ];
+            integrations =
+              [ Connect.integration ~id:"int1" ~name:"Integration One"
+                  ~methods:[] ~connections:[] ();
+                Connect.integration ~id:"int2" ~name:"Integration Two"
+                  ~methods:
+                    [ Auth_login.Key_method { label = None; form = None };
+                      Auth_login.OAuth_method
+                        { id = "oauth1"; label = "OAuth One";
+                          form =
+                            Some
+                              [ Auth_login.form_field ~title:"Region"
+                                  ~options:[ ("us", "US"); ("eu", "EU") ]
+                                  ~key:"region" "string";
+                                Auth_login.form_field ~hidden:true
+                                  ~default:(Json.String "sekrit") ~key:"token" "string" ] };
+                      Auth_login.Command_method
+                        { id = "cmd1"; label = "Run Cmd"; command = [ "true" ] } ]
+                  ~connections:
+                    [ Auth_models.Credential_connection
+                        { id = "cred1"; label = "Cred One"; method_name = "key";
+                          status = None; identity = None } ]
+                  ();
+                Connect.integration ~id:"int3" ~name:"Integration Three"
+                  ~methods:
+                    [ Auth_login.Key_method
+                        { label = None;
+                          form =
+                            Some
+                              [ Auth_login.form_field ~hidden:true
+                                  ~default:(Json.String "dv") ~key:"hidden1" "string" ] } ]
+                  ~connections:[] ();
+                Connect.integration ~id:"google-ai-plan" ~name:"Google AI Plan"
+                  ~methods:[] ~connections:[] () ];
+            usage_view =
+              Tui_dialogs.Usage_limits_view
+                { description = "Limits"; rows = [] };
+            screens =
+              { s.Tui_app.screens with
+                Tui_screens.home = "/home/u";
+                open_sessions =
+                  [ { Tui_screens.session_id = "ses_bbb"; title = "Second";
+                      directory = "/work"; project_name = Some "Proj";
+                      project_canonical = Some "/work";
+                      updated_ms = now_ms -. 1800000.0; attention = true;
+                      running = false; in_tab = true; parent_id = None;
+                      archived = false };
+                    { Tui_screens.session_id = "ses_aaa"; title = "First";
+                      directory = "/work/sub"; project_name = Some "Proj";
+                      project_canonical = Some "/work";
+                      updated_ms = now_ms -. 18000000.0; attention = false;
+                      running = false; in_tab = false; parent_id = None;
+                      archived = false };
+                    { Tui_screens.session_id = "ses_ddd"; title = "Child";
+                      directory = "/work"; project_name = None;
+                      project_canonical = None;
+                      updated_ms = now_ms -. 259200000.0; attention = false;
+                      running = false; in_tab = false;
+                      parent_id = Some "ses_bbb"; archived = false } ];
+                open_projects =
+                  [ { Tui_screens.project_id = Some "proj1"; canonical = "/work";
+                      name = Some "Proj"; vcs_git = true };
+                    { Tui_screens.project_id = None; canonical = "/home/u/docs";
+                      name = None; vcs_git = false } ];
+                open_worktrees = [ ("proj1", [ "/work/wt1"; "/work" ]) ];
+                workspace_roots =
+                  [ { Worktree.directory = "/work"; strategy = None } ];
+                workspace_sessions = [];
+                workspace_project_id = "proj1";
+                workspace_current_directory = Some "/work";
+                experiments_config = [ ("session-find", true) ];
+                stash_entries =
+                  [ { Tui_screens.stash_id = "stash1"; text = "old note";
+                      timestamp_ms = now_ms -. 300000.0 };
+                    { Tui_screens.stash_id = "stash2";
+                      text = "multi\nline\nnote";
+                      timestamp_ms = now_ms -. 7200000.0 } ] } })
+    in
+    let s8_panel_setup () =
+      upd (fun s ->
+          {
+            s with
+            Tui_app.rename_text = "new name";
+            secret_name = "API_KEY";
+            screens =
+              {
+                s.Tui_app.screens with
+                highlights_version = "2.5.1";
+                highlights_items =
+                  [
+                    { Tui_screens.highlight_title = "Faster startup";
+                      body = "The `tui` now starts in half the time for large projects everywhere" };
+                    { Tui_screens.highlight_title = "New themes"; body = "Try `opencode` light" };
+                  ];
+                pair_load =
+                  Tui_screens.Pair_loaded
+                    (Tui_screens.pair_info_of
+                       ~urls:[ "http://192.168.1.5:4096/"; "http://localhost:4096" ]
+                       ~code:"abc123" ~expires_in:600);
+                update_state = Tui_screens.Update_available_version "2.6.0";
+                images =
+                  [
+                    { Tui_screens.uri = "file:///tmp/a.png"; mention = Some "@a.png" };
+                    { Tui_screens.uri = "file:///tmp/b.png"; mention = None };
+                  ];
+                shell_view =
+                  Some
+                    {
+                      Tui_screens.shell_command = "make build";
+                      shell_status = Tui_screens.Shell_exited (Some 2);
+                      shell_output = Some "line one\n\027[31mred\027[0m text\r\nlast";
+                      shell_omitted = true;
+                      shell_error = None;
+                    };
+                error_details =
+                  Some
+                    {
+                      Tui_screens.error_title = "Plugin failed";
+                      source = Some "/home/u/.config/opencode/plugin.ts";
+                      error = "boom happened\nsecond line here";
+                      context = Some "Plugin: demo";
+                      diagnostic_ref = Some "ref-123";
+                    };
+                diff_lines = [ "src/a.ml | 2 +-"; " 1 file changed" ];
+                diff_files =
+                  [
+                    { Tui_feature.file = "src/a.ml"; patch = ""; additions = 1; deletions = 1; status = "modified" };
+                    { Tui_feature.file = "src/sub/b.ml"; patch = ""; additions = 3; deletions = 0; status = "added" };
+                  ];
+                plugin_lines = [ "demo-plugin active" ];
+                stats_lines = [ "tokens 1234" ];
+                terminal_lines = [ "term one" ];
+                plugin_entries =
+                  [
+                    { Tui_feature.key = "demo"; runtime = `Tui; internal = false;
+                      id = Some "demo"; target = "/home/u/plugins/demo"; status = "active";
+                      error = None; error_ref = None; version = Some "1.0"; outdated = false;
+                      updating = false; local = true; package_target = None };
+                    { Tui_feature.key = "srv"; runtime = `Server; internal = false;
+                      id = None; target = "npm:srv-pkg"; status = "failed";
+                      error = Some "load failed"; error_ref = Some "err-9"; version = None;
+                      outdated = true; updating = false; local = false;
+                      package_target = Some "srv-pkg@2" };
+                    { Tui_feature.key = "core"; runtime = `Tui; internal = true;
+                      id = Some "core"; target = "builtin"; status = "inactive";
+                      error = None; error_ref = None; version = None; outdated = false;
+                      updating = false; local = false; package_target = None };
+                  ];
+              };
+          })
+    in
+    let s8_select_value value =
+      upd (fun s ->
+          match s.Tui_app.dialog with
+          | Some (kind, d) ->
+              let rec find i = function
+                | [] -> d.Tui_dialog.selected
+                | it :: rest ->
+                    if it.Tui_dialog.value = value then i else find (i + 1) rest
+              in
+              { s with
+                Tui_app.dialog =
+                  Some
+                    (kind,
+                     { d with
+                       Tui_dialog.selected =
+                         find 0 (Tui_dialog.visible_options d) }) }
+          | None -> s)
+    in
+    let s8_manual_copy () =
+      upd (fun s ->
+          Tui_app.set_settings_stored s (fun setting ->
+              if Tui_dialogs.setting_id setting = "terminal.copy" then
+                Some (Tui_dialogs.SString "manual")
+              else None))
+    in
+    let s8_new_designs_off () =
+      upd (fun s ->
+          { s with
+            Tui_app.screens =
+              { s.Tui_app.screens with
+                Tui_screens.experiments_config =
+                  [ ("session-find", true); ("new-designs", false) ] } })
+    in
+    let s8_make_tab id title : Tui_sidebar.tab =
+      { Tui_sidebar.session_id = id; title = Some title; detail = "";
+        unread = None; busy = false; attention = None; draft = false }
+    in
+    let s8_tabs_setup () =
+      upd (fun s ->
+          { s with
+            Tui_app.tabs =
+              { s.Tui_app.tabs with
+                Tui_sidebar.tabs =
+                  [ s8_make_tab "ses_aaa" "First"; s8_make_tab "ses_bbb" "Second" ];
+                active = "ses_aaa";
+                closed =
+                  [ { Tui_sidebar.tab = s8_make_tab "ses_ccc" "Old"; index = 2 } ] } })
+    in
+    let s8_pending id text files : Tui_app.pending_prompt =
+      { Tui_app.pending_session_id = "ses_aaa"; pending_id = id;
+        pending_text = text; pending_files = files; pending_mentions = [];
+        pending_delivery = Tui_app.Queue; pending_admitted_at = 0L }
+    in
+    let s8_queued_setup () =
+      let chip : Tui_input.file_chip =
+        { Tui_input.uri = "file:///tmp/a.png"; name = Some "a.png";
+          path = Some "/tmp/a.png"; label = "@a.png"; start = 0; stop = 0 }
+      in
+      upd (fun s ->
+          { s with
+            Tui_app.queued =
+              s.Tui_app.queued
+              @ [ s8_pending "p1" "queued one" [];
+                  s8_pending "p2" "queued two" [ chip ] ] })
+    in
+    let s8_media_setup () =
+      upd (fun s ->
+          { s with
+            Tui_app.media_items =
+              [ { Tui_screens.media_id = "m1"; kind = Tui_screens.Media_video;
+                  mime = "video/mp4"; uri = "file:///tmp/clip.mp4";
+                  name = Some "clip.mp4"; path = Some "/tmp/clip.mp4";
+                  source = None; mention = None };
+                { Tui_screens.media_id = "m2"; kind = Tui_screens.Media_image;
+                  mime = "image/png"; uri = "file:///tmp/pic.png";
+                  name = Some "pic.png"; path = Some "/tmp/pic.png";
+                  source = None; mention = None } ];
+            media_viewer = true; media_info = false; media_keys = false;
+            media_keys_scroll = 0; media_osd = None; media_playing = false;
+            media_position = 10.0; media_duration = 60.0; media_muted = false;
+            media_volume = 0.5; media_loop = false; media_zoom = 1.0;
+            image_index = 0 })
+    in
+    let s8_diff_setup () =
+      upd (fun s ->
+          { s with
+            Tui_app.screens =
+              { s.Tui_app.screens with
+                Tui_screens.diff_files =
+                  [ { Tui_feature.file = "src/a.ml";
+                      patch = "@@ -1,2 +1,2 @@\n-old line\n+new line\n context\n@@ -10,2 +10,2 @@\n-old2\n+new2\n ctx2\n";
+                      additions = 2; deletions = 2; status = "modified" };
+                    { Tui_feature.file = "src/sub/b.ml";
+                      patch = "@@ -1,1 +1,1 @@\n-x\n+y\n";
+                      additions = 1; deletions = 1; status = "modified" };
+                    { Tui_feature.file = "README.md";
+                      patch = "@@ -1,1 +1,1 @@\n-a\n+b\n";
+                      additions = 1; deletions = 1; status = "modified" } ] } })
+    in
+    let s8_composer_jobs () =
+      upd (fun s ->
+          { s with
+            Tui_app.composer = { s.Tui_app.composer with Tui_sidebar.open_ = true } })
+    in
+    s8_updates := [];
+    p "case s8_paste";
+    st := s7_session ();
+    let n0 = 1767225600.0 in
+    s8_step "paste.start" n0 (`Paste `Start);
+    s8_type "paste.type" n0 "hi";
+    s8_step "paste.end" (n0 +. 0.1) (`Paste `End);
+    s8_step "paste.empty_start" (n0 +. 0.2) (`Paste `Start);
+    s8_step "paste.empty_end" (n0 +. 0.3) (`Paste `End);
+    s8_step "paste.nl_start" (n0 +. 0.4) (`Paste `Start);
+    s8_step "paste.nl_enter" (n0 +. 0.5) s8_enter;
+    s8_type "paste.nl_type" (n0 +. 0.5) "x";
+    s8_step "paste.nl_end" (n0 +. 0.6) (`Paste `End);
+    upd (fun s -> { s with Tui_app.rename_text = "ab"; rename_cursor = 1 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Rename);
+    s8_step "paste.ren_start" (n0 +. 0.7) (`Paste `Start);
+    s8_type "paste.ren_type" (n0 +. 0.7) "Z";
+    s8_step "paste.ren_enter" (n0 +. 0.8) s8_enter;
+    s8_step "paste.ren_end" (n0 +. 0.9) (`Paste `End);
+    upd (fun s ->
+        { s with
+          Tui_app.models =
+            [ { Tui_dialog.provider_id = "opencode"; provider_name = "OpenCode";
+                model_id = "free-1"; name = "Free One"; favorite = false;
+                free = true; detail_text = None; recent_rank = None;
+                favorite_rank = None };
+              { Tui_dialog.provider_id = "prov"; provider_name = "Provider";
+                model_id = "mod1"; name = "Model One"; favorite = true;
+                free = false; detail_text = Some "200k ctx"; recent_rank = Some 0;
+                favorite_rank = Some 0 };
+              { Tui_dialog.provider_id = "google-ai-plan";
+                provider_name = "Google AI Plan"; model_id = "gemini-4-hydrogen";
+                name = "Gemini 4 Hydrogen"; favorite = false; free = false;
+                detail_text = None; recent_rank = None; favorite_rank = None };
+              { Tui_dialog.provider_id = "opencode-go"; provider_name = "OpenCode Go";
+                model_id = "go-1"; name = "Go One"; favorite = false;
+                free = false; detail_text = None; recent_rank = Some 1;
+                favorite_rank = None } ] });
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s8_step "paste.dlg_start" (n0 +. 1.0) (`Paste `Start);
+    s8_type "paste.dlg_type" (n0 +. 1.0) "mod";
+    s8_step "paste.dlg_end" (n0 +. 1.1) (`Paste `End);
+    st := s7_session ();
+    s7_perm_setup ();
+    s8_step "perm.down" n0 s8_down;
+    s8_step "perm.down2" (n0 +. 0.1) s8_down;
+    s8_step "perm.stage" (n0 +. 0.2) s8_ret;
+    s8_step "paste.perm_start" (n0 +. 0.3) (`Paste `Start);
+    s8_type "paste.perm_type" (n0 +. 0.3) "nope";
+    s8_step "paste.perm_end" (n0 +. 0.4) (`Paste `End);
+    s8_step "perm.submit" (n0 +. 0.5) s8_ret;
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Connect);
+    s8_step "conn.ret" (n0 +. 0.6) s8_ret;
+    s8_step "paste.conn_start" (n0 +. 0.7) (`Paste `Start);
+    s8_type "paste.conn_type" (n0 +. 0.7) "cred";
+    s8_step "paste.conn_end" (n0 +. 0.8) (`Paste `End);
+    p "case s8_prechain";
+    st := s7_session ();
+    upd (fun s ->
+        { s with Tui_app.tab_menu = Some (1, 1, Some "ses_aaa", None, Some 0) });
+    s8_step "menu.esc" n0 s8_esc;
+    upd (fun s ->
+        { s with Tui_app.tab_menu = Some (1, 1, Some "ses_aaa", None, Some 0) });
+    s8_step "menu.ctrlc" (n0 +. 0.1) (s8_ctrl 'c');
+    upd (fun s ->
+        { s with Tui_app.tab_menu = Some (1, 1, Some "ses_aaa", None, Some 0) });
+    s8_step "menu.x" (n0 +. 0.2) (s8_ascii 'x');
+    s8_step "menu.esc2" (n0 +. 0.3) s8_esc;
+    st := s7_session ();
+    (Tui_app.tui !st).Tui.session.Session.location <-
+      { Session.directory = "/gone"; workspaceID = None };
+    s8_step "loc.x" n0 (s8_ascii 'x');
+    s8_step "loc.ret" (n0 +. 0.1) s8_ret;
+    st := s7_session ();
+    s8_manual_copy ();
+    upd (fun s -> { s with Tui_app.text_selection = Some ((30, 3), (38, 3)) });
+    s8_step "sel.copy" n0 (s8_ctrl 'c');
+    s8_step "sel.esc" (n0 +. 0.1) s8_esc;
+    upd (fun s -> { s with Tui_app.text_selection = Some ((30, 3), (30, 3)) });
+    s8_step "sel.empty_copy" (n0 +. 0.2) (s8_ctrl 'c');
+    upd (fun s -> { s with Tui_app.text_selection = Some ((30, 3), (38, 3)) });
+    s8_step "sel.esc2" (n0 +. 0.3) s8_esc;
+    st := s6_fresh ();
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with
+              Tui_input.text = "hello world"; cursor = 5; anchor = Some 0 } });
+    s8_step "ins.copy" n0 s8_insert_ctrl;
+    upd (fun s ->
+        { s with
+          Tui_app.input = { s.Tui_app.input with Tui_input.anchor = None } });
+    s8_step "ins.none" (n0 +. 0.1) s8_insert_ctrl;
+    st := s6_fresh ();
+    s8_tabs_setup ();
+    s8_step "tabs.next" (n0 +. 0.2) s8_ctrl_tab;
+    s8_step "tabs.prev" (n0 +. 0.3) s8_ctrl_shift_tab;
+    s8_step "tabs.alt_down" (n0 +. 0.4) s8_alt_down;
+    s8_step "tabs.digit2" (n0 +. 0.5) (s8_ctrl_digit 2);
+    s8_step "tabs.reopen" (n0 +. 0.6) s8_ctrl_shift_t;
+    p "case s8_terminal";
+    st := s6_fresh ();
+    upd (fun s -> { s with Tui_app.terminal_active = true });
+    s8_step "term.a" n0 (s8_ascii 'a');
+    s8_step "term.ret" (n0 +. 0.1) s8_ret;
+    s8_step "term.enter" (n0 +. 0.2) s8_enter;
+    s8_step "term.ctrlc" (n0 +. 0.3) (s8_ctrl 'c');
+    s8_step "term.up" (n0 +. 0.4) s8_up;
+    s8_step "term.f2" (n0 +. 0.5) (s8_f 2);
+    s8_step "term.arm" (n0 +. 0.6) (s8_ctrl 'x');
+    s8_step "term.leader_a" (n0 +. 0.7) (s8_ascii 'a');
+    s8_step "term.arm2" (n0 +. 0.8) (s8_ctrl 'x');
+    s8_step "term.leader_up" (n0 +. 0.9) s8_up;
+    upd (fun s -> { s with Tui_app.terminal_active = true });
+    s8_step "term.arm3" (n0 +. 1.0) (s8_ctrl 'x');
+    s8_step "term.leader_t" (n0 +. 1.1) (s8_ascii 't');
+    upd (fun s -> { s with Tui_app.terminal_active = true });
+    s8_step "term.arm4" (n0 +. 1.2) (s8_ctrl 'x');
+    s8_step "term.expired" (n0 +. 11.2) (s8_ascii 'a');
+    p "case s8_permission";
+    st := s7_session ();
+    s7_perm_setup ();
+    s8_step "perm.down" n0 s8_down;
+    s8_step "perm.up" (n0 +. 0.1) s8_up;
+    s8_step "perm.once" (n0 +. 0.2) s8_ret;
+    s7_perm_setup ();
+    s8_step "perm.d1" (n0 +. 0.3) s8_down;
+    s8_step "perm.d2" (n0 +. 0.4) s8_down;
+    s8_step "perm.stage" (n0 +. 0.5) s8_ret;
+    s8_type "perm.type" (n0 +. 0.5) "no";
+    s8_step "perm.bs" (n0 +. 0.6) s8_bs;
+    s8_step "perm.reject" (n0 +. 0.7) s8_ret;
+    st := s7_session ();
+    s7_perm_setup ();
+    s8_step "perm.esc" n0 s8_esc;
+    s7_perm_setup ();
+    s8_step "perm.ctrlc" (n0 +. 0.1) (s8_ctrl 'c');
+    s7_perm_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.models =
+            [ { Tui_dialog.provider_id = "opencode"; provider_name = "OpenCode";
+                model_id = "free-1"; name = "Free One"; favorite = false;
+                free = true; detail_text = None; recent_rank = None;
+                favorite_rank = None };
+              { Tui_dialog.provider_id = "prov"; provider_name = "Provider";
+                model_id = "mod1"; name = "Model One"; favorite = true;
+                free = false; detail_text = Some "200k ctx"; recent_rank = Some 0;
+                favorite_rank = Some 0 };
+              { Tui_dialog.provider_id = "google-ai-plan";
+                provider_name = "Google AI Plan"; model_id = "gemini-4-hydrogen";
+                name = "Gemini 4 Hydrogen"; favorite = false; free = false;
+                detail_text = None; recent_rank = None; favorite_rank = None };
+              { Tui_dialog.provider_id = "opencode-go"; provider_name = "OpenCode Go";
+                model_id = "go-1"; name = "Go One"; favorite = false;
+                free = false; detail_text = None; recent_rank = Some 1;
+                favorite_rank = None } ] });
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s8_step "perm.dlg_down" (n0 +. 0.2) s8_down;
+    s8_updates := [];
+    p "case s8_connect";
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Connect);
+    s8_step "conn.down" n0 s8_down;
+    s8_step "conn.ret" (n0 +. 0.1) s8_ret;
+    s8_type "conn.type" (n0 +. 0.1) "cred";
+    s8_step "conn.activate" (n0 +. 0.2) s8_ret;
+    s8_step "conn.esc" (n0 +. 0.3) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Connect);
+    s8_type "conn.type3" (n0 +. 0.3) "int3";
+    s8_step "conn.ret3" (n0 +. 0.4) s8_ret;
+    s8_step "conn.add" (n0 +. 0.5) s8_ret;
+    s8_step "conn.method" (n0 +. 0.6) s8_ret;
+    s8_step "conn.form_ret" (n0 +. 0.7) s8_ret;
+    s8_step "conn.esc2" (n0 +. 0.8) s8_esc;
+    p "case s8_panels_a";
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.debug_entries =
+            [ { Tui_dialogs.label = "Version"; value = "2.5.1 (stable)" };
+              { Tui_dialogs.label = "OS"; value = "linux" } ] });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Help);
+    s8_step "help.x" n0 (s8_ascii 'x');
+    s8_step "help.ret" (n0 +. 0.1) s8_ret;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Debug);
+    s8_step "dbg.c" (n0 +. 0.2) (s8_ascii 'c');
+    s8_step "dbg.ret" (n0 +. 0.3) s8_ret;
+    s8_step "dbg.esc" (n0 +. 0.4) s8_esc;
+    s8_new_designs_off ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Debug);
+    s8_step "dbg.legacy_ret" (n0 +. 0.5) s8_ret;
+    s8_step "dbg.legacy_c" (n0 +. 0.6) (s8_ascii 'c');
+    s8_step "dbg.legacy_esc" (n0 +. 0.7) s8_esc;
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.rename_text = "ab"; rename_cursor = 1;
+          rename_target = Some "ses_bbb" });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Rename);
+    s8_type "ren.type" n0 "Z";
+    s8_step "ren.bs" (n0 +. 0.1) s8_bs;
+    s8_step "ren.left" (n0 +. 0.2) s8_left;
+    s8_step "ren.right" (n0 +. 0.3) s8_right;
+    s8_step "ren.end" (n0 +. 0.4) s8_end;
+    s8_step "ren.home" (n0 +. 0.5) s8_home;
+    s8_step "ren.clear" (n0 +. 0.6) (s8_ctrl 'c');
+    s8_type "ren.title" (n0 +. 0.6) "  New Title  ";
+    s8_step "ren.submit" (n0 +. 0.7) s8_ret;
+    upd (fun s -> { s with Tui_app.rename_text = "   "; rename_cursor = 3 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Rename);
+    s8_step "ren.noop" (n0 +. 0.8) s8_ret;
+    upd (fun s -> { s with Tui_app.rename_text = "xy"; rename_cursor = 2 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Rename);
+    s8_step "ren.esc" (n0 +. 0.9) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.secret_name = "API_KEY"; rename_text = "s3cr3t";
+          rename_cursor = 6 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Secret);
+    s8_step "sec.submit" (n0 +. 1.0) s8_ret;
+    upd (fun s -> { s with Tui_app.rename_text = ""; rename_cursor = 0 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Secret);
+    s8_step "sec.empty" (n0 +. 1.1) s8_ret;
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_btw_prompt s);
+    s8_type "btwp.type" n0 "  why x  ";
+    s8_step "btwp.submit" (n0 +. 0.1) s8_ret;
+    upd (fun s -> Tui_app.open_btw_prompt s);
+    s8_type "btwp.space" (n0 +. 0.1) " ";
+    s8_step "btwp.empty" (n0 +. 0.2) s8_ret;
+    upd (fun s -> { s with Tui_app.rename_text = ""; rename_cursor = 0 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Worktree_name);
+    s8_type "wt.type" (n0 +. 0.2) "My Feature!";
+    Random.init 316;
+    s8_step "wt.tab" (n0 +. 0.3) s8_tab;
+    s8_step "wt.bs" (n0 +. 0.4) s8_bs;
+    s8_step "wt.submit" (n0 +. 0.5) s8_ret;
+    upd (fun s -> { s with Tui_app.rename_text = "Hello World"; rename_cursor = 11 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Worktree_name);
+    s8_step "wt.slugify" (n0 +. 0.6) s8_ret;
+    upd (fun s ->
+        { s with
+          Tui_app.open_view_project = Some "proj1"; rename_text = "";
+          rename_cursor = 0 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Open_new_worktree);
+    s8_type "onw.type" (n0 +. 0.6) "feat";
+    s8_step "onw.submit" (n0 +. 0.7) s8_ret;
+    upd (fun s ->
+        { s with
+          Tui_app.open_view_project = Some "proj1"; rename_text = "";
+          rename_cursor = 0 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Open_new_worktree);
+    s8_step "onw.esc" (n0 +. 0.8) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.open_view_project = Some "proj1"; rename_text = "";
+          rename_cursor = 0 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Open_new_worktree);
+    s8_step "onw.empty" (n0 +. 0.9) s8_ret;
+    st := s6_fresh ();
+    upd (fun s -> Tui_app.open_go_upsell s);
+    s8_step "go.right" n0 s8_right;
+    s8_step "go.tab" (n0 +. 0.1) s8_tab;
+    s8_step "go.shift_tab" (n0 +. 0.2) s8_shift_tab;
+    s8_step "go.left" (n0 +. 0.3) s8_left;
+    s8_step "go.ret" (n0 +. 0.4) s8_ret;
+    upd (fun s ->
+        Tui_app.set_go_attempt s
+          (Some { Tui_screens.go_url = "https://x"; go_instructions = None }));
+    upd (fun s -> Tui_app.open_panel s Tui_app.Go_upsell_connect);
+    s8_step "goc.c" (n0 +. 0.5) (s8_ascii 'c');
+    s8_step "goc.ret" (n0 +. 0.6) s8_ret;
+    s8_step "goc.esc" (n0 +. 0.7) s8_esc;
+    s8_new_designs_off ();
+    upd (fun s ->
+        Tui_app.set_go_attempt s
+          (Some { Tui_screens.go_url = "https://x"; go_instructions = None }));
+    upd (fun s -> Tui_app.open_panel s Tui_app.Go_upsell_connect);
+    s8_step "goc.o" (n0 +. 0.8) (s8_ascii 'o');
+    s8_step "goc.legacy_ret" (n0 +. 0.9) s8_ret;
+    s8_step "goc.legacy_esc" (n0 +. 1.0) s8_esc;
+    st := s6_fresh ();
+    upd (fun s ->
+        Tui_app.open_btw s ~question:"why?"
+          ~answer:"l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12\nl13\nl14\nl15\nl16\nl17\nl18\nl19\nl20");
+    s8_step "btw.down" n0 s8_down;
+    s8_step "btw.c" (n0 +. 0.1) (s8_ascii 'c');
+    s8_step "btw.esc" (n0 +. 0.2) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.goal_view =
+            Some
+              { Tui_screens.goal_objective = "ship\nit";
+                goal_status = Tui_screens.Goal_active; goal_reason = None } });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Goal_panel);
+    s8_step "goal.p" (n0 +. 0.3) (s8_ascii 'p');
+    upd (fun s ->
+        { s with
+          Tui_app.goal_view =
+            Some
+              { Tui_screens.goal_objective = "ship\nit";
+                goal_status = Tui_screens.Goal_paused; goal_reason = None } });
+    s8_step "goal.r" (n0 +. 0.4) (s8_ascii 'r');
+    s8_step "goal.x" (n0 +. 0.5) (s8_ascii 'x');
+    upd (fun s ->
+        { s with
+          Tui_app.goal_view =
+            Some
+              { Tui_screens.goal_objective = "g1\ng2\ng3\ng4\ng5\ng6\ng7\ng8\ng9\ng10";
+                goal_status = Tui_screens.Goal_active; goal_reason = None } });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Goal_panel);
+    s8_step "goal.down" (n0 +. 0.6) s8_down;
+    upd (fun s ->
+        Tui_app.open_execute s
+          { Tui_screens.execute_code = Some "run()";
+            execute_output = Some "out\nline"; execute_status = "done";
+            execute_failed = false; execute_completed = true });
+    s8_step "exe.c" (n0 +. 0.7) (s8_ascii 'c');
+    s8_step "exe.o" (n0 +. 0.8) (s8_ascii 'o');
+    s8_step "exe.down" (n0 +. 0.9) s8_down;
+    s8_step "exe.esc" (n0 +. 1.0) s8_esc;
+    upd (fun s ->
+        Tui_app.open_alert s ~title:"Heads up" ~message:"something happened");
+    s8_step "alert.ret" (n0 +. 1.1) s8_ret;
+    upd (fun s ->
+        Tui_app.open_alert s ~title:"Heads up" ~message:"something happened");
+    s8_step "alert.esc" (n0 +. 1.2) s8_esc;
+    p "case s8_panels_b";
+    st := s6_fresh ();
+    upd (fun s -> Tui_app.open_export ~default_thinking:false s);
+    s8_step "exp.down" n0 s8_down;
+    s8_step "exp.up" (n0 +. 0.1) s8_up;
+    s8_step "exp.right" (n0 +. 0.2) s8_right;
+    s8_step "exp.space" (n0 +. 0.3) (s8_ascii ' ');
+    s8_step "exp.down2" (n0 +. 0.4) s8_down;
+    s8_step "exp.right2" (n0 +. 0.5) s8_right;
+    s8_step "exp.copy" (n0 +. 0.6) (s8_ascii 'c');
+    upd (fun s -> Tui_app.open_export ~default_thinking:false s);
+    s8_step "exp.export" (n0 +. 0.7) s8_ret;
+    st := s6_fresh ();
+    s8_new_designs_off ();
+    upd (fun s -> Tui_app.open_export ~default_thinking:true s);
+    s8_step "expl.tab" n0 s8_tab;
+    s8_step "expl.ret" (n0 +. 0.1) s8_ret;
+    s8_step "expl.tab2" (n0 +. 0.2) s8_tab;
+    s8_step "expl.ret2" (n0 +. 0.3) s8_ret;
+    s8_step "expl.shift_tab" (n0 +. 0.4) s8_shift_tab;
+    s8_step "expl.ret3" (n0 +. 0.5) s8_ret;
+    st := s6_fresh ();
+    upd (fun s -> Tui_app.open_export_result s "/tmp/out.md");
+    s8_step "expr.c" n0 (s8_ascii 'c');
+    s8_step "expr.ret" (n0 +. 0.1) s8_ret;
+    upd (fun s -> Tui_app.open_export_result s "/tmp/out.md");
+    s8_step "expr.esc" (n0 +. 0.2) s8_esc;
+    upd (fun s ->
+        Tui_app.open_workspace_changes s
+          [ { Tui_screens.change_file = "a.ml"; change_status = "modified";
+              change_additions = 2; change_deletions = 1 } ]);
+    s8_step "ws.ret" (n0 +. 0.3) s8_ret;
+    upd (fun s ->
+        Tui_app.open_workspace_changes s
+          [ { Tui_screens.change_file = "a.ml"; change_status = "modified";
+              change_additions = 2; change_deletions = 1 } ]);
+    s8_step "ws.esc" (n0 +. 0.4) s8_esc;
+    upd (fun s ->
+        Tui_app.open_workspace_changes ~confirm:("confirm", "y") s
+          [ { Tui_screens.change_file = "a.ml"; change_status = "modified";
+              change_additions = 2; change_deletions = 1 } ]);
+    s8_step "ws.ret2" (n0 +. 0.5) s8_ret;
+    s8_step "ws.y" (n0 +. 0.6) (s8_ascii 'y');
+    s8_new_designs_off ();
+    upd (fun s ->
+        Tui_app.open_workspace_changes s
+          [ { Tui_screens.change_file = "a.ml"; change_status = "modified";
+              change_additions = 2; change_deletions = 1 } ]);
+    s8_step "wsl.left" (n0 +. 0.7) s8_left;
+    s8_step "wsl.ret" (n0 +. 0.8) s8_ret;
+    upd (fun s ->
+        Tui_app.open_workspace_changes s
+          [ { Tui_screens.change_file = "a.ml"; change_status = "modified";
+              change_additions = 2; change_deletions = 1 } ]);
+    s8_step "wsl.right" (n0 +. 0.9) s8_right;
+    s8_step "wsl.esc" (n0 +. 1.0) s8_esc;
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Status);
+    s8_step "st.x" n0 (s8_ascii 'x');
+    s8_step "st.esc" (n0 +. 0.1) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Usage);
+    s8_step "us.esc" (n0 +. 0.2) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Pair);
+    s8_step "pair.esc" (n0 +. 0.3) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Mcp_detail);
+    s8_step "mcpd.esc" (n0 +. 0.4) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Usage_model);
+    s8_step "usm.esc" (n0 +. 0.5) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Highlights);
+    s8_step "hl.down" (n0 +. 0.6) s8_down;
+    s8_step "hl.ret" (n0 +. 0.7) s8_ret;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Update);
+    s8_step "upd.ret_skip" (n0 +. 0.8) s8_ret;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Update);
+    s8_step "upd.right" (n0 +. 0.9) s8_right;
+    s8_step "upd.ret_install" (n0 +. 1.0) s8_ret;
+    s8_step "upd.left" (n0 +. 1.1) s8_left;
+    s8_step "upd.tab" (n0 +. 1.2) s8_tab
+;
+    s8_updates := [];
+    p "case s8_panels_c";
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s -> { s with Tui_app.media_viewer = false });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Image_preview);
+    s8_step "img.right" n0 s8_right;
+    s8_step "img.left" (n0 +. 0.1) s8_left;
+    s8_step "img.esc" (n0 +. 0.2) s8_esc;
+    st := s6_fresh ();
+    s8_media_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Image_preview);
+    s8_step "im.space" n0 (s8_ascii ' ');
+    s8_step "im.space2" (n0 +. 0.1) (s8_ascii ' ');
+    s8_step "im.right" (n0 +. 0.2) s8_right;
+    s8_step "im.left" (n0 +. 0.3) s8_left;
+    s8_step "im.up" (n0 +. 0.4) s8_up;
+    s8_step "im.down" (n0 +. 0.5) s8_down;
+    s8_step "im.shift_right" (n0 +. 0.6) s8_shift_right;
+    s8_step "im.frame" (n0 +. 0.7) (s8_ascii '.');
+    s8_step "im.frame_back" (n0 +. 0.8) (s8_ascii ',');
+    s8_step "im.digit5" (n0 +. 0.9) (s8_ascii '5');
+    st := s6_fresh ();
+    s8_media_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Image_preview);
+    s8_step "im.mute" n0 (s8_ascii 'm');
+    s8_step "im.unmute" (n0 +. 0.1) (s8_ascii 'm');
+    s8_step "im.loop" (n0 +. 0.2) (s8_ascii 'l');
+    s8_step "im.zoom_in" (n0 +. 0.3) (s8_ascii '+');
+    s8_step "im.zoom_out" (n0 +. 0.4) (s8_ascii '-');
+    s8_step "im.fit" (n0 +. 0.5) (s8_ascii 'f');
+    s8_step "im.fill" (n0 +. 0.6) (s8_ascii 'f');
+    s8_step "im.actual" (n0 +. 0.7) (s8_ascii 'f');
+    s8_step "im.info" (n0 +. 0.8) (s8_ascii 'i');
+    s8_step "im.keys" (n0 +. 0.9) (s8_ascii '?');
+    s8_step "im.keys_down" (n0 +. 1.0) s8_down;
+    s8_step "im.esc" (n0 +. 1.1) s8_esc;
+    s8_step "im.copy" (n0 +. 1.2) (s8_ascii 'c');
+    s8_step "im.pip" (n0 +. 1.3) (s8_ascii 'p');
+    st := s6_fresh ();
+    s8_media_setup ();
+    upd (fun s -> { s with Tui_app.image_index = 1 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Image_preview);
+    s8_step "im.img_up" (n0 +. 1.4) s8_up;
+    s8_step "im.img_copy" (n0 +. 1.5) (s8_ascii 'c');
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Shell_output);
+    s8_step "sh.down" n0 s8_down;
+    s8_step "sh.c" (n0 +. 0.1) (s8_ascii 'c');
+    s8_step "sh.o" (n0 +. 0.2) (s8_ascii 'o');
+    s8_step "sh.esc" (n0 +. 0.3) s8_esc;
+    s8_new_designs_off ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Shell_output);
+    s8_step "sh.legacy_c" (n0 +. 0.4) (s8_ascii 'c');
+    s8_step "sh.legacy_esc" (n0 +. 0.5) s8_esc;
+    st := s6_fresh ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Compact);
+    s8_step "cp.ret" n0 s8_ret;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Compact);
+    s8_step "cp.esc" (n0 +. 0.1) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.terminal_entries =
+            [ ("term1", "Terminal 1"); ("term2", "Terminal 2") ] });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Terminal);
+    s8_step "tm.down" (n0 +. 0.2) s8_down;
+    s8_step "tm.ret" (n0 +. 0.3) s8_ret;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Terminal);
+    s8_step "tm.j" (n0 +. 0.4) (s8_ascii 'j');
+    s8_step "tm.j2" (n0 +. 0.5) (s8_ascii 'j');
+    s8_step "tm.k" (n0 +. 0.6) (s8_ascii 'k');
+    s8_step "tm.ret2" (n0 +. 0.7) s8_ret;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Terminal);
+    s8_step "tm.down2" (n0 +. 0.8) s8_down;
+    s8_step "tm.down3" (n0 +. 0.9) s8_down;
+    s8_step "tm.ret3" (n0 +. 1.0) s8_ret;
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Stats);
+    s8_step "stats.down" n0 s8_down;
+    s8_step "stats.ctrlc" (n0 +. 0.1) (s8_ctrl 'c');
+    s8_step "stats.esc" (n0 +. 0.2) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Error_details);
+    s8_step "err.down" (n0 +. 0.3) s8_down;
+    s8_step "err.c" (n0 +. 0.4) (s8_ascii 'c');
+    s8_step "err.i" (n0 +. 0.5) (s8_ascii 'i');
+    upd (fun s -> Tui_app.open_panel s Tui_app.Error_details);
+    s8_step "err.esc" (n0 +. 0.6) s8_esc;
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Plugins);
+    s8_step "pl.down" n0 s8_down;
+    s8_step "pl.error" (n0 +. 0.1) (s8_ascii ' ');
+    s8_step "pl.back" (n0 +. 0.2) s8_esc;
+    s8_step "pl.dlg_esc" (n0 +. 0.3) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Plugins);
+    s8_step "pl.ctrl_a" (n0 +. 0.4) (s8_ctrl 'a');
+    s8_step "pl.end" (n0 +. 0.5) s8_end;
+    s8_step "pl.toggle" (n0 +. 0.6) s8_ret;
+    s8_step "pl.toggle2" (n0 +. 0.7) s8_ret;
+    s8_step "pl.home" (n0 +. 0.8) s8_home;
+    s8_step "pl.toggle_demo" (n0 +. 0.9) s8_ret;
+    s8_step "pl.down2" (n0 +. 1.0) s8_down;
+    s8_step "pl.update" (n0 +. 1.1) (s8_ctrl 'u');
+    s8_step "pl.check" (n0 +. 1.2) (s8_ctrl 'r');
+    s8_step "pl.check2" (n0 +. 1.3) (s8_ctrl 'r');
+    s8_step "pl.pgdn" (n0 +. 1.4) s8_pgdn;
+    s8_updates := [];
+    p "case s8_dialog";
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Settings);
+    s8_step "set.right" n0 s8_right;
+    s8_step "set.left" (n0 +. 0.1) s8_left;
+    s8_step "set.down" (n0 +. 0.2) s8_down;
+    s8_step "set.right2" (n0 +. 0.3) s8_right;
+    s8_step "set.esc" (n0 +. 0.4) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Open);
+    s8_select_value "project:proj1\n/work";
+    s8_step "open.right" (n0 +. 0.5) s8_right;
+    s8_step "open.down" (n0 +. 0.6) s8_down;
+    s8_step "open.left" (n0 +. 0.7) s8_left;
+    s8_step "open.right2" (n0 +. 0.8) s8_right;
+    s8_step "open.ctrln" (n0 +. 0.9) (s8_ctrl 'n');
+    s8_step "open.panel_esc" (n0 +. 1.0) s8_esc;
+    s8_step "open.left2" (n0 +. 1.1) s8_left;
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Mcps);
+    s8_step "mcp.space" n0 (s8_ascii ' ');
+    s8_step "mcp.space2" (n0 +. 0.1) (s8_ascii ' ');
+    s8_select_value "srv2";
+    upd (fun s -> { s with Tui_app.mcp_loading = [] });
+    s8_step "mcp.signin" (n0 +. 0.2) (s8_ascii ' ');
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    s8_queued_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Queued_prompts);
+    s8_step "q.delete" (n0 +. 0.3) (s8_ctrl 'd');
+    s8_step "q.undo" (n0 +. 0.4) (s8_ctrl 'u');
+    upd (fun s ->
+        { s with
+          Tui_app.queued = s.Tui_app.queued @ [ s8_pending "p3" "queued three" [] ] });
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Queued_prompts);
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with
+              Tui_input.mode = Tui_input.Shell; text = "ls"; cursor = 2 } });
+    s8_step "q.shell_undo" (n0 +. 0.5) (s8_ctrl 'u');
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Stash);
+    s8_step "stash.arm" n0 (s8_ctrl 'd');
+    s8_step "stash.delete" (n0 +. 0.1) (s8_ctrl 'd');
+    s8_step "stash.arm2" (n0 +. 0.2) (s8_ctrl 'd');
+    s8_step "stash.esc" (n0 +. 0.3) s8_esc;
+    st := s6_fresh ();
+    s8_panel_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.screens =
+            { s.Tui_app.screens with
+              Tui_screens.plugin_entries =
+                List.map
+                  (fun e ->
+                    if e.Tui_feature.key = "demo" then
+                      { e with Tui_feature.error = Some "demo boom" }
+                    else e)
+                  s.Tui_app.screens.Tui_screens.plugin_entries } });
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Plugins_list);
+    s8_step "pld.ctrla" (n0 +. 0.4) (s8_ctrl 'a');
+    s8_step "pld.check" (n0 +. 0.5) (s8_ctrl 'r');
+    s8_select_value "srv";
+    s8_step "pld.update" (n0 +. 0.6) (s8_ctrl 'u');
+    s8_select_value "demo";
+    s8_step "pld.error" (n0 +. 0.7) (s8_ascii ' ');
+    s8_step "pld.back" (n0 +. 0.8) s8_esc;
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Sessions);
+    s8_step "ses.ctrla" n0 (s8_ctrl 'a');
+    s8_select_value "ses_bbb";
+    s8_step "ses.pin" (n0 +. 0.1) (s8_ctrl 'f');
+    s8_step "ses.arm" (n0 +. 0.2) (s8_ctrl 'd');
+    s8_step "ses.delete" (n0 +. 0.3) (s8_ctrl 'd');
+    s8_select_value "ses_aaa";
+    s8_step "ses.rename" (n0 +. 0.4) (s8_ctrl 'r');
+    s8_type "ses.rename_type" (n0 +. 0.4) "!";
+    s8_step "ses.rename_submit" (n0 +. 0.5) s8_ret;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s8_step "mod.provider" (n0 +. 0.6) (s8_ctrl 'a');
+    s8_step "mod.esc" (n0 +. 0.7) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s8_step "mod.fav" (n0 +. 0.8) (s8_ctrl 'f');
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.screens =
+            { s.Tui_app.screens with
+              Tui_screens.workspace_roots =
+                s.Tui_app.screens.Tui_screens.workspace_roots
+                @ [ { Worktree.directory = "/other2"; strategy = None } ] } });
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Workspaces);
+    s8_step "ws.refresh" n0 (s8_ctrl 'r');
+    s8_select_value "/other2\nroot";
+    s8_step "ws.arm" (n0 +. 0.1) (s8_ctrl 'd');
+    s8_step "ws.delete" (n0 +. 0.2) (s8_ctrl 'd');
+    s8_select_value "/work\nroot";
+    s8_step "ws.move" (n0 +. 0.3) (s8_ctrl 'm');
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Workspaces);
+    s8_step "ws.new" (n0 +. 0.4) (s8_ctrl 'a');
+    s8_step "ws.panel_esc" (n0 +. 0.5) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Experiments);
+    s8_step "expd.right" (n0 +. 0.6) s8_right;
+    s8_step "expd.left" (n0 +. 0.7) s8_left;
+    s8_step "expd.esc" (n0 +. 0.8) s8_esc;
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Palette);
+    s8_type "pal.type" n0 "ses_zzz";
+    s8_step "pal.down" (n0 +. 0.1) s8_down;
+    s8_step "pal.bs" (n0 +. 0.2) s8_bs;
+    s8_step "pal.esc" (n0 +. 0.3) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Themes);
+    s8_step "th.down" (n0 +. 0.4) s8_down;
+    s8_step "th.down2" (n0 +. 0.5) s8_down;
+    s8_step "th.esc" (n0 +. 0.6) s8_esc;
+    upd (fun s -> { s with Tui_app.themes_return_settings = true });
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Themes);
+    s8_step "th.ret_esc" (n0 +. 0.7) s8_esc;
+    st := s7_session ();
+    s8_dialog_setup ();
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Diff_base);
+    s8_type "db.type" n0 "ab";
+    s8_step "db.bs" (n0 +. 0.1) s8_bs;
+    s8_step "db.esc" (n0 +. 0.2) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Sessions);
+    s8_type "sesf.type" (n0 +. 0.2) "sec";
+    s8_step "sesf.bs" (n0 +. 0.3) s8_bs;
+    s8_step "sesf.esc" (n0 +. 0.4) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Variants);
+    s8_step "var.down" (n0 +. 0.5) s8_down;
+    s8_step "var.ret" (n0 +. 0.6) s8_ret;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Agents);
+    s8_step "ag.down" (n0 +. 0.7) s8_down;
+    s8_step "ag.ret" (n0 +. 0.8) s8_ret;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Timeline);
+    s8_step "tl.down" (n0 +. 0.9) s8_down;
+    s8_step "tl.esc" (n0 +. 1.0) s8_esc;
+    s8_updates := [];
+    p "case s8_global";
+    st := s7_session ();
+    s8_type "in.type" n0 "hello";
+    s8_step "in.left" (n0 +. 0.1) s8_left;
+    s8_type "in.type_x" (n0 +. 0.1) "X";
+    s8_step "in.bs" (n0 +. 0.2) s8_bs;
+    s8_step "in.submit" (n0 +. 0.3) s8_enter;
+    s8_type "in.slash" (n0 +. 0.3) "/compact";
+    s8_step "in.slash_enter" (n0 +. 0.4) s8_enter;
+    s8_type "in.bang" (n0 +. 0.4) "!";
+    s8_type "in.shell" (n0 +. 0.4) "ls";
+    s8_step "in.shell_enter" (n0 +. 0.5) s8_enter;
+    s8_type "in.bang2" (n0 +. 0.5) "!";
+    s8_step "in.shell_esc" (n0 +. 0.6) s8_esc;
+    st := s6_fresh ();
+    s8_tabs_setup ();
+    s8_step "ld.arm" n0 (s8_ctrl 'x');
+    s8_step "ld.q" (n0 +. 0.1) (s8_ascii 'q');
+    s8_step "ld.arm2" (n0 +. 0.2) (s8_ctrl 'x');
+    s8_step "ld.b" (n0 +. 0.3) (s8_ascii 'b');
+    s8_step "ld.arm3" (n0 +. 0.4) (s8_ctrl 'x');
+    s8_step "ld.digit" (n0 +. 0.5) (s8_ascii '2');
+    s8_step "ld.arm4" (n0 +. 0.6) (s8_ctrl 'x');
+    s8_step "ld.w" (n0 +. 0.7) (s8_ascii 'w');
+    s8_step "ld.arm5" (n0 +. 0.8) (s8_ctrl 'x');
+    s8_step "ld.esc" (n0 +. 0.9) s8_esc;
+    s8_step "ld.arm6" (n0 +. 1.0) (s8_ctrl 'x');
+    s8_step "ld.z" (n0 +. 1.1) (s8_ascii 'z');
+    st := s6_fresh ();
+    s8_queued_setup ();
+    s8_step "ldq.arm" n0 (s8_ctrl 'x');
+    s8_step "ldq.q" (n0 +. 0.1) (s8_ascii 'q');
+    s8_step "ldq.esc" (n0 +. 0.2) s8_esc;
+    st := s6_fresh ();
+    s8_step "ldx.arm" (n0 +. 0.3) (s8_ctrl 'x');
+    s8_step "ldx.a" (n0 +. 10.3) (s8_ascii 'a');
+    st := s6_fresh ();
+    upd (fun s ->
+        { s with
+          Tui_app.models =
+            [ { Tui_dialog.provider_id = "opencode"; provider_name = "OpenCode";
+                model_id = "free-1"; name = "Free One"; favorite = false;
+                free = true; detail_text = None; recent_rank = None;
+                favorite_rank = None };
+              { Tui_dialog.provider_id = "prov"; provider_name = "Provider";
+                model_id = "mod1"; name = "Model One"; favorite = true;
+                free = false; detail_text = Some "200k ctx"; recent_rank = Some 0;
+                favorite_rank = Some 0 };
+              { Tui_dialog.provider_id = "google-ai-plan";
+                provider_name = "Google AI Plan"; model_id = "gemini-4-hydrogen";
+                name = "Gemini 4 Hydrogen"; favorite = false; free = false;
+                detail_text = None; recent_rank = None; favorite_rank = None };
+              { Tui_dialog.provider_id = "opencode-go"; provider_name = "OpenCode Go";
+                model_id = "go-1"; name = "Go One"; favorite = false;
+                free = false; detail_text = None; recent_rank = Some 1;
+                favorite_rank = None } ] });
+    upd (fun s ->
+        { s with
+          Tui_app.commands =
+            s.Tui_app.commands
+            @ [ Tui_dialog.make_command ~shortcut:"ctrl+g" ~layer_mode:"global"
+                  ~layer_priority:5 ~id:"plug.cmd" ~title:"plug.cmd"
+                  ~group:"Plugins" ();
+                Tui_dialog.make_command ~shortcut:"ctrl+h" ~layer_mode:"global"
+                  ~layer_priority:0 ~id:"plug.zero" ~title:"plug.zero"
+                  ~group:"Plugins" ();
+                Tui_dialog.make_command ~shortcut:"ctrl+p" ~layer_mode:"global"
+                  ~layer_priority:9 ~id:"plug.pal" ~title:"plug.pal"
+                  ~group:"Plugins" () ] });
+    s8_step "pg.ctrlg" n0 (s8_ctrl 'g');
+    s8_step "pg.ctrlh" (n0 +. 0.1) (s8_ctrl 'h');
+    s8_step "pg.ctrlp" (n0 +. 0.2) (s8_ctrl 'p');
+    upd (fun s ->
+        { s with
+          Tui_app.commands =
+            List.filter
+              (fun (c : Tui_dialog.command) -> c.Tui_dialog.id <> "plug.pal")
+              s.Tui_app.commands });
+    s8_step "pg.palette" (n0 +. 0.3) (s8_ctrl 'p');
+    s8_type "pg.type" (n0 +. 0.3) "mod";
+    s8_step "pg.esc" (n0 +. 0.4) s8_esc;
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s8_step "pg.dlg_ctrlg" (n0 +. 0.5) (s8_ctrl 'g');
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s ->
+        { s with Tui_app.agents = s.Tui_app.agents @ [ ("explore", None) ] });
+    s8_step "cy.agent" n0 s8_shift_tab;
+    s8_step "cy.agent2" (n0 +. 0.1) s8_shift_tab;
+    s8_step "cy.variant" (n0 +. 0.2) (s8_ctrl 't');
+    s8_step "cy.variant2" (n0 +. 0.3) (s8_ctrl 't');
+    s8_step "cy.model" (n0 +. 0.4) (s8_f 2);
+    s8_step "cy.model_rev" (n0 +. 0.5) (s8_shift_f 2);
+    st := s7_session ();
+    upd (fun s ->
+        { s with
+          Tui_app.live = { s.Tui_app.live with Tui_live.phase = Tui_live.Running } });
+    s8_step "int.esc" n0 s8_esc;
+    s8_step "int.esc2" (n0 +. 0.1) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.live = { s.Tui_app.live with Tui_live.phase = Tui_live.Running } });
+    s8_step "bg.ctrlb" (n0 +. 0.2) (s8_ctrl 'b');
+    upd (fun s ->
+        { s with
+          Tui_app.live = { s.Tui_app.live with Tui_live.phase = Tui_live.Idle } });
+    s8_step "bg.idle" (n0 +. 0.3) (s8_ctrl 'b');
+    upd (fun s ->
+        { s with
+          Tui_app.sidebar = { s.Tui_app.sidebar with Tui_sidebar.visible = true } });
+    s8_step "sb.esc" (n0 +. 0.4) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with Tui_input.text = ""; cursor = 0 } });
+    s8_step "ex.ctrlc" (n0 +. 0.5) (s8_ctrl 'c');
+    s8_type "ex.type" (n0 +. 0.5) "x";
+    s8_step "ex.ctrlc2" (n0 +. 0.6) (s8_ctrl 'c');
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with Tui_input.text = ""; cursor = 0 } });
+    s8_step "ex.ctrld" (n0 +. 0.7) (s8_ctrl 'd');
+    s8_step "paste.ctrlv" (n0 +. 0.8) (s8_ctrl 'v');
+    st := s6_fresh ();
+    s8_composer_jobs ();
+    s8_step "comp.down" n0 s8_down;
+    s8_step "comp.right" (n0 +. 0.1) s8_right;
+    s8_step "comp.left" (n0 +. 0.2) s8_left;
+    s8_step "comp.ret" (n0 +. 0.3) s8_ret;
+    s8_step "comp.panel_esc" (n0 +. 0.4) s8_esc;
+    upd (fun s ->
+        { s with
+          Tui_app.composer = { s.Tui_app.composer with Tui_sidebar.open_ = true } });
+    s8_step "comp.ctrld" (n0 +. 0.5) (s8_ctrl 'd');
+    s8_step "comp.esc" (n0 +. 0.6) s8_esc;
+    st := s6_fresh ();
+    upd (fun s ->
+        { s with
+          Tui_app.composer =
+            { s.Tui_app.composer with
+              Tui_sidebar.open_ = true; chosen = true;
+              registered =
+                [ Tui_sidebar.Subagents; Tui_sidebar.Shell; Tui_sidebar.Scripts ];
+              entries = [ (Tui_sidebar.Scripts, [ "script one" ]) ];
+              entry_ids = [ (Tui_sidebar.Scripts, [ "scr1" ]) ];
+              active_tab = Tui_sidebar.Scripts; selected = 0 } });
+    s8_step "compb.ret" n0 s8_ret;
+    s8_step "compb.ctrld" (n0 +. 0.1) (s8_ctrl 'd');
+    s8_updates := [];
+    p "case s8_diff";
+    st := s6_fresh_wh 160 40;
+    s8_diff_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Diff);
+    s8_step "diff.j" n0 (s8_ascii 'j');
+    s8_step "diff.k" (n0 +. 0.1) (s8_ascii 'k');
+    s8_step "diff.pgdn" (n0 +. 0.2) s8_pgdn;
+    s8_step "diff.pgup" (n0 +. 0.3) s8_pgup;
+    s8_step "diff.half_down" (n0 +. 0.4) (s8_ctrl 'd');
+    s8_step "diff.half_up" (n0 +. 0.5) (s8_ctrl 'u');
+    s8_step "diff.g" (n0 +. 0.6) (s8_ascii 'g');
+    s8_step "diff.gg" (n0 +. 0.7) (s8_ascii 'g');
+    s8_step "diff.last" (n0 +. 0.8) s8_shift_g;
+    s8_step "diff.next_hunk" (n0 +. 0.9) (s8_ascii ']');
+    s8_step "diff.next_hunk2" (n0 +. 1.0) (s8_ascii ']');
+    s8_step "diff.prev_hunk" (n0 +. 1.1) (s8_ascii '[');
+    s8_step "diff.next_file" (n0 +. 1.2) (s8_ascii 'n');
+    s8_step "diff.prev_file" (n0 +. 1.3) (s8_ascii 'p');
+    s8_step "diff.alt_down" (n0 +. 1.4) s8_alt_down;
+    s8_step "diff.mark" (n0 +. 1.5) (s8_ascii 'm');
+    s8_step "diff.single" (n0 +. 1.6) (s8_ascii 's');
+    s8_step "diff.single_next" (n0 +. 1.7) (s8_ascii 'n');
+    s8_step "diff.single_mark" (n0 +. 1.8) (s8_ascii 'm');
+    s8_step "diff.single_off" (n0 +. 1.9) (s8_ascii 's');
+    st := s6_fresh_wh 160 40;
+    s8_diff_setup ();
+    upd (fun s -> Tui_app.open_panel s Tui_app.Diff);
+    s8_step "diff.tree_off" n0 (s8_ascii 'b');
+    s8_step "diff.tree_on" (n0 +. 0.1) (s8_ascii 'b');
+    s8_step "diff.view" (n0 +. 0.2) (s8_ascii 'v');
+    s8_step "diff.view2" (n0 +. 0.3) (s8_ascii 'v');
+    s8_step "diff.source" (n0 +. 0.4) (s8_ascii 'd');
+    s8_step "diff.source_esc" (n0 +. 0.5) s8_esc;
+    upd (fun s -> Tui_app.open_panel s Tui_app.Diff);
+    s8_step "diff.help" (n0 +. 0.6) (s8_ascii '?');
+    s8_step "diff.help_j" (n0 +. 0.7) (s8_ascii 'j');
+    s8_step "diff.help_off" (n0 +. 0.8) (s8_ascii '?');
+    s8_step "diff.file_b" (n0 +. 0.9) (s8_ascii 'n');
+    s8_step "diff.left" (n0 +. 1.0) s8_left;
+    s8_step "diff.q" (n0 +. 1.1) (s8_ascii 'q');
+    upd (fun s -> Tui_app.open_panel s Tui_app.Diff);
+    s8_step "diff.ctrlc" (n0 +. 1.2) (s8_ctrl 'c')
 

@@ -5895,3 +5895,24 @@ the vec out through a helper fn by value.
   arena is cumulative across a whole run; oracle pins
   placeholder_index=0 for the home update cases (lib Tui.create
   seeds it randomly).
+- G416 (tui_app S8): step_term_event Key/Paste arms
+  (lib 12867-15298: paste, key prechain, terminal, permission,
+  connect, panel dispatch, dialog special arms, global tail,
+  leader, composer, diff and plugins panels, image viewer keys).
+  Approximations to reconcile: (a) slug_create is mirrored
+  deterministically as "brave-cabin" (lib picks Random.int over
+  29 adjectives/31 nouns, noun evaluated first; oracle pins
+  Random.init 316 so both sides agree — a real RNG face is
+  needed at merge). (b) diff_base/session_search dues use the
+  host clock (lib Unix.gettimeofday); differential buckets them
+  far/soon/past against step now. (c) TaEvent key_kind 6 models
+  Insert (lib event_key_string maps Insert to None, matched).
+  (d) composer step writes fields back individually (lib
+  replaces the whole record). (e) Tl Page arg mapping is
+  unobservable on the permission/interrupt paths. (f) form-view
+  paste is not differentially covered. (g) Stats panel scroll
+  total uses the constant 100000 (lib pads stats_panel_lines to
+  height 100000, so its length is always 100000; materialising
+  it exhausts the SA arena). Differential runner now builds
+  thirteen SLA segments (S1-S6, S7 x3, S8 x9) because the SA
+  arena is cumulative across a whole run.

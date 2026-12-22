@@ -3015,6 +3015,1505 @@ fn h_s6_cases(g: &TaGlobals, st: &TaState) {
     h_s6_tabs_status(g);
 }
 
+// ---- S8 Paste/Key harness ----
+
+fn h_update_action_name(a: TscUpdateAction) -> Str {
+    return match a {
+        TscUpdateAction::TscUpdateSkip => { ta_s("skip") },
+        TscUpdateAction::TscUpdateInstall => { ta_s("install") },
+        TscUpdateAction::TscUpdateRestart => { ta_s("restart") },
+        TscUpdateAction::TscUpdateNone => { ta_s("none") }
+    };
+}
+
+fn h_shell_copy_name(k: TscShellCopy) -> Str {
+    return match k {
+        TscShellCopy::TscShellCopyCommand => { ta_s("command") },
+        TscShellCopy::TscShellCopyOutput => { ta_s("output") }
+    };
+}
+
+fn h_execute_copy_name(k: TscExecuteCopy) -> Str {
+    return match k {
+        TscExecuteCopy::TscExecuteCopyCode => { ta_s("code") },
+        TscExecuteCopy::TscExecuteCopyOutput => { ta_s("output") }
+    };
+}
+
+fn h_s8_key(kind: i64, cp: i64, mods: Vec<i64>) -> TaEvent {
+    return TaEvent { kind: 0, key_kind: kind, cp: cp, mods: mods, mouse_kind: 0, button: 0, x: 0, y: 0, paste_start: false };
+}
+
+fn h_s8_ascii(cp: i64) -> TaEvent { return h_s8_key(0, cp, h_mods0()); }
+fn h_s8_ctrl(cp: i64) -> TaEvent { return h_s8_key(0, cp, h_mods1(2)); }
+fn h_s8_ret() -> TaEvent { return h_s8_key(0, 109, h_mods1(2)); }
+fn h_s8_enter() -> TaEvent { return ta_key_enter_event(); }
+fn h_s8_esc() -> TaEvent { return h_s8_key(4, 0, h_mods0()); }
+fn h_s8_tab() -> TaEvent { return h_s8_key(3, 0, h_mods0()); }
+fn h_s8_shift_tab() -> TaEvent { return h_s8_key(3, 0, h_mods1(0)); }
+fn h_s8_bs() -> TaEvent { return h_s8_key(5, 0, h_mods0()); }
+fn h_s8_up() -> TaEvent { return h_s8_key(10, 0, h_mods0()); }
+fn h_s8_down() -> TaEvent { return h_s8_key(10, 1, h_mods0()); }
+fn h_s8_left() -> TaEvent { return h_s8_key(10, 2, h_mods0()); }
+fn h_s8_right() -> TaEvent { return h_s8_key(10, 3, h_mods0()); }
+fn h_s8_pgup() -> TaEvent { return h_s8_key(11, 0, h_mods0()); }
+fn h_s8_pgdn() -> TaEvent { return h_s8_key(11, 1, h_mods0()); }
+fn h_s8_home() -> TaEvent { return h_s8_key(8, 0, h_mods0()); }
+fn h_s8_end() -> TaEvent { return h_s8_key(9, 0, h_mods0()); }
+fn h_s8_insert_ctrl() -> TaEvent { return h_s8_key(6, 0, h_mods1(2)); }
+fn h_s8_alt_down() -> TaEvent { return h_s8_key(10, 1, h_mods1(1)); }
+fn h_s8_ctrl_tab() -> TaEvent { return h_s8_key(3, 0, h_mods1(2)); }
+fn h_s8_ctrl_shift_tab() -> TaEvent { return h_s8_key(3, 0, h_mods2(2, 0)); }
+fn h_s8_ctrl_digit(d: i64) -> TaEvent { return h_s8_key(0, 48 + d, h_mods1(2)); }
+fn h_s8_ctrl_shift_t() -> TaEvent { return h_s8_key(0, 116, h_mods2(2, 0)); }
+fn h_s8_f(n: i64) -> TaEvent { return h_s8_key(12, n, h_mods0()); }
+fn h_s8_shift_f(n: i64) -> TaEvent { return h_s8_key(12, n, h_mods1(0)); }
+fn h_s8_shift_right() -> TaEvent { return h_s8_key(10, 3, h_mods1(0)); }
+fn h_s8_shift_g() -> TaEvent { return h_s8_key(0, 71, h_mods1(0)); }
+
+fn h_s8_bucket(diff: f64, threshold: f64) -> Str {
+    if diff <= 0.0 { return ta_s("past"); };
+    if diff <= threshold { return ta_s("soon"); };
+    return ta_s("far");
+}
+
+fn h_s8_f4(v: f64) -> i64 {
+    return ta_int_of_float(v * 10000.0);
+}
+
+fn h_s8_digest_a(g: &TaGlobals, st: &TaState, now: f64) {
+    let li: i64 = ta_live_idx(st);
+    h_kvi(ta_s("e.pasting"), h_b01((*st.wb).states[li].app.pasting));
+    h_kv(ta_s("e.paste_buffer"), h_esc((*st.scalars).paste_buffer));
+    let leader: Str = match ta_leader_deadline(st) {
+        Some(bits) => { h_s8_bucket(f64_from_bits(bits) - now, 3.0) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.leader"), leader);
+    h_kv(ta_s("e.input_text"), h_esc((*st.input).text));
+    h_kvi(ta_s("e.input_cursor"), (*st.input).cursor);
+    let mode: i64 = match (*st.input).mode {
+        TiMode::TiNormal => { 0 },
+        TiMode::TiShell => { 1 }
+    };
+    h_kvi(ta_s("e.input_mode"), mode);
+    let ac: Str = match (*st.input).autocomplete {
+        Some(a) => { ta_cat3(ta_int_to_str(a.selected), ta_s("|"), ta_cat3(h_esc(a.query), ta_s("|"), ta_int_to_str(len(a.options)))) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.input_ac"), ac);
+    h_kvi(ta_s("e.input_files"), len((*st.input).files));
+    h_kvi(ta_s("e.input_mentions"), len((*st.input).mentions));
+    h_kv(ta_s("e.input_anchor"), h_sopt_i(&(*st.input).anchor));
+    h_kvi(ta_s("e.rename_cursor"), (*st.scalars).rename_cursor);
+    h_kv(ta_s("e.rename_target"), h_sopt(&(*st.scalars).rename_target));
+    h_kv(ta_s("e.secret_name"), (*st.scalars).secret_name);
+    h_kvi(ta_s("e.debug_copied"), h_b01((*st.scalars).debug_copied));
+    h_kvi(ta_s("e.btw_copied"), h_b01((*st.scalars).btw_copied));
+    h_kv(ta_s("e.btw_q"), h_esc((*st.scalars).btw_question));
+    h_kv(ta_s("e.btw_a"), h_esc((*st.scalars).btw_answer));
+    let go_attempt: Str = match (*st.scalars).go_attempt {
+        Some(a) => { ta_str_copy(a.go_url) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.go_attempt"), go_attempt);
+    let execute_copied: Str = match (*st.scalars).execute_copied {
+        Some(k) => {
+            match k {
+                TscExecuteCopy::TscExecuteCopyCode => { ta_s("code") },
+                TscExecuteCopy::TscExecuteCopyOutput => { ta_s("output") }
+            }
+        },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.execute_copied"), execute_copied);
+    let goal_status: Str = match (*st.scalars).goal_view {
+        Some(v) => {
+            match v.goal_status {
+                TscGoalStatus::TscGoalActive => { ta_s("active") },
+                TscGoalStatus::TscGoalPaused => { ta_s("paused") },
+                TscGoalStatus::TscGoalComplete => { ta_s("complete") }
+            }
+        },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.goal_status"), goal_status);
+}
+
+fn h_s8_digest_b(g: &TaGlobals, st: &TaState, now: f64) {
+    let format: Str = match (*st.lists_e).export_options.export_format {
+        TscExportFormat::TscExportMarkdown => { ta_s("markdown") },
+        TscExportFormat::TscExportJson => { ta_s("json") }
+    };
+    h_kv(ta_s("e.export_format"), format);
+    let location: Str = match (*st.lists_e).export_options.export_location {
+        TscExportLocation::TscExportProject => { ta_s("project") },
+        TscExportLocation::TscExportTemp => { ta_s("temp") }
+    };
+    h_kv(ta_s("e.export_location"), location);
+    h_kvi(ta_s("e.export_thinking"), h_b01((*st.lists_e).export_options.export_thinking));
+    h_kvi(ta_s("e.export_tools"), h_b01((*st.lists_e).export_options.export_tools));
+    h_kvi(ta_s("e.export_sanitize"), h_b01((*st.lists_e).export_options.export_sanitize));
+    h_kv(ta_s("e.export_active"), (*st.lists_e).export_options.export_active);
+    h_kv(ta_s("e.export_row"), (*st.scalars).export_row);
+    h_kv(ta_s("e.export_path"), h_esc((*st.scalars).export_path));
+    h_kvi(ta_s("e.export_copied"), h_b01((*st.scalars).export_copied));
+    h_kvi(ta_s("e.update_active"), (*st.scalars).update_active);
+    h_kvi(ta_s("e.image_index"), (*st.scalars).image_index);
+    h_kvi(ta_s("e.media_viewer"), h_b01((*st.scalars).media_viewer));
+    h_kvi(ta_s("e.media_info"), h_b01((*st.scalars).media_info));
+    h_kvi(ta_s("e.media_keys"), h_b01((*st.scalars).media_keys));
+    h_kvi(ta_s("e.media_keys_scroll"), (*st.scalars).media_keys_scroll);
+    let osd: Str = match (*st.scalars).media_osd {
+        Some(o) => { ta_cat3(h_esc(o.message), ta_s("|"), h_s8_bucket(f64_from_bits(o.expiry_bits) - now, 2.0)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.media_osd"), osd);
+    h_kvi(ta_s("e.media_playing"), h_b01((*st.scalars).media_playing));
+    h_kvi(ta_s("e.media_pos"), h_s8_f4(f64_from_bits((*st.scalars).media_position_bits)));
+    h_kvi(ta_s("e.media_dur"), h_s8_f4(f64_from_bits((*st.scalars).media_duration_bits)));
+    h_kvi(ta_s("e.media_muted"), h_b01((*st.scalars).media_muted));
+    h_kvi(ta_s("e.media_vol"), h_s8_f4(f64_from_bits((*st.scalars).media_volume_bits)));
+    h_kvi(ta_s("e.media_loop"), h_b01((*st.scalars).media_loop));
+    h_kvi(ta_s("e.media_zoom"), h_s8_f4(f64_from_bits((*st.scalars).media_zoom_bits)));
+    let pip: i64 = match (*st.scalars).pip_item {
+        Some(_) => { 1 },
+        None => { 0 }
+    };
+    h_kvi(ta_s("e.pip"), pip);
+    h_kv(ta_s("e.diff_selected"), h_sopt_i(&(*st.scalars).diff_selected));
+    h_kvi(ta_s("e.diff_scroll"), (*st.scalars).diff_scroll);
+    h_kvi(ta_s("e.diff_tree"), h_b01((*st.scalars).diff_tree));
+    h_kvi(ta_s("e.diff_single"), h_b01((*st.scalars).diff_single));
+    let hunk: Str = match (*st.scalars).diff_hunk {
+        Some(h) => { ta_cat3(ta_int_to_str(h.file), ta_s(","), ta_cat3(ta_int_to_str(h.hunk), ta_s(","), ta_int_to_str(h.line))) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.diff_hunk"), hunk);
+    h_kv(ta_s("e.diff_view"), (*st.scalars).diff_view);
+    h_kvi(ta_s("e.diff_help"), h_b01((*st.scalars).diff_help));
+    h_kvi(ta_s("e.diff_g"), h_b01((*st.scalars).diff_g_pending));
+    h_kv(ta_s("e.diff_reviewed"), h_join(&(*st.lists_c).diff_reviewed, ta_s(",")));
+    h_kv(ta_s("e.diff_expanded"), h_ints_join(&(*st.lists_c).diff_expanded));
+    h_kvi(ta_s("e.plugin_selected"), (*st.scalars).plugin_selected);
+    h_kvi(ta_s("e.plugin_internal"), h_b01((*st.scalars).plugin_show_internal));
+    let detail: Str = match (*st.scalars).plugin_detail {
+        Some(e) => { ta_str_copy(e.key) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.plugin_detail"), detail);
+    h_kvi(ta_s("e.plugin_checking"), h_b01((*st.scalars).plugin_checking));
+    h_kv(ta_s("e.plugin_updating"), h_join(&(*st.lists_c).plugin_updating, ta_s(",")));
+    h_kv(ta_s("e.plugin_disabled"), h_join(&(*st.lists_c).plugin_disabled, ta_s(",")));
+    h_kvi(ta_s("e.terminal_active"), h_b01((*st.scalars).terminal_active));
+    h_kvi(ta_s("e.composer_open"), h_b01((*st.composer).open_));
+    h_kv(ta_s("e.composer_active"), h_tab_name((*st.composer).active_tab));
+    h_kvi(ta_s("e.composer_selected"), (*st.composer).selected);
+    h_kvi(ta_s("e.composer_chosen"), h_b01((*st.composer).chosen));
+    let entries_len: i64 = 0;
+    let i: i64 = 0;
+    while i < len((*st.composer).entries) {
+        if tsb_composer_tab_eq((*st.composer).entries[i].tab, (*st.composer).active_tab) {
+            entries_len = len((*st.composer).entries[i].entries);
+        };
+        i = i + 1;
+    }
+    h_kvi(ta_s("e.composer_entries"), entries_len);
+    let registered: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len((*st.composer).registered) {
+        registered.push(h_tab_name((*st.composer).registered[j]));
+        j = j + 1;
+    }
+    h_kv(ta_s("e.composer_registered"), h_join(&registered, ta_s(",")));
+}
+
+fn h_s8_digest_c(g: &TaGlobals, st: &TaState, now: f64) {
+    let queued_parts: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_c).queued) {
+        let delivery: Str = match (*st.lists_c).queued[i].pending_delivery {
+            TaDelivery::TaQueue => { ta_s("queue") },
+            TaDelivery::TaSteer => { ta_s("steer") }
+        };
+        queued_parts.push(ta_cat3(ta_str_copy((*st.lists_c).queued[i].pending_id), ta_s(":"), ta_cat3(h_esc((*st.lists_c).queued[i].pending_text), ta_s(":"), delivery)));
+        i = i + 1;
+    }
+    h_kv(ta_s("e.queued"), h_join(&queued_parts, ta_s(";")));
+    h_kv(ta_s("e.pending_updates"), h_s5_updates_norm(g));
+    let session_parts: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < len((*st.lists_b).sessions) {
+        session_parts.push(ta_cat3(ta_str_copy((*st.lists_b).sessions[j].id), ta_s("="), h_esc((*st.lists_b).sessions[j].title)));
+        j = j + 1;
+    }
+    h_kv(ta_s("e.sessions"), h_join(&session_parts, ta_s(";")));
+    h_kv(ta_s("e.pinned"), h_join(&(*st.lists_b).session_pinned, ta_s(",")));
+    h_kv(ta_s("e.session_to_delete"), h_sopt(&(*st.scalars).session_to_delete));
+    h_kvi(ta_s("e.all_projects"), h_b01((*st.scalars).session_all_projects));
+    h_kv(ta_s("e.stash_to_delete"), h_sopt(&(*st.scalars).stash_to_delete));
+    let stash_ids: Vec<Str> = Vec::new();
+    let k: i64 = 0;
+    while k < len((*st.screens).stash_entries) {
+        stash_ids.push(ta_str_copy((*st.screens).stash_entries[k].stash_id));
+        k = k + 1;
+    }
+    h_kv(ta_s("e.stash_ids"), h_join(&stash_ids, ta_s(",")));
+    h_kv(ta_s("e.ws_to_delete"), h_sopt(&(*st.scalars).workspace_to_delete));
+    h_kv(ta_s("e.ws_removing"), h_sopt(&(*st.scalars).workspace_removing));
+    h_kv(ta_s("e.open_view"), h_sopt(&(*st.scalars).open_view_project));
+    let snapshot: Str = match (*st.scalars).open_snapshot {
+        Some(s) => { ta_cat3(h_esc(s.filter), ta_s("|"), h_sopt(&s.selected)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.open_snapshot"), snapshot);
+    h_kv(ta_s("e.mcp_loading"), h_join(&(*st.lists_c).mcp_loading, ta_s(",")));
+    if (*st.dialog).has {
+        h_kv(ta_s("e.dialog_filter"), h_esc((*st.dialog).dialog.filter));
+        h_kvi(ta_s("e.dialog_navigated"), h_b01((*st.dialog).dialog.navigated));
+        h_kv(ta_s("e.dialog_current"), h_sopt(&(*st.dialog).dialog.current));
+        let options: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+        let values: Vec<Str> = Vec::new();
+        let m: i64 = 0;
+        while m < len(options) {
+            values.push(h_esc(options[m].value));
+            m = m + 1;
+        }
+        h_kv(ta_s("e.dialog_opts"), h_join(&values, ta_s(",")));
+    } else {
+        h_kv(ta_s("e.dialog_filter"), ta_s("-"));
+        h_kv(ta_s("e.dialog_navigated"), ta_s("-"));
+        h_kv(ta_s("e.dialog_current"), ta_s("-"));
+        h_kv(ta_s("e.dialog_opts"), ta_s("-"));
+    };
+    let panel_lines: i64 = 0 - 1;
+    if (*st.panel).has { panel_lines = len((*st.panel).panel.lines); };
+    h_kvi(ta_s("e.panel_lines"), panel_lines);
+    h_kv(ta_s("e.theme_name"), (*st.scalars).theme_name);
+    h_kvi(ta_s("e.themes_return"), h_b01((*st.scalars).themes_return_settings));
+    h_kvi(ta_s("e.palette_pending"), h_b01((*st.scalars).palette_lookup_pending));
+    let lookup: Str = match (*st.scalars).palette_lookup {
+        Some(l) => { ta_cat3(ta_str_copy(l.id), ta_s("|"), ta_int_to_str(l.tag)) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.palette_lookup"), lookup);
+    let diff_due: Str = match (*st.scalars).diff_base_due {
+        Some(d) => { ta_cat3(h_esc(d.query), ta_s("|"), ta_cat3(ta_int_to_str(h_b01(d.immediate)), ta_s("|"), h_s8_bucket(f64_from_bits(d.due_bits) - now, 0.2))) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.diff_base_due"), diff_due);
+    let session_due: Str = match (*st.scalars).session_search_due_bits {
+        Some(bits) => { h_s8_bucket(f64_from_bits(bits) - now, 0.2) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.session_due"), session_due);
+    h_kvi(ta_s("e.sidebar_visible"), h_b01((*st.sidebar).visible));
+    let li: i64 = ta_live_idx(st);
+    let perm_text: Str = match (*st.wb).states[li].permission {
+        Some(p) => { h_esc(p.footer.message) },
+        None => { ta_s("-") }
+    };
+    h_kv(ta_s("e.perm_text"), perm_text);
+    let hist_parts: Vec<Str> = Vec::new();
+    let n: i64 = 0;
+    while n < len((*st.input).history) {
+        hist_parts.push(h_esc((*st.input).history[n].text));
+        n = n + 1;
+    }
+    h_kv(ta_s("e.hist"), h_join(&hist_parts, ta_s(",")));
+    let connect_filter: Str = ta_s("-");
+    if (*st.connect_view).has {
+        let kind: i64 = (*st.connect_view).view.kind;
+        if kind == 0 || kind == 1 {
+            connect_filter = h_esc((*st.connect_view).view.dialog.filter);
+        } else if kind == 7 {
+            connect_filter = h_esc((*st.connect_view).view.text_b);
+        } else if kind == 2 || kind == 4 || kind == 5 {
+            connect_filter = h_esc((*st.connect_view).view.prompt.cp_text);
+        };
+    };
+    h_kv(ta_s("e.connect_filter"), connect_filter);
+}
+
+fn h_s8_digest(g: &TaGlobals, st: &TaState, now: f64) {
+    h_s7_digest(g, st);
+    h_s8_digest_a(g, st, now);
+    h_s8_digest_b(g, st, now);
+    h_s8_digest_c(g, st, now);
+}
+
+fn h_s8_step(g: &TaGlobals, st: &TaState, tag: Str, now: f64, ev: TaEvent) {
+    let cell: TaActionCell = TaActionCell { action: TaAction::TaContinue };
+    ta_step_term_event(g, st, now, false, ev, &cell);
+    h_p(ta_cat(ta_s("step "), tag));
+    h_dump_action(cell.action);
+    h_s8_digest(g, st, now);
+}
+
+fn h_s8_type(g: &TaGlobals, st: &TaState, tag: Str, now: f64, text: Str) {
+    let i: i64 = 0;
+    while i < text.len {
+        h_s8_step(g, st, tag, now, h_s8_ascii(str_byte(text, i as u64)));
+        i = i + 1;
+    }
+}
+
+fn h_s8_dialog_setup(g: &TaGlobals, st: &TaState) {
+    (*g.host).now_bits = f64_to_bits(1867225600.0);
+    h_setup_models(st);
+    h_setup_agents_sessions(st);
+    h_setup_variants_mcp(st);
+    h_setup_catalog_usage(st);
+    h_setup_screens(st);
+}
+
+fn h_s8_select_value(st: &TaState, value: Str) {
+    let options: Vec<TdItem> = td_visible_options(&(*st.dialog).dialog);
+    let i: i64 = 0;
+    while i < len(options) {
+        if ta_eq(options[i].value, value) {
+            (*st.dialog).dialog.selected = i;
+        };
+        i = i + 1;
+    }
+}
+
+fn h_s8_set_manual_copy(st: &TaState) {
+    let idx: i64 = h_setting_index(ta_s("terminal.copy"));
+    if idx >= 0 {
+        (*st.settings).values[idx] = TaOptSettingValue { has: true, value: TgSettingValue::TgSString(ta_s("manual")) };
+    };
+}
+
+fn h_s8_new_designs_off(st: &TaState) {
+    let config: Vec<TscBoolPair> = Vec::new();
+    config.push(TscBoolPair { key: ta_s("session-find"), value: true });
+    config.push(TscBoolPair { key: ta_s("new-designs"), value: false });
+    (*st.screens).experiments_config = config;
+}
+
+fn h_s8_tabs_setup(st: &TaState) {
+    (*st.tabs).tabs = Vec::new();
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("First")), ta_s("ses_aaa")));
+    (*st.tabs).tabs.push(tsb_make_tab(Some(ta_s("Second")), ta_s("ses_bbb")));
+    (*st.tabs).active = ta_s("ses_aaa");
+    (*st.tabs).closed = Vec::new();
+    (*st.tabs).closed.push(TsbClosedTab { tab: tsb_make_tab(Some(ta_s("Old")), ta_s("ses_ccc")), index: 2 });
+}
+
+fn h_s8_pending(id: Str, text: Str, files: Vec<TiFileChip>) -> TaPendingPrompt {
+    return TaPendingPrompt {
+        pending_session_id: ta_s("ses_aaa"), pending_id: id, pending_text: text,
+        pending_files: files, pending_mentions: Vec::new(),
+        pending_delivery: TaDelivery::TaQueue, pending_admitted_at: 0,
+    };
+}
+
+fn h_s8_queued_setup(st: &TaState) {
+    let files: Vec<TiFileChip> = Vec::new();
+    files.push(TiFileChip { uri: ta_s("file:///tmp/a.png"), name: Some(ta_s("a.png")), path: Some(ta_s("/tmp/a.png")), label: ta_s("@a.png"), start: 0, stop: 0 });
+    (*st.lists_c).queued.push(h_s8_pending(ta_s("p1"), ta_s("queued one"), Vec::new()));
+    (*st.lists_c).queued.push(h_s8_pending(ta_s("p2"), ta_s("queued two"), files));
+}
+
+fn h_s8_media_setup(st: &TaState) {
+    let items: Vec<TscMediaItem> = Vec::new();
+    items.push(TscMediaItem { media_id: ta_s("m1"), kind: TscMediaKind::TscMediaVideo, mime: ta_s("video/mp4"), uri: ta_s("file:///tmp/clip.mp4"), name: Some(ta_s("clip.mp4")), path: Some(ta_s("/tmp/clip.mp4")), source: None, mention: None });
+    items.push(TscMediaItem { media_id: ta_s("m2"), kind: TscMediaKind::TscMediaImage, mime: ta_s("image/png"), uri: ta_s("file:///tmp/pic.png"), name: Some(ta_s("pic.png")), path: Some(ta_s("/tmp/pic.png")), source: None, mention: None });
+    (*st.lists_c).media_items = items;
+    (*st.scalars).media_viewer = true;
+    (*st.scalars).media_info = false;
+    (*st.scalars).media_keys = false;
+    (*st.scalars).media_keys_scroll = 0;
+    (*st.scalars).media_osd = None;
+    (*st.scalars).media_playing = false;
+    (*st.scalars).media_position_bits = f64_to_bits(10.0);
+    (*st.scalars).media_duration_bits = f64_to_bits(60.0);
+    (*st.scalars).media_muted = false;
+    (*st.scalars).media_volume_bits = f64_to_bits(0.5);
+    (*st.scalars).media_loop = false;
+    (*st.scalars).media_zoom_bits = f64_to_bits(1.0);
+    (*st.scalars).image_index = 0;
+}
+
+fn h_s8_diff_setup(st: &TaState) {
+    let files: Vec<TfDiffFile> = Vec::new();
+    files.push(TfDiffFile { file: ta_s("src/a.ml"), patch: ta_s("@@ -1,2 +1,2 @@\n-old line\n+new line\n context\n@@ -10,2 +10,2 @@\n-old2\n+new2\n ctx2\n"), additions: 2, deletions: 2, status: ta_s("modified") });
+    files.push(TfDiffFile { file: ta_s("src/sub/b.ml"), patch: ta_s("@@ -1,1 +1,1 @@\n-x\n+y\n"), additions: 1, deletions: 1, status: ta_s("modified") });
+    files.push(TfDiffFile { file: ta_s("README.md"), patch: ta_s("@@ -1,1 +1,1 @@\n-a\n+b\n"), additions: 1, deletions: 1, status: ta_s("modified") });
+    (*st.screens).diff_files = files;
+}
+
+fn h_s8_composer_jobs(g: &TaGlobals, st: &TaState) {
+    (*g.host).bg_jobs.jobs.push(BjJob {
+        id: ta_s("job_1"), session_id: ta_s("ses_bbb"), kind: 0, status: 0,
+        body: ta_s(""), quiet_cancelled: false, claimed: false,
+        started_at_ms: 0, completed_at_ms: None, cancel_raises: false,
+        cancel_calls: 0, poll_cursor: 0, poll_calls: 0,
+    });
+    (*g.host).bg_jobs.extras.push(BjJobExtra {
+        command: Some(ta_s("sleep 10\necho hi")), path: None, model: None,
+        poll_script: Vec::new(), notice_metadata: Vec::new(),
+    });
+    (*st.composer).open_ = true;
+}
+
+fn h_s8_paste_a(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_step(g, &st, ta_s("paste.start"), n0, ta_paste_event(true));
+    h_s8_type(g, &st, ta_s("paste.type"), n0, ta_s("hi"));
+    h_s8_step(g, &st, ta_s("paste.end"), n0 + 0.1, ta_paste_event(false));
+    h_s8_step(g, &st, ta_s("paste.empty_start"), n0 + 0.2, ta_paste_event(true));
+    h_s8_step(g, &st, ta_s("paste.empty_end"), n0 + 0.3, ta_paste_event(false));
+    h_s8_step(g, &st, ta_s("paste.nl_start"), n0 + 0.4, ta_paste_event(true));
+    h_s8_step(g, &st, ta_s("paste.nl_enter"), n0 + 0.5, h_s8_enter());
+    h_s8_type(g, &st, ta_s("paste.nl_type"), n0 + 0.5, ta_s("x"));
+    h_s8_step(g, &st, ta_s("paste.nl_end"), n0 + 0.6, ta_paste_event(false));
+    (*st.scalars).rename_text = ta_s("ab");
+    (*st.scalars).rename_cursor = 1;
+    ta_open_panel(&st, TaPanelKind::TaRename);
+    h_s8_step(g, &st, ta_s("paste.ren_start"), n0 + 0.7, ta_paste_event(true));
+    h_s8_type(g, &st, ta_s("paste.ren_type"), n0 + 0.7, ta_s("Z"));
+    h_s8_step(g, &st, ta_s("paste.ren_enter"), n0 + 0.8, h_s8_enter());
+    h_s8_step(g, &st, ta_s("paste.ren_end"), n0 + 0.9, ta_paste_event(false));
+    h_setup_models(&st);
+    ta_open_dialog(g, &st, TaDialogKind::TaModels);
+    h_s8_step(g, &st, ta_s("paste.dlg_start"), n0 + 1.0, ta_paste_event(true));
+    h_s8_type(g, &st, ta_s("paste.dlg_type"), n0 + 1.0, ta_s("mod"));
+    h_s8_step(g, &st, ta_s("paste.dlg_end"), n0 + 1.1, ta_paste_event(false));
+}
+
+fn h_s8_paste_b1(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s7_perm_setup(g, &st);
+    h_s8_step(g, &st, ta_s("perm.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("perm.down2"), n0 + 0.1, h_s8_down());
+    h_s8_step(g, &st, ta_s("perm.stage"), n0 + 0.2, h_s8_ret());
+    h_s8_step(g, &st, ta_s("paste.perm_start"), n0 + 0.3, ta_paste_event(true));
+    h_s8_type(g, &st, ta_s("paste.perm_type"), n0 + 0.3, ta_s("nope"));
+    h_s8_step(g, &st, ta_s("paste.perm_end"), n0 + 0.4, ta_paste_event(false));
+    h_s8_step(g, &st, ta_s("perm.submit"), n0 + 0.5, h_s8_ret());
+}
+
+fn h_s8_paste_b2(g: &TaGlobals) {
+    let n0: f64 = 1767225600.0;
+    let st2: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st2);
+    ta_open_dialog(g, &st2, TaDialogKind::TaConnect);
+    h_s8_step(g, &st2, ta_s("conn.ret"), n0 + 0.6, h_s8_ret());
+    h_s8_step(g, &st2, ta_s("paste.conn_start"), n0 + 0.7, ta_paste_event(true));
+    h_s8_type(g, &st2, ta_s("paste.conn_type"), n0 + 0.7, ta_s("cred"));
+    h_s8_step(g, &st2, ta_s("paste.conn_end"), n0 + 0.8, ta_paste_event(false));
+}
+
+fn h_s8_paste_b(g: &TaGlobals) {
+    h_s8_paste_b1(g);
+    h_s8_paste_b2(g);
+}
+
+fn h_s8_paste(g: &TaGlobals) {
+    h_p(ta_s("case s8_paste"));
+    h_s8_paste_a(g);
+    h_s8_paste_b(g);
+}
+
+fn h_s8_prechain_menu(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    (*st.scalars).tab_menu = Some(TaTabMenu { x: 1, y: 1, session_id: Some(ta_s("ses_aaa")), title: None, index: Some(0) });
+    h_s8_step(g, &st, ta_s("menu.esc"), n0, h_s8_esc());
+    (*st.scalars).tab_menu = Some(TaTabMenu { x: 1, y: 1, session_id: Some(ta_s("ses_aaa")), title: None, index: Some(0) });
+    h_s8_step(g, &st, ta_s("menu.ctrlc"), n0 + 0.1, h_s8_ctrl(99));
+    (*st.scalars).tab_menu = Some(TaTabMenu { x: 1, y: 1, session_id: Some(ta_s("ses_aaa")), title: None, index: Some(0) });
+    h_s8_step(g, &st, ta_s("menu.x"), n0 + 0.2, h_s8_ascii(120));
+    h_s8_step(g, &st, ta_s("menu.esc2"), n0 + 0.3, h_s8_esc());
+}
+
+fn h_s8_prechain_location(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    let idx: i64 = ta_session_idx_of(&st);
+    (*st.wa).sessions[idx].location_dir = ta_s("/gone");
+    (*st.wa).sessions[idx].location_ws = None;
+    h_s8_step(g, &st, ta_s("loc.x"), n0, h_s8_ascii(120));
+    h_s8_step(g, &st, ta_s("loc.ret"), n0 + 0.1, h_s8_ret());
+}
+
+fn h_s8_prechain_selection(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_set_manual_copy(&st);
+    (*st.scalars).text_selection = Some(TaSelection { ax: 30, ay: 3, bx: 38, by: 3 });
+    h_s8_step(g, &st, ta_s("sel.copy"), n0, h_s8_ctrl(99));
+    h_s8_step(g, &st, ta_s("sel.esc"), n0 + 0.1, h_s8_esc());
+    (*st.scalars).text_selection = Some(TaSelection { ax: 30, ay: 3, bx: 30, by: 3 });
+    h_s8_step(g, &st, ta_s("sel.empty_copy"), n0 + 0.2, h_s8_ctrl(99));
+    (*st.scalars).text_selection = Some(TaSelection { ax: 30, ay: 3, bx: 38, by: 3 });
+    h_s8_step(g, &st, ta_s("sel.esc2"), n0 + 0.3, h_s8_esc());
+}
+
+fn h_s8_prechain_insert(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    (*st.input).text = ta_s("hello world");
+    (*st.input).cursor = 5;
+    (*st.input).anchor = Some(0);
+    h_s8_step(g, &st, ta_s("ins.copy"), n0, h_s8_insert_ctrl());
+    (*st.input).anchor = None;
+    h_s8_step(g, &st, ta_s("ins.none"), n0 + 0.1, h_s8_insert_ctrl());
+}
+
+fn h_s8_prechain_tabs(g: &TaGlobals) {
+    let n0: f64 = 1767225600.0;
+    let st2: TaState = h_s7_fresh(g);
+    h_s8_tabs_setup(&st2);
+    h_s8_step(g, &st2, ta_s("tabs.next"), n0 + 0.2, h_s8_ctrl_tab());
+    h_s8_step(g, &st2, ta_s("tabs.prev"), n0 + 0.3, h_s8_ctrl_shift_tab());
+    h_s8_step(g, &st2, ta_s("tabs.alt_down"), n0 + 0.4, h_s8_alt_down());
+    h_s8_step(g, &st2, ta_s("tabs.digit2"), n0 + 0.5, h_s8_ctrl_digit(2));
+    h_s8_step(g, &st2, ta_s("tabs.reopen"), n0 + 0.6, h_s8_ctrl_shift_t());
+}
+
+fn h_s8_prechain_insert_tabs(g: &TaGlobals) {
+    h_s8_prechain_insert(g);
+    h_s8_prechain_tabs(g);
+}
+
+fn h_s8_prechain(g: &TaGlobals) {
+    h_p(ta_s("case s8_prechain"));
+    h_s8_prechain_menu(g);
+    h_s8_prechain_location(g);
+    h_s8_prechain_selection(g);
+    h_s8_prechain_insert_tabs(g);
+}
+
+fn h_s8_terminal(g: &TaGlobals) {
+    h_p(ta_s("case s8_terminal"));
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    (*st.scalars).terminal_active = true;
+    h_s8_step(g, &st, ta_s("term.a"), n0, h_s8_ascii(97));
+    h_s8_step(g, &st, ta_s("term.ret"), n0 + 0.1, h_s8_ret());
+    h_s8_step(g, &st, ta_s("term.enter"), n0 + 0.2, h_s8_enter());
+    h_s8_step(g, &st, ta_s("term.ctrlc"), n0 + 0.3, h_s8_ctrl(99));
+    h_s8_step(g, &st, ta_s("term.up"), n0 + 0.4, h_s8_up());
+    h_s8_step(g, &st, ta_s("term.f2"), n0 + 0.5, h_s8_f(2));
+    h_s8_step(g, &st, ta_s("term.arm"), n0 + 0.6, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("term.leader_a"), n0 + 0.7, h_s8_ascii(97));
+    h_s8_step(g, &st, ta_s("term.arm2"), n0 + 0.8, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("term.leader_up"), n0 + 0.9, h_s8_up());
+    (*st.scalars).terminal_active = true;
+    h_s8_step(g, &st, ta_s("term.arm3"), n0 + 1.0, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("term.leader_t"), n0 + 1.1, h_s8_ascii(116));
+    (*st.scalars).terminal_active = true;
+    h_s8_step(g, &st, ta_s("term.arm4"), n0 + 1.2, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("term.expired"), n0 + 11.2, h_s8_ascii(97));
+}
+
+fn h_s8_permission_a(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s7_perm_setup(g, &st);
+    h_s8_step(g, &st, ta_s("perm.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("perm.up"), n0 + 0.1, h_s8_up());
+    h_s8_step(g, &st, ta_s("perm.once"), n0 + 0.2, h_s8_ret());
+    h_s7_perm_setup(g, &st);
+    h_s8_step(g, &st, ta_s("perm.d1"), n0 + 0.3, h_s8_down());
+    h_s8_step(g, &st, ta_s("perm.d2"), n0 + 0.4, h_s8_down());
+    h_s8_step(g, &st, ta_s("perm.stage"), n0 + 0.5, h_s8_ret());
+    h_s8_type(g, &st, ta_s("perm.type"), n0 + 0.5, ta_s("no"));
+    h_s8_step(g, &st, ta_s("perm.bs"), n0 + 0.6, h_s8_bs());
+    h_s8_step(g, &st, ta_s("perm.reject"), n0 + 0.7, h_s8_ret());
+}
+
+fn h_s8_permission_b(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s7_perm_setup(g, &st);
+    h_s8_step(g, &st, ta_s("perm.esc"), n0, h_s8_esc());
+    h_s7_perm_setup(g, &st);
+    h_s8_step(g, &st, ta_s("perm.ctrlc"), n0 + 0.1, h_s8_ctrl(99));
+    h_s7_perm_setup(g, &st);
+    h_setup_models(&st);
+    ta_open_dialog(g, &st, TaDialogKind::TaModels);
+    h_s8_step(g, &st, ta_s("perm.dlg_down"), n0 + 0.2, h_s8_down());
+}
+
+fn h_s8_permission(g: &TaGlobals) {
+    h_p(ta_s("case s8_permission"));
+    h_s8_permission_a(g);
+    h_s8_permission_b(g);
+}
+
+fn h_s8_connect(g: &TaGlobals) {
+    h_p(ta_s("case s8_connect"));
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaConnect);
+    h_s8_step(g, &st, ta_s("conn.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("conn.ret"), n0 + 0.1, h_s8_ret());
+    h_s8_type(g, &st, ta_s("conn.type"), n0 + 0.1, ta_s("cred"));
+    h_s8_step(g, &st, ta_s("conn.activate"), n0 + 0.2, h_s8_ret());
+    h_s8_step(g, &st, ta_s("conn.esc"), n0 + 0.3, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaConnect);
+    h_s8_type(g, &st, ta_s("conn.type3"), n0 + 0.3, ta_s("int3"));
+    h_s8_step(g, &st, ta_s("conn.ret3"), n0 + 0.4, h_s8_ret());
+    h_s8_step(g, &st, ta_s("conn.add"), n0 + 0.5, h_s8_ret());
+    h_s8_step(g, &st, ta_s("conn.method"), n0 + 0.6, h_s8_ret());
+    h_s8_step(g, &st, ta_s("conn.form_ret"), n0 + 0.7, h_s8_ret());
+    h_s8_step(g, &st, ta_s("conn.esc2"), n0 + 0.8, h_s8_esc());
+}
+
+fn h_s8_panels_help_debug(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_panel_setup(&st);
+    let entries: Vec<TgDebugEntry> = Vec::new();
+    entries.push(TgDebugEntry { label: ta_s("Version"), value: ta_s("2.5.1 (stable)") });
+    entries.push(TgDebugEntry { label: ta_s("OS"), value: ta_s("linux") });
+    (*st.lists_a).debug_entries = entries;
+    ta_open_panel(&st, TaPanelKind::TaHelp);
+    h_s8_step(g, &st, ta_s("help.x"), n0, h_s8_ascii(120));
+    h_s8_step(g, &st, ta_s("help.ret"), n0 + 0.1, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaDebug);
+    h_s8_step(g, &st, ta_s("dbg.c"), n0 + 0.2, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("dbg.ret"), n0 + 0.3, h_s8_ret());
+    h_s8_step(g, &st, ta_s("dbg.esc"), n0 + 0.4, h_s8_esc());
+    h_s8_new_designs_off(&st);
+    ta_open_panel(&st, TaPanelKind::TaDebug);
+    h_s8_step(g, &st, ta_s("dbg.legacy_ret"), n0 + 0.5, h_s8_ret());
+    h_s8_step(g, &st, ta_s("dbg.legacy_c"), n0 + 0.6, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("dbg.legacy_esc"), n0 + 0.7, h_s8_esc());
+}
+
+fn h_s8_panels_editor_a(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    (*st.scalars).rename_text = ta_s("ab");
+    (*st.scalars).rename_cursor = 1;
+    (*st.scalars).rename_target = Some(ta_s("ses_bbb"));
+    ta_open_panel(&st, TaPanelKind::TaRename);
+    h_s8_type(g, &st, ta_s("ren.type"), n0, ta_s("Z"));
+    h_s8_step(g, &st, ta_s("ren.bs"), n0 + 0.1, h_s8_bs());
+    h_s8_step(g, &st, ta_s("ren.left"), n0 + 0.2, h_s8_left());
+    h_s8_step(g, &st, ta_s("ren.right"), n0 + 0.3, h_s8_right());
+    h_s8_step(g, &st, ta_s("ren.end"), n0 + 0.4, h_s8_end());
+    h_s8_step(g, &st, ta_s("ren.home"), n0 + 0.5, h_s8_home());
+    h_s8_step(g, &st, ta_s("ren.clear"), n0 + 0.6, h_s8_ctrl(99));
+    h_s8_type(g, &st, ta_s("ren.title"), n0 + 0.6, ta_s("  New Title  "));
+    h_s8_step(g, &st, ta_s("ren.submit"), n0 + 0.7, h_s8_ret());
+    (*st.scalars).rename_text = ta_s("   ");
+    (*st.scalars).rename_cursor = 3;
+    ta_open_panel(&st, TaPanelKind::TaRename);
+    h_s8_step(g, &st, ta_s("ren.noop"), n0 + 0.8, h_s8_ret());
+    (*st.scalars).rename_text = ta_s("xy");
+    (*st.scalars).rename_cursor = 2;
+    ta_open_panel(&st, TaPanelKind::TaRename);
+    h_s8_step(g, &st, ta_s("ren.esc"), n0 + 0.9, h_s8_esc());
+    (*st.scalars).secret_name = ta_s("API_KEY");
+    (*st.scalars).rename_text = ta_s("s3cr3t");
+    (*st.scalars).rename_cursor = 6;
+    ta_open_panel(&st, TaPanelKind::TaSecret);
+    h_s8_step(g, &st, ta_s("sec.submit"), n0 + 1.0, h_s8_ret());
+    (*st.scalars).rename_text = ta_s("");
+    (*st.scalars).rename_cursor = 0;
+    ta_open_panel(&st, TaPanelKind::TaSecret);
+    h_s8_step(g, &st, ta_s("sec.empty"), n0 + 1.1, h_s8_ret());
+}
+
+fn h_s8_panels_editor_b(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_btw_prompt(&st);
+    h_s8_type(g, &st, ta_s("btwp.type"), n0, ta_s("  why x  "));
+    h_s8_step(g, &st, ta_s("btwp.submit"), n0 + 0.1, h_s8_ret());
+    ta_open_btw_prompt(&st);
+    h_s8_type(g, &st, ta_s("btwp.space"), n0 + 0.1, ta_s(" "));
+    h_s8_step(g, &st, ta_s("btwp.empty"), n0 + 0.2, h_s8_ret());
+    (*st.scalars).rename_text = ta_s("");
+    (*st.scalars).rename_cursor = 0;
+    ta_open_panel(&st, TaPanelKind::TaWorktreeName);
+    h_s8_type(g, &st, ta_s("wt.type"), n0 + 0.2, ta_s("My Feature!"));
+    h_s8_step(g, &st, ta_s("wt.tab"), n0 + 0.3, h_s8_tab());
+    h_s8_step(g, &st, ta_s("wt.bs"), n0 + 0.4, h_s8_bs());
+    h_s8_step(g, &st, ta_s("wt.submit"), n0 + 0.5, h_s8_ret());
+    (*st.scalars).rename_text = ta_s("Hello World");
+    (*st.scalars).rename_cursor = 11;
+    ta_open_panel(&st, TaPanelKind::TaWorktreeName);
+    h_s8_step(g, &st, ta_s("wt.slugify"), n0 + 0.6, h_s8_ret());
+    (*st.scalars).open_view_project = Some(ta_s("proj1"));
+    (*st.scalars).rename_text = ta_s("");
+    (*st.scalars).rename_cursor = 0;
+    ta_open_panel(&st, TaPanelKind::TaOpenNewWorktree);
+    h_s8_type(g, &st, ta_s("onw.type"), n0 + 0.6, ta_s("feat"));
+    h_s8_step(g, &st, ta_s("onw.submit"), n0 + 0.7, h_s8_ret());
+    (*st.scalars).open_view_project = Some(ta_s("proj1"));
+    (*st.scalars).rename_text = ta_s("");
+    (*st.scalars).rename_cursor = 0;
+    ta_open_panel(&st, TaPanelKind::TaOpenNewWorktree);
+    h_s8_step(g, &st, ta_s("onw.esc"), n0 + 0.8, h_s8_esc());
+    (*st.scalars).open_view_project = Some(ta_s("proj1"));
+    (*st.scalars).rename_text = ta_s("");
+    (*st.scalars).rename_cursor = 0;
+    ta_open_panel(&st, TaPanelKind::TaOpenNewWorktree);
+    h_s8_step(g, &st, ta_s("onw.empty"), n0 + 0.9, h_s8_ret());
+}
+
+fn h_s8_panels_go(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    ta_open_panel(&st, TaPanelKind::TaGoUpsell);
+    h_s8_step(g, &st, ta_s("go.right"), n0, h_s8_right());
+    h_s8_step(g, &st, ta_s("go.tab"), n0 + 0.1, h_s8_tab());
+    h_s8_step(g, &st, ta_s("go.shift_tab"), n0 + 0.2, h_s8_shift_tab());
+    h_s8_step(g, &st, ta_s("go.left"), n0 + 0.3, h_s8_left());
+    h_s8_step(g, &st, ta_s("go.ret"), n0 + 0.4, h_s8_ret());
+    (*st.scalars).go_attempt = Some(TscGoUpsellAttempt { go_url: ta_s("https://x"), go_instructions: None });
+    ta_open_panel(&st, TaPanelKind::TaGoUpsellConnect);
+    h_s8_step(g, &st, ta_s("goc.c"), n0 + 0.5, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("goc.ret"), n0 + 0.6, h_s8_ret());
+    h_s8_step(g, &st, ta_s("goc.esc"), n0 + 0.7, h_s8_esc());
+    h_s8_new_designs_off(&st);
+    (*st.scalars).go_attempt = Some(TscGoUpsellAttempt { go_url: ta_s("https://x"), go_instructions: None });
+    ta_open_panel(&st, TaPanelKind::TaGoUpsellConnect);
+    h_s8_step(g, &st, ta_s("goc.o"), n0 + 0.8, h_s8_ascii(111));
+    h_s8_step(g, &st, ta_s("goc.legacy_ret"), n0 + 0.9, h_s8_ret());
+    h_s8_step(g, &st, ta_s("goc.legacy_esc"), n0 + 1.0, h_s8_esc());
+}
+
+fn h_s8_panels_feature(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    ta_open_btw(&st, ta_s("why?"), ta_s("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12\nl13\nl14\nl15\nl16\nl17\nl18\nl19\nl20"));
+    h_s8_step(g, &st, ta_s("btw.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("btw.c"), n0 + 0.1, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("btw.esc"), n0 + 0.2, h_s8_esc());
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("ship\nit"), goal_status: TscGoalStatus::TscGoalActive, goal_reason: None });
+    ta_open_panel(&st, TaPanelKind::TaGoalPanel);
+    h_s8_step(g, &st, ta_s("goal.p"), n0 + 0.3, h_s8_ascii(112));
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("ship\nit"), goal_status: TscGoalStatus::TscGoalPaused, goal_reason: None });
+    h_s8_step(g, &st, ta_s("goal.r"), n0 + 0.4, h_s8_ascii(114));
+    h_s8_step(g, &st, ta_s("goal.x"), n0 + 0.5, h_s8_ascii(120));
+    (*st.scalars).goal_view = Some(TscGoalView { goal_objective: ta_s("g1\ng2\ng3\ng4\ng5\ng6\ng7\ng8\ng9\ng10"), goal_status: TscGoalStatus::TscGoalActive, goal_reason: None });
+    ta_open_panel(&st, TaPanelKind::TaGoalPanel);
+    h_s8_step(g, &st, ta_s("goal.down"), n0 + 0.6, h_s8_down());
+    ta_open_execute(&st, TscExecuteView { execute_code: Some(ta_s("run()")), execute_output: Some(ta_s("out\nline")), execute_status: ta_s("done"), execute_failed: false, execute_completed: true });
+    h_s8_step(g, &st, ta_s("exe.c"), n0 + 0.7, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("exe.o"), n0 + 0.8, h_s8_ascii(111));
+    h_s8_step(g, &st, ta_s("exe.down"), n0 + 0.9, h_s8_down());
+    h_s8_step(g, &st, ta_s("exe.esc"), n0 + 1.0, h_s8_esc());
+    (*st.scalars).alert_title = ta_s("Heads up");
+    (*st.scalars).alert_message = ta_s("something happened");
+    ta_open_panel(&st, TaPanelKind::TaAlert);
+    h_s8_step(g, &st, ta_s("alert.ret"), n0 + 1.1, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaAlert);
+    h_s8_step(g, &st, ta_s("alert.esc"), n0 + 1.2, h_s8_esc());
+}
+
+fn h_s8_panels_a(g: &TaGlobals) {
+    h_p(ta_s("case s8_panels_a"));
+    h_s8_panels_help_debug(g);
+    h_s8_panels_editor_a(g);
+    h_s8_panels_editor_b(g);
+    h_s8_panels_go(g);
+    h_s8_panels_feature(g);
+}
+
+fn h_s8_panels_export_new(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    ta_open_export(&st, false);
+    h_s8_step(g, &st, ta_s("exp.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("exp.up"), n0 + 0.1, h_s8_up());
+    h_s8_step(g, &st, ta_s("exp.right"), n0 + 0.2, h_s8_right());
+    h_s8_step(g, &st, ta_s("exp.space"), n0 + 0.3, h_s8_ascii(32));
+    h_s8_step(g, &st, ta_s("exp.down2"), n0 + 0.4, h_s8_down());
+    h_s8_step(g, &st, ta_s("exp.right2"), n0 + 0.5, h_s8_right());
+    h_s8_step(g, &st, ta_s("exp.copy"), n0 + 0.6, h_s8_ascii(99));
+    ta_open_export(&st, false);
+    h_s8_step(g, &st, ta_s("exp.export"), n0 + 0.7, h_s8_ret());
+}
+
+fn h_s8_panels_export_legacy(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_new_designs_off(&st);
+    ta_open_export(&st, true);
+    h_s8_step(g, &st, ta_s("expl.tab"), n0, h_s8_tab());
+    h_s8_step(g, &st, ta_s("expl.ret"), n0 + 0.1, h_s8_ret());
+    h_s8_step(g, &st, ta_s("expl.tab2"), n0 + 0.2, h_s8_tab());
+    h_s8_step(g, &st, ta_s("expl.ret2"), n0 + 0.3, h_s8_ret());
+    h_s8_step(g, &st, ta_s("expl.shift_tab"), n0 + 0.4, h_s8_shift_tab());
+    h_s8_step(g, &st, ta_s("expl.ret3"), n0 + 0.5, h_s8_ret());
+}
+
+fn h_s8_panels_export_result_ws(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    ta_open_export_result(&st, ta_s("/tmp/out.md"));
+    h_s8_step(g, &st, ta_s("expr.c"), n0, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("expr.ret"), n0 + 0.1, h_s8_ret());
+    ta_open_export_result(&st, ta_s("/tmp/out.md"));
+    h_s8_step(g, &st, ta_s("expr.esc"), n0 + 0.2, h_s8_esc());
+    let changes: Vec<TscWorkspaceFileChange> = Vec::new();
+    changes.push(TscWorkspaceFileChange { change_file: ta_s("a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    ta_open_workspace_changes(&st, None, None, None, changes);
+    h_s8_step(g, &st, ta_s("ws.ret"), n0 + 0.3, h_s8_ret());
+    let changes2: Vec<TscWorkspaceFileChange> = Vec::new();
+    changes2.push(TscWorkspaceFileChange { change_file: ta_s("a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    ta_open_workspace_changes(&st, None, None, None, changes2);
+    h_s8_step(g, &st, ta_s("ws.esc"), n0 + 0.4, h_s8_esc());
+    let changes3: Vec<TscWorkspaceFileChange> = Vec::new();
+    changes3.push(TscWorkspaceFileChange { change_file: ta_s("a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    ta_open_workspace_changes(&st, None, None, Some(TaWorkspaceChangesConfirm { first: ta_s("confirm"), second: ta_s("y") }), changes3);
+    h_s8_step(g, &st, ta_s("ws.ret2"), n0 + 0.5, h_s8_ret());
+    h_s8_step(g, &st, ta_s("ws.y"), n0 + 0.6, h_s8_ascii(121));
+    h_s8_new_designs_off(&st);
+    let changes4: Vec<TscWorkspaceFileChange> = Vec::new();
+    changes4.push(TscWorkspaceFileChange { change_file: ta_s("a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    ta_open_workspace_changes(&st, None, None, None, changes4);
+    h_s8_step(g, &st, ta_s("wsl.left"), n0 + 0.7, h_s8_left());
+    h_s8_step(g, &st, ta_s("wsl.ret"), n0 + 0.8, h_s8_ret());
+    let changes5: Vec<TscWorkspaceFileChange> = Vec::new();
+    changes5.push(TscWorkspaceFileChange { change_file: ta_s("a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    ta_open_workspace_changes(&st, None, None, None, changes5);
+    h_s8_step(g, &st, ta_s("wsl.right"), n0 + 0.9, h_s8_right());
+    h_s8_step(g, &st, ta_s("wsl.esc"), n0 + 1.0, h_s8_esc());
+}
+
+fn h_s8_panels_misc(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_panel_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaStatus);
+    h_s8_step(g, &st, ta_s("st.x"), n0, h_s8_ascii(120));
+    h_s8_step(g, &st, ta_s("st.esc"), n0 + 0.1, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaUsage);
+    h_s8_step(g, &st, ta_s("us.esc"), n0 + 0.2, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaPair);
+    h_s8_step(g, &st, ta_s("pair.esc"), n0 + 0.3, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaMcpDetail);
+    h_s8_step(g, &st, ta_s("mcpd.esc"), n0 + 0.4, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaUsageModel);
+    h_s8_step(g, &st, ta_s("usm.esc"), n0 + 0.5, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaHighlights);
+    h_s8_step(g, &st, ta_s("hl.down"), n0 + 0.6, h_s8_down());
+    h_s8_step(g, &st, ta_s("hl.ret"), n0 + 0.7, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaUpdate);
+    h_s8_step(g, &st, ta_s("upd.ret_skip"), n0 + 0.8, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaUpdate);
+    h_s8_step(g, &st, ta_s("upd.right"), n0 + 0.9, h_s8_right());
+    h_s8_step(g, &st, ta_s("upd.ret_install"), n0 + 1.0, h_s8_ret());
+    h_s8_step(g, &st, ta_s("upd.left"), n0 + 1.1, h_s8_left());
+    h_s8_step(g, &st, ta_s("upd.tab"), n0 + 1.2, h_s8_tab());
+}
+
+fn h_s8_panels_b(g: &TaGlobals) {
+    h_p(ta_s("case s8_panels_b"));
+    h_s8_panels_export_new(g);
+    h_s8_panels_export_legacy(g);
+    h_s8_panels_export_result_ws(g);
+    h_s8_panels_misc(g);
+}
+
+fn h_s8_panels_image_legacy(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_panel_setup(&st);
+    (*st.scalars).media_viewer = false;
+    ta_open_panel(&st, TaPanelKind::TaImagePreview);
+    h_s8_step(g, &st, ta_s("img.right"), n0, h_s8_right());
+    h_s8_step(g, &st, ta_s("img.left"), n0 + 0.1, h_s8_left());
+    h_s8_step(g, &st, ta_s("img.esc"), n0 + 0.2, h_s8_esc());
+}
+
+fn h_s8_panels_image_viewer_a(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_media_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaImagePreview);
+    h_s8_step(g, &st, ta_s("im.space"), n0, h_s8_ascii(32));
+    h_s8_step(g, &st, ta_s("im.space2"), n0 + 0.1, h_s8_ascii(32));
+    h_s8_step(g, &st, ta_s("im.right"), n0 + 0.2, h_s8_right());
+    h_s8_step(g, &st, ta_s("im.left"), n0 + 0.3, h_s8_left());
+    h_s8_step(g, &st, ta_s("im.up"), n0 + 0.4, h_s8_up());
+    h_s8_step(g, &st, ta_s("im.down"), n0 + 0.5, h_s8_down());
+    h_s8_step(g, &st, ta_s("im.shift_right"), n0 + 0.6, h_s8_shift_right());
+    h_s8_step(g, &st, ta_s("im.frame"), n0 + 0.7, h_s8_ascii(46));
+    h_s8_step(g, &st, ta_s("im.frame_back"), n0 + 0.8, h_s8_ascii(44));
+    h_s8_step(g, &st, ta_s("im.digit5"), n0 + 0.9, h_s8_ascii(53));
+}
+
+fn h_s8_panels_image_viewer_b1(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_media_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaImagePreview);
+    h_s8_step(g, &st, ta_s("im.mute"), n0, h_s8_ascii(109));
+    h_s8_step(g, &st, ta_s("im.unmute"), n0 + 0.1, h_s8_ascii(109));
+    h_s8_step(g, &st, ta_s("im.loop"), n0 + 0.2, h_s8_ascii(108));
+    h_s8_step(g, &st, ta_s("im.zoom_in"), n0 + 0.3, h_s8_ascii(43));
+    h_s8_step(g, &st, ta_s("im.zoom_out"), n0 + 0.4, h_s8_ascii(45));
+    h_s8_step(g, &st, ta_s("im.fit"), n0 + 0.5, h_s8_ascii(102));
+    h_s8_step(g, &st, ta_s("im.fill"), n0 + 0.6, h_s8_ascii(102));
+    h_s8_step(g, &st, ta_s("im.actual"), n0 + 0.7, h_s8_ascii(102));
+    h_s8_step(g, &st, ta_s("im.info"), n0 + 0.8, h_s8_ascii(105));
+    h_s8_step(g, &st, ta_s("im.keys"), n0 + 0.9, h_s8_ascii(63));
+    h_s8_step(g, &st, ta_s("im.keys_down"), n0 + 1.0, h_s8_down());
+    h_s8_step(g, &st, ta_s("im.esc"), n0 + 1.1, h_s8_esc());
+    h_s8_step(g, &st, ta_s("im.copy"), n0 + 1.2, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("im.pip"), n0 + 1.3, h_s8_ascii(112));
+}
+
+fn h_s8_panels_image_viewer_b2(g: &TaGlobals) {
+    let n0: f64 = 1767225600.0;
+    let st2: TaState = h_s7_fresh(g);
+    h_s8_media_setup(&st2);
+    (*st2.scalars).image_index = 1;
+    ta_open_panel(&st2, TaPanelKind::TaImagePreview);
+    h_s8_step(g, &st2, ta_s("im.img_up"), n0 + 1.4, h_s8_up());
+    h_s8_step(g, &st2, ta_s("im.img_copy"), n0 + 1.5, h_s8_ascii(99));
+}
+
+fn h_s8_panels_image_viewer_b(g: &TaGlobals) {
+    h_s8_panels_image_viewer_b1(g);
+    h_s8_panels_image_viewer_b2(g);
+}
+
+fn h_s8_panels_shell(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_panel_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaShellOutput);
+    h_s8_step(g, &st, ta_s("sh.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("sh.c"), n0 + 0.1, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("sh.o"), n0 + 0.2, h_s8_ascii(111));
+    h_s8_step(g, &st, ta_s("sh.esc"), n0 + 0.3, h_s8_esc());
+    h_s8_new_designs_off(&st);
+    ta_open_panel(&st, TaPanelKind::TaShellOutput);
+    h_s8_step(g, &st, ta_s("sh.legacy_c"), n0 + 0.4, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("sh.legacy_esc"), n0 + 0.5, h_s8_esc());
+}
+
+fn h_s8_panels_compact_terminal(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    ta_open_panel(&st, TaPanelKind::TaCompact);
+    h_s8_step(g, &st, ta_s("cp.ret"), n0, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaCompact);
+    h_s8_step(g, &st, ta_s("cp.esc"), n0 + 0.1, h_s8_esc());
+    let entries: Vec<TaStrPair> = Vec::new();
+    entries.push(TaStrPair { key: ta_s("term1"), value: ta_s("Terminal 1") });
+    entries.push(TaStrPair { key: ta_s("term2"), value: ta_s("Terminal 2") });
+    (*st.lists_d).terminal_entries = entries;
+    ta_open_panel(&st, TaPanelKind::TaTerminal);
+    h_s8_step(g, &st, ta_s("tm.down"), n0 + 0.2, h_s8_down());
+    h_s8_step(g, &st, ta_s("tm.ret"), n0 + 0.3, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaTerminal);
+    h_s8_step(g, &st, ta_s("tm.j"), n0 + 0.4, h_s8_ascii(106));
+    h_s8_step(g, &st, ta_s("tm.j2"), n0 + 0.5, h_s8_ascii(106));
+    h_s8_step(g, &st, ta_s("tm.k"), n0 + 0.6, h_s8_ascii(107));
+    h_s8_step(g, &st, ta_s("tm.ret2"), n0 + 0.7, h_s8_ret());
+    ta_open_panel(&st, TaPanelKind::TaTerminal);
+    h_s8_step(g, &st, ta_s("tm.down2"), n0 + 0.8, h_s8_down());
+    h_s8_step(g, &st, ta_s("tm.down3"), n0 + 0.9, h_s8_down());
+    h_s8_step(g, &st, ta_s("tm.ret3"), n0 + 1.0, h_s8_ret());
+}
+
+fn h_s8_panels_stats_error(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_panel_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaStats);
+    h_s8_step(g, &st, ta_s("stats.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("stats.ctrlc"), n0 + 0.1, h_s8_ctrl(99));
+    h_s8_step(g, &st, ta_s("stats.esc"), n0 + 0.2, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaErrorDetails);
+    h_s8_step(g, &st, ta_s("err.down"), n0 + 0.3, h_s8_down());
+    h_s8_step(g, &st, ta_s("err.c"), n0 + 0.4, h_s8_ascii(99));
+    h_s8_step(g, &st, ta_s("err.i"), n0 + 0.5, h_s8_ascii(105));
+    ta_open_panel(&st, TaPanelKind::TaErrorDetails);
+    h_s8_step(g, &st, ta_s("err.esc"), n0 + 0.6, h_s8_esc());
+}
+
+fn h_s8_panels_plugins(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_panel_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaPlugins);
+    h_s8_step(g, &st, ta_s("pl.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("pl.error"), n0 + 0.1, h_s8_ascii(32));
+    h_s8_step(g, &st, ta_s("pl.back"), n0 + 0.2, h_s8_esc());
+    h_s8_step(g, &st, ta_s("pl.dlg_esc"), n0 + 0.3, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaPlugins);
+    h_s8_step(g, &st, ta_s("pl.ctrl_a"), n0 + 0.4, h_s8_ctrl(97));
+    h_s8_step(g, &st, ta_s("pl.end"), n0 + 0.5, h_s8_end());
+    h_s8_step(g, &st, ta_s("pl.toggle"), n0 + 0.6, h_s8_ret());
+    h_s8_step(g, &st, ta_s("pl.toggle2"), n0 + 0.7, h_s8_ret());
+    h_s8_step(g, &st, ta_s("pl.home"), n0 + 0.8, h_s8_home());
+    h_s8_step(g, &st, ta_s("pl.toggle_demo"), n0 + 0.9, h_s8_ret());
+    h_s8_step(g, &st, ta_s("pl.down2"), n0 + 1.0, h_s8_down());
+    h_s8_step(g, &st, ta_s("pl.update"), n0 + 1.1, h_s8_ctrl(117));
+    h_s8_step(g, &st, ta_s("pl.check"), n0 + 1.2, h_s8_ctrl(114));
+    h_s8_step(g, &st, ta_s("pl.check2"), n0 + 1.3, h_s8_ctrl(114));
+    h_s8_step(g, &st, ta_s("pl.pgdn"), n0 + 1.4, h_s8_pgdn());
+}
+
+fn h_s8_panels_c1(g: &TaGlobals) {
+    h_p(ta_s("case s8_panels_c"));
+    h_s8_panels_image_legacy(g);
+    h_s8_panels_image_viewer_a(g);
+    h_s8_panels_image_viewer_b(g);
+    h_s8_panels_shell(g);
+}
+
+fn h_s8_panels_c2(g: &TaGlobals) {
+    h_s8_panels_compact_terminal(g);
+    h_s8_panels_stats_error(g);
+    h_s8_panels_plugins(g);
+}
+
+fn h_s8_panels_c(g: &TaGlobals) {
+    h_s8_panels_c1(g);
+    h_s8_panels_c2(g);
+}
+
+fn h_s8_dialog_settings_open(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaSettings);
+    h_s8_step(g, &st, ta_s("set.right"), n0, h_s8_right());
+    h_s8_step(g, &st, ta_s("set.left"), n0 + 0.1, h_s8_left());
+    h_s8_step(g, &st, ta_s("set.down"), n0 + 0.2, h_s8_down());
+    h_s8_step(g, &st, ta_s("set.right2"), n0 + 0.3, h_s8_right());
+    h_s8_step(g, &st, ta_s("set.esc"), n0 + 0.4, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaOpen);
+    h_s8_select_value(&st, ta_s("project:proj1\n/work"));
+    h_s8_step(g, &st, ta_s("open.right"), n0 + 0.5, h_s8_right());
+    h_s8_step(g, &st, ta_s("open.down"), n0 + 0.6, h_s8_down());
+    h_s8_step(g, &st, ta_s("open.left"), n0 + 0.7, h_s8_left());
+    h_s8_step(g, &st, ta_s("open.right2"), n0 + 0.8, h_s8_right());
+    h_s8_step(g, &st, ta_s("open.ctrln"), n0 + 0.9, h_s8_ctrl(110));
+    h_s8_step(g, &st, ta_s("open.panel_esc"), n0 + 1.0, h_s8_esc());
+    h_s8_step(g, &st, ta_s("open.left2"), n0 + 1.1, h_s8_left());
+}
+
+fn h_s8_dialog_mcps(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaMcps);
+    h_s8_step(g, &st, ta_s("mcp.space"), n0, h_s8_ascii(32));
+    h_s8_step(g, &st, ta_s("mcp.space2"), n0 + 0.1, h_s8_ascii(32));
+    h_s8_select_value(&st, ta_s("srv2"));
+    (*st.lists_c).mcp_loading = Vec::new();
+    h_s8_step(g, &st, ta_s("mcp.signin"), n0 + 0.2, h_s8_ascii(32));
+}
+
+fn h_s8_dialog_queued(g: &TaGlobals) {
+    let n0: f64 = 1767225600.0;
+    let st2: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st2);
+    h_s8_queued_setup(&st2);
+    ta_open_dialog(g, &st2, TaDialogKind::TaQueuedPrompts);
+    h_s8_step(g, &st2, ta_s("q.delete"), n0 + 0.3, h_s8_ctrl(100));
+    h_s8_step(g, &st2, ta_s("q.undo"), n0 + 0.4, h_s8_ctrl(117));
+    let files: Vec<TiFileChip> = Vec::new();
+    (*st2.lists_c).queued.push(h_s8_pending(ta_s("p3"), ta_s("queued three"), files));
+    ta_open_dialog(g, &st2, TaDialogKind::TaQueuedPrompts);
+    (*st2.input).mode = TiMode::TiShell;
+    (*st2.input).text = ta_s("ls");
+    (*st2.input).cursor = 2;
+    h_s8_step(g, &st2, ta_s("q.shell_undo"), n0 + 0.5, h_s8_ctrl(117));
+}
+
+fn h_s8_dialog_mcps_queued(g: &TaGlobals) {
+    h_s8_dialog_mcps(g);
+    h_s8_dialog_queued(g);
+}
+
+fn h_s8_dialog_stash(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaStash);
+    h_s8_step(g, &st, ta_s("stash.arm"), n0, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("stash.delete"), n0 + 0.1, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("stash.arm2"), n0 + 0.2, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("stash.esc"), n0 + 0.3, h_s8_esc());
+}
+
+fn h_s8_dialog_plugins(g: &TaGlobals) {
+    let n0: f64 = 1767225600.0;
+    let st2: TaState = h_s7_fresh(g);
+    h_panel_setup(&st2);
+    (*st2.screens).plugin_entries[0].has_error = true;
+    (*st2.screens).plugin_entries[0].error = ta_s("demo boom");
+    ta_open_dialog(g, &st2, TaDialogKind::TaPluginsList);
+    h_s8_step(g, &st2, ta_s("pld.ctrla"), n0 + 0.4, h_s8_ctrl(97));
+    h_s8_step(g, &st2, ta_s("pld.check"), n0 + 0.5, h_s8_ctrl(114));
+    h_s8_select_value(&st2, ta_s("srv"));
+    h_s8_step(g, &st2, ta_s("pld.update"), n0 + 0.6, h_s8_ctrl(117));
+    h_s8_select_value(&st2, ta_s("demo"));
+    h_s8_step(g, &st2, ta_s("pld.error"), n0 + 0.7, h_s8_ascii(32));
+    h_s8_step(g, &st2, ta_s("pld.back"), n0 + 0.8, h_s8_esc());
+}
+
+fn h_s8_dialog_stash_plugins(g: &TaGlobals) {
+    h_s8_dialog_stash(g);
+    h_s8_dialog_plugins(g);
+}
+
+fn h_s8_dialog_sessions_models(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaSessions);
+    h_s8_step(g, &st, ta_s("ses.ctrla"), n0, h_s8_ctrl(97));
+    h_s8_select_value(&st, ta_s("ses_bbb"));
+    h_s8_step(g, &st, ta_s("ses.pin"), n0 + 0.1, h_s8_ctrl(102));
+    h_s8_step(g, &st, ta_s("ses.arm"), n0 + 0.2, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("ses.delete"), n0 + 0.3, h_s8_ctrl(100));
+    h_s8_select_value(&st, ta_s("ses_aaa"));
+    h_s8_step(g, &st, ta_s("ses.rename"), n0 + 0.4, h_s8_ctrl(114));
+    h_s8_type(g, &st, ta_s("ses.rename_type"), n0 + 0.4, ta_s("!"));
+    h_s8_step(g, &st, ta_s("ses.rename_submit"), n0 + 0.5, h_s8_ret());
+    ta_open_dialog(g, &st, TaDialogKind::TaModels);
+    h_s8_step(g, &st, ta_s("mod.provider"), n0 + 0.6, h_s8_ctrl(97));
+    h_s8_step(g, &st, ta_s("mod.esc"), n0 + 0.7, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaModels);
+    h_s8_step(g, &st, ta_s("mod.fav"), n0 + 0.8, h_s8_ctrl(102));
+}
+
+fn h_s8_dialog_workspaces_experiments(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    (*st.screens).workspace_roots.push(WtDirEntry { directory: ta_s("/other2"), strategy: None });
+    ta_open_dialog(g, &st, TaDialogKind::TaWorkspaces);
+    h_s8_step(g, &st, ta_s("ws.refresh"), n0, h_s8_ctrl(114));
+    h_s8_select_value(&st, ta_s("/other2\nroot"));
+    h_s8_step(g, &st, ta_s("ws.arm"), n0 + 0.1, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("ws.delete"), n0 + 0.2, h_s8_ctrl(100));
+    h_s8_select_value(&st, ta_s("/work\nroot"));
+    h_s8_step(g, &st, ta_s("ws.move"), n0 + 0.3, h_s8_ctrl(109));
+    ta_open_dialog(g, &st, TaDialogKind::TaWorkspaces);
+    h_s8_step(g, &st, ta_s("ws.new"), n0 + 0.4, h_s8_ctrl(97));
+    h_s8_step(g, &st, ta_s("ws.panel_esc"), n0 + 0.5, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaExperiments);
+    h_s8_step(g, &st, ta_s("expd.right"), n0 + 0.6, h_s8_right());
+    h_s8_step(g, &st, ta_s("expd.left"), n0 + 0.7, h_s8_left());
+    h_s8_step(g, &st, ta_s("expd.esc"), n0 + 0.8, h_s8_esc());
+}
+
+fn h_s8_dialog_generic_a(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaPalette);
+    h_s8_type(g, &st, ta_s("pal.type"), n0, ta_s("ses_zzz"));
+    h_s8_step(g, &st, ta_s("pal.down"), n0 + 0.1, h_s8_down());
+    h_s8_step(g, &st, ta_s("pal.bs"), n0 + 0.2, h_s8_bs());
+    h_s8_step(g, &st, ta_s("pal.esc"), n0 + 0.3, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaThemes);
+    h_s8_step(g, &st, ta_s("th.down"), n0 + 0.4, h_s8_down());
+    h_s8_step(g, &st, ta_s("th.down2"), n0 + 0.5, h_s8_down());
+    h_s8_step(g, &st, ta_s("th.esc"), n0 + 0.6, h_s8_esc());
+    (*st.scalars).themes_return_settings = true;
+    ta_open_dialog(g, &st, TaDialogKind::TaThemes);
+    h_s8_step(g, &st, ta_s("th.ret_esc"), n0 + 0.7, h_s8_esc());
+}
+
+fn h_s8_dialog_generic_b(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    ta_open_dialog(g, &st, TaDialogKind::TaDiffBase);
+    h_s8_type(g, &st, ta_s("db.type"), n0, ta_s("ab"));
+    h_s8_step(g, &st, ta_s("db.bs"), n0 + 0.1, h_s8_bs());
+    h_s8_step(g, &st, ta_s("db.esc"), n0 + 0.2, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaSessions);
+    h_s8_type(g, &st, ta_s("sesf.type"), n0 + 0.2, ta_s("sec"));
+    h_s8_step(g, &st, ta_s("sesf.bs"), n0 + 0.3, h_s8_bs());
+    h_s8_step(g, &st, ta_s("sesf.esc"), n0 + 0.4, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaVariants);
+    h_s8_step(g, &st, ta_s("var.down"), n0 + 0.5, h_s8_down());
+    h_s8_step(g, &st, ta_s("var.ret"), n0 + 0.6, h_s8_ret());
+    ta_open_dialog(g, &st, TaDialogKind::TaAgents);
+    h_s8_step(g, &st, ta_s("ag.down"), n0 + 0.7, h_s8_down());
+    h_s8_step(g, &st, ta_s("ag.ret"), n0 + 0.8, h_s8_ret());
+    ta_open_dialog(g, &st, TaDialogKind::TaTimeline);
+    h_s8_step(g, &st, ta_s("tl.down"), n0 + 0.9, h_s8_down());
+    h_s8_step(g, &st, ta_s("tl.esc"), n0 + 1.0, h_s8_esc());
+}
+
+fn h_s8_dialog(g: &TaGlobals) {
+    h_p(ta_s("case s8_dialog"));
+    h_s8_dialog_settings_open(g);
+    h_s8_dialog_mcps_queued(g);
+    h_s8_dialog_stash_plugins(g);
+    h_s8_dialog_sessions_models(g);
+    h_s8_dialog_workspaces_experiments(g);
+    h_s8_dialog_generic_a(g);
+    h_s8_dialog_generic_b(g);
+}
+
+fn h_s8_global_input(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_type(g, &st, ta_s("in.type"), n0, ta_s("hello"));
+    h_s8_step(g, &st, ta_s("in.left"), n0 + 0.1, h_s8_left());
+    h_s8_type(g, &st, ta_s("in.type_x"), n0 + 0.1, ta_s("X"));
+    h_s8_step(g, &st, ta_s("in.bs"), n0 + 0.2, h_s8_bs());
+    h_s8_step(g, &st, ta_s("in.submit"), n0 + 0.3, h_s8_enter());
+    h_s8_type(g, &st, ta_s("in.slash"), n0 + 0.3, ta_s("/compact"));
+    h_s8_step(g, &st, ta_s("in.slash_enter"), n0 + 0.4, h_s8_enter());
+    h_s8_type(g, &st, ta_s("in.bang"), n0 + 0.4, ta_s("!"));
+    h_s8_type(g, &st, ta_s("in.shell"), n0 + 0.4, ta_s("ls"));
+    h_s8_step(g, &st, ta_s("in.shell_enter"), n0 + 0.5, h_s8_enter());
+    h_s8_type(g, &st, ta_s("in.bang2"), n0 + 0.5, ta_s("!"));
+    h_s8_step(g, &st, ta_s("in.shell_esc"), n0 + 0.6, h_s8_esc());
+}
+
+fn h_s8_global_leader_a(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_tabs_setup(&st);
+    h_s8_step(g, &st, ta_s("ld.arm"), n0, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ld.q"), n0 + 0.1, h_s8_ascii(113));
+    h_s8_step(g, &st, ta_s("ld.arm2"), n0 + 0.2, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ld.b"), n0 + 0.3, h_s8_ascii(98));
+    h_s8_step(g, &st, ta_s("ld.arm3"), n0 + 0.4, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ld.digit"), n0 + 0.5, h_s8_ascii(50));
+    h_s8_step(g, &st, ta_s("ld.arm4"), n0 + 0.6, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ld.w"), n0 + 0.7, h_s8_ascii(119));
+    h_s8_step(g, &st, ta_s("ld.arm5"), n0 + 0.8, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ld.esc"), n0 + 0.9, h_s8_esc());
+    h_s8_step(g, &st, ta_s("ld.arm6"), n0 + 1.0, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ld.z"), n0 + 1.1, h_s8_ascii(122));
+}
+
+fn h_s8_global_leader_b1(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_queued_setup(&st);
+    h_s8_step(g, &st, ta_s("ldq.arm"), n0, h_s8_ctrl(120));
+    h_s8_step(g, &st, ta_s("ldq.q"), n0 + 0.1, h_s8_ascii(113));
+    h_s8_step(g, &st, ta_s("ldq.esc"), n0 + 0.2, h_s8_esc());
+}
+
+fn h_s8_global_leader_b2(g: &TaGlobals) {
+    let n0: f64 = 1767225600.0;
+    let st2: TaState = h_s7_fresh(g);
+    h_s8_step(g, &st2, ta_s("ldx.arm"), n0 + 0.3, h_s8_ctrl(120));
+    h_s8_step(g, &st2, ta_s("ldx.a"), n0 + 10.3, h_s8_ascii(97));
+}
+
+fn h_s8_global_leader_b(g: &TaGlobals) {
+    h_s8_global_leader_b1(g);
+    h_s8_global_leader_b2(g);
+}
+
+fn h_s8_plugin_cmd(id: Str, shortcut: Str, priority: i64) -> TdCommand {
+    return TdCommand {
+        id: id, title: id, group: ta_s("Plugins"), description: None,
+        shortcut: shortcut, suggested: false, palette: true,
+        enabled: true, bind_disabled: false, layer_mode: ta_s("global"),
+        layer_priority: priority, layer_enabled: true, layer_target_active: true,
+        key_only: false,
+    };
+}
+
+fn h_s8_global_plugin_palette(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_setup_models(&st);
+    (*st.lists_b).commands.push(h_s8_plugin_cmd(ta_s("plug.cmd"), ta_s("ctrl+g"), 5));
+    (*st.lists_b).commands.push(h_s8_plugin_cmd(ta_s("plug.zero"), ta_s("ctrl+h"), 0));
+    (*st.lists_b).commands.push(h_s8_plugin_cmd(ta_s("plug.pal"), ta_s("ctrl+p"), 9));
+    h_s8_step(g, &st, ta_s("pg.ctrlg"), n0, h_s8_ctrl(103));
+    h_s8_step(g, &st, ta_s("pg.ctrlh"), n0 + 0.1, h_s8_ctrl(104));
+    h_s8_step(g, &st, ta_s("pg.ctrlp"), n0 + 0.2, h_s8_ctrl(112));
+    let commands: Vec<TdCommand> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_b).commands) {
+        if !ta_eq((*st.lists_b).commands[i].id, ta_s("plug.pal")) {
+            commands.push((*st.lists_b).commands[i]);
+        };
+        i = i + 1;
+    }
+    (*st.lists_b).commands = commands;
+    h_s8_step(g, &st, ta_s("pg.palette"), n0 + 0.3, h_s8_ctrl(112));
+    h_s8_type(g, &st, ta_s("pg.type"), n0 + 0.3, ta_s("mod"));
+    h_s8_step(g, &st, ta_s("pg.esc"), n0 + 0.4, h_s8_esc());
+    ta_open_dialog(g, &st, TaDialogKind::TaModels);
+    h_s8_step(g, &st, ta_s("pg.dlg_ctrlg"), n0 + 0.5, h_s8_ctrl(103));
+}
+
+fn h_s8_global_cycle(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_dialog_setup(g, &st);
+    (*st.lists_b).agents.push(TaStrOptPair { key: ta_s("explore"), value: None });
+    h_s8_step(g, &st, ta_s("cy.agent"), n0, h_s8_shift_tab());
+    h_s8_step(g, &st, ta_s("cy.agent2"), n0 + 0.1, h_s8_shift_tab());
+    h_s8_step(g, &st, ta_s("cy.variant"), n0 + 0.2, h_s8_ctrl(116));
+    h_s8_step(g, &st, ta_s("cy.variant2"), n0 + 0.3, h_s8_ctrl(116));
+    h_s8_step(g, &st, ta_s("cy.model"), n0 + 0.4, h_s8_f(2));
+    h_s8_step(g, &st, ta_s("cy.model_rev"), n0 + 0.5, h_s8_shift_f(2));
+}
+
+fn h_s8_global_bg_exit(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    let n0: f64 = 1767225600.0;
+    let li: i64 = ta_live_idx(&st);
+    (*st.wb).states[li].phase = 1;
+    h_s8_step(g, &st, ta_s("int.esc"), n0, h_s8_esc());
+    h_s8_step(g, &st, ta_s("int.esc2"), n0 + 0.1, h_s8_esc());
+    (*st.wb).states[li].phase = 1;
+    h_s8_step(g, &st, ta_s("bg.ctrlb"), n0 + 0.2, h_s8_ctrl(98));
+    (*st.wb).states[li].phase = 0;
+    h_s8_step(g, &st, ta_s("bg.idle"), n0 + 0.3, h_s8_ctrl(98));
+    (*st.sidebar).visible = true;
+    h_s8_step(g, &st, ta_s("sb.esc"), n0 + 0.4, h_s8_esc());
+    (*st.input).text = ta_s("");
+    (*st.input).cursor = 0;
+    h_s8_step(g, &st, ta_s("ex.ctrlc"), n0 + 0.5, h_s8_ctrl(99));
+    h_s8_type(g, &st, ta_s("ex.type"), n0 + 0.5, ta_s("x"));
+    h_s8_step(g, &st, ta_s("ex.ctrlc2"), n0 + 0.6, h_s8_ctrl(99));
+    (*st.input).text = ta_s("");
+    (*st.input).cursor = 0;
+    h_s8_step(g, &st, ta_s("ex.ctrld"), n0 + 0.7, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("paste.ctrlv"), n0 + 0.8, h_s8_ctrl(118));
+}
+
+fn h_s8_global_composer_a(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    h_s8_composer_jobs(g, &st);
+    h_s8_step(g, &st, ta_s("comp.down"), n0, h_s8_down());
+    h_s8_step(g, &st, ta_s("comp.right"), n0 + 0.1, h_s8_right());
+    h_s8_step(g, &st, ta_s("comp.left"), n0 + 0.2, h_s8_left());
+    h_s8_step(g, &st, ta_s("comp.ret"), n0 + 0.3, h_s8_ret());
+    h_s8_step(g, &st, ta_s("comp.panel_esc"), n0 + 0.4, h_s8_esc());
+    (*st.composer).open_ = true;
+    h_s8_step(g, &st, ta_s("comp.ctrld"), n0 + 0.5, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("comp.esc"), n0 + 0.6, h_s8_esc());
+}
+
+fn h_s8_global_composer_b(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    let n0: f64 = 1767225600.0;
+    (*st.composer).open_ = true;
+    (*st.composer).chosen = true;
+    (*st.composer).registered = Vec::new();
+    (*st.composer).registered.push(TsbComposerTabId::TsbSubagents);
+    (*st.composer).registered.push(TsbComposerTabId::TsbShell);
+    (*st.composer).registered.push(TsbComposerTabId::TsbScripts);
+    let script_entries: Vec<Str> = Vec::new();
+    script_entries.push(ta_s("script one"));
+    let entries: Vec<TsbComposerEntries> = Vec::new();
+    entries.push(TsbComposerEntries { tab: TsbComposerTabId::TsbScripts, entries: script_entries });
+    (*st.composer).entries = entries;
+    let script_ids: Vec<Str> = Vec::new();
+    script_ids.push(ta_s("scr1"));
+    let ids: Vec<TsbComposerEntries> = Vec::new();
+    ids.push(TsbComposerEntries { tab: TsbComposerTabId::TsbScripts, entries: script_ids });
+    (*st.composer).entry_ids = ids;
+    (*st.composer).active_tab = TsbComposerTabId::TsbScripts;
+    (*st.composer).selected = 0;
+    h_s8_step(g, &st, ta_s("compb.ret"), n0, h_s8_ret());
+    h_s8_step(g, &st, ta_s("compb.ctrld"), n0 + 0.1, h_s8_ctrl(100));
+}
+
+fn h_s8_global(g: &TaGlobals) {
+    h_p(ta_s("case s8_global"));
+    h_s8_global_input(g);
+    h_s8_global_leader_a(g);
+    h_s8_global_leader_b(g);
+    h_s8_global_plugin_palette(g);
+    h_s8_global_cycle(g);
+    h_s8_global_bg_exit(g);
+    h_s8_global_composer_a(g);
+    h_s8_global_composer_b(g);
+}
+
+fn h_s8_diff_a(g: &TaGlobals) {
+    let st: TaState = h_s6_setup_size(g, 160, 40);
+    let n0: f64 = 1767225600.0;
+    h_s8_diff_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaDiff);
+    h_s8_step(g, &st, ta_s("diff.j"), n0, h_s8_ascii(106));
+    h_s8_step(g, &st, ta_s("diff.k"), n0 + 0.1, h_s8_ascii(107));
+    h_s8_step(g, &st, ta_s("diff.pgdn"), n0 + 0.2, h_s8_pgdn());
+    h_s8_step(g, &st, ta_s("diff.pgup"), n0 + 0.3, h_s8_pgup());
+    h_s8_step(g, &st, ta_s("diff.half_down"), n0 + 0.4, h_s8_ctrl(100));
+    h_s8_step(g, &st, ta_s("diff.half_up"), n0 + 0.5, h_s8_ctrl(117));
+    h_s8_step(g, &st, ta_s("diff.g"), n0 + 0.6, h_s8_ascii(103));
+    h_s8_step(g, &st, ta_s("diff.gg"), n0 + 0.7, h_s8_ascii(103));
+    h_s8_step(g, &st, ta_s("diff.last"), n0 + 0.8, h_s8_shift_g());
+    h_s8_step(g, &st, ta_s("diff.next_hunk"), n0 + 0.9, h_s8_ascii(93));
+    h_s8_step(g, &st, ta_s("diff.next_hunk2"), n0 + 1.0, h_s8_ascii(93));
+    h_s8_step(g, &st, ta_s("diff.prev_hunk"), n0 + 1.1, h_s8_ascii(91));
+    h_s8_step(g, &st, ta_s("diff.next_file"), n0 + 1.2, h_s8_ascii(110));
+    h_s8_step(g, &st, ta_s("diff.prev_file"), n0 + 1.3, h_s8_ascii(112));
+    h_s8_step(g, &st, ta_s("diff.alt_down"), n0 + 1.4, h_s8_alt_down());
+    h_s8_step(g, &st, ta_s("diff.mark"), n0 + 1.5, h_s8_ascii(109));
+    h_s8_step(g, &st, ta_s("diff.single"), n0 + 1.6, h_s8_ascii(115));
+    h_s8_step(g, &st, ta_s("diff.single_next"), n0 + 1.7, h_s8_ascii(110));
+    h_s8_step(g, &st, ta_s("diff.single_mark"), n0 + 1.8, h_s8_ascii(109));
+    h_s8_step(g, &st, ta_s("diff.single_off"), n0 + 1.9, h_s8_ascii(115));
+}
+
+fn h_s8_diff_b(g: &TaGlobals) {
+    let st: TaState = h_s6_setup_size(g, 160, 40);
+    let n0: f64 = 1767225600.0;
+    h_s8_diff_setup(&st);
+    ta_open_panel(&st, TaPanelKind::TaDiff);
+    h_s8_step(g, &st, ta_s("diff.tree_off"), n0, h_s8_ascii(98));
+    h_s8_step(g, &st, ta_s("diff.tree_on"), n0 + 0.1, h_s8_ascii(98));
+    h_s8_step(g, &st, ta_s("diff.view"), n0 + 0.2, h_s8_ascii(118));
+    h_s8_step(g, &st, ta_s("diff.view2"), n0 + 0.3, h_s8_ascii(118));
+    h_s8_step(g, &st, ta_s("diff.source"), n0 + 0.4, h_s8_ascii(100));
+    h_s8_step(g, &st, ta_s("diff.source_esc"), n0 + 0.5, h_s8_esc());
+    ta_open_panel(&st, TaPanelKind::TaDiff);
+    h_s8_step(g, &st, ta_s("diff.help"), n0 + 0.6, h_s8_ascii(63));
+    h_s8_step(g, &st, ta_s("diff.help_j"), n0 + 0.7, h_s8_ascii(106));
+    h_s8_step(g, &st, ta_s("diff.help_off"), n0 + 0.8, h_s8_ascii(63));
+    h_s8_step(g, &st, ta_s("diff.file_b"), n0 + 0.9, h_s8_ascii(110));
+    h_s8_step(g, &st, ta_s("diff.left"), n0 + 1.0, h_s8_left());
+    h_s8_step(g, &st, ta_s("diff.q"), n0 + 1.1, h_s8_ascii(113));
+    ta_open_panel(&st, TaPanelKind::TaDiff);
+    h_s8_step(g, &st, ta_s("diff.ctrlc"), n0 + 1.2, h_s8_ctrl(99));
+}
+
+fn h_s8_diff(g: &TaGlobals) {
+    h_p(ta_s("case s8_diff"));
+    h_s8_diff_a(g);
+    h_s8_diff_b(g);
+}
+
+fn h_s8_cases(g: &TaGlobals) {
+    (*g.vecs).pending_updates = Vec::new();
+    h_s8_paste(g);
+    h_s8_prechain(g);
+    h_s8_terminal(g);
+    h_s8_permission(g);
+    h_s8_connect(g);
+    h_s8_panels_a(g);
+    h_s8_panels_b(g);
+    h_s8_panels_c(g);
+    h_s8_dialog(g);
+    h_s8_global(g);
+    h_s8_diff(g);
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -3041,6 +4540,7 @@ fn main() {
     h_s5c_cases(&g, &st);
     h_s6_cases(&g, &st);
     h_s7_cases(&g);
+    h_s8_cases(&g);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
@@ -4200,7 +5700,7 @@ fn h_dump_action(act: TaAction) {
         TaAction::TaExit => { h_p(ta_s("action exit")); },
         TaAction::TaSecretRemove(n) => { h_kv(ta_s("action secret_remove"), n); },
         TaAction::TaConnectPromptWarning => { h_p(ta_s("action connect_prompt_warning")); },
-        TaAction::TaRenameSubmit(id, title) => { h_p(ta_cat3(ta_s("action rename_submit CUR"), ta_s(" "), h_esc(title))); },
+        TaAction::TaRenameSubmit(id, title) => { let shown: Str = id; if ta_eq(id, ta_s("ses_aaa")) { shown = ta_s("CUR"); }; h_p(ta_cat3(ta_cat(ta_s("action rename_submit "), shown), ta_s(" "), h_esc(title))); },
         TaAction::TaMcpSignIn(id) => { h_kv(ta_s("action mcp_sign_in"), id); },
         TaAction::TaSkillSelected(s) => { h_kv(ta_s("action skill"), s); },
         TaAction::TaStashSelected(s) => { h_kv(ta_s("action stash"), s); },
@@ -4212,9 +5712,13 @@ fn h_dump_action(act: TaAction) {
             };
         },
         TaAction::TaWorkspaceSelected(sel) => {
-            h_p(ta_cat3(ta_s("action workspace "), h_esc(sel.directory), ta_cat(ta_s(" "), ta_int_to_str(h_b01(sel.subdirectory)))));
+            if sel.is_new {
+                h_kv(ta_s("action workspace_new"), h_esc(sel.name));
+            } else {
+                h_p(ta_cat3(ta_s("action workspace "), h_esc(sel.directory), ta_cat(ta_s(" "), ta_int_to_str(h_b01(sel.subdirectory)))));
+            };
         },
-        TaAction::TaPermissionReply(r) => { h_p(ta_cat3(ta_s("action permission_reply "), r.request_id, ta_cat(ta_s(" "), h_perm_decision(r.decision)))); },
+        TaAction::TaPermissionReply(r) => { h_p(ta_cat3(ta_s("action permission_reply "), r.request_id, ta_cat3(ta_s(" "), h_perm_decision(r.decision), ta_cat(ta_s(" "), h_opt_str(r.message))))); },
         TaAction::TaOpenUrl(u) => { h_kv(ta_s("action open_url"), u); },
         TaAction::TaToastAction(l) => { h_kv(ta_s("action toast_action"), l); },
         TaAction::TaSidebarMcpOpenChanged(open) => { h_p(ta_cat(ta_s("action sidebar_mcp "), ta_int_to_str(h_b01(open)))); },
@@ -4227,6 +5731,47 @@ fn h_dump_action(act: TaAction) {
         TaAction::TaExportResultClose => { h_p(ta_s("action export_result_close")); },
         TaAction::TaGoUpsellAction(a) => { h_kv(ta_s("action go_upsell"), a); },
         TaAction::TaDebugCopy(t) => { h_kv(ta_s("action debug_copy"), t); },
+        TaAction::TaTerminalInput(t) => { h_kv(ta_s("action terminal_input"), h_esc(t)); },
+        TaAction::TaPasteClipboard => { h_p(ta_s("action paste_clipboard")); },
+        TaAction::TaBackground => { h_p(ta_s("action background")); },
+        TaAction::TaInterrupt => { h_p(ta_s("action interrupt")); },
+        TaAction::TaSecretSubmit(n, v) => { h_p(ta_cat3(ta_s("action secret_submit "), n, ta_cat(ta_s(" "), h_esc(v)))); },
+        TaAction::TaOpenNewWorktree(pid, name) => { h_p(ta_cat3(ta_s("action open_new_worktree "), h_esc(pid), ta_cat(ta_s(" "), h_opt_str(name)))); },
+        TaAction::TaMcpToggle(id) => { h_kv(ta_s("action mcp_toggle"), id); },
+        TaAction::TaSessionDelete(id) => { h_kv(ta_s("action session_delete"), id); },
+        TaAction::TaSessionPinToggle(id) => { h_kv(ta_s("action session_pin_toggle"), id); },
+        TaAction::TaSessionAllProjects(on) => { h_p(ta_cat(ta_s("action session_all_projects "), ta_int_to_str(h_b01(on)))); },
+        TaAction::TaWorkspaceDelete(d) => { h_kv(ta_s("action workspace_delete"), h_esc(d)); },
+        TaAction::TaWorkspaceRefresh => { h_p(ta_s("action workspace_refresh")); },
+        TaAction::TaWorkspaceMove(d) => { h_kv(ta_s("action workspace_move"), h_esc(d)); },
+        TaAction::TaStashDelete(id) => { h_kv(ta_s("action stash_delete"), id); },
+        TaAction::TaUpdateAction(a) => { h_kv(ta_s("action update_action"), h_update_action_name(a)); },
+        TaAction::TaShellCopy(k, t) => { h_p(ta_cat3(ta_s("action shell_copy "), h_shell_copy_name(k), ta_cat(ta_s(" "), h_esc(t)))); },
+        TaAction::TaErrorCopy(t) => { h_kv(ta_s("action error_copy"), h_esc(t)); },
+        TaAction::TaErrorInvestigate(t) => { h_kv(ta_s("action error_investigate"), h_esc(t)); },
+        TaAction::TaErrorBack => { h_p(ta_s("action error_back")); },
+        TaAction::TaGoConnectCopy(t) => { h_kv(ta_s("action go_connect_copy"), h_esc(t)); },
+        TaAction::TaGoConnectOpen(t) => { h_kv(ta_s("action go_connect_open"), h_esc(t)); },
+        TaAction::TaBtwCopy(t) => { h_kv(ta_s("action btw_copy"), h_esc(t)); },
+        TaAction::TaGoalCommand(t) => { h_kv(ta_s("action goal_command"), h_esc(t)); },
+        TaAction::TaExecuteCopy(k, t) => { h_p(ta_cat3(ta_s("action execute_copy "), h_execute_copy_name(k), ta_cat(ta_s(" "), h_esc(t)))); },
+        TaAction::TaAlertConfirm => { h_p(ta_s("action alert_confirm")); },
+        TaAction::TaExportResultCopy(t) => { h_kv(ta_s("action export_result_copy"), h_esc(t)); },
+        TaAction::TaComposerSelect(tab, idx) => { h_p(ta_cat3(ta_s("action composer_select "), h_tab_name(tab), ta_cat(ta_s(" "), ta_int_to_str(idx)))); },
+        TaAction::TaComposerInterrupt(tab, idx) => { h_p(ta_cat3(ta_s("action composer_interrupt "), h_tab_name(tab), ta_cat(ta_s(" "), ta_int_to_str(idx)))); },
+        TaAction::TaPaletteSessionLookup(id) => { h_kv(ta_s("action palette_lookup"), id); },
+        TaAction::TaThemeSelected(n) => { h_kv(ta_s("action theme_selected"), n); },
+        TaAction::TaSettingChanged(id, v) => { h_p(ta_cat3(ta_s("action setting_changed "), id, ta_cat(ta_s(" "), h_setting_value(&v)))); },
+        TaAction::TaSettingOpenPicker(id) => { h_kv(ta_s("action setting_picker"), id); },
+        TaAction::TaMcpSelected(id) => { h_kv(ta_s("action mcp_selected"), id); },
+        TaAction::TaConnectKeySubmit(id, v) => { h_p(ta_cat3(ta_s("action connect_key_submit "), id, ta_cat(ta_s(" "), h_esc(v)))); },
+        TaAction::TaConnectAccountActivate(id) => { h_kv(ta_s("action connect_account_activate"), id); },
+        TaAction::TaConnectOauthOpen(id) => { h_kv(ta_s("action connect_oauth_open"), id); },
+        TaAction::TaConnectOauthCopy(t) => { h_kv(ta_s("action connect_oauth_copy"), h_esc(t)); },
+        TaAction::TaConnectOauthComplete(id, v) => { h_p(ta_cat3(ta_s("action connect_oauth_complete "), id, ta_cat(ta_s(" "), h_esc(v)))); },
+        TaAction::TaConnectAccountRename(id, n) => { h_p(ta_cat3(ta_s("action connect_account_rename "), id, ta_cat(ta_s(" "), h_esc(n)))); },
+        TaAction::TaConnectAccountDelete(id) => { h_kv(ta_s("action connect_account_delete"), id); },
+        TaAction::TaOpenEditor(t) => { h_kv(ta_s("action open_editor"), h_esc(t)); },
         _ => { h_p(ta_s("action other")); }
     }
 }
