@@ -2,21 +2,24 @@
 // oracle's temp filesystem under /tmp/ococ-ss-oracle.
 @import "../src/shell_select.sla"
 
+fn h_push_file(v: &Vec<SsFile>, x: SsFile) { v.push(x); }
+fn h_push_pair(v: &Vec<SsPair>, x: SsPair) { v.push(x); }
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            ss_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92); out.push(92);
+            ss_push_u8(&out, 92); ss_push_u8(&out, 92);
         } else {
-            out.push(92); out.push(120);
+            ss_push_u8(&out, 92); ss_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { ss_push_u8(&out, (48 + hi) as u8); } else { ss_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { ss_push_u8(&out, (48 + lo) as u8); } else { ss_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -50,27 +53,27 @@ fn vec_s(v: Vec<Str>) -> Str {
 
 fn facts() -> SsFacts {
     let execs: Vec<Str> = Vec::new();
-    execs.push(pi_lit("/tmp/ococ-ss-oracle/bin1/bash"));
-    execs.push(pi_lit("/tmp/ococ-ss-oracle/bin1/zsh"));
-    execs.push(pi_lit("/tmp/ococ-ss-oracle/bin1/fish"));
-    execs.push(pi_lit("/tmp/ococ-ss-oracle/bin1/custom"));
-    execs.push(pi_lit("/tmp/ococ-ss-oracle/bin2/pwsh"));
-    execs.push(pi_lit("/tmp/ococ-ss-oracle/gitroot/bin/git"));
-    execs.push(pi_lit("/bin/bash"));
-    execs.push(pi_lit("/bin/zsh"));
-    execs.push(pi_lit("/bin/sh"));
+    ss_push_str(&execs, pi_lit("/tmp/ococ-ss-oracle/bin1/bash"));
+    ss_push_str(&execs, pi_lit("/tmp/ococ-ss-oracle/bin1/zsh"));
+    ss_push_str(&execs, pi_lit("/tmp/ococ-ss-oracle/bin1/fish"));
+    ss_push_str(&execs, pi_lit("/tmp/ococ-ss-oracle/bin1/custom"));
+    ss_push_str(&execs, pi_lit("/tmp/ococ-ss-oracle/bin2/pwsh"));
+    ss_push_str(&execs, pi_lit("/tmp/ococ-ss-oracle/gitroot/bin/git"));
+    ss_push_str(&execs, pi_lit("/bin/bash"));
+    ss_push_str(&execs, pi_lit("/bin/zsh"));
+    ss_push_str(&execs, pi_lit("/bin/sh"));
     let files: Vec<SsFile> = Vec::new();
     let i: i64 = 0;
     while i < len(execs) {
-        files.push(SsFile { path: execs[i], size: 10 });
+        h_push_file(&files, SsFile { path: execs[i], size: 10 });
         i = i + 1;
     }
-    files.push(SsFile { path: pi_lit("/tmp/ococ-ss-oracle/gitroot/bin/bash.exe"), size: 2 });
-    files.push(SsFile { path: pi_lit("/tmp/ococ-ss-oracle/bin1/plain"), size: 5 });
+    h_push_file(&files, SsFile { path: pi_lit("/tmp/ococ-ss-oracle/gitroot/bin/bash.exe"), size: 2 });
+    h_push_file(&files, SsFile { path: pi_lit("/tmp/ococ-ss-oracle/bin1/plain"), size: 5 });
     let realpaths: Vec<SsPair> = Vec::new();
-    realpaths.push(SsPair { path: pi_lit("/bin/sh"), resolved: pi_lit("/usr/bin/dash") });
-    realpaths.push(SsPair { path: pi_lit("/bin/bash"), resolved: pi_lit("/usr/bin/bash") });
-    realpaths.push(SsPair { path: pi_lit("/bin/zsh"), resolved: pi_lit("/usr/bin/zsh") });
+    h_push_pair(&realpaths, SsPair { path: pi_lit("/bin/sh"), resolved: pi_lit("/usr/bin/dash") });
+    h_push_pair(&realpaths, SsPair { path: pi_lit("/bin/bash"), resolved: pi_lit("/usr/bin/bash") });
+    h_push_pair(&realpaths, SsPair { path: pi_lit("/bin/zsh"), resolved: pi_lit("/usr/bin/zsh") });
     return SsFacts {
         path_env: Some(pi_lit("/tmp/ococ-ss-oracle/bin1:/tmp/ococ-ss-oracle/bin2")),
         path_alt_env: None,
@@ -222,7 +225,7 @@ fn clone_outcomes(outcomes: &Vec<Option<Str>>) -> Vec<Option<Str>> {
     let out: Vec<Option<Str>> = Vec::new();
     let i: i64 = 0;
     while i < len(outcomes) {
-        out.push(outcomes[i]);
+        ss_push_opt_str(&out, outcomes[i]);
         i = i + 1;
     }
     return out;
