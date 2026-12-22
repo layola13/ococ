@@ -666,6 +666,8 @@ let setups : (string * setup) list = [
   ("ab7-plugin-update-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-add-invalid", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-add-url", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-method", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3537,5 +3539,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-add-url", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "add"; "https://example.com/pkg.tgz"]))
+  );
+  ("ab7-upgrade-method", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "bogus"]))
+  );
+  ("ab7-upgrade-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"]))
   );
 ]
