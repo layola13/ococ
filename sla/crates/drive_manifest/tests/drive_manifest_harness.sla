@@ -4,6 +4,12 @@
 // The runner rewrites the $FIXDIR prefix in both outputs.
 @import "../src/drive_manifest.sla"
 
+// P2 face84: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+fn h_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Str = str_empty();
     let run_start: u64 = 0;
@@ -33,12 +39,12 @@ fn esc(s: Str) -> Str {
 
 fn esc_byte(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(92);
-    v.push(120);
+    h_push_u8(&v, 92);
+    h_push_u8(&v, 120);
     let hi: i64 = b >> 4;
     let lo: i64 = b & 15;
-    if hi < 10 { v.push((48 + hi) as u8); } else { v.push((87 + hi) as u8); };
-    if lo < 10 { v.push((48 + lo) as u8); } else { v.push((87 + lo) as u8); };
+    if hi < 10 { h_push_u8(&v, (48 + hi) as u8); } else { h_push_u8(&v, (87 + hi) as u8); };
+    if lo < 10 { h_push_u8(&v, (48 + lo) as u8); } else { h_push_u8(&v, (87 + lo) as u8); };
     return str_from_vec(v);
 }
 
@@ -56,14 +62,14 @@ fn i64_s(n: i64) -> Str {
     if neg { m = 0 - n; };
     let out: Vec<u8> = Vec::new();
     while m > 0 {
-        out.push((48 + m % 10) as u8);
+        h_push_u8(&out, (48 + m % 10) as u8);
         m = m / 10;
     }
     let rev: Vec<u8> = Vec::new();
-    if neg { rev.push(45); };
+    if neg { h_push_u8(&rev, 45); };
     let i: i64 = len(out) - 1;
     while i >= 0 {
-        rev.push(out[i]);
+        h_push_u8(&rev, out[i]);
         i = i - 1;
     }
     return str_from_vec(rev);
@@ -136,7 +142,7 @@ fn env0() -> Vec<EnvPair> {
 }
 
 fn env_push(env: Vec<EnvPair>, key: string, value: Str) -> Vec<EnvPair> {
-    env.push(EnvPair { key: lit(key), value: value });
+    h_push_envpair(&env, EnvPair { key: lit(key), value: value });
     return env;
 }
 
@@ -171,22 +177,22 @@ fn fld(k: string, v: JVal) -> JField {
 
 fn fields1_dm(tag: Str, a: JField) -> Vec<JField> {
     let v: Vec<JField> = Vec::new();
-    v.push(a);
+    h_push_jfield(&v, a);
     return v;
 }
 
 fn fields2_dm(n: i64, a: JField, b: JField) -> Vec<JField> {
     let v: Vec<JField> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_jfield(&v, a);
+    h_push_jfield(&v, b);
     return v;
 }
 
 fn fields3_dm(a: JField, b: JField, c: JField, n: i64) -> Vec<JField> {
     let v: Vec<JField> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_jfield(&v, a);
+    h_push_jfield(&v, b);
+    h_push_jfield(&v, c);
     return v;
 }
 

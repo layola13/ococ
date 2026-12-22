@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # Differential run: OCaml lib/drive_manifest.ml vs SLA port.
+# P2 face84 volume convergence: shared h_push_*
+# helpers at 16 harness push sites; dump-sa 167274
+# -> 161526 lines (5928784 -> 5721968 B,
+# -3.4%/-3.5%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 59 lines sha
+# ad50b8f7 double-run identical (ORACLE_ONLY); JS
+# node --jitless 59 lines byte-identical to before
+# (10 pre-existing diff lines vs oracle both
+# sides). Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-j}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -24,6 +34,7 @@ open(sys.argv[3], "w", encoding="utf-8", newline="").write(data)
 PYEOF
 
 export FIXDIR="$WORK/fix"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/drive_manifest/tests/drive_manifest_harness.sla > "$EVIDENCE/drive_manifest_sla_raw.txt" 2> "$EVIDENCE/drive_manifest_sla_stderr.txt"
 python3 - "$EVIDENCE/drive_manifest_sla_raw.txt" "$EVIDENCE/drive_manifest_sla.txt" <<'PY'
 import os, sys
