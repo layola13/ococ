@@ -76,6 +76,10 @@ fn canon_obj(fields: Vec<JsonEPair>, _d: i64, _e: i64) -> Str {
     return str_cat(out, amo_lit("}"));
 }
 
+fn usage_canon(v: Str, _t: i64) -> Str {
+    if v.len == 0 { return amo_lit("<none>"); };
+    return canon(amo_unpack_jsone(v), 0);
+}
 fn opt_canon(v: Option<JsonE>, _t: i64) -> Str {
     return match v { Some(x) => { canon(x, 0) }, None => { amo_lit("<none>") } };
 }
@@ -284,7 +288,7 @@ fn deep_body() -> Str {
 }
 
 fn image_case(label: string, route: string, events: Vec<JsonE>) {
-    let r: AmoImageCollect = amo_collect_image_events(amo_lit(route), events);
+    let r: AmoImageCollect = amo_collect_image_events(amo_lit(route), &events);
     let imgs: Str = amo_lit("");
     let i: i64 = 0;
     while i < len(r.images) {
@@ -296,7 +300,7 @@ fn image_case(label: string, route: string, events: Vec<JsonE>) {
     out = str_cat(out, amo_lit("|"));
     out = str_cat(out, imgs);
     out = str_cat(out, amo_lit("|"));
-    out = str_cat(out, opt_canon(r.usage, 0));
+    out = str_cat(out, usage_canon(r.usage, 0));
     out = str_cat(out, amo_lit("|"));
     out = str_cat(out, r.reason);
     out = str_cat(out, amo_lit("|"));
@@ -307,7 +311,7 @@ fn image_case(label: string, route: string, events: Vec<JsonE>) {
 }
 
 fn trans_case(label: string, route: string, events: Vec<JsonE>) {
-    let r: AmoTranscriptionCollect = amo_collect_transcription_events(amo_lit(route), events);
+    let r: AmoTranscriptionCollect = amo_collect_transcription_events(amo_lit(route), &events);
     let dur: Str = match r.duration_bits {
         Some(b) => { amo_i64_s(b as i64) },
         None => { amo_lit("<none>") }
@@ -320,7 +324,7 @@ fn trans_case(label: string, route: string, events: Vec<JsonE>) {
     out = str_cat(out, amo_lit("|"));
     out = str_cat(out, dur);
     out = str_cat(out, amo_lit("|"));
-    out = str_cat(out, opt_canon(r.usage, 0));
+    out = str_cat(out, usage_canon(r.usage, 0));
     out = str_cat(out, amo_lit("|"));
     out = str_cat(out, r.reason);
     out = str_cat(out, amo_lit("|"));

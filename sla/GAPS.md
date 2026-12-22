@@ -9775,3 +9775,40 @@ Oracle 2271 double-run byte-identical. JS node
 5000: 2271/2271 0 diff vs oracle, byte-identical
 to before-change JS. Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-ai_media_outcomes-2. ai_media_outcomes round 2 (P2 face187)
+
+Baseline d1972e5: dump-sa 237656 lines / 8458651 B,
+333 fn, own amo+h 101952 (42.9%), AGGCPY 28709
+(own 13080), peak amo_parse_scalar 4270, over5000=0,
+oracle 76 sha 197208f8, JS before jitless 76/76
+0 diff. No external SLA consumers; imported json
+family untouched. (mcp_skill was measured only and
+dropped by xiaomao reassignment; no code changed.)
+Probe single cut: AmoParse.value / AmoFieldStep.value
+JsonE by value -> lossless packed JsonE text
+(N|T|F|R<len>:raw|S<len>:text|A<count>;elems|
+O<count>;<klen>:key<packed>...; duplicate keys and
+raw number text preserved), parser accumulators
+Vec<Str> packed entries (dedup first-position/
+last-value on packed entries), unpack only at the
+amo_parse_jsonc/amo_parse_strict boundary
+-> 196581 lines (-17.3%). Widened: usage
+Option<JsonE> -> packed Str (blank=absent) in
+AmoImageCollect/AmoImageState/
+AmoTranscriptionCollect/AmoTransState
+(amo_pack_jsone/amo_usage_packed, harness
+usage_canon unpacks), image/transcription state
+and event carriers by reference
+(amo_image_step/completed, amo_trans_step/done,
+amo_error_message, amo_duration_bits &; collect
+events &Vec<JsonE>). Final dump-sa 174883 lines /
+6209149 B (-26.4%/-26.6%), AGGCPY 28709 -> 19533,
+over5000 0 -> 0, peak 4270 -> jval_clone 3427
+(imported), no raise. Runner modernized (oracle
+double-run, dump-sa + JS leg, SKIP_NATIVE).
+Oracle 76 double-run byte-identical. JS node
+--jitless --stack-size=8000 at --fn-size-error
+5000: 76/76 0 diff vs oracle, byte-identical to
+before-change JS. Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.
