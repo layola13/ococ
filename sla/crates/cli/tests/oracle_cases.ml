@@ -688,6 +688,8 @@ let setups : (string * setup) list = [
   ("ab7-sub-session", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-uninstall-force", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-uninstall-force-short", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-api-get", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-pair-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3625,5 +3627,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-uninstall-force-short", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["uninstall"; "-f"]))
+  );
+  ("ab7-api-get", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["api"; "GET"; "/x"]))
+  );
+  ("ab7-pair-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"]))
   );
 ]

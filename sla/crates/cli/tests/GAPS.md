@@ -116,7 +116,9 @@
   mini non-TTY + bad replay-limit (TTY UI remains
   POSTPARSE). AB7-S34 covered unknown-subcommand
   dispatch errors (auth/session). AB7-S35 covered
-  uninstall --force/-f empty-env removal. Remaining
+  uninstall --force/-f empty-env removal. AB7-S36
+  ported api valid method/path + pair plain spawn
+  failures. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

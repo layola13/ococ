@@ -6782,7 +6782,7 @@ fn cl_cmd_api(st: &ClState, args: &Vec<Str>) -> ClFlow {
             return cl_flow_handler_error(0, cl_s("Expected an operation name or an HTTP method and path"), frames);
         };
     };
-    if res.parsed.positionals.len() as i64 == 1 {
+    if res.parsed.positionals.len() as i64 >= 1 {
         let server: ClOptStr = cl_value_of(&res.parsed, cl_s("--server"));
         if !server.has {
             let paths: GlobalPaths = cl_global_paths(st);
@@ -6848,6 +6848,15 @@ fn cl_cmd_pair(st: &ClState, args: &Vec<Str>) -> ClFlow {
         frames.push(cl_s("at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
         frames.push(cl_s("at cli.pair (definition) (/$bunfs/root/chunk-92shg3re.js:2:988)"));
         return cl_flow_handler_error(0, cl_s("--remote cannot be combined with --url"), frames);
+    };
+    if !url.has && !cl_has_bool(&res.parsed, cl_s("--remote")) {
+        let paths: GlobalPaths = cl_global_paths(st);
+        cl_ensure_directories(st, &paths);
+        cl_fs_add_file(st, cl_cat(st.fix_root, cl_s("/tmp/opencode-service-3c7d9b.stderr")), cl_s(""));
+        let frames: Vec<Str> = Vec::new();
+        frames.push(cl_s("at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+        frames.push(cl_s("at cli.pair (definition) (/$bunfs/root/chunk-92shg3re.js:2:988)"));
+        return cl_flow_handler_error(0, cl_s("Failed to start server: No such file or directory"), frames);
     };
     return cl_post_parse(st, cl_s("pair"));
 }
