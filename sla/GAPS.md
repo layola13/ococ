@@ -6963,3 +6963,42 @@ headers. Credential-shaped values are all fake.
   0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
   untouched), heap SA_HEAP_BYTES=1900000000. Native
   serial rerun after S15 decides PASS/score.
+
+## AE12-S17 cli upgrade-shell
+
+- upgrade execution body over the POSTPARSE stub, recon
+  first (18 oracle probe cases in ae12-evidence-s17/),
+  confirmed xiaomao 81222. Mirrors the deterministic
+  no-network sub-paths of lib/cli.ml upgrade_command
+  (23979-24179): clack intro/info/warn/fail/outro,
+  method name table (Stats_debug.method_name), no
+  requested method + host detection unknown (no managed
+  owner in the harness face) could-not-detect failure,
+  requested method with current-version target skip
+  (normalize_version == version, checked before
+  validity as in the original), invalid target failure
+  (parse_release_version). 14 upgrade-* cases:
+  none/update-alias/target-nomethod, 8 methods x
+  current target (npm via -m v2.5.1), 3 invalid
+  versions (curl nope, npm 1.2, curl vX.Y.Z);
+  bad-method/badflag/arity already parse-covered, not
+  repeated. Case prefix upgrade-* is new; no overlap
+  with S8-S16, Kit S59, Sunny face181 ai_tool_stream,
+  xiaohuoji tui_slash.
+- Disclosed: real upgrade execution unmodeled
+  (release_info network latest lookup for method with
+  no target, package lookup, migration error,
+  managed-owner error, package-manager/installer spawn
+  for a valid target != current; those stay POSTPARSE
+  after the intro/info/From lines), method detection
+  host surface beyond unknown unmodeled, version
+  identity is the harness stub 2.5.1.
+- Differential: cli harness 892 cases (14 new
+  upgrade-*), 18111 canonical lines, oracle double-run
+  byte-identical (first script run2 died on a fixture
+  cleanup ENOTEMPTY race, rerun byte-identical; SLA
+  legs rerun on the same oracle output after a
+  clack_info glyph fix), whole+object native 0 diff,
+  fn-size peak 4976 < 5000 (cw_cmd_store untouched),
+  heap SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S16 decides PASS/score.

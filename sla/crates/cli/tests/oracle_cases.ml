@@ -968,6 +968,20 @@ let setups : (string * setup) list = [
   ("uninstall-keep-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"; "home/.local/share/opencode"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.config/opencode/opencode.json", "{}"); ("home/.local/share/opencode/db", "z"); ("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("uninstall-badflag-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("uninstall-svc-dir-dry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode/service-dir.json"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-none", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-update-alias", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-target-nomethod", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-curl-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-npm-vcurrent", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-pnpm-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-bun-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-yarn-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-vp-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-brew-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-winget-current", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-curl-invalid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-npm-invalid-short", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("upgrade-curl-invalid-vx", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4547,5 +4561,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("uninstall-svc-dir-dry", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
+  );
+  ("upgrade-none", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"]))
+  );
+  ("upgrade-update-alias", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["update"]))
+  );
+  ("upgrade-target-nomethod", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "2.5.1"]))
+  );
+  ("upgrade-curl-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "curl"; "2.5.1"]))
+  );
+  ("upgrade-npm-vcurrent", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "-m"; "npm"; "v2.5.1"]))
+  );
+  ("upgrade-pnpm-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "pnpm"; "2.5.1"]))
+  );
+  ("upgrade-bun-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "bun"; "2.5.1"]))
+  );
+  ("upgrade-yarn-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "yarn"; "2.5.1"]))
+  );
+  ("upgrade-vp-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "vp"; "2.5.1"]))
+  );
+  ("upgrade-brew-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "brew"; "2.5.1"]))
+  );
+  ("upgrade-winget-current", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "winget"; "2.5.1"]))
+  );
+  ("upgrade-curl-invalid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "curl"; "nope"]))
+  );
+  ("upgrade-npm-invalid-short", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "npm"; "1.2"]))
+  );
+  ("upgrade-curl-invalid-vx", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "curl"; "vX.Y.Z"]))
   );
 ]

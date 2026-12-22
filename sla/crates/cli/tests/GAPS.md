@@ -447,3 +447,16 @@
   host surface (removal/shell-clean/binary lines
   unmodeled), tty confirm, live-pid stop and
   cache-remove errors unmodeled.
+- AE12-S17 upgrade-shell: 14 upgrade-* cases (probed
+  first, 18 oracle probe cases in
+  ae12-evidence-s17/): none/update-alias/
+  target-nomethod, 8 methods x current target (npm
+  -m v2.5.1), 3 invalid versions over the
+  deterministic no-network upgrade_command sub-paths.
+  Oracle double-run byte-identical (script run2
+  fixture-cleanup ENOTEMPTY race, rerun identical).
+  Disclosed: real upgrade execution (release_info
+  network lookup, package lookup, migration/
+  managed-owner errors, installer spawn) unmodeled
+  POSTPARSE, method detection host surface beyond
+  unknown unmodeled, version stub 2.5.1.

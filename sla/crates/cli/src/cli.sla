@@ -7951,10 +7951,53 @@ fn cl_cmd_upgrade(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_upgrade_help(), 1, &res.parsed);
     if req.kind != 0 { return req; };
+    return cl_upgrade_exec(st, method, &res.parsed);
+}
+
+// AE12-S17 upgrade-shell: deterministic no-network
+// sub-paths of lib/cli.ml upgrade_command (23979-24179).
+// No requested method and host detection unknown (no
+// managed owner in the harness face) settles at the
+// could-not-detect failure; a requested method with the
+// current-version target (normalize_version == version,
+// checked before validity, as in the original) skips;
+// an invalid target fails. Real upgrade execution is
+// unmodeled (disclosed in GAPS): release_info network
+// latest lookup (method with no target), package lookup,
+// migration/managed-owner errors and installer spawn
+// (valid target != current) stay POSTPARSE after the
+// intro/info/From lines the original prints first.
+// Version identity is the harness stub (cl_version).
+fn cl_upgrade_exec(st: &ClState, method: ClOptStr, parsed: &ClParsed) -> ClFlow {
+    cl_print(st, cl_s("┌  Upgrade\n│\n"));
     if !method.has {
-        cl_print(st, cl_s("┌  Upgrade\n"));
-        return cl_auth_fail(st, cl_s("Could not detect the installation method. Pass --method to choose how to upgrade OpenCode."));
+        cl_print(st, cl_cat3(cl_s("■  "),
+            sd_could_not_detect_method_error(),
+            cl_s("\n│\n└  Failed\n\n")));
+        return cl_flow_ok(1);
     };
+    cl_print(st, cl_cat3(cl_s("●  Using method: "),
+        sd_method_name(sd_method_of_string(method.value).value),
+        cl_s("\n")));
+    if parsed.positionals.len() as i64 == 0 {
+        return cl_post_parse(st, cl_s("upgrade"));
+    };
+    let target: Str = parsed.positionals[0];
+    let target_version: Str = sd_normalize_version(target);
+    if cl_eq(target_version, cl_version()) {
+        cl_print(st, cl_cat3(
+            cl_s("│\n▲  OpenCode upgrade skipped: "),
+            target_version,
+            cl_s(" is already installed\n│\n└  Done\n\n")));
+        return cl_flow_ok(0);
+    };
+    if !sd_parse_release_version(target).has {
+        cl_print(st, cl_cat3(cl_s("│\n■  Invalid version: "),
+            target, cl_s("\n│\n└  Failed\n\n")));
+        return cl_flow_ok(1);
+    };
+    cl_print(st, cl_cat4(cl_s("│\n●  From "), cl_version(),
+        cl_s(" → "), cl_cat(target_version, cl_s("\n"))));
     return cl_post_parse(st, cl_s("upgrade"));
 }
 
