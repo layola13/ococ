@@ -9,17 +9,23 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face82: shared push helpers (volume convergence).
+fn cf_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn cf_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn cf_push_headerpair(v: &Vec<HeaderPair>, x: HeaderPair) { v.push(x); }
+
+
 fn codemode_fetch_timeout_ms() -> i64 { return 30000; }
 
 fn codemode_fetch_max_redirects() -> i64 { return 20; }
 
 fn codemode_fetch_redirect_statuses() -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(301);
-    v.push(302);
-    v.push(303);
-    v.push(307);
-    v.push(308);
+    cf_push_i64(&v, 301);
+    cf_push_i64(&v, 302);
+    cf_push_i64(&v, 303);
+    cf_push_i64(&v, 307);
+    cf_push_i64(&v, 308);
     return v;
 }
 
@@ -42,7 +48,7 @@ fn ascii_upper(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 97 && b <= 122 { out.push((b - 32) as u8); } else { out.push(b as u8); };
+        if b >= 97 && b <= 122 { cf_push_u8(&out, (b - 32) as u8); } else { cf_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -53,7 +59,7 @@ fn ascii_lower(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 { cf_push_u8(&out, (b + 32) as u8); } else { cf_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -302,11 +308,11 @@ fn fetch_encode_uri_component(value: Str) -> Str {
     while i < value.len {
         let b: i64 = str_byte(value, i);
         if fetch_uri_unreserved(b) {
-            out.push(b as u8);
+            cf_push_u8(&out, b as u8);
         } else {
-            out.push(37);
-            out.push(fetch_hex_digit(b >> 4));
-            out.push(fetch_hex_digit(b & 15));
+            cf_push_u8(&out, 37);
+            cf_push_u8(&out, fetch_hex_digit(b >> 4));
+            cf_push_u8(&out, fetch_hex_digit(b & 15));
         };
         i = i + 1;
     }
@@ -360,7 +366,7 @@ fn fetch_opencode_headers(directory: Str, path: Str, headers: Vec<HeaderPair>) -
     while i < len(headers) {
         let name: Str = ascii_lower(headers[i].name);
         normalized = fetch_headers_without(normalized, name);
-        normalized.push(HeaderPair { name: name, value: headers[i].value });
+        cf_push_headerpair(&normalized, HeaderPair { name: name, value: headers[i].value });
         i = i + 1;
     }
     if fetch_headers_has(normalized, str_from_string("x-opencode-directory")) {
@@ -369,7 +375,7 @@ fn fetch_opencode_headers(directory: Str, path: Str, headers: Vec<HeaderPair>) -
     if fetch_contains_sub(path, str_from_string("location[directory]=")) {
         return normalized;
     };
-    normalized.push(HeaderPair {
+    cf_push_headerpair(&normalized, HeaderPair {
         name: str_from_string("x-opencode-directory"),
         value: fetch_encode_uri_component(directory)
     });
@@ -383,7 +389,7 @@ fn fetch_headers_without(headers: Vec<HeaderPair>, name: Str) -> Vec<HeaderPair>
     let i: i64 = 0;
     while i < len(headers) {
         if !str_equal(headers[i].name, name) {
-            kept.push(headers[i]);
+            cf_push_headerpair(&kept, headers[i]);
         };
         i = i + 1;
     }

@@ -7420,3 +7420,23 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-codemode_fetch-1. codemode_fetch volume convergence (P2 face82)
+
+Next unconverged crate in the face18 re-ranking
+(168922 dump-sa lines; baseline 4bb1ad9).
+Converged by the face4-14 push method: shared
+cf_push_*/h_push_* helpers at 55 push sites (16
+src + 39 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+4bb1ad9): before 168922 lines / 5990974 B, after
+154444 lines / 5469861 B (-8.6% lines, -8.7%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was args3 4074). Oracle
+64 lines sha 0735f57d, double-run identical via
+ORACLE_ONLY. JS node --jitless at --fn-size-error
+5000: 64/64, 0 diff vs oracle, byte-identical to
+the before run. Runner toolchain paths
+modernized and ORACLE_ONLY mode added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

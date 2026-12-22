@@ -1,23 +1,30 @@
 // Differential harness for codemode_fetch (pure surface).
 @import "../src/codemode_fetch.sla"
 
+// P2 face82: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jval(v: &Vec<JVal>, x: JVal) { v.push(x); }
+fn h_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn h_push_headerpair(v: &Vec<HeaderPair>, x: HeaderPair) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -56,22 +63,22 @@ fn args0() -> Vec<JVal> {
 
 fn args1(a: JVal) -> Vec<JVal> {
     let v: Vec<JVal> = Vec::new();
-    v.push(a);
+    h_push_jval(&v, a);
     return v;
 }
 
 fn args2(a: JVal, b: JVal) -> Vec<JVal> {
     let v: Vec<JVal> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_jval(&v, a);
+    h_push_jval(&v, b);
     return v;
 }
 
 fn args3(a: JVal, b: JVal, c: JVal) -> Vec<JVal> {
     let v: Vec<JVal> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_jval(&v, a);
+    h_push_jval(&v, b);
+    h_push_jval(&v, c);
     return v;
 }
 
@@ -81,7 +88,7 @@ fn init_method(m: JVal) -> JVal {
 
 fn obj1(k: string, v: JVal) -> JVal {
     let f: Vec<JField> = Vec::new();
-    f.push(jfield(k, v));
+    h_push_jfield(&f, jfield(k, v));
     return JVal::JObject(f);
 }
 
@@ -92,18 +99,18 @@ fn obj0() -> JVal {
 
 fn mixed_array_a() -> Vec<JVal> {
     let v: Vec<JVal> = Vec::new();
-    v.push(jstr("a"));
-    v.push(JVal::JNumber(lit("1")));
-    v.push(JVal::JNull);
+    h_push_jval(&v, jstr("a"));
+    h_push_jval(&v, JVal::JNumber(lit("1")));
+    h_push_jval(&v, JVal::JNull);
     return v;
 }
 
 fn mixed_array() -> JVal {
     let v: Vec<JVal> = mixed_array_a();
-    v.push(JVal::JBool(true));
-    v.push(obj0());
+    h_push_jval(&v, JVal::JBool(true));
+    h_push_jval(&v, obj0());
     let inner: Vec<JVal> = Vec::new();
-    v.push(JVal::JArray(inner));
+    h_push_jval(&v, JVal::JArray(inner));
     return JVal::JArray(v);
 }
 
@@ -175,14 +182,14 @@ fn i64_s(n: i64) -> Str {
     if neg { m = 0 - n; };
     let out: Vec<u8> = Vec::new();
     while m > 0 {
-        out.push((48 + m % 10) as u8);
+        h_push_u8(&out, (48 + m % 10) as u8);
         m = m / 10;
     }
     let rev: Vec<u8> = Vec::new();
-    if neg { rev.push(45); };
+    if neg { h_push_u8(&rev, 45); };
     let i: i64 = len(out) - 1;
     while i >= 0 {
-        rev.push(out[i]);
+        h_push_u8(&rev, out[i]);
         i = i - 1;
     }
     return str_from_vec(rev);
@@ -390,34 +397,34 @@ fn rest_cases() {
 
 fn utf8_cafe() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(99);
-    v.push(97);
-    v.push(102);
-    v.push(195);
-    v.push(169);
+    h_push_u8(&v, 99);
+    h_push_u8(&v, 97);
+    h_push_u8(&v, 102);
+    h_push_u8(&v, 195);
+    h_push_u8(&v, 169);
     return str_from_vec(v);
 }
 
 fn dup_headers() -> Vec<HeaderPair> {
     let v: Vec<HeaderPair> = Vec::new();
-    v.push(header_pair("X-Test", "1"));
-    v.push(header_pair("Accept", "a"));
-    v.push(header_pair("x-test", "2"));
+    h_push_headerpair(&v, header_pair("X-Test", "1"));
+    h_push_headerpair(&v, header_pair("Accept", "a"));
+    h_push_headerpair(&v, header_pair("x-test", "2"));
     return v;
 }
 
 fn has_dir_headers() -> Vec<HeaderPair> {
     let v: Vec<HeaderPair> = Vec::new();
-    v.push(header_pair("X-OpenCode-Directory", "/preset"));
+    h_push_headerpair(&v, header_pair("X-OpenCode-Directory", "/preset"));
     return v;
 }
 
 fn order_headers() -> Vec<HeaderPair> {
     let v: Vec<HeaderPair> = Vec::new();
-    v.push(header_pair("B", "1"));
-    v.push(header_pair("A", "2"));
-    v.push(header_pair("b", "3"));
-    v.push(header_pair("C", "4"));
-    v.push(header_pair("a", "5"));
+    h_push_headerpair(&v, header_pair("B", "1"));
+    h_push_headerpair(&v, header_pair("A", "2"));
+    h_push_headerpair(&v, header_pair("b", "3"));
+    h_push_headerpair(&v, header_pair("C", "4"));
+    h_push_headerpair(&v, header_pair("a", "5"));
     return v;
 }
