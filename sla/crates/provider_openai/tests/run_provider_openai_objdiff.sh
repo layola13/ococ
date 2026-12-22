@@ -19,6 +19,12 @@
 # splitting; dump-sa 1459637 -> 742102 lines (-49.2%),
 # fn-size over5000 41 -> 0 peak 4851, no raise (110000 ->
 # 5000).
+# P2 face162 second volume convergence: packed direct
+# readers/builders replace typed Json on parse/step/lower/
+# body paths, cache Vec/request by-reference in place,
+# dead typed unpack helpers deleted; dump-sa 686468 ->
+# 556814 lines (-18.9%), fn-size over5000 0 -> 0 peak
+# 4851 (import), oracle 1224 double-run, JS 1224/1224.
 # WIP: native build-asm not yet run locally (bear SA rerun by
 # xiaomao); this script must not be read as native PASS.
 # ORACLE_ONLY=1 stops after the oracle leg; SKIP_NATIVE=1 stops

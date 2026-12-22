@@ -37,8 +37,9 @@ fn h_opt_i(v: Option<i64>) -> Str {
 
 fn h_json(j: Json) -> Str { return po_json_to_string(&j); }
 
-fn h_opt_json(v: Option<Json>) -> Str {
-    return match v { Some(j) => { h_json(j) }, None => { po_s("-") } };
+fn h_opt_json(v: Str) -> Str {
+    if v.len == 0 { return po_s("-"); };
+    return po_json_to_string_packed(v);
 }
 
 fn h_opt_f(v: Option<u64>) -> Str {
@@ -75,10 +76,8 @@ fn h_err(e: &PoError) -> Str {
 }
 
 fn h_native(native: Str) -> Str {
-    return match po_unpack_opt_fields(native) {
-        Some(fields) => { h_json(Json::Obj(fields)) },
-        None => { po_s("-") }
-    };
+    if native.len == 0 { return po_s("-"); };
+    return po_json_to_string_packed(native);
 }
 
 fn h_usage(u: &PoUsage) -> Str {
@@ -170,7 +169,7 @@ fn h_event(e: &PoEvent) -> Str {
     if e.kind == 10 {
         let out: Str = h_c(h_c(po_s("tool-call id="), e.id), h_c(po_s(" name="), e.name));
         out = h_c(out, h_c(po_s(" ns="), h_opt_s(e.namespace)));
-        out = h_c(out, h_c(po_s(" input="), h_json(po_unpack_json(e.input))));
+        out = h_c(out, h_c(po_s(" input="), po_json_to_string_packed(e.input)));
         out = h_c(out, h_c(po_s(" pe="), h_opt_b(e.provider_executed)));
         return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
@@ -184,7 +183,7 @@ fn h_event(e: &PoEvent) -> Str {
         return h_c(out, h_c(po_s(" native="), h_native(e.native)));
     };
     if e.kind == 12 {
-        return h_c(po_s("raw "), h_json(po_unpack_json(e.input)));
+        return h_c(po_s("raw "), po_json_to_string_packed(e.input));
     };
     return po_s("other-event");
 }
@@ -206,7 +205,7 @@ fn h_raised(label: Str, result: PoJsonResult) {
     if result.raised {
         h_out(h_c(h_c(label, po_s(" raised ")), h_json(Json::Text(result.message))));
     } else {
-        h_out(h_c(h_c(label, po_s(" ok ")), h_json(po_unpack_json(result.value))));
+        h_out(h_c(h_c(label, po_s(" ok ")), po_json_to_string_packed(result.value)));
     };
 }
 
@@ -485,19 +484,19 @@ fn h_section1() {
     h_push_jsonfield(&sample_fields, h_f("n", Json::Null));
     h_push_jsonfield(&sample_fields, h_f("s", h_str("second")));
     let sample: Json = h_obj(sample_fields);
-    h_out(h_c(po_s("field-s "), h_opt_json(po_field(po_s("s"), &sample))));
-    h_out(h_c(po_s("field-missing "), h_opt_json(po_field(po_s("zz"), &sample))));
+    h_out(h_c(po_s("field-s "), h_opt_json(po_field(po_s("s"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("field-missing "), h_opt_json(po_field(po_s("zz"), po_pack_json(&sample)))));
     let empty_arr: Json = Json::Arr(Vec::new());
-    h_out(h_c(po_s("field-nonobj "), h_opt_json(po_field(po_s("s"), &empty_arr))));
-    h_out(h_c(po_s("string_field "), h_opt_s(po_string_field(po_s("s"), &sample))));
-    h_out(h_c(po_s("string_field-int "), h_opt_s(po_string_field(po_s("i"), &sample))));
-    h_out(h_c(po_s("float_field-i "), h_opt_f(po_float_field(po_s("i"), &sample))));
-    h_out(h_c(po_s("float_field-f "), h_opt_f(po_float_field(po_s("f"), &sample))));
-    h_out(h_c(po_s("float_field-s "), h_opt_f(po_float_field(po_s("s"), &sample))));
-    h_out(h_c(po_s("int_field-i "), h_opt_i(po_int_field(po_s("i"), &sample))));
-    h_out(h_c(po_s("int_field-f "), h_opt_i(po_int_field(po_s("f"), &sample))));
+    h_out(h_c(po_s("field-nonobj "), h_opt_json(po_field(po_s("s"), po_pack_json(&empty_arr)))));
+    h_out(h_c(po_s("string_field "), h_opt_s(po_string_field(po_s("s"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("string_field-int "), h_opt_s(po_string_field(po_s("i"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("float_field-i "), h_opt_f(po_float_field(po_s("i"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("float_field-f "), h_opt_f(po_float_field(po_s("f"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("float_field-s "), h_opt_f(po_float_field(po_s("s"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("int_field-i "), h_opt_i(po_int_field(po_s("i"), po_pack_json(&sample)))));
+    h_out(h_c(po_s("int_field-f "), h_opt_i(po_int_field(po_s("f"), po_pack_json(&sample)))));
     let neg: Json = h_obj(h_fields1(h_f("f", Json::Float(f64_to_bits(-2.9)))));
-    h_out(h_c(po_s("int_field-negfloat "), h_opt_i(po_int_field(po_s("f"), &neg))));
+    h_out(h_c(po_s("int_field-negfloat "), h_opt_i(po_int_field(po_s("f"), po_pack_json(&neg)))));
     h_out(po_s("== json convert"));
     h_convert(po_s("null"), Json::Null);
     h_convert(po_s("bool"), Json::Bool(true));
@@ -515,16 +514,15 @@ fn h_section1() {
     h_message_of(po_s("num-neg"), po_s("-7"));
     h_message_of(po_s("num-bad"), po_s("\"x\""));
     h_out(po_s("== native_header"));
-    let no_native: Option<Vec<JsonField>> = None;
-    h_out(h_c(po_s("none "), h_header(po_native_header(no_native))));
-    h_out(h_c(po_s("empty "), h_header(po_native_header(Some(Vec::new())))));
+    h_out(h_c(po_s("none "), h_header(po_native_header(str_empty()))));
+    h_out(h_c(po_s("empty "), h_header(po_native_header(po_s("O0:")))));
     let entries: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&entries, h_f("openai", h_obj(h_fields1(h_f("itemId", h_str("i1"))))));
     h_push_jsonfield(&entries, h_f("other", h_obj(h_fields1(h_f("header", h_str("// @options: {}"))))));
-    h_out(h_c(po_s("found "), h_header(po_native_header(Some(entries)))));
+    h_out(h_c(po_s("found "), h_header(po_native_header(po_pack_fields(&entries)))));
     let entries2: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&entries2, h_f("openai", h_obj(h_fields1(h_f("header", h_int(3))))));
-    h_out(h_c(po_s("nonstring "), h_header(po_native_header(Some(entries2)))));
+    h_out(h_c(po_s("nonstring "), h_header(po_native_header(po_pack_fields(&entries2)))));
     h_out(po_s("== custom_tools"));
     h_customs(po_s("plain"), h_tools1(h_plain_tool()), h_strs1("text"));
     h_customs(po_s("freeform-text"), h_tools1(h_freeform_tool()), h_strs1("text"));
@@ -535,15 +533,15 @@ fn h_section1() {
 }
 
 fn h_convert(label: Str, j: Json) {
-    let converted: JsonT = po_json_of_message(&j);
+    let converted: JsonT = po_json_of_message(po_pack_json(&j));
     h_out(h_c(h_c(label, po_s(" of-message ")), jsonm_to_string(&converted)));
-    h_out(h_c(h_c(label, po_s(" roundtrip ")), h_json(po_message_of_json(&converted))));
+    h_out(h_c(h_c(label, po_s(" roundtrip ")), po_json_to_string_packed(po_message_of_json(&converted))));
 }
 
 fn h_message_of(label: Str, text: Str) {
     match jsonm_parse(text) {
         Some(j) => {
-            h_out(h_c(h_c(label, po_s(" message-of ")), h_json(po_message_of_json(&j))));
+            h_out(h_c(h_c(label, po_s(" message-of ")), po_json_to_string_packed(po_message_of_json(&j))));
         },
         None => { h_out(h_c(label, po_s(" parse-error"))); }
     }
@@ -585,17 +583,17 @@ fn h_section2() {
     h_media(po_s("media-unsupported"), h_bytes_asset("x", "text/plain"), h_no_str());
     h_media(po_s("media-case"), h_bytes_asset("hello", "Audio/MPEG"), h_no_str());
     h_out(po_s("== lower_user_content"));
-    let no_marker: Option<Json> = None;
+    let no_marker: Str = str_empty();
     h_user_content(po_s("user-text-only"), no_marker, h_parts2(h_text_part("a"), h_text_part("b")));
     h_user_content(po_s("user-empty"), no_marker, Vec::new());
     let marker: Json = h_obj(h_fields1(h_f("type", h_str("ephemeral"))));
-    h_user_content(po_s("user-marker"), Some(marker), h_parts2(h_text_part("a"), h_text_part("b")));
+    h_user_content(po_s("user-marker"), po_pack_json(&marker), h_parts2(h_text_part("a"), h_text_part("b")));
     h_user_content(po_s("user-media"), no_marker, h_parts3(
         h_text_part("look"),
         h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()),
         h_text_part("end")));
     let marker2: Json = h_obj(h_fields2(h_f("type", h_str("ephemeral")), h_f("ttl", h_str("1h"))));
-    h_user_content(po_s("user-media-marker"), Some(marker2), h_parts2(
+    h_user_content(po_s("user-media-marker"), po_pack_json(&marker2), h_parts2(
         h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()),
         h_text_part("after")));
     h_out(po_s("== wrap_system_update"));
@@ -622,7 +620,7 @@ fn h_media(label: Str, asset: PoAsset, filename: Option<Str>) {
     h_raised(label, po_lower_media_part(&asset, filename));
 }
 
-fn h_user_content(label: Str, marker: Option<Json>, parts: Vec<PoPart>) {
+fn h_user_content(label: Str, marker: Str, parts: Vec<PoPart>) {
     h_raised(label, po_lower_user_content(marker, &parts));
 }
 
@@ -745,18 +743,18 @@ fn h_section3() {
 }
 
 fn h_cached(label: string, with_marker: bool, message: PoMessage) {
-    let marker: Option<Json> = None;
+    let marker: Str = str_empty();
     if with_marker {
-        marker = Some(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
+        marker = po_pack_json_v(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
     };
     let custom: Vec<AfCustomEntry> = h_no_custom();
     h_raised(po_s(label), po_lower_message_cached(&message, marker, &custom, false));
 }
 
 fn h_messages(label: string, with_marker: bool, message: PoMessage) {
-    let marker: Option<Json> = None;
+    let marker: Str = str_empty();
     if with_marker {
-        marker = Some(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
+        marker = po_pack_json_v(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
     };
     let custom: Vec<AfCustomEntry> = h_no_custom();
     let label_str: Str = po_s(label);
@@ -764,11 +762,11 @@ fn h_messages(label: string, with_marker: bool, message: PoMessage) {
     if result.raised {
         h_out(h_c(h_c(label_str, po_s(" raised ")), h_json(Json::Text(result.message))));
     } else {
-        let result_values: Vec<Json> = po_unpack_json_list(result.values);
+        let result_values: Vec<Str> = po_pk_items(result.values);
         h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result_values))));
         let i: i64 = 0;
         while i < len(result_values) {
-            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result_values[i]))));
+            h_out(h_c(h_c(label_str, po_s(" item ")), po_json_to_string_packed(result_values[i])));
             i = i + 1;
         }
     };
@@ -848,7 +846,7 @@ fn h_markers(label: string, request: PoRequest) {
     while i < len(markers.message_markers) {
         if i > 0 { out = h_c(out, po_s(",")); };
         out = h_c(out, po_i64_str(i));
-        out = h_c(out, h_c(po_s("="), h_opt_json(po_unpack_opt_json(markers.message_markers[i]))));
+        out = h_c(out, h_c(po_s("="), h_opt_json(markers.message_markers[i])));
         i = i + 1;
     }
     h_out(out);
@@ -856,7 +854,7 @@ fn h_markers(label: string, request: PoRequest) {
     i = 0;
     while i < len(markers.tool_markers) {
         if i > 0 { out2 = h_c(out2, po_s(",")); };
-        out2 = h_c(out2, h_opt_json(po_unpack_opt_json(markers.tool_markers[i])));
+        out2 = h_c(out2, h_opt_json(markers.tool_markers[i]));
         i = i + 1;
     }
     h_out(out2);
@@ -1338,7 +1336,7 @@ fn h_finish_reason(raw: string) {
 
 fn h_usage_case(label: string, json: Option<Json>) {
     let label_str: Str = po_s(label);
-    match po_map_usage(json) {
+    match po_map_usage(po_pack_opt_json(&json)) {
         Some(u) => { h_out(h_c(h_c(label_str, po_s(" ")), h_usage(&u))); },
         None => { h_out(h_c(label_str, po_s(" none"))); }
     }
@@ -1346,7 +1344,7 @@ fn h_usage_case(label: string, json: Option<Json>) {
 
 fn h_reasoning(label: string, delta: Json) {
     let label_str: Str = po_s(label);
-    let scalar: PoReasoningDelta = po_reasoning_delta(&delta);
+    let scalar: PoReasoningDelta = po_reasoning_delta(po_pack_json(&delta));
     let out: Str = h_c(label_str, po_s(" scalar "));
     if scalar.has {
         out = h_c(out, h_c(h_c(scalar.name, po_s("=")), h_json(Json::Text(scalar.text))));
@@ -1354,8 +1352,8 @@ fn h_reasoning(label: string, delta: Json) {
         out = h_c(out, po_s("-"));
     };
     h_out(out);
-    h_out(h_c(h_c(label_str, po_s(" detail ")), h_opt_s(po_reasoning_detail_text(&delta, false))));
-    h_out(h_c(h_c(label_str, po_s(" detail-hidden ")), h_opt_s(po_reasoning_detail_text(&delta, true))));
+    h_out(h_c(h_c(label_str, po_s(" detail ")), h_opt_s(po_reasoning_detail_text(po_pack_json(&delta), false))));
+    h_out(h_c(h_c(label_str, po_s(" detail-hidden ")), h_opt_s(po_reasoning_detail_text(po_pack_json(&delta), true))));
 }
 
 fn h_run_steps(label: string, require_finish_reason: bool, include_raw: bool, custom_tools: Vec<AfCustomEntry>, payloads: Vec<Str>) {
@@ -1620,23 +1618,23 @@ fn h_xweird() -> Json {
 fn h_section9b() {
     h_out(po_s("== x fields edge"));
     let weird: Json = h_xweird();
-    h_out(h_c(po_s("xf-field-bool "), h_opt_json(po_field(po_s("b"), &weird))));
+    h_out(h_c(po_s("xf-field-bool "), h_opt_json(po_field(po_s("b"), po_pack_json(&weird)))));
     let null_json: Json = Json::Null;
-    h_out(h_c(po_s("xf-field-null-json "), h_opt_json(po_field(po_s("b"), &null_json))));
+    h_out(h_c(po_s("xf-field-null-json "), h_opt_json(po_field(po_s("b"), po_pack_json(&null_json)))));
     let s_json: Json = h_str("s");
-    h_out(h_c(po_s("xf-field-string-json "), h_opt_json(po_field(po_s("b"), &s_json))));
-    h_out(h_c(po_s("xf-string-missing "), h_opt_s(po_string_field(po_s("zz"), &weird))));
-    h_out(h_c(po_s("xf-float-bool "), h_opt_f(po_float_field(po_s("b"), &weird))));
-    h_out(h_c(po_s("xf-float-missing "), h_opt_f(po_float_field(po_s("zz"), &weird))));
-    h_out(h_c(po_s("xf-int-bool "), h_opt_i(po_int_field(po_s("b"), &weird))));
-    h_out(h_c(po_s("xf-int-inf "), h_opt_i(po_int_field(po_s("inf"), &weird))));
-    h_out(h_c(po_s("xf-int-nan "), h_opt_i(po_int_field(po_s("nan"), &weird))));
-    h_out(h_c(po_s("xf-int-huge "), h_opt_i(po_int_field(po_s("huge"), &weird))));
-    h_out(h_c(po_s("xf-int-neghuge "), h_opt_i(po_int_field(po_s("neghuge"), &weird))));
+    h_out(h_c(po_s("xf-field-string-json "), h_opt_json(po_field(po_s("b"), po_pack_json(&s_json)))));
+    h_out(h_c(po_s("xf-string-missing "), h_opt_s(po_string_field(po_s("zz"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-float-bool "), h_opt_f(po_float_field(po_s("b"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-float-missing "), h_opt_f(po_float_field(po_s("zz"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-int-bool "), h_opt_i(po_int_field(po_s("b"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-int-inf "), h_opt_i(po_int_field(po_s("inf"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-int-nan "), h_opt_i(po_int_field(po_s("nan"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-int-huge "), h_opt_i(po_int_field(po_s("huge"), po_pack_json(&weird)))));
+    h_out(h_c(po_s("xf-int-neghuge "), h_opt_i(po_int_field(po_s("neghuge"), po_pack_json(&weird)))));
 }
 fn h_xnumber(label: string, n: string) {
     let j: JsonT = JsonT::JNumber(po_s(n));
-    h_out(h_c(h_c(po_s(label), po_s(" ")), h_json(po_message_of_json(&j))));
+    h_out(h_c(h_c(po_s(label), po_s(" ")), po_json_to_string_packed(po_message_of_json(&j))));
 }
 fn h_section9c() {
     h_out(po_s("== x message_of_json numbers"));
@@ -1676,11 +1674,11 @@ fn h_section9c() {
 }
 fn h_xconvert_float(label: string, f: f64) {
     let j: Json = Json::Float(f64_to_bits(f));
-    let converted: JsonT = po_json_of_message(&j);
+    let converted: JsonT = po_json_of_message(po_pack_json(&j));
     h_out(h_c(h_c(po_s(label), po_s(" of-message ")), jsonm_to_string(&converted)));
 }
 fn h_xnh(label: string, entries: Option<Vec<JsonField>>) {
-    h_out(h_c(h_c(po_s(label), po_s(" ")), h_header(po_native_header(entries))));
+    h_out(h_c(h_c(po_s(label), po_s(" ")), h_header(po_native_header(po_pack_opt_fields(&entries)))));
 }
 fn h_section9d() {
     h_out(po_s("== x native_header edge"));
@@ -1769,8 +1767,8 @@ fn h_section9f() {
     h_media(po_s("xm-bytes-empty"), h_bytes_asset("", "image/png"), h_no_str());
     h_media(po_s("xm-unsupported-case"), h_bytes_asset("x", "Text/Plain; charset=utf-8"), h_no_str());
 }
-fn h_xmarker() -> Option<Json> {
-    return Some(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
+fn h_xmarker() -> Str {
+    return po_pack_json_v(h_obj(h_fields1(h_f("type", h_str("ephemeral")))));
 }
 fn h_section9g() {
     h_out(po_s("== x lower_user_content edge"));
@@ -1780,7 +1778,7 @@ fn h_section9g() {
     h_user_content(po_s("xu-marker-media-only"), h_xmarker(), h_parts1(
         h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str())));
     h_user_content(po_s("xu-marker-empty"), h_xmarker(), Vec::new());
-    let no_marker: Option<Json> = None;
+    let no_marker: Str = str_empty();
     h_user_content(po_s("xu-empty-texts"), no_marker,
         h_parts2(h_text_part(""), h_text_part("")));
     h_user_content(po_s("xu-raised-media"), no_marker, h_parts2(
@@ -1883,7 +1881,7 @@ fn h_section10b() {
         h_media_part(h_url_asset("https://x/i.png", "image/png"), h_no_str()))));
 }
 fn h_xmessages(label: string, with_marker: bool, message: PoMessage) {
-    let marker: Option<Json> = None;
+    let marker: Str = str_empty();
     if with_marker { marker = h_xmarker(); };
     let custom: Vec<AfCustomEntry> = h_no_custom();
     let label_str: Str = po_s(label);
@@ -1891,11 +1889,11 @@ fn h_xmessages(label: string, with_marker: bool, message: PoMessage) {
     if result.raised {
         h_out(h_c(h_c(label_str, po_s(" raised ")), h_json(Json::Text(result.message))));
     } else {
-        let result_values: Vec<Json> = po_unpack_json_list(result.values);
+        let result_values: Vec<Str> = po_pk_items(result.values);
         h_out(h_c(h_c(label_str, po_s(" ok ")), po_i64_str(len(result_values))));
         let i: i64 = 0;
         while i < len(result_values) {
-            h_out(h_c(h_c(label_str, po_s(" item ")), h_json(po_clone(&result_values[i]))));
+            h_out(h_c(h_c(label_str, po_s(" item ")), po_json_to_string_packed(result_values[i])));
             i = i + 1;
         }
     };

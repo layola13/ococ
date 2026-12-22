@@ -8946,3 +8946,47 @@ oracle (evidence face161-oauth_exec/segments.sh;
 caliber disclosed). Native leg not run locally
 (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-provider_openai-2. provider_openai second volume convergence (face162)
+
+Stacked on b5b1009 (face161), xiaomao DM 80395. Face8
+packed the aggregate fields; this round removes typed
+Json materialization from the remaining paths. (1) Packed
+direct readers/builders (po_pk_skip/po_field substring,
+po_pk_text_of, po_pk_items/po_pk_field_values,
+po_pk_*_val, po_pk_field_str, po_pk_obj/po_pk_arr join,
+po_opt_field appending to &Vec<Str>, opt_*_json returning
+packed blank=None): po_field/po_string_field/
+po_float_field/po_int_field read packed text in place
+(first-match, duplicate keys preserved), po_clone family
+deleted. (2) Stream.Json parser threads &PoJsonParser in
+place and builds packed values directly (PoParseValue/
+PoParseStr/PoParseField carriers deleted);
+po_parse_json_opt returns packed, blank on failure.
+(3) Step/usage/reasoning/first-choice/tool-calls/
+native-header/default-terminal/with-raw read packed;
+po_map_usage/po_native_header take packed (blank=None);
+po_convert_json_t and po_message_of_json emit packed,
+po_json_of_message reads packed; po_json_to_string_packed
+walks the codec. (4) Lower/body build packed field/item
+string lists joined once (marker Option<Json> -> packed
+blank=None; body_tools/body_tail/body_tail2/opt_field
+append to &Vec<Str> in place; metadata rebuilt from
+packed substrings). (5) Cache mark_*/apply/with_manual
+take &Vec/&PoCacheRequest and mutate in place;
+po_cache_control returns packed; po_sorted_tools sorts
+indices instead of copying wide entries; dead typed
+unpack/list helpers deleted. Imports (message/json/
+ai_freeform/ai_tool_stream/mime/str_util/float_bits_util)
+untouched; no external SLA consumer of the crate.
+Volume A/B (whole unit dump-sa, paired baseline
+b5b1009): before 686468 lines / 25262042 B, after
+556814 lines / 20383796 B (-18.9% lines, -19.3%
+bytes); own po+h 299764 -> 170106 (-43.3%). Fn-size
+over-5000 0 -> 0, peak af_decode_line 4851 (imported)
+unchanged, no raise; AGGCPY 72138 -> 57605. Oracle
+1224 lines sha 10eabb4c, double-run identical. JS node
+--jitless at --fn-size-error 5000: 1224/1224 lines,
+0 diff vs oracle, byte-identical to the pre-change JS
+(sha 10eabb4c). Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not PASS.
