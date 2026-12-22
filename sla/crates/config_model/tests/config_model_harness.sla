@@ -5,23 +5,30 @@
 // run_config_model_diff.sh.
 @import "../src/config_model.sla"
 
+// P2 face83: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -64,66 +71,66 @@ fn result_canon(r: Result<Selection, Str>) -> Str {
 fn nul_mid(a: u8, b: u8) -> Str {
     // two bytes with a NUL between: [a, 0, b]
     let v: Vec<u8> = Vec::new();
-    v.push(a);
-    v.push(0);
-    v.push(b);
+    h_push_u8(&v, a);
+    h_push_u8(&v, 0);
+    h_push_u8(&v, b);
     return str_from_vec(v);
 }
 
 fn build_short_inputs_a() -> Vec<Str> {
     let inputs: Vec<Str> = Vec::new();
-    inputs.push(lit(""));
-    inputs.push(lit("model"));
-    inputs.push(lit("/model"));
-    inputs.push(lit("provider/"));
-    inputs.push(lit("provider/model#"));
-    inputs.push(lit("provider/model#a#b"));
-    inputs.push(lit("pro#vider/model"));
-    inputs.push(lit("anthropic/claude-sonnet-4-5"));
-    inputs.push(lit("openrouter/anthropic/claude-sonnet-4.5#high"));
-    inputs.push(lit("a/b/c/d"));
-    inputs.push(lit("a/b#c/d"));
-    inputs.push(lit("a#/b"));
-    inputs.push(lit("#a/b"));
-    inputs.push(lit("a/#b"));
-    inputs.push(lit("a/b##"));
-    inputs.push(lit("/"));
+    h_push_str(&inputs, lit(""));
+    h_push_str(&inputs, lit("model"));
+    h_push_str(&inputs, lit("/model"));
+    h_push_str(&inputs, lit("provider/"));
+    h_push_str(&inputs, lit("provider/model#"));
+    h_push_str(&inputs, lit("provider/model#a#b"));
+    h_push_str(&inputs, lit("pro#vider/model"));
+    h_push_str(&inputs, lit("anthropic/claude-sonnet-4-5"));
+    h_push_str(&inputs, lit("openrouter/anthropic/claude-sonnet-4.5#high"));
+    h_push_str(&inputs, lit("a/b/c/d"));
+    h_push_str(&inputs, lit("a/b#c/d"));
+    h_push_str(&inputs, lit("a#/b"));
+    h_push_str(&inputs, lit("#a/b"));
+    h_push_str(&inputs, lit("a/#b"));
+    h_push_str(&inputs, lit("a/b##"));
+    h_push_str(&inputs, lit("/"));
     return inputs;
 }
 
 fn build_short_inputs_b() -> Vec<Str> {
     let inputs: Vec<Str> = Vec::new();
-    inputs.push(lit("//"));
-    inputs.push(lit("a//b"));
-    inputs.push(lit("a/b#v#"));
-    inputs.push(lit("é/m"));
-    inputs.push(lit("p/mé#vé"));
-    inputs.push(lit(" p / m "));
-    inputs.push(lit("a/b#c#d"));
-    inputs.push(lit("##"));
-    inputs.push(lit("#"));
-    inputs.push(lit("a#"));
-    inputs.push(lit("/#"));
-    inputs.push(lit("a/b\nc"));
-    inputs.push(lit("a\tb/c"));
-    inputs.push(lit("a\\b/c"));
-    inputs.push(lit("x/y#z"));
-    inputs.push(lit("a/b/c#d"));
+    h_push_str(&inputs, lit("//"));
+    h_push_str(&inputs, lit("a//b"));
+    h_push_str(&inputs, lit("a/b#v#"));
+    h_push_str(&inputs, lit("é/m"));
+    h_push_str(&inputs, lit("p/mé#vé"));
+    h_push_str(&inputs, lit(" p / m "));
+    h_push_str(&inputs, lit("a/b#c#d"));
+    h_push_str(&inputs, lit("##"));
+    h_push_str(&inputs, lit("#"));
+    h_push_str(&inputs, lit("a#"));
+    h_push_str(&inputs, lit("/#"));
+    h_push_str(&inputs, lit("a/b\nc"));
+    h_push_str(&inputs, lit("a\tb/c"));
+    h_push_str(&inputs, lit("a\\b/c"));
+    h_push_str(&inputs, lit("x/y#z"));
+    h_push_str(&inputs, lit("a/b/c#d"));
     return inputs;
 }
 
 fn build_short_inputs_c() -> Vec<Str> {
     let inputs: Vec<Str> = Vec::new();
-    inputs.push(lit("p/#v"));
-    inputs.push(lit("p/m#"));
-    inputs.push(lit("a/b/c/d#e"));
-    inputs.push(lit("é/m#vé"));
-    inputs.push(str_cat(lit("p/m"), nul_mid(0, 120)));
-    inputs.push(str_cat(nul_mid(112, 120), lit("/m")));
-    inputs.push(lit(" / "));
-    inputs.push(lit("a//b#c"));
-    inputs.push(lit("a/b#"));
-    inputs.push(lit("a/b#c/d/e"));
+    h_push_str(&inputs, lit("p/#v"));
+    h_push_str(&inputs, lit("p/m#"));
+    h_push_str(&inputs, lit("a/b/c/d#e"));
+    h_push_str(&inputs, lit("é/m#vé"));
+    h_push_str(&inputs, str_cat(lit("p/m"), nul_mid(0, 120)));
+    h_push_str(&inputs, str_cat(nul_mid(112, 120), lit("/m")));
+    h_push_str(&inputs, lit(" / "));
+    h_push_str(&inputs, lit("a//b#c"));
+    h_push_str(&inputs, lit("a/b#"));
+    h_push_str(&inputs, lit("a/b#c/d/e"));
     return inputs;
 }
 
@@ -147,12 +154,12 @@ fn jf(k: string, v: JsonT) -> JsonTField {
 
 fn fs1(k: string, v: JsonT) -> Vec<JsonTField> {
     let fs: Vec<JsonTField> = Vec::new();
-    fs.push(jf(k, v));
+    h_push_jsontfield(&fs, jf(k, v));
     return fs;
 }
 
 fn fsp(fs: Vec<JsonTField>, k: string, v: JsonT) -> Vec<JsonTField> {
-    fs.push(jf(k, v));
+    h_push_jsontfield(&fs, jf(k, v));
     return fs;
 }
 
@@ -261,7 +268,7 @@ fn run_decode_one(i: i64) {
     };
     if i == 6 {
         let arr: Vec<JsonT> = Vec::new();
-        arr.push(js("a/b"));
+        h_push_jsont(&arr, js("a/b"));
         v = JsonT::JArray(arr);
     };
     if i == 7 { v = js("anthropic/claude#high"); };
