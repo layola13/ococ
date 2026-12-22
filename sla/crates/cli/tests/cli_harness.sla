@@ -17065,6 +17065,381 @@ fn h_case_749() {
     h_run_case(cl_s("root-tty-at-fuzzy-plore"), code, &st, &detail);
 }
 
+fn h_case_750() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"see [Pasted 1] end\",\"pasted\":[{\"text\":\"hello\\nworld\",\"source\":{\"start\":4,\"end\":14,\"text\":\"[Pasted 1]\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-pasted-valid"), code, &st, &detail);
+}
+
+fn h_case_751() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"t\",\"pasted\":[{\"text\":\"a\"},{\"text\":\"b\",\"source\":{\"start\":\"1\",\"end\":2,\"text\":\"L\"}},{\"text\":\"c\",\"source\":{\"start\":0,\"end\":3,\"text\":\"[P]\",\"extra\":1},\"junk\":[1,2]},{\"text\":5,\"source\":{\"start\":0,\"end\":1,\"text\":\"x\"}},\"str\",null]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-pasted-mixed"), code, &st, &detail);
+}
+
+fn h_case_752() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"t\",\"pasted\":[{\"text\":\"a\",\"source\":{\"start\":-3,\"end\":2,\"text\":\"L\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-pasted-neg-int"), code, &st, &detail);
+}
+
+fn h_case_753() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"@general do @skill\",\"pasted\":[],\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":0,\"end\":8,\"text\":\"@general\"}},{\"name\":7,\"mention\":{\"start\":0,\"end\":1,\"text\":\"@x\"}},{\"name\":\"explore\"}],\"skills\":[{\"id\":\"review\",\"mention\":{\"start\":12,\"end\":18,\"text\":\"@skill\"}},{\"name\":\"wrong\",\"mention\":{\"start\":0,\"end\":1,\"text\":\"@y\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-agents-skills"), code, &st, &detail);
+}
+
+fn h_case_754() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"look [Image 1]\",\"pasted\":[],\"files\":[{\"uri\":\"data:image/png;base64,AAA\",\"mention\":{\"start\":5,\"end\":14,\"text\":\"[Image 1]\"},\"name\":\"x.png\",\"path\":\"/tmp/clifix/home/x.png\"}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-files-chip"), code, &st, &detail);
+}
+
+fn h_case_755() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"see @src/main.ml\",\"pasted\":[],\"files\":[{\"uri\":\"file:///old/src/main.ml\",\"mention\":{\"start\":4,\"end\":16,\"text\":\"@src/main.ml\"},\"name\":\"src/main.ml\",\"path\":\"/tmp/clifix/cwd/src/main.ml\"}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-files-at-rel"), code, &st, &detail);
+}
+
+fn h_case_756() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"a @docs/a b.md b @/tmp/clifix/cwd/x y.md\",\"pasted\":[],\"files\":[{\"uri\":\"file:///zzz\",\"mention\":{\"start\":2,\"end\":14,\"text\":\"@docs/a b.md\"}},{\"uri\":\"file:///zzz2\",\"mention\":{\"start\":17,\"end\":39,\"text\":\"@/tmp/clifix/cwd/x y.md\"},\"name\":\"/tmp/clifix/cwd/x y.md\"}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-files-at-noname-abs"), code, &st, &detail);
+}
+
+fn h_case_757() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"t\",\"pasted\":[],\"files\":[{\"uri\":\"file:///a.txt\"},{\"uri\":\"file:///b.txt\",\"mention\":{\"start\":3}},{\"uri\":9,\"mention\":{\"start\":0,\"end\":1,\"text\":\"z\"}},{\"mention\":{\"start\":0,\"end\":1,\"text\":\"@q.txt\"},\"name\":\"q.txt\"}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-files-defaults"), code, &st, &detail);
+}
+
+fn h_case_758() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"mode\":\"normal\",\"extra\":{\"a\":1},\"agents\":[],\"text\":\"first\",\"text\":\"second\",\"pasted\":[],\"skills\":[]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-order-extra-dupe"), code, &st, &detail);
+}
+
+fn h_case_759() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"ab cde\\ud83df\",\"pasted\":[{\"text\":\"x\\by\\fz\\u0001w\\ud83d\\ude00\",\"source\":{\"start\":0,\"end\":1,\"text\":\"[P]\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-escapes"), code, &st, &detail);
+}
+
+fn h_case_760() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"ls @general\",\"pasted\":[],\"mode\":\"shell\",\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":3,\"end\":11,\"text\":\"@general\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-shell-payload"), code, &st, &detail);
+}
+
+fn h_case_761() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"gone\",\"pasted\":{}}\n{\"text\":\"kept\",\"pasted\":[],\"agents\":\"nope\",\"files\":42,\"skills\":null}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-pasted-notarray"), code, &st, &detail);
+}
+
+fn h_case_762() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"@ @x\",\"pasted\":[],\"files\":[{\"uri\":\"file:///a\",\"mention\":{\"start\":0,\"end\":1,\"text\":\"@\"}},{\"uri\":\"file:///b\",\"mention\":{\"start\":2,\"end\":4,\"text\":\"@x\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-at-labels"), code, &st, &detail);
+}
+
+fn h_case_763() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{ /*c*/ \"text\": \"spaced\", \"pasted\": [], }\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-jsonc"), code, &st, &detail);
+}
+
+fn h_case_764() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CLI_TTY"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/prompt-history.jsonl"), cl_s("{\"text\":\"t\",\"pasted\":[],\"files\":[{\"uri\":\"file:///chip\",\"mention\":{\"start\":0,\"end\":3,\"text\":\"[I]\"}},{\"uri\":\"file:///old\",\"mention\":{\"start\":4,\"end\":8,\"text\":\"@a/b\"},\"name\":\"a/b\"}],\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":9,\"end\":17,\"text\":\"@general\"}}]}\n"), false);
+    st.stdin_tty = true;
+    st.stdout_tty = true;
+    st.stderr_tty = true;
+    st.stdin_data = cl_cat(h_char_str(27), cl_s("[A"));
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("root-tty-hist-payload-mention-mixed-order"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -17816,5 +18191,20 @@ fn main() -> i64 {
     h_case_747();
     h_case_748();
     h_case_749();
+    h_case_750();
+    h_case_751();
+    h_case_752();
+    h_case_753();
+    h_case_754();
+    h_case_755();
+    h_case_756();
+    h_case_757();
+    h_case_758();
+    h_case_759();
+    h_case_760();
+    h_case_761();
+    h_case_762();
+    h_case_763();
+    h_case_764();
     return 0;
 }

@@ -6698,3 +6698,39 @@ headers. Credential-shaped values are all fake.
   0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
   untouched), heap SA_HEAP_BYTES=1900000000. Native
   serial rerun after S6 decides PASS/score.
+
+## AE12-S8 cli root tty history payload self-heal
+
+- Prompt-history payload normalization over the S4 load
+  self-heal, probed first (18 oracle probe cases, evidence
+  ae12-evidence-s8/oracle_probe.txt + probe_summary.txt):
+  cl_hist_parse_line now mirrors Prompt_attach.entry_of_json
+  filtering/defaults plus entry_to_json re-emission
+  (text/pasted/files/agents/skills/mode order, empty
+  files/agents/skills omitted, duplicate keys last-wins,
+  extra fields dropped, JSONC comments/trailing commas,
+  surrogate pairs combined and lone surrogates U+FFFD).
+  Pasted items keep only text + source{start,end,text};
+  agents/skills keep name/id + mention; files @label items
+  become file mentions (uri rebuilt via file_url_of_path
+  against the cwd with percent-encoding, name from the
+  item or the label, path dropped) sorting before
+  attachment chips (uri/mention/name/path kept, mention
+  start/end default 0 with end defaulting to start, label
+  default ""). cl_json_escape gains \b/\f (Json.escape_into).
+- Disclosed: non-integer start/end numbers (1.5, 1e2,
+  overflowing integers) crash the original with
+  int_of_string (code 1, file untouched, probed); the
+  crash face is excluded from the case set and such
+  numbers read as absent here (item dropped or field
+  defaulted), no crash equivalence claim. Control
+  characters and astral-plane width in recalled history
+  text change the oracle vis line; that display face is
+  not modeled (escape/surrogate emission is covered via
+  pasted text instead).
+- Differential: cli harness 765 cases (15 new
+  root-tty-hist-payload-*), 14964 canonical lines, oracle
+  double-run byte-identical, whole+object native 0 diff,
+  fn-size peak 4976 < 5000 (cw_cmd_store untouched),
+  heap SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S7 decides PASS/score.
