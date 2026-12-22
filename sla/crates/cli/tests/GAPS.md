@@ -15,6 +15,16 @@
   tests/run_cli_diff.sh. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
+- AE12 root execution integrated 2026-12-22 (xiaohuoche
+  S1a/S1b/S2a acbc85dc, rerun62b on 25027): cl_cmd_root tail
+  now runs cl_root_exec (flush_deps_gate with stdin restore,
+  non-tty line loop, scripted local-provider discovery drive,
+  /goal state machine, tty frame loop) instead of the root
+  POSTPARSE marker. Candidate tree whole+object native
+  12569 lines 0 diff (661 cases); integrated onto AB7/S17
+  mainline cli and rerun whole+object 0 diff on the same
+  661-case harness. Harness union (AB7 644 + root 66 cases)
+  still pending; mainline harness unchanged in this commit.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
   parse_spec (global/local flag validation, arity table, duplicate
   and choice/int validation), help/version scanning, completions
