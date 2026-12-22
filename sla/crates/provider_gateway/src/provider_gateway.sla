@@ -15,7 +15,22 @@
 //     The K table and initial state are mechanically extracted
 //     from lib/provider_bedrock.ml.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+// P2 face228 scheme A: local slim value type replacing
+// JsonE/JsonEPair, json @import deleted.
+enum PgValue {
+    Null,
+    Bool(bool),
+    Number(Str),
+    Text(Str),
+    Arr(Vec<PgValue>),
+    Obj(Vec<PgField>),
+}
+
+struct PgField {
+    key: Str,
+    value: PgValue,
+}
 
 // P2 face92: shared push helpers (volume convergence).
 fn pg_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
@@ -363,11 +378,11 @@ fn sha_hex(text: Str) -> Str {
 
 // --- Provider_gateway proper ---
 
-fn provider_gateway_gateway_url(input: Option<JsonE>, suffix: Str) -> Option<Str> {
+fn provider_gateway_gateway_url(input: &Option<PgValue>, suffix: Str) -> Option<Str> {
     return match input {
         Some(v) => {
             match v {
-                JsonE::Text(value) => { pp_gateway_url(value, suffix) },
+                PgValue::Text(value) => { pp_gateway_url(value, suffix) },
                 _ => { None }
             }
         },

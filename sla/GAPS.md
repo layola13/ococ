@@ -11193,3 +11193,25 @@ byte-identical to the before run. Runner gained
 oracle double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun after
 face226); WIP, not PASS.
+
+## P2-provider_gateway-2. provider_gateway volume convergence round2 (P2 face228)
+
+Scheme A (baseline relay 83025, probe relay
+83031): local slim PgValue/PgField replace
+JsonE/JsonEPair, json @import deleted (no
+external SLA consumers;
+provider_gateway_gateway_url parameter type
+changes Option<JsonE> -> &Option<PgValue>).
+Widened gateway_url/url_line to
+&Option<PgValue> with harness holders.
+dump-sa 132195 -> 6193 lines (4674300 ->
+206640 B, -95.3%), probe 7405 (-94.4%),
+AGGCPY lines 15055 -> 293, over5000 0 -> 0,
+peak jval_clone 3427 (import) -> urls_b 836,
+no raise. Oracle 36 sha 5bdcdc1b double-run
+identical; JS node --jitless 36/36, 0 diff vs
+oracle, byte-identical to the before run.
+Runner gained oracle double-run + JS leg.
+Native leg not run locally (pending
+xiaomao/bear SA rerun after face227); WIP,
+not PASS.

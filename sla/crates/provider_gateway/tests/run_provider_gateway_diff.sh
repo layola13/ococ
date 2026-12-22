@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/provider_gateway.ml over
-# P2 face92 volume convergence: shared pg_push_*/
-# h_push_* helpers at 85 push sites; dump-sa 149898
-# -> 143996 lines (5312180 -> 5100330 B,
-# -3.9%/-4.0%), fn-size over5000 0 -> 0 peak
-# jsonm_object_fields 3445. Oracle 36 lines sha
-# 5bdcdc1b double-run identical (ORACLE_ONLY); JS
-# node --jitless 36/36 0 diff byte-identical to
-# before. Runner paths modernized + ORACLE_ONLY;
-# native pending bear SA rerun (WIP, not PASS).
+# P2 face228 volume convergence round2: local slim
+# PgValue/PgField replace JsonE/JsonEPair, json
+# @import deleted (no external SLA consumers;
+# provider_gateway_gateway_url parameter type changes
+# Option<JsonE> -> &Option<PgValue>, scheme A
+# baseline relay 83025, probe relay 83031);
+# widened gateway_url/url_line to &Option<PgValue>
+# with harness holders; dump-sa 132195 -> 6193
+# lines (4674300 -> 206640 B, -95.3%), probe 7405
+# (-94.4%), AGGCPY lines 15055 -> 293, over5000
+# 0 -> 0 peak jval_clone 3427 (import) -> urls_b
+# 836 no raise, oracle 36 sha 5bdcdc1b double-run
+# identical, JS jitless 36/36 0 diff byte-identical
+# to before, runner gained oracle double-run + JS
+# leg; GAPS P2-provider_gateway-2; native pending
+# xiaomao bear SA rerun after face227, WIP not PASS.
 # lib/json.ml + verbatim dependency faces) vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
@@ -31,8 +38,28 @@ cp sla/crates/provider_gateway/tests/provider_gateway_oracle.ml "$WORK/"
   "$WORK/provider_plugins.ml" "$WORK/provider_gateway.ml" \
   "$WORK/provider_gateway_oracle.ml"
 "$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/provider_gateway_ocaml.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/provider_gateway_ocaml2.txt"
+cmp "$EVIDENCE/provider_gateway_ocaml.txt" "$EVIDENCE/provider_gateway_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN MISMATCH"; exit 1; }
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
+# dump-sa + JS leg: build-js + node jitless vs oracle.
+SA_STD_PATH="${SA_STD_PATH_DUMP:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}" \
+  timeout 300 "$SLA_TEST_SLA" --dump-sa sla/crates/provider_gateway/tests/provider_gateway_harness.sla > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
+  || { echo "DUMP-SA FAILED"; tail -5 "$EVIDENCE/dump.err"; exit 1; }
+echo "dump-sa lines: $(wc -l < "$WORK/unit.sa")"
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/provider_gateway_harness.mjs") 2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/provider_gateway_harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/js.err"; exit 1; }
+if diff -u "$EVIDENCE/provider_gateway_ocaml.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+  echo "provider_gateway JS differential: $(wc -l < "$EVIDENCE/js.txt") lines, 0 diff"
+else
+  echo "provider_gateway JS differential: FAIL"; head -60 "$EVIDENCE/js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/provider_gateway/tests/provider_gateway_harness.sla > "$EVIDENCE/provider_gateway_sla_raw.txt" 2> "$EVIDENCE/provider_gateway_sla_stderr.txt"
 python3 - "$EVIDENCE/provider_gateway_sla_raw.txt" "$EVIDENCE/provider_gateway_sla.txt" <<'PY'
 import sys
