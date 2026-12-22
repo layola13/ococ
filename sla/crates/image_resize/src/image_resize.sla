@@ -61,82 +61,41 @@ fn ir_no_configure() -> IrConfigure {
     };
 }
 
-fn ir_json_clone_items(items: &Vec<Json>) -> Vec<Json> {
-    let out: Vec<Json> = Vec::new();
-    let i: i64 = 0;
-    while i < len(items) {
-        out.push(ir_json_clone(&items[i]));
-        i = i + 1;
-    }
-    return out;
-}
-
-fn ir_json_clone_fields(fields: &Vec<JsonField>) -> Vec<JsonField> {
-    let out: Vec<JsonField> = Vec::new();
+// First-match field index (List.assoc_opt semantics), -1 if
+// absent. Volume: the previous clone-based ir_field returned
+// Option<Json> by value, expanding Json deepcopy at every
+// site; limits extraction only reads scalars, so scan by ref.
+fn ir_field_idx(fields: &Vec<JsonField>, name: Str) -> i64 {
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonField { key: fields[i].key, value: ir_json_clone(&fields[i].value) });
+        if str_equal(fields[i].key, name) { return i; };
         i = i + 1;
     }
-    return out;
-}
-
-fn ir_json_clone(j: &Json) -> Json {
-    return match j {
-        Json::Null => { Json::Null },
-        Json::Bool(b) => { Json::Bool(b) },
-        Json::Int(n) => { Json::Int(n) },
-        Json::Float(bits) => { Json::Float(bits) },
-        Json::Text(s) => { Json::Text(s) },
-        Json::Arr(items) => { Json::Arr(ir_json_clone_items(&items)) },
-        Json::Obj(fields) => { Json::Obj(ir_json_clone_fields(&fields)) }
-    };
-}
-
-fn ir_field_in(fields: &Vec<JsonField>, name: Str) -> Option<Json> {
-    let i: i64 = 0;
-    while i < len(fields) {
-        if str_equal(fields[i].key, name) {
-            return Some(ir_json_clone(&fields[i].value));
-        };
-        i = i + 1;
-    }
-    return None;
-}
-
-fn ir_field(json: &Json, name: Str) -> Option<Json> {
-    return match json {
-        Json::Obj(fields) => { ir_field_in(&fields, name) },
-        _ => { None }
-    };
+    return -1;
 }
 
 fn ir_opt_bool(fields: &Vec<JsonField>, name: Str, opts: &Vec<IrConfigure>) {
-    match ir_field_in(fields, name) {
-        Some(v) => {
-            match v {
-                Json::Bool(b) => { opts[0].has_auto_resize = true; opts[0].auto_resize = b; },
-                _ => { }
-            }
-        },
-        None => { }
-    }
+    let idx: i64 = ir_field_idx(fields, name);
+    if idx >= 0 {
+        match fields[idx].value {
+            Json::Bool(b) => { opts[0].has_auto_resize = true; opts[0].auto_resize = b; },
+            _ => { }
+        }
+    };
 }
 
 fn ir_opt_int(fields: &Vec<JsonField>, name: Str, which: i64, opts: &Vec<IrConfigure>) {
-    match ir_field_in(fields, name) {
-        Some(v) => {
-            match v {
-                Json::Int(n) => {
-                    if which == 0 { opts[0].has_max_width = true; opts[0].max_width = n; };
-                    if which == 1 { opts[0].has_max_height = true; opts[0].max_height = n; };
-                    if which == 2 { opts[0].has_max_base64_bytes = true; opts[0].max_base64_bytes = n; };
-                },
-                _ => { }
-            }
-        },
-        None => { }
-    }
+    let idx: i64 = ir_field_idx(fields, name);
+    if idx >= 0 {
+        match fields[idx].value {
+            Json::Int(n) => {
+                if which == 0 { opts[0].has_max_width = true; opts[0].max_width = n; };
+                if which == 1 { opts[0].has_max_height = true; opts[0].max_height = n; };
+                if which == 2 { opts[0].has_max_base64_bytes = true; opts[0].max_base64_bytes = n; };
+            },
+            _ => { }
+        }
+    };
 }
 
 fn ir_limits_of_image_obj(fields: &Vec<JsonField>) -> IrLimits {
@@ -157,16 +116,22 @@ fn ir_limits_of_image(image: &Json) -> IrLimits {
 }
 
 fn ir_limits_of_media(media: &Json) -> IrLimits {
-    return match ir_field(media, ir_lit("image")) {
-        Some(image) => { ir_limits_of_image(&image) },
-        None => { ir_default_limits() }
+    return match media {
+        Json::Obj(fields) => {
+            let idx: i64 = ir_field_idx(&fields, ir_lit("image"));
+            if idx >= 0 { ir_limits_of_image(&fields[idx].value) } else { ir_default_limits() }
+        },
+        _ => { ir_default_limits() }
     };
 }
 
 fn ir_limits_of_config_json(json: &Json) -> IrLimits {
-    return match ir_field(json, ir_lit("media")) {
-        Some(media) => { ir_limits_of_media(&media) },
-        None => { ir_default_limits() }
+    return match json {
+        Json::Obj(fields) => {
+            let idx: i64 = ir_field_idx(&fields, ir_lit("media"));
+            if idx >= 0 { ir_limits_of_media(&fields[idx].value) } else { ir_default_limits() }
+        },
+        _ => { ir_default_limits() }
     };
 }
 

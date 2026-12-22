@@ -2742,6 +2742,22 @@ handling, and decision logic are all differentially
 checked. Wire IrHost to a real subprocess face when the
 host layer is ported.
 
+- Update (AA-next volume): image_resize harness
+  dump-sa 53294 -> 33522 lines (-37.1%), fn peak
+  cfg_c02 3861 -> ir_encode_rgba 2190 (not raised).
+  Src limits extraction no longer clones Json:
+  ir_json_clone/fields/items and ir_field/field_in
+  (8970 lines) are gone, replaced by a first-match
+  index scan (ir_field_idx, List.assoc_opt semantics)
+  reading scalars by ref. Harness cfg cases build
+  Json through shared fld/fld_obj/root_obj/root_arr
+  builders threading &Vec out-params instead of
+  by-value Json returns/passes expanding deepcopy
+  per case. Differential 161 lines 0 diff
+  object+whole (whole = native whole route; the
+  interpreter leg exits 235 at norm n11 on the
+  533k base64 case, pre-existing arena limit).
+
 ## G176 - tui_theme oklch transcendentals via series (batch W)
 
 lib/tui_theme.ml computes oklch hue/chroma with libm

@@ -417,12 +417,30 @@ fn pure_cases_c() {
     transp_case(l("t11"), pixels(65, 65, 2, false), 65, 65);
 }
 
-fn obj(fields: Vec<JsonField>) -> Json { return Json::Obj(fields); }
+// Shared Json builders (volume): one push site each, fields
+// threaded by &Vec out-param; by-value Json returns/passes
+// expanded deepcopy in every cfg case before.
+fn fld(fields: &Vec<JsonField>, key: Str, value: Json) {
+    fields.push(JsonField { key: key, value: value });
+}
 
-fn fld(key: Str, value: Json) -> JsonField { return JsonField { key: key, value: value }; }
+fn fld_obj(fields: &Vec<JsonField>, key: Str, inner: &Vec<JsonField>) {
+    let v: Vec<JsonField> = inner;
+    fields.push(JsonField { key: key, value: Json::Obj(v) });
+}
 
-fn cfg_case(label: Str, json: Json) {
-    emit(l("cfg"), label, lim_s(ir_limits_of_config_json(&json)));
+fn root_obj(fields: &Vec<JsonField>, root: &Vec<Json>) {
+    let v: Vec<JsonField> = fields;
+    root.push(Json::Obj(v));
+}
+
+fn root_arr(items: &Vec<Json>, root: &Vec<Json>) {
+    let v: Vec<Json> = items;
+    root.push(Json::Arr(v));
+}
+
+fn cfg_case(label: Str, root: &Vec<Json>) {
+    emit(l("cfg"), label, lim_s(ir_limits_of_config_json(&root[0])));
 }
 
 fn errmsg_case(label: Str, e: IrError) {
@@ -433,70 +451,88 @@ fn note_case(label: Str, count: i64, e: IrError) {
     emit(l("note"), label, esc(ir_omitted_note(count, &e)));
 }
 
-fn media_image(img: Vec<JsonField>) -> Json {
+fn media_image(img: &Vec<JsonField>, root: &Vec<Json>) {
     let med: Vec<JsonField> = Vec::new();
-    med.push(fld(l("image"), obj(img)));
+    fld_obj(&med, l("image"), img);
     let top: Vec<JsonField> = Vec::new();
-    top.push(fld(l("media"), obj(med)));
-    return obj(top);
+    fld_obj(&top, l("media"), &med);
+    root_obj(&top, root);
 }
 
 fn cfg_c00() {
     let empty: Vec<JsonField> = Vec::new();
-    cfg_case(l("c00"), obj(empty));
+    let root: Vec<Json> = Vec::new();
+    root_obj(&empty, &root);
+    cfg_case(l("c00"), &root);
 }
 
 fn cfg_c01() {
     let img: Vec<JsonField> = Vec::new();
-    img.push(fld(l("max_width"), Json::Int(100)));
-    cfg_case(l("c01"), media_image(img));
+    fld(&img, l("max_width"), Json::Int(100));
+    let root: Vec<Json> = Vec::new();
+    media_image(&img, &root);
+    cfg_case(l("c01"), &root);
 }
 
 fn cfg_c02() {
     let img: Vec<JsonField> = Vec::new();
-    img.push(fld(l("auto_resize"), Json::Bool(false)));
-    img.push(fld(l("max_width"), Json::Text(l("x"))));
-    img.push(fld(l("max_height"), Json::Float(f64_to_bits(1.5))));
-    img.push(fld(l("max_base64_bytes"), Json::Int(42)));
-    cfg_case(l("c02"), media_image(img));
+    fld(&img, l("auto_resize"), Json::Bool(false));
+    fld(&img, l("max_width"), Json::Text(l("x")));
+    fld(&img, l("max_height"), Json::Float(f64_to_bits(1.5)));
+    fld(&img, l("max_base64_bytes"), Json::Int(42));
+    let root: Vec<Json> = Vec::new();
+    media_image(&img, &root);
+    cfg_case(l("c02"), &root);
 }
 
 fn cfg_c03() {
     let top: Vec<JsonField> = Vec::new();
-    top.push(fld(l("media"), Json::Text(l("x"))));
-    cfg_case(l("c03"), obj(top));
+    fld(&top, l("media"), Json::Text(l("x")));
+    let root: Vec<Json> = Vec::new();
+    root_obj(&top, &root);
+    cfg_case(l("c03"), &root);
 }
 
 fn cfg_c04() {
     let med: Vec<JsonField> = Vec::new();
-    med.push(fld(l("image"), Json::Int(3)));
+    fld(&med, l("image"), Json::Int(3));
     let top: Vec<JsonField> = Vec::new();
-    top.push(fld(l("media"), obj(med)));
-    cfg_case(l("c04"), obj(top));
+    fld_obj(&top, l("media"), &med);
+    let root: Vec<Json> = Vec::new();
+    root_obj(&top, &root);
+    cfg_case(l("c04"), &root);
 }
 
 fn cfg_c05() {
     let img: Vec<JsonField> = Vec::new();
-    img.push(fld(l("max_width"), Json::Int(7)));
-    img.push(fld(l("max_width"), Json::Int(9)));
-    cfg_case(l("c05"), media_image(img));
+    fld(&img, l("max_width"), Json::Int(7));
+    fld(&img, l("max_width"), Json::Int(9));
+    let root: Vec<Json> = Vec::new();
+    media_image(&img, &root);
+    cfg_case(l("c05"), &root);
 }
 
 fn cfg_c06() {
     let img: Vec<JsonField> = Vec::new();
-    img.push(fld(l("max_width"), Json::Int(-5)));
-    cfg_case(l("c06"), media_image(img));
+    fld(&img, l("max_width"), Json::Int(-5));
+    let root: Vec<Json> = Vec::new();
+    media_image(&img, &root);
+    cfg_case(l("c06"), &root);
 }
 
 fn cfg_c07() {
     let arr: Vec<Json> = Vec::new();
-    cfg_case(l("c07"), Json::Arr(arr));
+    let root: Vec<Json> = Vec::new();
+    root_arr(&arr, &root);
+    cfg_case(l("c07"), &root);
 }
 
 fn cfg_c08() {
     let img: Vec<JsonField> = Vec::new();
-    img.push(fld(l("auto_resize"), Json::Int(1)));
-    cfg_case(l("c08"), media_image(img));
+    fld(&img, l("auto_resize"), Json::Int(1));
+    let root: Vec<Json> = Vec::new();
+    media_image(&img, &root);
+    cfg_case(l("c08"), &root);
 }
 
 fn pure_cases_d() {
