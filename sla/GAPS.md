@@ -9921,3 +9921,42 @@ modernized (oracle double-run, dump-sa + JS leg,
 SKIP_NATIVE/ORACLE_ONLY). Native leg not run
 locally; pending xiaomao/bear serial rerun. WIP,
 not PASS.
+
+## P2-openapi-2. openapi round 2 (P2 face191)
+
+Baseline 2b506f9: dump-sa 242603 lines /
+8757748 B, 528 fn, own oa+h 91484 (37.7%),
+AGGCPY lines 26271, peak oa_dynamic_tables
+4496, over5000 0, oracle 321 sha 93c91691
+double-run identical, JS before jitless
+321/321 0 diff. External openapi_snapshot
+depends on this crate but uses no oa_ symbols;
+imported json family untouched.
+Probe single cut: lift chain JsonT by-value
+transform -> lossless packed JsonT text
+internal form (length-prefix codec, duplicate
+keys / raw number text preserved, packed
+direct readers; public signatures pack/unpack
+at boundary) -> 229768 lines (-5.3%), below
+10% line, stop-reported; JS probe 321/321
+0 diff byte-identical (node JIT caliber).
+Widened (xiaomao confirmed): rename_refs /
+canonical / shape / stabilize / collapse /
+with_schemas / schemas_of full chain packed
+internal form (OaPkOut/OaPkFieldOut carriers,
+entry index sort, shape packed JSON-text
+writer byte-identical to jsonm_to_string);
+typed clone/remove/replace/sort/assoc_json/
+object_fields chain deleted, wrappers keep
+public signatures.
+Final dump-sa 202197 lines / 7305132 B
+(-16.7%/-16.6%), AGGCPY lines 26271 ->
+20454, over5000 0 -> 0, peak 4496 unchanged,
+no raise. Oracle 321 double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+321/321 0 diff vs oracle, byte-identical to
+before-change JS. Runner: oracle double-run
++ RUN_JS=1 JS leg. Native leg not run
+locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.
