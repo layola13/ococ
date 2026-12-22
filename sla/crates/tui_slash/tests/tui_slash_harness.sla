@@ -3,23 +3,30 @@
 
 @import "../src/tui_slash.sla"
 
+// P2 face104: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_servercommand(v: &Vec<TsServerCommand>, x: TsServerCommand) { v.push(x); }
+fn h_push_plugincommand(v: &Vec<TsPluginCommand>, x: TsPluginCommand) { v.push(x); }
+fn h_push_miniserver(v: &Vec<TsMiniServer>, x: TsMiniServer) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: u8 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b);
+            h_push_u8(&out, b);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: u64 = (b >> 4) as u64;
             let lo: u64 = (b & 15) as u64;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -52,15 +59,15 @@ fn i64_s(n: i64) -> Str {
     if neg { v = (0 - n) as u64; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        h_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { h_push_u8(&out, 45); };
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        h_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
@@ -207,21 +214,21 @@ fn main4() {
     let no_server: Vec<TsServerCommand> = Vec::new();
     let no_plugin: Vec<TsPluginCommand> = Vec::new();
     let server_d: Vec<TsServerCommand> = Vec::new();
-    server_d.push(TsServerCommand { server_name: ts_lit("custom"), server_description: Some(ts_lit("Custom cmd")) });
-    server_d.push(TsServerCommand { server_name: ts_lit("goal"), server_description: Some(ts_lit("override goal")) });
-    server_d.push(TsServerCommand { server_name: ts_lit("zeta"), server_description: None });
+    h_push_servercommand(&server_d, TsServerCommand { server_name: ts_lit("custom"), server_description: Some(ts_lit("Custom cmd")) });
+    h_push_servercommand(&server_d, TsServerCommand { server_name: ts_lit("goal"), server_description: Some(ts_lit("override goal")) });
+    h_push_servercommand(&server_d, TsServerCommand { server_name: ts_lit("zeta"), server_description: None });
     print_options("D", ts_completion_options(server_d, no_plugin, true, true, false, false, false));
     print_options("E", ts_completion_options(no_server, no_plugin, true, false, false, false, false));
     let plugin_f: Vec<TsPluginCommand> = Vec::new();
-    plugin_f.push(TsPluginCommand { plugin_id: ts_lit("plug.x"), plugin_name: ts_lit("xcmd"), plugin_aliases: ts_aliases1("x"), plugin_description: Some(ts_lit("X cmd")), plugin_arguments: true });
-    plugin_f.push(TsPluginCommand { plugin_id: ts_lit("plug.y"), plugin_name: ts_lit("acmd"), plugin_aliases: ts_aliases0(), plugin_description: None, plugin_arguments: false });
+    h_push_plugincommand(&plugin_f, TsPluginCommand { plugin_id: ts_lit("plug.x"), plugin_name: ts_lit("xcmd"), plugin_aliases: ts_aliases1("x"), plugin_description: Some(ts_lit("X cmd")), plugin_arguments: true });
+    h_push_plugincommand(&plugin_f, TsPluginCommand { plugin_id: ts_lit("plug.y"), plugin_name: ts_lit("acmd"), plugin_aliases: ts_aliases0(), plugin_description: None, plugin_arguments: false });
     print_options("F", ts_completion_options(no_server, plugin_f, true, true, false, false, false));
     let no_mini_server: Vec<TsMiniServer> = Vec::new();
     print_mini("MA", ts_mini_options(no_mini_server));
     let mini_server: Vec<TsMiniServer> = Vec::new();
-    mini_server.push(TsMiniServer { name: ts_lit("deploy"), description: ts_lit("Deploy it"), source: ts_lit("mcp") });
-    mini_server.push(TsMiniServer { name: ts_lit("editor"), description: ts_lit("shadow"), source: ts_lit("server") });
-    mini_server.push(TsMiniServer { name: ts_lit("alpha"), description: ts_lit("Alpha cmd"), source: ts_lit("server") });
-    mini_server.push(TsMiniServer { name: ts_lit("q"), description: ts_lit("shadow q"), source: ts_lit("mcp") });
+    h_push_miniserver(&mini_server, TsMiniServer { name: ts_lit("deploy"), description: ts_lit("Deploy it"), source: ts_lit("mcp") });
+    h_push_miniserver(&mini_server, TsMiniServer { name: ts_lit("editor"), description: ts_lit("shadow"), source: ts_lit("server") });
+    h_push_miniserver(&mini_server, TsMiniServer { name: ts_lit("alpha"), description: ts_lit("Alpha cmd"), source: ts_lit("server") });
+    h_push_miniserver(&mini_server, TsMiniServer { name: ts_lit("q"), description: ts_lit("shadow q"), source: ts_lit("mcp") });
     print_mini("MB", ts_mini_options(mini_server));
 }

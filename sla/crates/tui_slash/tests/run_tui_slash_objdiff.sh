@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # tui_slash object-mode differential: dump-sa -> bear build-asm --object
+# P2 face104 volume convergence: shared tsl_push_*/
+# h_push_* helpers at 92 push sites; dump-sa 44063
+# -> 15641 lines (1565073 -> 538432 B,
+# -64.5%/-65.6%), fn-size over5000 0 -> 0 peak
+# ts_completion_options 751. Oracle 306 lines sha
+# 440f3283 double-run identical; JS node --jitless
+# 306/306 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # + runtime -> ld -> native run. Every step capped at 120s.
 set -u
 CRATE="tui_slash"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 EV="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-o-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLOPT="$HOME_TC/bin/ocamlopt.opt"
-TEST_SLA="$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe"
 export SA_STD_PATH="$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
@@ -35,12 +44,14 @@ done < "$WORK/oracle_sources.txt"
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EV/${CRATE}_oracle_build.log"; exit 1; }
 timeout 120 "$WORK/oracle" > "$EV/${CRATE}_ocaml.txt" || { echo "ORACLE RUN FAILED"; exit 1; }
 step "oracle lines: $(wc -l < "$EV/${CRATE}_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 : > "$EV/${CRATE}_sla.txt"
 for part in tui_slash_harness1 tui_slash_harness2 tui_slash_harness3 tui_slash_harness4; do
   step "dump-sa $part"
   timeout 120 "$TEST_SLA" --dump-sa "$REPO_ROOT/sla/crates/$CRATE/tests/${part}.sla" > "$WORK/${part}.sa" 2> "$EV/${part}_dump.err" \
     || { echo "DUMP FAILED $part"; grep -v 'fn-size-guard' "$EV/${part}_dump.err" | tail -5; exit 1; }
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE $part: dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; continue; fi
   python3 - "$WORK/${part}.sa" "$WORK/${part}_runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()
@@ -71,6 +82,7 @@ PY
     || { echo "RUN FAILED $part"; tail -5 "$EV/${part}_run.err"; exit 1; }
   cat "$EV/${part}_sla.txt" >> "$EV/${CRATE}_sla.txt"
 done
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE done: oracle + part dump-sa only; not native PASS"; exit 0; fi
 step "sla lines: $(wc -l < "$EV/${CRATE}_sla.txt")"
 
 if diff -u "$EV/${CRATE}_ocaml.txt" "$EV/${CRATE}_sla.txt" > "$EV/${CRATE}_diff.txt"; then
