@@ -1,47 +1,47 @@
 #!/usr/bin/env bash
-# tui_slash object-mode differential: dump-sa -> bear build-asm --object
-# + runtime -> ld -> native run. Every step capped at 120s.
+# tui_slash object-mode differential. The oracle compiles the
+# real lib/tui_slash.ml over the Tui_input face; the SLA port
+# is compiled natively (dump-sa -> bear build-asm --object +
+# runtime -> ld -> run) from the unified harness.
+# Env: OCAMLC, OCAMLRUN, TEST_SLA, SA, EVIDENCE.
 set -u
-CRATE="tui_slash"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
-EV="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-o-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
-OCAMLOPT="$HOME_TC/bin/ocamlopt.opt"
-TEST_SLA="$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe"
-SA="$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe"
-export SA_STD_PATH="$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local"
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+CRATE="$REPO_ROOT/sla/crates/tui_slash"
+SIBLING="$(dirname "$REPO_ROOT")"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/tui_slash_vol}"
+pick() {
+  if [ -n "$1" ]; then echo "$1"; return; fi
+  shift
+  for c in "$@"; do if [ -e "$c" ]; then echo "$c"; return; fi; done
+}
+TEST_SLA="$(pick "${TEST_SLA:-}" "$SIBLING/sla-frontend/_build/default/test/test_sla.exe" "test_sla")"
+SA="$(pick "${SA:-}" "$SIBLING/bear-sa/_build/default/bin/main.exe" "sa")"
+OCAMLC="$(pick "${OCAMLC:-}" "$HOME/.opam/5.3.0/bin/ocamlc" "ocamlc")"
+OCAMLRUN="$(pick "${OCAMLRUN:-}" "$HOME/.opam/5.3.0/bin/ocamlrun" "ocamlrun")"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_STD_PATH="${SA_STD_PATH:-}"
+export SA_MAX_SOURCE_BYTES=400000000
+mkdir -p "$EVIDENCE"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 
 step "build oracle"
-cat > "$WORK/oracle_sources.txt" <<'SOURCES'
-sla/crates/tui_slash/tests/tui_input_face.ml tui_input.ml
-lib/tui_slash.ml
-sla/crates/tui_slash/tests/tui_slash_oracle.ml
-SOURCES
-while read -r src dst; do
-  [ -z "$src" ] && continue
-  cp "$REPO_ROOT/$src" "$WORK/${dst:-$(basename "$src")}"
-done < "$WORK/oracle_sources.txt"
-SRCS=""
-while read -r src dst; do
-  [ -z "$src" ] && continue
-  SRCS="$SRCS ${dst:-$(basename "$src")}"
-done < "$WORK/oracle_sources.txt"
-(cd "$WORK" && OCAMLLIB="$HOME_TC/lib/ocaml" CAML_LD_LIBRARY_PATH="$HOME_TC/lib/ocaml/stublibs:$HOME_TC/lib/ocaml" \
-  timeout 120 "$OCAMLOPT" -thread -I "$WORK" unix.cmxa threads.cmxa $SRCS -o oracle) \
-  > "$EV/${CRATE}_oracle_build.log" 2>&1 \
-  || { echo "ORACLE BUILD FAILED"; tail -20 "$EV/${CRATE}_oracle_build.log"; exit 1; }
-timeout 120 "$WORK/oracle" > "$EV/${CRATE}_ocaml.txt" || { echo "ORACLE RUN FAILED"; exit 1; }
-step "oracle lines: $(wc -l < "$EV/${CRATE}_ocaml.txt")"
+cp "$CRATE/tests/tui_input_face.ml" "$WORK/tui_input.ml"
+cp "$REPO_ROOT/lib/tui_slash.ml" "$WORK/"
+cp "$CRATE/tests/tui_slash_oracle.ml" "$WORK/"
+timeout 120 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" \
+  "$WORK/tui_input.ml" "$WORK/tui_slash.ml" "$WORK/tui_slash_oracle.ml" > "$EVIDENCE/tui_slash_oracle_build.log" 2>&1 \
+  || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/tui_slash_oracle_build.log"; exit 1; }
+timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tui_slash_ocaml.txt" 2> "$EVIDENCE/tui_slash_oracle_err.log" \
+  || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tui_slash_oracle_err.log"; exit 1; }
+step "oracle lines: $(wc -l < "$EVIDENCE/tui_slash_ocaml.txt")"
 
-: > "$EV/${CRATE}_sla.txt"
-for part in tui_slash_harness1 tui_slash_harness2 tui_slash_harness3 tui_slash_harness4; do
-  step "dump-sa $part"
-  timeout 120 "$TEST_SLA" --dump-sa "$REPO_ROOT/sla/crates/$CRATE/tests/${part}.sla" > "$WORK/${part}.sa" 2> "$EV/${part}_dump.err" \
-    || { echo "DUMP FAILED $part"; grep -v 'fn-size-guard' "$EV/${part}_dump.err" | tail -5; exit 1; }
-  python3 - "$WORK/${part}.sa" "$WORK/${part}_runtime.sa" <<'PY'
+step "dump-sa"
+timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_slash_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/tui_slash_dump.err" \
+  || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_slash_dump.err"; exit 1; }
+python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
 externs, seen = [], set()
@@ -51,33 +51,34 @@ for line in src.splitlines():
         if name not in seen: seen.add(name); externs.append(line)
 m = re.search(r"@main\(\)\s*->\s*(\w+)", src)
 sig = m.group(1) if m else "void"
-out = ["// generated: runtime externs + main real signature", f"@extern main() -> {sig}"] + externs
+out = ["// generated: runtime externs + main real signature",
+       f"@extern main() -> {sig}"] + externs
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
-PY
-  rkey=$(sha256sum "$WORK/${part}_runtime.sa" | cut -c1-16)
-  if [ ! -f "$EV/runtime_${rkey}.o" ]; then
-    step "build runtime $rkey"
-    timeout 120 "$SA" build-asm "$WORK/${part}_runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EV/runtime_${rkey}.err" \
-      && as -o "$EV/runtime_${rkey}.o" "$WORK/runtime.s" \
-      || { echo "RUNTIME BUILD FAILED"; tail -5 "$EV/runtime_${rkey}.err"; exit 1; }
-  fi
-  step "build-asm --object $part"
-  timeout 120 "$SA" build-asm "$WORK/${part}.sa" --object -o "$WORK/${part}.s" 2> "$EV/${part}_build.err" \
-    || { echo "BUILD FAILED $part"; tail -8 "$EV/${part}_build.err"; exit 1; }
-  as -o "$WORK/${part}.o" "$WORK/${part}.s" && ld -o "$WORK/${part}.bin" "$WORK/${part}.o" "$EV/runtime_${rkey}.o" \
-    || { echo "LINK FAILED $part"; exit 1; }
-  step "native run $part"
-  timeout 120 "$WORK/${part}.bin" > "$EV/${part}_sla.txt" 2> "$EV/${part}_run.err" \
-    || { echo "RUN FAILED $part"; tail -5 "$EV/${part}_run.err"; exit 1; }
-  cat "$EV/${part}_sla.txt" >> "$EV/${CRATE}_sla.txt"
-done
-step "sla lines: $(wc -l < "$EV/${CRATE}_sla.txt")"
+PYEOF
+rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
+if [ ! -f "$EVIDENCE/runtime_${rkey}.o" ]; then
+  step "build runtime $rkey"
+  timeout 120 "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EVIDENCE/runtime_${rkey}.err" \
+    && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/runtime.s" \
+    && as -o "$EVIDENCE/runtime_${rkey}.o" "$WORK/runtime.s" \
+    || { echo "RUNTIME BUILD FAILED"; tail -5 "$EVIDENCE/runtime_${rkey}.err"; exit 1; }
+fi
+step "build-asm --object"
+timeout 120 "$SA" build-asm "$WORK/unit.sa" --object -o "$WORK/unit.s" 2> "$EVIDENCE/tui_slash_build.err" \
+  || { echo "BUILD FAILED"; tail -8 "$EVIDENCE/tui_slash_build.err"; exit 1; }
+sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 2000000000/' "$WORK/unit.s"
+as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" "$EVIDENCE/runtime_${rkey}.o" \
+  || { echo "LINK FAILED"; exit 1; }
+step "native run"
+(ulimit -s unlimited; timeout 120 "$WORK/unit.bin" > "$EVIDENCE/tui_slash_sla.txt" 2> "$EVIDENCE/tui_slash_run.err") \
+  || { echo "RUN FAILED"; tail -5 "$EVIDENCE/tui_slash_run.err"; exit 1; }
+step "sla lines: $(wc -l < "$EVIDENCE/tui_slash_sla.txt")"
 
-if diff -u "$EV/${CRATE}_ocaml.txt" "$EV/${CRATE}_sla.txt" > "$EV/${CRATE}_diff.txt"; then
-  echo "PASS $CRATE object-mode differential: $(wc -l < "$EV/${CRATE}_ocaml.txt") lines, 0 diff" | tee "$EV/${CRATE}_verdict.txt"
+if diff -u "$EVIDENCE/tui_slash_ocaml.txt" "$EVIDENCE/tui_slash_sla.txt" > "$EVIDENCE/tui_slash_diff.txt"; then
+  echo "PASS tui_slash object-mode differential: $(wc -l < "$EVIDENCE/tui_slash_ocaml.txt") lines, 0 diff" | tee "$EVIDENCE/tui_slash_verdict.txt"
 else
-  echo "FAIL $CRATE object-mode differential" | tee "$EV/${CRATE}_verdict.txt"
-  head -40 "$EV/${CRATE}_diff.txt"
+  echo "FAIL tui_slash object-mode differential" | tee "$EVIDENCE/tui_slash_verdict.txt"
+  head -60 "$EVIDENCE/tui_slash_diff.txt"
   exit 1
 fi
 step "done"

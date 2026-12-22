@@ -93,7 +93,7 @@ fn print_resolve(name: Str) {
     };
 }
 
-fn join_aliases(aliases: Vec<Str>, _t: i64) -> Str {
+fn join_aliases(aliases: &Vec<Str>, _t: i64) -> Str {
     let out: Str = ts_lit("");
     let i: u64 = 0;
     while i < aliases.len() {
@@ -104,35 +104,45 @@ fn join_aliases(aliases: Vec<Str>, _t: i64) -> Str {
     return out;
 }
 
-fn print_options(label: string, options: Vec<TsCompletionOption>) {
+fn print_options(label: string, options: &Vec<TsCompletionOption>) {
     line(cat2(ts_lit(label), ts_lit(":count")), i64_s(options.len() as i64));
     let i: u64 = 0;
     while i < options.len() {
-        let o: TsCompletionOption = options[i];
-        let value: Str = o.value;
-        value = cat3(value, ts_lit("|dlen="), i64_s(o.display.len as i64));
-        value = cat3(value, ts_lit("|disp="), o.display);
-        value = cat3(value, ts_lit("|desc="), opt_s(o.description, 0, 0));
-        value = cat3(value, ts_lit("|q="), bool_s(o.queueable, 0));
-        value = cat3(value, ts_lit("|args="), bool_s(o.takes_arguments, 0));
-        value = cat3(value, ts_lit("|alias="), join_aliases(o.aliases, 0));
-        value = cat3(value, ts_lit("|cid="), opt_s(o.command_id, 0, 0));
+        let value: Str = options[i].value;
+        value = cat3(value, ts_lit("|dlen="), i64_s(options[i].display.len as i64));
+        value = cat3(value, ts_lit("|disp="), options[i].display);
+        value = cat3(value, ts_lit("|desc="), opt_s(options[i].description, 0, 0));
+        value = cat3(value, ts_lit("|q="), bool_s(options[i].queueable, 0));
+        value = cat3(value, ts_lit("|args="), bool_s(options[i].takes_arguments, 0));
+        value = cat3(value, ts_lit("|alias="), join_aliases(&options[i].aliases, 0));
+        value = cat3(value, ts_lit("|cid="), opt_s(options[i].command_id, 0, 0));
         line(cat2(ts_lit("opt"), i64_s(i as i64)), value);
         i = i + 1;
     }
 }
 
-fn print_mini(label: string, options: Vec<TsMiniOption>) {
+fn print_mini(label: string, options: &Vec<TsMiniOption>) {
     line(cat2(ts_lit(label), ts_lit(":count")), i64_s(options.len() as i64));
     let i: u64 = 0;
     while i < options.len() {
-        let o: TsMiniOption = options[i];
-        let value: Str = o.mini_name;
-        value = cat3(value, ts_lit("|"), o.mini_display);
-        value = cat3(value, ts_lit("|"), o.mini_description);
+        let value: Str = options[i].mini_name;
+        value = cat3(value, ts_lit("|"), options[i].mini_display);
+        value = cat3(value, ts_lit("|"), options[i].mini_description);
         line(cat2(ts_lit("mini"), i64_s(i as i64)), value);
         i = i + 1;
     }
+}
+
+fn case_options(label: string, server: &Vec<TsServerCommand>, plugin: &Vec<TsPluginCommand>, in_session: bool, goal_enabled: bool, highlights: bool, update: bool, restart: bool) {
+    let opts: Vec<TsCompletionOption> = Vec::new();
+    ts_completion_options(&opts, server, plugin, in_session, goal_enabled, highlights, update, restart);
+    print_options(label, &opts);
+}
+
+fn case_mini(label: string, server: &Vec<TsMiniServer>) {
+    let opts: Vec<TsMiniOption> = Vec::new();
+    ts_mini_options(&opts, server);
+    print_mini(label, &opts);
 }
 
 fn main() {
@@ -198,30 +208,40 @@ fn main2() {
 fn main3() {
     let no_server: Vec<TsServerCommand> = Vec::new();
     let no_plugin: Vec<TsPluginCommand> = Vec::new();
-    print_options("A", ts_completion_options(no_server, no_plugin, true, true, false, false, false));
-    print_options("B", ts_completion_options(no_server, no_plugin, false, true, false, false, false));
-    print_options("C", ts_completion_options(no_server, no_plugin, true, true, true, true, true));
+    case_options("A", &no_server, &no_plugin, true, true, false, false, false);
+    case_options("B", &no_server, &no_plugin, false, true, false, false, false);
+    case_options("C", &no_server, &no_plugin, true, true, true, true, true);
 }
 
 fn main4() {
+    main4a();
+    main4b();
+}
+
+fn main4a() {
     let no_server: Vec<TsServerCommand> = Vec::new();
     let no_plugin: Vec<TsPluginCommand> = Vec::new();
     let server_d: Vec<TsServerCommand> = Vec::new();
     server_d.push(TsServerCommand { server_name: ts_lit("custom"), server_description: Some(ts_lit("Custom cmd")) });
     server_d.push(TsServerCommand { server_name: ts_lit("goal"), server_description: Some(ts_lit("override goal")) });
     server_d.push(TsServerCommand { server_name: ts_lit("zeta"), server_description: None });
-    print_options("D", ts_completion_options(server_d, no_plugin, true, true, false, false, false));
-    print_options("E", ts_completion_options(no_server, no_plugin, true, false, false, false, false));
+    case_options("D", &server_d, &no_plugin, true, true, false, false, false);
+    case_options("E", &no_server, &no_plugin, true, false, false, false, false);
+}
+
+fn main4b() {
+    let no_server: Vec<TsServerCommand> = Vec::new();
+    let no_plugin: Vec<TsPluginCommand> = Vec::new();
     let plugin_f: Vec<TsPluginCommand> = Vec::new();
     plugin_f.push(TsPluginCommand { plugin_id: ts_lit("plug.x"), plugin_name: ts_lit("xcmd"), plugin_aliases: ts_aliases1("x"), plugin_description: Some(ts_lit("X cmd")), plugin_arguments: true });
     plugin_f.push(TsPluginCommand { plugin_id: ts_lit("plug.y"), plugin_name: ts_lit("acmd"), plugin_aliases: ts_aliases0(), plugin_description: None, plugin_arguments: false });
-    print_options("F", ts_completion_options(no_server, plugin_f, true, true, false, false, false));
+    case_options("F", &no_server, &plugin_f, true, true, false, false, false);
     let no_mini_server: Vec<TsMiniServer> = Vec::new();
-    print_mini("MA", ts_mini_options(no_mini_server));
+    case_mini("MA", &no_mini_server);
     let mini_server: Vec<TsMiniServer> = Vec::new();
     mini_server.push(TsMiniServer { name: ts_lit("deploy"), description: ts_lit("Deploy it"), source: ts_lit("mcp") });
     mini_server.push(TsMiniServer { name: ts_lit("editor"), description: ts_lit("shadow"), source: ts_lit("server") });
     mini_server.push(TsMiniServer { name: ts_lit("alpha"), description: ts_lit("Alpha cmd"), source: ts_lit("server") });
     mini_server.push(TsMiniServer { name: ts_lit("q"), description: ts_lit("shadow q"), source: ts_lit("mcp") });
-    print_mini("MB", ts_mini_options(mini_server));
+    case_mini("MB", &mini_server);
 }

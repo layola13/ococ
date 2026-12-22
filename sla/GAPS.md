@@ -489,6 +489,19 @@ the xiaomao-sla segment through the five gates, not here.
   and sg_push_* helpers are the single push sites.
   Differential 25 lines 0 diff object+whole.
 
+- Update (AA-next volume): tui_slash harness
+  dump-sa 44063 -> 14541 lines (-67.0%), fn peak
+  ts_registry_part8/part6 2492 -> main4b 1825
+  (new split harness chunk; no fn raised).
+  Src ts_add is the single TsCommand construction/push
+  site for the 39 registry entries (part0-9 sum
+  24289 -> 118, ts_add 793 new, ts_cmd/ts_aliases2/3
+  gone); registry and the completion/mini option
+  pipeline thread &Vec out-params instead of by-value
+  Vec deep copies at call/return sites, and
+  ts_push_pair is the single TsPair push site.
+  Differential 306 lines 0 diff object+whole.
+
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
 - Construct: OCaml heap records with mutable fields and

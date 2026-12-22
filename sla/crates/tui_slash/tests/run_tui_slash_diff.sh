@@ -1,41 +1,37 @@
 #!/usr/bin/env bash
-# Differential run: OCaml lib/tui_slash.ml vs SLA port.
+# Differential run: OCaml original (lib/tui_slash.ml) vs SLA port
+# (sla/crates/tui_slash/src/tui_slash.sla). Exit 0 iff canonical outputs are identical.
+# Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
+# (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-o}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+OCAMLRUN="${OCAMLRUN:-$HOME/.opam/5.3.0/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/tui_slash_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 cp sla/crates/tui_slash/tests/tui_input_face.ml "$WORK/tui_input.ml"
-cp lib/tui_slash.ml "$WORK/tui_slash.ml"
-cp sla/crates/tui_slash/tests/tui_slash_oracle.ml "$WORK/"
+cp lib/tui_slash.ml sla/crates/tui_slash/tests/tui_slash_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/tui_input.ml" "$WORK/tui_slash.ml" "$WORK/tui_slash_oracle.ml"
-"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tui_slash_ocaml.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tui_slash_ocaml.txt" 2> "$EVIDENCE/tui_slash_exn_evidence.txt"
 
-for part in 1 2 3 4; do
-  "$SLA_TEST_SLA" --run-file "sla/crates/tui_slash/tests/tui_slash_harness${part}.sla" > "$EVIDENCE/tui_slash_sla_raw${part}.txt" 2>> "$EVIDENCE/tui_slash_sla_stderr.txt"
-done
-cat "$EVIDENCE/tui_slash_sla_raw1.txt" "$EVIDENCE/tui_slash_sla_raw2.txt" "$EVIDENCE/tui_slash_sla_raw3.txt" "$EVIDENCE/tui_slash_sla_raw4.txt" > "$EVIDENCE/tui_slash_sla_raw.txt"
-python3 - "$EVIDENCE/tui_slash_sla_raw1.txt" "$EVIDENCE/tui_slash_sla_raw2.txt" "$EVIDENCE/tui_slash_sla_raw3.txt" "$EVIDENCE/tui_slash_sla_raw4.txt" "$EVIDENCE/tui_slash_sla.txt" <<'PY'
+"$SLA_TEST_SLA" --run-file sla/crates/tui_slash/tests/tui_slash_harness.sla > "$EVIDENCE/tui_slash_sla_raw.txt" 2> "$EVIDENCE/tui_slash_sla_stderr.txt"
+python3 - "$EVIDENCE/tui_slash_sla_raw.txt" "$EVIDENCE/tui_slash_sla.txt" <<'PY'
 import sys
+raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
 marker = "stdout: "
-bodies = []
-for path in sys.argv[1:5]:
-    raw = open(path, "rb").read().decode("utf-8", "surrogateescape")
-    pos = raw.find(marker)
-    if pos < 0:
-        sys.exit("no stdout marker in runner output")
-    body = raw[pos + len(marker):]
-    if body.endswith("\n"):
-        body = body[:-1]
-    bodies.append(body)
-body = "".join(bodies)
+pos = raw.find(marker)
+if pos < 0:
+    sys.exit("no stdout marker in runner output")
+body = raw[pos + len(marker):]
+if body.endswith("\n"):
+    body = body[:-1]
 out = []
 i = 0
 while i < len(body):
@@ -53,7 +49,7 @@ while i < len(body):
         if n == "r":
             out.append("\r"); i += 2; continue
     out.append(c); i += 1
-open(sys.argv[5], "w", encoding="utf-8", newline="").write("".join(out))
+open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
 PY
 
 if diff -u "$EVIDENCE/tui_slash_ocaml.txt" "$EVIDENCE/tui_slash_sla.txt" > "$EVIDENCE/tui_slash_diff.txt"; then
