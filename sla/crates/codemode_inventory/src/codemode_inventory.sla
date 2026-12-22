@@ -5,6 +5,10 @@
 // OCaml tuples in inventory_tools map to CodemodeInventoryItem (G2).
 @import "../../json/src/json.sla"
 
+// P2 face74: shared push helpers (volume convergence).
+fn ci_push_inventoryitem(v: &Vec<CodemodeInventoryItem>, x: CodemodeInventoryItem) { v.push(x); }
+
+
 struct CodemodeRegistration {
     name: Str,
     description: Str,
@@ -98,7 +102,7 @@ fn codemode_inventory_tools(
     let out: Vec<CodemodeInventoryItem> = Vec::new();
     let i: i64 = 0;
     while i < len(registrations) {
-        out.push(CodemodeInventoryItem {
+        ci_push_inventoryitem(&out, CodemodeInventoryItem {
             name: registrations[i].name,
             shape: codemode_adapt(registrations[i]),
         });

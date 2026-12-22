@@ -1,5 +1,11 @@
 @import "../src/codemode_inventory.sla"
 
+// P2 face74: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonvaluefield(v: &Vec<JsonValueField>, x: JsonValueField) { v.push(x); }
+fn h_push_registration(v: &Vec<CodemodeRegistration>, x: CodemodeRegistration) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn esc(s: Str) -> Str {
@@ -7,14 +13,14 @@ fn esc(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 32 && b <= 126 && b != 92 { out.push(b as u8); }
-        else if b == 92 { out.push(92); out.push(92); }
+        if b >= 32 && b <= 126 && b != 92 { h_push_u8(&out, b as u8); }
+        else if b == 92 { h_push_u8(&out, 92); h_push_u8(&out, 92); }
         else {
-            out.push(92); out.push(120);
+            h_push_u8(&out, 92); h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -38,14 +44,14 @@ fn opt_canon(v: Option<Str>) -> Str {
 
 fn obj1(key: string, value: JsonValue) -> JsonValue {
     let fields: Vec<JsonValueField> = Vec::new();
-    fields.push(json_value_field(lit(key), value));
+    h_push_jsonvaluefield(&fields, json_value_field(lit(key), value));
     return JsonValue::Object(fields);
 }
 
 fn obj_dup(first: bool, second: bool) -> JsonValue {
     let fields: Vec<JsonValueField> = Vec::new();
-    fields.push(json_value_field(lit("idempotent"), JsonValue::Bool(first)));
-    fields.push(json_value_field(lit("idempotent"), JsonValue::Bool(second)));
+    h_push_jsonvaluefield(&fields, json_value_field(lit("idempotent"), JsonValue::Bool(first)));
+    h_push_jsonvaluefield(&fields, json_value_field(lit("idempotent"), JsonValue::Bool(second)));
     return JsonValue::Object(fields);
 }
 
@@ -98,7 +104,7 @@ fn build_cases() -> Vec<CodemodeRegistration> {
     let cases: Vec<CodemodeRegistration> = Vec::new();
     let i: i64 = 0;
     while i < 12 {
-        cases.push(case_at(i));
+        h_push_registration(&cases, case_at(i));
         i = i + 1;
     }
     return cases;
