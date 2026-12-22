@@ -407,3 +407,20 @@
   Disclosed: seeded session store unreachable
   (activity/model/tool rows unmodeled), --server
   remote stats POSTPARSE.
+- AE12-S21 mcp-list-shell: 16 cases (probed first,
+  22 oracle probe cases in ae12-evidence-s21/):
+  mcp-list-empty/nomcp/local/remote/disabled-true/
+  enabled-false/enabled-true/multi-sort-pad/
+  native-servers/native-clash/enabled-only-omitted/
+  invalid-filtered/mcp-nonobject/badjson-config/
+  jsonc/global-config over load_context scripted fs.
+  Incremental over Kit S47 h_case_697 single case,
+  basic shapes not double-counted. Script 600s
+  oracle timeout exceeded (961 cases), manual 900s
+  oracle legs; run1/run2 differ only in the 1 known
+  deps-gate "(Cannot print locations...)" stderr
+  flake line, whole+object 0 diff vs run2 (19845
+  lines, fn peak 4976). Disclosed: --server remote
+  rows/auth/logout POSTPARSE, local
+  connected/failed/needs_auth unreachable,
+  discovery/merge beyond global+cwd fold unmodeled.

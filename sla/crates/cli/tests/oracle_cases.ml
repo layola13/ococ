@@ -959,6 +959,22 @@ let setups : (string * setup) list = [
   ("stats-all-limit1", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("stats-json-year2025", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("stats-json-all", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-nomcp", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"x/y\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-local", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-remote", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"beta\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-disabled-true", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"],\"disabled\":true}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-enabled-false", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"beta\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\",\"enabled\":false}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-enabled-true", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"],\"enabled\":true}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-multi-sort-pad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"zeta\":{\"type\":\"local\",\"command\":[\"x\"]},\"a\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"},\"mid\":{\"type\":\"local\",\"command\":[\"y\"],\"disabled\":true}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-native-servers", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"timeout\":{\"startup\":1000},\"servers\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-native-clash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"],\"disabled\":true},\"servers\":{\"alpha\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-enabled-only-omitted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"enabled\":false},\"beta\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-invalid-filtered", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"bad1\":{\"type\":\"weird\"},\"bad2\":{\"type\":\"local\"},\"bad3\":{\"type\":\"local\",\"command\":[\"x\",1]},\"bad4\":{\"type\":\"remote\"},\"bad5\":\"str\",\"ok\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-mcp-nonobject", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":\"nope\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-badjson-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-list-global-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4709,5 +4725,53 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("stats-json-all", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["stats"; "--json"; "--all"]))
+  );
+  ("mcp-list-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-nomcp", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-local", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-remote", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-disabled-true", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-enabled-false", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-enabled-true", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-multi-sort-pad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-native-servers", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-native-clash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-enabled-only-omitted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-invalid-filtered", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-mcp-nonobject", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-badjson-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-jsonc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
+  );
+  ("mcp-list-global-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "list"]))
   );
 ]

@@ -7226,3 +7226,49 @@ headers. Credential-shaped values are all fake.
   line), fn-size peak 4976 < 5000 (cw_cmd_store
   untouched), heap SA_HEAP_BYTES=1900000000.
   Native serial rerun after S19 decides PASS/score.
+
+## AE12-S21 cli mcp-list-shell
+- Confirmed xiaomao 82179 (recon 22 oracle probe
+  cases in ae12-evidence-s21/, double-run identical).
+  Mirrors lib/cli.ml mcp_list_command (21270) local
+  path + lib/mcp.ml decode_config/decode_server/
+  server_disabled/render_list over the load_context
+  host-injected surface (scripted fs, three discovery
+  clog): legacy direct entries + native servers
+  (native wins clash), enabled-only legacy omitted,
+  invalid entries filtered, disabled/enabled ->
+  disabled else pending, name sort, byte-width pad,
+  empty "No MCP servers configured". Incremental
+  over Kit S47 h_case_697 single seeded case
+  (8b7b5425), not first occupation; empty/local
+  basic shapes not double-counted.
+- 16 cases: mcp-list-empty/nomcp/local/remote/
+  disabled-true/enabled-false/enabled-true/
+  multi-sort-pad/native-servers/native-clash/
+  enabled-only-omitted/invalid-filtered/
+  mcp-nonobject/badjson-config/jsonc/global-config;
+  help/version/arity/explicit-server already
+  parse-covered, not repeated.
+- Disclosed: --server remote mcp list rows
+  (connected/failed/needs_auth/title, invalid
+  response) stay POSTPARSE; auth/logout stay
+  POSTPARSE; local connected/failed/needs_auth
+  unreachable (pending/disabled only); config
+  discovery beyond global+cwd opencode.json(.jsonc)
+  fold (parent/.opencode/system/explicit/
+  OPENCODE_CONFIG_CONTENT, multi-source merge
+  beyond merge_mcp_extra servers overlay, unreadable
+  config error shapes) unmodeled; badjson document
+  empties whole config per load_context defect face.
+- Differential: cli harness 961 cases (16 new),
+  19845 canonical lines, whole+object native
+  byte-identical, 0 diff vs oracle run2; oracle
+  run1/run2 differ only in the 1 known deps-gate
+  "(Cannot print locations...)" stderr flake line
+  (script 600s oracle timeout exceeded, manual 900s
+  legs; runtime restart interrupted first script
+  run, oracle legs rerun manually), fn-size peak
+  4976 < 5000 (cw_cmd_store untouched; new
+  cl_mcp_merge_extra split after 5929 guard hit),
+  heap SA_HEAP_BYTES=1900000000. Native serial
+  rerun after S20 decides PASS/score.

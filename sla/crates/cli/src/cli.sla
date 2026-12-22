@@ -6251,6 +6251,343 @@ fn cl_plugin_remove_exec(st: &ClState, package: Str) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S21 mcp-list-shell: mirror lib/cli.ml
+// mcp_list_command (21270) local path + lib/mcp.ml
+// decode_config/decode_server/server_disabled/render_list
+// over the load_context host-injected surface (scripted
+// fs + three discovery clog). Incremental over Kit S47
+// h_case_697 single seeded case, not first occupation.
+// Config mcp extra folds global then cwd documents
+// (merge_mcp_extra: servers overlay per name, other keys
+// replace); parent/.opencode/system/explicit/content
+// discovery and multi-source merge beyond that fold are
+// unmodeled. --server remote rows, auth/logout and
+// connected/failed/needs_auth stay POSTPARSE (local path
+// only pending/disabled). See GAPS AE12-S21.
+struct ClMcpRow {
+    name: Str,
+    disabled: bool,
+}
+
+fn cl_mcp_str_field(fields: &Vec<JsonTField>, key: Str) -> ClOptStr {
+    match json_find_in_fields(key, fields) {
+        Some(v) => {
+            match v {
+                JsonT::JString(text) => {
+                    return ClOptStr { has: true, value: text };
+                },
+                _ => {}
+            };
+        },
+        None => {}
+    };
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+fn cl_mcp_bool_field(fields: &Vec<JsonTField>, key: Str) -> i64 {
+    match json_find_in_fields(key, fields) {
+        Some(v) => {
+            match v {
+                JsonT::JBool(flag) => {
+                    if flag { return 1; };
+                    return 0;
+                },
+                _ => {}
+            };
+        },
+        None => {}
+    };
+    return -1;
+}
+
+fn cl_mcp_disabled_of(fields: &Vec<JsonTField>) -> bool {
+    let disabled: i64 = cl_mcp_bool_field(fields, cl_s("disabled"));
+    if disabled >= 0 { return disabled == 1; };
+    return cl_mcp_bool_field(fields, cl_s("enabled")) == 0;
+}
+
+fn cl_mcp_command_ok(fields: &Vec<JsonTField>) -> bool {
+    match json_find_in_fields(cl_s("command"), fields) {
+        Some(v) => {
+            match v {
+                JsonT::JArray(items) => {
+                    let i: i64 = 0;
+                    while i < items.len() as i64 {
+                        match items[i] {
+                            JsonT::JString(_) => {},
+                            _ => { return false; }
+                        };
+                        i = i + 1;
+                    }
+                    return true;
+                },
+                _ => { return false; }
+            };
+        },
+        None => { return false; }
+    };
+}
+
+// -1 invalid, 0 pending, 1 disabled (decode_server +
+// server_disabled; other fields do not affect list).
+fn cl_mcp_decode_server(v: &JsonT) -> i64 {
+    match v {
+        JsonT::JObject(fields) => {
+            let kind: ClOptStr = cl_mcp_str_field(&fields, cl_s("type"));
+            if !kind.has { return -1; };
+            if cl_eq(kind.value, cl_s("local")) {
+                if !cl_mcp_command_ok(&fields) { return -1; };
+            } else if cl_eq(kind.value, cl_s("remote")) {
+                if !cl_mcp_str_field(&fields, cl_s("url")).has {
+                    return -1;
+                };
+            } else { return -1; };
+            if cl_mcp_disabled_of(&fields) { return 1; };
+            return 0;
+        },
+        _ => { return -1; }
+    };
+}
+
+fn cl_mcp_is_direct_legacy(v: &JsonT) -> bool {
+    match v {
+        JsonT::JObject(fields) => {
+            let kind: ClOptStr = cl_mcp_str_field(&fields, cl_s("type"));
+            return kind.has && (cl_eq(kind.value, cl_s("local"))
+                || cl_eq(kind.value, cl_s("remote")));
+        },
+        _ => { return false; }
+    };
+}
+
+fn cl_mcp_row_upsert(rows: &Vec<ClMcpRow>, name: Str,
+                     disabled: bool, replace: bool) {
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if cl_eq(rows[i].name, name) {
+            if replace {
+                rows[i] = ClMcpRow { name: name, disabled: disabled };
+            };
+            return;
+        };
+        i = i + 1;
+    }
+    rows.push(ClMcpRow { name: name, disabled: disabled });
+}
+
+fn cl_mcp_list_collect(rows: &Vec<ClMcpRow>,
+                  entries: &Vec<JsonTField>, native: bool) {
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        let name: Str = entries[i].key;
+        let skip: bool = false;
+        if !native && (cl_eq(name, cl_s("servers"))
+            || cl_eq(name, cl_s("timeout"))) { skip = true; };
+        if !native && !skip {
+            match entries[i].value {
+                JsonT::JObject(entry) => {
+                    if !cl_mcp_str_field(&entry, cl_s("type")).has
+                        && cl_mcp_bool_field(&entry,
+                            cl_s("enabled")) >= 0 { skip = true; };
+                },
+                _ => {}
+            };
+        };
+        if !skip {
+            let decoded: i64 = cl_mcp_decode_server(&entries[i].value);
+            if decoded >= 0 {
+                cl_mcp_row_upsert(rows, name, decoded == 1, native);
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn cl_mcp_rows_of(mcp: JsonT) -> Vec<ClMcpRow> {
+    let rows: Vec<ClMcpRow> = Vec::new();
+    match mcp {
+        JsonT::JObject(fields) => {
+            cl_mcp_list_collect(&rows, &fields, false);
+            match json_find_in_fields(cl_s("servers"), &fields) {
+                Some(servers) => {
+                    if !cl_mcp_is_direct_legacy(&servers) {
+                        match servers {
+                            JsonT::JObject(entries) => {
+                                cl_mcp_list_collect(&rows, &entries, true);
+                            },
+                            _ => {}
+                        };
+                    };
+                },
+                None => {}
+            };
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_mcp_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < fields.len() as i64 {
+        out.push(JsonTField { key: fields[i].key,
+            value: json_t_clone(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_mcp_overlay_servers(existing: JsonT, later: JsonT) -> JsonT {
+    match existing {
+        JsonT::JObject(servers) => {
+            match later {
+                JsonT::JObject(entries) => {
+                    let merged: Vec<JsonTField> =
+                        cl_mcp_clone_fields(&servers);
+                    let i: i64 = 0;
+                    while i < entries.len() as i64 {
+                        let next: Vec<JsonTField> =
+                            cl_json_set_field(&merged, entries[i].key,
+                                json_t_clone(&entries[i].value));
+                        merged = next;
+                        i = i + 1;
+                    }
+                    return JsonT::JObject(merged);
+                },
+                _ => { return later; }
+            };
+        },
+        _ => { return later; }
+    };
+}
+
+fn cl_mcp_merge_extra(older: JsonT, newer: JsonT) -> JsonT {
+    let a: Vec<JsonTField> = cl_json_object_fields(older);
+    let b: Vec<JsonTField> = cl_json_object_fields(newer);
+    if a.len() as i64 == 0 && b.len() as i64 == 0 {
+        return newer;
+    };
+    let out: Vec<JsonTField> = cl_mcp_clone_fields(&a);
+    let j: i64 = 0;
+    while j < b.len() as i64 {
+        let value: JsonT = json_t_clone(&b[j].value);
+        if cl_eq(b[j].key, cl_s("servers")) {
+            match json_find_in_fields(cl_s("servers"), &out) {
+                Some(existing) => {
+                    value = cl_mcp_overlay_servers(existing, value);
+                },
+                None => {}
+            };
+        };
+        let next: Vec<JsonTField> = cl_json_set_field(&out, b[j].key, value);
+        out = next;
+        j = j + 1;
+    }
+    return JsonT::JObject(out);
+}
+
+fn cl_mcp_config_extra(st: &ClState) -> JsonT {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let sources: Vec<Str> = Vec::new();
+    sources.push(cl_join2(paths.config, cl_s("opencode.json")));
+    sources.push(cl_join2(paths.config, cl_s("opencode.jsonc")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.json")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.jsonc")));
+    let merged: JsonT = JsonT::JObject(Vec::new());
+    let has_merged: bool = false;
+    let i: i64 = 0;
+    while i < sources.len() as i64 {
+        match cl_fs_read(st, sources[i]) {
+            Some(text) => {
+                match jsonm_parse(text) {
+                    Some(doc) => {
+                        match doc {
+                            JsonT::JObject(fields) => {
+                                match json_find_in_fields(
+                                    cl_s("mcp"), &fields) {
+                                    Some(mcp) => {
+                                        if has_merged {
+                                            merged = cl_mcp_merge_extra(
+                                                merged, mcp);
+                                        } else {
+                                            merged = mcp;
+                                            has_merged = true;
+                                        };
+                                    },
+                                    None => {}
+                                };
+                            },
+                            _ => {}
+                        };
+                    },
+                    None => {
+                        // load_context defect: whole config empty.
+                        return JsonT::JObject(Vec::new());
+                    }
+                };
+            },
+            None => {}
+        };
+        i = i + 1;
+    }
+    return merged;
+}
+
+fn cl_mcp_render(rows: &Vec<ClMcpRow>) -> Str {
+    if rows.len() as i64 == 0 {
+        return cl_s("No MCP servers configured\n");
+    };
+    let sorted: Vec<ClMcpRow> = Vec::new();
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        sorted.push(ClMcpRow { name: rows[i].name,
+            disabled: rows[i].disabled });
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < sorted.len() as i64 {
+        let row: ClMcpRow = sorted[a];
+        let b: i64 = a;
+        while b > 0 && cl_dbg_cmp(sorted[b - 1].name, row.name) > 0 {
+            sorted[b] = sorted[b - 1];
+            b = b - 1;
+        }
+        sorted[b] = row;
+        a = a + 1;
+    }
+    let width: i64 = 0;
+    let w: i64 = 0;
+    while w < sorted.len() as i64 {
+        if cl_len(sorted[w].name) > width {
+            width = cl_len(sorted[w].name);
+        };
+        w = w + 1;
+    }
+    let out: Str = cl_s("");
+    let r: i64 = 0;
+    while r < sorted.len() as i64 {
+        let pad: Str = cl_s("");
+        let p: i64 = cl_len(sorted[r].name);
+        while p < width { pad = cl_cat(pad, cl_s(" ")); p = p + 1; }
+        out = cl_cat(out, cl_cat4(cl_s("○ "), sorted[r].name,
+            pad, cl_cat(cl_s("  "), cl_s(if sorted[r].disabled {
+                "disabled"
+            } else { "pending" }))));
+        out = cl_cat(out, cl_s("\n"));
+        r = r + 1;
+    }
+    return out;
+}
+
+fn cl_mcp_list_exec(st: &ClState) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let rows: Vec<ClMcpRow> = cl_mcp_rows_of(cl_mcp_config_extra(st));
+    cl_print(st, cl_mcp_render(&rows));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_mcp_list_help());
@@ -6272,7 +6609,7 @@ fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if explicit.has {
         return cl_server_connection_error(true, cl_s("mcp.list"), cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"), cl_s("2:969"), explicit.value);
     };
-    return cl_post_parse(st, cl_s("mcp list"));
+    return cl_mcp_list_exec(st);
 }
 
 fn cl_cmd_mcp_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
