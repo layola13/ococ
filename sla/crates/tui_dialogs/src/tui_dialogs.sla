@@ -29,6 +29,22 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face77: shared push helpers (volume convergence).
+fn td_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn td_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn td_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn td_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn td_push_cp(v: &Vec<TdCp>, x: TdCp) { v.push(x); }
+fn td_push_item(v: &Vec<TdItem>, x: TdItem) { v.push(x); }
+fn td_push_footercell(v: &Vec<TdFooterCell>, x: TdFooterCell) { v.push(x); }
+fn td_push_debugentry(v: &Vec<TdDebugEntry>, x: TdDebugEntry) { v.push(x); }
+fn td_push_action(v: &Vec<TdAction>, x: TdAction) { v.push(x); }
+fn td_push_mcpserver(v: &Vec<TdMcpServer>, x: TdMcpServer) { v.push(x); }
+fn td_push_settingvalue(v: &Vec<TdSettingValue>, x: TdSettingValue) { v.push(x); }
+fn td_push_setting(v: &Vec<TdSetting>, x: TdSetting) { v.push(x); }
+fn td_push_seg(v: &Vec<TdSeg>, x: TdSeg) { v.push(x); }
+
+
 // Float formatting helpers mirrored locally from the
 // generation crate (tdf_format_g / tdf_round_scaled_int and
 // bignum support, renamed tdf_/tdbn_): importing generation
@@ -43,14 +59,14 @@ fn tdf_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        td_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { td_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        td_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -59,7 +75,7 @@ fn tdf_i64_str(v: i64) -> Str {
 
 fn tdbn_zero() -> Vec<u64> {
     let b: Vec<u64> = Vec::new();
-    b.push(0);
+    td_push_u64(&b, 0);
     return b;
 }
 
@@ -96,7 +112,7 @@ fn tdbn_mul_small(b: &Vec<u64>, m: u64) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295));
+        td_push_u64(&b, (carry & 4294967295));
         carry = carry >> 32;
     }
 }
@@ -105,7 +121,7 @@ fn tdbn_add_small(b: &Vec<u64>, a: u64) {
     let carry: u64 = a as u64;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(b) { b.push(0); };
+        if i >= len(b) { td_push_u64(&b, 0); };
         let cur: u64 = (b[i] as u64) + carry;
         b[i] = (cur & 4294967295);
         carry = cur >> 32;
@@ -117,7 +133,7 @@ fn tdbn_copy(b: &Vec<u64>) -> Vec<u64> {
     let out: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        td_push_u64(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -130,18 +146,18 @@ fn tdbn_shl(b: &Vec<u64>, k: i64) -> Vec<u64> {
     let out: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        td_push_u64(&out, 0);
         i = i + 1;
     }
     let carry: u64 = 0;
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bit_shift) | (carry as u64);
-        out.push((cur & 4294967295));
+        td_push_u64(&out, (cur & 4294967295));
         carry = (cur >> 32);
         j = j + 1;
     }
-    if carry > 0 { out.push(carry); };
+    if carry > 0 { td_push_u64(&out, carry); };
     return out;
 }
 
@@ -281,8 +297,8 @@ fn tdf_f64_parts(f: f64) -> TdFParts {
 
 fn tdbn_from_u64(v: u64) -> Vec<u64> {
     let b: Vec<u64> = Vec::new();
-    b.push((v & 4294967295));
-    b.push((v >> 32));
+    td_push_u64(&b, (v & 4294967295));
+    td_push_u64(&b, (v >> 32));
     return b;
 }
 
@@ -292,7 +308,7 @@ fn tdf_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
     if m == 0 { return 0; };
     let num: Vec<u64> = tdbn_from_u64(m);
     let den: Vec<u64> = Vec::new();
-    den.push(1);
+    td_push_u64(&den, 1);
     let exp2: i64 = e + k;
     if k >= 0 {
         let p5: Vec<u64> = tdbn_pow5(k);
@@ -326,7 +342,7 @@ fn tdf_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
 
 fn tdbn_pow5(e: i64) -> Vec<u64> {
     let b: Vec<u64> = Vec::new();
-    b.push(1);
+    td_push_u64(&b, 1);
     let i: i64 = 0;
     while i < e {
         tdbn_mul_small(&b, 5);
@@ -339,7 +355,7 @@ fn tdbn_add_bn(a: &Vec<u64>, b: &Vec<u64>) {
     let carry: u64 = 0;
     let i: i64 = 0;
     while i < len(b) || carry > 0 {
-        if i >= len(a) { a.push(0); };
+        if i >= len(a) { td_push_u64(&a, 0); };
         let bv: u64 = 0;
         if i < len(b) { bv = b[i] as u64; };
         let cur: u64 = (a[i] as u64) + bv + carry;
@@ -354,7 +370,7 @@ fn tdbn_mul_bn(a: &Vec<u64>, b: &Vec<u64>) {
     let total: i64 = len(a) + len(b);
     let z: i64 = 0;
     while z < total {
-        out.push(0);
+        td_push_u64(&out, 0);
         z = z + 1;
     }
     let i: i64 = 0;
@@ -378,7 +394,7 @@ fn tdbn_mul_bn(a: &Vec<u64>, b: &Vec<u64>) {
     }
     let n: i64 = 0;
     while n < len(out) {
-        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        if n < len(a) { a[n] = out[n]; } else { td_push_u64(&a, out[n]); };
         n = n + 1;
     }
 }
@@ -390,7 +406,7 @@ fn tdf_digits6(m: i64) -> Str {
     let div: i64 = 100000;
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        td_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -505,41 +521,41 @@ fn td_str_list0() -> Vec<Str> {
 
 fn td_str_list1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(td_s(a));
+    td_push_str(&v, td_s(a));
     return v;
 }
 
 fn td_str_list2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(td_s(a));
-    v.push(td_s(b));
+    td_push_str(&v, td_s(a));
+    td_push_str(&v, td_s(b));
     return v;
 }
 
 fn td_str_list3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(td_s(a));
-    v.push(td_s(b));
-    v.push(td_s(c));
+    td_push_str(&v, td_s(a));
+    td_push_str(&v, td_s(b));
+    td_push_str(&v, td_s(c));
     return v;
 }
 
 fn td_str_list4(a: string, b: string, c: string, d: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(td_s(a));
-    v.push(td_s(b));
-    v.push(td_s(c));
-    v.push(td_s(d));
+    td_push_str(&v, td_s(a));
+    td_push_str(&v, td_s(b));
+    td_push_str(&v, td_s(c));
+    td_push_str(&v, td_s(d));
     return v;
 }
 
 fn td_str_list5(a: string, b: string, c: string, d: string, e: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(td_s(a));
-    v.push(td_s(b));
-    v.push(td_s(c));
-    v.push(td_s(d));
-    v.push(td_s(e));
+    td_push_str(&v, td_s(a));
+    td_push_str(&v, td_s(b));
+    td_push_str(&v, td_s(c));
+    td_push_str(&v, td_s(d));
+    td_push_str(&v, td_s(e));
     return v;
 }
 
@@ -547,7 +563,7 @@ fn td_repeat(ch: i64, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(ch as u8);
+        td_push_u8(&out, ch as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -655,7 +671,7 @@ fn td_theme_light() -> TdTheme {
 
 fn td_esc_char() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(27 as u8);
+    td_push_u8(&out, 27 as u8);
     return str_from_vec(out);
 }
 
@@ -667,12 +683,12 @@ fn td_style(enabled: bool, fg: Option<TdColor>, bg: Option<TdColor>, bold: bool,
     };
     let params: Vec<Str> = Vec::new();
     if bold {
-        params.push(td_s("1"));
+        td_push_str(&params, td_s("1"));
     };
     match fg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(td_cat3(td_s("38;2;"), td_i64_str(td_clamp_channel(c.r)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.g)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.b)), td_s("")))));
+                td_push_str(&params, td_cat3(td_s("38;2;"), td_i64_str(td_clamp_channel(c.r)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.g)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.b)), td_s("")))));
             };
         },
         Option::None => {},
@@ -680,7 +696,7 @@ fn td_style(enabled: bool, fg: Option<TdColor>, bg: Option<TdColor>, bold: bool,
     match bg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(td_cat3(td_s("48;2;"), td_i64_str(td_clamp_channel(c.r)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.g)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.b)), td_s("")))));
+                td_push_str(&params, td_cat3(td_s("48;2;"), td_i64_str(td_clamp_channel(c.r)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.g)), td_cat3(td_s(";"), td_i64_str(td_clamp_channel(c.b)), td_s("")))));
             };
         },
         Option::None => {},
@@ -778,9 +794,9 @@ fn td_is_control(cp: i64) -> bool {
 
 fn td_is_virama(cp: i64) -> bool {
     let v: Vec<i64> = Vec::new();
-    v.push(2381); v.push(2509); v.push(2637); v.push(2765); v.push(2881); v.push(3009); v.push(3149); v.push(3277); v.push(3381);
-    v.push(3405); v.push(4153); v.push(5953); v.push(5955); v.push(6981); v.push(43211); v.push(43395); v.push(43766); v.push(43777);
-    v.push(3769); v.push(3770); v.push(69817); v.push(70000); v.push(70003); v.push(70377); v.push(70512); v.push(70850); v.push(71103);
+    td_push_i64(&v, 2381); td_push_i64(&v, 2509); td_push_i64(&v, 2637); td_push_i64(&v, 2765); td_push_i64(&v, 2881); td_push_i64(&v, 3009); td_push_i64(&v, 3149); td_push_i64(&v, 3277); td_push_i64(&v, 3381);
+    td_push_i64(&v, 3405); td_push_i64(&v, 4153); td_push_i64(&v, 5953); td_push_i64(&v, 5955); td_push_i64(&v, 6981); td_push_i64(&v, 43211); td_push_i64(&v, 43395); td_push_i64(&v, 43766); td_push_i64(&v, 43777);
+    td_push_i64(&v, 3769); td_push_i64(&v, 3770); td_push_i64(&v, 69817); td_push_i64(&v, 70000); td_push_i64(&v, 70003); td_push_i64(&v, 70377); td_push_i64(&v, 70512); td_push_i64(&v, 70850); td_push_i64(&v, 71103);
     let i: i64 = 0;
     while i < len(v) {
         if v[i] == cp {
@@ -853,12 +869,12 @@ fn td_codepoints(s: Str) -> Vec<TdCp> {
         let text: Str = str_sub(s, i as u64, d.step as u64);
         if d.cp == 65533 && d.step == 1 && td_byte(s, i) >= 128 {
             let buf: Vec<u8> = Vec::new();
-            buf.push(239 as u8);
-            buf.push(191 as u8);
-            buf.push(189 as u8);
+            td_push_u8(&buf, 239 as u8);
+            td_push_u8(&buf, 191 as u8);
+            td_push_u8(&buf, 189 as u8);
             text = str_from_vec(buf);
         };
-        out.push(TdCp { cp: d.cp, text: text });
+        td_push_cp(&out, TdCp { cp: d.cp, text: text });
         i = i + d.step;
     }
     return out;
@@ -949,7 +965,7 @@ fn td_strip_ansi(s: Str) -> Str {
                 i = n;
             };
         } else {
-            buf.push(td_byte(s, i) as u8);
+            td_push_u8(&buf, td_byte(s, i) as u8);
             i = i + 1;
         };
     }
@@ -1044,14 +1060,14 @@ fn td_graphemes(s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(cps) {
         if td_break_before(&cps, i) && current.len > 0 {
-            clusters.push(current);
+            td_push_str(&clusters, current);
             current = str_empty();
         };
         current = str_cat(current, cps[i].text);
         i = i + 1;
     }
     if current.len > 0 {
-        clusters.push(current);
+        td_push_str(&clusters, current);
     };
     return clusters;
 }
@@ -1194,14 +1210,14 @@ fn td_parse_ranges(s: Str) -> Vec<i64> {
     while i < (s.len as i64) {
         let c: i64 = td_byte(s, i);
         if c == 44 {
-            v.push(cur);
+            td_push_i64(&v, cur);
             cur = 0;
         } else {
             cur = cur * 10 + (c - 48);
         };
         i = i + 1;
     }
-    v.push(cur);
+    td_push_i64(&v, cur);
     return v;
 }
 
@@ -1411,7 +1427,7 @@ fn td_group_order(items: &Vec<TdItem>) -> Vec<TdItem> {
             j = j + 1;
         }
         if !seen {
-            order.push(category);
+            td_push_str(&order, category);
         };
         i = i + 1;
     }
@@ -1421,7 +1437,7 @@ fn td_group_order(items: &Vec<TdItem>) -> Vec<TdItem> {
         let k: i64 = 0;
         while k < len(items) {
             if str_equal(td_opt_value(items[k].category, str_empty()), order[c]) {
-                out.push(items[k]);
+                td_push_item(&out, items[k]);
             };
             k = k + 1;
         }
@@ -1439,7 +1455,7 @@ fn td_create(opts: TdCreateOpts, kind: i64, title: Str, title_placeholder: Str, 
             let i: i64 = 0;
             while i < len(options) {
                 if !options[i].disabled {
-                    enabled.push(options[i]);
+                    td_push_item(&enabled, options[i]);
                 };
                 i = i + 1;
             }
@@ -1539,7 +1555,7 @@ fn td_enabled_options(state: &TdDialog) -> Vec<TdItem> {
     let i: i64 = 0;
     while i < len(state.options) {
         if !state.options[i].disabled {
-            enabled.push(state.options[i]);
+            td_push_item(&enabled, state.options[i]);
         };
         i = i + 1;
     }
@@ -1551,7 +1567,7 @@ fn td_suggested_options(enabled: &Vec<TdItem>) -> Vec<TdItem> {
     let j: i64 = 0;
     while j < len(enabled) {
         if enabled[j].suggested {
-            suggested.push(enabled[j]);
+            td_push_item(&suggested, enabled[j]);
         };
         j = j + 1;
     }
@@ -1573,7 +1589,7 @@ fn td_suggested_options(enabled: &Vec<TdItem>) -> Vec<TdItem> {
         let item: TdItem = suggested[s];
         item.value = str_cat(td_s("suggested:"), item.value);
         item.category = Option::Some(td_s("Suggested"));
-        out.push(item);
+        td_push_item(&out, item);
         s = s + 1;
     }
     return out;
@@ -1594,7 +1610,7 @@ fn td_commands_visible(enabled: &Vec<TdItem>) -> Vec<TdItem> {
             Option::None => {},
         };
         if !drop {
-            combined.push(item);
+            td_push_item(&combined, item);
         };
         k = k + 1;
     }
@@ -1661,7 +1677,7 @@ fn td_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
     let p: i64 = split_at;
     while p < len(actions) {
         let w: i64 = td_footer_item_width(actions[p]) + 2 * pad;
-        primary_cells.push(TdFooterCell { index: p, row: 0, x: x, w: w });
+        td_push_footercell(&primary_cells, TdFooterCell { index: p, row: 0, x: x, w: w });
         x = x + w + primary_gap;
         p = p + 1;
     }
@@ -1669,7 +1685,7 @@ fn td_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
     if narrow {
         let r: i64 = 0;
         while r < split_at {
-            secondary_cells.push(TdFooterCell { index: r, row: r, x: left, w: td_footer_item_width(actions[r]) + 2 * pad });
+            td_push_footercell(&secondary_cells, TdFooterCell { index: r, row: r, x: left, w: td_footer_item_width(actions[r]) + 2 * pad });
             r = r + 1;
         }
     } else {
@@ -1690,7 +1706,7 @@ fn td_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
                 cx = left;
                 row = row + 1;
             };
-            secondary_cells.push(TdFooterCell { index: q, row: row, x: cx, w: w });
+            td_push_footercell(&secondary_cells, TdFooterCell { index: q, row: row, x: cx, w: w });
             cx = cx + w + gap;
             q = q + 1;
         }
@@ -1698,12 +1714,12 @@ fn td_footer_cells(new_designs: bool, inset: i64, box_width: i64, width: i64, se
     let out: Vec<TdFooterCell> = Vec::new();
     let m: i64 = 0;
     while m < len(secondary_cells) {
-        out.push(secondary_cells[m]);
+        td_push_footercell(&out, secondary_cells[m]);
         m = m + 1;
     }
     let n2: i64 = 0;
     while n2 < len(primary_cells) {
-        out.push(primary_cells[n2]);
+        td_push_footercell(&out, primary_cells[n2]);
         n2 = n2 + 1;
     }
     return out;
@@ -1770,14 +1786,14 @@ fn td_status_title() -> Str {
 fn td_status_lines(servers: &Vec<TdMcpServer>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     if len(servers) == 0 {
-        out.push(td_s("No MCP servers"));
+        td_push_str(&out, td_s("No MCP servers"));
         return out;
     };
     let suffix: Str = td_s("s");
     if len(servers) == 1 {
         suffix = str_empty();
     };
-    out.push(td_cat3(td_i64_str(len(servers)), td_s(" MCP server"), suffix));
+    td_push_str(&out, td_cat3(td_i64_str(len(servers)), td_s(" MCP server"), suffix));
     let i: i64 = 0;
     while i < len(servers) {
         let server: TdMcpServer = servers[i];
@@ -1791,7 +1807,7 @@ fn td_status_lines(servers: &Vec<TdMcpServer>) -> Vec<Str> {
         } else if str_equal(server.status, td_s("needs_auth")) {
             detail = str_cat(td_s("Needs authentication: "), td_opt_value(server.error, str_empty()));
         };
-        out.push(td_cat3(td_cat3(td_s("• "), server.name, td_s(" ")), detail, td_s("")));
+        td_push_str(&out, td_cat3(td_cat3(td_s("• "), server.name, td_s(" ")), detail, td_s("")));
         i = i + 1;
     }
     return out;
@@ -1816,12 +1832,12 @@ struct TdDebugEntry {
 
 fn td_debug_entries(version: Str, channel: Str, date: Str, os: Str, terminal: Str, session_id: Option<Str>, model: Option<Str>) -> Vec<TdDebugEntry> {
     let out: Vec<TdDebugEntry> = Vec::new();
-    out.push(TdDebugEntry { label: td_s("Version"), value: td_cat3(version, td_s(" ("), str_cat(channel, td_s(")"))) });
-    out.push(TdDebugEntry { label: td_s("Date"), value: date });
-    out.push(TdDebugEntry { label: td_s("OS"), value: os });
-    out.push(TdDebugEntry { label: td_s("Terminal"), value: terminal });
-    out.push(TdDebugEntry { label: td_s("Session ID"), value: td_opt_value(session_id, td_s("n/a")) });
-    out.push(TdDebugEntry { label: td_s("Model"), value: td_opt_value(model, td_s("n/a")) });
+    td_push_debugentry(&out, TdDebugEntry { label: td_s("Version"), value: td_cat3(version, td_s(" ("), str_cat(channel, td_s(")"))) });
+    td_push_debugentry(&out, TdDebugEntry { label: td_s("Date"), value: date });
+    td_push_debugentry(&out, TdDebugEntry { label: td_s("OS"), value: os });
+    td_push_debugentry(&out, TdDebugEntry { label: td_s("Terminal"), value: terminal });
+    td_push_debugentry(&out, TdDebugEntry { label: td_s("Session ID"), value: td_opt_value(session_id, td_s("n/a")) });
+    td_push_debugentry(&out, TdDebugEntry { label: td_s("Model"), value: td_opt_value(model, td_s("n/a")) });
     return out;
 }
 
@@ -1829,7 +1845,7 @@ fn td_debug_copy_text(entries: &Vec<TdDebugEntry>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        parts.push(td_cat3(entries[i].label, td_s(": "), entries[i].value));
+        td_push_str(&parts, td_cat3(entries[i].label, td_s(": "), entries[i].value));
         i = i + 1;
     }
     return td_join(&parts, td_s("\n"));
@@ -1840,7 +1856,7 @@ fn td_debug_lines(entries: &Vec<TdDebugEntry>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(entries) {
         let label: Str = str_cat(entries[i].label, td_spaces(td_max_i64(0, 10 - (entries[i].label.len as i64))));
-        out.push(td_cat3(label, td_s(" "), entries[i].value));
+        td_push_str(&out, td_cat3(label, td_s(" "), entries[i].value));
         i = i + 1;
     }
     return out;
@@ -1890,11 +1906,11 @@ fn td_debug_footer_action(new_designs: bool, copied: bool) -> TdAction {
 
 fn td_variant_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, current: Option<Str>, variants: &Vec<Str>) -> TdDialog {
     let options: Vec<TdItem> = Vec::new();
-    options.push(td_make_item(td_s("default"), td_s("Default")));
+    td_push_item(&options, td_make_item(td_s("default"), td_s("Default")));
     let i: i64 = 0;
     while i < len(variants) {
         if !str_equal(variants[i], td_s("default")) {
-            options.push(td_make_item(variants[i], variants[i]));
+            td_push_item(&options, td_make_item(variants[i], variants[i]));
         };
         i = i + 1;
     }
@@ -1938,10 +1954,10 @@ fn td_collapse_ws(text: Str) -> Str {
             pending_space = len(out) > 0;
         } else {
             if pending_space {
-                out.push(32 as u8);
+                td_push_u8(&out, 32 as u8);
             };
             pending_space = false;
-            out.push(c as u8);
+            td_push_u8(&out, c as u8);
         };
         i = i + 1;
     }
@@ -1977,7 +1993,7 @@ fn td_skill_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, load: Td
                 let item: TdItem = td_make_item(skill.id, title);
                 item.description = td_clone_opt_str(description);
                 item.detail = description;
-                options.push(item);
+                td_push_item(&options, item);
                 j = j + 1;
             }
         },
@@ -2004,16 +2020,16 @@ fn td_skill_empty_lines(load: TdSkillLoad) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     match load {
         TdSkillLoad::TdLoading => {
-            out.push(td_s("Loading skills…"));
+            td_push_str(&out, td_s("Loading skills…"));
         },
         TdSkillLoad::TdFailed(message) => {
-            out.push(td_s("Could not load skills"));
-            out.push(message);
-            out.push(td_s("Close and reopen Skills to try again."));
+            td_push_str(&out, td_s("Could not load skills"));
+            td_push_str(&out, message);
+            td_push_str(&out, td_s("Close and reopen Skills to try again."));
         },
         TdSkillLoad::TdLoaded(skills) => {
             if len(skills) == 0 {
-                out.push(td_s("No skills available"));
+                td_push_str(&out, td_s("No skills available"));
             };
         },
     };
@@ -2083,12 +2099,12 @@ fn td_mcp_footer_actions(servers: &Vec<TdMcpServer>, focused: Option<Str>) -> Ve
         },
     };
     let out: Vec<TdAction> = Vec::new();
-    out.push(td_action(td_mcp_toggle_title(server), td_s("space")));
+    td_push_action(&out, td_action(td_mcp_toggle_title(server), td_s("space")));
     match server {
         Option::Some(s) => {
             match s.error {
                 Option::Some(_) => {
-                    out.push(td_action(td_s("view error"), td_s("enter")));
+                    td_push_action(&out, td_action(td_s("view error"), td_s("enter")));
                 },
                 Option::None => {},
             }
@@ -2119,7 +2135,7 @@ fn td_mcp_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, initial: O
     let servers: Vec<TdMcpServer> = Vec::new();
     let i: i64 = 0;
     while i < len(servers_in) {
-        servers.push(servers_in[i]);
+        td_push_mcpserver(&servers, servers_in[i]);
         i = i + 1;
     }
     let a: i64 = 1;
@@ -2147,7 +2163,7 @@ fn td_mcp_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, initial: O
         }
         let item: TdItem = td_make_item(server.name, server.name);
         item.footer = Option::Some(td_mcp_status_label(is_loading, &server));
-        options.push(item);
+        td_push_item(&options, item);
         j = j + 1;
     }
     let opts: TdCreateOpts = td_create_opts();
@@ -2254,8 +2270,8 @@ fn td_setting(title: Str, category: Str, path: Vec<Str>, description: Str, defau
 
 fn td_bool_values() -> Vec<TdSettingValue> {
     let v: Vec<TdSettingValue> = Vec::new();
-    v.push(TdSettingValue::TdSBool(false));
-    v.push(TdSettingValue::TdSBool(true));
+    td_push_settingvalue(&v, TdSettingValue::TdSBool(false));
+    td_push_settingvalue(&v, TdSettingValue::TdSBool(true));
     return v;
 }
 
@@ -2267,7 +2283,7 @@ fn td_strings(values: Vec<Str>) -> Vec<TdSettingValue> {
     let out: Vec<TdSettingValue> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        out.push(TdSettingValue::TdSString(values[i]));
+        td_push_settingvalue(&out, TdSettingValue::TdSString(values[i]));
         i = i + 1;
     }
     return out;
@@ -2302,7 +2318,7 @@ fn td_split(s: Str, sep: i64) -> Vec<Str> {
     let i: i64 = 0;
     while i <= (s.len as i64) {
         if i == (s.len as i64) || td_byte(s, i) == sep {
-            out.push(str_sub(s, start as u64, (i - start) as u64));
+            td_push_str(&out, str_sub(s, start as u64, (i - start) as u64));
             start = i + 1;
         };
         i = i + 1;
@@ -2354,7 +2370,7 @@ fn td_parse_values(s: Str) -> Option<Vec<TdSettingValue>> {
     let out: Vec<TdSettingValue> = Vec::new();
     let i: i64 = 0;
     while i < len(parts) {
-        out.push(td_parse_value(parts[i]));
+        td_push_settingvalue(&out, td_parse_value(parts[i]));
         i = i + 1;
     }
     return Option::Some(out);
@@ -2409,7 +2425,7 @@ fn td_settings() -> Vec<TdSetting> {
     let out: Vec<TdSetting> = Vec::new();
     let i: i64 = 0;
     while i < len(records) {
-        out.push(td_parse_setting(records[i]));
+        td_push_setting(&out, td_parse_setting(records[i]));
         i = i + 1;
     }
     return out;
@@ -2484,7 +2500,7 @@ fn tdbn_to_str(b: &Vec<u64>) -> Str {
     let work: Vec<u64> = tdbn_copy(b);
     let chunks: Vec<u64> = Vec::new();
     while tdbn_is_zero(&work) == false {
-        chunks.push(tdbn_divmod_small(&work, 1000000000));
+        td_push_u64(&chunks, tdbn_divmod_small(&work, 1000000000));
     }
     let out: Str = td_i64_str(chunks[len(chunks) - 1] as i64);
     let i: i64 = len(chunks) - 2;
@@ -2693,9 +2709,9 @@ fn td_lowercase_ascii(s: Str) -> Str {
     while i < (s.len as i64) {
         let c: i64 = td_byte(s, i);
         if c >= 65 && c <= 90 {
-            out.push((c + 32) as u8);
+            td_push_u8(&out, (c + 32) as u8);
         } else {
-            out.push(c as u8);
+            td_push_u8(&out, c as u8);
         };
         i = i + 1;
     }
@@ -2742,7 +2758,7 @@ fn td_setting_change(theme_names: Option<Vec<Str>>, stored: Option<TdSettingValu
                 let sorted: Vec<Str> = Vec::new();
                 let i: i64 = 0;
                 while i < len(names) {
-                    sorted.push(names[i]);
+                    td_push_str(&sorted, names[i]);
                     i = i + 1;
                 }
                 let a: i64 = 1;
@@ -2903,7 +2919,7 @@ fn td_config_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, current
         item.search_text = td_join(&setting.keywords, td_s(" "));
         item.footer = Option::Some(footer);
         item.detail = Option::Some(setting.description);
-        options.push(item);
+        td_push_item(&options, item);
         i = i + 1;
     }
     let current_index: Option<Str> = Option::None;
@@ -2931,7 +2947,7 @@ fn td_config_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, current
     opts.search_in_title = true;
     if !new_designs {
         let actions: Vec<TdAction> = Vec::new();
-        actions.push(td_action(td_s("change"), td_s("←/→")));
+        td_push_action(&actions, td_action(td_s("change"), td_s("←/→")));
         opts.footer_actions = actions;
     };
     let dialog: TdDialog = td_create(opts, 0, td_s("Settings"), td_s("Search settings"), options);
@@ -3061,7 +3077,7 @@ fn td_usage_dialog(theme: Option<TdTheme>, color_enabled: Option<bool>, descript
         item.footer = row.usage_footer;
         item.footer_danger = row.usage_footer_danger;
         item.footer_selected_only = row.usage_footer_selected_only;
-        options.push(item);
+        td_push_item(&options, item);
         i = i + 1;
     }
     let opts: TdCreateOpts = td_create_opts();
@@ -3123,10 +3139,10 @@ fn td_make_panel(title: Str, lines: Vec<Str>) -> TdPanel {
 
 fn td_help_panel(theme: Option<TdTheme>, color_enabled: Option<bool>, palette_shortcut: Str) -> TdPanel {
     let lines: Vec<Str> = Vec::new();
-    lines.push(td_help_text(palette_shortcut));
+    td_push_str(&lines, td_help_text(palette_shortcut));
     let panel: TdPanel = td_make_panel(td_help_title(), lines);
     panel.close_label = td_help_close_label();
-    panel.footer_actions.push(td_action(td_s("ok"), td_s("enter")));
+    td_push_action(&panel.footer_actions, td_action(td_s("ok"), td_s("enter")));
     td_panel_apply_theme(&panel, theme, color_enabled);
     return panel;
 }
@@ -3155,7 +3171,7 @@ fn td_status_panel(theme: Option<TdTheme>, color_enabled: Option<bool>, servers:
 fn td_debug_panel(theme: Option<TdTheme>, color_enabled: Option<bool>, new_designs: bool, copied: bool, entries: &Vec<TdDebugEntry>) -> TdPanel {
     let panel: TdPanel = td_make_panel(td_debug_title(), td_debug_lines(&entries));
     panel.size = 1;
-    panel.footer_actions.push(td_debug_footer_action(new_designs, copied));
+    td_push_action(&panel.footer_actions, td_debug_footer_action(new_designs, copied));
     td_panel_apply_theme(&panel, theme, color_enabled);
     return panel;
 }
@@ -3209,10 +3225,10 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
     let shown: Str = td_truncate(td_max_i64(0, inner - (panel.close_label.len as i64) - 1), panel.title);
     let gap: i64 = td_max_i64(1, inner - td_text_width(shown) - (panel.close_label.len as i64));
     let header_segs: Vec<TdSeg> = Vec::new();
-    header_segs.push(td_seg(inset, td_style(panel.color_enabled, Option::None, Option::Some(bg), false, td_spaces(inset))));
-    header_segs.push(td_seg(td_text_width(shown), td_style(panel.color_enabled, Option::Some(theme.text_base), Option::Some(bg), !panel.new_designs, shown)));
-    header_segs.push(td_seg(gap, td_style(panel.color_enabled, Option::None, Option::Some(bg), false, td_spaces(gap))));
-    header_segs.push(td_seg(panel.close_label.len as i64, td_style(panel.color_enabled, Option::Some(theme.text_muted), Option::Some(bg), false, panel.close_label)));
+    td_push_seg(&header_segs, td_seg(inset, td_style(panel.color_enabled, Option::None, Option::Some(bg), false, td_spaces(inset))));
+    td_push_seg(&header_segs, td_seg(td_text_width(shown), td_style(panel.color_enabled, Option::Some(theme.text_base), Option::Some(bg), !panel.new_designs, shown)));
+    td_push_seg(&header_segs, td_seg(gap, td_style(panel.color_enabled, Option::None, Option::Some(bg), false, td_spaces(gap))));
+    td_push_seg(&header_segs, td_seg(panel.close_label.len as i64, td_style(panel.color_enabled, Option::Some(theme.text_muted), Option::Some(bg), false, panel.close_label)));
     let header: Str = td_dialog_line(&panel, width, box_width, left, header_segs);
     // body
     let body: Vec<Str> = Vec::new();
@@ -3228,9 +3244,9 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
             m = m + 1;
         }
         let segs: Vec<TdSeg> = Vec::new();
-        segs.push(td_seg(inset, td_style(panel.color_enabled, Option::None, Option::Some(bg), false, td_spaces(inset))));
-        segs.push(td_seg(td_text_width(visible), td_style(panel.color_enabled, Option::Some(fg), Option::Some(bg), false, visible)));
-        body.push(td_dialog_line(&panel, width, box_width, left, segs));
+        td_push_seg(&segs, td_seg(inset, td_style(panel.color_enabled, Option::None, Option::Some(bg), false, td_spaces(inset))));
+        td_push_seg(&segs, td_seg(td_text_width(visible), td_style(panel.color_enabled, Option::Some(fg), Option::Some(bg), false, visible)));
+        td_push_str(&body, td_dialog_line(&panel, width, box_width, left, segs));
         i = i + 1;
     }
     // footer
@@ -3252,7 +3268,7 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
             pad = 1;
         };
         let empty_segs: Vec<TdSeg> = Vec::new();
-        footer.push(td_dialog_line(&panel, width, box_width, left, empty_segs));
+        td_push_str(&footer, td_dialog_line(&panel, width, box_width, left, empty_segs));
         let row: i64 = 0;
         while row < rows {
             // row cells sorted by x (stable insertion sort)
@@ -3260,7 +3276,7 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
             let k: i64 = 0;
             while k < len(cells) {
                 if cells[k].row == row {
-                    row_cells.push(cells[k]);
+                    td_push_footercell(&row_cells, cells[k]);
                 };
                 k = k + 1;
             }
@@ -3288,8 +3304,8 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
                     label = str_cat(label, td_style(panel.color_enabled, Option::Some(theme.text_muted), Option::Some(band_bg), false, str_cat(td_s(" "), action.key)));
                 };
                 label = str_cat(label, td_style(panel.color_enabled, Option::None, Option::Some(band_bg), false, td_spaces(pad)));
-                segments.push(td_seg(gap2, td_style(panel.color_enabled, Option::None, Option::Some(band_bg), false, td_spaces(gap2))));
-                segments.push(td_seg(cell.w, label));
+                td_push_seg(&segments, td_seg(gap2, td_style(panel.color_enabled, Option::None, Option::Some(band_bg), false, td_spaces(gap2))));
+                td_push_seg(&segments, td_seg(cell.w, label));
                 cursor = cell.x + cell.w;
                 q = q + 1;
             }
@@ -3301,7 +3317,7 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
                 visible = visible + segments[s].w;
                 s = s + 1;
             }
-            footer.push(td_cat3(
+            td_push_str(&footer, td_cat3(
                 td_spaces(left),
                 rendered,
                 str_cat(
@@ -3312,42 +3328,42 @@ fn td_render_panel_lines(width_in: i64, height_in: i64, panel: TdPanel) -> Vec<S
     };
     let dialog: Vec<Str> = Vec::new();
     let empty_segs2: Vec<TdSeg> = Vec::new();
-    dialog.push(td_dialog_line(&panel, width, box_width, left, empty_segs2));
-    dialog.push(header);
-    dialog.push(td_dialog_line(&panel, width, box_width, left, empty_segs2));
+    td_push_str(&dialog, td_dialog_line(&panel, width, box_width, left, empty_segs2));
+    td_push_str(&dialog, header);
+    td_push_str(&dialog, td_dialog_line(&panel, width, box_width, left, empty_segs2));
     let d: i64 = 0;
     while d < len(body) {
-        dialog.push(body[d]);
+        td_push_str(&dialog, body[d]);
         d = d + 1;
     }
     let f: i64 = 0;
     while f < len(footer) {
-        dialog.push(footer[f]);
+        td_push_str(&dialog, footer[f]);
         f = f + 1;
     }
-    dialog.push(td_dialog_line(&panel, width, box_width, left, empty_segs2));
+    td_push_str(&dialog, td_dialog_line(&panel, width, box_width, left, empty_segs2));
     let out: Vec<Str> = Vec::new();
     let t: i64 = 0;
     while t < top {
-        out.push(blank);
+        td_push_str(&out, blank);
         t = t + 1;
     }
     let g: i64 = 0;
     while g < len(dialog) {
-        out.push(dialog[g]);
+        td_push_str(&out, dialog[g]);
         g = g + 1;
     }
     if len(out) > height {
         let trimmed: Vec<Str> = Vec::new();
         let h: i64 = 0;
         while h < height {
-            trimmed.push(out[h]);
+            td_push_str(&trimmed, out[h]);
             h = h + 1;
         }
         return trimmed;
     };
     while len(out) < height {
-        out.push(blank);
+        td_push_str(&out, blank);
     }
     return out;
 }

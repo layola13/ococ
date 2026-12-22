@@ -5,6 +5,29 @@
 // stored_fn closes over.
 @import "../src/tui_dialogs.sla"
 
+// P2 face77: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_strv(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_hkey(v: &Vec<HKey>, x: HKey) { v.push(x); }
+fn h_push_mcpserver(v: &Vec<TdMcpServer>, x: TdMcpServer) { v.push(x); }
+fn h_push_vecdebugentry(v: &Vec<Vec<TdDebugEntry>>, x: Vec<TdDebugEntry>) { v.push(x); }
+fn h_push_debugentry(v: &Vec<TdDebugEntry>, x: TdDebugEntry) { v.push(x); }
+fn h_push_vecmcpserver(v: &Vec<Vec<TdMcpServer>>, x: Vec<TdMcpServer>) { v.push(x); }
+fn h_push_vecstr(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn h_push_skillload(v: &Vec<TdSkillLoad>, x: TdSkillLoad) { v.push(x); }
+fn h_push_skill(v: &Vec<TdSkill>, x: TdSkill) { v.push(x); }
+fn h_push_storedcase(v: &Vec<HStoredCase>, x: HStoredCase) { v.push(x); }
+fn h_push_setting(v: &Vec<TdSetting>, x: TdSetting) { v.push(x); }
+fn h_push_stored(v: &Vec<TdStored>, x: TdStored) { v.push(x); }
+fn h_push_usagerow(v: &Vec<TdUsageRow>, x: TdUsageRow) { v.push(x); }
+fn h_push_panel(v: &Vec<TdPanel>, x: TdPanel) { v.push(x); }
+fn h_push_action(v: &Vec<TdAction>, x: TdAction) { v.push(x); }
+fn h_push_limittriple(v: &Vec<TdLimitTriple>, x: TdLimitTriple) { v.push(x); }
+fn h_push_cellcase(v: &Vec<HCellCase>, x: HCellCase) { v.push(x); }
+
+
 fn h_hex_digit(n: i64) -> u8 {
     if n < 10 {
         return (48 + n) as u8;
@@ -18,12 +41,12 @@ fn h_esc(s: Str) -> Str {
     while i < (s.len as i64) {
         let c: i64 = td_byte(s, i);
         if c >= 32 && c < 127 && c != 92 && c != 124 {
-            out.push(c as u8);
+            h_push_u8(&out, c as u8);
         } else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(h_hex_digit(c / 16));
-            out.push(h_hex_digit(c % 16));
+            h_push_u8(&out, 92 as u8);
+            h_push_u8(&out, 120 as u8);
+            h_push_u8(&out, h_hex_digit(c / 16));
+            h_push_u8(&out, h_hex_digit(c % 16));
         };
         i = i + 1;
     }
@@ -48,7 +71,7 @@ fn h_bits_hex(bits: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let shift: i64 = 60;
     while shift >= 0 {
-        out.push(h_hex_digit(((bits >> (shift as u64)) & 15) as i64));
+        h_push_u8(&out, h_hex_digit(((bits >> (shift as u64)) & 15) as i64));
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -62,7 +85,7 @@ fn h_strs(l: &Vec<Str>) -> Str {
     let items: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(l) {
-        items.push(h_esc(l[i]));
+        h_push_strv(&items, h_esc(l[i]));
         i = i + 1;
     }
     return h_lst(items);
@@ -80,7 +103,7 @@ fn h_actions(l: &Vec<TdAction>) -> Str {
     let items: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(l) {
-        items.push(td_cat3(h_esc(l[i].title), td_s(","), h_esc(l[i].key)));
+        h_push_strv(&items, td_cat3(h_esc(l[i].title), td_s(","), h_esc(l[i].key)));
         i = i + 1;
     }
     return h_lst(items);
@@ -96,10 +119,10 @@ fn h_color_s(c: TdColor) -> Str {
 
 fn h_theme_s(t: TdTheme) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_color_s(t.text_base));
-    parts.push(h_color_s(t.text_muted));
-    parts.push(h_color_s(t.dialog_background_base));
-    parts.push(h_color_s(t.dialog_background_raised_high));
+    h_push_strv(&parts, h_color_s(t.text_base));
+    h_push_strv(&parts, h_color_s(t.text_muted));
+    h_push_strv(&parts, h_color_s(t.dialog_background_base));
+    h_push_strv(&parts, h_color_s(t.dialog_background_raised_high));
     return td_join(&parts, td_s(","));
 }
 
@@ -112,70 +135,70 @@ fn h_opt_color(v: Option<TdColor>) -> Str {
 
 fn h_item_s(it: TdItem) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_esc(it.value));
-    parts.push(h_esc(it.title));
-    parts.push(h_opt_s(it.description));
-    parts.push(h_opt_s(it.search_description));
-    parts.push(h_opt_s(it.footer));
-    parts.push(h_opt_s(it.search_footer));
-    parts.push(h_opt_s(it.category));
-    parts.push(h_esc(it.search_text));
-    parts.push(h_b01(it.current));
-    parts.push(h_b01(it.disabled));
-    parts.push(h_b01(it.suggested));
-    parts.push(h_b01(it.footer_danger));
-    parts.push(h_b01(it.footer_selected_only));
-    parts.push(h_strs(&it.details));
-    parts.push(h_opt_s(it.detail));
-    parts.push(h_opt_s(it.gutter));
-    parts.push(h_b01(it.footer_warning));
-    parts.push(h_opt_color(it.row_bg));
-    parts.push(h_opt_color(it.row_fg));
+    h_push_strv(&parts, h_esc(it.value));
+    h_push_strv(&parts, h_esc(it.title));
+    h_push_strv(&parts, h_opt_s(it.description));
+    h_push_strv(&parts, h_opt_s(it.search_description));
+    h_push_strv(&parts, h_opt_s(it.footer));
+    h_push_strv(&parts, h_opt_s(it.search_footer));
+    h_push_strv(&parts, h_opt_s(it.category));
+    h_push_strv(&parts, h_esc(it.search_text));
+    h_push_strv(&parts, h_b01(it.current));
+    h_push_strv(&parts, h_b01(it.disabled));
+    h_push_strv(&parts, h_b01(it.suggested));
+    h_push_strv(&parts, h_b01(it.footer_danger));
+    h_push_strv(&parts, h_b01(it.footer_selected_only));
+    h_push_strv(&parts, h_strs(&it.details));
+    h_push_strv(&parts, h_opt_s(it.detail));
+    h_push_strv(&parts, h_opt_s(it.gutter));
+    h_push_strv(&parts, h_b01(it.footer_warning));
+    h_push_strv(&parts, h_opt_color(it.row_bg));
+    h_push_strv(&parts, h_opt_color(it.row_fg));
     return td_join(&parts, td_s("|"));
 }
 
 fn h_dialog_s(d: TdDialog) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(td_i64_str(d.kind));
-    parts.push(h_esc(d.title));
-    parts.push(h_esc(d.title_placeholder));
-    parts.push(h_esc(d.filter));
-    parts.push(td_i64_str(d.selected));
-    parts.push(h_opt_s(d.current));
-    parts.push(h_b01(d.flat));
-    parts.push(h_bits_hex(d.filter_threshold_bits));
-    parts.push(td_i64_str(d.size));
-    parts.push(h_actions(&d.footer_actions));
-    parts.push(td_i64_str(d.footer_secondary));
-    parts.push(h_b01(d.navigated));
-    parts.push(td_i64_str(d.scroll_offset));
-    parts.push(h_b01(d.scroll_reveal));
-    parts.push(h_opt_s(d.description));
-    parts.push(h_b01(d.search_in_title));
-    parts.push(h_b01(d.render_filter));
-    parts.push(h_opt_s(d.empty_view));
-    parts.push(h_opt_s(d.no_match_view));
-    parts.push(h_b01(d.empty_error));
-    parts.push(h_b01(d.skip_filter));
-    parts.push(h_strs(&d.buttons));
-    parts.push(h_opt_s(d.footer_text));
-    parts.push(h_b01(d.hide_list));
-    parts.push(h_b01(d.centered));
-    parts.push(h_b01(d.fit));
-    parts.push(h_b01(d.new_designs));
-    parts.push(h_theme_s(d.theme));
-    parts.push(h_b01(d.color_enabled));
-    parts.push(td_i64_str(len(d.options)));
+    h_push_strv(&parts, td_i64_str(d.kind));
+    h_push_strv(&parts, h_esc(d.title));
+    h_push_strv(&parts, h_esc(d.title_placeholder));
+    h_push_strv(&parts, h_esc(d.filter));
+    h_push_strv(&parts, td_i64_str(d.selected));
+    h_push_strv(&parts, h_opt_s(d.current));
+    h_push_strv(&parts, h_b01(d.flat));
+    h_push_strv(&parts, h_bits_hex(d.filter_threshold_bits));
+    h_push_strv(&parts, td_i64_str(d.size));
+    h_push_strv(&parts, h_actions(&d.footer_actions));
+    h_push_strv(&parts, td_i64_str(d.footer_secondary));
+    h_push_strv(&parts, h_b01(d.navigated));
+    h_push_strv(&parts, td_i64_str(d.scroll_offset));
+    h_push_strv(&parts, h_b01(d.scroll_reveal));
+    h_push_strv(&parts, h_opt_s(d.description));
+    h_push_strv(&parts, h_b01(d.search_in_title));
+    h_push_strv(&parts, h_b01(d.render_filter));
+    h_push_strv(&parts, h_opt_s(d.empty_view));
+    h_push_strv(&parts, h_opt_s(d.no_match_view));
+    h_push_strv(&parts, h_b01(d.empty_error));
+    h_push_strv(&parts, h_b01(d.skip_filter));
+    h_push_strv(&parts, h_strs(&d.buttons));
+    h_push_strv(&parts, h_opt_s(d.footer_text));
+    h_push_strv(&parts, h_b01(d.hide_list));
+    h_push_strv(&parts, h_b01(d.centered));
+    h_push_strv(&parts, h_b01(d.fit));
+    h_push_strv(&parts, h_b01(d.new_designs));
+    h_push_strv(&parts, h_theme_s(d.theme));
+    h_push_strv(&parts, h_b01(d.color_enabled));
+    h_push_strv(&parts, td_i64_str(len(d.options)));
     let i: i64 = 0;
     while i < len(d.options) {
-        parts.push(h_item_s(d.options[i]));
+        h_push_strv(&parts, h_item_s(d.options[i]));
         i = i + 1;
     }
     let visible: Vec<TdItem> = td_visible_options(&d);
-    parts.push(str_cat(td_s("visible="), td_i64_str(len(visible))));
+    h_push_strv(&parts, str_cat(td_s("visible="), td_i64_str(len(visible))));
     let j: i64 = 0;
     while j < len(visible) {
-        parts.push(h_item_s(visible[j]));
+        h_push_strv(&parts, h_item_s(visible[j]));
         j = j + 1;
     }
     return td_join(&parts, td_s("|"));
@@ -207,48 +230,48 @@ fn h_format_kind_s(s: TdSetting) -> Str {
 
 fn h_setting_s(s: TdSetting, format_label: Option<Str>) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_esc(s.title));
-    parts.push(h_esc(s.category));
-    parts.push(h_strs(&s.path));
-    parts.push(h_esc(s.description));
-    parts.push(h_value_s(s.default));
-    parts.push(h_opt_value(s.rich_media_default));
+    h_push_strv(&parts, h_esc(s.title));
+    h_push_strv(&parts, h_esc(s.category));
+    h_push_strv(&parts, h_strs(&s.path));
+    h_push_strv(&parts, h_esc(s.description));
+    h_push_strv(&parts, h_value_s(s.default));
+    h_push_strv(&parts, h_opt_value(s.rich_media_default));
     match s.values {
         Option::None => {
-            parts.push(td_s("-"));
+            h_push_strv(&parts, td_s("-"));
         },
         Option::Some(vs) => {
             let items: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(vs) {
-                items.push(h_value_s(vs[i]));
+                h_push_strv(&items, h_value_s(vs[i]));
                 i = i + 1;
             }
-            parts.push(h_lst(items));
+            h_push_strv(&parts, h_lst(items));
         },
     };
     match s.labels {
         Option::None => {
-            parts.push(td_s("-"));
+            h_push_strv(&parts, td_s("-"));
         },
         Option::Some(ls) => {
-            parts.push(h_strs(&ls));
+            h_push_strv(&parts, h_strs(&ls));
         },
     };
-    parts.push(h_opt_bits(s.step_bits));
-    parts.push(h_opt_bits(s.min_bits));
-    parts.push(h_opt_bits(s.max_bits));
+    h_push_strv(&parts, h_opt_bits(s.step_bits));
+    h_push_strv(&parts, h_opt_bits(s.min_bits));
+    h_push_strv(&parts, h_opt_bits(s.max_bits));
     match format_label {
         Option::Some(label) => {
-            parts.push(label);
+            h_push_strv(&parts, label);
         },
         Option::None => {
-            parts.push(h_format_kind_s(s));
+            h_push_strv(&parts, h_format_kind_s(s));
         },
     };
-    parts.push(h_strs(&s.keywords));
-    parts.push(h_b01(s.opens_picker));
-    parts.push(h_esc(td_setting_id(&s)));
+    h_push_strv(&parts, h_strs(&s.keywords));
+    h_push_strv(&parts, h_b01(s.opens_picker));
+    h_push_strv(&parts, h_esc(td_setting_id(&s)));
     return td_join(&parts, td_s("|"));
 }
 
@@ -265,31 +288,31 @@ fn h_server(name: string, status: string, error: Option<Str>, integration_id: Op
 
 fn h_server_s(s: TdMcpServer) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_esc(s.name));
-    parts.push(h_esc(s.status));
-    parts.push(h_opt_s(s.error));
-    parts.push(h_opt_s(s.integration_id));
+    h_push_strv(&parts, h_esc(s.name));
+    h_push_strv(&parts, h_esc(s.status));
+    h_push_strv(&parts, h_opt_s(s.error));
+    h_push_strv(&parts, h_opt_s(s.integration_id));
     return td_join(&parts, td_s("|"));
 }
 
 fn h_panel_s(p: TdPanel) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_esc(p.title));
-    parts.push(h_esc(p.close_label));
-    parts.push(h_strs(&p.lines));
+    h_push_strv(&parts, h_esc(p.title));
+    h_push_strv(&parts, h_esc(p.close_label));
+    h_push_strv(&parts, h_strs(&p.lines));
     let muted: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(p.muted_lines) {
-        muted.push(td_i64_str(p.muted_lines[i]));
+        h_push_strv(&muted, td_i64_str(p.muted_lines[i]));
         i = i + 1;
     }
-    parts.push(h_lst(muted));
-    parts.push(h_actions(&p.footer_actions));
-    parts.push(td_i64_str(p.footer_secondary));
-    parts.push(td_i64_str(p.size));
-    parts.push(h_b01(p.new_designs));
-    parts.push(h_theme_s(p.theme));
-    parts.push(h_b01(p.color_enabled));
+    h_push_strv(&parts, h_lst(muted));
+    h_push_strv(&parts, h_actions(&p.footer_actions));
+    h_push_strv(&parts, td_i64_str(p.footer_secondary));
+    h_push_strv(&parts, td_i64_str(p.size));
+    h_push_strv(&parts, h_b01(p.new_designs));
+    h_push_strv(&parts, h_theme_s(p.theme));
+    h_push_strv(&parts, h_b01(p.color_enabled));
     return td_join(&parts, td_s("|"));
 }
 
@@ -309,7 +332,7 @@ fn h_bytes(bytes: Vec<i64>) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(bytes) {
-        out.push(bytes[i] as u8);
+        h_push_u8(&out, bytes[i] as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -317,7 +340,7 @@ fn h_bytes(bytes: Vec<i64>) -> Str {
 
 fn h_byte_list1(a: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
+    h_push_i64(&v, a);
     return v;
 }
 
@@ -328,57 +351,57 @@ struct HKey {
 
 fn h_keys() -> Vec<HKey> {
     let v: Vec<HKey> = Vec::new();
-    v.push(HKey { name: td_s("char_c"), key: TdKey::TdChar(td_s("c")) });
-    v.push(HKey { name: td_s("char_C"), key: TdKey::TdChar(td_s("C")) });
-    v.push(HKey { name: td_s("char_empty"), key: TdKey::TdChar(td_s("")) });
-    v.push(HKey { name: td_s("char_cc"), key: TdKey::TdChar(td_s("cc")) });
-    v.push(HKey { name: td_s("enter"), key: TdKey::TdEnter });
-    v.push(HKey { name: td_s("escape"), key: TdKey::TdEscape });
-    v.push(HKey { name: td_s("up"), key: TdKey::TdUp });
-    v.push(HKey { name: td_s("down"), key: TdKey::TdDown });
-    v.push(HKey { name: td_s("left"), key: TdKey::TdLeft });
-    v.push(HKey { name: td_s("right"), key: TdKey::TdRight });
-    v.push(HKey { name: td_s("ctrl_p"), key: TdKey::TdCtrlP });
-    v.push(HKey { name: td_s("ctrl_n"), key: TdKey::TdCtrlN });
-    v.push(HKey { name: td_s("page_up"), key: TdKey::TdPageUp });
-    v.push(HKey { name: td_s("page_down"), key: TdKey::TdPageDown });
-    v.push(HKey { name: td_s("home"), key: TdKey::TdHome });
-    v.push(HKey { name: td_s("end"), key: TdKey::TdEnd });
-    v.push(HKey { name: td_s("backspace"), key: TdKey::TdBackspace });
-    v.push(HKey { name: td_s("ctrl_c"), key: TdKey::TdCtrlC });
-    v.push(HKey { name: td_s("ctrl_r"), key: TdKey::TdCtrlR });
-    v.push(HKey { name: td_s("ctrl_d"), key: TdKey::TdCtrlD });
-    v.push(HKey { name: td_s("tab"), key: TdKey::TdTab });
-    v.push(HKey { name: td_s("other"), key: TdKey::TdOther });
+    h_push_hkey(&v, HKey { name: td_s("char_c"), key: TdKey::TdChar(td_s("c")) });
+    h_push_hkey(&v, HKey { name: td_s("char_C"), key: TdKey::TdChar(td_s("C")) });
+    h_push_hkey(&v, HKey { name: td_s("char_empty"), key: TdKey::TdChar(td_s("")) });
+    h_push_hkey(&v, HKey { name: td_s("char_cc"), key: TdKey::TdChar(td_s("cc")) });
+    h_push_hkey(&v, HKey { name: td_s("enter"), key: TdKey::TdEnter });
+    h_push_hkey(&v, HKey { name: td_s("escape"), key: TdKey::TdEscape });
+    h_push_hkey(&v, HKey { name: td_s("up"), key: TdKey::TdUp });
+    h_push_hkey(&v, HKey { name: td_s("down"), key: TdKey::TdDown });
+    h_push_hkey(&v, HKey { name: td_s("left"), key: TdKey::TdLeft });
+    h_push_hkey(&v, HKey { name: td_s("right"), key: TdKey::TdRight });
+    h_push_hkey(&v, HKey { name: td_s("ctrl_p"), key: TdKey::TdCtrlP });
+    h_push_hkey(&v, HKey { name: td_s("ctrl_n"), key: TdKey::TdCtrlN });
+    h_push_hkey(&v, HKey { name: td_s("page_up"), key: TdKey::TdPageUp });
+    h_push_hkey(&v, HKey { name: td_s("page_down"), key: TdKey::TdPageDown });
+    h_push_hkey(&v, HKey { name: td_s("home"), key: TdKey::TdHome });
+    h_push_hkey(&v, HKey { name: td_s("end"), key: TdKey::TdEnd });
+    h_push_hkey(&v, HKey { name: td_s("backspace"), key: TdKey::TdBackspace });
+    h_push_hkey(&v, HKey { name: td_s("ctrl_c"), key: TdKey::TdCtrlC });
+    h_push_hkey(&v, HKey { name: td_s("ctrl_r"), key: TdKey::TdCtrlR });
+    h_push_hkey(&v, HKey { name: td_s("ctrl_d"), key: TdKey::TdCtrlD });
+    h_push_hkey(&v, HKey { name: td_s("tab"), key: TdKey::TdTab });
+    h_push_hkey(&v, HKey { name: td_s("other"), key: TdKey::TdOther });
     return v;
 }
 
 fn h_mcp_servers() -> Vec<TdMcpServer> {
     let v: Vec<TdMcpServer> = Vec::new();
-    v.push(h_server("zeta", "connected", Option::None, Option::None));
-    v.push(h_server("alpha", "failed", h_some("e1"), Option::None));
-    v.push(h_server("alpha", "pending", Option::None, Option::None));
-    v.push(h_server("mid", "needs_auth", Option::None, h_some("int9")));
-    v.push(h_server("beta", "disabled", h_some("e2"), Option::None));
-    v.push(h_server("omega", "needs_auth", h_some("e3"), Option::None));
-    v.push(h_server("kappa", "failed", Option::None, Option::None));
-    v.push(h_server("iota", "connected", h_some("e4"), h_some("int2")));
+    h_push_mcpserver(&v, h_server("zeta", "connected", Option::None, Option::None));
+    h_push_mcpserver(&v, h_server("alpha", "failed", h_some("e1"), Option::None));
+    h_push_mcpserver(&v, h_server("alpha", "pending", Option::None, Option::None));
+    h_push_mcpserver(&v, h_server("mid", "needs_auth", Option::None, h_some("int9")));
+    h_push_mcpserver(&v, h_server("beta", "disabled", h_some("e2"), Option::None));
+    h_push_mcpserver(&v, h_server("omega", "needs_auth", h_some("e3"), Option::None));
+    h_push_mcpserver(&v, h_server("kappa", "failed", Option::None, Option::None));
+    h_push_mcpserver(&v, h_server("iota", "connected", h_some("e4"), h_some("int2")));
     return v;
 }
 
 fn h_entry_cases() -> Vec<Vec<TdDebugEntry>> {
     let cases: Vec<Vec<TdDebugEntry>> = Vec::new();
-    cases.push(td_debug_entries(td_s("1.2.3"), td_s("stable"), td_s("2026-12-20"), td_s("linux"), td_s("xterm"), h_some("ses_1"), h_some("gpt-x")));
-    cases.push(td_debug_entries(td_s(""), td_s(""), td_s(""), td_s(""), td_s(""), Option::None, Option::None));
+    h_push_vecdebugentry(&cases, td_debug_entries(td_s("1.2.3"), td_s("stable"), td_s("2026-12-20"), td_s("linux"), td_s("xterm"), h_some("ses_1"), h_some("gpt-x")));
+    h_push_vecdebugentry(&cases, td_debug_entries(td_s(""), td_s(""), td_s(""), td_s(""), td_s(""), Option::None, Option::None));
     let custom: Vec<TdDebugEntry> = Vec::new();
-    custom.push(TdDebugEntry { label: td_s("A"), value: td_s("1") });
-    custom.push(TdDebugEntry { label: td_s("0123456789"), value: td_s("2") });
-    custom.push(TdDebugEntry { label: td_s("0123456789x"), value: td_s("3") });
-    custom.push(TdDebugEntry { label: td_s(""), value: td_s("") });
-    custom.push(TdDebugEntry { label: td_s("会话"), value: td_s("v|\\x") });
-    cases.push(custom);
+    h_push_debugentry(&custom, TdDebugEntry { label: td_s("A"), value: td_s("1") });
+    h_push_debugentry(&custom, TdDebugEntry { label: td_s("0123456789"), value: td_s("2") });
+    h_push_debugentry(&custom, TdDebugEntry { label: td_s("0123456789x"), value: td_s("3") });
+    h_push_debugentry(&custom, TdDebugEntry { label: td_s(""), value: td_s("") });
+    h_push_debugentry(&custom, TdDebugEntry { label: td_s("会话"), value: td_s("v|\\x") });
+    h_push_vecdebugentry(&cases, custom);
     let empty: Vec<TdDebugEntry> = Vec::new();
-    cases.push(empty);
+    h_push_vecdebugentry(&cases, empty);
     return cases;
 }
 
@@ -404,9 +427,9 @@ fn h_main_a() {
     h_out(td_s("theme_default"), h_theme_s(td_theme_default()));
     h_out(td_s("theme_light"), h_theme_s(td_theme_light()));
     let widths: Vec<Str> = Vec::new();
-    widths.push(td_i64_str(td_dialog_width(0)));
-    widths.push(td_i64_str(td_dialog_width(1)));
-    widths.push(td_i64_str(td_dialog_width(2)));
+    h_push_strv(&widths, td_i64_str(td_dialog_width(0)));
+    h_push_strv(&widths, td_i64_str(td_dialog_width(1)));
+    h_push_strv(&widths, td_i64_str(td_dialog_width(2)));
     h_out(td_s("dialog_width"), h_lst(widths));
     h_out(td_s("dialog_inset"), td_i64_str(td_dialog_inset()));
     let keys: Vec<HKey> = h_keys();
@@ -449,21 +472,21 @@ fn h_main_a2() {
     // status_lines
     let status_cases: Vec<Vec<TdMcpServer>> = Vec::new();
     let empty_servers: Vec<TdMcpServer> = Vec::new();
-    status_cases.push(empty_servers);
+    h_push_vecmcpserver(&status_cases, empty_servers);
     let one_server: Vec<TdMcpServer> = Vec::new();
-    one_server.push(h_server("a", "connected", Option::None, Option::None));
-    status_cases.push(one_server);
+    h_push_mcpserver(&one_server, h_server("a", "connected", Option::None, Option::None));
+    h_push_vecmcpserver(&status_cases, one_server);
     let many_servers: Vec<TdMcpServer> = Vec::new();
-    many_servers.push(h_server("a", "connected", Option::None, Option::None));
-    many_servers.push(h_server("b", "failed", h_some("boom"), Option::None));
-    many_servers.push(h_server("c", "failed", Option::None, Option::None));
-    many_servers.push(h_server("d", "disabled", h_some("x"), Option::None));
-    many_servers.push(h_server("e", "needs_auth", h_some("login"), h_some("int1")));
-    many_servers.push(h_server("f", "needs_auth", Option::None, Option::None));
-    many_servers.push(h_server("g", "pending", Option::None, Option::None));
-    many_servers.push(h_server("h", "weird", h_some("e"), Option::None));
-    many_servers.push(h_server("", "", Option::None, Option::None));
-    status_cases.push(many_servers);
+    h_push_mcpserver(&many_servers, h_server("a", "connected", Option::None, Option::None));
+    h_push_mcpserver(&many_servers, h_server("b", "failed", h_some("boom"), Option::None));
+    h_push_mcpserver(&many_servers, h_server("c", "failed", Option::None, Option::None));
+    h_push_mcpserver(&many_servers, h_server("d", "disabled", h_some("x"), Option::None));
+    h_push_mcpserver(&many_servers, h_server("e", "needs_auth", h_some("login"), h_some("int1")));
+    h_push_mcpserver(&many_servers, h_server("f", "needs_auth", Option::None, Option::None));
+    h_push_mcpserver(&many_servers, h_server("g", "pending", Option::None, Option::None));
+    h_push_mcpserver(&many_servers, h_server("h", "weird", h_some("e"), Option::None));
+    h_push_mcpserver(&many_servers, h_server("", "", Option::None, Option::None));
+    h_push_vecmcpserver(&status_cases, many_servers);
     let si: i64 = 0;
     while si < len(status_cases) {
         h_out(str_cat(td_s("status_lines_"), td_i64_str(si)), h_strs_owned(td_status_lines(&status_cases[si])));
@@ -476,7 +499,7 @@ fn h_main_a2() {
         let items: Vec<Str> = Vec::new();
         let j: i64 = 0;
         while j < len(entry_cases[ei]) {
-            items.push(td_cat3(h_esc(entry_cases[ei][j].label), td_s("="), h_esc(entry_cases[ei][j].value)));
+            h_push_strv(&items, td_cat3(h_esc(entry_cases[ei][j].label), td_s("="), h_esc(entry_cases[ei][j].value)));
             j = j + 1;
         }
         h_out(str_cat(td_s("debug_entries_"), td_i64_str(ei)), h_lst(items));
@@ -489,21 +512,21 @@ fn h_main_a2() {
 fn h_main_b() {
     // variant dialog
     let variant_cases: Vec<Vec<Str>> = Vec::new();
-    variant_cases.push(td_str_list0());
-    variant_cases.push(td_str_list1("default"));
-    variant_cases.push(td_str_list2("low", "high"));
-    variant_cases.push(td_str_list4("default", "low", "default", "high"));
-    variant_cases.push(td_str_list2("low", "high"));
-    variant_cases.push(td_str_list2("low", "low"));
-    variant_cases.push(td_str_list1(""));
+    h_push_vecstr(&variant_cases, td_str_list0());
+    h_push_vecstr(&variant_cases, td_str_list1("default"));
+    h_push_vecstr(&variant_cases, td_str_list2("low", "high"));
+    h_push_vecstr(&variant_cases, td_str_list4("default", "low", "default", "high"));
+    h_push_vecstr(&variant_cases, td_str_list2("low", "high"));
+    h_push_vecstr(&variant_cases, td_str_list2("low", "low"));
+    h_push_vecstr(&variant_cases, td_str_list1(""));
     let variant_currents: Vec<Option<Str>> = Vec::new();
-    variant_currents.push(h_none_str());
-    variant_currents.push(h_none_str());
-    variant_currents.push(h_none_str());
-    variant_currents.push(h_some("high"));
-    variant_currents.push(h_some("missing"));
-    variant_currents.push(h_some("low"));
-    variant_currents.push(h_some(""));
+    h_push_optstr(&variant_currents, h_none_str());
+    h_push_optstr(&variant_currents, h_none_str());
+    h_push_optstr(&variant_currents, h_none_str());
+    h_push_optstr(&variant_currents, h_some("high"));
+    h_push_optstr(&variant_currents, h_some("missing"));
+    h_push_optstr(&variant_currents, h_some("low"));
+    h_push_optstr(&variant_currents, h_some(""));
     let vi: i64 = 0;
     while vi < len(variant_cases) {
         h_out(str_cat(td_s("variant_dialog_"), td_i64_str(vi)), h_dialog_s(td_variant_dialog(Option::None, Option::None, variant_currents[vi], &variant_cases[vi])));
@@ -522,15 +545,15 @@ fn h_main_b() {
 fn h_main_b2() {
     // collapse_ws
     let collapse_cases: Vec<Str> = Vec::new();
-    collapse_cases.push(td_s(""));
-    collapse_cases.push(td_s("   "));
-    collapse_cases.push(td_s("a"));
-    collapse_cases.push(td_s("  a  b  "));
-    collapse_cases.push(td_s("a\tb\nc\rd"));
-    collapse_cases.push(td_s("\t\n a \n\t b \r\n"));
-    collapse_cases.push(td_s("a  \t  b"));
-    collapse_cases.push(td_s("会话  测试"));
-    collapse_cases.push(h_bytes(h_byte_list9(97, 11, 98, 12, 99, 0, 0, 0, 0)));
+    h_push_strv(&collapse_cases, td_s(""));
+    h_push_strv(&collapse_cases, td_s("   "));
+    h_push_strv(&collapse_cases, td_s("a"));
+    h_push_strv(&collapse_cases, td_s("  a  b  "));
+    h_push_strv(&collapse_cases, td_s("a\tb\nc\rd"));
+    h_push_strv(&collapse_cases, td_s("\t\n a \n\t b \r\n"));
+    h_push_strv(&collapse_cases, td_s("a  \t  b"));
+    h_push_strv(&collapse_cases, td_s("会话  测试"));
+    h_push_strv(&collapse_cases, h_bytes(h_byte_list9(97, 11, 98, 12, 99, 0, 0, 0, 0)));
     let ci: i64 = 0;
     while ci < len(collapse_cases) {
         let text: Str = collapse_cases[ci];
@@ -542,18 +565,18 @@ fn h_main_b2() {
     }
     // skill dialog
     let skill_cases: Vec<TdSkillLoad> = Vec::new();
-    skill_cases.push(TdSkillLoad::TdLoading);
-    skill_cases.push(TdSkillLoad::TdFailed(td_s("net down")));
-    skill_cases.push(TdSkillLoad::TdFailed(td_s("")));
+    h_push_skillload(&skill_cases, TdSkillLoad::TdLoading);
+    h_push_skillload(&skill_cases, TdSkillLoad::TdFailed(td_s("net down")));
+    h_push_skillload(&skill_cases, TdSkillLoad::TdFailed(td_s("")));
     let no_skills: Vec<TdSkill> = Vec::new();
-    skill_cases.push(TdSkillLoad::TdLoaded(no_skills));
+    h_push_skillload(&skill_cases, TdSkillLoad::TdLoaded(no_skills));
     let skills: Vec<TdSkill> = Vec::new();
-    skills.push(TdSkill { id: td_s("s1"), skill_name: td_s("alpha"), description: h_some("does  things\nwell") });
-    skills.push(TdSkill { id: td_s("s2"), skill_name: td_s("b"), description: Option::None });
-    skills.push(TdSkill { id: td_s("s3"), skill_name: td_s("gamma-long"), description: h_some("   ") });
-    skills.push(TdSkill { id: td_s("s4"), skill_name: td_s(""), description: h_some("") });
-    skills.push(TdSkill { id: td_s("s1"), skill_name: td_s("alpha"), description: h_some("dup") });
-    skill_cases.push(TdSkillLoad::TdLoaded(skills));
+    h_push_skill(&skills, TdSkill { id: td_s("s1"), skill_name: td_s("alpha"), description: h_some("does  things\nwell") });
+    h_push_skill(&skills, TdSkill { id: td_s("s2"), skill_name: td_s("b"), description: Option::None });
+    h_push_skill(&skills, TdSkill { id: td_s("s3"), skill_name: td_s("gamma-long"), description: h_some("   ") });
+    h_push_skill(&skills, TdSkill { id: td_s("s4"), skill_name: td_s(""), description: h_some("") });
+    h_push_skill(&skills, TdSkill { id: td_s("s1"), skill_name: td_s("alpha"), description: h_some("dup") });
+    h_push_skillload(&skill_cases, TdSkillLoad::TdLoaded(skills));
     let ski: i64 = 0;
     while ski < len(skill_cases) {
         h_out(str_cat(td_s("skill_dialog_"), td_i64_str(ski)), h_dialog_s(td_skill_dialog(Option::None, Option::None, skill_cases[ski])));
@@ -561,7 +584,7 @@ fn h_main_b2() {
         ski = ski + 1;
     }
     let one_skill: Vec<TdSkill> = Vec::new();
-    one_skill.push(TdSkill { id: td_s("x"), skill_name: td_s("x"), description: Option::None });
+    h_push_skill(&one_skill, TdSkill { id: td_s("x"), skill_name: td_s("x"), description: Option::None });
     h_out(td_s("skill_dialog_light"), h_dialog_s(td_skill_dialog(Option::Some(td_theme_light()), Option::Some(false), TdSkillLoad::TdLoaded(one_skill))));
 }
 
@@ -585,11 +608,11 @@ fn h_main_c() {
     }
     h_out(td_s("mcp_toggle_none"), h_esc(td_mcp_toggle_title(Option::None)));
     let focused_cases: Vec<Option<Str>> = Vec::new();
-    focused_cases.push(h_none_str());
-    focused_cases.push(h_some("zeta"));
-    focused_cases.push(h_some("alpha"));
-    focused_cases.push(h_some("missing"));
-    focused_cases.push(h_some("mid"));
+    h_push_optstr(&focused_cases, h_none_str());
+    h_push_optstr(&focused_cases, h_some("zeta"));
+    h_push_optstr(&focused_cases, h_some("alpha"));
+    h_push_optstr(&focused_cases, h_some("missing"));
+    h_push_optstr(&focused_cases, h_some("mid"));
     let fi: i64 = 0;
     while fi < len(focused_cases) {
         h_out(str_cat(td_s("mcp_footer_"), h_opt_s(focused_cases[fi])), h_actions_owned(td_mcp_footer_actions(&mcp_servers, focused_cases[fi])));
@@ -605,14 +628,14 @@ fn h_main_c() {
     h_out(td_s("mcp_dialog_empty"), h_dialog_s(td_mcp_dialog(Option::None, Option::None, Option::None, &no_loading, &no_servers)));
     h_out(td_s("mcp_dialog_light"), h_dialog_s(td_mcp_dialog(Option::Some(td_theme_light()), Option::Some(false), h_some("missing"), &no_loading, &mcp_servers)));
     let select_names: Vec<Str> = Vec::new();
-    select_names.push(td_s("zeta"));
-    select_names.push(td_s("alpha"));
-    select_names.push(td_s("mid"));
-    select_names.push(td_s("beta"));
-    select_names.push(td_s("omega"));
-    select_names.push(td_s("kappa"));
-    select_names.push(td_s("iota"));
-    select_names.push(td_s("missing"));
+    h_push_strv(&select_names, td_s("zeta"));
+    h_push_strv(&select_names, td_s("alpha"));
+    h_push_strv(&select_names, td_s("mid"));
+    h_push_strv(&select_names, td_s("beta"));
+    h_push_strv(&select_names, td_s("omega"));
+    h_push_strv(&select_names, td_s("kappa"));
+    h_push_strv(&select_names, td_s("iota"));
+    h_push_strv(&select_names, td_s("missing"));
     let seli: i64 = 0;
     while seli < len(select_names) {
         let label: Str = td_s("nothing");
@@ -650,25 +673,25 @@ fn main() -> i64 {
 
 fn h_byte_list9(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
-    v.push(d);
-    v.push(e);
-    v.push(f);
-    v.push(g);
-    v.push(h);
-    v.push(i);
+    h_push_i64(&v, a);
+    h_push_i64(&v, b);
+    h_push_i64(&v, c);
+    h_push_i64(&v, d);
+    h_push_i64(&v, e);
+    h_push_i64(&v, f);
+    h_push_i64(&v, g);
+    h_push_i64(&v, h);
+    h_push_i64(&v, i);
     return v;
 }
 
 fn h_str5(a: i64, b: i64, c: i64, d: i64, e: i64) -> Str {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
-    v.push(d);
-    v.push(e);
+    h_push_i64(&v, a);
+    h_push_i64(&v, b);
+    h_push_i64(&v, c);
+    h_push_i64(&v, d);
+    h_push_i64(&v, e);
     return h_bytes(v);
 }
 
@@ -678,33 +701,33 @@ struct HStoredCase {
 }
 
 fn h_stored_cases_a(v: &Vec<HStoredCase>) {
-    v.push(HStoredCase { name: td_s("none"), value: Option::None });
-    v.push(HStoredCase { name: td_s("bool_t"), value: Option::Some(TdSettingValue::TdSBool(true)) });
-    v.push(HStoredCase { name: td_s("bool_f"), value: Option::Some(TdSettingValue::TdSBool(false)) });
-    v.push(HStoredCase { name: td_s("str_system"), value: Option::Some(TdSettingValue::TdSString(td_s("system"))) });
-    v.push(HStoredCase { name: td_s("str_dark"), value: Option::Some(TdSettingValue::TdSString(td_s("dark"))) });
-    v.push(HStoredCase { name: td_s("str_opencode"), value: Option::Some(TdSettingValue::TdSString(td_s("opencode"))) });
-    v.push(HStoredCase { name: td_s("str_other"), value: Option::Some(TdSettingValue::TdSString(td_s("other"))) });
-    v.push(HStoredCase { name: td_s("str_empty"), value: Option::Some(TdSettingValue::TdSString(td_s(""))) });
-    v.push(HStoredCase { name: td_s("num_3"), value: Option::Some(td_snumber(3.0)) });
-    v.push(HStoredCase { name: td_s("num_2675"), value: Option::Some(td_snumber(2.675)) });
-    v.push(HStoredCase { name: td_s("num_0125"), value: Option::Some(td_snumber(0.125)) });
-    v.push(HStoredCase { name: td_s("num_neg"), value: Option::Some(td_snumber(0.0 - 1.005)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("none"), value: Option::None });
+    h_push_storedcase(&v, HStoredCase { name: td_s("bool_t"), value: Option::Some(TdSettingValue::TdSBool(true)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("bool_f"), value: Option::Some(TdSettingValue::TdSBool(false)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_system"), value: Option::Some(TdSettingValue::TdSString(td_s("system"))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_dark"), value: Option::Some(TdSettingValue::TdSString(td_s("dark"))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_opencode"), value: Option::Some(TdSettingValue::TdSString(td_s("opencode"))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_other"), value: Option::Some(TdSettingValue::TdSString(td_s("other"))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_empty"), value: Option::Some(TdSettingValue::TdSString(td_s(""))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_3"), value: Option::Some(td_snumber(3.0)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_2675"), value: Option::Some(td_snumber(2.675)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_0125"), value: Option::Some(td_snumber(0.125)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_neg"), value: Option::Some(td_snumber(0.0 - 1.005)) });
 }
 
 fn h_stored_cases_b(v: &Vec<HStoredCase>) {
-    v.push(HStoredCase { name: td_s("num_04"), value: Option::Some(td_snumber(0.4)) });
-    v.push(HStoredCase { name: td_s("num_0455"), value: Option::Some(td_snumber(0.455)) });
-    v.push(HStoredCase { name: td_s("num_2000"), value: Option::Some(td_snumber(2000.0)) });
-    v.push(HStoredCase { name: td_s("num_2505"), value: Option::Some(td_snumber(250.5)) });
-    v.push(HStoredCase { name: td_s("num_small"), value: Option::Some(td_snumber(0.0000123)) });
-    v.push(HStoredCase { name: td_s("num_big"), value: Option::Some(td_snumber(1234567.0)) });
-    v.push(HStoredCase { name: td_s("num_1e20"), value: Option::Some(TdSettingValue::TdSNumber(4906019910204099648)) });
-    v.push(HStoredCase { name: td_s("num_0"), value: Option::Some(td_snumber(0.0)) });
-    v.push(HStoredCase { name: td_s("num_neg0"), value: Option::Some(TdSettingValue::TdSNumber(9223372036854775808)) });
-    v.push(HStoredCase { name: td_s("num_inf"), value: Option::Some(TdSettingValue::TdSNumber(9218868437227405312)) });
-    v.push(HStoredCase { name: td_s("num_neginf"), value: Option::Some(TdSettingValue::TdSNumber(18442240474082181120)) });
-    v.push(HStoredCase { name: td_s("num_nan"), value: Option::Some(TdSettingValue::TdSNumber(9218868437227405313)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_04"), value: Option::Some(td_snumber(0.4)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_0455"), value: Option::Some(td_snumber(0.455)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_2000"), value: Option::Some(td_snumber(2000.0)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_2505"), value: Option::Some(td_snumber(250.5)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_small"), value: Option::Some(td_snumber(0.0000123)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_big"), value: Option::Some(td_snumber(1234567.0)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_1e20"), value: Option::Some(TdSettingValue::TdSNumber(4906019910204099648)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_0"), value: Option::Some(td_snumber(0.0)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_neg0"), value: Option::Some(TdSettingValue::TdSNumber(9223372036854775808)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_inf"), value: Option::Some(TdSettingValue::TdSNumber(9218868437227405312)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_neginf"), value: Option::Some(TdSettingValue::TdSNumber(18442240474082181120)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_nan"), value: Option::Some(TdSettingValue::TdSNumber(9218868437227405313)) });
 }
 
 fn h_stored_cases() -> Vec<HStoredCase> {
@@ -715,13 +738,13 @@ fn h_stored_cases() -> Vec<HStoredCase> {
 }
 fn h_change_stored_cases() -> Vec<HStoredCase> {
     let v: Vec<HStoredCase> = Vec::new();
-    v.push(HStoredCase { name: td_s("none"), value: Option::None });
-    v.push(HStoredCase { name: td_s("bool_t"), value: Option::Some(TdSettingValue::TdSBool(true)) });
-    v.push(HStoredCase { name: td_s("str_dark"), value: Option::Some(TdSettingValue::TdSString(td_s("dark"))) });
-    v.push(HStoredCase { name: td_s("str_other"), value: Option::Some(TdSettingValue::TdSString(td_s("other"))) });
-    v.push(HStoredCase { name: td_s("num_3"), value: Option::Some(td_snumber(3.0)) });
-    v.push(HStoredCase { name: td_s("num_04"), value: Option::Some(td_snumber(0.4)) });
-    v.push(HStoredCase { name: td_s("num_nan"), value: Option::Some(TdSettingValue::TdSNumber(9218868437227405313)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("none"), value: Option::None });
+    h_push_storedcase(&v, HStoredCase { name: td_s("bool_t"), value: Option::Some(TdSettingValue::TdSBool(true)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_dark"), value: Option::Some(TdSettingValue::TdSString(td_s("dark"))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("str_other"), value: Option::Some(TdSettingValue::TdSString(td_s("other"))) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_3"), value: Option::Some(td_snumber(3.0)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_04"), value: Option::Some(td_snumber(0.4)) });
+    h_push_storedcase(&v, HStoredCase { name: td_s("num_nan"), value: Option::Some(TdSettingValue::TdSNumber(9218868437227405313)) });
     return v;
 }
 
@@ -737,7 +760,7 @@ fn h_settings_section() {
     let bool_values: Vec<TdSettingValue> = td_bool_values();
     let bvi: i64 = 0;
     while bvi < len(bool_values) {
-        bv.push(h_value_s(bool_values[bvi]));
+        h_push_strv(&bv, h_value_s(bool_values[bvi]));
         bvi = bvi + 1;
     }
     h_out(td_s("bool_values"), h_lst(bv));
@@ -746,18 +769,18 @@ fn h_settings_section() {
     let strings_out: Vec<TdSettingValue> = td_strings(td_str_list3("a", "", "b"));
     let shi: i64 = 0;
     while shi < len(strings_out) {
-        sh.push(h_value_s(strings_out[shi]));
+        h_push_strv(&sh, h_value_s(strings_out[shi]));
         shi = shi + 1;
     }
     h_out(td_s("strings_helper"), h_lst(sh));
     let stored_cases: Vec<HStoredCase> = h_stored_cases();
     let change_cases: Vec<HStoredCase> = h_change_stored_cases();
     let directions: Vec<i64> = Vec::new();
-    directions.push(1);
-    directions.push(0 - 1);
-    directions.push(0);
-    directions.push(2);
-    directions.push(0 - 5);
+    h_push_i64(&directions, 1);
+    h_push_i64(&directions, 0 - 1);
+    h_push_i64(&directions, 0);
+    h_push_i64(&directions, 2);
+    h_push_i64(&directions, 0 - 5);
     let si: i64 = 0;
     while si < len(settings) {
         let setting: TdSetting = settings[si];
@@ -792,14 +815,14 @@ fn h_settings_section_b() {
     theme_name_lists.push(Option::Some(td_str_list5("Zeta", "alpha", "Beta", "alpha", "10x")));
     let theme_case_names: Vec<Str> = td_str_list4("none", "empty", "one", "mixed");
     let theme_dirs: Vec<i64> = Vec::new();
-    theme_dirs.push(1);
-    theme_dirs.push(0 - 1);
-    theme_dirs.push(0);
-    theme_dirs.push(3);
+    h_push_i64(&theme_dirs, 1);
+    h_push_i64(&theme_dirs, 0 - 1);
+    h_push_i64(&theme_dirs, 0);
+    h_push_i64(&theme_dirs, 3);
     let theme_stored: Vec<HStoredCase> = Vec::new();
-    theme_stored.push(HStoredCase { name: td_s("none"), value: Option::None });
-    theme_stored.push(HStoredCase { name: td_s("dark"), value: Option::Some(TdSettingValue::TdSString(td_s("dark"))) });
-    theme_stored.push(HStoredCase { name: td_s("other"), value: Option::Some(TdSettingValue::TdSString(td_s("other"))) });
+    h_push_storedcase(&theme_stored, HStoredCase { name: td_s("none"), value: Option::None });
+    h_push_storedcase(&theme_stored, HStoredCase { name: td_s("dark"), value: Option::Some(TdSettingValue::TdSString(td_s("dark"))) });
+    h_push_storedcase(&theme_stored, HStoredCase { name: td_s("other"), value: Option::Some(TdSettingValue::TdSString(td_s("other"))) });
     let tni: i64 = 0;
     while tni < len(theme_name_lists) {
         let di2: i64 = 0;
@@ -819,26 +842,26 @@ fn h_customs_a(customs: &Vec<TdSetting>) {
     let c1: TdSetting = td_setting(td_s("C1"), td_s("X"), td_str_list1("c1"), td_s("d"), TdSettingValue::TdSString(td_s("a")));
     c1.values = Option::Some(td_strings(td_str_list3("a", "b", "c")));
     c1.labels = Option::Some(td_str_list1("only"));
-    customs.push(c1);
+    h_push_setting(&customs, c1);
     let c2s: TdSetting = td_setting(td_s("C2"), td_s("X"), td_str_list0(), td_s("d"), TdSettingValue::TdSBool(true));
     let empty_values: Vec<TdSettingValue> = Vec::new();
     c2s.values = Option::Some(empty_values);
-    customs.push(c2s);
+    h_push_setting(&customs, c2s);
     let c3s: TdSetting = td_setting(td_s("C3"), td_s("X"), td_str_list1("c3"), td_s("d"), td_snumber(5.0));
     c3s.step_bits = Option::Some(f64_to_bits(1.0));
-    customs.push(c3s);
+    h_push_setting(&customs, c3s);
 }
 
 fn h_customs_b(customs: &Vec<TdSetting>) {
     let c4s: TdSetting = td_setting(td_s("C4"), td_s("X"), td_str_list1("c4"), td_s("d"), td_snumber(5.0));
     c4s.step_bits = Option::Some(f64_to_bits(1.0));
     c4s.min_bits = Option::Some(f64_to_bits(0.0));
-    customs.push(c4s);
+    h_push_setting(&customs, c4s);
     let c5s: TdSetting = td_setting(td_s("C5"), td_s("X"), td_str_list1("c5"), td_s("d"), TdSettingValue::TdSString(td_s("x")));
-    customs.push(c5s);
+    h_push_setting(&customs, c5s);
     let c6s: TdSetting = td_setting(td_s("C6"), td_s("X"), td_str_list2("theme", "name"), td_s("d"), TdSettingValue::TdSString(td_s("opencode")));
     c6s.values = Option::Some(td_strings(td_str_list2("a", "b")));
-    customs.push(c6s);
+    h_push_setting(&customs, c6s);
 }
 
 fn h_settings_section_c() {
@@ -846,11 +869,11 @@ fn h_settings_section_c() {
     h_customs_a(&customs);
     h_customs_b(&customs);
     let custom_stored: Vec<HStoredCase> = Vec::new();
-    custom_stored.push(HStoredCase { name: td_s("none"), value: Option::None });
-    custom_stored.push(HStoredCase { name: td_s("a"), value: Option::Some(TdSettingValue::TdSString(td_s("a"))) });
-    custom_stored.push(HStoredCase { name: td_s("c"), value: Option::Some(TdSettingValue::TdSString(td_s("c"))) });
-    custom_stored.push(HStoredCase { name: td_s("num5"), value: Option::Some(td_snumber(5.0)) });
-    custom_stored.push(HStoredCase { name: td_s("bool"), value: Option::Some(TdSettingValue::TdSBool(false)) });
+    h_push_storedcase(&custom_stored, HStoredCase { name: td_s("none"), value: Option::None });
+    h_push_storedcase(&custom_stored, HStoredCase { name: td_s("a"), value: Option::Some(TdSettingValue::TdSString(td_s("a"))) });
+    h_push_storedcase(&custom_stored, HStoredCase { name: td_s("c"), value: Option::Some(TdSettingValue::TdSString(td_s("c"))) });
+    h_push_storedcase(&custom_stored, HStoredCase { name: td_s("num5"), value: Option::Some(td_snumber(5.0)) });
+    h_push_storedcase(&custom_stored, HStoredCase { name: td_s("bool"), value: Option::Some(TdSettingValue::TdSBool(false)) });
     let cui: i64 = 0;
     while cui < len(customs) {
         let setting2: TdSetting = customs[cui];
@@ -882,12 +905,12 @@ fn h_settings_section_c() {
 
 fn h_config_section() {
     let stored: Vec<TdStored> = Vec::new();
-    stored.push(TdStored { id: td_s("theme.name"), value: Option::Some(TdSettingValue::TdSString(td_s("dracula"))) });
-    stored.push(TdStored { id: td_s("animations"), value: Option::Some(TdSettingValue::TdSBool(true)) });
-    stored.push(TdStored { id: td_s("scroll.speed"), value: Option::Some(td_snumber(2.675)) });
-    stored.push(TdStored { id: td_s("attention.volume"), value: Option::Some(td_snumber(0.455)) });
-    stored.push(TdStored { id: td_s("session.sidebar"), value: Option::None });
-    stored.push(TdStored { id: td_s("unknown.id"), value: Option::Some(TdSettingValue::TdSString(td_s("zzz"))) });
+    h_push_stored(&stored, TdStored { id: td_s("theme.name"), value: Option::Some(TdSettingValue::TdSString(td_s("dracula"))) });
+    h_push_stored(&stored, TdStored { id: td_s("animations"), value: Option::Some(TdSettingValue::TdSBool(true)) });
+    h_push_stored(&stored, TdStored { id: td_s("scroll.speed"), value: Option::Some(td_snumber(2.675)) });
+    h_push_stored(&stored, TdStored { id: td_s("attention.volume"), value: Option::Some(td_snumber(0.455)) });
+    h_push_stored(&stored, TdStored { id: td_s("session.sidebar"), value: Option::None });
+    h_push_stored(&stored, TdStored { id: td_s("unknown.id"), value: Option::Some(TdSettingValue::TdSString(td_s("zzz"))) });
     h_out(td_s("config_default"), h_dialog_s(td_config_dialog(Option::None, Option::None, Option::None, Option::None, true, &stored)));
     h_out(td_s("config_legacy"), h_dialog_s(td_config_dialog(Option::None, Option::None, Option::None, Option::None, false, &stored)));
     h_out(td_s("config_current_theme"), h_dialog_s(td_config_dialog(Option::None, Option::None, h_some("theme.name"), Option::None, true, &stored)));
@@ -900,12 +923,12 @@ fn h_config_section() {
     let empty_stored: Vec<TdStored> = Vec::new();
     h_out(td_s("config_empty_stored"), h_dialog_s(td_config_dialog(Option::None, Option::None, Option::None, Option::None, true, &empty_stored)));
     let rename_cases: Vec<Str> = Vec::new();
-    rename_cases.push(td_s(""));
-    rename_cases.push(td_s("   "));
-    rename_cases.push(td_s("  hello  "));
-    rename_cases.push(h_str_cat4(h_byte_str(9), h_byte_str(10), h_byte_str(13), h_byte_str(12)));
-    rename_cases.push(td_s("x"));
-    rename_cases.push(td_s("  a  b  "));
+    h_push_strv(&rename_cases, td_s(""));
+    h_push_strv(&rename_cases, td_s("   "));
+    h_push_strv(&rename_cases, td_s("  hello  "));
+    h_push_strv(&rename_cases, h_str_cat4(h_byte_str(9), h_byte_str(10), h_byte_str(13), h_byte_str(12)));
+    h_push_strv(&rename_cases, td_s("x"));
+    h_push_strv(&rename_cases, td_s("  a  b  "));
     let ri: i64 = 0;
     while ri < len(rename_cases) {
         let text: Str = rename_cases[ri];
@@ -929,13 +952,13 @@ fn h_str_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
 
 fn h_row_s(r: TdUsageRow) -> Str {
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_esc(r.usage_value));
-    parts.push(h_esc(r.usage_title));
-    parts.push(h_opt_s(r.usage_category));
-    parts.push(h_opt_s(r.usage_description));
-    parts.push(h_opt_s(r.usage_footer));
-    parts.push(h_b01(r.usage_footer_danger));
-    parts.push(h_b01(r.usage_footer_selected_only));
+    h_push_strv(&parts, h_esc(r.usage_value));
+    h_push_strv(&parts, h_esc(r.usage_title));
+    h_push_strv(&parts, h_opt_s(r.usage_category));
+    h_push_strv(&parts, h_opt_s(r.usage_description));
+    h_push_strv(&parts, h_opt_s(r.usage_footer));
+    h_push_strv(&parts, h_b01(r.usage_footer_danger));
+    h_push_strv(&parts, h_b01(r.usage_footer_selected_only));
     return td_join(&parts, td_s("|"));
 }
 
@@ -955,23 +978,23 @@ fn h_usage_section() {
     h_out(td_s("usage_view_loading"), h_view_s(TdUsageView::TdUsageLoadingView));
     h_out(td_s("usage_view_signed"), h_view_s(TdUsageView::TdUsageSignedOutView));
     let limit_rows: Vec<TdUsageRow> = Vec::new();
-    limit_rows.push(row1);
-    limit_rows.push(row2);
+    h_push_usagerow(&limit_rows, row1);
+    h_push_usagerow(&limit_rows, row2);
     h_out(td_s("usage_view_limits"), h_view_s(TdUsageView::TdUsageLimitsView(TdUsageLimits { description: td_s("desc"), rows: limit_rows })));
     h_out(td_s("usage_view_lines"), h_view_s(TdUsageView::TdUsageLinesView(td_str_list2("a", "b"))));
     let rows: Vec<TdUsageRow> = Vec::new();
-    rows.push(row1);
-    rows.push(row2);
-    rows.push(row3);
+    h_push_usagerow(&rows, row1);
+    h_push_usagerow(&rows, row2);
+    h_push_usagerow(&rows, row3);
     h_out(td_s("usage_dialog"), h_dialog_s(td_usage_dialog(Option::None, Option::None, td_s("Workspace"), &rows)));
     let no_rows: Vec<TdUsageRow> = Vec::new();
     h_out(td_s("usage_dialog_empty_desc"), h_dialog_s(td_usage_dialog(Option::None, Option::None, td_s(""), &no_rows)));
     let rows2: Vec<TdUsageRow> = Vec::new();
-    rows2.push(row2);
+    h_push_usagerow(&rows2, row2);
     h_out(td_s("usage_dialog_light"), h_dialog_s(td_usage_dialog(Option::Some(td_theme_light()), Option::Some(false), td_s("d"), &rows2)));
     let limits: Vec<TdLimitTriple> = Vec::new();
-    limits.push(TdLimitTriple { spent: td_s("$7"), budget: td_s("$10"), scope: td_s("weekly") });
-    limits.push(TdLimitTriple { spent: td_s("$1"), budget: td_s("$2"), scope: td_s("daily") });
+    h_push_limittriple(&limits, TdLimitTriple { spent: td_s("$7"), budget: td_s("$10"), scope: td_s("weekly") });
+    h_push_limittriple(&limits, TdLimitTriple { spent: td_s("$1"), budget: td_s("$2"), scope: td_s("daily") });
     let detail: TdUsageModelDetail = TdUsageModelDetail {
         model_name: td_s("gpt-x"),
         left: h_some("$3"),
@@ -981,18 +1004,18 @@ fn h_usage_section() {
         limits: limits,
     };
     let parts: Vec<Str> = Vec::new();
-    parts.push(h_esc(detail.model_name));
-    parts.push(h_opt_s(detail.left));
-    parts.push(h_opt_s(detail.resets));
-    parts.push(h_b01(detail.short));
-    parts.push(h_b01(detail.reached));
+    h_push_strv(&parts, h_esc(detail.model_name));
+    h_push_strv(&parts, h_opt_s(detail.left));
+    h_push_strv(&parts, h_opt_s(detail.resets));
+    h_push_strv(&parts, h_b01(detail.short));
+    h_push_strv(&parts, h_b01(detail.reached));
     let limit_items: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(detail.limits) {
-        limit_items.push(td_cat3(h_esc(detail.limits[i].spent), td_s(","), td_cat3(h_esc(detail.limits[i].budget), td_s(","), h_esc(detail.limits[i].scope))));
+        h_push_strv(&limit_items, td_cat3(h_esc(detail.limits[i].spent), td_s(","), td_cat3(h_esc(detail.limits[i].budget), td_s(","), h_esc(detail.limits[i].scope))));
         i = i + 1;
     }
-    parts.push(h_lst(limit_items));
+    h_push_strv(&parts, h_lst(limit_items));
     h_out(td_s("usage_detail"), td_join(&parts, td_s("|")));
 }
 
@@ -1004,7 +1027,7 @@ fn h_view_s(view: TdUsageView) -> Str {
             let items: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(limits.rows) {
-                items.push(h_row_s(limits.rows[i]));
+                h_push_strv(&items, h_row_s(limits.rows[i]));
                 i = i + 1;
             }
             td_cat3(td_s("limits:"), h_esc(limits.description), td_cat3(td_s(":"), h_lst(items), td_s("")))
@@ -1018,56 +1041,56 @@ fn h_render_s(width: i64, height: i64, panel: TdPanel) -> Str {
 }
 
 fn h_custom_panels_a(panels: &Vec<TdPanel>) {
-    panels.push(td_make_panel(td_s("T"), td_str_list0()));
+    h_push_panel(&panels, td_make_panel(td_s("T"), td_str_list0()));
     let p2: TdPanel = td_make_panel(td_s("A very long title that exceeds the box width surely"), td_str_list1("body"));
     p2.close_label = td_s("esc/enter/ctrl+c");
-    panels.push(p2);
+    h_push_panel(&panels, p2);
     let p3: TdPanel = td_make_panel(td_s(""), td_str_list2("", "x"));
     p3.close_label = td_s("");
-    panels.push(p3);
+    h_push_panel(&panels, p3);
 }
 
 fn h_custom_panels_a2(panels: &Vec<TdPanel>) {
     let p4: TdPanel = td_make_panel(td_s("Muted"), td_str_list3("a", "b", "c"));
-    p4.muted_lines.push(0);
-    p4.muted_lines.push(2);
-    p4.muted_lines.push(99);
-    p4.muted_lines.push(0 - 1);
-    panels.push(p4);
+    h_push_i64(&p4.muted_lines, 0);
+    h_push_i64(&p4.muted_lines, 2);
+    h_push_i64(&p4.muted_lines, 99);
+    h_push_i64(&p4.muted_lines, 0 - 1);
+    h_push_panel(&panels, p4);
     let p5: TdPanel = td_make_panel(td_s("Footer"), td_str_list1("body"));
-    p5.footer_actions.push(td_action(td_s("ok"), td_s("enter")));
-    p5.footer_actions.push(td_action(td_s("cancel"), td_s("esc")));
-    p5.footer_actions.push(td_action(td_s(""), td_s("")));
-    panels.push(p5);
+    h_push_action(&p5.footer_actions, td_action(td_s("ok"), td_s("enter")));
+    h_push_action(&p5.footer_actions, td_action(td_s("cancel"), td_s("esc")));
+    h_push_action(&p5.footer_actions, td_action(td_s(""), td_s("")));
+    h_push_panel(&panels, p5);
 }
 
 fn h_custom_panels_b(panels: &Vec<TdPanel>) {
     let p6: TdPanel = td_make_panel(td_s("Secondary"), td_str_list1("body"));
     p6.footer_secondary = 2;
-    p6.footer_actions.push(td_action(td_s("one"), td_s("1")));
-    p6.footer_actions.push(td_action(td_s("two"), td_s("2")));
-    p6.footer_actions.push(td_action(td_s("three"), td_s("3")));
-    p6.footer_actions.push(td_action(td_s("primary"), td_s("enter")));
-    panels.push(p6);
+    h_push_action(&p6.footer_actions, td_action(td_s("one"), td_s("1")));
+    h_push_action(&p6.footer_actions, td_action(td_s("two"), td_s("2")));
+    h_push_action(&p6.footer_actions, td_action(td_s("three"), td_s("3")));
+    h_push_action(&p6.footer_actions, td_action(td_s("primary"), td_s("enter")));
+    h_push_panel(&panels, p6);
     let p7: TdPanel = td_make_panel(td_s("Legacy"), td_str_list1("body"));
     p7.new_designs = false;
     p7.footer_secondary = 1;
-    p7.footer_actions.push(td_action(td_s("left"), td_s("l")));
-    p7.footer_actions.push(td_action(td_s("right"), td_s("r")));
-    panels.push(p7);
+    h_push_action(&p7.footer_actions, td_action(td_s("left"), td_s("l")));
+    h_push_action(&p7.footer_actions, td_action(td_s("right"), td_s("r")));
+    h_push_panel(&panels, p7);
     let p8: TdPanel = td_make_panel(td_s("Large"), td_str_list1("wide body"));
     p8.size = 1;
-    panels.push(p8);
+    h_push_panel(&panels, p8);
     let p9: TdPanel = td_make_panel(td_s("Xlarge"), td_str_list1("widest body"));
     p9.size = 2;
-    panels.push(p9);
+    h_push_panel(&panels, p9);
 }
 
 fn h_custom_panels_c(panels: &Vec<TdPanel>) {
     let p10: TdPanel = td_make_panel(td_s("NoColor"), td_str_list1("plain"));
     p10.color_enabled = false;
-    p10.footer_actions.push(td_action(td_s("ok"), td_s("enter")));
-    panels.push(p10);
+    h_push_action(&p10.footer_actions, td_action(td_s("ok"), td_s("enter")));
+    h_push_panel(&panels, p10);
     let custom_theme: TdTheme = TdTheme {
         text_base: TdColor { r: 300, g: 0 - 5, b: 12, a: 255 },
         text_muted: TdColor { r: 0, g: 0, b: 0, a: 0 },
@@ -1076,28 +1099,28 @@ fn h_custom_panels_c(panels: &Vec<TdPanel>) {
     };
     let p11: TdPanel = td_make_panel(td_s("CustomTheme"), td_str_list1("themed"));
     p11.theme = custom_theme;
-    p11.footer_actions.push(td_action(td_s("ok"), td_s("enter")));
-    panels.push(p11);
+    h_push_action(&p11.footer_actions, td_action(td_s("ok"), td_s("enter")));
+    h_push_panel(&panels, p11);
 }
 
 fn h_custom_panels_d(panels: &Vec<TdPanel>) {
     let unicode_lines: Vec<Str> = Vec::new();
-    unicode_lines.push(td_s("• bullet ✓ check ○ circle → arrow … ellipsis ‹ › ⏎ ←/→"));
-    unicode_lines.push(td_s("中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文"));
-    unicode_lines.push(h_unicode_line(2));
-    unicode_lines.push(h_unicode_line(3));
-    unicode_lines.push(h_unicode_line(4));
-    unicode_lines.push(h_unicode_line(5));
-    unicode_lines.push(h_unicode_line(6));
-    unicode_lines.push(td_s("tab\there"));
-    panels.push(td_make_panel(td_s("Unicode 会话"), unicode_lines));
+    h_push_strv(&unicode_lines, td_s("• bullet ✓ check ○ circle → arrow … ellipsis ‹ › ⏎ ←/→"));
+    h_push_strv(&unicode_lines, td_s("中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文中文"));
+    h_push_strv(&unicode_lines, h_unicode_line(2));
+    h_push_strv(&unicode_lines, h_unicode_line(3));
+    h_push_strv(&unicode_lines, h_unicode_line(4));
+    h_push_strv(&unicode_lines, h_unicode_line(5));
+    h_push_strv(&unicode_lines, h_unicode_line(6));
+    h_push_strv(&unicode_lines, td_s("tab\there"));
+    h_push_panel(&panels, td_make_panel(td_s("Unicode 会话"), unicode_lines));
     let many_lines: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < 30 {
-        many_lines.push(str_cat(td_s("line "), td_i64_str(i)));
+        h_push_strv(&many_lines, str_cat(td_s("line "), td_i64_str(i)));
         i = i + 1;
     }
-    panels.push(td_make_panel(td_s("Many"), many_lines));
+    h_push_panel(&panels, td_make_panel(td_s("Many"), many_lines));
 }
 
 fn h_custom_panels() -> Vec<TdPanel> {
@@ -1116,35 +1139,35 @@ fn h_unicode_line(which: i64) -> Str {
     if which == 2 {
         // e + combining acute, flag US
         h_push_str(&v, td_s("e"));
-        v.push(204); v.push(129);
+        h_push_i64(&v, 204); h_push_i64(&v, 129);
         h_push_str(&v, td_s(" combining, flag "));
-        v.push(240); v.push(159); v.push(135); v.push(186);
-        v.push(240); v.push(159); v.push(135); v.push(184);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 135); h_push_i64(&v, 186);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 135); h_push_i64(&v, 184);
         h_push_str(&v, td_s(" end"));
     } else if which == 3 {
         h_push_str(&v, td_s("emoji "));
-        v.push(240); v.push(159); v.push(145); v.push(168);
-        v.push(226); v.push(128); v.push(141);
-        v.push(240); v.push(159); v.push(145); v.push(169);
-        v.push(226); v.push(128); v.push(141);
-        v.push(240); v.push(159); v.push(145); v.push(167);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 145); h_push_i64(&v, 168);
+        h_push_i64(&v, 226); h_push_i64(&v, 128); h_push_i64(&v, 141);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 145); h_push_i64(&v, 169);
+        h_push_i64(&v, 226); h_push_i64(&v, 128); h_push_i64(&v, 141);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 145); h_push_i64(&v, 167);
         h_push_str(&v, td_s(" family"));
     } else if which == 4 {
         h_push_str(&v, td_s("keycap 1"));
-        v.push(226); v.push(131); v.push(163);
+        h_push_i64(&v, 226); h_push_i64(&v, 131); h_push_i64(&v, 163);
         h_push_str(&v, td_s(" vs16 "));
-        v.push(226); v.push(157); v.push(164);
-        v.push(239); v.push(184); v.push(143);
+        h_push_i64(&v, 226); h_push_i64(&v, 157); h_push_i64(&v, 164);
+        h_push_i64(&v, 239); h_push_i64(&v, 184); h_push_i64(&v, 143);
         h_push_str(&v, td_s(" heart"));
     } else if which == 5 {
         h_push_str(&v, td_s("ansi "));
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("[31mred"));
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("[0m plain"));
     } else {
         h_push_str(&v, td_s("invalid "));
-        v.push(255); v.push(254);
+        h_push_i64(&v, 255); h_push_i64(&v, 254);
         h_push_str(&v, td_s(" bytes"));
     };
     return h_bytes(v);
@@ -1177,18 +1200,18 @@ fn h_panel_section() {
 fn h_panel_section_b() {
     let panels: Vec<TdPanel> = h_custom_panels();
     let sizes: Vec<i64> = Vec::new();
-    sizes.push(80); sizes.push(24);
-    sizes.push(60); sizes.push(20);
-    sizes.push(59); sizes.push(20);
-    sizes.push(40); sizes.push(16);
-    sizes.push(20); sizes.push(10);
-    sizes.push(10); sizes.push(8);
-    sizes.push(3); sizes.push(5);
-    sizes.push(2); sizes.push(4);
-    sizes.push(1); sizes.push(1);
-    sizes.push(0); sizes.push(0);
-    sizes.push(120); sizes.push(40);
-    sizes.push(80); sizes.push(3);
+    h_push_i64(&sizes, 80); h_push_i64(&sizes, 24);
+    h_push_i64(&sizes, 60); h_push_i64(&sizes, 20);
+    h_push_i64(&sizes, 59); h_push_i64(&sizes, 20);
+    h_push_i64(&sizes, 40); h_push_i64(&sizes, 16);
+    h_push_i64(&sizes, 20); h_push_i64(&sizes, 10);
+    h_push_i64(&sizes, 10); h_push_i64(&sizes, 8);
+    h_push_i64(&sizes, 3); h_push_i64(&sizes, 5);
+    h_push_i64(&sizes, 2); h_push_i64(&sizes, 4);
+    h_push_i64(&sizes, 1); h_push_i64(&sizes, 1);
+    h_push_i64(&sizes, 0); h_push_i64(&sizes, 0);
+    h_push_i64(&sizes, 120); h_push_i64(&sizes, 40);
+    h_push_i64(&sizes, 80); h_push_i64(&sizes, 3);
     let i: i64 = 0;
     while i < len(panels) {
         h_out(str_cat(td_s("custom_panel_"), td_i64_str(i)), h_panel_s(panels[i]));
@@ -1208,26 +1231,26 @@ fn h_named_panels() -> Vec<TdPanel> {
     let mcp_servers: Vec<TdMcpServer> = h_mcp_servers();
     let status_p: TdPanel = td_status_panel(Option::None, Option::None, &mcp_servers);
     let named_panels: Vec<TdPanel> = Vec::new();
-    named_panels.push(help_p);
-    named_panels.push(status_p);
+    h_push_panel(&named_panels, help_p);
+    h_push_panel(&named_panels, status_p);
     h_named_panels_rest(&named_panels);
     return named_panels;
 }
 
 fn h_named_panels_rest(named_panels: &Vec<TdPanel>) {
     let entry_cases: Vec<Vec<TdDebugEntry>> = h_entry_cases();
-    named_panels.push(td_debug_panel(Option::None, Option::None, true, true, &entry_cases[0]));
-    named_panels.push(td_debug_panel(Option::None, Option::None, false, false, &entry_cases[0]));
-    named_panels.push(td_usage_panel(Option::None, Option::None, td_str_list2("line1", "line2")));
+    h_push_panel(&named_panels, td_debug_panel(Option::None, Option::None, true, true, &entry_cases[0]));
+    h_push_panel(&named_panels, td_debug_panel(Option::None, Option::None, false, false, &entry_cases[0]));
+    h_push_panel(&named_panels, td_usage_panel(Option::None, Option::None, td_str_list2("line1", "line2")));
 }
 
 fn h_panel_section_c() {
     let named: Vec<Str> = td_str_list5("help", "status", "debug", "debug_legacy", "usage");
     let named_panels: Vec<TdPanel> = h_named_panels();
     let sizes2: Vec<i64> = Vec::new();
-    sizes2.push(80); sizes2.push(24);
-    sizes2.push(50); sizes2.push(18);
-    sizes2.push(30); sizes2.push(12);
+    h_push_i64(&sizes2, 80); h_push_i64(&sizes2, 24);
+    h_push_i64(&sizes2, 50); h_push_i64(&sizes2, 18);
+    h_push_i64(&sizes2, 30); h_push_i64(&sizes2, 12);
     let n: i64 = 0;
     while n < len(named) {
         let s2: i64 = 0;
@@ -1256,54 +1279,54 @@ fn h_cell_case(new_designs: bool, inset: i64, box_width: i64, width: i64, second
 
 fn h_actions2(a: string, b: string, c: string, d: string) -> Vec<TdAction> {
     let v: Vec<TdAction> = Vec::new();
-    v.push(td_action(td_s(a), td_s(b)));
-    v.push(td_action(td_s(c), td_s(d)));
+    h_push_action(&v, td_action(td_s(a), td_s(b)));
+    h_push_action(&v, td_action(td_s(c), td_s(d)));
     return v;
 }
 
 fn h_actions1(a: string, b: string) -> Vec<TdAction> {
     let v: Vec<TdAction> = Vec::new();
-    v.push(td_action(td_s(a), td_s(b)));
+    h_push_action(&v, td_action(td_s(a), td_s(b)));
     return v;
 }
 
 fn h_actions3(a: string, b: string, c: string, d: string, e: string, f: string) -> Vec<TdAction> {
     let v: Vec<TdAction> = Vec::new();
-    v.push(td_action(td_s(a), td_s(b)));
-    v.push(td_action(td_s(c), td_s(d)));
-    v.push(td_action(td_s(e), td_s(f)));
+    h_push_action(&v, td_action(td_s(a), td_s(b)));
+    h_push_action(&v, td_action(td_s(c), td_s(d)));
+    h_push_action(&v, td_action(td_s(e), td_s(f)));
     return v;
 }
 
 fn h_actions4(a: string, b: string, c: string, d: string, e: string, f: string, g: string, h: string) -> Vec<TdAction> {
     let v: Vec<TdAction> = Vec::new();
-    v.push(td_action(td_s(a), td_s(b)));
-    v.push(td_action(td_s(c), td_s(d)));
-    v.push(td_action(td_s(e), td_s(f)));
-    v.push(td_action(td_s(g), td_s(h)));
+    h_push_action(&v, td_action(td_s(a), td_s(b)));
+    h_push_action(&v, td_action(td_s(c), td_s(d)));
+    h_push_action(&v, td_action(td_s(e), td_s(f)));
+    h_push_action(&v, td_action(td_s(g), td_s(h)));
     return v;
 }
 
 fn h_footer_width_section() {
     let cases: Vec<HCellCase> = Vec::new();
-    cases.push(h_cell_case(true, 0, 60, 80, 0, h_actions1("ok", "enter")));
-    cases.push(h_cell_case(true, 0, 60, 80, 1, h_actions3("a", "1", "b", "2", "c", "3")));
-    cases.push(h_cell_case(false, 0, 60, 80, 1, h_actions3("a", "1", "b", "2", "c", "3")));
-    cases.push(h_cell_case(true, 1, 88, 100, 2, h_actions4("one", "", "two", "x", "three", "y", "four", "z")));
-    cases.push(h_cell_case(true, 0, 40, 50, 3, h_actions4("alpha", "a", "beta", "b", "gamma", "g", "go", "enter")));
-    cases.push(h_cell_case(false, 0, 40, 50, 3, h_actions4("alpha", "a", "beta", "b", "gamma", "g", "go", "enter")));
-    cases.push(h_cell_case(true, 0, 60, 80, 5, h_actions1("a", "1")));
-    cases.push(h_cell_case(true, 0, 60, 80, 0 - 1, h_actions2("a", "1", "b", "2")));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 60, 80, 0, h_actions1("ok", "enter")));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 60, 80, 1, h_actions3("a", "1", "b", "2", "c", "3")));
+    h_push_cellcase(&cases, h_cell_case(false, 0, 60, 80, 1, h_actions3("a", "1", "b", "2", "c", "3")));
+    h_push_cellcase(&cases, h_cell_case(true, 1, 88, 100, 2, h_actions4("one", "", "two", "x", "three", "y", "four", "z")));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 40, 50, 3, h_actions4("alpha", "a", "beta", "b", "gamma", "g", "go", "enter")));
+    h_push_cellcase(&cases, h_cell_case(false, 0, 40, 50, 3, h_actions4("alpha", "a", "beta", "b", "gamma", "g", "go", "enter")));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 60, 80, 5, h_actions1("a", "1")));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 60, 80, 0 - 1, h_actions2("a", "1", "b", "2")));
     let no_actions: Vec<TdAction> = Vec::new();
-    cases.push(h_cell_case(true, 0, 20, 30, 0, no_actions));
-    cases.push(h_cell_case(true, 0, 20, 30, 2, h_actions3("long title here", "key", "x", "y", "z", "")));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 20, 30, 0, no_actions));
+    h_push_cellcase(&cases, h_cell_case(true, 0, 20, 30, 2, h_actions3("long title here", "key", "x", "y", "z", "")));
     let i: i64 = 0;
     while i < len(cases) {
         let cells: Vec<TdFooterCell> = td_footer_cells(cases[i].new_designs, cases[i].inset, cases[i].box_width, cases[i].width, cases[i].secondary, &cases[i].actions);
         let items: Vec<Str> = Vec::new();
         let j: i64 = 0;
         while j < len(cells) {
-            items.push(td_cat3(td_i64_str(cells[j].index), td_s(","), td_cat3(td_i64_str(cells[j].row), td_s(","), td_cat3(td_i64_str(cells[j].x), td_s(","), td_i64_str(cells[j].w)))));
+            h_push_strv(&items, td_cat3(td_i64_str(cells[j].index), td_s(","), td_cat3(td_i64_str(cells[j].row), td_s(","), td_cat3(td_i64_str(cells[j].x), td_s(","), td_i64_str(cells[j].w)))));
             j = j + 1;
         }
         h_out(str_cat(td_s("footer_cells_"), td_i64_str(i)), h_lst(items));
@@ -1311,14 +1334,14 @@ fn h_footer_width_section() {
     }
     let corpus: Vec<Str> = h_corpus();
     let widths: Vec<i64> = Vec::new();
-    widths.push(0);
-    widths.push(1);
-    widths.push(2);
-    widths.push(3);
-    widths.push(5);
-    widths.push(10);
-    widths.push(100);
-    widths.push(0 - 1);
+    h_push_i64(&widths, 0);
+    h_push_i64(&widths, 1);
+    h_push_i64(&widths, 2);
+    h_push_i64(&widths, 3);
+    h_push_i64(&widths, 5);
+    h_push_i64(&widths, 10);
+    h_push_i64(&widths, 100);
+    h_push_i64(&widths, 0 - 1);
     let c: i64 = 0;
     while c < len(corpus) {
         h_out(str_cat(td_s("width_"), td_i64_str(c)), td_i64_str(td_text_width(corpus[c])));
@@ -1333,35 +1356,35 @@ fn h_footer_width_section() {
 
 fn h_corpus() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(td_s(""));
-    v.push(td_s("hello"));
-    v.push(td_s("• ✓ ○ → … ‹ › ⏎ ←"));
-    v.push(td_s("中文测试"));
-    v.push(h_raw(4));
-    v.push(h_raw(5));
-    v.push(h_raw(6));
-    v.push(h_raw(7));
-    v.push(h_raw(8));
-    v.push(h_raw(9));
-    v.push(h_raw(10));
-    v.push(h_raw(11));
-    v.push(h_raw(12));
-    v.push(h_raw(13));
-    v.push(h_raw(14));
-    v.push(h_raw(15));
-    v.push(h_raw(16));
-    v.push(h_raw(17));
-    v.push(h_raw(18));
-    v.push(h_raw(19));
-    v.push(h_raw(20));
-    v.push(h_raw(21));
-    v.push(h_raw(22));
-    v.push(h_raw(23));
-    v.push(h_raw(24));
-    v.push(h_raw(25));
-    v.push(td_s("hello world this is long"));
-    v.push(td_s("中文中文中文中文"));
-    v.push(td_s("mix中文mix中文mix"));
+    h_push_strv(&v, td_s(""));
+    h_push_strv(&v, td_s("hello"));
+    h_push_strv(&v, td_s("• ✓ ○ → … ‹ › ⏎ ←"));
+    h_push_strv(&v, td_s("中文测试"));
+    h_push_strv(&v, h_raw(4));
+    h_push_strv(&v, h_raw(5));
+    h_push_strv(&v, h_raw(6));
+    h_push_strv(&v, h_raw(7));
+    h_push_strv(&v, h_raw(8));
+    h_push_strv(&v, h_raw(9));
+    h_push_strv(&v, h_raw(10));
+    h_push_strv(&v, h_raw(11));
+    h_push_strv(&v, h_raw(12));
+    h_push_strv(&v, h_raw(13));
+    h_push_strv(&v, h_raw(14));
+    h_push_strv(&v, h_raw(15));
+    h_push_strv(&v, h_raw(16));
+    h_push_strv(&v, h_raw(17));
+    h_push_strv(&v, h_raw(18));
+    h_push_strv(&v, h_raw(19));
+    h_push_strv(&v, h_raw(20));
+    h_push_strv(&v, h_raw(21));
+    h_push_strv(&v, h_raw(22));
+    h_push_strv(&v, h_raw(23));
+    h_push_strv(&v, h_raw(24));
+    h_push_strv(&v, h_raw(25));
+    h_push_strv(&v, td_s("hello world this is long"));
+    h_push_strv(&v, td_s("中文中文中文中文"));
+    h_push_strv(&v, td_s("mix中文mix中文mix"));
     return v;
 }
 
@@ -1377,49 +1400,49 @@ fn h_raw_a(which: i64) -> Str {
     let v: Vec<i64> = Vec::new();
     if which == 4 {
         h_push_str(&v, td_s("e"));
-        v.push(204); v.push(129);
+        h_push_i64(&v, 204); h_push_i64(&v, 129);
     } else if which == 5 {
-        v.push(240); v.push(159); v.push(135); v.push(186);
-        v.push(240); v.push(159); v.push(135); v.push(184);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 135); h_push_i64(&v, 186);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 135); h_push_i64(&v, 184);
     } else if which == 6 {
-        v.push(240); v.push(159); v.push(135); v.push(186);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 135); h_push_i64(&v, 186);
     } else if which == 7 {
         h_push_str(&v, td_s("1"));
-        v.push(226); v.push(131); v.push(163);
+        h_push_i64(&v, 226); h_push_i64(&v, 131); h_push_i64(&v, 163);
     } else if which == 8 {
-        v.push(226); v.push(157); v.push(164);
-        v.push(239); v.push(184); v.push(143);
+        h_push_i64(&v, 226); h_push_i64(&v, 157); h_push_i64(&v, 164);
+        h_push_i64(&v, 239); h_push_i64(&v, 184); h_push_i64(&v, 143);
     } else if which == 9 {
-        v.push(226); v.push(157); v.push(164);
+        h_push_i64(&v, 226); h_push_i64(&v, 157); h_push_i64(&v, 164);
     } else if which == 10 {
-        v.push(240); v.push(159); v.push(145); v.push(168);
-        v.push(226); v.push(128); v.push(141);
-        v.push(240); v.push(159); v.push(145); v.push(169);
-        v.push(226); v.push(128); v.push(141);
-        v.push(240); v.push(159); v.push(145); v.push(167);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 145); h_push_i64(&v, 168);
+        h_push_i64(&v, 226); h_push_i64(&v, 128); h_push_i64(&v, 141);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 145); h_push_i64(&v, 169);
+        h_push_i64(&v, 226); h_push_i64(&v, 128); h_push_i64(&v, 141);
+        h_push_i64(&v, 240); h_push_i64(&v, 159); h_push_i64(&v, 145); h_push_i64(&v, 167);
     } else if which == 11 {
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("[38;2;1;2;3mcolored"));
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("[0m"));
     } else if which == 12 {
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("]8;;http://x"));
-        v.push(7);
+        h_push_i64(&v, 7);
         h_push_str(&v, td_s("link"));
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("]8;;"));
-        v.push(7);
+        h_push_i64(&v, 7);
     } else if which == 13 {
-        v.push(27);
+        h_push_i64(&v, 27);
         h_push_str(&v, td_s("[31m"));
     } else if which == 14 {
         h_push_str(&v, td_s("a"));
-        v.push(0);
+        h_push_i64(&v, 0);
         h_push_str(&v, td_s("b"));
-        v.push(7);
+        h_push_i64(&v, 7);
         h_push_str(&v, td_s("c"));
-        v.push(127);
+        h_push_i64(&v, 127);
         h_push_str(&v, td_s("d"));
     };
     return h_bytes(v);
@@ -1428,34 +1451,34 @@ fn h_raw_a(which: i64) -> Str {
 fn h_raw_b(which: i64) -> Str {
     let v: Vec<i64> = Vec::new();
     if which == 15 {
-        v.push(255); v.push(254);
+        h_push_i64(&v, 255); h_push_i64(&v, 254);
     } else if which == 16 {
-        v.push(195); v.push(40);
+        h_push_i64(&v, 195); h_push_i64(&v, 40);
     } else if which == 17 {
-        v.push(224); v.push(128); v.push(128);
+        h_push_i64(&v, 224); h_push_i64(&v, 128); h_push_i64(&v, 128);
     } else if which == 18 {
-        v.push(237); v.push(160); v.push(128);
+        h_push_i64(&v, 237); h_push_i64(&v, 160); h_push_i64(&v, 128);
     } else if which == 19 {
-        v.push(244); v.push(144); v.push(128); v.push(128);
+        h_push_i64(&v, 244); h_push_i64(&v, 144); h_push_i64(&v, 128); h_push_i64(&v, 128);
     } else if which == 20 {
-        v.push(224); v.push(164); v.push(149);
-        v.push(224); v.push(165); v.push(141);
-        v.push(224); v.push(164); v.push(183);
+        h_push_i64(&v, 224); h_push_i64(&v, 164); h_push_i64(&v, 149);
+        h_push_i64(&v, 224); h_push_i64(&v, 165); h_push_i64(&v, 141);
+        h_push_i64(&v, 224); h_push_i64(&v, 164); h_push_i64(&v, 183);
     } else if which == 21 {
-        v.push(225); v.push(132); v.push(128);
-        v.push(225); v.push(133); v.push(161);
-        v.push(225); v.push(134); v.push(168);
+        h_push_i64(&v, 225); h_push_i64(&v, 132); h_push_i64(&v, 128);
+        h_push_i64(&v, 225); h_push_i64(&v, 133); h_push_i64(&v, 161);
+        h_push_i64(&v, 225); h_push_i64(&v, 134); h_push_i64(&v, 168);
     } else if which == 22 {
-        v.push(234); v.push(176); v.push(128);
+        h_push_i64(&v, 234); h_push_i64(&v, 176); h_push_i64(&v, 128);
     } else if which == 23 {
-        v.push(215); v.push(145);
-        v.push(214); v.push(176);
+        h_push_i64(&v, 215); h_push_i64(&v, 145);
+        h_push_i64(&v, 214); h_push_i64(&v, 176);
     } else if which == 24 {
         h_push_str(&v, td_s("a"));
-        v.push(226); v.push(128); v.push(141);
+        h_push_i64(&v, 226); h_push_i64(&v, 128); h_push_i64(&v, 141);
         h_push_str(&v, td_s("b"));
     } else {
-        v.push(226); v.push(128); v.push(141);
+        h_push_i64(&v, 226); h_push_i64(&v, 128); h_push_i64(&v, 141);
     };
     return h_bytes(v);
 }
