@@ -7852,3 +7852,23 @@ modernized (CAML_LD_LIBRARY_PATH + ocamlrun
 added) and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-tool_wire-1. tool_wire volume convergence (P2 face103)
+
+Next unconverged crate in the face18 re-ranking
+(51379 dump-sa lines; baseline 8ca6972).
+Converged by the face4-14 push method: shared
+tw_push_*/h_push_* helpers at 14 push sites (6
+src + 8 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+8ca6972): before 51379 lines / 1808875 B, after
+50635 lines / 1781491 B (-1.4% lines, -1.5%
+bytes). Fn-size over-5000 0 -> 0, peak
+ms_json_deepcopy 3866 unchanged. Oracle 12 lines
+sha 91831be7, double-run identical via
+ORACLE_ONLY. JS node --jitless at --fn-size-error
+5000: 36 lines, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

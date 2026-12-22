@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # Differential run for the tool_wire crate: OCaml
+# P2 face103 volume convergence: shared tw_push_*/
+# h_push_* helpers at 14 push sites; dump-sa 51379
+# -> 50635 lines (1808875 -> 1781491 B,
+# -1.4%/-1.5%), fn-size over5000 0 -> 0 peak
+# ms_json_deepcopy 3866. Oracle 12 lines sha
+# 91831be7 double-run identical (ORACLE_ONLY); JS
+# node --jitless 36 lines byte-identical to
+# before. Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 # Tool_wire.overrides (verbatim lib/tool_wire.ml over the
 # Message json type stub) vs the SLA port. Exit 0 iff the
 # SLA section for the oracle's current year is identical to
@@ -15,10 +24,10 @@ cd "$(dirname "$0")/../../../.."
 # Native compiler: bytecode executables need /usr/bin/ocamlrun,
 # which a VM replacement can wipe; ocamlopt.opt binaries are
 # self-contained.
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlopt.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlopt.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -46,6 +55,7 @@ fi
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" unix.cmxa "$WORK/message.ml" "$WORK/tool_wire.ml" "$WORK/tool_wire_oracle.ml"
 "$WORK/oracle" > "$EVIDENCE/tool_wire_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/tool_wire/tests/tool_wire_harness.sla > "$EVIDENCE/tool_wire_sla_raw.txt" 2> "$EVIDENCE/tool_wire_sla_stderr.txt"
 python3 - "$EVIDENCE/tool_wire_sla_raw.txt" "$EVIDENCE/tool_wire_sla.txt" <<'PY'
 import sys

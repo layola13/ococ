@@ -20,6 +20,13 @@
 @import "../../message/src/message.sla"
 @import "tool_wire_data.sla"
 
+// P2 face103: shared push helpers (volume convergence).
+fn tw_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn tw_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn tw_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn tw_push_entry(v: &Vec<ToolWireEntry>, x: ToolWireEntry) { v.push(x); }
+
+
 struct ToolWireEntry {
     name: Str,
     description: Str,
@@ -91,7 +98,7 @@ fn tw_array(data: Str, pos: u64) -> TwVal {
     let k: i64 = 0;
     while k < n.v {
         let item: TwVal = tw_value(data, i);
-        items.push(item.v);
+        tw_push_json(&items, item.v);
         i = item.next;
         k = k + 1;
     }
@@ -107,7 +114,7 @@ fn tw_object(data: Str, pos: u64) -> TwVal {
     while k < n.v {
         let key: TwStr = tw_string(data, i);
         let val: TwVal = tw_value(data, key.next);
-        fields.push(JsonField { key: key.s, value: val.v });
+        tw_push_jsonfield(&fields, JsonField { key: key.s, value: val.v });
         i = val.next;
         k = k + 1;
     }
@@ -140,14 +147,14 @@ fn tw_year_str(year: i64) -> Str {
     let rev: Vec<u8> = Vec::new();
     let m: u64 = mag;
     while m > 0 {
-        rev.push((48 + ((m % 10) as i64)) as u8);
+        tw_push_u8(&rev, (48 + ((m % 10) as i64)) as u8);
         m = m / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if year < 0 { out.push(45); };
+    if year < 0 { tw_push_u8(&out, 45); };
     let i: i64 = len(rev) - 1;
     while i >= 0 {
-        out.push(rev[i]);
+        tw_push_u8(&out, rev[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -179,7 +186,7 @@ fn tool_wire_overrides(year: i64) -> Vec<ToolWireEntry> {
     let out: Vec<ToolWireEntry> = Vec::new();
     let i: i64 = 0;
     while i < tw_entry_count() {
-        out.push(tw_entry(i, year));
+        tw_push_entry(&out, tw_entry(i, year));
         i = i + 1;
     }
     return out;

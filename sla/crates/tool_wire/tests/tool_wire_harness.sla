@@ -5,6 +5,10 @@
 // the other sections differ only in the year digits.
 @import "../src/tool_wire.sla"
 
+// P2 face103: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+
 // Escaped output is assembled from clean-run slices with
 // str_cat (native copies): per-byte Vec<u8> pushes cost
 // seconds per long description in the interpreter. The
@@ -25,12 +29,12 @@ fn esc(s: Str) -> Str {
                 out = str_cat(out, str_from_string("\\\\"));
             } else {
                 let hex: Vec<u8> = Vec::new();
-                hex.push(92);
-                hex.push(120);
+                h_push_u8(&hex, 92);
+                h_push_u8(&hex, 120);
                 let hi: i64 = b >> 4;
                 let lo: i64 = b & 15;
-                if hi < 10 { hex.push((48 + hi) as u8); } else { hex.push((87 + hi) as u8); };
-                if lo < 10 { hex.push((48 + lo) as u8); } else { hex.push((87 + lo) as u8); };
+                if hi < 10 { h_push_u8(&hex, (48 + hi) as u8); } else { h_push_u8(&hex, (87 + hi) as u8); };
+                if lo < 10 { h_push_u8(&hex, (48 + lo) as u8); } else { h_push_u8(&hex, (87 + lo) as u8); };
                 out = str_cat(out, str_from_vec(hex));
             };
             i = i + 1;
@@ -56,7 +60,7 @@ fn hex16(v: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let d: i64 = ((v >> (shift as u64)) & 15) as i64;
-        if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+        if d < 10 { h_push_u8(&out, (48 + d) as u8); } else { h_push_u8(&out, (87 + d) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
