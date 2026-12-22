@@ -5,9 +5,11 @@
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,7 +17,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/web_shell_snapshot.ml sla/crates/web_shell_snapshot/tests/web_shell_snapshot_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/web_shell_snapshot.ml" "$WORK/web_shell_snapshot_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/web_shell_snapshot_ocaml.txt" 2> "$EVIDENCE/web_shell_snapshot_exn_evidence.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/web_shell_snapshot_ocaml.txt" 2> "$EVIDENCE/web_shell_snapshot_exn_evidence.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/web_shell_snapshot/tests/web_shell_snapshot_harness.sla > "$EVIDENCE/web_shell_snapshot_sla_raw.txt" 2> "$EVIDENCE/web_shell_snapshot_sla_stderr.txt"
 python3 - "$EVIDENCE/web_shell_snapshot_sla_raw.txt" "$EVIDENCE/web_shell_snapshot_sla.txt" <<'PY'
