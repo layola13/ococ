@@ -320,10 +320,10 @@ fn meter_probe(label: string, body: string) {
     line(out);
 }
 
-fn get_probe(label: string, service: UlService) -> UlService {
+fn get_probe(label: string, svc: &UlService) {
     let lb: Str = lit(label);
-    let out: UlGetOut = ul_get(service);
-    match out.result {
+    let result: Result<Option<UlInfo>, UlUnavailable> = ul_get(svc);
+    match result {
         Err(e) => {
             line(cat3(cat3(cat2(lit("get|"), lb), lit("|err|"), esc(e.tag)), lit("|"), esc(e.message)));
         },
@@ -355,7 +355,6 @@ fn get_probe(label: string, service: UlService) -> UlService {
             }
         }
     }
-    let svc: UlService = out.service;
     line(cat3(cat2(lit("calls|"), lb), lit("|"), ul_i64_str(len(svc.state.http_calls))));
     let i: i64 = 0;
     while i < len(svc.state.http_calls) {
@@ -373,7 +372,6 @@ fn get_probe(label: string, service: UlService) -> UlService {
     r = cat2(r, lit("]"));
     line(r);
     line(cat3(cat2(lit("ann|"), lb), lit("|"), ann_dump(&svc.state.announced)));
-    return svc;
 }
 
 fn budget_body_full() -> string {
@@ -593,15 +591,15 @@ fn main_gets_0() {
 
     // S1: credential resolution error.
     let s1: UlService = ul_make_service(Err(lit("boom: no store")), Vec::new(), 1000);
-    s1 = get_probe("S1", s1);
+    get_probe("S1", &s1);
 
     // S2: no credential.
     let s2: UlService = ul_make_service(Ok(None), Vec::new(), 1000);
-    s2 = get_probe("S2", s2);
+    get_probe("S2", &s2);
 
     // S3: External credential with orgID still yields None.
     let s3: UlService = ul_make_service(Ok(Some(ul_cred_external(Some(meta1(mfs("orgID", "ws1")))))), Vec::new(), 1000);
-    s3 = get_probe("S3", s3);
+    get_probe("S3", &s3);
 }
 
 fn main_gets_1() {
@@ -610,17 +608,17 @@ fn main_gets_1() {
 
     // S4: Key without metadata.
     let s4: UlService = key_svc("k4", None, Vec::new(), 1000);
-    s4 = get_probe("S4", s4);
+    get_probe("S4", &s4);
 
     // S5: orgID not a string.
     let s5: UlService = key_svc("k5", Some(meta1(mfn("orgID", "42"))), Vec::new(), 1000);
-    s5 = get_probe("S5", s5);
+    get_probe("S5", &s5);
 
     // ---- get scenarios ----
 
     // S6: happy path, default server, two budgets, Go present.
     let s6: UlService = key_svc("key-6", Some(meta2(mfs("orgID", "ws1"), mfs("orgName", "Acme"))), scripts2(script_ok(burl, 200, budget_body_two()), script_ok(gurl, 200, go_body_full())), 100000);
-    s6 = get_probe("S6", s6);
+    get_probe("S6", &s6);
 }
 
 fn main_gets_2() {
@@ -629,15 +627,15 @@ fn main_gets_2() {
 
     // S7: both halves refuse with 403.
     let s7: UlService = key_svc("key-7", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 403, "forbidden"), script_ok(gurl, 403, "no go")), 100000);
-    s7 = get_probe("S7", s7);
+    get_probe("S7", &s7);
 
     // S8: budgets 500 short-circuits Go.
     let s8: UlService = key_svc("key-8", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 500, "err"), script_ok(gurl, 200, go_body_full())), 100000);
-    s8 = get_probe("S8", s8);
+    get_probe("S8", &s8);
 
     // S9: budgets transport error.
     let s9: UlService = key_svc("key-9", Some(meta1(mfs("orgID", "ws1"))), scripts1(script_err(burl, "conn reset")), 100000);
-    s9 = get_probe("S9", s9);
+    get_probe("S9", &s9);
 }
 
 fn main_gets_3() {
@@ -646,17 +644,17 @@ fn main_gets_3() {
 
     // S10: budgets body not JSON.
     let s10: UlService = key_svc("key-10", Some(meta1(mfs("orgID", "ws1"))), scripts1(script_ok(burl, 200, "not json")), 100000);
-    s10 = get_probe("S10", s10);
+    get_probe("S10", &s10);
 
     // ---- get scenarios ----
 
     // S11: budgets body is an object, not an array.
     let s11: UlService = key_svc("key-11", Some(meta1(mfs("orgID", "ws1"))), scripts1(script_ok(burl, 200, "{\"budgets\":[]}")), 100000);
-    s11 = get_probe("S11", s11);
+    get_probe("S11", &s11);
 
     // S12: one bad budget in the array.
     let s12: UlService = key_svc("key-12", Some(meta1(mfs("orgID", "ws1"))), scripts1(script_ok(burl, 200, "[{\"ruleID\":\"bad\"}]")), 100000);
-    s12 = get_probe("S12", s12);
+    get_probe("S12", &s12);
 }
 
 fn main_gets_4() {
@@ -665,15 +663,15 @@ fn main_gets_4() {
 
     // S13: budgets 201 ok, Go 404.
     let s13: UlService = key_svc("key-13", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 201, "[]"), script_ok(gurl, 404, "missing")), 100000);
-    s13 = get_probe("S13", s13);
+    get_probe("S13", &s13);
 
     // S14: Go transport error.
     let s14: UlService = key_svc("key-14", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_err(gurl, "tls handshake failed")), 100000);
-    s14 = get_probe("S14", s14);
+    get_probe("S14", &s14);
 
     // S15: Go body missing monthly.
     let s15: UlService = key_svc("key-15", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, "{\"usage\":{\"rolling\":{\"status\":\"ok\",\"percent\":1,\"resetsAt\":\"2026-12-20T20:00:00Z\"},\"weekly\":{\"status\":\"ok\",\"percent\":2,\"resetsAt\":\"2026-12-20T20:00:00Z\"}}}")), 100000);
-    s15 = get_probe("S15", s15);
+    get_probe("S15", &s15);
 
     // ---- get scenarios ----
 }
@@ -684,15 +682,15 @@ fn main_gets_5() {
 
     // S16: Go usage not an object.
     let s16: UlService = key_svc("key-16", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, "{\"usage\":[1,2]}")), 100000);
-    s16 = get_probe("S16", s16);
+    get_probe("S16", &s16);
 
     // S17: Go top level is an array.
     let s17: UlService = key_svc("key-17", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, "[{\"usage\":{}}]")), 100000);
-    s17 = get_probe("S17", s17);
+    get_probe("S17", &s17);
 
     // S18: OAuth credential, legacy server with path, no orgName.
     let s18: UlService = ul_make_service(Ok(Some(ul_cred_oauth(lit("oauth-tok"), Some(meta2(mfs("orgID", "ws9"), mfs("server", "https://console.opencode.ai/base")))))), scripts2(script_ok("https://opencode.ai/console/base/api/policies/current-budgets", 200, budget_body_full()), script_ok(gurl, 200, go_body_full())), 100000);
-    s18 = get_probe("S18", s18);
+    get_probe("S18", &s18);
 }
 
 fn main_gets_6() {
@@ -701,11 +699,11 @@ fn main_gets_6() {
 
     // S19: orgName not a string.
     let s19: UlService = key_svc("key-19", Some(meta2(mfs("orgID", "ws1"), mfn("orgName", "7"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 403, "")), 100000);
-    s19 = get_probe("S19", s19);
+    get_probe("S19", &s19);
 
     // S20: custom server with trailing slash.
     let s20: UlService = key_svc("key-20", Some(meta2(mfs("orgID", "wsX"), mfs("server", "http://localhost:8080/console/"))), scripts2(script_ok("http://localhost:8080/console//api/policies/current-budgets", 200, "[]"), script_ok("http://localhost:8080/zen/go/v1/usage", 200, go_body_full())), 100000);
-    s20 = get_probe("S20", s20);
+    get_probe("S20", &s20);
 
     // ---- get scenarios ----
 }
@@ -716,18 +714,18 @@ fn main_gets_7() {
 
     // S21: announce throttle over a clock sequence.
     let s21: UlService = key_svc("key-21", Some(meta1(mfs("orgID", "wsT"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, go_body_full())), 100000);
-    s21 = get_probe("S21.0", s21);
+    get_probe("S21.0", &s21);
     s21.config.now_ms = 159999;
-    s21 = get_probe("S21.1", s21);
+    get_probe("S21.1", &s21);
     s21.config.now_ms = 160000;
-    s21 = get_probe("S21.2", s21);
-    s21 = get_probe("S21.3", s21);
+    get_probe("S21.2", &s21);
+    get_probe("S21.3", &s21);
     s21.config.now_ms = 100000;
-    s21 = get_probe("S21.4", s21);
+    get_probe("S21.4", &s21);
     s21.config.now_ms = 219999;
-    s21 = get_probe("S21.5", s21);
+    get_probe("S21.5", &s21);
     s21.config.now_ms = 220000;
-    s21 = get_probe("S21.6", s21);
+    get_probe("S21.6", &s21);
 }
 
 fn main_gets_8() {
@@ -736,13 +734,13 @@ fn main_gets_8() {
 
     // S22: two workspaces announce independently.
     let s22: UlService = key_svc("key-22", Some(meta1(mfs("orgID", "wsB"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, go_body_full())), 5000);
-    s22 = get_probe("S22.0", s22);
+    get_probe("S22.0", &s22);
     s22.config.credential = Ok(Some(ul_cred_key(lit("key-22"), Some(meta1(mfs("orgID", "wsA"))))));
     s22.config.now_ms = 6000;
-    s22 = get_probe("S22.1", s22);
+    get_probe("S22.1", &s22);
     s22.config.credential = Ok(Some(ul_cred_key(lit("key-22"), Some(meta1(mfs("orgID", "wsB"))))));
     s22.config.now_ms = 7000;
-    s22 = get_probe("S22.2", s22);
+    get_probe("S22.2", &s22);
 }
 
 fn main_gets_9() {
@@ -751,18 +749,18 @@ fn main_gets_9() {
 
     // S23: budgets 299 ok, Go 300 is a status error.
     let s23: UlService = key_svc("key-23", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 299, "[]"), script_ok(gurl, 300, "redirect")), 100000);
-    s23 = get_probe("S23", s23);
+    get_probe("S23", &s23);
 
     // S24: budgets 199 is a status error.
     let s24: UlService = key_svc("key-24", Some(meta1(mfs("orgID", "ws1"))), scripts1(script_ok(burl, 199, "[]")), 100000);
-    s24 = get_probe("S24", s24);
+    get_probe("S24", &s24);
 
 
     // S25: status 0 and negative statuses.
     let s25: UlService = key_svc("key-25", Some(meta1(mfs("orgID", "ws1"))), scripts1(script_ok(burl, 0, "")), 100000);
-    s25 = get_probe("S25", s25);
+    get_probe("S25", &s25);
     let s26: UlService = key_svc("key-26", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, -1, "")), 100000);
-    s26 = get_probe("S26", s26);
+    get_probe("S26", &s26);
 
     // ---- get scenarios ----
 }
@@ -773,16 +771,16 @@ fn main_gets_10() {
 
     // S27: empty workspace id still proceeds.
     let s27: UlService = key_svc("key-27", Some(meta1(mfs("orgID", ""))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, go_body_full())), 100000);
-    s27 = get_probe("S27", s27);
+    get_probe("S27", &s27);
 
     // S28: duplicate orgID keys take the first.
     let s28: UlService = key_svc("key-28", Some(meta2(mfs("orgID", "wsFirst"), mfs("orgID", "wsSecond"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 403, "")), 100000);
-    s28 = get_probe("S28", s28);
+    get_probe("S28", &s28);
 
 
     // S29: budgets body with JSONC comments and trailing comma.
     let s29: UlService = key_svc("key-29", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[// budgets\n{\"ruleID\":\"r1\",\"limitDollars\":1,\"spentDollars\":2,\"scope\":\"each\",\"per\":\"set\",\"coverage\":\"all\",\"models\":[],\"vendors\":[],\"picked\":true,\"shared\":false,\"resetsAt\":\"2026-12-25T00:00:00Z\",},]"), script_ok(gurl, 403, "")), 100000);
-    s29 = get_probe("S29", s29);
+    get_probe("S29", &s29);
 }
 
 fn main_gets_11() {
@@ -791,18 +789,18 @@ fn main_gets_11() {
 
     // S30: server without scheme/path (origin_of falls back).
     let s30: UlService = key_svc("key-30", Some(meta2(mfs("orgID", "ws1"), mfs("server", "console.internal"))), scripts2(script_ok("console.internal/api/policies/current-budgets", 200, "[]"), script_ok("console.internal/zen/go/v1/usage", 200, go_body_full())), 100000);
-    s30 = get_probe("S30", s30);
+    get_probe("S30", &s30);
 
     // S31: Go body with extra top-level fields and dup usage key.
     let s31: UlService = key_svc("key-31", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 200, "{\"usage\":{\"rolling\":{\"status\":\"ok\",\"percent\":1,\"resetsAt\":\"2026-12-20T20:00:00Z\"}},\"usage\":{\"rolling\":{\"status\":\"ok\",\"percent\":9,\"resetsAt\":\"2026-12-20T20:00:00Z\"},\"weekly\":{\"status\":\"ok\",\"percent\":8,\"resetsAt\":\"2026-12-20T20:00:00Z\"},\"monthly\":{\"status\":\"ok\",\"percent\":7,\"resetsAt\":\"2026-12-20T20:00:00Z\"}},\"extra\":true}")), 100000);
-    s31 = get_probe("S31", s31);
+    get_probe("S31", &s31);
 
     // ---- get scenarios ----
 
 
     // S32: budgets 403 body ignored even when valid JSON.
     let s32: UlService = key_svc("key-32", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 403, budget_body_two()), script_ok(gurl, 200, go_body_full())), 100000);
-    s32 = get_probe("S32", s32);
+    get_probe("S32", &s32);
 }
 
 fn main_gets_12() {
@@ -811,7 +809,7 @@ fn main_gets_12() {
 
     // S33: announce only when Go is present (403 Go first).
     let s33: UlService = key_svc("key-33", Some(meta1(mfs("orgID", "ws1"))), scripts2(script_ok(burl, 200, "[]"), script_ok(gurl, 403, "")), 100000);
-    s33 = get_probe("S33", s33);
+    get_probe("S33", &s33);
 }
 
 fn main() {

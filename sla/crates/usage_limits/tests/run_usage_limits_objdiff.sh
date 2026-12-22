@@ -2,12 +2,17 @@
 # usage_limits object-mode differential: OCaml oracle (lib/usage_limits.ml)
 # P2 face57 volume convergence: shared ul_push_*/
 # h_push_* helpers at 41 push sites; dump-sa 265605
-# -> 257954 lines (9572773 -> 9284541 B,
-# -2.9%/-3.0%), fn-size over5000 0 -> 0 peak
-# main_gets_7 4990. Oracle 445 lines sha 5c56424e
-# double-run identical; JS node --jitless 445/445
-# 0 diff byte-identical to before. Runner paths
-# modernized + ORACLE_ONLY/SKIP_NATIVE; native
+# -> 257954 lines, peak main_gets_7 4990.
+# P2 face188 round 2: UlState/UlService by reference
+# + UlCredential.metadata packed JsonT-fields text
+# + budget/meter/go decode direct field readers
+# (clone helpers deleted); dump-sa 246153 -> 188236
+# lines (8842488 -> 6712515 B, -23.5%/-24.1%),
+# AGGCPY 24003 -> 19749, fn-size over5000 0 -> 0
+# peak 4990 -> jval_clone 3427 (imported), no raise.
+# Oracle 445 lines sha 5c56424e double-run identical;
+# JS node --jitless 445/445 0 diff byte-identical to
+# before. ORACLE_ONLY/SKIP_NATIVE supported; native
 # pending bear SA rerun (WIP, not PASS).
 # vs SLA port compiled natively (dump-sa -> bear build-asm --object +
 # generated runtime -> ld -> native run). Seconds-level route per user

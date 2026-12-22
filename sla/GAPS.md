@@ -9812,3 +9812,41 @@ Oracle 76 double-run byte-identical. JS node
 5000: 76/76 0 diff vs oracle, byte-identical to
 before-change JS. Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-usage_limits-2. usage_limits round 2 (P2 face188)
+
+Baseline e8ca359: dump-sa 246153 lines / 8842488 B,
+336 fn, own ul+harness 43.6%, AGGCPY 24003,
+peak main_gets_7 4990, over5000=0, oracle 445
+sha 5c56424e, JS before jitless 445/445 0 diff.
+No external SLA consumers; imported json family
+untouched. Recon: largest undone face by dump-sa
+was mcp_resilience 281444 but own share only
+22.2% (whole-unit 10% line at risk); usage_limits
+proposed and confirmed by xiaomao.
+Probe single cut: UlState/UlService by reference
+(UlHttpOut/UlBudgetsOut/UlGoOut carriers drop state,
+UlGetStep/UlGetOut deleted, ul_get(&UlService)
+returns Result directly, harness get_probe by
+reference) + UlCredential.metadata
+Option<Vec<JsonTField>> -> lossless packed
+JsonT-fields text (length-prefix codec, duplicate
+keys and raw number text preserved, has_metadata
+keeps absent vs Some([]); constructors pack,
+ul_metadata_of unpacks) -> 196198 lines (-20.3%),
+JS probe 445/445 0 diff byte-identical.
+Widened: budget/meter/go decode clone elimination
+(ul_object_fields/ul_array_items/ul_assoc deleted;
+index-based direct field readers ul_find_idx +
+ul_string/finite/bool_field, models/vendors/items
+by reference, inner *_fields fns because SLA
+subset rejects references to match-bound values).
+Final dump-sa 188236 lines / 6712515 B
+(-23.5%/-24.1%), AGGCPY 24003 -> 19749,
+over5000 0 -> 0, peak 4990 -> jval_clone 3427
+(imported), no raise. Oracle 445 double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+445/445 0 diff vs oracle, byte-identical to
+before-change JS. Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.
