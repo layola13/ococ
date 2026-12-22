@@ -54,9 +54,10 @@
 //     the GlobalPaths record from the global_paths crate;
 //     mkdir_p is re-expressed over the injected tree with the
 //     original's recursion and error swallowing.
-//   - Json: jsonm_parse + json_find + json_as_string from the
-//     json crate (Json.parse/find/as_string; as_array is a
-//     local JArray match, as in the OCaml original).
+//   - Json: local slim SdValue + JSONC parser (face231
+//     scheme A; json @import deleted), mirroring
+//     Json.parse/find/as_string; as_array is a local
+//     SdArr match, as in the OCaml original.
 //   - Http_engine: exit_code and split_head ported verbatim
 //     (1xx and proxy-CONNECT skipping, header parsing,
 //     int_of_string_opt status reads); request is the script
@@ -71,10 +72,420 @@
 //     MD5 (push_crypto SHA-256 precedent), so sha1_hex returns
 //     the 32-char MD5 hex exactly as the original does.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../filename_util/src/filename_util.sla"
 @import "../../global_paths/src/global_paths.sla"
+
+// P2 face231: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (SdValue only in internal sd_decode_*).
+enum SdValue {
+    SdNull,
+    SdBool(bool),
+    SdNum(Str),
+    SdStr(Str),
+    SdArr(Vec<SdValue>),
+    SdObj(Vec<SdField>),
+}
+
+struct SdField {
+    key: Str,
+    value: SdValue,
+}
+
+struct SdParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn sdv_push_sqvalue(v: &Vec<SdValue>, x: SdValue) { v.push(x); }
+fn sdv_push_sqfield(v: &Vec<SdField>, x: SdField) { v.push(x); }
+
+// First field with a byte-equal key, or None.
+fn sdv_byte(p: &SdParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn sdv_peek(p: &SdParser) -> i64 {
+    return sdv_byte(p, p.pos);
+}
+
+fn sdv_skip_block_comment(p: &SdParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn sdv_skip(p: &SdParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if sdv_peek(p) == 32 || sdv_peek(p) == 9
+            || sdv_peek(p) == 10 || sdv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if sdv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if sdv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            sdv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn sdv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        sd_push_u8(out, code as u8);
+    } else if code < 2048 {
+        sd_push_u8(out, (192 | (code >> 6)) as u8);
+        sd_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        sd_push_u8(out, (224 | (code >> 12)) as u8);
+        sd_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        sd_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        sd_push_u8(out, (240 | (code >> 18)) as u8);
+        sd_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        sd_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        sd_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn sdv_hex4(p: &SdParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn sdv_string_unicode(p: &SdParser, out: &Vec<u8>) {
+    let code: i64 = sdv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = sdv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                sdv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                sdv_utf8_encode(out, 65533);
+            };
+        } else {
+            sdv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        sdv_utf8_encode(out, 65533);
+    } else {
+        sdv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn sdv_string_escape(p: &SdParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { sd_push_u8(out, 34); }
+    else if esc == 92 { sd_push_u8(out, 92); }
+    else if esc == 47 { sd_push_u8(out, 47); }
+    else if esc == 98 { sd_push_u8(out, 8); }
+    else if esc == 102 { sd_push_u8(out, 12); }
+    else if esc == 110 { sd_push_u8(out, 10); }
+    else if esc == 114 { sd_push_u8(out, 13); }
+    else if esc == 116 { sd_push_u8(out, 9); }
+    else if esc == 117 { sdv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn sdv_parse_string(p: &SdParser) -> Str {
+    if sdv_peek(p) != 34 {
+        p.failed = true;
+        return sd_lit("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                sdv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                sd_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn sdv_digit_at(p: &SdParser, at: u64) -> bool {
+    let c: i64 = sdv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn sdv_scan_digits(p: &SdParser) {
+    while sdv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn sdv_number_tail(p: &SdParser) {
+    if sdv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !sdv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        sdv_scan_digits(p);
+    };
+    let e: i64 = sdv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if sdv_peek(p) == 43 || sdv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !sdv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        sdv_scan_digits(p);
+    };
+}
+
+fn sdv_parse_number(p: &SdParser) -> SdValue {
+    let start: u64 = p.pos;
+    if sdv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = sdv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        sdv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return SdValue::SdNull;
+    };
+    sdv_number_tail(p);
+    if p.failed { return SdValue::SdNull; };
+    return SdValue::SdNum(str_sub(p.input, start, p.pos - start));
+}
+
+fn sdv_parse_literal(p: &SdParser, word: Str, value: SdValue) -> SdValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if sdv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return SdValue::SdNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn sdv_sep(p: &SdParser, close_b: i64) -> bool {
+    sdv_skip(p);
+    let b: i64 = sdv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        sdv_skip(p);
+        if sdv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn sdv_parse_array(p: &SdParser, depth: i64) -> SdValue {
+    p.pos = p.pos + 1;
+    sdv_skip(p);
+    let items: Vec<SdValue> = Vec::new();
+    if sdv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return SdValue::SdArr(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: SdValue = sdv_parse_value(p, depth + 1);
+        if !p.failed {
+            sdv_push_sqvalue(&items, v);
+            done = sdv_sep(p, 93);
+        };
+    }
+    if p.failed { return SdValue::SdNull; };
+    return SdValue::SdArr(items);
+}
+
+// Duplicate keys: first position, last value.
+fn sdv_field_insert(fields: &Vec<SdField>, field: SdField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = SdField { key: fields[found].key, value: field.value };
+    } else {
+        sdv_push_sqfield(fields, field);
+    };
+}
+
+fn sdv_parse_object(p: &SdParser, depth: i64) -> SdValue {
+    p.pos = p.pos + 1;
+    sdv_skip(p);
+    let fields: Vec<SdField> = Vec::new();
+    if sdv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return SdValue::SdObj(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        sdv_skip(p);
+        if sdv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = sdv_parse_string(p);
+            if !p.failed {
+                sdv_skip(p);
+                if sdv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: SdValue = sdv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        sdv_field_insert(&fields, SdField { key: key, value: v });
+                        done = sdv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return SdValue::SdNull; };
+    return SdValue::SdObj(fields);
+}
+
+fn sdv_parse_value(p: &SdParser, depth: i64) -> SdValue {
+    if depth > 512 {
+        p.failed = true;
+        return SdValue::SdNull;
+    };
+    sdv_skip(p);
+    if p.failed { return SdValue::SdNull; };
+    let b: i64 = sdv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return SdValue::SdNull;
+    };
+    if b == 123 { return sdv_parse_object(p, depth); };
+    if b == 91 { return sdv_parse_array(p, depth); };
+    if b == 34 { return SdValue::SdStr(sdv_parse_string(p)); };
+    if b == 116 { return sdv_parse_literal(p, sd_lit("true"), SdValue::SdBool(true)); };
+    if b == 102 { return sdv_parse_literal(p, sd_lit("false"), SdValue::SdBool(false)); };
+    if b == 110 { return sdv_parse_literal(p, sd_lit("null"), SdValue::SdNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return sdv_parse_number(p); };
+    p.failed = true;
+    return SdValue::SdNull;
+}
+
+fn sdv_parse(input: Str) -> Option<SdValue> {
+    let p: SdParser = SdParser { input: input, pos: 0, failed: false };
+    let v: SdValue = sdv_parse_value(&p, 0);
+    if !p.failed {
+        sdv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+
+// Mirrors json_as_string.
+fn sdv_as_string(value: &SdValue) -> Option<Str> {
+    return match value {
+        SdValue::SdStr(s) => { Some(s) },
+        _ => { None }
+    };
+}
 
 // P2 face24: shared push helpers (volume convergence).
 fn sd_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
@@ -1645,31 +2056,64 @@ struct SdIndexSkill {
     files: Vec<Str>,
 }
 
-fn sd_json_as_array(value: &JsonT) -> Option<Vec<JsonT>> {
-    return match value {
-        JsonT::JArray(items) => {
-            let its: Vec<JsonT> = items;
-            Some(json_t_clone_items(&its))
+// In-place first-match field scan: Some(text) iff the
+// first field with a byte-equal key holds a string
+// (json_find + json_as_string semantics, no clone).
+fn sd_str_field(item: &SdValue, key: Str) -> Option<Str> {
+    return match item {
+        SdValue::SdObj(fields) => {
+            let fs: Vec<SdField> = fields;
+            sd_str_field_in(&fs, key)
         },
         _ => { None }
     };
 }
 
-fn sd_decode_files(item: &JsonT) -> Option<Vec<Str>> {
-    let files_json: Option<JsonT> = json_find(sd_lit("files"), item);
-    let items: Vec<JsonT> = match files_json {
-        Some(v) => {
-            match sd_json_as_array(&v) {
-                Some(arr) => { arr },
-                None => { return None; }
-            }
+fn sd_str_field_in(fields: &Vec<SdField>, key: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) {
+            return sdv_as_string(&fields[i].value);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn sd_has_field(item: &SdValue, key: Str) -> bool {
+    return match item {
+        SdValue::SdObj(fields) => {
+            let fs: Vec<SdField> = fields;
+            sd_has_field_in(&fs, key)
         },
-        None => { return None; }
+        _ => { false }
     };
+}
+
+fn sd_has_field_in(fields: &Vec<SdField>, key: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sd_decode_files_value(value: &SdValue) -> Option<Vec<Str>> {
+    return match value {
+        SdValue::SdArr(items) => {
+            let its: Vec<SdValue> = items;
+            sd_decode_file_items(&its)
+        },
+        _ => { None }
+    };
+}
+
+fn sd_decode_file_items(items: &Vec<SdValue>) -> Option<Vec<Str>> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        match json_as_string(&items[i]) {
+        match sdv_as_string(&items[i]) {
             Some(f) => { sd_push_str(&out, f); },
             None => { return None; }
         }
@@ -1678,25 +2122,38 @@ fn sd_decode_files(item: &JsonT) -> Option<Vec<Str>> {
     return Some(out);
 }
 
-fn sd_decode_skill(item: &JsonT) -> Option<SdIndexSkill> {
-    let name: Str = match json_find(sd_lit("name"), item) {
-        Some(v) => {
-            match json_as_string(&v) {
-                Some(n) => { n },
-                None => { return None; }
-            }
+fn sd_decode_files(item: &SdValue) -> Option<Vec<Str>> {
+    return match item {
+        SdValue::SdObj(fields) => {
+            let fs: Vec<SdField> = fields;
+            sd_decode_files_in(&fs)
         },
+        _ => { None }
+    };
+}
+
+fn sd_decode_files_in(fields: &Vec<SdField>) -> Option<Vec<Str>> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, sd_lit("files")) {
+            return sd_decode_files_value(&fields[i].value);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn sd_decode_skill(item: &SdValue) -> Option<SdIndexSkill> {
+    let name: Str = match sd_str_field(item, sd_lit("name")) {
+        Some(n) => { n },
         None => { return None; }
     };
-    let version: Option<Str> = match json_find(sd_lit("version"), item) {
-        None => { None },
-        Some(v) => {
-            match json_as_string(&v) {
-                Some(s) => { Some(s) },
-                None => { return None; }
-            }
+    let version: Option<Str> = if sd_has_field(item, sd_lit("version")) {
+        match sd_str_field(item, sd_lit("version")) {
+            Some(v) => { Some(v) },
+            None => { return None; }
         }
-    };
+    } else { None };
     let files: Vec<Str> = match sd_decode_files(item) {
         Some(fs) => { fs },
         None => { return None; }
@@ -1704,21 +2161,7 @@ fn sd_decode_skill(item: &JsonT) -> Option<SdIndexSkill> {
     return Some(SdIndexSkill { name: name, version: version, files: files });
 }
 
-// Schema decode: any type mismatch fails the whole index.
-fn sd_decode_index(body: Str) -> Option<Vec<SdIndexSkill>> {
-    let json: JsonT = match jsonm_parse(body) {
-        Some(j) => { j },
-        None => { return None; }
-    };
-    let items: Vec<JsonT> = match json_find(sd_lit("skills"), &json) {
-        Some(v) => {
-            match sd_json_as_array(&v) {
-                Some(arr) => { arr },
-                None => { return None; }
-            }
-        },
-        None => { return None; }
-    };
+fn sd_decode_skill_items(items: &Vec<SdValue>) -> Option<Vec<SdIndexSkill>> {
     let out: Vec<SdIndexSkill> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
@@ -1729,6 +2172,46 @@ fn sd_decode_index(body: Str) -> Option<Vec<SdIndexSkill>> {
         i = i + 1;
     }
     return Some(out);
+}
+
+fn sd_decode_skills_value(value: &SdValue) -> Option<Vec<SdIndexSkill>> {
+    return match value {
+        SdValue::SdArr(items) => {
+            let its: Vec<SdValue> = items;
+            sd_decode_skill_items(&its)
+        },
+        _ => { None }
+    };
+}
+
+fn sd_decode_index_value(json: &SdValue) -> Option<Vec<SdIndexSkill>> {
+    return match json {
+        SdValue::SdObj(fields) => {
+            let fs: Vec<SdField> = fields;
+            sd_decode_skills_in(&fs)
+        },
+        _ => { None }
+    };
+}
+
+fn sd_decode_skills_in(fields: &Vec<SdField>) -> Option<Vec<SdIndexSkill>> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, sd_lit("skills")) {
+            return sd_decode_skills_value(&fields[i].value);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+// Schema decode: any type mismatch fails the whole index.
+fn sd_decode_index(body: Str) -> Option<Vec<SdIndexSkill>> {
+    let json: SdValue = match sdv_parse(body) {
+        Some(j) => { j },
+        None => { return None; }
+    };
+    return sd_decode_index_value(&json);
 }
 
 // ---- download ----

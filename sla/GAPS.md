@@ -11262,3 +11262,28 @@ to the before run. Runner gained oracle
 double-run + JS stack-size. Native leg not
 run locally (pending xiaomao/bear SA rerun
 after face229); WIP, not PASS.
+
+## P2-skill_discovery-3. skill_discovery volume convergence round3 (P2 face231)
+
+Scheme A (recon relay 83148, baseline relay
+83168, probe relay 83169): local slim
+SdValue/SdField + local JSONC parser (face225
+parser renamed; BOM/comments/trailing commas/
+duplicate keys first-position/last-value/depth
+512/surrogate pairs/raw number text) replace
+JsonT/json_find/json_as_string/jsonm_parse,
+json @import deleted (no external SLA
+consumers; public signatures unchanged).
+Widened decode to in-place first-match field
+scans, sdv_find/clone chain deleted. dump-sa
+177107 -> 65523 lines (6299041 -> 2303412 B,
+-63.0%), probe 72720 (-58.9%), AGGCPY lines
+16210 -> 3147, over5000 0 -> 0, peak
+jval_clone 3427 (import) -> sdv_parse_value
+2753, no raise. Oracle 4322 sha bcd628ed
+double-run identical; JS node --jitless
+4322/4322, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run (fresh fixture) + JS leg. Native
+leg not run locally (pending xiaomao/bear SA
+rerun after face230); WIP, not PASS.

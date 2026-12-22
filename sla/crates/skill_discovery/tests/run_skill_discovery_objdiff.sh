@@ -29,6 +29,22 @@
 # (instructions_stub.ml, http_engine_stub.ml).
 #
 # Env: OCAMLC, TEST_SLA, SA, EVIDENCE.
+# P2 face231 third convergence (scheme A, recon relay
+# 83148, baseline relay 83168, probe relay 83169): local
+# slim SdValue/SdField + local JSONC parser replace
+# JsonT/json_find/json_as_string/jsonm_parse, json
+# @import deleted (no external SLA consumers, public
+# signatures unchanged); widened decode to in-place
+# first-match field scans, sdv_find/clone chain deleted;
+# dump-sa 177107 -> 65523 lines (6299041 -> 2303412 B,
+# -63.0%), probe 72720 (-58.9%), AGGCPY lines 16210 ->
+# 3147, over5000 0 -> 0 peak jval_clone 3427 (import)
+# -> sdv_parse_value 2753 no raise, oracle 4322 sha
+# bcd628ed double-run identical, JS jitless 4322/4322
+# 0 diff byte-identical to before, runner gained oracle
+# double-run (fresh fixture) + JS leg; GAPS
+# P2-skill_discovery-3; native pending xiaomao bear SA
+# rerun after face230, WIP not PASS.
 # P2 face24 volume convergence: shared sd_push_*/
 # h_push_* helpers at 343 push sites; dump-sa 570029
 # -> 511293 lines (21257262 -> 19039879 B,
@@ -50,7 +66,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/skill_discovery"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-q-evidence/skill_discovery}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face231-skill_discovery}"
 HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -76,8 +92,8 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
   > "$EVIDENCE/oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/oracle_build.log"; exit 1; }
 
-step "build fixture"
-FIX="$WORK/fix"
+build_fixture() {
+FIX="$1"
 H="$(printf %s "http://skills.example.com/" | md5sum | cut -d' ' -f1)"
 mkdir -p "$FIX/home" \
   "$FIX/cache/skills/$H/delta" "$FIX/cache/skills/$H/eta" \
@@ -98,6 +114,10 @@ printf 'SRFILE\n' > "$FIX/cacheB/skills/$H"
 printf 'HERE\n' > "$FIX/dl/exist.txt"
 printf 'BLOCK\n' > "$FIX/dl/block"
 
+}
+step "build fixture"
+build_fixture "$WORK/fix"
+FIX="$WORK/fix"
 step "run oracle"
 (cd "$FIX" && FIXDIR="$FIX" HOME="$FIX/home" \
   env -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_CONFIG_HOME \
@@ -107,13 +127,40 @@ step "run oracle"
   || { echo "ORACLE RUN FAILED"; tail -20 "$EVIDENCE/oracle_err.log"; exit 1; }
 sed -i "s|$FIX|/fix|g" "$EVIDENCE/oracle.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
+# Oracle double-run in a fresh fixture (oracle mutates it).
+WORK2="$(mktemp -d)"
+build_fixture "$WORK2/fix"
+FIX2="$WORK2/fix"
+(cd "$FIX2" && FIXDIR="$FIX2" HOME="$FIX2/home" \
+  env -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_CONFIG_HOME \
+      -u XDG_STATE_HOME -u OPENCODE_CONFIG_DIR -u OPENCODE_TEST_HOME \
+      -u OPENCODE_DB -u TMPDIR \
+  timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle2.txt" 2> "$EVIDENCE/oracle2_err.log") \
+  || { echo "ORACLE RUN2 FAILED"; tail -20 "$EVIDENCE/oracle2_err.log"; exit 1; }
+sed -i "s|$FIX2|/fix|g" "$EVIDENCE/oracle2.txt"
+cmp "$EVIDENCE/oracle.txt" "$EVIDENCE/oracle2.txt" \
+  || { echo "ORACLE DOUBLE-RUN MISMATCH"; exit 1; }
+rm -rf "$WORK2"
+step "oracle double-run identical"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/skill_discovery_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -20 "$EVIDENCE/dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+# JS leg: build-js + node jitless vs oracle.
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+step "build-js + node"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" SA_MAX_SOURCE_BYTES=536870912 timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/skill_discovery_harness.mjs") 2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/skill_discovery_harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/js.err"; exit 1; }
+if diff -u "$EVIDENCE/oracle.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+  echo "skill_discovery JS differential: $(wc -l < "$EVIDENCE/js.txt") lines, 0 diff"
+else
+  echo "skill_discovery JS differential: FAIL"; head -60 "$EVIDENCE/js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
