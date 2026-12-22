@@ -118,7 +118,9 @@
   dispatch errors (auth/session). AB7-S35 covered
   uninstall --force/-f empty-env removal. AB7-S36
   ported api valid method/path + pair plain spawn
-  failures. Remaining
+  failures. AB7-S37 covered serve extra positional
+  + negative port (hostname/cors start a real server,
+  not isolable). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

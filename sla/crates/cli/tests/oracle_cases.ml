@@ -690,6 +690,8 @@ let setups : (string * setup) list = [
   ("ab7-uninstall-force-short", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-api-get", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-pair-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-serve-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-serve-negport", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3633,5 +3635,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-pair-plain", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["pair"]))
+  );
+  ("ab7-serve-extra", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "extra"]))
+  );
+  ("ab7-serve-negport", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "-1"]))
   );
 ]
