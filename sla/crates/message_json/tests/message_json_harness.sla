@@ -194,24 +194,24 @@ fn h_constructed_a(pool: &MjPool) {
 
 fn h_user_full_z() -> Json {
     let z: Vec<Json> = Vec::new();
-    z.push(Json::Bool(true));
-    z.push(Json::Null);
+    mjp_push_json(&z, Json::Bool(true));
+    mjp_push_json(&z, Json::Null);
     return Json::Arr(z);
 }
 
 fn h_user_full_meta(pool: &MjPool) -> i64 {
     let meta: Vec<JsonField> = Vec::new();
-    meta.push(h_field("k", Json::Int(1)));
-    meta.push(h_field("k", Json::Int(2)));
-    meta.push(h_field("z", h_user_full_z()));
+    mjp_push_field(&meta, h_field("k", Json::Int(1)));
+    mjp_push_field(&meta, h_field("k", Json::Int(2)));
+    mjp_push_field(&meta, h_field("z", h_user_full_z()));
     return mj_pool_add_field_list(pool, meta);
 }
 
 fn h_user_full_files(pool: &MjPool, idx: i64) {
     let files: Vec<Json> = Vec::new();
     let fo: Vec<JsonField> = Vec::new();
-    fo.push(h_field("a", json_float(0.1)));
-    files.push(Json::Obj(fo));
+    mjp_push_field(&fo, h_field("a", json_float(0.1)));
+    mjp_push_json(&files, Json::Obj(fo));
     pool.messages[idx].n[36] = mj_pool_add_json_list(pool, files);
     let agents: Vec<Json> = Vec::new();
     pool.messages[idx].n[37] = mj_pool_add_json_list(pool, agents);
@@ -219,8 +219,8 @@ fn h_user_full_files(pool: &MjPool, idx: i64) {
 
 fn h_user_full_skills(pool: &MjPool, idx: i64) {
     let skills: Vec<Json> = Vec::new();
-    skills.push(Json::Text(mj_s("s")));
-    skills.push(Json::Int(0 - 4611686018427387904));
+    mjp_push_json(&skills, Json::Text(mj_s("s")));
+    mjp_push_json(&skills, Json::Int(0 - 4611686018427387904));
     pool.messages[idx].n[38] = mj_pool_add_json_list(pool, skills);
 }
 
@@ -249,7 +249,7 @@ fn h_content_text(pool: &MjPool, text: string, native: bool) -> i64 {
     pool.contents[idx].s[0] = mj_s(text);
     if native {
         let rec: Vec<JsonField> = Vec::new();
-        rec.push(h_field("x", Json::Int(1)));
+        mjp_push_field(&rec, h_field("x", Json::Int(1)));
         pool.contents[idx].n[18] = mj_pool_add_field_list(pool, rec);
     };
     return idx;
@@ -296,7 +296,7 @@ fn h_content_compaction(
 fn h_tool_content_text(pool: &MjPool, text: string) -> i64 {
     let c: MjToolContent = mj_tool_content_new(0);
     c.text = mj_s(text);
-    pool.tool_contents.push(c);
+    mjp_push_toolcontent(&pool.tool_contents, c);
     return len(pool.tool_contents) - 1;
 }
 
@@ -308,22 +308,22 @@ fn h_tool_content_file(
     c.mime = mj_s(mime);
     let name_s: Str = mj_s(name);
     if mj_len(name_s) > 0 { c.name = Some(name_s); };
-    pool.tool_contents.push(c);
+    mjp_push_toolcontent(&pool.tool_contents, c);
     return len(pool.tool_contents) - 1;
 }
 
 fn h_constructed_content_a(pool: &MjPool, msg_idx: i64) {
-    pool.messages[msg_idx].content.push(h_content_text(pool, "hi", true));
-    pool.messages[msg_idx].content.push(h_content_text(pool, "", false));
-    pool.messages[msg_idx].content.push(
+    mjp_push_i64(&pool.messages[msg_idx].content, h_content_text(pool, "hi", true));
+    mjp_push_i64(&pool.messages[msg_idx].content, h_content_text(pool, "", false));
+    mjp_push_i64(&pool.messages[msg_idx].content, 
         h_content_reasoning(pool, "r", 1, -1, false));
-    pool.messages[msg_idx].content.push(
+    mjp_push_i64(&pool.messages[msg_idx].content, 
         h_content_reasoning(pool, "r2", -1, 2, true));
-    pool.messages[msg_idx].content.push(
+    mjp_push_i64(&pool.messages[msg_idx].content, 
         h_content_compaction(pool, "openai", "i1", "enc", "ignored"));
-    pool.messages[msg_idx].content.push(
+    mjp_push_i64(&pool.messages[msg_idx].content, 
         h_content_compaction(pool, "anthropic", "", "", "sum"));
-    pool.messages[msg_idx].content.push(
+    mjp_push_i64(&pool.messages[msg_idx].content, 
         h_content_compaction(pool, "p", "", "", ""));
 }
 
@@ -334,30 +334,30 @@ fn h_constructed_tools_a(pool: &MjPool, msg_idx: i64) {
     pool.contents[t1].n[4] = 1;
     pool.contents[t1].n[5] = 1;
     let rec: Vec<JsonField> = Vec::new();
-    rec.push(h_field("a", Json::Int(1)));
+    mjp_push_field(&rec, h_field("a", Json::Int(1)));
     pool.contents[t1].n[18] = mj_pool_add_field_list(pool, rec);
     pool.contents[t1].n[6] = 0;
     pool.contents[t1].s[4] = mj_s("partial");
     pool.contents[t1].n[8] = 101;
-    pool.messages[msg_idx].content.push(t1);
+    mjp_push_i64(&pool.messages[msg_idx].content, t1);
     let t2: i64 = mj_content_push_new(pool, 3);
     pool.contents[t2].s[2] = mj_s("t2");
     pool.contents[t2].s[3] = mj_s("read");
     pool.contents[t2].n[6] = 1;
     let input: Vec<JsonField> = Vec::new();
-    input.push(h_field("path", Json::Text(mj_s("/x"))));
+    mjp_push_field(&input, h_field("path", Json::Text(mj_s("/x"))));
     pool.contents[t2].n[19] = mj_pool_add_field_list(pool, input);
     let meta: Vec<JsonField> = Vec::new();
-    meta.push(h_field("m", Json::Int(1)));
+    mjp_push_field(&meta, h_field("m", Json::Int(1)));
     pool.contents[t2].n[20] = mj_pool_add_field_list(pool, meta);
     pool.contents[t2].n[7] = 1;
     let data: Vec<Json> = Vec::new();
-    data.push(Json::Int(1));
+    mjp_push_json(&data, Json::Int(1));
     pool.contents[t2].n[21] = mj_pool_add_json(pool, Json::Arr(data));
     pool.contents[t2].n[8] = 102;
     pool.contents[t2].n[9] = 1;
     pool.contents[t2].n[10] = 103;
-    pool.messages[msg_idx].content.push(t2);
+    mjp_push_i64(&pool.messages[msg_idx].content, t2);
 }
 
 fn h_constructed_tools_b(pool: &MjPool, msg_idx: i64) {
@@ -369,14 +369,14 @@ fn h_constructed_tools_b(pool: &MjPool, msg_idx: i64) {
     pool.contents[t3].n[6] = 2;
     let input: Vec<JsonField> = Vec::new();
     pool.contents[t3].n[19] = mj_pool_add_field_list(pool, input);
-    pool.contents[t3].state_content.push(h_tool_content_text(pool, "done"));
-    pool.contents[t3].state_content.push(
+    mjp_push_i64(&pool.contents[t3].state_content, h_tool_content_text(pool, "done"));
+    mjp_push_i64(&pool.contents[t3].state_content, 
         h_tool_content_file(pool, "file:///x", "text/plain", "x.txt"));
-    pool.contents[t3].state_content.push(
+    mjp_push_i64(&pool.contents[t3].state_content, 
         h_tool_content_file(pool, "u", "m", ""));
     pool.contents[t3].n[17] = 1;
     let meta: Vec<JsonField> = Vec::new();
-    meta.push(h_field("d", Json::Int(1)));
+    mjp_push_field(&meta, h_field("d", Json::Int(1)));
     pool.contents[t3].n[20] = mj_pool_add_field_list(pool, meta);
     pool.contents[t3].n[7] = 1;
     pool.contents[t3].n[8] = 104;
@@ -384,19 +384,19 @@ fn h_constructed_tools_b(pool: &MjPool, msg_idx: i64) {
     pool.contents[t3].n[10] = 105;
     pool.contents[t3].n[11] = 1;
     pool.contents[t3].n[12] = 106;
-    pool.messages[msg_idx].content.push(t3);
+    mjp_push_i64(&pool.messages[msg_idx].content, t3);
     let t4: i64 = mj_content_push_new(pool, 3);
     pool.contents[t4].s[2] = mj_s("t4");
     pool.contents[t4].s[3] = mj_s("bad");
     pool.contents[t4].n[6] = 3;
     let input4: Vec<JsonField> = Vec::new();
-    input4.push(h_field("q", Json::Int(1)));
+    mjp_push_field(&input4, h_field("q", Json::Int(1)));
     pool.contents[t4].n[19] = mj_pool_add_field_list(pool, input4);
     let e4: MjError = MjError {
         type_: mj_s("tool"), message: mj_s("boom"),
         status: None, retry_after_ms: None };
     mj_content_set_state_error(pool, t4, &e4);
-    pool.contents[t4].state_content.push(
+    mjp_push_i64(&pool.contents[t4].state_content, 
         h_tool_content_text(pool, "partial"));
     pool.contents[t4].n[17] = 1;
     let meta4: Vec<JsonField> = Vec::new();
@@ -405,7 +405,7 @@ fn h_constructed_tools_b(pool: &MjPool, msg_idx: i64) {
     pool.contents[t4].n[8] = 107;
     pool.contents[t4].n[11] = 1;
     pool.contents[t4].n[12] = 108;
-    pool.messages[msg_idx].content.push(t4);
+    mjp_push_i64(&pool.messages[msg_idx].content, t4);
     let t5: i64 = mj_content_push_new(pool, 3);
     pool.contents[t5].s[2] = mj_s("t5");
     pool.contents[t5].s[3] = mj_s("bad2");
@@ -417,7 +417,7 @@ fn h_constructed_tools_b(pool: &MjPool, msg_idx: i64) {
         status: Some(500), retry_after_ms: None };
     mj_content_set_state_error(pool, t5, &e5);
     pool.contents[t5].n[8] = 109;
-    pool.messages[msg_idx].content.push(t5);
+    mjp_push_i64(&pool.messages[msg_idx].content, t5);
 }
 
 fn h_tokens(a: f64, b: f64, c: f64, d: f64, e: f64) -> MjTokens {
@@ -438,15 +438,15 @@ fn h_constructed_assistant_full(pool: &MjPool) {
     h_constructed_tools_a(pool, idx);
     h_constructed_tools_b(pool, idx);
     let files: Vec<Str> = Vec::new();
-    files.push(mj_s("f1"));
-    files.push(mj_s("f2"));
+    mjp_push_str(&files, mj_s("f1"));
+    mjp_push_str(&files, mj_s("f2"));
     let snap: MjSnapshot = MjSnapshot {
         start: Some(mj_s("s")), end_: Some(mj_s("e")), files: Some(files) };
     mj_msg_set_snapshot(pool, idx, &snap);
     pool.messages[idx].o[1] = Some(mj_s("stop"));
     pool.messages[idx].o[2] = Some(mj_s("end_turn"));
     let native: Vec<JsonField> = Vec::new();
-    native.push(h_field("n", Json::Int(1)));
+    mjp_push_field(&native, h_field("n", Json::Int(1)));
     pool.messages[idx].n[40] = mj_pool_add_field_list(pool, native);
     pool.messages[idx].n[33] = 1;
     pool.messages[idx].u[0] = f64_to_bits(0.1);
@@ -545,12 +545,12 @@ fn h_constructed_c(pool: &MjPool) {
     pool.messages[comp].o[5] = Some(mj_s("c"));
     let messages: Vec<Json> = Vec::new();
     let mo: Vec<JsonField> = Vec::new();
-    mo.push(h_field("role", Json::Text(mj_s("user"))));
-    messages.push(Json::Obj(mo));
+    mjp_push_field(&mo, h_field("role", Json::Text(mj_s("user"))));
+    mjp_push_json(&messages, Json::Obj(mo));
     pool.messages[comp].n[39] = mj_pool_add_json_list(pool, messages);
     let extra: Vec<JsonField> = Vec::new();
-    extra.push(h_field("extra", Json::Int(1)));
-    extra.push(h_field("other", Json::Text(mj_s("z"))));
+    mjp_push_field(&extra, h_field("extra", Json::Int(1)));
+    mjp_push_field(&extra, h_field("other", Json::Text(mj_s("z"))));
     pool.messages[comp].n[41] = mj_pool_add_field_list(pool, extra);
     pool.messages[comp].s[4] = mj_s("done");
     pool.messages[comp].n[34] = 1;
@@ -567,7 +567,7 @@ fn h_constructed_c2(pool: &MjPool) {
     pool.messages[comp2].s[3] = mj_s("auto");
     pool.messages[comp2].n[13] = 1;
     let extra2: Vec<JsonField> = Vec::new();
-    extra2.push(h_field("extra", Json::Int(1)));
+    mjp_push_field(&extra2, h_field("extra", Json::Int(1)));
     pool.messages[comp2].n[41] = mj_pool_add_field_list(pool, extra2);
     pool.messages[comp2].s[4] = mj_s("done");
     h_print_msg(pool, "c.compaction-completed-extra-only", comp2);
@@ -677,14 +677,14 @@ fn h_constructed_json() {
 
 fn h_constructed_json2() {
     let ints: Vec<i64> = Vec::new();
-    ints.push(0);
-    ints.push(1);
-    ints.push(-1);
-    ints.push(4611686018427387903);
-    ints.push(0 - 4611686018427387904);
-    ints.push(4611686018427387903);
-    ints.push(0 - 4611686018427387904);
-    ints.push(1000000);
+    mjp_push_i64(&ints, 0);
+    mjp_push_i64(&ints, 1);
+    mjp_push_i64(&ints, -1);
+    mjp_push_i64(&ints, 4611686018427387903);
+    mjp_push_i64(&ints, 0 - 4611686018427387904);
+    mjp_push_i64(&ints, 4611686018427387903);
+    mjp_push_i64(&ints, 0 - 4611686018427387904);
+    mjp_push_i64(&ints, 1000000);
     let i: i64 = 0;
     while i < len(ints) {
         h_print(h_label("ji", i), mj_json_to_string(Json::Int(ints[i])));
@@ -697,7 +697,7 @@ fn h_constructed_json3() {
     let bytes: Vec<u8> = Vec::new();
     let b: i64 = 0;
     while b < 256 {
-        bytes.push(b as u8);
+        mjp_push_u8(&bytes, b as u8);
         b = b + 1;
     }
     h_print(mj_s("jesc"),
@@ -708,22 +708,22 @@ fn h_constructed_json3() {
 fn h_nest_inner() -> Json {
     let inner: Vec<JsonField> = Vec::new();
     let empty: Vec<Json> = Vec::new();
-    inner.push(h_field("b", Json::Arr(empty)));
+    mjp_push_field(&inner, h_field("b", Json::Arr(empty)));
     return Json::Obj(inner);
 }
 
 fn h_nest_arr() -> Vec<Json> {
     let arr: Vec<Json> = Vec::new();
-    arr.push(h_nest_inner());
-    arr.push(Json::Text(mj_s("x")));
+    mjp_push_json(&arr, h_nest_inner());
+    mjp_push_json(&arr, Json::Text(mj_s("x")));
     return arr;
 }
 
 fn h_constructed_json4() {
     let outer: Vec<JsonField> = Vec::new();
-    outer.push(h_field("a", Json::Arr(h_nest_arr())));
-    outer.push(h_field("", Json::Null));
-    outer.push(h_field("a", Json::Bool(false)));
+    mjp_push_field(&outer, h_field("a", Json::Arr(h_nest_arr())));
+    mjp_push_field(&outer, h_field("", Json::Null));
+    mjp_push_field(&outer, h_field("a", Json::Bool(false)));
     h_print(mj_s("jnest"), mj_json_to_string(Json::Obj(outer)));
 }
 
@@ -767,7 +767,7 @@ fn h_generated() {
     many = str_cat(many, mj_s("}"));
     h_raw(9004, many);
     let ctrl_bytes: Vec<u8> = Vec::new();
-    ctrl_bytes.push(1 as u8);
+    mjp_push_u8(&ctrl_bytes, 1 as u8);
     let ctrl: Str = str_cat(str_cat(mj_s("\"a"),
         str_from_vec(ctrl_bytes)), mj_s("b\""));
     h_raw(9005, ctrl);

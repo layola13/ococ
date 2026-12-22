@@ -27,6 +27,29 @@
 @import "../../float_bits_util/src/float_bits_util.sla";
 @import "../../message/src/message.sla";
 
+// ---- P2 face123 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn mjp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn mjp_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn mjp_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn mjp_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn mjp_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn mjp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn mjp_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn mjp_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn mjp_push_field(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn mjp_push_tf(v: &Vec<MjTimeField>, x: MjTimeField) { v.push(x); }
+fn mjp_push_message(v: &Vec<MjMessage>, x: MjMessage) { v.push(x); }
+fn mjp_push_content(v: &Vec<MjAssistantContent>, x: MjAssistantContent) { v.push(x); }
+fn mjp_push_toolcontent(v: &Vec<MjToolContent>, x: MjToolContent) { v.push(x); }
+fn mjp_push_jsonlist(v: &Vec<Vec<Json>>, x: Vec<Json>) { v.push(x); }
+fn mjp_push_fieldlist(v: &Vec<Vec<JsonField>>, x: Vec<JsonField>) { v.push(x); }
+fn mjp_push_strlist(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn mjp_push_frame(v: &Vec<MjParseFrame>, x: MjParseFrame) { v.push(x); }
+
+
 fn mj_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -59,14 +82,14 @@ fn mj_i64_str(v: i64) -> Str {
     };
     let digits: Vec<u8> = Vec::new();
     while mag > 0 {
-        digits.push((48 + (mag % 10) as i64) as u8);
+        mjp_push_u8(&digits, (48 + (mag % 10) as i64) as u8);
         mag = mag / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { mjp_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        mjp_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -159,7 +182,7 @@ fn mj_bn_copy(b: &Vec<u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        mjp_push_u32(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -188,7 +211,7 @@ fn mj_bn_mul_small(b: &Vec<u32>, m: u32) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295) as u32);
+        mjp_push_u32(&b, (carry & 4294967295) as u32);
         carry = carry >> 32;
     }
 }
@@ -197,7 +220,7 @@ fn mj_bn_add_small(b: &Vec<u32>, a: u32) {
     let carry: u64 = a as u64;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(b) { b.push(0); };
+        if i >= len(b) { mjp_push_u32(&b, 0); };
         let cur: u64 = (b[i] as u64) + carry;
         b[i] = (cur & 4294967295) as u32;
         carry = cur >> 32;
@@ -211,18 +234,18 @@ fn mj_bn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < words {
-        out.push(0);
+        mjp_push_u32(&out, 0);
         i = i + 1;
     }
     let carry: u64 = 0;
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bits) | carry;
-        out.push((cur & 4294967295) as u32);
+        mjp_push_u32(&out, (cur & 4294967295) as u32);
         carry = cur >> 32;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry as u32); };
+    if carry > 0 { mjp_push_u32(&out, carry as u32); };
     mj_bn_norm(&out);
     return out;
 }
@@ -273,15 +296,15 @@ fn mj_bn_sub(a: &Vec<u32>, b: &Vec<u32>) {
 
 fn mj_bn_from_u64(v: u64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push((v & 4294967295) as u32);
-    b.push((v >> 32) as u32);
+    mjp_push_u32(&b, (v & 4294967295) as u32);
+    mjp_push_u32(&b, (v >> 32) as u32);
     mj_bn_norm(&b);
     return b;
 }
 
 fn mj_bn_one() -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(1);
+    mjp_push_u32(&b, 1);
     return b;
 }
 
@@ -382,7 +405,7 @@ fn mj_digits_of(m: i64, width: i64) -> Str {
     let div: i64 = mj_pow10_i64(width - 1);
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        mjp_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -695,7 +718,7 @@ fn mj_float_of_string_opt(s: Str) -> MjFloatParse {
             if len(digits) == 0 && b == 48 {
                 // leading zero
             } else if len(digits) < 800 {
-                digits.push(b as u8);
+                mjp_push_u8(&digits, b as u8);
             } else {
                 dropped = dropped + 1;
                 if b != 48 { sticky = true; };
@@ -1027,29 +1050,29 @@ fn mj_pool_restore(pool: &MjPool, mark: &MjPoolMark) {
 }
 
 fn mj_pool_add_json(pool: &MjPool, value: Json) -> i64 {
-    pool.jsons.push(value);
+    mjp_push_json(&pool.jsons, value);
     return len(pool.jsons) - 1;
 }
 
 fn mj_pool_add_json_list(pool: &MjPool, items: Vec<Json>) -> i64 {
-    pool.json_lists.push(items);
+    mjp_push_jsonlist(&pool.json_lists, items);
     return len(pool.json_lists) - 1;
 }
 
 fn mj_pool_add_field_list(pool: &MjPool, fields: Vec<JsonField>) -> i64 {
-    pool.field_lists.push(fields);
+    mjp_push_fieldlist(&pool.field_lists, fields);
     return len(pool.field_lists) - 1;
 }
 
 fn mj_pool_add_str_list(pool: &MjPool, items: Vec<Str>) -> i64 {
-    pool.str_lists.push(items);
+    mjp_push_strlist(&pool.str_lists, items);
     return len(pool.str_lists) - 1;
 }
 
 // Push a fresh message with the given kind/base onto the
 // pool and return its index. Slots start empty/none.
 fn mj_msg_push_new(pool: &MjPool, kind: i64, base: &MjBase) -> i64 {
-    pool.messages.push(MjMessage {
+    mjp_push_message(&pool.messages, MjMessage {
         kind: kind,
         s: Vec::new(),
         o: Vec::new(),
@@ -1060,23 +1083,23 @@ fn mj_msg_push_new(pool: &MjPool, kind: i64, base: &MjBase) -> i64 {
     let idx: i64 = len(pool.messages) - 1;
     let i: i64 = 0;
     while i < 26 {
-        pool.messages[idx].s.push(str_empty());
+        mjp_push_str(&pool.messages[idx].s, str_empty());
         i = i + 1;
     }
     let none_str: Option<Str> = None;
     i = 0;
     while i < 17 {
-        pool.messages[idx].o.push(none_str);
+        mjp_push_optstr(&pool.messages[idx].o, none_str);
         i = i + 1;
     }
     i = 0;
     while i < 45 {
-        pool.messages[idx].n.push(0);
+        mjp_push_i64(&pool.messages[idx].n, 0);
         i = i + 1;
     }
     i = 0;
     while i < 13 {
-        pool.messages[idx].u.push(0);
+        mjp_push_u64(&pool.messages[idx].u, 0);
         i = i + 1;
     }
     let k: i64 = 36;
@@ -1098,7 +1121,7 @@ fn mj_msg_push_new(pool: &MjPool, kind: i64, base: &MjBase) -> i64 {
 
 // Push a fresh assistant content item and return its index.
 fn mj_content_push_new(pool: &MjPool, kind: i64) -> i64 {
-    pool.contents.push(MjAssistantContent {
+    mjp_push_content(&pool.contents, MjAssistantContent {
         kind: kind,
         s: Vec::new(),
         o: Vec::new(),
@@ -1108,18 +1131,18 @@ fn mj_content_push_new(pool: &MjPool, kind: i64) -> i64 {
     let idx: i64 = len(pool.contents) - 1;
     let i: i64 = 0;
     while i < 7 {
-        pool.contents[idx].s.push(str_empty());
+        mjp_push_str(&pool.contents[idx].s, str_empty());
         i = i + 1;
     }
     let none_str: Option<Str> = None;
     i = 0;
     while i < 3 {
-        pool.contents[idx].o.push(none_str);
+        mjp_push_optstr(&pool.contents[idx].o, none_str);
         i = i + 1;
     }
     i = 0;
     while i < 22 {
-        pool.contents[idx].n.push(0);
+        mjp_push_i64(&pool.contents[idx].n, 0);
         i = i + 1;
     }
     let k: i64 = 18;
@@ -1148,7 +1171,7 @@ fn mj_clone_fields(v: &Vec<JsonField>) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(v[i]);
+        mjp_push_field(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -1271,7 +1294,7 @@ fn mj_clone_strs(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(v[i]);
+        mjp_push_str(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -1567,7 +1590,7 @@ fn mj_req_record(
 // ---- encoding helpers ----
 
 fn mj_push(fields: &Vec<JsonField>, name: string, value: Json) {
-    fields.push(JsonField { key: mj_s(name), value: value });
+    mjp_push_field(&fields, JsonField { key: mj_s(name), value: value });
 }
 
 fn mj_push_opt_str(fields: &Vec<JsonField>, name: string, v: &Option<Str>) {
@@ -1626,7 +1649,7 @@ fn mj_time_to_json(fields: Vec<MjTimeField>) -> Json {
     while i < len(fields) {
         match fields[i].value {
             Some(v) => {
-                out.push(JsonField {
+                mjp_push_field(&out, JsonField {
                     key: fields[i].name,
                     value: mj_int64_to_json(v),
                 });
@@ -1807,7 +1830,7 @@ fn mj_snapshot_to_json(snap: &MjSnapshot) -> Json {
             let items: Vec<Json> = Vec::new();
             let i: i64 = 0;
             while i < len(files) {
-                items.push(Json::Text(files[i]));
+                mjp_push_json(&items, Json::Text(files[i]));
                 i = i + 1;
             }
             mj_push(&fields, "files", Json::Arr(items));
@@ -1839,7 +1862,7 @@ fn mj_snapshot_of_json(value: Json) -> Result<MjSnapshot, Str> {
             let i: i64 = len(items) - 1;
             while i >= 0 {
                 match mj_as_string(items[i]) {
-                    Ok(f) => { out.push(f); },
+                    Ok(f) => { mjp_push_str(&out, f); },
                     Err(e) => { return Err(e); }
                 }
                 i = i - 1;
@@ -1847,7 +1870,7 @@ fn mj_snapshot_of_json(value: Json) -> Result<MjSnapshot, Str> {
             let rev: Vec<Str> = Vec::new();
             let j: i64 = len(out) - 1;
             while j >= 0 {
-                rev.push(out[j]);
+                mjp_push_str(&rev, out[j]);
                 j = j - 1;
             }
             Some(rev)
@@ -2009,7 +2032,7 @@ fn mj_tool_contents_to_json(pool: &MjPool, indices: &Vec<i64>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(indices) {
-        out.push(mj_tool_content_to_json(&pool.tool_contents[indices[i]]));
+        mjp_push_json(&out, mj_tool_content_to_json(&pool.tool_contents[indices[i]]));
         i = i + 1;
     }
     return Json::Arr(out);
@@ -2031,8 +2054,8 @@ fn mj_tool_contents_of_json(
     while i >= 0 {
         match mj_tool_content_of_json(items[i]) {
             Ok(c) => {
-                pool.tool_contents.push(c);
-                rev.push(len(pool.tool_contents) - 1);
+                mjp_push_toolcontent(&pool.tool_contents, c);
+                mjp_push_i64(&rev, len(pool.tool_contents) - 1);
             },
             Err(e) => {
                 mj_pool_restore(pool, &mark);
@@ -2044,7 +2067,7 @@ fn mj_tool_contents_of_json(
     let out: Vec<i64> = Vec::new();
     let j: i64 = len(rev) - 1;
     while j >= 0 {
-        out.push(rev[j]);
+        mjp_push_i64(&out, rev[j]);
         j = j - 1;
     }
     return Ok(out);
@@ -2092,7 +2115,7 @@ fn mj_clone_jsons(v: &Vec<Json>) -> Vec<Json> {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(v[i]);
+        mjp_push_json(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -2328,9 +2351,9 @@ fn mj_assistant_content_to_json(pool: &MjPool, idx: i64) -> Json {
             pool.contents[idx].n[18]);
         if pool.contents[idx].n[0] != 0 || pool.contents[idx].n[2] != 0 {
             let tf: Vec<MjTimeField> = Vec::new();
-            tf.push(mj_tf("created", mj_opt_i64_slot(
+            mjp_push_tf(&tf, mj_tf("created", mj_opt_i64_slot(
                 pool.contents[idx].n[0], pool.contents[idx].n[1])));
-            tf.push(mj_tf("completed", mj_opt_i64_slot(
+            mjp_push_tf(&tf, mj_tf("completed", mj_opt_i64_slot(
                 pool.contents[idx].n[2], pool.contents[idx].n[3])));
             mj_push(&fields, "time", mj_time_to_json(tf));
         };
@@ -2363,10 +2386,10 @@ fn mj_assistant_content_to_json(pool: &MjPool, idx: i64) -> Json {
             pool.contents[idx].n[18]);
         mj_push(&fields, "state", mj_tool_state_to_json(pool, idx));
         let tf: Vec<MjTimeField> = Vec::new();
-        tf.push(mj_tf("created", Some(pool.contents[idx].n[8])));
-        tf.push(mj_tf("ran", mj_opt_i64_slot(
+        mjp_push_tf(&tf, mj_tf("created", Some(pool.contents[idx].n[8])));
+        mjp_push_tf(&tf, mj_tf("ran", mj_opt_i64_slot(
             pool.contents[idx].n[9], pool.contents[idx].n[10])));
-        tf.push(mj_tf("completed", mj_opt_i64_slot(
+        mjp_push_tf(&tf, mj_tf("completed", mj_opt_i64_slot(
             pool.contents[idx].n[11], pool.contents[idx].n[12])));
         mj_push(&fields, "time", mj_time_to_json(tf));
     };
@@ -2703,7 +2726,7 @@ fn mj_base_fields(pool: &MjPool, idx: i64) -> Vec<JsonField> {
     mj_push_opt_record_idx(&fields, "metadata", pool,
         pool.messages[idx].n[43]);
     let tf: Vec<MjTimeField> = Vec::new();
-    tf.push(mj_tf("created", Some(pool.messages[idx].n[44])));
+    mjp_push_tf(&tf, mj_tf("created", Some(pool.messages[idx].n[44])));
     mj_push(&fields, "time", mj_time_to_json(tf));
     return fields;
 }
@@ -2752,12 +2775,12 @@ fn mj_to_json_user(pool: &MjPool, idx: i64, fields: &Vec<JsonField>) {
 
 fn mj_to_json_assistant(pool: &MjPool, idx: i64, fields: &Vec<JsonField>) {
     let tf: Vec<MjTimeField> = Vec::new();
-    tf.push(mj_tf("created", Some(pool.messages[idx].n[44])));
-    tf.push(mj_tf("firstToken", mj_opt_i64_slot(
+    mjp_push_tf(&tf, mj_tf("created", Some(pool.messages[idx].n[44])));
+    mjp_push_tf(&tf, mj_tf("firstToken", mj_opt_i64_slot(
         pool.messages[idx].n[7], pool.messages[idx].n[8])));
-    tf.push(mj_tf("streamed", mj_opt_i64_slot(
+    mjp_push_tf(&tf, mj_tf("streamed", mj_opt_i64_slot(
         pool.messages[idx].n[9], pool.messages[idx].n[10])));
-    tf.push(mj_tf("completed", mj_opt_i64_slot(
+    mjp_push_tf(&tf, mj_tf("completed", mj_opt_i64_slot(
         pool.messages[idx].n[11], pool.messages[idx].n[12])));
     mj_replace_time(fields, mj_time_to_json(tf));
     mj_push(fields, "type", Json::Text(mj_s("assistant")));
@@ -2768,7 +2791,7 @@ fn mj_to_json_assistant(pool: &MjPool, idx: i64, fields: &Vec<JsonField>) {
     let content: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(pool.messages[idx].content) {
-        content.push(mj_assistant_content_to_json(
+        mjp_push_json(&content, mj_assistant_content_to_json(
             pool, pool.messages[idx].content[i]));
         i = i + 1;
     }
@@ -2832,7 +2855,7 @@ fn mj_to_json_compaction(pool: &MjPool, idx: i64, fields: &Vec<JsonField>) {
             if extra_idx >= 0 {
                 let i: i64 = 0;
                 while i < len(pool.field_lists[extra_idx]) {
-                    native.push(pool.field_lists[extra_idx][i]);
+                    mjp_push_field(&native, pool.field_lists[extra_idx][i]);
                     i = i + 1;
                 }
             };
@@ -2882,8 +2905,8 @@ fn mj_to_json_location(pool: &MjPool, idx: i64, fields: &Vec<JsonField>) {
 
 fn mj_to_json_shell(pool: &MjPool, idx: i64, fields: &Vec<JsonField>) {
     let tf: Vec<MjTimeField> = Vec::new();
-    tf.push(mj_tf("created", Some(pool.messages[idx].n[44])));
-    tf.push(mj_tf("completed", mj_opt_i64_slot(
+    mjp_push_tf(&tf, mj_tf("created", Some(pool.messages[idx].n[44])));
+    mjp_push_tf(&tf, mj_tf("completed", mj_opt_i64_slot(
         pool.messages[idx].n[11], pool.messages[idx].n[12])));
     mj_replace_time(fields, mj_time_to_json(tf));
     mj_push(fields, "type", Json::Text(mj_s("shell")));
@@ -3012,14 +3035,14 @@ fn mj_of_assistant_content(
     let i: i64 = len(content_items) - 1;
     while i >= 0 {
         match mj_assistant_content_of_json(content_items[i], pool) {
-            Ok(ci) => { rev.push(ci); },
+            Ok(ci) => { mjp_push_i64(&rev, ci); },
             Err(e) => { return Err(e); }
         }
         i = i - 1;
     }
     let j: i64 = len(rev) - 1;
     while j >= 0 {
-        pool.messages[idx].content.push(rev[j]);
+        mjp_push_i64(&pool.messages[idx].content, rev[j]);
         j = j - 1;
     }
     return Ok(true);
@@ -3175,7 +3198,7 @@ fn mj_of_compaction_completed(
             let i: i64 = 0;
             while i < len(native) {
                 if !mj_eq(native[i].key, "messages") {
-                    extra.push(native[i]);
+                    mjp_push_field(&extra, native[i]);
                 };
                 i = i + 1;
             }
@@ -3589,14 +3612,14 @@ fn mj_of_json(value: Json, pool: &MjPool) -> Result<i64, Str> {
 fn mj_buf_push_str(buf: &Vec<u8>, s: Str) {
     let i: i64 = 0;
     while i < mj_len(s) {
-        buf.push(mj_byte(s, i) as u8);
+        mjp_push_u8(&buf, mj_byte(s, i) as u8);
         i = i + 1;
     }
 }
 
 // escape_string
 fn mj_escape_into(buf: &Vec<u8>, s: Str) {
-    buf.push(34 as u8);
+    mjp_push_u8(&buf, 34 as u8);
     let i: i64 = 0;
     while i < mj_len(s) {
         let c: i64 = mj_byte(s, i);
@@ -3618,14 +3641,14 @@ fn mj_escape_into(buf: &Vec<u8>, s: Str) {
             // \u00xx, lowercase hex, zero padded to 4.
             mj_buf_push_str(buf, mj_s("\\u00"));
             let hex: Str = mj_s("0123456789abcdef");
-            buf.push(mj_byte(hex, c / 16) as u8);
-            buf.push(mj_byte(hex, c % 16) as u8);
+            mjp_push_u8(&buf, mj_byte(hex, c / 16) as u8);
+            mjp_push_u8(&buf, mj_byte(hex, c % 16) as u8);
         } else {
-            buf.push(c as u8);
+            mjp_push_u8(&buf, c as u8);
         };
         i = i + 1;
     }
-    buf.push(34 as u8);
+    mjp_push_u8(&buf, 34 as u8);
 }
 
 
@@ -3676,18 +3699,18 @@ fn mj_write_open(buf: &Vec<u8>, value: &Json) -> i64 {
             0
         },
         Json::Arr(items) => {
-            buf.push(91 as u8);
+            mjp_push_u8(&buf, 91 as u8);
             if len(items) == 0 {
-                buf.push(93 as u8);
+                mjp_push_u8(&buf, 93 as u8);
                 3
             } else {
                 1
             }
         },
         Json::Obj(fields) => {
-            buf.push(123 as u8);
+            mjp_push_u8(&buf, 123 as u8);
             if len(fields) == 0 {
-                buf.push(125 as u8);
+                mjp_push_u8(&buf, 125 as u8);
                 3
             } else {
                 2
@@ -3704,30 +3727,30 @@ fn mj_write_next(buf: &Vec<u8>, st: &MjWriteState) -> bool {
     match st.values[top] {
         Json::Arr(items) => {
             if st.idxs[top] < len(items) {
-                if st.idxs[top] > 0 { buf.push(44 as u8); };
+                if st.idxs[top] > 0 { mjp_push_u8(&buf, 44 as u8); };
                 let child: Json = items[st.idxs[top]];
                 st.idxs[top] = st.idxs[top] + 1;
-                st.values.push(child);
-                st.idxs.push(0);
-                st.started.push(false);
+                mjp_push_json(&st.values, child);
+                mjp_push_i64(&st.idxs, 0);
+                mjp_push_bool(&st.started, false);
                 pushed = true;
             } else {
-                buf.push(93 as u8);
+                mjp_push_u8(&buf, 93 as u8);
             };
         },
         Json::Obj(fields) => {
             if st.idxs[top] < len(fields) {
-                if st.idxs[top] > 0 { buf.push(44 as u8); };
+                if st.idxs[top] > 0 { mjp_push_u8(&buf, 44 as u8); };
                 mj_escape_into(buf, fields[st.idxs[top]].key);
-                buf.push(58 as u8);
+                mjp_push_u8(&buf, 58 as u8);
                 let child: Json = fields[st.idxs[top]].value;
                 st.idxs[top] = st.idxs[top] + 1;
-                st.values.push(child);
-                st.idxs.push(0);
-                st.started.push(false);
+                mjp_push_json(&st.values, child);
+                mjp_push_i64(&st.idxs, 0);
+                mjp_push_bool(&st.started, false);
                 pushed = true;
             } else {
-                buf.push(125 as u8);
+                mjp_push_u8(&buf, 125 as u8);
             };
         },
         _ => { }
@@ -3745,9 +3768,9 @@ fn mj_write_json(buf: &Vec<u8>, root: Json) {
         idxs: Vec::new(),
         started: Vec::new(),
     };
-    st.values.push(root);
-    st.idxs.push(0);
-    st.started.push(false);
+    mjp_push_json(&st.values, root);
+    mjp_push_i64(&st.idxs, 0);
+    mjp_push_bool(&st.started, false);
     while len(st.values) > 0 {
         let top: i64 = len(st.values) - 1;
         if !st.started[top] {
@@ -3813,7 +3836,7 @@ fn mj_p_expect(p: &MjParser, char: i64) {
     } else {
         let msg: Vec<u8> = Vec::new();
         mj_buf_push_str(&msg, mj_s("expected "));
-        msg.push(char as u8);
+        mjp_push_u8(&msg, char as u8);
         mj_p_fail(p, str_from_vec(msg));
     };
 }
@@ -3840,21 +3863,21 @@ fn mj_p_parse_string(p: &MjParser) -> Str {
             };
             p.pos = p.pos + 1;
             if e == 34 {
-                buf.push(34 as u8);
+                mjp_push_u8(&buf, 34 as u8);
             } else if e == 92 {
-                buf.push(92 as u8);
+                mjp_push_u8(&buf, 92 as u8);
             } else if e == 47 {
-                buf.push(47 as u8);
+                mjp_push_u8(&buf, 47 as u8);
             } else if e == 110 {
-                buf.push(10 as u8);
+                mjp_push_u8(&buf, 10 as u8);
             } else if e == 114 {
-                buf.push(13 as u8);
+                mjp_push_u8(&buf, 13 as u8);
             } else if e == 116 {
-                buf.push(9 as u8);
+                mjp_push_u8(&buf, 9 as u8);
             } else if e == 98 {
-                buf.push(8 as u8);
+                mjp_push_u8(&buf, 8 as u8);
             } else if e == 102 {
-                buf.push(12 as u8);
+                mjp_push_u8(&buf, 12 as u8);
             } else if e == 117 {
                 if p.pos + 4 > mj_len(p.input) {
                     mj_p_fail(p, mj_s("short unicode escape"));
@@ -3870,21 +3893,21 @@ fn mj_p_parse_string(p: &MjParser) -> Str {
                     }
                 };
                 if code < 128 {
-                    buf.push(code as u8);
+                    mjp_push_u8(&buf, code as u8);
                 } else if code < 2048 {
-                    buf.push((192 | (code >> 6)) as u8);
-                    buf.push((128 | (code & 63)) as u8);
+                    mjp_push_u8(&buf, (192 | (code >> 6)) as u8);
+                    mjp_push_u8(&buf, (128 | (code & 63)) as u8);
                 } else {
-                    buf.push((224 | (code >> 12)) as u8);
-                    buf.push((128 | ((code >> 6) & 63)) as u8);
-                    buf.push((128 | (code & 63)) as u8);
+                    mjp_push_u8(&buf, (224 | (code >> 12)) as u8);
+                    mjp_push_u8(&buf, (128 | ((code >> 6) & 63)) as u8);
+                    mjp_push_u8(&buf, (128 | (code & 63)) as u8);
                 };
             } else {
                 mj_p_fail(p, mj_s("bad escape"));
                 return str_empty();
             };
         } else {
-            buf.push(c as u8);
+            mjp_push_u8(&buf, c as u8);
             p.pos = p.pos + 1;
         };
     }
@@ -3966,7 +3989,7 @@ fn mj_p_start_obj(p: &MjParser, st: &MjParseState) {
         mj_p_expect(p, 58);
     };
     if !p.failed {
-        st.stack.push(MjParseFrame {
+        mjp_push_frame(&st.stack, MjParseFrame {
             is_obj: true,
             items: Vec::new(),
             fields: Vec::new(),
@@ -3984,7 +4007,7 @@ fn mj_p_start_arr(p: &MjParser, st: &MjParseState) {
         st.need_value = false;
         return;
     };
-    st.stack.push(MjParseFrame {
+    mjp_push_frame(&st.stack, MjParseFrame {
         is_obj: false,
         items: Vec::new(),
         fields: Vec::new(),
@@ -4031,12 +4054,12 @@ fn mj_p_step_deliver(p: &MjParser, st: &MjParseState) {
     };
     let top: i64 = len(st.stack) - 1;
     if st.stack[top].is_obj {
-        st.stack[top].fields.push(JsonField {
+        mjp_push_field(&st.stack[top].fields, JsonField {
             key: st.stack[top].key,
             value: st.value,
         });
     } else {
-        st.stack[top].items.push(st.value);
+        mjp_push_json(&st.stack[top].items, st.value);
     };
     st.value = Json::Null;
     mj_p_skip_ws(p);

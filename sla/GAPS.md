@@ -8310,3 +8310,26 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-message_json-1. message_json volume convergence (P2 face123)
+
+Rerank Top1 remaining crate (228313 dump-sa
+lines; baseline 9ce9fd6). Converged by shared
+mjp_push_* helpers in src, reused by the
+harness: 100 src push sites plus 58 harness
+sites (u8/u32/i64/u64/bool/Str/Option<Str>/
+Json/JsonField/MjTimeField/MjMessage/
+MjAssistantContent/MjToolContent/list/frame
+variants). Volume A/B (whole unit dump-sa,
+paired baseline 9ce9fd6): before 228313 lines
+/ 8218743 B, after 182732 lines / 6571411 B
+(-20.0% lines, -20.0% bytes). Fn-size
+over-5000 0 -> 0, peak h_constructed_tools_a
+4774 -> ms_json_deepcopy 3866 (import).
+Oracle 824 lines sha 62d7d802, double-run
+identical via ORACLE_ONLY. JS node --jitless
+at --fn-size-error 5000: 824/824, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.
