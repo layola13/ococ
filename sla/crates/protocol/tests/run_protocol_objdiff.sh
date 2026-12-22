@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
 # protocol object-mode differential. The oracle compiles the
-# real lib/protocol.ml (stdlib only) and dumps the full route,
-# event and error tables plus matching probes.
+# real lib/protocol.ml (tests/oracle_src copy, stdlib only) and
+# dumps the full route, event and error tables plus matching
+# probes; the SLA port is compiled natively (dump-sa -> bear
+# build-asm --object + runtime -> ld -> run).
+# Env: OCAMLC, OCAMLRUN, TEST_SLA, SA, EVIDENCE.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/protocol"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-u-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
-OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
-OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
-export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
+SIBLING="$(dirname "$REPO_ROOT")"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/protocol_vol}"
+pick() {
+  if [ -n "$1" ]; then echo "$1"; return; fi
+  shift
+  for c in "$@"; do if [ -e "$c" ]; then echo "$c"; return; fi; done
+}
+TEST_SLA="$(pick "${TEST_SLA:-}" "$SIBLING/sla-frontend/_build/default/test/test_sla.exe" "test_sla")"
+SA="$(pick "${SA:-}" "$SIBLING/bear-sa/_build/default/bin/main.exe" "sa")"
+OCAMLC="$(pick "${OCAMLC:-}" "$HOME/.opam/5.3.0/bin/ocamlc" "ocamlc")"
+OCAMLRUN="$(pick "${OCAMLRUN:-}" "$HOME/.opam/5.3.0/bin/ocamlrun" "ocamlrun")"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_STD_PATH="${SA_STD_PATH:-}"
+export SA_MAX_SOURCE_BYTES=400000000
 mkdir -p "$EVIDENCE"
-WORK="$(mktemp -d "$EVIDENCE/work.XXXXXX")"
+WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
@@ -43,7 +51,7 @@ for line in src.splitlines():
         if name not in seen: seen.add(name); externs.append(line)
 m = re.search(r"@main\(\)\s*->\s*(\w+)", src)
 sig = m.group(1) if m else "void"
-out = ["// generated: runtime externs + main real signature (73097)",
+out = ["// generated: runtime externs + main real signature",
        f"@extern main() -> {sig}"] + externs
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 PYEOF

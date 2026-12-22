@@ -467,6 +467,17 @@ the xiaomao-sla segment through the five gates, not here.
   per-year sections 2025/2026/2027, current-year section
   extracted) 0 diff object+whole.
 
+- Update (AA-next volume): protocol harness
+  dump-sa 19698 -> 9085 lines, fn peak
+  pt_session_event_types_chunk0 2384 ->
+  pt_match_template 1041 (unchanged fn, now the peak;
+  no fn raised). Src pt_push_str is the single
+  Vec<Str> push site for the 130 literal entries
+  (event chunks 2384/2298 -> 88/85, string_patterns
+  649 -> 68, ephemeral 563 -> 65, durable_version
+  456 -> 41, durable 276 -> 193; pt_push_str 65 new).
+  Differential 526 lines 0 diff object+whole.
+
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
 - Construct: OCaml heap records with mutable fields and

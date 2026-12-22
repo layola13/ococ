@@ -36,6 +36,10 @@ fn pt_int_to_str(v: i64) -> Str {
     return str_from_vec(rev);
 }
 
+fn pt_push_str(v: &Vec<Str>, s: Str) -> void {
+    v.push(s);
+}
+
 fn pt_mem_str(v: Vec<Str>, s: Str) -> bool {
     let i: i64 = 0;
     while i < len(v) {
@@ -327,75 +331,75 @@ fn pt_routes() -> Vec<PtRoute> {
 
 fn pt_string_patterns() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(pt_s("^[^/#]+\\/[^#]+(?:#[^#]+)?$"));
-    v.push(pt_s("^[^/#]+$"));
-    v.push(pt_s("^[^#]+$"));
-    v.push(pt_s("^#[0-9a-fA-F]{6}$"));
-    v.push(pt_s("^[a-z0-9][a-z0-9._-]*$"));
-    v.push(pt_s("^[a-z][a-z0-9._-]*$"));
-    v.push(pt_s("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"));
+    pt_push_str(&v, pt_s("^[^/#]+\\/[^#]+(?:#[^#]+)?$"));
+    pt_push_str(&v, pt_s("^[^/#]+$"));
+    pt_push_str(&v, pt_s("^[^#]+$"));
+    pt_push_str(&v, pt_s("^#[0-9a-fA-F]{6}$"));
+    pt_push_str(&v, pt_s("^[a-z0-9][a-z0-9._-]*$"));
+    pt_push_str(&v, pt_s("^[a-z][a-z0-9._-]*$"));
+    pt_push_str(&v, pt_s("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"));
     return v;
 }
 
 fn pt_session_event_types_chunk0(v: &Vec<Str>) -> void {
-    v.push(pt_s("session.created"));
-    v.push(pt_s("session.agent.selected"));
-    v.push(pt_s("session.model.selected"));
-    v.push(pt_s("session.moved"));
-    v.push(pt_s("session.renamed"));
-    v.push(pt_s("session.metadata.updated"));
-    v.push(pt_s("session.permissions"));
-    v.push(pt_s("session.viewed"));
-    v.push(pt_s("session.archived"));
-    v.push(pt_s("session.unarchived"));
-    v.push(pt_s("session.message.content.updated"));
-    v.push(pt_s("session.usage.recorded"));
-    v.push(pt_s("session.usage.updated"));
-    v.push(pt_s("session.deleted"));
-    v.push(pt_s("session.forked"));
-    v.push(pt_s("session.inbox.delivered"));
-    v.push(pt_s("session.inbox.enqueued"));
-    v.push(pt_s("session.inbox.cancelled"));
-    v.push(pt_s("session.inbox.delivery.changed"));
-    v.push(pt_s("session.execution.started"));
-    v.push(pt_s("session.execution.succeeded"));
-    v.push(pt_s("session.execution.failed"));
-    v.push(pt_s("session.execution.interrupted"));
-    v.push(pt_s("session.instructions.updated"));
-    v.push(pt_s("session.synthetic"));
-    v.push(pt_s("session.skill.activated"));
-    v.push(pt_s("session.shell.started"));
-    v.push(pt_s("session.shell.ended"));
+    pt_push_str(&v, pt_s("session.created"));
+    pt_push_str(&v, pt_s("session.agent.selected"));
+    pt_push_str(&v, pt_s("session.model.selected"));
+    pt_push_str(&v, pt_s("session.moved"));
+    pt_push_str(&v, pt_s("session.renamed"));
+    pt_push_str(&v, pt_s("session.metadata.updated"));
+    pt_push_str(&v, pt_s("session.permissions"));
+    pt_push_str(&v, pt_s("session.viewed"));
+    pt_push_str(&v, pt_s("session.archived"));
+    pt_push_str(&v, pt_s("session.unarchived"));
+    pt_push_str(&v, pt_s("session.message.content.updated"));
+    pt_push_str(&v, pt_s("session.usage.recorded"));
+    pt_push_str(&v, pt_s("session.usage.updated"));
+    pt_push_str(&v, pt_s("session.deleted"));
+    pt_push_str(&v, pt_s("session.forked"));
+    pt_push_str(&v, pt_s("session.inbox.delivered"));
+    pt_push_str(&v, pt_s("session.inbox.enqueued"));
+    pt_push_str(&v, pt_s("session.inbox.cancelled"));
+    pt_push_str(&v, pt_s("session.inbox.delivery.changed"));
+    pt_push_str(&v, pt_s("session.execution.started"));
+    pt_push_str(&v, pt_s("session.execution.succeeded"));
+    pt_push_str(&v, pt_s("session.execution.failed"));
+    pt_push_str(&v, pt_s("session.execution.interrupted"));
+    pt_push_str(&v, pt_s("session.instructions.updated"));
+    pt_push_str(&v, pt_s("session.synthetic"));
+    pt_push_str(&v, pt_s("session.skill.activated"));
+    pt_push_str(&v, pt_s("session.shell.started"));
+    pt_push_str(&v, pt_s("session.shell.ended"));
 }
 
 fn pt_session_event_types_chunk1(v: &Vec<Str>) -> void {
-    v.push(pt_s("session.step.started"));
-    v.push(pt_s("session.step.first-token"));
-    v.push(pt_s("session.step.streamed"));
-    v.push(pt_s("session.step.ended"));
-    v.push(pt_s("session.step.failed"));
-    v.push(pt_s("session.text.started"));
-    v.push(pt_s("session.text.delta"));
-    v.push(pt_s("session.text.ended"));
-    v.push(pt_s("session.reasoning.started"));
-    v.push(pt_s("session.reasoning.delta"));
-    v.push(pt_s("session.reasoning.ended"));
-    v.push(pt_s("session.tool.input.started"));
-    v.push(pt_s("session.tool.input.delta"));
-    v.push(pt_s("session.tool.input.ended"));
-    v.push(pt_s("session.tool.called"));
-    v.push(pt_s("session.tool.durable"));
-    v.push(pt_s("session.tool.progress"));
-    v.push(pt_s("session.tool.success"));
-    v.push(pt_s("session.tool.failed"));
-    v.push(pt_s("session.retry.scheduled"));
-    v.push(pt_s("session.compaction.started"));
-    v.push(pt_s("session.compaction.delta"));
-    v.push(pt_s("session.compaction.ended"));
-    v.push(pt_s("session.compaction.failed"));
-    v.push(pt_s("session.revert.staged"));
-    v.push(pt_s("session.revert.cleared"));
-    v.push(pt_s("session.revert.committed"));
+    pt_push_str(&v, pt_s("session.step.started"));
+    pt_push_str(&v, pt_s("session.step.first-token"));
+    pt_push_str(&v, pt_s("session.step.streamed"));
+    pt_push_str(&v, pt_s("session.step.ended"));
+    pt_push_str(&v, pt_s("session.step.failed"));
+    pt_push_str(&v, pt_s("session.text.started"));
+    pt_push_str(&v, pt_s("session.text.delta"));
+    pt_push_str(&v, pt_s("session.text.ended"));
+    pt_push_str(&v, pt_s("session.reasoning.started"));
+    pt_push_str(&v, pt_s("session.reasoning.delta"));
+    pt_push_str(&v, pt_s("session.reasoning.ended"));
+    pt_push_str(&v, pt_s("session.tool.input.started"));
+    pt_push_str(&v, pt_s("session.tool.input.delta"));
+    pt_push_str(&v, pt_s("session.tool.input.ended"));
+    pt_push_str(&v, pt_s("session.tool.called"));
+    pt_push_str(&v, pt_s("session.tool.durable"));
+    pt_push_str(&v, pt_s("session.tool.progress"));
+    pt_push_str(&v, pt_s("session.tool.success"));
+    pt_push_str(&v, pt_s("session.tool.failed"));
+    pt_push_str(&v, pt_s("session.retry.scheduled"));
+    pt_push_str(&v, pt_s("session.compaction.started"));
+    pt_push_str(&v, pt_s("session.compaction.delta"));
+    pt_push_str(&v, pt_s("session.compaction.ended"));
+    pt_push_str(&v, pt_s("session.compaction.failed"));
+    pt_push_str(&v, pt_s("session.revert.staged"));
+    pt_push_str(&v, pt_s("session.revert.cleared"));
+    pt_push_str(&v, pt_s("session.revert.committed"));
 }
 
 fn pt_session_event_types() -> Vec<Str> {
@@ -406,65 +410,65 @@ fn pt_session_event_types() -> Vec<Str> {
 }
 
 fn pt_other_event_types_chunk0(v: &Vec<Str>) -> void {
-    v.push(pt_s("server.connected"));
-    v.push(pt_s("session.status"));
-    v.push(pt_s("session.idle"));
-    v.push(pt_s("permission.asked"));
-    v.push(pt_s("permission.replied"));
-    v.push(pt_s("form.created"));
-    v.push(pt_s("form.replied"));
-    v.push(pt_s("form.cancelled"));
-    v.push(pt_s("model.updated"));
-    v.push(pt_s("provider.updated"));
-    v.push(pt_s("agent.updated"));
-    v.push(pt_s("config.updated"));
-    v.push(pt_s("project.updated"));
-    v.push(pt_s("command.updated"));
-    v.push(pt_s("skill.updated"));
-    v.push(pt_s("plugin.updated"));
-    v.push(pt_s("filesystem.changed"));
-    v.push(pt_s("pty.created"));
-    v.push(pt_s("pty.updated"));
-    v.push(pt_s("pty.exited"));
-    v.push(pt_s("pty.deleted"));
-    v.push(pt_s("persistent-pty.added"));
-    v.push(pt_s("persistent-pty.removed"));
-    v.push(pt_s("persistent-pty.updated"));
-    v.push(pt_s("shell.created"));
-    v.push(pt_s("shell.exited"));
-    v.push(pt_s("shell.deleted"));
-    v.push(pt_s("credential.updated"));
+    pt_push_str(&v, pt_s("server.connected"));
+    pt_push_str(&v, pt_s("session.status"));
+    pt_push_str(&v, pt_s("session.idle"));
+    pt_push_str(&v, pt_s("permission.asked"));
+    pt_push_str(&v, pt_s("permission.replied"));
+    pt_push_str(&v, pt_s("form.created"));
+    pt_push_str(&v, pt_s("form.replied"));
+    pt_push_str(&v, pt_s("form.cancelled"));
+    pt_push_str(&v, pt_s("model.updated"));
+    pt_push_str(&v, pt_s("provider.updated"));
+    pt_push_str(&v, pt_s("agent.updated"));
+    pt_push_str(&v, pt_s("config.updated"));
+    pt_push_str(&v, pt_s("project.updated"));
+    pt_push_str(&v, pt_s("command.updated"));
+    pt_push_str(&v, pt_s("skill.updated"));
+    pt_push_str(&v, pt_s("plugin.updated"));
+    pt_push_str(&v, pt_s("filesystem.changed"));
+    pt_push_str(&v, pt_s("pty.created"));
+    pt_push_str(&v, pt_s("pty.updated"));
+    pt_push_str(&v, pt_s("pty.exited"));
+    pt_push_str(&v, pt_s("pty.deleted"));
+    pt_push_str(&v, pt_s("persistent-pty.added"));
+    pt_push_str(&v, pt_s("persistent-pty.removed"));
+    pt_push_str(&v, pt_s("persistent-pty.updated"));
+    pt_push_str(&v, pt_s("shell.created"));
+    pt_push_str(&v, pt_s("shell.exited"));
+    pt_push_str(&v, pt_s("shell.deleted"));
+    pt_push_str(&v, pt_s("credential.updated"));
 }
 
 fn pt_other_event_types_chunk1(v: &Vec<Str>) -> void {
-    v.push(pt_s("credential.switched"));
-    v.push(pt_s("integration.updated"));
-    v.push(pt_s("reference.updated"));
-    v.push(pt_s("websearch.updated"));
-    v.push(pt_s("models-dev.refreshed"));
-    v.push(pt_s("location.shutdown"));
-    v.push(pt_s("tui.command.execute"));
-    v.push(pt_s("tui.prompt.append"));
-    v.push(pt_s("tui.session.select"));
-    v.push(pt_s("tui.toast.show"));
-    v.push(pt_s("installation.update-available"));
-    v.push(pt_s("installation.updated"));
-    v.push(pt_s("vcs.branch.updated"));
-    v.push(pt_s("mcp.status.changed"));
-    v.push(pt_s("mcp.resources.changed"));
-    v.push(pt_s("experimental.mcp.event"));
-    v.push(pt_s("experimental.job.updated"));
-    v.push(pt_s("experimental.push.updated"));
-    v.push(pt_s("artifact.updated"));
-    v.push(pt_s("env_secret.updated"));
-    v.push(pt_s("experimental.space.updated"));
-    v.push(pt_s("experimental.space.deleted"));
-    v.push(pt_s("experimental.space.resync"));
-    v.push(pt_s("session.asset.added"));
-    v.push(pt_s("session.asset.updated"));
-    v.push(pt_s("session.asset.removed"));
-    v.push(pt_s("worktree.updated"));
-    v.push(pt_s("worktree.resolved"));
+    pt_push_str(&v, pt_s("credential.switched"));
+    pt_push_str(&v, pt_s("integration.updated"));
+    pt_push_str(&v, pt_s("reference.updated"));
+    pt_push_str(&v, pt_s("websearch.updated"));
+    pt_push_str(&v, pt_s("models-dev.refreshed"));
+    pt_push_str(&v, pt_s("location.shutdown"));
+    pt_push_str(&v, pt_s("tui.command.execute"));
+    pt_push_str(&v, pt_s("tui.prompt.append"));
+    pt_push_str(&v, pt_s("tui.session.select"));
+    pt_push_str(&v, pt_s("tui.toast.show"));
+    pt_push_str(&v, pt_s("installation.update-available"));
+    pt_push_str(&v, pt_s("installation.updated"));
+    pt_push_str(&v, pt_s("vcs.branch.updated"));
+    pt_push_str(&v, pt_s("mcp.status.changed"));
+    pt_push_str(&v, pt_s("mcp.resources.changed"));
+    pt_push_str(&v, pt_s("experimental.mcp.event"));
+    pt_push_str(&v, pt_s("experimental.job.updated"));
+    pt_push_str(&v, pt_s("experimental.push.updated"));
+    pt_push_str(&v, pt_s("artifact.updated"));
+    pt_push_str(&v, pt_s("env_secret.updated"));
+    pt_push_str(&v, pt_s("experimental.space.updated"));
+    pt_push_str(&v, pt_s("experimental.space.deleted"));
+    pt_push_str(&v, pt_s("experimental.space.resync"));
+    pt_push_str(&v, pt_s("session.asset.added"));
+    pt_push_str(&v, pt_s("session.asset.updated"));
+    pt_push_str(&v, pt_s("session.asset.removed"));
+    pt_push_str(&v, pt_s("worktree.updated"));
+    pt_push_str(&v, pt_s("worktree.resolved"));
 }
 
 fn pt_other_event_types() -> Vec<Str> {
@@ -476,12 +480,12 @@ fn pt_other_event_types() -> Vec<Str> {
 
 fn pt_ephemeral_event_types() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(pt_s("session.usage.updated"));
-    v.push(pt_s("session.text.delta"));
-    v.push(pt_s("session.reasoning.delta"));
-    v.push(pt_s("session.tool.input.delta"));
-    v.push(pt_s("session.tool.progress"));
-    v.push(pt_s("session.compaction.delta"));
+    pt_push_str(&v, pt_s("session.usage.updated"));
+    pt_push_str(&v, pt_s("session.text.delta"));
+    pt_push_str(&v, pt_s("session.reasoning.delta"));
+    pt_push_str(&v, pt_s("session.tool.input.delta"));
+    pt_push_str(&v, pt_s("session.tool.progress"));
+    pt_push_str(&v, pt_s("session.compaction.delta"));
     return v;
 }
 
@@ -494,7 +498,7 @@ fn pt_durable_event_types() -> Vec<Str> {
         if !pt_mem_str(ephemeral, session[i]) { out.push(session[i]); };
         i = i + 1;
     }
-    out.push(pt_s("worktree.resolved"));
+    pt_push_str(&out, pt_s("worktree.resolved"));
     return out;
 }
 
@@ -504,11 +508,11 @@ fn pt_is_durable_event_type(type_: Str) -> bool {
 
 fn pt_durable_version(type_: Str) -> i64 {
     let v2: Vec<Str> = Vec::new();
-    v2.push(pt_s("session.deleted"));
-    v2.push(pt_s("session.forked"));
-    v2.push(pt_s("session.instructions.updated"));
-    v2.push(pt_s("session.tool.success"));
-    v2.push(pt_s("session.tool.failed"));
+    pt_push_str(&v2, pt_s("session.deleted"));
+    pt_push_str(&v2, pt_s("session.forked"));
+    pt_push_str(&v2, pt_s("session.instructions.updated"));
+    pt_push_str(&v2, pt_s("session.tool.success"));
+    pt_push_str(&v2, pt_s("session.tool.failed"));
     if pt_mem_str(v2, type_) { return 2; };
     return 1;
 }
