@@ -6,9 +6,7 @@
 
 // P2 face51: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn h_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
 fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn h_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
 fn h_push_publishinput(v: &Vec<BuPublishInput>, x: BuPublishInput) { v.push(x); }
 fn h_push_routinginput(v: &Vec<BuRoutingInput>, x: BuRoutingInput) { v.push(x); }
 
@@ -50,35 +48,24 @@ fn bool_s(b: bool, _t: i64) -> Str {
 fn cat2(a: Str, b: Str) -> Str { return str_cat(a, b); }
 fn cat3(a: Str, b: Str, c: Str) -> Str { return str_cat(str_cat(a, b), c); }
 
-fn bu_jstr(s: string) -> JsonE { return JsonE::Text(bu_lit(s)); }
-fn bu_jnum(n: i64) -> JsonE { return JsonE::Number(bu_i64_s(n)); }
-fn bu_jbool(b: bool, _t: i64) -> JsonE { return JsonE::Bool(b); }
-
-fn jobj1(k1: string, v1: JsonE) -> JsonE {
-    let fields: Vec<JsonEPair> = Vec::new();
-    h_push_jsonepair(&fields, JsonEPair { key: bu_lit(k1), value: v1 });
-    return JsonE::Obj(fields);
+// Packed JsonE text builders (face169).
+fn pj_key(k: string) -> Str {
+    let s: Str = bu_lit(k);
+    return str_cat(str_cat(str_cat(bu_lit("S"), bu_i64_s(s.len as i64)), bu_lit(":")), s);
 }
-
-fn jobj_add_fields(fields: Vec<JsonEPair>, k: string, v: JsonE) -> JsonE {
-    h_push_jsonepair(&fields, JsonEPair { key: bu_lit(k), value: v });
-    return JsonE::Obj(fields);
+fn bu_jstr(s: string) -> Str { return pj_key(s); }
+fn bu_jnum(n: i64) -> Str { return str_cat(str_cat(bu_lit("R"), bu_i64_s(n)), bu_lit(";")); }
+fn bu_jbool(b: bool, _t: i64) -> Str {
+    if b { return bu_lit("T"); };
+    return bu_lit("F");
 }
-
-fn jobj_add(obj: JsonE, k: string, v: JsonE) -> JsonE {
-    return match obj {
-        JsonE::Obj(fields) => { jobj_add_fields(fields, k, v) },
-        _ => { obj },
-    };
+fn jobj1(k1: string, v1: Str) -> Str {
+    return str_cat(str_cat(bu_lit("O1;"), pj_key(k1)), v1);
 }
-
-fn jobj2(k1: string, v1: JsonE, k2: string, v2: JsonE) -> JsonE {
-    return jobj_add(jobj1(k1, v1), k2, v2);
+fn jobj2(k1: string, v1: Str, k2: string, v2: Str) -> Str {
+    return str_cat(str_cat(str_cat(str_cat(bu_lit("O2;"), pj_key(k1)), v1), pj_key(k2)), v2);
 }
-
-fn jobj0(_t: i64) -> JsonE {
-    return JsonE::Obj(Vec::new());
-}
+fn jobj0(_t: i64) -> Str { return bu_lit("O0;"); }
 
 fn payload_s(p: BuPayload) -> Str {
     let envelope: Str = bu_lit("<none>");
@@ -111,9 +98,8 @@ fn trace_push(trace: Vec<Str>, notified: Vec<i64>, type_: Str) -> Vec<Str> {
     return trace;
 }
 
-fn try_publish(state: PubState, label: string, definition: &BuDefinition, data: JsonE) -> PubState {
-    let outcome: BuPublishOutcome = bu_publish(state.bus, definition, &data);
-    state.bus = outcome.bus;
+fn try_publish(state: PubState, label: string, definition: &BuDefinition, data: Str) -> PubState {
+    let outcome: BuPublishOutcome = bu_publish(&state.bus, definition, data);
     let text: Str = bu_lit("");
     match outcome.result {
         Ok(payload) => {
@@ -167,11 +153,11 @@ fn loc_b(_t: i64) -> BuLocation {
     return BuLocation { directory: bu_lit("/b"), workspace_id: None };
 }
 
-fn loc_json(directory: string, workspace: Option<Str>) -> JsonE {
-    let dir_s: Str = bu_lit(directory);
+fn loc_json(directory: string, workspace: Option<Str>) -> Str {
+    let dir_packed: Str = bu_jstr(directory);
     match workspace {
-        Some(w) => { return jobj2("directory", JsonE::Text(dir_s), "workspaceID", JsonE::Text(w)); },
-        None => { return jobj1("directory", JsonE::Text(dir_s)); },
+        Some(w) => { return jobj2("directory", dir_packed, "workspaceID", str_cat(str_cat(str_cat(bu_lit("S"), bu_i64_s(w.len as i64)), bu_lit(":")), w)); },
+        None => { return jobj1("directory", dir_packed); },
     };
     return jobj0(0);
 }
@@ -197,19 +183,19 @@ struct RState {
     trace: Vec<Str>,
 }
 
+
 struct RpubRes {
-    rt: BuRouting,
     event_id: Str,
     notified: u64,
 }
 
-fn rpub_go(label: string, rt: BuRouting, id_text: Str, has_id: bool, loc: BuLocation, has_loc: bool, type_: string, data: JsonE) -> RpubRes {
+fn rpub_go(label: string, rt: &BuRouting, id_text: Str, has_id: bool, loc: BuLocation, has_loc: bool, type_: string, data: Str) -> RpubRes {
     let id: Option<Str> = None;
     if has_id { id = Some(id_text); };
     let location: Option<BuLocation> = None;
     if has_loc { location = Some(loc); };
     let outcome: BuRoutingPublishOutcome = bu_routing_publish(rt, id, location, bu_lit(type_), data);
-    return RpubRes { rt: outcome.routing, event_id: outcome.event.id, notified: outcome.notified.len() };
+    return RpubRes { event_id: outcome.event.id, notified: outcome.notified.len() };
 }
 
 fn rpub_lines1(label_s: Str, rt: &BuRouting, s_all: i64, s_a: i64, s_b: i64, event_id: Str) {
@@ -290,8 +276,8 @@ fn main() {
 
 fn p01() -> ReplayState {
     let bus1: BuBus = bu_create(false);
-    bus1 = bu_listen(bus1, 1);
-    bus1 = bu_listen(bus1, 2);
+    bu_listen(&bus1, 1);
+    bu_listen(&bus1, 2);
     let state: PubState = PubState { bus: bus1, trace: Vec::new() };
     let dc: BuDefinition = def_created();
     state = try_publish(state, "p1", &dc, jobj2("sessionID", bu_jstr("s1"), "n", bu_jnum(1)));
@@ -330,15 +316,15 @@ fn p06(state: PubState, _d0: i64, _d1: i64, _d2: Str, _d3: i64) -> ReplayState {
 }
 
 fn p08(state: PubState, _d0: i64, _d1: i64, _d2: Str, _d3: Str) -> ReplayState {
-    state.bus = bu_unlisten(state.bus, 1);
+    bu_unlisten(&state.bus, 1);
     state.trace = Vec::new();
     let dp: BuDefinition = def_ping(0);
     state = try_publish(state, "p7", &dp, jobj0(0));
     line(bu_lit("trace2"), join_strs(&state.trace, ","));
     state.trace = Vec::new();
-    state.bus = bu_listen(state.bus, 1);
-    state.bus = bu_listen(state.bus, 1);
-    state.bus = bu_unlisten(state.bus, 1);
+    bu_listen(&state.bus, 1);
+    bu_listen(&state.bus, 1);
+    bu_unlisten(&state.bus, 1);
     state = try_publish(state, "p8", &dp, jobj0(0));
     line(bu_lit("trace3"), join_strs(&state.trace, ","));
     line(bu_lit("stored1"), bu_i64_s(bu_stored(&state.bus).len() as i64));
@@ -366,47 +352,16 @@ fn p11(pair: BusPair, _d0: i64, _d1: i64, _d2: Vec<i64>, _d3: i64) -> ReplayStat
     return p12(pair, bu_lit("x"), bu_lit("x"), bu_lit("x"), 0);
 }
 
-fn clone_pairs(fields: &Vec<JsonEPair>) -> Vec<JsonEPair> {
-    let out: Vec<JsonEPair> = Vec::new();
-    let i: u64 = 0;
-    while i < fields.len() {
-        h_push_jsonepair(&out, JsonEPair { key: fields[i].key, value: clone_json(&fields[i].value) });
-        i = i + 1;
-    }
-    return out;
-}
 
-fn clone_items(items: &Vec<JsonE>) -> Vec<JsonE> {
-    let out: Vec<JsonE> = Vec::new();
-    let i: u64 = 0;
-    while i < items.len() {
-        h_push_jsone(&out, clone_json(&items[i]));
-        i = i + 1;
-    }
-    return out;
-}
 
-fn clone_json(data: &JsonE) -> JsonE {
-    return match data {
-        JsonE::Null => { JsonE::Null },
-        JsonE::Bool(b) => { JsonE::Bool(b) },
-        JsonE::Number(raw) => { JsonE::Number(raw) },
-        JsonE::Text(raw) => { JsonE::Text(raw) },
-        JsonE::Arr(items) => { JsonE::Arr(clone_items(&items)) },
-        JsonE::Obj(fields) => { JsonE::Obj(clone_pairs(&fields)) },
-    };
-}
 
 fn input_copy_def(definition: &BuDefinition) -> BuDefinition {
     return BuDefinition { type_: definition.type_, durable_spec: definition.durable_spec, encode: definition.encode };
 }
 
-fn input_copy(item: &BuPublishInput) -> BuPublishInput {
-    return BuPublishInput { definition: input_copy_def(&item.definition), data: clone_json(&item.data) };
-}
 
 fn inputs_push_step(out: Vec<BuPublishInput>, item: &BuPublishInput) -> Vec<BuPublishInput> {
-    h_push_publishinput(&out, input_copy(item));
+    h_push_publishinput(&out, BuPublishInput { definition: input_copy_def(&item.definition), data: item.data });
     return out;
 }
 
@@ -438,10 +393,9 @@ fn p12(pair: BusPair, _d0: Str, _d1: Str, _d2: Str, _d3: i64) -> ReplayState {
     let step1: Vec<BuPublishInput> = inputs_push(&empty, input_doc2(0));
     let step2: Vec<BuPublishInput> = inputs_push(&step1, input_v9(true, bu_lit("x")));
     let inputs: Vec<BuPublishInput> = inputs_push(&step2, input_doc3(Vec::new()));
-    let all_outcome: BuPublishAllOutcome = bu_publish_all(pair.s2.bus, inputs);
+    let all_outcome: BuPublishAllOutcome = bu_publish_all(&pair.s2.bus, &inputs);
     let all_result: Result<Vec<BuPayload>, Str> = all_outcome.result;
     let all_notified: Vec<i64> = all_outcome.notified;
-    pair.s2.bus = all_outcome.bus;
     return p12b(pair, all_result, all_notified, bu_lit("x"), bu_lit("x"), 0, bu_lit("x"));
 }
 
@@ -472,10 +426,9 @@ fn p14(pair: BusPair, _d0: Str, _d1: Str, _d2: Vec<i64>, _d3: i64) -> ReplayStat
     let empty: Vec<BuPublishInput> = Vec::new();
     let step1: Vec<BuPublishInput> = inputs_push(&empty, input_a1(0));
     let inputs: Vec<BuPublishInput> = inputs_push(&step1, input_s9(bu_lit("x")));
-    let all2: BuPublishAllOutcome = bu_publish_all(pair.s1.bus, inputs);
+    let all2: BuPublishAllOutcome = bu_publish_all(&pair.s1.bus, &inputs);
     let all2_result: Result<Vec<BuPayload>, Str> = all2.result;
     let all2_notified: Vec<i64> = all2.notified;
-    pair.s1.bus = all2.bus;
     return p14b(pair, all2_result, all2_notified, bu_lit("x"), bu_lit("x"), 0, None);
 }
 
@@ -491,42 +444,31 @@ fn p14b(pair: BusPair, result: Result<Vec<BuPayload>, Str>, notified: Vec<i64>, 
 
 fn b10(pair: BusPair, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: i64) -> ReplayState {
     let rt: BuRouting = bu_routing_create();
-    rt = bu_routing_seed(rt, bu_lit("s1"), loc_a());
-    rt = bu_routing_seed(rt, bu_lit("s2"), loc_b(0));
-    rt = bu_routing_listen(rt, 7);
+    bu_routing_seed(&rt, bu_lit("s1"), loc_a());
+    bu_routing_seed(&rt, bu_lit("s2"), loc_b(0));
+    bu_routing_listen(&rt, 7);
     return b10x(pair, rt, bu_lit("x"), Vec::new());
 }
 
 fn b10x(pair: BusPair, rt: BuRouting, _d0: Str, _d1: Vec<i64>) -> ReplayState {
-    let sub_out: BuSubscribeOutcome = bu_routing_subscribe(rt, None, None);
-    rt = sub_out.routing;
-    let sub_all: i64 = sub_out.subscriber;
-    sub_out = bu_routing_subscribe(rt, Some(loc_a()), None);
-    rt = sub_out.routing;
-    let sub_a: i64 = sub_out.subscriber;
+    let sub_all: i64 = bu_routing_subscribe(&rt, None, None);
+    let sub_a: i64 = bu_routing_subscribe(&rt, Some(loc_a()), None);
     return b11(RState { rt: rt, all: sub_all, a: sub_a, b: 0, at: 0, t: 0, trace: Vec::new() }, 0, 0, None, bu_lit("x"));
 }
 
 fn b11(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Str) -> ReplayState {
-    let sub_out: BuSubscribeOutcome = bu_routing_subscribe(rstate.rt, Some(loc_b(0)), None);
-    rstate.rt = sub_out.routing;
-    rstate.b = sub_out.subscriber;
+    rstate.b = bu_routing_subscribe(&rstate.rt, Some(loc_b(0)), None);
     let types_at: Vec<Str> = Vec::new();
     h_push_str(&types_at, bu_lit("session.updated"));
-    sub_out = bu_routing_subscribe(rstate.rt, Some(loc_a()), Some(types_at));
-    rstate.rt = sub_out.routing;
-    rstate.at = sub_out.subscriber;
+    rstate.at = bu_routing_subscribe(&rstate.rt, Some(loc_a()), Some(types_at));
     let types_t: Vec<Str> = Vec::new();
     h_push_str(&types_t, bu_lit("ping"));
-    sub_out = bu_routing_subscribe(rstate.rt, None, Some(types_t));
-    rstate.rt = sub_out.routing;
-    rstate.t = sub_out.subscriber;
+    rstate.t = bu_routing_subscribe(&rstate.rt, None, Some(types_t));
     return c01(rstate, 0, 0, None, Vec::new());
 }
 
 fn c01(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Vec<i64>) -> ReplayState {
-    let res: RpubRes = rpub_go("r1", rstate.rt, bu_lit(""), false, loc_a(), false, "ping", jobj1("n", bu_jnum(1)));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r1", &rstate.rt, bu_lit(""), false, loc_a(), false, "ping", jobj1("n", bu_jnum(1)));
     rpub_lines1(bu_lit("r1"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r1"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -538,8 +480,7 @@ fn c01(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Vec<i64>) -> R
 }
 
 fn c02(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Option<Str>) -> ReplayState {
-    let res: RpubRes = rpub_go("r2", rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s1")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r2", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s1")));
     rpub_lines1(bu_lit("r2"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r2"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -551,8 +492,7 @@ fn c02(rstate: RState, _d0: i64, _d1: i64, _d2: Option<Str>, _d3: Option<Str>) -
 }
 
 fn c03(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: i64) -> ReplayState {
-    let res: RpubRes = rpub_go("r3", rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("ghost")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r3", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("ghost")));
     rpub_lines1(bu_lit("r3"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r3"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -564,8 +504,7 @@ fn c03(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: i64) -> ReplayState {
 }
 
 fn c04(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Str) -> ReplayState {
-    let res: RpubRes = rpub_go("r4", rstate.rt, bu_lit(""), false, loc_a(), false, "session.created", jobj2("sessionID", bu_jstr("s3"), "location", loc_json("/b", None)));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r4", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.created", jobj2("sessionID", bu_jstr("s3"), "location", loc_json("/b", None)));
     rpub_lines1(bu_lit("r4"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r4"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -577,8 +516,7 @@ fn c04(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Str) -> ReplayState {
 }
 
 fn c05(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Vec<i64>) -> ReplayState {
-    let res: RpubRes = rpub_go("r5", rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s3")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r5", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s3")));
     rpub_lines1(bu_lit("r5"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r5"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -590,8 +528,7 @@ fn c05(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Vec<i64>) -> ReplaySta
 }
 
 fn c06(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Option<Str>) -> ReplayState {
-    let res: RpubRes = rpub_go("r6", rstate.rt, bu_lit(""), false, loc_a(), false, "session.moved", jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/c", Some(bu_lit("w2")))));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r6", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.moved", jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/c", Some(bu_lit("w2")))));
     rpub_lines1(bu_lit("r6"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r6"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -603,8 +540,7 @@ fn c06(rstate: RState, _d0: i64, _d1: Str, _d2: i64, _d3: Option<Str>) -> Replay
 }
 
 fn c07(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: i64) -> ReplayState {
-    let res: RpubRes = rpub_go("r7", rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s1")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r7", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s1")));
     rpub_lines1(bu_lit("r7"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r7"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -616,8 +552,7 @@ fn c07(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: i64) -> ReplayState {
 }
 
 fn c08(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Str) -> ReplayState {
-    let res: RpubRes = rpub_go("r8", rstate.rt, bu_lit(""), false, loc_b(0), true, "session.moved", jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/c", Some(bu_lit("w2")))));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r8", &rstate.rt, bu_lit(""), false, loc_b(0), true, "session.moved", jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/c", Some(bu_lit("w2")))));
     rpub_lines1(bu_lit("r8"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r8"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -629,8 +564,7 @@ fn c08(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Str) -> ReplayState {
 }
 
 fn c09(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Vec<i64>) -> ReplayState {
-    let res: RpubRes = rpub_go("r9", rstate.rt, bu_lit(""), false, loc_a(), false, "session.forked", jobj2("sessionID", bu_jstr("s4"), "parentID", bu_jstr("s2")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r9", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.forked", jobj2("sessionID", bu_jstr("s4"), "parentID", bu_jstr("s2")));
     rpub_lines1(bu_lit("r9"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r9"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -642,8 +576,7 @@ fn c09(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Vec<i64>) -> ReplaySta
 }
 
 fn c10(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Option<Str>) -> ReplayState {
-    let res: RpubRes = rpub_go("r10", rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s4")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r10", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s4")));
     rpub_lines1(bu_lit("r10"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r10"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -655,8 +588,7 @@ fn c10(rstate: RState, _d0: i64, _d1: Str, _d2: Str, _d3: Option<Str>) -> Replay
 }
 
 fn c11(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: i64) -> ReplayState {
-    let res: RpubRes = rpub_go("r11", rstate.rt, bu_lit(""), false, loc_a(), false, "session.deleted", jobj1("sessionID", bu_jstr("s2")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r11", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.deleted", jobj1("sessionID", bu_jstr("s2")));
     rpub_lines1(bu_lit("r11"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r11"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -668,8 +600,7 @@ fn c11(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: i64) -> ReplaySta
 }
 
 fn c12(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Str) -> ReplayState {
-    let res: RpubRes = rpub_go("r12", rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s2")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r12", &rstate.rt, bu_lit(""), false, loc_a(), false, "session.updated", jobj1("sessionID", bu_jstr("s2")));
     rpub_lines1(bu_lit("r12"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r12"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -681,8 +612,7 @@ fn c12(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Str) -> ReplaySta
 }
 
 fn c13(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Vec<i64>) -> ReplayState {
-    let res: RpubRes = rpub_go("r13", rstate.rt, bu_lit(""), false, loc_b(0), true, "session.updated", jobj1("sessionID", bu_jstr("s1")));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r13", &rstate.rt, bu_lit(""), false, loc_b(0), true, "session.updated", jobj1("sessionID", bu_jstr("s1")));
     rpub_lines1(bu_lit("r13"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r13"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -694,8 +624,7 @@ fn c13(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Vec<i64>) -> Repl
 }
 
 fn c14(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Option<Str>) -> ReplayState {
-    let res: RpubRes = rpub_go("r14", rstate.rt, bu_lit("custom1"), true, loc_a(), false, "ping", jobj0(0));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r14", &rstate.rt, bu_lit("custom1"), true, loc_a(), false, "ping", jobj0(0));
     rpub_lines1(bu_lit("r14"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r14"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -707,8 +636,7 @@ fn c14(rstate: RState, _d0: i64, _d1: Str, _d2: Vec<i64>, _d3: Option<Str>) -> R
 }
 
 fn c15(rstate: RState, _d0: i64, _d1: Str, _d2: Option<Str>, _d3: i64) -> ReplayState {
-    let res: RpubRes = rpub_go("r15", rstate.rt, bu_lit(""), false, loc_a(), false, "ping", jobj0(0));
-    rstate.rt = res.rt;
+    let res: RpubRes = rpub_go("r15", &rstate.rt, bu_lit(""), false, loc_a(), false, "ping", jobj0(0));
     rpub_lines1(bu_lit("r15"), &rstate.rt, rstate.all, rstate.a, rstate.b, res.event_id);
     rpub_lines2(bu_lit("r15"), &rstate.rt, rstate.at, rstate.t);
     let tk: u64 = 0;
@@ -718,7 +646,7 @@ fn c15(rstate: RState, _d0: i64, _d1: Str, _d2: Option<Str>, _d3: i64) -> Replay
     }
     line(bu_lit("rtrace"), join_strs(&rstate.trace, ","));
     let rt2: BuRouting = bu_routing_create();
-    rt2 = bu_routing_seed(rt2, bu_lit("s1"), loc_a());
+    bu_routing_seed(&rt2, bu_lit("s1"), loc_a());
     return r01(rt2, 0, None, None, 0);
 }
 
@@ -729,44 +657,38 @@ fn replay_lines(rs: &ReplayState, label: Str) {
 }
 
 fn r01(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: i64) -> ReplayState {
-    let route_out: BuRouteOutcome = bu_route(rt2, None, bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/a", Some(bu_lit("w1")))));
-    rt2 = route_out.routing;
-    line(bu_lit("route1"), scopes_s(route_out.scopes));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/a", Some(bu_lit("w1")))));
+    line(bu_lit("route1"), scopes_s(scopes));
     return r02(rt2, 0, None, None, bu_lit("x"));
 }
 
 fn r02(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: Str) -> ReplayState {
-    let route_out: BuRouteOutcome = bu_route(rt2, None, bu_lit("session.created"), jobj1("sessionID", bu_jstr("s9")));
-    rt2 = route_out.routing;
-    line(bu_lit("route2"), scopes_s(route_out.scopes));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.created"), jobj1("sessionID", bu_jstr("s9")));
+    line(bu_lit("route2"), scopes_s(scopes));
     return r03(rt2, 0, None, None, Vec::new());
 }
 
 fn r03(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: Vec<i64>) -> ReplayState {
-    let route_out: BuRouteOutcome = bu_route(rt2, None, bu_lit("session.forked"), jobj2("sessionID", bu_jstr("s8"), "parentID", bu_jstr("ghost")));
-    rt2 = route_out.routing;
-    line(bu_lit("route3"), scopes_s(route_out.scopes));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.forked"), jobj2("sessionID", bu_jstr("s8"), "parentID", bu_jstr("ghost")));
+    line(bu_lit("route3"), scopes_s(scopes));
     return r04(rt2, 0, None, None, None);
 }
 
 fn r04(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: Option<Str>) -> ReplayState {
-    let route_out: BuRouteOutcome = bu_route(rt2, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s1")));
-    rt2 = route_out.routing;
-    line(bu_lit("route4"), scopes_s(route_out.scopes));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s1")));
+    line(bu_lit("route4"), scopes_s(scopes));
     return r05(rt2, bu_lit("x"), 0, 0, 0);
 }
 
 fn r05(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: i64) -> ReplayState {
-    let route_out: BuRouteOutcome = bu_route(rt2, Some(loc_b(0)), bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/b", None)));
-    rt2 = route_out.routing;
-    line(bu_lit("route5"), scopes_s(route_out.scopes));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, Some(loc_b(0)), bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/b", None)));
+    line(bu_lit("route5"), scopes_s(scopes));
     return r06(rt2, bu_lit("x"), 0, 0, bu_lit("x"));
 }
 
 fn r06(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: Str) -> ReplayState {
-    let route_out: BuRouteOutcome = bu_route(rt2, None, bu_lit("other.event"), jobj0(0));
-    rt2 = route_out.routing;
-    line(bu_lit("route6"), scopes_s(route_out.scopes));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("other.event"), jobj0(0));
+    line(bu_lit("route6"), scopes_s(scopes));
     return m01(rt2, bu_lit("x"), 0, 0, Vec::new());
 }
 
@@ -783,26 +705,19 @@ fn m01(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: Vec<i64>) -> ReplaySta
 
 fn s01(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: Option<Str>) -> ReplayState {
     let rt3: BuRouting = bu_routing_create();
-    rt3 = bu_routing_seed(rt3, bu_lit("s1"), loc_a());
-    let so3: BuSubscribeOutcome = bu_routing_subscribe(rt3, Some(loc_a()), None);
-    rt3 = so3.routing;
-    let sub_a3: i64 = so3.subscriber;
-    so3 = bu_routing_subscribe(rt3, Some(loc_b(0)), None);
-    rt3 = so3.routing;
-    let sub_b3: i64 = so3.subscriber;
+    bu_routing_seed(&rt3, bu_lit("s1"), loc_a());
+    let sub_a3: i64 = bu_routing_subscribe(&rt3, Some(loc_a()), None);
+    let sub_b3: i64 = bu_routing_subscribe(&rt3, Some(loc_b(0)), None);
     return s02(ReplayState { rt: rt3, a: sub_a3, b: sub_b3, all: 0 }, bu_lit("x"), 0, bu_lit("x"), 0);
 }
 
 fn s02(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: i64) -> ReplayState {
-    let so3: BuSubscribeOutcome = bu_routing_subscribe(rs.rt, None, None);
-    rs.rt = so3.routing;
-    rs.all = so3.subscriber;
+    rs.all = bu_routing_subscribe(&rs.rt, None, None);
     return s03(rs, bu_lit("x"), 0, bu_lit("x"), bu_lit("x"));
 }
 
 fn s03(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Str) -> ReplayState {
-    let rep: BuRoutingPublishOutcome = bu_routing_replay(rs.rt, false, bu_lit("r1"), bu_lit("session.created"), jobj2("sessionID", bu_jstr("s5"), "location", loc_json("/a", Some(bu_lit("w1")))));
-    rs.rt = rep.routing;
+    let rep: BuRoutingPublishOutcome = bu_routing_replay(&rs.rt, false, bu_lit("r1"), bu_lit("session.created"), jobj2("sessionID", bu_jstr("s5"), "location", loc_json("/a", Some(bu_lit("w1")))));
     let loc_none: bool = false;
     match rep.event.location {
         None => { loc_none = true; },
@@ -814,49 +729,42 @@ fn s03(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Str) -> ReplayState {
 }
 
 fn s04(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Vec<i64>) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
-    rs.rt = pub3.routing;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
     replay_lines(&rs, bu_lit("replay2"));
     return s05(rs, bu_lit("x"), 0, bu_lit("x"), None);
 }
 
 fn s05(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Option<Str>) -> ReplayState {
-    let rep: BuRoutingPublishOutcome = bu_routing_replay(rs.rt, false, bu_lit("r2"), bu_lit("session.deleted"), jobj1("sessionID", bu_jstr("s5")));
-    rs.rt = rep.routing;
+    let rep: BuRoutingPublishOutcome = bu_routing_replay(&rs.rt, false, bu_lit("r2"), bu_lit("session.deleted"), jobj1("sessionID", bu_jstr("s5")));
     return s06(rs, bu_lit("x"), 0, Vec::new(), 0);
 }
 
 fn s06(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: i64) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
-    rs.rt = pub3.routing;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
     replay_lines(&rs, bu_lit("replay3"));
     return s07(rs, bu_lit("x"), 0, Vec::new(), bu_lit("x"));
 }
 
 fn s07(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: Str) -> ReplayState {
-    let rep: BuRoutingPublishOutcome = bu_routing_replay(rs.rt, false, bu_lit("r3"), bu_lit("session.forked"), jobj2("sessionID", bu_jstr("s6"), "parentID", bu_jstr("s1")));
-    rs.rt = rep.routing;
+    let rep: BuRoutingPublishOutcome = bu_routing_replay(&rs.rt, false, bu_lit("r3"), bu_lit("session.forked"), jobj2("sessionID", bu_jstr("s6"), "parentID", bu_jstr("s1")));
     return s08(rs, bu_lit("x"), 0, Vec::new(), Vec::new());
 }
 
 fn s08(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: Vec<i64>) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s6")));
-    rs.rt = pub3.routing;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s6")));
     replay_lines(&rs, bu_lit("replay4"));
     return s09(rs, bu_lit("x"), 0, Vec::new(), None);
 }
 
 fn s09(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: Option<Str>) -> ReplayState {
-    let rep: BuRoutingPublishOutcome = bu_routing_replay(rs.rt, true, bu_lit("r4"), bu_lit("session.created"), jobj2("sessionID", bu_jstr("s7"), "location", loc_json("/b", None)));
-    rs.rt = rep.routing;
+    let rep: BuRoutingPublishOutcome = bu_routing_replay(&rs.rt, true, bu_lit("r4"), bu_lit("session.created"), jobj2("sessionID", bu_jstr("s7"), "location", loc_json("/b", None)));
     line(bu_lit("replay5"), rep.event.id);
     replay_lines(&rs, bu_lit("replay5"));
     return s10(rs, bu_lit("x"), 0, None, 0);
 }
 
 fn s10(rs: ReplayState, _d0: Str, _d1: i64, _d2: Option<Str>, _d3: i64) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s7")));
-    rs.rt = pub3.routing;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s7")));
     replay_lines(&rs, bu_lit("replay6"));
     return t01(rs, bu_lit("x"), 0, None, bu_lit("x"));
 }
@@ -885,14 +793,14 @@ fn t01y(rs: ReplayState, rall: BuRoutingPublishAllOutcome, _d0: Str) -> ReplaySt
     return t02(RallState { rs: rs, events: rall.events }, bu_lit("x"), 0, None, Vec::new());
 }
 
-fn t01x(rs: ReplayState, rt: BuRouting, rinputs: Vec<BuRoutingInput>, _d0: Str) -> ReplayState {
-    let rall: BuRoutingPublishAllOutcome = bu_routing_publish_all(rt, rinputs);
+fn t01x(rs: ReplayState, rt: &BuRouting, rinputs: Vec<BuRoutingInput>, _d0: Str) -> ReplayState {
+    let rall: BuRoutingPublishAllOutcome = bu_routing_publish_all(rt, &rinputs);
     return t01y(rs, rall, bu_lit("x"));
 }
 
 fn t01(rs: ReplayState, _d0: Str, _d1: i64, _d2: Option<Str>, _d3: Str) -> ReplayState {
     let rt4: BuRouting = bu_routing_create();
-    return t01x(rs, rt4, rinputs_build(0), bu_lit("x"));
+    return t01x(rs, &rt4, rinputs_build(0), bu_lit("x"));
 }
 
 fn t02(st: RallState, _d0: Str, _d1: i64, _d2: Option<Str>, _d3: Vec<i64>) -> ReplayState {

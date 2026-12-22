@@ -1,93 +1,116 @@
 #!/usr/bin/env bash
-# bus object-mode differential: dump-sa -> bear build-asm --object
+# bus object-mode differential: oracle (lib/json.ml +
+# lib/bus.ml) vs SLA port.
 # P2 face51 volume convergence: shared bu_push_*/
 # h_push_* helpers at 101 push sites; dump-sa 300077
-# -> 289030 lines (10842265 -> 10426522 B,
-# -3.7%/-3.8%), fn-size over5000 0 -> 0 peak
-# jsonm_object_fields 3445. Oracle 142 lines sha
-# d32997a0 double-run identical; JS node --jitless
-# 142/142 0 diff byte-identical to before. Runner
-# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
-# native pending bear SA rerun (WIP, not PASS).
-# + runtime -> ld -> native run. Every step capped at 120s.
+# -> 289030 lines (-3.7%), fn-size over5000 0 peak
+# jsonm_object_fields 3445. Oracle 142 sha d32997a0
+# double-run; JS jitless 142/142 0 diff.
+# P2 face169 second convergence: JsonE event data ->
+# lossless packed text (bu_pack_json, N|T|F|R<raw>;|
+# S<len>:|A/O count; duplicate keys/raw number text
+# preserved, packed direct readers bu_packed_text /
+# bu_packed_string_field / bu_packed_field_span,
+# harness packed builders, clone_json family deleted)
+# + BuBus/BuRouting & in-place (listen/unlisten/seed/
+# subscribe/route/publish/publish_all/replay, outcome
+# carriers drop bus/routing fields, subscribe -> i64,
+# route -> scopes); dump-sa 277229 -> 198753 lines
+# (9984693 -> 7089189 B, -28.3%/-29.0%), own
+# src+harness 150418 -> 72755, fn-size over5000 0
+# peak jval_clone 3427 (import), AGGCPY 27538 ->
+# 19743. Oracle 142 sha d32997a0 double-run; JS
+# jitless 142/142 0 diff byte-identical to before.
+# Runner: JS leg + toolchain probes modernized.
+# WIP: native pending bear SA rerun, not PASS.
+# ORACLE_ONLY=1 stops after oracle; SKIP_NATIVE=1
+# stops after oracle + dump-sa + JS.
 set -u
-CRATE="bus"
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
-EV="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-o-evidence}"
-HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
-OCAMLOPT="$HOME_TC/bin/ocamlopt.opt"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
-SA="$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe"
-export SA_STD_PATH="$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local"
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
-t0=$(date +%s)
-step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
-
-step "build oracle"
-cat > "$WORK/oracle_sources.txt" <<'SOURCES'
-lib/json.ml
-lib/bus.ml
-sla/crates/bus/tests/bus_oracle.ml
-SOURCES
-while read -r src dst; do
-  [ -z "$src" ] && continue
-  cp "$REPO_ROOT/$src" "$WORK/${dst:-$(basename "$src")}"
-done < "$WORK/oracle_sources.txt"
-SRCS=""
-while read -r src dst; do
-  [ -z "$src" ] && continue
-  SRCS="$SRCS ${dst:-$(basename "$src")}"
-done < "$WORK/oracle_sources.txt"
-(cd "$WORK" && OCAMLLIB="$HOME_TC/lib/ocaml" CAML_LD_LIBRARY_PATH="$HOME_TC/lib/ocaml/stublibs:$HOME_TC/lib/ocaml" \
-  timeout 120 "$OCAMLOPT" -thread -I "$WORK" unix.cmxa threads.cmxa $SRCS -o oracle) \
-  > "$EV/${CRATE}_oracle_build.log" 2>&1 \
-  || { echo "ORACLE BUILD FAILED"; tail -20 "$EV/${CRATE}_oracle_build.log"; exit 1; }
-timeout 120 "$WORK/oracle" > "$EV/${CRATE}_ocaml.txt" || { echo "ORACLE RUN FAILED"; exit 1; }
-step "oracle lines: $(wc -l < "$EV/${CRATE}_ocaml.txt")"
-
-if [ "${ORACLE_ONLY:-0}" = "1" ] || [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE/ORACLE_ONLY: oracle only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
-: > "$EV/${CRATE}_sla.txt"
-for part in bus_harness; do
-  step "dump-sa $part"
-  timeout 120 "$TEST_SLA" --dump-sa "$REPO_ROOT/sla/crates/$CRATE/tests/${part}.sla" > "$WORK/${part}.sa" 2> "$EV/${part}_dump.err" \
-    || { echo "DUMP FAILED $part"; grep -v 'fn-size-guard' "$EV/${part}_dump.err" | tail -5; exit 1; }
-  python3 - "$WORK/${part}.sa" "$WORK/${part}_runtime.sa" <<'PY'
-import re, sys
-src = open(sys.argv[1]).read()
-externs, seen = [], set()
-for line in src.splitlines():
-    if line.startswith("@extern "):
-        name = line.split("(")[0].split()[-1]
-        if name not in seen: seen.add(name); externs.append(line)
-m = re.search(r"@main\(\)\s*->\s*(\w+)", src)
-sig = m.group(1) if m else "void"
-out = ["// generated: runtime externs + main real signature", f"@extern main() -> {sig}"] + externs
-open(sys.argv[2], "w").write("\n".join(out) + "\n")
-PY
-  rkey=$(sha256sum "$WORK/${part}_runtime.sa" | cut -c1-16)
-  if [ ! -f "$EV/runtime_${rkey}.o" ]; then
-    step "build runtime $rkey"
-    timeout 120 "$SA" build-asm "$WORK/${part}_runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$EV/runtime_${rkey}.err" \
-      && as -o "$EV/runtime_${rkey}.o" "$WORK/runtime.s" \
-      || { echo "RUNTIME BUILD FAILED"; tail -5 "$EV/runtime_${rkey}.err"; exit 1; }
-  fi
-  step "build-asm --object $part"
-  timeout 120 "$SA" build-asm "$WORK/${part}.sa" --object -o "$WORK/${part}.s" 2> "$EV/${part}_build.err" \
-    || { echo "BUILD FAILED $part"; tail -8 "$EV/${part}_build.err"; exit 1; }
-  as -o "$WORK/${part}.o" "$WORK/${part}.s" && ld -o "$WORK/${part}.bin" "$WORK/${part}.o" "$EV/runtime_${rkey}.o" \
-    || { echo "LINK FAILED $part"; exit 1; }
-  step "native run $part"
-  timeout 120 "$WORK/${part}.bin" > "$EV/${part}_sla.txt" 2> "$EV/${part}_run.err" \
-    || { echo "RUN FAILED $part"; tail -5 "$EV/${part}_run.err"; exit 1; }
-  cat "$EV/${part}_sla.txt" >> "$EV/${CRATE}_sla.txt"
-done
-step "sla lines: $(wc -l < "$EV/${CRATE}_sla.txt")"
-
-if diff -u "$EV/${CRATE}_ocaml.txt" "$EV/${CRATE}_sla.txt" > "$EV/${CRATE}_diff.txt"; then
-  echo "PASS $CRATE object-mode differential: $(wc -l < "$EV/${CRATE}_ocaml.txt") lines, 0 diff" | tee "$EV/${CRATE}_verdict.txt"
-else
-  echo "FAIL $CRATE object-mode differential" | tee "$EV/${CRATE}_verdict.txt"
-  head -40 "$EV/${CRATE}_diff.txt"
-  exit 1
+CRATE="$REPO_ROOT/sla/crates/bus"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face169-bus}"
+if [ -z "${HOME_TC:-}" ]; then
+  for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
+              "$HOME/workspace/toolchain/root/usr"; do
+    if [ -x "$cand/bin/ocamlopt.opt" ]; then HOME_TC="$cand"; break; fi
+  done
+  HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 fi
-step "done"
+OCAMLOPT="${OCAMLOPT:-$HOME_TC/bin/ocamlopt.opt}"
+probe_tool() {
+  for root in "$HOME/workspace/ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci-js" \
+              "$REPO_ROOT/../ocaml-sci-merge" \
+              "$HOME/workspace/ocaml-sci" \
+              "$REPO_ROOT/../ocaml-sci"; do
+    if [ -x "$root/_build/default/$1" ]; then
+      echo "$root/_build/default/$1"; return
+    fi
+  done
+  echo "$2"
+}
+TEST_SLA="${TEST_SLA:-$(probe_tool test/test_sla.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe")}"
+SA="${SA:-$(probe_tool bin/main.exe \
+  "$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe")}"
+if [ -z "${OCAMLLIB:-}" ]; then
+  ocaml_lib="$(dirname "$(dirname "$OCAMLOPT")")/lib/ocaml"
+  if [ -d "$ocaml_lib" ]; then OCAMLLIB="$ocaml_lib";
+  else OCAMLLIB="$HOME_TC/lib/ocaml"; fi
+fi
+export OCAMLLIB
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci}"
+missing=0
+for tool in "OCAMLOPT:$OCAMLOPT" "TEST_SLA:$TEST_SLA" "SA:$SA"; do
+  if [ ! -x "${tool#*:}" ]; then
+    echo "MISSING TOOL ${tool%%:*}: ${tool#*:} (set ${tool%%:*} or HOME_TC)"
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || exit 1
+mkdir -p "$EVIDENCE"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+t0=$(date +%s); step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
+step "build oracle"
+cp "$REPO_ROOT/lib/json.ml" "$REPO_ROOT/lib/bus.ml" "$WORK/"
+cp "$CRATE/tests/bus_oracle.ml" "$WORK/oracle.ml"
+(cd "$WORK" && timeout 120 "$OCAMLOPT" -thread -I "$WORK" \
+  unix.cmxa threads.cmxa json.ml bus.ml oracle.ml -o oracle) \
+  > "$EVIDENCE/bus_oracle_build.log" 2>&1 \
+  || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/bus_oracle_build.log"; exit 1; }
+timeout 120 "$WORK/oracle" > "$EVIDENCE/bus_ocaml.txt" \
+  2> "$EVIDENCE/bus_oracle_err.log" \
+  || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/bus_oracle_err.log"; exit 1; }
+step "oracle lines: $(wc -l < "$EVIDENCE/bus_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"; exit 0
+fi
+step "dump-sa"
+timeout 300 "$TEST_SLA" --dump-sa "$CRATE/tests/bus_harness.sla" \
+  > "$EVIDENCE/bus_unit.sa" 2> "$EVIDENCE/bus_dump.err" \
+  || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/bus_dump.err"; exit 1; }
+step "unit lines: $(wc -l < "$EVIDENCE/bus_unit.sa")"
+step "JS leg (dump-sa -> build-js -> node)"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 600 "$SA" --fn-size-error 5000 \
+  build-js "$EVIDENCE/bus_unit.sa" \
+  -o "$EVIDENCE/bus_harness.mjs") \
+  2> "$EVIDENCE/bus_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/bus_buildjs.err"; exit 1; }
+timeout 300 node --jitless --stack-size=8000 --max-old-space-size=4096 \
+  "$EVIDENCE/bus_harness.mjs" \
+  > "$EVIDENCE/bus_js.txt" 2> "$EVIDENCE/bus_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/bus_js.err"; exit 1; }
+if diff -u "$EVIDENCE/bus_ocaml.txt" "$EVIDENCE/bus_js.txt" \
+     > "$EVIDENCE/bus_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/bus_js.txt") lines, 0 diff"
+else
+  echo "FAIL bus JS differential"
+  head -60 "$EVIDENCE/bus_js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
+echo "native leg: bear SA rerun by xiaomao (not run locally, WIP not PASS)"

@@ -9178,3 +9178,40 @@ before-change JS. Runner JS leg + normalization +
 toolchain probes modernized. Native leg not run
 locally; pending xiaomao/bear serial rerun. WIP, not
 PASS.
+
+## P2-bus-2. bus second volume convergence (P2 face169)
+
+Baseline 4eded3f (face168), dump-sa 277229 lines /
+9984693 B, own src+harness 150418 (54.3%; bu prefix
+alone 41363 understates, harness scenario fns carry
+the rest), peak jval_clone 3427 (imported json),
+over5000=0, AGGCPY 27538. Event data was JsonE by
+value in BuPublishInput/BuRoutingInput and the
+publish/route/replay signatures, so harness
+construction and clone_json paid the wide JsonE copy
+floor at every site. Data is now lossless packed
+text (bu_pack_json: N|T|F|R<raw>;|S<len>:<bytes>|
+A/O<count>; duplicate keys and raw number text
+preserved, blank never valid) with packed direct
+readers (bu_packed_text JSON writer,
+bu_packed_string_field first-match,
+bu_packed_field_span for location), harness packed
+builders (pj_key/bu_jstr/bu_jnum/bu_jbool/jobj0/1/2),
+clone_json/clone_pairs/clone_items/input_copy
+deleted; probe packed-only 241517 (-12.9%).
+BuBus/BuRouting then threaded by reference in place
+(listen/unlisten/seed/subscribe/listen/route/
+publish/publish_all/replay; outcome carriers drop
+bus/routing fields, subscribe returns i64, route
+returns scopes, BuSubscribeOutcome/BuRouteOutcome/
+step carriers deleted). Volume A/B: 277229 ->
+198753 lines (9984693 -> 7089189 B, -28.3%/-29.0%),
+own src+harness 150418 -> 72755, over5000=0, peak
+3427 unchanged, no raise, AGGCPY 27538 -> 19743.
+No external SLA consumers. Oracle 142 lines sha
+d32997a0 double-run identical. JS node --jitless at
+--fn-size-error 5000: 142/142 0 diff vs oracle,
+byte-identical to before-change JS. Runner JS leg +
+toolchain probes modernized (SKIP_NATIVE now oracle
++ dump-sa + JS). Native leg not run locally; pending
+xiaomao/bear serial rerun. WIP, not PASS.
