@@ -840,6 +840,21 @@ let setups : (string * setup) list = [
   ("root-tty-at-fuzzy-gneral", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "@gneral"; cwd_sub = "cwd" });
   ("root-tty-at-fuzzy-explroe", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "@explroe"; cwd_sub = "cwd" });
   ("root-tty-at-fuzzy-plore", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "@plore"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-pasted-valid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"see [Pasted 1] end\",\"pasted\":[{\"text\":\"hello\\nworld\",\"source\":{\"start\":4,\"end\":14,\"text\":\"[Pasted 1]\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-pasted-mixed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"t\",\"pasted\":[{\"text\":\"a\"},{\"text\":\"b\",\"source\":{\"start\":\"1\",\"end\":2,\"text\":\"L\"}},{\"text\":\"c\",\"source\":{\"start\":0,\"end\":3,\"text\":\"[P]\",\"extra\":1},\"junk\":[1,2]},{\"text\":5,\"source\":{\"start\":0,\"end\":1,\"text\":\"x\"}},\"str\",null]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-pasted-neg-int", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"t\",\"pasted\":[{\"text\":\"a\",\"source\":{\"start\":-3,\"end\":2,\"text\":\"L\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-agents-skills", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"@general do @skill\",\"pasted\":[],\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":0,\"end\":8,\"text\":\"@general\"}},{\"name\":7,\"mention\":{\"start\":0,\"end\":1,\"text\":\"@x\"}},{\"name\":\"explore\"}],\"skills\":[{\"id\":\"review\",\"mention\":{\"start\":12,\"end\":18,\"text\":\"@skill\"}},{\"name\":\"wrong\",\"mention\":{\"start\":0,\"end\":1,\"text\":\"@y\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-files-chip", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"look [Image 1]\",\"pasted\":[],\"files\":[{\"uri\":\"data:image/png;base64,AAA\",\"mention\":{\"start\":5,\"end\":14,\"text\":\"[Image 1]\"},\"name\":\"x.png\",\"path\":\"/tmp/clifix/home/x.png\"}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-files-at-rel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"see @src/main.ml\",\"pasted\":[],\"files\":[{\"uri\":\"file:///old/src/main.ml\",\"mention\":{\"start\":4,\"end\":16,\"text\":\"@src/main.ml\"},\"name\":\"src/main.ml\",\"path\":\"/tmp/clifix/cwd/src/main.ml\"}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-files-at-noname-abs", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"a @docs/a b.md b @/tmp/clifix/cwd/x y.md\",\"pasted\":[],\"files\":[{\"uri\":\"file:///zzz\",\"mention\":{\"start\":2,\"end\":14,\"text\":\"@docs/a b.md\"}},{\"uri\":\"file:///zzz2\",\"mention\":{\"start\":17,\"end\":39,\"text\":\"@/tmp/clifix/cwd/x y.md\"},\"name\":\"/tmp/clifix/cwd/x y.md\"}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-files-defaults", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"t\",\"pasted\":[],\"files\":[{\"uri\":\"file:///a.txt\"},{\"uri\":\"file:///b.txt\",\"mention\":{\"start\":3}},{\"uri\":9,\"mention\":{\"start\":0,\"end\":1,\"text\":\"z\"}},{\"mention\":{\"start\":0,\"end\":1,\"text\":\"@q.txt\"},\"name\":\"q.txt\"}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-order-extra-dupe", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"mode\":\"normal\",\"extra\":{\"a\":1},\"agents\":[],\"text\":\"first\",\"text\":\"second\",\"pasted\":[],\"skills\":[]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-escapes", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"ab cde\\ud83df\",\"pasted\":[{\"text\":\"x\\by\\fz\\u0001w\\ud83d\\ude00\",\"source\":{\"start\":0,\"end\":1,\"text\":\"[P]\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-shell-payload", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"ls @general\",\"pasted\":[],\"mode\":\"shell\",\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":3,\"end\":11,\"text\":\"@general\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-pasted-notarray", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"gone\",\"pasted\":{}}\n{\"text\":\"kept\",\"pasted\":[],\"agents\":\"nope\",\"files\":42,\"skills\":null}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-at-labels", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"@ @x\",\"pasted\":[],\"files\":[{\"uri\":\"file:///a\",\"mention\":{\"start\":0,\"end\":1,\"text\":\"@\"}},{\"uri\":\"file:///b\",\"mention\":{\"start\":2,\"end\":4,\"text\":\"@x\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{ /*c*/ \"text\": \"spaced\", \"pasted\": [], }\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-payload-mention-mixed-order", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"t\",\"pasted\":[],\"files\":[{\"uri\":\"file:///chip\",\"mention\":{\"start\":0,\"end\":3,\"text\":\"[I]\"}},{\"uri\":\"file:///old\",\"mention\":{\"start\":4,\"end\":8,\"text\":\"@a/b\"},\"name\":\"a/b\"}],\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":9,\"end\":17,\"text\":\"@general\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4034,6 +4049,51 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: []))
   );
   ("root-tty-at-fuzzy-plore", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-pasted-valid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-pasted-mixed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-pasted-neg-int", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-agents-skills", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-files-chip", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-files-at-rel", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-files-at-noname-abs", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-files-defaults", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-order-extra-dupe", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-escapes", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-shell-payload", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-pasted-notarray", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-at-labels", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-jsonc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-payload-mention-mixed-order", fun () ->
     Cli.run (Array.of_list ("opencode" :: []))
   );
 ]

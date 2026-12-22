@@ -1836,6 +1836,8 @@ fn cl_json_escape(text: Str) -> Str {
         else if c == 10 { out = cl_cat(out, cl_s("\\n")); }
         else if c == 13 { out = cl_cat(out, cl_s("\\r")); }
         else if c == 9 { out = cl_cat(out, cl_s("\\t")); }
+        else if c == 8 { out = cl_cat(out, cl_s("\\b")); }
+        else if c == 12 { out = cl_cat(out, cl_s("\\f")); }
         else if c < 32 {
             let hex: Str = cl_s("0123456789abcdef");
             out = cl_cat(out, cl_cat4(cl_s("\\u00"), cl_sub(hex, (c / 16) % 16, 1), cl_sub(hex, c % 16, 1), cl_s("")));
@@ -7796,29 +7798,44 @@ fn cl_tty_edit_key(input: Str, cursor: i64, kind: i64) -> ClTtyEdit {
 }
 
 // AE12-S4 prompt history (Prompt_attach.load_history /
-// parse_history / entry_of_json surface): a line survives iff
-// it carries a string "text" and an array "pasted"; mode is
-// shell iff "mode":"shell". Pasted/mentions/files payloads are
-// not carried (rewrite emits pasted:[]; disclosed).
+// parse_history / entry_of_json surface), AE12-S8 payload
+// self-heal normalization: entry_of_json filters/defaults
+// pasted/agents/skills/files and entry_to_json re-emits
+// text/pasted/files/agents/skills/mode in that order (empty
+// files/agents/skills omitted). A line survives iff it is a
+// JSON object with a string "text" and an array "pasted";
+// duplicate keys take the last value (Json.parse dedup).
 struct ClHistEntry {
     has: bool,
     text: Str,
     shell: bool,
+    line: Str,
 }
 
 struct ClHist {
     texts: Vec<Str>,
     shell: Vec<bool>,
+    lines: Vec<Str>,
 }
 
-fn cl_find_sub(s: Str, needle: Str, from: i64) -> i64 {
-    let n: i64 = cl_len(needle);
-    let i: i64 = from;
-    while i + n <= cl_len(s) {
-        if cl_eq(cl_sub(s, i, n), needle) { return i; };
-        i = i + 1;
-    }
-    return -1;
+// JSON value span scanner (Json.parse grammar, JSONC
+// comments + trailing commas). kind: 1 object, 2 array,
+// 3 string, 4 number, 5 literal.
+struct ClJSpan {
+    has: bool,
+    kind: i64,
+    start: i64,
+    stop: i64,
+}
+
+struct ClJItems {
+    ok: bool,
+    items: Vec<ClJSpan>,
+}
+
+struct ClJInt {
+    has: bool,
+    value: i64,
 }
 
 fn cl_hist_hex(c: i64) -> i64 {
@@ -7834,7 +7851,13 @@ fn cl_hist_utf8(cp: i64) -> Str {
         return cl_cat(cl_char_str(192 + cp / 64),
             cl_char_str(128 + cp % 64));
     };
-    return cl_cat3(cl_char_str(224 + cp / 4096),
+    if cp < 65536 {
+        return cl_cat3(cl_char_str(224 + cp / 4096),
+            cl_char_str(128 + (cp / 64) % 64),
+            cl_char_str(128 + cp % 64));
+    };
+    return cl_cat4(cl_char_str(240 + cp / 262144),
+        cl_char_str(128 + (cp / 4096) % 64),
         cl_char_str(128 + (cp / 64) % 64),
         cl_char_str(128 + cp % 64));
 }
@@ -7878,11 +7901,41 @@ fn cl_hist_json_string(s: Str, at: i64) -> ClOptStr {
                     cp = cp * 16 + h;
                     k = k + 1;
                 }
-                out = cl_cat(out, cl_hist_utf8(cp));
-                i = i + 6;
+                if cp >= 55296 && cp <= 56319 {
+                    let paired: bool = false;
+                    if i + 11 < cl_len(s) && cl_byte(s, i + 6) == 92
+                        && cl_byte(s, i + 7) == 117 {
+                        let lo: i64 = 0;
+                        let ok: bool = true;
+                        let k2: i64 = 0;
+                        while k2 < 4 {
+                            let h2: i64 = cl_hist_hex(cl_byte(s, i + 8 + k2));
+                            if h2 < 0 { ok = false; } else { lo = lo * 16 + h2; };
+                            k2 = k2 + 1;
+                        }
+                        if ok && lo >= 56320 && lo <= 57343 {
+                            out = cl_cat(out, cl_hist_utf8(
+                                65536 + (cp - 55296) * 1024 + (lo - 56320)));
+                            i = i + 12;
+                            paired = true;
+                        };
+                    };
+                    if !paired {
+                        out = cl_cat(out, cl_hist_utf8(65533));
+                        i = i + 6;
+                    };
+                } else if cp >= 56320 && cp <= 57343 {
+                    out = cl_cat(out, cl_hist_utf8(65533));
+                    i = i + 6;
+                } else {
+                    out = cl_cat(out, cl_hist_utf8(cp));
+                    i = i + 6;
+                };
             } else {
                 return ClOptStr { has: false, value: cl_s("") };
             };
+        } else if c < 32 {
+            return ClOptStr { has: false, value: cl_s("") };
         } else {
             out = cl_cat(out, cl_sub(s, i, 1));
             i = i + 1;
@@ -7891,38 +7944,470 @@ fn cl_hist_json_string(s: Str, at: i64) -> ClOptStr {
     return ClOptStr { has: false, value: cl_s("") };
 }
 
-fn cl_hist_field_string(line: Str, key: Str) -> ClOptStr {
-    let at: i64 = cl_find_sub(line, cl_cat3(cl_s("\""), key, cl_s("\"")), 0);
-    if at < 0 { return ClOptStr { has: false, value: cl_s("") }; };
-    let colon: i64 = cl_index_opt(line, at, 58);
-    if colon < 0 { return ClOptStr { has: false, value: cl_s("") }; };
-    let q: i64 = cl_index_opt(line, colon, 34);
-    if q < 0 { return ClOptStr { has: false, value: cl_s("") }; };
-    return cl_hist_json_string(line, q);
+fn cl_j_bad() -> ClJSpan {
+    return ClJSpan { has: false, kind: 0, start: 0, stop: 0 };
 }
 
-fn cl_hist_parse_line(line: Str) -> ClHistEntry {
+// Skip whitespace and JSONC comments; -1 on an unterminated
+// block comment.
+fn cl_j_skip(s: Str, from: i64) -> i64 {
+    let i: i64 = from;
+    while i < cl_len(s) {
+        let c: i64 = cl_byte(s, i);
+        if c == 32 || c == 9 || c == 10 || c == 13 { i = i + 1; }
+        else if c == 47 && i + 1 < cl_len(s) && cl_byte(s, i + 1) == 47 {
+            while i < cl_len(s) && cl_byte(s, i) != 10 { i = i + 1; }
+        } else if c == 47 && i + 1 < cl_len(s) && cl_byte(s, i + 1) == 42 {
+            let j: i64 = i + 2;
+            let closed: bool = false;
+            while j + 1 < cl_len(s) && !closed {
+                if cl_byte(s, j) == 42 && cl_byte(s, j + 1) == 47 {
+                    closed = true;
+                    j = j + 2;
+                } else { j = j + 1; };
+            }
+            if !closed { return -1; };
+            i = j;
+        } else { return i; };
+    }
+    return i;
+}
+
+fn cl_j_string_end(s: Str, at: i64) -> i64 {
+    let i: i64 = at + 1;
+    while i < cl_len(s) {
+        let c: i64 = cl_byte(s, i);
+        if c == 34 { return i + 1; };
+        if c < 32 { return -1; };
+        if c == 92 {
+            if i + 1 >= cl_len(s) { return -1; };
+            let e: i64 = cl_byte(s, i + 1);
+            if e == 117 {
+                if i + 5 >= cl_len(s) { return -1; };
+                let k: i64 = 0;
+                while k < 4 {
+                    if cl_hist_hex(cl_byte(s, i + 2 + k)) < 0 { return -1; };
+                    k = k + 1;
+                }
+                i = i + 6;
+            } else if e == 34 || e == 92 || e == 47 || e == 98
+                || e == 102 || e == 110 || e == 114 || e == 116 {
+                i = i + 2;
+            } else { return -1; };
+        } else { i = i + 1; };
+    }
+    return -1;
+}
+
+fn cl_j_digit(s: Str, i: i64) -> bool {
+    return i < cl_len(s) && cl_byte(s, i) >= 48 && cl_byte(s, i) <= 57;
+}
+
+fn cl_j_number_end(s: Str, at: i64) -> i64 {
+    let i: i64 = at;
+    if i < cl_len(s) && cl_byte(s, i) == 45 { i = i + 1; };
+    if i >= cl_len(s) { return -1; };
+    if cl_byte(s, i) == 48 { i = i + 1; }
+    else if cl_byte(s, i) >= 49 && cl_byte(s, i) <= 57 {
+        while cl_j_digit(s, i) { i = i + 1; }
+    } else { return -1; };
+    if i < cl_len(s) && cl_byte(s, i) == 46 {
+        i = i + 1;
+        if !cl_j_digit(s, i) { return -1; };
+        while cl_j_digit(s, i) { i = i + 1; }
+    };
+    if i < cl_len(s) && (cl_byte(s, i) == 101 || cl_byte(s, i) == 69) {
+        i = i + 1;
+        if i < cl_len(s) && (cl_byte(s, i) == 43 || cl_byte(s, i) == 45) {
+            i = i + 1;
+        };
+        if !cl_j_digit(s, i) { return -1; };
+        while cl_j_digit(s, i) { i = i + 1; }
+    };
+    return i;
+}
+
+// End offset (exclusive) of the JSON value at [at], or -1.
+fn cl_j_value_end(s: Str, at: i64, depth: i64) -> i64 {
+    if depth > 512 { return -1; };
+    let i: i64 = cl_j_skip(s, at);
+    if i < 0 || i >= cl_len(s) { return -1; };
+    let c: i64 = cl_byte(s, i);
+    if c == 34 { return cl_j_string_end(s, i); };
+    if c == 45 || (c >= 48 && c <= 57) { return cl_j_number_end(s, i); };
+    if c == 116 {
+        if cl_eq(cl_sub(s, i, 4), cl_s("true")) { return i + 4; };
+        return -1;
+    };
+    if c == 102 {
+        if cl_eq(cl_sub(s, i, 5), cl_s("false")) { return i + 5; };
+        return -1;
+    };
+    if c == 110 {
+        if cl_eq(cl_sub(s, i, 4), cl_s("null")) { return i + 4; };
+        return -1;
+    };
+    if c == 123 {
+        i = cl_j_skip(s, i + 1);
+        if i >= 0 && i < cl_len(s) && cl_byte(s, i) == 125 { return i + 1; };
+        while i >= 0 && i < cl_len(s) {
+            if cl_byte(s, i) != 34 { return -1; };
+            i = cl_j_string_end(s, i);
+            if i < 0 { return -1; };
+            i = cl_j_skip(s, i);
+            if i < 0 || i >= cl_len(s) || cl_byte(s, i) != 58 { return -1; };
+            i = cl_j_value_end(s, i + 1, depth + 1);
+            if i < 0 { return -1; };
+            i = cl_j_skip(s, i);
+            if i < 0 || i >= cl_len(s) { return -1; };
+            if cl_byte(s, i) == 125 { return i + 1; };
+            if cl_byte(s, i) != 44 { return -1; };
+            i = cl_j_skip(s, i + 1);
+            if i >= 0 && i < cl_len(s) && cl_byte(s, i) == 125 {
+                return i + 1;
+            };
+        }
+        return -1;
+    };
+    if c == 91 {
+        i = cl_j_skip(s, i + 1);
+        if i >= 0 && i < cl_len(s) && cl_byte(s, i) == 93 { return i + 1; };
+        while i >= 0 && i < cl_len(s) {
+            i = cl_j_value_end(s, i, depth + 1);
+            if i < 0 { return -1; };
+            i = cl_j_skip(s, i);
+            if i < 0 || i >= cl_len(s) { return -1; };
+            if cl_byte(s, i) == 93 { return i + 1; };
+            if cl_byte(s, i) != 44 { return -1; };
+            i = cl_j_skip(s, i + 1);
+            if i >= 0 && i < cl_len(s) && cl_byte(s, i) == 93 {
+                return i + 1;
+            };
+        }
+        return -1;
+    };
+    return -1;
+}
+
+fn cl_j_span(s: Str, at: i64) -> ClJSpan {
+    let i: i64 = cl_j_skip(s, at);
+    if i < 0 || i >= cl_len(s) { return cl_j_bad(); };
+    let end: i64 = cl_j_value_end(s, i, 0);
+    if end < 0 { return cl_j_bad(); };
+    let c: i64 = cl_byte(s, i);
+    let kind: i64 = 5;
+    if c == 123 { kind = 1; }
+    else if c == 91 { kind = 2; }
+    else if c == 34 { kind = 3; }
+    else if c == 45 || (c >= 48 && c <= 57) { kind = 4; };
+    return ClJSpan { has: true, kind: kind, start: i, stop: end };
+}
+
+// Last-wins object field lookup (Json.find over deduped
+// fields); the object span is already validated.
+fn cl_j_field(s: Str, obj: ClJSpan, key: Str) -> ClJSpan {
+    if !obj.has || obj.kind != 1 { return cl_j_bad(); };
+    let found: ClJSpan = cl_j_bad();
+    let i: i64 = cl_j_skip(s, obj.start + 1);
+    while i >= 0 && i < obj.stop && cl_byte(s, i) == 34 {
+        let kend: i64 = cl_j_string_end(s, i);
+        let k: ClOptStr = cl_hist_json_string(s, i);
+        let colon: i64 = cl_j_skip(s, kend);
+        let val: ClJSpan = cl_j_span(s, colon + 1);
+        if k.has && cl_eq(k.value, key) { found = val; };
+        i = cl_j_skip(s, val.stop);
+        if i >= 0 && i < obj.stop && cl_byte(s, i) == 44 {
+            i = cl_j_skip(s, i + 1);
+        } else { i = obj.stop; };
+    }
+    return found;
+}
+
+fn cl_j_items(s: Str, arr: ClJSpan) -> ClJItems {
+    let out: ClJItems = ClJItems { ok: false, items: Vec::new() };
+    if !arr.has || arr.kind != 2 { return out; };
+    out.ok = true;
+    let i: i64 = cl_j_skip(s, arr.start + 1);
+    while i >= 0 && i < arr.stop && cl_byte(s, i) != 93 {
+        let val: ClJSpan = cl_j_span(s, i);
+        if !val.has { out.ok = false; return out; };
+        out.items.push(val);
+        i = cl_j_skip(s, val.stop);
+        if i >= 0 && i < arr.stop && cl_byte(s, i) == 44 {
+            i = cl_j_skip(s, i + 1);
+        } else { i = arr.stop; };
+    }
+    return out;
+}
+
+fn cl_j_str(s: Str, span: ClJSpan) -> ClOptStr {
+    if !span.has || span.kind != 3 {
+        return ClOptStr { has: false, value: cl_s("") };
+    };
+    return cl_hist_json_string(s, span.start);
+}
+
+// Integer number token (int_of_string surface). A
+// non-integer or overflowing number crashes the original
+// (probed); here it reads as absent and the item drops or
+// defaults (disclosed, crash face excluded).
+fn cl_j_int(s: Str, span: ClJSpan) -> ClJInt {
+    let bad: ClJInt = ClJInt { has: false, value: 0 };
+    if !span.has || span.kind != 4 { return bad; };
+    let i: i64 = span.start;
+    let neg: bool = false;
+    if cl_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if span.stop - i > 18 { return bad; };
+    let v: i64 = 0;
+    while i < span.stop {
+        let c: i64 = cl_byte(s, i);
+        if c < 48 || c > 57 { return bad; };
+        v = v * 10 + (c - 48);
+        i = i + 1;
+    }
+    if neg { v = 0 - v; };
+    return ClJInt { has: true, value: v };
+}
+
+fn cl_j_quote(text: Str) -> Str {
+    return cl_cat3(cl_s("\""), cl_json_escape(text), cl_s("\""));
+}
+
+fn cl_j_int_str(v: i64) -> Str {
+    if v == 0 { return cl_s("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = if neg { 0 - v } else { v };
+    let out: Str = cl_s("");
+    while n > 0 {
+        out = cl_cat(cl_char_str(48 + n % 10), out);
+        n = n / 10;
+    }
+    if neg { out = cl_cat(cl_s("-"), out); };
+    return out;
+}
+
+// {"start":N,"end":N,"text":"..."} from a mention/source
+// object; has=false unless all three fields type-check.
+fn cl_hist_mention_json(s: Str, obj: ClJSpan) -> ClOptStr {
+    let bad: ClOptStr = ClOptStr { has: false, value: cl_s("") };
+    if !obj.has || obj.kind != 1 { return bad; };
+    let start: ClJInt = cl_j_int(s, cl_j_field(s, obj, cl_s("start")));
+    let stop: ClJInt = cl_j_int(s, cl_j_field(s, obj, cl_s("end")));
+    let text: ClOptStr = cl_j_str(s, cl_j_field(s, obj, cl_s("text")));
+    if !start.has || !stop.has || !text.has { return bad; };
+    let out: Str = cl_cat3(cl_s("{\"start\":"), cl_j_int_str(start.value),
+        cl_s(",\"end\":"));
+    out = cl_cat(out, cl_j_int_str(stop.value));
+    out = cl_cat(out, cl_s(",\"text\":"));
+    out = cl_cat(out, cl_j_quote(text.value));
+    out = cl_cat(out, cl_s("}"));
+    return ClOptStr { has: true, value: out };
+}
+
+fn cl_hist_pasted_json(s: Str, arr: ClJSpan) -> Str {
+    let items: ClJItems = cl_j_items(s, arr);
+    let out: Str = cl_s("[");
+    let first: bool = true;
+    let i: i64 = 0;
+    while i < items.items.len() as i64 {
+        let item: ClJSpan = items.items[i];
+        let text: ClOptStr = cl_j_str(s, cl_j_field(s, item, cl_s("text")));
+        let source: ClOptStr = cl_hist_mention_json(s,
+            cl_j_field(s, item, cl_s("source")));
+        if text.has && source.has {
+            if !first { out = cl_cat(out, cl_s(",")); };
+            first = false;
+            out = cl_cat(out, cl_s("{\"text\":"));
+            out = cl_cat(out, cl_j_quote(text.value));
+            out = cl_cat(out, cl_s(",\"source\":"));
+            out = cl_cat(out, source.value);
+            out = cl_cat(out, cl_s("}"));
+        };
+        i = i + 1;
+    }
+    return cl_cat(out, cl_s("]"));
+}
+
+// agents (id key "name") / skills (id key "id") arrays;
+// empty string when no item survives (field omitted).
+fn cl_hist_named_json(s: Str, arr: ClJSpan, id_key: Str,
+    out_key: Str) -> Str {
+    let items: ClJItems = cl_j_items(s, arr);
+    let body: Str = cl_s("");
+    let first: bool = true;
+    let i: i64 = 0;
+    while i < items.items.len() as i64 {
+        let item: ClJSpan = items.items[i];
+        let name: ClOptStr = cl_j_str(s, cl_j_field(s, item, id_key));
+        let mention: ClOptStr = cl_hist_mention_json(s,
+            cl_j_field(s, item, cl_s("mention")));
+        if name.has && mention.has {
+            if !first { body = cl_cat(body, cl_s(",")); };
+            first = false;
+            body = cl_cat(body, cl_s("{\""));
+            body = cl_cat(body, out_key);
+            body = cl_cat(body, cl_s("\":"));
+            body = cl_cat(body, cl_j_quote(name.value));
+            body = cl_cat(body, cl_s(",\"mention\":"));
+            body = cl_cat(body, mention.value);
+            body = cl_cat(body, cl_s("}"));
+        };
+        i = i + 1;
+    }
+    if first { return cl_s(""); };
+    return cl_cat3(cl_s("["), body, cl_s("]"));
+}
+
+// Prompt_attach.file_url_of_path: relative names resolve
+// against the cwd, bytes outside [A-Za-z0-9/_-.~] percent-
+// encode uppercase.
+fn cl_hist_file_url(cwd: Str, name: Str) -> Str {
+    let absolute: Str = name;
+    if !cl_starts_with(name, cl_s("/")) {
+        absolute = cl_cat3(cwd, cl_s("/"), name);
+    };
+    let hex: Str = cl_s("0123456789ABCDEF");
+    let out: Str = cl_s("file://");
+    let i: i64 = 0;
+    while i < cl_len(absolute) {
+        let c: i64 = cl_byte(absolute, i);
+        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57) || c == 47 || c == 45
+            || c == 95 || c == 46 || c == 126 {
+            out = cl_cat(out, cl_sub(absolute, i, 1));
+        } else {
+            out = cl_cat(out, cl_cat3(cl_s("%"),
+                cl_sub(hex, (c / 16) % 16, 1), cl_sub(hex, c % 16, 1)));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// files array: @label items become file mentions (uri
+// rebuilt from the name, path dropped) and sort before
+// attachment chips; mention fields default start/end 0
+// (end defaults to start) and label "". Empty string when
+// nothing survives (field omitted).
+fn cl_hist_files_json(s: Str, arr: ClJSpan, cwd: Str) -> Str {
+    let items: ClJItems = cl_j_items(s, arr);
+    let mentions: Str = cl_s("");
+    let chips: Str = cl_s("");
+    let i: i64 = 0;
+    while i < items.items.len() as i64 {
+        let item: ClJSpan = items.items[i];
+        let uri: ClOptStr = cl_j_str(s, cl_j_field(s, item, cl_s("uri")));
+        if uri.has {
+            let mention: ClJSpan = cl_j_field(s, item, cl_s("mention"));
+            let start_i: ClJInt = cl_j_int(s,
+                cl_j_field(s, mention, cl_s("start")));
+            let stop_i: ClJInt = cl_j_int(s,
+                cl_j_field(s, mention, cl_s("end")));
+            let label_o: ClOptStr = cl_j_str(s,
+                cl_j_field(s, mention, cl_s("text")));
+            let start: i64 = if start_i.has { start_i.value } else { 0 };
+            let stop: i64 = if stop_i.has { stop_i.value } else { start };
+            let label: Str = if label_o.has { label_o.value } else { cl_s("") };
+            let name_o: ClOptStr = cl_j_str(s,
+                cl_j_field(s, item, cl_s("name")));
+            let path_o: ClOptStr = cl_j_str(s,
+                cl_j_field(s, item, cl_s("path")));
+            let mjson: Str = cl_cat3(cl_s("{\"start\":"),
+                cl_j_int_str(start), cl_s(",\"end\":"));
+            mjson = cl_cat(mjson, cl_j_int_str(stop));
+            mjson = cl_cat(mjson, cl_s(",\"text\":"));
+            mjson = cl_cat(mjson, cl_j_quote(label));
+            mjson = cl_cat(mjson, cl_s("}"));
+            if cl_len(label) > 1 && cl_byte(label, 0) == 64 {
+                let name: Str = if name_o.has { name_o.value }
+                    else { cl_sub(label, 1, cl_len(label) - 1) };
+                if cl_len(mentions) > 0 { mentions = cl_cat(mentions, cl_s(",")); };
+                mentions = cl_cat(mentions, cl_s("{\"uri\":"));
+                mentions = cl_cat(mentions,
+                    cl_j_quote(cl_hist_file_url(cwd, name)));
+                mentions = cl_cat(mentions, cl_s(",\"mention\":"));
+                mentions = cl_cat(mentions, mjson);
+                mentions = cl_cat(mentions, cl_s(",\"name\":"));
+                mentions = cl_cat(mentions, cl_j_quote(name));
+                mentions = cl_cat(mentions, cl_s("}"));
+            } else {
+                if cl_len(chips) > 0 { chips = cl_cat(chips, cl_s(",")); };
+                chips = cl_cat(chips, cl_s("{\"uri\":"));
+                chips = cl_cat(chips, cl_j_quote(uri.value));
+                chips = cl_cat(chips, cl_s(",\"mention\":"));
+                chips = cl_cat(chips, mjson);
+                if name_o.has {
+                    chips = cl_cat(chips, cl_s(",\"name\":"));
+                    chips = cl_cat(chips, cl_j_quote(name_o.value));
+                };
+                if path_o.has {
+                    chips = cl_cat(chips, cl_s(",\"path\":"));
+                    chips = cl_cat(chips, cl_j_quote(path_o.value));
+                };
+                chips = cl_cat(chips, cl_s("}"));
+            };
+        };
+        i = i + 1;
+    }
+    if cl_len(mentions) == 0 && cl_len(chips) == 0 { return cl_s(""); };
+    let body: Str = mentions;
+    if cl_len(body) > 0 && cl_len(chips) > 0 {
+        body = cl_cat(body, cl_s(","));
+    };
+    body = cl_cat(body, chips);
+    return cl_cat3(cl_s("["), body, cl_s("]"));
+}
+
+fn cl_hist_parse_line(line: Str, cwd: Str) -> ClHistEntry {
     let bad: ClHistEntry = ClHistEntry {
-        has: false, text: cl_s(""), shell: false };
-    let text: ClOptStr = cl_hist_field_string(line, cl_s("text"));
+        has: false, text: cl_s(""), shell: false, line: cl_s("") };
+    let at: i64 = 0;
+    // Leading UTF-8 BOM accepted (Json.parse).
+    if cl_len(line) >= 3 && cl_byte(line, 0) == 239
+        && cl_byte(line, 1) == 187 && cl_byte(line, 2) == 191 {
+        at = 3;
+    };
+    let obj: ClJSpan = cl_j_span(line, at);
+    if !obj.has || obj.kind != 1 { return bad; };
+    if cl_j_skip(line, obj.stop) != cl_len(line) { return bad; };
+    let text: ClOptStr = cl_j_str(line, cl_j_field(line, obj, cl_s("text")));
     if !text.has { return bad; };
-    let pat: i64 = cl_find_sub(line, cl_s("\"pasted\""), 0);
-    if pat < 0 { return bad; };
-    let colon: i64 = cl_index_opt(line, pat, 58);
-    if colon < 0 { return bad; };
-    let bracket: i64 = cl_index_opt(line, colon, 91);
-    if bracket < 0 { return bad; };
-    let mode: ClOptStr = cl_hist_field_string(line, cl_s("mode"));
+    let pasted: ClJSpan = cl_j_field(line, obj, cl_s("pasted"));
+    if !pasted.has || pasted.kind != 2 { return bad; };
+    let mode: ClOptStr = cl_j_str(line, cl_j_field(line, obj, cl_s("mode")));
+    let shell: bool = mode.has && cl_eq(mode.value, cl_s("shell"));
+    let out: Str = cl_cat3(cl_s("{\"text\":"), cl_j_quote(text.value),
+        cl_s(",\"pasted\":"));
+    out = cl_cat(out, cl_hist_pasted_json(line, pasted));
+    let files: Str = cl_hist_files_json(line,
+        cl_j_field(line, obj, cl_s("files")), cwd);
+    if cl_len(files) > 0 {
+        out = cl_cat(out, cl_s(",\"files\":"));
+        out = cl_cat(out, files);
+    };
+    let agents: Str = cl_hist_named_json(line,
+        cl_j_field(line, obj, cl_s("agents")), cl_s("name"), cl_s("name"));
+    if cl_len(agents) > 0 {
+        out = cl_cat(out, cl_s(",\"agents\":"));
+        out = cl_cat(out, agents);
+    };
+    let skills: Str = cl_hist_named_json(line,
+        cl_j_field(line, obj, cl_s("skills")), cl_s("id"), cl_s("id"));
+    if cl_len(skills) > 0 {
+        out = cl_cat(out, cl_s(",\"skills\":"));
+        out = cl_cat(out, skills);
+    };
+    if shell { out = cl_cat(out, cl_s(",\"mode\":\"shell\"")); };
+    out = cl_cat(out, cl_s("}"));
     return ClHistEntry {
-        has: true, text: text.value,
-        shell: mode.has && cl_eq(mode.value, cl_s("shell")) };
+        has: true, text: text.value, shell: shell, line: out };
 }
 
 fn cl_hist_entry_line(text: Str, shell: bool) -> Str {
-    let line: Str = cl_cat3(cl_s("{\"text\":\""),
-        cl_json_escape(text), cl_s("\",\"pasted\":[]"));
+    let line: Str = cl_cat3(cl_s("{\"text\":"),
+        cl_j_quote(text), cl_s(",\"pasted\":[]"));
     if shell { line = cl_cat(line, cl_s(",\"mode\":\"shell\"")); };
-    return cl_cat(line, cl_s("}\n"));
+    return cl_cat(line, cl_s("}"));
 }
 
 // Load + self-heal: invalid lines dropped, last 50 kept, and
@@ -7932,7 +8417,8 @@ fn cl_hist_entry_line(text: Str, shell: bool) -> Str {
 fn cl_hist_load(st: &ClState) -> ClHist {
     let paths: GlobalPaths = cl_global_paths(st);
     let path: Str = gp_join(paths.state, cl_s("prompt-history.jsonl"));
-    let hist: ClHist = ClHist { texts: Vec::new(), shell: Vec::new() };
+    let hist: ClHist = ClHist {
+        texts: Vec::new(), shell: Vec::new(), lines: Vec::new() };
     let content: Option<Str> = cl_fs_read(st, path);
     match content {
         Some(text) => {
@@ -7942,10 +8428,11 @@ fn cl_hist_load(st: &ClState) -> ClHist {
                 if i == cl_len(text) || cl_byte(text, i) == 10 {
                     if i > start {
                         let entry: ClHistEntry = cl_hist_parse_line(
-                            cl_sub(text, start, i - start));
+                            cl_sub(text, start, i - start), st.cwd);
                         if entry.has {
                             hist.texts.push(entry.text);
                             hist.shell.push(entry.shell);
+                            hist.lines.push(entry.line);
                         };
                     };
                     start = i + 1;
@@ -7956,21 +8443,24 @@ fn cl_hist_load(st: &ClState) -> ClHist {
             if excess > 0 {
                 let texts: Vec<Str> = Vec::new();
                 let shell: Vec<bool> = Vec::new();
+                let lines: Vec<Str> = Vec::new();
                 let j: i64 = excess;
                 while j < hist.texts.len() as i64 {
                     texts.push(hist.texts[j]);
                     shell.push(hist.shell[j]);
+                    lines.push(hist.lines[j]);
                     j = j + 1;
                 }
                 hist.texts = texts;
                 hist.shell = shell;
+                hist.lines = lines;
             };
             if hist.texts.len() as i64 > 0 {
                 let out: Str = cl_s("");
                 let j: i64 = 0;
                 while j < hist.texts.len() as i64 {
-                    out = cl_cat(out,
-                        cl_hist_entry_line(hist.texts[j], hist.shell[j]));
+                    out = cl_cat(out, hist.lines[j]);
+                    out = cl_cat(out, cl_s("\n"));
                     j = j + 1;
                 }
                 cl_fs_add_file(st, path, out);
@@ -7992,17 +8482,21 @@ fn cl_hist_append(hist: &ClHist, text: Str, shell: bool) {
     };
     hist.texts.push(text);
     hist.shell.push(shell);
+    hist.lines.push(cl_hist_entry_line(text, shell));
     if hist.texts.len() as i64 > 50 {
         let texts: Vec<Str> = Vec::new();
         let flags: Vec<bool> = Vec::new();
+        let lines: Vec<Str> = Vec::new();
         let j: i64 = hist.texts.len() as i64 - 50;
         while j < hist.texts.len() as i64 {
             texts.push(hist.texts[j]);
             flags.push(hist.shell[j]);
+            lines.push(hist.lines[j]);
             j = j + 1;
         }
         hist.texts = texts;
         hist.shell = flags;
+        hist.lines = lines;
     };
 }
 

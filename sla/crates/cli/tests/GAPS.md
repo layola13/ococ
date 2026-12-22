@@ -324,6 +324,19 @@
   absent once in oracle double-run); headerless
   Raised-by/Called-from thread-report tail stripped
   from canonical stderr (S1a strip extended).
+- AE12-S8 root tty history payload self-heal: 15
+  root-tty-hist-payload-* cases (probed first, 18 oracle
+  probe cases in ae12-evidence-s8/): pasted/agents/skills/
+  files payloads survive the load rewrite normalized
+  (entry_of_json filter/defaults + entry_to_json field
+  order, duplicate keys last-wins, JSONC, surrogate
+  combine/U+FFFD, @file mention uri rebuild with cwd
+  resolution and percent-encoding, chips after mentions).
+  Disclosed: non-integer start/end numbers crash the
+  original (int_of_string, code 1, probed) and are
+  excluded from the set, reading as absent here; control
+  chars / astral width in recalled text change oracle
+  vis and are not modeled (covered via pasted text).
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON
