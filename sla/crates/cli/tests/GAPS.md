@@ -1,9 +1,10 @@
 # cli gaps
 
-- Differential: 639 cases, 11963 canonical lines, full
+- Differential: 644 cases, 12088 canonical lines, full
   0 diff with oracle at default CLI_FIX=/tmp/clifix
   (AB7-S1/S2/S3 added ab7-debug-config-empty/file,
-  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5), ab7-acp/-login, ab7-stats/-json, ab7-service-status/stop, ab7-run-* (4), ab7-mcp-list, ab7-plugin-list, ab7-machine-list, ab7-machine-add;
+  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5), ab7-acp/-login, ab7-stats/-json, ab7-service-status/stop, ab7-run-* (4), ab7-mcp-list, ab7-plugin-list, ab7-machine-list, ab7-machine-add,
+  ab7-machine-update-name/-all/-opts/-server/-https;
   gate-* cases are host-tool dependent under other PATHs;
   native link needs split-asm chunks + SA_HEAP_BYTES 1.9GB
   on this VM)
@@ -68,7 +69,10 @@
   "to" canonicalized). AB7-S14 ported mcp/plugin list
   (empty config). AB7-S14b ported machine list
   (experimental disabled). AB7-S15 ported machine add
-  (same disabled error). Remaining
+  (same disabled error). AB7-S17 ported machine update
+  (same disabled error; --server health-probe refusal
+  modeled, flag-on run_update API path remains behind the
+  experimental gate in the scripted host). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
