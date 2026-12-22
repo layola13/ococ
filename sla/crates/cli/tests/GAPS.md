@@ -186,7 +186,9 @@
   AB7-S91 covered mcp/plugin list seeded4
   (seeded4 increment only). AB7-S92 covered
   session list/debug config seeded4 (seeded4
-  increment only). Remaining
+  increment only). AB7-S93 covered service
+  status/stop seeded4 (seeded4 increment only).
+  Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
