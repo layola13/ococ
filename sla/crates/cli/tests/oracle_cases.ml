@@ -726,6 +726,8 @@ let setups : (string * setup) list = [
   ("ab7-plugin-remove-global", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"plugin\":[\"somepkg\",\"other\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-login-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-mcp", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-export-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-models-provider-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"provider\":{\"anthropic\":{}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3777,5 +3779,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-config-mcp", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-session-export-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "ses_unknown"]))
+  );
+  ("ab7-models-provider-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"; "anthropic"]))
   );
 ]
