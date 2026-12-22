@@ -678,6 +678,8 @@ let setups : (string * setup) list = [
   ("ab7-reload-conflict", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-api-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-api-badmethod", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-root-session", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-root-nodir", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3585,5 +3587,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-api-badmethod", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["api"; "FETCH"; "/x"]))
+  );
+  ("ab7-root-session", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--session"; "bad"]))
+  );
+  ("ab7-root-nodir", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["nosuchdir"]))
   );
 ]

@@ -105,7 +105,9 @@
   + server/standalone conflict (204 reload success
   not yet modeled). AB7-S30 ported api unknown
   operation (spawn failure) + bad method/path
-  (real request/response not yet modeled). Remaining
+  (real request/response not yet modeled). AB7-S31
+  covered root session-schema + no-directory errors
+  (TUI start remains POSTPARSE). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
