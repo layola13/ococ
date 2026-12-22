@@ -4098,6 +4098,8 @@ fn cl_auth_list_output(st: &ClState, format: ClOptStr) -> Str {
     let output: Str = auth_list_output(fmt, integrations);
     cl_ctx_side_effects(st, &paths);
     return output;
+}
+
 // AE12-S12 auth-shell: bundled known-provider id/name resolve table
 // (lib/cli.ml known_provider_ids + connect builtin google-ai-plan;
 // names catalog/config-preferred in original, here bundled names).
@@ -6695,6 +6697,17 @@ fn cl_str_cmp(a: Str, b: Str) -> i64 {
     while i < n {
         let d: i64 = cl_byte(a, i) - cl_byte(b, i);
         if d != 0 { return d; };
+        i = i + 1;
+    }
+    return cl_len(a) - cl_len(b);
+}
+
+// ---- AB7-S2: debug agents (lib/cli.ml debug_agents_command
+// ---- + server_agent_json). Agent registry from the agent
+// ---- crate builtins + apply_documents over the config
+// ---- documents collected like AB7-S1 entries.
+
+
 // AE12-S15 debug-shell: bundled Agent registry table
 // (server_agent_json shape, sorted by id) as per-agent
 // pretty-JSON chunks; plan paths interpolate home.
@@ -7048,6 +7061,11 @@ fn cl_sort_agents_by_id(sorted: &Vec<AgInfo>) {
             };
         }
         sorted[j + 1] = v;
+        i = i + 1;
+    }
+}
+
+
 fn cl_dbg_config_root(st: &ClState) -> ClOptStr {
     let paths: GlobalPaths = cl_global_paths(st);
     let cfg: Option<Str> = cl_fs_read(st,
@@ -7142,6 +7160,8 @@ fn cl_debug_agents(st: &ClState) -> Vec<JsonT> {
     let out: Vec<JsonT> = cl_render_agents(&sorted);
     cl_ctx_side_effects(st, &paths);
     return out;
+}
+
 // Custom config agent in server_agent_json shape (subset:
 // model/system/description/mode/hidden/color/steps; request
 // empty, default permissions plus browser/skill deny).
@@ -8852,7 +8872,6 @@ fn cl_cmd_machine_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let res: ClMachineParseRes = cl_machine_parse(st, cl_help_machine_add_help(), cl_s("opencode machine add"), &vf, &bf, 1, cl_s("name"), true, args);
     if res.done { return cl_flow_ok(res.code); };
     return cl_machine_exec_add(st, &res.parsed, res.parsed.positionals[0]);
-}
 }
 
 
