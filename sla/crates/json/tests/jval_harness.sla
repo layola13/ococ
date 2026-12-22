@@ -8,17 +8,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -105,22 +105,22 @@ fn jfield_empty() -> Vec<JField> {
 }
 
 fn obj_push_a1(fields: Vec<JField>) -> Vec<JField> {
-    fields.push(jfield("a", JVal::JNumber(lit("1.50"))));
+    jn_push_jfield(&fields, jfield("a", JVal::JNumber(lit("1.50"))));
     return fields;
 }
 
 fn obj_push_b(fields: Vec<JField>) -> Vec<JField> {
-    fields.push(jfield("b", jstr("x")));
+    jn_push_jfield(&fields, jfield("b", jstr("x")));
     return fields;
 }
 
 fn obj_push_a2(fields: Vec<JField>) -> Vec<JField> {
-    fields.push(jfield("a", JVal::JBool(true)));
+    jn_push_jfield(&fields, jfield("a", JVal::JBool(true)));
     return fields;
 }
 
 fn obj_push_c(fields: Vec<JField>) -> Vec<JField> {
-    fields.push(jfield("c", JVal::JNull));
+    jn_push_jfield(&fields, jfield("c", JVal::JNull));
     return fields;
 }
 
@@ -135,18 +135,18 @@ fn sample_obj() -> JVal {
 
 fn nested_items() -> Vec<JVal> {
     let inner: Vec<JField> = jfield_empty();
-    inner.push(jfield("k", jstr("v")));
+    jn_push_jfield(&inner, jfield("k", jstr("v")));
     let items: Vec<JVal> = Vec::new();
-    items.push(JVal::JObject(inner));
-    items.push(JVal::JNumber(lit("-0.25e2")));
-    items.push(JVal::JBool(false));
+    jn_push_jval(&items, JVal::JObject(inner));
+    jn_push_jval(&items, JVal::JNumber(lit("-0.25e2")));
+    jn_push_jval(&items, JVal::JBool(false));
     return items;
 }
 
 fn sample_nested() -> JVal {
     let fields: Vec<JField> = jfield_empty();
-    fields.push(jfield("arr", JVal::JArray(nested_items())));
-    fields.push(jfield("empty_obj", JVal::JObject(jfield_empty())));
+    jn_push_jfield(&fields, jfield("arr", JVal::JArray(nested_items())));
+    jn_push_jfield(&fields, jfield("empty_obj", JVal::JObject(jfield_empty())));
     return JVal::JObject(fields);
 }
 
@@ -182,9 +182,9 @@ fn main() {
 fn ad7_jval() {
     find_case(sample_nested(), "missing");
     let inner: Vec<JField> = jfield_empty();
-    inner.push(jfield("a", JVal::JNumber(lit("1"))));
+    jn_push_jfield(&inner, jfield("a", JVal::JNumber(lit("1"))));
     let items: Vec<JVal> = Vec::new();
-    items.push(JVal::JObject(inner));
+    jn_push_jval(&items, JVal::JObject(inner));
     find_case(JVal::JArray(items), "a");
     ad7_jval_b();
 }
@@ -195,7 +195,7 @@ fn ad7_jval_b() {
     is_object_case(JVal::JArray(Vec::new()));
     is_object_case(JVal::JBool(false));
     let fields: Vec<JField> = jfield_empty();
-    fields.push(jfield("n", JVal::JNumber(lit("-0"))));
-    fields.push(jfield("s", jstr("a\nb")));
+    jn_push_jfield(&fields, jfield("n", JVal::JNumber(lit("-0"))));
+    jn_push_jfield(&fields, jfield("s", jstr("a\nb")));
     str_println(str_cat(lit("dump="), dump(JVal::JObject(fields))));
 }

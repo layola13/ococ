@@ -8379,3 +8379,37 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-json-1. json volume convergence (P2 face126)
+
+Json body face (muse ruling relayed by
+xiaomao: json body movable, after
+repository_cache, before server_auth; face
+number assigned here as 126, server_auth
+shifts to 127). Converged by shared jn_push_*
+helpers in src (u8/u64/JsonT/JsonTField/
+JVal/JField/JsonValue/JsonValueField/JsonB/
+JsonBField/JsonE/JsonEPair), reused by all
+six harnesses: 124 src push sites plus 105
+harness sites. Volume A/B (whole unit
+dump-sa per harness, paired baseline
+2b4085c): json 161856 -> 138968 (-14.1%),
+json_value 154995 -> 132323 (-14.6%), jsonb
+173991 -> 158480 (-8.9%), jsone 150457 ->
+134802 (-10.4%), jsonm 145490 -> 130888
+(-10.0%), jval 162925 -> 136161 (-16.4%).
+Fn-size over-5000 0 -> 0 on all six, peaks
+4429/4679 max -> 3581 max. Oracles (jsonm
+objdiff ORACLE_ONLY, all six byte-identical
+x2): json 45, json_value 11, jsonb 25, jsone
+222, jsonm 527, jval 29 = 859 lines; interp
+diff runners PASS 0 diff before and after
+on the five diff suites. JS node --jitless
+at --fn-size-error 5000: five suites 0 diff
+vs oracle and byte-identical to before;
+jsonm stops at the same pre-existing
+deep-nesting JS crash point 516/527,
+prefix byte-identical to before (native
+decides the tail). Native leg not run
+locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

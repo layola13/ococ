@@ -7,14 +7,14 @@ fn esc(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 32 && b <= 126 && b != 92 { out.push(b as u8); }
-        else if b == 92 { out.push(92); out.push(92); }
+        if b >= 32 && b <= 126 && b != 92 { jn_push_u8(&out, b as u8); }
+        else if b == 92 { jn_push_u8(&out, 92); jn_push_u8(&out, 92); }
         else {
-            out.push(92); out.push(120);
+            jn_push_u8(&out, 92); jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -54,9 +54,9 @@ fn canon(v: JsonValue) -> Str {
 
 fn obj_dup() -> JsonValue {
     let fields: Vec<JsonValueField> = Vec::new();
-    fields.push(json_value_field(lit("idempotent"), JsonValue::Bool(false)));
-    fields.push(json_value_field(lit("idempotent"), JsonValue::Bool(true)));
-    fields.push(json_value_field(lit("name"), JsonValue::Text(lit("x"))));
+    jn_push_jsonvaluefield(&fields, json_value_field(lit("idempotent"), JsonValue::Bool(false)));
+    jn_push_jsonvaluefield(&fields, json_value_field(lit("idempotent"), JsonValue::Bool(true)));
+    jn_push_jsonvaluefield(&fields, json_value_field(lit("name"), JsonValue::Text(lit("x"))));
     return JsonValue::Object(fields);
 }
 
@@ -84,24 +84,24 @@ fn main() -> i32 {
 // AD7 expansion.
 fn ad7_nested_items() -> Vec<JsonValue> {
     let inner: Vec<JsonValueField> = Vec::new();
-    inner.push(json_value_field(lit("b"), JsonValue::Number(lit("3"))));
+    jn_push_jsonvaluefield(&inner, json_value_field(lit("b"), JsonValue::Number(lit("3"))));
     let items: Vec<JsonValue> = Vec::new();
-    items.push(JsonValue::Object(inner));
+    jn_push_jsonvalue(&items, JsonValue::Object(inner));
     return items;
 }
 
 fn ad7_push_a(fields: Vec<JsonValueField>) -> Vec<JsonValueField> {
-    fields.push(json_value_field(lit("a"), JsonValue::Array(ad7_nested_items())));
+    jn_push_jsonvaluefield(&fields, json_value_field(lit("a"), JsonValue::Array(ad7_nested_items())));
     return fields;
 }
 
 fn ad7_push_rest(fields: Vec<JsonValueField>) -> Vec<JsonValueField> {
-    fields.push(json_value_field(lit("a"), JsonValue::Text(lit("second"))));
+    jn_push_jsonvaluefield(&fields, json_value_field(lit("a"), JsonValue::Text(lit("second"))));
     return fields;
 }
 
 fn ad7_push_empty(fields: Vec<JsonValueField>) -> Vec<JsonValueField> {
-    fields.push(json_value_field(lit(""), JsonValue::Null));
+    jn_push_jsonvaluefield(&fields, json_value_field(lit(""), JsonValue::Null));
     return fields;
 }
 
@@ -117,8 +117,8 @@ fn ad7_json_value() {
     print_find("J8", "a", JsonValue::Text(lit("a")));
     print_find("J9", "a", JsonValue::Object(Vec::new()));
     let inner: Vec<JsonValueField> = Vec::new();
-    inner.push(json_value_field(lit("x"), JsonValue::Bool(true)));
+    jn_push_jsonvaluefield(&inner, json_value_field(lit("x"), JsonValue::Bool(true)));
     let outer: Vec<JsonValueField> = Vec::new();
-    outer.push(json_value_field(lit("x"), JsonValue::Object(inner)));
+    jn_push_jsonvaluefield(&outer, json_value_field(lit("x"), JsonValue::Object(inner)));
     print_find("J10", "x", JsonValue::Object(outer));
 }

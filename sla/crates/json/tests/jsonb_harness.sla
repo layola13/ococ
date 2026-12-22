@@ -11,17 +11,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -88,7 +88,7 @@ fn fld_push(f: Vec<JsonBField>, k: string, v: JsonB) -> Vec<JsonBField> {
 }
 
 fn json_push(v: Vec<JsonB>, j: JsonB) -> Vec<JsonB> {
-    v.push(j);
+    jn_push_jsonb(&v, j);
     return v;
 }
 
@@ -260,8 +260,8 @@ fn ad7_jsonb() {
     run_find_case(FindCase { label: lit("ad7"), key: lit("opts"), j: obj_nested() });
     run_find_case(FindCase { label: lit("ad7"), key: lit("n"), j: obj_nested() });
     let fields: Vec<JsonBField> = Vec::new();
-    fields.push(JsonBField { key: lit("a"), value: JsonB::Arr(Vec::new()) });
-    fields.push(JsonBField { key: lit("a"), value: JsonB::Obj(Vec::new()) });
+    jn_push_jsonbfield(&fields, JsonBField { key: lit("a"), value: JsonB::Arr(Vec::new()) });
+    jn_push_jsonbfield(&fields, JsonBField { key: lit("a"), value: JsonB::Obj(Vec::new()) });
     run_find_case(FindCase { label: lit("ad7"), key: lit("a"), j: JsonB::Obj(fields) });
     run_find_case(FindCase { label: lit("ad7"), key: lit("A"), j: obj_dup() });
     str_println(str_cat(val_head(9, obj_nested()), val_tail(obj_nested())));

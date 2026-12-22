@@ -7,17 +7,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -63,7 +63,7 @@ fn opt_canon(v: Option<JsonE>) -> Str {
 }
 
 fn push_pair(fields: Vec<JsonEPair>, key: Str, value: JsonE) -> Vec<JsonEPair> {
-    fields.push(JsonEPair { key: key, value: value });
+    jn_push_jsonepair(&fields, JsonEPair { key: key, value: value });
     return fields;
 }
 
@@ -139,8 +139,8 @@ fn main() {
     find_line(lit("F4"), lit("a"), JsonE::Text(lit("x")));
     find_line(lit("F5"), lit(""), obj);
     let arr: Vec<JsonE> = Vec::new();
-    arr.push(JsonE::Null);
-    arr.push(JsonE::Number(lit("3.5")));
+    jn_push_jsone(&arr, JsonE::Null);
+    jn_push_jsone(&arr, JsonE::Number(lit("3.5")));
     let line: Str = lit("G0 as_string -> ");
     str_println(str_cat(line, match jsone_as_string(JsonE::Text(lit("hi"))) {
         Some(s) => { esc(s) },
@@ -174,7 +174,7 @@ fn hex16(b: u64) -> Str {
     let i: i64 = 15;
     while i >= 0 {
         let d: u64 = (b >> (i * 4)) & 15;
-        if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+        if d < 10 { jn_push_u8(&out, (48 + d) as u8); } else { jn_push_u8(&out, (87 + d) as u8); };
         i = i - 1;
     }
     return str_from_vec(out);

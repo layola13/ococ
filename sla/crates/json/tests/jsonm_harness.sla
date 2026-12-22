@@ -9,17 +9,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -41,24 +41,24 @@ fn case_parse(tag: string, input: Str) {
 fn nest(n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < n { out.push(91); i = i + 1; }
+    while i < n { jn_push_u8(&out, 91); i = i + 1; }
     i = 0;
-    while i < n { out.push(93); i = i + 1; }
+    while i < n { jn_push_u8(&out, 93); i = i + 1; }
     return str_from_vec(out);
 }
 
 fn bom_json() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(239);
-    out.push(187);
-    out.push(191);
-    out.push(123);
-    out.push(34);
-    out.push(97);
-    out.push(34);
-    out.push(58);
-    out.push(49);
-    out.push(125);
+    jn_push_u8(&out, 239);
+    jn_push_u8(&out, 187);
+    jn_push_u8(&out, 191);
+    jn_push_u8(&out, 123);
+    jn_push_u8(&out, 34);
+    jn_push_u8(&out, 97);
+    jn_push_u8(&out, 34);
+    jn_push_u8(&out, 58);
+    jn_push_u8(&out, 49);
+    jn_push_u8(&out, 125);
     return str_from_vec(out);
 }
 
@@ -146,11 +146,11 @@ fn bytes_of(spec: string) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b == 44 { out.push(cur as u8); cur = 0; have = false; }
+        if b == 44 { jn_push_u8(&out, cur as u8); cur = 0; have = false; }
         else { cur = cur * 10 + (b - 48); have = true; };
         i = i + 1;
     }
-    if have { out.push(cur as u8); };
+    if have { jn_push_u8(&out, cur as u8); };
     return str_from_vec(out);
 }
 
@@ -208,12 +208,12 @@ fn nest_obj(n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(123); out.push(34); out.push(97); out.push(34); out.push(58);
+        jn_push_u8(&out, 123); jn_push_u8(&out, 34); jn_push_u8(&out, 97); jn_push_u8(&out, 34); jn_push_u8(&out, 58);
         i = i + 1;
     }
-    out.push(49);
+    jn_push_u8(&out, 49);
     i = 0;
-    while i < n { out.push(125); i = i + 1; }
+    while i < n { jn_push_u8(&out, 125); i = i + 1; }
     return str_from_vec(out);
 }
 
@@ -221,12 +221,12 @@ fn nest_mixed(n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(91); out.push(123); out.push(34); out.push(97); out.push(34); out.push(58);
+        jn_push_u8(&out, 91); jn_push_u8(&out, 123); jn_push_u8(&out, 34); jn_push_u8(&out, 97); jn_push_u8(&out, 34); jn_push_u8(&out, 58);
         i = i + 1;
     }
-    out.push(49);
+    jn_push_u8(&out, 49);
     i = 0;
-    while i < n { out.push(125); out.push(93); i = i + 1; }
+    while i < n { jn_push_u8(&out, 125); jn_push_u8(&out, 93); i = i + 1; }
     return str_from_vec(out);
 }
 

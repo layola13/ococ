@@ -14,17 +14,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -42,9 +42,9 @@ fn idx_str(i: i64) -> Str {
 fn nul_str() -> Str {
     // "a\0b"
     let v: Vec<u8> = Vec::new();
-    v.push(97);
-    v.push(0);
-    v.push(98);
+    jn_push_u8(&v, 97);
+    jn_push_u8(&v, 0);
+    jn_push_u8(&v, 98);
     return str_from_vec(v);
 }
 
@@ -81,22 +81,22 @@ fn opt_str_canon(v: Option<Str>) -> Str {
 
 fn obj1(k1: Str, v1: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(field(k1, v1));
+    jn_push_jsontfield(&fields, field(k1, v1));
     return JsonT::JObject(fields);
 }
 
 fn obj2(k1: Str, v1: JsonT, k2: Str, v2: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(field(k1, v1));
-    fields.push(field(k2, v2));
+    jn_push_jsontfield(&fields, field(k1, v1));
+    jn_push_jsontfield(&fields, field(k2, v2));
     return JsonT::JObject(fields);
 }
 
 fn obj3(k1: Str, v1: JsonT, k2: Str, v2: JsonT, k3: Str, v3: JsonT) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(field(k1, v1));
-    fields.push(field(k2, v2));
-    fields.push(field(k3, v3));
+    jn_push_jsontfield(&fields, field(k1, v1));
+    jn_push_jsontfield(&fields, field(k2, v2));
+    jn_push_jsontfield(&fields, field(k3, v3));
     return JsonT::JObject(fields);
 }
 
@@ -116,7 +116,7 @@ fn make_val_lo(i: i64, tag: Str) -> JsonT {
         return JsonT::JArray(arr);
     };
     let arr: Vec<JsonT> = Vec::new();
-    arr.push(JsonT::JString(lit("x")));
+    jn_push_jsont(&arr, JsonT::JString(lit("x")));
     return JsonT::JArray(arr);
 }
 
@@ -209,10 +209,10 @@ fn ad7_json_c() {
     ad7_eq("E5", obj2(lit("a"), JsonT::JNumber(lit("1")), lit("b"), JsonT::JNumber(lit("2"))),
         obj2(lit("b"), JsonT::JNumber(lit("2.0")), lit("a"), JsonT::JNumber(lit("1"))));
     let arr: Vec<JsonT> = Vec::new();
-    arr.push(JsonT::JString(lit("x")));
+    jn_push_jsont(&arr, JsonT::JString(lit("x")));
     let arr2: Vec<JsonT> = Vec::new();
-    arr2.push(JsonT::JString(lit("x")));
-    arr2.push(JsonT::JNull);
+    jn_push_jsont(&arr2, JsonT::JString(lit("x")));
+    jn_push_jsont(&arr2, JsonT::JNull);
     ad7_eq("E6", JsonT::JArray(arr), JsonT::JArray(arr2));
     ad7_eq("E7", JsonT::JNull, JsonT::JNull);
     ad7_eq("E8", JsonT::JBool(true), JsonT::JNumber(lit("1")));

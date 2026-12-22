@@ -13,6 +13,25 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// ---- P2 face126 volume convergence helpers ----
+// Shared push helpers (also reused by harnesses)
+// so each push expansion exists once.
+
+fn jn_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn jn_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn jn_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn jn_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn jn_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn jn_push_jval(v: &Vec<JVal>, x: JVal) { v.push(x); }
+fn jn_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn jn_push_jsonvalue(v: &Vec<JsonValue>, x: JsonValue) { v.push(x); }
+fn jn_push_jsonvaluefield(v: &Vec<JsonValueField>, x: JsonValueField) { v.push(x); }
+fn jn_push_jsonb(v: &Vec<JsonB>, x: JsonB) { v.push(x); }
+fn jn_push_jsonbfield(v: &Vec<JsonBField>, x: JsonBField) { v.push(x); }
+fn jn_push_jsone(v: &Vec<JsonE>, x: JsonE) { v.push(x); }
+fn jn_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+
+
 // Json -- SLA port of the Json.t value type and the find /
 // as_string accessors from lib/json.ml, the minimal surface
 // config_model (and later config consumers) need. This is a
@@ -482,7 +501,7 @@ fn jsone_fp_strip(raw: Str) -> Str {
     let i: u64 = 0;
     while i < raw.len {
         let b: i64 = str_byte(raw, i);
-        if b != 95 { out.push(b as u8); };
+        if b != 95 { jn_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -509,7 +528,7 @@ fn jsone_big_trim(a: Vec<u64>) -> Vec<u64> {
     while n > 0 && a[n - 1] == 0 { n = n - 1; };
     let out: Vec<u64> = Vec::new();
     let i: i64 = 0;
-    while i < n { out.push(a[i]); i = i + 1; }
+    while i < n { jn_push_u64(&out, a[i]); i = i + 1; }
     return out;
 }
 
@@ -523,7 +542,7 @@ fn jsone_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
         i = i + 1;
     }
     while carry > 0 {
-        a.push(carry & 4294967295);
+        jn_push_u64(&a, carry & 4294967295);
         carry = carry >> 32;
     }
     return a;
@@ -539,7 +558,7 @@ fn jsone_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
         i = i + 1;
     }
     while carry > 0 {
-        a.push(carry & 4294967295);
+        jn_push_u64(&a, carry & 4294967295);
         carry = carry >> 32;
     }
     return a;
@@ -596,16 +615,16 @@ fn jsone_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
     let limb_shift: i64 = shift / 32;
     let off: u64 = (shift % 32) as u64;
     let i: i64 = 0;
-    while i < limb_shift { out.push(0); i = i + 1; }
+    while i < limb_shift { jn_push_u64(&out, 0); i = i + 1; }
     i = 0;
     let carry: u64 = 0;
     while i < len(a) {
         let cur: u64 = ((a[i] << off) & 4294967295) | carry;
-        out.push(cur);
+        jn_push_u64(&out, cur);
         if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
         i = i + 1;
     }
-    if carry > 0 { out.push(carry); };
+    if carry > 0 { jn_push_u64(&out, carry); };
     return jsone_big_trim(out);
 }
 
@@ -634,7 +653,7 @@ fn jsone_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
         let bv: u64 = 0;
         if i < len(b) { bv = b[i]; };
         let cur: u64 = a[i] - bv - borrow;
-        out.push(cur & 4294967295);
+        jn_push_u64(&out, cur & 4294967295);
         if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
         i = i + 1;
     }
@@ -655,7 +674,7 @@ fn jsone_big_divmod(num: Vec<u64>, den: Vec<u64>) -> JsoneBigDiv {
         let shifted: Vec<u64> = jsone_big_shl(den, i);
         if jsone_big_cmp(rem, shifted) >= 0 {
             rem = jsone_big_sub(rem, shifted);
-            while len(q) <= i / 32 { q.push(0); }
+            while len(q) <= i / 32 { jn_push_u64(&q, 0); }
             q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
         };
         i = i - 1;
@@ -711,7 +730,7 @@ fn jsone_fp_scan_digits(s: Str, at: u64, hex: bool) -> JsoneFpDigits {
         let d: i64 = -1;
         if b >= 48 && b <= 57 { d = b - 48; };
         if hex && b >= 97 && b <= 102 { d = b - 87; };
-        if d < 0 { scanning = false; } else { digits.push(d as u64); i = i + 1; };
+        if d < 0 { scanning = false; } else { jn_push_u64(&digits, d as u64); i = i + 1; };
     }
     return JsoneFpDigits { digits: digits, next: i };
 }
@@ -742,7 +761,7 @@ fn jsone_fp_scan_exp(s: Str, at: u64) -> JsoneFpExp {
 
 fn jsone_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
     let a: Vec<u64> = Vec::new();
-    a.push(0);
+    jn_push_u64(&a, 0);
     let i: i64 = 0;
     while i < len(digits) {
         a = jsone_big_mul_small(a, base);
@@ -762,7 +781,7 @@ fn jsone_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
         let frac_scan: JsoneFpDigits = jsone_fp_scan_digits(s, i + 1, true);
         frac = len(frac_scan.digits);
         let j: i64 = 0;
-        while j < frac { digits.push(frac_scan.digits[j]); j = j + 1; }
+        while j < frac { jn_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
         i = frac_scan.next;
     };
     if len(digits) == 0 { return None; };
@@ -779,7 +798,7 @@ fn jsone_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
     if len(digits) > 300 {
         let kept_digits: Vec<u64> = Vec::new();
         let j: i64 = 0;
-        while j < 300 { kept_digits.push(digits[j]); j = j + 1; }
+        while j < 300 { jn_push_u64(&kept_digits, digits[j]); j = j + 1; }
         while j < len(digits) {
             if digits[j] != 0 { sticky = true; };
             j = j + 1;
@@ -799,7 +818,7 @@ fn jsone_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
     if len(digits) > 1200 {
         let kept_digits: Vec<u64> = Vec::new();
         let j: i64 = 0;
-        while j < 1200 { kept_digits.push(digits[j]); j = j + 1; }
+        while j < 1200 { jn_push_u64(&kept_digits, digits[j]); j = j + 1; }
         while j < len(digits) {
             if digits[j] != 0 { sticky = true; };
             j = j + 1;
@@ -841,7 +860,7 @@ fn jsone_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
         let frac_scan: JsoneFpDigits = jsone_fp_scan_digits(s, i + 1, false);
         frac = len(frac_scan.digits);
         let j: i64 = 0;
-        while j < frac { digits.push(frac_scan.digits[j]); j = j + 1; }
+        while j < frac { jn_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
         i = frac_scan.next;
     };
     if len(digits) == 0 { return None; };
@@ -861,7 +880,7 @@ fn jsone_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
     if lo >= hi { return Some(jsone_fp_sign_bit(neg)); };
     let sig: Vec<u64> = Vec::new();
     let j: i64 = lo;
-    while j < hi { sig.push(digits[j]); j = j + 1; }
+    while j < hi { jn_push_u64(&sig, digits[j]); j = j + 1; }
     let dec_exp: i64 = len(sig) + exp10;
     if dec_exp > 309 { return Some(jsone_fp_sign_bit(neg) | 9218868437227405312); };
     if dec_exp < -323 { return Some(jsone_fp_sign_bit(neg)); };
@@ -1024,17 +1043,17 @@ fn jsong_esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -1080,53 +1099,53 @@ fn jsong_canon_obj(fields: Vec<JsonGField>) -> Str {
     return str_cat(s, str_from_string("}"));
 }
 fn json_t_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    jn_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 92);
         } else if b == 10 {
-            out.push(92);
-            out.push(110);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 110);
         } else if b == 13 {
-            out.push(92);
-            out.push(114);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 114);
         } else if b == 9 {
-            out.push(92);
-            out.push(116);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 116);
         } else if b == 8 {
-            out.push(92);
-            out.push(98);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 98);
         } else if b == 12 {
-            out.push(92);
-            out.push(102);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 102);
         } else if b < 32 {
-            out.push(92);
-            out.push(117);
-            out.push(48);
-            out.push(48);
+            jn_push_u8(&out, 92);
+            jn_push_u8(&out, 117);
+            jn_push_u8(&out, 48);
+            jn_push_u8(&out, 48);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jn_push_u8(&out, (48 + hi) as u8); } else { jn_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jn_push_u8(&out, (48 + lo) as u8); } else { jn_push_u8(&out, (87 + lo) as u8); };
         } else {
-            out.push(b as u8);
+            jn_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
-    out.push(34);
+    jn_push_u8(&out, 34);
     return out;
 }
 
 fn json_t_push_str(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        jn_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
@@ -1135,7 +1154,7 @@ fn json_t_push_str(out: Vec<u8>, s: Str) -> Vec<u8> {
 fn json_t_push_spaces(out: Vec<u8>, n: i64) -> Vec<u8> {
     let i: i64 = 0;
     while i < n {
-        out.push(32);
+        jn_push_u8(&out, 32);
         i = i + 1;
     }
     return out;
@@ -1155,28 +1174,28 @@ fn json_t_write(out: Vec<u8>, v: JsonT) -> Vec<u8> {
 }
 
 fn json_t_write_array(out: Vec<u8>, items: Vec<JsonT>) -> Vec<u8> {
-    out.push(91);
+    jn_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { jn_push_u8(&out, 44); };
         out = json_t_write(out, items[i]);
         i = i + 1;
     }
-    out.push(93);
+    jn_push_u8(&out, 93);
     return out;
 }
 
 fn json_t_write_object(out: Vec<u8>, fields: Vec<JsonTField>) -> Vec<u8> {
-    out.push(123);
+    jn_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { jn_push_u8(&out, 44); };
         out = json_t_escape_into(out, fields[i].key);
-        out.push(58);
+        jn_push_u8(&out, 58);
         out = json_t_write(out, fields[i].value);
         i = i + 1;
     }
-    out.push(125);
+    jn_push_u8(&out, 125);
     return out;
 }
 
@@ -1203,12 +1222,12 @@ fn json_t_write_pretty_array(out: Vec<u8>, indent: i64, items: Vec<JsonT>) -> Ve
     while i < len(items) {
         out = json_t_push_spaces(out, indent + 2);
         out = json_t_write_pretty(out, indent + 2, items[i]);
-        if i < len(items) - 1 { out.push(44); };
-        out.push(10);
+        if i < len(items) - 1 { jn_push_u8(&out, 44); };
+        jn_push_u8(&out, 10);
         i = i + 1;
     }
     out = json_t_push_spaces(out, indent);
-    out.push(93);
+    jn_push_u8(&out, 93);
     return out;
 }
 
@@ -1223,12 +1242,12 @@ fn json_t_write_pretty_object(out: Vec<u8>, indent: i64, fields: Vec<JsonTField>
         out = json_t_escape_into(out, fields[i].key);
         out = json_t_push_str(out, str_from_string(": "));
         out = json_t_write_pretty(out, indent + 2, fields[i].value);
-        if i < len(fields) - 1 { out.push(44); };
-        out.push(10);
+        if i < len(fields) - 1 { jn_push_u8(&out, 44); };
+        jn_push_u8(&out, 10);
         i = i + 1;
     }
     out = json_t_push_spaces(out, indent);
-    out.push(125);
+    jn_push_u8(&out, 125);
     return out;
 }
 
@@ -1241,7 +1260,7 @@ fn jval_clone_items(items: &Vec<JVal>) -> Vec<JVal> {
     let out: Vec<JVal> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(jval_clone(&items[i]));
+        jn_push_jval(&out, jval_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -1251,7 +1270,7 @@ fn jval_clone_fields(fields: &Vec<JField>) -> Vec<JField> {
     let out: Vec<JField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JField { key: fields[i].key, value: jval_clone(&fields[i].value) });
+        jn_push_jfield(&out, JField { key: fields[i].key, value: jval_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -1381,7 +1400,7 @@ fn jsonm_fail(p: JsonmParser, msg: string) -> JsonmParser {
 
 fn jsonm_one_byte(c: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(c as u8);
+    jn_push_u8(&out, c as u8);
     return str_from_vec(out);
 }
 
@@ -1439,19 +1458,19 @@ fn jsonm_skip(p: JsonmParser) -> JsonmParser {
 
 fn jsonm_utf8_encode(out: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        out.push(code as u8);
+        jn_push_u8(&out, code as u8);
     } else if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        jn_push_u8(&out, (192 | (code >> 6)) as u8);
+        jn_push_u8(&out, (128 | (code & 63)) as u8);
     } else if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        jn_push_u8(&out, (224 | (code >> 12)) as u8);
+        jn_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        jn_push_u8(&out, (128 | (code & 63)) as u8);
     } else {
-        out.push((240 | (code >> 18)) as u8);
-        out.push((128 | ((code >> 12) & 63)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        jn_push_u8(&out, (240 | (code >> 18)) as u8);
+        jn_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+        jn_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        jn_push_u8(&out, (128 | (code & 63)) as u8);
     };
     return out;
 }
@@ -1520,14 +1539,14 @@ fn jsonm_string_escape(p: JsonmParser, out: Vec<u8>) -> JsonmStrValue {
     };
     let esc: i64 = str_byte(p.input, p.pos);
     p.pos = p.pos + 1;
-    if esc == 34 { out.push(34); }
-    else if esc == 92 { out.push(92); }
-    else if esc == 47 { out.push(47); }
-    else if esc == 98 { out.push(8); }
-    else if esc == 102 { out.push(12); }
-    else if esc == 110 { out.push(10); }
-    else if esc == 114 { out.push(13); }
-    else if esc == 116 { out.push(9); }
+    if esc == 34 { jn_push_u8(&out, 34); }
+    else if esc == 92 { jn_push_u8(&out, 92); }
+    else if esc == 47 { jn_push_u8(&out, 47); }
+    else if esc == 98 { jn_push_u8(&out, 8); }
+    else if esc == 102 { jn_push_u8(&out, 12); }
+    else if esc == 110 { jn_push_u8(&out, 10); }
+    else if esc == 114 { jn_push_u8(&out, 13); }
+    else if esc == 116 { jn_push_u8(&out, 9); }
     else if esc == 117 {
         return jsonm_string_unicode(p, out);
     } else {
@@ -1553,7 +1572,7 @@ fn jsonm_string_run(p: JsonmParser, out: Vec<u8>) -> JsonmStrValue {
     }
     let i: u64 = start;
     while i < p.pos {
-        out.push(str_byte(p.input, i) as u8);
+        jn_push_u8(&out, str_byte(p.input, i) as u8);
         i = i + 1;
     }
     return JsonmStrValue { p: p, value: str_from_vec(out) };
@@ -1573,7 +1592,7 @@ fn jsonm_string(p: JsonmParser) -> JsonmStrValue {
         out = Vec::new();
         let i: u64 = 0;
         while i < r.value.len {
-            out.push(str_byte(r.value, i) as u8);
+            jn_push_u8(&out, str_byte(r.value, i) as u8);
             i = i + 1;
         }
         if p.pos >= p.input.len {
@@ -1588,7 +1607,7 @@ fn jsonm_string(p: JsonmParser) -> JsonmStrValue {
             out = Vec::new();
             let j: u64 = 0;
             while j < r2.value.len {
-                out.push(str_byte(r2.value, j) as u8);
+                jn_push_u8(&out, str_byte(r2.value, j) as u8);
                 j = j + 1;
             }
         } else {
@@ -1687,7 +1706,7 @@ fn jsonm_dedup_replace(out: Vec<JsonTField>, found: i64, field: JsonTField) -> V
 }
 
 fn jsonm_dedup_push(out: Vec<JsonTField>, field: JsonTField) -> Vec<JsonTField> {
-    out.push(field);
+    jn_push_jsontfield(&out, field);
     return out;
 }
 
@@ -1801,7 +1820,7 @@ fn jsonm_array_items(p: JsonmParser, depth: i64, items: Vec<JsonT>) -> JsonmValu
         if p.failed {
             done = true;
         } else {
-            items.push(r.value);
+            jn_push_jsont(&items, r.value);
             let sep: JsonmSep = jsonm_sep(p, 93);
             p = sep.p;
             done = sep.done;
@@ -1884,7 +1903,7 @@ fn jsonm_object_fields(p: JsonmParser, depth: i64, fields: Vec<JsonTField>) -> J
             failed = true;
             done = true;
         } else {
-            fields.push(fr.field);
+            jn_push_jsontfield(&fields, fr.field);
             let sep: JsonmSep = jsonm_sep(p, 125);
             p = sep.p;
             done = sep.done;
@@ -1986,14 +2005,14 @@ fn json_i64_str(n: i64) -> Str {
     if neg { m = 0 - n; };
     let rev: Vec<u8> = Vec::new();
     while m > 0 {
-        rev.push((48 + m % 10) as u8);
+        jn_push_u8(&rev, (48 + m % 10) as u8);
         m = m / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { jn_push_u8(&out, 45); };
     let i: i64 = len(rev) - 1;
     while i >= 0 {
-        out.push(rev[i]);
+        jn_push_u8(&out, rev[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -2132,36 +2151,36 @@ fn jsonm_hex_lower(n: i64) -> u8 {
 }
 
 fn jsonm_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
-    out.push(92);
-    out.push(117);
-    out.push(48);
-    out.push(48);
-    out.push(jsonm_hex_lower(c >> 4));
-    out.push(jsonm_hex_lower(c & 15));
+    jn_push_u8(&out, 92);
+    jn_push_u8(&out, 117);
+    jn_push_u8(&out, 48);
+    jn_push_u8(&out, 48);
+    jn_push_u8(&out, jsonm_hex_lower(c >> 4));
+    jn_push_u8(&out, jsonm_hex_lower(c & 15));
     return out;
 }
 
 fn jsonm_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
-    if c == 34 { out.push(92); out.push(34); return out; };
-    if c == 92 { out.push(92); out.push(92); return out; };
-    if c == 10 { out.push(92); out.push(110); return out; };
-    if c == 13 { out.push(92); out.push(114); return out; };
-    if c == 9 { out.push(92); out.push(116); return out; };
-    if c == 8 { out.push(92); out.push(98); return out; };
-    if c == 12 { out.push(92); out.push(102); return out; };
+    if c == 34 { jn_push_u8(&out, 92); jn_push_u8(&out, 34); return out; };
+    if c == 92 { jn_push_u8(&out, 92); jn_push_u8(&out, 92); return out; };
+    if c == 10 { jn_push_u8(&out, 92); jn_push_u8(&out, 110); return out; };
+    if c == 13 { jn_push_u8(&out, 92); jn_push_u8(&out, 114); return out; };
+    if c == 9 { jn_push_u8(&out, 92); jn_push_u8(&out, 116); return out; };
+    if c == 8 { jn_push_u8(&out, 92); jn_push_u8(&out, 98); return out; };
+    if c == 12 { jn_push_u8(&out, 92); jn_push_u8(&out, 102); return out; };
     if c < 32 { return jsonm_escape_ctrl(out, c); };
-    out.push(c as u8);
+    jn_push_u8(&out, c as u8);
     return out;
 }
 
 fn jsonm_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    jn_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         out = jsonm_escape_byte(out, str_byte(s, i));
         i = i + 1;
     }
-    out.push(34);
+    jn_push_u8(&out, 34);
     return out;
 }
 
@@ -2185,35 +2204,35 @@ fn jsonm_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
 fn jsonm_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        jn_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
 }
 
 fn jsonm_write_array(items: &Vec<JsonT>, out: Vec<u8>) -> Vec<u8> {
-    out.push(91);
+    jn_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { jn_push_u8(&out, 44); };
         out = jsonm_write(&items[i], out);
         i = i + 1;
     }
-    out.push(93);
+    jn_push_u8(&out, 93);
     return out;
 }
 
 fn jsonm_write_object(fields: &Vec<JsonTField>, out: Vec<u8>) -> Vec<u8> {
-    out.push(123);
+    jn_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { jn_push_u8(&out, 44); };
         out = jsonm_escape_into(out, fields[i].key);
-        out.push(58);
+        jn_push_u8(&out, 58);
         out = jsonm_write(&fields[i].value, out);
         i = i + 1;
     }
-    out.push(125);
+    jn_push_u8(&out, 125);
     return out;
 }
 
@@ -2244,7 +2263,7 @@ fn json_t_clone_items(items: &Vec<JsonT>) -> Vec<JsonT> {
     let out: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(json_t_clone(&items[i]));
+        jn_push_jsont(&out, json_t_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -2254,7 +2273,7 @@ fn json_t_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
     let out: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+        jn_push_jsontfield(&out, JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -2281,7 +2300,7 @@ fn json_value_clone_items(items: &Vec<JsonValue>) -> Vec<JsonValue> {
     let out: Vec<JsonValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(json_value_clone(&items[i]));
+        jn_push_jsonvalue(&out, json_value_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -2291,7 +2310,7 @@ fn json_value_clone_fields(fields: &Vec<JsonValueField>) -> Vec<JsonValueField> 
     let out: Vec<JsonValueField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonValueField { key: fields[i].key, value: json_value_clone(&fields[i].value) });
+        jn_push_jsonvaluefield(&out, JsonValueField { key: fields[i].key, value: json_value_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -2318,7 +2337,7 @@ fn jsonb_clone_items(items: &Vec<JsonB>) -> Vec<JsonB> {
     let out: Vec<JsonB> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(jsonb_clone(&items[i]));
+        jn_push_jsonb(&out, jsonb_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -2328,7 +2347,7 @@ fn jsonb_clone_fields(fields: &Vec<JsonBField>) -> Vec<JsonBField> {
     let out: Vec<JsonBField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonBField { key: fields[i].key, value: jsonb_clone(&fields[i].value) });
+        jn_push_jsonbfield(&out, JsonBField { key: fields[i].key, value: jsonb_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -2355,7 +2374,7 @@ fn jsone_clone_items(items: &Vec<JsonE>) -> Vec<JsonE> {
     let out: Vec<JsonE> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(jsone_clone(&items[i]));
+        jn_push_jsone(&out, jsone_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -2365,7 +2384,7 @@ fn jsone_clone_fields(fields: &Vec<JsonEPair>) -> Vec<JsonEPair> {
     let out: Vec<JsonEPair> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonEPair { key: fields[i].key, value: jsone_clone(&fields[i].value) });
+        jn_push_jsonepair(&out, JsonEPair { key: fields[i].key, value: jsone_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
