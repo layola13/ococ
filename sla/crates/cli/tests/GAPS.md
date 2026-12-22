@@ -1,6 +1,6 @@
 # cli gaps
 
-- Differential: 710 cases, 13901 canonical lines, 0 diff
+- Differential: 725 cases, 14306 canonical lines, 0 diff
   (whole+object native, local bear-sa 6c6a162, heap
   SA_HEAP_BYTES=1900000000; oracle = real lib/cli.ml +
   247-module closure, 8 effect stubs in tests/oracle_src/,
@@ -9,7 +9,8 @@
   byte-identical; fn-size peak 4976 < 5000). Runner:
   tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases; AE12-S2a added the 15 root-drive-* cases;
   AE12-S3 added the 14 root-tty-edit-* cases; AE12-S4 added
-  the 12 root-tty-hist-* and 7 root-tty-complete-* cases. The Kit-era stub oracle (~170 *_stub.ml
+  the 12 root-tty-hist-* and 7 root-tty-complete-* cases;
+  AE12-S5 added the 15 root-goal-scalar-* cases. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
@@ -180,6 +181,19 @@
   payloads are not carried (self-heal rewrite emits
   pasted:[]), \uXXXX surrogate pairs not combined;
   shell-mode exit keys (Esc/Ctrl-C on empty) unmodeled.
+- AE12-S5 root goal scalar: cl_goal_unquote mirrors
+  lib/goal.ml unquote (four quote pairs, any-close
+  mismatch keeps text, inner trimmed, once only);
+  goal branch judges unquote(trim(rest)): empty and
+  over-limit (4000 UTF-16 units, cl_utf16_len astral
+  counts 2) and stateless control are Command_error
+  (no state change, no drive, no non-tty output);
+  quoted "pause"/'clear' judge as control after
+  unquote; control match is case-insensitive.
+  Disclosed: objective text and error/usage/describe
+  wording unobservable non-tty, no text claim; tty
+  goal async settle keeps the S1b disclosure; invalid
+  UTF-8 utf16 counting outside the case set.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON

@@ -6605,3 +6605,33 @@ headers. Credential-shaped values are all fake.
   (cw_cmd_store untouched; logic in new helpers), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun after S3
   decides PASS/score.
+
+## AE12-S5 cli root goal scalar
+
+- Goal.command scalar completion over the S2a goal state
+  machine, probed first (oracle probe summaries in
+  ae12-evidence-s5/): cl_goal_unquote mirrors
+  lib/goal.ml unquote (four quote pairs " ' “” ‘’,
+  any-close mismatch keeps the text, inner trimmed,
+  unquote once), goal branch judges
+  unquote(trim(rest)) for empty/control
+  (case-insensitive pause/resume/clear, so quoted
+  "pause" is the control) and the objective limit of
+  4000 UTF-16 code units (cl_utf16_len mirrors
+  Goal.utf16_length, astral counts 2). Command_error
+  (empty, control without matching state, over-limit)
+  changes no state, drives no turn, prints nothing
+  non-tty.
+- Disclosed: objective text and error/usage/describe
+  wording are unobservable non-tty (state-only surface,
+  no text equivalence claim); tty goal async settle
+  keeps the S1b disclosure; invalid UTF-8 utf16
+  counting follows code_points lead-byte rules but is
+  outside the case set; nested quotes unquote once.
+- Differential: cli harness 725 cases (15 new
+  root-goal-scalar-*), 14306 canonical lines, oracle
+  double-run byte-identical, whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched; logic in new helpers), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun after
+  S4 decides PASS/score.
