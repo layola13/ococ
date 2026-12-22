@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # api_with object-mode differential: OCaml oracle vs SLA port
-# P2 face31 volume convergence: Vec-by-value
-# aw_push_* helpers -> &Vec in place (7 helpers,
-# 84 call sites); dump-sa 477430 -> 446694 lines
-# (17401268 -> 16253845 B, -6.4%/-6.6%), fn-size
-# over5000 0 -> 0 peak tool_push_entry 4831.
+# P2 face177 second volume convergence: merge
+# family packed entry tables (probe -2.3%, below
+# the 10% line, widened per xiaomao ruling) +
+# AwApi/AwPatch/AwRequest/AwMessage/AwPlanState
+# & in-place mutation + merge/by_model packed Str
+# in/out; dump-sa 426540 -> 351582 lines
+# (15499784 -> 12702559 B, -17.6%/-18.0%), fn-size
+# over5000 0 -> 0 peak aw_merge_compatibility
+# 4650 -> tool_fold_kept_step 4216 (import).
 # Oracle 87 lines sha 9d7adda4 double-run identical;
 # JS node --jitless 87/87 0 diff byte-identical.
 # Runner paths modernized + ORACLE_ONLY/SKIP_NATIVE;

@@ -9439,3 +9439,38 @@ lines sha 8bbba20d double-run byte-identical; JS node
 before-change JS (runner SKIP_NATIVE rc0). Native leg
 not run locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-api_with-2. api_with second volume convergence (P2 face177)
+
+Baseline ddd88eb: dump-sa 426540 lines /
+15499784 B, own aw+h 169267 (39.7%), fn-size
+over-5000 0, peak aw_merge_compatibility 4650,
+AGGCPY 48376. Probe single cut (merge family
+Vec<JsonTField>/JsonT by-value deep copies ->
+lossless packed JsonT codec + Vec<Str> entry
+tables, first-match/remove_assoc order kept)
+measured 416629 (-2.3%), below the 10% line;
+reported and widened per xiaomao ruling: the
+residual own volume sat in ~25 wide-carrier
+by-value functions (AwApi/AwPatch/AwRequest/
+AwMessage/AwPlanState/Option<JsonT> returns,
+2.7-4.4k copy floor each). Widening:
+AwApi/AwPatch/AwRequest/AwMessage/AwPlanState
+threaded by & in-place mutation (with_language/
+with_media/plan/fold/normalize/run_custom/
+compile_custom and helpers), merge and by-model
+families packed Str in/out (blank = absent,
+AwByModel storage now packed text, AwCompiled
+body packed), harness synced through by-value
+adapter helpers, dead aw_parse_text/canon_opt_t
+deleted. Imported tool_updates/json families
+untouched; no external SLA consumers. After:
+351582 lines / 12702559 B (-17.6%/-18.0%), own
+98687, AGGCPY 38526, over-5000 0, peak
+tool_fold_kept_step 4216 (import), no raise.
+Oracle 87 lines sha 9d7adda4 double-run
+identical. JS node --jitless --stack-size=8000
+at --fn-size-error 5000: 87/87 0 diff vs oracle,
+byte-identical to before-change JS (runner
+SKIP_NATIVE rc0). Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.
