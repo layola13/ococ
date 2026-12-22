@@ -8,6 +8,14 @@
 // produce them deterministically).
 @import "../src/http_engine.sla"
 
+// P2 face106: shared push helpers (volume convergence).
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_header(v: &Vec<HeHeader>, x: HeHeader) { v.push(x); }
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_iostep(v: &Vec<HeIoStep>, x: HeIoStep) { v.push(x); }
+
+
 fn h_show(label: Str, value: Str) {
     str_println(str_cat(str_cat(he_s("== "), label), he_s(" ==")));
     str_println(value);
@@ -29,7 +37,7 @@ fn h_show_headers(headers: &Vec<HeHeader>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        parts.push(he_cat3(headers[i].name, he_s("="), headers[i].value));
+        h_push_str(&parts, he_cat3(headers[i].name, he_s("="), headers[i].value));
         i = i + 1;
     }
     return he_join(he_s(","), &parts);
@@ -101,7 +109,7 @@ fn h_headers0() -> Vec<HeHeader> {
 }
 
 fn h_header_push(list: Vec<HeHeader>, name: Str, value: Str) -> Vec<HeHeader> {
-    list.push(HeHeader { name: name, value: value });
+    h_push_header(&list, HeHeader { name: name, value: value });
     return list;
 }
 
@@ -163,7 +171,7 @@ fn h_bytes_of(list: Vec<i64>) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(list) {
-        out.push(list[i] as u8);
+        h_push_u8(&out, list[i] as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -171,22 +179,22 @@ fn h_bytes_of(list: Vec<i64>) -> Str {
 
 fn h_i64s1(a: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(a);
+    h_push_i64(&out, a);
     return out;
 }
 
 fn h_i64s2(a: i64, b: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(a);
-    out.push(b);
+    h_push_i64(&out, a);
+    h_push_i64(&out, b);
     return out;
 }
 
 fn h_i64s3(a: i64, b: i64, c: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(a);
-    out.push(b);
-    out.push(c);
+    h_push_i64(&out, a);
+    h_push_i64(&out, b);
+    h_push_i64(&out, c);
     return out;
 }
 
@@ -344,7 +352,7 @@ fn h_strs0() -> Vec<Str> {
 }
 
 fn h_str_push(list: Vec<Str>, s: Str) -> Vec<Str> {
-    list.push(s);
+    h_push_str(&list, s);
     return list;
 }
 
@@ -377,7 +385,7 @@ fn h_steps0() -> Vec<HeIoStep> {
 }
 
 fn h_step_push(list: Vec<HeIoStep>, step: HeIoStep) -> Vec<HeIoStep> {
-    list.push(step);
+    h_push_iostep(&list, step);
     return list;
 }
 
@@ -399,15 +407,15 @@ fn h_io_clock(out_steps: Vec<HeIoStep>, clock: Vec<i64>, status: HeStatus) -> He
 
 fn h_clock1(a: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(a);
+    h_push_i64(&out, a);
     return out;
 }
 
 fn h_clock3(a: i64, b: i64, c: i64) -> Vec<i64> {
     let out: Vec<i64> = Vec::new();
-    out.push(a);
-    out.push(b);
-    out.push(c);
+    h_push_i64(&out, a);
+    h_push_i64(&out, b);
+    h_push_i64(&out, c);
     return out;
 }
 
@@ -592,11 +600,11 @@ fn h_part_read_head() {
     let chunk_a: Str = h_repeat_a(65536);
     let i: i64 = 0;
     while i < 16 {
-        steps8.push(h_step_data(chunk_a));
+        h_push_iostep(&steps8, h_step_data(chunk_a));
         i = i + 1;
     }
-    steps8.push(h_step_data(h_repeat_a(51424)));
-    steps8.push(h_step_eof());
+    h_push_iostep(&steps8, h_step_data(h_repeat_a(51424)));
+    h_push_iostep(&steps8, h_step_eof());
     h_read_head_sh(he_s("rhead-8"), None, h_io(steps8, h_status_exited(0), he_s("")));
     let host: HeHost = h_host();
     let spawned9: HeSpawned = h_must_spawn(h_spawn_sh(&host, None, None), he_s("rhead-9"));

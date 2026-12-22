@@ -26,6 +26,12 @@
 // effects are host facts, not modeled.
 @import "../../str_util/src/str_util.sla"
 
+// P2 face106: shared push helpers (volume convergence).
+fn he_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn he_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn he_push_header(v: &Vec<HeHeader>, x: HeHeader) { v.push(x); }
+
+
 fn he_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -60,14 +66,14 @@ fn he_of_i64(n: i64) -> Str {
     if neg { v = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + v % 10) as u8);
+        he_push_u8(&digits, (48 + v % 10) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { he_push_u8(&out, 45); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        he_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -96,7 +102,7 @@ fn he_lowercase_ascii(s: Str) -> Str {
     while i < (s.len as i64) {
         let b: i64 = str_byte(s, i as u64);
         if b >= 65 && b <= 90 { b = b + 32; };
-        out.push(b as u8);
+        he_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -118,7 +124,7 @@ fn he_split_char(s: Str, byte: i64) -> Vec<Str> {
     let i: i64 = 0;
     while i <= (s.len as i64) {
         if i == (s.len as i64) || str_byte(s, i as u64) == byte {
-            out.push(str_sub(s, start as u64, (i - start) as u64));
+            he_push_str(&out, str_sub(s, start as u64, (i - start) as u64));
             start = i + 1;
         };
         i = i + 1;
@@ -213,14 +219,14 @@ fn he_curl_escape(value: Str) -> Str {
     while i < (value.len as i64) {
         let b: i64 = str_byte(value, i as u64);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 92);
         } else if b == 10 || b == 13 {
         } else {
-            out.push(b as u8);
+            he_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -249,7 +255,7 @@ fn he_sq_headers(headers: &Vec<HeHeader>) -> Vec<HeHeader> {
             keep = false;
         };
         if keep {
-            out.push(HeHeader { name: headers[i].name, value: headers[i].value });
+            he_push_header(&out, HeHeader { name: headers[i].name, value: headers[i].value });
         };
         i = i + 1;
     }
@@ -268,29 +274,29 @@ fn he_sq_json_escape(value: Str) -> Str {
     while i < (value.len as i64) {
         let b: i64 = str_byte(value, i as u64);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 92);
         } else if b == 10 {
-            out.push(92);
-            out.push(110);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 110);
         } else if b == 13 {
-            out.push(92);
-            out.push(114);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 114);
         } else if b == 9 {
-            out.push(92);
-            out.push(116);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 116);
         } else if b < 32 {
-            out.push(92);
-            out.push(117);
-            out.push(48);
-            out.push(48);
-            out.push(he_hex_digit(b / 16) as u8);
-            out.push(he_hex_digit(b % 16) as u8);
+            he_push_u8(&out, 92);
+            he_push_u8(&out, 117);
+            he_push_u8(&out, 48);
+            he_push_u8(&out, 48);
+            he_push_u8(&out, he_hex_digit(b / 16) as u8);
+            he_push_u8(&out, he_hex_digit(b % 16) as u8);
         } else {
-            out.push(b as u8);
+            he_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -302,7 +308,7 @@ fn he_sq_meta(method: Str, url: Str, headers: &Vec<HeHeader>, redirects: i64) ->
     let pairs: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(filtered) {
-        pairs.push(he_cat5(he_s("[\""), he_sq_json_escape(filtered[i].name), he_s("\",\""), he_sq_json_escape(filtered[i].value), he_s("\"]")));
+        he_push_str(&pairs, he_cat5(he_s("[\""), he_sq_json_escape(filtered[i].name), he_s("\",\""), he_sq_json_escape(filtered[i].value), he_s("\"]")));
         i = i + 1;
     }
     let out: Str = he_cat5(he_s("{\"url\":\""), he_sq_json_escape(url), he_s("\",\"method\":\""), he_sq_json_escape(method), he_s("\",\"headers\":["));
@@ -402,7 +408,7 @@ fn he_parse_header_lines(lines: &Vec<Str>, from: i64) -> Vec<HeHeader> {
         if colon >= 0 {
             let name: Str = he_lowercase_ascii(he_trim(str_sub(line, 0, colon as u64)));
             let value: Str = he_trim(str_sub(line, (colon + 1) as u64, (line.len - (colon as u64) - 1)));
-            out.push(HeHeader { name: name, value: value });
+            he_push_header(&out, HeHeader { name: name, value: value });
         };
         i = i + 1;
     }
@@ -414,7 +420,7 @@ fn he_trimmed_lines(head: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(parts) {
-        out.push(he_trim(parts[i]));
+        he_push_str(&out, he_trim(parts[i]));
         i = i + 1;
     }
     return out;
@@ -535,7 +541,7 @@ fn he_parse_head(raw: Str) -> HeParseHead {
     let reason_parts: Vec<Str> = Vec::new();
     let i: i64 = 2;
     while i < len(parts) {
-        reason_parts.push(parts[i]);
+        he_push_str(&reason_parts, parts[i]);
         i = i + 1;
     }
     return HeParseHead {
@@ -576,11 +582,11 @@ fn he_substitute_argv(template: &Vec<Str>, config_path: Str, head_path: Str) -> 
     while i < len(template) {
         let token: Str = template[i];
         if str_equal(token, he_s("{config}")) {
-            out.push(config_path);
+            he_push_str(&out, config_path);
         } else if str_equal(token, he_s("{head}")) {
-            out.push(head_path);
+            he_push_str(&out, head_path);
         } else {
-            out.push(token);
+            he_push_str(&out, token);
         };
         i = i + 1;
     }
@@ -607,8 +613,8 @@ fn he_spawn_gen(host: &HeHost, curl_path: Str, stdin_text: Option<Str>, method: 
     let stdin_payload: Str = str_empty();
     if engine.is_sqrequest {
         program = engine.path;
-        args.push(engine.path);
-        args.push(he_s("--curl-compat"));
+        he_push_str(&args, engine.path);
+        he_push_str(&args, he_s("--curl-compat"));
         stdin_payload = str_cat(he_sq_meta(method, url, &headers, redirects), he_opt_or_empty(&body));
     } else {
         program = curl_path;
