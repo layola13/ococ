@@ -23,6 +23,14 @@
 @import "../../str_util/src/str_util.sla"
 @import "sa_std/fs.sai"
 
+// P2 face100: shared push helpers (volume convergence).
+fn mp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn mp_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn mp_push_token(v: &Vec<MpToken>, x: MpToken) { v.push(x); }
+fn mp_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn mp_push_statement(v: &Vec<MpStatement>, x: MpStatement) { v.push(x); }
+
+
 // ---- Json face (lib/json.ml) ----
 
 enum MpJson {
@@ -97,9 +105,9 @@ fn mp_normalize_slashes(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 92 {
-            out.push(47);
+            mp_push_u8(&out, 47);
         } else {
-            out.push(b as u8);
+            mp_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -108,11 +116,11 @@ fn mp_normalize_slashes(s: Str) -> Str {
 
 fn mp_push_unit(units: &Vec<i64>, cp: i64) {
     if cp < 65536 {
-        units.push(cp);
+        mp_push_i64(&units, cp);
     } else {
         let v: i64 = cp - 65536;
-        units.push(55296 + (v >> 10));
-        units.push(56320 + (v & 1023));
+        mp_push_i64(&units, 55296 + (v >> 10));
+        mp_push_i64(&units, 56320 + (v & 1023));
     };
 }
 
@@ -196,11 +204,11 @@ fn mp_tokens_of_pattern(pattern: Str) -> Vec<MpToken> {
     let i: i64 = 0;
     while i < len(units) {
         if units[i] == 42 {
-            tokens.push(MpToken { kind: 1, unit: 0 });
+            mp_push_token(&tokens, MpToken { kind: 1, unit: 0 });
         } else if units[i] == 63 {
-            tokens.push(MpToken { kind: 2, unit: 0 });
+            mp_push_token(&tokens, MpToken { kind: 2, unit: 0 });
         } else {
-            tokens.push(MpToken { kind: 0, unit: units[i] });
+            mp_push_token(&tokens, MpToken { kind: 0, unit: units[i] });
         };
         i = i + 1;
     }
@@ -211,7 +219,7 @@ fn mp_row(n: i64) -> Vec<bool> {
     let row: Vec<bool> = Vec::new();
     let i: i64 = 0;
     while i <= n {
-        row.push(false);
+        mp_push_bool(&row, false);
         i = i + 1;
     }
     return row;
@@ -278,8 +286,8 @@ fn mp_wildcard_match(ignore_case: bool, input: Str, pattern: Str) -> bool {
             return true;
         };
         let extended: Vec<MpToken> = mp_tokens_of_pattern(prefix);
-        extended.push(MpToken { kind: 0, unit: 32 });
-        extended.push(MpToken { kind: 1, unit: 0 });
+        mp_push_token(&extended, MpToken { kind: 0, unit: 32 });
+        mp_push_token(&extended, MpToken { kind: 1, unit: 0 });
         return mp_match_tokens(ignore_case, extended, &units);
     };
     return mp_match_tokens(ignore_case, mp_tokens_of_pattern(pat), &units);
@@ -551,7 +559,7 @@ fn mp_statements_of_json(message: Option<Str>, policies: &Vec<MpJson>) -> Vec<Mp
     let i: i64 = 0;
     while i < len(policies) {
         match mp_statement_of_json(default_message, &policies[i]) {
-            Some(s) => { out.push(s); },
+            Some(s) => { mp_push_statement(&out, s); },
             None => {}
         };
         i = i + 1;
@@ -574,7 +582,7 @@ struct MpIntegrationEntry {
 fn mp_rev_statements(statements: Vec<MpStatement>, out: &Vec<MpStatement>) {
     let i: i64 = len(statements) - 1;
     while i >= 0 {
-        out.push(statements[i]);
+        mp_push_statement(&out, statements[i]);
         i = i - 1;
     }
 }

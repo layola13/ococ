@@ -2,6 +2,15 @@
 // managed_policy_oracle.ml scenario for scenario.
 @import "../src/managed_policy.sla"
 
+// P2 face100: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_machinerule(v: &Vec<MpMachineRule>, x: MpMachineRule) { v.push(x); }
+fn h_push_field(v: &Vec<MpField>, x: MpField) { v.push(x); }
+fn h_push_json(v: &Vec<MpJson>, x: MpJson) { v.push(x); }
+fn h_push_entry(v: &Vec<MpEntry>, x: MpEntry) { v.push(x); }
+fn h_push_credrow(v: &Vec<MpCredRow>, x: MpCredRow) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn b(v: bool) -> Str {
@@ -19,31 +28,31 @@ fn line(tag: string, value: Str) {
 
 fn ub1(a: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
+    h_push_u8(&v, a as u8);
     return str_from_vec(v);
 }
 
 fn ub2(a: i64, c: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
-    v.push(c as u8);
+    h_push_u8(&v, a as u8);
+    h_push_u8(&v, c as u8);
     return str_from_vec(v);
 }
 
 fn ub3(a: i64, c: i64, d: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
-    v.push(c as u8);
-    v.push(d as u8);
+    h_push_u8(&v, a as u8);
+    h_push_u8(&v, c as u8);
+    h_push_u8(&v, d as u8);
     return str_from_vec(v);
 }
 
 fn ub4(a: i64, c: i64, d: i64, e: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(a as u8);
-    v.push(c as u8);
-    v.push(d as u8);
-    v.push(e as u8);
+    h_push_u8(&v, a as u8);
+    h_push_u8(&v, c as u8);
+    h_push_u8(&v, d as u8);
+    h_push_u8(&v, e as u8);
     return str_from_vec(v);
 }
 
@@ -105,13 +114,13 @@ fn ci_true() -> MpOptions {
 
 fn mach(name: Str, value: Option<bool>) -> MpOptions {
     let rules: Vec<MpMachineRule> = Vec::new();
-    rules.push(MpMachineRule { prefix: name, value: value });
+    h_push_machinerule(&rules, MpMachineRule { prefix: name, value: value });
     return MpOptions { case_insensitive: None, machine_rules: Some(rules) };
 }
 
 fn mach_ci(name: Str, value: Option<bool>) -> MpOptions {
     let rules: Vec<MpMachineRule> = Vec::new();
-    rules.push(MpMachineRule { prefix: name, value: value });
+    h_push_machinerule(&rules, MpMachineRule { prefix: name, value: value });
     return MpOptions { case_insensitive: Some(true), machine_rules: Some(rules) };
 }
 
@@ -150,7 +159,7 @@ fn part_ic(seed: i64) {
 }
 
 fn push_jf(fields: &Vec<MpField>, k: string, v: MpJson) {
-    fields.push(MpField { key: lit(k), value: v });
+    h_push_field(&fields, MpField { key: lit(k), value: v });
 }
 
 fn jtext(s: string) -> MpJson {
@@ -208,17 +217,17 @@ fn show_statements(tag: string, statements: &Vec<MpStatement>) {
 }
 
 fn policies1a(v: &Vec<MpJson>) {
-    v.push(policy("tool.use", "shell:*", "deny"));
-    v.push(policy("tool.use", "*", "allow"));
-    v.push(policy_msg());
-    v.push(policy("read", "*", "allow"));
+    h_push_json(&v, policy("tool.use", "shell:*", "deny"));
+    h_push_json(&v, policy("tool.use", "*", "allow"));
+    h_push_json(&v, policy_msg());
+    h_push_json(&v, policy("read", "*", "allow"));
 }
 
 fn policies1b(v: &Vec<MpJson>) {
-    v.push(policy("bad", "x", "maybe"));
-    v.push(policy_two());
-    v.push(MpJson::Text(lit("notanobject")));
-    v.push(policy_dup());
+    h_push_json(&v, policy("bad", "x", "maybe"));
+    h_push_json(&v, policy_two());
+    h_push_json(&v, MpJson::Text(lit("notanobject")));
+    h_push_json(&v, policy_dup());
 }
 
 fn policies1() -> Vec<MpJson> {
@@ -239,7 +248,7 @@ fn part_managed(flag: bool) {
     line("dec_unknown", mp_decision(&statements, lit("unknown"), lit("x")));
     line("denied_shell", b(mp_denied(&statements, lit("tool.use"), lit("shell:ls"))));
     let one: Vec<MpJson> = Vec::new();
-    one.push(policy("tool.use", "C:/Data/*", "deny"));
+    h_push_json(&one, policy("tool.use", "C:/Data/*", "deny"));
     let ci_statements: Vec<MpStatement> = mp_statements_of_json(None, &one);
     let d: MpOptions = mp_default_options();
     let idx1: i64 = mp_managed_match(&ci_statements, &d, Some(lit("read")), Some(lit("C:/Data/x")), lit("tool.use"), lit("c:/data/x"));
@@ -253,25 +262,25 @@ fn some_policies(v: Vec<MpJson>) -> Option<Vec<MpJson>> {
 }
 
 fn push_document(entries: &Vec<MpEntry>, policies: Option<Vec<MpJson>>) {
-    entries.push(MpEntry::Document(policies));
+    h_push_entry(&entries, MpEntry::Document(policies));
 }
 
 fn push_wellknown(entries: &Vec<MpEntry>, policies: Option<Vec<MpJson>>) {
-    entries.push(MpEntry::Wellknown(policies));
+    h_push_entry(&entries, MpEntry::Wellknown(policies));
 }
 
 fn push_integration(entries: &Vec<MpEntry>, organization: Option<Str>, policies: Option<Vec<MpJson>>) {
-    entries.push(MpEntry::Integration(MpIntegrationEntry { organization: organization, policies: policies }));
+    h_push_entry(&entries, MpEntry::Integration(MpIntegrationEntry { organization: organization, policies: policies }));
 }
 
 fn push_directory(entries: &Vec<MpEntry>, path: Str) {
-    entries.push(MpEntry::Directory(path));
+    h_push_entry(&entries, MpEntry::Directory(path));
 }
 
 fn entries_e1() {
     let p1: Vec<MpJson> = Vec::new();
-    p1.push(policy("tool.use", "*", "allow"));
-    p1.push(policy("tool.use", "shell:*", "deny"));
+    h_push_json(&p1, policy("tool.use", "*", "allow"));
+    h_push_json(&p1, policy("tool.use", "shell:*", "deny"));
     let entries1: Vec<MpEntry> = Vec::new();
     push_document(&entries1, some_policies(p1));
     let e1: Vec<MpStatement> = mp_statements_of_entries(&entries1);
@@ -281,9 +290,9 @@ fn entries_e1() {
 
 fn entries_e2(seed: i64) {
     let pa: Vec<MpJson> = Vec::new();
-    pa.push(policy("tool.use", "shell:*", "deny"));
+    h_push_json(&pa, policy("tool.use", "shell:*", "deny"));
     let pb: Vec<MpJson> = Vec::new();
-    pb.push(policy("tool.use", "*", "allow"));
+    h_push_json(&pb, policy("tool.use", "*", "allow"));
     let entries2: Vec<MpEntry> = Vec::new();
     push_document(&entries2, some_policies(pa));
     push_document(&entries2, some_policies(pb));
@@ -293,7 +302,7 @@ fn entries_e2(seed: i64) {
 
 fn entries_e3(flag: bool) {
     let p3: Vec<MpJson> = Vec::new();
-    p3.push(policy("provider.use", "*", "deny"));
+    h_push_json(&p3, policy("provider.use", "*", "deny"));
     let entries3: Vec<MpEntry> = Vec::new();
     push_integration(&entries3, Some(lit("Acme")), some_policies(p3));
     let e3: Vec<MpStatement> = mp_statements_of_entries(&entries3);
@@ -302,7 +311,7 @@ fn entries_e3(flag: bool) {
 
 fn entries_e4(tag: Str) {
     let p4: Vec<MpJson> = Vec::new();
-    p4.push(policy("provider.use", "*", "deny"));
+    h_push_json(&p4, policy("provider.use", "*", "deny"));
     let entries4: Vec<MpEntry> = Vec::new();
     push_integration(&entries4, None, some_policies(p4));
     let e4: Vec<MpStatement> = mp_statements_of_entries(&entries4);
@@ -311,7 +320,7 @@ fn entries_e4(tag: Str) {
 
 fn entries_e5(seed: u64, flag: bool) {
     let p5: Vec<MpJson> = Vec::new();
-    p5.push(policy("websearch.use", "*", "deny"));
+    h_push_json(&p5, policy("websearch.use", "*", "deny"));
     let entries5: Vec<MpEntry> = Vec::new();
     push_wellknown(&entries5, some_policies(p5));
     let e5: Vec<MpStatement> = mp_statements_of_entries(&entries5);
@@ -345,7 +354,7 @@ fn meta2(k1: string, v1: MpJson, k2: string, v2: MpJson) -> Option<Vec<MpField>>
 }
 
 fn push_row(rows: &Vec<MpCredRow>, row: MpCredRow) {
-    rows.push(row);
+    h_push_credrow(&rows, row);
 }
 
 fn row_b() -> MpCredRow {
@@ -414,13 +423,13 @@ fn part_cred(x: i64, y: bool) {
     line("res_acct", mp_integration_resource(lit("anthropic"), Some(lit("acc3"))));
     line("res_bare", mp_integration_resource(lit("anthropic"), None));
     let p1: Vec<MpJson> = Vec::new();
-    p1.push(policy("integration.use", "anthropic#acc3", "deny"));
+    h_push_json(&p1, policy("integration.use", "anthropic#acc3", "deny"));
     let deny_acct: Vec<MpStatement> = mp_statements_of_json(None, &p1);
     let p2: Vec<MpJson> = Vec::new();
-    p2.push(policy("integration.use", "anthropic", "deny"));
+    h_push_json(&p2, policy("integration.use", "anthropic", "deny"));
     let deny_bare: Vec<MpStatement> = mp_statements_of_json(None, &p2);
     let p3: Vec<MpJson> = Vec::new();
-    p3.push(policy("integration.use", "openai", "deny"));
+    h_push_json(&p3, policy("integration.use", "openai", "deny"));
     let deny_openai: Vec<MpStatement> = mp_statements_of_json(None, &p3);
     line("intdenied_acct", b(mp_integration_denied(&deny_acct, &rows, lit("anthropic"))));
     line("intdenied_bare", b(mp_integration_denied(&deny_bare, &rows, lit("anthropic"))));
@@ -430,14 +439,14 @@ fn part_cred(x: i64, y: bool) {
 
 fn stmts2(a: MpJson, c: MpJson) -> Vec<MpStatement> {
     let v: Vec<MpJson> = Vec::new();
-    v.push(a);
-    v.push(c);
+    h_push_json(&v, a);
+    h_push_json(&v, c);
     return mp_statements_of_json(None, &v);
 }
 
 fn stmts1(a: MpJson) -> Vec<MpStatement> {
     let v: Vec<MpJson> = Vec::new();
-    v.push(a);
+    h_push_json(&v, a);
     return mp_statements_of_json(None, &v);
 }
 

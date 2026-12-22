@@ -7790,3 +7790,23 @@ modernized (CAML_LD_LIBRARY_PATH + ocamlrun
 added) and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-managed_policy-1. managed_policy volume convergence (P2 face100)
+
+Next unconverged crate in the face18 re-ranking
+(80787 dump-sa lines; baseline 519177e).
+Converged by the face4-14 push method: shared
+mp_push_*/h_push_* helpers at 53 push sites (13
+src + 40 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+519177e): before 80787 lines / 2831487 B, after
+51942 lines / 1799042 B (-35.7% lines, -36.5%
+bytes). Fn-size over-5000 0 -> 0, peak mp_json_find
+4861 unchanged. Oracle 115 lines sha 7b68852d,
+double-run identical via ORACLE_ONLY. JS node
+--jitless at --fn-size-error 5000: 115/115, 0
+diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
