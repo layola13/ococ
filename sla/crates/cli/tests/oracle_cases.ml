@@ -659,6 +659,7 @@ let setups : (string * setup) list = [
   ("ab7-machine-update-server", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-machine-update-https", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-logout", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-auth", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3508,5 +3509,8 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: ["machine"; "update"; "box1"; "--server"; "https://example.com"]))
   ("ab7-mcp-logout", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "somename"]))
+  );
+  ("ab7-mcp-auth", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "somename"]))
   );
 ]

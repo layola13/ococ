@@ -5542,7 +5542,17 @@ fn cl_cmd_mcp_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_print(st, cl_s("│\n└  Failed\n\n"));
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("mcp auth"));
+    return cl_mcp_auth_run(st, res.parsed.positionals[0]);
+}
+
+// ---- AB7-S19: mcp auth (unknown server, empty config).
+
+fn cl_mcp_auth_run(st: &ClState, name: Str) -> ClFlow {
+    cl_print(st, cl_s("┌  Authenticate an MCP server\n│\n"));
+    cl_session_ctx(st);
+    cl_print(st, cl_cat3(cl_s("■  MCP server not found: "), name, cl_s("\n")));
+    cl_print(st, cl_s("│\n└  Failed\n\n"));
+    return cl_flow_ok(1);
 }
 
 fn cl_cmd_mcp_logout(st: &ClState, args: &Vec<Str>) -> ClFlow {
