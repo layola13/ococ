@@ -194,7 +194,7 @@ fn rpub_go(label: string, rt: &BuRouting, id_text: Str, has_id: bool, loc: BuLoc
     if has_id { id = Some(id_text); };
     let location: Option<BuLocation> = None;
     if has_loc { location = Some(loc); };
-    let outcome: BuRoutingPublishOutcome = bu_routing_publish(rt, id, location, bu_lit(type_), data);
+    let outcome: BuRoutingPublishOutcome = bu_routing_publish(rt, id, &location, bu_lit(type_), data);
     return RpubRes { event_id: outcome.event.id, notified: outcome.notified.len() };
 }
 
@@ -657,49 +657,58 @@ fn replay_lines(rs: &ReplayState, label: Str) {
 }
 
 fn r01(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: i64) -> ReplayState {
-    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/a", Some(bu_lit("w1")))));
+    let no_loc229: Option<BuLocation> = None;
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, &no_loc229, bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/a", Some(bu_lit("w1")))));
     line(bu_lit("route1"), scopes_s(scopes));
     return r02(rt2, 0, None, None, bu_lit("x"));
 }
 
 fn r02(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: Str) -> ReplayState {
-    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.created"), jobj1("sessionID", bu_jstr("s9")));
+    let no_loc229: Option<BuLocation> = None;
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, &no_loc229, bu_lit("session.created"), jobj1("sessionID", bu_jstr("s9")));
     line(bu_lit("route2"), scopes_s(scopes));
     return r03(rt2, 0, None, None, Vec::new());
 }
 
 fn r03(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: Vec<i64>) -> ReplayState {
-    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.forked"), jobj2("sessionID", bu_jstr("s8"), "parentID", bu_jstr("ghost")));
+    let no_loc229: Option<BuLocation> = None;
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, &no_loc229, bu_lit("session.forked"), jobj2("sessionID", bu_jstr("s8"), "parentID", bu_jstr("ghost")));
     line(bu_lit("route3"), scopes_s(scopes));
     return r04(rt2, 0, None, None, None);
 }
 
 fn r04(rt2: BuRouting, _d0: i64, _d1: Option<Str>, _d2: Option<Str>, _d3: Option<Str>) -> ReplayState {
-    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s1")));
+    let no_loc229: Option<BuLocation> = None;
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, &no_loc229, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s1")));
     line(bu_lit("route4"), scopes_s(scopes));
     return r05(rt2, bu_lit("x"), 0, 0, 0);
 }
 
 fn r05(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: i64) -> ReplayState {
-    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, Some(loc_b(0)), bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/b", None)));
+    let loc229: Option<BuLocation> = Some(loc_b(0));
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, &loc229, bu_lit("session.moved"), jobj2("sessionID", bu_jstr("s1"), "location", loc_json("/b", None)));
     line(bu_lit("route5"), scopes_s(scopes));
     return r06(rt2, bu_lit("x"), 0, 0, bu_lit("x"));
 }
 
 fn r06(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: Str) -> ReplayState {
-    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, None, bu_lit("other.event"), jobj0(0));
+    let no_loc229: Option<BuLocation> = None;
+    let scopes: Vec<Option<BuLocation>> = bu_route(&rt2, &no_loc229, bu_lit("other.event"), jobj0(0));
     line(bu_lit("route6"), scopes_s(scopes));
     return m01(rt2, bu_lit("x"), 0, 0, Vec::new());
 }
 
 fn m01(rt2: BuRouting, _d0: Str, _d1: i64, _d2: i64, _d3: Vec<i64>) -> ReplayState {
     let scopes_none: Vec<Option<BuLocation>> = bu_scopes1(None);
-    line(bu_lit("match1"), bool_s(bu_scope_matches(&scopes_none, Some(loc_a())), 0));
+    let m_a: Option<BuLocation> = Some(loc_a());
+    line(bu_lit("match1"), bool_s(bu_scope_matches(&scopes_none, &m_a), 0));
     let scopes_a: Vec<Option<BuLocation>> = bu_scopes1(Some(loc_a()));
-    line(bu_lit("match2"), bool_s(bu_scope_matches(&scopes_a, None), 0));
-    line(bu_lit("match3"), bool_s(bu_scope_matches(&scopes_a, Some(loc_b(0))), 0));
+    let m_none: Option<BuLocation> = None;
+    line(bu_lit("match2"), bool_s(bu_scope_matches(&scopes_a, &m_none), 0));
+    let m_b: Option<BuLocation> = Some(loc_b(0));
+    line(bu_lit("match3"), bool_s(bu_scope_matches(&scopes_a, &m_b), 0));
     let empty_scopes: Vec<Option<BuLocation>> = Vec::new();
-    line(bu_lit("match4"), bool_s(bu_scope_matches(&empty_scopes, Some(loc_a())), 0));
+    line(bu_lit("match4"), bool_s(bu_scope_matches(&empty_scopes, &m_a), 0));
     return s01(rt2, bu_lit("x"), 0, 0, None);
 }
 
@@ -729,7 +738,8 @@ fn s03(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Str) -> ReplayState {
 }
 
 fn s04(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Vec<i64>) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
+    let no_loc229: Option<BuLocation> = None;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, &no_loc229, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
     replay_lines(&rs, bu_lit("replay2"));
     return s05(rs, bu_lit("x"), 0, bu_lit("x"), None);
 }
@@ -740,7 +750,8 @@ fn s05(rs: ReplayState, _d0: Str, _d1: i64, _d2: Str, _d3: Option<Str>) -> Repla
 }
 
 fn s06(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: i64) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
+    let no_loc229: Option<BuLocation> = None;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, &no_loc229, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s5")));
     replay_lines(&rs, bu_lit("replay3"));
     return s07(rs, bu_lit("x"), 0, Vec::new(), bu_lit("x"));
 }
@@ -751,7 +762,8 @@ fn s07(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: Str) -> ReplaySt
 }
 
 fn s08(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: Vec<i64>) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s6")));
+    let no_loc229: Option<BuLocation> = None;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, &no_loc229, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s6")));
     replay_lines(&rs, bu_lit("replay4"));
     return s09(rs, bu_lit("x"), 0, Vec::new(), None);
 }
@@ -764,7 +776,8 @@ fn s09(rs: ReplayState, _d0: Str, _d1: i64, _d2: Vec<i64>, _d3: Option<Str>) -> 
 }
 
 fn s10(rs: ReplayState, _d0: Str, _d1: i64, _d2: Option<Str>, _d3: i64) -> ReplayState {
-    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, None, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s7")));
+    let no_loc229: Option<BuLocation> = None;
+    let pub3: BuRoutingPublishOutcome = bu_routing_publish(&rs.rt, None, &no_loc229, bu_lit("session.updated"), jobj1("sessionID", bu_jstr("s7")));
     replay_lines(&rs, bu_lit("replay6"));
     return t01(rs, bu_lit("x"), 0, None, bu_lit("x"));
 }

@@ -11215,3 +11215,25 @@ Runner gained oracle double-run + JS leg.
 Native leg not run locally (pending
 xiaomao/bear SA rerun after face227); WIP,
 not PASS.
+
+## P2-bus-3. bus volume convergence round3 (P2 face229)
+
+Scheme A (recon relay 83054, baseline relay
+83064, probe relay 83068): local slim
+BuValue/BuField replace JsonE/JsonEPair, json
+@import deleted (no external SLA consumers;
+bu_pack_json parameter type changes &JsonE ->
+&BuValue, packed format unchanged). Widened
+deliver/scopes/owners/seq value threading to
+& in place with harness holders. dump-sa
+198753 -> 71846 lines (7089189 -> 2548151 B,
+-63.9%), probe 73970 (-62.8%), AGGCPY lines
+19743 -> 4926, over5000 0 -> 0, peak
+jval_clone 3427 (import) -> bu_scopes_of
+2132, no raise. Oracle 142 sha d32997a0
+double-run identical; JS node --jitless
+142/142, 0 diff vs oracle, byte-identical to
+the before run. Runner gained oracle
+double-run. Native leg not run locally
+(pending xiaomao/bear SA rerun after
+face228); WIP, not PASS.

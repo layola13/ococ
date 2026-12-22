@@ -22,13 +22,30 @@
 # 19743. Oracle 142 sha d32997a0 double-run; JS
 # jitless 142/142 0 diff byte-identical to before.
 # Runner: JS leg + toolchain probes modernized.
-# WIP: native pending bear SA rerun, not PASS.
+# P2 face229 third convergence (scheme A, recon
+# relay 83054, baseline relay 83064, probe relay
+# 83068): local slim BuValue/BuField replace
+# JsonE/JsonEPair, json @import deleted (no
+# external SLA consumers; bu_pack_json parameter
+# type changes &JsonE -> &BuValue, packed format
+# unchanged); widened deliver/scopes/owners/seq
+# value threading to & in place with harness
+# holders; dump-sa 198753 -> 71846 lines
+# (7089189 -> 2548151 B, -63.9%), probe 73970
+# (-62.8%), AGGCPY lines 19743 -> 4926,
+# over5000 0 -> 0 peak jval_clone 3427 (import)
+# -> bu_scopes_of 2132 no raise, oracle 142 sha
+# d32997a0 double-run identical, JS jitless
+# 142/142 0 diff byte-identical to before,
+# runner gained oracle double-run; GAPS
+# P2-bus-3; native pending xiaomao bear SA rerun
+# after face228, WIP not PASS.
 # ORACLE_ONLY=1 stops after oracle; SKIP_NATIVE=1
 # stops after oracle + dump-sa + JS.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/bus"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face169-bus}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face229-bus}"
 if [ -z "${HOME_TC:-}" ]; then
   for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
               "$HOME/workspace/toolchain/root/usr"; do
@@ -82,6 +99,11 @@ cp "$CRATE/tests/bus_oracle.ml" "$WORK/oracle.ml"
 timeout 120 "$WORK/oracle" > "$EVIDENCE/bus_ocaml.txt" \
   2> "$EVIDENCE/bus_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/bus_oracle_err.log"; exit 1; }
+timeout 120 "$WORK/oracle" > "$EVIDENCE/bus_ocaml2.txt" \
+  2> "$EVIDENCE/bus_oracle_err2.log" \
+  || { echo "ORACLE RUN2 FAILED"; tail -5 "$EVIDENCE/bus_oracle_err2.log"; exit 1; }
+cmp "$EVIDENCE/bus_ocaml.txt" "$EVIDENCE/bus_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN MISMATCH"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/bus_ocaml.txt")"
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then
   echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"; exit 0

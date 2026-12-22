@@ -12,10 +12,10 @@
 // (identity / wrap-in-object / constant). Failure (missing
 // aggregate) is a Result Err carrying the exact message; a
 // failed publish changes no state, matching the original's
-// raise-before-effects order. Json.t is the JsonE face.
+// raise-before-effects order. Json.t is the local
+// slim BuValue face (P2 face229 scheme A).
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 
 // P2 face51: shared push helpers (volume convergence).
 fn bu_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
@@ -185,23 +185,19 @@ fn bu_seq_lookup(sequences: &Vec<BuSeqEntry>, aggregate_id: Str) -> Option<i64> 
     return None;
 }
 
-fn bu_seq_replace(sequences: Vec<BuSeqEntry>, aggregate_id: Str, seq: i64) -> Vec<BuSeqEntry> {
-    let out: Vec<BuSeqEntry> = Vec::new();
+fn bu_seq_replace(sequences: &Vec<BuSeqEntry>, aggregate_id: Str, seq: i64) {
     let replaced: bool = false;
     let i: u64 = 0;
     while i < sequences.len() {
         if str_equal(sequences[i].aggregate_id, aggregate_id) {
-            bu_push_seqentry(&out, BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
+            sequences[i].seq = seq;
             replaced = true;
-        } else {
-            bu_push_seqentry(&out, sequences[i]);
         };
         i = i + 1;
     }
     if !replaced {
-        bu_push_seqentry(&out, BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
+        bu_push_seqentry(sequences, BuSeqEntry { aggregate_id: aggregate_id, seq: seq });
     };
-    return out;
 }
 
 
@@ -230,7 +226,7 @@ fn bu_publish(bus: &BuBus, definition: &BuDefinition, data: Str) -> BuPublishOut
                         Some(last) => { seq = last + 1; },
                         None => {},
                     };
-                    bus.sequences = bu_seq_replace(bus.sequences, id, seq);
+                    bu_seq_replace(&bus.sequences, id, seq);
                     if bus.persist {
                         let next_stored: Vec<BuStoredEntry> = Vec::new();
                         bu_push_storedentry(&next_stored, BuStoredEntry { type_: definition.type_, data_text: bu_encode_text(&definition.encode, str_sub(payload_text, 0, payload_text.len)) });
@@ -357,33 +353,34 @@ fn bu_routing_create() -> BuRouting {
     };
 }
 
-fn bu_owners_replace(owners: Vec<BuOwnerEntry>, session_id: Str, location: BuLocation) -> Vec<BuOwnerEntry> {
-    let out: Vec<BuOwnerEntry> = Vec::new();
+fn bu_owners_replace(owners: &Vec<BuOwnerEntry>, session_id: Str, location: BuLocation) {
     let replaced: bool = false;
     let i: u64 = 0;
     while i < owners.len() {
         if str_equal(owners[i].session_id, session_id) {
-            bu_push_ownerentry(&out, BuOwnerEntry { session_id: session_id, location: location });
+            owners[i].location = location;
             replaced = true;
-        } else {
-            bu_push_ownerentry(&out, owners[i]);
         };
         i = i + 1;
     }
     if !replaced {
-        bu_push_ownerentry(&out, BuOwnerEntry { session_id: session_id, location: location });
+        bu_push_ownerentry(owners, BuOwnerEntry { session_id: session_id, location: location });
     };
-    return out;
 }
 
-fn bu_owners_remove(owners: Vec<BuOwnerEntry>, session_id: Str) -> Vec<BuOwnerEntry> {
+fn bu_owners_remove(owners: &Vec<BuOwnerEntry>, session_id: Str) {
     let out: Vec<BuOwnerEntry> = Vec::new();
     let i: u64 = 0;
     while i < owners.len() {
         if !str_equal(owners[i].session_id, session_id) { bu_push_ownerentry(&out, owners[i]); };
         i = i + 1;
     }
-    return out;
+    while owners.len() > 0 { owners.pop().unwrap(); };
+    let j: u64 = 0;
+    while j < out.len() {
+        bu_push_ownerentry(owners, out[j]);
+        j = j + 1;
+    }
 }
 
 fn bu_owners_find(owners: &Vec<BuOwnerEntry>, session_id: Str) -> Option<BuLocation> {
@@ -398,7 +395,7 @@ fn bu_owners_find(owners: &Vec<BuOwnerEntry>, session_id: Str) -> Option<BuLocat
 }
 
 fn bu_routing_seed(rt: &BuRouting, session_id: Str, location: BuLocation) {
-    rt.owners = bu_owners_replace(rt.owners, session_id, location);
+    bu_owners_replace(&rt.owners, session_id, location);
 }
 
 
@@ -446,7 +443,7 @@ fn bu_data_location(data: Str) -> Option<BuLocation> {
     return None;
 }
 
-fn bu_opt_str_eq(a: Option<Str>, b: Option<Str>) -> bool {
+fn bu_opt_str_eq(a: &Option<Str>, b: &Option<Str>) -> bool {
     match a {
         None => {
             match b {
@@ -464,9 +461,9 @@ fn bu_opt_str_eq(a: Option<Str>, b: Option<Str>) -> bool {
     return false;
 }
 
-fn bu_location_eq(a: BuLocation, b: BuLocation) -> bool {
+fn bu_location_eq(a: &BuLocation, b: &BuLocation) -> bool {
     if !str_equal(a.directory, b.directory) { return false; };
-    return bu_opt_str_eq(a.workspace_id, b.workspace_id);
+    return bu_opt_str_eq(&a.workspace_id, &b.workspace_id);
 }
 
 fn bu_scopes1(scope: Option<BuLocation>) -> Vec<Option<BuLocation>> {
@@ -482,7 +479,7 @@ fn bu_scopes2(a: BuLocation, b: BuLocation) -> Vec<Option<BuLocation>> {
     return out;
 }
 
-fn bu_scopes_of(rt: &BuRouting, location: Option<BuLocation>, type_: Str, data: Str) -> Vec<Option<BuLocation>> {
+fn bu_scopes_of(rt: &BuRouting, location: &Option<BuLocation>, type_: Str, data: Str) -> Vec<Option<BuLocation>> {
     let owner: Option<BuLocation> = None;
     match bu_packed_string_field(bu_lit("sessionID"), data) {
         Some(session_id) => { owner = bu_owners_find(&rt.owners, session_id); },
@@ -493,7 +490,7 @@ fn bu_scopes_of(rt: &BuRouting, location: Option<BuLocation>, type_: Str, data: 
             if str_equal(type_, bu_lit("session.moved")) {
                 match bu_data_location(data) {
                     Some(destination) => {
-                        if !bu_location_eq(destination, explicit) {
+                        if !bu_location_eq(&destination, &explicit) {
                             return bu_scopes2(explicit, destination);
                         };
                         return bu_scopes1(Some(explicit));
@@ -519,7 +516,7 @@ fn bu_scopes_of(rt: &BuRouting, location: Option<BuLocation>, type_: Str, data: 
             Some(old) => {
                 match destination {
                     Some(dest) => {
-                        if !bu_location_eq(old, dest) { return bu_scopes2(old, dest); };
+                        if !bu_location_eq(&old, &dest) { return bu_scopes2(old, dest); };
                         return bu_scopes1(Some(dest));
                     },
                     None => { return bu_scopes1(Some(old)); },
@@ -562,7 +559,7 @@ fn bu_apply_transition(rt: &BuRouting, type_: Str, data: Str) {
 fn bu_transition_for(rt: &BuRouting, type_: Str, data: Str, id: Str) {
     if str_equal(type_, bu_lit("session.created")) || str_equal(type_, bu_lit("session.moved")) {
         match bu_data_location(data) {
-            Some(location) => { rt.owners = bu_owners_replace(rt.owners, id, location); },
+            Some(location) => { bu_owners_replace(&rt.owners, id, location); },
             None => {},
         };
     };
@@ -570,7 +567,7 @@ fn bu_transition_for(rt: &BuRouting, type_: Str, data: Str, id: Str) {
         match bu_packed_string_field(bu_lit("parentID"), data) {
             Some(parent_id) => {
                 match bu_owners_find(&rt.owners, parent_id) {
-                    Some(parent) => { rt.owners = bu_owners_replace(rt.owners, id, parent); },
+                    Some(parent) => { bu_owners_replace(&rt.owners, id, parent); },
                     None => {},
                 };
             },
@@ -578,18 +575,18 @@ fn bu_transition_for(rt: &BuRouting, type_: Str, data: Str, id: Str) {
         };
     };
     if str_equal(type_, bu_lit("session.deleted")) {
-        rt.owners = bu_owners_remove(rt.owners, id);
+        bu_owners_remove(&rt.owners, id);
     };
 }
 
 
-fn bu_route(rt: &BuRouting, location: Option<BuLocation>, type_: Str, data: Str) -> Vec<Option<BuLocation>> {
+fn bu_route(rt: &BuRouting, location: &Option<BuLocation>, type_: Str, data: Str) -> Vec<Option<BuLocation>> {
     let scopes: Vec<Option<BuLocation>> = bu_scopes_of(rt, location, type_, data);
     bu_apply_transition(rt, type_, data);
     return scopes;
 }
 
-fn bu_scope_matches(scopes: &Vec<Option<BuLocation>>, scope: Option<BuLocation>) -> bool {
+fn bu_scope_matches(scopes: &Vec<Option<BuLocation>>, scope: &Option<BuLocation>) -> bool {
     match scope {
         None => { return true; },
         Some(target_scope) => {
@@ -598,7 +595,7 @@ fn bu_scope_matches(scopes: &Vec<Option<BuLocation>>, scope: Option<BuLocation>)
                 match scopes[i] {
                     None => { return true; },
                     Some(target) => {
-                        if bu_location_eq(target, target_scope) { return true; };
+                        if bu_location_eq(&target, &target_scope) { return true; };
                     },
                 };
                 i = i + 1;
@@ -638,24 +635,42 @@ fn bu_i64_s(n: i64) -> Str {
     return str_from_vec(out);
 }
 
+// P2 face229 scheme A: local slim BuValue/BuField
+// replace JsonE/JsonEPair, json @import deleted (no
+// external SLA consumers; bu_pack_json parameter
+// type changes &JsonE -> &BuValue).
+enum BuValue {
+    Null,
+    Bool(bool),
+    Number(Str),
+    Text(Str),
+    Arr(Vec<BuValue>),
+    Obj(Vec<BuField>),
+}
+
+struct BuField {
+    key: Str,
+    value: BuValue,
+}
+
 // P2 face169: lossless packed JsonE text (N|T|F|R<raw>;|
 // S<len>:<bytes>|A<count>;...|O<count>;(S key value)...).
 // Duplicate keys and raw number text preserved exactly;
 // blank is never a valid packed value (absent marker).
-fn bu_pack_json(value: &JsonE) -> Str {
+fn bu_pack_json(value: &BuValue) -> Str {
     match value {
-        JsonE::Null => { return bu_lit("N"); },
-        JsonE::Bool(b) => {
+        BuValue::Null => { return bu_lit("N"); },
+        BuValue::Bool(b) => {
             if b { return bu_lit("T"); };
             return bu_lit("F");
         },
-        JsonE::Number(raw) => {
+        BuValue::Number(raw) => {
             return str_cat(str_cat(bu_lit("R"), raw), bu_lit(";"));
         },
-        JsonE::Text(s) => {
+        BuValue::Text(s) => {
             return str_cat(str_cat(str_cat(bu_lit("S"), bu_i64_s(s.len as i64)), bu_lit(":")), s);
         },
-        JsonE::Arr(items) => {
+        BuValue::Arr(items) => {
             let out: Str = str_cat(str_cat(bu_lit("A"), bu_i64_s(items.len() as i64)), bu_lit(";"));
             let i: u64 = 0;
             while i < items.len() {
@@ -664,7 +679,7 @@ fn bu_pack_json(value: &JsonE) -> Str {
             }
             return out;
         },
-        JsonE::Obj(fields) => {
+        BuValue::Obj(fields) => {
             let out: Str = str_cat(str_cat(bu_lit("O"), bu_i64_s(fields.len() as i64)), bu_lit(";"));
             let i: u64 = 0;
             while i < fields.len() {
@@ -858,48 +873,41 @@ struct BuRoutingPublishOutcome {
     notified: Vec<i64>,
 }
 
-fn bu_routing_publish(rt: &BuRouting, id: Option<Str>, location: Option<BuLocation>, type_: Str, data: Str) -> BuRoutingPublishOutcome {
+fn bu_routing_publish(rt: &BuRouting, id: Option<Str>, location: &Option<BuLocation>, type_: Str, data: Str) -> BuRoutingPublishOutcome {
     rt.next_id = rt.next_id + 1;
     let event_id: Str = str_cat(bu_lit("evt_"), bu_i64_s(rt.next_id));
     match id {
         Some(given) => { event_id = given; },
         None => {},
     };
-    let loc_arg: Option<BuLocation> = None;
+    let scopes: Vec<Option<BuLocation>> = bu_scopes_of(rt, location, type_, data);
+    let ev_loc: Option<BuLocation> = None;
     match location {
-        Some(l) => { loc_arg = Some(BuLocation { directory: l.directory, workspace_id: l.workspace_id }); },
+        Some(l) => { ev_loc = Some(BuLocation { directory: l.directory, workspace_id: l.workspace_id }); },
         None => {},
     };
-    let scopes: Vec<Option<BuLocation>> = bu_scopes_of(rt, loc_arg, type_, data);
-    let event: BuEvent = BuEvent { id: event_id, type_: type_, data_text: bu_packed_text(data), location: location };
-    rt.subscribers = bu_deliver_all(rt, &scopes, type_, &event);
+    let event: BuEvent = BuEvent { id: event_id, type_: type_, data_text: bu_packed_text(data), location: ev_loc };
+    bu_deliver_all(rt, &scopes, type_, &event);
     let notified: Vec<i64> = bu_listeners_copy(rt);
     bu_apply_transition(rt, type_, data);
     return BuRoutingPublishOutcome { event: event, notified: notified };
 }
 
-fn bu_deliver_all(rt: &BuRouting, scopes: &Vec<Option<BuLocation>>, type_: Str, event: &BuEvent) -> Vec<BuSubscriber> {
-    let subscribers: Vec<BuSubscriber> = Vec::new();
+fn bu_deliver_all(rt: &BuRouting, scopes: &Vec<Option<BuLocation>>, type_: Str, event: &BuEvent) {
     let i: u64 = 0;
     while i < rt.subscribers.len() {
-        bu_push_subscriber(&subscribers, bu_deliver_to(rt.subscribers[i], scopes, type_, event));
+        bu_deliver_to(&rt.subscribers[i], scopes, type_, event);
         i = i + 1;
     }
-    return subscribers;
 }
 
-fn bu_deliver_to(subscriber: BuSubscriber, scopes: &Vec<Option<BuLocation>>, type_: Str, event: &BuEvent) -> BuSubscriber {
+fn bu_deliver_to(subscriber: &BuSubscriber, scopes: &Vec<Option<BuLocation>>, type_: Str, event: &BuEvent) {
     let type_ok: bool = true;
     match subscriber.types {
         None => {},
         Some(types) => { type_ok = bu_types_contains(&types, type_); },
     };
-    let sub_scope: Option<BuLocation> = None;
-    match subscriber.scope {
-        Some(l) => { sub_scope = Some(BuLocation { directory: l.directory, workspace_id: l.workspace_id }); },
-        None => {},
-    };
-    let scope_ok: bool = bu_scope_matches(scopes, sub_scope);
+    let scope_ok: bool = bu_scope_matches(scopes, &subscriber.scope);
     if type_ok && scope_ok {
         let queue: Vec<BuEvent> = Vec::new();
         let ev_loc: Option<BuLocation> = None;
@@ -915,7 +923,6 @@ fn bu_deliver_to(subscriber: BuSubscriber, scopes: &Vec<Option<BuLocation>>, typ
         }
         subscriber.queue = queue;
     };
-    return subscriber;
 }
 
 fn bu_listeners_copy(rt: &BuRouting) -> Vec<i64> {
@@ -952,7 +959,8 @@ fn bu_routing_publish_all(rt: &BuRouting, inputs: &Vec<BuRoutingInput>) -> BuRou
     let acc: BuRoutingPublishAllAcc = BuRoutingPublishAllAcc { events: Vec::new(), notified: Vec::new() };
     let i: u64 = 0;
     while i < inputs.len() {
-        let outcome: BuRoutingPublishOutcome = bu_routing_publish(rt, None, None, inputs[i].type_, inputs[i].data);
+        let no_loc: Option<BuLocation> = None;
+        let outcome: BuRoutingPublishOutcome = bu_routing_publish(rt, None, &no_loc, inputs[i].type_, inputs[i].data);
         bu_push_event(&acc.events, outcome.event);
         bu_notified_extend(&acc.notified, &outcome.notified);
         i = i + 1;
@@ -962,17 +970,18 @@ fn bu_routing_publish_all(rt: &BuRouting, inputs: &Vec<BuRoutingInput>) -> BuRou
 
 fn bu_routing_replay(rt: &BuRouting, publish_event: bool, id: Str, type_: Str, data: Str) -> BuRoutingPublishOutcome {
     if publish_event {
-        return bu_routing_publish(rt, Some(id), None, type_, data);
+        let no_loc: Option<BuLocation> = None;
+        return bu_routing_publish(rt, Some(id), &no_loc, type_, data);
     };
     match bu_packed_string_field(bu_lit("sessionID"), data) {
         Some(session_id) => {
             if str_equal(type_, bu_lit("session.created")) || str_equal(type_, bu_lit("session.moved")) {
                 match bu_data_location(data) {
-                    Some(location) => { rt.owners = bu_owners_replace(rt.owners, session_id, location); },
+                    Some(location) => { bu_owners_replace(&rt.owners, session_id, location); },
                     None => {},
                 };
             } else if str_equal(type_, bu_lit("session.deleted")) {
-                rt.owners = bu_owners_remove(rt.owners, session_id);
+                bu_owners_remove(&rt.owners, session_id);
             };
         },
         None => {},
