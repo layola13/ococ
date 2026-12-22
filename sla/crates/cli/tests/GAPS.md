@@ -163,7 +163,8 @@
   api seeded2. AB7-S75 covered root/acp seeded2.
   AB7-S76 covered stats/models seeded3. AB7-S77
   covered debug paths/heap-dump seeded2. AB7-S78
-  covered auth list/export seeded3. Remaining
+  covered auth list/export seeded3. AB7-S79 covered
+  mcp/plugin list seeded3. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
