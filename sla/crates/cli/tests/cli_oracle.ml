@@ -141,8 +141,39 @@ let normalize_ids s =
   go 0;
   Buffer.contents buf
 
+(* AE12-S16: uninstall service rows come from Sys.readdir
+   order (filesystem-dependent); canonical output sorts the
+   "Stop background service" lines among themselves on both
+   sides (disclosed). *)
+let normalize_svc_rows s =
+  let needle = "Stop background service and persistent terminals:" in
+  let contains line =
+    let nl = String.length needle and ll = String.length line in
+    let rec go i = i + nl <= ll && (String.sub line i nl = needle || go (i + 1)) in
+    go 0
+  in
+  let lines = String.split_on_char '\n' s in
+  if not (List.exists contains lines) then s
+  else begin
+    let rows =
+      List.filter contains lines |> List.sort String.compare |> ref
+    in
+    lines
+    |> List.map (fun line ->
+           if contains line then begin
+             match !rows with
+             | r :: rest -> rows := rest; r
+             | [] -> line
+           end
+           else line)
+    |> String.concat "\n"
+  end
+
 let normalize s =
-  let s = normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))) in
+  let s =
+    normalize_svc_rows
+      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))))
+  in
   let fl = String.length fix_root in
   let buf = Buffer.create (String.length s) in
   let i = ref 0 in

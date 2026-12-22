@@ -329,3 +329,17 @@
   unmodeled, heap discover() registration unmodeled,
   http real-socket excluded; scripted table case-set
   only.
+- AE12-S16 uninstall-shell seeded deep face: 14
+  uninstall-* seeded cases (probed first, 17 oracle
+  probe cases in ae12-evidence-s16/; Kit S26/S35
+  empty-env faces not repeated): seeded-dry/force/
+  plain/dry-force, cache-only-force, svc-only-dry,
+  shellrc-dry/force, keep-dry/force, svc-valid-force,
+  svc-corrupt-force, badflag-seeded, svc-dir-dry over
+  the scripted fs at method unknown (clack rail,
+  registration scan, dead/invalid stop, cache
+  remove_tree). Canonical both sides: service rows
+  sorted (readdir order). Disclosed: method detection
+  host surface (removal/shell-clean/binary lines
+  unmodeled), tty confirm, live-pid stop and
+  cache-remove errors unmodeled.

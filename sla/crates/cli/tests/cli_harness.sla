@@ -137,8 +137,64 @@ fn h_norm_ids(s: Str) -> Str {
     return h_join_balanced(&parts);
 }
 
+fn h_str_lt(a: Str, b: Str) -> bool {
+    let n: i64 = cl_len(a);
+    if cl_len(b) < n { n = cl_len(b); };
+    let i: i64 = 0;
+    while i < n {
+        if cl_byte(a, i) != cl_byte(b, i) {
+            return cl_byte(a, i) < cl_byte(b, i);
+        };
+        i = i + 1;
+    }
+    return cl_len(a) < cl_len(b);
+}
+
+fn h_norm_svc_rows(s: Str) -> Str {
+    // AE12-S16 mirror of cli_oracle normalize_svc_rows:
+    // uninstall service rows are readdir-ordered; sort the
+    // "Stop background service" lines among themselves.
+    let needle: Str = h_s("Stop background service and persistent terminals:");
+    if !cl_contains_sub(s, needle) { return s; };
+    let lines: Vec<Str> = cl_split_char(s, 10);
+    let rows: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < lines.len() as i64 {
+        if cl_contains_sub(lines[i], needle) {
+            rows.push(lines[i]);
+        };
+        i = i + 1;
+    }
+    i = 0;
+    while i < rows.len() as i64 {
+        let j: i64 = i + 1;
+        while j < rows.len() as i64 {
+            if h_str_lt(rows[j], rows[i]) {
+                let tmp: Str = rows[i];
+                rows[i] = rows[j];
+                rows[j] = tmp;
+            };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let next: i64 = 0;
+    i = 0;
+    while i < lines.len() as i64 {
+        if cl_contains_sub(lines[i], needle) {
+            out.push(rows[next]);
+            next = next + 1;
+        } else {
+            out.push(lines[i]);
+        };
+        i = i + 1;
+    }
+    return cl_join_strs(&out, h_s("\n"));
+}
+
 fn h_norm(s: Str) -> Str {
-    let s: Str = h_norm_ids(h_norm_debug(h_norm_ts(s)));
+    let s: Str = h_norm_svc_rows(h_norm_ids(h_norm_debug(h_norm_ts(s))));
     let fix: Str = h_s("/tmp/clifix");
     let parts: Vec<Str> = Vec::new();
     let run_start: i64 = 0;
@@ -19520,6 +19576,360 @@ fn h_case_863() {
     let code: i64 = cl_run(&st, &argv);
     h_run_case(cl_s("debug-heap-no-server"), code, &st, &detail);
 }
+fn h_case_864() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode/sub"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode/sub"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/sub/deep"), cl_s("y"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service.json"), cl_s("{\"pid\":999999}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-foo.json"), cl_s("{\"pid\":999999}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/other.json"), cl_s("{}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/servicex.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--dry-run"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-seeded-dry"), code, &st, &detail);
+}
+fn h_case_865() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode/sub"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode/sub"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/sub/deep"), cl_s("y"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-foo.json"), cl_s("{\"pid\":999999}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/other.json"), cl_s("{}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-seeded-force"), code, &st, &detail);
+}
+fn h_case_866() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode/sub"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode/sub"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/sub/deep"), cl_s("y"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-cache-only-force"), code, &st, &detail);
+}
+fn h_case_867() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--dry-run"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-svc-only-dry"), code, &st, &detail);
+}
+fn h_case_868() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.bashrc"), cl_s("export PATH=$HOME/.opencode/bin:$PATH\n"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--dry-run"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-shellrc-dry"), code, &st, &detail);
+}
+fn h_case_869() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.config/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.config/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/share/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/share/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/opencode.json"), cl_s("{}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/share/opencode/db"), cl_s("z"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--dry-run"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-keep-dry"), code, &st, &detail);
+}
+fn h_case_870() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-seeded-plain"), code, &st, &detail);
+}
+fn h_case_871() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-foo.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--dry-run"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-seeded-dry-force"), code, &st, &detail);
+}
+fn h_case_872() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"url\":\"http://127.0.0.1:4096\",\"pid\":999999}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-foo.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-svc-valid-force"), code, &st, &detail);
+}
+fn h_case_873() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-foo.json"), cl_s("not json"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service.json"), cl_s("{\"url\":123,\"pid\":\"x\"}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-svc-corrupt-force"), code, &st, &detail);
+}
+fn h_case_874() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.bashrc"), cl_s("export PATH=$HOME/.opencode/bin:$PATH\n"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.zshrc"), cl_s("export PATH=$HOME/.opencode/bin:$PATH\n"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-shellrc-force"), code, &st, &detail);
+}
+fn h_case_875() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.config/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.config/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/share/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/share/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/opencode.json"), cl_s("{}"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/share/opencode/db"), cl_s("z"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--force"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-keep-force"), code, &st, &detail);
+}
+fn h_case_876() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.cache/opencode"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.cache/opencode/blob"), cl_s("x"), false);
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--nope"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-badflag-seeded"), code, &st, &detail);
+}
+fn h_case_877() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-dir.json"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode/service-dir.json"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home/.local/state/opencode"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home/.local/state/opencode"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("uninstall"));
+    argv.push(cl_s("--dry-run"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("uninstall-svc-dir-dry"), code, &st, &detail);
+}
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -20385,5 +20795,19 @@ fn main() -> i64 {
     h_case_861();
     h_case_862();
     h_case_863();
+    h_case_864();
+    h_case_865();
+    h_case_866();
+    h_case_867();
+    h_case_868();
+    h_case_869();
+    h_case_870();
+    h_case_871();
+    h_case_872();
+    h_case_873();
+    h_case_874();
+    h_case_875();
+    h_case_876();
+    h_case_877();
     return 0;
 }
