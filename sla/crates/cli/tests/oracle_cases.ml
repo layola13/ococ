@@ -655,6 +655,8 @@ let setups : (string * setup) list = [
   ("ab7-machine-add", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-logout", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-auth", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-none", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3493,5 +3495,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-auth", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "somename"]))
+  );
+  ("ab7-mcp-add", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "somename"; "--"; "echo"; "hi"]))
+  );
+  ("ab7-mcp-add-none", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "somename"]))
   );
 ]
