@@ -6299,14 +6299,226 @@ fn cl_machine_report_error(st: &ClState, message: Str) -> ClFlow {
     return cl_flow_ok(1);
 }
 
+
+// ---- AE12-S14: machine-shell scripted https face. With
+// ---- --server https and OPENCODE_CLI_REMOTE set (harness
+// ---- env mirrored in tests/cli_oracle.ml), the health
+// ---- GET /api/info clog is scripted and list/add/remove/
+// ---- update ride the machine crate scripted client
+// ---- (mc_list/mc_info_urls/mc_add/mc_remove/mc_run_update
+// ---- decode+format); unscripted requests surface the
+// ---- plain "no scripted http response" error. Without
+// ---- --server the flag/disabled gates above stand and
+// ---- the ensure/spawn path stays POSTPARSE (GAPS).
+fn cl_mc_ok(status: i64, body: Str) -> McOutcome {
+    return McOutcome::McOutOk(McRespOk { status: status, body: body });
+}
+
+fn cl_machine_script_0(mode: Str, out: &Vec<McOutcome>) {
+    if cl_eq(mode, cl_s("machine-list-empty")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":[]}")));
+    };
+    if cl_eq(mode, cl_s("machine-list-rows")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":[{\"id\":\"box1\",\"status\":{\"type\":\"online\",\"os\":\"linux\",\"arch\":\"x64\",\"version\":\"1.2.3\",\"connection\":{\"type\":\"url\"}}},{\"id\":\"box2\",\"status\":{\"type\":\"offline\"}},{\"id\":\"box3\",\"status\":{\"type\":\"unpaired\"}},{\"id\":\"box4\",\"status\":{\"type\":\"incompatible\",\"reason\":{\"type\":\"protocol-mismatch\",\"worker\":1,\"server\":2}}}]}")));
+    };
+    if cl_eq(mode, cl_s("machine-add-url")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{\"name\":\"box1\",\"join\":\"join-aaa\",\"expires\":1700003600000,\"reach\":[{\"type\":\"url\",\"url\":\"wss://example.com:4096/api/experimental/machine/link\"}]}}")));
+    };
+    if cl_eq(mode, cl_s("machine-add-info")) {
+        out.push(cl_mc_ok(200, cl_s("{\"version\":\"1.0.0\",\"urls\":[\"https://example.com:4096\",\"http://127.0.0.1:4096\"]}")));
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{\"name\":\"box1\",\"join\":\"join-bbb\",\"expires\":1700003600000,\"reach\":[{\"type\":\"url\",\"url\":\"wss://example.com:4096/api/experimental/machine/link\"}]}}")));
+    };
+    if cl_eq(mode, cl_s("machine-add-replace")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{\"name\":\"box1\",\"join\":\"join-ccc\",\"expires\":1700003600000,\"reach\":[{\"type\":\"url\",\"url\":\"wss://example.com:4096/api/experimental/machine/link\"}]}}")));
+    };
+}
+
+fn cl_machine_script_1(mode: Str, out: &Vec<McOutcome>) {
+    if cl_eq(mode, cl_s("machine-add-conflict")) {
+        out.push(cl_mc_ok(409, cl_s("{\"_tag\":\"ConflictError\",\"message\":\"already paired\",\"resource\":\"box1\"}")));
+    };
+    if cl_eq(mode, cl_s("machine-remove-ok")) {
+        out.push(cl_mc_ok(204, cl_s("")));
+    };
+    if cl_eq(mode, cl_s("machine-remove-404")) {
+        out.push(cl_mc_ok(404, cl_s("{\"_tag\":\"MachineNotFoundError\",\"message\":\"not found\",\"machine\":\"box1\"}")));
+    };
+    if cl_eq(mode, cl_s("machine-update-name")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{\"machine\":\"box1\",\"version\":\"1.2.3\",\"state\":\"restarting\"}}")));
+    };
+    if cl_eq(mode, cl_s("machine-update-to-force")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{\"machine\":\"box1\",\"version\":\"9.9.9\",\"state\":\"draining\",\"runningProcesses\":2,\"activeForwards\":1}}")));
+    };
+}
+
+fn cl_machine_script_2(mode: Str, out: &Vec<McOutcome>) {
+    if cl_eq(mode, cl_s("machine-update-all")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":[{\"id\":\"box1\",\"status\":{\"type\":\"online\",\"os\":\"linux\",\"arch\":\"x64\",\"version\":\"1.2.3\"}},{\"id\":\"box2\",\"status\":{\"type\":\"offline\"}}]}")));
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{\"machine\":\"box1\",\"version\":\"1.2.3\",\"state\":\"up-to-date\"}}")));
+    };
+    if cl_eq(mode, cl_s("machine-forbidden")) {
+        out.push(cl_mc_ok(403, cl_s("{\"_tag\":\"ForbiddenError\",\"message\":\"disabled\"}")));
+    };
+    if cl_eq(mode, cl_s("machine-unexpected")) {
+        out.push(cl_mc_ok(200, cl_s("{\"data\":{}}")));
+    };
+}
+
+fn cl_machine_state(mode: Str) -> McClientState {
+    let script: Vec<McOutcome> = Vec::new();
+    cl_machine_script_0(mode, &script);
+    cl_machine_script_1(mode, &script);
+    cl_machine_script_2(mode, &script);
+    if len(script) == 0 {
+        script.push(McOutcome::McOutErr(mc_plain_error(cl_s("no scripted http response"))));
+    };
+    return McClientState { script: script, next: 0, requests: Vec::new() };
+}
+
+fn cl_machine_log_requests(st: &ClState, url: Str, requests: &Vec<McRequest>) {
+    let i: i64 = 0;
+    while i < len(requests) {
+        cl_api_http_log(st, requests[i].method_name, cl_cat(url, requests[i].path), requests[i].body_text);
+        i = i + 1;
+    }
+}
+
+struct ClMachineClient {
+    ready: bool,
+    flow: ClFlow,
+    state: McClientState,
+    url: Str,
+}
+
+fn cl_machine_client(st: &ClState, parsed: &ClParsed, name: Str) -> ClMachineClient {
+    let empty: McClientState = McClientState { script: Vec::new(), next: 0, requests: Vec::new() };
+    let server: ClOptStr = cl_value_of(parsed, cl_s("--server"));
+    if server.has {
+        let inferred: SvcStrRes = svc_infer_server_url(server.value);
+        let url: Str = if inferred.ok { inferred.value } else { server.value };
+        let scripted: Option<Str> = cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+        match scripted {
+            Some(mode) => {
+                if cl_starts_with(url, cl_s("https://")) {
+                    cl_api_http_log(st, cl_s("GET"), cl_cat(url, cl_s("/api/info")), cl_s(""));
+                    return ClMachineClient { ready: true, flow: cl_flow_ok(0), state: cl_machine_state(mode), url: url };
+                };
+            },
+            None => {},
+        }
+    };
+    let client_err: ClOptStr = cl_machine_client_error(st, parsed);
+    if client_err.has {
+        return ClMachineClient { ready: false, flow: cl_machine_report_error(st, client_err.value), state: empty, url: cl_s("") };
+    };
+    return ClMachineClient { ready: false, flow: cl_post_parse(st, name), state: empty, url: cl_s("") };
+}
+
+fn cl_machine_report_named(st: &ClState, name: Str, error: &McApiError) -> ClFlow {
+    cl_eprintln(st, mc_format_error(Some(name), error));
+    return cl_flow_ok(1);
+}
+
+fn cl_machine_exec_add(st: &ClState, parsed: &ClParsed, name: Str) -> ClFlow {
+    let client: ClMachineClient = cl_machine_client(st, parsed, cl_s("machine add"));
+    if !client.ready { return client.flow; };
+    let state: McClientState = client.state;
+    let urls: Vec<Str> = Vec::new();
+    let url_flag: ClOptStr = cl_value_of(parsed, cl_s("--url"));
+    if url_flag.has {
+        urls.push(url_flag.value);
+    } else {
+        let r: McUrlsOut = mc_info_urls(state);
+        cl_machine_log_requests(st, client.url, &r.state.requests);
+        if !r.ok { return cl_machine_report_named(st, name, &r.error); };
+        let ui: i64 = 0;
+        while ui < len(r.urls) {
+            urls.push(r.urls[ui]);
+            ui = ui + 1;
+        }
+        let script_copy: Vec<McOutcome> = Vec::new();
+        let si: i64 = 0;
+        while si < len(r.state.script) {
+            script_copy.push(r.state.script[si]);
+            si = si + 1;
+        }
+        state = McClientState { script: script_copy, next: r.state.next, requests: Vec::new() };
+    };
+    let reach: Vec<McReach> = mc_machine_reach(&urls);
+    let added: McAddOut = mc_add(state, name, &reach, cl_has_bool(parsed, cl_s("--replace")));
+    cl_machine_log_requests(st, client.url, &added.state.requests);
+    if !added.ok { return cl_machine_report_named(st, name, &added.error); };
+    match added.invite {
+        Some(invited) => {
+            let reach_out: Vec<McReach> = reach;
+            match invited.reach {
+                Some(r) => { reach_out = r; },
+                None => {},
+            }
+            cl_print(st, mc_format_add(invited.name, invited.join, invited.expires, &reach_out, false, 0, 0, 0));
+            return cl_flow_ok(0);
+        },
+        None => { return cl_flow_ok(1); },
+    }
+    return cl_flow_ok(1);
+}
+
+fn cl_machine_exec_list(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let client: ClMachineClient = cl_machine_client(st, parsed, cl_s("machine list"));
+    if !client.ready { return client.flow; };
+    let r: McListOut = mc_list(client.state);
+    cl_machine_log_requests(st, client.url, &r.state.requests);
+    if !r.ok {
+        cl_eprintln(st, mc_format_error(None, &r.error));
+        return cl_flow_ok(1);
+    };
+    cl_println(st, mc_format_list(&r.machines));
+    return cl_flow_ok(0);
+}
+
+fn cl_machine_exec_remove(st: &ClState, parsed: &ClParsed, name: Str) -> ClFlow {
+    let client: ClMachineClient = cl_machine_client(st, parsed, cl_s("machine remove"));
+    if !client.ready { return client.flow; };
+    let r: McRemoveOut = mc_remove(client.state, name);
+    cl_machine_log_requests(st, client.url, &r.state.requests);
+    if !r.ok { return cl_machine_report_named(st, name, &r.error); };
+    cl_println(st, cl_cat3(cl_s("Removed machine "), name, cl_s(".")));
+    return cl_flow_ok(0);
+}
+
+fn cl_machine_exec_update(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let client: ClMachineClient = cl_machine_client(st, parsed, cl_s("machine update"));
+    if !client.ready { return client.flow; };
+    let name: Option<Str> = None;
+    if parsed.positionals.len() as i64 > 0 { name = Some(parsed.positionals[0]); };
+    let version: Option<Str> = None;
+    let to_flag: ClOptStr = cl_value_of(parsed, cl_s("--to"));
+    if to_flag.has { version = Some(to_flag.value); };
+    let r: McRunUpdateOut = mc_run_update(client.state, name, cl_has_bool(parsed, cl_s("--all")), version, cl_has_bool(parsed, cl_s("--force")), false, 2000, 45);
+    cl_machine_log_requests(st, client.url, &r.state.requests);
+    let i: i64 = 0;
+    while i < len(r.lines) {
+        if r.lines[i].stream == 0 {
+            cl_println(st, r.lines[i].text);
+        } else {
+            cl_eprintln(st, r.lines[i].text);
+        };
+        i = i + 1;
+    }
+    if !r.ok {
+        cl_eprintln(st, mc_format_error(name, &r.error));
+        return cl_flow_ok(1);
+    };
+    if r.failed { return cl_flow_ok(1); };
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_machine_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = cl_vf1(cl_s("--url"));
     let bf: Vec<Str> = cl_bf1(cl_s("--replace"));
     let res: ClMachineParseRes = cl_machine_parse(st, cl_help_machine_add_help(), cl_s("opencode machine add"), &vf, &bf, 1, cl_s("name"), true, args);
     if res.done { return cl_flow_ok(res.code); };
-    let client_err: ClOptStr = cl_machine_client_error(st, &res.parsed);
-    if client_err.has { return cl_machine_report_error(st, client_err.value); };
-    return cl_post_parse(st, cl_s("machine add"));
+    return cl_machine_exec_add(st, &res.parsed, res.parsed.positionals[0]);
 }
 
 fn cl_cmd_machine_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -6314,9 +6526,7 @@ fn cl_cmd_machine_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let bf: Vec<Str> = cl_no_bf();
     let res: ClMachineParseRes = cl_machine_parse(st, cl_help_machine_list_help(), cl_s("opencode machine list"), &vf, &bf, 0, cl_s(""), false, args);
     if res.done { return cl_flow_ok(res.code); };
-    let client_err: ClOptStr = cl_machine_client_error(st, &res.parsed);
-    if client_err.has { return cl_machine_report_error(st, client_err.value); };
-    return cl_post_parse(st, cl_s("machine list"));
+    return cl_machine_exec_list(st, &res.parsed);
 }
 
 fn cl_cmd_machine_remove(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -6324,9 +6534,7 @@ fn cl_cmd_machine_remove(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let bf: Vec<Str> = cl_no_bf();
     let res: ClMachineParseRes = cl_machine_parse(st, cl_help_machine_remove_help(), cl_s("opencode machine remove"), &vf, &bf, 1, cl_s("name"), true, args);
     if res.done { return cl_flow_ok(res.code); };
-    let client_err: ClOptStr = cl_machine_client_error(st, &res.parsed);
-    if client_err.has { return cl_machine_report_error(st, client_err.value); };
-    return cl_post_parse(st, cl_s("machine remove"));
+    return cl_machine_exec_remove(st, &res.parsed, res.parsed.positionals[0]);
 }
 
 fn cl_cmd_machine_update(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -6349,9 +6557,7 @@ fn cl_cmd_machine_update(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, cl_s("Pass a machine name, or --all to update every online machine."));
         return cl_flow_ok(1);
     };
-    let client_err: ClOptStr = cl_machine_client_error(st, &res.parsed);
-    if client_err.has { return cl_machine_report_error(st, client_err.value); };
-    return cl_post_parse(st, cl_s("machine update"));
+    return cl_machine_exec_update(st, &res.parsed);
 }
 
 fn cl_cmd_machine(st: &ClState, args: &Vec<Str>) -> ClFlow {

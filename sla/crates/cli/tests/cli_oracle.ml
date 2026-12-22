@@ -543,6 +543,34 @@ let run_case id =
                  add "POST" (base ^ "/api/location/reload") 204 ""
              | "reload-500" ->
                  add "POST" (base ^ "/api/location/reload") 500 "{}"
+             | "machine-list-empty" ->
+                 add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":[]}"
+             | "machine-list-rows" ->
+                 add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":[{\"id\":\"box1\",\"status\":{\"type\":\"online\",\"os\":\"linux\",\"arch\":\"x64\",\"version\":\"1.2.3\",\"connection\":{\"type\":\"url\"}}},{\"id\":\"box2\",\"status\":{\"type\":\"offline\"}},{\"id\":\"box3\",\"status\":{\"type\":\"unpaired\"}},{\"id\":\"box4\",\"status\":{\"type\":\"incompatible\",\"reason\":{\"type\":\"protocol-mismatch\",\"worker\":1,\"server\":2}}}]}"
+             | "machine-add-url" ->
+                 add "POST" (base ^ "/api/experimental/machine") 200 "{\"data\":{\"name\":\"box1\",\"join\":\"join-aaa\",\"expires\":1700003600000,\"reach\":[{\"type\":\"url\",\"url\":\"wss://example.com:4096/api/experimental/machine/link\"}]}}"
+             | "machine-add-info" ->
+                 add "GET" (base ^ "/api/info") 200 "{\"version\":\"1.0.0\",\"urls\":[\"https://example.com:4096\",\"http://127.0.0.1:4096\"]}";
+                 add "POST" (base ^ "/api/experimental/machine") 200 "{\"data\":{\"name\":\"box1\",\"join\":\"join-bbb\",\"expires\":1700003600000,\"reach\":[{\"type\":\"url\",\"url\":\"wss://example.com:4096/api/experimental/machine/link\"}]}}"
+             | "machine-add-replace" ->
+                 add "POST" (base ^ "/api/experimental/machine") 200 "{\"data\":{\"name\":\"box1\",\"join\":\"join-ccc\",\"expires\":1700003600000,\"reach\":[{\"type\":\"url\",\"url\":\"wss://example.com:4096/api/experimental/machine/link\"}]}}"
+             | "machine-add-conflict" ->
+                 add "POST" (base ^ "/api/experimental/machine") 409 "{\"_tag\":\"ConflictError\",\"message\":\"already paired\",\"resource\":\"box1\"}"
+             | "machine-remove-ok" ->
+                 add "DELETE" (base ^ "/api/experimental/machine/box1") 204 ""
+             | "machine-remove-404" ->
+                 add "DELETE" (base ^ "/api/experimental/machine/box1") 404 "{\"_tag\":\"MachineNotFoundError\",\"message\":\"not found\",\"machine\":\"box1\"}"
+             | "machine-update-name" ->
+                 add "POST" (base ^ "/api/experimental/machine/box1/update") 200 "{\"data\":{\"machine\":\"box1\",\"version\":\"1.2.3\",\"state\":\"restarting\"}}"
+             | "machine-update-to-force" ->
+                 add "POST" (base ^ "/api/experimental/machine/box1/update") 200 "{\"data\":{\"machine\":\"box1\",\"version\":\"9.9.9\",\"state\":\"draining\",\"runningProcesses\":2,\"activeForwards\":1}}"
+             | "machine-update-all" ->
+                 add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":[{\"id\":\"box1\",\"status\":{\"type\":\"online\",\"os\":\"linux\",\"arch\":\"x64\",\"version\":\"1.2.3\"}},{\"id\":\"box2\",\"status\":{\"type\":\"offline\"}}]}";
+                 add "POST" (base ^ "/api/experimental/machine/box1/update") 200 "{\"data\":{\"machine\":\"box1\",\"version\":\"1.2.3\",\"state\":\"up-to-date\"}}"
+             | "machine-forbidden" ->
+                 add "GET" (base ^ "/api/experimental/machine") 403 "{\"_tag\":\"ForbiddenError\",\"message\":\"disabled\"}"
+             | "machine-unexpected" ->
+                 add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":{}}"
              | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in
