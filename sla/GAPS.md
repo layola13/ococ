@@ -11313,3 +11313,27 @@ sha 5d898ebb double-run identical, JS jitless
 821/821 0 diff byte-identical to before.
 Native pending xiaomao bear SA rerun after
 face231, WIP not PASS.
+
+## P2-oauth_exec-3. oauth_exec volume convergence round3 (P2 face233)
+
+Scheme A (baseline relay 83247, probe relay
+83265): local slim OeValue/OeField + local JSONC
+parser/render/exact float bits chain/esc replace
+JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+json_find/json_as_string/json_t_clone/
+jsone_parse_number_bits/jsong_esc, json @import
+deleted. No external SLA consumers; metadata and
+host-storage faces now carry OeValue/OeField.
+Field order, duplicate keys (first-position/
+last-value), raw number text and float bits
+preserved. Widening direct-scan scalar accessors
+measured worse (+949 lines) and was reverted;
+probe is final. dump-sa 341365 -> 246110 lines
+(12487993 -> 8947471 B, -27.9%), AGGCPY lines
+31854 -> 20195, over5000 0 -> 0, peak
+oe_google_refresh_loop 3554 unchanged, no raise.
+Oracle 813 sha 13c16f58 double-run identical, JS
+whole jitless prefix 236/813 0 diff plus
+seven-segment JIT union 813/813 0 diff (face161
+caliber, disclosed). Native pending xiaomao bear
+SA rerun after face232, WIP not PASS.

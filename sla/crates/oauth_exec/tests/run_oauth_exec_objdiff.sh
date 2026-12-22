@@ -18,11 +18,25 @@
 # dump-sa 381140 -> 341365 lines (-10.4%), oracle
 # 813 sha 13c16f58 x2, JS segmented union 813/813
 # 0 diff (whole jitless prefix 287/813 at runner
-# timeout, face13 caliber); GAPS P2-oauth_exec-2.
+# timeout, face13 caliber); GAPS P2-oauth_exec-2. P2 face233 third
+# convergence (scheme A, baseline relay 83247, probe relay 83265):
+# local slim OeValue/OeField + local JSONC parser/render/exact
+# float bits chain/esc replace JsonT/JsonTField/jsonm_parse/
+# jsonm_to_string/json_find/json_as_string/json_t_clone/
+# jsone_parse_number_bits/jsong_esc, json @import deleted (no
+# external SLA consumers); widening direct-scan accessors
+# measured worse (+949 lines) and was reverted, probe is final;
+# dump-sa 341365 -> 246110 lines (12487993 -> 8947471 B,
+# -27.9%), AGGCPY lines 31854 -> 20195, over5000 0 -> 0 peak
+# oe_google_refresh_loop 3554 unchanged, oracle 813 sha
+# 13c16f58 double-run identical, JS whole jitless prefix
+# 236/813 0 diff + seven-segment JIT union 813/813 0 diff
+# (face161 caliber, disclosed); GAPS P2-oauth_exec-3; native
+# pending xiaomao bear SA rerun after face232, WIP not PASS.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/oauth_exec"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad4/oauth_exec}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face233-oauth_exec}"
 # Tool locations are machine-specific: env override wins, the
 # defaults probe the known layouts (tui_input lesson: do not
 # hard-code one machine's toolchain/ocaml-sci paths).

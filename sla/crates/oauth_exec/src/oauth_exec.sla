@@ -12,9 +12,10 @@
 // for the modeled surface; see sla/GAPS.md AD4-oauth_exec-*):
 //   - OCaml string -> Str, int -> i64, float -> f64 (expires_in
 //     arithmetic through int_of_float truncation), Json.t ->
-//     JsonT (json crate; json.sla unchanged, missing
+//     OeValue (P2 face233 scheme A local slim value + JSONC
+//     parser/render/bits chain, json @import deleted;
 //     as_int/as_float/as_bool are local helpers over
-//     jsone_parse_number_bits).
+//     oev_parse_number_bits).
 //   - Wide/stateful records (env host, authorization closure
 //     bundle, pending attempts, executor tables, credential
 //     store) are flat-fields wrappers (AD5 fn-size split
@@ -53,8 +54,1109 @@
 //     (oracle links the real provider_plugins.ml and a
 //     verbatim connect stub).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
+
+// P2 face233: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate OeValue/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (OeValue replaces OeValue in metadata/host storage faces).
+enum OeValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<OeValue>),
+    JObject(Vec<OeField>),
+}
+
+struct OeField {
+    key: Str,
+    value: OeValue,
+}
+
+struct OeParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn oev_push_sqvalue(v: &Vec<OeValue>, x: OeValue) { v.push(x); }
+fn oev_push_sqfield(v: &Vec<OeField>, x: OeField) { v.push(x); }
+
+fn oev_clone_value(v: &OeValue) -> OeValue {
+    return match v {
+        OeValue::JNull => { OeValue::JNull },
+        OeValue::JBool(b) => { OeValue::JBool(b) },
+        OeValue::JNumber(n) => { OeValue::JNumber(n) },
+        OeValue::JString(t) => { OeValue::JString(t) },
+        OeValue::JArray(items) => { OeValue::JArray(oev_clone_items(&items)) },
+        OeValue::JObject(fields) => { OeValue::JObject(oev_clone_fields(&fields)) }
+    };
+}
+
+fn oev_clone_items(items: &Vec<OeValue>) -> Vec<OeValue> {
+    let out: Vec<OeValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        oev_push_sqvalue(&out, oev_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn oev_clone_fields(fields: &Vec<OeField>) -> Vec<OeField> {
+    let out: Vec<OeField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        oev_push_sqfield(&out, OeField {
+            key: fields[i].key,
+            value: oev_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn oev_byte(p: &OeParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn oev_peek(p: &OeParser) -> i64 {
+    return oev_byte(p, p.pos);
+}
+
+fn oev_skip_block_comment(p: &OeParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn oev_skip(p: &OeParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if oev_peek(p) == 32 || oev_peek(p) == 9
+            || oev_peek(p) == 10 || oev_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if oev_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if oev_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            oev_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn oev_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        oe_push_u8(out, code as u8);
+    } else if code < 2048 {
+        oe_push_u8(out, (192 | (code >> 6)) as u8);
+        oe_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        oe_push_u8(out, (224 | (code >> 12)) as u8);
+        oe_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        oe_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        oe_push_u8(out, (240 | (code >> 18)) as u8);
+        oe_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        oe_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        oe_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn oev_hex4(p: &OeParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn oev_string_unicode(p: &OeParser, out: &Vec<u8>) {
+    let code: i64 = oev_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = oev_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                oev_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                oev_utf8_encode(out, 65533);
+            };
+        } else {
+            oev_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        oev_utf8_encode(out, 65533);
+    } else {
+        oev_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn oev_string_escape(p: &OeParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { oe_push_u8(out, 34); }
+    else if esc == 92 { oe_push_u8(out, 92); }
+    else if esc == 47 { oe_push_u8(out, 47); }
+    else if esc == 98 { oe_push_u8(out, 8); }
+    else if esc == 102 { oe_push_u8(out, 12); }
+    else if esc == 110 { oe_push_u8(out, 10); }
+    else if esc == 114 { oe_push_u8(out, 13); }
+    else if esc == 116 { oe_push_u8(out, 9); }
+    else if esc == 117 { oev_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn oev_parse_string(p: &OeParser) -> Str {
+    if oev_peek(p) != 34 {
+        p.failed = true;
+        return oe_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                oev_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                oe_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn oev_digit_at(p: &OeParser, at: u64) -> bool {
+    let c: i64 = oev_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn oev_scan_digits(p: &OeParser) {
+    while oev_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn oev_number_tail(p: &OeParser) {
+    if oev_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !oev_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        oev_scan_digits(p);
+    };
+    let e: i64 = oev_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if oev_peek(p) == 43 || oev_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !oev_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        oev_scan_digits(p);
+    };
+}
+
+fn oev_parse_number(p: &OeParser) -> OeValue {
+    let start: u64 = p.pos;
+    if oev_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = oev_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        oev_scan_digits(p);
+    } else {
+        p.failed = true;
+        return OeValue::JNull;
+    };
+    oev_number_tail(p);
+    if p.failed { return OeValue::JNull; };
+    return OeValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn oev_parse_literal(p: &OeParser, word: Str, value: OeValue) -> OeValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if oev_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return OeValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn oev_sep(p: &OeParser, close_b: i64) -> bool {
+    oev_skip(p);
+    let b: i64 = oev_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        oev_skip(p);
+        if oev_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn oev_parse_array(p: &OeParser, depth: i64) -> OeValue {
+    p.pos = p.pos + 1;
+    oev_skip(p);
+    let items: Vec<OeValue> = Vec::new();
+    if oev_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return OeValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: OeValue = oev_parse_value(p, depth + 1);
+        if !p.failed {
+            oev_push_sqvalue(&items, v);
+            done = oev_sep(p, 93);
+        };
+    }
+    if p.failed { return OeValue::JNull; };
+    return OeValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn oev_field_insert(fields: &Vec<OeField>, field: OeField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = OeField { key: fields[found].key, value: field.value };
+    } else {
+        oev_push_sqfield(fields, field);
+    };
+}
+
+fn oev_parse_object(p: &OeParser, depth: i64) -> OeValue {
+    p.pos = p.pos + 1;
+    oev_skip(p);
+    let fields: Vec<OeField> = Vec::new();
+    if oev_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return OeValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        oev_skip(p);
+        if oev_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = oev_parse_string(p);
+            if !p.failed {
+                oev_skip(p);
+                if oev_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: OeValue = oev_parse_value(p, depth + 1);
+                    if !p.failed {
+                        oev_field_insert(&fields, OeField { key: key, value: v });
+                        done = oev_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return OeValue::JNull; };
+    return OeValue::JObject(fields);
+}
+
+fn oev_parse_value(p: &OeParser, depth: i64) -> OeValue {
+    if depth > 512 {
+        p.failed = true;
+        return OeValue::JNull;
+    };
+    oev_skip(p);
+    if p.failed { return OeValue::JNull; };
+    let b: i64 = oev_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return OeValue::JNull;
+    };
+    if b == 123 { return oev_parse_object(p, depth); };
+    if b == 91 { return oev_parse_array(p, depth); };
+    if b == 34 { return OeValue::JString(oev_parse_string(p)); };
+    if b == 116 { return oev_parse_literal(p, oe_s("true"), OeValue::JBool(true)); };
+    if b == 102 { return oev_parse_literal(p, oe_s("false"), OeValue::JBool(false)); };
+    if b == 110 { return oev_parse_literal(p, oe_s("null"), OeValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return oev_parse_number(p); };
+    p.failed = true;
+    return OeValue::JNull;
+}
+
+fn oev_parse(input: Str) -> Option<OeValue> {
+    let p: OeParser = OeParser { input: input, pos: 0, failed: false };
+    let v: OeValue = oev_parse_value(&p, 0);
+    if !p.failed {
+        oev_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+fn oev_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn oev_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+fn oev_push_jsont(v: &Vec<OeValue>, x: OeValue) { v.push(x); }
+
+fn oev_push_jsontfield(v: &Vec<OeField>, x: OeField) { v.push(x); }
+
+fn oev_find_in_fields(key: Str, fields: &Vec<OeField>) -> Option<OeValue> {
+    let found: Option<OeValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(oev_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn oev_as_string(value: &OeValue) -> Option<Str> {
+    return match value {
+        OeValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn oev_pow10(k: i64) -> f64 {
+    // Exact for 0 <= k <= 22.
+    let v: f64 = 1.0;
+    let i: i64 = 0;
+    while i < k { v = v * 10.0; i = i + 1; };
+    return v;
+}
+
+fn oev_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn oev_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { oev_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn oev_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if oev_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn oev_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn oev_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { oev_push_u64(&out, a[i]); i = i + 1; }
+    return out;
+}
+
+fn oev_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        oev_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn oev_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        oev_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn oev_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn oev_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn oev_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn oev_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= oev_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn oev_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { oev_push_u64(&out, 0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        oev_push_u64(&out, cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { oev_push_u64(&out, carry); };
+    return oev_big_trim(out);
+}
+
+fn oev_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn oev_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        oev_push_u64(&out, cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return oev_big_trim(out);
+}
+
+struct OevBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn oev_big_divmod(num: Vec<u64>, den: Vec<u64>) -> OevBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = oev_big_bitlen(num) - oev_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = oev_big_shl(den, i);
+        if oev_big_cmp(rem, shifted) >= 0 {
+            rem = oev_big_sub(rem, shifted);
+            while len(q) <= i / 32 { oev_push_u64(&q, 0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return OevBigDiv { q: oev_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn oev_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = oev_fp_sign_bit(neg);
+    let bits_len: i64 = oev_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = oev_big_shl(n, 0 - shift);
+        kept = oev_big_shr_u64(shifted, 0);
+    } else {
+        kept = oev_big_shr_u64(n, shift);
+        round_bit = oev_big_bit(n, shift - 1);
+        if oev_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct OevFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn oev_fp_scan_digits(s: Str, at: u64, hex: bool) -> OevFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = oev_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { oev_push_u64(&digits, d as u64); i = i + 1; };
+    }
+    return OevFpDigits { digits: digits, next: i };
+}
+
+struct OevFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn oev_fp_scan_exp(s: Str, at: u64) -> OevFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: OevFpDigits = oev_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return OevFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return OevFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn oev_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    oev_push_u64(&a, 0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = oev_big_mul_small(a, base);
+        a = oev_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return oev_big_trim(a);
+}
+
+fn oev_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: OevFpDigits = oev_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: OevFpDigits = oev_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { oev_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && oev_fp_lower(str_byte(s, i)) == 112 {
+        let es: OevFpExp = oev_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { oev_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = oev_fp_big_of_digits(digits, 16);
+    return Some(oev_fp_round(neg, n, exp2, sticky));
+}
+
+fn oev_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { oev_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = oev_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = oev_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = oev_big_mul_small(n, small);
+        return oev_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = oev_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = oev_big_mul_small(den, small);
+    let shift: i64 = oev_big_bitlen(den) - oev_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: OevBigDiv = oev_big_divmod(oev_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return oev_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn oev_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: OevFpDigits = oev_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: OevFpDigits = oev_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { oev_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && oev_fp_lower(str_byte(s, i)) == 101 {
+        let es: OevFpExp = oev_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp10 = exp10 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(oev_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { oev_push_u64(&sig, digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(oev_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(oev_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * oev_pow10(exp10); }
+            else if exp10 < 0 { value = value / oev_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
+    };
+    return Some(oev_fp_decimal_big(neg, sig, exp10));
+}
+
+fn oev_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = oev_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && oev_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = oev_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn oev_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = oev_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if oev_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(oev_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if oev_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(oev_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if oev_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(oev_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = oev_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(oev_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && oev_fp_lower(str_byte(s, i + 1)) == 120 {
+        return oev_fp_hex(s, i + 2, neg);
+    };
+    return oev_fp_decimal(s, i, neg);
+}
+
+fn oev_find_index(key: Str, fields: &Vec<OeField>) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn oev_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn oev_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    oev_push_u8(&out, 92);
+    oev_push_u8(&out, 117);
+    oev_push_u8(&out, 48);
+    oev_push_u8(&out, 48);
+    oev_push_u8(&out, oev_hex_lower(c >> 4));
+    oev_push_u8(&out, oev_hex_lower(c & 15));
+    return out;
+}
+
+fn oev_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { oev_push_u8(&out, 92); oev_push_u8(&out, 34); return out; };
+    if c == 92 { oev_push_u8(&out, 92); oev_push_u8(&out, 92); return out; };
+    if c == 10 { oev_push_u8(&out, 92); oev_push_u8(&out, 110); return out; };
+    if c == 13 { oev_push_u8(&out, 92); oev_push_u8(&out, 114); return out; };
+    if c == 9 { oev_push_u8(&out, 92); oev_push_u8(&out, 116); return out; };
+    if c == 8 { oev_push_u8(&out, 92); oev_push_u8(&out, 98); return out; };
+    if c == 12 { oev_push_u8(&out, 92); oev_push_u8(&out, 102); return out; };
+    if c < 32 { return oev_escape_ctrl(out, c); };
+    oev_push_u8(&out, c as u8);
+    return out;
+}
+
+fn oev_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    oev_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = oev_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    oev_push_u8(&out, 34);
+    return out;
+}
+
+fn oev_write(j: &OeValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        OeValue::JNull => { oev_write_lit(out, "null") },
+        OeValue::JBool(b) => {
+            if b { oev_write_lit(out, "true") } else { oev_write_lit(out, "false") }
+        },
+        OeValue::JNumber(raw) => { oev_write_str(out, raw) },
+        OeValue::JString(s) => { oev_escape_into(out, s) },
+        OeValue::JArray(items) => { oev_write_array(&items, out) },
+        OeValue::JObject(fields) => { oev_write_object(&fields, out) }
+    };
+}
+
+fn oev_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return oev_write_str(out, str_from_string(lit));
+}
+
+fn oev_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        oev_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn oev_write_array(items: &Vec<OeValue>, out: Vec<u8>) -> Vec<u8> {
+    oev_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { oev_push_u8(&out, 44); };
+        out = oev_write(&items[i], out);
+        i = i + 1;
+    }
+    oev_push_u8(&out, 93);
+    return out;
+}
+
+fn oev_write_object(fields: &Vec<OeField>, out: Vec<u8>) -> Vec<u8> {
+    oev_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { oev_push_u8(&out, 44); };
+        out = oev_escape_into(out, fields[i].key);
+        oev_push_u8(&out, 58);
+        out = oev_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    oev_push_u8(&out, 125);
+    return out;
+}
+
+fn oev_to_string(j: &OeValue) -> Str {
+    return str_from_vec(oev_write(j, Vec::new()));
+}
+
+
+fn oe_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+// Mirrors json_find (first-match, clone).
+fn oev_find(key: Str, value: &OeValue) -> Option<OeValue> {
+    return match value {
+        OeValue::JObject(fields) => {
+            let fs: Vec<OeField> = fields;
+            oev_find_in_fields(key, &fs)
+        },
+        _ => { None }
+    };
+}
+
+// Mirrors jsong_esc byte-for-byte (quote not escaped).
+fn oe_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            oe_push_u8(&out, b as u8);
+        } else if b == 92 {
+            oe_push_u8(&out, 92);
+            oe_push_u8(&out, 92);
+        } else {
+            oe_push_u8(&out, 92);
+            oe_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { oe_push_u8(&out, (48 + hi) as u8); } else { oe_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { oe_push_u8(&out, (48 + lo) as u8); } else { oe_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
 @import "../../oauth_page/src/oauth_page.sla"
 @import "../../shared_cache/src/sha256_util.sla"
 
@@ -387,7 +1489,7 @@ fn oe_bool_of(&j: &OeJ) -> bool {
 // exact float route via jsone_parse_number_bits, bound-first;
 // "1.5" is None (digit-accumulation gave 15), "1e2" is 100.
 fn oe_as_int_text(s: Str) -> Option<i64> {
-    let bits: Option<u64> = jsone_parse_number_bits(s);
+    let bits: Option<u64> = oev_parse_number_bits(s);
     return match bits {
         Some(b) => {
             let f: f64 = f64_from_bits(b);
@@ -491,9 +1593,9 @@ fn oe_pair2(k: Str, v: Str) -> OePair {
     return OePair { k: k, v: v };
 }
 
-fn oe_push_jt(items: &Vec<JsonT>, item: JsonT) -> void { items.push(item); }
+fn oe_push_jt(items: &Vec<OeValue>, item: OeValue) -> void { items.push(item); }
 
-fn oe_push_jfield(fields: &Vec<JsonTField>, field: JsonTField) -> void { fields.push(field); }
+fn oe_push_jfield(fields: &Vec<OeField>, field: OeField) -> void { fields.push(field); }
 
 fn oe_push_str(items: &Vec<Str>, item: Str) -> void { items.push(item); }
 
@@ -818,40 +1920,40 @@ fn oe_int_of_string_opt(s: Str) -> Option<i64> {
     return Some(value);
 }
 
-// ---- JSON field access (Json.t -> JsonT) ----
+// ---- JSON field access (Json.t -> OeValue) ----
 
-fn oe_json_of_body(body: Str) -> Option<JsonT> {
-    return jsonm_parse(body);
+fn oe_json_of_body(body: Str) -> Option<OeValue> {
+    return oev_parse(body);
 }
 
-fn oe_jfind(json: &JsonT, key: string) -> Option<JsonT> {
-    return json_find(oe_s(key), json);
+fn oe_jfind(json: &OeValue, key: string) -> Option<OeValue> {
+    return oev_find(oe_s(key), json);
 }
 
-fn oe_jstring_s(json: &JsonT, key: &Str) -> Option<Str> {
-    let found: Option<JsonT> = json_find(str_cat(key, oe_s("")), json);
+fn oe_jstring_s(json: &OeValue, key: &Str) -> Option<Str> {
+    let found: Option<OeValue> = oev_find(str_cat(key, oe_s("")), json);
     return match found {
-        Some(v) => { json_as_string(&v) },
+        Some(v) => { oev_as_string(&v) },
         None => { None }
     };
 }
 
-fn oe_jstring(json: &JsonT, key: string) -> Option<Str> {
-    let found: Option<JsonT> = oe_jfind(json, key);
+fn oe_jstring(json: &OeValue, key: string) -> Option<Str> {
+    let found: Option<OeValue> = oe_jfind(json, key);
     return match found {
-        Some(v) => { json_as_string(&v) },
+        Some(v) => { oev_as_string(&v) },
         None => { None }
     };
 }
 
-fn oe_as_float_bits(value: &JsonT) -> Option<u64> {
+fn oe_as_float_bits(value: &OeValue) -> Option<u64> {
     return match value {
-        JsonT::JNumber(raw) => { jsone_parse_number_bits(raw) },
+        OeValue::JNumber(raw) => { oev_parse_number_bits(raw) },
         _ => { None }
     };
 }
 
-fn oe_as_int(value: &JsonT) -> Option<i64> {
+fn oe_as_int(value: &OeValue) -> Option<i64> {
     let bits: Option<u64> = oe_as_float_bits(value);
     return match bits {
         Some(b) => {
@@ -868,8 +1970,8 @@ fn oe_as_int(value: &JsonT) -> Option<i64> {
     };
 }
 
-fn oe_jint(json: &JsonT, key: string) -> Option<i64> {
-    let found: Option<JsonT> = oe_jfind(json, key);
+fn oe_jint(json: &OeValue, key: string) -> Option<i64> {
+    let found: Option<OeValue> = oe_jfind(json, key);
     return match found {
         Some(v) => { oe_as_int(&v) },
         None => { None }
@@ -886,8 +1988,8 @@ fn oe_float_value(v: &OeFloatOpt) -> f64 {
     return f64_from_bits(v.bits);
 }
 
-fn oe_jfloat(json: &JsonT, key: string) -> OeFloatOpt {
-    let found: Option<JsonT> = oe_jfind(json, key);
+fn oe_jfloat(json: &OeValue, key: string) -> OeFloatOpt {
+    let found: Option<OeValue> = oe_jfind(json, key);
     return match found {
         Some(v) => {
             match oe_as_float_bits(&v) {
@@ -899,12 +2001,12 @@ fn oe_jfloat(json: &JsonT, key: string) -> OeFloatOpt {
     };
 }
 
-fn oe_jbool(json: &JsonT, key: string) -> Option<bool> {
-    let found: Option<JsonT> = oe_jfind(json, key);
+fn oe_jbool(json: &OeValue, key: string) -> Option<bool> {
+    let found: Option<OeValue> = oe_jfind(json, key);
     return match found {
         Some(v) => {
             match v {
-                JsonT::JBool(b) => { Some(b) },
+                OeValue::JBool(b) => { Some(b) },
                 _ => { None }
             }
         },
@@ -927,14 +2029,14 @@ fn oe_header(headers: &Vec<OePair>, name: string) -> Option<Str> {
     return out;
 }
 
-// JsonT <-> OeJ conversion (storage / credential metadata).
-fn oe_jsont_to_j(j: &JsonT) -> OeJ {
+// OeValue <-> OeJ conversion (storage / credential metadata).
+fn oe_jsont_to_j(j: &OeValue) -> OeJ {
     return match j {
-        JsonT::JNull => { OeJ::Null },
-        JsonT::JBool(b) => { OeJ::Bool(b) },
-        JsonT::JNumber(n) => { OeJ::Num(n) },
-        JsonT::JString(s) => { OeJ::Text(s) },
-        JsonT::JArray(items) => {
+        OeValue::JNull => { OeJ::Null },
+        OeValue::JBool(b) => { OeJ::Bool(b) },
+        OeValue::JNumber(n) => { OeJ::Num(n) },
+        OeValue::JString(s) => { OeJ::Text(s) },
+        OeValue::JArray(items) => {
             let out: Vec<OeJ> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
@@ -943,7 +2045,7 @@ fn oe_jsont_to_j(j: &JsonT) -> OeJ {
             }
             OeJ::Arr(out)
         },
-        JsonT::JObject(fields) => {
+        OeValue::JObject(fields) => {
             let out: Vec<OeJ> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
@@ -956,44 +2058,44 @@ fn oe_jsont_to_j(j: &JsonT) -> OeJ {
     };
 }
 
-fn oe_oej_to_t(j: &OeJ) -> JsonT {
+fn oe_oej_to_t(j: &OeJ) -> OeValue {
     return match j {
-        OeJ::Null => { JsonT::JNull },
-        OeJ::Bool(b) => { JsonT::JBool(b) },
-        OeJ::Num(n) => { JsonT::JNumber(n) },
-        OeJ::Text(s) => { JsonT::JString(s) },
+        OeJ::Null => { OeValue::JNull },
+        OeJ::Bool(b) => { OeValue::JBool(b) },
+        OeJ::Num(n) => { OeValue::JNumber(n) },
+        OeJ::Text(s) => { OeValue::JString(s) },
         OeJ::Arr(items) => {
-            let out: Vec<JsonT> = Vec::new();
+            let out: Vec<OeValue> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
                 oe_push_jt(&out, oe_oej_to_t(&items[i]));
                 i = i + 1;
             }
-            JsonT::JArray(out)
+            OeValue::JArray(out)
         },
         OeJ::Obj(fields) => {
-            let out: Vec<JsonTField> = Vec::new();
+            let out: Vec<OeField> = Vec::new();
             let i: i64 = 0;
             while i + 1 < len(fields) {
-                oe_push_jfield(&out, JsonTField {
+                oe_push_jfield(&out, OeField {
                     key: oe_text(&fields[i]),
                     value: oe_oej_to_t(&fields[i + 1]),
                 });
                 i = i + 2;
             }
-            JsonT::JObject(out)
+            OeValue::JObject(out)
         }
     };
 }
 
-fn oe_json_to_string(j: &JsonT) -> Str {
-    return jsonm_to_string(j);
+fn oe_json_to_string(j: &OeValue) -> Str {
+    return oev_to_string(j);
 }
 
-fn oe_jstr(s: Str) -> JsonT { return JsonT::JString(s); }
+fn oe_jstr(s: Str) -> OeValue { return OeValue::JString(s); }
 
-fn oe_jfield(key: string, value: JsonT) -> JsonTField {
-    return JsonTField { key: oe_s(key), value: value };
+fn oe_jfield(key: string, value: OeValue) -> OeField {
+    return OeField { key: oe_s(key), value: value };
 }
 
 
@@ -1160,27 +2262,27 @@ fn oe_packed_get_s(packed: &Str, k: &Str) -> OeJ {
     return oe_fields_get_s(&fields, k);
 }
 
-fn oe_concat_jfields(a: Vec<JsonTField>, b: &Vec<JsonTField>) -> Vec<JsonTField> {
+fn oe_concat_jfields(a: Vec<OeField>, b: &Vec<OeField>) -> Vec<OeField> {
     let i: i64 = 0;
     while i < len(b) {
-        oe_push_jfield(&a,JsonTField {
+        oe_push_jfield(&a,OeField {
             key: b[i].key,
-            value: json_t_clone(&b[i].value),
+            value: oev_clone_value(&b[i].value),
         });
         i = i + 1;
     }
     return a;
 }
 
-// metadata: Vec<JsonTField> plus has flag at call sites.
-fn oe_metadata_assoc(metadata: &Vec<JsonTField>, key: string) -> Option<JsonT> {
+// metadata: Vec<OeField> plus has flag at call sites.
+fn oe_metadata_assoc(metadata: &Vec<OeField>, key: string) -> Option<OeValue> {
     let k: Str = oe_s(key);
     let i: i64 = 0;
-    let out: Option<JsonT> = None;
+    let out: Option<OeValue> = None;
     let done: bool = false;
     while i < len(metadata) && !done {
         if str_equal(metadata[i].key, k) {
-            out = Some(json_t_clone(&metadata[i].value));
+            out = Some(oev_clone_value(&metadata[i].value));
             done = true;
         };
         i = i + 1;
@@ -1188,16 +2290,16 @@ fn oe_metadata_assoc(metadata: &Vec<JsonTField>, key: string) -> Option<JsonT> {
     return out;
 }
 
-fn oe_metadata_string(has: bool, metadata: &Vec<JsonTField>, key: string) -> Option<Str> {
+fn oe_metadata_string(has: bool, metadata: &Vec<OeField>, key: string) -> Option<Str> {
     if !has { return None; };
-    let found: Option<JsonT> = oe_metadata_assoc(metadata, key);
+    let found: Option<OeValue> = oe_metadata_assoc(metadata, key);
     return match found {
-        Some(v) => { json_as_string(&v) },
+        Some(v) => { oev_as_string(&v) },
         None => { None }
     };
 }
 
-fn oe_metadata_to_j(has: bool, metadata: &Vec<JsonTField>) -> OeJ {
+fn oe_metadata_to_j(has: bool, metadata: &Vec<OeField>) -> OeJ {
     if !has { return OeJ::Null; };
     let out: Vec<OeJ> = Vec::new();
     let i: i64 = 0;
@@ -1211,16 +2313,16 @@ fn oe_metadata_to_j(has: bool, metadata: &Vec<JsonTField>) -> OeJ {
 
 struct OeMeta {
     has: bool,
-    fields: Vec<JsonTField>,
+    fields: Vec<OeField>,
 }
 
 fn oe_metadata_of_j(&j: &OeJ) -> OeMeta {
     return match j {
         OeJ::Obj(fields) => {
-            let out: Vec<JsonTField> = Vec::new();
+            let out: Vec<OeField> = Vec::new();
             let i: i64 = 0;
             while i + 1 < len(fields) {
-                oe_push_jfield(&out,JsonTField {
+                oe_push_jfield(&out,OeField {
                     key: oe_text(&fields[i]),
                     value: oe_oej_to_t(&fields[i + 1]),
                 });
@@ -1229,7 +2331,7 @@ fn oe_metadata_of_j(&j: &OeJ) -> OeMeta {
             OeMeta { has: true, fields: out }
         },
         _ => {
-            let empty: Vec<JsonTField> = Vec::new();
+            let empty: Vec<OeField> = Vec::new();
             OeMeta { has: false, fields: empty }
         }
     };
@@ -1266,7 +2368,7 @@ fn oe_base64url_decode(s: Str) -> Str {
     return str_from_vec(out);
 }
 
-fn oe_jwt_claims(token: Str) -> Option<JsonT> {
+fn oe_jwt_claims(token: Str) -> Option<OeValue> {
     let parts: Vec<Str> = oe_split(token, 46);
     if len(parts) < 2 { return None; };
     return oe_json_of_body(oe_base64url_decode(parts[1]));
@@ -1360,7 +2462,7 @@ fn oe_cred_blank_json() -> OeJ {
     return OeJ::Obj(oe_unpack_fields(&c.fields));
 }
 
-fn oe_cred_key(key: Str, has_metadata: bool, metadata: &Vec<JsonTField>) -> OeCred {
+fn oe_cred_key(key: Str, has_metadata: bool, metadata: &Vec<OeField>) -> OeCred {
     let c: OeCred = oe_cred_blank();
     let j: OeJ = OeJ::Obj(oe_unpack_fields(&c.fields));
     oe_set(&j, "kind", oe_num(0));
@@ -1371,7 +2473,7 @@ fn oe_cred_key(key: Str, has_metadata: bool, metadata: &Vec<JsonTField>) -> OeCr
 
 fn oe_cred_oauth(method_id: Str, refresh: Str, access: Str,
         expires: i64, has_metadata: bool,
-        metadata: &Vec<JsonTField>) -> OeCred {
+        metadata: &Vec<OeField>) -> OeCred {
     let c: OeCred = oe_cred_blank();
     let j: OeJ = OeJ::Obj(oe_unpack_fields(&c.fields));
     oe_set(&j, "kind", oe_num(1));
@@ -1384,7 +2486,7 @@ fn oe_cred_oauth(method_id: Str, refresh: Str, access: Str,
 }
 
 fn oe_cred_external(method_id: Str, has_metadata: bool,
-        metadata: &Vec<JsonTField>) -> OeCred {
+        metadata: &Vec<OeField>) -> OeCred {
     let c: OeCred = oe_cred_blank();
     let j: OeJ = OeJ::Obj(oe_unpack_fields(&c.fields));
     oe_set(&j, "kind", oe_num(2));
@@ -1422,7 +2524,7 @@ fn oe_cred_metadata(c: &OeCred) -> OeMeta {
 }
 
 fn oe_cred_with_metadata(c: &OeCred, has_metadata: bool,
-        metadata: &Vec<JsonTField>) -> OeCred {
+        metadata: &Vec<OeField>) -> OeCred {
     return OeCred { fields: oe_pack_set(oe_unpack_fields(&c.fields),
         "metadata", oe_metadata_to_j(has_metadata, metadata)) };
 }
@@ -1729,7 +2831,7 @@ fn oe_post_form(host: OeHost, url: Str, headers: &Vec<OePair>,
 }
 
 fn oe_post_json(host: OeHost, url: Str, headers: &Vec<OePair>,
-        json: &JsonT) -> OeHttpRes {
+        json: &OeValue) -> OeHttpRes {
     return oe_transport(host, oe_s("POST"), url, headers,
         oe_json_to_string(json));
 }
@@ -1745,7 +2847,7 @@ struct OeOauthError {
 }
 
 fn oe_oauth_error_fields(body: Str) -> OeOauthError {
-    let json: Option<JsonT> = oe_json_of_body(body);
+    let json: Option<OeValue> = oe_json_of_body(body);
     return match json {
         None => { OeOauthError { error: None, detail: None } },
         Some(j) => {
@@ -1776,11 +2878,11 @@ fn oe_oauth_error_fields(body: Str) -> OeOauthError {
 
 // ---- storage / save / active / command_of / random / id ----
 
-fn oe_storage_get(host: &OeHost, key: string) -> Option<JsonT> {
+fn oe_storage_get(host: &OeHost, key: string) -> Option<OeValue> {
     let items: Vec<OeJ> = oe_host_items(host, "storage");
     let k: Str = oe_s(key);
     let i: i64 = 0;
-    let out: Option<JsonT> = None;
+    let out: Option<OeValue> = None;
     let done: bool = false;
     while i < len(items) && !done {
         if str_equal(oe_get_text(&items[i], "k"), k) {
@@ -1793,7 +2895,7 @@ fn oe_storage_get(host: &OeHost, key: string) -> Option<JsonT> {
     return out;
 }
 
-fn oe_storage_set(host: OeHost, key: string, value: &JsonT) -> OeHost {
+fn oe_storage_set(host: OeHost, key: string, value: &OeValue) -> OeHost {
     let k: Str = oe_s(key);
     let entry: OeJ = oe_obj();
     oe_set(&entry, "k", oe_t(k));
@@ -1816,7 +2918,7 @@ fn oe_storage_set(host: OeHost, key: string, value: &JsonT) -> OeHost {
     return oe_host_set(h, "storage", oe_arr(out));
 }
 
-fn oe_host_seed_storage(host: OeHost, key: string, value: &JsonT) -> OeHost {
+fn oe_host_seed_storage(host: OeHost, key: string, value: &OeValue) -> OeHost {
     let entry: OeJ = oe_obj();
     oe_set(&entry, "k", oe_lit(key));
     oe_set(&entry, "v", oe_jsont_to_j(value));
@@ -2182,14 +3284,14 @@ fn oe_temp_file(host: OeHost, contents: Str) -> OeHost {
 
 // ---- answer / pasted ----
 
-fn oe_answer_string(answer: Option<Vec<JsonTField>>,
+fn oe_answer_string(answer: Option<Vec<OeField>>,
         key: string) -> Option<Str> {
     return match answer {
         None => { None },
         Some(fields) => {
-            let found: Option<JsonT> = oe_metadata_assoc(&fields, key);
+            let found: Option<OeValue> = oe_metadata_assoc(&fields, key);
             match found {
-                Some(v) => { json_as_string(&v) },
+                Some(v) => { oev_as_string(&v) },
                 None => { None }
             }
         }
@@ -2468,7 +3570,7 @@ fn oe_console_normalize_server(input: Str) -> OeStrRes {
 }
 
 fn oe_console_server(has_metadata: bool,
-        metadata: &Vec<JsonTField>) -> Str {
+        metadata: &Vec<OeField>) -> Str {
     let server: Str = oe_s("https://opencode.ai/console");
     if has_metadata {
         let found: Option<Str> = oe_metadata_string(true, metadata, "server");
@@ -2621,11 +3723,11 @@ fn oe_str_compare(a: Str, b: Str) -> i64 {
     return 0;
 }
 
-fn oe_console_refresh_metadata(metadata: &Vec<JsonTField>,
-        org_id: Option<Str>) -> Vec<JsonTField> {
+fn oe_console_refresh_metadata(metadata: &Vec<OeField>,
+        org_id: Option<Str>) -> Vec<OeField> {
     return match org_id {
         None => {
-            let out: Vec<JsonTField> = Vec::new();
+            let out: Vec<OeField> = Vec::new();
             oe_concat_jfields(out, metadata)
         },
         Some(id) => {
@@ -2645,14 +3747,14 @@ fn oe_console_refresh_metadata(metadata: &Vec<JsonTField>,
                 },
                 None => {}
             };
-            let out: Vec<JsonTField> = Vec::new();
+            let out: Vec<OeField> = Vec::new();
             let i: i64 = 0;
             while i < len(metadata) {
                 if !str_equal(metadata[i].key, oe_s("orgID"))
                     && !str_equal(metadata[i].key, oe_s("orgName")) {
-                    oe_push_jfield(&out,JsonTField {
+                    oe_push_jfield(&out,OeField {
                         key: metadata[i].key,
-                        value: json_t_clone(&metadata[i].value),
+                        value: oev_clone_value(&metadata[i].value),
                     });
                 };
                 i = i + 1;
@@ -2672,7 +3774,7 @@ struct OeDpopKey {
     d: Str,
 }
 
-fn oe_dpop_key_of_json(json: &JsonT) -> Option<OeDpopKey> {
+fn oe_dpop_key_of_json(json: &OeValue) -> Option<OeDpopKey> {
     let x: Option<Str> = oe_jstring(json, "x");
     let y: Option<Str> = oe_jstring(json, "y");
     let d: Option<Str> = oe_jstring(json, "d");
@@ -2694,14 +3796,14 @@ fn oe_dpop_key_of_json(json: &JsonT) -> Option<OeDpopKey> {
     };
 }
 
-fn oe_dpop_key_to_json(key: &OeDpopKey) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn oe_dpop_key_to_json(key: &OeDpopKey) -> OeValue {
+    let fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&fields,oe_jfield("kty", oe_jstr(oe_s("EC"))));
     oe_push_jfield(&fields,oe_jfield("crv", oe_jstr(oe_s("P-256"))));
     oe_push_jfield(&fields,oe_jfield("x", oe_jstr(key.x)));
     oe_push_jfield(&fields,oe_jfield("y", oe_jstr(key.y)));
     oe_push_jfield(&fields,oe_jfield("d", oe_jstr(key.d)));
-    return JsonT::JObject(fields);
+    return OeValue::JObject(fields);
 }
 
 fn oe_der_length(n: i64) -> Str {
@@ -2894,22 +3996,22 @@ struct OeProofRes {
 
 fn oe_dpop_proof(host: OeHost, key: &OeDpopKey, url: Str,
         jti: Str, iat: i64, nonce: Option<Str>) -> OeProofRes {
-    let jwk_fields: Vec<JsonTField> = Vec::new();
+    let jwk_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&jwk_fields,oe_jfield("kty", oe_jstr(oe_s("EC"))));
     oe_push_jfield(&jwk_fields,oe_jfield("crv", oe_jstr(oe_s("P-256"))));
     oe_push_jfield(&jwk_fields,oe_jfield("x", oe_jstr(key.x)));
     oe_push_jfield(&jwk_fields,oe_jfield("y", oe_jstr(key.y)));
-    let header_fields: Vec<JsonTField> = Vec::new();
+    let header_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&header_fields,oe_jfield("typ", oe_jstr(oe_s("dpop+jwt"))));
     oe_push_jfield(&header_fields,oe_jfield("alg", oe_jstr(oe_s("ES256"))));
-    oe_push_jfield(&header_fields,oe_jfield("jwk", JsonT::JObject(jwk_fields)));
-    let header_json: JsonT = JsonT::JObject(header_fields);
+    oe_push_jfield(&header_fields,oe_jfield("jwk", OeValue::JObject(jwk_fields)));
+    let header_json: OeValue = OeValue::JObject(header_fields);
     let signing: Str = oe_dpop_proof_3(&header_json, url, jti,
         iat, nonce);
     return oe_dpop_proof_2(host, key, signing);
 }
 
-fn oe_dpop_proof_3(header_json: &JsonT, url: Str, jti: Str,
+fn oe_dpop_proof_3(header_json: &OeValue, url: Str, jti: Str,
         iat: i64, nonce: Option<Str>) -> Str {
     let htu: Str = url;
     let origin: Option<Str> = oe_origin_of(url);
@@ -2922,19 +4024,19 @@ fn oe_dpop_proof_3(header_json: &JsonT, url: Str, jti: Str,
         },
         None => {}
     };
-    let claim_fields: Vec<JsonTField> = Vec::new();
+    let claim_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&claim_fields,oe_jfield("jti", oe_jstr(jti)));
     oe_push_jfield(&claim_fields,oe_jfield("htm", oe_jstr(oe_s("POST"))));
     oe_push_jfield(&claim_fields,oe_jfield("htu", oe_jstr(htu)));
     oe_push_jfield(&claim_fields,oe_jfield("iat",
-        JsonT::JNumber(oe_i64_str(iat))));
+        OeValue::JNumber(oe_i64_str(iat))));
     match nonce {
         Some(n) => {
             oe_push_jfield(&claim_fields,oe_jfield("nonce", oe_jstr(n)));
         },
         None => {}
     };
-    let claims_json: JsonT = JsonT::JObject(claim_fields);
+    let claims_json: OeValue = OeValue::JObject(claim_fields);
     let signing: Str = oe_cat3(
         oe_base64url(oe_json_to_string(header_json)),
         oe_s("."),
@@ -3007,7 +4109,7 @@ fn oe_rsa_public_pem(n: Str, e: Str) -> Str {
             oe_der_tlv(3, oe_cat(oe_chr(0), rsa)))));
 }
 
-fn oe_verify_rs256(host: OeHost, jwks: &JsonT,
+fn oe_verify_rs256(host: OeHost, jwks: &OeValue,
         token: Str) -> OeUnitRes {
     let parts: Vec<Str> = oe_split(token, 46);
     if len(parts) != 3 {
@@ -3016,7 +4118,7 @@ fn oe_verify_rs256(host: OeHost, jwks: &JsonT,
     let header: Str = parts[0];
     let payload: Str = parts[1];
     let signature: Str = parts[2];
-    let header_json: Option<JsonT> =
+    let header_json: Option<OeValue> =
         oe_json_of_body(oe_base64url_decode(header));
     let alg: Option<Str> = match header_json {
         Some(j) => { oe_jstring(&j, "alg") },
@@ -3033,12 +4135,12 @@ fn oe_verify_rs256(host: OeHost, jwks: &JsonT,
         Some(j) => { oe_jstring(&j, "kid") },
         None => { None }
     };
-    let keys: Vec<JsonT> = Vec::new();
-    let keys_field: Option<JsonT> = oe_jfind(jwks, "keys");
+    let keys: Vec<OeValue> = Vec::new();
+    let keys_field: Option<OeValue> = oe_jfind(jwks, "keys");
     match keys_field {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => { keys = items; },
+                OeValue::JArray(items) => { keys = items; },
                 _ => {}
             };
         },
@@ -3048,15 +4150,15 @@ fn oe_verify_rs256(host: OeHost, jwks: &JsonT,
         signature);
 }
 
-fn oe_verify_rs256_2(host: OeHost, keys: Vec<JsonT>,
+fn oe_verify_rs256_2(host: OeHost, keys: Vec<OeValue>,
         kid: Option<Str>, header: Str, payload: Str,
         signature: Str) -> OeUnitRes {
-    let chosen: Option<JsonT> = None;
+    let chosen: Option<OeValue> = None;
     let i: i64 = 0;
     while i < len(keys) && match chosen {
         Some(_) => { false }, None => { true }
     } {
-        let key: JsonT = json_t_clone(&keys[i]);
+        let key: OeValue = oev_clone_value(&keys[i]);
         let kty_ok: bool = match oe_jstring(&key, "kty") {
             None => { true },
             Some(v) => { str_equal(v, oe_s("RSA")) }
@@ -3087,7 +4189,7 @@ fn oe_verify_rs256_2(host: OeHost, keys: Vec<JsonT>,
         signature);
 }
 
-fn oe_verify_rs256_3(host: OeHost, chosen: Option<JsonT>,
+fn oe_verify_rs256_3(host: OeHost, chosen: Option<OeValue>,
         header: Str, payload: Str, signature: Str) -> OeUnitRes {
     return match chosen {
         None => {
@@ -3286,12 +4388,12 @@ fn oe_cred_err(host: &OeHost, error: Str) -> OeCredRes {
     };
 }
 
-fn oe_metadata_of_fields(fields: &Vec<JsonTField>) -> OeMeta {
+fn oe_metadata_of_fields(fields: &Vec<OeField>) -> OeMeta {
     if len(fields) == 0 {
-        let empty: Vec<JsonTField> = Vec::new();
+        let empty: Vec<OeField> = Vec::new();
         return OeMeta { has: false, fields: empty };
     };
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<OeField> = Vec::new();
     return OeMeta { has: true, fields: oe_concat_jfields(out, fields) };
 }
 
@@ -3302,18 +4404,18 @@ fn oe_oauth_credential(method_id: Str, refresh: Str, access: Str,
 }
 
 fn oe_no_metadata() -> OeMeta {
-    let empty: Vec<JsonTField> = Vec::new();
+    let empty: Vec<OeField> = Vec::new();
     return OeMeta { has: false, fields: empty };
 }
 
-fn oe_some_metadata(fields: Vec<JsonTField>) -> OeMeta {
+fn oe_some_metadata(fields: Vec<OeField>) -> OeMeta {
     return OeMeta { has: true, fields: fields };
 }
 
 // ---- github-copilot device ----
 
 fn oe_copilot_authorize(host: OeHost,
-        answer: Option<Vec<JsonTField>>) -> OeAuthRes {
+        answer: Option<Vec<OeField>>) -> OeAuthRes {
     let deployment: Option<Str> =
         oe_answer_string(answer, "deploymentType");
     let enterprise: bool = match deployment {
@@ -3341,11 +4443,11 @@ fn oe_copilot_authorize(host: OeHost,
     oe_push_pair(&headers,oe_pair("Accept", oe_s("application/json")));
     oe_push_pair(&headers,oe_pair("Content-Type", oe_s("application/json")));
     oe_push_pair(&headers,oe_pair("User-Agent", oe_user_agent(&host)));
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("client_id",
         oe_jstr(oe_s("Ov23li8tweQw6odWQebz"))));
     oe_push_jfield(&body_fields,oe_jfield("scope", oe_jstr(oe_s("read:user"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(host,
         oe_cat3(oe_s("https://"), domain, oe_s("/login/device/code")),
         &headers, &body);
@@ -3362,14 +4464,14 @@ fn oe_copilot_authorize_2(response: OeHttpRes, domain: Str,
         return oe_auth_err(&h, oe_cat(oe_s("Request failed: "),
             oe_i64_str(response.status)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => { oe_auth_err(&h, oe_s("Device authorization failed")) },
         Some(j) => { oe_copilot_authorize_3(h, &j, domain, enterprise) }
     };
 }
 
-fn oe_copilot_authorize_3(h: OeHost, j: &JsonT, domain: Str,
+fn oe_copilot_authorize_3(h: OeHost, j: &OeValue, domain: Str,
         enterprise: bool) -> OeAuthRes {
     let verification_uri: Option<Str> = oe_jstring(j, "verification_uri");
     let user_code: Option<Str> = oe_jstring(j, "user_code");
@@ -3436,14 +4538,14 @@ fn oe_poll_copilot_2(host: OeHost, auth: OeAuth, domain: Str,
     oe_push_pair(&headers,oe_pair("Accept", oe_s("application/json")));
     oe_push_pair(&headers,oe_pair("Content-Type", oe_s("application/json")));
     oe_push_pair(&headers,oe_pair("User-Agent", oe_user_agent(&h)));
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("client_id",
         oe_jstr(oe_s("Ov23li8tweQw6odWQebz"))));
     oe_push_jfield(&body_fields,oe_jfield("device_code",
         oe_jstr(oe_st_text(&a, "device_code"))));
     oe_push_jfield(&body_fields,oe_jfield("grant_type",
         oe_jstr(oe_s("urn:ietf:params:oauth:grant-type:device_code"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(h,
         oe_cat3(oe_s("https://"), domain,
             oe_s("/login/oauth/access_token")),
@@ -3461,7 +4563,7 @@ fn oe_poll_copilot_2(host: OeHost, auth: OeAuth, domain: Str,
 
 fn oe_poll_copilot_3(host: OeHost, auth: OeAuth, domain: Str,
         enterprise: bool, response_body: Str) -> OePollRes {
-    let json: Option<JsonT> = oe_json_of_body(response_body);
+    let json: Option<OeValue> = oe_json_of_body(response_body);
     return match json {
         None => {
             oe_poll_failed(&host, &auth, oe_s("Device authorization failed"))
@@ -3473,7 +4575,7 @@ fn oe_poll_copilot_3(host: OeHost, auth: OeAuth, domain: Str,
 }
 
 fn oe_poll_copilot_4(host: OeHost, auth: OeAuth, domain: Str,
-        enterprise: bool, j: JsonT) -> OePollRes {
+        enterprise: bool, j: OeValue) -> OePollRes {
     let h: OeHost = host;
     let a: OeAuth = auth;
     let access: Option<Str> = oe_jstring(&j, "access_token");
@@ -3491,7 +4593,7 @@ fn oe_poll_copilot_4(host: OeHost, auth: OeAuth, domain: Str,
     return oe_poll_copilot_5(h, a, j);
 }
 
-fn oe_poll_copilot_5(host: OeHost, auth: OeAuth, j: JsonT) -> OePollRes {
+fn oe_poll_copilot_5(host: OeHost, auth: OeAuth, j: OeValue) -> OePollRes {
     let error: Option<Str> = oe_jstring(&j, "error");
     return match error {
         Some(e) => {
@@ -3504,7 +4606,7 @@ fn oe_poll_copilot_5(host: OeHost, auth: OeAuth, j: JsonT) -> OePollRes {
     };
 }
 
-fn oe_poll_copilot_6(host: OeHost, auth: OeAuth, j: JsonT,
+fn oe_poll_copilot_6(host: OeHost, auth: OeAuth, j: OeValue,
         e: Str) -> OePollRes {
     let h: OeHost = host;
     let a: OeAuth = auth;
@@ -3544,7 +4646,7 @@ fn oe_copilot_settle(host: OeHost, auth: OeAuth, domain: Str,
     oe_push_pair(&headers,oe_pair("X-GitHub-Api-Version", oe_s("2025-04-01")));
     let response: OeHttpRes = oe_get_http(host, user_url, &headers);
     let h: OeHost = response.host;
-    let user: Option<JsonT> = None;
+    let user: Option<OeValue> = None;
     if response.ok && response.status >= 200 && response.status < 300 {
         user = oe_json_of_body(response.body);
     };
@@ -3563,7 +4665,7 @@ fn oe_copilot_settle(host: OeHost, auth: OeAuth, domain: Str,
                 };
             denied = oe_pp_copilot_entitlement_error(
                 chat_enabled, can_signup);
-            let endpoints: Option<JsonT> = oe_jfind(&u, "endpoints");
+            let endpoints: Option<OeValue> = oe_jfind(&u, "endpoints");
             match endpoints {
                 Some(ep) => {
                     let api: Option<Str> = oe_jstring(&ep, "api");
@@ -3585,7 +4687,7 @@ fn oe_copilot_settle(host: OeHost, auth: OeAuth, domain: Str,
     return match denied {
         Some(message) => { oe_poll_failed(&h, &auth, message) },
         None => {
-            let fields: Vec<JsonTField> = Vec::new();
+            let fields: Vec<OeField> = Vec::new();
             if enterprise {
                 oe_push_jfield(&fields,oe_jfield("enterpriseUrl", oe_jstr(domain)));
             };
@@ -3606,7 +4708,7 @@ fn oe_copilot_settle(host: OeHost, auth: OeAuth, domain: Str,
 
 // ---- xai device ----
 
-fn oe_xai_credential(host: &OeHost, method_id: Str, json: &JsonT,
+fn oe_xai_credential(host: &OeHost, method_id: Str, json: &OeValue,
         current_refresh: Option<Str>,
         metadata: &OeMeta) -> OeCredRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
@@ -3674,14 +4776,14 @@ fn oe_xai_authorize_2(response: OeHttpRes) -> OeAuthRes {
             oe_s("xAI request failed ("), oe_i64_str(response.status),
             oe_cat(oe_s(")"), suffix)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => { oe_auth_err(&h, oe_s("xAI request failed")) },
         Some(j) => { oe_xai_authorize_3(h, &j) }
     };
 }
 
-fn oe_xai_authorize_3(h: OeHost, j: &JsonT) -> OeAuthRes {
+fn oe_xai_authorize_3(h: OeHost, j: &OeValue) -> OeAuthRes {
     let device_code: Option<Str> = oe_jstring(j, "device_code");
     let user_code: Option<Str> = oe_jstring(j, "user_code");
     let verification_uri: Option<Str> = oe_jstring(j, "verification_uri");
@@ -3778,7 +4880,7 @@ fn oe_poll_xai_3(host: OeHost, auth: OeAuth, status: i64,
 
 fn oe_poll_xai_4(host: OeHost, auth: OeAuth,
         response_body: Str) -> OePollRes {
-    let json: Option<JsonT> = oe_json_of_body(response_body);
+    let json: Option<OeValue> = oe_json_of_body(response_body);
     return match json {
         Some(j) => {
             oe_poll_xai_6(host, auth, j)
@@ -3790,7 +4892,7 @@ fn oe_poll_xai_4(host: OeHost, auth: OeAuth,
     };
 }
 
-fn oe_poll_xai_6(host: OeHost, auth: OeAuth, j: JsonT) -> OePollRes {
+fn oe_poll_xai_6(host: OeHost, auth: OeAuth, j: OeValue) -> OePollRes {
     let metadata: OeMeta = oe_no_metadata();
     let result: OeCredRes = oe_xai_credential(&host,
         oe_s("device"), &j, None, &metadata);
@@ -3866,13 +4968,13 @@ fn oe_poll_xai_8(host: OeHost, auth: OeAuth, status: i64,
 
 // ---- openai codex (headless + browser exchange) ----
 
-fn oe_openai_claim_account(claims: &JsonT) -> Option<Str> {
+fn oe_openai_claim_account(claims: &OeValue) -> Option<Str> {
     let direct: Option<Str> = oe_jstring(claims, "chatgpt_account_id");
     match direct {
         Some(_) => { return direct; },
         None => {}
     };
-    let auth_field: Option<JsonT> =
+    let auth_field: Option<OeValue> =
         oe_jfind(claims, "https://api.openai.com/auth");
     match auth_field {
         Some(auth_json) => {
@@ -3885,11 +4987,11 @@ fn oe_openai_claim_account(claims: &JsonT) -> Option<Str> {
         },
         None => {}
     };
-    let orgs: Option<JsonT> = oe_jfind(claims, "organizations");
+    let orgs: Option<OeValue> = oe_jfind(claims, "organizations");
     return match orgs {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
+                OeValue::JArray(items) => {
                     if len(items) > 0 {
                         oe_jstring(&items[0], "id")
                     } else {
@@ -3903,11 +5005,11 @@ fn oe_openai_claim_account(claims: &JsonT) -> Option<Str> {
     };
 }
 
-fn oe_openai_account_id(json: &JsonT) -> Option<Str> {
+fn oe_openai_account_id(json: &OeValue) -> Option<Str> {
     let id_token: Option<Str> = oe_jstring(json, "id_token");
     match id_token {
         Some(token) => {
-            let claims: Option<JsonT> = oe_jwt_claims(token);
+            let claims: Option<OeValue> = oe_jwt_claims(token);
             match claims {
                 Some(c) => {
                     let found: Option<Str> = oe_openai_claim_account(&c);
@@ -3924,7 +5026,7 @@ fn oe_openai_account_id(json: &JsonT) -> Option<Str> {
     let access: Option<Str> = oe_jstring(json, "access_token");
     return match access {
         Some(token) => {
-            let claims: Option<JsonT> = oe_jwt_claims(token);
+            let claims: Option<OeValue> = oe_jwt_claims(token);
             match claims {
                 Some(c) => { oe_openai_claim_account(&c) },
                 None => { None }
@@ -3935,7 +5037,7 @@ fn oe_openai_account_id(json: &JsonT) -> Option<Str> {
 }
 
 fn oe_openai_credential(host: &OeHost, method_id: Str,
-        json: &JsonT) -> OeCredRes {
+        json: &OeValue) -> OeCredRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
     let refresh: Option<Str> = oe_jstring(json, "refresh_token");
     return match access {
@@ -3957,7 +5059,7 @@ fn oe_openai_credential(host: &OeHost, method_id: Str,
                         let metadata: OeMeta = oe_no_metadata();
                         match oe_openai_account_id(json) {
                             Some(account_id) => {
-                                let fields: Vec<JsonTField> = Vec::new();
+                                let fields: Vec<OeField> = Vec::new();
                                 oe_push_jfield(&fields,oe_jfield("accountID",
                                     oe_jstr(account_id)));
                                 metadata = oe_some_metadata(fields);
@@ -4005,7 +5107,7 @@ fn oe_openai_exchange(host: OeHost, code: Str, redirect: Str,
         return oe_cred_err(&h, oe_cat(oe_s("Request failed: "),
             oe_i64_str(response.status)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => { oe_openai_credential(&h, method_id, &j) },
         None => {
@@ -4017,10 +5119,10 @@ fn oe_openai_exchange(host: OeHost, code: Str, redirect: Str,
 
 fn oe_openai_headless_authorize(host: OeHost) -> OeAuthRes {
     let headers: Vec<OePair> = oe_json_headers(&host);
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("client_id",
         oe_jstr(oe_s("app_EMoamEEZ73f0CkXaXp7hrann"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(host,
         oe_s("https://auth.openai.com/api/accounts/deviceauth/usercode"),
         &headers, &body);
@@ -4032,7 +5134,7 @@ fn oe_openai_headless_authorize(host: OeHost) -> OeAuthRes {
         return oe_auth_err(&h, oe_cat(oe_s("Request failed: "),
             oe_i64_str(response.status)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => {
             oe_auth_err(&h, oe_cat(oe_s("Request failed: "),
@@ -4087,12 +5189,12 @@ fn oe_openai_headless_authorize(host: OeHost) -> OeAuthRes {
 
 fn oe_poll_openai_headless(host: OeHost, auth: OeAuth) -> OePollRes {
     let headers: Vec<OePair> = oe_json_headers(&host);
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("device_auth_id",
         oe_jstr(oe_st_text(&auth, "device_auth_id"))));
     oe_push_jfield(&body_fields,oe_jfield("user_code",
         oe_jstr(oe_st_text(&auth, "user_code"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(host,
         oe_s("https://auth.openai.com/api/accounts/deviceauth/token"),
         &headers, &body);
@@ -4122,7 +5224,7 @@ fn oe_poll_openai_headless_2(host: OeHost, auth: OeAuth, status: i64,
 
 fn oe_poll_openai_headless_3(host: OeHost, auth: OeAuth, status: i64,
         response_body: Str) -> OePollRes {
-    let json: Option<JsonT> = oe_json_of_body(response_body);
+    let json: Option<OeValue> = oe_json_of_body(response_body);
     return match json {
         Some(j) => {
             oe_poll_openai_headless_4(host, auth, status, j)
@@ -4136,7 +5238,7 @@ fn oe_poll_openai_headless_3(host: OeHost, auth: OeAuth, status: i64,
 }
 
 fn oe_poll_openai_headless_4(host: OeHost, auth: OeAuth, status: i64,
-        j: JsonT) -> OePollRes {
+        j: OeValue) -> OePollRes {
     let code: Option<Str> =
         oe_jstring(&j, "authorization_code");
     let verifier: Option<Str> =
@@ -4626,7 +5728,7 @@ fn oe_gitlab_exchange_2(response: OeHttpRes, instance_url: Str,
         };
         return oe_cred_err(&h, detail);
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => {
             oe_gitlab_exchange_3(h, &j, instance_url, client_id)
@@ -4637,7 +5739,7 @@ fn oe_gitlab_exchange_2(response: OeHttpRes, instance_url: Str,
     };
 }
 
-fn oe_gitlab_exchange_3(h: OeHost, j: &JsonT, instance_url: Str,
+fn oe_gitlab_exchange_3(h: OeHost, j: &OeValue, instance_url: Str,
         client_id: Str) -> OeCredRes {
     let access: Option<Str> = oe_jstring(j, "access_token");
     let refresh: Option<Str> = oe_jstring(j, "refresh_token");
@@ -4652,7 +5754,7 @@ fn oe_gitlab_exchange_3(h: OeHost, j: &JsonT, instance_url: Str,
                             };
                             let expires: i64 = oe_now(&h)
                                 + expires_in * 1000;
-                            let fields: Vec<JsonTField> = Vec::new();
+                            let fields: Vec<OeField> = Vec::new();
                             oe_push_jfield(&fields,oe_jfield("instanceUrl",
                                 oe_jstr(instance_url)));
                             oe_push_jfield(&fields,oe_jfield("clientID",
@@ -4681,7 +5783,7 @@ fn oe_gitlab_exchange_3(h: OeHost, j: &JsonT, instance_url: Str,
 }
 
 fn oe_gitlab_authorize(host: OeHost,
-        answer: Option<Vec<JsonTField>>) -> OeAuthRes {
+        answer: Option<Vec<OeField>>) -> OeAuthRes {
     let override_id: Option<Str> = None;
     match oe_getenv(&host, "GITLAB_OAUTH_CLIENT_ID") {
         Some(v) => {
@@ -4823,14 +5925,14 @@ fn oe_poe_exchange_2(response: OeHttpRes, auth: &OeAuth,
             }
         };
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => { oe_poe_exchange_3(h, &j) },
         None => { oe_cred_err(&h, oe_s("Invalid Poe token response")) }
     };
 }
 
-fn oe_poe_exchange_3(h: OeHost, j: &JsonT) -> OeCredRes {
+fn oe_poe_exchange_3(h: OeHost, j: &OeValue) -> OeCredRes {
     let access: Option<Str> = oe_jstring(j, "api_key");
     return match access {
                 Some(access_token) => {
@@ -4847,12 +5949,12 @@ fn oe_poe_exchange_3(h: OeHost, j: &JsonT) -> OeCredRes {
                         oe_cred_err(&h, oe_s("Invalid Poe token response"))
                     } else {
                         let expires_in: Option<i64> = None;
-                        let field: Option<JsonT> =
+                        let field: Option<OeValue> =
                             oe_jfind(j, "api_key_expires_in");
                         match field {
                             Some(v) => {
                                 match v {
-                                    JsonT::JNull => {},
+                                    OeValue::JNull => {},
                                     _ => {
                                         expires_in = oe_as_int(&v);
                                     }
@@ -4957,7 +6059,7 @@ fn oe_snowflake_token_2(response: OeHttpRes, account: Str,
             oe_i64_str(response.status),
             oe_cat(oe_s("): "), response.body)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => { oe_snowflake_token_3(h, &j, account, fields) },
         None => {
@@ -4966,7 +6068,7 @@ fn oe_snowflake_token_2(response: OeHttpRes, account: Str,
     };
 }
 
-fn oe_snowflake_token_3(h: OeHost, j: &JsonT, account: Str,
+fn oe_snowflake_token_3(h: OeHost, j: &OeValue, account: Str,
         fields: &Vec<OePair>) -> OeCredRes {
     let access: Option<Str> = oe_jstring(j, "access_token");
     return match access {
@@ -4999,7 +6101,7 @@ fn oe_snowflake_token_3(h: OeHost, j: &JsonT, account: Str,
                                     Some(v) => { expires_in = v; },
                                     None => {}
                                 };
-                                let meta_fields: Vec<JsonTField> =
+                                let meta_fields: Vec<OeField> =
                                     Vec::new();
                                 oe_push_jfield(&meta_fields,oe_jfield("account",
                                     oe_jstr(account)));
@@ -5021,7 +6123,7 @@ fn oe_snowflake_token_3(h: OeHost, j: &JsonT, account: Str,
 }
 
 fn oe_snowflake_authorize(host: OeHost,
-        answer: Option<Vec<JsonTField>>) -> OeAuthRes {
+        answer: Option<Vec<OeField>>) -> OeAuthRes {
     let account_raw: Str = match oe_answer_string(answer, "account") {
         Some(v) => { v },
         None => { oe_s("") }
@@ -5286,16 +6388,16 @@ fn oe_chatgpt_metadata(value: Option<OeCred>) -> OeChatgptMeta {
 }
 
 fn oe_expired_clients(host: &OeHost) -> Vec<Str> {
-    let stored: Option<JsonT> =
+    let stored: Option<OeValue> =
         oe_storage_get(host, "chatgpt-expired-clients");
     let out: Vec<Str> = Vec::new();
     match stored {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
+                OeValue::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
-                        match json_as_string(&items[i]) {
+                        match oev_as_string(&items[i]) {
                             Some(s) => { oe_push_str(&out,s); },
                             None => {}
                         };
@@ -5313,12 +6415,12 @@ fn oe_expired_clients(host: &OeHost) -> Vec<Str> {
 fn oe_chatgpt_authorize(host: OeHost) -> OeAuthRes {
     let h: OeHost = host;
     let host_id: Str = oe_s("");
-    let stored_host: Option<JsonT> =
+    let stored_host: Option<OeValue> =
         oe_storage_get(&h, "chatgpt-agent-host-id");
     let has_host_id: bool = false;
     match stored_host {
         Some(v) => {
-            match json_as_string(&v) {
+            match oev_as_string(&v) {
                 Some(s) => {
                     host_id = s;
                     has_host_id = true;
@@ -5338,7 +6440,7 @@ fn oe_chatgpt_authorize(host: OeHost) -> OeAuthRes {
                     oe_cat3(oe_sub_range(hex, 16, 4), oe_s("-"),
                         oe_sub_range(hex, 20, 12)))));
         host_id = oe_cat(oe_s("urn:uuid:"), uuid);
-        let host_json: JsonT = oe_jstr(host_id);
+        let host_json: OeValue = oe_jstr(host_id);
         h = oe_storage_set(h, "chatgpt-agent-host-id", &host_json);
     };
     let verifier_res: OeStateRes = oe_new_code_verifier(h);
@@ -5538,7 +6640,7 @@ fn oe_chatgpt_exchange(host: OeHost, auth: &OeAuth, code: Str,
         return oe_cred_err(&h, oe_cat(oe_s("Request failed: "),
             oe_i64_str(response.status)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => {
             oe_cred_err(&h, oe_cat(oe_s("Request failed: "),
@@ -5552,7 +6654,7 @@ fn oe_chatgpt_exchange(host: OeHost, auth: &OeAuth, code: Str,
 }
 
 fn oe_chatgpt_exchange_body(host: OeHost, auth: &OeAuth,
-        json: &JsonT, client_id: Str, status: i64) -> OeCredRes {
+        json: &OeValue, client_id: Str, status: i64) -> OeCredRes {
     let scope: Str = match oe_jstring(json, "scope") {
         Some(v) => { v },
         None => { oe_s("") }
@@ -5574,7 +6676,7 @@ fn oe_chatgpt_exchange_body(host: OeHost, auth: &OeAuth,
     };
 }
 
-fn oe_chatgpt_verify(host: OeHost, auth: &OeAuth, json: &JsonT,
+fn oe_chatgpt_verify(host: OeHost, auth: &OeAuth, json: &OeValue,
         client_id: Str, status: i64, scope: Str,
         id_token: Str) -> OeCredRes {
     let headers: Vec<OePair> = Vec::new();
@@ -5591,7 +6693,7 @@ fn oe_chatgpt_verify(host: OeHost, auth: &OeAuth, json: &JsonT,
         return oe_cred_err(&h,
             oe_s("ChatGPT sign-in returned an invalid ID token."));
     };
-    let jwks: Option<JsonT> = oe_json_of_body(response.body);
+    let jwks: Option<OeValue> = oe_json_of_body(response.body);
     return match jwks {
         None => {
             oe_cred_err(&h,
@@ -5611,10 +6713,10 @@ fn oe_chatgpt_verify(host: OeHost, auth: &OeAuth, json: &JsonT,
     };
 }
 
-fn oe_chatgpt_claims(host: OeHost, auth: &OeAuth, json: &JsonT,
+fn oe_chatgpt_claims(host: OeHost, auth: &OeAuth, json: &OeValue,
         client_id: Str, status: i64, scope: Str,
         id_token: Str) -> OeCredRes {
-    let claims: Option<JsonT> = oe_jwt_claims(id_token);
+    let claims: Option<OeValue> = oe_jwt_claims(id_token);
     return match claims {
         None => {
             oe_cred_err(&host,
@@ -5623,17 +6725,17 @@ fn oe_chatgpt_claims(host: OeHost, auth: &OeAuth, json: &JsonT,
         Some(c) => {
             let sub: Option<Str> = oe_jstring(&c, "sub");
             let aud_ok: bool = false;
-            let aud_field: Option<JsonT> = oe_jfind(&c, "aud");
+            let aud_field: Option<OeValue> = oe_jfind(&c, "aud");
             match aud_field {
                 Some(v) => {
                     match v {
-                        JsonT::JString(aud) => {
+                        OeValue::JString(aud) => {
                             aud_ok = str_equal(aud, client_id);
                         },
-                        JsonT::JArray(items) => {
+                        OeValue::JArray(items) => {
                             let i: i64 = 0;
                             while i < len(items) && !aud_ok {
-                                match json_as_string(&items[i]) {
+                                match oev_as_string(&items[i]) {
                                     Some(aud) => {
                                         if str_equal(aud, client_id) {
                                             aud_ok = true;
@@ -5684,7 +6786,7 @@ fn oe_chatgpt_claims(host: OeHost, auth: &OeAuth, json: &JsonT,
     };
 }
 
-fn oe_chatgpt_settle(host: OeHost, json: &JsonT, client_id: Str,
+fn oe_chatgpt_settle(host: OeHost, json: &OeValue, client_id: Str,
         status: i64, scope: Str, email: Option<Str>) -> OeCredRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
     let refresh: Option<Str> = oe_jstring(json, "refresh_token");
@@ -5713,7 +6815,7 @@ fn oe_chatgpt_settle(host: OeHost, json: &JsonT, client_id: Str,
     };
 }
 
-fn oe_chatgpt_settle_2(host: OeHost, json: &JsonT, client_id: Str,
+fn oe_chatgpt_settle_2(host: OeHost, json: &OeValue, client_id: Str,
         scope: Str, email: Option<Str>, access_token: Str,
         refresh_token: Str) -> OeCredRes {
     let h: OeHost = host;
@@ -5740,7 +6842,7 @@ fn oe_chatgpt_settle_2(host: OeHost, json: &JsonT, client_id: Str,
 
 fn oe_chatgpt_settle_3(host: OeHost, stale: Vec<Str>,
         client_id: Str) -> OeHost {
-    let kept: Vec<JsonT> = Vec::new();
+    let kept: Vec<OeValue> = Vec::new();
     let i: i64 = 0;
     while i < len(stale) {
         if !str_equal(stale[i], client_id) {
@@ -5748,14 +6850,14 @@ fn oe_chatgpt_settle_3(host: OeHost, stale: Vec<Str>,
         };
         i = i + 1;
     }
-    let kept_json: JsonT = JsonT::JArray(kept);
+    let kept_json: OeValue = OeValue::JArray(kept);
     return oe_storage_set(host,
         "chatgpt-expired-clients", &kept_json);
 }
 
 fn oe_chatgpt_settle_4(client_id: Str, scope: Str,
-        email: Option<Str>) -> Vec<JsonTField> {
-    let scope_items: Vec<JsonT> = Vec::new();
+        email: Option<Str>) -> Vec<OeField> {
+    let scope_items: Vec<OeValue> = Vec::new();
     let parts: Vec<Str> = oe_split(scope, 32);
     let i: i64 = 0;
     while i < len(parts) {
@@ -5764,11 +6866,11 @@ fn oe_chatgpt_settle_4(client_id: Str, scope: Str,
         };
         i = i + 1;
     }
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&fields,oe_jfield("clientID",
         oe_jstr(client_id)));
     oe_push_jfield(&fields,oe_jfield("scopes",
-        JsonT::JArray(scope_items)));
+        OeValue::JArray(scope_items)));
     match email {
         Some(e) => {
             if e.len > 0 {
@@ -6119,7 +7221,7 @@ struct OeGooglePost {
     ok: bool,
     status: i64,
     has_tokens: bool,
-    tokens: JsonT,
+    tokens: OeValue,
     error: Option<Str>,
     nonce: Option<Str>,
     server_time: Option<i64>,
@@ -6220,14 +7322,14 @@ fn oe_google_epoch(year: i64, month: i64, day: i64, hour: i64,
 
 fn oe_google_post_3(host: OeHost, status: i64, body: Str,
         headers: Vec<OePair>) -> OeGooglePost {
-    let blank_tokens: JsonT = JsonT::JNull;
-    let body_json: Option<JsonT> = oe_json_of_body(body);
+    let blank_tokens: OeValue = OeValue::JNull;
+    let body_json: Option<OeValue> = oe_json_of_body(body);
     let error: Option<Str> = match body_json {
         Some(j) => { oe_jstring(&j, "error") },
         None => { None }
     };
     let has_tokens: bool = false;
-    let tokens: JsonT = blank_tokens;
+    let tokens: OeValue = blank_tokens;
     if status == 200 {
         match body_json {
             Some(j) => {
@@ -6254,7 +7356,7 @@ fn oe_google_post_3(host: OeHost, status: i64, body: Str,
 
 fn oe_google_post_2(host: OeHost, form: &Vec<OePair>,
         proof_value: Str) -> OeGooglePost {
-    let blank_tokens: JsonT = JsonT::JNull;
+    let blank_tokens: OeValue = OeValue::JNull;
     let headers: Vec<OePair> = Vec::new();
     oe_push_pair(&headers,oe_pair("DPoP", proof_value));
     oe_push_pair(&headers,oe_pair("Content-Type",
@@ -6285,7 +7387,7 @@ fn oe_google_post(host: OeHost, form: &Vec<OePair>,
         iat: i64) -> OeGooglePost {
     let proof: OeProofRes = oe_dpop_proof(host, key,
         oe_s("https://oauth2.googleapis.com/token"), jti, iat, nonce);
-    let blank_tokens: JsonT = JsonT::JNull;
+    let blank_tokens: OeValue = OeValue::JNull;
     if !proof.ok {
         return OeGooglePost {
             host: proof.host, ok: false, status: 0,
@@ -6306,7 +7408,7 @@ fn oe_google_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
         return oe_cred_err(&host,
             oe_s("Sign in again to keep using your Google AI Ultra plan."));
     };
-    let key_json: Option<JsonT> =
+    let key_json: Option<OeValue> =
         oe_metadata_assoc(&metadata.fields, "dpopKey");
     let key: Option<OeDpopKey> = match key_json {
         Some(j) => { oe_dpop_key_of_json(&j) },
@@ -6381,7 +7483,7 @@ fn oe_google_refresh_with_key(host: OeHost, value: &OeCred,
     let nonce: Option<Str> = None;
     match oe_metadata_assoc(&metadata.fields, "dpopNonce") {
         Some(v) => {
-            nonce = json_as_string(&v);
+            nonce = oev_as_string(&v);
         },
         None => {}
     };
@@ -6426,13 +7528,13 @@ fn oe_google_refresh_with_key(host: OeHost, value: &OeCred,
                 }))
         },
         Some(access_token) => {
-            let fields: Vec<JsonTField> = Vec::new();
+            let fields: Vec<OeField> = Vec::new();
             let i: i64 = 0;
             while i < len(metadata.fields) {
                 if !str_equal(metadata.fields[i].key, oe_s("dpopNonce")) {
-                    oe_push_jfield(&fields,JsonTField {
+                    oe_push_jfield(&fields,OeField {
                         key: metadata.fields[i].key,
-                        value: json_t_clone(&metadata.fields[i].value),
+                        value: oev_clone_value(&metadata.fields[i].value),
                     });
                 };
                 i = i + 1;
@@ -6503,7 +7605,7 @@ fn oe_google_authorize(host: OeHost) -> OeAuthRes {
     match oe_storage_get(&host, "google-ai-plan-reconsent") {
         Some(v) => {
             match v {
-                JsonT::JBool(b) => { reconsent = b; },
+                OeValue::JBool(b) => { reconsent = b; },
                 _ => {}
             };
         },
@@ -6585,7 +7687,7 @@ fn oe_google_exchange(host: OeHost, auth: &OeAuth,
         oe_jstring(&result.tokens, "refresh_token");
     return match refresh {
         None => {
-            let true_json: JsonT = JsonT::JBool(true);
+            let true_json: OeValue = OeValue::JBool(true);
             let h2: OeHost = oe_storage_set(h,
                 "google-ai-plan-reconsent", &true_json);
             oe_cred_err(&h2, oe_s("Google didn't return a refresh token. Sign in again to approve access."))
@@ -6598,7 +7700,7 @@ fn oe_google_exchange(host: OeHost, auth: &OeAuth,
 }
 
 fn oe_google_exchange_id(host: OeHost, auth: &OeAuth,
-        tokens: &JsonT, refresh: Str, key: &OeDpopKey) -> OeCredRes {
+        tokens: &OeValue, refresh: Str, key: &OeDpopKey) -> OeCredRes {
     let id_token: Option<Str> = oe_jstring(tokens, "id_token");
     return match id_token {
         None => {
@@ -6622,9 +7724,9 @@ fn oe_google_exchange_id(host: OeHost, auth: &OeAuth,
 }
 
 fn oe_google_exchange_claims(host: OeHost, auth: &OeAuth,
-        tokens: &JsonT, refresh: Str, key: &OeDpopKey,
+        tokens: &OeValue, refresh: Str, key: &OeDpopKey,
         id_token: Str) -> OeCredRes {
-    let claims: Option<JsonT> = oe_jwt_claims(id_token);
+    let claims: Option<OeValue> = oe_jwt_claims(id_token);
     let valid: bool = false;
     let email: Option<Str> = None;
     let sub: Option<Str> = None;
@@ -6659,7 +7761,7 @@ fn oe_google_exchange_claims(host: OeHost, auth: &OeAuth,
         return oe_cred_err(&host,
             oe_s("Google returned an unexpected identity. Sign in again."));
     };
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<OeField> = Vec::new();
     match email {
         Some(e) => {
             oe_push_jfield(&fields,oe_jfield("email", oe_jstr(e)));
@@ -6687,7 +7789,7 @@ fn oe_google_exchange_claims(host: OeHost, auth: &OeAuth,
     if !refreshed.ok {
         return refreshed;
     };
-    let false_json: JsonT = JsonT::JBool(false);
+    let false_json: OeValue = OeValue::JBool(false);
     let h: OeHost = oe_storage_set(refreshed.host,
         "google-ai-plan-reconsent", &false_json);
     return oe_cred_ok(&h, email, refreshed.cred);
@@ -6696,7 +7798,7 @@ fn oe_google_exchange_claims(host: OeHost, auth: &OeAuth,
 // ---- litellm browser sign-in ----
 
 fn oe_litellm_post(host: OeHost, url: Str,
-        json: Option<JsonT>, form: Option<Vec<OePair>>) -> OeHttpRes {
+        json: Option<OeValue>, form: Option<Vec<OePair>>) -> OeHttpRes {
     let base_headers: Vec<OePair> = Vec::new();
     oe_push_pair(&base_headers,oe_pair("Accept", oe_s("application/json")));
     oe_push_pair(&base_headers,oe_pair("User-Agent", oe_user_agent(&host)));
@@ -6759,7 +7861,7 @@ fn oe_http_err(host: OeHost, error: Str) -> OeHttpRes {
 }
 
 fn oe_litellm_authorize(host: OeHost,
-        answer: Option<Vec<JsonTField>>) -> OeAuthRes {
+        answer: Option<Vec<OeField>>) -> OeAuthRes {
     let candidates: Vec<Option<Str>> = Vec::new();
     candidates.push(oe_litellm_base_url(&host));
     candidates.push(oe_answer_string(answer, "baseURL"));
@@ -6804,7 +7906,7 @@ fn oe_litellm_contract(host: OeHost, root: Str) -> OeAuthRes {
     if response.status < 200 || response.status >= 300 {
         return oe_auth_err(&h, too_old);
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => { oe_auth_err(&h, too_old) },
         Some(contract) => {
@@ -6832,17 +7934,17 @@ fn oe_litellm_contract(host: OeHost, root: Str) -> OeAuthRes {
 }
 
 fn oe_litellm_contract_body(host: OeHost, root: Str,
-        contract: &JsonT, issuer: Str) -> OeAuthRes {
+        contract: &OeValue, issuer: Str) -> OeAuthRes {
     let methods: Vec<Str> = Vec::new();
-    let methods_field: Option<JsonT> =
+    let methods_field: Option<OeValue> =
         oe_jfind(contract, "code_challenge_methods_supported");
     match methods_field {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
+                OeValue::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
-                        match json_as_string(&items[i]) {
+                        match oev_as_string(&items[i]) {
                             Some(s) => { oe_push_str(&methods,s); },
                             None => {}
                         };
@@ -6908,7 +8010,7 @@ fn oe_litellm_contract_body(host: OeHost, root: Str,
 }
 
 fn oe_litellm_register(host: OeHost, root: Str,
-        contract: &JsonT) -> OeAuthRes {
+        contract: &OeValue) -> OeAuthRes {
     let state_bytes: OeBytesRes = oe_random_bytes(host, 32);
     let state_value: Str = oe_base64url(state_bytes.bytes);
     let verifier_res: OeStateRes = oe_new_code_verifier(state_bytes.host);
@@ -6924,28 +8026,28 @@ fn oe_litellm_register(host: OeHost, root: Str,
 }
 
 fn oe_litellm_register_2(host: OeHost, root: Str,
-        contract: &JsonT, state_value: Str, verifier: Str,
+        contract: &OeValue, state_value: Str, verifier: Str,
         challenge: Str, port: i64) -> OeAuthRes {
     let redirect: Str = oe_cat3(oe_s("http://127.0.0.1:"),
         oe_i64_str(port), oe_s("/callback"));
-    let redirect_uris: Vec<JsonT> = Vec::new();
+    let redirect_uris: Vec<OeValue> = Vec::new();
     oe_push_jt(&redirect_uris,oe_jstr(redirect));
-    let grant_types: Vec<JsonT> = Vec::new();
+    let grant_types: Vec<OeValue> = Vec::new();
     oe_push_jt(&grant_types,oe_jstr(oe_s("authorization_code")));
     oe_push_jt(&grant_types,oe_jstr(oe_s("refresh_token")));
-    let response_types: Vec<JsonT> = Vec::new();
+    let response_types: Vec<OeValue> = Vec::new();
     oe_push_jt(&response_types,oe_jstr(oe_s("code")));
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("client_name", oe_jstr(oe_s("opencode"))));
     oe_push_jfield(&body_fields,oe_jfield("redirect_uris",
-        JsonT::JArray(redirect_uris)));
+        OeValue::JArray(redirect_uris)));
     oe_push_jfield(&body_fields,oe_jfield("grant_types",
-        JsonT::JArray(grant_types)));
+        OeValue::JArray(grant_types)));
     oe_push_jfield(&body_fields,oe_jfield("response_types",
-        JsonT::JArray(response_types)));
+        OeValue::JArray(response_types)));
     oe_push_jfield(&body_fields,oe_jfield("token_endpoint_auth_method",
         oe_jstr(oe_s("none"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let registration_url: Str =
         match oe_jstring(contract, "registration_endpoint") {
             Some(v) => { v },
@@ -6957,16 +8059,16 @@ fn oe_litellm_register_2(host: OeHost, root: Str,
 }
 
 fn oe_litellm_register_3(host: OeHost, root: Str,
-        contract: &JsonT, state_value: Str, verifier: Str,
+        contract: &OeValue, state_value: Str, verifier: Str,
         challenge: Str, port: i64, redirect: Str,
-        registration_url: Str, body: JsonT) -> OeAuthRes {
+        registration_url: Str, body: OeValue) -> OeAuthRes {
     let registration: OeHttpRes = oe_litellm_post(host,
         registration_url, Some(body), None);
     let h: OeHost = registration.host;
     if !registration.ok {
         return oe_auth_err(&h, registration.error);
     };
-    let reg_json: Option<JsonT> = oe_json_of_body(registration.body);
+    let reg_json: Option<OeValue> = oe_json_of_body(registration.body);
     let client_id: Option<Str> = match reg_json {
         Some(j) => { oe_jstring(&j, "client_id") },
         None => { None }
@@ -6984,7 +8086,7 @@ fn oe_litellm_register_3(host: OeHost, root: Str,
 }
 
 fn oe_litellm_register_4(h: &OeHost, root: Str,
-        contract: &JsonT, cid: Str, redirect: Str,
+        contract: &OeValue, cid: Str, redirect: Str,
         state_value: Str, verifier: Str, challenge: Str,
         port: i64) -> OeAuthRes {
             let resource: Str = match oe_jstring(contract, "resource") {
@@ -7143,7 +8245,7 @@ fn oe_poll_litellm(host: OeHost, auth: OeAuth) -> OePollRes {
 fn oe_litellm_exchange(host: OeHost, auth: &OeAuth,
         code: Str) -> OeCredRes {
     let contract_g: OeJ = oe_st(auth, "contract");
-    let contract: JsonT = oe_oej_to_t(&contract_g);
+    let contract: OeValue = oe_oej_to_t(&contract_g);
     let token_endpoint: Str =
         match oe_jstring(&contract, "token_endpoint") {
             Some(v) => { v },
@@ -7162,7 +8264,7 @@ fn oe_litellm_exchange(host: OeHost, auth: &OeAuth,
     if !response.ok {
         return oe_cred_err(&h, response.error);
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => {
             oe_cred_err(&h,
@@ -7175,7 +8277,7 @@ fn oe_litellm_exchange(host: OeHost, auth: &OeAuth,
 }
 
 fn oe_litellm_exchange_body(host: OeHost, auth: &OeAuth,
-        contract: &JsonT, json: &JsonT) -> OeCredRes {
+        contract: &OeValue, json: &OeValue) -> OeCredRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
     let refresh: Option<Str> = oe_jstring(json, "refresh_token");
     let expires_in: Option<i64> = oe_jint(json, "expires_in");
@@ -7210,7 +8312,7 @@ fn oe_litellm_exchange_body(host: OeHost, auth: &OeAuth,
 }
 
 fn oe_litellm_settle(host: OeHost, auth: &OeAuth,
-        contract: &JsonT, json: &JsonT, access: Str, refresh: Str,
+        contract: &OeValue, json: &OeValue, access: Str, refresh: Str,
         expires_in: i64) -> OeCredRes {
     let user_id: Option<Str> = oe_jstring(json, "user_id");
     let team_id: Option<Str> = oe_jstring(json, "team_id");
@@ -7229,11 +8331,11 @@ fn oe_litellm_settle(host: OeHost, auth: &OeAuth,
                 &headers);
             h = response.host;
             if response.ok {
-                let body_json: Option<JsonT> =
+                let body_json: Option<OeValue> =
                     oe_json_of_body(response.body);
                 match body_json {
                     Some(bj) => {
-                        let info: Option<JsonT> =
+                        let info: Option<OeValue> =
                             oe_jfind(&bj, "team_info");
                         match info {
                             Some(info_json) => {
@@ -7249,7 +8351,7 @@ fn oe_litellm_settle(host: OeHost, auth: &OeAuth,
         },
         None => {}
     };
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&fields,oe_jfield("baseURL", oe_jstr(oe_st_text(auth, "root"))));
     oe_push_jfield(&fields,oe_jfield("clientID",
         oe_jstr(oe_st_text(auth, "client_id"))));
@@ -7404,7 +8506,7 @@ fn oe_digitalocean_handle_2(host: OeHost, auth: OeAuth,
         request: &OeCallback) -> OeHandleRes {
     let h: OeHost = host;
     let a: OeAuth = auth;
-        let body_json: Option<JsonT> = oe_json_of_body(request.body);
+        let body_json: Option<OeValue> = oe_json_of_body(request.body);
         let field_error_desc: Option<Str> = match body_json {
             Some(j) => { oe_jstring(&j, "error_description") },
             None => { None }
@@ -7466,9 +8568,9 @@ fn oe_digitalocean_handle_3(host: OeHost, auth: OeAuth,
                 a = oe_auth_set(a, "received_kind", oe_num(1));
                 a = oe_auth_set(a, "received_error", oe_t(message));
             };
-            let err_fields: Vec<JsonTField> = Vec::new();
+            let err_fields: Vec<OeField> = Vec::new();
             oe_push_jfield(&err_fields,oe_jfield("error", oe_jstr(message)));
-            let err_json: JsonT = JsonT::JObject(err_fields);
+            let err_json: OeValue = OeValue::JObject(err_fields);
             h = oe_respond(h, 400, oe_s("application/json"),
                 oe_json_to_string(&err_json));
             return OeHandleRes { host: h, auth: a };
@@ -7544,7 +8646,7 @@ fn oe_poll_digitalocean(host: OeHost, auth: OeAuth) -> OePollRes {
 // ---- opencode console device ----
 
 fn oe_console_authorize(host: OeHost,
-        answer: Option<Vec<JsonTField>>) -> OeAuthRes {
+        answer: Option<Vec<OeField>>) -> OeAuthRes {
     let server_raw: Str = match oe_answer_string(answer, "server") {
         Some(v) => { v },
         None => { oe_s("https://opencode.ai/console") }
@@ -7555,10 +8657,10 @@ fn oe_console_authorize(host: OeHost,
     };
     let server: Str = normalized.value;
     let headers: Vec<OePair> = oe_json_headers(&host);
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("client_id", oe_jstr(oe_s("opencode-cli"))));
-    oe_push_jfield(&body_fields,oe_jfield("supports_org_scope", JsonT::JBool(true)));
-    let body: JsonT = JsonT::JObject(body_fields);
+    oe_push_jfield(&body_fields,oe_jfield("supports_org_scope", OeValue::JBool(true)));
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(host,
         oe_cat(server, oe_s("/auth/device/code")), &headers, &body);
     let h: OeHost = response.host;
@@ -7569,7 +8671,7 @@ fn oe_console_authorize(host: OeHost,
         return oe_auth_err(&h, oe_cat(oe_s("Request failed: "),
             oe_i64_str(response.status)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         None => {
             oe_auth_err(&h, oe_s("Device authorization failed"))
@@ -7581,7 +8683,7 @@ fn oe_console_authorize(host: OeHost,
 }
 
 fn oe_console_authorize_body(host: OeHost, server: Str,
-        json: &JsonT) -> OeAuthRes {
+        json: &OeValue) -> OeAuthRes {
     let device_code: Option<Str> = oe_jstring(json, "device_code");
     let user_code: Option<Str> = oe_jstring(json, "user_code");
     let verification: Option<Str> =
@@ -7644,14 +8746,14 @@ fn oe_poll_console_2(host: OeHost, auth: OeAuth, server: Str,
         interval: i64) -> OePollRes {
     let a: OeAuth = auth;
     let headers: Vec<OePair> = oe_json_headers(&host);
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("grant_type",
         oe_jstr(oe_s("urn:ietf:params:oauth:grant-type:device_code"))));
     oe_push_jfield(&body_fields,oe_jfield("device_code",
         oe_jstr(oe_st_text(&a, "device_code"))));
     oe_push_jfield(&body_fields,oe_jfield("client_id",
         oe_jstr(oe_s("opencode-cli"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(host,
         oe_cat(server, oe_s("/auth/device/token")), &headers, &body);
     let h: OeHost = response.host;
@@ -7663,7 +8765,7 @@ fn oe_poll_console_2(host: OeHost, auth: OeAuth, server: Str,
 
 fn oe_poll_console_3(host: OeHost, auth: OeAuth, server: Str,
         interval: i64, response_body: Str) -> OePollRes {
-    let json: Option<JsonT> = oe_json_of_body(response_body);
+    let json: Option<OeValue> = oe_json_of_body(response_body);
     return match json {
         None => {
             oe_poll_failed(&host, &auth, oe_s("Device authorization failed"))
@@ -7675,7 +8777,7 @@ fn oe_poll_console_3(host: OeHost, auth: OeAuth, server: Str,
 }
 
 fn oe_poll_console_4(host: OeHost, auth: OeAuth, server: Str,
-        interval: i64, j: JsonT) -> OePollRes {
+        interval: i64, j: OeValue) -> OePollRes {
     let error: Option<Str> = oe_jstring(&j, "error");
     return match error {
         Some(e) => {
@@ -7710,7 +8812,7 @@ fn oe_poll_console_5(host: OeHost, auth: OeAuth, interval: i64,
 }
 
 fn oe_console_settle(host: OeHost, auth: OeAuth, server: Str,
-        json: &JsonT) -> OePollRes {
+        json: &OeValue) -> OePollRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
     let refresh: Option<Str> = oe_jstring(json, "refresh_token");
     let expires_f: OeFloatOpt = oe_jfloat(json, "expires_in");
@@ -7755,10 +8857,10 @@ fn oe_console_settle(host: OeHost, auth: OeAuth, server: Str,
 }
 
 fn oe_console_settle_2(h: OeHost, auth: OeAuth, server: Str,
-        json: &JsonT, user_body: Str, orgs_body: Str,
+        json: &OeValue, user_body: Str, orgs_body: Str,
         access_token: Str, refresh_token: Str,
         expires_f: OeFloatOpt) -> OePollRes {
-    let user_json: Option<JsonT> = oe_json_of_body(user_body);
+    let user_json: Option<OeValue> = oe_json_of_body(user_body);
     return match user_json {
         Some(user) => {
             oe_console_settle_3(h, auth, server, json, &user,
@@ -7771,14 +8873,14 @@ fn oe_console_settle_2(h: OeHost, auth: OeAuth, server: Str,
 }
 
 fn oe_console_settle_3(h: OeHost, auth: OeAuth, server: Str,
-        json: &JsonT, user: &JsonT, orgs_body: Str,
+        json: &OeValue, user: &OeValue, orgs_body: Str,
         access_token: Str, refresh_token: Str,
         expires_f: OeFloatOpt) -> OePollRes {
-    let orgs_json: Option<JsonT> = oe_json_of_body(orgs_body);
+    let orgs_json: Option<OeValue> = oe_json_of_body(orgs_body);
     return match orgs_json {
         Some(orgs_value) => {
             match orgs_value {
-                JsonT::JArray(items) => {
+                OeValue::JArray(items) => {
                     oe_console_settle_orgs(h, auth, server, json,
                         user, &items, access_token,
                         refresh_token, expires_f)
@@ -7797,7 +8899,7 @@ fn oe_console_settle_3(h: OeHost, auth: OeAuth, server: Str,
 }
 
 fn oe_console_settle_orgs(host: OeHost, auth: OeAuth, server: Str,
-        json: &JsonT, user: &JsonT, items: &Vec<JsonT>,
+        json: &OeValue, user: &OeValue, items: &Vec<OeValue>,
         access: Str, refresh: Str,
         expires_f: OeFloatOpt) -> OePollRes {
     let org_list: Vec<OePair> = Vec::new();
@@ -7827,7 +8929,7 @@ fn oe_console_settle_orgs(host: OeHost, auth: OeAuth, server: Str,
 }
 
 fn oe_console_settle_orgs_2(host: &OeHost, auth: &OeAuth,
-        server: Str, json: &JsonT, org_list: &Vec<OePair>,
+        server: Str, json: &OeValue, org_list: &Vec<OePair>,
         account_id: Option<Str>, email: Option<Str>,
         access: Str, refresh: Str,
         expires_f: OeFloatOpt) -> OePollRes {
@@ -7861,7 +8963,7 @@ fn oe_console_settle_orgs_3(host: &OeHost, auth: &OeAuth,
         server: Str, account_value: Str, email_value: Str,
         chosen: OeOrgRes, access: Str, refresh: Str,
         expires_f: OeFloatOpt) -> OePollRes {
-                        let fields: Vec<JsonTField> = Vec::new();
+                        let fields: Vec<OeField> = Vec::new();
                         oe_push_jfield(&fields,oe_jfield("server",
                             oe_jstr(server)));
                         oe_push_jfield(&fields,oe_jfield("accountID",
@@ -7920,7 +9022,7 @@ fn oe_supported(integration_id: Str, method_id: Str) -> bool {
 }
 
 fn oe_authorize(host: OeHost, integration_id: Str, method_id: Str,
-        answer: Option<Vec<JsonTField>>) -> OeAuthRes {
+        answer: Option<Vec<OeField>>) -> OeAuthRes {
     if str_equal(integration_id, oe_s("github-copilot"))
         && str_equal(method_id, oe_s("device")) {
         return oe_copilot_authorize(host, answer);
@@ -8106,7 +9208,7 @@ fn oe_exec_set_items(exec: OeExec, key: string,
 
 fn oe_exec_connect(host: OeHost, exec: OeExec,
         integration_id: Str, method_id: Str,
-        answer: Option<Vec<JsonTField>>,
+        answer: Option<Vec<OeField>>,
         label: Option<Str>) -> OeConnectRes {
     let authorized: OeAuthRes = oe_authorize(host, integration_id,
         method_id, answer);
@@ -8530,7 +9632,7 @@ fn oe_command_poll(pending: OeJ) -> OeJ {
                         oe_set(&p, "outcome_error",
                             oe_lit("Authentication command returned no credential"));
                     } else {
-                        let empty: Vec<JsonTField> = Vec::new();
+                        let empty: Vec<OeField> = Vec::new();
                         let cred: OeCred = oe_cred_key(credential,
                             false, &empty);
                         oe_set(&p, "outcome_kind", oe_num(1));
@@ -8735,7 +9837,7 @@ fn oe_xai_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
         return oe_cred_err(&h, oe_cat3(oe_s("xAI request failed ("),
             oe_i64_str(response.status), oe_cat(oe_s(")"), suffix)));
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => {
             let metadata: OeMeta = oe_cred_metadata(value);
@@ -8941,7 +10043,7 @@ fn oe_chatgpt_refresh_2(response: OeHttpRes, value: &OeCred,
         return oe_chatgpt_refresh_3(h, client_id, response.status,
             response.body);
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => {
             oe_chatgpt_refresh_body(h, value, &j, client_id,
@@ -8976,21 +10078,21 @@ fn oe_chatgpt_refresh_3(host: OeHost, client_id: Str, status: i64,
 
 fn oe_chatgpt_refresh_4(host: OeHost, expired: Vec<Str>,
         client_id: Str) -> OeHost {
-    let items: Vec<JsonT> = Vec::new();
+    let items: Vec<OeValue> = Vec::new();
     let i: i64 = 0;
     while i < len(expired) {
         oe_push_jt(&items,oe_jstr(expired[i]));
         i = i + 1;
     }
     oe_push_jt(&items,oe_jstr(client_id));
-    let expired_json: JsonT = JsonT::JArray(items);
+    let expired_json: OeValue = OeValue::JArray(items);
     return oe_storage_set(host, "chatgpt-expired-clients",
         &expired_json);
 }
 
 
 fn oe_chatgpt_refresh_body(host: OeHost, value: &OeCred,
-        json: &JsonT, client_id: Str, status: i64) -> OeCredRes {
+        json: &OeValue, client_id: Str, status: i64) -> OeCredRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
     let refresh: Option<Str> = oe_jstring(json, "refresh_token");
     return match access {
@@ -9019,7 +10121,7 @@ fn oe_chatgpt_refresh_body(host: OeHost, value: &OeCred,
 }
 
 fn oe_chatgpt_refresh_body_2(host: OeHost, value: &OeCred,
-        json: &JsonT, client_id: Str, access_token: Str,
+        json: &OeValue, client_id: Str, access_token: Str,
         refresh_token: Str) -> OeCredRes {
     let seconds: f64 = 3600.0;
     let expires_f: OeFloatOpt =
@@ -9043,20 +10145,20 @@ fn oe_chatgpt_refresh_body_2(host: OeHost, value: &OeCred,
             &metadata));
 }
 
-fn oe_chatgpt_refresh_body_3(json: &JsonT,
+fn oe_chatgpt_refresh_body_3(json: &OeValue,
         old_metadata: &OeMeta) -> Vec<Str> {
     let old_scopes: Vec<Str> = Vec::new();
     if old_metadata.has {
-        let scopes_field: Option<JsonT> =
+        let scopes_field: Option<OeValue> =
             oe_metadata_assoc(&old_metadata.fields,
                 "scopes");
         match scopes_field {
             Some(v) => {
                 match v {
-                    JsonT::JArray(items) => {
+                    OeValue::JArray(items) => {
                         let i: i64 = 0;
                         while i < len(items) {
-                            match json_as_string(&items[i]) {
+                            match oev_as_string(&items[i]) {
                                 Some(s) => {
                                     oe_push_str(&old_scopes,s);
                                 },
@@ -9092,18 +10194,18 @@ fn oe_chatgpt_refresh_body_3(json: &JsonT,
 }
 
 fn oe_chatgpt_refresh_body_4(client_id: Str, scopes: Vec<Str>,
-        old_metadata: &OeMeta) -> Vec<JsonTField> {
-    let scope_items: Vec<JsonT> = Vec::new();
+        old_metadata: &OeMeta) -> Vec<OeField> {
+    let scope_items: Vec<OeValue> = Vec::new();
     let i: i64 = 0;
     while i < len(scopes) {
         oe_push_jt(&scope_items,oe_jstr(scopes[i]));
         i = i + 1;
     }
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&fields,oe_jfield("clientID",
         oe_jstr(client_id)));
     oe_push_jfield(&fields,oe_jfield("scopes",
-        JsonT::JArray(scope_items)));
+        OeValue::JArray(scope_items)));
     let email: Option<Str> = oe_metadata_string(
         old_metadata.has, &old_metadata.fields,
         "email");
@@ -9224,7 +10326,7 @@ fn oe_litellm_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
         };
         return oe_cred_err(&h, response.error);
     };
-    let json: Option<JsonT> = oe_json_of_body(response.body);
+    let json: Option<OeValue> = oe_json_of_body(response.body);
     return match json {
         Some(j) => {
             oe_litellm_refresh_body(h, &metadata, &j)
@@ -9237,7 +10339,7 @@ fn oe_litellm_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
 }
 
 fn oe_litellm_refresh_body(host: OeHost, metadata: &OeMeta,
-        json: &JsonT) -> OeCredRes {
+        json: &OeValue) -> OeCredRes {
     let access: Option<Str> = oe_jstring(json, "access_token");
     let refresh: Option<Str> = oe_jstring(json, "refresh_token");
     let expires_in: Option<i64> = oe_jint(json, "expires_in");
@@ -9252,7 +10354,7 @@ fn oe_litellm_refresh_body(host: OeHost, metadata: &OeMeta,
                                 || expires_value <= 0 {
                                 oe_cred_err(&host, oe_s("LiteLLM refused the sign-in: invalid token response"))
                             } else {
-                                let fields: Vec<JsonTField> = Vec::new();
+                                let fields: Vec<OeField> = Vec::new();
                                 fields = oe_concat_jfields(fields,
                                     &metadata.fields);
                                 match oe_jstring(json, "user_id") {
@@ -9302,21 +10404,21 @@ fn oe_litellm_refresh_body(host: OeHost, metadata: &OeMeta,
 }
 
 // List.filter (key <> name) @ [(name, value)]
-fn oe_replace_field(fields: Vec<JsonTField>, name: string,
-        value: JsonT) -> Vec<JsonTField> {
+fn oe_replace_field(fields: Vec<OeField>, name: string,
+        value: OeValue) -> Vec<OeField> {
     let name_str: Str = oe_s(name);
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<OeField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         if !str_equal(fields[i].key, name_str) {
-            oe_push_jfield(&out,JsonTField {
+            oe_push_jfield(&out,OeField {
                 key: fields[i].key,
-                value: json_t_clone(&fields[i].value),
+                value: oev_clone_value(&fields[i].value),
             });
         };
         i = i + 1;
     }
-    oe_push_jfield(&out,JsonTField { key: name_str, value: value });
+    oe_push_jfield(&out,OeField { key: name_str, value: value });
     return out;
 }
 
@@ -9378,14 +10480,14 @@ fn oe_console_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
     let metadata: OeMeta = oe_cred_metadata(value);
     let server: Str = oe_console_server(metadata.has, &metadata.fields);
     let headers: Vec<OePair> = oe_json_headers(&host);
-    let body_fields: Vec<JsonTField> = Vec::new();
+    let body_fields: Vec<OeField> = Vec::new();
     oe_push_jfield(&body_fields,oe_jfield("grant_type",
         oe_jstr(oe_s("refresh_token"))));
     oe_push_jfield(&body_fields,oe_jfield("refresh_token",
         oe_jstr(oe_cred_refresh(value))));
     oe_push_jfield(&body_fields,oe_jfield("client_id",
         oe_jstr(oe_s("opencode-cli"))));
-    let body: JsonT = JsonT::JObject(body_fields);
+    let body: OeValue = OeValue::JObject(body_fields);
     let response: OeHttpRes = oe_post_json(host,
         oe_cat(server, oe_s("/auth/device/token")), &headers, &body);
     let h: OeHost = response.host;
@@ -9416,7 +10518,7 @@ fn oe_console_refresh_2(h: &OeHost, metadata: OeMeta,
         return oe_cred_err(h, oe_cat(oe_s("Request failed: "),
             oe_i64_str(status)));
     };
-    let json: Option<JsonT> = oe_json_of_body(body);
+    let json: Option<OeValue> = oe_json_of_body(body);
     return match json {
         Some(j) => {
             oe_console_refresh_3(h, metadata, method, &j, status)
@@ -9429,7 +10531,7 @@ fn oe_console_refresh_2(h: &OeHost, metadata: OeMeta,
 }
 
 fn oe_console_refresh_3(h: &OeHost, metadata: OeMeta,
-        method: Str, json: &JsonT, status: i64) -> OeCredRes {
+        method: Str, json: &OeValue, status: i64) -> OeCredRes {
             let access: Option<Str> = oe_jstring(json, "access_token");
             let refresh: Option<Str> = oe_jstring(json, "refresh_token");
             let expires_in: Option<i64> = oe_jint(json, "expires_in");
@@ -9439,14 +10541,14 @@ fn oe_console_refresh_3(h: &OeHost, metadata: OeMeta,
                         Some(refresh_token) => {
                             match expires_in {
                                 Some(expires_value) => {
-                                    let base_fields: Vec<JsonTField> =
+                                    let base_fields: Vec<OeField> =
                                         Vec::new();
                                     if metadata.has {
                                         base_fields = oe_concat_jfields(
                                             base_fields,
                                             &metadata.fields);
                                     };
-                                    let new_fields: Vec<JsonTField> =
+                                    let new_fields: Vec<OeField> =
                                         oe_console_refresh_metadata(
                                             &base_fields,
                                             oe_jstring(json, "org_id"));
@@ -9575,7 +10677,7 @@ fn oe_digitalocean_revoke(host: OeHost, value: &OeCred) -> OeUnitRes {
 fn oe_openai_legacy_refresh_tail(host: OeHost,
         value: &OeCred, status: i64, body: Str) -> OeCredRes {
     let h: OeHost = host;
-    let json: Option<JsonT> = oe_json_of_body(body);
+    let json: Option<OeValue> = oe_json_of_body(body);
     return match json {
         Some(j) => {
             let result: OeCredRes = oe_openai_credential(&h,
