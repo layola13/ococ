@@ -2,23 +2,27 @@
 // config_watch_oracle.ml; cwd is $FIXDIR/proj.
 @import "../src/config_watch.sla"
 
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_project(v: &Vec<CdProjectEntry>, x: CdProjectEntry) { v.push(x); }
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -101,26 +105,26 @@ fn empty_sources() -> CdSources {
 
 fn strs1(a: string) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(lit(a));
+    h_push_str(&out, lit(a));
     return out;
 }
 
 fn strs2(a: string, b: string) -> Vec<Str> {
     let out: Vec<Str> = strs1(a);
-    out.push(lit(b));
+    h_push_str(&out, lit(b));
     return out;
 }
 
 fn strs3(a: string, b: string, c: string) -> Vec<Str> {
     let out: Vec<Str> = strs2(a, b);
-    out.push(lit(c));
+    h_push_str(&out, lit(c));
     return out;
 }
 
 fn proj2(p1: string, b1: bool, p2: string, b2: bool) -> Vec<CdProjectEntry> {
     let out: Vec<CdProjectEntry> = Vec::new();
-    out.push(CdProjectEntry { path: lit(p1), present: b1 });
-    out.push(CdProjectEntry { path: lit(p2), present: b2 });
+    h_push_project(&out, CdProjectEntry { path: lit(p1), present: b1 });
+    h_push_project(&out, CdProjectEntry { path: lit(p2), present: b2 });
     return out;
 }
 
@@ -164,19 +168,19 @@ fn cases_c(cwd: Str) {
     let s5: CdSources = empty_sources();
     s5.global = Some(lit("/g/config"));
     let d5: Vec<Str> = Vec::new();
-    d5.push(lit("/g/config/opencode.json"));
-    d5.push(lit("/g/config/sub/opencode.jsonc"));
-    d5.push(lit("/g/config"));
-    d5.push(lit("/other/opencode.json"));
-    d5.push(lit("/other/opencode.jsonc"));
-    d5.push(lit("/other/opencode.json"));
+    h_push_str(&d5, lit("/g/config/opencode.json"));
+    h_push_str(&d5, lit("/g/config/sub/opencode.jsonc"));
+    h_push_str(&d5, lit("/g/config"));
+    h_push_str(&d5, lit("/other/opencode.json"));
+    h_push_str(&d5, lit("/other/opencode.jsonc"));
+    h_push_str(&d5, lit("/other/opencode.json"));
     s5.direct = d5;
     plan_case(cwd, &s5, "plan[covered-and-dup]=");
     let s6: CdSources = empty_sources();
     let p6: Vec<CdProjectEntry> = Vec::new();
-    p6.push(CdProjectEntry { path: lit("/p/.opencode"), present: true });
-    p6.push(CdProjectEntry { path: lit("/p/.opencode"), present: true });
-    p6.push(CdProjectEntry { path: lit("/p/sub/.opencode"), present: false });
+    h_push_project(&p6, CdProjectEntry { path: lit("/p/.opencode"), present: true });
+    h_push_project(&p6, CdProjectEntry { path: lit("/p/.opencode"), present: true });
+    h_push_project(&p6, CdProjectEntry { path: lit("/p/sub/.opencode"), present: false });
     s6.project = p6;
     s6.direct = strs2("/p/.opencode/opencode.json", "/p/sub/opencode.json");
     plan_case(cwd, &s6, "plan[dup-targets]=");
@@ -209,12 +213,12 @@ fn cases_d1(cwd: Str, fixdir: Str) {
     plan_case(cwd, &discovered, "plan[discovered]=");
     let no_refs: Vec<Str> = Vec::new();
     let probes: Vec<Str> = Vec::new();
-    probes.push(str_cat(fixdir, lit("/proj/a/opencode.json")));
-    probes.push(str_cat(fixdir, lit("/proj/a/OPENCODE.JSON")));
-    probes.push(str_cat(fixdir, lit("/proj/a/b/c/opencode.jsonc")));
-    probes.push(str_cat(fixdir, lit("/home/.config/opencode/opencode.json")));
-    probes.push(str_cat(fixdir, lit("/proj/nope.json")));
-    probes.push(lit("/etc/opencode/opencode.json"));
+    h_push_str(&probes, str_cat(fixdir, lit("/proj/a/opencode.json")));
+    h_push_str(&probes, str_cat(fixdir, lit("/proj/a/OPENCODE.JSON")));
+    h_push_str(&probes, str_cat(fixdir, lit("/proj/a/b/c/opencode.jsonc")));
+    h_push_str(&probes, str_cat(fixdir, lit("/home/.config/opencode/opencode.json")));
+    h_push_str(&probes, str_cat(fixdir, lit("/proj/nope.json")));
+    h_push_str(&probes, lit("/etc/opencode/opencode.json"));
     let no_refs_b: Vec<Str> = Vec::new();
     inputs_case(cwd, &discovered, no_refs, no_refs_b, probes, "inputs[discovered]=");
 }
@@ -223,17 +227,17 @@ fn cases_d2(cwd: Str, fixdir: Str) {
     let s8: CdSources = empty_sources();
     s8.global = Some(lit("/g/config"));
     let p8: Vec<CdProjectEntry> = Vec::new();
-    p8.push(CdProjectEntry { path: lit("/p/.opencode"), present: false });
+    h_push_project(&p8, CdProjectEntry { path: lit("/p/.opencode"), present: false });
     s8.project = p8;
     s8.explicit = Some(lit("/x/custom.json"));
     let probes2: Vec<Str> = Vec::new();
-    probes2.push(lit("/g/config"));
-    probes2.push(lit("/g/config/opencode.jsonc"));
-    probes2.push(lit("/p/.opencode/opencode.json"));
-    probes2.push(lit("/x/custom.json"));
-    probes2.push(lit("/refs/one.json"));
-    probes2.push(lit("/refs/two.json"));
-    probes2.push(lit("rel/refs/one.json"));
+    h_push_str(&probes2, lit("/g/config"));
+    h_push_str(&probes2, lit("/g/config/opencode.jsonc"));
+    h_push_str(&probes2, lit("/p/.opencode/opencode.json"));
+    h_push_str(&probes2, lit("/x/custom.json"));
+    h_push_str(&probes2, lit("/refs/one.json"));
+    h_push_str(&probes2, lit("/refs/two.json"));
+    h_push_str(&probes2, lit("rel/refs/one.json"));
     inputs_case(cwd, &s8, strs1("/refs/one.json"), strs1("/refs/one.json"),
         probes2, "inputs[synthetic]=");
     let s9: CdSources = empty_sources();

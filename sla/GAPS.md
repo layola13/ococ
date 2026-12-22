@@ -7957,3 +7957,26 @@ Runner toolchain paths modernized
 ORACLE_ONLY mode added. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-config_watch-1. config_watch volume convergence (P2 face108)
+
+Next unconverged crate in the chain (31857
+dump-sa lines; baseline d792fbc). Converged by
+the face4-14 push method: shared cw_push_str/
+cw_push_target helpers at 35 src push sites and
+h_push_u8/h_push_str/h_push_project at 37
+harness sites (parents/env single sites left
+direct). Volume A/B (whole unit dump-sa, paired
+baseline d792fbc): before 31857 lines /
+1106596 B, after 25355 lines / 871032 B
+(-20.4% lines, -21.3% bytes). Fn-size over-5000
+0 -> 0, peak cw_plan_from 3203 -> gp_entries
+1419 (import; cw_plan_from itself 1278). Oracle
+22 lines sha 0e4ebc5c, double-run identical via
+ORACLE_ONLY. JS node --jitless at
+--fn-size-error 5000: 22/22, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths modernized and ORACLE_ONLY mode
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.

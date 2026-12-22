@@ -32,14 +32,19 @@ enum CwTarget {
     Entries(CwEntriesTarget),
 }
 
+// P2 face108 volume convergence: shared push helpers so the
+// element-copy expansion is emitted once per element type.
+fn cw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn cw_push_target(v: &Vec<CwTarget>, x: CwTarget) { v.push(x); }
+
 // FSUtil.ignoredDirectories / ignoreGlobs (util/fs-util.ts).
 fn cw_ignored_directories() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("node_modules"));
-    out.push(str_from_string(".git"));
-    out.push(str_from_string(".venv"));
-    out.push(str_from_string("venv"));
-    out.push(str_from_string("__pycache__"));
+    cw_push_str(&out, str_from_string("node_modules"));
+    cw_push_str(&out, str_from_string(".git"));
+    cw_push_str(&out, str_from_string(".venv"));
+    cw_push_str(&out, str_from_string("venv"));
+    cw_push_str(&out, str_from_string("__pycache__"));
     return out;
 }
 
@@ -53,7 +58,7 @@ fn cw_ignore_globs() -> Vec<Str> {
         i = i + 1;
     }
     let out: Vec<Str> = cw_ignored_directories();
-    out.push(str_cat(str_cat(str_from_string("**/{"), joined),
+    cw_push_str(&out, str_cat(str_cat(str_from_string("**/{"), joined),
         str_from_string("}/**")));
     return out;
 }
@@ -96,7 +101,7 @@ fn cw_sort_strs(list: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(list) {
-        out.push(list[i]);
+        cw_push_str(&out, list[i]);
         i = i + 1;
     }
     let n: i64 = len(out);
@@ -194,12 +199,12 @@ fn cw_opt_str(value: &Option<Str>) -> Str {
 
 fn cw_plan_directories(sources: &CdSources) -> Vec<Str> {
     let directories: Vec<Str> = Vec::new();
-    if cw_system_is_dir(sources) { directories.push(cw_system_path(sources)); };
-    if cw_opt_has(&sources.global) { directories.push(cw_opt_str(&sources.global)); };
+    if cw_system_is_dir(sources) { cw_push_str(&directories, cw_system_path(sources)); };
+    if cw_opt_has(&sources.global) { cw_push_str(&directories, cw_opt_str(&sources.global)); };
     let i: i64 = 0;
     while i < len(sources.project) {
         let pe: CdProjectEntry = sources.project[i];
-        if pe.present { directories.push(pe.path); };
+        if pe.present { cw_push_str(&directories, pe.path); };
         i = i + 1;
     }
     return directories;
@@ -207,28 +212,28 @@ fn cw_plan_directories(sources: &CdSources) -> Vec<Str> {
 
 fn cw_plan_files(sources: &CdSources) -> Vec<Str> {
     let files: Vec<Str> = Vec::new();
-    if cw_has_system(sources) { files.push(cw_system_path(sources)); };
+    if cw_has_system(sources) { cw_push_str(&files, cw_system_path(sources)); };
     let i: i64 = 0;
     while i < len(sources.direct) {
-        files.push(sources.direct[i]);
+        cw_push_str(&files, sources.direct[i]);
         i = i + 1;
     }
     i = 0;
     while i < len(sources.project) {
-        files.push(sources.project[i].path);
+        cw_push_str(&files, sources.project[i].path);
         i = i + 1;
     }
     i = 0;
     while i < len(sources.claude) {
-        files.push(sources.claude[i]);
+        cw_push_str(&files, sources.claude[i]);
         i = i + 1;
     }
     i = 0;
     while i < len(sources.agents) {
-        files.push(sources.agents[i]);
+        cw_push_str(&files, sources.agents[i]);
         i = i + 1;
     }
-    if cw_opt_has(&sources.explicit) { files.push(cw_opt_str(&sources.explicit)); };
+    if cw_opt_has(&sources.explicit) { cw_push_str(&files, cw_opt_str(&sources.explicit)); };
     return files;
 }
 
@@ -247,7 +252,7 @@ fn cw_plan_from(cwd: Str, sources: &CdSources) -> Vec<CwTarget> {
     let directories_n: Vec<Str> = Vec::new();
     let dni: i64 = 0;
     while dni < len(directories) {
-        directories_n.push(cd_normalize_from(cwd, directories[dni]));
+        cw_push_str(&directories_n, cd_normalize_from(cwd, directories[dni]));
         dni = dni + 1;
     }
     // Keep a parent watch for each root so deletion/recreation
@@ -267,7 +272,7 @@ fn cw_plan_from(cwd: Str, sources: &CdSources) -> Vec<CwTarget> {
             };
             di = di + 1;
         }
-        if !covered { uncovered.push(file); };
+        if !covered { cw_push_str(&uncovered, file); };
         fi = fi + 1;
     }
     // Parent groups in first-seen parent order; names in
@@ -285,12 +290,12 @@ fn cw_plan_from(cwd: Str, sources: &CdSources) -> Vec<CwTarget> {
         }
         if found < 0 {
             let names: Vec<Str> = Vec::new();
-            names.push(name);
+            cw_push_str(&names, name);
             parents.push(CwEntriesTarget { path: parent, names: names });
         } else {
             if !cd_str_mem(&parents[found].names, name) {
                 let entry: CwEntriesTarget = parents[found];
-                entry.names.push(name);
+                cw_push_str(&entry.names, name);
                 parents[found] = entry;
             };
         };
@@ -299,7 +304,7 @@ fn cw_plan_from(cwd: Str, sources: &CdSources) -> Vec<CwTarget> {
     let targets: Vec<CwTarget> = Vec::new();
     let di: i64 = 0;
     while di < len(directories) {
-        targets.push(CwTarget::Directory(CwDirTarget {
+        cw_push_target(&targets, CwTarget::Directory(CwDirTarget {
             path: directories[di],
             ignore: cw_ignore_globs(),
         }));
@@ -307,7 +312,7 @@ fn cw_plan_from(cwd: Str, sources: &CdSources) -> Vec<CwTarget> {
     }
     let pi: i64 = 0;
     while pi < len(parents) {
-        targets.push(CwTarget::Entries(CwEntriesTarget {
+        cw_push_target(&targets, CwTarget::Entries(CwEntriesTarget {
             path: parents[pi].path,
             names: cw_sort_strs(parents[pi].names),
         }));
@@ -323,7 +328,7 @@ fn cw_plan_from(cwd: Str, sources: &CdSources) -> Vec<CwTarget> {
             if cw_target_equal(out[oi], targets[ti]) { seen = true; };
             oi = oi + 1;
         }
-        if !seen { out.push(targets[ti]); };
+        if !seen { cw_push_target(&out, targets[ti]); };
         ti = ti + 1;
     }
     return out;
@@ -349,17 +354,17 @@ fn cw_inputs_paths_from(
     resolved_references: Vec<Str>
 ) -> Vec<Str> {
     let roots: Vec<Str> = Vec::new();
-    if cw_has_system(sources) { roots.push(cw_system_path(sources)); };
-    if cw_opt_has(&sources.global) { roots.push(cw_opt_str(&sources.global)); };
+    if cw_has_system(sources) { cw_push_str(&roots, cw_system_path(sources)); };
+    if cw_opt_has(&sources.global) { cw_push_str(&roots, cw_opt_str(&sources.global)); };
     let i: i64 = 0;
     while i < len(sources.project) {
-        roots.push(sources.project[i].path);
+        cw_push_str(&roots, sources.project[i].path);
         i = i + 1;
     }
     let paths: Vec<Str> = Vec::new();
     i = 0;
     while i < len(roots) {
-        paths.push(roots[i]);
+        cw_push_str(&paths, roots[i]);
         i = i + 1;
     }
     let names: Vec<Str> = cd_names();
@@ -367,41 +372,41 @@ fn cw_inputs_paths_from(
     while i < len(roots) {
         let ni: i64 = 0;
         while ni < len(names) {
-            paths.push(cd_join(roots[i], names[ni]));
+            cw_push_str(&paths, cd_join(roots[i], names[ni]));
             ni = ni + 1;
         }
         i = i + 1;
     }
     i = 0;
     while i < len(sources.direct) {
-        paths.push(sources.direct[i]);
+        cw_push_str(&paths, sources.direct[i]);
         i = i + 1;
     }
     i = 0;
     while i < len(sources.claude) {
-        paths.push(sources.claude[i]);
+        cw_push_str(&paths, sources.claude[i]);
         i = i + 1;
     }
     i = 0;
     while i < len(sources.agents) {
-        paths.push(sources.agents[i]);
+        cw_push_str(&paths, sources.agents[i]);
         i = i + 1;
     }
-    if cw_opt_has(&sources.explicit) { paths.push(cw_opt_str(&sources.explicit)); };
+    if cw_opt_has(&sources.explicit) { cw_push_str(&paths, cw_opt_str(&sources.explicit)); };
     i = 0;
     while i < len(references) {
-        paths.push(references[i]);
+        cw_push_str(&paths, references[i]);
         i = i + 1;
     }
     i = 0;
     while i < len(resolved_references) {
-        paths.push(resolved_references[i]);
+        cw_push_str(&paths, resolved_references[i]);
         i = i + 1;
     }
     let keyed: Vec<Str> = Vec::new();
     i = 0;
     while i < len(paths) {
-        keyed.push(cw_inputs_key_from(cwd, paths[i]));
+        cw_push_str(&keyed, cw_inputs_key_from(cwd, paths[i]));
         i = i + 1;
     }
     return keyed;
