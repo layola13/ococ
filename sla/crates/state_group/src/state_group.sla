@@ -28,6 +28,13 @@
 // grows closures.
 @import "../../str_util/src/str_util.sla"
 
+// P2 face105: shared push helpers (volume convergence).
+fn sg_push_transform(v: &Vec<SgTransform>, x: SgTransform) { v.push(x); }
+fn sg_push_failure(v: &Vec<SgFailure>, x: SgFailure) { v.push(x); }
+fn sg_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn sg_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+
 struct SgTransform {
     id: i64,
     op: i64,
@@ -156,7 +163,7 @@ fn sg_detach(d: SgDomain, id: i64) -> SgDomain {
     let kept: Vec<SgTransform> = Vec::new();
     let i: i64 = 0;
     while i < len(d.transforms) {
-        if d.transforms[i].id != id { kept.push(d.transforms[i]); };
+        if d.transforms[i].id != id { sg_push_transform(&kept, d.transforms[i]); };
         i = i + 1;
     }
     d.transforms = kept;
@@ -220,17 +227,17 @@ fn sg_disable(domains: Vec<SgDomain>, g: SgGroup, failure: SgFailure) -> SgRefre
     g = detached.g;
     g.member_domains = Vec::new();
     g.member_ids = Vec::new();
-    g.failures.push(failure);
+    sg_push_failure(&g.failures, failure);
     return sg_refresh(domains, g);
 }
 
 
 fn sg_group_join(g: SgGroup, dname: Str, id: i64) -> SgGroup {
-    g.member_domains.push(dname);
-    g.member_ids.push(id);
+    sg_push_str(&g.member_domains, dname);
+    sg_push_i64(&g.member_ids, id);
     if !sg_group_has_domain(g, dname) {
         g.domains.push(dname);
-        g.notifier_domains.push(dname);
+        sg_push_str(&g.notifier_domains, dname);
     };
     return g;
 }
@@ -269,7 +276,7 @@ fn sg_transform(domains: Vec<SgDomain>, g: SgGroup, has_group: bool, domain_inde
     let id: i64 = domains[domain_index].next_id;
     domains[domain_index].next_id = id + 1;
     let t: SgTransform = SgTransform { id: id, op: f.op, arg: f.arg, fail_msg: f.fail_msg };
-    domains[domain_index].transforms.push(t);
+    sg_push_transform(&domains[domain_index].transforms, t);
     if has_group {
         g = sg_group_join(g, domains[domain_index].name, id);
     };
@@ -371,10 +378,10 @@ struct SgNotifyBatched {
 fn sg_notify_batched(domains: Vec<SgDomain>, b: SgBatch, domain_index: i64) -> SgNotifyBatched {
     if b.depth > 0 {
         let pending: Vec<Str> = Vec::new();
-        pending.push(domains[domain_index].name);
+        sg_push_str(&pending, domains[domain_index].name);
         let i: i64 = 0;
         while i < len(b.pending) {
-            pending.push(b.pending[i]);
+            sg_push_str(&pending, b.pending[i]);
             i = i + 1;
         }
         b.pending = pending;
