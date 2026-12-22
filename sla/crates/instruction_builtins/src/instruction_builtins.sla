@@ -73,18 +73,15 @@ fn instr_prefer_temporary(path: Str) -> Str {
     return s;
 }
 
-fn instr_push_str(v: Vec<Str>, item: Str) -> Vec<Str> {
-    v.push(item);
-    return v;
-}
+fn instr_push_str(v: &Vec<Str>, item: Str) { v.push(item); }
 
 fn instr_local_box(local: InstrLocal) -> Str {
     let lines: Vec<Str> = Vec::new();
-    lines = instr_push_str(lines, str_cat(str_from_string("  Working directory: "), local.directory));
-    lines = instr_push_str(lines, str_cat(str_from_string("  Workspace root folder: "), local.project_directory));
-    lines = instr_push_str(lines, instr_git_line(local.git));
-    lines = instr_push_str(lines, str_cat(str_from_string("  Platform: "), local.platform));
-    lines = instr_push_str(lines, instr_prefer_temporary(local.temporary));
+    instr_push_str(&lines, str_cat(str_from_string("  Working directory: "), local.directory));
+    instr_push_str(&lines, str_cat(str_from_string("  Workspace root folder: "), local.project_directory));
+    instr_push_str(&lines, instr_git_line(local.git));
+    instr_push_str(&lines, str_cat(str_from_string("  Platform: "), local.platform));
+    instr_push_str(&lines, instr_prefer_temporary(local.temporary));
     return instr_box(lines);
 }
 
@@ -124,9 +121,9 @@ fn instr_environment_some(c: InstrCwd, local: InstrLocal) -> Str {
 
 fn instr_machine_box(path: Str, machine: Str) -> Str {
     let lines: Vec<Str> = Vec::new();
-    lines = instr_push_str(lines, str_cat(str_from_string("  Working directory: "), path));
-    lines = instr_push_str(lines, str_cat(str_from_string("  Machine: "), machine));
-    lines = instr_push_str(lines, instr_machine_note(machine));
+    instr_push_str(&lines, str_cat(str_from_string("  Working directory: "), path));
+    instr_push_str(&lines, str_cat(str_from_string("  Machine: "), machine));
+    instr_push_str(&lines, instr_machine_note(machine));
     return instr_box(lines);
 }
 
@@ -139,9 +136,9 @@ fn instr_machine_note(machine: Str) -> Str {
 
 fn instr_other_dir_box(path: Str, local: InstrLocal) -> Str {
     let lines: Vec<Str> = Vec::new();
-    lines = instr_push_str(lines, str_cat(str_from_string("  Working directory: "), path));
-    lines = instr_push_str(lines, str_cat(str_from_string("  Platform: "), local.platform));
-    lines = instr_push_str(lines, instr_prefer_temporary(local.temporary));
+    instr_push_str(&lines, str_cat(str_from_string("  Working directory: "), path));
+    instr_push_str(&lines, str_cat(str_from_string("  Platform: "), local.platform));
+    instr_push_str(&lines, instr_prefer_temporary(local.temporary));
     return instr_box(lines);
 }
 
@@ -205,10 +202,7 @@ fn instr_date_string_parts(wday: i64, mon: i64, mday: i64, year_since_1900: i64)
     return s;
 }
 
-fn instr_push_entry(v: Vec<InstrEntry>, e: InstrEntry) -> Vec<InstrEntry> {
-    v.push(e);
-    return v;
-}
+fn instr_push_entry(v: &Vec<InstrEntry>, e: InstrEntry) { v.push(e); }
 
 fn instr_date_entry(date: Str) -> InstrEntry {
     return InstrEntry {
@@ -232,8 +226,8 @@ fn instr_env_entry(env: Str) -> InstrEntry {
 // it from Unix.localtime now; see G11).
 fn instr_load_with_date(cwd: Option<InstrCwd>, date: Str, local: InstrLocal) -> Vec<InstrEntry> {
     let entries: Vec<InstrEntry> = Vec::new();
-    entries = instr_push_entry(entries, instr_date_entry(date));
-    entries = instr_push_entry(entries, instr_env_entry(instr_environment(cwd, local)));
+    instr_push_entry(&entries, instr_date_entry(date));
+    instr_push_entry(&entries, instr_env_entry(instr_environment(cwd, local)));
     return entries;
 }
 
@@ -256,7 +250,7 @@ fn instr_render_initial(entries: Vec<InstrEntry>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        parts = instr_push_str(parts, entries[i].initial);
+        instr_push_str(&parts, entries[i].initial);
         i = i + 1;
     }
     return instr_join_blank(parts);
@@ -274,7 +268,7 @@ fn instr_render_update(previous: Vec<InstrEntry>, entries: Vec<InstrEntry>) -> I
     let i: i64 = 0;
     while i < len(entries) {
         if instr_entry_changed(previous, entries[i]) {
-            changed = instr_push_str(changed, instr_apply_changed(entries[i].changed, entries[i].value));
+            instr_push_str(&changed, instr_apply_changed(entries[i].changed, entries[i].value));
         };
         i = i + 1;
     }

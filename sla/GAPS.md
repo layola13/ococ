@@ -7668,3 +7668,22 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-instruction_builtins-1. instruction_builtins volume convergence (P2 face94)
+
+Next unconverged crate in the face18 re-ranking
+(142429 dump-sa lines; baseline fdfcfbe).
+Converged by converting the existing Vec-by-value
+instr_push_str/entry helpers to &Vec in place at
+15 call sites. Volume A/B (whole unit dump-sa,
+paired baseline fdfcfbe): before 142429 lines /
+5043815 B, after 141413 lines / 5006974 B (-0.7%
+lines, -0.7% bytes). Fn-size over-5000 0 -> 0,
+peak jsonm_object_fields 3445 unchanged. Oracle
+25 lines sha 2e8be2ed, double-run identical via
+ORACLE_ONLY. JS node --jitless at --fn-size-error
+5000: 25/25, 0 diff vs oracle, byte-identical to
+the before run. Runner toolchain paths
+modernized and ORACLE_ONLY mode added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
