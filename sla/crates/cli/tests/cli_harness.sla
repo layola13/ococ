@@ -17996,6 +17996,295 @@ fn h_case_793() {
     let code: i64 = cl_run(&st, &argv);
     h_run_case(cl_s("session-import-parent-missing"), code, &st, &detail);
 }
+fn h_case_794() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("status"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-status"), code, &st, &detail);
+}
+fn h_case_795() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("stop"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-stop"), code, &st, &detail);
+}
+fn h_case_796() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{bad"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("status"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-status-corrupt"), code, &st, &detail);
+}
+fn h_case_797() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{bad"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("stop"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-stop-corrupt"), code, &st, &detail);
+}
+fn h_case_798() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"url\":123,\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("status"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-status-badinfo"), code, &st, &detail);
+}
+fn h_case_799() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"url\":\"http://127.0.0.1:1\",\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("status"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-status-deadpid"), code, &st, &detail);
+}
+fn h_case_800() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.local/state/opencode/service-local.json"), cl_s("{\"url\":\"http://127.0.0.1:1\",\"pid\":999999}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("stop"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-stop-deadpid"), code, &st, &detail);
+}
+fn h_case_801() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("get"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-get-seeded"), code, &st, &detail);
+}
+fn h_case_802() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("get"));
+    argv.push(cl_s("port"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-get-seeded-port"), code, &st, &detail);
+}
+fn h_case_803() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("get"));
+    argv.push(cl_s("env"));
+    argv.push(cl_s("K"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-get-seeded-env"), code, &st, &detail);
+}
+fn h_case_804() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("set"));
+    argv.push(cl_s("hostname"));
+    argv.push(cl_s("h2"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-set-seeded-hostname"), code, &st, &detail);
+}
+fn h_case_805() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("unset"));
+    argv.push(cl_s("port"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-unset-seeded-port"), code, &st, &detail);
+}
+fn h_case_806() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("set"));
+    argv.push(cl_s("env"));
+    argv.push(cl_s("K2"));
+    argv.push(cl_s("V2"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-set-seeded-env"), code, &st, &detail);
+}
+fn h_case_807() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/service-local.json"), cl_s("{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("service"));
+    argv.push(cl_s("unset"));
+    argv.push(cl_s("env"));
+    argv.push(cl_s("K"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("service-unset-seeded-env"), code, &st, &detail);
+}
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -18791,5 +19080,19 @@ fn main() -> i64 {
     h_case_791();
     h_case_792();
     h_case_793();
+    h_case_794();
+    h_case_795();
+    h_case_796();
+    h_case_797();
+    h_case_798();
+    h_case_799();
+    h_case_800();
+    h_case_801();
+    h_case_802();
+    h_case_803();
+    h_case_804();
+    h_case_805();
+    h_case_806();
+    h_case_807();
     return 0;
 }

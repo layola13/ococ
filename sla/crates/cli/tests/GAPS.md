@@ -272,3 +272,10 @@
   JSON keys last-wins vs original first-wins; remote
   --server success, import http URL fetch, and the tty
   export picker (POSTPARSE) are unmodeled.
+- AE12-S11 service-shell: 14 service-* cases (probed
+  first, 20 oracle probe cases in ae12-evidence-s11/):
+  status/stop no-registration/corrupt/bad-info/dead-pid
+  plus seeded service-local.json get/set/unset roundtrips.
+  Disclosed: start/restart real spawn stays POSTPARSE;
+  live-pid status url and live-pid stop signal/wait are
+  unmodeled; non-plain-integer pid reads bad-shape.

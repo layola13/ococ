@@ -6811,3 +6811,31 @@ headers. Credential-shaped values are all fake.
   whole+object native 0 diff, fn-size peak 4976 < 5000
   (cw_cmd_store untouched), heap SA_HEAP_BYTES=1900000000.
   Native serial rerun after S9 decides PASS/score.
+
+## AE12-S11 cli service-shell
+
+- service status/stop execution bodies over the POSTPARSE
+  stubs plus seeded service-local.json roundtrips, recon
+  first (20 oracle probe cases, double-run byte-identical,
+  evidence ae12-evidence-s11/): get/set/unset already had
+  unseeded coverage; this section adds status/stop (no
+  registration, corrupt registration, bad-shape info,
+  dead-pid registration) and seeded config get/get-port/
+  get-env/set-hostname/unset-port/set-env/unset-env over
+  the scripted fs. status mirrors discover: no/corrupt/
+  bad-shape registration or an unprobeable dead-pid
+  registration prints "stopped". stop mirrors terminate
+  for a dead pid: silent, registration file removed;
+  corrupt registration is left in place.
+- Disclosed: start/restart spawn a real service and stay
+  POSTPARSE (excluded). Live-pid status (compatible
+  /api/info probe printing the url) and live-pid stop
+  (SIGTERM/wait/SIGKILL) are unmodeled; the injected face
+  has no live service. Registration pid in non-plain-
+  integer numeric form (e.g. 999999.0, which the original
+  Json.as_int accepts) reads as bad-shape here.
+- Differential: cli harness 808 cases (14 new service-*),
+  16052 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000
+  (cw_cmd_store untouched), heap SA_HEAP_BYTES=1900000000.
+  Native serial rerun after S10 decides PASS/score.

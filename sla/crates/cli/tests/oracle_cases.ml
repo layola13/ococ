@@ -808,6 +808,20 @@ let setups : (string * setup) list = [
   ("session-import-badinfo", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/badinfo.json", "{\"info\":{},\"messages\":[]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-import-valid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/valid.json", "{\"info\": {\"id\": \"ses_import1\", \"projectID\": \"global\", \"cost\": 0, \"tokens\": {\"input\": 1, \"output\": 2, \"reasoning\": 3, \"cache\": {\"read\": 4, \"write\": 5}}, \"time\": {\"created\": 1700000000000, \"updated\": 1700000001000}, \"location\": {\"directory\": \"/tmp/clifix/cwd\"}, \"title\": \"Imported\"}, \"messages\": []}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-import-parent-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/parent.json", "{\"info\": {\"id\": \"ses_import1\", \"projectID\": \"global\", \"cost\": 0, \"tokens\": {\"input\": 1, \"output\": 2, \"reasoning\": 3, \"cache\": {\"read\": 4, \"write\": 5}}, \"time\": {\"created\": 1700000000000, \"updated\": 1700000001000}, \"location\": {\"directory\": \"/tmp/clifix/cwd\"}, \"title\": \"Imported\", \"parentID\": \"ses_nope\"}, \"messages\": []}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-status", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-stop", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-status-corrupt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.local/state/opencode/service-local.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-stop-corrupt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.local/state/opencode/service-local.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-status-badinfo", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.local/state/opencode/service-local.json", "{\"url\":123,\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-status-deadpid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.local/state/opencode/service-local.json", "{\"url\":\"http://127.0.0.1:1\",\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-stop-deadpid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.local/state/opencode/service-local.json", "{\"url\":\"http://127.0.0.1:1\",\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-get-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-get-seeded-port", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-get-seeded-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-set-seeded-hostname", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-unset-seeded-port", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-set-seeded-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("service-unset-seeded-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4105,5 +4119,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("session-import-parent-missing", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "parent.json"]))
+  );
+  ("service-status", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "status"]))
+  );
+  ("service-stop", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "stop"]))
+  );
+  ("service-status-corrupt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "status"]))
+  );
+  ("service-stop-corrupt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "stop"]))
+  );
+  ("service-status-badinfo", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "status"]))
+  );
+  ("service-status-deadpid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "status"]))
+  );
+  ("service-stop-deadpid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "stop"]))
+  );
+  ("service-get-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"]))
+  );
+  ("service-get-seeded-port", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "port"]))
+  );
+  ("service-get-seeded-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "get"; "env"; "K"]))
+  );
+  ("service-set-seeded-hostname", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "hostname"; "h2"]))
+  );
+  ("service-unset-seeded-port", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "port"]))
+  );
+  ("service-set-seeded-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "set"; "env"; "K2"; "V2"]))
+  );
+  ("service-unset-seeded-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "env"; "K"]))
   );
 ]
