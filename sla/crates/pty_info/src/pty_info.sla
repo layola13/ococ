@@ -8,6 +8,10 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face85: shared push helpers (volume convergence).
+fn pi_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 struct PtyInfo {
     id: Str,
     title: Str,
@@ -51,7 +55,7 @@ fn pi_args_strings_from(args: Vec<JsonE>, i: i64, acc: Vec<Str>) -> Option<Vec<S
     if i >= len(args) { return Some(acc); };
     return match args[i] {
         JsonE::Text(s) => {
-            acc.push(s);
+            pi_push_str(&acc, s);
             pi_args_strings_from(args, i + 1, acc)
         },
         _ => { None }

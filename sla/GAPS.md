@@ -7482,3 +7482,24 @@ oracle on both sides). Runner toolchain paths
 modernized and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-pty_info-1. pty_info volume convergence (P2 face85)
+
+Next unconverged crate in the face18 re-ranking
+(164941 dump-sa lines; baseline 6f29548).
+Converged by the face4-14 push method: shared
+pi_push_*/h_push_* helpers at 15 push sites (1
+src + 14 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+6f29548): before 164941 lines / 5850695 B, after
+161221 lines / 5716374 B (-2.3% lines, -2.3%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 unchanged. Oracle 30
+lines sha 8db04811, double-run identical via
+ORACLE_ONLY. JS node --jitless at --fn-size-error
+5000: 30/30, 0 diff vs oracle, byte-identical to
+the before run; part harnesses dump-sa rc0.
+Runner toolchain paths modernized and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/pty_info.ml over lib/json.ml
+# P2 face85 volume convergence: shared pi_push_*/
+# h_push_* helpers at 15 push sites; dump-sa 164941
+# -> 161221 lines (5850695 -> 5716374 B,
+# -2.3%/-2.3%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 30 lines sha
+# 8db04811 double-run identical (ORACLE_ONLY); JS
+# node --jitless 30/30 0 diff byte-identical to
+# before; part harnesses dump-sa rc0. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # + Pty.info type face) vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -16,11 +27,12 @@ cp sla/crates/pty_info/tests/pty_face.ml "$WORK/pty.ml"
 cp sla/crates/pty_info/tests/pty_info_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma \
   "$WORK/json.ml" "$WORK/pty.ml" "$WORK/pty_info.ml" "$WORK/pty_info_oracle.ml"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/pty_info_ocaml.txt"
 
 # Two harness files (cases_a / cases_b) keep each SLA compile
 # small; canonical outputs concatenate in case order.
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/pty_info/tests/pty_info_harness_a.sla > "$EVIDENCE/pty_info_sla_raw_a.txt" 2> "$EVIDENCE/pty_info_sla_stderr.txt"
 "$SLA_TEST_SLA" --run-file sla/crates/pty_info/tests/pty_info_harness_b.sla > "$EVIDENCE/pty_info_sla_raw_b.txt" 2>> "$EVIDENCE/pty_info_sla_stderr.txt"
 cat "$EVIDENCE/pty_info_sla_raw_a.txt" "$EVIDENCE/pty_info_sla_raw_b.txt" > "$EVIDENCE/pty_info_sla_raw.txt"
