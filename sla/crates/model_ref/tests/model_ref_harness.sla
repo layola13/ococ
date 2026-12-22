@@ -3,6 +3,59 @@
 // from the OCaml original. Compare with run_model_ref_diff.sh.
 @import "../src/model_ref.sla"
 
+// Volume convergence (AA-next): each inline Vec push expands
+// to ~70-140 dump-sa lines; one shared push helper per element
+// type plus split-built tables keep the table builders to call
+// sites only. (Vec<u8> push helpers trap on return in this
+// frontend, so esc/bytes_input keep inline pushes.) Table separators must not occur in the encoded
+// values (checked per table below).
+fn push_str(out: Vec<Str>, v: Str) -> Vec<Str> {
+    out.push(v);
+    return out;
+}
+
+fn push_ref(out: Vec<ModelRef>, v: ModelRef) -> Vec<ModelRef> {
+    out.push(v);
+    return out;
+}
+
+// OCaml String.split_on_char semantics (see filename_util):
+// "" -> [""], "a|" -> ["a"; ""], "|a" -> [""; "a"].
+fn split_on(sep: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == sep {
+            out = push_str(out, str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return push_str(out, str_sub(s, start, s.len - start));
+}
+
+fn append_all(dst: Vec<Str>, src: Vec<Str>) -> Vec<Str> {
+    let i: i64 = 0;
+    while i < len(src) {
+        dst = push_str(dst, src[i]);
+        i = i + 1;
+    }
+    return dst;
+}
+
+// Encoded ref row "provider,model,variant" where variant is
+// "N" for None or "S" ++ value for Some(value) (so "S" alone
+// is Some("")); no field may contain ',' or ';'.
+fn parse_enc_ref(row: Str) -> ModelRef {
+    let f: Vec<Str> = split_on(44, row);
+    let variant: Option<Str> = None;
+    if str_byte(f[2], 0) != 78 {
+        variant = Some(str_sub(f[2], 1, f[2].len - 1));
+    };
+    return model_ref_make(f[0], f[1], variant);
+}
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
@@ -52,6 +105,7 @@ fn ref_canon(r: ModelRef) -> Str {
     return s;
 }
 
+
 fn bytes_input() -> Str {
     // "p/m\0x" -- NUL byte inside the model id.
     let v: Vec<u8> = Vec::new();
@@ -64,40 +118,13 @@ fn bytes_input() -> Str {
 }
 
 fn build_inputs() -> Vec<Str> {
-    let inputs: Vec<Str> = Vec::new();
-    inputs.push(lit(""));
-    inputs.push(lit("model"));
-    inputs.push(lit("/model"));
-    inputs.push(lit("provider/"));
-    inputs.push(lit("provider/model#"));
-    inputs.push(lit("provider/model#a#b"));
-    inputs.push(lit("pro#vider/model"));
-    inputs.push(lit("anthropic/claude-sonnet-4-5"));
-    inputs.push(lit("openrouter/anthropic/claude-sonnet-4.5#high"));
-    inputs.push(lit("a/b/c/d"));
-    inputs.push(lit("a/b#c/d"));
-    inputs.push(lit("a#/b"));
-    inputs.push(lit("#a/b"));
-    inputs.push(lit("a/#b"));
-    inputs.push(lit("a/b##"));
-    inputs.push(lit("/"));
-    inputs.push(lit("//"));
-    inputs.push(lit("a//b"));
-    inputs.push(lit("a/b#v#"));
-    inputs.push(bytes_input());
-    inputs.push(lit("é/m"));
-    inputs.push(lit("p/mé#vé"));
-    inputs.push(lit(" p / m "));
-    inputs.push(lit("a/b#c#d"));
-    inputs.push(lit("##"));
-    inputs.push(lit("#"));
-    inputs.push(lit("a#"));
-    inputs.push(lit("/#"));
-    inputs.push(lit("a/b\nc"));
-    inputs.push(lit("a\tb/c"));
-    inputs.push(lit("a\\b/c"));
-    inputs.push(lit("x/y#z"));
-    return inputs;
+    // Split-built table ('|' occurs in no input); the NUL-byte
+    // input sits between the two halves at its original index.
+    let inputs: Vec<Str> = split_on(124, lit(
+        "|model|/model|provider/|provider/model#|provider/model#a#b|pro#vider/model|anthropic/claude-sonnet-4-5|openrouter/anthropic/claude-sonnet-4.5#high|a/b/c/d|a/b#c/d|a#/b|#a/b|a/#b|a/b##|/|//|a//b|a/b#v#"));
+    inputs = push_str(inputs, bytes_input());
+    return append_all(inputs, split_on(124, lit(
+        "é/m|p/mé#vé| p / m |a/b#c#d|##|#|a#|/#|a/b\nc|a\tb/c|a\\b/c|x/y#z")));
 }
 
 fn run_inputs(inputs: Vec<Str>) {
@@ -150,12 +177,14 @@ fn run_inputs(inputs: Vec<Str>) {
 }
 
 fn run_makes() {
+    let rows: Vec<Str> = split_on(59, lit(
+        "p,m,N;p,m,Sv;,,N;p/x,m#y,S;é,mé,Své"));
     let makes: Vec<ModelRef> = Vec::new();
-    makes.push(model_ref_make(lit("p"), lit("m"), None));
-    makes.push(model_ref_make(lit("p"), lit("m"), Some(lit("v"))));
-    makes.push(model_ref_make(lit(""), lit(""), None));
-    makes.push(model_ref_make(lit("p/x"), lit("m#y"), Some(lit(""))));
-    makes.push(model_ref_make(lit("é"), lit("mé"), Some(lit("vé"))));
+    let t: i64 = 0;
+    while t < len(rows) {
+        makes = push_ref(makes, parse_enc_ref(rows[t]));
+        t = t + 1;
+    }
     let j: i64 = 0;
     while j < len(makes) {
         let r: ModelRef = makes[j];
@@ -171,20 +200,17 @@ fn run_makes() {
 }
 
 fn run_equals() {
+    // Interleaved ea/eb pairs, encoded as parse_enc_ref rows.
+    let rows: Vec<Str> = split_on(59, lit(
+        "a,b,N;a,b,S;a,b,Sv;a,b,Sv;a,b,N;a,c,N;,,N;,,N;a/b,c,Sx#y;a/b,c,Sx#y;a,b,Sv;a,b,N"));
     let ea: Vec<ModelRef> = Vec::new();
     let eb: Vec<ModelRef> = Vec::new();
-    ea.push(model_ref_make(lit("a"), lit("b"), None));
-    eb.push(model_ref_make(lit("a"), lit("b"), Some(lit(""))));
-    ea.push(model_ref_make(lit("a"), lit("b"), Some(lit("v"))));
-    eb.push(model_ref_make(lit("a"), lit("b"), Some(lit("v"))));
-    ea.push(model_ref_make(lit("a"), lit("b"), None));
-    eb.push(model_ref_make(lit("a"), lit("c"), None));
-    ea.push(model_ref_make(lit(""), lit(""), None));
-    eb.push(model_ref_make(lit(""), lit(""), None));
-    ea.push(model_ref_make(lit("a/b"), lit("c"), Some(lit("x#y"))));
-    eb.push(model_ref_make(lit("a/b"), lit("c"), Some(lit("x#y"))));
-    ea.push(model_ref_make(lit("a"), lit("b"), Some(lit("v"))));
-    eb.push(model_ref_make(lit("a"), lit("b"), None));
+    let t: i64 = 0;
+    while t < len(rows) {
+        ea = push_ref(ea, parse_enc_ref(rows[t]));
+        eb = push_ref(eb, parse_enc_ref(rows[t + 1]));
+        t = t + 2;
+    }
     let k: i64 = 0;
     while k < len(ea) {
         let line: Str = lit("E");

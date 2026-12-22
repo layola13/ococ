@@ -303,6 +303,14 @@ the xiaomao-sla segment through the five gates, not here.
   index loop; gp_parts2 is split-built (comma-free parts
   only, callers ".local"/"share"|"state"). model_preference
   load/save wiring remains as above.
+- Update (AA-next volume): model_ref harness dump-sa
+  10044 -> 5070 lines (build_inputs 2799 and run_equals 2698
+  peaks converged via split-built input/ref tables + shared
+  Vec<Str>/Vec<ModelRef> push helpers; table separators occur
+  in no encoded value). Vec<u8> push helpers trap on return
+  in this frontend (probed exit 236), so esc/bytes_input keep
+  inline pushes. Differential 107 lines 0 diff object+whole;
+  product src unchanged.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
