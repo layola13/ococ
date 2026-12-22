@@ -1,6 +1,6 @@
 # cli gaps
 
-- Differential: 661 cases, 12569 canonical lines, 0 diff
+- Differential: 710 cases, 13901 canonical lines, 0 diff
   (whole+object native, local bear-sa 6c6a162, heap
   SA_HEAP_BYTES=1900000000; oracle = real lib/cli.ml +
   247-module closure, 8 effect stubs in tests/oracle_src/,
@@ -8,7 +8,8 @@
   driver forks+execs per case with exact env; oracle double-run
   byte-identical; fn-size peak 4976 < 5000). Runner:
   tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases; AE12-S2a added the 15 root-drive-* cases;
-  AE12-S3 added the 14 root-tty-edit-* cases. The Kit-era stub oracle (~170 *_stub.ml
+  AE12-S3 added the 14 root-tty-edit-* cases; AE12-S4 added
+  the 12 root-tty-hist-* and 7 root-tty-complete-* cases. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
@@ -150,6 +151,35 @@
   the confirmed key set, unmodeled. Word movement
   mirrors Tui_input classes (space/word/punct); grapheme
   steps approximate by UTF-8 continuation bytes.
+- AE12-S4 tty history/completion: probed first (21 oracle
+  probe cases). prompt-history.jsonl load self-heals
+  (lines without string text + array pasted dropped, cap
+  50 newest kept, file rewritten iff an entry survives;
+  badline 71->36B and cap51 seeds in the set). Up/Down
+  mirror history_previous/history_next: cursor rules first
+  (Up off offset 0 jumps to 0, Down off end jumps to end),
+  then history_move with draft save/restore, edited-entry
+  refusal, past-end refusal drawing nothing; recall
+  cursor at start (Up) / end (Down); shell-mode entries
+  recall with Shell/esc/exit-shell-mode vis. Menu open
+  (slash or @) claims Up/Down as selection move with a
+  draw (selection is color-only in canonical vis). Tab
+  draws nothing in the probed set (slash/@/plain) and
+  blocks the following submit while a menu is open
+  (/ex Tab Enter). @ lists @general/@explore agent rows,
+  prefix query its agent, else the No-matching message.
+  Disclosed exclusions/approximations: submit and Ctrl-C
+  long-draft history append are in-memory only (file
+  append unobservable in the harness, probed unchanged /
+  not created; cap50/dedup file-append face uncovered);
+  empty-input Down subagent-tabs panel excluded (frames
+  would draw the panel); @ file candidates are async and
+  unobservable (cwd readme.txt never listed), directory
+  Tab expansion excluded, agent matching is prefix-only
+  beyond the probed queries; pasted/mentions/files entry
+  payloads are not carried (self-heal rewrite emits
+  pasted:[]), \uXXXX surrogate pairs not combined;
+  shell-mode exit keys (Esc/Ctrl-C on empty) unmodeled.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON

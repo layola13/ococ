@@ -5711,6 +5711,21 @@ fn cl_root_slash_known(name: Str) -> bool {
 // ---- swallows ESC[3 and '~' inserts). Home/End are claimed
 // ---- by the session.first/last bindings before input
 // ---- dispatch (no-op on the home screen, probed).
+// ---- AE12-S4: history + completion, probed first (21 oracle
+// ---- probe cases). prompt-history.jsonl load self-heals
+// ---- (invalid lines dropped, cap 50, valid entries rewritten
+// ---- when any survive); Up/Down mirror history_previous /
+// ---- history_next (cursor rules first, then history_move
+// ---- with draft save/restore and edited-entry refusal);
+// ---- slash/@ menu open claims Up/Down as selection move
+// ---- (draw, selection itself is color-only in the canonical
+// ---- vis); Tab draws nothing in the probed set and blocks
+// ---- the following submit while the menu is open; @ opens
+// ---- the agent reference rows. Submit/Ctrl-C history append
+// ---- is in-memory only here: the file append is unobservable
+// ---- in the harness (probed: file unchanged/not created),
+// ---- disclosed in tests/GAPS.md. Empty-input Down is claimed
+// ---- by the subagent tabs panel, excluded and disclosed.
 
 fn cl_tty_enter() -> Str {
     let e: Str = cl_char_str(27);
@@ -6032,7 +6047,8 @@ fn cl_tty_menu_rows(candidates: Vec<TsCompletionOption>, query: Str)
     return rows;
 }
 
-fn cl_tty_draw(st: &ClState, base: &Vec<Str>, menu: &Vec<Str>, echo: Str) {
+fn cl_tty_draw_tail(st: &ClState, base: &Vec<Str>, menu: &Vec<Str>,
+    echo: Str, tail: &Vec<Str>) {
     let lines: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < base.len() as i64 {
@@ -6047,8 +6063,18 @@ fn cl_tty_draw(st: &ClState, base: &Vec<Str>, menu: &Vec<Str>, echo: Str) {
     if cl_len(echo) > 0 {
         lines.push(echo);
     };
+    i = 0;
+    while i < tail.len() as i64 {
+        lines.push(tail[i]);
+        i = i + 1;
+    }
     cl_print(st, cl_cat3(cl_char_str(27), cl_s("[?25l"),
         cl_cat(cl_join_strs(&lines, cl_s("\n")), cl_s("\n"))));
+}
+
+fn cl_tty_draw(st: &ClState, base: &Vec<Str>, menu: &Vec<Str>, echo: Str) {
+    let no_tail: Vec<Str> = Vec::new();
+    cl_tty_draw_tail(st, base, menu, echo, &no_tail);
 }
 
 
@@ -6181,17 +6207,296 @@ fn cl_tty_edit_key(input: Str, cursor: i64, kind: i64) -> ClTtyEdit {
     return ClTtyEdit { input: input, cursor: cursor, changed: false };
 }
 
-fn cl_tty_draw_input(st: &ClState, base: &Vec<Str>, in_session: bool,
-    submitted: bool, input: Str) {
-    let no_menu: Vec<Str> = Vec::new();
-    let menu: Vec<Str> = no_menu;
-    if !submitted && cl_len(input) >= 1 && cl_byte(input, 0) == 47
+// AE12-S4 prompt history (Prompt_attach.load_history /
+// parse_history / entry_of_json surface): a line survives iff
+// it carries a string "text" and an array "pasted"; mode is
+// shell iff "mode":"shell". Pasted/mentions/files payloads are
+// not carried (rewrite emits pasted:[]; disclosed).
+struct ClHistEntry {
+    has: bool,
+    text: Str,
+    shell: bool,
+}
+
+struct ClHist {
+    texts: Vec<Str>,
+    shell: Vec<bool>,
+}
+
+fn cl_find_sub(s: Str, needle: Str, from: i64) -> i64 {
+    let n: i64 = cl_len(needle);
+    let i: i64 = from;
+    while i + n <= cl_len(s) {
+        if cl_eq(cl_sub(s, i, n), needle) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn cl_hist_hex(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
+fn cl_hist_utf8(cp: i64) -> Str {
+    if cp < 128 { return cl_char_str(cp); };
+    if cp < 2048 {
+        return cl_cat(cl_char_str(192 + cp / 64),
+            cl_char_str(128 + cp % 64));
+    };
+    return cl_cat3(cl_char_str(224 + cp / 4096),
+        cl_char_str(128 + (cp / 64) % 64),
+        cl_char_str(128 + cp % 64));
+}
+
+// Parse a JSON string starting at the quote at [at]; returns
+// has=false on malformed input. \uXXXX is BMP-only (surrogate
+// pairs not combined; disclosed).
+fn cl_hist_json_string(s: Str, at: i64) -> ClOptStr {
+    if at < 0 || at >= cl_len(s) || cl_byte(s, at) != 34 {
+        return ClOptStr { has: false, value: cl_s("") };
+    };
+    let out: Str = cl_s("");
+    let i: i64 = at + 1;
+    while i < cl_len(s) {
+        let c: i64 = cl_byte(s, i);
+        if c == 34 { return ClOptStr { has: true, value: out }; };
+        if c == 92 {
+            if i + 1 >= cl_len(s) {
+                return ClOptStr { has: false, value: cl_s("") };
+            };
+            let e: i64 = cl_byte(s, i + 1);
+            if e == 34 { out = cl_cat(out, cl_s("\"")); i = i + 2; }
+            else if e == 92 { out = cl_cat(out, cl_s("\\")); i = i + 2; }
+            else if e == 47 { out = cl_cat(out, cl_s("/")); i = i + 2; }
+            else if e == 110 { out = cl_cat(out, cl_char_str(10)); i = i + 2; }
+            else if e == 114 { out = cl_cat(out, cl_char_str(13)); i = i + 2; }
+            else if e == 116 { out = cl_cat(out, cl_char_str(9)); i = i + 2; }
+            else if e == 98 { out = cl_cat(out, cl_char_str(8)); i = i + 2; }
+            else if e == 102 { out = cl_cat(out, cl_char_str(12)); i = i + 2; }
+            else if e == 117 {
+                if i + 5 >= cl_len(s) {
+                    return ClOptStr { has: false, value: cl_s("") };
+                };
+                let cp: i64 = 0;
+                let k: i64 = 0;
+                while k < 4 {
+                    let h: i64 = cl_hist_hex(cl_byte(s, i + 2 + k));
+                    if h < 0 {
+                        return ClOptStr { has: false, value: cl_s("") };
+                    };
+                    cp = cp * 16 + h;
+                    k = k + 1;
+                }
+                out = cl_cat(out, cl_hist_utf8(cp));
+                i = i + 6;
+            } else {
+                return ClOptStr { has: false, value: cl_s("") };
+            };
+        } else {
+            out = cl_cat(out, cl_sub(s, i, 1));
+            i = i + 1;
+        };
+    }
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+fn cl_hist_field_string(line: Str, key: Str) -> ClOptStr {
+    let at: i64 = cl_find_sub(line, cl_cat3(cl_s("\""), key, cl_s("\"")), 0);
+    if at < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+    let colon: i64 = cl_index_opt(line, at, 58);
+    if colon < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+    let q: i64 = cl_index_opt(line, colon, 34);
+    if q < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+    return cl_hist_json_string(line, q);
+}
+
+fn cl_hist_parse_line(line: Str) -> ClHistEntry {
+    let bad: ClHistEntry = ClHistEntry {
+        has: false, text: cl_s(""), shell: false };
+    let text: ClOptStr = cl_hist_field_string(line, cl_s("text"));
+    if !text.has { return bad; };
+    let pat: i64 = cl_find_sub(line, cl_s("\"pasted\""), 0);
+    if pat < 0 { return bad; };
+    let colon: i64 = cl_index_opt(line, pat, 58);
+    if colon < 0 { return bad; };
+    let bracket: i64 = cl_index_opt(line, colon, 91);
+    if bracket < 0 { return bad; };
+    let mode: ClOptStr = cl_hist_field_string(line, cl_s("mode"));
+    return ClHistEntry {
+        has: true, text: text.value,
+        shell: mode.has && cl_eq(mode.value, cl_s("shell")) };
+}
+
+fn cl_hist_entry_line(text: Str, shell: bool) -> Str {
+    let line: Str = cl_cat3(cl_s("{\"text\":\""),
+        cl_json_escape(text), cl_s("\",\"pasted\":[]"));
+    if shell { line = cl_cat(line, cl_s(",\"mode\":\"shell\"")); };
+    return cl_cat(line, cl_s("}\n"));
+}
+
+// Load + self-heal: invalid lines dropped, last 50 kept, and
+// the file rewritten iff at least one entry survives
+// (load_history). A missing/empty/all-invalid file is left
+// untouched and yields no entries.
+fn cl_hist_load(st: &ClState) -> ClHist {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let path: Str = gp_join(paths.state, cl_s("prompt-history.jsonl"));
+    let hist: ClHist = ClHist { texts: Vec::new(), shell: Vec::new() };
+    let content: Option<Str> = cl_fs_read(st, path);
+    match content {
+        Some(text) => {
+            let start: i64 = 0;
+            let i: i64 = 0;
+            while i <= cl_len(text) {
+                if i == cl_len(text) || cl_byte(text, i) == 10 {
+                    if i > start {
+                        let entry: ClHistEntry = cl_hist_parse_line(
+                            cl_sub(text, start, i - start));
+                        if entry.has {
+                            hist.texts.push(entry.text);
+                            hist.shell.push(entry.shell);
+                        };
+                    };
+                    start = i + 1;
+                };
+                i = i + 1;
+            }
+            let excess: i64 = hist.texts.len() as i64 - 50;
+            if excess > 0 {
+                let texts: Vec<Str> = Vec::new();
+                let shell: Vec<bool> = Vec::new();
+                let j: i64 = excess;
+                while j < hist.texts.len() as i64 {
+                    texts.push(hist.texts[j]);
+                    shell.push(hist.shell[j]);
+                    j = j + 1;
+                }
+                hist.texts = texts;
+                hist.shell = shell;
+            };
+            if hist.texts.len() as i64 > 0 {
+                let out: Str = cl_s("");
+                let j: i64 = 0;
+                while j < hist.texts.len() as i64 {
+                    out = cl_cat(out,
+                        cl_hist_entry_line(hist.texts[j], hist.shell[j]));
+                    j = j + 1;
+                }
+                cl_fs_add_file(st, path, out);
+            };
+        },
+        None => {}
+    };
+    return hist;
+}
+
+// In-memory append (Tui_input.append_history): exact-duplicate
+// of the newest entry is dropped, cap 50. The file append is
+// unobservable in the harness and not modeled (disclosed).
+fn cl_hist_append(hist: &ClHist, text: Str, shell: bool) {
+    let n: i64 = hist.texts.len() as i64;
+    if n > 0 && cl_eq(hist.texts[n - 1], text)
+        && hist.shell[n - 1] == shell {
+        return;
+    };
+    hist.texts.push(text);
+    hist.shell.push(shell);
+    if hist.texts.len() as i64 > 50 {
+        let texts: Vec<Str> = Vec::new();
+        let flags: Vec<bool> = Vec::new();
+        let j: i64 = hist.texts.len() as i64 - 50;
+        while j < hist.texts.len() as i64 {
+            texts.push(hist.texts[j]);
+            flags.push(hist.shell[j]);
+            j = j + 1;
+        }
+        hist.texts = texts;
+        hist.shell = flags;
+    };
+}
+
+// Mention trigger (Tui_input.mention_trigger): last @ before
+// the cursor, at start or after whitespace, no whitespace in
+// the query span. Returns the query (may be empty).
+fn cl_tty_at_query(input: Str, cursor: i64) -> ClOptStr {
+    let at: i64 = -1;
+    let i: i64 = 0;
+    while i < cursor && i < cl_len(input) {
+        if cl_byte(input, i) == 64 { at = i; };
+        i = i + 1;
+    }
+    if at < 0 { return ClOptStr { has: false, value: cl_s("") }; };
+    if at > 0 {
+        let prev: i64 = cl_byte(input, at - 1);
+        if prev != 32 && prev != 9 && prev != 10 && prev != 13 {
+            return ClOptStr { has: false, value: cl_s("") };
+        };
+    };
+    i = at;
+    while i < cursor {
+        let c: i64 = cl_byte(input, i);
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            return ClOptStr { has: false, value: cl_s("") };
+        };
+        i = i + 1;
+    }
+    return ClOptStr {
+        has: true, value: cl_sub(input, at + 1, cursor - at - 1) };
+}
+
+// Autocomplete surface: 0 none, 1 slash command menu,
+// 2 @ reference menu. Slash keeps the S1b whole-input rule.
+fn cl_tty_menu_kind(submitted: bool, input: Str, cursor: i64) -> i64 {
+    if submitted { return 0; };
+    if cl_len(input) >= 1 && cl_byte(input, 0) == 47
         && cl_index_opt(input, 0, 32) < 0
         && cl_index_opt(input, 0, 9) < 0 {
+        return 1;
+    };
+    if cl_tty_at_query(input, cursor).has { return 2; };
+    return 0;
+}
+
+// @ rows: the two agent references (file candidates are an
+// async surface, unobservable in the harness; disclosed).
+// Empty query lists both; a prefix query lists its agent;
+// anything else is the empty message (probed @/@r/@re/@rea).
+fn cl_tty_at_rows(query: Str) -> Vec<Str> {
+    let rows: Vec<Str> = Vec::new();
+    if cl_len(query) == 0 || cl_starts_with(cl_s("general"), query) {
+        rows.push(cl_s("┃ @general agent"));
+    };
+    if cl_len(query) == 0 || cl_starts_with(cl_s("explore"), query) {
+        rows.push(cl_s("┃ @explore agent"));
+    };
+    if rows.len() as i64 == 0 {
+        rows.push(cl_s("No matching files, agents, or references"));
+    };
+    return rows;
+}
+
+fn cl_tty_draw_input(st: &ClState, base: &Vec<Str>, in_session: bool,
+    submitted: bool, input: Str, cursor: i64, shell_mode: bool) {
+    let no_menu: Vec<Str> = Vec::new();
+    let menu: Vec<Str> = no_menu;
+    let kind: i64 = cl_tty_menu_kind(submitted, input, cursor);
+    if kind == 1 {
         menu = cl_tty_menu_rows(cl_tty_candidates(in_session),
             cl_sub(input, 1, cl_len(input) - 1));
     };
-    cl_tty_draw(st, base, &menu, input);
+    if kind == 2 {
+        menu = cl_tty_at_rows(cl_tty_at_query(input, cursor).value);
+    };
+    let tail: Vec<Str> = Vec::new();
+    if shell_mode {
+        tail.push(cl_s("Shell"));
+        tail.push(cl_s("esc"));
+        tail.push(cl_s("exit shell mode"));
+    };
+    cl_tty_draw_tail(st, base, &menu, input, &tail);
 }
 
 fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
@@ -6199,6 +6504,14 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
     let prompt_text: Str = if in_session { cl_trim(prompt.value) } else { cl_s("") };
     let base: Vec<Str> = cl_tty_base_lines(st, in_session, prompt_text);
     let no_menu: Vec<Str> = Vec::new();
+    // AE12-S4: prompt history load + self-heal at TUI start.
+    let hist: ClHist = cl_hist_load(st);
+    let hist_index: i64 = 0;
+    let draft_text: Str = cl_s("");
+    let draft_shell: bool = false;
+    let shell_mode: bool = false;
+    let menu_sel: i64 = 0;
+    let tab_blocked: bool = false;
     cl_print(st, cl_tty_enter());
     cl_tty_draw(st, &base, &no_menu, cl_s(""));
     let input: Str = cl_s("");
@@ -6209,15 +6522,34 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
         st.stdin_pos = st.stdin_pos + 1;
         if b == 3 {
             if cl_len(input) == 0 { break; };
+            // clear_prompt: a long draft is retained in the
+            // in-memory history (file append unobservable).
+            if cl_len(cl_trim(input)) >= 20 {
+                cl_hist_append(&hist, input, shell_mode);
+            };
             input = cl_s("");
             cursor = 0;
-            cl_tty_draw(st, &base, &no_menu, cl_s(""));
+            hist_index = 0;
+            tab_blocked = false;
+            cl_tty_draw_input(st, &base, in_session, submitted,
+                input, cursor, shell_mode);
             continue;
         };
         if b == 13 || b == 10 {
+            // Tab with the menu open blocks submit (probed
+            // /ex Tab Enter: no draw, no submit).
+            if tab_blocked { continue; };
             let line: Str = cl_trim(input);
+            if cl_len(line) > 0
+                && !cl_eq(line, cl_s("/exit"))
+                && !cl_eq(line, cl_s("/quit"))
+                && !cl_eq(line, cl_s("/q")) {
+                cl_hist_append(&hist, input, shell_mode);
+            };
             input = cl_s("");
             cursor = 0;
+            hist_index = 0;
+            shell_mode = false;
             submitted = true;
             cl_tty_draw(st, &base, &no_menu, cl_s(""));
             if cl_eq(line, cl_s("/exit")) || cl_eq(line, cl_s("/quit"))
@@ -6226,10 +6558,21 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
             };
             continue;
         };
+        if b == 9 {
+            // Tab: no draw in the probed set (slash/@/plain);
+            // with a menu open it arms the submit block above.
+            // Directory expansion is excluded (disclosed).
+            if cl_tty_menu_kind(submitted, input, cursor) != 0 {
+                tab_blocked = true;
+            };
+            continue;
+        };
         // Editing keys (AE12-S3 probed set). kind 0 = not an
         // edit key; Home/End and artifact sequences stay
-        // no-ops with no draw, as probed.
+        // no-ops with no draw, as probed. nav -1/+1 = Up/Down
+        // (AE12-S4).
         let kind: i64 = 0;
+        let nav: i64 = 0;
         if b == 127 { kind = 1; };
         if b == 4 && cl_len(input) > 0 { kind = 2; };
         if b == 2 { kind = 3; };
@@ -6249,6 +6592,8 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
                     st.stdin_pos = st.stdin_pos + 1;
                     if c2 == 68 { kind = 3; };
                     if c2 == 67 { kind = 4; };
+                    if c2 == 65 { nav = -1; };
+                    if c2 == 66 { nav = 1; };
                     // H/F Home/End claimed by session.first/
                     // last; other CSI finals decode no event
                     // in the scripted terminal (stub parse).
@@ -6261,12 +6606,68 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
                 if c1 == 100 { kind = 12; };
             };
         };
+        if nav != 0 {
+            if cl_tty_menu_kind(submitted, input, cursor) != 0 {
+                // Menu open: Up/Down move the selection and
+                // draw; history is not recalled (probed).
+                menu_sel = menu_sel + nav;
+                cl_tty_draw_input(st, &base, in_session, submitted,
+                    input, cursor, shell_mode);
+                continue;
+            };
+            if nav < 0 && cursor != 0 {
+                // history_previous: first row, jump to offset 0.
+                cursor = 0;
+                cl_tty_draw_input(st, &base, in_session, submitted,
+                    input, cursor, shell_mode);
+                continue;
+            };
+            if nav > 0 && cursor != cl_len(input) {
+                // history_next: last row, jump to end.
+                cursor = cl_len(input);
+                cl_tty_draw_input(st, &base, in_session, submitted,
+                    input, cursor, shell_mode);
+                continue;
+            };
+            // history_move: refused past either end (the
+            // empty-input Down subagent panel is excluded and
+            // disclosed) or when the shown entry was edited.
+            let total: i64 = hist.texts.len() as i64;
+            let next: i64 = hist_index + nav;
+            let refused: bool = next < -total || next > 0;
+            if !refused && hist_index < 0 && cl_len(input) > 0
+                && !cl_eq(hist.texts[total + hist_index], input) {
+                refused = true;
+            };
+            if refused { continue; };
+            if hist_index == 0 {
+                draft_text = input;
+                draft_shell = shell_mode;
+            };
+            hist_index = next;
+            if next == 0 {
+                input = draft_text;
+                shell_mode = draft_shell;
+                cursor = cl_len(input);
+            } else {
+                input = hist.texts[total + next];
+                shell_mode = hist.shell[total + next];
+                cursor = if nav < 0 { 0 } else { cl_len(input) };
+            };
+            tab_blocked = false;
+            cl_tty_draw_input(st, &base, in_session, submitted,
+                input, cursor, shell_mode);
+            continue;
+        };
         if kind != 0 {
             let edit: ClTtyEdit = cl_tty_edit_key(input, cursor, kind);
             input = edit.input;
             cursor = edit.cursor;
             if edit.changed {
-                cl_tty_draw_input(st, &base, in_session, submitted, input);
+                tab_blocked = false;
+                menu_sel = 0;
+                cl_tty_draw_input(st, &base, in_session, submitted,
+                    input, cursor, shell_mode);
             };
             continue;
         };
@@ -6276,7 +6677,10 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
                 cl_sub(st.stdin_data, st.stdin_pos - 1, 1),
                 cl_sub(input, cursor, cl_len(input) - cursor));
             cursor = cursor + 1;
-            cl_tty_draw_input(st, &base, in_session, submitted, input);
+            tab_blocked = false;
+            menu_sel = 0;
+            cl_tty_draw_input(st, &base, in_session, submitted,
+                input, cursor, shell_mode);
             continue;
         };
         // other control bytes are not modeled (see header)

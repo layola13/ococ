@@ -6578,3 +6578,30 @@ headers. Credential-shaped values are all fake.
   untouched; edit logic in new helpers), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun after
   S2b decides PASS/score.
+
+## AE12-S4 cli root tty history/completion
+
+- History/completion face over the S1b/S3 tty keystroke
+  model, probed first (21 oracle probe cases, evidence
+  ae12-evidence-s4/oracle_probe.txt): prompt-history.jsonl
+  load self-heal (invalid lines dropped, cap 50, rewrite
+  iff an entry survives), Up/Down history navigation
+  mirroring history_previous/history_next cursor rules +
+  history_move draft/edited/past-end semantics, shell-mode
+  recall vis, slash/@ menu Up/Down selection draws, Tab
+  no-draw with submit block while a menu is open, @ agent
+  reference rows / No-matching message.
+- Disclosed: submit/Ctrl-C history append in-memory only
+  (file append unobservable in the harness, probed);
+  empty-input Down subagent-tabs panel excluded; @ file
+  candidates async/unobservable and directory Tab
+  expansion excluded; pasted/mentions/files payloads not
+  carried on self-heal rewrite; agent matching prefix-only
+  beyond probed queries; shell exit keys unmodeled.
+- Differential: cli harness 710 cases (12 new
+  root-tty-hist-* + 7 root-tty-complete-*), 13901
+  canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000
+  (cw_cmd_store untouched; logic in new helpers), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun after S3
+  decides PASS/score.
