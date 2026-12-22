@@ -158,7 +158,8 @@
   debug config seeded2. AB7-S69 covered service
   status/stop seeded2. AB7-S70 covered wizard/mini
   seeded2. AB7-S71 covered machine list/add seeded2.
-  AB7-S72 covered upgrade/uninstall seeded2. Remaining
+  AB7-S72 covered upgrade/uninstall seeded2. AB7-S73
+  covered pair/reload seeded2. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
