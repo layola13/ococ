@@ -15697,11 +15697,6 @@ fn main() -> i64 {
     h_case_636();
     h_case_637();
     h_case_638();
-    h_case_639();
-    h_case_640();
-    h_case_641();
-    h_case_642();
-    h_case_643();
     h_case_644();
     h_case_645();
     h_case_646();
@@ -15728,5 +15723,10 @@ fn main() -> i64 {
     h_case_667();
     h_case_668();
     h_case_669();
+    h_case_639();
+    h_case_640();
+    h_case_641();
+    h_case_642();
+    h_case_643();
     return 0;
 }
