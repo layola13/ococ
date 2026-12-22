@@ -9028,3 +9028,35 @@ double-run identical. JS node --jitless at
 byte-identical to the pre-change JS. Native leg not
 run locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-tui_message-2. tui_message second volume convergence (P2 face164)
+
+Baseline 04eeb82 (face163), dump-sa 297099 lines /
+10962613 B, own tm 197467 + harness 61879 (87.3%),
+imported ms 33835 untouched, peak h_part3_b 4364,
+over-5000 0, AGGCPY 13210. Method: TmTheme (embedded in
+TmOpts and six render ctx structs) stores its colors and
+hue scales as lossless packed Str -- 49 fixed colors x
+4 bytes r/g/b/a (text/feedback/background/border, diff
+12, syntax 9, markdown 14), then 9 hue scales and the
+categorical scales as count + (step u16 BE + color)
+entries; id/mode stay plain fields. tm_th_* accessors
+are exact inverses (122 src + 7 harness read sites
+converted, plus light.markdown in harness); tm_theme_build
+packs at construction, no field assignments existed.
+No external SLA consumers.
+Volume A/B (whole unit dump-sa, paired baseline
+04eeb82): before 297099 lines / 10962613 B, after
+238166 lines / 8618961 B (-19.8% lines, -21.4%
+bytes). Fn-size over-5000 0 -> 0, peak h_part3_b 4364
+-> ms_json_deepcopy 3866 (import), no raise; AGGCPY
+13210 unchanged (copy expansion removed, not AGGCPY
+labels). Oracle 2427 lines sha f22cf190, double-run
+identical. JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: 2427 lines byte-identical to the
+pre-change JS; vs oracle the same 3 pre-existing
+parse_diff lines (parse_diff.1.3/.1.7/.2.2 new-line
+numbers oracle A2/A10/A8, JS A0; face7 legacy, native
+rerun decides JS-only or not). Native leg not run
+locally (no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.

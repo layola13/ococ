@@ -423,7 +423,7 @@ fn h_part1(host: &TmHost) {
     lines = tm_wrap_styled(10, h_s("the quick brown fox"));
     h_outl(h_s("wrap_styled.1"), &lines);
     lines = tm_wrap_styled(8, tm_inline_markdown(false, false,
-        false, true, &theme, 0, theme.text_base,
+        false, true, &theme, 0, tm_th_text_base(theme),
         h_s("a **bold words here** and more text")));
     h_outl(h_s("wrap_styled.2"), &lines);
     lines = tm_wrap_styled(10,
@@ -464,18 +464,18 @@ fn h_part2(host: &TmHost) {
     let i: i64 = 0;
     while i < len(cases) {
         h_outs(h_tag("inline.r.", i), tm_inline_markdown(false,
-            false, false, true, &theme, 0, theme.markdown.text,
+            false, false, true, &theme, 0, tm_th_markdown(theme).text,
             cases[i]));
         h_outs(h_tag("inline.s.", i), tm_inline_markdown(false,
-            false, false, true, &theme, 1, theme.markdown.text,
+            false, false, true, &theme, 1, tm_th_markdown(theme).text,
             cases[i]));
         h_outs(h_tag("inline.p.", i), tm_inline_markdown(false,
-            false, false, false, &theme, 0, theme.markdown.text,
+            false, false, false, &theme, 0, tm_th_markdown(theme).text,
             cases[i]));
         i = i + 1;
     }
     h_outs(h_s("inline.light"), tm_inline_markdown(false, false,
-        false, true, &light, 0, light.markdown.text,
+        false, true, &light, 0, tm_th_markdown(light).text,
         h_s("a **bold** [x](y)")));
 
     let langs: Vec<Str> = Vec::new();
@@ -727,7 +727,7 @@ fn h_part2(host: &TmHost) {
     tm_push_vec_str(&rows1, row_a);
     tm_push_vec_str(&rows1, row_b);
     let lines: Vec<Str> = tm_render_table(false, &theme, 0,
-        theme.markdown.text, 40, &header1, &aligns1, &rows1);
+        tm_th_markdown(theme).text, 40, &header1, &aligns1, &rows1);
     h_outl(h_s("table.1"), &lines);
     let header2: Vec<Str> = Vec::new();
     tm_push_str(&header2, h_s("**Head**"));
@@ -740,7 +740,7 @@ fn h_part2(host: &TmHost) {
     tm_push_str(&row_c, h_s("x"));
     let rows2: Vec<Vec<Str>> = Vec::new();
     tm_push_vec_str(&rows2, row_c);
-    lines = tm_render_table(true, &theme, 0, theme.markdown.text,
+    lines = tm_render_table(true, &theme, 0, tm_th_markdown(theme).text,
         24, &header2, &aligns2, &rows2);
     h_outl(h_s("table.2"), &lines);
     let header3: Vec<Str> = Vec::new();
@@ -753,7 +753,7 @@ fn h_part2(host: &TmHost) {
     let rows3: Vec<Vec<Str>> = Vec::new();
     tm_push_vec_str(&rows3, row_d);
     tm_push_vec_str(&rows3, row_e);
-    lines = tm_render_table(false, &theme, 1, theme.markdown.text,
+    lines = tm_render_table(false, &theme, 1, tm_th_markdown(theme).text,
         60, &header3, &aligns3, &rows3);
     h_outl(h_s("table.3"), &lines);
 

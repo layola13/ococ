@@ -1417,32 +1417,170 @@ struct TmMarkdown {
 
 // mode: 0 = Light, 1 = Dark. id models physical identity
 // (==) for the render caches: default dark 0, light 1.
+// P2 face164: TmTheme stores its colors/scales as lossless
+// packed Str (49 fixed colors x 4 bytes r/g/b/a, then 9 hue
+// scales and the categorical scales as count + (step u16 BE
+// + color) entries) instead of ~35 TmColor fields + 10 Vec
+// fields, so every TmOpts/ctx copy embedding a theme stops
+// expanding the wide-struct copy tree. Accessors below are
+// exact inverses; id/mode stay plain fields.
 struct TmTheme {
     id: i64,
     mode: i64,
-    hue_gray: Vec<TmHueStep>,
-    hue_blue: Vec<TmHueStep>,
-    hue_orange: Vec<TmHueStep>,
-    hue_purple: Vec<TmHueStep>,
-    hue_red: Vec<TmHueStep>,
-    hue_green: Vec<TmHueStep>,
-    hue_accent: Vec<TmHueStep>,
-    hue_interactive: Vec<TmHueStep>,
-    hue_neutral: Vec<TmHueStep>,
-    categorical: Vec<Vec<TmHueStep>>,
-    text_base: TmColor,
-    text_muted: TmColor,
-    text_faint: TmColor,
-    text_feedback_error: TmFeedback,
-    text_feedback_warning: TmFeedback,
-    text_feedback_success: TmFeedback,
-    text_feedback_info: TmFeedback,
-    background_base: TmColor,
-    background_raised_base: TmColor,
-    border_base: TmColor,
-    diff: TmDiff,
-    syntax: TmSyntax,
-    markdown: TmMarkdown,
+    packed: Str,
+}
+
+struct TmThScaleOut {
+    scale: Vec<TmHueStep>,
+    next: i64,
+}
+
+fn tm_th_pk_color(out: &Vec<u8>, c: TmColor) {
+    tm_push_u8(out, c.r as u8);
+    tm_push_u8(out, c.g as u8);
+    tm_push_u8(out, c.b as u8);
+    tm_push_u8(out, c.a as u8);
+}
+
+fn tm_th_pk_scale(out: &Vec<u8>, scale: &Vec<TmHueStep>) {
+    tm_push_u8(out, len(scale) as u8);
+    let i: i64 = 0;
+    while i < len(scale) {
+        tm_push_u8(out, (scale[i].step >> 8) as u8);
+        tm_push_u8(out, (scale[i].step & 255) as u8);
+        tm_th_pk_color(out, scale[i].color);
+        i = i + 1;
+    }
+}
+
+fn tm_th_c(theme: TmTheme, idx: i64) -> TmColor {
+    let o: i64 = idx * 4;
+    return TmColor {
+        r: tm_byte_at(theme.packed, o),
+        g: tm_byte_at(theme.packed, o + 1),
+        b: tm_byte_at(theme.packed, o + 2),
+        a: tm_byte_at(theme.packed, o + 3),
+    };
+}
+
+fn tm_th_text_base(theme: TmTheme) -> TmColor { return tm_th_c(theme, 0); }
+fn tm_th_text_muted(theme: TmTheme) -> TmColor { return tm_th_c(theme, 1); }
+fn tm_th_text_faint(theme: TmTheme) -> TmColor { return tm_th_c(theme, 2); }
+fn tm_th_background_base(theme: TmTheme) -> TmColor { return tm_th_c(theme, 11); }
+fn tm_th_background_raised_base(theme: TmTheme) -> TmColor { return tm_th_c(theme, 12); }
+fn tm_th_border_base(theme: TmTheme) -> TmColor { return tm_th_c(theme, 13); }
+
+fn tm_th_text_feedback_error(theme: TmTheme) -> TmFeedback {
+    return TmFeedback { base: tm_th_c(theme, 3), muted: tm_th_c(theme, 4) };
+}
+fn tm_th_text_feedback_warning(theme: TmTheme) -> TmFeedback {
+    return TmFeedback { base: tm_th_c(theme, 5), muted: tm_th_c(theme, 6) };
+}
+fn tm_th_text_feedback_success(theme: TmTheme) -> TmFeedback {
+    return TmFeedback { base: tm_th_c(theme, 7), muted: tm_th_c(theme, 8) };
+}
+fn tm_th_text_feedback_info(theme: TmTheme) -> TmFeedback {
+    return TmFeedback { base: tm_th_c(theme, 9), muted: tm_th_c(theme, 10) };
+}
+
+fn tm_th_diff(theme: TmTheme) -> TmDiff {
+    return TmDiff {
+        text_added: tm_th_c(theme, 14), text_removed: tm_th_c(theme, 15),
+        text_context: tm_th_c(theme, 16), text_hunk_header: tm_th_c(theme, 17),
+        background_added: tm_th_c(theme, 18),
+        background_removed: tm_th_c(theme, 19),
+        background_context: tm_th_c(theme, 20),
+        highlight_added: tm_th_c(theme, 21),
+        highlight_removed: tm_th_c(theme, 22),
+        line_number_text: tm_th_c(theme, 23),
+        line_number_background_added: tm_th_c(theme, 24),
+        line_number_background_removed: tm_th_c(theme, 25),
+    };
+}
+
+fn tm_th_syntax(theme: TmTheme) -> TmSyntax {
+    return TmSyntax {
+        comment: tm_th_c(theme, 26), keyword: tm_th_c(theme, 27),
+        function_: tm_th_c(theme, 28), variable: tm_th_c(theme, 29),
+        string_: tm_th_c(theme, 30), number: tm_th_c(theme, 31),
+        type_: tm_th_c(theme, 32), operator: tm_th_c(theme, 33),
+        punctuation: tm_th_c(theme, 34),
+    };
+}
+
+fn tm_th_markdown(theme: TmTheme) -> TmMarkdown {
+    return TmMarkdown {
+        text: tm_th_c(theme, 35), heading: tm_th_c(theme, 36),
+        link: tm_th_c(theme, 37), link_text: tm_th_c(theme, 38),
+        code: tm_th_c(theme, 39), block_quote: tm_th_c(theme, 40),
+        emphasis: tm_th_c(theme, 41), strong: tm_th_c(theme, 42),
+        horizontal_rule: tm_th_c(theme, 43), list_item: tm_th_c(theme, 44),
+        list_enumeration: tm_th_c(theme, 45), image: tm_th_c(theme, 46),
+        image_text: tm_th_c(theme, 47), code_block: tm_th_c(theme, 48),
+    };
+}
+
+fn tm_th_scale_at(theme: TmTheme, off: i64) -> TmThScaleOut {
+    let n: i64 = tm_byte_at(theme.packed, off);
+    let scale: Vec<TmHueStep> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        let o: i64 = off + 1 + i * 6;
+        let step: i64 = tm_byte_at(theme.packed, o) * 256
+            + tm_byte_at(theme.packed, o + 1);
+        let color: TmColor = TmColor {
+            r: tm_byte_at(theme.packed, o + 2),
+            g: tm_byte_at(theme.packed, o + 3),
+            b: tm_byte_at(theme.packed, o + 4),
+            a: tm_byte_at(theme.packed, o + 5),
+        };
+        tm_push_tmhuestep(&scale, TmHueStep { step: step, color: color });
+        i = i + 1;
+    }
+    return TmThScaleOut { scale: scale, next: off + 1 + n * 6 };
+}
+
+fn tm_th_scale(theme: TmTheme, which: i64) -> Vec<TmHueStep> {
+    let off: i64 = 196;
+    let i: i64 = 0;
+    while i < which {
+        let out: TmThScaleOut = tm_th_scale_at(theme, off);
+        off = out.next;
+        i = i + 1;
+    }
+    let out: TmThScaleOut = tm_th_scale_at(theme, off);
+    return out.scale;
+}
+
+fn tm_th_hue_gray(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 0); }
+fn tm_th_hue_blue(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 1); }
+fn tm_th_hue_orange(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 2); }
+fn tm_th_hue_purple(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 3); }
+fn tm_th_hue_red(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 4); }
+fn tm_th_hue_green(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 5); }
+fn tm_th_hue_accent(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 6); }
+fn tm_th_hue_interactive(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 7); }
+fn tm_th_hue_neutral(theme: TmTheme) -> Vec<TmHueStep> { return tm_th_scale(theme, 8); }
+
+fn tm_th_categorical(theme: TmTheme) -> Vec<Vec<TmHueStep>> {
+    let off: i64 = 196;
+    let i: i64 = 0;
+    while i < 9 {
+        let out: TmThScaleOut = tm_th_scale_at(theme, off);
+        off = out.next;
+        i = i + 1;
+    }
+    let n: i64 = tm_byte_at(theme.packed, off);
+    off = off + 1;
+    let scales: Vec<Vec<TmHueStep>> = Vec::new();
+    let j: i64 = 0;
+    while j < n {
+        let out: TmThScaleOut = tm_th_scale_at(theme, off);
+        tm_push_vec_tmhuestep(&scales, out.scale);
+        off = out.next;
+        j = j + 1;
+    }
+    return scales;
 }
 
 fn tm_feedback(c: TmColor) -> TmFeedback {
@@ -1488,33 +1626,72 @@ fn tm_theme_build(dark: bool) -> TmTheme {
     let mode: i64 = 0;
     let id: i64 = 1;
     if dark { mode = 1; id = 0; };
-    return TmTheme {
-        id: id,
-        mode: mode,
-        hue_gray: gray,
-        hue_blue: blue,
-        hue_orange: orange,
-        hue_purple: purple,
-        hue_red: red,
-        hue_green: green,
-        hue_accent: blue,
-        hue_interactive: blue,
-        hue_neutral: gray,
-        categorical: categorical,
-        text_base: tm_hue_at(&gray, 100),
-        text_muted: tm_hue_at(&gray, 300),
-        text_faint: tm_hue_at(&gray, 300),
-        text_feedback_error: tm_feedback(tm_hue_at(&red, 400)),
-        text_feedback_warning: tm_feedback(warning),
-        text_feedback_success: tm_feedback(tm_hue_at(&green, 400)),
-        text_feedback_info: tm_feedback(tm_hue_at(&blue, 400)),
-        background_base: tm_hue_at(&gray, 900),
-        background_raised_base: raised,
-        border_base: border,
-        diff: diff,
-        syntax: syntax,
-        markdown: markdown,
-    };
+    let pk: Vec<u8> = Vec::new();
+    tm_th_pk_color(&pk, tm_hue_at(&gray, 100));
+    tm_th_pk_color(&pk, tm_hue_at(&gray, 300));
+    tm_th_pk_color(&pk, tm_hue_at(&gray, 300));
+    tm_th_pk_color(&pk, tm_hue_at(&red, 400));
+    tm_th_pk_color(&pk, tm_hue_at(&red, 400));
+    tm_th_pk_color(&pk, warning);
+    tm_th_pk_color(&pk, warning);
+    tm_th_pk_color(&pk, tm_hue_at(&green, 400));
+    tm_th_pk_color(&pk, tm_hue_at(&green, 400));
+    tm_th_pk_color(&pk, tm_hue_at(&blue, 400));
+    tm_th_pk_color(&pk, tm_hue_at(&blue, 400));
+    tm_th_pk_color(&pk, tm_hue_at(&gray, 900));
+    tm_th_pk_color(&pk, raised);
+    tm_th_pk_color(&pk, border);
+    tm_th_pk_color(&pk, diff.text_added);
+    tm_th_pk_color(&pk, diff.text_removed);
+    tm_th_pk_color(&pk, diff.text_context);
+    tm_th_pk_color(&pk, diff.text_hunk_header);
+    tm_th_pk_color(&pk, diff.background_added);
+    tm_th_pk_color(&pk, diff.background_removed);
+    tm_th_pk_color(&pk, diff.background_context);
+    tm_th_pk_color(&pk, diff.highlight_added);
+    tm_th_pk_color(&pk, diff.highlight_removed);
+    tm_th_pk_color(&pk, diff.line_number_text);
+    tm_th_pk_color(&pk, diff.line_number_background_added);
+    tm_th_pk_color(&pk, diff.line_number_background_removed);
+    tm_th_pk_color(&pk, syntax.comment);
+    tm_th_pk_color(&pk, syntax.keyword);
+    tm_th_pk_color(&pk, syntax.function_);
+    tm_th_pk_color(&pk, syntax.variable);
+    tm_th_pk_color(&pk, syntax.string_);
+    tm_th_pk_color(&pk, syntax.number);
+    tm_th_pk_color(&pk, syntax.type_);
+    tm_th_pk_color(&pk, syntax.operator);
+    tm_th_pk_color(&pk, syntax.punctuation);
+    tm_th_pk_color(&pk, markdown.text);
+    tm_th_pk_color(&pk, markdown.heading);
+    tm_th_pk_color(&pk, markdown.link);
+    tm_th_pk_color(&pk, markdown.link_text);
+    tm_th_pk_color(&pk, markdown.code);
+    tm_th_pk_color(&pk, markdown.block_quote);
+    tm_th_pk_color(&pk, markdown.emphasis);
+    tm_th_pk_color(&pk, markdown.strong);
+    tm_th_pk_color(&pk, markdown.horizontal_rule);
+    tm_th_pk_color(&pk, markdown.list_item);
+    tm_th_pk_color(&pk, markdown.list_enumeration);
+    tm_th_pk_color(&pk, markdown.image);
+    tm_th_pk_color(&pk, markdown.image_text);
+    tm_th_pk_color(&pk, markdown.code_block);
+    tm_th_pk_scale(&pk, &gray);
+    tm_th_pk_scale(&pk, &blue);
+    tm_th_pk_scale(&pk, &orange);
+    tm_th_pk_scale(&pk, &purple);
+    tm_th_pk_scale(&pk, &red);
+    tm_th_pk_scale(&pk, &green);
+    tm_th_pk_scale(&pk, &blue);
+    tm_th_pk_scale(&pk, &blue);
+    tm_th_pk_scale(&pk, &gray);
+    tm_push_u8(&pk, len(categorical) as u8);
+    let ci: i64 = 0;
+    while ci < len(categorical) {
+        tm_th_pk_scale(&pk, &categorical[ci]);
+        ci = ci + 1;
+    }
+    return TmTheme { id: id, mode: mode, packed: str_from_vec(pk) };
 }
 
 fn tm_transparent_scale() -> Vec<TmHueStep> {
@@ -1597,12 +1774,12 @@ fn tm_theme_light() -> TmTheme { return tm_theme_build(false); }
 // their scale by whole steps, clamped; others pass through.
 fn tm_shift(theme: &TmTheme, color: TmColor, amount: i64) -> TmColor {
     let scales: Vec<Vec<TmHueStep>> = Vec::new();
-    tm_push_vec_tmhuestep(&scales, theme.hue_gray);
-    tm_push_vec_tmhuestep(&scales, theme.hue_blue);
-    tm_push_vec_tmhuestep(&scales, theme.hue_orange);
-    tm_push_vec_tmhuestep(&scales, theme.hue_purple);
-    tm_push_vec_tmhuestep(&scales, theme.hue_red);
-    tm_push_vec_tmhuestep(&scales, theme.hue_green);
+    tm_push_vec_tmhuestep(&scales, tm_th_hue_gray(theme));
+    tm_push_vec_tmhuestep(&scales, tm_th_hue_blue(theme));
+    tm_push_vec_tmhuestep(&scales, tm_th_hue_orange(theme));
+    tm_push_vec_tmhuestep(&scales, tm_th_hue_purple(theme));
+    tm_push_vec_tmhuestep(&scales, tm_th_hue_red(theme));
+    tm_push_vec_tmhuestep(&scales, tm_th_hue_green(theme));
     let steps: Vec<i64> = Vec::new();
     tm_push_i64(&steps, 100); tm_push_i64(&steps, 200); tm_push_i64(&steps, 300);
     tm_push_i64(&steps, 400); tm_push_i64(&steps, 500); tm_push_i64(&steps, 600);
@@ -3332,7 +3509,7 @@ fn tm_pad_to(width: i64, visible: Str, rendered: Str) -> Str {
 }
 
 fn tm_agent_color(theme: &TmTheme, index: i64) -> TmColor {
-    let scales: Vec<Vec<TmHueStep>> = theme.categorical;
+    let scales: Vec<Vec<TmHueStep>> = tm_th_categorical(theme);
     let abs_index: i64 = index;
     if abs_index < 0 { abs_index = 0 - abs_index; };
     let scale: Vec<TmHueStep> = scales[abs_index % len(scales)];
@@ -3344,7 +3521,7 @@ fn tm_agent_color(theme: &TmTheme, index: i64) -> TmColor {
 fn tm_spinner_line(
     color: bool, theme: &TmTheme, animations: bool, frame: i64,
     fg: Option<TmColor>, label: Str) -> Str {
-    let fg_value: TmColor = theme.text_muted;
+    let fg_value: TmColor = tm_th_text_muted(theme);
     match fg {
         Option::Some(c) => { fg_value = c; },
         Option::None => {},
@@ -3421,14 +3598,14 @@ fn tm_knight_composite(
         tm_float_round((fg.g as f64) * brightness)));
     let b: i64 = tm_min_i64(255, tm_int_of_float(
         tm_float_round((fg.b as f64) * brightness)));
-    return tm_tint(theme.background_base, tm_rgb(r, g, b), alpha);
+    return tm_tint(tm_th_background_base(theme), tm_rgb(r, g, b), alpha);
 }
 
 fn tm_knight_rider_line(
     color: bool, theme: &TmTheme, animations: bool, frame: i64,
     fg: Option<TmColor>) -> Str {
     if !animations {
-        return tm_styled(color, theme.text_muted, tm_s("[⋯]"));
+        return tm_styled(color, tm_th_text_muted(theme), tm_s("[⋯]"));
     };
     let fg_value: TmColor = tm_agent_color(theme, 0);
     match fg {
@@ -3476,15 +3653,15 @@ fn tm_knight_rider_line(
 
 fn tm_interrupt_hint(
     color: bool, theme: &TmTheme, armed: bool) -> Str {
-    let warning: TmColor = theme.text_feedback_warning.base;
+    let warning: TmColor = tm_th_text_feedback_warning(theme).base;
     if armed {
         return tm_cat3(tm_styled(color, warning, tm_s("esc")),
             tm_s(" "),
             tm_styled(color, warning, tm_s("again to interrupt")));
     };
-    return tm_cat3(tm_styled(color, theme.text_base, tm_s("esc")),
+    return tm_cat3(tm_styled(color, tm_th_text_base(theme), tm_s("esc")),
         tm_s(" "),
-        tm_styled(color, theme.text_muted, tm_s("interrupt")));
+        tm_styled(color, tm_th_text_muted(theme), tm_s("interrupt")));
 }
 
 // ---------- visible width / ANSI-aware wrap ----------
@@ -4072,7 +4249,7 @@ fn tm_inline_nested(
 
 fn tm_inline_render(ctx: &TmInline, start: i64, stop: i64) -> Str {
     let text: Str = ctx.text;
-    let md: TmMarkdown = ctx.theme.markdown;
+    let md: TmMarkdown = tm_th_markdown(ctx.theme);
     let buf: Str = str_empty();
     let i: i64 = start;
     while i < stop {
@@ -4120,7 +4297,7 @@ fn tm_inline_render(ctx: &TmInline, start: i64, stop: i64) -> Str {
                     shown = tm_slice(text, i, ent.after);
                 };
                 buf = tm_cat(buf, tm_inline_span_base(ctx,
-                    ctx.theme.syntax.string_, shown));
+                    tm_th_syntax(ctx.theme).string_, shown));
                 i = ent.after;
             } else {
                 buf = tm_cat(buf, tm_inline_plain(ctx, i, i + 1));
@@ -4351,12 +4528,12 @@ fn tm_inline_render(ctx: &TmInline, start: i64, stop: i64) -> Str {
             if j >= 0 && j + 2 <= stop {
                 if ctx.mode == 0 {
                     buf = tm_cat(buf, tm_inline_nested(ctx,
-                        ctx.theme.text_muted, ctx.bold_base,
+                        tm_th_text_muted(ctx.theme), ctx.bold_base,
                         ctx.italic_base, ctx.underline_base,
                         tm_slice(text, i + 2, j)));
                 } else {
                     buf = tm_cat(buf, tm_inline_span_base(ctx,
-                        ctx.theme.text_muted,
+                        tm_th_text_muted(ctx.theme),
                         tm_slice(text, i, j + 2)));
                 };
                 i = j + 2;
@@ -4694,7 +4871,7 @@ fn tm_syn_template(syn: &TmSyn, i: i64) -> i64 {
     let phase: i64 = 0;
     while true {
         if j >= n {
-            tm_syn_emit(syn, false, false, syn.theme.syntax.string_,
+            tm_syn_emit(syn, false, false, tm_th_syntax(syn.theme).string_,
                 tm_slice(line, seg_start, n));
             return n;
         };
@@ -4704,14 +4881,14 @@ fn tm_syn_template(syn: &TmSyn, i: i64) -> i64 {
         } else if c == 92 && phase == 2 {
             j = j + 2;
         } else if c == 96 {
-            tm_syn_emit(syn, false, false, syn.theme.syntax.string_,
+            tm_syn_emit(syn, false, false, tm_th_syntax(syn.theme).string_,
                 tm_slice(line, seg_start, j + 1));
             return j + 1;
         } else if c == 36 && j + 1 < n
             && tm_byte_at(line, j + 1) == 123 && phase < 2 {
-            tm_syn_emit(syn, false, false, syn.theme.syntax.string_,
+            tm_syn_emit(syn, false, false, tm_th_syntax(syn.theme).string_,
                 tm_slice(line, seg_start, j));
-            tm_syn_emit(syn, false, false, syn.theme.syntax.operator,
+            tm_syn_emit(syn, false, false, tm_th_syntax(syn.theme).operator,
                 tm_s("${"));
             let k: i64 = j + 2;
             let depth: i64 = 1;
@@ -4738,7 +4915,7 @@ fn tm_syn_template(syn: &TmSyn, i: i64) -> i64 {
                 tm_slice(line, j + 2, close)));
             if close < n {
                 tm_syn_emit(syn, false, false,
-                    syn.theme.syntax.operator, tm_s("}"));
+                    tm_th_syntax(syn.theme).operator, tm_s("}"));
             };
             seg_start = tm_min_i64(n, close + 1);
             j = seg_start;
@@ -4754,9 +4931,9 @@ fn tm_syntax_line(
     lang_in: Option<Str>, color: bool, theme: &TmTheme,
     line: Str) -> Str {
     let lang: Option<Str> = tm_normalize_syntax_lang(lang_in);
-    let syn_t: TmSyntax = theme.syntax;
-    let md: TmMarkdown = theme.markdown;
-    let error_fg: TmColor = theme.text_feedback_error.base;
+    let syn_t: TmSyntax = tm_th_syntax(theme);
+    let md: TmMarkdown = tm_th_markdown(theme);
+    let error_fg: TmColor = tm_th_text_feedback_error(theme).base;
     let syn: TmSyn = TmSyn {
         color: color, theme: theme, lang: lang, line: line,
         buf: str_empty(), prev_word: tm_s(""), prev_char: 32,
@@ -4780,19 +4957,19 @@ fn tm_syntax_line(
             if str_equal(name, tm_s("diff")) {
                 whole_ok = true;
                 if tm_starts_with(tm_s("@@"), line) {
-                    whole_fg = syn.theme.text_feedback_info.base;
+                    whole_fg = tm_th_text_feedback_info(syn.theme).base;
                     whole_bold = true;
                 } else if tm_starts_with(tm_s("diff "), line)
                     || tm_starts_with(tm_s("index "), line)
                     || tm_starts_with(tm_s("--- "), line)
                     || tm_starts_with(tm_s("+++ "), line)
                     || tm_starts_with(tm_s("Binary "), line) {
-                    whole_fg = syn.theme.text_muted;
+                    whole_fg = tm_th_text_muted(syn.theme);
                     whole_bold = true;
                 } else if tm_starts_with(tm_s("+"), line) {
-                    whole_fg = syn.theme.text_feedback_success.base;
+                    whole_fg = tm_th_text_feedback_success(syn.theme).base;
                 } else if tm_starts_with(tm_s("-"), line) {
-                    whole_fg = syn.theme.text_feedback_error.base;
+                    whole_fg = tm_th_text_feedback_error(syn.theme).base;
                 };
             } else if str_equal(name, tm_s("markdown")) {
                 let t: Str = tm_trim(line);
@@ -4803,7 +4980,7 @@ fn tm_syntax_line(
                 } else if tm_starts_with(tm_s("```"), t)
                     || tm_starts_with(tm_s("~~~"), t) {
                     whole_ok = true;
-                    whole_fg = syn.theme.text_muted;
+                    whole_fg = tm_th_text_muted(syn.theme);
                 } else if tm_starts_with(tm_s(">"), t) {
                     whole_ok = true;
                     whole_fg = md.block_quote;
@@ -4836,14 +5013,14 @@ fn tm_syntax_line(
             let bold: bool = false;
             if tm_contains(text, tm_s("FIXME"))
                 || tm_contains(text, tm_s("XXX")) {
-                fg = syn.theme.text_feedback_error.base;
+                fg = tm_th_text_feedback_error(syn.theme).base;
                 bold = true;
             } else if tm_contains(text, tm_s("TODO"))
                 || tm_contains(text, tm_s("HACK")) {
-                fg = syn.theme.text_feedback_warning.base;
+                fg = tm_th_text_feedback_warning(syn.theme).base;
                 bold = true;
             } else if tm_contains(text, tm_s("NOTE")) {
-                fg = syn.theme.text_feedback_info.base;
+                fg = tm_th_text_feedback_info(syn.theme).base;
                 bold = true;
             };
             tm_syn_emit(&syn, bold, true, fg, text);
@@ -5050,7 +5227,7 @@ fn tm_syntax_line(
                 j = j + 1;
             }
             tm_syn_emit(&syn, false, false,
-                syn.theme.text_feedback_warning.base,
+                tm_th_text_feedback_warning(syn.theme).base,
                 tm_slice(line, i, j));
             syn.prev_word = tm_s("");
             syn.prev_char = 64;
@@ -5453,7 +5630,7 @@ fn tm_render_table(
     color: bool, theme: &TmTheme, mode: i64, base_fg: TmColor,
     width: i64, header_in: &Vec<Str>, aligns: &Vec<i64>,
     rows_in: &Vec<Vec<Str>>) -> Vec<Str> {
-    let md: TmMarkdown = theme.markdown;
+    let md: TmMarkdown = tm_th_markdown(theme);
     let cols: i64 = len(aligns);
     let header: Vec<Str> = tm_table_normalize(header_in, cols);
     let rows: Vec<Vec<Str>> = Vec::new();
@@ -5530,7 +5707,7 @@ fn tm_render_table(
             total = total + 1;
         }
     };
-    let border_fg: TmColor = theme.border_base;
+    let border_fg: TmColor = tm_th_border_base(theme);
     let out: Vec<Str> = Vec::new();
     tm_push_str(&out, tm_table_border(color, border_fg, &inner,
         tm_s("┌"), tm_s("┬"), tm_s("┐")));
@@ -5579,7 +5756,7 @@ fn tm_table_row(
     color: bool, theme: &TmTheme, mode: i64, base_fg: TmColor,
     inner: &Vec<i64>, aligns: &Vec<i64>, cells: &Vec<Str>,
     header_row: bool) -> Vec<Str> {
-    let md: TmMarkdown = theme.markdown;
+    let md: TmMarkdown = tm_th_markdown(theme);
     let wrapped: Vec<Vec<Str>> = Vec::new();
     let height: i64 = 1;
     let i: i64 = 0;
@@ -5598,7 +5775,7 @@ fn tm_table_row(
         tm_push_vec_str(&wrapped, lines);
         i = i + 1;
     }
-    let border: Str = tm_styled(color, theme.border_base,
+    let border: Str = tm_styled(color, tm_th_border_base(theme),
         tm_s("│"));
     let out: Vec<Str> = Vec::new();
     let r: i64 = 0;
@@ -5693,11 +5870,11 @@ fn tm_heading_lines(
     let shown: Str = tm_s("");
     if md.mode == 0 {
         shown = tm_inline_markdown(true, level == 1, false,
-            md.color, &md.theme, md.mode, md.theme.markdown.heading,
+            md.color, &md.theme, md.mode, tm_th_markdown(md.theme).heading,
             heading);
     } else {
         shown = tm_style(md.color,
-            Option::Some(md.theme.markdown.heading), Option::None,
+            Option::Some(tm_th_markdown(md.theme).heading), Option::None,
             true, false, false, level == 1,
             tm_cat3(tm_repeat(35, level), tm_s(" "), heading));
     };
@@ -5943,7 +6120,7 @@ fn tm_md_go_line(
         let rendered: Vec<Str> = Vec::new();
         if md.mode != 0 {
             tm_push_str(&rendered, tm_styled(md.color,
-                md.theme.markdown.code, line));
+                tm_th_markdown(md.theme).code, line));
         };
         return tm_md_finish(host, md, st, line, cache_key, fence,
             false, false, tm_s(""), 0, rendered);
@@ -5978,11 +6155,11 @@ fn tm_md_go_line(
         let shown: Str = tm_s("");
         if md.mode == 0 {
             shown = tm_inline_markdown(false, false, true, md.color,
-                &md.theme, md.mode, md.theme.markdown.block_quote,
+                &md.theme, md.mode, tm_th_markdown(md.theme).block_quote,
                 inner);
         } else {
             shown = tm_inline_markdown(false, false, true, md.color,
-                &md.theme, md.mode, md.theme.markdown.block_quote, t);
+                &md.theme, md.mode, tm_th_markdown(md.theme).block_quote, t);
         };
         let avail: i64 = tm_max_i64(1,
             md.width - tm_text_width(prefix));
@@ -5991,7 +6168,7 @@ fn tm_md_go_line(
         let i: i64 = 0;
         while i < len(wrapped) {
             tm_push_str(&rendered, tm_cat(tm_styled(md.color,
-                md.theme.markdown.block_quote, prefix), wrapped[i]));
+                tm_th_markdown(md.theme).block_quote, prefix), wrapped[i]));
             i = i + 1;
         }
         return tm_md_finish(host, md, st, line, cache_key, no_fence,
@@ -6016,12 +6193,12 @@ fn tm_md_go_line(
         let task_text: Str = tm_s("");
         let task_w: i64 = 0;
         if task == 32 {
-            task_text = tm_styled(md.color, md.theme.text_muted,
+            task_text = tm_styled(md.color, tm_th_text_muted(md.theme),
                 tm_s("[ ] "));
             task_w = 4;
         } else if task >= 0 {
             task_text = tm_styled(md.color,
-                md.theme.text_feedback_success.base, tm_s("[x] "));
+                tm_th_text_feedback_success(md.theme).base, tm_s("[x] "));
             task_w = 4;
         };
         let avail: i64 = tm_max_i64(1,
@@ -6035,7 +6212,7 @@ fn tm_md_go_line(
             if i == 0 {
                 tm_push_str(&rendered, tm_cat3(prefix,
                     tm_styled(md.color,
-                        md.theme.markdown.list_item, marker),
+                        tm_th_markdown(md.theme).list_item, marker),
                     tm_cat(task_text, wrapped[i])));
             } else {
                 tm_push_str(&rendered, tm_cat3(prefix,
@@ -6073,7 +6250,7 @@ fn tm_md_go_line(
 fn tm_markdown_lines(
     host: &TmHost, color: bool, theme: &TmTheme, mode: i64,
     fg: Option<TmColor>, width_in: i64, text: Str) -> Vec<Str> {
-    let base_fg: TmColor = theme.markdown.text;
+    let base_fg: TmColor = tm_th_markdown(theme).text;
     let fg_key: Str = tm_s("-");
     match fg {
         Option::Some(c) => {
@@ -6134,7 +6311,7 @@ fn tm_markdown_lines(
             if tm_fence_close(&st.fence, line) {
                 if md.mode != 0 {
                     tm_push_str(&acc, tm_styled(md.color,
-                        md.theme.markdown.code, line));
+                        tm_th_markdown(md.theme).code, line));
                 };
                 st.fence = TmFence {
                     ok: false, marker: 0, count: 0,
@@ -6380,7 +6557,7 @@ fn tm_diff_gutter(ctx: &TmDiffCtx, no: i64, bg: TmColor) -> Str {
             tm_max_i64(0, ctx.digits - tm_len(s))), s);
     };
     return tm_style(ctx.color,
-        Option::Some(ctx.theme.diff.line_number_text),
+        Option::Some(tm_th_diff(ctx.theme).line_number_text),
         Option::Some(bg), false, false, false, false,
         tm_cat3(tm_s(" "), label, tm_s(" ")));
 }
@@ -6438,7 +6615,7 @@ fn tm_diff_body(
 }
 
 fn tm_diff_unified_row(ctx: &TmDiffCtx, row: &TmDiffRow) -> Vec<Str> {
-    let d: TmDiff = ctx.theme.diff;
+    let d: TmDiff = tm_th_diff(ctx.theme);
     if row.kind == 0 {
         let visible: Str = tm_truncate(ctx.width,
             tm_cat(tm_s(" "), row.text));
@@ -6473,7 +6650,7 @@ fn tm_diff_unified_row(ctx: &TmDiffCtx, row: &TmDiffRow) -> Vec<Str> {
 fn tm_diff_empty_cell(ctx: &TmDiffCtx, half: i64) -> Str {
     let spaces: Str = tm_spaces(half);
     return tm_pad_to(half, spaces, tm_style(ctx.color, Option::None,
-        Option::Some(ctx.theme.diff.background_context), false,
+        Option::Some(tm_th_diff(ctx.theme).background_context), false,
         false, false, false, spaces));
 }
 
@@ -6541,7 +6718,7 @@ fn tm_diff_lines(
     };
     let half: i64 = tm_max_i64(10, width / 2);
     let empty: Str = tm_diff_empty_cell(&ctx, half);
-    let d: TmDiff = ctx.theme.diff;
+    let d: TmDiff = tm_th_diff(ctx.theme);
     let out: Vec<Str> = Vec::new();
     i = 0;
     while i < len(rows) {
@@ -6737,10 +6914,10 @@ fn tm_reasoning_part_lines(
     let summary: TmReasoningSummary = tm_reasoning_summary(content);
     let minimal: bool = thinking == 1;
     let open_: bool = !minimal || expanded;
-    let warning: TmColor = theme.text_feedback_warning.base;
+    let warning: TmColor = tm_th_text_feedback_warning(theme).base;
     let header_fg: TmColor = warning;
     if open_ {
-        header_fg = tm_tint(theme.background_base, warning, 0.6);
+        header_fg = tm_tint(tm_th_background_base(theme), warning, 0.6);
     };
     let header: Str = tm_s("");
     if !done_ {
@@ -6790,7 +6967,7 @@ fn tm_reasoning_part_lines(
             tm_cat3(toggle, tm_s("Thought"), suffix));
     };
     let border_fg: TmColor = tm_decrease(theme,
-        theme.background_base, 1);
+        tm_th_background_base(theme), 1);
     let header_line: Str = tm_cat(tm_s("   "), header);
     if open_ {
         header_line = tm_cat3(tm_s("   "),
@@ -6806,7 +6983,7 @@ fn tm_reasoning_part_lines(
     if minimal { body_pad = 3; };
     let body_width: i64 = tm_max_i64(1, width - 3 - 1 - body_pad);
     let body_lines: Vec<Str> = tm_markdown_lines(host, color, theme,
-        markdown, Option::Some(theme.text_muted), body_width,
+        markdown, Option::Some(tm_th_text_muted(theme)), body_width,
         content);
     let out: Vec<Str> = Vec::new();
     tm_push_str(&out, header_line);
@@ -6898,7 +7075,7 @@ fn tm_reasoning_group_lines(
         };
         i = i + 1;
     }
-    let warning: TmColor = theme.text_feedback_warning.base;
+    let warning: TmColor = tm_th_text_feedback_warning(theme).base;
     if !completed {
         let label: Str = tm_s("Thinking");
         match latest_title {
@@ -6908,11 +7085,11 @@ fn tm_reasoning_group_lines(
             Option::None => {},
         };
         tm_push_str(&out, tm_cat(tm_s("   "), tm_spinner_line(color, theme,
-            animations, frame, Option::Some(theme.text_base),
+            animations, frame, Option::Some(tm_th_text_base(theme)),
             label)));
         return out;
     };
-    let fg: TmColor = tm_tint(theme.background_base, warning, 0.6);
+    let fg: TmColor = tm_tint(tm_th_background_base(theme), warning, 0.6);
     let label: Str = tm_s("Thought");
     match latest_title {
         Option::Some(t) => {
@@ -7071,8 +7248,8 @@ struct TmInlineRow {
 }
 
 fn tm_inline_tool_row(row: &TmInlineRow) -> Vec<Str> {
-    let muted: TmColor = row.theme.text_muted;
-    let error_fg: TmColor = row.theme.text_feedback_error.base;
+    let muted: TmColor = tm_th_text_muted(row.theme);
+    let error_fg: TmColor = tm_th_text_feedback_error(row.theme).base;
     let fg: TmColor = muted;
     if row.failed { fg = error_fg; };
     let row_text: Str = tm_s("");
@@ -7122,7 +7299,7 @@ fn tm_block_tool_lines(
     color: bool, theme: &TmTheme, width: i64,
     header: Option<Str>, header_fg: Option<TmColor>,
     body: &Vec<TmBodyLine>) -> Vec<Str> {
-    let bg: TmColor = theme.background_raised_base;
+    let bg: TmColor = tm_th_background_raised_base(theme);
     let inner: i64 = tm_max_i64(1, width - 1 - 4);
     let blank: Str = tm_block_line(color, theme, bg, inner,
         tm_s(""), tm_s(""));
@@ -7130,7 +7307,7 @@ fn tm_block_tool_lines(
     tm_push_str(&out, blank);
     match header {
         Option::Some(text) => {
-            let fg: TmColor = theme.text_muted;
+            let fg: TmColor = tm_th_text_muted(theme);
             match header_fg {
                 Option::Some(c) => { fg = c; },
                 Option::None => {},
@@ -7155,7 +7332,7 @@ fn tm_block_tool_lines(
 fn tm_block_line(
     color: bool, theme: &TmTheme, bg: TmColor, inner: i64,
     visible: Str, rendered: Str) -> Str {
-    return tm_cat(tm_styled(color, theme.background_base, tm_s("┃")),
+    return tm_cat(tm_styled(color, tm_th_background_base(theme), tm_s("┃")),
         tm_style(color, Option::None, Option::Some(bg), false,
             false, false, false,
             tm_cat3(tm_s("  "), rendered,
@@ -7167,7 +7344,7 @@ fn tm_block_line(
 fn tm_plain_body(
     color: bool, theme: &TmTheme, fg: Option<TmColor>,
     lines: &Vec<Str>) -> Vec<TmBodyLine> {
-    let fg_value: TmColor = theme.text_base;
+    let fg_value: TmColor = tm_th_text_base(theme);
     match fg {
         Option::Some(c) => { fg_value = c; },
         Option::None => {},
@@ -7302,11 +7479,11 @@ fn tm_tool_shell(ctx: &TmToolCtx) -> Vec<Str> {
     match command {
         Option::None => {
             let rendered: Str = tm_styled(ctx.color,
-                ctx.theme.text_muted, tm_s("Writing command…"));
+                tm_th_text_muted(ctx.theme), tm_s("Writing command…"));
             if running || str_equal(ctx.status, tm_s("streaming")) {
                 rendered = tm_spinner_line(ctx.color, &ctx.theme,
                     ctx.animations, ctx.frame,
-                    Option::Some(ctx.theme.text_base),
+                    Option::Some(tm_th_text_base(ctx.theme)),
                     tm_s("Writing command…"));
             };
             tm_push_tmbodyline(&body, TmBodyLine {
@@ -7332,11 +7509,11 @@ fn tm_tool_shell(ctx: &TmToolCtx) -> Vec<Str> {
             let i: i64 = 0;
             while i < len(wrapped) && i < 2 {
                 let rendered: Str = tm_styled(ctx.color,
-                    ctx.theme.text_base, wrapped[i]);
+                    tm_th_text_base(ctx.theme), wrapped[i]);
                 if running && i == 0 {
                     rendered = tm_spinner_line(ctx.color, &ctx.theme,
                         ctx.animations, ctx.frame,
-                        Option::Some(ctx.theme.text_base),
+                        Option::Some(tm_th_text_base(ctx.theme)),
                         wrapped[i]);
                 };
                 tm_push_tmbodyline(&body, TmBodyLine {
@@ -7351,7 +7528,7 @@ fn tm_tool_shell(ctx: &TmToolCtx) -> Vec<Str> {
                 });
                 let collapsed: Vec<Str> = tm_collapse_output(out, 10);
                 let plain: Vec<TmBodyLine> = tm_plain_body(ctx.color,
-                    &ctx.theme, Option::Some(ctx.theme.text_muted),
+                    &ctx.theme, Option::Some(tm_th_text_muted(ctx.theme)),
                     &collapsed);
                 body = tm_append_body(&body, &plain);
             };
@@ -7364,7 +7541,7 @@ fn tm_tool_shell(ctx: &TmToolCtx) -> Vec<Str> {
                 let plain: Vec<TmBodyLine> = tm_plain_body(ctx.color,
                     &ctx.theme,
                     Option::Some(
-                        ctx.theme.text_feedback_error.base),
+                        tm_th_text_feedback_error(ctx.theme).base),
                     &lines);
                 body = tm_append_body(&body, &plain);
             },
@@ -7478,8 +7655,8 @@ fn tm_tool_write(ctx: &TmToolCtx) -> Vec<Str> {
             tm_push_tmbodyline(&body, TmBodyLine {
                 visible: tm_cat(no, lines[i]),
                 rendered: tm_cat(
-                    tm_styled(ctx.color, ctx.theme.text_muted, no),
-                    tm_styled(ctx.color, ctx.theme.text_base,
+                    tm_styled(ctx.color, tm_th_text_muted(ctx.theme), no),
+                    tm_styled(ctx.color, tm_th_text_base(ctx.theme),
                         lines[i])),
             });
             i = i + 1;
@@ -7548,10 +7725,10 @@ fn tm_tool_patch(ctx: &TmToolCtx) -> Vec<Str> {
     let files: Vec<TmMetadataFile> = tm_metadata_files(&ctx.metadata);
     if len(files) == 0 {
         let header: Str = tm_s("Patching");
-        let header_fg: TmColor = ctx.theme.text_muted;
+        let header_fg: TmColor = tm_th_text_muted(ctx.theme);
         if str_equal(ctx.status, tm_s("error")) {
             header = tm_s("# Patch failed");
-            header_fg = ctx.theme.text_feedback_error.base;
+            header_fg = tm_th_text_feedback_error(ctx.theme).base;
         };
         let body: Vec<TmBodyLine> = Vec::new();
         return tm_block_tool_lines(ctx.color, &ctx.theme, ctx.width,
@@ -7735,10 +7912,10 @@ fn tm_tool_execute(ctx: &TmToolCtx) -> Vec<Str> {
     let call_rows: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(calls) {
-        let fg: TmColor = ctx.theme.text_muted;
+        let fg: TmColor = tm_th_text_muted(ctx.theme);
         let mark: Str = tm_s("›");
         if str_equal(calls[i].status, tm_s("error")) {
-            fg = ctx.theme.text_feedback_error.base;
+            fg = tm_th_text_feedback_error(ctx.theme).base;
             mark = tm_s("✗");
         };
         tm_push_str(&call_rows, tm_cat(tm_s("   "), tm_styled(ctx.color, fg,
@@ -7923,12 +8100,12 @@ fn tm_tool_todowrite(ctx: &TmToolCtx) -> Vec<Str> {
                     tm_s("cancelled")) {
                 marker = tm_s("[-]");
             };
-            let fg: TmColor = ctx.theme.text_muted;
+            let fg: TmColor = tm_th_text_muted(ctx.theme);
             if str_equal(todos[i].status, tm_s("in_progress")) {
-                fg = ctx.theme.text_feedback_warning.base;
+                fg = tm_th_text_feedback_warning(ctx.theme).base;
             } else if str_equal(todos[i].status,
                     tm_s("cancelled")) {
-                fg = ctx.theme.text_faint;
+                fg = tm_th_text_faint(ctx.theme);
             };
             let label: Str = tm_cat3(marker, tm_s(" "),
                 todos[i].content);
@@ -8019,7 +8196,7 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
         let body: Vec<TmBodyLine> = Vec::new();
         tm_push_tmbodyline(&body, TmBodyLine {
             visible: tm_s("# Questions"),
-            rendered: tm_styled(ctx.color, ctx.theme.text_base,
+            rendered: tm_styled(ctx.color, tm_th_text_base(ctx.theme),
                 tm_s("# Questions")),
         });
         tm_push_tmbodyline(&body, TmBodyLine {
@@ -8039,12 +8216,12 @@ fn tm_tool_question(ctx: &TmToolCtx) -> Vec<Str> {
             tm_push_tmbodyline(&body, TmBodyLine {
                 visible: questions[i],
                 rendered: tm_styled(ctx.color,
-                    ctx.theme.text_muted, questions[i]),
+                    tm_th_text_muted(ctx.theme), questions[i]),
             });
             tm_push_tmbodyline(&body, TmBodyLine {
                 visible: answer,
                 rendered: tm_styled(ctx.color,
-                    ctx.theme.text_base, answer),
+                    tm_th_text_base(ctx.theme), answer),
             });
             i = i + 1;
         }
@@ -8184,14 +8361,15 @@ fn tm_chip(
     color: bool, theme: &TmTheme, label: Str, value: Str) -> Str {
     let step: i64 = 200;
     if theme.mode == 0 { step = 300; };
-    let accent: TmColor = tm_hue_at(&theme.hue_accent, step);
+    let accent_scale: Vec<TmHueStep> = tm_th_hue_accent(theme);
+    let accent: TmColor = tm_hue_at(&accent_scale, step);
     return tm_cat(
-        tm_style(color, Option::Some(theme.background_raised_base),
+        tm_style(color, Option::Some(tm_th_background_raised_base(theme)),
             Option::Some(accent), true, false, false, false,
             tm_cat3(tm_s(" "), label, tm_s(" "))),
-        tm_style(color, Option::Some(theme.text_muted),
+        tm_style(color, Option::Some(tm_th_text_muted(theme)),
             Option::Some(tm_decrease(theme,
-                theme.background_raised_base, 1)),
+                tm_th_background_raised_base(theme), 1)),
             false, false, false, false,
             tm_cat3(tm_s(" "), value, tm_s(" "))));
 }
@@ -8227,9 +8405,9 @@ fn tm_user_lines(
         && len(skills) == 0 {
         return empty;
     };
-    let bg: TmColor = theme.background_raised_base;
+    let bg: TmColor = tm_th_background_raised_base(theme);
     let border_fg: TmColor = tm_agent_color(theme, agent_index);
-    if pending { border_fg = theme.border_base; };
+    if pending { border_fg = tm_th_border_base(theme); };
     let inner: i64 = tm_max_i64(1, width - 1 - 4);
     let blank: Str = tm_user_line(color, theme, border_fg, bg,
         inner, tm_s(""), tm_s(""));
@@ -8241,7 +8419,7 @@ fn tm_user_lines(
         while i < len(wrapped) {
             tm_push_str(&out, tm_user_line(color, theme, border_fg, bg,
                 inner, wrapped[i], tm_style(color,
-                    Option::Some(theme.text_base), Option::Some(bg),
+                    Option::Some(tm_th_text_base(theme)), Option::Some(bg),
                     false, false, false, false, wrapped[i])));
             i = i + 1;
         }
@@ -8353,15 +8531,15 @@ fn tm_assistant_footer_lines(
                     Option::None => {},
                 };
                 tm_push_str(&out, tm_cat(tm_s("   "),
-                    tm_styled(color, theme.text_muted, line1)));
+                    tm_styled(color, tm_th_text_muted(theme), line1)));
                 tm_push_str(&out, tm_cat3(tm_s("   "),
-                    tm_styled(color, theme.text_muted,
+                    tm_styled(color, tm_th_text_muted(theme),
                         tm_s("Upgrade to OpenCode Go → ")),
-                    tm_cat3(tm_styled(color, theme.text_base,
+                    tm_cat3(tm_styled(color, tm_th_text_base(theme),
                             tm_s("/connect")),
-                        tm_styled(color, theme.text_muted,
+                        tm_styled(color, tm_th_text_muted(theme),
                             tm_s(" · Switch model → ")),
-                        tm_styled(color, theme.text_base,
+                        tm_styled(color, tm_th_text_base(theme),
                             tm_s("/models")))));
                 tm_push_str(&out, tm_s(""));
             } else if !interrupted
@@ -8370,7 +8548,7 @@ fn tm_assistant_footer_lines(
                 if msg.len == 0 { msg = tm_s("Unknown error"); };
                 tm_push_str(&out, tm_cat(tm_s("   "),
                     tm_styled(color,
-                        theme.text_feedback_error.base,
+                        tm_th_text_feedback_error(theme).base,
                         tm_cat(tm_s("Error: "), msg))));
                 tm_push_str(&out, tm_s(""));
             };
@@ -8387,7 +8565,7 @@ fn tm_assistant_footer_lines(
                     tm_i64_str(seconds), tm_s("s"));
             };
             tm_push_str(&out, tm_cat(tm_s("   "),
-                tm_styled(color, theme.text_feedback_warning.base,
+                tm_styled(color, tm_th_text_feedback_warning(theme).base,
                     tm_cat3(tm_s("⚠ "), when,
                         tm_cat3(tm_s(" · attempt "),
                             tm_i64_str(retry.attempt),
@@ -8399,7 +8577,7 @@ fn tm_assistant_footer_lines(
     };
     let agent_fg: TmColor = tm_agent_color(theme, agent_index);
     if tm_opt_error_is_some(message.error) {
-        agent_fg = theme.text_muted;
+        agent_fg = tm_th_text_muted(theme);
     };
     let model_label: Str = tm_cat3(message.model_provider,
         tm_s("/"), message.model_id);
@@ -8411,14 +8589,14 @@ fn tm_assistant_footer_lines(
         tm_styled(color, agent_fg, tm_titlecase(message.agent)),
         tm_s(""));
     if width >= 28 {
-        footer = tm_cat(footer, tm_styled(color, theme.text_muted,
+        footer = tm_cat(footer, tm_styled(color, tm_th_text_muted(theme),
             tm_cat(tm_s(" · "), model_label)));
     };
     match duration {
         Option::Some(d) => {
             if width < 28 || width >= 36 {
                 footer = tm_cat(footer, tm_styled(color,
-                    theme.text_muted,
+                    tm_th_text_muted(theme),
                     tm_cat(tm_s(" · "), tm_duration_ms(d))));
             };
         },
@@ -8427,24 +8605,24 @@ fn tm_assistant_footer_lines(
     match tokens_per_second {
         Option::Some(bits) => {
             footer = tm_cat(footer, tm_styled(color,
-                theme.text_muted, tm_cat3(tm_s(" · "),
+                tm_th_text_muted(theme), tm_cat3(tm_s(" · "),
                     tm_format_1f(f64_from_bits(bits)),
                     tm_s(" tok/s"))));
         },
         Option::None => {},
     };
     if interrupted {
-        footer = tm_cat(footer, tm_styled(color, theme.text_muted,
+        footer = tm_cat(footer, tm_styled(color, tm_th_text_muted(theme),
             tm_s(" · interrupted")));
     };
     match copy_icon {
         Option::Some(icon) => {
             if icon == 0 {
                 footer = tm_cat(footer, tm_styled(color,
-                    theme.text_muted, tm_s(" ⧉")));
+                    tm_th_text_muted(theme), tm_s(" ⧉")));
             } else {
                 footer = tm_cat(footer, tm_styled(color,
-                    theme.text_feedback_success.base, tm_s(" ✓")));
+                    tm_th_text_feedback_success(theme).base, tm_s(" ✓")));
             };
         },
         Option::None => {},
@@ -8605,7 +8783,7 @@ fn tm_message_lines_flat_tail(
         };
         let out: Vec<Str> = Vec::new();
         tm_push_str(&out, tm_cat(tm_s("   "),
-            tm_styled(opts.color, opts.theme.text_muted, text)));
+            tm_styled(opts.color, tm_th_text_muted(opts.theme), text)));
         return out;
     };
     if message.kind == 5 {
@@ -8633,7 +8811,7 @@ fn tm_message_lines_flat_tail(
         };
         let out: Vec<Str> = Vec::new();
         tm_push_str(&out, tm_cat(tm_s("   "),
-            tm_styled(opts.color, opts.theme.text_muted, text)));
+            tm_styled(opts.color, tm_th_text_muted(opts.theme), text)));
         return out;
     };
     if message.kind == 2 {
@@ -8667,7 +8845,7 @@ fn tm_message_lines_flat_tail_b(
             Option::Some(e) => {
                 tm_push_str(&out, tm_cat(tm_s("   "),
                     tm_styled(opts.color,
-                        opts.theme.text_feedback_error.base,
+                        tm_th_text_feedback_error(opts.theme).base,
                         tm_cat(tm_s("Error: "), e.message))));
             },
             Option::None => {},
@@ -8677,8 +8855,8 @@ fn tm_message_lines_flat_tail_b(
     if message.kind == 8 {
         let out: Vec<Str> = Vec::new();
         tm_push_str(&out, tm_cat3(tm_s("   "),
-            tm_styled(opts.color, opts.theme.text_muted, tm_s("↳ Moved to ")),
-            tm_styled(opts.color, opts.theme.text_feedback_info.base,
+            tm_styled(opts.color, tm_th_text_muted(opts.theme), tm_s("↳ Moved to ")),
+            tm_styled(opts.color, tm_th_text_feedback_info(opts.theme).base,
                 message.location_directory)));
         return out;
     };
@@ -8796,17 +8974,17 @@ fn tm_synthetic_lines(
                 width - 3 - tm_text_width(heading)),
                 tm_cat(tm_s(" · "), description));
         };
-        let fg: TmColor = theme.text_feedback_info.base;
+        let fg: TmColor = tm_th_text_feedback_info(theme).base;
         if str_equal(tm_opt_str_or_empty(state), tm_s("error")) {
-            fg = theme.text_feedback_error.base;
+            fg = tm_th_text_feedback_error(theme).base;
         } else if str_equal(tm_opt_str_or_empty(state),
                 tm_s("cancelled")) {
-            fg = theme.text_feedback_warning.base;
+            fg = tm_th_text_feedback_warning(theme).base;
         };
         let out: Vec<Str> = Vec::new();
         tm_push_str(&out, tm_cat3(tm_s("   "),
             tm_styled(color, fg, heading),
-            tm_styled(color, theme.text_muted, suffix)));
+            tm_styled(color, tm_th_text_muted(theme), suffix)));
         return out;
     };
     let empty: Vec<Str> = Vec::new();
@@ -8855,12 +9033,12 @@ fn tm_shell_lines(
     let body: Vec<TmBodyLine> = Vec::new();
     let i: i64 = 0;
     while i < len(wrapped) && i < 2 {
-        let rendered: Str = tm_styled(color, theme.text_base,
+        let rendered: Str = tm_styled(color, tm_th_text_base(theme),
             wrapped[i]);
         if running {
             rendered = tm_spinner_line(color, theme,
                 opts.animations, opts.frame,
-                Option::Some(theme.text_base), wrapped[i]);
+                Option::Some(tm_th_text_base(theme)), wrapped[i]);
         };
         tm_push_tmbodyline(&body, TmBodyLine {
             visible: wrapped[i], rendered: rendered,
@@ -8879,7 +9057,7 @@ fn tm_shell_lines(
         });
         let collapsed: Vec<Str> = tm_collapse_output(out_trim, 10);
         let plain: Vec<TmBodyLine> = tm_plain_body(color, theme,
-            Option::Some(theme.text_muted), &collapsed);
+            Option::Some(tm_th_text_muted(theme)), &collapsed);
         body = tm_append_body(&body, &plain);
     };
     match error {
@@ -8887,7 +9065,7 @@ fn tm_shell_lines(
             let lines: Vec<Str> = Vec::new();
             tm_push_str(&lines, message_text);
             let plain: Vec<TmBodyLine> = tm_plain_body(color, theme,
-                Option::Some(theme.text_feedback_error.base),
+                Option::Some(tm_th_text_feedback_error(theme).base),
                 &lines);
             body = tm_append_body(&body, &plain);
         },
@@ -8948,8 +9126,8 @@ fn tm_compaction_lines(
         tm_cat3(label, tm_s(""), tm_s("")));
     if cancelled { center = tm_cat(center, tm_s(" · cancelled")); };
     center = tm_cat3(center, usage, tm_s(" "));
-    let fg: TmColor = theme.text_muted;
-    if failed { fg = theme.text_feedback_error.base; };
+    let fg: TmColor = tm_th_text_muted(theme);
+    if failed { fg = tm_th_text_feedback_error(theme).base; };
     let center_w: i64 = tm_text_width(center);
     let side: i64 = tm_max_i64(0, (width - center_w) / 2);
     let divider: Str = tm_styled(color, fg,
@@ -9681,12 +9859,12 @@ fn tm_render_node_g1(
                         if content.len != 0 {
                             let border_fg: TmColor = tm_decrease(
                                 &ctx.opts.theme,
-                                ctx.opts.theme.background_base, 1);
+                                tm_th_background_base(ctx.opts.theme), 1);
                             tm_push_str(&lines, tm_s(""));
                             let body: Vec<Str> =
                                 tm_markdown_lines(host, ctx.opts.color,
                                     &ctx.opts.theme, ctx.opts.markdown,
-                                    Option::Some(ctx.opts.theme.text_muted),
+                                    Option::Some(tm_th_text_muted(ctx.opts.theme)),
                                     tm_max_i64(1, ctx.opts.width - 8),
                                     content);
                             let j: i64 = 0;

@@ -44,11 +44,47 @@ TZ=UTC0 TM_NOW_MS=1700000000000 timeout 120 "$OCAMLRUN" "$WORK/oracle" \
   2> "$EVIDENCE/tui_message_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tui_message_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_message_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: oracle verified"
+  exit 0
+fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_message_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/tui_message_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_message_dump.err"; exit 1; }
+cp "$WORK/unit.sa" "$EVIDENCE/tui_message_unit.sa"
+step "unit lines: $(wc -l < "$WORK/unit.sa")"
+
+step "JS leg (dump-sa -> build-js -> node)"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error ${FN_SIZE:-5000} \
+  build-js "$WORK/unit.sa" \
+  -o "$EVIDENCE/tui_message_harness.mjs") \
+  2> "$EVIDENCE/tui_message_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/tui_message_buildjs.err"; exit 1; }
+timeout 300 node --jitless --stack-size=8000 --max-old-space-size=2048 \
+  "$EVIDENCE/tui_message_harness.mjs" \
+  > "$EVIDENCE/tui_message_js.txt" \
+  2> "$EVIDENCE/tui_message_js.err"
+js_rc=$?
+if [ "$js_rc" -ne 0 ]; then
+  echo "WARNING node rc=$js_rc after printing $(wc -l < "$EVIDENCE/tui_message_js.txt") lines"
+fi
+diff -u "$EVIDENCE/tui_message_ocaml.txt" \
+     "$EVIDENCE/tui_message_js.txt" \
+     > "$EVIDENCE/tui_message_js_diff.txt" || true
+js_diff_lines=$(grep -c '^-[^-]' "$EVIDENCE/tui_message_js_diff.txt" || true)
+step "JS differential: $(wc -l < "$EVIDENCE/tui_message_js.txt") lines, $js_diff_lines diff lines (3 pre-existing parse_diff expected)"
+if [ "$js_diff_lines" != "3" ]; then
+  echo "FAIL tui_message JS differential (expected exactly 3 parse_diff lines)"
+  head -60 "$EVIDENCE/tui_message_js_diff.txt"
+  exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then
+  echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native leg pending bear SA rerun (WIP, not PASS)"
+  exit 0
+fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
