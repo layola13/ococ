@@ -6472,3 +6472,35 @@ headers. Credential-shaped values are all fake.
   Submission carries cli_closure.txt + oracle_src stubs so
   the branch tree is self-contained. Native serial rerun
   decides PASS/score.
+
+## AE12-S3 cli root tty editing keys
+
+- Editing-key face over the S1b tty keystroke model,
+  probed first (22 oracle probe cases, evidence
+  ae12-evidence-s3/oracle_probe.txt): DEL Backspace,
+  Ctrl-A/E/K/U/W/B/F, Left/Right, Alt-B/F/D and
+  Ctrl-D-on-nonempty Delete take the true
+  Tui_input.step edit path and are modeled by an
+  input+cursor state machine (cl_tty_edit_key +
+  word_forward/word_backward class mirror; draw iff
+  text or cursor changed, empty-input edit keys draw
+  nothing, slash menu refreshes on edit). Home/End are
+  claimed by the session.first/last keybindings before
+  input dispatch (no-op on the home screen, probed) and
+  modeled as such. Grapheme steps approximate
+  prev/next_grapheme by UTF-8 continuation bytes;
+  combining/ZWJ clusters not modeled.
+- Scripted-terminal artifacts excluded from the case
+  set: BS byte 8 (decodes Ctrl-H Other, no draw),
+  Alt-Backspace ESC+DEL (decodes Meta ASCII Other),
+  Delete sequence ESC[3~ (stub swallows ESC[3, '~'
+  inserts). Up/Down history and Tab autocomplete were
+  probed (history recall draws, Tab no draw) but are
+  outside the confirmed S3 key set, unmodeled.
+- Differential: cli harness 691 cases (14 new
+  root-tty-edit-*), 13375 canonical lines, oracle
+  double-run byte-identical, whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched; edit logic in new helpers), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun after
+  S2b decides PASS/score.

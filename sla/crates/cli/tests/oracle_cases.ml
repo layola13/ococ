@@ -767,6 +767,20 @@ let setups : (string * setup) list = [
   ("root-remote-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("root-remote-goal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "goal")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/goal do thing\n"; cwd_sub = "cwd" });
   ("root-remote-auth", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "auth"); ("OPENCODE_PASSWORD", "scripted-password")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("root-tty-edit-del", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\127d\r"; cwd_sub = "cwd" });
+  ("root-tty-edit-ctrl-a", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\001X"; cwd_sub = "cwd" });
+  ("root-tty-edit-ctrl-e", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\001\005X"; cwd_sub = "cwd" });
+  ("root-tty-edit-ctrl-k", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abcd\001\006\006\011Z"; cwd_sub = "cwd" });
+  ("root-tty-edit-ctrl-u", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abcd\001\006\006\021Z"; cwd_sub = "cwd" });
+  ("root-tty-edit-ctrl-w", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "foo bar\023baz"; cwd_sub = "cwd" });
+  ("root-tty-edit-left-right", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\027[D\027[DX\027[CY"; cwd_sub = "cwd" });
+  ("root-tty-edit-home-end", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\027[HX\027[FY"; cwd_sub = "cwd" });
+  ("root-tty-edit-alt-b", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "foo bar\027bX"; cwd_sub = "cwd" });
+  ("root-tty-edit-alt-f", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "foo bar\001\027fX"; cwd_sub = "cwd" });
+  ("root-tty-edit-alt-d", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "foo bar\001\027dZ"; cwd_sub = "cwd" });
+  ("root-tty-edit-ctrl-d", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\001\004Z"; cwd_sub = "cwd" });
+  ("root-tty-edit-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/ex\127"; cwd_sub = "cwd" });
+  ("root-tty-edit-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\127\001\005\011\021\023\027[D\027[C\027[H\027[F"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3743,5 +3757,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("root-remote-auth", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["--server"; "https://remote.test:4096"]))
+  );
+  ("root-tty-edit-del", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-ctrl-a", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-ctrl-e", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-ctrl-k", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-ctrl-u", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-ctrl-w", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-left-right", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-home-end", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-alt-b", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-alt-f", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-alt-d", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-ctrl-d", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-edit-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
   );
 ]

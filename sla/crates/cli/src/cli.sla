@@ -7275,9 +7275,19 @@ fn cl_root_slash_known(name: Str) -> bool {
 // ---- the frame stream on both sides (enter + draw count +
 // ---- teardown + visible lines; layout/colors/cursor/frame
 // ---- bytes not compared) -- disclosed in tests/GAPS.md.
-// ---- Editing keys (backspace/delete/arrows) are not modeled:
-// ---- the oracle scripted terminal decodes raw DEL/BS bytes as
-// ---- printable keys, so those cases are excluded.
+// ---- AE12-S3: editing keys probed against the oracle
+// ---- (22 probe cases): DEL Backspace, Ctrl-A/E/K/U/W/B/F,
+// ---- Left/Right, Alt-B/F/D and Ctrl-D-on-nonempty Delete
+// ---- take the true Tui_input.step edit path (draw iff text
+// ---- or cursor changed; empty-input edit keys draw nothing)
+// ---- and are modeled by the input+cursor state machine
+// ---- below. Scripted-terminal artifacts excluded from the
+// ---- case set and disclosed in tests/GAPS.md: BS (byte 8
+// ---- decodes Ctrl-H Other), Alt-Backspace (ESC+DEL decodes
+// ---- Meta ASCII Other), Delete sequence ESC[3~ (the stub
+// ---- swallows ESC[3 and '~' inserts). Home/End are claimed
+// ---- by the session.first/last bindings before input
+// ---- dispatch (no-op on the home screen, probed).
 
 fn cl_tty_enter() -> Str {
     let e: Str = cl_char_str(27);
@@ -7618,15 +7628,158 @@ fn cl_tty_draw(st: &ClState, base: &Vec<Str>, menu: &Vec<Str>, echo: Str) {
         cl_cat(cl_join_strs(&lines, cl_s("\n")), cl_s("\n"))));
 }
 
+
+// AE12-S3 editing state: input text + byte cursor. Word
+// movement mirrors Tui_input word_forward/word_backward
+// classes (space / word [0-9A-Za-z_] or non-ASCII / punct);
+// grapheme steps approximate prev/next_grapheme by UTF-8
+// continuation bytes (combining/ZWJ clusters not modeled).
+struct ClTtyEdit {
+    input: Str,
+    cursor: i64,
+    changed: bool,
+}
+
+fn cl_tty_cp_class(b: i64) -> i64 {
+    if b == 32 || b == 9 || b == 10 || b == 13 { return 0; };
+    if (b >= 48 && b <= 57) || (b >= 65 && b <= 90)
+        || (b >= 97 && b <= 122) || b == 95 || b >= 128 {
+        return 1;
+    }
+    return 2;
+}
+
+fn cl_tty_word_forward(s: Str, i: i64) -> i64 {
+    let n: i64 = cl_len(s);
+    let j: i64 = i;
+    while j < n && cl_tty_cp_class(cl_byte(s, j)) == 0 { j = j + 1; }
+    if j >= n { return n; };
+    let class: i64 = cl_tty_cp_class(cl_byte(s, j));
+    while j < n && cl_tty_cp_class(cl_byte(s, j)) == class { j = j + 1; }
+    return j;
+}
+
+fn cl_tty_word_backward(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j > 0 && cl_tty_cp_class(cl_byte(s, j - 1)) == 0 { j = j - 1; }
+    if j <= 0 { return 0; };
+    let class: i64 = cl_tty_cp_class(cl_byte(s, j - 1));
+    while j > 0 && cl_tty_cp_class(cl_byte(s, j - 1)) == class { j = j - 1; }
+    return j;
+}
+
+fn cl_tty_prev_cp(s: Str, i: i64) -> i64 {
+    if i <= 0 { return 0; };
+    let j: i64 = i - 1;
+    while j > 0 && cl_byte(s, j) >= 128 && cl_byte(s, j) < 192 {
+        j = j - 1;
+    }
+    return j;
+}
+
+fn cl_tty_next_cp(s: Str, i: i64) -> i64 {
+    let n: i64 = cl_len(s);
+    if i >= n { return n; };
+    let j: i64 = i + 1;
+    while j < n && cl_byte(s, j) >= 128 && cl_byte(s, j) < 192 {
+        j = j + 1;
+    }
+    return j;
+}
+
+fn cl_tty_delete_range(input: Str, a: i64, b: i64, cursor: i64)
+    -> ClTtyEdit {
+    if a >= b {
+        return ClTtyEdit { input: input, cursor: cursor, changed: false };
+    }
+    let out: Str = cl_cat(cl_sub(input, 0, a),
+        cl_sub(input, b, cl_len(input) - b));
+    return ClTtyEdit { input: out, cursor: cursor, changed: true };
+}
+
+// kind: 1 backspace, 2 delete, 3 left, 4 right, 5 line home,
+// 6 line end, 7 delete to line end (Ctrl-K), 8 delete to
+// line start (Ctrl-U), 9 delete word backward (Ctrl-W),
+// 10 word forward (Alt-F), 11 word backward (Alt-B),
+// 12 delete word forward (Alt-D). Single-line input, so
+// line home/end are buffer home/end.
+fn cl_tty_edit_key(input: Str, cursor: i64, kind: i64) -> ClTtyEdit {
+    let n: i64 = cl_len(input);
+    if kind == 1 {
+        if cursor <= 0 {
+            return ClTtyEdit { input: input, cursor: cursor, changed: false };
+        }
+        let a: i64 = cl_tty_prev_cp(input, cursor);
+        return cl_tty_delete_range(input, a, cursor, a);
+    };
+    if kind == 2 {
+        if cursor >= n {
+            return ClTtyEdit { input: input, cursor: cursor, changed: false };
+        }
+        return cl_tty_delete_range(input, cursor,
+            cl_tty_next_cp(input, cursor), cursor);
+    };
+    if kind == 3 {
+        let c: i64 = cl_tty_prev_cp(input, cursor);
+        return ClTtyEdit { input: input, cursor: c, changed: c != cursor };
+    };
+    if kind == 4 {
+        let c: i64 = cl_tty_next_cp(input, cursor);
+        return ClTtyEdit { input: input, cursor: c, changed: c != cursor };
+    };
+    if kind == 5 {
+        return ClTtyEdit { input: input, cursor: 0, changed: cursor != 0 };
+    };
+    if kind == 6 {
+        return ClTtyEdit { input: input, cursor: n, changed: cursor != n };
+    };
+    if kind == 7 {
+        return cl_tty_delete_range(input, cursor, n, cursor);
+    };
+    if kind == 8 {
+        return cl_tty_delete_range(input, 0, cursor, 0);
+    };
+    if kind == 9 {
+        let a: i64 = cl_tty_word_backward(input, cursor);
+        return cl_tty_delete_range(input, a, cursor, a);
+    };
+    if kind == 10 {
+        let c: i64 = cl_tty_word_forward(input, cursor);
+        return ClTtyEdit { input: input, cursor: c, changed: c != cursor };
+    };
+    if kind == 11 {
+        let c: i64 = cl_tty_word_backward(input, cursor);
+        return ClTtyEdit { input: input, cursor: c, changed: c != cursor };
+    };
+    if kind == 12 {
+        let b: i64 = cl_tty_word_forward(input, cursor);
+        return cl_tty_delete_range(input, cursor, b, cursor);
+    };
+    return ClTtyEdit { input: input, cursor: cursor, changed: false };
+}
+
+fn cl_tty_draw_input(st: &ClState, base: &Vec<Str>, in_session: bool,
+    submitted: bool, input: Str) {
+    let no_menu: Vec<Str> = Vec::new();
+    let menu: Vec<Str> = no_menu;
+    if !submitted && cl_len(input) >= 1 && cl_byte(input, 0) == 47
+        && cl_index_opt(input, 0, 32) < 0
+        && cl_index_opt(input, 0, 9) < 0 {
+        menu = cl_tty_menu_rows(cl_tty_candidates(in_session),
+            cl_sub(input, 1, cl_len(input) - 1));
+    };
+    cl_tty_draw(st, base, &menu, input);
+}
+
 fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
     let in_session: bool = prompt.has && cl_len(cl_trim(prompt.value)) > 0;
     let prompt_text: Str = if in_session { cl_trim(prompt.value) } else { cl_s("") };
     let base: Vec<Str> = cl_tty_base_lines(st, in_session, prompt_text);
-    let candidates: Vec<TsCompletionOption> = cl_tty_candidates(in_session);
     let no_menu: Vec<Str> = Vec::new();
     cl_print(st, cl_tty_enter());
     cl_tty_draw(st, &base, &no_menu, cl_s(""));
     let input: Str = cl_s("");
+    let cursor: i64 = 0;
     let submitted: bool = false;
     while st.stdin_pos < cl_len(st.stdin_data) {
         let b: i64 = cl_byte(st.stdin_data, st.stdin_pos);
@@ -7634,13 +7787,14 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
         if b == 3 {
             if cl_len(input) == 0 { break; };
             input = cl_s("");
+            cursor = 0;
             cl_tty_draw(st, &base, &no_menu, cl_s(""));
             continue;
         };
-        if b == 4 { break; };
         if b == 13 || b == 10 {
             let line: Str = cl_trim(input);
             input = cl_s("");
+            cursor = 0;
             submitted = true;
             cl_tty_draw(st, &base, &no_menu, cl_s(""));
             if cl_eq(line, cl_s("/exit")) || cl_eq(line, cl_s("/quit"))
@@ -7649,16 +7803,57 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
             };
             continue;
         };
-        if b >= 32 && b != 127 {
-            input = cl_cat(input, cl_sub(st.stdin_data, st.stdin_pos - 1, 1));
-            let menu: Vec<Str> = no_menu;
-            if !submitted && cl_len(input) >= 1 && cl_byte(input, 0) == 47
-                && cl_index_opt(input, 0, 32) < 0
-                && cl_index_opt(input, 0, 9) < 0 {
-                menu = cl_tty_menu_rows(cl_tty_candidates(in_session),
-                    cl_sub(input, 1, cl_len(input) - 1));
+        // Editing keys (AE12-S3 probed set). kind 0 = not an
+        // edit key; Home/End and artifact sequences stay
+        // no-ops with no draw, as probed.
+        let kind: i64 = 0;
+        if b == 127 { kind = 1; };
+        if b == 4 && cl_len(input) > 0 { kind = 2; };
+        if b == 2 { kind = 3; };
+        if b == 6 { kind = 4; };
+        if b == 1 { kind = 5; };
+        if b == 5 { kind = 6; };
+        if b == 11 { kind = 7; };
+        if b == 21 { kind = 8; };
+        if b == 23 { kind = 9; };
+        if b == 27 {
+            if st.stdin_pos >= cl_len(st.stdin_data) { break; };
+            let c1: i64 = cl_byte(st.stdin_data, st.stdin_pos);
+            st.stdin_pos = st.stdin_pos + 1;
+            if c1 == 91 {
+                if st.stdin_pos < cl_len(st.stdin_data) {
+                    let c2: i64 = cl_byte(st.stdin_data, st.stdin_pos);
+                    st.stdin_pos = st.stdin_pos + 1;
+                    if c2 == 68 { kind = 3; };
+                    if c2 == 67 { kind = 4; };
+                    // H/F Home/End claimed by session.first/
+                    // last; other CSI finals decode no event
+                    // in the scripted terminal (stub parse).
+                };
+            } else {
+                // Meta key: Alt-B/F/D edit; Alt-Backspace and
+                // other Meta keys decode Other (probed).
+                if c1 == 98 { kind = 11; };
+                if c1 == 102 { kind = 10; };
+                if c1 == 100 { kind = 12; };
             };
-            cl_tty_draw(st, &base, &menu, input);
+        };
+        if kind != 0 {
+            let edit: ClTtyEdit = cl_tty_edit_key(input, cursor, kind);
+            input = edit.input;
+            cursor = edit.cursor;
+            if edit.changed {
+                cl_tty_draw_input(st, &base, in_session, submitted, input);
+            };
+            continue;
+        };
+        if b == 4 { break; };
+        if b >= 32 && b != 127 {
+            input = cl_cat3(cl_sub(input, 0, cursor),
+                cl_sub(st.stdin_data, st.stdin_pos - 1, 1),
+                cl_sub(input, cursor, cl_len(input) - cursor));
+            cursor = cursor + 1;
+            cl_tty_draw_input(st, &base, in_session, submitted, input);
             continue;
         };
         // other control bytes are not modeled (see header)
