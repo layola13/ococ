@@ -11477,3 +11477,29 @@ Oracle 209 sha 0a2badca double-run identical;
 JS jitless 209/209 0 diff byte-identical to
 before. Native pending xiaomao bear SA rerun
 after face237, WIP not PASS.
+
+## P2-store_wiring-3. store_wiring volume convergence round3 (P2 face239)
+
+Scheme A (recon relay 83629, xiaomao DM 83638,
+baseline relay 83649, probe relay 83660): local
+slim SwValue/SwField + JSONC parser/render/
+find/clone/exact float bits chain replacing
+the json crate JsonT/JsonTField/jsonm_parse/
+jsonm_to_string/json_find_in_fields/
+json_t_clone/jsone_parse_number_bits; json
+@import deleted (f64_to_bits/f64_from_bits now
+via the small float_bits_util import, harness
+synced). No external SLA @import consumers of
+store_wiring. Duplicate keys first-position/
+last-value, raw number text and float bits
+preserved. Widening direct-scan scalar
+accessors hit unsupported match &place binding
+(dump rc2) and was reverted; probe is final.
+dump-sa 300762 -> 202966 lines (10862342 ->
+7249585 B, -32.5%), AGGCPY lines 25242 ->
+13245, over5000 0 -> 0, peak sw_push_disk
+4381 unchanged, no raise. Oracle 533 sha
+7b29200e double-run identical; JS jitless
+533/533 0 diff byte-identical to before.
+Native pending xiaomao bear SA rerun after
+face238, WIP not PASS.

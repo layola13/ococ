@@ -11,7 +11,7 @@ fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn h_push_kv(v: &Vec<SwKv>, x: SwKv) { v.push(x); }
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn h_push_optstr(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
-fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<SwField>, x: SwField) { v.push(x); }
 
 
 fn hs(s: string) -> Str {
@@ -1260,9 +1260,9 @@ fn print_instr(label: Str, r: SwResInstr) {
     let texts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(r.entries) {
-        let entry_json: JsonT = sw_unpack_json(r.entries[i].json);
+        let entry_json: SwValue = sw_unpack_json(r.entries[i].json);
         h_push_str(&texts, sw_cat3(r.entries[i].key, hs("="),
-            jsonm_to_string(&entry_json)));
+            swv_to_string(&entry_json)));
         i = i + 1;
     }
     let parts: Vec<Str> = Vec::new();
@@ -1425,21 +1425,21 @@ fn session_scenarios(w: &SwWorld) {
     print_owner(w, &store, hs("S1 owner-u1"), hs("u1"));
     print_owner(w, &store, hs("S1 owner-zzz"), hs("zzz"));
     print_result_unit(hs("S1 instr-put1"),
-        sw_instruction_put(w, &store, hs("cold"), hs("k1"), Some(JsonT::JString(hs("v1")))));
-    let obj_fields: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&obj_fields, JsonTField { key: hs("a"), value: JsonT::JNumber(hs("1")) });
+        sw_instruction_put(w, &store, hs("cold"), hs("k1"), Some(SwValue::JString(hs("v1")))));
+    let obj_fields: Vec<SwField> = Vec::new();
+    h_push_jsontfield(&obj_fields, SwField { key: hs("a"), value: SwValue::JNumber(hs("1")) });
     print_result_unit(hs("S1 instr-put2"),
-        sw_instruction_put(w, &store, hs("cold"), hs("k2"), Some(JsonT::JObject(obj_fields))));
+        sw_instruction_put(w, &store, hs("cold"), hs("k2"), Some(SwValue::JObject(obj_fields))));
     print_instr(hs("S1 instr-list"), sw_instruction_entries(w, &store, hs("cold")));
     print_result_unit(hs("S1 instr-remove"),
         sw_instruction_put(w, &store, hs("cold"), hs("k1"), None));
     print_instr(hs("S1 instr-list2"), sw_instruction_entries(w, &store, hs("cold")));
     print_result_unit(hs("S1 instr-overwrite"),
-        sw_instruction_put(w, &store, hs("cold"), hs("k2"), Some(JsonT::JNumber(hs("42")))));
+        sw_instruction_put(w, &store, hs("cold"), hs("k2"), Some(SwValue::JNumber(hs("42")))));
     print_instr(hs("S1 instr-list3"), sw_instruction_entries(w, &store, hs("cold")));
     print_instr(hs("S1 instr-ghost"), sw_instruction_entries(w, &store, hs("ghost")));
     print_result_unit(hs("S1 instr-put-ghost"),
-        sw_instruction_put(w, &store, hs("ghost"), hs("k"), Some(JsonT::JNull)));
+        sw_instruction_put(w, &store, hs("ghost"), hs("k"), Some(SwValue::JNull)));
     print_instr(hs("S1 instr-ghost2"), sw_instruction_entries(w, &store, hs("ghost")));
     let ft_ls: Vec<Str> = Vec::new();
     h_push_str(&ft_ls, hs("list_sessions"));
@@ -1818,18 +1818,18 @@ fn main() {
     str_println(hs("DONE"));
 }
 
-fn ai_push(fields: &Vec<JsonTField>, key: string, value: JsonT) {
-    h_push_jsontfield(&fields, JsonTField { key: hs(key), value: value });
+fn ai_push(fields: &Vec<SwField>, key: string, value: SwValue) {
+    h_push_jsontfield(&fields, SwField { key: hs(key), value: value });
 }
 
-fn ai_json(raw: string) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    ai_push(&fields, "type", JsonT::JString(hs("oauth")));
-    ai_push(&fields, "methodID", JsonT::JString(hs("m")));
-    ai_push(&fields, "refresh", JsonT::JString(hs("r")));
-    ai_push(&fields, "access", JsonT::JString(hs("a")));
-    ai_push(&fields, "expires", JsonT::JNumber(hs(raw)));
-    return JsonT::JObject(fields);
+fn ai_json(raw: string) -> SwValue {
+    let fields: Vec<SwField> = Vec::new();
+    ai_push(&fields, "type", SwValue::JString(hs("oauth")));
+    ai_push(&fields, "methodID", SwValue::JString(hs("m")));
+    ai_push(&fields, "refresh", SwValue::JString(hs("r")));
+    ai_push(&fields, "access", SwValue::JString(hs("a")));
+    ai_push(&fields, "expires", SwValue::JNumber(hs(raw)));
+    return SwValue::JObject(fields);
 }
 
 fn ai_render(res: SwResValue) -> Str {
@@ -1840,7 +1840,7 @@ fn ai_render(res: SwResValue) -> Str {
 }
 
 fn ai_case(i: i64, raw: string) {
-    let json: JsonT = ai_json(raw);
+    let json: SwValue = ai_json(raw);
     let res: SwResValue = sw_value_of_json(&json);
     str_println(sw_cat3(hs("ai"), sw_i64_str(i),
         sw_cat(hs("="), ai_render(res))));

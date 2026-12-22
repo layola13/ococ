@@ -1,4 +1,26 @@
 #!/usr/bin/env bash
+# P2 face239 third convergence (scheme A, recon
+# relay 83629, xiaomao DM 83638, baseline relay
+# 83649, probe relay 83660): local slim
+# SwValue/SwField + JSONC parser/render/find/
+# clone/exact float bits chain replacing the
+# json crate JsonT/JsonTField/jsonm_parse/
+# jsonm_to_string/json_find_in_fields/
+# json_t_clone/jsone_parse_number_bits; json
+# @import deleted (f64 bits via float_bits_util
+# import, harness synced). No external SLA
+# @import consumers of store_wiring. Widening
+# direct-scan scalar accessors hit unsupported
+# match &place binding (dump rc2) and was
+# reverted; probe is final.
+# dump-sa 300762 -> 202966 lines (10862342 ->
+# 7249585 B, -32.5%), AGGCPY lines 25242 ->
+# 13245, over5000 0 -> 0 peak sw_push_disk 4381
+# unchanged no raise, oracle 533 sha 7b29200e
+# double-run identical, JS jitless 533/533
+# 0 diff byte-identical to before.
+# GAPS P2-store_wiring-3; native pending xiaomao
+# bear SA rerun after face238, WIP not PASS.
 # store_wiring object-mode differential (AD8): OCaml oracle (run
 # P2 face178 second volume convergence: credential
 # metadata / instruction-entry json / legacy entries
@@ -22,7 +44,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/store_wiring"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad8/store_wiring}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face239-store_wiring}"
 HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"

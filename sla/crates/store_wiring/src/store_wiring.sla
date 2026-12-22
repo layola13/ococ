@@ -40,12 +40,1089 @@
 // Time, id counters, cwd and Global_paths are scripted
 // through SwWorld so both sides observe identical values.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+// P2 face239 scheme A: local slim SwValue/SwField +
+// JSONC parser/render/find/clone/exact float bits
+// chain replacing the json crate SwValue/SwField/
+// jsonm_parse/jsonm_to_string/json_find_in_fields/
+// json_t_clone/jsone_parse_number_bits; json
+// @import deleted. Semantics mirror lib/json.ml
+// (duplicate keys first-position/last-value, raw
+// number text, float bits preserved). No external
+// SLA @import consumers of store_wiring.
+// P2 face239: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate SwValue/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (SwValue local to store_wiring).
+enum SwValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<SwValue>),
+    JObject(Vec<SwField>),
+}
+
+struct SwField {
+    key: Str,
+    value: SwValue,
+}
+
+struct SwValueParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn swv_push_sqvalue(v: &Vec<SwValue>, x: SwValue) { v.push(x); }
+fn swv_push_sqfield(v: &Vec<SwField>, x: SwField) { v.push(x); }
+
+fn swv_clone_value(v: &SwValue) -> SwValue {
+    return match v {
+        SwValue::JNull => { SwValue::JNull },
+        SwValue::JBool(b) => { SwValue::JBool(b) },
+        SwValue::JNumber(n) => { SwValue::JNumber(n) },
+        SwValue::JString(t) => { SwValue::JString(t) },
+        SwValue::JArray(items) => { SwValue::JArray(swv_clone_items(&items)) },
+        SwValue::JObject(fields) => { SwValue::JObject(swv_clone_fields(&fields)) }
+    };
+}
+
+fn swv_clone_items(items: &Vec<SwValue>) -> Vec<SwValue> {
+    let out: Vec<SwValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        swv_push_sqvalue(&out, swv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn swv_clone_fields(fields: &Vec<SwField>) -> Vec<SwField> {
+    let out: Vec<SwField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        swv_push_sqfield(&out, SwField {
+            key: fields[i].key,
+            value: swv_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn swv_byte(p: &SwValueParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn swv_peek(p: &SwValueParser) -> i64 {
+    return swv_byte(p, p.pos);
+}
+
+fn swv_skip_block_comment(p: &SwValueParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn swv_skip(p: &SwValueParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if swv_peek(p) == 32 || swv_peek(p) == 9
+            || swv_peek(p) == 10 || swv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if swv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if swv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            swv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn swv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        swv_push_u8(out, code as u8);
+    } else if code < 2048 {
+        swv_push_u8(out, (192 | (code >> 6)) as u8);
+        swv_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        swv_push_u8(out, (224 | (code >> 12)) as u8);
+        swv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        swv_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        swv_push_u8(out, (240 | (code >> 18)) as u8);
+        swv_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        swv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        swv_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn swv_hex4(p: &SwValueParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn swv_string_unicode(p: &SwValueParser, out: &Vec<u8>) {
+    let code: i64 = swv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = swv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                swv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                swv_utf8_encode(out, 65533);
+            };
+        } else {
+            swv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        swv_utf8_encode(out, 65533);
+    } else {
+        swv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn swv_string_escape(p: &SwValueParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { swv_push_u8(out, 34); }
+    else if esc == 92 { swv_push_u8(out, 92); }
+    else if esc == 47 { swv_push_u8(out, 47); }
+    else if esc == 98 { swv_push_u8(out, 8); }
+    else if esc == 102 { swv_push_u8(out, 12); }
+    else if esc == 110 { swv_push_u8(out, 10); }
+    else if esc == 114 { swv_push_u8(out, 13); }
+    else if esc == 116 { swv_push_u8(out, 9); }
+    else if esc == 117 { swv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn swv_parse_string(p: &SwValueParser) -> Str {
+    if swv_peek(p) != 34 {
+        p.failed = true;
+        return swv_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                swv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                swv_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn swv_digit_at(p: &SwValueParser, at: u64) -> bool {
+    let c: i64 = swv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn swv_scan_digits(p: &SwValueParser) {
+    while swv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn swv_number_tail(p: &SwValueParser) {
+    if swv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !swv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        swv_scan_digits(p);
+    };
+    let e: i64 = swv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if swv_peek(p) == 43 || swv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !swv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        swv_scan_digits(p);
+    };
+}
+
+fn swv_parse_number(p: &SwValueParser) -> SwValue {
+    let start: u64 = p.pos;
+    if swv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = swv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        swv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return SwValue::JNull;
+    };
+    swv_number_tail(p);
+    if p.failed { return SwValue::JNull; };
+    return SwValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn swv_parse_literal(p: &SwValueParser, word: Str, value: SwValue) -> SwValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if swv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return SwValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn swv_sep(p: &SwValueParser, close_b: i64) -> bool {
+    swv_skip(p);
+    let b: i64 = swv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        swv_skip(p);
+        if swv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn swv_parse_array(p: &SwValueParser, depth: i64) -> SwValue {
+    p.pos = p.pos + 1;
+    swv_skip(p);
+    let items: Vec<SwValue> = Vec::new();
+    if swv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return SwValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: SwValue = swv_parse_value(p, depth + 1);
+        if !p.failed {
+            swv_push_sqvalue(&items, v);
+            done = swv_sep(p, 93);
+        };
+    }
+    if p.failed { return SwValue::JNull; };
+    return SwValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn swv_field_insert(fields: &Vec<SwField>, field: SwField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = SwField { key: fields[found].key, value: field.value };
+    } else {
+        swv_push_sqfield(fields, field);
+    };
+}
+
+fn swv_parse_object(p: &SwValueParser, depth: i64) -> SwValue {
+    p.pos = p.pos + 1;
+    swv_skip(p);
+    let fields: Vec<SwField> = Vec::new();
+    if swv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return SwValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        swv_skip(p);
+        if swv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = swv_parse_string(p);
+            if !p.failed {
+                swv_skip(p);
+                if swv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: SwValue = swv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        swv_field_insert(&fields, SwField { key: key, value: v });
+                        done = swv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return SwValue::JNull; };
+    return SwValue::JObject(fields);
+}
+
+fn swv_parse_value(p: &SwValueParser, depth: i64) -> SwValue {
+    if depth > 512 {
+        p.failed = true;
+        return SwValue::JNull;
+    };
+    swv_skip(p);
+    if p.failed { return SwValue::JNull; };
+    let b: i64 = swv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return SwValue::JNull;
+    };
+    if b == 123 { return swv_parse_object(p, depth); };
+    if b == 91 { return swv_parse_array(p, depth); };
+    if b == 34 { return SwValue::JString(swv_parse_string(p)); };
+    if b == 116 { return swv_parse_literal(p, swv_s("true"), SwValue::JBool(true)); };
+    if b == 102 { return swv_parse_literal(p, swv_s("false"), SwValue::JBool(false)); };
+    if b == 110 { return swv_parse_literal(p, swv_s("null"), SwValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return swv_parse_number(p); };
+    p.failed = true;
+    return SwValue::JNull;
+}
+
+fn swv_parse(input: Str) -> Option<SwValue> {
+    let p: SwValueParser = SwValueParser { input: input, pos: 0, failed: false };
+    let v: SwValue = swv_parse_value(&p, 0);
+    if !p.failed {
+        swv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+fn swv_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn swv_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+fn swv_push_jsont(v: &Vec<SwValue>, x: SwValue) { v.push(x); }
+
+fn swv_push_jsontfield(v: &Vec<SwField>, x: SwField) { v.push(x); }
+
+fn swv_find_in_fields(key: Str, fields: &Vec<SwField>) -> Option<SwValue> {
+    let found: Option<SwValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(swv_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn swv_as_string(value: &SwValue) -> Option<Str> {
+    return match value {
+        SwValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn swv_pow10(k: i64) -> f64 {
+    // Exact for 0 <= k <= 22.
+    let v: f64 = 1.0;
+    let i: i64 = 0;
+    while i < k { v = v * 10.0; i = i + 1; };
+    return v;
+}
+
+fn swv_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn swv_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { swv_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn swv_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if swv_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn swv_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn swv_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { swv_push_u64(&out, a[i]); i = i + 1; }
+    return out;
+}
+
+fn swv_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        swv_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn swv_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        swv_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn swv_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn swv_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn swv_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn swv_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= swv_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn swv_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { swv_push_u64(&out, 0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        swv_push_u64(&out, cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { swv_push_u64(&out, carry); };
+    return swv_big_trim(out);
+}
+
+fn swv_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn swv_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        swv_push_u64(&out, cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return swv_big_trim(out);
+}
+
+struct SwvBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn swv_big_divmod(num: Vec<u64>, den: Vec<u64>) -> SwvBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = swv_big_bitlen(num) - swv_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = swv_big_shl(den, i);
+        if swv_big_cmp(rem, shifted) >= 0 {
+            rem = swv_big_sub(rem, shifted);
+            while len(q) <= i / 32 { swv_push_u64(&q, 0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return SwvBigDiv { q: swv_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn swv_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = swv_fp_sign_bit(neg);
+    let bits_len: i64 = swv_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = swv_big_shl(n, 0 - shift);
+        kept = swv_big_shr_u64(shifted, 0);
+    } else {
+        kept = swv_big_shr_u64(n, shift);
+        round_bit = swv_big_bit(n, shift - 1);
+        if swv_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct SwvFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn swv_fp_scan_digits(s: Str, at: u64, hex: bool) -> SwvFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = swv_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { swv_push_u64(&digits, d as u64); i = i + 1; };
+    }
+    return SwvFpDigits { digits: digits, next: i };
+}
+
+struct SwvFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn swv_fp_scan_exp(s: Str, at: u64) -> SwvFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: SwvFpDigits = swv_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return SwvFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return SwvFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn swv_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    swv_push_u64(&a, 0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = swv_big_mul_small(a, base);
+        a = swv_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return swv_big_trim(a);
+}
+
+fn swv_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: SwvFpDigits = swv_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: SwvFpDigits = swv_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { swv_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && swv_fp_lower(str_byte(s, i)) == 112 {
+        let es: SwvFpExp = swv_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { swv_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = swv_fp_big_of_digits(digits, 16);
+    return Some(swv_fp_round(neg, n, exp2, sticky));
+}
+
+fn swv_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { swv_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = swv_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = swv_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = swv_big_mul_small(n, small);
+        return swv_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = swv_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = swv_big_mul_small(den, small);
+    let shift: i64 = swv_big_bitlen(den) - swv_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: SwvBigDiv = swv_big_divmod(swv_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return swv_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn swv_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: SwvFpDigits = swv_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: SwvFpDigits = swv_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { swv_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && swv_fp_lower(str_byte(s, i)) == 101 {
+        let es: SwvFpExp = swv_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp10 = exp10 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(swv_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { swv_push_u64(&sig, digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(swv_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(swv_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * swv_pow10(exp10); }
+            else if exp10 < 0 { value = value / swv_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
+    };
+    return Some(swv_fp_decimal_big(neg, sig, exp10));
+}
+
+fn swv_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = swv_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && swv_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = swv_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn swv_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = swv_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if swv_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(swv_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if swv_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(swv_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if swv_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(swv_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = swv_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(swv_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && swv_fp_lower(str_byte(s, i + 1)) == 120 {
+        return swv_fp_hex(s, i + 2, neg);
+    };
+    return swv_fp_decimal(s, i, neg);
+}
+
+fn swv_find_index(key: Str, fields: &Vec<SwField>) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn swv_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn swv_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    swv_push_u8(&out, 92);
+    swv_push_u8(&out, 117);
+    swv_push_u8(&out, 48);
+    swv_push_u8(&out, 48);
+    swv_push_u8(&out, swv_hex_lower(c >> 4));
+    swv_push_u8(&out, swv_hex_lower(c & 15));
+    return out;
+}
+
+fn swv_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { swv_push_u8(&out, 92); swv_push_u8(&out, 34); return out; };
+    if c == 92 { swv_push_u8(&out, 92); swv_push_u8(&out, 92); return out; };
+    if c == 10 { swv_push_u8(&out, 92); swv_push_u8(&out, 110); return out; };
+    if c == 13 { swv_push_u8(&out, 92); swv_push_u8(&out, 114); return out; };
+    if c == 9 { swv_push_u8(&out, 92); swv_push_u8(&out, 116); return out; };
+    if c == 8 { swv_push_u8(&out, 92); swv_push_u8(&out, 98); return out; };
+    if c == 12 { swv_push_u8(&out, 92); swv_push_u8(&out, 102); return out; };
+    if c < 32 { return swv_escape_ctrl(out, c); };
+    swv_push_u8(&out, c as u8);
+    return out;
+}
+
+fn swv_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    swv_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = swv_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    swv_push_u8(&out, 34);
+    return out;
+}
+
+fn swv_write(j: &SwValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        SwValue::JNull => { swv_write_lit(out, "null") },
+        SwValue::JBool(b) => {
+            if b { swv_write_lit(out, "true") } else { swv_write_lit(out, "false") }
+        },
+        SwValue::JNumber(raw) => { swv_write_str(out, raw) },
+        SwValue::JString(s) => { swv_escape_into(out, s) },
+        SwValue::JArray(items) => { swv_write_array(&items, out) },
+        SwValue::JObject(fields) => { swv_write_object(&fields, out) }
+    };
+}
+
+fn swv_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return swv_write_str(out, str_from_string(lit));
+}
+
+fn swv_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        swv_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn swv_write_array(items: &Vec<SwValue>, out: Vec<u8>) -> Vec<u8> {
+    swv_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { swv_push_u8(&out, 44); };
+        out = swv_write(&items[i], out);
+        i = i + 1;
+    }
+    swv_push_u8(&out, 93);
+    return out;
+}
+
+fn swv_write_object(fields: &Vec<SwField>, out: Vec<u8>) -> Vec<u8> {
+    swv_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { swv_push_u8(&out, 44); };
+        out = swv_escape_into(out, fields[i].key);
+        swv_push_u8(&out, 58);
+        out = swv_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    swv_push_u8(&out, 125);
+    return out;
+}
+
+fn swv_to_string(j: &SwValue) -> Str {
+    return str_from_vec(swv_write(j, Vec::new()));
+}
+
+
+fn swv_s(s: string) -> Str { return str_from_string(s); }
+
 
 // P2 face33: shared push helpers (volume convergence).
 fn sw_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn sw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn sw_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn sw_push_jsontfield(v: &Vec<SwField>, x: SwField) { v.push(x); }
 fn sw_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
 fn sw_push_disk(v: &Vec<SwDisk>, x: SwDisk) { v.push(x); }
 fn sw_push_msgrow(v: &Vec<SwMsgRow>, x: SwMsgRow) { v.push(x); }
@@ -59,7 +1136,7 @@ fn sw_push_credentry(v: &Vec<SwCredEntry>, x: SwCredEntry) { v.push(x); }
 fn sw_push_credrow(v: &Vec<SwCredRow>, x: SwCredRow) { v.push(x); }
 fn sw_push_credstored(v: &Vec<SwCredStored>, x: SwCredStored) { v.push(x); }
 fn sw_push_kv(v: &Vec<SwKv>, x: SwKv) { v.push(x); }
-fn sw_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn sw_push_jsont(v: &Vec<SwValue>, x: SwValue) { v.push(x); }
 fn sw_push_auth(v: &Vec<SwAuth>, x: SwAuth) { v.push(x); }
 
 
@@ -1085,12 +2162,12 @@ fn sw_json_error_text(input: Str) -> Str {
 // values like 4503599627370496.5 (2^52+0.5 rounds to an
 // integer in f64, so as_int is Some, decimal-exact said
 // None).
-fn sw_json_as_int(value: &JsonT) -> Option<i64> {
+fn sw_json_as_int(value: &SwValue) -> Option<i64> {
     let raw: Str = match value {
-        JsonT::JNumber(s) => { s },
+        SwValue::JNumber(s) => { s },
         _ => { return None; }
     };
-    return match jsone_parse_number_bits(raw) {
+    return match swv_parse_number_bits(raw) {
         Some(b) => {
             let f: f64 = f64_from_bits(b);
             let bound: f64 = 9007199254740992.0;
@@ -1106,10 +2183,10 @@ fn sw_json_as_int(value: &JsonT) -> Option<i64> {
 }
 
 
-// P2 face178: lossless packed JsonT text codec (length-
+// P2 face178: lossless packed SwValue text codec (length-
 // prefixed; duplicate keys and raw number text preserved).
 // Credential metadata rides as packed text (blank = absent
-// fields) instead of Vec<JsonTField> by value in every
+// fields) instead of Vec<SwField> by value in every
 // SwCredValue/SwMetaRes carrier copy.
 fn sw_pk_len(out: &Vec<u8>, n: u64) -> void {
     let digits: Vec<u8> = Vec::new();
@@ -1133,23 +2210,23 @@ fn sw_pk_str(out: &Vec<u8>, t: Str) -> void {
         i = i + 1;
     }
 }
-fn sw_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+fn sw_pk_value(out: &Vec<u8>, v: &SwValue) -> void {
     match v {
-        JsonT::JNull => { sw_push_u8(out, 78 as u8); },
-        JsonT::JBool(b) => {
+        SwValue::JNull => { sw_push_u8(out, 78 as u8); },
+        SwValue::JBool(b) => {
             if b { sw_push_u8(out, 84 as u8); } else { sw_push_u8(out, 70 as u8); };
         },
-        JsonT::JNumber(raw) => {
+        SwValue::JNumber(raw) => {
             sw_push_u8(out, 35 as u8);
             sw_pk_len(out, raw.len);
             sw_pk_str(out, raw);
         },
-        JsonT::JString(text) => {
+        SwValue::JString(text) => {
             sw_push_u8(out, 83 as u8);
             sw_pk_len(out, text.len);
             sw_pk_str(out, text);
         },
-        JsonT::JArray(items) => {
+        SwValue::JArray(items) => {
             sw_push_u8(out, 65 as u8);
             sw_pk_len(out, len(items) as u64);
             let i: i64 = 0;
@@ -1158,7 +2235,7 @@ fn sw_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
                 i = i + 1;
             }
         },
-        JsonT::JObject(fields) => {
+        SwValue::JObject(fields) => {
             sw_push_u8(out, 79 as u8);
             sw_pk_len(out, len(fields) as u64);
             let i: i64 = 0;
@@ -1171,12 +2248,12 @@ fn sw_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
         }
     };
 }
-fn sw_pack_json(v: &JsonT) -> Str {
+fn sw_pack_json(v: &SwValue) -> Str {
     let out: Vec<u8> = Vec::new();
     sw_pk_value(&out, v);
     return str_from_vec(out);
 }
-fn sw_pack_fields(fields: &Vec<JsonTField>) -> Str {
+fn sw_pack_fields(fields: &Vec<SwField>) -> Str {
     let out: Vec<u8> = Vec::new();
     sw_push_u8(&out, 79 as u8);
     sw_pk_len(&out, len(fields) as u64);
@@ -1208,85 +2285,85 @@ fn sw_up_bytes(hd: &SwUnpack, n: u64) -> Str {
     hd.pos = hd.pos + n;
     return t;
 }
-fn sw_up_value(hd: &SwUnpack) -> JsonT {
-    if hd.pos >= hd.text.len { return JsonT::JNull; };
+fn sw_up_value(hd: &SwUnpack) -> SwValue {
+    if hd.pos >= hd.text.len { return SwValue::JNull; };
     let tag: i64 = str_byte(hd.text, hd.pos);
     hd.pos = hd.pos + 1;
-    if tag == 78 { return JsonT::JNull; };
-    if tag == 84 { return JsonT::JBool(true); };
-    if tag == 70 { return JsonT::JBool(false); };
-    if tag == 35 { return JsonT::JNumber(sw_up_bytes(hd, sw_up_len(hd))); };
-    if tag == 83 { return JsonT::JString(sw_up_bytes(hd, sw_up_len(hd))); };
+    if tag == 78 { return SwValue::JNull; };
+    if tag == 84 { return SwValue::JBool(true); };
+    if tag == 70 { return SwValue::JBool(false); };
+    if tag == 35 { return SwValue::JNumber(sw_up_bytes(hd, sw_up_len(hd))); };
+    if tag == 83 { return SwValue::JString(sw_up_bytes(hd, sw_up_len(hd))); };
     if tag == 65 {
         let count: u64 = sw_up_len(hd);
-        let items: Vec<JsonT> = Vec::new();
+        let items: Vec<SwValue> = Vec::new();
         let i: u64 = 0;
         while i < count {
             sw_push_jsont(&items, sw_up_value(hd));
             i = i + 1;
         }
-        return JsonT::JArray(items);
+        return SwValue::JArray(items);
     };
     let count: u64 = sw_up_len(hd);
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<SwField> = Vec::new();
     let i: u64 = 0;
     while i < count {
         let key: Str = sw_up_bytes(hd, sw_up_len(hd));
-        let value: JsonT = sw_up_value(hd);
-        sw_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        let value: SwValue = sw_up_value(hd);
+        sw_push_jsontfield(&fields, SwField { key: key, value: value });
         i = i + 1;
     }
-    return JsonT::JObject(fields);
+    return SwValue::JObject(fields);
 }
-fn sw_unpack_json(t: Str) -> JsonT {
+fn sw_unpack_json(t: Str) -> SwValue {
     let hd: SwUnpack = SwUnpack { text: t, pos: 0 };
     return sw_up_value(&hd);
 }
-fn sw_unpack_fields(t: Str) -> Vec<JsonTField> {
-    let empty: Vec<JsonTField> = Vec::new();
+fn sw_unpack_fields(t: Str) -> Vec<SwField> {
+    let empty: Vec<SwField> = Vec::new();
     if t.len == 0 { return empty; };
     return match sw_unpack_json(t) {
-        JsonT::JObject(fields) => { fields },
+        SwValue::JObject(fields) => { fields },
         _ => { empty }
     };
 }
 
 // ---- credential value JSON ----
 
-fn sw_meta_fields(v: &SwCredValue) -> Vec<JsonTField> {
+fn sw_meta_fields(v: &SwCredValue) -> Vec<SwField> {
     return sw_unpack_fields(v.meta);
 }
 
-fn sw_jstr_field(key: Str, value: Str) -> JsonTField {
-    return JsonTField { key: key, value: JsonT::JString(value) };
+fn sw_jstr_field(key: Str, value: Str) -> SwField {
+    return SwField { key: key, value: SwValue::JString(value) };
 }
 
-fn sw_value_fields_key(v: &SwCredValue, fields: &Vec<JsonTField>) {
+fn sw_value_fields_key(v: &SwCredValue, fields: &Vec<SwField>) {
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("type"), sw_s("key")));
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("key"), v.key));
 }
 
-fn sw_value_fields_oauth(v: &SwCredValue, fields: &Vec<JsonTField>) {
+fn sw_value_fields_oauth(v: &SwCredValue, fields: &Vec<SwField>) {
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("type"), sw_s("oauth")));
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("methodID"), v.method));
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("refresh"), v.refresh));
 }
 
-fn sw_value_fields_oauth_b(v: &SwCredValue, fields: &Vec<JsonTField>) {
+fn sw_value_fields_oauth_b(v: &SwCredValue, fields: &Vec<SwField>) {
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("access"), v.access));
-    sw_push_jsontfield(&fields, JsonTField {
+    sw_push_jsontfield(&fields, SwField {
         key: sw_s("expires"),
-        value: JsonT::JNumber(sw_i64_str(v.expires)),
+        value: SwValue::JNumber(sw_i64_str(v.expires)),
     });
 }
 
-fn sw_value_fields_external(v: &SwCredValue, fields: &Vec<JsonTField>) {
+fn sw_value_fields_external(v: &SwCredValue, fields: &Vec<SwField>) {
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("type"), sw_s("external")));
     sw_push_jsontfield(&fields, sw_jstr_field(sw_s("methodID"), v.method));
 }
 
-fn sw_value_to_json(v: &SwCredValue) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn sw_value_to_json(v: &SwCredValue) -> SwValue {
+    let fields: Vec<SwField> = Vec::new();
     if v.tag == 0 {
         sw_value_fields_key(v, &fields);
     } else if v.tag == 1 {
@@ -1296,17 +2373,17 @@ fn sw_value_to_json(v: &SwCredValue) -> JsonT {
         sw_value_fields_external(v, &fields);
     };
     if v.has_meta {
-        sw_push_jsontfield(&fields, JsonTField {
+        sw_push_jsontfield(&fields, SwField {
             key: sw_s("metadata"),
-            value: JsonT::JObject(sw_meta_fields(v)),
+            value: SwValue::JObject(sw_meta_fields(v)),
         });
     };
-    return JsonT::JObject(fields);
+    return SwValue::JObject(fields);
 }
 
 fn sw_value_to_string(v: &SwCredValue) -> Str {
-    let j: JsonT = sw_value_to_json(v);
-    return jsonm_to_string(&j);
+    let j: SwValue = sw_value_to_json(v);
+    return swv_to_string(&j);
 }
 
 struct SwResValue {
@@ -1319,14 +2396,14 @@ fn sw_value_err(message: Str) -> SwResValue {
     return SwResValue { ok: false, err: message, value: sw_cred_key(str_empty()) };
 }
 
-fn sw_required_string(fields: &Vec<JsonTField>, name: Str) -> SwResValue {
-    let found: Option<JsonT> = json_find_in_fields(name, fields);
+fn sw_required_string(fields: &Vec<SwField>, name: Str) -> SwResValue {
+    let found: Option<SwValue> = swv_find_in_fields(name, fields);
     let out: SwResValue = sw_value_err(sw_cat(sw_s("missing "), name));
     let done: bool = false;
     match found {
         Some(v) => {
             match v {
-                JsonT::JString(s) => {
+                SwValue::JString(s) => {
                     out = SwResValue { ok: true, err: str_empty(), value: sw_cred_key(s) };
                     done = true;
                 },
@@ -1366,24 +2443,24 @@ fn sw_ok_value(tag: i64, key: Str, method: Str, refresh: Str, access: Str,
     };
 }
 
-fn sw_clone_fields_into(src: &Vec<JsonTField>, out: &Vec<JsonTField>) {
+fn sw_clone_fields_into(src: &Vec<SwField>, out: &Vec<SwField>) {
     let i: i64 = 0;
     while i < len(src) {
-        sw_push_jsontfield(&out, JsonTField {
+        sw_push_jsontfield(&out, SwField {
             key: src[i].key,
-            value: json_t_clone(&src[i].value),
+            value: swv_clone_value(&src[i].value),
         });
         i = i + 1;
     }
 }
 
-fn sw_value_meta(fields: &Vec<JsonTField>) -> SwMetaRes {
+fn sw_value_meta(fields: &Vec<SwField>) -> SwMetaRes {
     let meta: Str = str_empty();
-    let meta_found: Option<JsonT> = json_find_in_fields(sw_s("metadata"), fields);
+    let meta_found: Option<SwValue> = swv_find_in_fields(sw_s("metadata"), fields);
     match meta_found {
         Some(mv) => {
             match mv {
-                JsonT::JObject(mfs) => {
+                SwValue::JObject(mfs) => {
                     meta = sw_pack_fields(&mfs);
                     return SwMetaRes {
                         ok: true, err: str_empty(), has_meta: true, meta: meta,
@@ -1404,8 +2481,8 @@ fn sw_value_meta(fields: &Vec<JsonTField>) -> SwMetaRes {
     return SwMetaRes { ok: true, err: str_empty(), has_meta: false, meta: meta };
 }
 
-fn sw_merge_meta(meta: &Vec<JsonTField>, cfs: &Vec<JsonTField>) -> Vec<JsonTField> {
-    let merged: Vec<JsonTField> = Vec::new();
+fn sw_merge_meta(meta: &Vec<SwField>, cfs: &Vec<SwField>) -> Vec<SwField> {
+    let merged: Vec<SwField> = Vec::new();
     let i: i64 = 0;
     while i < len(meta) {
         let in_cfg: bool = false;
@@ -1415,9 +2492,9 @@ fn sw_merge_meta(meta: &Vec<JsonTField>, cfs: &Vec<JsonTField>) -> Vec<JsonTFiel
             j = j + 1;
         }
         if !in_cfg {
-            sw_push_jsontfield(&merged, JsonTField {
+            sw_push_jsontfield(&merged, SwField {
                 key: meta[i].key,
-                value: json_t_clone(&meta[i].value),
+                value: swv_clone_value(&meta[i].value),
             });
         };
         i = i + 1;
@@ -1426,18 +2503,18 @@ fn sw_merge_meta(meta: &Vec<JsonTField>, cfs: &Vec<JsonTField>) -> Vec<JsonTFiel
     return merged;
 }
 
-fn sw_value_key(fields: &Vec<JsonTField>, has_meta: bool,
+fn sw_value_key(fields: &Vec<SwField>, has_meta: bool,
                 meta: Str) -> SwResValue {
     let key_r: SwResValue = sw_required_string(fields, sw_s("key"));
     if !key_r.ok { return key_r; };
-    let cfg_found: Option<JsonT> =
-        json_find_in_fields(sw_s("configuration"), fields);
+    let cfg_found: Option<SwValue> =
+        swv_find_in_fields(sw_s("configuration"), fields);
     match cfg_found {
         Some(cv) => {
             match cv {
-                JsonT::JObject(cfs) => {
-                    let meta_fields: Vec<JsonTField> = sw_unpack_fields(meta);
-                    let merged_fields: Vec<JsonTField> =
+                SwValue::JObject(cfs) => {
+                    let meta_fields: Vec<SwField> = sw_unpack_fields(meta);
+                    let merged_fields: Vec<SwField> =
                         sw_merge_meta(&meta_fields, &cfs);
                     let merged: Str = sw_pack_fields(&merged_fields);
                     return sw_ok_value(0, key_r.value.key, str_empty(),
@@ -1452,7 +2529,7 @@ fn sw_value_key(fields: &Vec<JsonTField>, has_meta: bool,
         str_empty(), 0, has_meta, meta);
 }
 
-fn sw_value_oauth(fields: &Vec<JsonTField>, has_meta: bool,
+fn sw_value_oauth(fields: &Vec<SwField>, has_meta: bool,
                   meta: Str) -> SwResValue {
     let method_r: SwResValue = sw_required_string(fields, sw_s("methodID"));
     if !method_r.ok { return method_r; };
@@ -1460,7 +2537,7 @@ fn sw_value_oauth(fields: &Vec<JsonTField>, has_meta: bool,
     if !refresh_r.ok { return refresh_r; };
     let access_r: SwResValue = sw_required_string(fields, sw_s("access"));
     if !access_r.ok { return access_r; };
-    let exp_found: Option<JsonT> = json_find_in_fields(sw_s("expires"), fields);
+    let exp_found: Option<SwValue> = swv_find_in_fields(sw_s("expires"), fields);
     let expires: i64 = 0;
     let exp_ok: bool = false;
     let exp_missing: bool = false;
@@ -1484,7 +2561,7 @@ fn sw_value_oauth(fields: &Vec<JsonTField>, has_meta: bool,
         access_r.value.key, expires, has_meta, meta);
 }
 
-fn sw_value_external(fields: &Vec<JsonTField>, has_meta: bool,
+fn sw_value_external(fields: &Vec<SwField>, has_meta: bool,
                      meta: Str) -> SwResValue {
     let method_r: SwResValue = sw_required_string(fields, sw_s("methodID"));
     if !method_r.ok { return method_r; };
@@ -1492,9 +2569,9 @@ fn sw_value_external(fields: &Vec<JsonTField>, has_meta: bool,
         str_empty(), 0, has_meta, meta);
 }
 
-fn sw_value_of_json(json: &JsonT) -> SwResValue {
-    let fields: Vec<JsonTField> = match json {
-        JsonT::JObject(fs) => { fs },
+fn sw_value_of_json(json: &SwValue) -> SwResValue {
+    let fields: Vec<SwField> = match json {
+        SwValue::JObject(fs) => { fs },
         _ => { return sw_value_err(sw_s("credential value must be an object")); }
     };
     let type_r: SwResValue = sw_required_string(&fields, sw_s("type"));
@@ -1515,7 +2592,7 @@ fn sw_value_of_json(json: &JsonT) -> SwResValue {
 }
 
 fn sw_value_of_string(text: Str) -> SwResValue {
-    let parsed: Option<JsonT> = jsonm_parse(text);
+    let parsed: Option<SwValue> = swv_parse(text);
     match parsed {
         Some(json) => { return sw_value_of_json(&json); },
         None => { return sw_value_err(sw_json_error_text(text)); }
@@ -2697,7 +3774,7 @@ fn sw_instr_collect_row(row: &SwInstrRow, sid: Str, out: &Vec<SwInstrEntry>) {
         match row.value {
             Some(value) => {
                 if value.len > 0 {
-                    let parsed: Option<JsonT> = jsonm_parse(value);
+                    let parsed: Option<SwValue> = swv_parse(value);
                     match parsed {
                         Some(json) => {
                             sw_push_instrentry(&out, SwInstrEntry { key: row.key, json: sw_pack_json(&json) });
@@ -2728,14 +3805,14 @@ fn sw_sql_instruction_entries(w: &SwWorld, conn: &SwConn, sid: Str) -> SwResInst
 }
 
 fn sw_sql_instruction_put(w: &SwWorld, conn: &SwConn, sid: Str, key: Str,
-                          value: Option<JsonT>) -> SwResSqlUnit {
+                          value: Option<SwValue>) -> SwResSqlUnit {
     let r: SwResSqlUnit = sw_ensure_conn(w, conn);
     if !r.ok { return r; };
     let stored: Option<Str> = None;
     let removed: bool = true;
     match value {
         Some(json) => {
-            stored = Some(jsonm_to_string(&json));
+            stored = Some(swv_to_string(&json));
             removed = false;
         },
         None => {}
@@ -4258,12 +5335,12 @@ fn sw_legacy_none() -> SwLegacy {
     };
 }
 
-fn sw_json_string_field(fields: &Vec<JsonTField>, name: Str) -> Option<Str> {
-    let found: Option<JsonT> = json_find_in_fields(name, fields);
+fn sw_json_string_field(fields: &Vec<SwField>, name: Str) -> Option<Str> {
+    let found: Option<SwValue> = swv_find_in_fields(name, fields);
     match found {
         Some(v) => {
             match v {
-                JsonT::JString(s) => { return Some(s); },
+                SwValue::JString(s) => { return Some(s); },
                 _ => { return None; }
             };
         },
@@ -4276,13 +5353,13 @@ struct SwOptOptStr {
     value: Option<Str>,
 }
 
-fn sw_json_optional_string_field(fields: &Vec<JsonTField>, name: Str) -> SwOptOptStr {
-    let found: Option<JsonT> = json_find_in_fields(name, fields);
+fn sw_json_optional_string_field(fields: &Vec<SwField>, name: Str) -> SwOptOptStr {
+    let found: Option<SwValue> = swv_find_in_fields(name, fields);
     match found {
         None => { return SwOptOptStr { ok: true, value: None }; },
         Some(v) => {
             match v {
-                JsonT::JString(s) => {
+                SwValue::JString(s) => {
                     return SwOptOptStr { ok: true, value: Some(s) };
                 },
                 _ => { return SwOptOptStr { ok: false, value: None }; }
@@ -4291,9 +5368,9 @@ fn sw_json_optional_string_field(fields: &Vec<JsonTField>, name: Str) -> SwOptOp
     };
 }
 
-fn sw_legacy_value_of_json(json: &JsonT) -> SwLegacy {
-    let fields: Vec<JsonTField> = match json {
-        JsonT::JObject(fs) => { fs },
+fn sw_legacy_value_of_json(json: &SwValue) -> SwLegacy {
+    let fields: Vec<SwField> = match json {
+        SwValue::JObject(fs) => { fs },
         _ => { return sw_legacy_none(); }
     };
     let type_name: Option<Str> = sw_json_string_field(&fields, sw_s("type"));
@@ -4304,7 +5381,7 @@ fn sw_legacy_value_of_json(json: &JsonT) -> SwLegacy {
     if str_equal(tn, sw_s("oauth")) {
         let refresh: Option<Str> = sw_json_string_field(&fields, sw_s("refresh"));
         let access: Option<Str> = sw_json_string_field(&fields, sw_s("access"));
-        let expires_j: Option<JsonT> = json_find_in_fields(sw_s("expires"), &fields);
+        let expires_j: Option<SwValue> = swv_find_in_fields(sw_s("expires"), &fields);
         let account: SwOptOptStr = sw_json_optional_string_field(&fields, sw_s("accountId"));
         let enterprise: SwOptOptStr =
             sw_json_optional_string_field(&fields, sw_s("enterpriseUrl"));
@@ -4344,16 +5421,16 @@ fn sw_legacy_value_of_json(json: &JsonT) -> SwLegacy {
     if str_equal(tn, sw_s("api")) {
         let has_meta: bool = false;
         let meta: Vec<SwKv> = Vec::new();
-        let meta_j: Option<JsonT> = json_find_in_fields(sw_s("metadata"), &fields);
+        let meta_j: Option<SwValue> = swv_find_in_fields(sw_s("metadata"), &fields);
         match meta_j {
             Some(mv) => {
                 match mv {
-                    JsonT::JObject(mfs) => {
+                    SwValue::JObject(mfs) => {
                         has_meta = true;
                         let i: i64 = 0;
                         while i < len(mfs) {
                             match mfs[i].value {
-                                JsonT::JString(sv) => {
+                                SwValue::JString(sv) => {
                                     sw_push_kv(&meta, SwKv { key: mfs[i].key, value: sv });
                                 },
                                 _ => { return sw_legacy_none(); }
@@ -4458,13 +5535,13 @@ fn sw_legacy_read_entries(w: &SwWorld, disk: i64, filepath: Str) -> SwLegacyEntr
         Some(v) => { v },
         None => { return SwLegacyEntries { found: false, entries: str_empty() }; }
     };
-    let parsed: Option<JsonT> = jsonm_parse(text);
-    let entries: Vec<JsonTField> = Vec::new();
+    let parsed: Option<SwValue> = swv_parse(text);
+    let entries: Vec<SwField> = Vec::new();
     let is_object: bool = false;
     match parsed {
         Some(json) => {
             match json {
-                JsonT::JObject(fs) => {
+                SwValue::JObject(fs) => {
                     is_object = true;
                     let j: i64 = 0;
                     while j < len(fs) {
@@ -4486,12 +5563,12 @@ fn sw_legacy_build_value(legacy: &SwLegacy, integration: Str) -> SwCredValue {
         value.tag = 0;
         value.key = legacy.key;
         value.has_meta = legacy.has_meta;
-        let meta_fields: Vec<JsonTField> = Vec::new();
+        let meta_fields: Vec<SwField> = Vec::new();
         let m: i64 = 0;
         while m < len(legacy.meta) {
-            sw_push_jsontfield(&meta_fields, JsonTField {
+            sw_push_jsontfield(&meta_fields, SwField {
                 key: legacy.meta[m].key,
-                value: JsonT::JString(legacy.meta[m].value),
+                value: SwValue::JString(legacy.meta[m].value),
             });
             m = m + 1;
         }
@@ -4523,21 +5600,21 @@ fn sw_legacy_build_oauth_meta(legacy: &SwLegacy, value: &SwCredValue) {
     };
     if has_any {
         value.has_meta = true;
-        let meta_fields: Vec<JsonTField> = Vec::new();
+        let meta_fields: Vec<SwField> = Vec::new();
         match legacy.account {
             Some(av) => {
-                sw_push_jsontfield(&meta_fields, JsonTField {
+                sw_push_jsontfield(&meta_fields, SwField {
                     key: sw_s("accountID"),
-                    value: JsonT::JString(av),
+                    value: SwValue::JString(av),
                 });
             },
             None => {}
         };
         match legacy.enterprise {
             Some(ev) => {
-                sw_push_jsontfield(&meta_fields, JsonTField {
+                sw_push_jsontfield(&meta_fields, SwField {
                     key: sw_s("enterpriseUrl"),
-                    value: JsonT::JString(ev),
+                    value: SwValue::JString(ev),
                 });
             },
             None => {}
@@ -4546,7 +5623,7 @@ fn sw_legacy_build_oauth_meta(legacy: &SwLegacy, value: &SwCredValue) {
     };
 }
 
-fn sw_legacy_import_entry(w: &SwWorld, disk: i64, entry: &JsonTField,
+fn sw_legacy_import_entry(w: &SwWorld, disk: i64, entry: &SwField,
                           origins: &Vec<Str>) {
     let legacy: SwLegacy = sw_legacy_value_of_json(&entry.value);
     if legacy.kind < 0 { return; };
@@ -4585,15 +5662,15 @@ fn sw_legacy_merge_origins(w: &SwWorld, disk: i64, origins: &Vec<Str>) {
     let stored: Option<Str> = sw_kv_get(w, disk, sw_s("wellknown:sources"));
     match stored {
         Some(value) => {
-            let parsed2: Option<JsonT> = jsonm_parse(value);
+            let parsed2: Option<SwValue> = swv_parse(value);
             match parsed2 {
                 Some(json) => {
                     match json {
-                        JsonT::JArray(items) => {
+                        SwValue::JArray(items) => {
                             let j: i64 = 0;
                             while j < len(items) {
                                 match items[j] {
-                                    JsonT::JString(sv) => { sw_push_str(&current, sv); },
+                                    SwValue::JString(sv) => { sw_push_str(&current, sv); },
                                     _ => {}
                                 };
                                 j = j + 1;
@@ -4618,14 +5695,14 @@ fn sw_legacy_merge_origins(w: &SwWorld, disk: i64, origins: &Vec<Str>) {
         if !sw_strs_mem(&merged, origins[b]) { sw_push_str(&merged, origins[b]); };
         b = b + 1;
     }
-    let arr: Vec<JsonT> = Vec::new();
+    let arr: Vec<SwValue> = Vec::new();
     let k: i64 = 0;
     while k < len(merged) {
-        sw_push_jsont(&arr, JsonT::JString(merged[k]));
+        sw_push_jsont(&arr, SwValue::JString(merged[k]));
         k = k + 1;
     }
-    let jarr: JsonT = JsonT::JArray(arr);
-    sw_kv_set(w, disk, sw_s("wellknown:sources"), jsonm_to_string(&jarr));
+    let jarr: SwValue = SwValue::JArray(arr);
+    sw_kv_set(w, disk, sw_s("wellknown:sources"), swv_to_string(&jarr));
 }
 
 fn sw_import_legacy(w: &SwWorld, conn: &SwConn, filepath: Str) -> SwResSqlUnit {
@@ -4635,7 +5712,7 @@ fn sw_import_legacy(w: &SwWorld, conn: &SwConn, filepath: Str) -> SwResSqlUnit {
         return SwResSqlUnit { ok: true, err: sw_sqlite_error(str_empty()) };
     };
     let origins: Vec<Str> = Vec::new();
-    let read_entries: Vec<JsonTField> = sw_unpack_fields(read.entries);
+    let read_entries: Vec<SwField> = sw_unpack_fields(read.entries);
     let e: i64 = 0;
     while e < len(read_entries) {
         sw_legacy_import_entry(w, disk, &read_entries[e], &origins);
@@ -5245,7 +6322,7 @@ fn sw_instruction_entries(w: &SwWorld, store: &SwStore, sid: Str) -> SwResInstr 
 }
 
 fn sw_instruction_put(w: &SwWorld, store: &SwStore, sid: Str, key: Str,
-                      value: Option<JsonT>) -> SwResUnit {
+                      value: Option<SwValue>) -> SwResUnit {
     let open_r: SwResUnit = sw_ensure_open(store);
     if !open_r.ok { return open_r; };
     let r: SwResSqlUnit = sw_sql_instruction_put(w, &store.conn, sid, key, value);
