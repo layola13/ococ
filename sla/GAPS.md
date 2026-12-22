@@ -407,6 +407,30 @@ the xiaomao-sla segment through the five gates, not here.
   hex table instead of 7 Vec<u8> pushes (756 -> 107);
   src app.sla has no Vec push site.
   Differential 8 lines 0 diff object+whole.
+- Update (AA-next volume): private_executable harness
+  dump-sa 17140 -> 15233 lines, fn peak part_filename
+  949 -> 687 (pe_write, unchanged, now the peak; no fn
+  raised). Harness dirname cases are split-built over a
+  pipe table with one shared Vec<Str> push site
+  (part_filename 949 -> 88; pipe occurs in no case) and
+  payload builds by str_cat over a single-push byte helper
+  (416 -> 22); src pe_write_temp rides one status scalar
+  (542 -> 218), pe_validate_if_present has a single Err
+  tail (467 -> 270), pe_validate/pe_private_directory
+  build Fail messages through one construction each
+  (726 -> 610, 465 -> 423), pe_mkdir_p recurses in the
+  original OCaml shape (308 -> 228), pe_install calls
+  validate_if_present once (728 -> 684), and
+  pe_mkdir_mode/pe_chmod share pe_unix_bool (108 -> 45).
+  pe_lstat/pe_uid free metadata via sa_std_fs_metadata_free:
+  the fallible sa_fs_metadata_free segfaults in the native
+  runtime (baseline probed), the free status was discarded
+  either way. The server_auth import still pulls the whole
+  crate for sauth_sha256_hex (unused sauth fns ~2283 dump
+  lines); splitting that surface is a server_auth change,
+  outside this face. Differential 58 lines 0 diff
+  object+whole (filesystem scenarios with tree/mode/sha256
+  listing).
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

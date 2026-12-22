@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/private_executable.ml) vs
-# SLA port (sla/crates/private_executable/src/private_executable.sla).
-# Both sides run the same filesystem scenarios in their own
-# scratch root; outputs are root-normalized, and the runner
-# appends a tree/mode/sha256 listing of each scratch root.
+# SLA port (sla/crates/private_executable/src/private_executable.sla),
+# whole mode. Both sides run the same filesystem scenarios in
+# their own scratch root; outputs are root-normalized, and the
+# runner appends a tree/mode/sha256 listing of each scratch root.
 # The oracle's Provider_bedrock face is the mechanical extract
 # in sla/crates/server_auth/tests/provider_bedrock.ml (lines
 # 47-186 of lib/provider_bedrock.ml), the same extract the
 # server_auth differential uses.
-# Env: OCAMLC, SLA_TEST_SLA, EVIDENCE (see run_model_ref_diff.sh).
+# Env: OCAMLC, OCAMLRUN, SLA_TEST_SLA, EVIDENCE.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+OCAMLRUN="${OCAMLRUN:-$HOME/.opam/5.3.0/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/private_executable_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -26,8 +28,8 @@ mkdir -p "$OROOT" "$SROOT"
 
 cp lib/private_executable.ml sla/crates/server_auth/tests/provider_bedrock.ml "$WORK/"
 sed "s|__ROOT__|$OROOT|g" sla/crates/private_executable/tests/private_executable_oracle.ml > "$WORK/private_executable_oracle.ml"
-"$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/provider_bedrock.ml" "$WORK/private_executable.ml" "$WORK/private_executable_oracle.ml"
-"$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/private_executable_ocaml_raw.txt" 2> "$EVIDENCE/private_executable_exn_evidence.txt"
+"$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/provider_bedrock.ml" "$WORK/private_executable.ml" "$WORK/private_executable_oracle.ml" > "$EVIDENCE/oracle_build.log" 2>&1
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/private_executable_ocaml_raw.txt" 2> "$EVIDENCE/private_executable_exn_evidence.txt"
 
 sed -e "s|__ROOT__|$SROOT|g" -e "s|@import \"../src/private_executable.sla\"|@import \"$PWD/sla/crates/private_executable/src/private_executable.sla\"|" sla/crates/private_executable/tests/private_executable_harness.sla > "$WORK/private_executable_harness.sla"
 "$SLA_TEST_SLA" --run-file "$WORK/private_executable_harness.sla" > "$EVIDENCE/private_executable_sla_raw.txt" 2> "$EVIDENCE/private_executable_sla_stderr.txt"

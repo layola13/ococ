@@ -8,24 +8,21 @@ fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn root() -> Str { return lit("__ROOT__"); }
 
-fn payload() -> Str {
+fn root_suf(suffix: string) -> Str { return str_cat(root(), lit(suffix)); }
+
+// One shared Vec<u8> push site builds each payload byte
+// (volume convergence; payload bytes unchanged).
+fn byte_str(b: u8) -> Str {
     let v: Vec<u8> = Vec::new();
-    let base: Str = lit("fake-binary-v1\n");
-    let i: u64 = 0;
-    while i < base.len {
-        v.push(str_byte(base, i) as u8);
-        i = i + 1;
-    }
-    v.push(0);
-    v.push(1);
-    v.push(2);
-    let tail: Str = lit("tail");
-    i = 0;
-    while i < tail.len {
-        v.push(str_byte(tail, i) as u8);
-        i = i + 1;
-    }
+    v.push(b);
     return str_from_vec(v);
+}
+
+fn payload() -> Str {
+    return pe_cat3(
+        lit("fake-binary-v1\n"),
+        pe_cat3(byte_str(0), byte_str(1), byte_str(2)),
+        lit("tail"));
 }
 
 fn sha() -> Str { return sauth_sha256_hex(payload()); }
@@ -36,18 +33,18 @@ fn show(tag: string, r: Result<Str, PeError>) {
     let tag4: string = format("{}", tag);
     match r {
         Ok(path) => {
-            str_println(str_cat(str_cat(lit(tag), lit("=ok:")), path));
+            str_println(pe_cat3(lit(tag), lit("=ok:"), path));
         },
         Err(e) => {
             match e {
                 PeError::Fail(msg) => {
-                    str_println(str_cat(str_cat(lit(tag2), lit("=fail:")), msg));
+                    str_println(pe_cat3(lit(tag2), lit("=fail:"), msg));
                 },
                 PeError::Unix(code) => {
-                    str_println(str_cat(str_cat(lit(tag3), lit("=unix:")), str_from_string(format("{}", code))));
+                    str_println(pe_cat3(lit(tag3), lit("=unix:"), pe_int_str(code)));
                 },
                 PeError::Sys(code) => {
-                    str_println(str_cat(str_cat(lit(tag4), lit("=sys:")), str_from_string(format("{}", code))));
+                    str_println(pe_cat3(lit(tag4), lit("=sys:"), pe_int_str(code)));
                 }
             };
         }
@@ -56,6 +53,18 @@ fn show(tag: string, r: Result<Str, PeError>) {
 
 fn install_ok(state: &PeState, r: Str) -> Result<Str, PeError> {
     return pe_install(state, lit("linux"), false, r, lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: None });
+}
+
+fn install_err(state: &PeState, r: Str, msg: string) -> Result<Str, PeError> {
+    return pe_install(state, lit("linux"), false, r, lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: Some(lit(msg)) });
+}
+
+fn install_replace(state: &PeState, r: Str) -> Result<Str, PeError> {
+    return pe_install(state, lit("linux"), true, r, lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: None });
+}
+
+fn install_ver(state: &PeState, r: Str, version: string, expected: Str) -> Result<Str, PeError> {
+    return pe_install(state, lit("linux"), false, r, lit("tool"), lit(version), expected, PeRead { bytes: payload(), error: None });
 }
 
 fn write_file(path: Str, contents: Str) {
@@ -70,21 +79,28 @@ fn dest_of(r: Str) -> Str {
     return pe_concat(pe_concat(r, str_cat(lit("1.2.3-"), str_sub(sha(), 0, 16))), lit("tool"));
 }
 
+// Split-built dirname case table: one shared Vec<Str> push
+// site over a pipe table (pipe occurs in no case; the empty
+// first field is the empty case).
+fn split_pipes(s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len || str_byte(s, i) == 124 {
+            out.push(str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
 fn part_filename() {
-    let cases: Vec<Str> = Vec::new();
-    cases.push(lit(""));
-    cases.push(lit("a"));
-    cases.push(lit("a/"));
-    cases.push(lit("/"));
-    cases.push(lit("/a"));
-    cases.push(lit("a/b"));
-    cases.push(lit("a/b/"));
-    cases.push(lit("/a/b/c"));
-    cases.push(lit("."));
-    cases.push(lit("./a"));
+    let cases: Vec<Str> = split_pipes(lit("|a|a/|/|/a|a/b|a/b/|/a/b/c|.|./a"));
     let i: i64 = 0;
     while i < len(cases) {
-        str_println(str_cat(str_cat(str_cat(lit("dirname("), cases[i]), lit(")=")), pe_dirname(cases[i])));
+        str_println(pe_cat4(lit("dirname("), cases[i], lit(")="), pe_dirname(cases[i])));
         i = i + 1;
     }
     show_concat(lit(""), lit("f"));
@@ -96,27 +112,25 @@ fn part_filename() {
 }
 
 fn show_concat(d: Str, f: Str) {
-    str_println(str_cat(str_cat(str_cat(str_cat(lit("concat("), d), lit(",")), str_cat(f, lit(")="))), pe_concat(d, f)));
+    str_println(pe_cat4(pe_cat3(lit("concat("), d, lit(",")), f, lit(")="), pe_concat(d, f)));
 }
 
 fn part_main(state: &PeState) {
     show("fresh", install_ok(state, root()));
-    show("reuse", pe_install(state, lit("linux"), false, root(), lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: Some(lit("read called")) }));
+    show("reuse", install_err(state, root(), "read called"));
     write_file(dest_of(root()), lit("corrupted"));
     show("corrupt", install_ok(state, root()));
-    show("replace", pe_install(state, lit("linux"), true, root(), lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: None }));
+    show("replace", install_replace(state, root()));
 }
 
 fn part_rest(state: &PeState) {
-    let root5: Str = str_cat(root(), lit("-r5"));
-    show("embedded", pe_install(state, lit("linux"), false, root5, lit("tool"), lit("1.2.3"), sauth_sha256_hex(lit("other")), PeRead { bytes: payload(), error: None }));
-    let root6: Str = str_cat(root(), lit("-r6"));
-    show("readfail", pe_install(state, lit("linux"), false, root6, lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: Some(lit("no embedded bytes")) }));
-    let root7: Str = str_cat(root(), lit("-r7"));
+    show("embedded", install_ver(state, root_suf("-r5"), "1.2.3", sauth_sha256_hex(lit("other"))));
+    show("readfail", install_err(state, root_suf("-r6"), "no embedded bytes"));
+    let root7: Str = root_suf("-r7");
     show("win32", pe_install(state, lit("win32"), false, root7, lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: None }));
-    let real8: Str = str_cat(root(), lit("-real8"));
+    let real8: Str = root_suf("-real8");
     let mst: i32 = sa_fs_make_dir_mode(real8.ptr as ptr, real8.len, 493);
-    let link8: Str = str_cat(root(), lit("-link8"));
+    let link8: Str = root_suf("-link8");
     let sst: i32 = sa_fs_symlink(real8.ptr as ptr, real8.len, link8.ptr as ptr, link8.len);
     show("symlinkroot", install_ok(state, link8));
     part_destdir(state);
@@ -124,22 +138,21 @@ fn part_rest(state: &PeState) {
 }
 
 fn part_destdir(state: &PeState) {
-    let root9: Str = str_cat(root(), lit("-r9"));
+    let root9: Str = root_suf("-r9");
     show("destdir_setup", install_ok(state, root9));
     pe_remove(dest_of(root9));
     let mst: i32 = sa_fs_make_dir_mode(dest_of(root9).ptr as ptr, dest_of(root9).len, 493);
     show("destdir", install_ok(state, root9));
-    show("destdir_replace", pe_install(state, lit("linux"), true, root9, lit("tool"), lit("1.2.3"), sha(), PeRead { bytes: payload(), error: None }));
+    show("destdir_replace", install_replace(state, root9));
 }
 
 fn part_last(state: &PeState) {
-    let root10: Str = str_cat(root(), lit("-r10"));
+    let root10: Str = root_suf("-r10");
     let mst: i32 = sa_fs_make_dir_mode(root10.ptr as ptr, root10.len, 493);
     write_file(pe_concat(root10, str_cat(lit("1.2.3-"), str_sub(sha(), 0, 16))), lit("not a dir"));
     show("versionfile", install_ok(state, root10));
-    let root11: Str = str_cat(root(), lit("-r11"));
-    show("shortsha", pe_install(state, lit("linux"), false, root11, lit("tool"), lit("9.9"), lit("abc"), PeRead { bytes: payload(), error: None }));
-    show("nested", install_ok(state, str_cat(root(), lit("-r12/a/b"))));
+    show("shortsha", install_ver(state, root_suf("-r11"), "9.9", lit("abc")));
+    show("nested", install_ok(state, root_suf("-r12/a/b")));
 }
 
 fn main() -> i64 {
