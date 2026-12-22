@@ -51,6 +51,14 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face87: shared push helpers (volume convergence).
+fn asp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn asp_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn asp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn asp_push_timestampitem(v: &Vec<AspTimestampItem>, x: AspTimestampItem) { v.push(x); }
+fn asp_push_record(v: &Vec<AspRecord>, x: AspRecord) { v.push(x); }
+
+
 fn asp_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -120,7 +128,7 @@ fn asp_lower(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        out.push(asp_lower_byte(str_byte(s, i)) as u8);
+        asp_push_u8(&out, asp_lower_byte(str_byte(s, i)) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -580,7 +588,7 @@ fn asp_check_unsupported(route: Str, model: Str, format: Option<Str>, timestamps
 
 fn asp_big_zero() -> Vec<u64> {
     let v: Vec<u64> = Vec::new();
-    v.push(0);
+    asp_push_u64(&v, 0);
     return v;
 }
 
@@ -597,7 +605,7 @@ fn asp_big_clone(v: &Vec<u64>) -> Vec<u64> {
     let out: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(v[i]);
+        asp_push_u64(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -614,7 +622,7 @@ fn asp_big_mul_small(v: Vec<u64>, n: u64) -> Vec<u64> {
         i = i + 1;
     }
     while carry > 0 {
-        v.push(carry % 4294967296);
+        asp_push_u64(&v, carry % 4294967296);
         carry = carry / 4294967296;
     }
     return v;
@@ -625,7 +633,7 @@ fn asp_big_add_small(v: Vec<u64>, n: u64) -> Vec<u64> {
     let carry: u64 = n;
     let i: i64 = 0;
     while carry > 0 {
-        if i >= len(v) { v.push(0); };
+        if i >= len(v) { asp_push_u64(&v, 0); };
         let cur: u64 = v[i] + carry;
         v[i] = cur % 4294967296;
         carry = cur / 4294967296;
@@ -642,7 +650,7 @@ fn asp_big_trim(v: Vec<u64>) -> Vec<u64> {
     let out: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(v[i]);
+        asp_push_u64(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -731,10 +739,10 @@ fn asp_big_sub(a: &Vec<u64>, b: &Vec<u64>) -> Vec<u64> {
         if i < len(b) { bv = b[i] as i64; };
         let cur: i64 = (a[i] as i64) - bv - borrow;
         if cur < 0 {
-            out.push((cur + 4294967296) as u64);
+            asp_push_u64(&out, (cur + 4294967296) as u64);
             borrow = 1;
         } else {
-            out.push(cur as u64);
+            asp_push_u64(&out, cur as u64);
             borrow = 0;
         };
         i = i + 1;
@@ -749,18 +757,18 @@ fn asp_big_shl(v: &Vec<u64>, bits: i64) -> Vec<u64> {
     let out: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        asp_push_u64(&out, 0);
         i = i + 1;
     }
     let carry: u64 = 0;
     let j: i64 = 0;
     while j < len(v) {
         let cur: u64 = (v[j] << (off as u64)) | carry;
-        out.push(cur % 4294967296);
+        asp_push_u64(&out, cur % 4294967296);
         carry = cur / 4294967296;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry); };
+    if carry > 0 { asp_push_u64(&out, carry); };
     return asp_big_trim(out);
 }
 
@@ -774,14 +782,14 @@ fn asp_big_shl1_add(v: Vec<u64>, bit: u64) -> Vec<u64> {
         carry = cur / 4294967296;
         i = i + 1;
     }
-    if carry > 0 { v.push(carry); };
+    if carry > 0 { asp_push_u64(&v, carry); };
     return v;
 }
 
 fn asp_big_set_bit(v: Vec<u64>, i: i64) -> Vec<u64> {
     let limb: i64 = i / 32;
     while len(v) <= limb {
-        v.push(0);
+        asp_push_u64(&v, 0);
     }
     v[limb] = v[limb] | ((1 as u64) << ((i % 32) as u64));
     return v;
@@ -818,7 +826,7 @@ fn asp_big_shr1(v: &Vec<u64>) -> Vec<u64> {
         if i + 1 < len(v) {
             hi = (v[i + 1] & 1) << (31 as u64);
         };
-        out.push(lo | hi);
+        asp_push_u64(&out, lo | hi);
         i = i + 1;
     }
     return asp_big_trim(out);
@@ -1089,14 +1097,14 @@ fn asp_fos_hex(sign: u64, s: Str, from: u64) -> Option<u64> {
     let digits: Vec<u64> = Vec::new();
     let i: u64 = from;
     while i < s.len && asp_hex_val(str_byte(s, i)) >= 0 {
-        digits.push(asp_hex_val(str_byte(s, i)) as u64);
+        asp_push_u64(&digits, asp_hex_val(str_byte(s, i)) as u64);
         i = i + 1;
     }
     let frac_count: i64 = 0;
     if i < s.len && str_byte(s, i) == 46 {
         i = i + 1;
         while i < s.len && asp_hex_val(str_byte(s, i)) >= 0 {
-            digits.push(asp_hex_val(str_byte(s, i)) as u64);
+            asp_push_u64(&digits, asp_hex_val(str_byte(s, i)) as u64);
             frac_count = frac_count + 1;
             i = i + 1;
         }
@@ -1121,14 +1129,14 @@ fn asp_fos_dec(sign: u64, s: Str, from: u64) -> Option<u64> {
     let digits: Vec<u64> = Vec::new();
     let i: u64 = from;
     while i < s.len && asp_is_digit_byte(str_byte(s, i)) {
-        digits.push((str_byte(s, i) - 48) as u64);
+        asp_push_u64(&digits, (str_byte(s, i) - 48) as u64);
         i = i + 1;
     }
     let frac_count: i64 = 0;
     if i < s.len && str_byte(s, i) == 46 {
         i = i + 1;
         while i < s.len && asp_is_digit_byte(str_byte(s, i)) {
-            digits.push((str_byte(s, i) - 48) as u64);
+            asp_push_u64(&digits, (str_byte(s, i) - 48) as u64);
             frac_count = frac_count + 1;
             i = i + 1;
         }
@@ -1151,7 +1159,7 @@ fn asp_fos(raw: Str) -> Option<u64> {
     let ci: u64 = 0;
     while ci < raw.len {
         let b: i64 = str_byte(raw, ci);
-        if b != 95 { cleaned.push(b as u8); };
+        if b != 95 { asp_push_u8(&cleaned, b as u8); };
         ci = ci + 1;
     }
     let s: Str = str_from_vec(cleaned);
@@ -1361,7 +1369,7 @@ fn asp_alignment_strings(alignment: &JsonT, name: string) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(values) {
         match values[i] {
-            JsonT::JString(s) => { out.push(s); },
+            JsonT::JString(s) => { asp_push_str(&out, s); },
             _ => {}
         };
         i = i + 1;
@@ -1386,7 +1394,7 @@ fn asp_alignment_floats(alignment: &JsonT, name: string) -> Vec<u64> {
     let i: i64 = 0;
     while i < len(values) {
         match asp_as_float_bits(&values[i]) {
-            Some(b) => { out.push(b); },
+            Some(b) => { asp_push_u64(&out, b); },
             None => {}
         };
         i = i + 1;
@@ -1424,7 +1432,7 @@ fn asp_parse_record(line: Str) -> Option<AspRecord> {
             if i < len(starts) { start_bits = starts[i]; };
             let end_bits: u64 = 0;
             if i < len(ends) { end_bits = ends[i]; };
-            items.push(AspTimestampItem {
+            asp_push_timestampitem(&items, AspTimestampItem {
                 text: chars[i],
                 start_bits: start_bits,
                 end_bits: end_bits,
@@ -1450,7 +1458,7 @@ fn asp_records_of_chunks(chunks: Vec<Str>) -> Vec<AspRecord> {
                 let line: Str = str_sub(buffer, 0, idx as u64);
                 buffer = str_sub(buffer, (idx + 1) as u64, buffer.len - (idx as u64) - 1);
                 match asp_parse_record(asp_trim(line)) {
-                    Some(rec) => { records.push(rec); },
+                    Some(rec) => { asp_push_record(&records, rec); },
                     None => {}
                 };
             };
@@ -1464,10 +1472,10 @@ fn asp_event_types_of_records(records: &Vec<AspRecord>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(records) {
-        out.push(asp_lit("audio-delta"));
-        out.push(asp_lit("timestamps"));
+        asp_push_str(&out, asp_lit("audio-delta"));
+        asp_push_str(&out, asp_lit("timestamps"));
         i = i + 1;
     }
-    out.push(asp_lit("finish"));
+    asp_push_str(&out, asp_lit("finish"));
     return out;
 }

@@ -7523,3 +7523,23 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-ai_speech-1. ai_speech volume convergence (P2 face87)
+
+Next unconverged crate in the face18 re-ranking
+(161793 dump-sa lines; baseline 0d2624d).
+Converged by the face4-14 push method: shared
+asp_push_*/h_push_* helpers at 39 push sites (26
+src + 13 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+0d2624d): before 161793 lines / 5741665 B, after
+159323 lines / 5651391 B (-1.5% lines, -1.6%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 unchanged. Oracle 488
+lines sha 90f9e0c5, double-run identical. JS node
+--jitless at --fn-size-error 5000: 488/488, 0
+diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

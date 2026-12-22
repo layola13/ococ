@@ -1,5 +1,11 @@
 @import "../src/ai_speech.sla"
 
+// P2 face87: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 // Differential harness for ai_speech: mirrors
 // ai_speech_oracle.ml case for case (same labels, same
 // input bytes, same canonical lines). Strings print via
@@ -90,7 +96,7 @@ fn bytes_str(bs: Vec<i64>) -> Str {
     let v: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(bs) {
-        v.push(bs[i] as u8);
+        h_push_u8(&v, bs[i] as u8);
         i = i + 1;
     }
     return str_from_vec(v);
@@ -98,22 +104,22 @@ fn bytes_str(bs: Vec<i64>) -> Str {
 
 fn bv3(a: i64, b: i64, c: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_i64(&v, a);
+    h_push_i64(&v, b);
+    h_push_i64(&v, c);
     return v;
 }
 
 fn bv2(a: i64, b: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_i64(&v, a);
+    h_push_i64(&v, b);
     return v;
 }
 
 fn bv1(a: i64) -> Vec<i64> {
     let v: Vec<i64> = Vec::new();
-    v.push(a);
+    h_push_i64(&v, a);
     return v;
 }
 
@@ -682,22 +688,22 @@ fn sec_classify_rest() {
 
 fn cv1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(asp_lit(a));
+    h_push_str(&v, asp_lit(a));
     return v;
 }
 
 fn cv2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(asp_lit(a));
-    v.push(asp_lit(b));
+    h_push_str(&v, asp_lit(a));
+    h_push_str(&v, asp_lit(b));
     return v;
 }
 
 fn cv3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(asp_lit(a));
-    v.push(asp_lit(b));
-    v.push(asp_lit(c));
+    h_push_str(&v, asp_lit(a));
+    h_push_str(&v, asp_lit(b));
+    h_push_str(&v, asp_lit(c));
     return v;
 }
 
