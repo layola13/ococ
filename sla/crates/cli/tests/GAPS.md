@@ -202,7 +202,8 @@
   covered stats/models seeded5 (seeded5
   increment only). AB7-S102 covered debug
   paths/heap-dump seeded5 (seeded5 increment
-  only). Remaining
+  only). AB7-S103 covered auth export/mcp list
+  seeded5 (seeded5 increment only). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
