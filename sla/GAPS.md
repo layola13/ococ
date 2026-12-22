@@ -7357,3 +7357,24 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-npm_config-1. npm_config volume convergence (P2 face79)
+
+Next unconverged crate in the face18 re-ranking
+(171850 dump-sa lines; baseline 033871a).
+Converged by the face4-14 push method: shared
+npm_push_*/h_push_* helpers at 15 push sites (6
+src + 9 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+033871a): before 171850 lines / 6099248 B, after
+166190 lines / 5895221 B (-3.3% lines, -3.3%
+bytes). Fn-size over-5000 0 -> 0, peak
+jsonm_object_fields 3445 (was
+npm_config_set_copy_rest 4427). Oracle 17 lines
+sha 868dbdb0, double-run identical via
+ORACLE_ONLY. JS node --jitless at --fn-size-error
+5000: 17/17, 0 diff vs oracle, byte-identical to
+the before run. Runner toolchain paths
+modernized and ORACLE_ONLY mode added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

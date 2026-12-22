@@ -8,6 +8,12 @@
 // loudly instead of fabricating contents.
 @import "../../json/src/json.sla"
 
+// P2 face79: shared push helpers (volume convergence).
+fn npm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn npm_push_entry(v: &Vec<NpmConfigEntry>, x: NpmConfigEntry) { v.push(x); }
+fn npm_push_jsonvalue(v: &Vec<JsonValue>, x: JsonValue) { v.push(x); }
+
+
 struct NpmConfigEntry {
     key: Str,
     value: JsonValue,
@@ -50,10 +56,10 @@ fn npm_config_camel(key: Str) -> Str {
         if b == 45 {
             upper = true;
         } else if upper {
-            out.push(npm_config_uppercase_ascii_byte(b) as u8);
+            npm_push_u8(&out, npm_config_uppercase_ascii_byte(b) as u8);
             upper = false;
         } else {
-            out.push(b as u8);
+            npm_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -87,7 +93,7 @@ fn npm_config_set_copy_rest(
     let i: i64 = 0;
     while i < len(entries) {
         if !str_equal(entries[i].key, key) {
-            out.push(entries[i]);
+            npm_push_entry(&out, entries[i]);
         };
         i = i + 1;
     }
@@ -100,7 +106,7 @@ fn npm_config_set(
     value: JsonValue
 ) -> Vec<NpmConfigEntry> {
     let out: Vec<NpmConfigEntry> = Vec::new();
-    out.push(npm_config_entry_new(key, value));
+    npm_push_entry(&out, npm_config_entry_new(key, value));
     return npm_config_set_copy_rest(out, entries, key);
 }
 
@@ -108,7 +114,7 @@ fn npm_config_reverse(entries: Vec<NpmConfigEntry>) -> Vec<NpmConfigEntry> {
     let out: Vec<NpmConfigEntry> = Vec::new();
     let i: i64 = len(entries) - 1;
     while i >= 0 {
-        out.push(entries[i]);
+        npm_push_entry(&out, entries[i]);
         i = i - 1;
     }
     return out;
@@ -135,7 +141,7 @@ fn npm_config_apply_array(
 ) -> Vec<NpmConfigEntry> {
     let base_key: Str = npm_config_camel(str_sub(key, 0, key.len - 2));
     let items: Vec<JsonValue> = npm_config_array_items(entries, base_key);
-    items.push(npm_config_parse_value(raw));
+    npm_push_jsonvalue(&items, npm_config_parse_value(raw));
     return npm_config_set(entries, base_key, JsonValue::Array(items));
 }
 
