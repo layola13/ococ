@@ -13,6 +13,18 @@
 @import "../../str_util/src/str_util.sla"
 @import "provider_packages_data.sla"
 
+// Shared lit/cat/push helpers (also reused by harness) so
+// each literal/cat/push expansion exists once (P2 face141).
+fn pp_lit(s: string) -> Str { return str_from_string(s); }
+fn pp_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn pp_cat_lit(a: Str, b: string) -> Str { return str_cat(a, pp_lit(b)); }
+fn pp_lit_cat(a: string, b: Str) -> Str { return str_cat(pp_lit(a), b); }
+fn pp_eq_lit(a: Str, b: string) -> bool { return str_equal(a, pp_lit(b)); }
+fn pp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn pp_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn pp_push_entry(v: &Vec<PpEntry>, x: PpEntry) { v.push(x); }
+fn pp_push_alias(v: &Vec<PpAlias>, x: PpAlias) { v.push(x); }
+
 struct PpEntry {
     name: Str,
     provider: Str,
@@ -32,17 +44,17 @@ struct PpAlias {
 }
 
 fn pp_auth_of_string(s: Str) -> i64 {
-    if str_equal(s, str_from_string("auth-token")) { return 1; };
-    if str_equal(s, str_from_string("access-token")) { return 2; };
-    if str_equal(s, str_from_string("sigv4")) { return 3; };
+    if pp_eq_lit(s, "auth-token") { return 1; };
+    if pp_eq_lit(s, "access-token") { return 2; };
+    if pp_eq_lit(s, "sigv4") { return 3; };
     return 0;
 }
 
 fn pp_auth_to_string(auth: i64) -> Str {
-    if auth == 1 { return str_from_string("auth-token"); };
-    if auth == 2 { return str_from_string("access-token"); };
-    if auth == 3 { return str_from_string("sigv4"); };
-    return str_from_string("api-key");
+    if auth == 1 { return pp_lit("auth-token"); };
+    if auth == 2 { return pp_lit("access-token"); };
+    if auth == 3 { return pp_lit("sigv4"); };
+    return pp_lit("api-key");
 }
 
 // Split text into lines on \n (no trailing empty line: the
@@ -53,12 +65,12 @@ fn pp_lines(text: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < text.len {
         if PTR_BYTE_AT(text.ptr as ptr, i as i64) == 10 {
-            out.push(str_sub(text, start, i - start));
+            pp_push_str(&out, str_sub(text, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    if start < text.len { out.push(str_sub(text, start, text.len - start)); };
+    if start < text.len { pp_push_str(&out, str_sub(text, start, text.len - start)); };
     return out;
 }
 
@@ -138,7 +150,7 @@ fn pp_sorted_table(table: &Vec<PpEntry>) -> Vec<PpEntry> {
     // under the native backend and segfaulted in object mode.
     let idx: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < len(table) { idx.push(i); i = i + 1; }
+    while i < len(table) { pp_push_i64(&idx, i); i = i + 1; }
     let a: i64 = 1;
     while a < len(idx) {
         let key: i64 = idx[a];
@@ -157,7 +169,7 @@ fn pp_sorted_table(table: &Vec<PpEntry>) -> Vec<PpEntry> {
     }
     let out: Vec<PpEntry> = Vec::new();
     let j: i64 = 0;
-    while j < len(idx) { out.push(table[idx[j]]); j = j + 1; }
+    while j < len(idx) { pp_push_entry(&out, table[idx[j]]); j = j + 1; }
     return out;
 }
 
@@ -184,14 +196,14 @@ fn pp_db() -> PpDb {
     let table: Vec<PpEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(lines) {
-        table.push(pp_entry_of_line(lines[i]));
+        pp_push_entry(&table, pp_entry_of_line(lines[i]));
         i = i + 1;
     }
     let alias_lines: Vec<Str> = pp_lines(pp_alias_text());
     let aliases: Vec<PpAlias> = Vec::new();
     let j: i64 = 0;
     while j < len(alias_lines) {
-        aliases.push(pp_alias_of_line(alias_lines[j]));
+        pp_push_alias(&aliases, pp_alias_of_line(alias_lines[j]));
         j = j + 1;
     }
     return PpDb { table: table, sorted: pp_sorted_table(&table), aliases: aliases, keyless: pp_lines(pp_keyless_text()) };
@@ -201,9 +213,9 @@ fn pp_db() -> PpDb {
 fn pp_all(db: &PpDb) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(db.table) { out.push(db.table[i].name); i = i + 1; }
+    while i < len(db.table) { pp_push_str(&out, db.table[i].name); i = i + 1; }
     let j: i64 = 0;
-    while j < len(db.aliases) { out.push(db.aliases[j].name); j = j + 1; }
+    while j < len(db.aliases) { pp_push_str(&out, db.aliases[j].name); j = j + 1; }
     return out;
 }
 
@@ -279,12 +291,12 @@ fn pp_starts_with(s: Str, prefix: Str) -> bool {
 
 // AISDKNative.packageName: old scope maps onto the bundled scope.
 fn pp_package_name(specifier: Str) -> Option<Str> {
-    let old_prefix: Str = str_from_string("@opencode-ai/ai/");
+    let old_prefix: Str = pp_lit("@opencode-ai/ai/");
     if pp_starts_with(specifier, old_prefix) {
         let rest: Str = str_sub(specifier, old_prefix.len, specifier.len - old_prefix.len);
-        return Some(str_cat(str_from_string("@opencode/ai/"), rest));
+        return Some(pp_lit_cat("@opencode/ai/", rest));
     };
-    if pp_starts_with(specifier, str_from_string("@opencode/ai/")) {
+    if pp_starts_with(specifier, pp_lit("@opencode/ai/")) {
         return Some(specifier);
     };
     return None;
@@ -325,8 +337,8 @@ fn pp_uses_api_key_auth(db: &PpDb, specifier: Option<Str>) -> bool {
             match pp_get(db, name) {
                 Some(spec) => {
                     let auth_ok: bool = spec.auth == 0 || spec.auth == 1;
-                    let provider_ok: bool = str_equal(spec.provider, str_from_string("openai"))
-                        || str_equal(spec.provider, str_from_string("azure"));
+                    let provider_ok: bool = pp_eq_lit(spec.provider, "openai")
+                        || pp_eq_lit(spec.provider, "azure");
                     let listed: bool = pp_mem_str(&db.keyless, name);
                     return auth_ok && (provider_ok || listed);
                 },
@@ -338,16 +350,16 @@ fn pp_uses_api_key_auth(db: &PpDb, specifier: Option<Str>) -> bool {
 }
 
 fn pp_oauth_token_key(db: &PpDb, specifier: Str) -> Str {
-    if str_equal(specifier, str_from_string("@opencode/ai/providers/google-vertex-messages")) {
-        return str_from_string("apiKey");
+    if pp_eq_lit(specifier, "@opencode/ai/providers/google-vertex-messages") {
+        return pp_lit("apiKey");
     };
-    let out: Str = str_from_string("apiKey");
+    let out: Str = pp_lit("apiKey");
     match pp_get(db, specifier) {
         Some(spec) => {
-            if spec.auth == 1 { out = str_from_string("authToken"); };
-            if spec.auth == 2 { out = str_from_string("accessToken"); };
+            if spec.auth == 1 { out = pp_lit("authToken"); };
+            if spec.auth == 2 { out = pp_lit("accessToken"); };
         },
-        None => { out = str_from_string("apiKey"); }
+        None => { out = pp_lit("apiKey"); }
     }
     return out;
 }
