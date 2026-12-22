@@ -5455,13 +5455,14 @@ fn mr_credential_of_tokens(method_id: Str, server_url: Str,
     let refresh: Str = mr_s("");
     if tokens.has_refresh_token { refresh = tokens.refresh_token; };
     return cr_oauth_value(method_id, refresh, tokens.access_token,
-                          expires, true, metadata);
+                          expires, true, cr_pack_fields(&metadata));
 }
 fn mr_metadata_field(credential: &CrValue, key: Str) -> Str {
     if credential.kind != 1 || !credential.has_metadata {
         return mr_s("");
     };
-    return mr_find_packed(key, &credential.metadata);
+    let fields: Vec<JsonTField> = cr_unpack_fields(credential.metadata);
+    return mr_find_packed(key, &fields);
 }
 fn mr_client_from_credential(credential: &CrValue,
                              client: &MrClientInformation) -> bool {

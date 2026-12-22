@@ -9148,3 +9148,33 @@ unchanged, AGGCPY 34120 -> 27932, no raise. Oracle
 oracle, byte-identical to before-change JS. Native
 leg not run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-credential-2. credential second volume convergence (P2 face168)
+
+Baseline d1313a4 (face167), dump-sa 282388 lines /
+10130269 B, own cr 59771 (~21.2% with harness), peak
+fe_requested_schema 4975 (imported), over5000=0,
+AGGCPY 30316. CrValue.metadata was Vec<JsonTField>, so
+every CrValue/CrEntry/CrInfo/CrRow copy paid the wide
+JsonTField copy floor (cr_clone_value 1947 SA lines,
+cr_entry_of_obj 3462). Metadata now lossless packed
+object text (cr_pack_fields/cr_unpack_fields, same
+format as models_catalog mc_pack_json, duplicate keys
+and raw number text preserved; blank = absent,
+has_metadata distinguishes absent from {}), decoded on
+demand in cr_metadata_field and the merge path;
+CrMetaResult.metadata likewise packed, cr_clone_fields
+deleted, cr_push_field &Vec in-place. External consumer
+mcp_remote synced (construction packs, mr_metadata_field
+and harness unpack): its dump-sa 413076, oracle 1029,
+JS 1029/1029 0 diff. Volume A/B: 282388 -> 246472
+lines (10130269 -> 8787456 B, -12.7%/-13.3%), own cr
+59771 -> 27159, over5000=0, peak 4975 unchanged, no
+raise, AGGCPY 30316 -> 25896. Oracle 200 lines,
+cred ids normalized sha fb26a3ed double-run identical.
+JS node --jitless at --fn-size-error 5000: 200/200
+0 diff vs normalized oracle, byte-identical to
+before-change JS. Runner JS leg + normalization +
+toolchain probes modernized. Native leg not run
+locally; pending xiaomao/bear serial rerun. WIP, not
+PASS.

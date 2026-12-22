@@ -495,7 +495,7 @@ fn h_credential(base: Str, credential: &CrValue) {
         h_show(mr_cat(base, h_s(".method")), credential.method_id);
     };
     if credential.has_metadata {
-        let metadata: JsonT = mr_json_obj(credential.metadata);
+        let metadata: JsonT = cr_unpack_json(credential.metadata);
         h_json(mr_cat(base, h_s(".metadata")), &metadata);
     } else {
         str_println(mr_cat(base, h_s(".metadata=none")));
@@ -971,7 +971,7 @@ fn h_oauth_credential_b(tokens: &MrTokens, discovery: &MrDiscovery) {
     key_credential.has_metadata = true;
     let meta: Vec<JsonTField> = Vec::new();
     h_push_jsontfield(&meta, mr_json_field(h_s("scope"), mr_json_str(h_s("x"))));
-    key_credential.metadata = meta;
+    key_credential.metadata = cr_pack_fields(&meta);
     h_opt_json_show("key_meta_scope",
         mr_metadata_field(&key_credential, h_s("scope")));
     let key_client: MrClientInformation =
