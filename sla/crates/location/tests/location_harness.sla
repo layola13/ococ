@@ -11,24 +11,24 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            loc_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            loc_push_u8(&out, 92);
+            loc_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            loc_push_u8(&out, 92);
+            loc_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { loc_push_u8(&out, (48 + hi) as u8); } else { loc_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { loc_push_u8(&out, (48 + lo) as u8); } else { loc_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
     return str_from_vec(out);
 }
 
-fn lit(s: string) -> Str { return str_from_string(s); }
+fn lit(s: string) -> Str { return loc_lit(s); }
 
 fn bool_s(b: bool) -> Str {
     if b { return lit("true"); };
@@ -53,44 +53,44 @@ fn in_fix(name: string) -> Str {
     return filename_concat(fixdir(), lit(name));
 }
 
+fn print_tagged(prefix: string, tag: string, body: Str) {
+    let out: Str = lit(prefix);
+    out = loc_cat(out, lit(tag));
+    out = loc_cat_lit(out, "]=");
+    str_println(loc_cat(out, body));
+}
+
 fn is_dir_case(path: Str, tag: string) {
-    let out: Str = lit("is_dir[");
-    out = str_cat(out, lit(tag));
-    out = str_cat(out, lit("]="));
-    out = str_cat(out, bool_s(location_is_dir(path)));
-    str_println(out);
+    print_tagged("is_dir[", tag, bool_s(location_is_dir(path)));
 }
 
 fn decision_case(host_available: bool, ws: Option<Str>, dir_is_dir: bool, tag: string) {
     let ref_: LocRef = LocRef { directory: in_fix("dir1"), workspace_id: ws };
     let d: LocBindDecision = location_decision(host_available, dir_is_dir, ref_);
-    let out: Str = lit("decision[");
-    out = str_cat(out, lit(tag));
-    out = str_cat(out, lit("]=local:"));
-    out = str_cat(out, bool_s(d.local));
-    out = str_cat(out, lit(",persist:"));
-    out = str_cat(out, bool_s(d.persist));
-    str_println(out);
+    let body: Str = loc_cat_lit(lit("local:"), "");
+    body = loc_cat(body, bool_s(d.local));
+    body = loc_cat_lit(body, ",persist:");
+    print_tagged("decision[", tag, loc_cat(body, bool_s(d.persist)));
 }
 
 fn project_canon(p: LocProject) -> Str {
     let out: Str = lit("(");
-    out = str_cat(out, esc(p.id));
-    out = str_cat(out, lit(","));
-    out = str_cat(out, esc(p.directory));
-    out = str_cat(out, lit(","));
-    out = str_cat(out, esc(p.canonical));
-    return str_cat(out, lit(")"));
+    out = loc_cat(out, esc(p.id));
+    out = loc_cat_lit(out, ",");
+    out = loc_cat(out, esc(p.directory));
+    out = loc_cat_lit(out, ",");
+    out = loc_cat(out, esc(p.canonical));
+    return loc_cat_lit(out, ")");
 }
 
 fn vcs_canon(v: Option<LocVcs>) -> Str {
     return match v {
         Some(x) => {
             let out: Str = lit("(");
-            out = str_cat(out, esc(x.type_));
-            out = str_cat(out, lit(","));
-            out = str_cat(out, esc(x.store));
-            str_cat(out, lit(")"))
+            out = loc_cat(out, esc(x.type_));
+            out = loc_cat_lit(out, ",");
+            out = loc_cat(out, esc(x.store));
+            loc_cat_lit(out, ")")
         },
         None => { lit("-") }
     };
@@ -98,32 +98,28 @@ fn vcs_canon(v: Option<LocVcs>) -> Str {
 
 fn resolved_canon(r: LocResolvedProject) -> Str {
     let out: Str = lit("project:");
-    out = str_cat(out, project_canon(r.project));
-    out = str_cat(out, lit(",vcs:"));
-    out = str_cat(out, vcs_canon(r.vcs));
+    out = loc_cat(out, project_canon(r.project));
+    out = loc_cat_lit(out, ",vcs:");
+    out = loc_cat(out, vcs_canon(r.vcs));
     return out;
 }
 
 fn t_canon(t: LocT) -> Str {
     let out: Str = lit("dir:");
-    out = str_cat(out, esc(t.directory));
-    out = str_cat(out, lit(",ws:"));
-    out = str_cat(out, opt_esc(t.workspace_id));
-    out = str_cat(out, lit(",project:"));
-    out = str_cat(out, project_canon(t.project));
-    out = str_cat(out, lit(",vcs:"));
-    out = str_cat(out, vcs_canon(t.vcs));
+    out = loc_cat(out, esc(t.directory));
+    out = loc_cat_lit(out, ",ws:");
+    out = loc_cat(out, opt_esc(t.workspace_id));
+    out = loc_cat_lit(out, ",project:");
+    out = loc_cat(out, project_canon(t.project));
+    out = loc_cat_lit(out, ",vcs:");
+    out = loc_cat(out, vcs_canon(t.vcs));
     return out;
 }
 
 fn bind_remote_case(host_available: bool, ws: Option<Str>, directory: Str, tag: string) {
     let ref_: LocRef = LocRef { directory: directory, workspace_id: ws };
     let t: LocT = location_bind_remote(host_available, ref_);
-    let out: Str = lit("bind_remote[");
-    out = str_cat(out, lit(tag));
-    out = str_cat(out, lit("]="));
-    out = str_cat(out, t_canon(t));
-    str_println(out);
+    print_tagged("bind_remote[", tag, t_canon(t));
 }
 
 fn main() {
@@ -141,7 +137,7 @@ fn main() {
     decision_case(true, Some(lit("ws1")), false, "host,ws,notdir");
     decision_case(false, Some(lit("ws1")), true, "nohost,ws,isdir");
     decision_case(false, Some(lit("ws1")), false, "nohost,ws,notdir");
-    str_println(str_cat(lit("resolve_remote="), resolved_canon(location_resolve_remote(in_fix("dir1")))));
+    str_println(loc_cat(lit("resolve_remote="), resolved_canon(location_resolve_remote(in_fix("dir1")))));
     bind_remote_case(true, None, in_fix("dir1"), "local-dir");
     bind_remote_case(false, Some(lit("ws1")), in_fix("file1"), "remote-file");
     bind_remote_case(true, None, in_fix("missing"), "local-missing");

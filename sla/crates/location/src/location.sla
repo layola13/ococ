@@ -48,6 +48,13 @@ struct LocBindDecision {
     persist: bool,
 }
 
+// Shared cat/push helpers (also reused by harness) so each
+// literal/cat/push expansion exists once (P2 face135).
+fn loc_lit(s: string) -> Str { return str_from_string(s); }
+fn loc_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn loc_cat_lit(a: Str, b: string) -> Str { return str_cat(a, loc_lit(b)); }
+fn loc_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
 fn location_is_dir(path: Str) -> bool {
     return fs_path_is_dir(path);
 }
@@ -89,7 +96,7 @@ fn location_bind_with_resolved(host_available: bool, resolved: LocResolvedProjec
 // persist/local are ignored, exactly as in OCaml.
 fn location_resolve_remote(directory: Str) -> LocResolvedProject {
     return LocResolvedProject {
-        project: LocProject { id: str_from_string("global"), directory: directory, canonical: directory },
+        project: LocProject { id: loc_lit("global"), directory: directory, canonical: directory },
         vcs: None,
     };
 }

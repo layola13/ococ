@@ -2,9 +2,11 @@
 # Differential run: OCaml stdlib Filename/String vs SLA location.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-c}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,7 +17,7 @@ cp lib/location.ml sla/crates/location/tests/location_oracle.ml "$WORK/"
 mkdir -p "$WORK/fix/dir1"
 touch "$WORK/fix/file1"
 ln -s dir1 "$WORK/fix/linkdir"
-FIXDIR="$WORK/fix" "$WORK/oracle" > "$EVIDENCE/location_ocaml.txt"
+FIXDIR="$WORK/fix" "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/location_ocaml.txt"
 
 FIXDIR="$WORK/fix" "$SLA_TEST_SLA" --run-file sla/crates/location/tests/location_harness.sla > "$EVIDENCE/location_sla_raw.txt" 2> "$EVIDENCE/location_sla_stderr.txt"
 python3 - "$EVIDENCE/location_sla_raw.txt" "$EVIDENCE/location_sla.txt" <<'PY'
