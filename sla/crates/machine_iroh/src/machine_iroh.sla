@@ -33,6 +33,14 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face76: shared push helpers (volume convergence).
+fn mi_push_builderstep(v: &Vec<MiBuilderStep>, x: MiBuilderStep) { v.push(x); }
+fn mi_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn mi_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn mi_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn mi_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+
+
 fn mi_alpn() -> Str { return str_from_string("opencode-link/1"); }
 
 // How much one read asks the binding for: it copies every byte
@@ -97,21 +105,21 @@ enum MiBuilderStep {
 fn mi_configure_builder(offline: bool, relays: MiRelays) -> Vec<MiBuilderStep> {
     let steps: Vec<MiBuilderStep> = Vec::new();
     if offline {
-        steps.push(MiBuilderStep::ApplyMinimal);
-        steps.push(MiBuilderStep::BindAddr(str_from_string("127.0.0.1:0")));
+        mi_push_builderstep(&steps, MiBuilderStep::ApplyMinimal);
+        mi_push_builderstep(&steps, MiBuilderStep::BindAddr(str_from_string("127.0.0.1:0")));
         return steps;
     };
     match relays {
         MiRelays::Some(urls) => {
             if len(urls) == 0 {
-                steps.push(MiBuilderStep::ApplyN0DisableRelay);
+                mi_push_builderstep(&steps, MiBuilderStep::ApplyN0DisableRelay);
             } else {
-                steps.push(MiBuilderStep::ApplyN0);
-                steps.push(MiBuilderStep::RelayModeCustom(urls));
+                mi_push_builderstep(&steps, MiBuilderStep::ApplyN0);
+                mi_push_builderstep(&steps, MiBuilderStep::RelayModeCustom(urls));
             };
         },
         MiRelays::None => {
-            steps.push(MiBuilderStep::ApplyN0);
+            mi_push_builderstep(&steps, MiBuilderStep::ApplyN0);
         }
     };
     return steps;
@@ -119,10 +127,10 @@ fn mi_configure_builder(offline: bool, relays: MiRelays) -> Vec<MiBuilderStep> {
 
 fn mi_builder_plan(offline: bool, relays: MiRelays) -> Vec<MiBuilderStep> {
     let steps: Vec<MiBuilderStep> = mi_configure_builder(offline, relays);
-    steps.push(MiBuilderStep::SecretKey);
+    mi_push_builderstep(&steps, MiBuilderStep::SecretKey);
     let alpns: Vec<Str> = Vec::new();
-    alpns.push(mi_alpn());
-    steps.push(MiBuilderStep::Alpns(alpns));
+    mi_push_str(&alpns, mi_alpn());
+    mi_push_builderstep(&steps, MiBuilderStep::Alpns(alpns));
     return steps;
 }
 
@@ -167,10 +175,10 @@ fn mi_base64url_encode(text: Str) -> Str {
         if i + 1 < n { b = str_byte(text, i + 1); };
         let c: i64 = 0;
         if i + 2 < n { c = str_byte(text, i + 2); };
-        out.push(mi_b64url_char(a >> 2) as u8);
-        out.push(mi_b64url_char(((a & 3) << 4) | (b >> 4)) as u8);
-        if i + 1 < n { out.push(mi_b64url_char(((b & 15) << 2) | (c >> 6)) as u8); };
-        if i + 2 < n { out.push(mi_b64url_char(c & 63) as u8); };
+        mi_push_u8(&out, mi_b64url_char(a >> 2) as u8);
+        mi_push_u8(&out, mi_b64url_char(((a & 3) << 4) | (b >> 4)) as u8);
+        if i + 1 < n { mi_push_u8(&out, mi_b64url_char(((b & 15) << 2) | (c >> 6)) as u8); };
+        if i + 2 < n { mi_push_u8(&out, mi_b64url_char(c & 63) as u8); };
         i = i + 3;
     }
     return str_from_vec(out);
@@ -235,7 +243,7 @@ fn mi_digits12(mi: i64) -> Str {
     let k: i64 = 0;
     while k < 12 {
         let d: i64 = v / div;
-        out.push((48 + d) as u8);
+        mi_push_u8(&out, (48 + d) as u8);
         v = v - d * div;
         div = div / 10;
         k = k + 1;
@@ -302,8 +310,8 @@ fn mi_format_g(sig: Str, e: i64) -> Str {
 fn mi_exp_digits(e: i64) -> Str {
     if e < 10 {
         let out: Vec<u8> = Vec::new();
-        out.push(48 as u8);
-        out.push((48 + e) as u8);
+        mi_push_u8(&out, 48 as u8);
+        mi_push_u8(&out, (48 + e) as u8);
         return str_from_vec(out);
     };
     return str_from_string(format("{}", e));
@@ -326,7 +334,7 @@ fn mi_choose_path(paths: Vec<MiPath>) -> i64 {
     // stable index sort by (relay rank, rtt)
     let idx: Vec<i64> = Vec::new();
     let k: i64 = 0;
-    while k < n { idx.push(k); k = k + 1; };
+    while k < n { mi_push_i64(&idx, k); k = k + 1; };
     let a: i64 = 1;
     while a < n {
         let key: i64 = idx[a];
@@ -350,36 +358,27 @@ fn mi_path_after(a: MiPath, b: MiPath) -> bool {
     return mi_path_rtt(a) > mi_path_rtt(b);
 }
 
-fn mi_push_str_field(fields: Vec<JsonTField>, key: string, value: Str) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: str_from_string(key), value: JsonT::JString(value) });
-    return fields;
-}
+fn mi_push_str_field(fields: &Vec<JsonTField>, key: string, value: Str) { fields.push(JsonTField { key: str_from_string(key), value: JsonT::JString(value) }); }
 
-fn mi_push_num_field(fields: Vec<JsonTField>, key: string, value: Str) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: str_from_string(key), value: JsonT::JNumber(value) });
-    return fields;
-}
+fn mi_push_num_field(fields: &Vec<JsonTField>, key: string, value: Str) { fields.push(JsonTField { key: str_from_string(key), value: JsonT::JNumber(value) }); }
 
-fn mi_push_obj_field(fields: Vec<JsonTField>, key: string, value: Vec<JsonTField>) -> Vec<JsonTField> {
-    fields.push(JsonTField { key: str_from_string(key), value: JsonT::JObject(value) });
-    return fields;
-}
+fn mi_push_obj_field(fields: &Vec<JsonTField>, key: string, value: Vec<JsonTField>) { fields.push(JsonTField { key: str_from_string(key), value: JsonT::JObject(value) }); }
 
 fn mi_route_fields(p: MiPath) -> Vec<JsonTField> {
     let route: Vec<JsonTField> = Vec::new();
     let kind: Str = str_from_string("direct");
     if p.is_relay { kind = str_from_string("relayed"); };
-    route = mi_push_str_field(route, "path", kind);
-    route = mi_push_num_field(route, "rtt", mi_string_of_float(mi_path_rtt(p)));
+    mi_push_str_field(&route, "path", kind);
+    mi_push_num_field(&route, "rtt", mi_string_of_float(mi_path_rtt(p)));
     return route;
 }
 
 fn mi_describe(paths: Vec<MiPath>) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = mi_push_str_field(fields, "type", str_from_string("iroh"));
+    mi_push_str_field(&fields, "type", str_from_string("iroh"));
     let chosen: i64 = mi_choose_path(paths);
     if chosen >= 0 {
-        fields = mi_push_obj_field(fields, "route", mi_route_fields(paths[chosen]));
+        mi_push_obj_field(&fields, "route", mi_route_fields(paths[chosen]));
     };
     return JsonT::JObject(fields);
 }
@@ -500,8 +499,8 @@ fn mi_drop(c: MiCarrier) -> MiCarrier {
 fn mi_carrier_send(c: MiCarrier, message: Str) -> MiCarrier {
     let length: u64 = message.len;
     let framed: Vec<u8> = Vec::new();
-    framed.push(((length >> 8) & 255) as u8);
-    framed.push((length & 255) as u8);
+    mi_push_u8(&framed, ((length >> 8) & 255) as u8);
+    mi_push_u8(&framed, (length & 255) as u8);
     let bytes: Str = str_cat(str_from_vec(framed), message);
     if c.write_stalls {
         return mi_drop(c);
@@ -512,7 +511,7 @@ fn mi_carrier_send(c: MiCarrier, message: Str) -> MiCarrier {
     if c.use_fd {
         c.fd_written = str_cat(c.fd_written, bytes);
     } else {
-        c.write_log.push(bytes);
+        mi_push_str(&c.write_log, bytes);
     };
     return c;
 }
@@ -717,7 +716,7 @@ fn mi_listen_with(bind_ok: bool, bind_error: Str, endpoint_id: Str, incomings: V
         close_calls = close_calls + r.close_calls;
         if r.connected { connected_count = connected_count + 1; };
         match r.served {
-            Some(id) => { served.push(id); },
+            Some(id) => { mi_push_i64(&served, id); },
             None => {}
         };
         i = i + 1;

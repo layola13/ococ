@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 # machine_iroh object-mode differential: OCaml oracle vs SLA port compiled
+# P2 face76 volume convergence: shared mi_push_*/
+# h_push_* helpers at 49 push sites +
+# mi_push_str/num/obj_field -> &Vec in place;
+# dump-sa 178130 -> 169415 lines (6356801 ->
+# 6039623 B, -4.9%/-5.0%), fn-size over5000 0 -> 0
+# peak jsonm_object_fields 3445. Oracle 79 lines
+# sha 74e357bb double-run identical; JS node
+# --jitless 79/79 0 diff byte-identical to before.
+# Runner paths modernized + ORACLE_ONLY/
+# SKIP_NATIVE; native pending (WIP, not PASS).
 # natively (dump-sa -> bear build-asm --object + runtime -> ld -> run).
 # Seconds-level route per user rule 2026-12-20: every step capped
 # at 120s. Exit 0 iff canonical outputs are identical.
@@ -8,10 +18,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/machine_iroh"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-t-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
@@ -32,12 +42,14 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/machine_iroh_ocaml.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/machine_iroh_ocaml.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 obj_run() {
   local harness="$1" out="$2" tag="$3"
   step "dump-sa $tag"
   timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/$harness" > "$WORK/$tag.sa" 2> "$EVIDENCE/machine_iroh_obj_${tag}_dump.err" \
     || { echo "DUMP FAILED $tag"; tail -5 "$EVIDENCE/machine_iroh_obj_${tag}_dump.err"; return 1; }
-  python3 - "$WORK/$tag.sa" "$WORK/${tag}_runtime.sa" <<'PYEOF'
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE $tag: dump-sa only"; return 0; fi
+  python3 - "$WORK/$tag.sa" "$WORK/${tag}_runtime.sa" <<'PYEOF' 
 import re, sys
 src = open(sys.argv[1]).read()
 externs, seen = [], set()

@@ -3,6 +3,14 @@
 // Host facts (threads, clock, fd) are scripted per TODO G73.
 @import "../src/machine_iroh.sla"
 
+// P2 face76: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_path(v: &Vec<MiPath>, x: MiPath) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn h_push_incomingscript(v: &Vec<MiIncomingScript>, x: MiIncomingScript) { v.push(x); }
+
+
 fn render(j: JsonT) -> Str {
     return match j {
         JsonT::JNull => { str_from_string("null") },
@@ -65,8 +73,8 @@ fn hex_of(s: Str) -> Str {
         let b: i64 = str_byte(s, i);
         let hi: i64 = b >> 4;
         let lo: i64 = b & 15;
-        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -79,7 +87,7 @@ fn unhex(h: string) -> Str {
     while i + 1 < p.len {
         let hi: i64 = hex_digit(str_byte(p, i));
         let lo: i64 = hex_digit(str_byte(p, i + 1));
-        out.push((hi * 16 + lo) as u8);
+        h_push_u8(&out, (hi * 16 + lo) as u8);
         i = i + 2;
     }
     return str_from_vec(out);
@@ -145,9 +153,9 @@ fn path(is_relay: bool, rtt: f64, sel: bool) -> MiPath {
     return MiPath { is_relay: is_relay, rtt_bits: f64_to_bits(rtt), is_selected: sel };
 }
 
-fn paths1(a: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); v.push(a); return v; }
-fn paths2(a: MiPath, b: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); v.push(a); v.push(b); return v; }
-fn paths3(a: MiPath, b: MiPath, c: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); v.push(a); v.push(b); v.push(c); return v; }
+fn paths1(a: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); h_push_path(&v, a); return v; }
+fn paths2(a: MiPath, b: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); h_push_path(&v, a); h_push_path(&v, b); return v; }
+fn paths3(a: MiPath, b: MiPath, c: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); h_push_path(&v, a); h_push_path(&v, b); h_push_path(&v, c); return v; }
 
 fn desc(name: string, paths: Vec<MiPath>) { line(name, render(mi_describe(paths))); }
 
@@ -155,12 +163,12 @@ fn eid(name: string, pk: Str) {
     line_b(name, mi_endpoint_id(MiIdentity { seed: str_empty(), public_key: pk }));
 }
 
-fn chunks1(a: Str) -> Vec<Str> { let v: Vec<Str> = Vec::new(); v.push(a); return v; }
-fn chunks2(a: Str, b: Str) -> Vec<Str> { let v: Vec<Str> = Vec::new(); v.push(a); v.push(b); return v; }
-fn chunks3(a: Str, b: Str, c: Str) -> Vec<Str> { let v: Vec<Str> = Vec::new(); v.push(a); v.push(b); v.push(c); return v; }
-fn flags1(a: bool) -> Vec<bool> { let v: Vec<bool> = Vec::new(); v.push(a); return v; }
-fn flags2(a: bool, b: bool) -> Vec<bool> { let v: Vec<bool> = Vec::new(); v.push(a); v.push(b); return v; }
-fn flags3(a: bool, b: bool, c: bool) -> Vec<bool> { let v: Vec<bool> = Vec::new(); v.push(a); v.push(b); v.push(c); return v; }
+fn chunks1(a: Str) -> Vec<Str> { let v: Vec<Str> = Vec::new(); h_push_str(&v, a); return v; }
+fn chunks2(a: Str, b: Str) -> Vec<Str> { let v: Vec<Str> = Vec::new(); h_push_str(&v, a); h_push_str(&v, b); return v; }
+fn chunks3(a: Str, b: Str, c: Str) -> Vec<Str> { let v: Vec<Str> = Vec::new(); h_push_str(&v, a); h_push_str(&v, b); h_push_str(&v, c); return v; }
+fn flags1(a: bool) -> Vec<bool> { let v: Vec<bool> = Vec::new(); h_push_bool(&v, a); return v; }
+fn flags2(a: bool, b: bool) -> Vec<bool> { let v: Vec<bool> = Vec::new(); h_push_bool(&v, a); h_push_bool(&v, b); return v; }
+fn flags3(a: bool, b: bool, c: bool) -> Vec<bool> { let v: Vec<bool> = Vec::new(); h_push_bool(&v, a); h_push_bool(&v, b); h_push_bool(&v, c); return v; }
 
 fn recv(name: string, c: MiCarrier) -> MiCarrier {
     let r: MiRecv = mi_carrier_receive(c);
@@ -352,8 +360,8 @@ fn main_c() {    let script_ok: MiServeScript = MiServeScript { ok: true, hello_
     si("si_refused", true, incoming(0, 0, false, true));
     si("si_failed", true, incoming(0, 0, false, false));
     let incs: Vec<MiIncomingScript> = Vec::new();
-    incs.push(MiIncomingScript { accept_kind: 0, stream_kind: 0, serve_ok: true, hello_refused: false, connection: 5, finish_raises: false });
-    incs.push(MiIncomingScript { accept_kind: 0, stream_kind: 0, serve_ok: true, hello_refused: false, connection: 5, finish_raises: false });
+    h_push_incomingscript(&incs, MiIncomingScript { accept_kind: 0, stream_kind: 0, serve_ok: true, hello_refused: false, connection: 5, finish_raises: false });
+    h_push_incomingscript(&incs, MiIncomingScript { accept_kind: 0, stream_kind: 0, serve_ok: true, hello_refused: false, connection: 5, finish_raises: false });
     let lw: MiListenResult = mi_listen_with(true, str_empty(), str_from_string("ep1"), incs, true, false, MiRelays::None);
     let lw_mode: Str = match lw.relay_mode {
         MiRelayMode::CustomRelays => { str_from_string("custom") },
