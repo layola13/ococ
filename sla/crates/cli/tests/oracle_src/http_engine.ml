@@ -177,8 +177,16 @@ let spawn_gen ?(curl_path = "curl") ?stdin_text ~method_ ~url ~headers ~body
                (Unix.write err_fd (Bytes.of_string script.Cliscript.stderr) 0
                   (String.length script.Cliscript.stderr))
            with _ -> ());
-          incr script_pid;
-          let pid = !script_pid in
+          (* AE12-S13: real child pid so callers that waitpid
+             the spawned process (cli http_stream) observe the
+             scripted exit status instead of ECHILD on a fake
+             pid; the child exits at once, the writer thread
+             still delivers the scripted raw bytes. *)
+          let pid =
+            match Unix.fork () with
+            | 0 -> Unix._exit script.Cliscript.exit_code
+            | pid -> pid
+          in
           Hashtbl.replace script_status pid
             (Unix.WEXITED script.Cliscript.exit_code);
           let writer =

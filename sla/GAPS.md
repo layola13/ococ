@@ -6794,3 +6794,37 @@ headers. Credential-shaped values are all fake.
   peak 4976 < 5000 (cw_cmd_store untouched), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun after
   S11 decides PASS/score.
+
+## AE12-S13 cli api-reload-shell
+
+- api/reload execution bodies over the POSTPARSE stubs on
+  the scripted https face, recon first (14 oracle probe
+  cases, double-run byte-identical, evidence
+  ae12-evidence-s13/): with --server and
+  OPENCODE_CLI_REMOTE modes (api-ok/api-500/api-op/
+  api-openapi-500/reload-ok/reload-500; exit = health ok
+  then unscripted request), resolve_endpoint health
+  GET /api/info clog, api method+path and operation
+  (openapi.json lookup, path-param substitution, unused
+  --param query percent-encoding) request clog, streamed
+  body to stdout with trailing-newline completion,
+  non-2xx stderr "HTTP <status> X" code 1, reload 204
+  "Configuration reloaded" / non-204 ClientError
+  UnexpectedStatus, unscripted UnknownError/ClientError
+  ECONNREFUSED cause frames. Oracle harness fix:
+  oracle_src/http_engine scripted spawn now forks a real
+  child pid so http_stream waitpid observes the scripted
+  exit status instead of ECHILD on a fake pid (body had
+  streamed, then a spurious ECONNREFUSED).
+- Disclosed: no --server ensure/spawn serve --service
+  hang excluded (POSTPARSE); http real-socket excluded;
+  standalone spawn excluded; operation table is the
+  scripted subset only (getSession); scripted response
+  table covers the case set only; --header values are
+  validated for shape but not observable in clog.
+- Differential: cli harness 836 cases (14 new
+  api-*/reload-*), 16738 canonical lines, oracle
+  double-run byte-identical, whole+object native 0 diff,
+  fn-size peak 4976 < 5000 (cw_cmd_store untouched),
+  heap SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S12 decides PASS/score.

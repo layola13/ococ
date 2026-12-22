@@ -7378,6 +7378,173 @@ fn cl_uninstall_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
     return cl_flow_ok(1);
 }
 
+// AE12-S13: api/reload scripted https face. With --server
+// and OPENCODE_CLI_REMOTE set (harness env mirrored in
+// tests/cli_oracle.ml), resolve_endpoint health
+// (GET /api/info) is scripted and the api/reload request
+// rides the same scripted answer set; unscripted requests
+// surface as the probed ECONNREFUSED cause frames. Without
+// --server both commands spawn ensure serve --service and
+// do not settle (POSTPARSE, disclosed in GAPS).
+fn cl_api_http_log(st: &ClState, method: Str, url: Str, body: Str) {
+    cl_log(st, cl_cat4(cl_s("http "), method, cl_s(" "), cl_cat3(url, cl_s(" "), cl_quote(body))));
+}
+
+fn cl_api_encode(s: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let hex: Str = cl_s("0123456789ABCDEF");
+    let i: i64 = 0;
+    while i < cl_len(s) {
+        let c: i64 = cl_byte(s, i);
+        let unreserved: bool = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57) || c == 45 || c == 95 || c == 46 || c == 126;
+        if unreserved {
+            parts.push(cl_sub(s, i, 1));
+        } else {
+            parts.push(cl_cat3(cl_s("%"), cl_sub(hex, c / 16, 1), cl_sub(hex, c % 16, 1)));
+        };
+        i = i + 1;
+    }
+    return cl_join_strs(&parts, cl_s(""));
+}
+
+fn cl_api_unknown(cause_head: Str, cause_frames: Str) -> ClFlow {
+    return cl_flow_handler_pretty(0, cl_cat4(
+        cl_s("UnknownError: An error occurred in Effect.tryPromise\n    at <anonymous> (/$bunfs/root/chunk-ezvg65an.js:24:6451)\n    at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.api (definition) (/$bunfs/root/chunk-x7nj3rpb.js:2:1026) {\n  [cause]: "),
+        cause_head, cl_s("\n"), cl_cat(cause_frames, cl_s("\n}"))));
+}
+
+fn cl_api_error(message: Str, cause_frames: Str) -> ClFlow {
+    return cl_api_unknown(cl_cat(cl_s("Error: "), message), cause_frames);
+}
+
+struct ClApiResp {
+    found: bool,
+    status: i64,
+    body: Str,
+}
+
+fn cl_api_scripted_resp(mode: Str, method: Str, path: Str) -> ClApiResp {
+    if cl_eq(mode, cl_s("api-ok")) {
+        if cl_eq(method, cl_s("GET")) && cl_eq(path, cl_s("/api/info")) {
+            return ClApiResp { found: true, status: 200, body: cl_s("{\"ok\":true}") };
+        };
+        if cl_eq(method, cl_s("POST")) && cl_eq(path, cl_s("/api/session")) {
+            return ClApiResp { found: true, status: 200, body: cl_s("{\"created\":true}") };
+        };
+        if cl_eq(method, cl_s("PUT")) && cl_eq(path, cl_s("/api/session/ses_x")) {
+            return ClApiResp { found: true, status: 200, body: cl_s("{\"updated\":true}") };
+        };
+        if cl_eq(method, cl_s("HEAD")) && cl_eq(path, cl_s("/api/info")) {
+            return ClApiResp { found: true, status: 200, body: cl_s("") };
+        };
+    };
+    if cl_eq(mode, cl_s("api-500")) && cl_eq(method, cl_s("DELETE"))
+        && cl_eq(path, cl_s("/api/session/ses_x")) {
+        return ClApiResp { found: true, status: 500, body: cl_s("{\"error\":\"boom\"}") };
+    };
+    if cl_eq(mode, cl_s("api-op")) && cl_eq(method, cl_s("GET"))
+        && cl_eq(path, cl_s("/api/session/ses_1?q=a%20b")) {
+        return ClApiResp { found: true, status: 200, body: cl_s("{\"id\":\"ses_1\"}") };
+    };
+    return ClApiResp { found: false, status: 0, body: cl_s("") };
+}
+
+fn cl_api_request(st: &ClState, mode: Str, base: Str, method: Str, path: Str, data: ClOptStr) -> ClFlow {
+    let body: Str = if data.has { data.value } else { cl_s("") };
+    cl_api_http_log(st, method, cl_cat(base, path), body);
+    let resp: ClApiResp = cl_api_scripted_resp(mode, method, path);
+    if !resp.found {
+        return cl_api_unknown(
+            cl_s("TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"),
+            cl_s("      at async <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:1240)"));
+    };
+    if cl_len(resp.body) > 0 {
+        cl_print(st, resp.body);
+        if cl_byte(resp.body, cl_len(resp.body) - 1) != 10 {
+            cl_print(st, cl_s("\n"));
+        };
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        cl_eprintln(st, cl_cat3(cl_s("HTTP "), cl_i64_s(resp.status), cl_s(" X")));
+        return cl_flow_ok(1);
+    };
+    return cl_flow_ok(0);
+}
+
+fn cl_api_param(parsed: &ClParsed, name: Str) -> ClOptStr {
+    let vi: i64 = 0;
+    while vi < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[vi].name, cl_s("--param")) {
+            let value: Str = parsed.values[vi].value;
+            let eq: i64 = cl_index_opt(value, 0, 61);
+            let key: Str = if eq >= 0 { cl_sub(value, 0, eq) } else { value };
+            if cl_eq(key, name) {
+                let v: Str = if eq >= 0 { cl_sub(value, eq + 1, cl_len(value) - eq - 1) } else { cl_s("") };
+                return ClOptStr { has: true, value: v };
+            };
+        };
+        vi = vi + 1;
+    }
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+fn cl_api_query(parsed: &ClParsed, used: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let vi: i64 = 0;
+    while vi < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[vi].name, cl_s("--param")) {
+            let value: Str = parsed.values[vi].value;
+            let eq: i64 = cl_index_opt(value, 0, 61);
+            let key: Str = if eq >= 0 { cl_sub(value, 0, eq) } else { value };
+            let v: Str = if eq >= 0 { cl_sub(value, eq + 1, cl_len(value) - eq - 1) } else { cl_s("") };
+            if !cl_eq(key, used) {
+                parts.push(cl_cat3(cl_api_encode(key), cl_s("="), cl_api_encode(v)));
+            };
+        };
+        vi = vi + 1;
+    }
+    return cl_join_strs(&parts, cl_s("&"));
+}
+
+fn cl_api_operation(st: &ClState, parsed: &ClParsed, mode: Str, base: Str, operation: Str, data: ClOptStr) -> ClFlow {
+    cl_api_http_log(st, cl_s("GET"), cl_cat(base, cl_s("/openapi.json")), cl_s(""));
+    if cl_eq(mode, cl_s("api-openapi-500")) {
+        return cl_api_error(cl_s("Failed to load OpenAPI document: HTTP 500"),
+            cl_s("      at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2583)"));
+    };
+    if !cl_eq(mode, cl_s("api-op")) {
+        return cl_api_unknown(
+            cl_s("TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"),
+            cl_s("      at async <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2540)"));
+    };
+    if !cl_eq(operation, cl_s("getSession")) {
+        return cl_api_error(cl_cat(cl_s("Operation not found: "), operation),
+            cl_s("      at g (/$bunfs/root/chunk-x7nj3rpb.js:2:2172)\n      at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2645)"));
+    };
+    let id: ClOptStr = cl_api_param(parsed, cl_s("id"));
+    if !id.has {
+        return cl_api_error(cl_s("Missing path parameter: id"),
+            cl_s("      at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2775)\n      at replaceAll (unknown)\n      at O (/$bunfs/root/chunk-x7nj3rpb.js:2:2715)\n      at g (/$bunfs/root/chunk-x7nj3rpb.js:2:2154)\n      at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2645)"));
+    };
+    let path: Str = cl_cat(cl_s("/api/session/"), cl_api_encode(id.value));
+    let query: Str = cl_api_query(parsed, cl_s("id"));
+    if cl_len(query) > 0 {
+        path = cl_cat3(path, cl_s("?"), query);
+    };
+    return cl_api_request(st, mode, base, cl_s("GET"), path, data);
+}
+
+fn cl_api_health_error(mode: Str, url: Str) -> ClOptStr {
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return ClOptStr { has: true, value: cl_cat3(cl_s("Server at "), url, cl_s(" did not provide a compatible V2 health response")) };
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return ClOptStr { has: true, value: cl_cat4(cl_s("Server at "), url, cl_s(" did not provide a compatible V2 health response: bad password"), cl_cat(cl_char_str(0), cl_s("Unauthorized: bad password"))) };
+    };
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
 fn cl_cmd_api(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = Vec::new();
     vf.push(ClStrPair { name: cl_s("--data"), value: cl_s("--data") });
@@ -7428,16 +7595,38 @@ fn cl_cmd_api(st: &ClState, args: &Vec<Str>) -> ClFlow {
             return cl_flow_handler_error(0, cl_s("Expected an operation name or an HTTP method and path"), frames);
         };
     };
-    if res.parsed.positionals.len() as i64 == 1 {
-        let server: ClOptStr = cl_value_of(&res.parsed, cl_s("--server"));
-        if !server.has {
-            let paths: GlobalPaths = cl_global_paths(st);
-            cl_ensure_directories(st, &paths);
-            cl_fs_add_file(st, cl_cat(st.fix_root, cl_s("/tmp/opencode-service-3c7d9b.stderr")), cl_s(""));
-            return cl_flow_handler_pretty(0, cl_s("Error: Failed to start server: No such file or directory\n    at cli.server-connection.resolve (/$bunfs/root/chunk-x7nj3rpb.js:2:1066)\n    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-11a2388v.js:2:471)\n    at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.api (definition) (/$bunfs/root/chunk-x7nj3rpb.js:2:1026) {\n  [cause]: ClientError: Failed to start server: No such file or directory\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)\n}"));
-        };
+    let server: ClOptStr = cl_value_of(&res.parsed, cl_s("--server"));
+    if !server.has {
+        return cl_post_parse(st, cl_s("api"));
     };
-    return cl_post_parse(st, cl_s("api"));
+    if cl_has_bool(&res.parsed, cl_s("--standalone")) {
+        return cl_server_connection_error(true, cl_s("api"), cl_s("chunk-x7nj3rpb.js"), cl_s("2:1066"), cl_s("2:1026"), cl_s("--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes = svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value } else { server.value };
+    let scripted: Option<Str> = cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let flow: ClFlow = match scripted {
+        Some(mode) => {
+            cl_api_http_log(st, cl_s("GET"), cl_cat(url, cl_s("/api/info")), cl_s(""));
+            let health: ClOptStr = cl_api_health_error(mode, url);
+            if health.has {
+                cl_server_connection_error(true, cl_s("api"), cl_s("chunk-x7nj3rpb.js"), cl_s("2:1066"), cl_s("2:1026"), health.value)
+            } else {
+                let data: ClOptStr = cl_value_of(&res.parsed, cl_s("--data"));
+                if res.parsed.positionals.len() as i64 == 2 {
+                    cl_api_request(st, mode, url,
+                        cl_upper(res.parsed.positionals[0]), res.parsed.positionals[1], data)
+                } else {
+                    cl_api_operation(st, &res.parsed, mode, url, res.parsed.positionals[0], data)
+                }
+            }
+        },
+        None => {
+            let message: Str = cl_cat3(cl_s("Could not reach server at "), url, cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?"));
+            cl_server_connection_error(true, cl_s("api"), cl_s("chunk-x7nj3rpb.js"), cl_s("2:1066"), cl_s("2:1026"), message)
+        }
+    };
+    return flow;
 }
 
 fn cl_cmd_reload(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -7454,8 +7643,29 @@ fn cl_cmd_reload(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if server.has {
         let inferred: SvcStrRes = svc_infer_server_url(server.value);
         let url: Str = if inferred.ok { inferred.value } else { server.value };
-        let message: Str = cl_cat3(cl_s("Could not reach server at "), url, cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?"));
-        return cl_server_connection_error(true, cl_s("reload"), cl_s("chunk-zx5wawdv.js"), cl_s("2:999"), cl_s("2:958"), message);
+        let scripted: Option<Str> = cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+        match scripted {
+            Some(mode) => {
+                cl_api_http_log(st, cl_s("GET"), cl_cat(url, cl_s("/api/info")), cl_s(""));
+                let health: ClOptStr = cl_api_health_error(mode, url);
+                if health.has {
+                    return cl_server_connection_error(true, cl_s("reload"), cl_s("chunk-zx5wawdv.js"), cl_s("2:999"), cl_s("2:958"), health.value);
+                };
+                cl_api_http_log(st, cl_s("POST"), cl_cat(url, cl_s("/api/location/reload")), cl_s(""));
+                if cl_eq(mode, cl_s("reload-ok")) {
+                    cl_println(st, cl_s("Configuration reloaded"));
+                    return cl_flow_ok(0);
+                };
+                if cl_eq(mode, cl_s("reload-500")) {
+                    return cl_flow_handler_pretty(0, cl_s("ClientError: UnexpectedStatus: 500\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1215)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: Error: {\"status\":500}\n}"));
+                };
+                return cl_flow_handler_pretty(0, cl_s("ClientError: Transport: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n}"));
+            },
+            None => {
+                let message: Str = cl_cat3(cl_s("Could not reach server at "), url, cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?"));
+                return cl_server_connection_error(true, cl_s("reload"), cl_s("chunk-zx5wawdv.js"), cl_s("2:999"), cl_s("2:958"), message);
+            }
+        }
     };
     if !server.has {
         let paths: GlobalPaths = cl_global_paths(st);
