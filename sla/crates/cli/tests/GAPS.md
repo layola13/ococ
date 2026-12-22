@@ -407,3 +407,14 @@
   real-socket and standalone spawn excluded; operation
   table scripted subset only; header values unobservable
   in clog.
+- AE12-S14 machine-shell: 14 machine-* cases (probed
+  first, 16 oracle probe cases in
+  ae12-evidence-s14/): list-empty/list-rows/add-url/
+  add-info/add-replace/add-conflict/remove-ok/
+  remove-404/update-name/update-to-force/update-all/
+  forbidden/unexpected/unscripted over the
+  OPENCODE_CLI_REMOTE scripted https face via the
+  machine crate scripted client. Disclosed: no-server
+  ensure hang, http real-socket, standalone spawn,
+  update --wait poll and tty add expiry face
+  excluded/unmodeled; scripted table case-set only.

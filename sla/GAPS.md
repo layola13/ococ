@@ -6828,3 +6828,43 @@ headers. Credential-shaped values are all fake.
   fn-size peak 4976 < 5000 (cw_cmd_store untouched),
   heap SA_HEAP_BYTES=1900000000. Native serial rerun
   after S12 decides PASS/score.
+
+## AE12-S14 cli machine-shell
+
+- machine list/add/remove/update execution bodies over
+  the POSTPARSE stubs on the scripted https face, recon
+  first (16 oracle probe cases, double-run
+  byte-identical, evidence ae12-evidence-s14/): with
+  --server https and OPENCODE_CLI_REMOTE modes
+  (machine-list-empty/rows, machine-add-url/info/
+  replace/conflict, machine-remove-ok/404,
+  machine-update-name/to-force/all, machine-forbidden,
+  machine-unexpected; exit = health ok then
+  unscripted), resolve health GET /api/info clog, then
+  the machine crate scripted client
+  (mc_list/mc_info_urls/mc_add/mc_remove/
+  mc_run_update decode+format) over
+  /api/experimental/machine[/<name>[/update]] with
+  exact request clog bodies (reach ws/wss link urls,
+  replace flag, update version/mode), non-tty add
+  prints the join string only, error envelopes format
+  via mc_format_error (Conflict/MachineNotFound/
+  Forbidden), unexpected data envelope and unscripted
+  plain "no scripted http response" surfaces.
+- Disclosed: no --server ensure/spawn serve --service
+  hang excluded (flag/disabled gates stand, then
+  POSTPARSE); http real-socket excluded; standalone
+  spawn excluded; update --wait reconnect poll (90s)
+  excluded (wait=false wired); tty add expiry/address
+  format face unmodeled; scripted response table
+  covers the case set only.
+- Differential: cli harness 850 cases (14 new
+  machine-*), 17074 canonical lines, oracle
+  double-run byte-identical, whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched), heap SA_HEAP_BYTES=1900000000. Note:
+  first full run oracle double-run identical, then
+  dump-sa rejected a moved-field read in exec_add;
+  fixed by copying urls/script elements, SLA legs
+  rerun against the same oracle output PASS. Native
+  serial rerun after S13 decides PASS/score.
