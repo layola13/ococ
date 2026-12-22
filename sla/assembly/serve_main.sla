@@ -30,6 +30,9 @@ extern fn sa_fs_file_close(file: u64) -> i32;
 extern fn sa_std_fs_metadata(path: ptr, path_len: u64, out_handle: ptr) -> i32;
 extern fn sa_fs_metadata_mode(handle: u64) -> u32;
 extern fn sa_std_fs_metadata_free(handle: u64);
+extern fn sa_std_net_tcp_listener_set_nonblocking(listener: u64, enabled: i32) -> i32;
+extern fn sa_std_net_tcp_stream_set_nonblocking(stream: u64, enabled: i32) -> i32;
+extern fn sa_time_sleep_ms(ms: u64) -> i32;
 
 fn sv_s(s: string) -> Str {
     return str_from_string(s);
@@ -41,6 +44,10 @@ fn sv_cat(a: Str, b: Str) -> Str {
 
 fn sv_cat3(a: Str, b: Str, c: Str) -> Str {
     return str_cat(str_cat(a, b), c);
+}
+
+fn sv_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    return str_cat(str_cat(str_cat(a, b), c), d);
 }
 
 fn sv_int(n: i64) -> Str {
@@ -345,6 +352,13 @@ struct SvMsg {
     text: Str,
     created: i64,
     delivery: Str,
+    kind: Str,
+    agent: Str,
+    model: Str,
+    finish: Str,
+    err_type: Str,
+    err_msg: Str,
+    completed: i64,
 }
 
 struct SvSession {
@@ -360,6 +374,7 @@ struct SvSession {
     created: i64,
     updated: i64,
     deleted: bool,
+    seq: i64,
     msgs: Vec<SvMsg>,
 }
 
@@ -742,10 +757,11 @@ fn sv_session_create(ctx: &SvCtx, raw: Str) -> Str {
         id: id, parent: parent, title: title, agent: agent,
         model: model, directory: directory, workspace: workspace,
         metadata: metadata, permissions: permissions,
-        created: now, updated: now, deleted: false, msgs: Vec::new(),
+        created: now, updated: now, deleted: false, seq: 0, msgs: Vec::new(),
     };
     ctx.sessions.push(sess);
     let at: i64 = ctx.sessions.len() as i64 - 1;
+    sv_publish_created(ctx, at);
     return sv_data(ctx, raw, sv_session_info(&ctx.sessions[at]));
 }
 
@@ -1199,6 +1215,8 @@ fn sv_session_remove(ctx: &SvCtx, raw: Str, id: Str) -> Str {
     let at: i64 = sv_find_session(ctx, id);
     if at < 0 { return sv_session_not_found(ctx, raw, id); };
     // recursive: children removed too (store.remove)
+    sv_publish(ctx, at, sv_s("session.deleted"),
+        sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(id), sv_s("\"}")), false, 2);
     sv_mark_deleted(ctx, id);
     return sv_render(204, sv_cat(sv_cors_header(ctx, raw), sv_s("vary: Origin, Accept-Encoding\r\n")), sv_s(""), false);
 }
@@ -1285,14 +1303,23 @@ fn sv_session_prompt(ctx: &SvCtx, raw: Str, id: Str) -> Str {
             i2 = i2 + 1;
         }
     };
-    let msg: SvMsg = SvMsg { id: msg_id, text: text, created: sv_now_ms(), delivery: delivery };
+    let msg: SvMsg = SvMsg { id: msg_id, text: text, created: sv_now_ms(), delivery: delivery,
+        kind: sv_s("user"), agent: sv_s(""), model: sv_s(""), finish: sv_s(""),
+        err_type: sv_s(""), err_msg: sv_s(""), completed: 0 };
     let copy: SvSession = ctx.sessions[at];
     copy.msgs.push(msg);
     copy.updated = msg.created;
     ctx.sessions[at] = copy;
-    // wake: no model wired in this slice; admission is the
-    // observable contract here, runner error path lands with
-    // model/catalog wiring (disclosed, not faked).
+    // L4 wake->runner: enqueued frame, then synchronous turn
+    // settlement (error path, or recorded-fixture success path).
+    let item: Str = sv_cat3(sv_s("{\"type\":\"user\",\"payload\":{\"text\":\""),
+        sv_json_escape(text), sv_s("\"},\"delivery\":\""));
+    item = sv_cat3(item, delivery, sv_s("\"}"));
+    let edata: Str = sv_cat3(sv_s("{\"inboxID\":\""), sv_json_escape(msg_id), sv_s("\",\"sessionID\":\""));
+    edata = sv_cat3(edata, sv_json_escape(id), sv_s("\",\"item\":"));
+    edata = sv_cat3(edata, item, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.inbox.enqueued"), edata, true, 1);
+    sv_wake(ctx, at, msg_id);
     return sv_data(ctx, raw, sv_inbox_item(id, &msg));
 }
 
@@ -1303,6 +1330,287 @@ fn sv_inbox_item(session_id: Str, m: &SvMsg) -> Str {
     out = sv_cat3(out, sv_s("},\"type\":\"user\",\"payload\":{\"text\":\""), sv_json_escape(m.text));
     out = sv_cat3(out, sv_s("\"},\"delivery\":\""), m.delivery);
     out = sv_cat(out, sv_s("\"}"));
+    return out;
+}
+
+// ---- L4 event bus + wake->runner settlement ----
+// Envelope/frame shapes transcribed from lib/server_events.ml
+// publish_id + lib/server_sse.ml make_event: id, created, type,
+// location?, data, durable?. Durable seq is per-session aggregate
+// (fallback counter, no sqlite store wired yet).
+fn sv_publish(ctx: &SvCtx, at: i64, type_: Str, data: Str, location: bool, durable_version: i64) {
+    let out: Str = sv_cat3(sv_s("data: {\"id\":\"evt_"), sv_uuid(), sv_s("\",\"created\":"));
+    out = sv_cat(out, sv_int(sv_now_ms()));
+    out = sv_cat4(out, sv_s(",\"type\":\""), type_, sv_s("\""));
+    if location {
+        out = sv_cat(out, sv_s(",\"location\":{\"directory\":\""));
+        out = sv_cat(out, sv_json_escape(ctx.sessions[at].directory));
+        out = sv_cat(out, sv_s("\"}"));
+    };
+    out = sv_cat3(out, sv_s(",\"data\":"), data);
+    if durable_version > 0 {
+        let copy: SvSession = ctx.sessions[at];
+        let seq: i64 = copy.seq;
+        copy.seq = seq + 1;
+        ctx.sessions[at] = copy;
+        out = sv_cat(out, sv_s(",\"durable\":{\"aggregateID\":\""));
+        out = sv_cat(out, sv_json_escape(ctx.sessions[at].id));
+        out = sv_cat3(out, sv_s("\",\"seq\":"), sv_int(seq));
+        out = sv_cat3(out, sv_s(",\"version\":"), sv_int(durable_version));
+        out = sv_cat(out, sv_s("}"));
+    };
+    out = sv_cat(out, sv_s("}\n\n"));
+    ctx.events.push(out);
+}
+
+fn sv_base_data(session_id: Str) -> Str {
+    return sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(session_id), sv_s("\"}"));
+}
+
+fn sv_error_json(err_type: Str, err_msg: Str) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"type\":\""), sv_json_escape(err_type), sv_s("\",\"message\":\""));
+    out = sv_cat3(out, sv_json_escape(err_msg), sv_s("\"}"));
+    return out;
+}
+
+fn sv_publish_created(ctx: &SvCtx, at: i64) {
+    let sess: SvSession = ctx.sessions[at];
+    let data: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sess.id), sv_s("\",\"slug\":\""));
+    data = sv_cat3(data, sv_slug(), sv_s("\",\"version\":\""));
+    data = sv_cat3(data, sv_json_escape(ctx.version), sv_s("\",\"projectID\":\"global\",\"location\":{\"directory\":\""));
+    data = sv_cat3(data, sv_json_escape(sess.directory), sv_s("\"},\"subpath\":\"\""));
+    if sess.parent.len > 0 {
+        data = sv_cat3(data, sv_s(",\"parentID\":\""), sv_json_escape(sess.parent));
+        data = sv_cat(data, sv_s("\""));
+    };
+    if sess.title.len > 0 {
+        data = sv_cat3(data, sv_s(",\"title\":\""), sv_json_escape(sess.title));
+        data = sv_cat(data, sv_s("\""));
+    };
+    if sess.agent.len > 0 {
+        data = sv_cat3(data, sv_s(",\"agent\":\""), sv_json_escape(sess.agent));
+        data = sv_cat(data, sv_s("\""));
+    };
+    if sess.model.len > 0 {
+        data = sv_cat3(data, sv_s(",\"model\":"), sess.model);
+    };
+    if sess.metadata.len > 0 {
+        data = sv_cat3(data, sv_s(",\"metadata\":"), sess.metadata);
+    };
+    if sess.permissions.len > 0 {
+        data = sv_cat3(data, sv_s(",\"permissions\":"), sess.permissions);
+    };
+    data = sv_cat(data, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.created"), data, true, 1);
+}
+
+fn sv_slug() -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 6);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Str = sv_s("slug-");
+    let i: u64 = 0;
+    while i < rawb.len {
+        let c: i64 = str_byte(rawb, i);
+        let pair: Vec<u8> = Vec::new();
+        pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+        pair.push(str_byte(hex, (c & 15) as u64) as u8);
+        out = sv_cat(out, str_from_vec(pair));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sv_gen_msg_id() -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 12);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Str = sv_s("msg_");
+    let i: u64 = 0;
+    while i < rawb.len {
+        let c: i64 = str_byte(rawb, i);
+        let pair: Vec<u8> = Vec::new();
+        pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+        pair.push(str_byte(hex, (c & 15) as u64) as u8);
+        out = sv_cat(out, str_from_vec(pair));
+        i = i + 1;
+    }
+    return out;
+}
+
+// wake_session (lib/cli.ml) synchronous settlement for the slice:
+// catalog/load_context not wired, so model resolution is the
+// empty-catalog arm of Runner_provider.select_model:
+// explicit model -> "Model unavailable: p/m" (provider.no-route),
+// no model -> "No model is available for session <id>".
+// Recorded-fixture arm: OPENCODE_SERVE_FIXTURE file holds the
+// recorded assistant text; with an explicit session model the
+// turn settles through the success shapes (text/step/execution).
+// That proves runner settlement, NOT model equivalence.
+fn sv_wake(ctx: &SvCtx, at: i64, inbox_id: Str) {
+    let sess: SvSession = ctx.sessions[at];
+    let sid: Str = sess.id;
+    let agent: Str = sess.agent;
+    if agent.len == 0 { agent = sv_s("build"); };
+    let model_id: Str = sv_string_field(sess.model, sv_s("id"));
+    let provider_id: Str = sv_string_field(sess.model, sv_s("providerID"));
+    let model_json: Str = sess.model;
+    if model_json.len == 0 { model_json = sv_s("{\"id\":\"\",\"providerID\":\"\"}"); };
+    let assistant_id: Str = sv_gen_msg_id();
+    let started: i64 = sv_now_ms();
+    sv_publish(ctx, at, sv_s("session.execution.started"), sv_base_data(sid), false, 1);
+    let busy: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"status\":{\"type\":\"busy\"}}"));
+    sv_publish(ctx, at, sv_s("session.status"), busy, false, 0);
+    let delivered: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"inboxID\":\""));
+    delivered = sv_cat3(delivered, sv_json_escape(inbox_id), sv_s("\"}"));
+    sv_publish(ctx, at, sv_s("session.inbox.delivered"), delivered, true, 1);
+    // fixture success arm
+    let fixture_path: Str = sv_env(sv_s("OPENCODE_SERVE_FIXTURE"));
+    let fixture: Str = sv_s("");
+    if fixture_path.len > 0 && model_id.len > 0 {
+        fixture = sv_read_file(fixture_path, 262144);
+        while fixture.len > 0 && (str_byte(fixture, fixture.len - 1) == 10
+            || str_byte(fixture, fixture.len - 1) == 13) {
+            fixture = str_sub(fixture, 0, fixture.len - 1);
+        };
+    };
+    // step.started (turn_start_assistant at terminal/text)
+    let step_data: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    step_data = sv_cat3(step_data, assistant_id, sv_s("\",\"agent\":\""));
+    step_data = sv_cat3(step_data, sv_json_escape(agent), sv_s("\",\"model\":"));
+    step_data = sv_cat3(step_data, model_json, sv_s(",\"started\":"));
+    step_data = sv_cat3(step_data, sv_int(started), sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.step.started"), step_data, true, 1);
+    if fixture.len > 0 {
+        sv_wake_success(ctx, at, sid, agent, model_json, assistant_id, started, fixture);
+        return;
+    };
+    let err_msg: Str = sv_s("");
+    if model_id.len == 0 {
+        err_msg = sv_cat(sv_s("No model is available for session "), sid);
+    } else if str_equal(provider_id, sv_s("azure-cognitive-services")) {
+        err_msg = sv_cat3(sv_s("Model unavailable: "), provider_id, sv_s("/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(". This provider has been deprecated; use azure/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(" instead."));
+    } else if str_equal(provider_id, sv_s("google-vertex-anthropic")) {
+        err_msg = sv_cat3(sv_s("Model unavailable: "), provider_id, sv_s("/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(". This provider has been deprecated; use google-vertex/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(" instead."));
+    } else {
+        err_msg = sv_cat3(sv_s("Model unavailable: "), provider_id, sv_s("/"));
+        err_msg = sv_cat(err_msg, model_id);
+    };
+    let err_json: Str = sv_error_json(sv_s("provider.no-route"), err_msg);
+    let failed: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    failed = sv_cat3(failed, assistant_id, sv_s("\",\"error\":"));
+    failed = sv_cat3(failed, err_json, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.step.failed"), failed, true, 1);
+    let exec_failed: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"error\":"));
+    exec_failed = sv_cat3(exec_failed, err_json, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.execution.failed"), exec_failed, false, 1);
+    sv_publish_idle(ctx, at, sid);
+    // record_turn_failure: assistant error + idle marker
+    let now: i64 = sv_now_ms();
+    let copy: SvSession = ctx.sessions[at];
+    copy.msgs.push(SvMsg { id: assistant_id, text: sv_s(""), created: started,
+        delivery: sv_s(""), kind: sv_s("assistant"), agent: agent, model: model_json,
+        finish: sv_s("error"), err_type: sv_s("provider.no-route"), err_msg: err_msg,
+        completed: now });
+    copy.msgs.push(SvMsg { id: sv_gen_msg_id(), text: sv_s("failed"), created: now,
+        delivery: sv_s(""), kind: sv_s("idle"), agent: sv_s(""), model: sv_s(""),
+        finish: sv_s(""), err_type: sv_s("provider.no-route"), err_msg: err_msg,
+        completed: 0 });
+    copy.updated = now;
+    ctx.sessions[at] = copy;
+}
+
+fn sv_publish_idle(ctx: &SvCtx, at: i64, sid: Str) {
+    let idle: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"status\":{\"type\":\"idle\"}}"));
+    sv_publish(ctx, at, sv_s("session.status"), idle, false, 0);
+    sv_publish(ctx, at, sv_s("session.idle"), sv_base_data(sid), false, 0);
+}
+
+fn sv_wake_success(ctx: &SvCtx, at: i64, sid: Str, agent: Str, model_json: Str,
+                   assistant_id: Str, started: i64, fixture: Str) {
+    let head: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    head = sv_cat3(head, assistant_id, sv_s("\"}"));
+    sv_publish(ctx, at, sv_s("session.step.first-token"), head, true, 1);
+    let tstart: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    tstart = sv_cat3(tstart, assistant_id, sv_s("\",\"ordinal\":0}"));
+    sv_publish(ctx, at, sv_s("session.text.started"), tstart, true, 1);
+    let delta: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    delta = sv_cat3(delta, assistant_id, sv_s("\",\"ordinal\":0,\"delta\":\""));
+    delta = sv_cat3(delta, sv_json_escape(fixture), sv_s("\"}"));
+    // text.delta is ephemeral: no durable stamp
+    sv_publish(ctx, at, sv_s("session.text.delta"), delta, true, 0);
+    let tend: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    tend = sv_cat3(tend, assistant_id, sv_s("\",\"ordinal\":0,\"text\":\""));
+    tend = sv_cat3(tend, sv_json_escape(fixture), sv_s("\"}"));
+    sv_publish(ctx, at, sv_s("session.text.ended"), tend, true, 1);
+    sv_publish(ctx, at, sv_s("session.step.streamed"), head, true, 1);
+    let ended: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    ended = sv_cat3(ended, assistant_id,
+        sv_s("\",\"finish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"));
+    sv_publish(ctx, at, sv_s("session.step.ended"), ended, true, 1);
+    sv_publish(ctx, at, sv_s("session.execution.succeeded"), sv_base_data(sid), false, 1);
+    sv_publish_idle(ctx, at, sid);
+    let now: i64 = sv_now_ms();
+    let copy: SvSession = ctx.sessions[at];
+    copy.msgs.push(SvMsg { id: assistant_id, text: fixture, created: started,
+        delivery: sv_s(""), kind: sv_s("assistant"), agent: agent, model: model_json,
+        finish: sv_s("stop"), err_type: sv_s(""), err_msg: sv_s(""),
+        completed: now });
+    copy.updated = now;
+    ctx.sessions[at] = copy;
+}
+
+fn sv_msg_item(m: &SvMsg) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(m.id),
+        sv_s("\",\"time\":{\"created\":"));
+    out = sv_cat(out, sv_int(m.created));
+    if str_equal(m.kind, sv_s("assistant")) {
+        if m.completed > 0 {
+            out = sv_cat3(out, sv_s(",\"completed\":"), sv_int(m.completed));
+        };
+        out = sv_cat3(out, sv_s("},\"type\":\"assistant\",\"agent\":\""),
+            sv_json_escape(m.agent));
+        out = sv_cat3(out, sv_s("\",\"model\":"), m.model);
+        out = sv_cat(out, sv_s(",\"content\":["));
+        if m.text.len > 0 {
+            out = sv_cat3(out, sv_s("{\"type\":\"text\",\"text\":\""),
+                sv_json_escape(m.text));
+            out = sv_cat(out, sv_s("\"}"));
+        };
+        out = sv_cat3(out, sv_s("],\"finish\":\""), m.finish);
+        out = sv_cat(out, sv_s("\""));
+        if m.err_type.len > 0 {
+            out = sv_cat3(out, sv_s(",\"error\":"),
+                sv_error_json(m.err_type, m.err_msg));
+        };
+        out = sv_cat(out, sv_s("}"));
+        return out;
+    };
+    if str_equal(m.kind, sv_s("idle")) {
+        out = sv_cat3(out, sv_s("},\"type\":\"idle\",\"outcome\":\""), m.text);
+        out = sv_cat(out, sv_s("\""));
+        if m.err_type.len > 0 {
+            out = sv_cat3(out, sv_s(",\"error\":"),
+                sv_error_json(m.err_type, m.err_msg));
+        };
+        out = sv_cat(out, sv_s("}"));
+        return out;
+    };
+    out = sv_cat3(out, sv_s("},\"text\":\""), sv_json_escape(m.text));
+    out = sv_cat(out, sv_s("\",\"type\":\"user\"}"));
     return out;
 }
 
@@ -1319,10 +1627,7 @@ fn sv_session_messages(ctx: &SvCtx, raw: Str, id: Str) -> Str {
         if !first { data = sv_cat(data, sv_s(",")); };
         first = false;
         let m: SvMsg = sess.msgs[i];
-        let item: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(m.id), sv_s("\",\"time\":{\"created\":"));
-        item = sv_cat(item, sv_int(m.created));
-        item = sv_cat3(item, sv_s("},\"text\":\""), sv_json_escape(m.text));
-        item = sv_cat(item, sv_s("\",\"type\":\"user\"}"));
+        let item: Str = sv_msg_item(&m);
         data = sv_cat(data, item);
         i = i - 1;
     }
@@ -1354,6 +1659,9 @@ struct SvCtx {
     cors: Vec<Str>,
     directory: Str,
     sessions: Vec<SvSession>,
+    events: Vec<Str>,
+    subs: Vec<u64>,
+    sub_beat: Vec<i64>,
 }
 
 fn sv_info_body(ctx: &SvCtx) -> Str {
@@ -1822,10 +2130,9 @@ fn sv_chunk(text: Str) -> Str {
     return sv_cat3(head, text, sv_s("\r\n"));
 }
 
-// SSE first frames: response head + server.connected chunk +
-// heartbeat chunk, then heartbeat every 15s until client leaves.
-// Single-threaded slice: other requests wait while a stream is
-// open (original serves concurrently; disclosed boundary).
+// SSE stream: head + server.connected + heartbeat chunk, then
+// registered as a subscriber; the accept loop flushes queued
+// event frames and heartbeats (L4 concurrency slice).
 fn sv_serve_sse(ctx: &SvCtx, stream: u64, raw: Str) {
     let head: Str = sv_s("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache, no-transform\r\nx-accel-buffering: no\r\nx-content-type-options: nosniff\r\nvary: Origin\r\n");
     head = sv_cat(head, sv_cors_header(ctx, raw));
@@ -1837,20 +2144,44 @@ fn sv_serve_sse(ctx: &SvCtx, stream: u64, raw: Str) {
     frame = sv_cat3(frame, sv_uuid(), sv_s("\"}}\n\n"));
     sv_write_all(stream, sv_chunk(frame));
     sv_write_all(stream, sv_chunk(sv_s(": heartbeat\n\n")));
-    let rc: i32 = sa_std_net_tcp_stream_set_read_timeout(stream, 1000000000);
-    let last_beat: i64 = sv_now_ms();
-    let buf = RAW_ALLOC(4096 as i64);
-    while true {
-        let t0: i64 = sv_now_ms();
-        let nread: u64 = 0;
-        let rrc: i32 = sa_std_net_tcp_stream_read(stream, buf, 4096, &nread);
-        let elapsed: i64 = sv_now_ms() - t0;
-        if rrc == 0 && nread == 0 { return; };
-        if rrc != 0 && elapsed < 900 { return; };
-        if sv_now_ms() - last_beat >= 15000 {
-            sv_write_all(stream, sv_chunk(sv_s(": heartbeat\n\n")));
-            last_beat = sv_now_ms();
+    let rc: i32 = sa_std_net_tcp_stream_set_nonblocking(stream, 1);
+    ctx.subs.push(stream);
+    ctx.sub_beat.push(sv_now_ms());
+}
+
+fn sv_flush_events(ctx: &SvCtx) {
+    if ctx.events.len() as i64 == 0 { return; };
+    let i: i64 = 0;
+    while i < ctx.subs.len() as i64 {
+        if ctx.subs[i] != 0 {
+            let j: i64 = 0;
+            while j < ctx.events.len() as i64 {
+                sv_write_all(ctx.subs[i], sv_chunk(ctx.events[j]));
+                j = j + 1;
+            }
         };
+        i = i + 1;
+    }
+    let empty: Vec<Str> = Vec::new();
+    ctx.events = empty;
+}
+
+fn sv_poll_subs(ctx: &SvCtx) {
+    let buf = RAW_ALLOC(64 as i64);
+    let i: i64 = 0;
+    while i < ctx.subs.len() as i64 {
+        if ctx.subs[i] != 0 {
+            let nread: u64 = 0;
+            let rrc: i32 = sa_std_net_tcp_stream_read(ctx.subs[i], buf, 64, &nread);
+            if rrc == 0 && nread == 0 {
+                let rc: i32 = sa_net_tcp_stream_shutdown(ctx.subs[i], 1);
+                ctx.subs[i] = 0;
+            } else if sv_now_ms() - ctx.sub_beat[i] >= 15000 {
+                sv_write_all(ctx.subs[i], sv_chunk(sv_s(": heartbeat\n\n")));
+                ctx.sub_beat[i] = sv_now_ms();
+            };
+        };
+        i = i + 1;
     }
 }
 
@@ -1887,18 +2218,22 @@ fn sv_serve_conn(ctx: &SvCtx, stream: u64) {
             };
         };
     }
+    let is_sse: bool = false;
     if total > 0 {
         let h: u64 = sa_string_from_bytes(buf, total);
         let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
         if sv_is_sse_request(raw) && sv_authorized(ctx, raw) {
             sv_serve_sse(ctx, stream, raw);
+            is_sse = true;
         } else {
             sv_write_all(stream, sv_handle(ctx, raw));
         };
     };
-    // sa_net_tcp_stream_close segfaults in bce7ff5 runtime (probed
-    // 2026-12-22); shutdown write side so clients see EOF.
-    let rc: i32 = sa_net_tcp_stream_shutdown(stream, 1);
+    if !is_sse {
+        // sa_net_tcp_stream_close segfaults in bce7ff5 runtime
+        // (probed 2026-12-22); shutdown write side for EOF.
+        let rc: i32 = sa_net_tcp_stream_shutdown(stream, 1);
+    };
 }
 
 fn sv_parse_port(s: Str) -> i64 {
@@ -2306,13 +2641,17 @@ fn main() -> i64 {
     };
     let directory: Str = sv_env(sv_s("PWD"));
     if directory.len == 0 { directory = sv_s("/"); };
-    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors, directory: directory, sessions: Vec::new() };
+    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors, directory: directory, sessions: Vec::new(), events: Vec::new(), subs: Vec::new(), sub_beat: Vec::new() };
+    let nb: i32 = sa_std_net_tcp_listener_set_nonblocking(listener, 1);
     while true {
         let stream: u64 = 0;
         let arc: i32 = sa_std_net_tcp_accept(listener, &stream);
         if arc == 0 {
             sv_serve_conn(&ctx, stream);
         };
+        sv_flush_events(&ctx);
+        sv_poll_subs(&ctx);
+        let sl: i32 = sa_time_sleep_ms(10);
     }
     return 0;
 }
