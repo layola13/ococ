@@ -673,6 +673,8 @@ let setups : (string * setup) list = [
   ("ab7-plugin-add-url", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-method", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-uninstall-dry", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-uninstall-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3564,5 +3566,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-plain", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"]))
+  );
+  ("ab7-uninstall-dry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
+  );
+  ("ab7-uninstall-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"]))
   );
 ]
