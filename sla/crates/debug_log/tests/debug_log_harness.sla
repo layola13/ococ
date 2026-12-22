@@ -7,15 +7,15 @@ fn esc(s: Str, _t: i64) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            dl_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92); out.push(92);
+            dl_push_u8(&out, 92); dl_push_u8(&out, 92);
         } else {
-            out.push(92); out.push(120);
+            dl_push_u8(&out, 92); dl_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { dl_push_u8(&out, (48 + hi) as u8); } else { dl_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { dl_push_u8(&out, (48 + lo) as u8); } else { dl_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -34,22 +34,22 @@ fn bool_line(label: string, b: bool) { line(dl_lit(label), dl_bool_s(b)); }
 
 fn args1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dl_lit(a));
+    dl_push_lit(&v, a);
     return v;
 }
 
 fn args2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dl_lit(a));
-    v.push(dl_lit(b));
+    dl_push_lit(&v, a);
+    dl_push_lit(&v, b);
     return v;
 }
 
 fn args3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(dl_lit(a));
-    v.push(dl_lit(b));
-    v.push(dl_lit(c));
+    dl_push_lit(&v, a);
+    dl_push_lit(&v, b);
+    dl_push_lit(&v, c);
     return v;
 }
 
@@ -63,9 +63,9 @@ fn mask_digits(s: Str, _t: i64) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 48 && b <= 57 {
-            if !in_digits { out.push(68); in_digits = true; };
+            if !in_digits { dl_push_u8(&out, 68); in_digits = true; };
         } else {
-            out.push(b as u8);
+            dl_push_u8(&out, b as u8);
             in_digits = false;
         };
         i = i + 1;
@@ -96,7 +96,7 @@ fn mask_after(s: Str, key: Str, replacement: Str) -> Str {
     let start: u64 = (idx as u64) + key.len;
     let end: u64 = start;
     while end < s.len && str_byte(s, end) != 32 { end = end + 1; };
-    return str_cat(str_cat(str_sub(s, 0, start), replacement), str_sub(s, end, s.len - end));
+    return dl_cat(dl_cat(str_sub(s, 0, start), replacement), str_sub(s, end, s.len - end));
 }
 
 fn dlh_find_sub(s: Str, needle: Str) -> i64 {
@@ -228,9 +228,9 @@ fn strip_clock(s: Str) -> Str {
 fn norm_open_fail(s: Str) -> Str {
     let head: Str = dl_lit("opencode: debug log disabled, cannot open ");
     if dlh_find_sub(s, dl_lit("Not a directory")) >= 0 {
-        return str_cat(head, dl_lit("<file>: Not a directory"));
+        return dl_cat(head, dl_lit("<file>: Not a directory"));
     };
-    return str_cat(head, dl_lit("<other>"));
+    return dl_cat(head, dl_lit("<other>"));
 }
 
 fn redact_case(label: string, text: string) {
@@ -245,8 +245,8 @@ fn start_lines_case(label: string, lines: Vec<Str>) {
     let out: Str = dl_lit("");
     let i: i64 = 0;
     while i < len(lines) {
-        if i > 0 { out = str_cat(out, dl_lit("~")); };
-        out = str_cat(out, norm_line(lines[i], 0));
+        if i > 0 { out = dl_cat_lit(out, "~"); };
+        out = dl_cat(out, norm_line(lines[i], 0));
         i = i + 1;
     }
     line(dl_lit(label), out);

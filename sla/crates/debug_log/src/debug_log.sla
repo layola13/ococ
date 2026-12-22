@@ -13,11 +13,51 @@
 
 fn dl_lit(s: string) -> Str { return str_from_string(s); }
 
+
+// Shared table/push/cat helpers (also reused by harness) so
+// each branch/push expansion exists once (P2 face134).
+fn dl_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn dl_cat_lit(a: Str, b: string) -> Str { return str_cat(a, dl_lit(b)); }
+fn dl_eq_lit(a: Str, b: string) -> bool { return str_equal(a, dl_lit(b)); }
+fn dl_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn dl_push_line(v: &Vec<Str>, x: Str) { v.push(x); }
+fn dl_push_lit(v: &Vec<Str>, x: string) { dl_push_line(v, dl_lit(x)); }
+// "a|b|c" membership (entries contain no '|').
+fn dl_table_contains(table: string, key: Str) -> bool {
+    let text: Str = dl_lit(table);
+    let start: u64 = 0;
+    while start < text.len {
+        let bar: i64 = str_find_byte(text, start, 124);
+        let end: u64 = text.len;
+        if bar >= 0 { end = bar as u64; };
+        if str_equal(key, str_sub(text, start, end - start)) { return true; };
+        if bar < 0 { return false; };
+        start = (bar as u64) + 1;
+    }
+    return false;
+}
+// First table entry matching at position i, as its length
+// (List.find_opt order preserved); 0 when none matches.
+fn dl_table_prefix_match(table: string, lower: Str, i: u64) -> i64 {
+    let text: Str = dl_lit(table);
+    let start: u64 = 0;
+    while start < text.len {
+        let bar: i64 = str_find_byte(text, start, 124);
+        let end: u64 = text.len;
+        if bar >= 0 { end = bar as u64; };
+        if dl_starts_with_at(lower, i, str_sub(text, start, end - start)) {
+            return (end - start) as i64;
+        };
+        if bar < 0 { return 0; };
+        start = (bar as u64) + 1;
+    }
+    return 0;
+}
+
 fn dl_env_enabled(value: Option<Str>) -> bool {
     return match value {
         Some(v) => {
-            str_equal(v, dl_lit("1")) || str_equal(v, dl_lit("true"))
-                || str_equal(v, dl_lit("TRUE")) || str_equal(v, dl_lit("yes"))
+            dl_table_contains("1|true|TRUE|yes", v)
         },
         None => { false }
     };
@@ -28,7 +68,7 @@ fn dl_lowercase(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 { dl_push_u8(&out, (b + 32) as u8); } else { dl_push_u8(&out, b as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -36,8 +76,7 @@ fn dl_lowercase(s: Str) -> Str {
 
 fn dl_level_ok(value: Str) -> bool {
     let v: Str = dl_lowercase(value);
-    return str_equal(v, dl_lit("debug")) || str_equal(v, dl_lit("all"))
-        || str_equal(v, dl_lit("trace"));
+    return dl_table_contains("debug|all|trace", v);
 }
 
 fn dl_starts_with(s: Str, prefix: Str) -> bool {
@@ -49,7 +88,7 @@ fn dl_args_enabled(args: Vec<Str>) -> bool {
     let i: i64 = 0;
     while i < len(args) {
         let arg: Str = args[i];
-        if str_equal(arg, dl_lit("--log-level")) {
+        if dl_eq_lit(arg, "--log-level") {
             if i + 1 < len(args) {
                 return dl_level_ok(args[i + 1]);
             };
@@ -92,30 +131,11 @@ fn dl_starts_with_at(lower: Str, i: u64, prefix: Str) -> bool {
 // First matching entry of the list at position i, as its length
 // (the original's List.find_opt over the literal lists).
 fn dl_prefix_match(lower: Str, i: u64) -> i64 {
-    if dl_starts_with_at(lower, i, dl_lit("bearer ")) { return 7; };
-    if dl_starts_with_at(lower, i, dl_lit("sk-")) { return 3; };
-    if dl_starts_with_at(lower, i, dl_lit("sk_")) { return 3; };
-    if dl_starts_with_at(lower, i, dl_lit("ghp_")) { return 4; };
-    if dl_starts_with_at(lower, i, dl_lit("gho_")) { return 4; };
-    if dl_starts_with_at(lower, i, dl_lit("github_pat_")) { return 11; };
-    if dl_starts_with_at(lower, i, dl_lit("xoxb-")) { return 5; };
-    if dl_starts_with_at(lower, i, dl_lit("xoxp-")) { return 5; };
-    if dl_starts_with_at(lower, i, dl_lit("akia")) { return 4; };
-    return 0;
+    return dl_table_prefix_match("bearer |sk-|sk_|ghp_|gho_|github_pat_|xoxb-|xoxp-|akia", lower, i);
 }
 
 fn dl_key_match(lower: Str, i: u64) -> i64 {
-    if dl_starts_with_at(lower, i, dl_lit("authorization")) { return 13; };
-    if dl_starts_with_at(lower, i, dl_lit("api_key")) { return 7; };
-    if dl_starts_with_at(lower, i, dl_lit("api-key")) { return 7; };
-    if dl_starts_with_at(lower, i, dl_lit("apikey")) { return 6; };
-    if dl_starts_with_at(lower, i, dl_lit("access_token")) { return 12; };
-    if dl_starts_with_at(lower, i, dl_lit("refresh_token")) { return 13; };
-    if dl_starts_with_at(lower, i, dl_lit("token")) { return 5; };
-    if dl_starts_with_at(lower, i, dl_lit("secret")) { return 6; };
-    if dl_starts_with_at(lower, i, dl_lit("password")) { return 8; };
-    if dl_starts_with_at(lower, i, dl_lit("x-api-key")) { return 9; };
-    return 0;
+    return dl_table_prefix_match("authorization|api_key|api-key|apikey|access_token|refresh_token|token|secret|password|x-api-key", lower, i);
 }
 
 fn dl_skip_token(text: Str, i: u64) -> u64 {
@@ -135,26 +155,26 @@ fn dl_redact(text: Str) -> Str {
     while i < text.len {
         let plen: i64 = dl_prefix_match(lower, i);
         if plen > 0 {
-            out = dl_push_range(out, text, i, plen as u64);
-            out = dl_push_str(out, dl_lit("[redacted]"));
+            dl_push_range(&out, text, i, plen as u64);
+            dl_push_str(&out, dl_lit("[redacted]"));
             i = dl_skip_token(text, i + plen as u64);
         } else {
             let klen: i64 = dl_key_match(lower, i);
             if klen > 0 {
-                out = dl_push_range(out, text, i, klen as u64);
+                dl_push_range(&out, text, i, klen as u64);
                 let j: u64 = i + klen as u64;
                 while j < text.len && dl_is_separator(str_byte(text, j)) {
-                    out.push(str_byte(text, j) as u8);
+                    dl_push_u8(&out, str_byte(text, j) as u8);
                     j = j + 1;
                 }
                 if j < text.len && dl_is_token_char(str_byte(text, j)) {
-                    out = dl_push_str(out, dl_lit("[redacted]"));
+                    dl_push_str(&out, dl_lit("[redacted]"));
                     i = dl_skip_token(text, j);
                 } else {
                     i = j;
                 };
             } else {
-                out.push(str_byte(text, i) as u8);
+                dl_push_u8(&out, str_byte(text, i) as u8);
                 i = i + 1;
             };
         };
@@ -162,29 +182,28 @@ fn dl_redact(text: Str) -> Str {
     return str_from_vec(out);
 }
 
-fn dl_push_range(out: Vec<u8>, s: Str, start: u64, count: u64) -> Vec<u8> {
+fn dl_push_range(out: &Vec<u8>, s: Str, start: u64, count: u64) {
     let i: u64 = 0;
     while i < count {
-        out.push(str_byte(s, start + i) as u8);
+        dl_push_u8(out, str_byte(s, start + i) as u8);
         i = i + 1;
     }
-    return out;
 }
 
-fn dl_push_str(out: Vec<u8>, s: Str) -> Vec<u8> {
-    return dl_push_range(out, s, 0, s.len);
+fn dl_push_str(out: &Vec<u8>, s: Str) {
+    dl_push_range(out, s, 0, s.len);
 }
 
 fn dl_truncate(text: Str, max: i64) -> Str {
     if (text.len as i64) <= max { return text; };
-    return str_cat(str_sub(text, 0, max as u64), dl_lit("...[truncated]"));
+    return dl_cat_lit(str_sub(text, 0, max as u64), "...[truncated]");
 }
 
 // --- formatting ---
 
 fn dl_pad(n: i64, width: i64) -> Str {
     let s: Str = dl_i64_s(n);
-    while (s.len as i64) < width { s = str_cat(dl_lit("0"), s); };
+    while (s.len as i64) < width { s = dl_cat(dl_lit("0"), s); };
     return s;
 }
 
@@ -194,27 +213,27 @@ fn dl_i64_s(n: i64) -> Str {
     let t: u64 = if neg { (0 - n) as u64 } else { n as u64 };
     let v: Vec<u8> = Vec::new();
     while t > 0 {
-        v.push((48 + (t % 10)) as u8);
+        dl_push_u8(&v, (48 + (t % 10)) as u8);
         t = t / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { dl_push_u8(&out, 45); };
     let i: i64 = len(v) - 1;
-    while i >= 0 { out.push(v[i]); i = i - 1; };
+    while i >= 0 { dl_push_u8(&out, v[i]); i = i - 1; };
     return str_from_vec(out);
 }
 
 fn dl_timestamp(year: i64, mon: i64, mday: i64, hour: i64, min: i64, sec: i64) -> Str {
-    return str_cat(
-        str_cat(dl_pad(year, 4), dl_pad(mon, 2)),
-        str_cat(str_cat(dl_pad(mday, 2), dl_lit("-")),
-            str_cat(str_cat(dl_pad(hour, 2), dl_pad(min, 2)), dl_pad(sec, 2))));
+    return dl_cat(
+        dl_cat(dl_pad(year, 4), dl_pad(mon, 2)),
+        dl_cat(dl_cat_lit(dl_pad(mday, 2), "-"),
+            dl_cat(dl_cat(dl_pad(hour, 2), dl_pad(min, 2)), dl_pad(sec, 2))));
 }
 
 fn dl_clock(hour: i64, min: i64, sec: i64, ms: i64) -> Str {
-    return str_cat(
-        str_cat(str_cat(dl_pad(hour, 2), dl_lit(":")), dl_pad(min, 2)),
-        str_cat(str_cat(dl_lit(":"), dl_pad(sec, 2)), str_cat(dl_lit("."), dl_pad(ms, 3))));
+    return dl_cat(
+        dl_cat(dl_cat_lit(dl_pad(hour, 2), ":"), dl_pad(min, 2)),
+        dl_cat(dl_cat(dl_lit(":"), dl_pad(sec, 2)), dl_cat(dl_lit("."), dl_pad(ms, 3))));
 }
 
 // int_of_float ((now -. floor now) *. 1000.) for now >= 0.
@@ -231,13 +250,13 @@ fn dl_os_description(os_type: Str, ostype: Str, osrelease: Str, wsl_distro: Opti
     let ost: Str = if ostype.len == 0 { dl_lit("?") } else { ostype };
     let osr: Str = if osrelease.len == 0 { dl_lit("?") } else { osrelease };
     let tail: Str = match wsl_distro {
-        Some(d) => { str_cat(dl_lit(" wsl_distro="), d) },
+        Some(d) => { dl_cat(dl_lit(" wsl_distro="), d) },
         None => { dl_lit("") }
     };
-    return str_cat(
-        str_cat(str_cat(dl_lit("os_type="), os_type), str_cat(dl_lit(" ostype="), ost)),
-        str_cat(str_cat(dl_lit(" osrelease="), osr),
-            str_cat(str_cat(dl_lit(" wsl="), dl_bool_s(wsl)), tail)));
+    return dl_cat(
+        dl_cat(dl_cat(dl_lit("os_type="), os_type), dl_cat(dl_lit(" ostype="), ost)),
+        dl_cat(dl_cat(dl_lit(" osrelease="), osr),
+            dl_cat(dl_cat(dl_lit(" wsl="), dl_bool_s(wsl)), tail)));
 }
 
 fn dl_opt_some(v: Option<Str>) -> bool {
@@ -248,7 +267,7 @@ fn dl_bool_s(b: bool) -> Str { if b { return dl_lit("true"); }; return dl_lit("f
 
 // One written log line: clock, space, redacted text, newline.
 fn dl_log_line(clock: Str, line: Str) -> Str {
-    return str_cat(str_cat(clock, dl_lit(" ")), str_cat(dl_redact(line), dl_lit("\n")));
+    return dl_cat(dl_cat_lit(clock, " "), dl_cat_lit(dl_redact(line), "\n"));
 }
 
 // --- state machine ---
@@ -281,8 +300,8 @@ struct DlInit {
 fn dl_concat(dir: Str, name: Str) -> Str {
     if name.len > 0 && str_byte(name, 0) == 47 { return name; };
     if dir.len == 0 { return name; };
-    if str_byte(dir, dir.len - 1) == 47 { return str_cat(dir, name); };
-    return str_cat(str_cat(dir, dl_lit("/")), name);
+    if str_byte(dir, dir.len - 1) == 47 { return dl_cat(dir, name); };
+    return dl_cat(dl_cat_lit(dir, "/"), name);
 }
 
 // Debug_log.init: env_value/args decide enablement; log_dir is
@@ -300,27 +319,27 @@ fn dl_init_decision(state: DlState, env_value: Option<Str>, args: Vec<Str>, vers
     if !env_on && !dl_args_enabled(args) {
         return DlInit { state: DlState { kind: 1, path: dl_lit("") }, announce: dl_lit(""), start_lines: empty };
     };
-    let file: Str = dl_concat(log_dir, str_cat(
-        str_cat(dl_lit("opencode-debug-"), timestamp_str),
-        str_cat(str_cat(dl_lit("-"), dl_i64_s(pid)), dl_lit(".log"))));
+    let file: Str = dl_concat(log_dir, dl_cat(
+        dl_cat(dl_lit("opencode-debug-"), timestamp_str),
+        dl_cat(dl_cat(dl_lit("-"), dl_i64_s(pid)), dl_lit(".log"))));
     if open_error.len > 0 {
-        let announce: Str = str_cat(
-            str_cat(dl_lit("opencode: debug log disabled, cannot open "), file),
-            str_cat(str_cat(dl_lit(": "), open_error), dl_lit("\n")));
+        let announce: Str = dl_cat(
+            dl_cat(dl_lit("opencode: debug log disabled, cannot open "), file),
+            dl_cat(dl_cat(dl_lit(": "), open_error), dl_lit("\n")));
         return DlInit { state: DlState { kind: 1, path: dl_lit("") }, announce: announce, start_lines: empty };
     };
     let announce: Str = dl_lit("");
     if env_on {
-        announce = str_cat(str_cat(dl_lit("opencode: debug log: "), file), dl_lit("\n"));
+        announce = dl_cat(dl_cat(dl_lit("opencode: debug log: "), file), dl_lit("\n"));
     };
     let lines: Vec<Str> = Vec::new();
-    lines.push(str_cat(
-        str_cat(str_cat(dl_lit("debug log started version="), version), str_cat(dl_lit(" exe="), exe)),
-        str_cat(dl_lit(" pid="), dl_i64_s(pid))));
-    lines.push(os_line);
+    dl_push_line(&lines, dl_cat(
+        dl_cat(dl_cat(dl_lit("debug log started version="), version), dl_cat(dl_lit(" exe="), exe)),
+        dl_cat(dl_lit(" pid="), dl_i64_s(pid))));
+    dl_push_line(&lines, os_line);
     let te: Str = match transport_env { Some(v) => { v }, None => { dl_lit("(unset)") } };
     let se: Str = match sqrequest_env { Some(v) => { v }, None => { dl_lit("(unset)") } };
-    lines.push(str_cat(str_cat(dl_lit("transport_env="), te), str_cat(dl_lit(" sqrequest_env="), se)));
+    dl_push_line(&lines, dl_cat(dl_cat(dl_lit("transport_env="), te), dl_cat(dl_lit(" sqrequest_env="), se)));
     return DlInit { state: DlState { kind: 2, path: file }, announce: announce, start_lines: lines };
 }
 
