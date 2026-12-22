@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# P2 face109 volume convergence: shared rm_push_*/h_push_*
+# helpers at 28 push sites; dump-sa 27332 -> 24720 lines
+# (931453 -> 838962 B, -9.6%/-9.9%), fn-size over5000
+# 0 -> 0 peak 2767 -> 2216. Oracle 48 lines sha d87db384
+# double-run identical (ORACLE_ONLY); JS node --jitless
+# 48/48 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # Differential run: OCaml original (lib/runner_multistep.ml
 # with scripted Session_runner/Compaction stubs and the real
 # Permission reply logic + Acp.stop_reason; see tests/oracle/)
@@ -11,10 +19,10 @@
 # unix.cma + threads.cma.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -22,8 +30,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp sla/crates/runner_multistep/tests/oracle/*.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/message.ml" "$WORK/permission.ml" "$WORK/session.ml" "$WORK/session_store.ml" "$WORK/compaction.ml" "$WORK/acp.ml" "$WORK/session_runner.ml" "$WORK/runner_multistep.ml" "$WORK/main.ml"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/runner_multistep_ocaml.txt" 2> "$EVIDENCE/runner_multistep_exn_evidence.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/runner_multistep/tests/runner_multistep_harness.sla > "$EVIDENCE/runner_multistep_sla_raw.txt" 2> "$EVIDENCE/runner_multistep_sla_stderr.txt"
 python3 - "$EVIDENCE/runner_multistep_sla_raw.txt" "$EVIDENCE/runner_multistep_sla.txt" <<'PY'

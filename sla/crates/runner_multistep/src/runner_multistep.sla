@@ -133,7 +133,7 @@ struct RmAdmitCall {
 }
 
 fn rm_runner_admit(runner: &RmRunner, session_id: Str, id: Option<Str>, delivery: RmDelivery, text: Str) -> Result<i64, Str> {
-    runner.admit_log.push(RmAdmitCall { session_id: session_id, id: id, delivery: delivery, text: text });
+    rm_push_admit(&runner.admit_log, RmAdmitCall { session_id: session_id, id: id, delivery: delivery, text: text });
     if runner.admit_pos < len(runner.admit_script) {
         let result: Result<i64, Str> = runner.admit_script[runner.admit_pos];
         runner.admit_pos = runner.admit_pos + 1;
@@ -259,6 +259,12 @@ enum RmEvent {
     CompactionSkipped(Str),
 }
 
+// P2 face109 volume convergence: shared push helpers so the
+// element-copy expansion is emitted once per element type.
+fn rm_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn rm_push_event(v: &Vec<RmEvent>, x: RmEvent) { v.push(x); }
+fn rm_push_admit(v: &Vec<RmAdmitCall>, x: RmAdmitCall) { v.push(x); }
+
 struct RmStats {
     steps: i64,
     retries: i64,
@@ -299,7 +305,7 @@ fn rm_emit(state: &RmMultistep, event: RmEvent) {
         RmEvent::CompactionCompleted(_c) => { state.stats.compactions = state.stats.compactions + 1; },
         _ => { state = state; }
     }
-    state.event_log.push(event);
+    rm_push_event(&state.event_log, event);
 }
 
 fn rm_scripted_ask(state: &RmMultistep, request: RmRequest) -> RmAskResult {
@@ -537,7 +543,7 @@ fn rm_acp_prompt(state: &RmMultistep, session_id: Str, text: Str) -> Result<RmAc
 }
 
 fn rm_interrupt(state: &RmMultistep, session_id: Str) {
-    state.runner.interrupt_log.push(session_id);
+    rm_push_str(&state.runner.interrupt_log, session_id);
 }
 
 fn rm_is_active(state: RmMultistep, session_id: Str) -> bool {

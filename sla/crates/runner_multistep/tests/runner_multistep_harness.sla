@@ -5,23 +5,29 @@
 // run_runner_multistep_diff.sh.
 @import "../src/runner_multistep.sla"
 
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_ask(v: &Vec<RmAskResult>, x: RmAskResult) { v.push(x); }
+fn h_push_runner_event(v: &Vec<RmRunnerEvent>, x: RmRunnerEvent) { v.push(x); }
+fn h_push_opt_str(v: &Vec<Option<Str>>, x: Option<Str>) { v.push(x); }
+fn h_push_admit_result(v: &Vec<Result<i64, Str>>, x: Result<i64, Str>) { v.push(x); }
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -146,16 +152,16 @@ fn empty_runner() -> RmRunner {
 
 fn scripted_asks() -> Vec<RmAskResult> {
     let script: Vec<RmAskResult> = Vec::new();
-    script.push(RmAskResult { reply: RmReply::Always, feedback: Some(lit("fb1")) });
-    script.push(RmAskResult { reply: RmReply::Once, feedback: None });
-    script.push(RmAskResult { reply: RmReply::Reject, feedback: Some(lit("fb2")) });
-    script.push(RmAskResult { reply: RmReply::Always, feedback: None });
+    h_push_ask(&script, RmAskResult { reply: RmReply::Always, feedback: Some(lit("fb1")) });
+    h_push_ask(&script, RmAskResult { reply: RmReply::Once, feedback: None });
+    h_push_ask(&script, RmAskResult { reply: RmReply::Reject, feedback: Some(lit("fb2")) });
+    h_push_ask(&script, RmAskResult { reply: RmReply::Always, feedback: None });
     return script;
 }
 
 fn mk_state(mode: RmPermissionMode) -> RmMultistep {
     let sessions: Vec<Str> = Vec::new();
-    sessions.push(lit("s1"));
+    rm_push_str(&sessions, lit("s1"));
     let event_log: Vec<RmEvent> = Vec::new();
     return RmMultistep {
         runner: empty_runner(),
@@ -205,10 +211,10 @@ fn ask_cases() {
 
 fn drain_events() -> Vec<RmRunnerEvent> {
     let events: Vec<RmRunnerEvent> = Vec::new();
-    events.push(RmRunnerEvent::StepStarted(RmStepStarted { session_id: lit("s1"), step: 1, attempt: 1 }));
-    events.push(RmRunnerEvent::RetryScheduled(RmRetryScheduled { session_id: lit("s1"), attempt: 2, delay_ms: 500 }));
-    events.push(RmRunnerEvent::TitleGenerated(RmTitleGenerated { session_id: lit("s1"), title: lit("Hello") }));
-    events.push(RmRunnerEvent::Other(lit("idle")));
+    h_push_runner_event(&events, RmRunnerEvent::StepStarted(RmStepStarted { session_id: lit("s1"), step: 1, attempt: 1 }));
+    h_push_runner_event(&events, RmRunnerEvent::RetryScheduled(RmRetryScheduled { session_id: lit("s1"), attempt: 2, delay_ms: 500 }));
+    h_push_runner_event(&events, RmRunnerEvent::TitleGenerated(RmTitleGenerated { session_id: lit("s1"), title: lit("Hello") }));
+    h_push_runner_event(&events, RmRunnerEvent::Other(lit("idle")));
     return events;
 }
 
@@ -216,10 +222,10 @@ fn mk_compaction_state() -> RmMultistep {
     let state: RmMultistep = mk_state(RmPermissionMode::Noninteractive(true));
     let plan_script: Vec<RmPlan> = Vec::new();
     let summarize_script: Vec<Option<Str>> = Vec::new();
-    summarize_script.push(Some(lit("sum1")));
+    h_push_opt_str(&summarize_script, Some(lit("sum1")));
     let no_summary: Option<Str> = None;
-    summarize_script.push(no_summary);
-    summarize_script.push(Some(lit("sum2")));
+    h_push_opt_str(&summarize_script, no_summary);
+    h_push_opt_str(&summarize_script, Some(lit("sum2")));
     state.compaction = Some(RmCompactionConfig {
         plan_script: plan_script,
         plan_pos: 0,
@@ -244,7 +250,7 @@ fn set_plan(state: &RmMultistep, plan: RmPlan) {
 
 fn set_admit(state: &RmMultistep, result: Result<i64, Str>) {
     let script: Vec<Result<i64, Str>> = Vec::new();
-    script.push(result);
+    h_push_admit_result(&script, result);
     state.runner.admit_script = script;
     state.runner.admit_pos = 0;
 }
@@ -396,9 +402,9 @@ fn tui_cases(state: &RmMultistep) {
     set_plan(state, RmPlan::Skipped);
     let script: Vec<Result<i64, Str>> = Vec::new();
     let ok0: Result<i64, Str> = Ok(0);
-    script.push(ok0);
+    h_push_admit_result(&script, ok0);
     let ok1: Result<i64, Str> = Ok(0);
-    script.push(ok1);
+    h_push_admit_result(&script, ok1);
     state.runner.admit_script = script;
     state.runner.admit_pos = 0;
     let no_events: Vec<RmRunnerEvent> = Vec::new();
@@ -446,7 +452,7 @@ fn acp_cases(state: &RmMultistep) {
 }
 
 fn misc_cases(state: &RmMultistep) {
-    state.runner.active.push(lit("s1"));
+    rm_push_str(&state.runner.active, lit("s1"));
     state.runner.pending_counts.push(RmPendingCount { session_id: lit("s1"), count: 3 });
     rm_interrupt(state, lit("s1"));
     let s: Str = lit("misc active=");

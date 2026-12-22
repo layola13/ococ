@@ -7980,3 +7980,24 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-runner_multistep-1. runner_multistep volume convergence (P2 face109)
+
+Next unconverged crate in the chain (27332
+dump-sa lines; baseline 55b6bd3). Converged by
+the face4-14 push method: shared rm_push_*
+helpers at 3 src push sites (plus 2 harness
+rm_push_str reuses) and h_push_* at 23 harness
+sites (plans/drain/pending single sites left
+direct). Volume A/B (whole unit dump-sa, paired
+baseline 55b6bd3): before 27332 lines / 931453
+B, after 24720 lines / 838962 B (-9.6% lines,
+-9.9% bytes). Fn-size over-5000 0 -> 0, peak
+rm_emit 2767 -> 2216. Oracle 48 lines sha
+d87db384, double-run identical via ORACLE_ONLY.
+JS node --jitless at --fn-size-error 5000:
+48/48, 0 diff vs oracle, byte-identical to the
+before run. Runner toolchain paths modernized
+and ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
