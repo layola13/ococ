@@ -23,6 +23,20 @@ enum TgProtocol {
     Blocks,
 }
 
+
+// Shared push/cat helpers (also reused by harness) so each
+// Vec element-copy / str_cat expansion exists once (P2 face130).
+fn tg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn tg_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+fn tg_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+fn tg_push_pair(v: &Vec<EnvPair>, k: string, x: string) { tg_push_envpair(v, env_pair(k, x)); }
+fn tg_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn tg_cat_lit(a: Str, b: string) -> Str { return str_cat(a, str_from_string(b)); }
+fn tg_cat_i64(a: Str, n: i64) -> Str { return str_cat(a, tg_i64_str(n)); }
+fn tg_contains_lit(haystack: Str, needle: string) -> bool { return tg_contains(haystack, str_from_string(needle)); }
+fn tg_equal_lit(a: Str, b: string) -> bool { return str_equal(a, str_from_string(b)); }
+fn tg_env_nonempty(env: Vec<EnvPair>, name: string) -> bool { return tg_env_get(env, name).len != 0; }
+
 fn tui_graphics_protocol_name(p: TgProtocol) -> Str {
     return match p {
         TgProtocol::Kitty => { str_from_string("kitty") },
@@ -45,7 +59,7 @@ fn tg_lowercase_ascii(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 { b = b + 32; };
-        out.push(b as u8);
+        tg_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -76,25 +90,25 @@ fn tg_env_get(env: Vec<EnvPair>, name: string) -> Str {
 fn tui_graphics_protocol_of_env(env: Vec<EnvPair>) -> TgProtocol {
     let term: Str = tg_lowercase_ascii(tg_env_get(env, "TERM"));
     let program: Str = tg_lowercase_ascii(tg_env_get(env, "TERM_PROGRAM"));
-    if tg_contains(term, str_from_string("tmux")) || tg_contains(term, str_from_string("screen")) {
+    if tg_contains_lit(term, "tmux") || tg_contains_lit(term, "screen") {
         return TgProtocol::Blocks;
     };
-    if tg_env_get(env, "KITTY_WINDOW_ID").len != 0
-        || tg_contains(term, str_from_string("kitty"))
-        || tg_contains(term, str_from_string("ghostty"))
-        || str_equal(program, str_from_string("ghostty"))
-        || str_equal(program, str_from_string("wezterm"))
-        || tg_env_get(env, "WEZTERM_PANE").len != 0
-        || tg_contains(term, str_from_string("konsole"))
-        || str_equal(program, str_from_string("warpterminal")) {
+    if tg_env_nonempty(env, "KITTY_WINDOW_ID")
+        || tg_contains_lit(term, "kitty")
+        || tg_contains_lit(term, "ghostty")
+        || tg_equal_lit(program, "ghostty")
+        || tg_equal_lit(program, "wezterm")
+        || tg_env_nonempty(env, "WEZTERM_PANE")
+        || tg_contains_lit(term, "konsole")
+        || tg_equal_lit(program, "warpterminal") {
         return TgProtocol::Kitty;
     };
-    if tg_contains(term, str_from_string("foot"))
-        || tg_contains(term, str_from_string("mlterm"))
-        || tg_contains(term, str_from_string("contour"))
-        || tg_contains(term, str_from_string("rio"))
-        || tg_contains(term, str_from_string("sixel"))
-        || tg_env_get(env, "SIXEL").len != 0 {
+    if tg_contains_lit(term, "foot")
+        || tg_contains_lit(term, "mlterm")
+        || tg_contains_lit(term, "contour")
+        || tg_contains_lit(term, "rio")
+        || tg_contains_lit(term, "sixel")
+        || tg_env_nonempty(env, "SIXEL") {
         return TgProtocol::Sixel;
     };
     return TgProtocol::Blocks;
@@ -103,7 +117,7 @@ fn tui_graphics_protocol_of_env(env: Vec<EnvPair>) -> TgProtocol {
 fn tg_push_sys_env(env: Vec<EnvPair>, name: string) -> Vec<EnvPair> {
     let name_copy: string = format("{}", name);
     match sys_getenv_opt(str_from_string(name)) {
-        Some(v) => { env.push(EnvPair { key: str_from_string(name_copy), value: v }); },
+        Some(v) => { tg_push_envpair(&env, EnvPair { key: str_from_string(name_copy), value: v }); },
         None => {}
     }
     return env;
@@ -143,10 +157,10 @@ fn tui_graphics_base64_encode(data: Str) -> Str {
         if count > 1 { b1 = str_byte(data, i + 1); };
         if count > 2 { b2 = str_byte(data, i + 2); };
         let v: i64 = (b0 << 16) | (b1 << 8) | b2;
-        out.push(tg_base64_alphabet_byte((v >> 18) & 63));
-        out.push(tg_base64_alphabet_byte((v >> 12) & 63));
-        if count > 1 { out.push(tg_base64_alphabet_byte((v >> 6) & 63)); } else { out.push(61); };
-        if count > 2 { out.push(tg_base64_alphabet_byte(v & 63)); } else { out.push(61); };
+        tg_push_u8(&out, tg_base64_alphabet_byte((v >> 18) & 63));
+        tg_push_u8(&out, tg_base64_alphabet_byte((v >> 12) & 63));
+        if count > 1 { tg_push_u8(&out, tg_base64_alphabet_byte((v >> 6) & 63)); } else { tg_push_u8(&out, 61); };
+        if count > 2 { tg_push_u8(&out, tg_base64_alphabet_byte(v & 63)); } else { tg_push_u8(&out, 61); };
         i = i + 3;
     }
     return str_from_vec(out);
@@ -158,10 +172,10 @@ fn tg_i64_str(n: i64) -> Str {
 
 fn tg_esc_bytes(b1: i64, b2: i64, b3: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(27);
-    v.push(b1 as u8);
-    if b2 >= 0 { v.push(b2 as u8); };
-    if b3 >= 0 { v.push(b3 as u8); };
+    tg_push_u8(&v, 27);
+    tg_push_u8(&v, b1 as u8);
+    if b2 >= 0 { tg_push_u8(&v, b2 as u8); };
+    if b3 >= 0 { tg_push_u8(&v, b3 as u8); };
     return str_from_vec(v);
 }
 
@@ -172,27 +186,27 @@ fn tg_kitty_chunk(out: Str, payload: Str, offset: u64, first: bool, id: i64, wid
     let more: bool = offset + count < total;
     let more_i: i64 = 0;
     if more { more_i = 1; };
-    out = str_cat(out, tg_esc_bytes(95, 71, 0 - 1));
+    out = tg_cat(out, tg_esc_bytes(95, 71, 0 - 1));
     if first {
-        out = str_cat(out, str_from_string("a=T,f=32,s="));
-        out = str_cat(out, tg_i64_str(width));
-        out = str_cat(out, str_from_string(",v="));
-        out = str_cat(out, tg_i64_str(height));
-        out = str_cat(out, str_from_string(",c="));
-        out = str_cat(out, tg_i64_str(cols));
-        out = str_cat(out, str_from_string(",r="));
-        out = str_cat(out, tg_i64_str(rows));
-        out = str_cat(out, str_from_string(",i="));
-        out = str_cat(out, tg_i64_str(id));
-        out = str_cat(out, str_from_string(",q=2,C=1,m="));
-        out = str_cat(out, tg_i64_str(more_i));
+        out = tg_cat_lit(out, "a=T,f=32,s=");
+        out = tg_cat_i64(out, width);
+        out = tg_cat_lit(out, ",v=");
+        out = tg_cat_i64(out, height);
+        out = tg_cat_lit(out, ",c=");
+        out = tg_cat_i64(out, cols);
+        out = tg_cat_lit(out, ",r=");
+        out = tg_cat_i64(out, rows);
+        out = tg_cat_lit(out, ",i=");
+        out = tg_cat_i64(out, id);
+        out = tg_cat_lit(out, ",q=2,C=1,m=");
+        out = tg_cat_i64(out, more_i);
     } else {
-        out = str_cat(out, str_from_string("m="));
-        out = str_cat(out, tg_i64_str(more_i));
+        out = tg_cat_lit(out, "m=");
+        out = tg_cat_i64(out, more_i);
     };
-    out = str_cat(out, str_from_string(";"));
-    out = str_cat(out, str_sub(payload, offset, count));
-    out = str_cat(out, tg_esc_bytes(92, 0 - 1, 0 - 1));
+    out = tg_cat_lit(out, ";");
+    out = tg_cat(out, str_sub(payload, offset, count));
+    out = tg_cat(out, tg_esc_bytes(92, 0 - 1, 0 - 1));
     if more {
         return tg_kitty_chunk(out, payload, offset + count, false, id, width, height, cols, rows);
     };
@@ -206,9 +220,10 @@ fn tui_graphics_kitty_encode(id: i64, width: i64, height: i64, cols: i64, rows: 
 }
 
 fn tui_graphics_kitty_delete(id: i64) -> Str {
-    let s: Str = str_cat(tg_esc_bytes(95, 71, 0 - 1), str_from_string("a=d,d=I,i="));
-    s = str_cat(s, tg_i64_str(id));
-    s = str_cat(s, str_cat(str_from_string(",q=2"), tg_esc_bytes(92, 0 - 1, 0 - 1)));
+    let s: Str = tg_cat_lit(tg_esc_bytes(95, 71, 0 - 1), "a=d,d=I,i=");
+    s = tg_cat_i64(s, id);
+    s = tg_cat_lit(s, ",q=2");
+    s = tg_cat(s, tg_esc_bytes(92, 0 - 1, 0 - 1));
     return s;
 }
 
@@ -252,14 +267,14 @@ fn tui_graphics_sixel_palette() -> Str {
         while g <= 5 {
             let b: i64 = 0;
             while b <= 5 {
-                out = str_cat(out, str_from_string("#"));
-                out = str_cat(out, tg_i64_str(r * 36 + g * 6 + b));
-                out = str_cat(out, str_from_string(";2;"));
-                out = str_cat(out, tg_i64_str(tg_cube_level(r) * 100 / 255));
-                out = str_cat(out, str_from_string(";"));
-                out = str_cat(out, tg_i64_str(tg_cube_level(g) * 100 / 255));
-                out = str_cat(out, str_from_string(";"));
-                out = str_cat(out, tg_i64_str(tg_cube_level(b) * 100 / 255));
+                out = tg_cat_lit(out, "#");
+                out = tg_cat_i64(out, r * 36 + g * 6 + b);
+                out = tg_cat_lit(out, ";2;");
+                out = tg_cat_i64(out, tg_cube_level(r) * 100 / 255);
+                out = tg_cat_lit(out, ";");
+                out = tg_cat_i64(out, tg_cube_level(g) * 100 / 255);
+                out = tg_cat_lit(out, ";");
+                out = tg_cat_i64(out, tg_cube_level(b) * 100 / 255);
                 b = b + 1;
             }
             g = g + 1;
@@ -285,18 +300,18 @@ fn tg_sixel_flush_str(run_char: i64, run_length: i64) -> Str {
     if run_length <= 0 { return str_empty(); };
     let v: Vec<u8> = Vec::new();
     if run_length >= 4 {
-        v.push(33);
+        tg_push_u8(&v, 33);
         let num: Str = tg_i64_str(run_length);
         let i: u64 = 0;
         while i < num.len {
-            v.push(str_byte(num, i) as u8);
+            tg_push_u8(&v, str_byte(num, i) as u8);
             i = i + 1;
         }
-        v.push(run_char as u8);
+        tg_push_u8(&v, run_char as u8);
     } else {
         let k: i64 = 0;
         while k < run_length {
-            v.push(run_char as u8);
+            tg_push_u8(&v, run_char as u8);
             k = k + 1;
         }
     };
@@ -304,7 +319,7 @@ fn tg_sixel_flush_str(run_char: i64, run_length: i64) -> Str {
 }
 
 fn tg_sixel_color_pass(pixels: Str, width: i64, height: i64, band: i64, color: i64) -> Str {
-    let out: Str = str_cat(str_from_string("#"), tg_i64_str(color));
+    let out: Str = tg_cat_i64(str_from_string("#"), color);
     let run_char: i64 = 0;
     let run_length: i64 = 0;
     let x: i64 = 0;
@@ -322,7 +337,7 @@ fn tg_sixel_color_pass(pixels: Str, width: i64, height: i64, band: i64, color: i
         if c == run_char {
             run_length = run_length + 1;
         } else {
-            out = str_cat(out, tg_sixel_flush_str(run_char, run_length));
+            out = tg_cat(out, tg_sixel_flush_str(run_char, run_length));
             run_char = c;
             run_length = 1;
         };
@@ -330,7 +345,7 @@ fn tg_sixel_color_pass(pixels: Str, width: i64, height: i64, band: i64, color: i
     }
     // trailing empty columns ('?' runs) need no sixels
     if run_char != 63 {
-        out = str_cat(out, tg_sixel_flush_str(run_char, run_length));
+        out = tg_cat(out, tg_sixel_flush_str(run_char, run_length));
     };
     return out;
 }
@@ -338,19 +353,19 @@ fn tg_sixel_color_pass(pixels: Str, width: i64, height: i64, band: i64, color: i
 fn tui_graphics_sixel_encode(width: i64, height: i64, pixels: Str) -> Str {
     if width <= 0 || height <= 0 { return str_empty(); };
     let out: Str = tg_esc_bytes(80, 113, 0 - 1);
-    out = str_cat(out, str_from_string("\"1;1;"));
-    out = str_cat(out, tg_i64_str(width));
-    out = str_cat(out, str_from_string(";"));
-    out = str_cat(out, tg_i64_str(height));
-    out = str_cat(out, tui_graphics_sixel_palette());
+    out = tg_cat_lit(out, "\"1;1;");
+    out = tg_cat_i64(out, width);
+    out = tg_cat_lit(out, ";");
+    out = tg_cat_i64(out, height);
+    out = tg_cat(out, tui_graphics_sixel_palette());
     let bands: i64 = (height + 5) / 6;
     let band: i64 = 0;
     while band < bands {
-        if band > 0 { out = str_cat(out, str_from_string("-")); };
+        if band > 0 { out = tg_cat_lit(out, "-"); };
         let present: Vec<bool> = Vec::new();
         let pi: i64 = 0;
         while pi < 216 {
-            present.push(false);
+            tg_push_bool(&present, false);
             pi = pi + 1;
         }
         let yend: i64 = (band + 1) * 6;
@@ -369,14 +384,14 @@ fn tui_graphics_sixel_encode(width: i64, height: i64, pixels: Str) -> Str {
         let color: i64 = 0;
         while color <= 215 {
             if present[color] {
-                if !first_pass { out = str_cat(out, str_from_string("$")); };
+                if !first_pass { out = tg_cat_lit(out, "$"); };
                 first_pass = false;
-                out = str_cat(out, tg_sixel_color_pass(pixels, width, height, band, color));
+                out = tg_cat(out, tg_sixel_color_pass(pixels, width, height, band, color));
             };
             color = color + 1;
         }
         band = band + 1;
     }
-    out = str_cat(out, tg_esc_bytes(92, 0 - 1, 0 - 1));
+    out = tg_cat(out, tg_esc_bytes(92, 0 - 1, 0 - 1));
     return out;
 }

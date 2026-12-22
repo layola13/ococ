@@ -8472,3 +8472,31 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-tui_graphics-1. tui_graphics volume convergence (P2 face130)
+
+Face after provider_env, same separate
+worktree (face128 tui tree still preserved
+untouched elsewhere). Converged by shared
+tg_push_u8 / tg_push_bool / tg_push_envpair
+/ tg_push_pair / tg_cat / tg_cat_lit /
+tg_cat_i64 helpers in src, reused by the
+harness, plus tg_contains_lit / tg_equal_lit
+/ tg_env_nonempty for the protocol selector
+branches. Diff runner toolchain paths
+modernized to toolchain/root +
+ocaml-sci-merge (objdiff runner untouched,
+native leg is xiaomao/bear rerun). Volume
+A/B (whole unit dump-sa, paired baseline
+d8c0e81): before 11320 lines / 379851 B,
+after 5213 lines / 170098 B (-53.9% lines,
+-55.2% bytes). Fn-size over-5000 0 -> 0,
+peak env_at 3592 -> sixel_px 693. Oracle 54
+lines sha d8af9687, double-run identical,
+interp diff runner PASS 0 diff before and
+after. JS node --jitless at
+--fn-size-error 5000: 54/54, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.
