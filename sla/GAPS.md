@@ -9707,3 +9707,40 @@ byte-identical. JS node --jitless
 73/73 0 diff vs oracle, byte-identical to
 before-change JS. Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-tool_schema_projection-2. tool_schema_projection second volume convergence (P2 face185)
+
+Stacked on 3084080 (face184). Baseline dump-sa
+256644 lines / 9160591 B, 385 fn, own tsp+h
+93562 (36.5%), peak tsp_derived_type 4200,
+over5000=0, AGGCPY 31070, oracle 235 sha
+82c36106, JS before 235/235 0 diff. No external
+SLA consumers; imported json family untouched.
+Probe single cut: step-chain TspStepOut/out
+Vec<JsonTField> value threading -> &Vec in-place
++ handled bool (gemini/moonshot arms, excl steps;
+TspStepOut carrier deleted): 234298 lines
+(-8.7%, below the 10% line, stop-reported).
+Widening tsp_fields clone elimination (fields by
+reference via match+helper) + slim Gemini ctx
+(props keys + bound raws, direct field scan)
+measured 237112 (+2814 vs probe; helper splits
+cost more than the shared clone saved) and was
+reverted. Widened instead: TspToolEntry
+input_schema JsonT -> lossless packed JsonT text
+(length-prefixed, duplicate keys/raw number text
+preserved; unpack at projection, pack result;
+harness tool/entry_s synced) + harness entry
+construction shared (ns_of delegates to
+ns_of_str, push_entry &Vec in-place).
+Final dump-sa 209791 lines / 7461479 B
+(-18.3%/-18.5%), AGGCPY 31070 -> 24758,
+over5000 0 -> 0, peak tsp_derived_type 4200
+unchanged, no raise. Runner modernized (oracle
+double-run, JS leg, SKIP_NATIVE, toolchain
+paths). Oracle 235 lines sha 82c36106 double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+235/235 0 diff vs oracle, byte-identical to
+before-change JS. Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.

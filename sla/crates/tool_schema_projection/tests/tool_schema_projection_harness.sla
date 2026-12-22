@@ -466,7 +466,8 @@ fn entry_s(e: &TspEntry) -> Str {
         TspEntry::TspTool(t) => {
             let out: Str = str_cat(tsp_lit("tool:"), t.name);
             out = str_cat(out, tsp_lit("="));
-            str_cat(out, jsonm_to_string(&t.input_schema))
+            let schema: JsonT = tsp_unpack_json(t.input_schema);
+            str_cat(out, jsonm_to_string(&schema))
         },
         TspEntry::TspNamespace(ns) => {
             let out: Str = str_cat(tsp_lit("ns:"), ns.name);
@@ -489,11 +490,12 @@ fn entries_s(es: &Vec<TspEntry>) -> Str {
 }
 
 fn tool(name: string, text: string) -> TspEntry {
-    return TspEntry::TspTool(TspToolEntry { name: tsp_lit(name), input_schema: j(text) });
+    let schema: JsonT = j(text);
+    return TspEntry::TspTool(TspToolEntry { name: tsp_lit(name), input_schema: tsp_pack_json(&schema) });
 }
 
 fn ns_of(name: string, tools: Vec<TspEntry>) -> TspEntry {
-    return TspEntry::TspNamespace(TspNsEntry { name: tsp_lit(name), tools: tools });
+    return ns_of_str(tsp_lit(name), tools);
 }
 
 fn ns_of_str(name: Str, tools: Vec<TspEntry>) -> TspEntry {
@@ -506,9 +508,8 @@ fn one_entry(e: TspEntry) -> Vec<TspEntry> {
     return v;
 }
 
-fn push_entry(v: Vec<TspEntry>, e: TspEntry) -> Vec<TspEntry> {
-    h_push_entry(&v, e);
-    return v;
+fn push_entry(v: &Vec<TspEntry>, e: TspEntry) {
+    h_push_entry(v, e);
 }
 
 fn case_t01() {
@@ -541,8 +542,8 @@ fn t05_inner() -> TspEntry {
 
 fn t05_entries() -> Vec<TspEntry> {
     let outer_tools: Vec<TspEntry> = Vec::new();
-    outer_tools = push_entry(outer_tools, t05_inner());
-    outer_tools = push_entry(outer_tools, tool("b", "{}"));
+    push_entry(&outer_tools, t05_inner());
+    push_entry(&outer_tools, tool("b", "{}"));
     return one_entry(ns_of("outer", outer_tools));
 }
 
@@ -560,16 +561,16 @@ fn case_t06() {
 
 fn case_t07() {
     let e7: Vec<TspEntry> = Vec::new();
-    e7 = push_entry(e7, tool("a", s_schema()));
-    e7 = push_entry(e7, tool("b", "{\"type\":\"string\"}"));
+    push_entry(&e7, tool("a", s_schema()));
+    push_entry(&e7, tool("b", "{\"type\":\"string\"}"));
     let r7: Vec<TspEntry> = tsp_tools(None, Some(tsp_lit("gemini")), tsp_lit("kimi"), &e7);
     line("t07", entries_s(&r7));
 }
 
 fn case_t08() {
     let e8: Vec<TspEntry> = Vec::new();
-    e8 = push_entry(e8, ns_of("ns", one_entry(tool("a", s_schema()))));
-    e8 = push_entry(e8, tool("b", s_schema()));
+    push_entry(&e8, ns_of("ns", one_entry(tool("a", s_schema()))));
+    push_entry(&e8, tool("b", s_schema()));
     let r8: Vec<TspEntry> = tsp_tools(Some(tsp_lit("none")), None, tsp_lit("gemini"), &e8);
     line("t08", entries_s(&r8));
 }
