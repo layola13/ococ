@@ -6663,6 +6663,10 @@ fn cl_cmd_upgrade(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_upgrade_help(), 1, &res.parsed);
     if req.kind != 0 { return req; };
+    if !method.has {
+        cl_print(st, cl_s("┌  Upgrade\n"));
+        return cl_auth_fail(st, cl_s("Could not detect the installation method. Pass --method to choose how to upgrade OpenCode."));
+    };
     return cl_post_parse(st, cl_s("upgrade"));
 }
 

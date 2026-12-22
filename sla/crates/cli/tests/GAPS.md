@@ -106,7 +106,10 @@
   modeled). AB7-S24 covered plugin add invalid-target
   validation (local path + tarball URL handler error;
   valid registry/git install network path remains
-  POSTPARSE, not yet modeled). Remaining
+  POSTPARSE, not yet modeled). AB7-S25 ported upgrade
+  invalid-method + undetectable-method clack fail
+  (valid method / release network / real upgrade not
+  yet modeled). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
