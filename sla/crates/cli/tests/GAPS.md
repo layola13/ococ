@@ -111,7 +111,8 @@
   wizard plain EOF-cancel + bad value (interactive
   navigation not yet modeled). AB7-S33 covered
   mini non-TTY + bad replay-limit (TTY UI remains
-  POSTPARSE). Remaining
+  POSTPARSE). AB7-S34 covered unknown-subcommand
+  dispatch errors (auth/session). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
