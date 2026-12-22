@@ -94,7 +94,9 @@
   AB7-S20 ported mcp add (validation order + handler
   frames, local/remote fresh config write; merging
   into an existing non-empty config not yet modeled).
-  Remaining
+  AB7-S21 ported plugin remove (not-configured path in
+  empty config; seeded configured-plugin removal from
+  server/TUI config not yet modeled). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

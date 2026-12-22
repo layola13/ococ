@@ -662,6 +662,9 @@ let setups : (string * setup) list = [
   ("ab7-mcp-auth", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add-none", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove-scoped", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove-version", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3520,5 +3523,14 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-add-none", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "somename"]))
+  );
+  ("ab7-plugin-remove", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "somepkg"]))
+  );
+  ("ab7-plugin-remove-scoped", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "@scope/pkg"]))
+  );
+  ("ab7-plugin-remove-version", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "somepkg@1.2.3"]))
   );
 ]
