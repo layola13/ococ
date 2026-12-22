@@ -363,3 +363,16 @@
   list rows after new, mcpServers connection, model
   selection beyond the bundled table, composite ids
   verbatim, and --login are unmodeled.
+- AE12-S10 session-shell: 14 session-* cases (probed
+  first, 20 oracle probe cases in ae12-evidence-s10/):
+  load_context host-injected empty store (list table/json/
+  n1/fmtbad, delete/export missing, export no-id
+  non-tty, import nofile/dir/badjson/notobject/badinfo/
+  valid/parent-missing). Disclosed: seeded-store row
+  rendering, delete/export/sanitize of a real session,
+  import Already_exists and cross-session message-owner
+  collision are unreachable on the empty injected store;
+  message decode is string-id surface only; duplicate
+  JSON keys last-wins vs original first-wins; remote
+  --server success, import http URL fetch, and the tty
+  export picker (POSTPARSE) are unmodeled.
