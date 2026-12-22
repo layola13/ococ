@@ -13,6 +13,15 @@
 # lines byte-identical x2 sha 0a2badca. JS node
 # --jitless at --fn-size-error 5000: 209/209 0 diff,
 # byte-identical to the pre-change JS output.
+# P2 face166 second convergence: WwPluginScript stored
+# as lossless packed text in WwStrategy/WwStrategyDef
+# (decoded on demand at plugin dispatch), harness
+# HStep construction shared via h_step helpers.
+# dump-sa 257460 -> 224543 lines (9289003 -> 8032661 B,
+# -12.8%/-13.5%), fn-size over5000 0 -> 0 peak
+# ww_dialog_key 3541, no raise. Oracle 209 sha
+# 0a2badca double-run; JS jitless 209/209 0 diff,
+# byte-identical to before-change JS.
 # WIP: native build-asm not run locally (bear SA rerun
 # by xiaomao); not native PASS. ORACLE_ONLY=1 stops
 # after oracle; SKIP_NATIVE=1 stops after oracle +

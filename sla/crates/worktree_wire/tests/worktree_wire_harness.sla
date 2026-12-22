@@ -185,7 +185,8 @@ fn h_query_pid(pid: Str) -> Vec<WwPair> {
 }
 
 fn h_plugin_def(id: Str, creates: Vec<WwPluginCreate>, removes: Vec<WwPluginRemove>, lists: Vec<WwPluginList>) -> WwStrategyDef {
-    return WwStrategyDef { id: id, script: WwPluginScript { creates: creates, removes: removes, lists: lists } };
+    let script: WwPluginScript = WwPluginScript { creates: creates, removes: removes, lists: lists };
+    return WwStrategyDef { id: id, script: ww_pack_script(&script) };
 }
 
 fn h_plugin_empty(id: Str) -> WwStrategyDef {
@@ -296,7 +297,7 @@ fn h_list_step(step: &HStep, label: Str, query: Vec<WwPair>) -> i64 {
 }
 
 fn h_list_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_list_step(&step, h_lit("list-noquery"), Vec::new());
     h_list_step(&step, h_lit("list-unknown"), h_query_pid(h_lit("nope")));
     h_list_scenarios_b(&step);
@@ -315,6 +316,14 @@ struct HStep {
     wiring: WwWiring,
 }
 
+fn h_step() -> HStep {
+    return HStep { env: h_env(), wiring: h_wiring() };
+}
+
+fn h_step_wiring(wiring: WwWiring) -> HStep {
+    return HStep { env: h_env(), wiring: wiring };
+}
+
 fn h_create_step(step: &HStep, label: Str, body: Str) -> i64 {
     let request: WwRequest = h_request(Vec::new(), body);
     let out: WwHandlerOut = ww_handle_create(&step.env, &step.wiring, &request);
@@ -323,7 +332,7 @@ fn h_create_step(step: &HStep, label: Str, body: Str) -> i64 {
 }
 
 fn h_create_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_create_step(&step, h_lit("create-badjson"), h_lit("not json"));
     h_create_step(&step, h_lit("create-nopid"), h_lit("{}"));
@@ -357,7 +366,7 @@ fn h_create_scenarios_e(step: &HStep) {
 }
 
 fn h_create_exhaust_scenario() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     let parent: Str = h_lit("/data/worktree/proj1");
     h_push_str(&step.env.fs_dirs, parent);
@@ -378,7 +387,7 @@ fn h_git_fail_step(step: &HStep, label: Str, name: Str, code: i64, stdout: Str, 
 }
 
 fn h_create_git_fail_scenario() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_git_fail_step(&step, h_lit("create-git-fail"), h_lit("bad"), 128, h_lit(""), h_lit("fatal: already exists\n"));
     h_git_fail_step(&step, h_lit("create-git-fail-stdout"), h_lit("bad2"), 1, h_lit("some stdout"), h_lit("  "));
@@ -409,7 +418,7 @@ fn h_plugin_wiring() -> WwWiring {
 }
 
 fn h_create_plugin_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_plugin_wiring() };
+    let step: HStep = h_step_wiring(h_plugin_wiring());
     h_seed(&step.wiring);
     h_create_step(&step, h_lit("create-plugin-wrapped"), h_lit("{\"projectID\":\"proj1\",\"name\":\"p1\"}"));
     h_create_step(&step, h_lit("create-plugin-passthrough"), h_lit("{\"projectID\":\"proj1\",\"name\":\"p2\"}"));
@@ -518,7 +527,7 @@ fn h_remove_dir_step(step: &HStep, label: Str, directory: Str) -> i64 {
 }
 
 fn h_remove_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_remove_step(&step, h_lit("remove-badjson"), h_lit("nope"));
     h_remove_step(&step, h_lit("remove-nodir"), h_lit("{\"projectID\":\"proj1\"}"));
@@ -555,7 +564,7 @@ fn h_create_step_quiet(step: &HStep, body: Str) -> i64 {
 }
 
 fn h_remove_discard_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_create_step_quiet(&step, h_lit("{\"projectID\":\"proj1\",\"name\":\"feat\"}"));
     h_push_str(&step.env.fs_files, h_lit("/data/worktree/proj1/feat/file.txt"));
@@ -585,7 +594,7 @@ fn h_discovers_without(discovers: Vec<WwDiscover>, dir: Str) -> Vec<WwDiscover> 
 }
 
 fn h_remove_project_missing_scenario() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_create_step_quiet(&step, h_lit("{\"projectID\":\"proj1\",\"name\":\"feat\"}"));
     step.env.fs_dirs = ww_strs_filter_out(step.env.fs_dirs, h_lit("/proj"));
@@ -600,7 +609,7 @@ fn h_plug_only_wiring() -> WwWiring {
 }
 
 fn h_remove_strategy_unavailable_scenario() {
-    let step: HStep = HStep { env: h_env(), wiring: h_plug_only_wiring() };
+    let step: HStep = h_step_wiring(h_plug_only_wiring());
     h_seed(&step.wiring);
     h_create_step_quiet(&step, h_lit("{\"projectID\":\"proj1\",\"name\":\"feat\"}"));
     h_remove_strategy_unavailable_b(&step);
@@ -619,7 +628,7 @@ fn h_refresh_proj_step(step: &HStep, label: Str) -> i64 {
 }
 
 fn h_refresh_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_refresh_step(&step, h_lit("refresh-badjson"), h_lit("nope"));
     h_refresh_step(&step, h_lit("refresh-nopid"), h_lit("{}"));
@@ -653,7 +662,7 @@ fn h_refresh_scenarios_e(step: &HStep) {
 }
 
 fn h_refresh_claim_scenario() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_push_str(&step.env.fs_dirs, h_lit("/data/worktree/proj1/feat"));
     let row_out: WwRowOut = ww_store_create_row(&step.wiring.service.store, h_lit("proj1"), h_lit("/data/worktree/proj1/feat"), None, false);
@@ -688,7 +697,7 @@ fn h_git_lists_replace(lists: Vec<WwGitList>, top: Str, code: i64, stdout: Str, 
 }
 
 fn h_refresh_project_missing_scenario() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     step.env.fs_dirs = ww_strs_filter_out(step.env.fs_dirs, h_lit("/proj"));
     h_refresh_step(&step, h_lit("refresh-project-missing"), h_lit("{\"projectID\":\"proj1\"}"));
@@ -710,7 +719,7 @@ fn h_dispatch_body_step(step: &HStep, label: Str, operation: Str) -> i64 {
 }
 
 fn h_dispatch_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     h_dispatch_step(&step, h_lit("dispatch-list"), h_lit("worktree.list"), h_request(h_query_pid(h_lit("proj1")), h_lit("")));
     h_dispatch_body_step(&step, h_lit("dispatch-create"), h_lit("worktree.create"));
@@ -785,7 +794,7 @@ fn h_location_step(step: &HStep, label: Str, directory: Str, name: Option<Str>) 
 }
 
 fn h_location_scenarios() {
-    let step: HStep = HStep { env: h_env(), wiring: h_wiring() };
+    let step: HStep = h_step();
     h_seed(&step.wiring);
     let i: i64 = 0;
     while i < 6 { h_push_str(&step.env.slugs, h_lit("brave-fox")); i = i + 1; };

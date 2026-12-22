@@ -9086,3 +9086,33 @@ build-js stack-overflows locally, so no before-JS
 byte comparison; oracle is the reference). Native
 leg not run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-worktree_wire-2. worktree_wire second volume convergence (P2 face166)
+
+Baseline 3719a87 (face165), dump-sa 257460 lines /
+9289003 B, own ww+h 131240 (51.0%), peak
+ww_dialog_key 3541, over5000=0, AGGCPY 18882.
+WwStrategy/WwStrategyDef embedded WwPluginScript
+(three Vec tables of wide entries), so every strategy
+copy/push/scenario construction paid the wide-copy
+floor (ww/h push_strategy ~1424 SA lines each,
+harness scenario fns ~1370 each). Script now stored
+as lossless packed text (length-prefixed fields,
+blank = empty; ww_pack_script/ww_unpack_script exact
+inverses, duplicate entries/order/Option branch and
+full WwError fields preserved), decoded on demand at
+plugin create/remove/list dispatch; harness HStep
+construction shared via h_step/h_step_wiring helpers
+(12 scenario sites). Probe A/B: script packing alone
+257460 -> 233420 (-9.3%), plus HStep helpers
+-> 224543. No external SLA consumers of the changed
+types; imported json family untouched. Volume A/B:
+dump-sa 257460 -> 224543 lines (9289003 -> 8032661 B,
+-12.8%/-13.5%), own ww+h 131240 -> 98321 (-25.1%),
+over5000 0 -> 0, peak ww_dialog_key 3541 unchanged,
+AGGCPY 18882 -> 18402, no raise. Oracle 209 lines
+sha 0a2badca double-run identical. JS node --jitless
+at --fn-size-error 5000: 209/209 0 diff vs oracle,
+byte-identical to before-change JS. Native leg not
+run locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.

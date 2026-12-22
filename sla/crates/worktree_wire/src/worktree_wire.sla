@@ -908,20 +908,186 @@ fn ww_plugin_script_empty() -> WwPluginScript {
     return WwPluginScript { creates: Vec::new(), removes: Vec::new(), lists: Vec::new() };
 }
 
+// P2 face166: plugin script stored as lossless packed text
+// (length-prefixed fields; blank = empty script) so
+// WwStrategy/WwStrategyDef copies stay narrow. Decode is
+// exact inverse, on demand at plugin dispatch.
+struct WwPkCur {
+    s: Str,
+    pos: i64,
+}
+
+fn ww_pk_str(out: Str, value: Str) -> Str {
+    return str_cat(str_cat(str_cat(out, ww_i64_str(ww_len(value))), ww_lit(";")), value);
+}
+
+fn ww_pk_i64(out: Str, value: i64) -> Str {
+    return str_cat(str_cat(out, ww_i64_str(value)), ww_lit(";"));
+}
+
+fn ww_pk_bool(out: Str, value: bool) -> Str {
+    if value { return str_cat(out, ww_lit("1;")); };
+    return str_cat(out, ww_lit("0;"));
+}
+
+fn ww_pk_opt(out: Str, value: Option<Str>) -> Str {
+    match value {
+        None => { return str_cat(out, ww_lit("0;")); },
+        Some(text) => { return ww_pk_str(str_cat(out, ww_lit("1;")), text); }
+    };
+}
+
+fn ww_pk_error(out: Str, error: &WwError) -> Str {
+    let r: Str = ww_pk_i64(out, error.kind);
+    r = ww_pk_str(r, error.a);
+    r = ww_pk_str(r, error.b);
+    r = ww_pk_bool(r, error.has_b);
+    r = ww_pk_i64(r, error.force);
+    return ww_pk_i64(r, error.op);
+}
+
+fn ww_pack_script(script: &WwPluginScript) -> Str {
+    let out: Str = ww_pk_i64(ww_lit(""), len(script.creates));
+    let i: i64 = 0;
+    while i < len(script.creates) {
+        let e: &WwPluginCreate = &script.creates[i];
+        out = ww_pk_str(out, e.source);
+        out = ww_pk_str(out, e.directory);
+        out = ww_pk_opt(out, e.branch);
+        out = ww_pk_bool(out, e.ok);
+        out = ww_pk_str(out, e.info_dir);
+        out = ww_pk_error(out, &e.error);
+        i = i + 1;
+    }
+    out = ww_pk_i64(out, len(script.removes));
+    i = 0;
+    while i < len(script.removes) {
+        let e: &WwPluginRemove = &script.removes[i];
+        out = ww_pk_str(out, e.directory);
+        out = ww_pk_bool(out, e.force);
+        out = ww_pk_bool(out, e.ok);
+        out = ww_pk_error(out, &e.error);
+        i = i + 1;
+    }
+    out = ww_pk_i64(out, len(script.lists));
+    i = 0;
+    while i < len(script.lists) {
+        let e: &WwPluginList = &script.lists[i];
+        out = ww_pk_str(out, e.source);
+        out = ww_pk_bool(out, e.ok);
+        out = ww_pk_i64(out, len(e.entries));
+        let j: i64 = 0;
+        while j < len(e.entries) {
+            out = ww_pk_str(out, e.entries[j].directory);
+            out = ww_pk_i64(out, e.entries[j].kind);
+            j = j + 1;
+        }
+        out = ww_pk_error(out, &e.error);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ww_up_i64(cur: &WwPkCur) -> i64 {
+    let neg: bool = false;
+    if ww_byte(cur.s, cur.pos) == 45 { neg = true; cur.pos = cur.pos + 1; };
+    let value: i64 = 0;
+    while ww_byte(cur.s, cur.pos) != 59 {
+        value = value * 10 + (ww_byte(cur.s, cur.pos) - 48);
+        cur.pos = cur.pos + 1;
+    }
+    cur.pos = cur.pos + 1;
+    if neg { return 0 - value; };
+    return value;
+}
+
+fn ww_up_str(cur: &WwPkCur) -> Str {
+    let n: i64 = ww_up_i64(&cur);
+    let text: Str = ww_sub(cur.s, cur.pos, n);
+    cur.pos = cur.pos + n;
+    return text;
+}
+
+fn ww_up_bool(cur: &WwPkCur) -> bool {
+    return ww_up_i64(&cur) == 1;
+}
+
+fn ww_up_opt(cur: &WwPkCur) -> Option<Str> {
+    if ww_up_i64(&cur) == 0 { return None; };
+    return Some(ww_up_str(&cur));
+}
+
+fn ww_up_error(cur: &WwPkCur) -> WwError {
+    let kind: i64 = ww_up_i64(&cur);
+    let a: Str = ww_up_str(&cur);
+    let b: Str = ww_up_str(&cur);
+    let has_b: bool = ww_up_bool(&cur);
+    let force: i64 = ww_up_i64(&cur);
+    let op: i64 = ww_up_i64(&cur);
+    return WwError { kind: kind, a: a, b: b, has_b: has_b, force: force, op: op };
+}
+
+fn ww_unpack_script(packed: Str) -> WwPluginScript {
+    let script: WwPluginScript = ww_plugin_script_empty();
+    if ww_len(packed) == 0 { return script; };
+    let cur: WwPkCur = WwPkCur { s: packed, pos: 0 };
+    let n: i64 = ww_up_i64(&cur);
+    let i: i64 = 0;
+    while i < n {
+        let source: Str = ww_up_str(&cur);
+        let directory: Str = ww_up_str(&cur);
+        let branch: Option<Str> = ww_up_opt(&cur);
+        let ok: bool = ww_up_bool(&cur);
+        let info_dir: Str = ww_up_str(&cur);
+        let error: WwError = ww_up_error(&cur);
+        ww_push_plugincreate(&script.creates, WwPluginCreate { source: source, directory: directory, branch: branch, ok: ok, info_dir: info_dir, error: error });
+        i = i + 1;
+    }
+    n = ww_up_i64(&cur);
+    i = 0;
+    while i < n {
+        let directory: Str = ww_up_str(&cur);
+        let force: bool = ww_up_bool(&cur);
+        let ok: bool = ww_up_bool(&cur);
+        let error: WwError = ww_up_error(&cur);
+        ww_push_pluginremove(&script.removes, WwPluginRemove { directory: directory, force: force, ok: ok, error: error });
+        i = i + 1;
+    }
+    n = ww_up_i64(&cur);
+    i = 0;
+    while i < n {
+        let source: Str = ww_up_str(&cur);
+        let ok: bool = ww_up_bool(&cur);
+        let entries: Vec<WwListEntry> = Vec::new();
+        let m: i64 = ww_up_i64(&cur);
+        let j: i64 = 0;
+        while j < m {
+            let directory: Str = ww_up_str(&cur);
+            let kind: i64 = ww_up_i64(&cur);
+            ww_push_listentry(&entries, WwListEntry { directory: directory, kind: kind });
+            j = j + 1;
+        }
+        let error: WwError = ww_up_error(&cur);
+        ww_push_pluginlist(&script.lists, WwPluginList { source: source, ok: ok, entries: entries, error: error });
+        i = i + 1;
+    }
+    return script;
+}
+
 // kind: 0 git, 1 plugin
 struct WwStrategy {
     id: Str,
     kind: i64,
-    script: WwPluginScript,
+    script: Str,
 }
 
 struct WwStrategyDef {
     id: Str,
-    script: WwPluginScript,
+    script: Str,
 }
 
 fn ww_git_strategy() -> WwStrategy {
-    return WwStrategy { id: ww_lit("git"), kind: 0, script: ww_plugin_script_empty() };
+    return WwStrategy { id: ww_lit("git"), kind: 0, script: ww_lit("") };
 }
 
 struct WwSettings {
@@ -1276,8 +1442,9 @@ fn ww_opt_str(value: Option<Str>) -> Str {
 fn ww_plugin_create(env: &WwEnv, strategy: &WwStrategy, source_directory: Str, directory: Str, branch: Option<Str>) -> WwStratCreateOut {
     ww_log(&env, str_cat(str_cat(str_cat(str_cat(str_cat(ww_lit("plugin-create "), strategy.id), ww_lit(" ")), source_directory), ww_lit(" ")), str_cat(directory, str_cat(ww_lit(" "), ww_opt_str(branch)))));
     let i: i64 = 0;
-    while i < len(strategy.script.creates) {
-        let entry: WwPluginCreate = strategy.script.creates[i];
+    let script: WwPluginScript = ww_unpack_script(strategy.script);
+    while i < len(script.creates) {
+        let entry: WwPluginCreate = script.creates[i];
         if ww_eq(entry.source, source_directory) && ww_eq(entry.directory, directory) && ww_branch_equal(entry.branch, branch) {
             return WwStratCreateOut { ok: entry.ok, info_dir: entry.info_dir, error: entry.error };
         };
@@ -1291,8 +1458,9 @@ fn ww_plugin_remove(env: &WwEnv, strategy: &WwStrategy, directory: Str, force: b
     if force { force_text = ww_lit("1"); };
     ww_log(&env, str_cat(str_cat(str_cat(str_cat(ww_lit("plugin-remove "), strategy.id), ww_lit(" ")), directory), str_cat(ww_lit(" "), force_text)));
     let i: i64 = 0;
-    while i < len(strategy.script.removes) {
-        let entry: WwPluginRemove = strategy.script.removes[i];
+    let script: WwPluginScript = ww_unpack_script(strategy.script);
+    while i < len(script.removes) {
+        let entry: WwPluginRemove = script.removes[i];
         if ww_eq(entry.directory, directory) && entry.force == force {
             return WwStratRemoveOut { ok: entry.ok, error: entry.error };
         };
@@ -1304,8 +1472,9 @@ fn ww_plugin_remove(env: &WwEnv, strategy: &WwStrategy, directory: Str, force: b
 fn ww_plugin_list(env: &WwEnv, strategy: &WwStrategy, directory: Str) -> WwStratListOut {
     ww_log(&env, str_cat(str_cat(str_cat(ww_lit("plugin-list "), strategy.id), ww_lit(" ")), directory));
     let i: i64 = 0;
-    while i < len(strategy.script.lists) {
-        let entry: WwPluginList = strategy.script.lists[i];
+    let script: WwPluginScript = ww_unpack_script(strategy.script);
+    while i < len(script.lists) {
+        let entry: WwPluginList = script.lists[i];
         if ww_eq(entry.source, directory) {
             return WwStratListOut { ok: entry.ok, entries: entry.entries, error: entry.error };
         };
