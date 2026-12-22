@@ -2,6 +2,12 @@
 // codemode_path_oracle.ml line for line over the same vectors.
 @import "../src/codemode_path.sla"
 
+// P2 face86: shared push helpers (volume convergence).
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+
+
 fn render(j: Json) -> Str {
     return match j {
         Json::Null => { str_from_string("null") },
@@ -69,21 +75,21 @@ fn s(x: string) -> Json { return Json::Text(str_from_string(x)); }
 fn fld(k: string, v: string) -> JsonField { return JsonField { key: str_from_string(k), value: Json::Text(str_from_string(v)) }; }
 
 fn parts0() -> Vec<Str> { return Vec::new(); }
-fn parts1(a: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); v.push(str_from_string(a)); return v; }
-fn parts2(a: string, b: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); v.push(str_from_string(a)); v.push(str_from_string(b)); return v; }
-fn parts3(a: string, b: string, c: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); v.push(str_from_string(a)); v.push(str_from_string(b)); v.push(str_from_string(c)); return v; }
+fn parts1(a: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); h_push_str(&v, str_from_string(a)); return v; }
+fn parts2(a: string, b: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); h_push_str(&v, str_from_string(a)); h_push_str(&v, str_from_string(b)); return v; }
+fn parts3(a: string, b: string, c: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); h_push_str(&v, str_from_string(a)); h_push_str(&v, str_from_string(b)); h_push_str(&v, str_from_string(c)); return v; }
 
-fn arr1(a: Json) -> Json { let v: Vec<Json> = Vec::new(); v.push(a); return Json::Arr(v); }
-fn arr2(a: Json, b: Json) -> Json { let v: Vec<Json> = Vec::new(); v.push(a); v.push(b); return Json::Arr(v); }
-fn arr3(a: Json, b: Json, c: Json) -> Json { let v: Vec<Json> = Vec::new(); v.push(a); v.push(b); v.push(c); return Json::Arr(v); }
+fn arr1(a: Json) -> Json { let v: Vec<Json> = Vec::new(); h_push_json(&v, a); return Json::Arr(v); }
+fn arr2(a: Json, b: Json) -> Json { let v: Vec<Json> = Vec::new(); h_push_json(&v, a); h_push_json(&v, b); return Json::Arr(v); }
+fn arr3(a: Json, b: Json, c: Json) -> Json { let v: Vec<Json> = Vec::new(); h_push_json(&v, a); h_push_json(&v, b); h_push_json(&v, c); return Json::Arr(v); }
 fn obj0() -> Json { return Json::Obj(Vec::new()); }
-fn obj2(a: JsonField, b: JsonField) -> Json { let v: Vec<JsonField> = Vec::new(); v.push(a); v.push(b); return Json::Obj(v); }
+fn obj2(a: JsonField, b: JsonField) -> Json { let v: Vec<JsonField> = Vec::new(); h_push_jsonfield(&v, a); h_push_jsonfield(&v, b); return Json::Obj(v); }
 
 fn fields0() -> Vec<JsonField> { return Vec::new(); }
-fn fields1(a: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); v.push(a); return v; }
-fn fields2(a: JsonField, b: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); v.push(a); v.push(b); return v; }
-fn fields3(a: JsonField, b: JsonField, c: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); v.push(a); v.push(b); v.push(c); return v; }
-fn fields4(a: JsonField, b: JsonField, c: JsonField, d: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); v.push(a); v.push(b); v.push(c); v.push(d); return v; }
+fn fields1(a: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); h_push_jsonfield(&v, a); return v; }
+fn fields2(a: JsonField, b: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); h_push_jsonfield(&v, a); h_push_jsonfield(&v, b); return v; }
+fn fields3(a: JsonField, b: JsonField, c: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); h_push_jsonfield(&v, a); h_push_jsonfield(&v, b); h_push_jsonfield(&v, c); return v; }
+fn fields4(a: JsonField, b: JsonField, c: JsonField, d: JsonField) -> Vec<JsonField> { let v: Vec<JsonField> = Vec::new(); h_push_jsonfield(&v, a); h_push_jsonfield(&v, b); h_push_jsonfield(&v, c); h_push_jsonfield(&v, d); return v; }
 
 fn norm(name: string, fl: i64, p: string) { line_b(name, cp_normalize(fl, str_from_string(p))); }
 fn joinp(name: string, fl: i64, parts: Vec<Str>) { line_b(name, cp_join(fl, parts)); }
