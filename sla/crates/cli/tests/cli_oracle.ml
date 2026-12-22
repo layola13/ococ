@@ -367,7 +367,23 @@ let fs_dump () =
             Filename.concat (Filename.dirname rel) "opencode-service-X.stderr"
           else rel
         in
-        if is_db then lines := ("f " ^ rel ^ " db") :: !lines
+        (* AE12-S1a: bundled-catalog background decode artifacts
+           + sqlite wal/shm sidecars are timing artifacts;
+           dropped on both sides (disclosed in tests/GAPS.md). *)
+        let is_catalog_artifact =
+          (String.length base > 14
+           && String.sub base 0 14 = "catalog-fetch-"
+           && Filename.check_suffix base ".tmp")
+          || (String.length base > 16
+              && String.sub base 0 16 = "catalog-decoded-"
+              && Filename.check_suffix base ".marshal")
+        in
+        let is_db_sidecar =
+          Filename.check_suffix rel ".db-wal"
+          || Filename.check_suffix rel ".db-shm"
+        in
+        if is_catalog_artifact || is_db_sidecar then ()
+        else if is_db then lines := ("f " ^ rel ^ " db") :: !lines
         else if is_cache then lines := ("f " ^ rel ^ " cache") :: !lines
         else if is_debug_log then lines := ("f " ^ rel ^ " debuglog") :: !lines
         else begin
