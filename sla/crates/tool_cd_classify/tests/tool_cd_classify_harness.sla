@@ -4,6 +4,13 @@
 // canonicalized: payloads are unobservable in SLA, G6).
 @import "../src/tool_cd_classify.sla"
 
+// P2 face96: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn h_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 fn hs(s: string) -> Str { return tc_s(s); }
 
 fn hex16(n: u64) -> Str {
@@ -11,7 +18,7 @@ fn hex16(n: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let d: u64 = (n >> (shift as u64)) & 15;
-        if d < 10 { out.push((48 + d as i64) as u8); } else { out.push((87 + d as i64) as u8); };
+        if d < 10 { h_push_u8(&out, (48 + d as i64) as u8); } else { h_push_u8(&out, (87 + d as i64) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -28,7 +35,7 @@ fn esc_byte(out: Str, c: i64) -> Str {
         return r;
     };
     let v: Vec<u8> = Vec::new();
-    v.push(c as u8);
+    h_push_u8(&v, c as u8);
     return str_cat(out, str_from_vec(v));
 }
 
@@ -88,11 +95,11 @@ fn jb(b: bool) -> Json { return Json::Bool(b); }
 fn jn() -> Json { return Json::Null; }
 
 fn pf(fs: &Vec<JsonField>, k: string, v: Json) {
-    fs.push(JsonField { key: hs(k), value: v });
+    h_push_jsonfield(&fs, JsonField { key: hs(k), value: v });
 }
 
 fn pj(items: &Vec<Json>, v: Json) {
-    items.push(v);
+    h_push_json(&items, v);
 }
 
 fn jo(fs: Vec<JsonField>) -> Json { return Json::Obj(fs); }
@@ -376,13 +383,13 @@ fn cd_decode_1() {
 
 fn cd_decode_2() {
     let vt: Vec<u8> = Vec::new();
-    vt.push(11 as u8);
+    h_push_u8(&vt, 11 as u8);
     let ff: Vec<u8> = Vec::new();
-    ff.push(12 as u8);
+    h_push_u8(&ff, 12 as u8);
     let tab: Vec<u8> = Vec::new();
-    tab.push(9 as u8);
+    h_push_u8(&tab, 9 as u8);
     let nl: Vec<u8> = Vec::new();
-    nl.push(10 as u8);
+    h_push_u8(&nl, 10 as u8);
     cd_decode_case("d21", obj1("path", Json::Text(str_cat(str_from_vec(tab), str_cat(hs(" /a"), str_from_vec(nl))))));
     cd_decode_case("d22", obj1("path", Json::Text(str_cat(str_from_vec(vt), hs("/x")))));
     cd_decode_case("d23", obj1("path", Json::Text(str_cat(str_from_vec(ff), str_cat(hs("/x"), str_from_vec(ff))))));
@@ -390,17 +397,17 @@ fn cd_decode_2() {
     cd_decode_case("d25", obj2("path", jn(), "extra", js("e")));
     cd_decode_case("d26", obj1("path", js(" ~ ")));
     let crlf: Vec<u8> = Vec::new();
-    crlf.push(13 as u8);
-    crlf.push(10 as u8);
+    h_push_u8(&crlf, 13 as u8);
+    h_push_u8(&crlf, 10 as u8);
     cd_decode_case("d27", obj1("path", Json::Text(str_from_vec(crlf))));
 }
 
 fn cd_authorize() {
     let resources: Vec<Str> = Vec::new();
-    resources.push(hs("/data"));
-    resources.push(hs("/etc"));
+    h_push_str(&resources, hs("/data"));
+    h_push_str(&resources, hs("/etc"));
     let save: Vec<Str> = Vec::new();
-    save.push(hs("/data"));
+    h_push_str(&save, hs("/data"));
     let meta: Vec<JsonField> = fs0();
     pf(&meta, "cd", jb(true));
     let req: TcCdAuthorizeReq = TcCdAuthorizeReq { action: hs("external_directory"), resources: resources, has_save: true, save: save, metadata: meta };

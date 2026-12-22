@@ -26,6 +26,15 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../message/src/message.sla"
 
+// P2 face96: shared push helpers (volume convergence).
+fn tc_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn tc_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+fn tc_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn tc_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn tc_push_issuev(v: &Vec<TcIssue>, x: TcIssue) { v.push(x); }
+fn tc_push_cloption(v: &Vec<TcClOption>, x: TcClOption) { v.push(x); }
+
+
 fn tc_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -37,14 +46,14 @@ fn tc_i64_str(v: i64) -> Str {
     if neg { n = 0 - v; };
     let digits: Vec<u8> = Vec::new();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        tc_push_u8(&digits, (48 + (n % 10)) as u8);
         n = n / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { tc_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        tc_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -109,7 +118,7 @@ fn tc_trim(s: Str) -> Str {
 
 fn tc_bn_zero() -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(0);
+    tc_push_u32(&b, 0);
     return b;
 }
 
@@ -146,7 +155,7 @@ fn tc_bn_mul_small(b: &Vec<u32>, m: u32) {
         i = i + 1;
     }
     while carry > 0 {
-        b.push((carry & 4294967295) as u32);
+        tc_push_u32(&b, (carry & 4294967295) as u32);
         carry = carry >> 32;
     }
 }
@@ -155,7 +164,7 @@ fn tc_bn_copy(b: &Vec<u32>) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < len(b) {
-        out.push(b[i]);
+        tc_push_u32(&out, b[i]);
         i = i + 1;
     }
     return out;
@@ -168,18 +177,18 @@ fn tc_bn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
     let out: Vec<u32> = Vec::new();
     let i: i64 = 0;
     while i < limb_shift {
-        out.push(0);
+        tc_push_u32(&out, 0);
         i = i + 1;
     }
     let carry: u32 = 0;
     let j: i64 = 0;
     while j < len(b) {
         let cur: u64 = ((b[j] as u64) << bit_shift) | (carry as u64);
-        out.push((cur & 4294967295) as u32);
+        tc_push_u32(&out, (cur & 4294967295) as u32);
         carry = (cur >> 32) as u32;
         j = j + 1;
     }
-    if carry > 0 { out.push(carry); };
+    if carry > 0 { tc_push_u32(&out, carry); };
     return out;
 }
 
@@ -225,7 +234,7 @@ fn tc_bn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     let total: i64 = len(a) + len(b);
     let z: i64 = 0;
     while z < total {
-        out.push(0);
+        tc_push_u32(&out, 0);
         z = z + 1;
     }
     let i: i64 = 0;
@@ -249,7 +258,7 @@ fn tc_bn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
     }
     let n: i64 = 0;
     while n < len(out) {
-        if n < len(a) { a[n] = out[n]; } else { a.push(out[n]); };
+        if n < len(a) { a[n] = out[n]; } else { tc_push_u32(&a, out[n]); };
         n = n + 1;
     }
 }
@@ -292,14 +301,14 @@ fn tc_f64_parts(f: f64) -> TcParts {
 
 fn tc_bn_from_u64(v: u64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push((v & 4294967295) as u32);
-    b.push((v >> 32) as u32);
+    tc_push_u32(&b, (v & 4294967295) as u32);
+    tc_push_u32(&b, (v >> 32) as u32);
     return b;
 }
 
 fn tc_bn_pow5(e: i64) -> Vec<u32> {
     let b: Vec<u32> = Vec::new();
-    b.push(1);
+    tc_push_u32(&b, 1);
     let i: i64 = 0;
     while i < e {
         tc_bn_mul_small(&b, 5);
@@ -314,7 +323,7 @@ fn tc_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
     if m == 0 { return 0; };
     let num: Vec<u32> = tc_bn_from_u64(m);
     let den: Vec<u32> = Vec::new();
-    den.push(1);
+    tc_push_u32(&den, 1);
     let exp2: i64 = e + k;
     if k >= 0 {
         let p5: Vec<u32> = tc_bn_pow5(k);
@@ -409,7 +418,7 @@ fn tc_digits_of(m: i64, width: i64) -> Str {
     let div: i64 = tc_pow10_i64(width - 1);
     let v: i64 = m;
     while div >= 1 {
-        out.push((48 + v / div) as u8);
+        tc_push_u8(&out, (48 + v / div) as u8);
         v = v % div;
         div = div / 10;
     }
@@ -544,7 +553,7 @@ fn tc_format_0f_integer(f: f64) -> Str {
     let going: bool = true;
     while going {
         let r: u32 = tc_bn_divmod_small(&v, 1000000000);
-        chunks.push(r);
+        tc_push_u32(&chunks, r);
         if tc_bn_is_zero(&v) { going = false; };
     }
     let out: Str = str_empty();
@@ -691,7 +700,7 @@ fn tc_clone_items(items: &Vec<Json>) -> Vec<Json> {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out.push(tc_clone(&items[i]));
+        tc_push_json(&out, tc_clone(&items[i]));
         i = i + 1;
     }
     return out;
@@ -701,7 +710,7 @@ fn tc_clone_fields(fields: &Vec<JsonField>) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonField { key: fields[i].key, value: tc_clone(&fields[i].value) });
+        tc_push_jsonfield(&out, JsonField { key: fields[i].key, value: tc_clone(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -1029,7 +1038,7 @@ fn tc_cl_id() -> Str { return tc_s("opencode.tool.classify"); }
 
 fn tc_nl() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(10 as u8);
+    tc_push_u8(&v, 10 as u8);
     return str_from_vec(v);
 }
 
@@ -1117,9 +1126,9 @@ fn tc_cl_normalize_choice(c: &Json) -> Json {
     let j: i64 = 0;
     while j < len(fields) {
         if str_equal(fields[j].key, tc_s("value")) {
-            out.push(JsonField { key: fields[j].key, value: Json::Text(text) });
+            tc_push_jsonfield(&out, JsonField { key: fields[j].key, value: Json::Text(text) });
         } else {
-            out.push(JsonField { key: fields[j].key, value: tc_clone(&fields[j].value) });
+            tc_push_jsonfield(&out, JsonField { key: fields[j].key, value: tc_clone(&fields[j].value) });
         };
         j = j + 1;
     }
@@ -1215,7 +1224,7 @@ fn tc_cl_valid_question(q: &Json) -> bool {
 fn tc_cl_keep_push(out: &Vec<JsonField>, fields: &Vec<JsonField>, name: Str) {
     let i: i64 = tc_find_index(fields, name);
     if i >= 0 {
-        out.push(JsonField { key: name, value: tc_clone(&fields[i].value) });
+        tc_push_jsonfield(&out, JsonField { key: name, value: tc_clone(&fields[i].value) });
     };
 }
 
@@ -1224,7 +1233,7 @@ fn tc_cl_filter_fields(fields: &Vec<JsonField>, k1: Str, k2: Str) -> Vec<JsonFie
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, k1) || str_equal(fields[i].key, k2) {
-            out.push(JsonField { key: fields[i].key, value: tc_clone(&fields[i].value) });
+            tc_push_jsonfield(&out, JsonField { key: fields[i].key, value: tc_clone(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1271,12 +1280,12 @@ fn tc_cl_norm_q_choice(fields: &Vec<JsonField>) -> Json {
             let mapped: Vec<Json> = Vec::new();
             let j: i64 = 0;
             while j < len(items) {
-                mapped.push(tc_cl_normalize_choice_filtered(&items[j]));
+                tc_push_json(&mapped, tc_cl_normalize_choice_filtered(&items[j]));
                 j = j + 1;
             }
-            out.push(JsonField { key: kept[i].key, value: Json::Arr(mapped) });
+            tc_push_jsonfield(&out, JsonField { key: kept[i].key, value: Json::Arr(mapped) });
         } else {
-            out.push(JsonField { key: kept[i].key, value: tc_clone(&kept[i].value) });
+            tc_push_jsonfield(&out, JsonField { key: kept[i].key, value: tc_clone(&kept[i].value) });
         };
         i = i + 1;
     }
@@ -1297,12 +1306,12 @@ fn tc_cl_norm_q_score(fields: &Vec<JsonField>) -> Json {
             let mapped: Vec<Json> = Vec::new();
             let j: i64 = 0;
             while j < len(items) {
-                mapped.push(tc_cl_normalize_level(&items[j]));
+                tc_push_json(&mapped, tc_cl_normalize_level(&items[j]));
                 j = j + 1;
             }
-            out.push(JsonField { key: kept[i].key, value: Json::Arr(mapped) });
+            tc_push_jsonfield(&out, JsonField { key: kept[i].key, value: Json::Arr(mapped) });
         } else {
-            out.push(JsonField { key: kept[i].key, value: tc_clone(&kept[i].value) });
+            tc_push_jsonfield(&out, JsonField { key: kept[i].key, value: tc_clone(&kept[i].value) });
         };
         i = i + 1;
     }
@@ -1332,24 +1341,24 @@ fn tc_cl_normalize_question(q: &Json) -> Json {
 
 fn tc_cl_norm_part_text(fields: &Vec<JsonField>) -> Json {
     let out: Vec<JsonField> = Vec::new();
-    out.push(JsonField { key: tc_s("type"), value: Json::Text(tc_s("text")) });
+    tc_push_jsonfield(&out, JsonField { key: tc_s("type"), value: Json::Text(tc_s("text")) });
     let i: i64 = tc_find_index(fields, tc_s("text"));
     if i >= 0 {
-        out.push(JsonField { key: tc_s("text"), value: tc_clone(&fields[i].value) });
+        tc_push_jsonfield(&out, JsonField { key: tc_s("text"), value: tc_clone(&fields[i].value) });
     } else {
-        out.push(JsonField { key: tc_s("text"), value: Json::Text(str_empty()) });
+        tc_push_jsonfield(&out, JsonField { key: tc_s("text"), value: Json::Text(str_empty()) });
     };
     return Json::Obj(out);
 }
 
 fn tc_cl_norm_part_json(fields: &Vec<JsonField>) -> Json {
     let out: Vec<JsonField> = Vec::new();
-    out.push(JsonField { key: tc_s("type"), value: Json::Text(tc_s("json")) });
+    tc_push_jsonfield(&out, JsonField { key: tc_s("type"), value: Json::Text(tc_s("json")) });
     let i: i64 = tc_find_index(fields, tc_s("value"));
     if i >= 0 {
-        out.push(JsonField { key: tc_s("value"), value: tc_clone(&fields[i].value) });
+        tc_push_jsonfield(&out, JsonField { key: tc_s("value"), value: tc_clone(&fields[i].value) });
     } else {
-        out.push(JsonField { key: tc_s("value"), value: Json::Null });
+        tc_push_jsonfield(&out, JsonField { key: tc_s("value"), value: Json::Null });
     };
     return Json::Obj(out);
 }
@@ -1398,7 +1407,7 @@ fn tc_cl_parts_array(items: &Vec<Json>, parts: &Vec<Json>, issues: &Vec<TcIssue>
     };
     let m: i64 = 0;
     while m < len(items) {
-        parts.push(tc_cl_normalize_part(&items[m]));
+        tc_push_json(&parts, tc_cl_normalize_part(&items[m]));
         m = m + 1;
     }
     return true;
@@ -1406,12 +1415,12 @@ fn tc_cl_parts_array(items: &Vec<Json>, parts: &Vec<Json>, issues: &Vec<TcIssue>
 
 fn tc_cl_parts_object(obj: &Json, parts: &Vec<Json>) -> bool {
     if tc_cl_is_part(obj) {
-        parts.push(tc_cl_normalize_part(obj));
+        tc_push_json(&parts, tc_cl_normalize_part(obj));
     } else {
         let part: Vec<JsonField> = Vec::new();
-        part.push(JsonField { key: tc_s("type"), value: Json::Text(tc_s("json")) });
-        part.push(JsonField { key: tc_s("value"), value: tc_clone(obj) });
-        parts.push(Json::Obj(part));
+        tc_push_jsonfield(&part, JsonField { key: tc_s("type"), value: Json::Text(tc_s("json")) });
+        tc_push_jsonfield(&part, JsonField { key: tc_s("value"), value: tc_clone(obj) });
+        tc_push_json(&parts, Json::Obj(part));
     };
     return true;
 }
@@ -1425,9 +1434,9 @@ fn tc_cl_parts_of(fields: &Vec<JsonField>, parts: &Vec<Json>, issues: &Vec<TcIss
     let k: i64 = tc_json_kind(&fields[i].value);
     if k == 4 {
         let part: Vec<JsonField> = Vec::new();
-        part.push(JsonField { key: tc_s("type"), value: Json::Text(tc_s("text")) });
-        part.push(JsonField { key: tc_s("text"), value: Json::Text(tc_json_text(&fields[i].value)) });
-        parts.push(Json::Obj(part));
+        tc_push_jsonfield(&part, JsonField { key: tc_s("type"), value: Json::Text(tc_s("text")) });
+        tc_push_jsonfield(&part, JsonField { key: tc_s("text"), value: Json::Text(tc_json_text(&fields[i].value)) });
+        tc_push_json(&parts, Json::Obj(part));
         return true;
     };
     if k == 5 {
@@ -1455,7 +1464,7 @@ fn tc_cl_normalized_questions(questions: &Vec<Json>) -> Vec<Json> {
     let normalized: Vec<Json> = Vec::new();
     let j: i64 = 0;
     while j < len(questions) {
-        normalized.push(tc_cl_normalize_question(&questions[j]));
+        tc_push_json(&normalized, tc_cl_normalize_question(&questions[j]));
         j = j + 1;
     }
     return normalized;
@@ -1464,14 +1473,14 @@ fn tc_cl_normalized_questions(questions: &Vec<Json>) -> Vec<Json> {
 fn tc_cl_push_model(out: &Vec<JsonField>, fields: &Vec<JsonField>) {
     let mi: i64 = tc_find_index(fields, tc_s("model"));
     if mi >= 0 {
-        out.push(JsonField { key: tc_s("model"), value: tc_clone(&fields[mi].value) });
+        tc_push_jsonfield(&out, JsonField { key: tc_s("model"), value: tc_clone(&fields[mi].value) });
     };
 }
 
 fn tc_cl_build_payload(fields: &Vec<JsonField>, parts: Vec<Json>, questions: &Vec<Json>) -> Json {
     let out: Vec<JsonField> = Vec::new();
-    out.push(JsonField { key: tc_s("input"), value: Json::Arr(parts) });
-    out.push(JsonField { key: tc_s("questions"), value: Json::Arr(tc_cl_normalized_questions(questions)) });
+    tc_push_jsonfield(&out, JsonField { key: tc_s("input"), value: Json::Arr(parts) });
+    tc_push_jsonfield(&out, JsonField { key: tc_s("questions"), value: Json::Arr(tc_cl_normalized_questions(questions)) });
     tc_cl_push_model(&out, fields);
     return Json::Obj(out);
 }
@@ -1630,7 +1639,7 @@ fn tc_cl_options_of(fields: &Vec<JsonField>) -> Vec<TcClOption> {
     let items: Vec<Json> = tc_arr_items(&fields[i].value);
     let j: i64 = 0;
     while j < len(items) {
-        out.push(tc_cl_option_of(&items[j]));
+        tc_push_cloption(&out, tc_cl_option_of(&items[j]));
         j = j + 1;
     }
     return out;
@@ -1707,7 +1716,7 @@ fn tc_cl_line_kind(fields: &Vec<JsonField>, name: Str, kind: Str) -> Str {
         let prob: f64 = f64_from_bits(options[m].bits);
         let same_top: bool = str_equal(options[m].label, top_label) && prob == top_prob;
         if !same_top && prob >= 0.1 {
-            close.push(options[m]);
+            tc_push_cloption(&close, options[m]);
         };
         m = m + 1;
     }
@@ -1758,11 +1767,11 @@ fn tc_cl_output_of_answers(answers: &Vec<Json>) -> Json {
                 let j: i64 = 0;
                 while j < len(fields) {
                     if !str_equal(fields[j].key, tc_s("name")) {
-                        kept.push(JsonField { key: fields[j].key, value: tc_clone(&fields[j].value) });
+                        tc_push_jsonfield(&kept, JsonField { key: fields[j].key, value: tc_clone(&fields[j].value) });
                     };
                     j = j + 1;
                 }
-                out.push(JsonField { key: tc_json_text(&fields[ni].value), value: Json::Obj(kept) });
+                tc_push_jsonfield(&out, JsonField { key: tc_json_text(&fields[ni].value), value: Json::Obj(kept) });
             };
         };
         i = i + 1;
