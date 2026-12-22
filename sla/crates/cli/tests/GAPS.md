@@ -125,7 +125,9 @@
   covered debug config --pure unrecognized + auth
   login unknown integration. AB7-S40 ported mcp add
   existing-config merge (compact JSON shapes; jsonc
-  comments/pretty shapes unmodeled). Remaining
+  comments/pretty shapes unmodeled). AB7-S41 ported
+  plugin add npm-install failure + auth export empty.
+  Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

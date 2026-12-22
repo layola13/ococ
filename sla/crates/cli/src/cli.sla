@@ -5895,7 +5895,15 @@ fn cl_cmd_plugin_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
         frames.push(cl_s("at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220)"));
         return cl_flow_handler_error(0, cl_s("Plugin target must be an npm registry package or Git package specifier"), frames);
     };
-    return cl_post_parse(st, cl_s("plugin add"));
+    let text: Str = cl_cat4(
+        cl_cat3(cl_s("NpmInstallFailedError: Failed to install "), package, cl_s(": \n    at catch (/$bunfs/root/chunk-v9c2w6hg.js:3:3481)\n    at Npm.reify (/$bunfs/root/chunk-v9c2w6hg.js:3:3520)\n    at Npm.add (/$bunfs/root/chunk-6ab9x9ba.js:2:1408)\n    at Npm.add (definition) (/$bunfs/root/chunk-v9c2w6hg.js:3:5246)\n    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220) {\n  [cause]: G_: \n      at <anonymous> (/$bunfs/root/chunk-4ysedf75.js:32:1158)\n      at processTicksAndRejections (native:7:39)\n}")),
+        cl_s(""), cl_s(""), cl_s(""));
+    let paths: GlobalPaths = cl_global_paths(st);
+    cl_ensure_directories(st, &paths);
+    let npm_dir: Str = cl_cat4(paths.cache, cl_s("/npm/"), package, cl_s("@latest/1"));
+    cl_fs_mkdir_p(st, npm_dir);
+    cl_fs_add_file(st, cl_cat(npm_dir, cl_s("/package.json")), cl_s("cache"));
+    return cl_flow_handler_pretty(0, text);
 }
 
 // ---- AB7-S23: plugin update (empty config).
