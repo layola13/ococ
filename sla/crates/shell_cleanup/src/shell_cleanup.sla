@@ -23,6 +23,15 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "sa_std/fs.sai"
 
+
+// Shared push/cat helpers (also reused by harness) so each
+// Vec element-copy / str_cat expansion exists once (P2 face131).
+// Push helpers take &Vec and mutate in place: by-value Vec
+// threading copies the whole vector at every call site.
+fn shell_push_byte(v: &Vec<u8>, x: i64) { v.push(x as u8); }
+fn shell_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn shell_cat_lit(a: Str, b: string) -> Str { return str_cat(a, str_from_string(b)); }
+
 fn shell_directory() -> Str {
     return str_from_string("shell");
 }
@@ -82,9 +91,8 @@ struct ShellPlan {
     terminate: Vec<Str>,
 }
 
-fn shell_push_str(v: Vec<Str>, item: Str) -> Vec<Str> {
+fn shell_push_str(v: &Vec<Str>, item: Str) {
     v.push(item);
-    return v;
 }
 
 fn shell_str_mem(s: Str, xs: Vec<Str>) -> bool {
@@ -115,7 +123,7 @@ fn shell_project_names(entries: Vec<ShellEntry>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(entries) {
         if entries[i].stat_ok && entries[i].is_dir {
-            out = shell_push_str(out, entries[i].name);
+            shell_push_str(&out, entries[i].name);
         };
         i = i + 1;
     }
@@ -127,16 +135,15 @@ fn shell_candidate_files(entries: Vec<ShellEntry>, projects: Vec<Str>) -> Vec<Sh
     let i: i64 = 0;
     while i < len(entries) {
         if shell_is_candidate(entries[i], projects) {
-            out = shell_push_entry(out, entries[i]);
+            shell_push_entry(&out, entries[i]);
         };
         i = i + 1;
     }
     return out;
 }
 
-fn shell_push_entry(v: Vec<ShellEntry>, item: ShellEntry) -> Vec<ShellEntry> {
+fn shell_push_entry(v: &Vec<ShellEntry>, item: ShellEntry) {
     v.push(item);
-    return v;
 }
 
 fn shell_is_candidate(e: ShellEntry, projects: Vec<Str>) -> bool {
@@ -157,7 +164,7 @@ fn shell_plan_unlink(files: Vec<ShellEntry>, processes: Vec<ShellProcess>, cutof
     let i: i64 = 0;
     while i < len(files) {
         if shell_unlink_one(files[i], processes, cutoff) {
-            out = shell_push_str(out, files[i].path);
+            shell_push_str(&out, files[i].path);
         };
         i = i + 1;
     }
@@ -175,7 +182,7 @@ fn shell_plan_terminate(processes: Vec<ShellProcess>, existing: Vec<Str>, cutoff
     let i: i64 = 0;
     while i < len(processes) {
         if shell_terminate_one(processes[i], existing, cutoff) {
-            out = shell_push_str(out, processes[i].id);
+            shell_push_str(&out, processes[i].id);
         };
         i = i + 1;
     }
@@ -236,8 +243,8 @@ fn shell_stat_entry(project: Str, name: Str, path: Str) -> ShellEntry {
 
 fn shell_concat(dir: Str, name: Str) -> Str {
     if dir.len == 0 { return name; };
-    if str_byte(dir, dir.len - 1) == 47 { return str_cat(dir, name); };
-    return str_cat(str_cat(dir, str_from_string("/")), name);
+    if str_byte(dir, dir.len - 1) == 47 { return shell_cat(dir, name); };
+    return shell_cat(shell_cat_lit(dir, "/"), name);
 }
 
 // Names from read_dir_json: {"entries":[{"name":"...",...}]}.
@@ -260,7 +267,7 @@ fn shell_json_names(text: Str) -> Vec<Str> {
         let at: i64 = shell_find_from(text, needle, i as u64);
         if at < 0 { return out; };
         let parsed: ShellParsed = shell_parse_json_string(text, (at as u64) + needle.len);
-        out = shell_push_str(out, parsed.value);
+        shell_push_str(&out, parsed.value);
         i = parsed.next as i64;
     }
     return out;
@@ -298,9 +305,9 @@ fn shell_parse_json_string(text: Str, start: u64) -> ShellParsed {
             return ShellParsed { value: str_from_vec(out), next: i + 1 };
         };
         if b == 92 {
-            i = shell_parse_escape(text, i + 1, out);
+            i = shell_parse_escape(text, i + 1, &out);
         } else {
-            out.push(b as u8);
+            shell_push_byte(&out, b);
             i = i + 1;
         };
     }
@@ -311,14 +318,14 @@ fn shell_parse_json_string(text: Str, start: u64) -> ShellParsed {
 // bytes to out (via return of the new out through a helper
 // struct is avoided: out is mutated by push through the
 // caller's Vec value semantics -- see shell_push_byte).
-fn shell_parse_escape(text: Str, at: u64, out: Vec<u8>) -> u64 {
+fn shell_parse_escape(text: Str, at: u64, out: &Vec<u8>) -> u64 {
     if at >= text.len { return at; };
     let b: i64 = str_byte(text, at);
     if b == 117 {
         return shell_parse_unicode_escape(text, at + 1, out);
     };
     let decoded: i64 = shell_escape_byte(b);
-    out.push(decoded as u8);
+    shell_push_byte(out, decoded);
     return at + 1;
 }
 
@@ -338,7 +345,7 @@ fn shell_hex_val(b: i64) -> i64 {
     return 0;
 }
 
-fn shell_parse_unicode_escape(text: Str, at: u64, out: Vec<u8>) -> u64 {
+fn shell_parse_unicode_escape(text: Str, at: u64, out: &Vec<u8>) -> u64 {
     let cp: i64 = shell_read_hex4(text, at);
     let next: u64 = at + 4;
     if cp >= 55296 && cp <= 56319 {
@@ -367,26 +374,26 @@ fn shell_read_hex4(text: Str, at: u64) -> i64 {
     return v;
 }
 
-fn shell_push_utf8(out: Vec<u8>, cp: i64) {
+fn shell_push_utf8(out: &Vec<u8>, cp: i64) {
     if cp < 128 {
-        out.push(cp as u8);
+        shell_push_byte(out, cp);
         return;
     };
     if cp < 2048 {
-        out.push((192 + (cp >> 6)) as u8);
-        out.push((128 + (cp & 63)) as u8);
+        shell_push_byte(out, 192 + (cp >> 6));
+        shell_push_byte(out, 128 + (cp & 63));
         return;
     };
     if cp < 65536 {
-        out.push((224 + (cp >> 12)) as u8);
-        out.push((128 + ((cp >> 6) & 63)) as u8);
-        out.push((128 + (cp & 63)) as u8);
+        shell_push_byte(out, 224 + (cp >> 12));
+        shell_push_byte(out, 128 + ((cp >> 6) & 63));
+        shell_push_byte(out, 128 + (cp & 63));
         return;
     };
-    out.push((240 + (cp >> 18)) as u8);
-    out.push((128 + ((cp >> 12) & 63)) as u8);
-    out.push((128 + ((cp >> 6) & 63)) as u8);
-    out.push((128 + (cp & 63)) as u8);
+    shell_push_byte(out, 240 + (cp >> 18));
+    shell_push_byte(out, 128 + ((cp >> 12) & 63));
+    shell_push_byte(out, 128 + ((cp >> 6) & 63));
+    shell_push_byte(out, 128 + (cp & 63));
 }
 
 // cleanup_files IO: remove files whose mtime is before the
@@ -427,7 +434,7 @@ fn shell_read_entries(project: Str, dir: Str) -> Vec<ShellEntry> {
     let out: Vec<ShellEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(names) {
-        out = shell_push_entry(out, shell_stat_entry(project, names[i], shell_concat(dir, names[i])));
+        shell_push_entry(&out, shell_stat_entry(project, names[i], shell_concat(dir, names[i])));
         i = i + 1;
     }
     return out;
@@ -437,19 +444,18 @@ fn shell_read_projects(root: Str, projects: Vec<Str>) -> Vec<ShellEntry> {
     let out: Vec<ShellEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(projects) {
-        out = shell_append_entries(out, shell_read_entries(projects[i], shell_concat(root, projects[i])));
+        shell_append_entries(&out, shell_read_entries(projects[i], shell_concat(root, projects[i])));
         i = i + 1;
     }
     return out;
 }
 
-fn shell_append_entries(out: Vec<ShellEntry>, more: Vec<ShellEntry>) -> Vec<ShellEntry> {
+fn shell_append_entries(out: &Vec<ShellEntry>, more: Vec<ShellEntry>) {
     let i: i64 = 0;
     while i < len(more) {
-        out = shell_push_entry(out, more[i]);
+        shell_push_entry(out, more[i]);
         i = i + 1;
     }
-    return out;
 }
 
 fn shell_existing_paths(processes: Vec<ShellProcess>) -> Vec<Str> {
@@ -458,7 +464,7 @@ fn shell_existing_paths(processes: Vec<ShellProcess>) -> Vec<Str> {
     while i < len(processes) {
         let r = sa_fs_metadata(processes[i].output_path.ptr as ptr, processes[i].output_path.len);
         if r.is_ok() {
-            out = shell_push_str(out, processes[i].output_path);
+            shell_push_str(&out, processes[i].output_path);
         };
         i = i + 1;
     }

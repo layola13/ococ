@@ -3,9 +3,10 @@
 # SLA port, each on an identical data tree.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-g}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -17,7 +18,7 @@ cp lib/shell_cleanup.ml sla/crates/shell_cleanup/tests/shell_cleanup_oracle.ml "
 for side in ocaml sla; do
   mkdir -p "$WORK/data-$side/shell/proj1" "$WORK/data-$side/shell/proj2"
 done
-"$WORK/oracle" "$WORK/data-ocaml" > "$EVIDENCE/shell_cleanup_ocaml.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" "$WORK/data-ocaml" > "$EVIDENCE/shell_cleanup_ocaml.txt"
 
 # Build the SLA-side tree with the same files/mtimes the
 # oracle creates (now = 1700000000).

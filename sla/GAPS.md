@@ -8500,3 +8500,37 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-shell_cleanup-1. shell_cleanup volume convergence (P2 face131)
+
+Largest remaining unconverged crate after
+face130, avoiding face128 tui (paused tree)
+and xiaohuoche's global_paths / model_ref /
+bun_path; face name + baseline reported to
+xiaomao before implementing (relay 79241).
+Converged by converting the by-value Vec
+push threading to &Vec in-place helpers:
+shell_push_str / shell_push_entry /
+shell_append_entries and the JSON escape
+chain (shell_parse_escape /
+shell_parse_unicode_escape / shell_push_utf8
+via shell_push_byte) now take &Vec, harness
+push_proc likewise; shared shell_cat /
+shell_cat_lit; harness name_at table-driven
+('|'-separated, empty entry preserved).
+Diff runner toolchain paths modernized to
+toolchain/root + ocaml-sci-merge, oracle via
+ocamlrun. Volume A/B (whole unit dump-sa,
+paired baseline 8eaa39b): before 8648 lines
+/ 288095 B, after 6106 lines / 200576 B
+(-29.4% lines, -30.4% bytes). Fn-size
+over-5000 0 -> 0, peak shell_push_utf8 836
+-> shell_cleanup_plan 444. Oracle 22 lines
+sha f4629b9c, double-run identical, interp
+diff runner PASS 0 diff before and after
+(identical data trees). JS node --jitless at
+--fn-size-error 5000 on a rebuilt identical
+tree: 22/22, 0 diff vs oracle,
+byte-identical to the before run. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

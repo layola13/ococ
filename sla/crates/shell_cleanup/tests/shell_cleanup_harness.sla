@@ -12,10 +12,10 @@ fn num_sc(i: i64, base: i64) -> Str {
 }
 
 fn line3(a: Str, b: Str, c: Str) {
-    let s: Str = str_cat(a, lit(" "));
-    s = str_cat(s, b);
-    s = str_cat(s, lit(" "));
-    s = str_cat(s, c);
+    let s: Str = shell_cat_lit(a, " ");
+    s = shell_cat(s, b);
+    s = shell_cat_lit(s, " ");
+    s = shell_cat(s, c);
     str_println(s);
 }
 
@@ -23,32 +23,28 @@ fn bracket_join(xs: Vec<Str>) -> Str {
     let s: Str = lit("[");
     let i: i64 = 0;
     while i < len(xs) {
-        if i > 0 { s = str_cat(s, lit(";")); };
-        s = str_cat(s, xs[i]);
+        if i > 0 { s = shell_cat_lit(s, ";"); };
+        s = shell_cat(s, xs[i]);
         i = i + 1;
     }
-    return str_cat(s, lit("]"));
+    return shell_cat_lit(s, "]");
 }
 
 fn name_at(i: i64) -> Str {
-    if i == 0 { return lit("sh_0123456789ab.out"); };
-    if i == 1 { return lit("sh_0123456789abc.out"); };
-    if i == 2 { return lit("sh_0123456789abX.out"); };
-    if i == 3 { return lit("sh_0123456789ab"); };
-    if i == 4 { return lit("sh_0123456789a.out"); };
-    if i == 5 { return lit("sh_0123456789AB.out"); };
-    if i == 6 { return lit("sh_0123456789ag.out"); };
-    if i == 7 { return lit("sh_.out"); };
-    if i == 8 { return lit("sh_0123456789ab.out.bak"); };
-    if i == 9 { return lit("xsh_0123456789ab.out"); };
-    if i == 10 { return lit("sh_0123456789ab.OUt"); };
-    if i == 11 { return lit("sh_ffffffffffff.out"); };
-    if i == 12 { return lit("sh_0123456789ab..out"); };
-    if i == 13 { return lit("sh_0123456789abx.out"); };
-    if i == 14 { return lit(""); };
-    if i == 15 { return lit("sh_"); };
-    if i == 16 { return lit("sh_0123456789ab.out "); };
-    return lit(" sh_0123456789ab.out");
+    // Table-driven: '|'-separated, empty entry preserved.
+    let table: Str = lit("sh_0123456789ab.out|sh_0123456789abc.out|sh_0123456789abX.out|sh_0123456789ab|sh_0123456789a.out|sh_0123456789AB.out|sh_0123456789ag.out|sh_.out|sh_0123456789ab.out.bak|xsh_0123456789ab.out|sh_0123456789ab.OUt|sh_ffffffffffff.out|sh_0123456789ab..out|sh_0123456789abx.out||sh_|sh_0123456789ab.out | sh_0123456789ab.out");
+    let start: u64 = 0;
+    let idx: i64 = 0;
+    while true {
+        let at: i64 = str_find_byte(table, start, 124);
+        let end: u64 = table.len;
+        if at >= 0 { end = at as u64; };
+        if idx == i { return str_sub(table, start, end - start); };
+        if at < 0 { return str_empty(); };
+        start = (at as u64) + 1;
+        idx = idx + 1;
+    }
+    return str_empty();
 }
 
 fn run_names_sc(seed: i64) {
@@ -81,20 +77,19 @@ fn some_bits(t: f64) -> Option<u64> {
     return Some(bits(t));
 }
 
-fn push_proc(v: Vec<ShellProcess>, p: ShellProcess) -> Vec<ShellProcess> {
+fn push_proc(v: &Vec<ShellProcess>, p: ShellProcess) {
     v.push(p);
-    return v;
 }
 
 fn procs(p1: Str, p2: Str, now: f64) -> Vec<ShellProcess> {
     let day: f64 = 86400.0;
     let v: Vec<ShellProcess> = Vec::new();
-    v = push_proc(v, proc(lit("run1"), shell_concat(p1, lit("sh_cccccccccccc.out")), true, now - 10.0 * day, None));
-    v = push_proc(v, proc(lit("done-old"), shell_concat(p1, lit("sh_aaaaaaaaaaaa.out")), false, now - 20.0 * day, some_bits(now - 10.0 * day)));
-    v = push_proc(v, proc(lit("done-fresh"), shell_concat(p1, lit("sh_bbbbbbbbbbbb.out")), false, now - 2.0 * day, some_bits(now - 1.0 * day)));
-    v = push_proc(v, proc(lit("done-gone"), shell_concat(p1, lit("sh_111111111111.out")), false, now - 1.0 * day, some_bits(now - 0.5 * day)));
-    v = push_proc(v, proc(lit("done-nostamp-old"), shell_concat(p2, lit("sh_eeeeeeeeeeee.out")), false, now - 9.0 * day, None));
-    v = push_proc(v, proc(lit("done-edge"), shell_concat(p1, lit("sh_dddddddddddd.out")), false, now - 8.0 * day, some_bits(now - 7.0 * day)));
+    push_proc(&v, proc(lit("run1"), shell_concat(p1, lit("sh_cccccccccccc.out")), true, now - 10.0 * day, None));
+    push_proc(&v, proc(lit("done-old"), shell_concat(p1, lit("sh_aaaaaaaaaaaa.out")), false, now - 20.0 * day, some_bits(now - 10.0 * day)));
+    push_proc(&v, proc(lit("done-fresh"), shell_concat(p1, lit("sh_bbbbbbbbbbbb.out")), false, now - 2.0 * day, some_bits(now - 1.0 * day)));
+    push_proc(&v, proc(lit("done-gone"), shell_concat(p1, lit("sh_111111111111.out")), false, now - 1.0 * day, some_bits(now - 0.5 * day)));
+    push_proc(&v, proc(lit("done-nostamp-old"), shell_concat(p2, lit("sh_eeeeeeeeeeee.out")), false, now - 9.0 * day, None));
+    push_proc(&v, proc(lit("done-edge"), shell_concat(p1, lit("sh_dddddddddddd.out")), false, now - 8.0 * day, some_bits(now - 7.0 * day)));
     return v;
 }
 
@@ -136,9 +131,9 @@ fn main() -> i32 {
     let p1: Str = shell_concat(shell, lit("proj1"));
     let p2: Str = shell_concat(shell, lit("proj2"));
     let terminated: Vec<Str> = shell_cleanup_io(data_dir, now, procs(p1, p2, now));
-    str_println(str_cat(str_cat(lit("terminated"), lit(" ")), bracket_join(terminated)));
-    str_println(str_cat(str_cat(lit("remain-shell"), lit(" ")), bracket_join(list_sorted(shell))));
-    str_println(str_cat(str_cat(lit("remain-p1"), lit(" ")), bracket_join(list_sorted(p1))));
-    str_println(str_cat(str_cat(lit("remain-p2"), lit(" ")), bracket_join(list_sorted(p2))));
+    str_println(shell_cat(shell_cat_lit(lit("terminated"), " "), bracket_join(terminated)));
+    str_println(shell_cat(shell_cat_lit(lit("remain-shell"), " "), bracket_join(list_sorted(shell))));
+    str_println(shell_cat(shell_cat_lit(lit("remain-p1"), " "), bracket_join(list_sorted(p1))));
+    str_println(shell_cat(shell_cat_lit(lit("remain-p2"), " "), bracket_join(list_sorted(p2))));
     return 0;
 }
