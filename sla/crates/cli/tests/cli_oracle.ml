@@ -70,8 +70,6 @@ let normalize_debug s =
   done;
   Buffer.contents buf
 
-let normalize s =
-  let s = normalize_debug (normalize_ts s) in
 (* AE12-S1a: a background persist thread can die on a sqlite
    FOREIGN KEY race while the main thread exits; whether its
    uncaught-exception report reaches stderr before process
