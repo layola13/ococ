@@ -700,6 +700,8 @@ let setups : (string * setup) list = [
   ("ab7-mcp-add-merge-remote", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-add-merge", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugin\":[\"oldpkg\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-export-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-import-missing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-paths", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3673,5 +3675,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-export-empty", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "export"]))
+  );
+  ("ab7-session-import-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "nosuch.json"]))
+  );
+  ("ab7-debug-paths", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"]))
   );
 ]

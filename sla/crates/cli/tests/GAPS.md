@@ -127,6 +127,7 @@
   existing-config merge (compact JSON shapes; jsonc
   comments/pretty shapes unmodeled). AB7-S41 ported
   plugin add npm-install failure + auth export empty.
+  AB7-S42 covered session import missing + debug paths.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
