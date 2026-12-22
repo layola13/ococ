@@ -6536,7 +6536,7 @@ fn cl_config_info_json(parsed: JsonT) -> JsonT {
                         _ => { v_clone }
                     };
                     out.push(JsonTField { key: f.key, value: nv });
-                } else {
+                } else if !cl_eq(f.key, cl_s("theme")) {
                     out.push(f);
                 };
                 i = i + 1;
