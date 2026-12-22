@@ -14,6 +14,14 @@
 // (SLA has no first-class closures; see GAPS.md).
 @import "../../str_util/src/str_util.sla"
 
+// ---- P2 face127 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn sau_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn sau_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+
 fn sauth_mask32(x: u64) -> u64 {
     return x & 4294967295;
 }
@@ -25,91 +33,91 @@ fn sauth_rotr(x: u64, n: u64) -> u64 {
 // K constants pushed in 8-push chunks: a 64-push function
 // exceeds the SA referee per-function instruction limit (G9).
 fn sauth_k_chunk0(k: &Vec<u64>) {
-    k.push(1116352408);
-    k.push(1899447441);
-    k.push(3049323471);
-    k.push(3921009573);
-    k.push(961987163);
-    k.push(1508970993);
-    k.push(2453635748);
-    k.push(2870763221);
+    sau_push_u64(&k, 1116352408);
+    sau_push_u64(&k, 1899447441);
+    sau_push_u64(&k, 3049323471);
+    sau_push_u64(&k, 3921009573);
+    sau_push_u64(&k, 961987163);
+    sau_push_u64(&k, 1508970993);
+    sau_push_u64(&k, 2453635748);
+    sau_push_u64(&k, 2870763221);
 }
 
 fn sauth_k_chunk1(k: &Vec<u64>) {
-    k.push(3624381080);
-    k.push(310598401);
-    k.push(607225278);
-    k.push(1426881987);
-    k.push(1925078388);
-    k.push(2162078206);
-    k.push(2614888103);
-    k.push(3248222580);
+    sau_push_u64(&k, 3624381080);
+    sau_push_u64(&k, 310598401);
+    sau_push_u64(&k, 607225278);
+    sau_push_u64(&k, 1426881987);
+    sau_push_u64(&k, 1925078388);
+    sau_push_u64(&k, 2162078206);
+    sau_push_u64(&k, 2614888103);
+    sau_push_u64(&k, 3248222580);
 }
 
 fn sauth_k_chunk2(k: &Vec<u64>) {
-    k.push(3835390401);
-    k.push(4022224774);
-    k.push(264347078);
-    k.push(604807628);
-    k.push(770255983);
-    k.push(1249150122);
-    k.push(1555081692);
-    k.push(1996064986);
+    sau_push_u64(&k, 3835390401);
+    sau_push_u64(&k, 4022224774);
+    sau_push_u64(&k, 264347078);
+    sau_push_u64(&k, 604807628);
+    sau_push_u64(&k, 770255983);
+    sau_push_u64(&k, 1249150122);
+    sau_push_u64(&k, 1555081692);
+    sau_push_u64(&k, 1996064986);
 }
 
 fn sauth_k_chunk3(k: &Vec<u64>) {
-    k.push(2554220882);
-    k.push(2821834349);
-    k.push(2952996808);
-    k.push(3210313671);
-    k.push(3336571891);
-    k.push(3584528711);
-    k.push(113926993);
-    k.push(338241895);
+    sau_push_u64(&k, 2554220882);
+    sau_push_u64(&k, 2821834349);
+    sau_push_u64(&k, 2952996808);
+    sau_push_u64(&k, 3210313671);
+    sau_push_u64(&k, 3336571891);
+    sau_push_u64(&k, 3584528711);
+    sau_push_u64(&k, 113926993);
+    sau_push_u64(&k, 338241895);
 }
 
 fn sauth_k_chunk4(k: &Vec<u64>) {
-    k.push(666307205);
-    k.push(773529912);
-    k.push(1294757372);
-    k.push(1396182291);
-    k.push(1695183700);
-    k.push(1986661051);
-    k.push(2177026350);
-    k.push(2456956037);
+    sau_push_u64(&k, 666307205);
+    sau_push_u64(&k, 773529912);
+    sau_push_u64(&k, 1294757372);
+    sau_push_u64(&k, 1396182291);
+    sau_push_u64(&k, 1695183700);
+    sau_push_u64(&k, 1986661051);
+    sau_push_u64(&k, 2177026350);
+    sau_push_u64(&k, 2456956037);
 }
 
 fn sauth_k_chunk5(k: &Vec<u64>) {
-    k.push(2730485921);
-    k.push(2820302411);
-    k.push(3259730800);
-    k.push(3345764771);
-    k.push(3516065817);
-    k.push(3600352804);
-    k.push(4094571909);
-    k.push(275423344);
+    sau_push_u64(&k, 2730485921);
+    sau_push_u64(&k, 2820302411);
+    sau_push_u64(&k, 3259730800);
+    sau_push_u64(&k, 3345764771);
+    sau_push_u64(&k, 3516065817);
+    sau_push_u64(&k, 3600352804);
+    sau_push_u64(&k, 4094571909);
+    sau_push_u64(&k, 275423344);
 }
 
 fn sauth_k_chunk6(k: &Vec<u64>) {
-    k.push(430227734);
-    k.push(506948616);
-    k.push(659060556);
-    k.push(883997877);
-    k.push(958139571);
-    k.push(1322822218);
-    k.push(1537002063);
-    k.push(1747873779);
+    sau_push_u64(&k, 430227734);
+    sau_push_u64(&k, 506948616);
+    sau_push_u64(&k, 659060556);
+    sau_push_u64(&k, 883997877);
+    sau_push_u64(&k, 958139571);
+    sau_push_u64(&k, 1322822218);
+    sau_push_u64(&k, 1537002063);
+    sau_push_u64(&k, 1747873779);
 }
 
 fn sauth_k_chunk7(k: &Vec<u64>) {
-    k.push(1955562222);
-    k.push(2024104815);
-    k.push(2227730452);
-    k.push(2361852424);
-    k.push(2428436474);
-    k.push(2756734187);
-    k.push(3204031479);
-    k.push(3329325298);
+    sau_push_u64(&k, 1955562222);
+    sau_push_u64(&k, 2024104815);
+    sau_push_u64(&k, 2227730452);
+    sau_push_u64(&k, 2361852424);
+    sau_push_u64(&k, 2428436474);
+    sau_push_u64(&k, 2756734187);
+    sau_push_u64(&k, 3204031479);
+    sau_push_u64(&k, 3329325298);
 }
 
 fn sauth_k_table() -> Vec<u64> {
@@ -127,8 +135,8 @@ fn sauth_k_table() -> Vec<u64> {
 
 fn sauth_h_init() -> Vec<u64> {
     let h: Vec<u64> = Vec::new();
-    h.push(1779033703); h.push(3144134277); h.push(1013904242); h.push(2773480762);
-    h.push(1359893119); h.push(2600822924); h.push(528734635); h.push(1541459225);
+    sau_push_u64(&h, 1779033703); sau_push_u64(&h, 3144134277); sau_push_u64(&h, 1013904242); sau_push_u64(&h, 2773480762);
+    sau_push_u64(&h, 1359893119); sau_push_u64(&h, 2600822924); sau_push_u64(&h, 528734635); sau_push_u64(&h, 1541459225);
     return h;
 }
 
@@ -138,7 +146,7 @@ fn sauth_sha256_pad(text: Str) -> Vec<u8> {
     let padded: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < padded_length {
-        padded.push(0);
+        sau_push_u8(&padded, 0);
         i = i + 1;
     }
     i = 0;
@@ -160,7 +168,7 @@ fn sauth_sha256_w(padded: Vec<u8>, block: u64) -> Vec<u64> {
     let w: Vec<u64> = Vec::new();
     let i: u64 = 0;
     while i < 64 {
-        w.push(0);
+        sau_push_u64(&w, 0);
         i = i + 1;
     }
     i = 0;
@@ -232,7 +240,7 @@ fn sauth_sha256_raw(text: Str) -> Str {
         let word: u64 = h[i as i64];
         let j: u64 = 0;
         while j < 4 {
-            out.push(((word >> ((3 - j) * 8)) & 255) as u8);
+            sau_push_u8(&out, ((word >> ((3 - j) * 8)) & 255) as u8);
             j = j + 1;
         }
         i = i + 1;
@@ -247,8 +255,8 @@ fn sauth_hex_of_raw(raw: Str) -> Str {
         let b: i64 = str_byte(raw, i);
         let hi: i64 = b >> 4;
         let lo: i64 = b & 15;
-        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        if hi < 10 { sau_push_u8(&out, (48 + hi) as u8); } else { sau_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { sau_push_u8(&out, (48 + lo) as u8); } else { sau_push_u8(&out, (87 + lo) as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -264,15 +272,15 @@ fn sauth_hmac_sha256(key_in: Str, message: Str) -> Str {
     let kb: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < 64 {
-        if i < key.len { kb.push(str_byte(key, i) as u8); } else { kb.push(0); };
+        if i < key.len { sau_push_u8(&kb, str_byte(key, i) as u8); } else { sau_push_u8(&kb, 0); };
         i = i + 1;
     }
     let ipad: Vec<u8> = Vec::new();
     let opad: Vec<u8> = Vec::new();
     i = 0;
     while i < 64 {
-        ipad.push((kb[i as i64] ^ 54) as u8);
-        opad.push((kb[i as i64] ^ 92) as u8);
+        sau_push_u8(&ipad, (kb[i as i64] ^ 54) as u8);
+        sau_push_u8(&opad, (kb[i as i64] ^ 92) as u8);
         i = i + 1;
     }
     let inner: Str = sauth_sha256_raw(str_cat(str_from_vec(ipad), message));
@@ -319,13 +327,13 @@ fn sauth_base64url_encode(s: Str) -> Str {
         let c: i64 = 0;
         if i + 1 < s.len { b = str_byte(s, i + 1); };
         if i + 2 < s.len { c = str_byte(s, i + 2); };
-        out.push(str_byte(alphabet, (a >> 2) as u64) as u8);
-        out.push(str_byte(alphabet, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        sau_push_u8(&out, str_byte(alphabet, (a >> 2) as u64) as u8);
+        sau_push_u8(&out, str_byte(alphabet, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
         if i + 1 < s.len {
-            out.push(str_byte(alphabet, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+            sau_push_u8(&out, str_byte(alphabet, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
         };
         if i + 2 < s.len {
-            out.push(str_byte(alphabet, (c & 63) as u64) as u8);
+            sau_push_u8(&out, str_byte(alphabet, (c & 63) as u64) as u8);
         };
         i = i + 3;
     }

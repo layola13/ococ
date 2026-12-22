@@ -8413,3 +8413,26 @@ prefix byte-identical to before (native
 decides the tail). Native leg not run
 locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-server_auth-1. server_auth volume convergence (P2 face127)
+
+Face after json body (server_auth, shifted
+from 126 to 127). Converged by shared
+sau_push_u8 / sau_push_u64 helpers in src,
+reused by the harness: 78 src push sites
+(SHA-256 K/H tables dominate) plus 9 harness
+sites; diff runner toolchain paths modernized
+to toolchain/root + ocaml-sci-merge. Volume
+A/B (whole unit dump-sa, paired baseline
+1af0dd4): before 11916 lines / 393258 B,
+after 5242 lines / 173550 B (-56.0% lines,
+-55.9% bytes). Fn-size over-5000 0 -> 0,
+peak esc 756 -> sauth_sha256_rounds 579.
+Oracle 82 lines sha d784c251, interp diff
+runner PASS 0 diff before and after, oracle
+identical. JS node --jitless at
+--fn-size-error 5000: 82/82, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.
