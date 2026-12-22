@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/kv.ml + lib/json.ml
+# P2 face97 volume convergence: shared kv_push_*/
+# h_push_* helpers at 115 push sites; dump-sa
+# 100006 -> 86518 lines (3537568 -> 3051288 B,
+# -13.5%/-13.7%), fn-size over5000 0 -> 0 peak
+# kv_scan_all_loop 4402. Oracle 43 lines sha
+# 5c5f3488 double-run identical (ORACLE_ONLY); JS
+# node --jitless 43/43 0 diff byte-identical to
+# before. Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 # against the in-memory Sqlite_store stub) vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -20,6 +29,7 @@ cp sla/crates/kv/tests/kv_oracle.ml "$WORK/"
   "$WORK/json.ml" "$WORK/sqlite_store.ml" "$WORK/kv.ml" "$WORK/kv_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/kv_ocaml.txt" 2> "$EVIDENCE/kv_exn_evidence.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/kv/tests/kv_harness.sla > "$EVIDENCE/kv_sla_raw.txt" 2> "$EVIDENCE/kv_sla_stderr.txt"
 python3 - "$EVIDENCE/kv_sla_raw.txt" "$EVIDENCE/kv_sla.txt" <<'PY'
 import sys

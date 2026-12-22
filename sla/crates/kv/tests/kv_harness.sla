@@ -2,6 +2,12 @@
 // against the in-memory store model.
 @import "../src/kv.sla"
 
+// P2 face97: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn h_push_jsonval(v: &Vec<JsonVal>, x: JsonVal) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn esc(s: Str) -> Str {
@@ -9,14 +15,14 @@ fn esc(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
-        if b >= 32 && b <= 126 && b != 92 { out.push(b as u8); }
-        else if b == 92 { out.push(92); out.push(92); }
+        if b >= 32 && b <= 126 && b != 92 { h_push_u8(&out, b as u8); }
+        else if b == 92 { h_push_u8(&out, 92); h_push_u8(&out, 92); }
         else {
-            out.push(92); out.push(120);
+            h_push_u8(&out, 92); h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -30,19 +36,19 @@ fn prefix_at(i: i64) -> Str {
     if i == 1 { return lit("a"); };
     if i == 2 { return lit("ab"); };
     if i == 3 { return lit("abc"); };
-    if i == 4 { let v: Vec<u8> = Vec::new(); v.push(195); v.push(169); return bytes(v); };
-    if i == 5 { let v: Vec<u8> = Vec::new(); v.push(244); v.push(143); v.push(191); v.push(191); return bytes(v); };
-    if i == 6 { let v: Vec<u8> = Vec::new(); v.push(97); v.push(244); v.push(143); v.push(191); v.push(191); return bytes(v); };
-    if i == 7 { let v: Vec<u8> = Vec::new(); v.push(239); v.push(191); v.push(191); return bytes(v); };
+    if i == 4 { let v: Vec<u8> = Vec::new(); h_push_u8(&v, 195); h_push_u8(&v, 169); return bytes(v); };
+    if i == 5 { let v: Vec<u8> = Vec::new(); h_push_u8(&v, 244); h_push_u8(&v, 143); h_push_u8(&v, 191); h_push_u8(&v, 191); return bytes(v); };
+    if i == 6 { let v: Vec<u8> = Vec::new(); h_push_u8(&v, 97); h_push_u8(&v, 244); h_push_u8(&v, 143); h_push_u8(&v, 191); h_push_u8(&v, 191); return bytes(v); };
+    if i == 7 { let v: Vec<u8> = Vec::new(); h_push_u8(&v, 239); h_push_u8(&v, 191); h_push_u8(&v, 191); return bytes(v); };
     if i == 8 {
         let v: Vec<u8> = Vec::new();
-        v.push(97); v.push(98); v.push(244); v.push(143); v.push(191); v.push(191);
-        v.push(244); v.push(143); v.push(191); v.push(191);
+        h_push_u8(&v, 97); h_push_u8(&v, 98); h_push_u8(&v, 244); h_push_u8(&v, 143); h_push_u8(&v, 191); h_push_u8(&v, 191);
+        h_push_u8(&v, 244); h_push_u8(&v, 143); h_push_u8(&v, 191); h_push_u8(&v, 191);
         return bytes(v);
     };
     if i == 9 { return lit("a/b"); };
-    if i == 10 { let v: Vec<u8> = Vec::new(); v.push(0); return bytes(v); };
-    let v: Vec<u8> = Vec::new(); v.push(97); v.push(0); return bytes(v);
+    if i == 10 { let v: Vec<u8> = Vec::new(); h_push_u8(&v, 0); return bytes(v); };
+    let v: Vec<u8> = Vec::new(); h_push_u8(&v, 97); h_push_u8(&v, 0); return bytes(v);
 }
 
 fn part_prefix() {
@@ -104,7 +110,7 @@ fn show_scan(tag: string, r: KvScan) -> KvStore {
 fn part_a() -> KvStore {
     let store: KvStore = kv_store_make();
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(JsonField { key: lit("a"), value: JsonVal::Number(lit("1")) });
+    h_push_jsonfield(&fields, JsonField { key: lit("a"), value: JsonVal::Number(lit("1")) });
     store = kv_set(store, lit("k1"), JsonVal::Object(fields), 1000);
     sql_line("set1", store);
     let g1: KvGet = kv_get(store, None, lit("k1"));
@@ -126,8 +132,8 @@ fn part_a2(store: KvStore) -> KvStore {
     store = g4.store;
     show_get("get-invalid-marker", g4.value);
     let items: Vec<JsonVal> = Vec::new();
-    items.push(JsonVal::Number(lit("1e3")));
-    items.push(JsonVal::JString(lit("x\ny")));
+    h_push_jsonval(&items, JsonVal::Number(lit("1e3")));
+    h_push_jsonval(&items, JsonVal::JString(lit("x\ny")));
     store = kv_set(store, lit("k1"), JsonVal::Array(items), 1000);
     let g5: KvGet = kv_get(store, None, lit("k1"));
     store = g5.store;
@@ -146,8 +152,8 @@ fn part_b(store: KvStore) -> KvStore {
     store = kv_upsert(store, lit("a/3"), lit("{broken"));
     store = kv_set(store, lit("b/1"), JsonVal::Bool(true), 1000);
     let items: Vec<JsonVal> = Vec::new();
-    items.push(JsonVal::Number(lit("1")));
-    items.push(JsonVal::Number(lit("2")));
+    h_push_jsonval(&items, JsonVal::Number(lit("1")));
+    h_push_jsonval(&items, JsonVal::Number(lit("2")));
     store = kv_set(store, lit("ab"), JsonVal::Array(items), 1000);
     let s1: KvScan = kv_scan(store, lit("a/"), None, true, f64_to_bits(2.0));
     store = show_scan("scan1", s1);

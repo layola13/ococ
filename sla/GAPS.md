@@ -7728,3 +7728,24 @@ sides). Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-kv-1. kv volume convergence (P2 face97)
+
+Next unconverged crate in the face18 re-ranking
+(100006 dump-sa lines; baseline 91c9963).
+Converged by the face4-14 push method: shared
+kv_push_*/h_push_* helpers at 115 push sites (14
+kv.sla + 58 json_val.sla + 43 harness, no
+unresolved sites). Volume A/B (whole unit
+dump-sa, paired baseline 91c9963): before 100006
+lines / 3537568 B, after 86518 lines / 3051288 B
+(-13.5% lines, -13.7% bytes). Fn-size over-5000
+0 -> 0, peak kv_scan_all_loop 4402 (was
+kv_append_entries 4405). Oracle 43 lines sha
+5c5f3488, double-run identical via ORACLE_ONLY.
+JS node --jitless at --fn-size-error 5000: 43/43,
+0 diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

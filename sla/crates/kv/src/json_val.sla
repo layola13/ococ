@@ -9,6 +9,12 @@
 // column fidelity belongs to the json crate slice (GAPS.md G12).
 @import "../../str_util/src/str_util.sla"
 
+// P2 face97: shared push helpers (volume convergence).
+fn kv_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn kv_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn kv_push_jsonval(v: &Vec<JsonVal>, x: JsonVal) { v.push(x); }
+
+
 enum JsonVal {
     Null,
     Bool(bool),
@@ -24,28 +30,28 @@ struct JsonField {
 }
 
 fn json_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    kv_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
-        if b == 34 { out.push(92); out.push(34); }
-        else if b == 92 { out.push(92); out.push(92); }
-        else if b == 10 { out.push(92); out.push(110); }
-        else if b == 13 { out.push(92); out.push(114); }
-        else if b == 9 { out.push(92); out.push(116); }
-        else if b == 8 { out.push(92); out.push(98); }
-        else if b == 12 { out.push(92); out.push(102); }
+        if b == 34 { kv_push_u8(&out, 92); kv_push_u8(&out, 34); }
+        else if b == 92 { kv_push_u8(&out, 92); kv_push_u8(&out, 92); }
+        else if b == 10 { kv_push_u8(&out, 92); kv_push_u8(&out, 110); }
+        else if b == 13 { kv_push_u8(&out, 92); kv_push_u8(&out, 114); }
+        else if b == 9 { kv_push_u8(&out, 92); kv_push_u8(&out, 116); }
+        else if b == 8 { kv_push_u8(&out, 92); kv_push_u8(&out, 98); }
+        else if b == 12 { kv_push_u8(&out, 92); kv_push_u8(&out, 102); }
         else if b < 32 {
-            out.push(92); out.push(117); out.push(48); out.push(48);
+            kv_push_u8(&out, 92); kv_push_u8(&out, 117); kv_push_u8(&out, 48); kv_push_u8(&out, 48);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { kv_push_u8(&out, (48 + hi) as u8); } else { kv_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { kv_push_u8(&out, (48 + lo) as u8); } else { kv_push_u8(&out, (87 + lo) as u8); };
         }
-        else { out.push(b as u8); };
+        else { kv_push_u8(&out, b as u8); };
         i = i + 1;
     }
-    out.push(34);
+    kv_push_u8(&out, 34);
     return out;
 }
 
@@ -54,19 +60,19 @@ fn json_write(out: Vec<u8>, v: JsonVal) -> Vec<u8> {
         JsonVal::Null => {
             let s: Str = str_from_string("null");
             let i: u64 = 0;
-            while i < s.len { out.push(PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8); i = i + 1; }
+            while i < s.len { kv_push_u8(&out, PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8); i = i + 1; }
             out
         },
         JsonVal::Bool(b) => {
             let s: Str = str_from_string("false");
             if b { s = str_from_string("true"); };
             let i: u64 = 0;
-            while i < s.len { out.push(PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8); i = i + 1; }
+            while i < s.len { kv_push_u8(&out, PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8); i = i + 1; }
             out
         },
         JsonVal::Number(raw) => {
             let i: u64 = 0;
-            while i < raw.len { out.push(PTR_BYTE_AT(raw.ptr as ptr, i as i64) as u8); i = i + 1; }
+            while i < raw.len { kv_push_u8(&out, PTR_BYTE_AT(raw.ptr as ptr, i as i64) as u8); i = i + 1; }
             out
         },
         JsonVal::JString(s) => { json_escape_into(out, s) },
@@ -77,28 +83,28 @@ fn json_write(out: Vec<u8>, v: JsonVal) -> Vec<u8> {
 
 
 fn json_write_array(out: Vec<u8>, items: Vec<JsonVal>) -> Vec<u8> {
-    out.push(91);
+    kv_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { kv_push_u8(&out, 44); };
         out = json_write(out, items[i]);
         i = i + 1;
     }
-    out.push(93);
+    kv_push_u8(&out, 93);
     return out;
 }
 
 fn json_write_object(out: Vec<u8>, fields: Vec<JsonField>) -> Vec<u8> {
-    out.push(123);
+    kv_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { kv_push_u8(&out, 44); };
         out = json_escape_into(out, fields[i].key);
-        out.push(58);
+        kv_push_u8(&out, 58);
         out = json_write(out, fields[i].value);
         i = i + 1;
     }
-    out.push(125);
+    kv_push_u8(&out, 125);
     return out;
 }
 
@@ -194,19 +200,19 @@ fn jp_expect(p: JsonParser, b: i64) -> JsonParser {
 
 fn jp_utf8_encode(out: Vec<u8>, code: i64) -> Vec<u8> {
     if code < 128 {
-        out.push(code as u8);
+        kv_push_u8(&out, code as u8);
     } else if code < 2048 {
-        out.push((192 | (code >> 6)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        kv_push_u8(&out, (192 | (code >> 6)) as u8);
+        kv_push_u8(&out, (128 | (code & 63)) as u8);
     } else if code < 65536 {
-        out.push((224 | (code >> 12)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        kv_push_u8(&out, (224 | (code >> 12)) as u8);
+        kv_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        kv_push_u8(&out, (128 | (code & 63)) as u8);
     } else {
-        out.push((240 | (code >> 18)) as u8);
-        out.push((128 | ((code >> 12) & 63)) as u8);
-        out.push((128 | ((code >> 6) & 63)) as u8);
-        out.push((128 | (code & 63)) as u8);
+        kv_push_u8(&out, (240 | (code >> 18)) as u8);
+        kv_push_u8(&out, (128 | ((code >> 12) & 63)) as u8);
+        kv_push_u8(&out, (128 | ((code >> 6) & 63)) as u8);
+        kv_push_u8(&out, (128 | (code & 63)) as u8);
     };
     return out;
 }
@@ -283,14 +289,14 @@ fn jp_string_escape(p: JsonParser, out: Vec<u8>) -> JpString {
         return JpString { p: p, value: str_from_vec(out) };
     };
     p.pos = p.pos + 1;
-    if esc == 34 { out.push(34); }
-    else if esc == 92 { out.push(92); }
-    else if esc == 47 { out.push(47); }
-    else if esc == 98 { out.push(8); }
-    else if esc == 102 { out.push(12); }
-    else if esc == 110 { out.push(10); }
-    else if esc == 114 { out.push(13); }
-    else if esc == 116 { out.push(9); }
+    if esc == 34 { kv_push_u8(&out, 34); }
+    else if esc == 92 { kv_push_u8(&out, 92); }
+    else if esc == 47 { kv_push_u8(&out, 47); }
+    else if esc == 98 { kv_push_u8(&out, 8); }
+    else if esc == 102 { kv_push_u8(&out, 12); }
+    else if esc == 110 { kv_push_u8(&out, 10); }
+    else if esc == 114 { kv_push_u8(&out, 13); }
+    else if esc == 116 { kv_push_u8(&out, 9); }
     else if esc == 117 {
         let r: JpString = jp_string_unicode(p, out);
         p = r.p;
@@ -319,7 +325,7 @@ fn jp_string(p: JsonParser) -> JpString {
         } else if b < 32 {
             p.failed = true;
         } else {
-            out.push(b as u8);
+            kv_push_u8(&out, b as u8);
             p.pos = p.pos + 1;
         };
     }
@@ -330,7 +336,7 @@ fn str_to_vec(s: Str) -> Vec<u8> {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
-        out.push(PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8);
+        kv_push_u8(&out, PTR_BYTE_AT(s.ptr as ptr, i as i64) as u8);
         i = i + 1;
     }
     return out;
@@ -419,7 +425,7 @@ fn jp_dedup(fields: Vec<JsonField>) -> Vec<JsonField> {
         if found >= 0 {
             out[found] = JsonField { key: out[found].key, value: fields[i].value };
         } else {
-            out.push(fields[i]);
+            kv_push_jsonfield(&out, fields[i]);
         };
         i = i + 1;
     }
@@ -503,7 +509,7 @@ fn jp_sep(p: JsonParser, close_b: i64) -> JpSep {
 
 
 fn jp_push_item(items: Vec<JsonVal>, v: JsonVal) -> Vec<JsonVal> {
-    items.push(v);
+    kv_push_jsonval(&items, v);
     return items;
 }
 
@@ -573,7 +579,7 @@ fn jp_object_fields(p: JsonParser, depth: i64, fields: Vec<JsonField>) -> JpValu
 
 
 fn jp_push_field(fields: Vec<JsonField>, field: JsonField) -> Vec<JsonField> {
-    fields.push(field);
+    kv_push_jsonfield(&fields, field);
     return fields;
 }
 
