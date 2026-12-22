@@ -147,11 +147,9 @@ fn h_script0() -> Vec<ApResp> {
     return v;
 }
 
-fn h_set_script(c: ApConsole, script: Vec<ApResp>) -> ApConsole {
-    let out: ApConsole = ap_console_copy(&c);
-    out.transport.script = script;
-    out.transport.pos = 0;
-    return out;
+fn h_set_script(c: &ApConsole, script: Vec<ApResp>) {
+    c.transport.script = script;
+    c.transport.pos = 0;
 }
 
 fn h_flush(c: &ApConsole, printed: i64) -> i64 {
@@ -179,8 +177,8 @@ fn h_input(id: Str, title: Str, entry: Str, assets: Vec<ApFile>, session_id: Opt
     return ApPublishInput {
         id: id, title: title, entry: entry,
         visibility: ap_s("private"), destination: ap_s("console"),
-        manifest: JsonT::JNull, assets: assets,
-        server_files: server_files, receipt: None,
+        manifest: ap_s("N"), assets: assets,
+        server_files: server_files, receipt: str_empty(),
         session_id: session_id,
     };
 }
@@ -385,22 +383,22 @@ fn h_part_registry() {
     let gx_s: Str = ap_s("NONE");
     if gx >= 0 { gx_s = reg.providers[gx].id; };
     h_line(str_cat(ap_s("reg0 get-x="), gx_s));
-    reg = ap_add(reg, h_provider(ap_s("local"), ap_s("Local"), h_strs2(ap_s("static"), ap_s("spa")), h_strs1(ap_s("public")), ap_s("public"), ap_local_prompt()));
-    reg = ap_add(reg, h_provider(ap_s("console"), ap_s("OpenCode Console"), h_strs1(ap_s("static")), h_strs1(ap_s("private")), ap_s("private"), ap_s("Console prompt.")));
-    reg = ap_add(reg, h_provider(ap_s("zeta"), ap_s("Zeta"), h_strs0(), h_strs2(ap_s("a"), ap_s("b")), ap_s("a"), ap_s("Z prompt")));
+    ap_add(&reg, h_provider(ap_s("local"), ap_s("Local"), h_strs2(ap_s("static"), ap_s("spa")), h_strs1(ap_s("public")), ap_s("public"), ap_local_prompt()));
+    ap_add(&reg, h_provider(ap_s("console"), ap_s("OpenCode Console"), h_strs1(ap_s("static")), h_strs1(ap_s("private")), ap_s("private"), ap_s("Console prompt.")));
+    ap_add(&reg, h_provider(ap_s("zeta"), ap_s("Zeta"), h_strs0(), h_strs2(ap_s("a"), ap_s("b")), ap_s("a"), ap_s("Z prompt")));
     h_show_registry(ap_s("reg1"), &reg);
-    reg = ap_set_default(reg, ap_s("zeta"));
+    ap_set_default(&reg, ap_s("zeta"));
     h_show_registry(ap_s("reg2"), &reg);
-    reg = ap_add(reg, h_provider(ap_s("local"), ap_s("Local"), h_strs1(ap_s("static")), h_strs1(ap_s("public")), ap_s("public"), ap_s("Local v2")));
+    ap_add(&reg, h_provider(ap_s("local"), ap_s("Local"), h_strs1(ap_s("static")), h_strs1(ap_s("public")), ap_s("public"), ap_s("Local v2")));
     h_show_registry(ap_s("reg3"), &reg);
-    reg = ap_remove(reg, ap_s("zeta"));
+    ap_remove(&reg, ap_s("zeta"));
     h_show_registry(ap_s("reg4"), &reg);
-    reg = ap_remove(reg, ap_s("nope"));
+    ap_remove(&reg, ap_s("nope"));
     let gc: i64 = ap_get_idx(&reg, ap_s("console"));
     let gc_s: Str = ap_s("NONE");
     if gc >= 0 { gc_s = reg.providers[gc].id; };
     h_line(str_cat(ap_s("reg4 get-console="), gc_s));
-    reg = ap_set_default(reg, ap_s("ghost"));
+    ap_set_default(&reg, ap_s("ghost"));
     h_show_registry(ap_s("reg5"), &reg);
     let didx: i64 = ap_default_idx(&reg);
     if didx < 0 {
@@ -457,7 +455,7 @@ fn h_part_console_setup() -> HState {
         wakes: false,
     };
     let printed: i64 = 0;
-    let target: ApTarget = ApTarget { id: ap_s("a"), title: ap_s("t"), receipt: None };
+    let target: ApTarget = ApTarget { id: ap_s("a"), title: ap_s("t"), receipt: str_empty() };
     h_line(str_cat(ap_s("dest-none="), h_res(ap_console_destination(&c, &target))));
     c.has_credential = true;
     c.credential = ap_cred_key(ap_s("k"), true, h_meta1(ap_s("orgID"), JsonT::JString(ap_s("org_42"))));
@@ -479,336 +477,255 @@ fn h_d1_script() -> Vec<ApResp> {
     return script;
 }
 
-fn h_scen_0(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_0(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D1 create happy
-    c = h_set_script(c, h_d1_script());
+    h_set_script(&st.c, h_d1_script());
     let inp1: ApPublishInput = h_input(ap_s("art_ABC123xyz"), ap_s("My Cool Page!"), ap_s("index.html"), h_assets3(ap_s("index.html"), ap_s("<h1>hi</h1>"), ap_s("app.js"), ap_s("code"), ap_s("dup.js"), ap_s("code")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp1);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp1);
     h_show_published(ap_s("d1-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d1"), &c, ap_s("art_ABC123xyz"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d1"), &st.c, ap_s("art_ABC123xyz"));
 }
 
-fn h_scen_1(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_1(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D24 update after create
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u-upd\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp24: ApPublishInput = h_input(ap_s("art_ABC123xyz"), ap_s("My Cool Page!"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("<h1>v2</h1>")), None);
-    let out: ApConsoleOut = ap_console_update(c, ap_s("art_ABC123xyz"), &inp24);
+    let out: ApConsoleOut = ap_console_update(&st.c, ap_s("art_ABC123xyz"), &inp24);
     h_show_published(ap_s("d24-update"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_2(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_2(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D2 entry rejected
-    c = h_set_script(c, h_script0());
+    h_set_script(&st.c, h_script0());
     let inp2: ApPublishInput = h_input(ap_s("e1"), ap_s("T"), ap_s("main.html"), h_assets1(ap_s("main.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp2);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp2);
     h_show_published(ap_s("d2-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_3(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_3(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D3 owner conflict
     script = h_script0();
     h_push_resp(&script, h_resp(409, ap_s("{\"owner\":\"bob\",\"message\":\"taken\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp3: ApPublishInput = h_input(ap_s("e2"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp3);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp3);
     h_show_published(ap_s("d3-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_4(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_4(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D4 404 on POST
     script = h_script0();
     h_push_resp(&script, h_resp(404, ap_s("{}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp4: ApPublishInput = h_input(ap_s("e3"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp4);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp4);
     h_show_published(ap_s("d4-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_5(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_5(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D5 500 with message
     script = h_script0();
     h_push_resp(&script, h_resp(500, ap_s("{\"message\":\"boom\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp5: ApPublishInput = h_input(ap_s("e4"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp5);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp5);
     h_show_published(ap_s("d5-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_6(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_6(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D6 503 garbage
     script = h_script0();
     h_push_resp(&script, h_resp(503, ap_s("garbage")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp6: ApPublishInput = h_input(ap_s("e5"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp6);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp6);
     h_show_published(ap_s("d6-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_7(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_7(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D7 transport error
     script = h_script0();
     h_push_resp(&script, h_err_resp(ap_s("net down")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp7: ApPublishInput = h_input(ap_s("e6"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp7);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp7);
     h_show_published(ap_s("d7-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_8(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_8(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D8 prepare invalid JSON
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("not json")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u2\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp8: ApPublishInput = h_input(ap_s("e7"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp8);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp8);
     h_show_published(ap_s("d8-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d8"), &c, ap_s("e7"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d8"), &st.c, ap_s("e7"));
 }
 
-fn h_scen_9(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_9(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D9 publish no url
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp9: ApPublishInput = h_input(ap_s("e8"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp9);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp9);
     h_show_published(ap_s("d9-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_10(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_10(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D10 publish invalid JSON
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("xx")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp10: ApPublishInput = h_input(ap_s("e9"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp10);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp10);
     h_show_published(ap_s("d10-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_11(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_11(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D11 wakes session
-    c.wakes = true;
+    st.c.wakes = true;
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u3\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp11: ApPublishInput = h_input(ap_s("e10"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), Some(ap_s("ses_1")));
-    let out: ApConsoleOut = ap_console_create(c, &inp11);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp11);
     h_show_published(ap_s("d11-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_11b(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_11b(st: &HState) {
     let script: Vec<ApResp> = h_script0();
-    c.wakes = false;
+    st.c.wakes = false;
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u4\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp11b: ApPublishInput = h_input(ap_s("e11"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), Some(ap_s("ses_1")));
-    let out: ApConsoleOut = ap_console_create(c, &inp11b);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp11b);
     h_show_published(ap_s("d11b-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_12a(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_12a(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D12 slug/title edges
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_12b(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_12b(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u5\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp12a: ApPublishInput = h_input(ap_s("id9"), ap_s("!!!"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp12a);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp12a);
     h_show_published(ap_s("d12a-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d12a"), &c, ap_s("id9"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d12a"), &st.c, ap_s("id9"));
 }
 
-fn h_scen_12c(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_12c(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u6\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp12b: ApPublishInput = h_input(ap_s("idlong"), h_repeat(97, 300), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp12b);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp12b);
     h_show_published(ap_s("d12b-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d12b"), &c, ap_s("idlong"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d12b"), &st.c, ap_s("idlong"));
 }
 
-fn h_scen_12d(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_12d(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u7\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp12c: ApPublishInput = h_input(ap_s("idpad"), ap_s("  padded\t\n"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp12c);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp12c);
     h_show_published(ap_s("d12c-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_12e(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_12e(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u8\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp12d: ApPublishInput = h_input(ap_s("idb"), h_repeat(98, 60), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp12d);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp12d);
     h_show_published(ap_s("d12d-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d12d"), &c, ap_s("idb"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d12d"), &st.c, ap_s("idb"));
 }
 
-fn h_scen_13(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_13(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D13 update missing slug
-    c = h_set_script(c, h_script0());
+    h_set_script(&st.c, h_script0());
     let inp13: ApPublishInput = h_input(ap_s("ghost"), ap_s("T"), ap_s("index.html"), h_assets0(), None);
-    let out: ApConsoleOut = ap_console_update(c, ap_s("ghost"), &inp13);
+    let out: ApConsoleOut = ap_console_update(&st.c, ap_s("ghost"), &inp13);
     h_show_published(ap_s("d13-update"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_14(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_14(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D22 empty assets
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("{\"missing\":[]}")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u9\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp22: ApPublishInput = h_input(ap_s("e12"), ap_s("Empty"), ap_s("index.html"), h_assets0(), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp22);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp22);
     h_show_published(ap_s("d22-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_15(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_15(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D23 missing non-strings
     script = h_script0();
@@ -817,21 +734,17 @@ fn h_scen_15(st: HState) -> HState {
     h_push_resp(&script, h_resp(200, miss23));
     h_push_resp(&script, h_resp(200, ap_s("")));
     h_push_resp(&script, h_resp(200, ap_s("{\"url\":\"u10\"}")));
-    c = h_set_script(c, script);
+    h_set_script(&st.c, script);
     let inp23: ApPublishInput = h_input(ap_s("e13"), ap_s("T"), ap_s("index.html"), h_assets1(ap_s("index.html"), ap_s("x")), None);
-    let out: ApConsoleOut = ap_console_create(c, &inp23);
+    let out: ApConsoleOut = ap_console_create(&st.c, &inp23);
     h_show_published(ap_s("d23-create"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_16(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_16(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D14 read happy
-    c.storage = ap_storage_set(c.storage, ap_slug_key(ap_s("r1")), ap_s("read-slug"));
+    ap_storage_set(&st.c.storage, ap_slug_key(ap_s("r1")), ap_s("read-slug"));
     script = h_script0();
     let listing: Str = str_cat(ap_s("{\"revision\":7,\"files\":[{\"path\":\"a.txt\",\"text\":\"hello\"},{\"path\":\"b.bin\",\"sha256\":\""), sha256_hex(ap_s("BINDATA")));
     listing = str_cat(listing, ap_s("\"},{\"path\":\"c.txt\"},{\"nopath\":1},\"junk\",{\"path\":\"d.txt\",\"text\":\"x\",\"sha256\":\""));
@@ -839,17 +752,13 @@ fn h_scen_16(st: HState) -> HState {
     listing = str_cat(listing, ap_s("\"}]}"));
     h_push_resp(&script, h_resp(200, listing));
     h_push_resp(&script, h_resp(200, ap_s("BINDATA")));
-    c = h_set_script(c, script);
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("r1"), None);
+    h_set_script(&st.c, script);
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("r1"), str_empty());
     h_show_read(ap_s("d14-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_17(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_17(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D21 revision missing / string
     script = h_script0();
@@ -857,66 +766,50 @@ fn h_scen_17(st: HState) -> HState {
     listing21a = str_cat(listing21a, ap_s("\"}]}"));
     h_push_resp(&script, h_resp(200, listing21a));
     h_push_resp(&script, h_resp(200, ap_s("B2")));
-    c = h_set_script(c, script);
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("r1"), None);
+    h_set_script(&st.c, script);
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("r1"), str_empty());
     h_show_read(ap_s("d21a-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_17x(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_17x(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     script = h_script0();
     let listing21b: Str = str_cat(ap_s("{\"revision\":\"9\",\"files\":[{\"path\":\"b.bin\",\"sha256\":\""), sha256_hex(ap_s("B3")));
     listing21b = str_cat(listing21b, ap_s("\"}]}"));
     h_push_resp(&script, h_resp(200, listing21b));
     h_push_resp(&script, h_resp(200, ap_s("B3")));
-    c = h_set_script(c, script);
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("r1"), None);
+    h_set_script(&st.c, script);
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("r1"), str_empty());
     h_show_read(ap_s("d21b-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_18(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_18(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D15 read invalid listing
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("oops")));
-    c = h_set_script(c, script);
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("r1"), None);
+    h_set_script(&st.c, script);
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("r1"), str_empty());
     h_show_read(ap_s("d15-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_19(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_19(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D16 read 404
     script = h_script0();
     h_push_resp(&script, h_resp(404, ap_s("{}")));
-    c = h_set_script(c, script);
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("r1"), None);
+    h_set_script(&st.c, script);
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("r1"), str_empty());
     h_show_read(ap_s("d16-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);
+    st.printed = h_flush(&st.c, st.printed);
 
-    return HState { c: c, printed: printed };
 }
 
-fn h_scen_20(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_20(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D17 blob fetch error
     script = h_script0();
@@ -924,142 +817,114 @@ fn h_scen_20(st: HState) -> HState {
     listing17 = str_cat(listing17, ap_s("\"}]}"));
     h_push_resp(&script, h_resp(200, listing17));
     h_push_resp(&script, h_resp(500, ap_s("{\"message\":\"blob boom\"}")));
-    c = h_set_script(c, script);
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("r1"), None);
+    h_set_script(&st.c, script);
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("r1"), str_empty());
     h_show_read(ap_s("d17-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_20x(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_20x(st: &HState) {
     let script: Vec<ApResp> = h_script0();
 
     // read missing slug
-    c = h_set_script(c, h_script0());
-    let rout: ApConsoleFilesOut = ap_console_read(c, ap_s("ghost"), None);
+    h_set_script(&st.c, h_script0());
+    let rout: ApConsoleFilesOut = ap_console_read(&st.c, ap_s("ghost"), str_empty());
     h_show_read(ap_s("d17b-read"), &rout);
-    c = rout.console;
-    printed = h_flush(&c, printed);    return HState { c: c, printed: printed };
-}
+    st.printed = h_flush(&st.c, st.printed);}
 
-fn h_scen_21a(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_21a(st: &HState) {
     let script: Vec<ApResp> = h_script0();
     // D18 delete
-    c.storage = ap_storage_set(c.storage, ap_slug_key(ap_s("del1")), ap_s("del-slug"));
+    ap_storage_set(&st.c.storage, ap_slug_key(ap_s("del1")), ap_s("del-slug"));
     script = h_script0();
     h_push_resp(&script, h_resp(200, ap_s("")));
-    c = h_set_script(c, script);
-    let out: ApConsoleOut = ap_console_delete(c, ap_s("del1"), None);
+    h_set_script(&st.c, script);
+    let out: ApConsoleOut = ap_console_delete(&st.c, ap_s("del1"), str_empty());
     h_show_delete(ap_s("d18a-delete"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d18a"), &c, ap_s("del1"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d18a"), &st.c, ap_s("del1"));
 }
 
-fn h_scen_21b(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_21b(st: &HState) {
     let script: Vec<ApResp> = h_script0();
-    c.storage = ap_storage_set(c.storage, ap_slug_key(ap_s("del2")), ap_s("del-slug2"));
+    ap_storage_set(&st.c.storage, ap_slug_key(ap_s("del2")), ap_s("del-slug2"));
     script = h_script0();
     h_push_resp(&script, h_resp(404, ap_s("{}")));
-    c = h_set_script(c, script);
-    let out: ApConsoleOut = ap_console_delete(c, ap_s("del2"), None);
+    h_set_script(&st.c, script);
+    let out: ApConsoleOut = ap_console_delete(&st.c, ap_s("del2"), str_empty());
     h_show_delete(ap_s("d18b-delete"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d18b"), &c, ap_s("del2"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d18b"), &st.c, ap_s("del2"));
 }
 
-fn h_scen_21c(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_21c(st: &HState) {
     let script: Vec<ApResp> = h_script0();
-    c = h_set_script(c, h_script0());
-    let out: ApConsoleOut = ap_console_delete(c, ap_s("ghost"), None);
+    h_set_script(&st.c, h_script0());
+    let out: ApConsoleOut = ap_console_delete(&st.c, ap_s("ghost"), str_empty());
     h_show_delete(ap_s("d18c-delete"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
 }
 
-fn h_scen_21d(st: HState) -> HState {
-    let c: ApConsole = st.c;
-    let printed: i64 = st.printed;
+fn h_scen_21d(st: &HState) {
     let script: Vec<ApResp> = h_script0();
-    c.storage = ap_storage_set(c.storage, ap_slug_key(ap_s("del3")), ap_s("del-slug3"));
+    ap_storage_set(&st.c.storage, ap_slug_key(ap_s("del3")), ap_s("del-slug3"));
     script = h_script0();
     h_push_resp(&script, h_resp(500, ap_s("{\"message\":\"del boom\"}")));
-    c = h_set_script(c, script);
-    let out: ApConsoleOut = ap_console_delete(c, ap_s("del3"), None);
+    h_set_script(&st.c, script);
+    let out: ApConsoleOut = ap_console_delete(&st.c, ap_s("del3"), str_empty());
     h_show_delete(ap_s("d18d-delete"), &out);
-    c = out.console;
-    printed = h_flush(&c, printed);
-    h_show_storage(ap_s("d18d"), &c, ap_s("del3"));
-    return HState { c: c, printed: printed };
+    st.printed = h_flush(&st.c, st.printed);
+    h_show_storage(ap_s("d18d"), &st.c, ap_s("del3"));
 }
 
-fn h_run_0(st: HState) -> HState {
-    st = h_scen_0(st);
-    st = h_scen_1(st);
-    st = h_scen_2(st);
-    st = h_scen_3(st);
-    st = h_scen_4(st);
-    st = h_scen_5(st);
-    return st;
+fn h_run_0(st: &HState) {
+    h_scen_0(st);
+    h_scen_1(st);
+    h_scen_2(st);
+    h_scen_3(st);
+    h_scen_4(st);
+    h_scen_5(st);
 }
 
-fn h_run_1(st: HState) -> HState {
-    st = h_scen_6(st);
-    st = h_scen_7(st);
-    st = h_scen_8(st);
-    st = h_scen_9(st);
-    st = h_scen_10(st);
-    st = h_scen_11(st);
-    return st;
+fn h_run_1(st: &HState) {
+    h_scen_6(st);
+    h_scen_7(st);
+    h_scen_8(st);
+    h_scen_9(st);
+    h_scen_10(st);
+    h_scen_11(st);
 }
 
-fn h_run_2(st: HState) -> HState {
-    st = h_scen_11b(st);
-    st = h_scen_12a(st);
-    st = h_scen_12b(st);
-    st = h_scen_12c(st);
-    st = h_scen_12d(st);
-    st = h_scen_12e(st);
-    return st;
+fn h_run_2(st: &HState) {
+    h_scen_11b(st);
+    h_scen_12a(st);
+    h_scen_12b(st);
+    h_scen_12c(st);
+    h_scen_12d(st);
+    h_scen_12e(st);
 }
 
-fn h_run_3(st: HState) -> HState {
-    st = h_scen_13(st);
-    st = h_scen_14(st);
-    st = h_scen_15(st);
-    st = h_scen_16(st);
-    st = h_scen_17(st);
-    st = h_scen_17x(st);
-    return st;
+fn h_run_3(st: &HState) {
+    h_scen_13(st);
+    h_scen_14(st);
+    h_scen_15(st);
+    h_scen_16(st);
+    h_scen_17(st);
+    h_scen_17x(st);
 }
 
-fn h_run_4(st: HState) -> HState {
-    st = h_scen_18(st);
-    st = h_scen_19(st);
-    st = h_scen_20(st);
-    st = h_scen_20x(st);
-    st = h_scen_21a(st);
-    st = h_scen_21b(st);
-    return st;
+fn h_run_4(st: &HState) {
+    h_scen_18(st);
+    h_scen_19(st);
+    h_scen_20(st);
+    h_scen_20x(st);
+    h_scen_21a(st);
+    h_scen_21b(st);
 }
 
-fn h_run_5(st: HState) -> HState {
-    st = h_scen_21c(st);
-    st = h_scen_21d(st);
-    return st;
+fn h_run_5(st: &HState) {
+    h_scen_21c(st);
+    h_scen_21d(st);
 }
 
 fn main() {
@@ -1067,10 +932,10 @@ fn main() {
     h_part_ws();
     h_part_registry();
     let st: HState = h_part_console_setup();
-    st = h_run_0(st);
-    st = h_run_1(st);
-    st = h_run_2(st);
-    st = h_run_3(st);
-    st = h_run_4(st);
-    st = h_run_5(st);
+    h_run_0(&st);
+    h_run_1(&st);
+    h_run_2(&st);
+    h_run_3(&st);
+    h_run_4(&st);
+    h_run_5(&st);
 }

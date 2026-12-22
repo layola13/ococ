@@ -9501,3 +9501,35 @@ runner (build-js --fn-size-error 5000 -> node):
 before-change JS (runner SKIP_NATIVE rc0).
 Native leg not run locally; pending xiaomao/bear
 serial rerun. WIP, not PASS.
+
+## P2-artifact_provider-2. artifact_provider second volume convergence (P2 face179)
+
+Baseline f704731: dump-sa 346844 lines / 12647104 B,
+397 fns, over5000=0, peak ap_console_delete 4919,
+AGGCPY 30039, own ap+h+main 219179 (63.2%).
+Probe single cut: ApConsole/ApTransport/ApRegistry/
+ApStorage value threading -> & in-place mutation,
+ApConsoleOut/ApConsoleFilesOut drop the embedded
+console, ApSendOut drops the embedded transport,
+harness HState threaded by & (scenario/run chain
+single holder), dead copy helpers deleted
+(ap_console_copy/ap_transport_copy/ap_registry_copy/
+ap_storage_copy/ap_cred_copy): 346844 -> 188522
+lines (-45.6%). Widened per xiaomao ruling:
+ApCredValue.metadata Vec<JsonTField> and
+manifest/receipt JsonT/Option<JsonT> -> lossless
+packed JsonT text (length-prefixed, duplicate keys
+and raw number text preserved, blank = absent,
+has_metadata retained; read points unpack on
+demand). Final dump-sa 171412 lines / 6081457 B
+(-50.6%/-51.9%), own ap+h+main 219179 -> 43746,
+AGGCPY 30039 -> 17993, over5000=0, peak
+ap_console_delete 4919 -> jval_clone 3427 (import),
+no raise. No external SLA consumers; imported
+json family untouched. Oracle 141 lines sha
+4274e7ca double-run byte-identical. JS node
+--jitless --stack-size=8000 at --fn-size-error
+5000: 141/141 0 diff vs oracle, byte-identical to
+before-change JS (runner SKIP_NATIVE rc0). Native
+leg not run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

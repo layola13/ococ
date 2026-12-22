@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 # artifact_provider object-mode differential. The oracle
+# P2 face179 second volume convergence: ApConsole/
+# ApTransport/ApRegistry/ApStorage threaded by &
+# in-place mutation, carriers drop embedded console/
+# transport, harness HState by & (probe 346844 ->
+# 188522 lines, -45.6%); metadata/manifest/receipt
+# JsonT by value -> lossless packed JsonT text
+# (blank=absent, has_metadata retained); dump-sa
+# 346844 -> 171412 lines (12647104 -> 6081457 B,
+# -50.6%/-51.9%), AGGCPY 30039 -> 17993, fn-size
+# over5000 0 -> 0 peak ap_console_delete 4919 ->
+# jval_clone 3427 (import) no raise, oracle 141 sha
+# 4274e7ca double-run, JS jitless 141/141 0 diff
+# byte-identical to before; GAPS P2-artifact_provider-2;
+# native pending xiaomao bear SA rerun, not PASS.
 # P2 face38 volume convergence: shared ap_push_*/
 # h_push_* helpers at 130 push sites; dump-sa 386871
 # -> 359189 lines (14151321 -> 13109771 B,
