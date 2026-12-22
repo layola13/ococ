@@ -566,7 +566,12 @@ let run_case id =
   Buffer.add_string buf ("== " ^ id ^ "\n");
   Buffer.add_string buf (Printf.sprintf "code %d\n" code);
   List.iter (fun l -> Buffer.add_string buf (l ^ "\n")) !Oracle_cases.detail_lines;
-  Buffer.add_string buf ("stdout " ^ esc (normalize out) ^ "\n");
+  let out =
+    if List.assoc_opt "OPENCODE_CLI_TTY" setup.Oracle_cases.env = Some "1"
+    then tty_normalize (normalize out)
+    else normalize out
+  in
+  Buffer.add_string buf ("stdout " ^ esc out ^ "\n");
   Buffer.add_string buf ("stderr " ^ esc (normalize err) ^ "\n");
   Buffer.add_string buf ("clog " ^ esc (normalize (String.concat "\n" clog)) ^ "\n");
   Buffer.add_string buf "fs-begin\n";
