@@ -1,0 +1,1649 @@
+// Schema_contracts -- SLA port of lib/schema_contracts.ml:
+// pure schema contract decisions from packages/schema/src.
+// JSON in, JSON out; no IO.
+//
+// Representation mappings (behavior identical):
+//   - OCaml string -> Str (str_util); int -> i64.
+//   - Json.t -> the json crate's JsonT (Number keeps source
+//     text); Json.parse -> jsonm_parse, Json.to_string ->
+//     jsonm_to_string, Json.as_int -> sc_as_int below (same
+//     float_of_string_opt + integer + |f| < 2^53 rule, via the
+//     json crate's jsone_parse_number_bits).
+//   - (string, 'a) result -> ScJsonRes / ScStrRes / ScTargetRes
+//     (ok flag + err string + payload).
+//   - float fields (token_usage, go_refusal.resumes_at_ms,
+//     parse_iso_ms) -> u64 IEEE-754 bit patterns
+//     (float_bits_util), per the float_bits_util convention.
+//   - Model_ref.parse validity (automation_model_valid) is
+//     mirrored inline: first slash with non-empty provider,
+//     non-empty model id, no '#' in provider, optional
+//     '#variant' non-empty and hash-free.
+//   - Message.Identifier.ascending (only used by
+//     workspace_id_create) is a scripted face: the caller
+//     supplies the 26-char suffix, exactly as the oracle's
+//     scripted Message face returns a fixed suffix. The real
+//     identifier is time+random based and cannot be mirrored
+//     deterministically; the "wrk_" prefixing is the ported
+//     behavior.
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+@import "../../json/src/json.sla"
+
+// --- small helpers ---
+
+fn sc_s(s: string) -> Str { return str_from_string(s); }
+fn sc_len(s: Str) -> i64 { return s.len as i64; }
+fn sc_byte(s: Str, i: i64) -> i64 { return str_byte(s, i as u64); }
+fn sc_sub(s: Str, start: i64, count: i64) -> Str {
+    return str_sub(s, start as u64, count as u64);
+}
+fn sc_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn sc_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn sc_i64_str(n: i64) -> Str { return str_from_string(format("{}", n)); }
+
+struct ScJsonRes {
+    ok: bool,
+    err: Str,
+    json: JsonT,
+}
+
+struct ScStrRes {
+    ok: bool,
+    err: Str,
+    value: Str,
+}
+
+fn sc_json_ok(j: JsonT) -> ScJsonRes {
+    return ScJsonRes { ok: true, err: sc_s(""), json: j };
+}
+fn sc_json_err(e: string) -> ScJsonRes {
+    return ScJsonRes { ok: false, err: sc_s(e), json: JsonT::JNull };
+}
+fn sc_str_ok(v: Str) -> ScStrRes {
+    return ScStrRes { ok: true, err: sc_s(""), value: v };
+}
+fn sc_str_err(e: string) -> ScStrRes {
+    return ScStrRes { ok: false, err: sc_s(e), value: sc_s("") };
+}
+
+// Json.find / string_field from the original.
+fn sc_field(name: string, j: &JsonT) -> Option<JsonT> {
+    return json_find(sc_s(name), j);
+}
+
+fn sc_string_field(name: string, j: &JsonT) -> Option<Str> {
+    let v: Option<JsonT> = sc_field(name, j);
+    return match v {
+        Some(inner) => { json_as_string(&inner) },
+        None => { None }
+    };
+}
+
+fn sc_has_non_space(s: Str) -> bool {
+    let i: i64 = 0;
+    while i < sc_len(s) {
+        let b: i64 = sc_byte(s, i);
+        if b != 32 && b != 9 && b != 10 && b != 13 { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sc_is_object(j: &JsonT) -> bool {
+    return match j {
+        JsonT::JObject(fields) => { true },
+        _ => { false }
+    };
+}
+
+fn sc_object_fields(j: &JsonT) -> Vec<JsonTField> {
+    return match j {
+        JsonT::JObject(fields) => { fields },
+        _ => { Vec::new() }
+    };
+}
+
+// Every key of the object is in the allowed list (List.for_all
+// over keys with List.mem). Non-objects yield no keys here;
+// callers check object-ness where the original does.
+fn sc_keys_only(j: &JsonT, allowed: Vec<Str>) -> bool {
+    let fields: Vec<JsonTField> = sc_object_fields(j);
+    let i: i64 = 0;
+    while i < len(fields) {
+        let found: bool = false;
+        let k: i64 = 0;
+        while k < len(allowed) {
+            if sc_eq(fields[i].key, allowed[k]) { found = true; };
+            k = k + 1;
+        }
+        if !found { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn sc_str_list(items: Vec<Str>) -> Vec<Str> { return items; }
+
+fn sc_list2(a: string, b: string) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s(a));
+    v.push(sc_s(b));
+    return v;
+}
+
+fn sc_list3(a: string, b: string, c: string) -> Vec<Str> {
+    let v: Vec<Str> = sc_list2(a, b);
+    v.push(sc_s(c));
+    return v;
+}
+
+fn sc_mem(s: Str, items: Vec<Str>) -> bool {
+    let i: i64 = 0;
+    while i < len(items) {
+        if sc_eq(s, items[i]) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sc_field1(key: string, value: JsonT) -> JsonTField {
+    return JsonTField { key: sc_s(key), value: value };
+}
+
+// Json.as_int: Number raw -> float_of_string_opt, integer-valued
+// and |f| < 2^53.
+fn sc_as_int(j: &JsonT) -> Option<i64> {
+    let bits: Option<u64> = match j {
+        JsonT::JNumber(raw) => { jsone_parse_number_bits(raw) },
+        _ => { None }
+    };
+    return match bits {
+        Some(b) => {
+            let f: f64 = f64_from_bits(b);
+            let bound: f64 = 9007199254740992.0;
+            if f < bound && f > (0.0 - bound) {
+                let i: i64 = f as i64;
+                if (i as f64) == f { Some(i) } else { None }
+            } else {
+                None
+            }
+        },
+        None => { None }
+    };
+}
+
+// --- agent.ts Agent.Color ---
+fn sc_agent_color_encode(color: Str) -> Str { return color; }
+
+// --- automation.ts ---
+
+// Model_ref.parse validity (see header).
+fn sc_automation_model_valid(model: Str) -> bool {
+    let n: i64 = sc_len(model);
+    let slash: i64 = -1;
+    let i: i64 = 0;
+    while i < n && slash < 0 {
+        if sc_byte(model, i) == 47 { slash = i; };
+        i = i + 1;
+    }
+    if slash <= 0 { return false; };
+    // provider must not contain '#'
+    i = 0;
+    while i < slash {
+        if sc_byte(model, i) == 35 { return false; };
+        i = i + 1;
+    }
+    let rest_start: i64 = slash + 1;
+    let hash: i64 = -1;
+    i = rest_start;
+    while i < n && hash < 0 {
+        if sc_byte(model, i) == 35 { hash = i; };
+        i = i + 1;
+    }
+    if hash < 0 {
+        return n - rest_start > 0;
+    };
+    if hash - rest_start <= 0 { return false; };
+    if n - hash - 1 <= 0 { return false; };
+    i = hash + 1;
+    while i < n {
+        if sc_byte(model, i) == 35 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+struct ScTarget {
+    is_session: bool,
+    session: Str,
+    subagent: Str,
+    has_model: bool,
+    model: Str,
+}
+
+struct ScTargetRes {
+    ok: bool,
+    err: Str,
+    target: ScTarget,
+}
+
+fn sc_target_err(e: string) -> ScTargetRes {
+    return ScTargetRes {
+        ok: false,
+        err: sc_s(e),
+        target: ScTarget {
+            is_session: true,
+            session: sc_s(""),
+            subagent: sc_s(""),
+            has_model: false,
+            model: sc_s(""),
+        },
+    };
+}
+
+fn sc_automation_target_decode(j: &JsonT) -> ScTargetRes {
+    if !sc_is_object(j) { return sc_target_err("invalid automation target"); };
+    let session: Option<Str> = sc_string_field("session", j);
+    let subagent: Option<Str> = sc_string_field("subagent", j);
+    return match session {
+        Some(sess) => {
+            match subagent {
+                Some(_) => { sc_target_err("invalid automation target") },
+                None => {
+                    let allowed: Vec<Str> = Vec::new();
+                    allowed.push(sc_s("session"));
+                    if sc_keys_only(j, allowed) && sc_len(sess) > 0 {
+                        ScTargetRes {
+                            ok: true,
+                            err: sc_s(""),
+                            target: ScTarget {
+                                is_session: true,
+                                session: sess,
+                                subagent: sc_s(""),
+                                has_model: false,
+                                model: sc_s(""),
+                            },
+                        }
+                    } else {
+                        sc_target_err("invalid automation target")
+                    }
+                }
+            }
+        },
+        None => {
+            match subagent {
+                None => { sc_target_err("invalid automation target") },
+                Some(sub) => {
+                    if !sc_keys_only(j, sc_list2("subagent", "model"))
+                        || sc_len(sub) == 0 {
+                        sc_target_err("invalid automation target")
+                    } else {
+                        match sc_field("model", j) {
+                            None => {
+                                ScTargetRes {
+                                    ok: true,
+                                    err: sc_s(""),
+                                    target: ScTarget {
+                                        is_session: false,
+                                        session: sc_s(""),
+                                        subagent: sub,
+                                        has_model: false,
+                                        model: sc_s(""),
+                                    },
+                                }
+                            },
+                            Some(mv) => {
+                                match json_as_string(&mv) {
+                                    Some(model) => {
+                                        if sc_automation_model_valid(model) {
+                                            ScTargetRes {
+                                                ok: true,
+                                                err: sc_s(""),
+                                                target: ScTarget {
+                                                    is_session: false,
+                                                    session: sc_s(""),
+                                                    subagent: sub,
+                                                    has_model: true,
+                                                    model: model,
+                                                },
+                                            }
+                                        } else {
+                                            sc_target_err("invalid automation target model")
+                                        }
+                                    },
+                                    None => {
+                                        sc_target_err("invalid automation target model")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+}
+
+fn sc_automation_target_encode(t: ScTarget) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    if t.is_session {
+        fields.push(sc_field1("session", JsonT::JString(t.session)));
+    } else {
+        fields.push(sc_field1("subagent", JsonT::JString(t.subagent)));
+        if t.has_model {
+            fields.push(sc_field1("model", JsonT::JString(t.model)));
+        };
+    };
+    return JsonT::JObject(fields);
+}
+
+fn sc_is_null(j: &JsonT) -> bool {
+    return match j {
+        JsonT::JNull => { true },
+        _ => { false }
+    };
+}
+
+// Trigger.Event round-trip: args omitted when absent (the
+// original drops every Null-valued field of an object).
+fn sc_automation_trigger_encode(j: &JsonT) -> JsonT {
+    if !sc_is_object(j) { return json_t_clone(j); };
+    let fields: Vec<JsonTField> = sc_object_fields(j);
+    let out: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        if !sc_is_null(&fields[i].value) {
+            out.push(JsonTField {
+                key: fields[i].key,
+                value: json_t_clone(&fields[i].value),
+            });
+        };
+        i = i + 1;
+    }
+    return JsonT::JObject(out);
+}
+
+fn sc_automation_trigger_event_decode(j: &JsonT) -> ScJsonRes {
+    if sc_is_object(j) {
+        let server: Option<Str> = sc_string_field("server", j);
+        let event: Option<Str> = sc_string_field("event", j);
+        let server_ok: bool = match server {
+            Some(s) => { sc_len(s) > 0 },
+            None => { false }
+        };
+        let event_ok: bool = match event {
+            Some(s) => { sc_len(s) > 0 },
+            None => { false }
+        };
+        if server_ok && event_ok {
+            return match sc_field("args", j) {
+                None => { sc_json_ok(json_t_clone(j)) },
+                Some(args) => {
+                    if sc_is_object(&args) {
+                        sc_json_ok(json_t_clone(j))
+                    } else {
+                        sc_json_err("invalid automation trigger args")
+                    }
+                }
+            };
+        };
+        return sc_json_err("invalid automation trigger");
+    };
+    return sc_json_err("invalid automation trigger");
+}
+
+fn sc_automation_trigger_decode(j: &JsonT) -> ScJsonRes {
+    let ty: Option<Str> = sc_string_field("type", j);
+    let type_str: Str = match ty {
+        Some(t) => { t },
+        None => { sc_s("") }
+    };
+    if sc_eq(type_str, sc_s("event")) {
+        return sc_automation_trigger_event_decode(j);
+    };
+    if sc_is_object(j)
+        && (sc_eq(type_str, sc_s("at")) || sc_eq(type_str, sc_s("every"))
+            || sc_eq(type_str, sc_s("cron"))) {
+        return sc_json_ok(json_t_clone(j));
+    };
+    return sc_json_err("invalid automation trigger");
+}
+
+// decodeCodeResult: NullOr(CodeResult) with onExcessProperty error.
+fn sc_code_result_send_ok(send: &JsonT) -> bool {
+    if !sc_is_object(send) { return false; };
+    if !sc_keys_only(send, sc_list2("prompt", "to")) { return false; };
+    let prompt_ok: bool = match sc_string_field("prompt", send) {
+        Some(prompt) => { sc_has_non_space(prompt) },
+        None => { false }
+    };
+    if !prompt_ok { return false; };
+    return match sc_field("to", send) {
+        None => { true },
+        Some(to) => {
+            if !sc_is_object(&to) {
+                false
+            } else if !sc_keys_only(&to, sc_list2("subagent", "model")) {
+                false
+            } else {
+                let sub_ok: bool = match sc_string_field("subagent", &to) {
+                    Some(sub) => { sc_has_non_space(sub) },
+                    None => { false }
+                };
+                if !sub_ok {
+                    false
+                } else {
+                    match sc_field("model", &to) {
+                        None => { true },
+                        Some(mv) => {
+                            match json_as_string(&mv) {
+                                Some(model) => {
+                                    sc_automation_model_valid(model)
+                                },
+                                None => { false }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+}
+
+fn sc_automation_code_result_decode(j: &JsonT) -> ScJsonRes {
+    if sc_is_null(j) { return sc_json_ok(json_t_clone(j)); };
+    if !sc_is_object(j) {
+        return sc_json_err("invalid automation code result");
+    };
+    if !sc_keys_only(j, sc_list3("state", "done", "send")) {
+        return sc_json_err("invalid automation code result");
+    };
+    let done_ok: bool = match sc_field("done", j) {
+        None => { true },
+        Some(v) => {
+            match v {
+                JsonT::JBool(b) => { true },
+                _ => { false }
+            }
+        }
+    };
+    let send_ok: bool = match sc_field("send", j) {
+        None => { true },
+        Some(send) => { sc_code_result_send_ok(&send) }
+    };
+    if done_ok && send_ok {
+        return sc_json_ok(json_t_clone(j));
+    };
+    return sc_json_err("invalid automation code result");
+}
+
+// --- token-usage.ts (float fields as u64 bits) ---
+
+struct ScTokenUsage {
+    input: u64,
+    output: u64,
+    reasoning: u64,
+    cache_read: u64,
+    cache_write: u64,
+}
+
+fn sc_token_usage_total(u: ScTokenUsage) -> u64 {
+    let total: f64 = f64_from_bits(u.input) + f64_from_bits(u.output)
+        + f64_from_bits(u.reasoning) + f64_from_bits(u.cache_read)
+        + f64_from_bits(u.cache_write);
+    return f64_to_bits(total);
+}
+
+// --- workspace-id.ts: ^wrk_[A-Za-z0-9_-]+$ ---
+
+fn sc_is_id_char(b: i64) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        || (b >= 48 && b <= 57) || b == 95 || b == 45;
+}
+
+fn sc_is_workspace_id(s: Str) -> bool {
+    let n: i64 = sc_len(s);
+    if n <= 4 { return false; };
+    if !sc_eq(sc_sub(s, 0, 4), sc_s("wrk_")) { return false; };
+    let i: i64 = 4;
+    while i < n {
+        if !sc_is_id_char(sc_byte(s, i)) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+// Scripted Identifier.ascending face: suffix supplied by caller
+// (see header).
+fn sc_workspace_id_create(suffix: Str) -> Str {
+    return sc_cat(sc_s("wrk_"), suffix);
+}
+
+// --- vcs.ts ---
+
+fn sc_vcs_base_sources() -> Vec<Str> { return sc_list2("reflog", "default"); }
+fn sc_vcs_modes() -> Vec<Str> { return sc_list3("working", "branch", "committed"); }
+
+fn sc_vcs_base_decode(j: &JsonT) -> ScJsonRes {
+    let name: Option<Str> = sc_string_field("name", j);
+    let ref_: Option<Str> = sc_string_field("ref", j);
+    let source: Option<Str> = sc_string_field("source", j);
+    let ok: bool = match name {
+        Some(_) => {
+            match ref_ {
+                Some(_) => {
+                    match source {
+                        Some(src) => { sc_mem(src, sc_vcs_base_sources()) },
+                        None => { false }
+                    }
+                },
+                None => { false }
+            }
+        },
+        None => { false }
+    };
+    if ok { return sc_json_ok(json_t_clone(j)); };
+    return sc_json_err("invalid vcs base");
+}
+
+fn sc_vcs_mode_decode(j: &JsonT) -> ScStrRes {
+    return match json_as_string(j) {
+        Some(mode) => {
+            if sc_mem(mode, sc_vcs_modes()) {
+                sc_str_ok(mode)
+            } else {
+                sc_str_err("invalid vcs mode")
+            }
+        },
+        None => { sc_str_err("invalid vcs mode") }
+    };
+}
+
+// --- worktree.ts ---
+
+fn sc_has_field(name: string, j: &JsonT) -> bool {
+    return match sc_field(name, j) {
+        Some(_) => { true },
+        None => { false }
+    };
+}
+
+fn sc_worktree_create_input_decode(j: &JsonT) -> ScJsonRes {
+    return match sc_string_field("projectID", j) {
+        None => { sc_json_err("worktree create requires projectID") },
+        Some(_) => {
+            if sc_has_field("strategy", j) || sc_has_field("location", j) {
+                sc_json_err("worktree strategy is configuration-owned")
+            } else {
+                sc_json_ok(json_t_clone(j))
+            }
+        }
+    };
+}
+
+fn sc_worktree_remove_input_decode(j: &JsonT) -> ScJsonRes {
+    let pid: Option<Str> = sc_string_field("projectID", j);
+    let dir: Option<Str> = sc_string_field("directory", j);
+    let ok: bool = match pid {
+        Some(_) => {
+            match dir {
+                Some(_) => { true },
+                None => { false }
+            }
+        },
+        None => { false }
+    };
+    if ok { return sc_json_ok(json_t_clone(j)); };
+    return sc_json_err("worktree remove requires projectID and directory");
+}
+
+fn sc_worktree_directory_decode(j: &JsonT) -> ScJsonRes {
+    let dir: Option<Str> = sc_string_field("directory", j);
+    let strategy: Option<Str> = sc_string_field("strategy", j);
+    let ok: bool = match dir {
+        Some(_) => {
+            match strategy {
+                Some(_) => { true },
+                None => { false }
+            }
+        },
+        None => { false }
+    };
+    if ok { return sc_json_ok(json_t_clone(j)); };
+    return sc_json_err("invalid worktree directory");
+}
+
+fn sc_worktree_operation_error_encode(
+    message: Str,
+    has_force: bool,
+    force_required: bool
+) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sc_field1("message", JsonT::JString(message)));
+    if has_force {
+        fields.push(sc_field1("forceRequired", JsonT::JBool(force_required)));
+    };
+    return JsonT::JObject(fields);
+}
+
+// --- session-error.ts: open envelope, future fields dropped ---
+
+fn sc_session_error_identifier() -> Str {
+    return sc_s("Session.StructuredError");
+}
+
+struct ScOptField {
+    ok: bool,
+    err: Str,
+    present: bool,
+    value: JsonT,
+}
+
+fn sc_opt_absent() -> ScOptField {
+    return ScOptField {
+        ok: true, err: sc_s(""), present: false, value: JsonT::JNull,
+    };
+}
+fn sc_opt_present(v: JsonT) -> ScOptField {
+    return ScOptField {
+        ok: true, err: sc_s(""), present: true, value: v,
+    };
+}
+fn sc_opt_err(e: string) -> ScOptField {
+    return ScOptField {
+        ok: false, err: sc_s(e), present: false, value: JsonT::JNull,
+    };
+}
+
+fn sc_session_error_status(j: &JsonT) -> ScOptField {
+    return match sc_field("status", j) {
+        None => { sc_opt_absent() },
+        Some(v) => {
+            match sc_as_int(&v) {
+                Some(n) => {
+                    if n >= 100 && n <= 599 {
+                        sc_opt_present(JsonT::JNumber(sc_i64_str(n)))
+                    } else {
+                        sc_opt_err("invalid session error status")
+                    }
+                },
+                None => { sc_opt_err("invalid session error status") }
+            }
+        }
+    };
+}
+
+fn sc_session_error_response(j: &JsonT) -> ScOptField {
+    return match sc_field("response", j) {
+        None => { sc_opt_absent() },
+        Some(resp) => {
+            match sc_string_field("body", &resp) {
+                Some(body) => {
+                    let inner: Vec<JsonTField> = Vec::new();
+                    inner.push(sc_field1("body", JsonT::JString(body)));
+                    sc_opt_present(JsonT::JObject(inner))
+                },
+                None => { sc_opt_err("invalid session error response") }
+            }
+        }
+    };
+}
+
+fn sc_session_error_retry(j: &JsonT) -> ScOptField {
+    return match sc_field("retryAfterMs", j) {
+        None => { sc_opt_absent() },
+        Some(v) => {
+            match sc_as_int(&v) {
+                Some(n) => {
+                    if n >= 0 {
+                        sc_opt_present(JsonT::JNumber(sc_i64_str(n)))
+                    } else {
+                        sc_opt_err("invalid session error retryAfterMs")
+                    }
+                },
+                None => { sc_opt_err("invalid session error retryAfterMs") }
+            }
+        }
+    };
+}
+
+fn sc_push_opt_field(
+    fields: Vec<JsonTField>,
+    key: string,
+    opt: ScOptField
+) -> Vec<JsonTField> {
+    if opt.present {
+        fields.push(JsonTField { key: sc_s(key), value: opt.value });
+    };
+    return fields;
+}
+
+fn sc_session_error_head(t: Str, msg: Str) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sc_field1("type", JsonT::JString(t)));
+    fields.push(sc_field1("message", JsonT::JString(msg)));
+    return fields;
+}
+
+fn sc_session_error_assemble(
+    t: Str,
+    msg: Str,
+    status: ScOptField,
+    response: ScOptField,
+    retry: ScOptField
+) -> JsonT {
+    let fields: Vec<JsonTField> = sc_session_error_head(t, msg);
+    fields = sc_push_opt_field(fields, "status", status);
+    fields = sc_push_opt_field(fields, "response", response);
+    fields = sc_push_opt_field(fields, "retryAfterMs", retry);
+    return JsonT::JObject(fields);
+}
+
+fn sc_session_error_decode(j: &JsonT) -> ScJsonRes {
+    let type_: Option<Str> = sc_string_field("type", j);
+    let message: Option<Str> = sc_string_field("message", j);
+    let t: Str = match type_ {
+        Some(v) => { v },
+        None => {
+            return sc_json_err("session error requires type and message");
+        }
+    };
+    let msg: Str = match message {
+        Some(v) => { v },
+        None => {
+            return sc_json_err("session error requires type and message");
+        }
+    };
+    let status: ScOptField = sc_session_error_status(j);
+    if !status.ok {
+        return ScJsonRes { ok: false, err: status.err, json: JsonT::JNull };
+    };
+    let response: ScOptField = sc_session_error_response(j);
+    if !response.ok {
+        return ScJsonRes {
+            ok: false, err: response.err, json: JsonT::JNull,
+        };
+    };
+    let retry: ScOptField = sc_session_error_retry(j);
+    if !retry.ok {
+        return ScJsonRes { ok: false, err: retry.err, json: JsonT::JNull };
+    };
+    return sc_json_ok(
+        sc_session_error_assemble(t, msg, status, response, retry));
+}
+
+// llm.ts FinishReason closed set
+fn sc_finish_reasons() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s("stop"));
+    v.push(sc_s("length"));
+    v.push(sc_s("tool-calls"));
+    v.push(sc_s("content-filter"));
+    v.push(sc_s("error"));
+    v.push(sc_s("unknown"));
+    return v;
+}
+
+fn sc_finish_reason_decode(j: &JsonT) -> ScStrRes {
+    return match json_as_string(j) {
+        Some(reason) => {
+            if sc_mem(reason, sc_finish_reasons()) {
+                sc_str_ok(reason)
+            } else {
+                sc_str_err("invalid finish reason")
+            }
+        },
+        None => { sc_str_err("invalid finish reason") }
+    };
+}
+
+// session-event.ts Step.Failed: finish may only be content-filter
+fn sc_step_failed_decode(j: &JsonT) -> ScJsonRes {
+    return match sc_field("finish", j) {
+        None => { sc_json_ok(json_t_clone(j)) },
+        Some(v) => {
+            match json_as_string(&v) {
+                Some(f) => {
+                    if sc_eq(f, sc_s("content-filter")) {
+                        sc_json_ok(json_t_clone(j))
+                    } else {
+                        sc_json_err(
+                            "failed step finish must be content-filter")
+                    }
+                },
+                None => {
+                    sc_json_err("failed step finish must be content-filter")
+                }
+            }
+        }
+    };
+}
+
+// --- model.ts ---
+
+fn sc_reasoning_field_decode(j: &JsonT) -> ScStrRes {
+    return match json_as_string(j) {
+        Some(f) => {
+            if sc_len(f) > 0 {
+                sc_str_ok(f)
+            } else {
+                sc_str_err("invalid reasoning field")
+            }
+        },
+        None => { sc_str_err("invalid reasoning field") }
+    };
+}
+
+fn sc_model_compatibility_fields() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s("reasoningField"));
+    v.push(sc_s("requireReasoning"));
+    v.push(sc_s("maxTokensField"));
+    v.push(sc_s("requireFinishReason"));
+    v.push(sc_s("requireAssistantAfterTool"));
+    v.push(sc_s("requireSignature"));
+    v.push(sc_s("supportsEffortUpdates"));
+    v.push(sc_s("supportsThinkingBlockBinding"));
+    return v;
+}
+
+fn sc_model_compatibility_decode(j: &JsonT) -> ScJsonRes {
+    if !sc_is_object(j) {
+        return sc_json_err("invalid model compatibility");
+    };
+    if sc_keys_only(j, sc_model_compatibility_fields()) {
+        return sc_json_ok(json_t_clone(j));
+    };
+    return sc_json_err("unknown model compatibility field");
+}
+
+// Provider.Compaction
+fn sc_provider_compaction_decode(j: &JsonT) -> ScJsonRes {
+    let ok: bool = match sc_string_field("type", j) {
+        Some(t) => {
+            sc_eq(t, sc_s("native")) || sc_eq(t, sc_s("summary"))
+        },
+        None => { false }
+    };
+    if ok { return sc_json_ok(json_t_clone(j)); };
+    return sc_json_err("invalid provider compaction");
+}
+
+// Model.Realtime / RealtimeAuth
+fn sc_realtime_auth_values() -> Vec<Str> {
+    return sc_list3("ephemeral", "none", "direct");
+}
+
+fn sc_model_realtime_auth_ok(j: &JsonT) -> bool {
+    return match sc_field("auth", j) {
+        None => { true },
+        Some(v) => {
+            match json_as_string(&v) {
+                Some(auth) => { sc_mem(auth, sc_realtime_auth_values()) },
+                None => { false }
+            }
+        }
+    };
+}
+
+fn sc_model_realtime_decode(j: &JsonT) -> ScJsonRes {
+    return match sc_string_field("protocol", j) {
+        None => { sc_json_err("realtime requires protocol") },
+        Some(_) => {
+            if sc_model_realtime_auth_ok(j) {
+                sc_json_ok(json_t_clone(j))
+            } else {
+                sc_json_err("invalid realtime auth")
+            }
+        }
+    };
+}
+
+// --- config/policy.ts ---
+
+fn sc_policy_actions() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s("provider.use"));
+    v.push(sc_s("tool.use"));
+    v.push(sc_s("experimental.tool.auto"));
+    v.push(sc_s("experimental.permission.save"));
+    v.push(sc_s("experimental.server.pair"));
+    v.push(sc_s("integration.connect"));
+    v.push(sc_s("integration.use"));
+    v.push(sc_s("mcp.use"));
+    v.push(sc_s("skill.use"));
+    v.push(sc_s("plugin.use"));
+    v.push(sc_s("websearch.use"));
+    return v;
+}
+
+fn sc_policy_decode(j: &JsonT) -> ScJsonRes {
+    let action: Option<Str> = sc_string_field("action", j);
+    let resource: Option<Str> = sc_string_field("resource", j);
+    let effect: Option<Str> = sc_string_field("effect", j);
+    let valid: bool = match action {
+        Some(a) => {
+            match resource {
+                Some(_) => {
+                    match effect {
+                        Some(e) => {
+                            sc_mem(a, sc_policy_actions())
+                                && (sc_eq(e, sc_s("allow"))
+                                    || sc_eq(e, sc_s("deny")))
+                        },
+                        None => { false }
+                    }
+                },
+                None => { false }
+            }
+        },
+        None => { false }
+    };
+    if !valid { return sc_json_err("invalid policy statement"); };
+    let act: Str = match action { Some(a) => { a }, None => { sc_s("") } };
+    let res: Str = match resource { Some(r) => { r }, None => { sc_s("") } };
+    let eff: Str = match effect { Some(e) => { e }, None => { sc_s("") } };
+    let out_action: Str = act;
+    let out_resource: Str = res;
+    if sc_eq(act, sc_s("integration.use")) {
+        let colon: i64 = str_find_byte(res, 0, 58);
+        if colon >= 0 {
+            let prefix: Str = sc_sub(res, 0, colon);
+            let rest: Str = sc_sub(res, colon + 1, sc_len(res) - colon - 1);
+            if sc_eq(prefix, sc_s("mcp")) {
+                out_action = sc_s("mcp.use");
+                out_resource = rest;
+            } else if sc_eq(prefix, sc_s("skill")) {
+                out_action = sc_s("skill.use");
+                out_resource = rest;
+            } else if sc_eq(prefix, sc_s("plugin")) {
+                out_action = sc_s("plugin.use");
+                out_resource = rest;
+            };
+        };
+    };
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sc_field1("action", JsonT::JString(out_action)));
+    fields.push(sc_field1("resource", JsonT::JString(out_resource)));
+    fields.push(sc_field1("effect", JsonT::JString(eff)));
+    return sc_json_ok(JsonT::JObject(fields));
+}
+
+fn sc_policies_decode(j: &JsonT) -> ScJsonRes {
+    let items: Vec<JsonT> = match j {
+        JsonT::JArray(items) => { items },
+        _ => { Vec::new() }
+    };
+    let is_array: bool = match j {
+        JsonT::JArray(items) => { true },
+        _ => { false }
+    };
+    if !is_array { return sc_json_err("policies must be an array"); };
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        let decoded: ScJsonRes = sc_policy_decode(&items[i]);
+        if !decoded.ok { return decoded; };
+        out.push(decoded.json);
+        i = i + 1;
+    }
+    return sc_json_ok(JsonT::JArray(out));
+}
+
+// config.ts worktree: directory-only, non-blank
+fn sc_config_worktree_decode(j: &JsonT) -> ScJsonRes {
+    let ok: bool = match sc_string_field("directory", j) {
+        Some(d) => { sc_has_non_space(d) },
+        None => { false }
+    };
+    if ok { return sc_json_ok(json_t_clone(j)); };
+    return sc_json_err("worktree config requires a directory");
+}
+
+// config.ts websearch: false | {provider} (random is a literal)
+fn sc_config_websearch_decode(j: &JsonT) -> ScJsonRes {
+    let is_false: bool = match j {
+        JsonT::JBool(b) => { !b },
+        _ => { false }
+    };
+    if is_false { return sc_json_ok(JsonT::JBool(false)); };
+    if sc_is_object(j) {
+        let ok: bool = match sc_string_field("provider", j) {
+            Some(p) => { sc_len(p) > 0 },
+            None => { false }
+        };
+        if ok { return sc_json_ok(json_t_clone(j)); };
+    };
+    return sc_json_err("invalid websearch selection");
+}
+
+// config/flag.ts: wildcard switches are reserved, not registry keys
+fn sc_flag_wildcard() -> Str { return sc_s("all"); }
+
+fn sc_flag_registry_contains(name: Str) -> bool {
+    return !sc_eq(name, sc_flag_wildcard())
+        && !sc_eq(name, sc_s("all_flags"));
+}
+
+// --- event.ts definitions ---
+
+struct ScEventDef {
+    type_: Str,
+    has_durable: bool,
+    aggregate: Str,
+    version: i64,
+}
+
+fn sc_ephemeral_definition(type_: Str) -> ScEventDef {
+    return ScEventDef {
+        type_: type_,
+        has_durable: false,
+        aggregate: sc_s(""),
+        version: 0,
+    };
+}
+
+fn sc_durable_definition(
+    type_: Str,
+    aggregate: Str,
+    version: i64
+) -> ScEventDef {
+    return ScEventDef {
+        type_: type_,
+        has_durable: true,
+        aggregate: aggregate,
+        version: version,
+    };
+}
+
+// inventory() is empty: defining events does not register them
+fn sc_event_inventory() -> Vec<ScEventDef> { return Vec::new(); }
+
+// Fold preserving the original list order: a first durable
+// definition for a type is prepended; a strictly newer version
+// replaces the existing entry and moves to the front; equal or
+// older versions keep the existing entry and order.
+fn sc_event_latest(definitions: Vec<ScEventDef>) -> Vec<ScEventDef> {
+    let acc: Vec<ScEventDef> = Vec::new();
+    let i: i64 = 0;
+    while i < len(definitions) {
+        let def: ScEventDef = definitions[i];
+        if def.has_durable {
+            let existing: i64 = -1;
+            let k: i64 = 0;
+            while k < len(acc) && existing < 0 {
+                if sc_eq(acc[k].type_, def.type_) { existing = k; };
+                k = k + 1;
+            }
+            if existing < 0 {
+                let next: Vec<ScEventDef> = Vec::new();
+                next.push(def);
+                k = 0;
+                while k < len(acc) {
+                    next.push(acc[k]);
+                    k = k + 1;
+                }
+                acc = next;
+            } else if def.version > acc[existing].version {
+                let next: Vec<ScEventDef> = Vec::new();
+                next.push(def);
+                k = 0;
+                while k < len(acc) {
+                    if k != existing { next.push(acc[k]); };
+                    k = k + 1;
+                }
+                acc = next;
+            };
+        };
+        i = i + 1;
+    }
+    return acc;
+}
+
+struct ScDurableEntry {
+    key: Str,
+    definition: ScEventDef,
+}
+
+fn sc_event_durable_map(
+    definitions: Vec<ScEventDef>
+) -> Vec<ScDurableEntry> {
+    let out: Vec<ScDurableEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(definitions) {
+        let def: ScEventDef = definitions[i];
+        if def.has_durable {
+            let key: Str = sc_cat(
+                sc_cat(def.type_, sc_s(".")),
+                sc_i64_str(def.version));
+            out.push(ScDurableEntry { key: key, definition: def });
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// event-log.ts Synced marker
+fn sc_event_log_synced_encode(
+    aggregate_id: Str,
+    has_seq: bool,
+    seq: i64
+) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(sc_field1("type", JsonT::JString(sc_s("log.synced"))));
+    fields.push(sc_field1("aggregateID", JsonT::JString(aggregate_id)));
+    if has_seq {
+        fields.push(sc_field1("seq", JsonT::JNumber(sc_i64_str(seq))));
+    };
+    return JsonT::JObject(fields);
+}
+
+// legacy-event.ts / session-v1.ts definitions
+fn sc_legacy_session_event_types() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s("session.created"));
+    v.push(sc_s("session.updated"));
+    v.push(sc_s("session.deleted"));
+    v.push(sc_s("message.updated"));
+    v.push(sc_s("message.removed"));
+    v.push(sc_s("message.part.updated"));
+    v.push(sc_s("message.part.removed"));
+    v.push(sc_s("message.part.delta"));
+    v.push(sc_s("session.diff"));
+    v.push(sc_s("session.error"));
+    return v;
+}
+
+fn sc_legacy_transient_event_types() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s("message.part.delta"));
+    v.push(sc_s("session.diff"));
+    v.push(sc_s("session.error"));
+    v.push(sc_s("permission.asked"));
+    v.push(sc_s("permission.replied"));
+    v.push(sc_s("project.updated"));
+    v.push(sc_s("command.executed"));
+    return v;
+}
+
+// --- mcp.ts resource catalog/content round-trip ---
+
+fn sc_mcp_entries_ok(j: &JsonT, name: string, required: Vec<Str>) -> bool {
+    return match sc_field(name, j) {
+        Some(v) => {
+            match v {
+                JsonT::JArray(items) => {
+                    let all: bool = true;
+                    let i: i64 = 0;
+                    while i < len(items) {
+                        let k: i64 = 0;
+                        while k < len(required) {
+                            let by_key: Option<JsonT> =
+                                json_find(required[k], &items[i]);
+                            let is_str: bool = match by_key {
+                                Some(inner) => {
+                                    match json_as_string(&inner) {
+                                        Some(_) => { true },
+                                        None => { false }
+                                    }
+                                },
+                                None => { false }
+                            };
+                            if !is_str { all = false; };
+                            k = k + 1;
+                        }
+                        i = i + 1;
+                    }
+                    all
+                },
+                _ => { false }
+            }
+        },
+        None => { false }
+    };
+}
+
+fn sc_mcp_resource_catalog_decode(j: &JsonT) -> ScJsonRes {
+    if sc_mcp_entries_ok(j, "resources", sc_list3("server", "name", "uri"))
+        && sc_mcp_entries_ok(
+            j, "templates", sc_list3("server", "name", "uriTemplate")) {
+        return sc_json_ok(json_t_clone(j));
+    };
+    return sc_json_err("invalid mcp resource catalog");
+}
+
+fn sc_mcp_content_item_ok(item: &JsonT) -> bool {
+    return match sc_string_field("type", item) {
+        Some(t) => {
+            if sc_eq(t, sc_s("text")) {
+                match sc_string_field("text", item) {
+                    Some(_) => { true },
+                    None => { false }
+                }
+            } else if sc_eq(t, sc_s("blob")) {
+                match sc_string_field("blob", item) {
+                    Some(_) => { true },
+                    None => { false }
+                }
+            } else {
+                false
+            }
+        },
+        None => { false }
+    };
+}
+
+fn sc_mcp_contents_ok(j: &JsonT) -> bool {
+    return match sc_field("contents", j) {
+        Some(v) => {
+            match v {
+                JsonT::JArray(contents) => {
+                    let all: bool = true;
+                    let i: i64 = 0;
+                    while i < len(contents) {
+                        if !sc_mcp_content_item_ok(&contents[i]) {
+                            all = false;
+                        };
+                        i = i + 1;
+                    }
+                    all
+                },
+                _ => { false }
+            }
+        },
+        None => { false }
+    };
+}
+
+fn sc_mcp_resource_content_decode(j: &JsonT) -> ScJsonRes {
+    let server: Option<Str> = sc_string_field("server", j);
+    let uri: Option<Str> = sc_string_field("uri", j);
+    let head_ok: bool = match server {
+        Some(_) => {
+            match uri {
+                Some(_) => { true },
+                None => { false }
+            }
+        },
+        None => { false }
+    };
+    if head_ok && sc_mcp_contents_ok(j) {
+        return sc_json_ok(json_t_clone(j));
+    };
+    return sc_json_err("invalid mcp resource content");
+}
+
+// --- go-refusal.ts ---
+
+struct ScGoAction {
+    kind: Str,
+    url: Str,
+}
+
+struct ScGoRefusal {
+    has_workspace: bool,
+    workspace: Str,
+    has_reason: bool,
+    reason: Str,
+    has_resumes: bool,
+    resumes_at_ms: u64,
+    has_limit_name: bool,
+    limit_name: Str,
+    has_product: bool,
+    product: Str,
+    has_source: bool,
+    source: Str,
+    has_action: bool,
+    action: ScGoAction,
+    has_secondary: bool,
+    secondary: ScGoAction,
+}
+
+fn sc_go_action_kinds() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    v.push(sc_s("renew"));
+    v.push(sc_s("pay"));
+    v.push(sc_s("update_payment"));
+    v.push(sc_s("resume"));
+    v.push(sc_s("extra_usage"));
+    v.push(sc_s("upgrade"));
+    v.push(sc_s("add_balance"));
+    return v;
+}
+
+fn sc_go_console_action(j: &JsonT) -> Option<ScGoAction> {
+    let kind: Option<Str> = sc_string_field("kind", j);
+    let url: Option<Str> = sc_string_field("url", j);
+    let k: Str = match kind {
+        Some(v) => { v },
+        None => { return None; }
+    };
+    let u: Str = match url {
+        Some(v) => { v },
+        None => { return None; }
+    };
+    if !sc_mem(k, sc_go_action_kinds()) { return None; };
+    let prefix: Str = sc_s("https://");
+    if sc_len(u) <= sc_len(prefix) { return None; };
+    if !sc_eq(sc_sub(u, 0, sc_len(prefix)), prefix) { return None; };
+    let rest: Str = sc_sub(u, sc_len(prefix), sc_len(u) - sc_len(prefix));
+    let slash: i64 = str_find_byte(rest, 0, 47);
+    let authority: Str = rest;
+    if slash >= 0 { authority = sc_sub(rest, 0, slash); };
+    if str_contains_byte(authority, 64) { return None; };
+    let host_ok: bool = sc_eq(authority, sc_s("opencode.ai"))
+        || (sc_len(authority) > 12
+            && sc_eq(
+                sc_sub(authority, sc_len(authority) - 12, 12),
+                sc_s(".opencode.ai")));
+    if !host_ok { return None; };
+    return Some(ScGoAction { kind: k, url: u });
+}
+
+fn sc_go_workspace_valid(workspace: Str) -> bool {
+    let prefixes: Vec<Str> = sc_list2("org_", "wrk_");
+    let p: i64 = 0;
+    while p < len(prefixes) {
+        let prefix: Str = prefixes[p];
+        if sc_len(workspace) > sc_len(prefix)
+            && sc_eq(sc_sub(workspace, 0, sc_len(prefix)), prefix) {
+            let all: bool = true;
+            let i: i64 = sc_len(prefix);
+            while i < sc_len(workspace) {
+                if !sc_is_id_char(sc_byte(workspace, i)) { all = false; };
+                i = i + 1;
+            }
+            if all { return true; };
+        };
+        p = p + 1;
+    }
+    return false;
+}
+
+// OCaml int_of_string_opt mirror for the fixed-width numeric
+// fields parse_iso_ms extracts: optional sign, 0x/0o/0b radix
+// prefixes, underscores ignored after the first digit (a
+// leading underscore or a bare prefix fails).
+fn sc_int_of_string_opt(s: Str) -> Option<i64> {
+    let n: i64 = sc_len(s);
+    if n == 0 { return None; };
+    let i: i64 = 0;
+    let neg: bool = false;
+    if sc_byte(s, 0) == 43 {
+        i = 1;
+    } else if sc_byte(s, 0) == 45 {
+        neg = true;
+        i = 1;
+    };
+    if i >= n { return None; };
+    let radix: i64 = 10;
+    if i + 1 < n && sc_byte(s, i) == 48 {
+        let c: i64 = sc_byte(s, i + 1);
+        if c == 120 || c == 88 {
+            radix = 16;
+            i = i + 2;
+        } else if c == 111 || c == 79 {
+            radix = 8;
+            i = i + 2;
+        } else if c == 98 || c == 66 {
+            radix = 2;
+            i = i + 2;
+        };
+    };
+    if i >= n { return None; };
+    let value: i64 = 0;
+    let digits: i64 = 0;
+    while i < n {
+        let b: i64 = sc_byte(s, i);
+        if b == 95 {
+            if digits == 0 { return None; };
+        } else {
+            let d: i64 = -1;
+            if b >= 48 && b <= 57 {
+                d = b - 48;
+            } else if b >= 97 && b <= 102 {
+                d = b - 87;
+            } else if b >= 65 && b <= 70 {
+                d = b - 55;
+            };
+            if d < 0 || d >= radix { return None; };
+            value = value * radix + d;
+            digits = digits + 1;
+        };
+        i = i + 1;
+    }
+    if digits == 0 { return None; };
+    if neg { return Some(0 - value); };
+    return Some(value);
+}
+
+fn sc_iso_num(s: Str, start: i64, count: i64) -> Option<i64> {
+    return sc_int_of_string_opt(sc_sub(s, start, count));
+}
+
+// ISO-8601 UTC instant to epoch ms, as f64 bits. Mirrors the
+// original exactly, including its leniency: no range checks on
+// month/day/hour/minute/second, int_of_string field parsing,
+// fractional digits truncated to milliseconds, and anything
+// after the seconds/fraction ignored.
+fn sc_parse_iso_ms(s: Str) -> Option<u64> {
+    let n: i64 = sc_len(s);
+    if n < 20 { return None; };
+    let year: Option<i64> = sc_iso_num(s, 0, 4);
+    let month: Option<i64> = sc_iso_num(s, 5, 2);
+    let day: Option<i64> = sc_iso_num(s, 8, 2);
+    let hour: Option<i64> = sc_iso_num(s, 11, 2);
+    let minute: Option<i64> = sc_iso_num(s, 14, 2);
+    let second: Option<i64> = sc_iso_num(s, 17, 2);
+    let y: i64 = match year { Some(v) => { v }, None => { return None; } };
+    let mo: i64 = match month { Some(v) => { v }, None => { return None; } };
+    let d: i64 = match day { Some(v) => { v }, None => { return None; } };
+    let h: i64 = match hour { Some(v) => { v }, None => { return None; } };
+    let mi: i64 = match minute { Some(v) => { v }, None => { return None; } };
+    let sec: i64 = match second { Some(v) => { v }, None => { return None; } };
+    if sc_byte(s, 4) != 45 || sc_byte(s, 7) != 45 || sc_byte(s, 10) != 84
+        || sc_byte(s, 13) != 58 || sc_byte(s, 16) != 58 {
+        return None;
+    };
+    let millis: i64 = 0;
+    if n > 20 && sc_byte(s, 19) == 46 {
+        // collect fractional digits, truncate/pad to 3
+        let digits: Vec<u8> = Vec::new();
+        let i: i64 = 20;
+        while i < n && sc_byte(s, i) >= 48 && sc_byte(s, i) <= 57 {
+            digits.push(sc_byte(s, i) as u8);
+            i = i + 1;
+        }
+        if len(digits) > 0 {
+            let take: i64 = len(digits);
+            if take > 3 { take = 3; };
+            let v: i64 = 0;
+            let k: i64 = 0;
+            while k < take {
+                v = v * 10 + (digits[k] as i64 - 48);
+                k = k + 1;
+            }
+            while k < 3 {
+                v = v * 10;
+                k = k + 1;
+            }
+            millis = v;
+        };
+    };
+    // days from civil (Howard Hinnant's algorithm); OCaml int
+    // division truncates toward zero, as does SLA i64 division.
+    let yy: i64 = y;
+    if mo <= 2 { yy = y - 1; };
+    let era: i64 = 0;
+    if yy >= 0 {
+        era = yy / 400;
+    } else {
+        era = (yy - 399) / 400;
+    };
+    let yoe: i64 = yy - era * 400;
+    let mp: i64 = (mo + 9) % 12;
+    let doy: i64 = (153 * mp + 2) / 5 + d - 1;
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days: i64 = era * 146097 + doe - 719468;
+    let total_ms: i64 = (((days * 24 + h) * 60 + mi) * 60 + sec) * 1000
+        + millis;
+    return Some(f64_to_bits(total_ms as f64));
+}
+
+fn sc_go_refusal_empty() -> ScGoRefusal {
+    let empty_action: ScGoAction = ScGoAction {
+        kind: sc_s(""),
+        url: sc_s(""),
+    };
+    return ScGoRefusal {
+        has_workspace: false,
+        workspace: sc_s(""),
+        has_reason: false,
+        reason: sc_s(""),
+        has_resumes: false,
+        resumes_at_ms: 0,
+        has_limit_name: false,
+        limit_name: sc_s(""),
+        has_product: false,
+        product: sc_s(""),
+        has_source: false,
+        source: sc_s(""),
+        has_action: false,
+        action: empty_action,
+        has_secondary: false,
+        secondary: empty_action,
+    };
+}
+
+fn sc_go_refusal_decode(body: Option<Str>) -> Option<ScGoRefusal> {
+    let text: Str = match body {
+        Some(t) => { t },
+        None => { return None; }
+    };
+    let parsed: Option<JsonT> = jsonm_parse(text);
+    let json: JsonT = match parsed {
+        Some(j) => { j },
+        None => { return None; }
+    };
+    let metadata: JsonT = match sc_field("metadata", &json) {
+        Some(m) => {
+            if sc_is_object(&m) {
+                m
+            } else {
+                return None;
+            }
+        },
+        None => { return None; }
+    };
+    let out: ScGoRefusal = sc_go_refusal_empty();
+    match sc_string_field("workspace", &metadata) {
+        Some(w) => {
+            if sc_go_workspace_valid(w) {
+                out.has_workspace = true;
+                out.workspace = w;
+            };
+        },
+        None => {}
+    }
+    match sc_string_field("reason", &metadata) {
+        Some(r) => {
+            let reasons: Vec<Str> = Vec::new();
+            reasons.push(sc_s("none"));
+            reasons.push(sc_s("upcoming"));
+            reasons.push(sc_s("lapsed"));
+            reasons.push(sc_s("paused"));
+            reasons.push(sc_s("ended"));
+            if sc_mem(r, reasons) {
+                out.has_reason = true;
+                out.reason = r;
+            };
+        },
+        None => {}
+    }
+    match sc_string_field("resumesAt", &metadata) {
+        Some(r) => {
+            match sc_parse_iso_ms(r) {
+                Some(bits) => {
+                    out.has_resumes = true;
+                    out.resumes_at_ms = bits;
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    match sc_string_field("limitName", &metadata) {
+        Some(v) => {
+            out.has_limit_name = true;
+            out.limit_name = v;
+        },
+        None => {}
+    }
+    match sc_string_field("product", &metadata) {
+        Some(v) => {
+            out.has_product = true;
+            out.product = v;
+        },
+        None => {}
+    }
+    match sc_string_field("source", &metadata) {
+        Some(v) => {
+            if sc_mem(v, sc_list2("go_balance", "balance")) {
+                out.has_source = true;
+                out.source = v;
+            };
+        },
+        None => {}
+    }
+    match sc_field("action", &metadata) {
+        Some(a) => {
+            match sc_go_console_action(&a) {
+                Some(act) => {
+                    out.has_action = true;
+                    out.action = act;
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    match sc_field("secondary", &metadata) {
+        Some(a) => {
+            match sc_go_console_action(&a) {
+                Some(act) => {
+                    out.has_secondary = true;
+                    out.secondary = act;
+                },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    return Some(out);
+}
+
+fn sc_go_plan_name(product: Option<Str>) -> Str {
+    return match product {
+        Some(p) => {
+            if sc_eq(p, sc_s("go-teams")) {
+                sc_s("Go Teams")
+            } else if sc_eq(p, sc_s("go-plus")) {
+                sc_s("Go Plus")
+            } else {
+                sc_s("Go")
+            }
+        },
+        None => { sc_s("Go") }
+    };
+}
+
+fn sc_go_page(workspace: Option<Str>) -> Str {
+    return match workspace {
+        Some(w) => {
+            sc_cat(
+                sc_cat(sc_s("https://opencode.ai/console/"), w),
+                sc_s("/go"))
+        },
+        None => { sc_s("https://opencode.ai/console/go") }
+    };
+}

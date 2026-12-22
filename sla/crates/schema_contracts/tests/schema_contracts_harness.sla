@@ -1,0 +1,1124 @@
+// Differential harness for schema_contracts: mirrors
+// oracle_schema_contracts.ml case-for-case (both generated
+// from the shared case table in
+// evidence/schema_contracts/gen_cases.py). Canonical lines:
+// strings JSON-escaped via jsonm_to_string, JSON values via
+// jsonm_to_string, floats as signed IEEE bits decimal.
+@import "../src/schema_contracts.sla";
+
+fn h_esc(s: Str) -> Str {
+    let j: JsonT = JsonT::JString(s);
+    return jsonm_to_string(&j);
+}
+fn h_json(j: JsonT) -> Str { return jsonm_to_string(&j); }
+fn h_show_json_res(r: ScJsonRes) -> Str {
+    if r.ok { return sc_cat(sc_s("ok "), h_json(r.json)); };
+    return sc_cat(sc_s("err "), h_esc(r.err));
+}
+fn h_show_str_res(r: ScStrRes) -> Str {
+    if r.ok { return sc_cat(sc_s("ok "), h_esc(r.value)); };
+    return sc_cat(sc_s("err "), h_esc(r.err));
+}
+fn h_show_bool(b: bool) -> Str {
+    if b { return sc_s("true"); };
+    return sc_s("false");
+}
+fn h_show_opt_str(has: bool, v: Str) -> Str {
+    if has { return sc_cat(sc_s("some "), h_esc(v)); };
+    return sc_s("none");
+}
+fn h_bits_str(bits: u64) -> Str {
+    // NaN payloads canonicalize (float_bits_util convention).
+    let exp: u64 = (bits >> (52 as u64)) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp == 2047 && frac != 0 {
+        return sc_s("9221120237041090560");
+    };
+    return sc_i64_str(bits as i64);
+}
+fn h_show_opt_bits(has: bool, bits: u64) -> Str {
+    if has { return sc_cat(sc_s("some "), h_bits_str(bits)); };
+    return sc_s("none");
+}
+fn h_show_str_list(xs: Vec<Str>) -> Str {
+    let out: Str = sc_s("[");
+    let i: i64 = 0;
+    while i < len(xs) {
+        if i > 0 { out = sc_cat(out, sc_s(",")); };
+        out = sc_cat(out, h_esc(xs[i]));
+        i = i + 1;
+    }
+    return sc_cat(out, sc_s("]"));
+}
+fn h_show_target_res(r: ScTargetRes) -> Str {
+    if !r.ok { return sc_cat(sc_s("err "), h_esc(r.err)); };
+    let head: Str = sc_s("");
+    if r.target.is_session {
+        head = sc_cat(sc_s("ok session "), h_esc(r.target.session));
+    } else {
+        head = sc_cat(
+            sc_cat(
+                sc_cat(sc_s("ok subagent "), h_esc(r.target.subagent)),
+                sc_s(" model ")),
+            h_show_opt_str(r.target.has_model, r.target.model));
+    };
+    return sc_cat(
+        sc_cat(head, sc_s(" enc=")),
+        h_json(sc_automation_target_encode(r.target)));
+}
+fn h_show_go_action(has: bool, a: ScGoAction) -> Str {
+    if !has { return sc_s("none"); };
+    return sc_cat(
+        sc_cat(sc_s("some "), a.kind),
+        sc_cat(sc_s(" "), h_esc(a.url)));
+}
+fn h_line(cat: string, i: i64, v: Str) {
+    let s: Str = sc_cat(
+        sc_cat(
+            sc_cat(sc_s(cat), sc_s("[")),
+            sc_cat(sc_i64_str(i), sc_s("]="))),
+        v);
+    str_println(s);
+}
+fn h_parse(s: Str) -> JsonT {
+    return match jsonm_parse(s) {
+        Some(j) => { j },
+        None => { JsonT::JNull }
+    };
+}
+
+fn h_target_decode() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"session\":\"ses_1\"}"));
+    cases.push(sc_s("{\"session\":\"\"}"));
+    cases.push(sc_s("{\"session\":\"  \"}"));
+    cases.push(sc_s("{\"session\":123}"));
+    cases.push(sc_s("{\"session\":null}"));
+    cases.push(sc_s("{\"session\":\"a\",\"model\":\"p/m\"}"));
+    cases.push(sc_s("{\"session\":\"a\",\"extra\":1}"));
+    cases.push(sc_s("{\"subagent\":\"build\"}"));
+    cases.push(sc_s("{\"subagent\":\"\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"anthropic/claude\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"anthropic/claude#fast\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"anthropic/a/b#c\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"noslash\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"/model\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"provider/\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"provider/model#\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"provider/model#a#b\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":\"pro#vider/model\"}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":42}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"model\":null}"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"extra\":true}"));
+    cases.push(sc_s("{\"session\":\"a\",\"subagent\":\"b\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("\"session\""));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("42"));
+    cases.push(sc_s("true"));
+    cases.push(sc_s("{\"subagent\":\"build\",\"subagent\":\"other\"}"));
+    cases.push(sc_s("{\"session\":\"first\",\"session\":\"second\"}"));
+    cases.push(sc_s("{\"model\":\"p/m\"}"));
+    cases.push(sc_s("{\"subagent\":\" x \"}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_target_res(sc_automation_target_decode(&j));
+        h_line("target_decode", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_trigger_encode() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":null}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{\"a\":1}}"));
+    cases.push(sc_s("{\"type\":\"at\",\"at\":null,\"cron\":null}"));
+    cases.push(sc_s("{\"a\":null,\"b\":false,\"c\":0,\"d\":\"\",\"e\":[]}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("\"x\""));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("42"));
+    cases.push(sc_s("{\"nested\":{\"x\":null}}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_json(sc_automation_trigger_encode(&j));
+        h_line("trigger_encode", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_trigger_decode() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{}}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":{\"a\":[1,2]}}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":null}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":[]}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"args\":\"x\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"\",\"event\":\"e\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"event\":\"e\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":1,\"event\":\"e\"}"));
+    cases.push(sc_s("{\"type\":\"at\",\"at\":\"2027-01-01\"}"));
+    cases.push(sc_s("{\"type\":\"every\",\"every\":60}"));
+    cases.push(sc_s("{\"type\":\"cron\",\"cron\":\"* * * * *\"}"));
+    cases.push(sc_s("{\"type\":\"at\"}"));
+    cases.push(sc_s("{\"type\":\"bogus\"}"));
+    cases.push(sc_s("{\"type\":\"\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("\"event\""));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{\"type\":1}"));
+    cases.push(sc_s("{\"type\":\"EVENT\",\"server\":\"s\",\"event\":\"e\"}"));
+    cases.push(sc_s("{\"type\":\"event\",\"server\":\"s\",\"event\":\"e\",\"extra\":1}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_automation_trigger_decode(&j));
+        h_line("trigger_decode", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_code_result() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"state\":\"done\"}"));
+    cases.push(sc_s("{\"state\":123}"));
+    cases.push(sc_s("{\"done\":true}"));
+    cases.push(sc_s("{\"done\":false}"));
+    cases.push(sc_s("{\"done\":null}"));
+    cases.push(sc_s("{\"done\":\"yes\"}"));
+    cases.push(sc_s("{\"done\":1}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\"}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"  hi  \"}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"\"}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"   \"}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"\\t\\n\\r \"}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":42}}"));
+    cases.push(sc_s("{\"send\":{}}"));
+    cases.push(sc_s("{\"send\":null}"));
+    cases.push(sc_s("{\"send\":\"hi\"}"));
+    cases.push(sc_s("{\"send\":[]}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"extra\":1}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"build\"}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\" \"}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"\"}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":null}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":\"build\"}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"b\",\"model\":\"p/m\"}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"b\",\"model\":\"bad\"}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"b\",\"model\":1}}}"));
+    cases.push(sc_s("{\"send\":{\"prompt\":\"hi\",\"to\":{\"subagent\":\"b\",\"extra\":1}}}"));
+    cases.push(sc_s("{\"state\":\"x\",\"done\":true,\"send\":{\"prompt\":\"go\"}}"));
+    cases.push(sc_s("{\"extra\":1}"));
+    cases.push(sc_s("{\"state\":\"x\",\"bogus\":null}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("\"x\""));
+    cases.push(sc_s("42"));
+    cases.push(sc_s("true"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_automation_code_result_decode(&j));
+        h_line("code_result", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_vcs_base() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"name\":\"main\",\"ref\":\"abc\",\"source\":\"reflog\"}"));
+    cases.push(sc_s("{\"name\":\"main\",\"ref\":\"abc\",\"source\":\"default\"}"));
+    cases.push(sc_s("{\"name\":\"\",\"ref\":\"\",\"source\":\"reflog\"}"));
+    cases.push(sc_s("{\"name\":\"main\",\"ref\":\"abc\",\"source\":\"other\"}"));
+    cases.push(sc_s("{\"name\":\"main\",\"ref\":\"abc\"}"));
+    cases.push(sc_s("{\"name\":\"main\",\"source\":\"reflog\"}"));
+    cases.push(sc_s("{\"ref\":\"abc\",\"source\":\"reflog\"}"));
+    cases.push(sc_s("{\"name\":1,\"ref\":\"abc\",\"source\":\"reflog\"}"));
+    cases.push(sc_s("{\"name\":\"main\",\"ref\":\"abc\",\"source\":\"reflog\",\"extra\":[1]}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"reflog\""));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_vcs_base_decode(&j));
+        h_line("vcs_base", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_vcs_mode() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("\"working\""));
+    cases.push(sc_s("\"branch\""));
+    cases.push(sc_s("\"committed\""));
+    cases.push(sc_s("\"Working\""));
+    cases.push(sc_s("\"\""));
+    cases.push(sc_s("\"other\""));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("42"));
+    cases.push(sc_s("true"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("{}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_str_res(sc_vcs_mode_decode(&j));
+        h_line("vcs_mode", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_worktree_create() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"projectID\":\"p1\"}"));
+    cases.push(sc_s("{\"projectID\":\"\"}"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"name\":\"x\"}"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"strategy\":\"copy\"}"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"location\":\"/tmp\"}"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"strategy\":null}"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"location\":null}"));
+    cases.push(sc_s("{\"strategy\":\"copy\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"projectID\":42}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_worktree_create_input_decode(&j));
+        h_line("worktree_create", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_worktree_remove() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"projectID\":\"p1\",\"directory\":\"/tmp/x\"}"));
+    cases.push(sc_s("{\"projectID\":\"\",\"directory\":\"\"}"));
+    cases.push(sc_s("{\"projectID\":\"p1\"}"));
+    cases.push(sc_s("{\"directory\":\"/tmp/x\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"directory\":42}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{\"projectID\":\"p1\",\"directory\":\"/d\",\"force\":true}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_worktree_remove_input_decode(&j));
+        h_line("worktree_remove", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_worktree_directory() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"directory\":\"/d\",\"strategy\":\"copy\"}"));
+    cases.push(sc_s("{\"directory\":\"\",\"strategy\":\"\"}"));
+    cases.push(sc_s("{\"directory\":\"/d\"}"));
+    cases.push(sc_s("{\"strategy\":\"copy\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{\"directory\":\"/d\",\"strategy\":1}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_worktree_directory_decode(&j));
+        h_line("worktree_directory", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_session_error() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\"}"));
+    cases.push(sc_s("{\"type\":\"\",\"message\":\"\"}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":200}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":99}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":100}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":599}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":600}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":0}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":-100}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":200.0}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":2e2}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":200.5}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":\"200\"}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":null}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":true}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":{\"body\":\"oops\"}}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":{\"body\":\"\"}}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":{\"body\":\"b\",\"extra\":1}}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":{}}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":{\"body\":42}}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":\"oops\"}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"response\":null}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":0}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":-1}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":1500}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":1.5}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":\"100\"}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":1e3}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":503,\"response\":{\"body\":\"b\"},\"retryAfterMs\":250,\"future\":{\"x\":1},\"other\":\"drop\"}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"retryAfterMs\":-5,\"status\":99}"));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":99,\"response\":{}}"));
+    cases.push(sc_s("{\"message\":\"boom\"}"));
+    cases.push(sc_s("{\"type\":\"api\"}"));
+    cases.push(sc_s("{\"type\":1,\"message\":\"boom\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"api\""));
+    cases.push(sc_s("{\"type\":\"api\",\"message\":\"boom\",\"status\":9007199254740993}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_session_error_decode(&j));
+        h_line("session_error", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_finish_reason() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("\"stop\""));
+    cases.push(sc_s("\"length\""));
+    cases.push(sc_s("\"tool-calls\""));
+    cases.push(sc_s("\"content-filter\""));
+    cases.push(sc_s("\"error\""));
+    cases.push(sc_s("\"unknown\""));
+    cases.push(sc_s("\"tool_calls\""));
+    cases.push(sc_s("\"\""));
+    cases.push(sc_s("\"STOP\""));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("0"));
+    cases.push(sc_s("[]"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_str_res(sc_finish_reason_decode(&j));
+        h_line("finish_reason", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_step_failed() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"finish\":\"content-filter\"}"));
+    cases.push(sc_s("{\"finish\":\"stop\"}"));
+    cases.push(sc_s("{\"finish\":\"\"}"));
+    cases.push(sc_s("{\"finish\":null}"));
+    cases.push(sc_s("{\"finish\":42}"));
+    cases.push(sc_s("{\"other\":1}"));
+    cases.push(sc_s("{\"finish\":\"content-filter\",\"x\":[true]}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"content-filter\""));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_step_failed_decode(&j));
+        h_line("step_failed", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_reasoning_field() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("\"reasoning_content\""));
+    cases.push(sc_s("\" \""));
+    cases.push(sc_s("\"\""));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("42"));
+    cases.push(sc_s("true"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_str_res(sc_reasoning_field_decode(&j));
+        h_line("reasoning_field", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_model_compat() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"reasoningField\":\"reasoning_content\"}"));
+    cases.push(sc_s("{\"requireReasoning\":true,\"maxTokensField\":\"max_tokens\"}"));
+    cases.push(sc_s("{\"reasoningField\":\"r\",\"requireReasoning\":true,\"maxTokensField\":\"m\",\"requireFinishReason\":false,\"requireAssistantAfterTool\":true,\"requireSignature\":true,\"supportsEffortUpdates\":false,\"supportsThinkingBlockBinding\":true}"));
+    cases.push(sc_s("{\"bogus\":true}"));
+    cases.push(sc_s("{\"reasoningField\":\"r\",\"bogus\":1}"));
+    cases.push(sc_s("{\"requireReasoning\":\"yes\"}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"x\""));
+    cases.push(sc_s("42"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_model_compatibility_decode(&j));
+        h_line("model_compat", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_provider_compaction() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"type\":\"native\"}"));
+    cases.push(sc_s("{\"type\":\"summary\"}"));
+    cases.push(sc_s("{\"type\":\"other\"}"));
+    cases.push(sc_s("{\"type\":\"\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"type\":1}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{\"type\":\"native\",\"extra\":1}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_provider_compaction_decode(&j));
+        h_line("provider_compaction", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_model_realtime() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"protocol\":\"webrtc\"}"));
+    cases.push(sc_s("{\"protocol\":\"\"}"));
+    cases.push(sc_s("{\"protocol\":\"ws\",\"auth\":\"ephemeral\"}"));
+    cases.push(sc_s("{\"protocol\":\"ws\",\"auth\":\"none\"}"));
+    cases.push(sc_s("{\"protocol\":\"ws\",\"auth\":\"direct\"}"));
+    cases.push(sc_s("{\"protocol\":\"ws\",\"auth\":\"bogus\"}"));
+    cases.push(sc_s("{\"protocol\":\"ws\",\"auth\":null}"));
+    cases.push(sc_s("{\"protocol\":\"ws\",\"auth\":1}"));
+    cases.push(sc_s("{\"auth\":\"none\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("{\"protocol\":1}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_model_realtime_decode(&j));
+        h_line("model_realtime", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_policy() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"action\":\"provider.use\",\"resource\":\"anthropic\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"resource\":\"bash\",\"effect\":\"deny\"}"));
+    cases.push(sc_s("{\"action\":\"experimental.tool.auto\",\"resource\":\"x\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"experimental.permission.save\",\"resource\":\"x\",\"effect\":\"deny\"}"));
+    cases.push(sc_s("{\"action\":\"experimental.server.pair\",\"resource\":\"x\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.connect\",\"resource\":\"x\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"x\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"mcp:server1\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"skill:my-skill\",\"effect\":\"deny\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"plugin:p1\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"other:thing\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"mcp:\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\":rest\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"mcp:a:b:c\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"integration.use\",\"resource\":\"MCP:server\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"mcp.use\",\"resource\":\"mcp:server\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"skill.use\",\"resource\":\"\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"plugin.use\",\"resource\":\"p\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"websearch.use\",\"resource\":\"*\",\"effect\":\"deny\"}"));
+    cases.push(sc_s("{\"action\":\"bogus.use\",\"resource\":\"x\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"resource\":\"x\",\"effect\":\"maybe\"}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"resource\":\"x\",\"effect\":\"\"}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"resource\":\"x\",\"effect\":\"allow\"}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"resource\":\"x\"}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"resource\":\"x\",\"effect\":\"allow\",\"extra\":1}"));
+    cases.push(sc_s("{\"action\":\"tool.use\",\"resource\":42,\"effect\":\"allow\"}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"tool.use\""));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_policy_decode(&j));
+        h_line("policy", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_policies() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("[{\"action\":\"tool.use\",\"resource\":\"bash\",\"effect\":\"allow\"}]"));
+    cases.push(sc_s("[{\"action\":\"integration.use\",\"resource\":\"mcp:s\",\"effect\":\"allow\"},{\"action\":\"skill.use\",\"resource\":\"k\",\"effect\":\"deny\"}]"));
+    cases.push(sc_s("[{\"action\":\"tool.use\",\"resource\":\"bash\",\"effect\":\"allow\"},{\"action\":\"bogus\",\"resource\":\"x\",\"effect\":\"allow\"}]"));
+    cases.push(sc_s("[{\"action\":\"bogus\",\"resource\":\"x\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"bash\",\"effect\":\"allow\"}]"));
+    cases.push(sc_s("[null]"));
+    cases.push(sc_s("[42]"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"x\""));
+    cases.push(sc_s("[{\"action\":\"integration.use\",\"resource\":\"plugin:p\",\"effect\":\"deny\"}]"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_policies_decode(&j));
+        h_line("policies", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_config_worktree() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"directory\":\"/tmp/wt\"}"));
+    cases.push(sc_s("{\"directory\":\"  /tmp  \"}"));
+    cases.push(sc_s("{\"directory\":\"\"}"));
+    cases.push(sc_s("{\"directory\":\"   \"}"));
+    cases.push(sc_s("{\"directory\":\"\\t\\n\"}"));
+    cases.push(sc_s("{\"directory\":42}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{\"directory\":\"/d\",\"strategy\":\"copy\"}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_config_worktree_decode(&j));
+        h_line("config_worktree", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_config_websearch() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("false"));
+    cases.push(sc_s("true"));
+    cases.push(sc_s("{\"provider\":\"exa\"}"));
+    cases.push(sc_s("{\"provider\":\"random\"}"));
+    cases.push(sc_s("{\"provider\":\"\"}"));
+    cases.push(sc_s("{\"provider\":\" \"}"));
+    cases.push(sc_s("{\"provider\":42}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"exa\""));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("{\"provider\":\"exa\",\"extra\":1}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_config_websearch_decode(&j));
+        h_line("config_websearch", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_mcp_catalog() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"resources\":[],\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"file:///x\"}],\"templates\":[{\"server\":\"s\",\"name\":\"t\",\"uriTemplate\":\"file:///{p}\"}]}"));
+    cases.push(sc_s("{\"resources\":[{\"server\":\"s\",\"name\":\"n\"}],\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":[],\"templates\":[{\"server\":\"s\",\"name\":\"t\",\"uri\":\"u\"}]}"));
+    cases.push(sc_s("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":42}],\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":[{\"server\":\"\",\"name\":\"\",\"uri\":\"\"}],\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":[{\"server\":\"s\",\"name\":\"n\",\"uri\":\"u\",\"extra\":1}],\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":{},\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":[]}"));
+    cases.push(sc_s("{\"templates\":[]}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("{\"resources\":[null],\"templates\":[]}"));
+    cases.push(sc_s("{\"resources\":[],\"templates\":[],\"extra\":1}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_mcp_resource_catalog_decode(&j));
+        h_line("mcp_catalog", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_mcp_content() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"file:///x\",\"contents\":[]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":\"hello\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"blob\",\"blob\":\"aGk=\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"blob\",\"blob\":\"b\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"blob\",\"text\":\"x\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"other\",\"text\":\"x\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"text\":\"x\"}]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[{\"type\":\"text\",\"text\":42}]}"));
+    cases.push(sc_s("{\"server\":\"\",\"uri\":\"\",\"contents\":[]}"));
+    cases.push(sc_s("{\"uri\":\"u\",\"contents\":[]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"contents\":[]}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\"}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":{}}"));
+    cases.push(sc_s("{\"server\":\"s\",\"uri\":\"u\",\"contents\":[null]}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let v: Str = h_show_json_res(sc_mcp_resource_content_decode(&j));
+        h_line("mcp_content", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_go_action() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://opencode.ai/console/go\"}"));
+    cases.push(sc_s("{\"kind\":\"pay\",\"url\":\"https://console.opencode.ai/pay\"}"));
+    cases.push(sc_s("{\"kind\":\"update_payment\",\"url\":\"https://a.b.opencode.ai/x?y=1\"}"));
+    cases.push(sc_s("{\"kind\":\"resume\",\"url\":\"https://opencode.ai\"}"));
+    cases.push(sc_s("{\"kind\":\"extra_usage\",\"url\":\"https://opencode.ai/\"}"));
+    cases.push(sc_s("{\"kind\":\"upgrade\",\"url\":\"http://opencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"add_balance\",\"url\":\"https://opencode.ai.evil.com/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://evilopencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://opencode.ai@evil.com/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://user@opencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://.opencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://opencode.ai:443/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://sub.opencode.ai:8443/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://opencode.ai \"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"HTTPS://opencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"bogus\",\"url\":\"https://opencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\"}"));
+    cases.push(sc_s("{\"url\":\"https://opencode.ai/x\"}"));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":42}"));
+    cases.push(sc_s("{}"));
+    cases.push(sc_s("[]"));
+    cases.push(sc_s("null"));
+    cases.push(sc_s("\"renew\""));
+    cases.push(sc_s("{\"kind\":\"renew\",\"url\":\"https://opencode.ai/x\",\"extra\":1}"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let j: JsonT = h_parse(cases[i]);
+        let a: Option<ScGoAction> = sc_go_console_action(&j);
+        let v: Str = match a {
+            Some(act) => { h_show_go_action(true, act) },
+            None => { sc_s("none") }
+        };
+        h_line("go_action", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_agent_color() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("red"));
+    cases.push(sc_s("#ff0000"));
+    cases.push(sc_s(""));
+    cases.push(sc_s(" "));
+    cases.push(sc_s("not-a-color!"));
+    cases.push(sc_s("rgb(1,2,3)"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let v: Str = h_esc(sc_agent_color_encode(cases[i]));
+        h_line("agent_color", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_model_valid() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("anthropic/claude"));
+    cases.push(sc_s("a/b"));
+    cases.push(sc_s("a/b/c"));
+    cases.push(sc_s("a/b#c"));
+    cases.push(sc_s("a/b/c#d"));
+    cases.push(sc_s("noslash"));
+    cases.push(sc_s("/model"));
+    cases.push(sc_s("provider/"));
+    cases.push(sc_s("provider/model#"));
+    cases.push(sc_s("provider/model#a#b"));
+    cases.push(sc_s("pro#vider/model"));
+    cases.push(sc_s(""));
+    cases.push(sc_s("/"));
+    cases.push(sc_s("#"));
+    cases.push(sc_s("a#"));
+    cases.push(sc_s("#a/b"));
+    cases.push(sc_s("a//b"));
+    cases.push(sc_s("a/b# "));
+    cases.push(sc_s("a b/c d"));
+    cases.push(sc_s("provider/model#variant-x_1"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let v: Str = h_show_bool(sc_automation_model_valid(cases[i]));
+        h_line("model_valid", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_workspace_id() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("wrk_abc"));
+    cases.push(sc_s("wrk_A-Z_0-9"));
+    cases.push(sc_s("wrk_"));
+    cases.push(sc_s("wrk"));
+    cases.push(sc_s("wrk_a b"));
+    cases.push(sc_s("wrk_a.b"));
+    cases.push(sc_s("wrk_a/b"));
+    cases.push(sc_s("WRK_abc"));
+    cases.push(sc_s("wrk__"));
+    cases.push(sc_s("wrk_-"));
+    cases.push(sc_s(" wrk_abc"));
+    cases.push(sc_s("wrk_abc "));
+    cases.push(sc_s(""));
+    cases.push(sc_s("org_abc"));
+    cases.push(sc_s("wrk_é"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let v: Str = h_show_bool(sc_is_workspace_id(cases[i]));
+        h_line("workspace_id", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_flag_registry() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("all"));
+    cases.push(sc_s("all_flags"));
+    cases.push(sc_s("experimental_x"));
+    cases.push(sc_s(""));
+    cases.push(sc_s("ALL"));
+    cases.push(sc_s("all "));
+    cases.push(sc_s(" all"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let v: Str = h_show_bool(sc_flag_registry_contains(cases[i]));
+        h_line("flag_registry", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_go_workspace() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("org_abc"));
+    cases.push(sc_s("wrk_abc"));
+    cases.push(sc_s("org_"));
+    cases.push(sc_s("wrk_"));
+    cases.push(sc_s("org"));
+    cases.push(sc_s("org_a b"));
+    cases.push(sc_s("org_a.b"));
+    cases.push(sc_s("ORG_abc"));
+    cases.push(sc_s("org__x"));
+    cases.push(sc_s("wrk_-x"));
+    cases.push(sc_s(""));
+    cases.push(sc_s("team_abc"));
+    cases.push(sc_s("org_é"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let v: Str = h_show_bool(sc_go_workspace_valid(cases[i]));
+        h_line("go_workspace", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_parse_iso() {
+    let cases: Vec<Str> = Vec::new();
+    cases.push(sc_s("1970-01-01T00:00:00Z"));
+    cases.push(sc_s("1970-01-01T00:00:00.000Z"));
+    cases.push(sc_s("2027-01-10T00:00:00.000Z"));
+    cases.push(sc_s("2024-02-29T12:34:56.789Z"));
+    cases.push(sc_s("2023-02-29T00:00:00Z"));
+    cases.push(sc_s("2000-02-29T00:00:00Z"));
+    cases.push(sc_s("1900-02-29T00:00:00Z"));
+    cases.push(sc_s("2024-02-30T00:00:00Z"));
+    cases.push(sc_s("2024-13-01T00:00:00Z"));
+    cases.push(sc_s("2024-00-10T00:00:00Z"));
+    cases.push(sc_s("2024-01-32T00:00:00Z"));
+    cases.push(sc_s("2024-01-00T00:00:00Z"));
+    cases.push(sc_s("2024-01-01T24:00:00Z"));
+    cases.push(sc_s("2024-01-01T23:59:60Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.1Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.12Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.1234Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.1239Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.9999Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.Z"));
+    cases.push(sc_s("2024-01-01T00:00:00"));
+    cases.push(sc_s("2024-01-01T00:00:00+09:00"));
+    cases.push(sc_s("2024-01-01 00:00:00Z"));
+    cases.push(sc_s("2024/01/01T00:00:00Z"));
+    cases.push(sc_s("2024-01-01t00:00:00Z"));
+    cases.push(sc_s("24-01-01T00:00:00Z"));
+    cases.push(sc_s("2024-1-01T00:00:00Z"));
+    cases.push(sc_s(""));
+    cases.push(sc_s("not-a-date-at-all-here"));
+    cases.push(sc_s("1969-12-31T23:59:59.999Z"));
+    cases.push(sc_s("0001-01-01T00:00:00Z"));
+    cases.push(sc_s("9999-12-31T23:59:59.999Z"));
+    cases.push(sc_s("-001-01-01T00:00:00Z"));
+    cases.push(sc_s("+202-01-01T00:00:00Z"));
+    cases.push(sc_s("0x7e-01-01T00:00:00Z"));
+    cases.push(sc_s("2_27-01-01T00:00:00Z"));
+    cases.push(sc_s("2024-0x-01T00:00:00Z"));
+    cases.push(sc_s("2024-01-01T00:00:00.000+00:00"));
+    cases.push(sc_s("2024-01-01T00:00:00junk"));
+    cases.push(sc_s("2024-03-01T00:00:00Z"));
+    cases.push(sc_s("2024-12-31T23:59:59Z"));
+    cases.push(sc_s("2038-01-19T03:14:07Z"));
+    cases.push(sc_s("2100-03-01T00:00:00Z"));
+    let i: i64 = 0;
+    while i < len(cases) {
+        let r: Option<u64> = sc_parse_iso_ms(cases[i]);
+        let v: Str = match r {
+            Some(bits) => { h_show_opt_bits(true, bits) },
+            None => { sc_s("none") }
+        };
+        h_line("parse_iso", i, v);
+        i = i + 1;
+    }
+}
+
+fn h_constants() {
+    h_line("const", 0, sc_cat(sc_s("vcs_base_sources="), h_show_str_list(sc_vcs_base_sources())));
+    h_line("const", 1, sc_cat(sc_s("vcs_modes="), h_show_str_list(sc_vcs_modes())));
+    h_line("const", 2, sc_cat(sc_s("finish_reasons="), h_show_str_list(sc_finish_reasons())));
+    h_line("const", 3, sc_cat(sc_s("model_compatibility_fields="), h_show_str_list(sc_model_compatibility_fields())));
+    h_line("const", 4, sc_cat(sc_s("realtime_auth_values="), h_show_str_list(sc_realtime_auth_values())));
+    h_line("const", 5, sc_cat(sc_s("policy_actions="), h_show_str_list(sc_policy_actions())));
+    h_line("const", 6, sc_cat(sc_s("legacy_session="), h_show_str_list(sc_legacy_session_event_types())));
+    h_line("const", 7, sc_cat(sc_s("legacy_transient="), h_show_str_list(sc_legacy_transient_event_types())));
+    h_line("const", 8, sc_cat(sc_s("go_action_kinds="), h_show_str_list(sc_go_action_kinds())));
+    h_line("const", 9, sc_cat(sc_s("session_error_identifier="), h_esc(sc_session_error_identifier())));
+    h_line("const", 10, sc_cat(sc_s("flag_wildcard="), h_esc(sc_flag_wildcard())));
+    h_line("const", 11, sc_cat(sc_s("event_inventory_len="), sc_i64_str(len(sc_event_inventory()))));
+    let created: Str = sc_workspace_id_create(sc_s("000000000001ABCDEFGHIJKLMN"));
+    h_line("const", 12, sc_cat(sc_s("workspace_id_create="), h_esc(created)));
+    h_line("const", 13, sc_cat(sc_s("workspace_id_create_valid="), h_show_bool(sc_is_workspace_id(created))));
+}
+
+fn h_encodes() {
+    let t0: ScTarget = ScTarget { is_session: true, session: sc_s("ses_9"), subagent: sc_s(""), has_model: false, model: sc_s("") };
+    h_line("encode", 0, h_json(sc_automation_target_encode(t0)));
+    let t1: ScTarget = ScTarget { is_session: false, session: sc_s(""), subagent: sc_s("build"), has_model: false, model: sc_s("") };
+    h_line("encode", 1, h_json(sc_automation_target_encode(t1)));
+    let t2: ScTarget = ScTarget { is_session: false, session: sc_s(""), subagent: sc_s("build"), has_model: true, model: sc_s("p/m#v") };
+    h_line("encode", 2, h_json(sc_automation_target_encode(t2)));
+    h_line("encode", 3, h_json(sc_worktree_operation_error_encode(sc_s("dirty"), false, false)));
+    h_line("encode", 4, h_json(sc_worktree_operation_error_encode(sc_s("dirty"), true, true)));
+    h_line("encode", 5, h_json(sc_worktree_operation_error_encode(sc_s(""), true, false)));
+    h_line("encode", 6, h_json(sc_event_log_synced_encode(sc_s("agg1"), false, 0)));
+    h_line("encode", 7, h_json(sc_event_log_synced_encode(sc_s("agg1"), true, 0)));
+    h_line("encode", 8, h_json(sc_event_log_synced_encode(sc_s(""), true, -3)));
+}
+
+fn h_token() {
+    h_line("token", 0, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 1, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 4609434218613702656, output: 4611686018427387904, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 2, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 4611686018427387904, output: 4611686018427387904, reasoning: 4611686018427387904, cache_read: 4611686018427387904, cache_write: 4611686018427387904 })));
+    h_line("token", 3, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 9223372036854775808, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 4, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 9223372036854775808, output: 9223372036854775808, reasoning: 9223372036854775808, cache_read: 9223372036854775808, cache_write: 9223372036854775808 })));
+    h_line("token", 5, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 9218868437227405312, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 6, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 9218868437227405312, output: 18442240474082181120, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 7, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 9221120237041090560, output: 4609434218613702656, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 8, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 1, output: 1, reasoning: 1, cache_read: 1, cache_write: 1 })));
+    h_line("token", 9, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 4669207308841189376, output: 4609434218613702656, reasoning: 0, cache_read: 0, cache_write: 0 })));
+    h_line("token", 10, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 4845873199050653696, output: 13830554455654793216, reasoning: 4609434218613702656, cache_read: 0, cache_write: 0 })));
+    h_line("token", 11, h_bits_str(sc_token_usage_total(ScTokenUsage { input: 4607182418800017408, output: 4607182418800017408, reasoning: 4607182418800017408, cache_read: 4607182418800017408, cache_write: 4607182418800017408 })));
+}
+
+fn h_show_def(d: ScEventDef) -> Str {
+    if !d.has_durable {
+        return sc_cat(d.type_, sc_s("|-"));
+    };
+    return sc_cat(
+        sc_cat(sc_cat(d.type_, sc_s("|")), d.aggregate),
+        sc_cat(sc_s("."), sc_i64_str(d.version)));
+}
+
+fn h_events() {
+    let defs0: Vec<ScEventDef> = Vec::new();
+    h_event_scenario(0, defs0);
+    let defs1: Vec<ScEventDef> = Vec::new();
+    defs1.push(sc_ephemeral_definition(sc_s("session.created")));
+    h_event_scenario(1, defs1);
+    let defs2: Vec<ScEventDef> = Vec::new();
+    defs2.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 1));
+    h_event_scenario(2, defs2);
+    let defs3: Vec<ScEventDef> = Vec::new();
+    defs3.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 1));
+    defs3.push(sc_durable_definition(sc_s("b"), sc_s("agg"), 1));
+    defs3.push(sc_ephemeral_definition(sc_s("c")));
+    h_event_scenario(3, defs3);
+    let defs4: Vec<ScEventDef> = Vec::new();
+    defs4.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 1));
+    defs4.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 2));
+    h_event_scenario(4, defs4);
+    let defs5: Vec<ScEventDef> = Vec::new();
+    defs5.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 2));
+    defs5.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 1));
+    h_event_scenario(5, defs5);
+    let defs6: Vec<ScEventDef> = Vec::new();
+    defs6.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 1));
+    defs6.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 1));
+    h_event_scenario(6, defs6);
+    let defs7: Vec<ScEventDef> = Vec::new();
+    defs7.push(sc_durable_definition(sc_s("a"), sc_s("agg1"), 1));
+    defs7.push(sc_durable_definition(sc_s("b"), sc_s("agg"), 5));
+    defs7.push(sc_durable_definition(sc_s("a"), sc_s("agg2"), 3));
+    defs7.push(sc_durable_definition(sc_s("c"), sc_s("agg"), 1));
+    h_event_scenario(7, defs7);
+    let defs8: Vec<ScEventDef> = Vec::new();
+    defs8.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 3));
+    defs8.push(sc_durable_definition(sc_s("b"), sc_s("agg"), 1));
+    defs8.push(sc_durable_definition(sc_s("a"), sc_s("agg"), 2));
+    h_event_scenario(8, defs8);
+    let defs9: Vec<ScEventDef> = Vec::new();
+    defs9.push(sc_durable_definition(sc_s("x"), sc_s("agg"), 0));
+    defs9.push(sc_durable_definition(sc_s("x"), sc_s("agg"), -1));
+    defs9.push(sc_durable_definition(sc_s("y"), sc_s("agg"), -5));
+    h_event_scenario(9, defs9);
+    let defs10: Vec<ScEventDef> = Vec::new();
+    defs10.push(sc_durable_definition(sc_s("a"), sc_s(""), 1));
+    defs10.push(sc_durable_definition(sc_s("a"), sc_s("other"), 1));
+    h_event_scenario(10, defs10);
+    let defs11: Vec<ScEventDef> = Vec::new();
+    defs11.push(sc_durable_definition(sc_s("dup"), sc_s("agg"), 1));
+    defs11.push(sc_durable_definition(sc_s("dup"), sc_s("agg"), 1));
+    defs11.push(sc_durable_definition(sc_s("dup"), sc_s("agg"), 2));
+    defs11.push(sc_durable_definition(sc_s("dup"), sc_s("agg"), 2));
+    h_event_scenario(11, defs11);
+}
+fn h_event_scenario(i: i64, defs: Vec<ScEventDef>) {
+    let latest: Vec<ScEventDef> = sc_event_latest(defs);
+    let out: Str = sc_s("[");
+    let k: i64 = 0;
+    while k < len(latest) {
+        if k > 0 { out = sc_cat(out, sc_s(",")); };
+        out = sc_cat(out, sc_cat(sc_cat(h_esc(latest[k].type_), sc_s(":")), h_show_def(latest[k])));
+        k = k + 1;
+    }
+    h_line("event_latest", i, sc_cat(out, sc_s("]")));
+    let dm: Vec<ScDurableEntry> = sc_event_durable_map(defs);
+    let out2: Str = sc_s("[");
+    k = 0;
+    while k < len(dm) {
+        if k > 0 { out2 = sc_cat(out2, sc_s(",")); };
+        out2 = sc_cat(out2, sc_cat(sc_cat(h_esc(dm[k].key), sc_s(":")), h_show_def(dm[k].definition)));
+        k = k + 1;
+    }
+    h_line("event_durable", i, sc_cat(out2, sc_s("]")));
+}
+
+fn h_show_refusal(r: Option<ScGoRefusal>) -> Str {
+    return match r {
+        None => { sc_s("none") },
+        Some(x) => {
+            let out: Str = sc_cat(sc_s("some workspace="), h_show_opt_str(x.has_workspace, x.workspace));
+            out = sc_cat(out, sc_cat(sc_s(" reason="), h_show_opt_str(x.has_reason, x.reason)));
+            out = sc_cat(out, sc_cat(sc_s(" resumes="), h_show_opt_bits(x.has_resumes, x.resumes_at_ms)));
+            out = sc_cat(out, sc_cat(sc_s(" limit="), h_show_opt_str(x.has_limit_name, x.limit_name)));
+            out = sc_cat(out, sc_cat(sc_s(" product="), h_show_opt_str(x.has_product, x.product)));
+            out = sc_cat(out, sc_cat(sc_s(" source="), h_show_opt_str(x.has_source, x.source)));
+            out = sc_cat(out, sc_cat(sc_s(" action="), h_show_go_action(x.has_action, x.action)));
+            out = sc_cat(out, sc_cat(sc_s(" secondary="), h_show_go_action(x.has_secondary, x.secondary)));
+            out
+        }
+    };
+}
+
+fn h_refusal() {
+    h_line("go_refusal", 0, h_show_refusal(sc_go_refusal_decode(None)));
+    h_line("go_refusal", 1, h_show_refusal(sc_go_refusal_decode(Some(sc_s("")))));
+    h_line("go_refusal", 2, h_show_refusal(sc_go_refusal_decode(Some(sc_s("not json")))));
+    h_line("go_refusal", 3, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{}")))));
+    h_line("go_refusal", 4, h_show_refusal(sc_go_refusal_decode(Some(sc_s("[]")))));
+    h_line("go_refusal", 5, h_show_refusal(sc_go_refusal_decode(Some(sc_s("null")))));
+    h_line("go_refusal", 6, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{}}")))));
+    h_line("go_refusal", 7, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"workspace\":\"org_abc\",\"reason\":\"lapsed\",\"resumesAt\":\"2027-01-10T00:00:00.000Z\",\"limitName\":\"weekly\",\"product\":\"go-plus\",\"source\":\"go_balance\"}}")))));
+    h_line("go_refusal", 8, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"workspace\":\"wrk_xyz-1\",\"reason\":\"none\",\"source\":\"balance\"}}")))));
+    h_line("go_refusal", 9, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"workspace\":\"team_abc\",\"reason\":\"bogus\",\"source\":\"other\"}}")))));
+    h_line("go_refusal", 10, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"workspace\":42,\"reason\":null,\"resumesAt\":\"junk\",\"limitName\":1,\"product\":true}}")))));
+    h_line("go_refusal", 11, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"reason\":\"upcoming\"}}")))));
+    h_line("go_refusal", 12, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"reason\":\"paused\"}}")))));
+    h_line("go_refusal", 13, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"reason\":\"ended\"}}")))));
+    h_line("go_refusal", 14, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"resumesAt\":\"2024-02-29T00:00:00.5Z\"}}")))));
+    h_line("go_refusal", 15, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"action\":{\"kind\":\"renew\",\"url\":\"https://opencode.ai/console/go\"},\"secondary\":{\"kind\":\"pay\",\"url\":\"https://console.opencode.ai/pay\"}}}")))));
+    h_line("go_refusal", 16, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"action\":{\"kind\":\"renew\",\"url\":\"https://evil.com/x\"},\"secondary\":{\"kind\":\"bogus\",\"url\":\"https://opencode.ai/x\"}}}")))));
+    h_line("go_refusal", 17, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":\"nope\"}")))));
+    h_line("go_refusal", 18, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":null}")))));
+    h_line("go_refusal", 19, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"other\":{}}")))));
+    h_line("go_refusal", 20, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"workspace\":\"org_\",\"product\":\"go-teams\"}}")))));
+    h_line("go_refusal", 21, h_show_refusal(sc_go_refusal_decode(Some(sc_s("{\"metadata\":{\"limitName\":\"\",\"product\":\"\"}}")))));
+}
+
+fn h_plan_page() {
+    h_line("go_plan", 0, h_esc(sc_go_plan_name(None)));
+    h_line("go_plan", 1, h_esc(sc_go_plan_name(Some(sc_s("go-teams")))));
+    h_line("go_plan", 2, h_esc(sc_go_plan_name(Some(sc_s("go-plus")))));
+    h_line("go_plan", 3, h_esc(sc_go_plan_name(Some(sc_s("go")))));
+    h_line("go_plan", 4, h_esc(sc_go_plan_name(Some(sc_s("")))));
+    h_line("go_plan", 5, h_esc(sc_go_plan_name(Some(sc_s("GO-PLUS")))));
+    h_line("go_plan", 6, h_esc(sc_go_plan_name(Some(sc_s("org_abc")))));
+    h_line("go_plan", 7, h_esc(sc_go_plan_name(Some(sc_s("wrk_x")))));
+    h_line("go_page", 0, h_esc(sc_go_page(None)));
+    h_line("go_page", 1, h_esc(sc_go_page(Some(sc_s("go-teams")))));
+    h_line("go_page", 2, h_esc(sc_go_page(Some(sc_s("go-plus")))));
+    h_line("go_page", 3, h_esc(sc_go_page(Some(sc_s("go")))));
+    h_line("go_page", 4, h_esc(sc_go_page(Some(sc_s("")))));
+    h_line("go_page", 5, h_esc(sc_go_page(Some(sc_s("GO-PLUS")))));
+    h_line("go_page", 6, h_esc(sc_go_page(Some(sc_s("org_abc")))));
+    h_line("go_page", 7, h_esc(sc_go_page(Some(sc_s("wrk_x")))));
+}
+
+fn main() {
+    h_target_decode();
+    h_trigger_encode();
+    h_trigger_decode();
+    h_code_result();
+    h_vcs_base();
+    h_vcs_mode();
+    h_worktree_create();
+    h_worktree_remove();
+    h_worktree_directory();
+    h_session_error();
+    h_finish_reason();
+    h_step_failed();
+    h_reasoning_field();
+    h_model_compat();
+    h_provider_compaction();
+    h_model_realtime();
+    h_policy();
+    h_policies();
+    h_config_worktree();
+    h_config_websearch();
+    h_mcp_catalog();
+    h_mcp_content();
+    h_go_action();
+    h_agent_color();
+    h_model_valid();
+    h_workspace_id();
+    h_flag_registry();
+    h_go_workspace();
+    h_parse_iso();
+    h_constants();
+    h_encodes();
+    h_token();
+    h_events();
+    h_refusal();
+    h_plan_page();
+}

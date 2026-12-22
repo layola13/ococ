@@ -1,0 +1,4 @@
+name = "schema_contracts"
+deps = ["str_util", "float_bits_util", "json"]
+entry = "src/schema_contracts.sla"
+oracle = "lib/schema_contracts.ml (automation target/trigger/code_result, token_usage_total, workspace_id, vcs, worktree, session_error, finish_reason, step_failed, reasoning_field, model_compatibility, provider_compaction, model_realtime, policy/policies, config worktree/websearch, flag, event definitions/latest/durable_map/log_synced, legacy event types, mcp catalog/content, go refusal/action/workspace/parse_iso_ms/plan/page; oracle_src verbatim lib/json.ml + lib/model_ref.ml + lib/schema_contracts.ml; Message.Identifier.ascending is a scripted face returning a fixed 26-char suffix, mirrored in SLA as the sc_workspace_id_create suffix argument; float fields carried as u64 IEEE bits)"

@@ -187,4 +187,5 @@ members = [
     "provider_anthropic",
     "provider_google_inter",
     "machine_link",
+    "schema_contracts",
 ]
