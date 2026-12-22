@@ -145,7 +145,8 @@
   auth login/debug config mcp seeded. AB7-S55
   covered session export/models provider seeded.
   AB7-S56 covered debug config provider/auth logout
-  seeded. Remaining
+  seeded. AB7-S57 covered upgrade/uninstall seeded.
+  Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
