@@ -36,15 +36,15 @@ fn ref_canon(r: &RepositoryReference) -> Str {
 
 fn br_segments(idx: i64) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    if idx == 0 { v.push(hlit("a.git")); v.push(hlit("b")); };
-    if idx == 1 { v.push(hlit("o")); };
-    if idx == 2 { v.push(hlit("a")); };
-    if idx == 3 { v.push(hlit("a")); };
-    if idx == 5 { v.push(hlit("..")); };
-    if idx == 6 { v.push(hlit(".git")); };
-    if idx == 7 { v.push(hlit("o")); v.push(hlit("r")); };
-    if idx == 8 { v.push(hlit("o")); v.push(hlit("r")); };
-    if idx == 9 { v.push(hlit("a")); };
+    if idx == 0 { rp_push_str(&v, hlit("a.git")); rp_push_str(&v, hlit("b")); };
+    if idx == 1 { rp_push_str(&v, hlit("o")); };
+    if idx == 2 { rp_push_str(&v, hlit("a")); };
+    if idx == 3 { rp_push_str(&v, hlit("a")); };
+    if idx == 5 { rp_push_str(&v, hlit("..")); };
+    if idx == 6 { rp_push_str(&v, hlit(".git")); };
+    if idx == 7 { rp_push_str(&v, hlit("o")); rp_push_str(&v, hlit("r")); };
+    if idx == 8 { rp_push_str(&v, hlit("o")); rp_push_str(&v, hlit("r")); };
+    if idx == 9 { rp_push_str(&v, hlit("a")); };
     return v;
 }
 

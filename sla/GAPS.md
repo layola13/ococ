@@ -8164,3 +8164,27 @@ the before run; trim fixture bytes identical
 on all 10 entries. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-repository-1. repository volume convergence (P2 face117)
+
+Next unconverged crate in the chain (14676
+dump-sa lines, main harness unit; baseline
+2296aed). Converged by shared rp_push_u8 /
+rp_push_str helpers in src, reused by all
+harness segments: 15 src push sites plus 12
+main-harness sites (26 fine segments and 5
+seg harnesses likewise). Volume A/B (whole
+main-harness unit dump-sa, paired baseline
+2296aed): before 14676 lines / 499005 B,
+after 12639 lines / 428259 B (-13.9% lines,
+-14.2% bytes). Fn-size over-5000 0 -> 0, peak
+input_of 1682 unchanged. Oracle four ENV
+settings concatenated 816 lines sha dbcd78e6,
+double-run identical via ORACLE_ONLY (runner
+paths modernized + ORACLE_ONLY). JS node
+--jitless at --fn-size-error 5000, 26 fine
+segments: 452 canonical lines, 0 diff vs
+oracle sections, every segment output
+byte-identical to the before run. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

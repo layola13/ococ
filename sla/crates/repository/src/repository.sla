@@ -18,6 +18,19 @@
 //   - Filename.concat is reproduced exactly (see repo_concat).
 @import "../../str_util/src/str_util.sla"
 
+// ---- P2 face117 volume convergence helpers ----
+// Shared push helpers (also reused by harness
+// segments) so each push expansion exists once.
+
+fn rp_push_u8(v: &Vec<u8>, x: u8) {
+    v.push(x);
+}
+
+fn rp_push_str(v: &Vec<Str>, x: Str) {
+    v.push(x);
+}
+
+
 struct RepositoryReference {
     host: Str,
     path: Str,
@@ -111,12 +124,12 @@ fn repo_split(text: Str, sep: i64) -> Vec<Str> {
     let i: u64 = 0;
     while i < text.len {
         if str_byte(text, i) == sep {
-            out.push(str_sub(text, start, i - start));
+            rp_push_str(&out, str_sub(text, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(text, start, text.len - start));
+    rp_push_str(&out, str_sub(text, start, text.len - start));
     return out;
 }
 
@@ -126,7 +139,7 @@ fn repository_parts(input: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(raw) {
         let item: Str = repository_trim_git_suffix(repository_trim(raw[i]));
-        if item.len > 0 { out.push(item); };
+        if item.len > 0 { rp_push_str(&out, item); };
         i = i + 1;
     }
     return out;
@@ -192,9 +205,9 @@ fn repo_lowercase_ascii(text: Str) -> Str {
     while i < text.len {
         let b: i64 = str_byte(text, i);
         if b >= 65 && b <= 90 {
-            out.push((b + 32) as u8);
+            rp_push_u8(&out, (b + 32) as u8);
         } else {
-            out.push(b as u8);
+            rp_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -217,7 +230,7 @@ fn repository_build_remote(host: Str, segments_in: Vec<Str>, remote: Option<Str>
     let i: i64 = 0;
     while i < len(segments_in) {
         let s: Str = repository_trim_git_suffix(segments_in[i]);
-        if s.len > 0 { segments.push(s); };
+        if s.len > 0 { rp_push_str(&segments, s); };
         i = i + 1;
     }
     if !repository_safe_host(host) { return Option::None; };
@@ -273,13 +286,13 @@ fn repository_percent_decode(text: Str) -> Str {
             let hi: i64 = repo_hex_val(str_byte(text, i + 1));
             let lo: i64 = repo_hex_val(str_byte(text, i + 2));
             if hi >= 0 && lo >= 0 {
-                out.push(((hi * 16) + lo) as u8);
+                rp_push_u8(&out, ((hi * 16) + lo) as u8);
                 i = i + 3;
                 decoded = true;
             };
         };
         if !decoded {
-            out.push(str_byte(text, i) as u8);
+            rp_push_u8(&out, str_byte(text, i) as u8);
             i = i + 1;
         };
     }
@@ -295,7 +308,7 @@ fn repository_build_file(url_path: Str, remote: Str) -> Option<RepositoryReferen
         let pieces: Vec<Str> = repo_split(by_slash[i], 92);
         let j: i64 = 0;
         while j < len(pieces) {
-            if pieces[j].len > 0 { segments.push(pieces[j]); };
+            if pieces[j].len > 0 { rp_push_str(&segments, pieces[j]); };
             j = j + 1;
         }
         i = i + 1;
@@ -304,7 +317,7 @@ fn repository_build_file(url_path: Str, remote: Str) -> Option<RepositoryReferen
     let mapped: Vec<Str> = Vec::new();
     let k: i64 = 0;
     while k < len(segments) {
-        mapped.push(repository_strip_suffix(str_from_string(":"), segments[k]));
+        rp_push_str(&mapped, repository_strip_suffix(str_from_string(":"), segments[k]));
         k = k + 1;
     }
     return Option::Some(RepositoryReference {
@@ -375,7 +388,7 @@ fn repo_parse_scp_or_direct(cleaned: Str, github_base: Option<Str>) -> Option<Re
         let rest: Vec<Str> = Vec::new();
         let i: i64 = 1;
         while i < len(direct) {
-            rest.push(direct[i]);
+            rp_push_str(&rest, direct[i]);
             i = i + 1;
         }
         return repository_build_remote(direct[0], rest, Option::None, Option::None, github_base);
@@ -541,11 +554,11 @@ fn repository_encode_uri_component(text: Str) -> Str {
     while i < text.len {
         let b: i64 = str_byte(text, i);
         if repo_unreserved(b) {
-            out.push(b as u8);
+            rp_push_u8(&out, b as u8);
         } else {
-            out.push(37);
-            out.push(repo_hex_upper(b >> 4));
-            out.push(repo_hex_upper(b & 15));
+            rp_push_u8(&out, 37);
+            rp_push_u8(&out, repo_hex_upper(b >> 4));
+            rp_push_u8(&out, repo_hex_upper(b & 15));
         };
         i = i + 1;
     }

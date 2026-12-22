@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# P2 face117 volume convergence: shared
+# rp_push_* helpers; dump-sa 14676 -> 12639
+# lines (499005 -> 428259 B, -13.9%/-14.2%),
+# fn-size over5000 0 -> 0 peak 1682. Oracle
+# 816 lines sha dbcd78e6 double-run identical
+# (ORACLE_ONLY); JS node --jitless 26 segments
+# 452 canonical lines 0 diff byte-identical.
+# Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 # Differential run for the repository crate: OCaml
 # lib/repository.ml (verbatim) vs the SLA port, object mode
 # (muse 73097). The oracle runs under four
@@ -11,10 +20,10 @@
 # Env: OCAMLC, SLA_TEST_SLA, SA_BIN, SA_STD_PATH, EVIDENCE.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlopt.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlopt.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA_BIN="${SA_BIN:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
@@ -28,6 +37,7 @@ env -u OPENCODE_REPO_CLONE_GITHUB_BASE_URL "$WORK/oracle" > "$EVIDENCE/repositor
 OPENCODE_REPO_CLONE_GITHUB_BASE_URL="" "$WORK/oracle" > "$EVIDENCE/repository_ocaml_empty.txt"
 OPENCODE_REPO_CLONE_GITHUB_BASE_URL="https://mirror.example/base" "$WORK/oracle" > "$EVIDENCE/repository_ocaml_base.txt"
 OPENCODE_REPO_CLONE_GITHUB_BASE_URL="https://mirror.example/base/" "$WORK/oracle" > "$EVIDENCE/repository_ocaml_base-slash.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 SEGS="none-p0 none-p1 none-p2 none-p3 none-rb empty-p0 empty-p1 empty-p2 empty-p3 empty-rb base-p0 base-p1 base-p2 base-p3 base-rb base-slash-p0 base-slash-p1 base-slash-p2 base-slash-p3 base-slash-rb fixed-b fixed-e fixed-d fixed-f fixed-c fixed-sh"
 for v in $SEGS; do
