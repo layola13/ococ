@@ -11287,3 +11287,29 @@ to the before run. Runner gained oracle
 double-run (fresh fixture) + JS leg. Native
 leg not run locally (pending xiaomao/bear SA
 rerun after face230); WIP, not PASS.
+
+## P2-sqlite_store-3. sqlite_store volume convergence round3 (P2 face232)
+
+Scheme A (recon relay 83195, baseline relay
+83208, probe relay 83216): local slim
+SqsValue/SqsField + local find/as_string/clone/
+render/write/escape + exact float bits chain
+(json crate faces renamed sqs_) replace
+JsonT/json_find_*/json_as_string/json_t_clone/
+jsonm_*/jsone_parse_number_bits, json @import
+deleted. No external SLA consumers; the existing
+local parser sq_json_parse now produces SqsValue;
+SQL json_extract strings untouched. Field order,
+duplicate keys, raw number text and float bits
+preserved. Widened sq_json_to_string/find/
+field_str/as_string/as_int/msg_json_*/cred_*
+value threading to & in place (owned wrapper for
+temporaries). dump-sa 597639 -> 485567 lines
+(21779429 -> 17621178 B, -18.8%), probe 487945
+(-18.4%), AGGCPY lines 76697 -> 62922,
+over5000 0 -> 0, peak jval_clone 3427 (import)
+-> sqs_clone_value 3427, no raise. Oracle 821
+sha 5d898ebb double-run identical, JS jitless
+821/821 0 diff byte-identical to before.
+Native pending xiaomao bear SA rerun after
+face231, WIP not PASS.

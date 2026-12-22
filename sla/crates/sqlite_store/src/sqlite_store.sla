@@ -8,7 +8,7 @@
 // for the modeled surface; see sla/GAPS.md AD4-sqlite_store-*):
 //   - OCaml string -> Str (str_util), int/int64 -> i64 (63-bit
 //     wrap where OCaml int arithmetic is observable), float ->
-//     u64 IEEE bits, lists -> Vec, Json.t -> JsonT (json crate;
+//     u64 IEEE bits, lists -> Vec, Json.t -> SqsValue (json crate;
 //     json.sla unchanged). Json.parse error text is reproduced
 //     by a local parser (sq_json_parse, the pty pt_ mirror
 //     renamed) because jsonm_parse drops the error.
@@ -35,12 +35,699 @@
 //     modeled synchronously (delay > timeout = unchecked).
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../shell_result/src/shell_result.sla"
 @import "../../shared_cache/src/sha256_util.sla"
 
-fn sq_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
-fn sq_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+// P2 face232 third convergence (scheme A, recon relay 83195,
+// baseline relay 83208): local slim SqsValue/SqsField replace
+// JsonT/JsonTField, local find/as_string/clone/render/write/
+// escape + exact float bits chain (renamed copies of the json
+// crate faces) replace json_find_*/json_as_string/
+// json_t_clone/jsonm_*/jsone_parse_number_bits, json @import
+// deleted. Field order, duplicate keys, raw number text and
+// float bits preserved; no external SLA consumers.
+enum SqsValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<SqsValue>),
+    JObject(Vec<SqsField>),
+}
+
+struct SqsField {
+    key: Str,
+    value: SqsValue,
+}
+
+fn sqs_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn sqs_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+fn sqs_push_jsont(v: &Vec<SqsValue>, x: SqsValue) { v.push(x); }
+
+fn sqs_push_jsontfield(v: &Vec<SqsField>, x: SqsField) { v.push(x); }
+
+fn sqs_find_in_fields(key: Str, fields: &Vec<SqsField>) -> Option<SqsValue> {
+    let found: Option<SqsValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(sqs_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn sqs_as_string(value: &SqsValue) -> Option<Str> {
+    return match value {
+        SqsValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn sqs_pow10(k: i64) -> f64 {
+    // Exact for 0 <= k <= 22.
+    let v: f64 = 1.0;
+    let i: i64 = 0;
+    while i < k { v = v * 10.0; i = i + 1; };
+    return v;
+}
+
+fn sqs_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn sqs_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { sqs_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sqs_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if sqs_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn sqs_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn sqs_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { sqs_push_u64(&out, a[i]); i = i + 1; }
+    return out;
+}
+
+fn sqs_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        sqs_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn sqs_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        sqs_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn sqs_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn sqs_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn sqs_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn sqs_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= sqs_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn sqs_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { sqs_push_u64(&out, 0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        sqs_push_u64(&out, cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { sqs_push_u64(&out, carry); };
+    return sqs_big_trim(out);
+}
+
+fn sqs_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn sqs_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        sqs_push_u64(&out, cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return sqs_big_trim(out);
+}
+
+struct JsoneBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn sqs_big_divmod(num: Vec<u64>, den: Vec<u64>) -> JsoneBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = sqs_big_bitlen(num) - sqs_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = sqs_big_shl(den, i);
+        if sqs_big_cmp(rem, shifted) >= 0 {
+            rem = sqs_big_sub(rem, shifted);
+            while len(q) <= i / 32 { sqs_push_u64(&q, 0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return JsoneBigDiv { q: sqs_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn sqs_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = sqs_fp_sign_bit(neg);
+    let bits_len: i64 = sqs_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = sqs_big_shl(n, 0 - shift);
+        kept = sqs_big_shr_u64(shifted, 0);
+    } else {
+        kept = sqs_big_shr_u64(n, shift);
+        round_bit = sqs_big_bit(n, shift - 1);
+        if sqs_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct JsoneFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn sqs_fp_scan_digits(s: Str, at: u64, hex: bool) -> JsoneFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = sqs_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { sqs_push_u64(&digits, d as u64); i = i + 1; };
+    }
+    return JsoneFpDigits { digits: digits, next: i };
+}
+
+struct JsoneFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn sqs_fp_scan_exp(s: Str, at: u64) -> JsoneFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: JsoneFpDigits = sqs_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return JsoneFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return JsoneFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn sqs_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    sqs_push_u64(&a, 0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = sqs_big_mul_small(a, base);
+        a = sqs_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return sqs_big_trim(a);
+}
+
+fn sqs_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: JsoneFpDigits = sqs_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: JsoneFpDigits = sqs_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { sqs_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && sqs_fp_lower(str_byte(s, i)) == 112 {
+        let es: JsoneFpExp = sqs_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { sqs_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = sqs_fp_big_of_digits(digits, 16);
+    return Some(sqs_fp_round(neg, n, exp2, sticky));
+}
+
+fn sqs_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { sqs_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = sqs_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = sqs_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = sqs_big_mul_small(n, small);
+        return sqs_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = sqs_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = sqs_big_mul_small(den, small);
+    let shift: i64 = sqs_big_bitlen(den) - sqs_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: JsoneBigDiv = sqs_big_divmod(sqs_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return sqs_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn sqs_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: JsoneFpDigits = sqs_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: JsoneFpDigits = sqs_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { sqs_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && sqs_fp_lower(str_byte(s, i)) == 101 {
+        let es: JsoneFpExp = sqs_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp10 = exp10 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(sqs_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { sqs_push_u64(&sig, digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(sqs_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(sqs_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * sqs_pow10(exp10); }
+            else if exp10 < 0 { value = value / sqs_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
+    };
+    return Some(sqs_fp_decimal_big(neg, sig, exp10));
+}
+
+fn sqs_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = sqs_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && sqs_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = sqs_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn sqs_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = sqs_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if sqs_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(sqs_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if sqs_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(sqs_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if sqs_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(sqs_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = sqs_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(sqs_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && sqs_fp_lower(str_byte(s, i + 1)) == 120 {
+        return sqs_fp_hex(s, i + 2, neg);
+    };
+    return sqs_fp_decimal(s, i, neg);
+}
+
+fn sqs_find_index(key: Str, fields: &Vec<SqsField>) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn sqs_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn sqs_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    sqs_push_u8(&out, 92);
+    sqs_push_u8(&out, 117);
+    sqs_push_u8(&out, 48);
+    sqs_push_u8(&out, 48);
+    sqs_push_u8(&out, sqs_hex_lower(c >> 4));
+    sqs_push_u8(&out, sqs_hex_lower(c & 15));
+    return out;
+}
+
+fn sqs_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 34); return out; };
+    if c == 92 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 92); return out; };
+    if c == 10 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 110); return out; };
+    if c == 13 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 114); return out; };
+    if c == 9 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 116); return out; };
+    if c == 8 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 98); return out; };
+    if c == 12 { sqs_push_u8(&out, 92); sqs_push_u8(&out, 102); return out; };
+    if c < 32 { return sqs_escape_ctrl(out, c); };
+    sqs_push_u8(&out, c as u8);
+    return out;
+}
+
+fn sqs_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    sqs_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = sqs_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    sqs_push_u8(&out, 34);
+    return out;
+}
+
+fn sqs_write(j: &SqsValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        SqsValue::JNull => { sqs_write_lit(out, "null") },
+        SqsValue::JBool(b) => {
+            if b { sqs_write_lit(out, "true") } else { sqs_write_lit(out, "false") }
+        },
+        SqsValue::JNumber(raw) => { sqs_write_str(out, raw) },
+        SqsValue::JString(s) => { sqs_escape_into(out, s) },
+        SqsValue::JArray(items) => { sqs_write_array(&items, out) },
+        SqsValue::JObject(fields) => { sqs_write_object(&fields, out) }
+    };
+}
+
+fn sqs_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return sqs_write_str(out, str_from_string(lit));
+}
+
+fn sqs_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        sqs_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sqs_write_array(items: &Vec<SqsValue>, out: Vec<u8>) -> Vec<u8> {
+    sqs_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { sqs_push_u8(&out, 44); };
+        out = sqs_write(&items[i], out);
+        i = i + 1;
+    }
+    sqs_push_u8(&out, 93);
+    return out;
+}
+
+fn sqs_write_object(fields: &Vec<SqsField>, out: Vec<u8>) -> Vec<u8> {
+    sqs_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { sqs_push_u8(&out, 44); };
+        out = sqs_escape_into(out, fields[i].key);
+        sqs_push_u8(&out, 58);
+        out = sqs_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    sqs_push_u8(&out, 125);
+    return out;
+}
+
+fn sqs_to_string(j: &SqsValue) -> Str {
+    return str_from_vec(sqs_write(j, Vec::new()));
+}
+
+fn sqs_clone_items(items: &Vec<SqsValue>) -> Vec<SqsValue> {
+    let out: Vec<SqsValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        sqs_push_jsont(&out, sqs_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sqs_clone_fields(fields: &Vec<SqsField>) -> Vec<SqsField> {
+    let out: Vec<SqsField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        sqs_push_jsontfield(&out, SqsField { key: fields[i].key, value: sqs_clone_value(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sqs_clone_value(j: &SqsValue) -> SqsValue {
+    return match j {
+        SqsValue::JNull => { SqsValue::JNull },
+        SqsValue::JBool(b) => { SqsValue::JBool(b) },
+        SqsValue::JNumber(s) => { SqsValue::JNumber(s) },
+        SqsValue::JString(s) => { SqsValue::JString(s) },
+        SqsValue::JArray(items) => {
+            let its: Vec<SqsValue> = items;
+            SqsValue::JArray(sqs_clone_items(&its))
+        },
+        SqsValue::JObject(fields) => {
+            let fs: Vec<SqsField> = fields;
+            SqsValue::JObject(sqs_clone_fields(&fs))
+        }
+    };
+}
+
+
+fn sq_push_json(v: &Vec<SqsValue>, x: SqsValue) { v.push(x); }
+fn sq_push_field(v: &Vec<SqsField>, x: SqsField) { v.push(x); }
 fn sq_push_activityrow(v: &Vec<SqActivityRow>, x: SqActivityRow) { v.push(x); }
 fn sq_push_assetrow(v: &Vec<SqAssetRow>, x: SqAssetRow) { v.push(x); }
 fn sq_push_blob(v: &Vec<SqBlob>, x: SqBlob) { v.push(x); }
@@ -227,7 +914,7 @@ struct SqRevert {
     message_id: Str,
     part_id: Option<Str>,
     snapshot: Option<Str>,
-    files: Option<Vec<JsonT>>,
+    files: Option<Vec<SqsValue>>,
 }
 
 struct SqTokens {
@@ -421,7 +1108,7 @@ struct SqDurableEvent {
     seq: i64,
     created: i64,
     type_name: Str,
-    data: JsonT,
+    data: SqsValue,
 }
 
 enum SqEventRes {
@@ -487,7 +1174,7 @@ struct SqPair {
 
 struct SqJsonPair {
     key: Str,
-    value: JsonT,
+    value: SqsValue,
 }
 
 enum SqJsonPairListRes {
@@ -879,13 +1566,13 @@ fn sq_int_of_int64(v: i64) -> i64 { return sq_wrap63(v); }
 // float_of_string_opt (lib/sqlite_store.ml stats_number /
 // cost / durations, Json.as_int, Message_json Number).
 // AD8: delegate to the json crate's exact float_of_string_opt
-// (jsone_parse_number_bits, AD7口径). The previous naive f64
+// (sqs_parse_number_bits, AD7口径). The previous naive f64
 // accumulation was 1 ulp off on 1e308, turned DBL_MAX into
 // inf, flushed 5e-324 to 0, dropped -0 sign, and rejected
 // inf/nan/hex/underscore grammar. (Transplanted onto the
 // cat-sla-overwrite b54055ab mainline version, AD10 residual.)
 fn sq_float_of_string_opt(raw: Str) -> SqFloatOpt {
-    return match jsone_parse_number_bits(raw) {
+    return match sqs_parse_number_bits(raw) {
         Some(bits) => { SqFloatOpt { ok: true, bits: bits } },
         None => { SqFloatOpt { ok: false, bits: 0 } }
     };
@@ -937,11 +1624,11 @@ fn sq_dirname(path: Str) -> Str {
 // ---------- Json.parse with error text (lib/json.ml) ----------
 // Local parser mirroring Json.parse + Json.error_to_string
 // (the pty pt_ mirror renamed), because jsonm_parse drops the
-// error. Returns JsonT (json crate face of Json.t).
+// error. Returns SqsValue (json crate face of Json.t).
 
 struct SqJsonParse {
     ok: bool,
-    value: JsonT,
+    value: SqsValue,
     err_msg: Str,
     err_off: u64,
 }
@@ -996,7 +1683,7 @@ struct SqP {
 
 struct SqPVal {
     p: SqP,
-    value: JsonT,
+    value: SqsValue,
 }
 
 struct SqPStr {
@@ -1184,18 +1871,18 @@ fn sq_p_digit_at(p: &SqP, at: u64) -> bool {
 }
 
 fn sq_pval_fail(p: SqP, msg: string) -> SqPVal {
-    return SqPVal { p: sq_p_fail(p, sq_s(msg)), value: JsonT::JNull };
+    return SqPVal { p: sq_p_fail(p, sq_s(msg)), value: SqsValue::JNull };
 }
 
 fn sq_pval_fail_at(p: SqP, offset: u64, msg: string) -> SqPVal {
     return SqPVal {
         p: sq_p_fail_at(p, offset, sq_s(msg)),
-        value: JsonT::JNull,
+        value: SqsValue::JNull,
     };
 }
 
 fn sq_pval_null(p: SqP) -> SqPVal {
-    return SqPVal { p: p, value: JsonT::JNull };
+    return SqPVal { p: p, value: SqsValue::JNull };
 }
 
 fn sq_p_number_int(q: &SqP) -> bool {
@@ -1251,31 +1938,31 @@ fn sq_p_number(p: SqP) -> SqPVal {
     };
     return SqPVal {
         p: q,
-        value: JsonT::JNumber(str_sub(q.input, start, q.pos - start)),
+        value: SqsValue::JNumber(str_sub(q.input, start, q.pos - start)),
     };
 }
 
-fn sq_p_literal(p: SqP, word: Str, value: JsonT) -> SqPVal {
+fn sq_p_literal(p: SqP, word: Str, value: SqsValue) -> SqPVal {
     let start: u64 = p.pos;
     if p.pos + word.len <= p.input.len && str_equal(str_sub(p.input, p.pos, word.len), word) {
         let q: SqP = p;
         q.pos = q.pos + word.len;
         return SqPVal { p: q, value: value };
     };
-    return SqPVal { p: sq_p_fail_at(p, start, str_cat(sq_s("Expected "), word)), value: JsonT::JNull };
+    return SqPVal { p: sq_p_fail_at(p, start, str_cat(sq_s("Expected "), word)), value: SqsValue::JNull };
 }
 
-fn sq_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
+fn sq_dedup_fields(fields: Vec<SqsField>) -> Vec<SqsField> {
     if len(fields) < 2 { return fields; };
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<SqsField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         let key: Str = fields[i].key;
-        let found: i64 = json_find_index(key, &out);
+        let found: i64 = sqs_find_index(key, &out);
         if found >= 0 {
-            out[found] = JsonTField { key: key, value: json_t_clone(&fields[i].value) };
+            out[found] = SqsField { key: key, value: sqs_clone_value(&fields[i].value) };
         } else {
-            sq_push_field(&out, JsonTField { key: key, value: json_t_clone(&fields[i].value) });
+            sq_push_field(&out, SqsField { key: key, value: sqs_clone_value(&fields[i].value) });
         };
         i = i + 1;
     }
@@ -1285,18 +1972,18 @@ fn sq_dedup_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
 fn sq_p_value_scalar(q: SqP, c: i64) -> SqPVal {
     if c == 34 {
         let r: SqPStr = sq_p_string(q);
-        return SqPVal { p: r.p, value: JsonT::JString(r.value) };
+        return SqPVal { p: r.p, value: SqsValue::JString(r.value) };
     };
-    if c == 116 { return sq_p_literal(q, sq_s("true"), JsonT::JBool(true)); };
+    if c == 116 { return sq_p_literal(q, sq_s("true"), SqsValue::JBool(true)); };
     return sq_p_value_scalar_x1(&q, c);
 }
 
 fn sq_p_value_scalar_x1(q: &SqP, c: i64) -> SqPVal {
-    if c == 102 { return sq_p_literal(q, sq_s("false"), JsonT::JBool(false)); };
-    if c == 110 { return sq_p_literal(q, sq_s("null"), JsonT::JNull); };
+    if c == 102 { return sq_p_literal(q, sq_s("false"), SqsValue::JBool(false)); };
+    if c == 110 { return sq_p_literal(q, sq_s("null"), SqsValue::JNull); };
     if c == 45 || (c >= 48 && c <= 57) { return sq_p_number(q); };
     let msg: Str = str_cat(sq_s("Unexpected character '"), str_cat(sq_byte_str(c), sq_s("'")));
-    return SqPVal { p: sq_p_fail(q, msg), value: JsonT::JNull };
+    return SqPVal { p: sq_p_fail(q, msg), value: SqsValue::JNull };
 }
 
 
@@ -1347,17 +2034,17 @@ fn sq_p_array_sep(q0: SqP) -> SqPSep {
     return SqPSep { p: sq_p_fail(q, sq_s("Expected ',' or ']'")), done: false };
 }
 
-fn sq_p_array_items(q0: SqP, depth: i64, items: Vec<JsonT>) -> SqPVal {
+fn sq_p_array_items(q0: SqP, depth: i64, items: Vec<SqsValue>) -> SqPVal {
     let r: SqPVal = sq_p_value(q0, depth + 1);
-    if r.p.failed { return SqPVal { p: r.p, value: JsonT::JArray(items) }; };
+    if r.p.failed { return SqPVal { p: r.p, value: SqsValue::JArray(items) }; };
     sq_push_json(&items, r.value);
     let sep: SqPSep = sq_p_array_sep(r.p);
     return sq_p_array_items_x1(depth, &items, &sep);
 }
 
-fn sq_p_array_items_x1(depth: i64, items: &Vec<JsonT>, sep: &SqPSep) -> SqPVal {
+fn sq_p_array_items_x1(depth: i64, items: &Vec<SqsValue>, sep: &SqPSep) -> SqPVal {
     if sep.done || sep.p.failed {
-        return SqPVal { p: sep.p, value: JsonT::JArray(items) };
+        return SqPVal { p: sep.p, value: SqsValue::JArray(items) };
     };
     return sq_p_array_items(sep.p, depth, items);
 }
@@ -1365,16 +2052,16 @@ fn sq_p_array_items_x1(depth: i64, items: &Vec<JsonT>, sep: &SqPSep) -> SqPVal {
 
 fn sq_p_array(p: SqP, depth: i64) -> SqPVal {
     let q: SqP = sq_p_expect(p, 91);
-    if q.failed { return SqPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return SqPVal { p: q, value: SqsValue::JNull }; };
     q = sq_p_skip(q);
-    if q.failed { return SqPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return SqPVal { p: q, value: SqsValue::JNull }; };
     return sq_p_array_x1(&p, depth, &q);
 }
 
 fn sq_p_array_x1(p: &SqP, depth: i64, q: &SqP) -> SqPVal {
     if sq_p_peek_is(&q, 93) {
         q.pos = q.pos + 1;
-        return SqPVal { p: q, value: JsonT::JArray(Vec::new()) };
+        return SqPVal { p: q, value: SqsValue::JArray(Vec::new()) };
     };
     return sq_p_array_x2(depth, &q);
 }
@@ -1408,7 +2095,7 @@ fn sq_p_object_sep(q0: SqP) -> SqPSep {
 
 struct SqPField {
     p: SqP,
-    field: JsonTField,
+    field: SqsField,
 }
 
 fn sq_p_object_key(q0: SqP) -> SqPStr {
@@ -1428,22 +2115,22 @@ fn sq_p_object_key(q0: SqP) -> SqPStr {
 
 fn sq_p_object_field(q0: SqP, depth: i64) -> SqPField {
     let kr: SqPStr = sq_p_object_key(q0);
-    if kr.p.failed { return SqPField { p: kr.p, field: JsonTField { key: sq_s(""), value: JsonT::JNull } }; };
+    if kr.p.failed { return SqPField { p: kr.p, field: SqsField { key: sq_s(""), value: SqsValue::JNull } }; };
     let vr: SqPVal = sq_p_value(kr.p, depth + 1);
-    return SqPField { p: vr.p, field: JsonTField { key: kr.value, value: vr.value } };
+    return SqPField { p: vr.p, field: SqsField { key: kr.value, value: vr.value } };
 }
 
-fn sq_p_object_fields(q0: SqP, depth: i64, fields: Vec<JsonTField>) -> SqPVal {
+fn sq_p_object_fields(q0: SqP, depth: i64, fields: Vec<SqsField>) -> SqPVal {
     let fr: SqPField = sq_p_object_field(q0, depth);
-    if fr.p.failed { return SqPVal { p: fr.p, value: JsonT::JObject(fields) }; };
+    if fr.p.failed { return SqPVal { p: fr.p, value: SqsValue::JObject(fields) }; };
     sq_push_field(&fields, fr.field);
     let sep: SqPSep = sq_p_object_sep(fr.p);
     return sq_p_object_fields_x1(depth, &fields, &sep);
 }
 
-fn sq_p_object_fields_x1(depth: i64, fields: &Vec<JsonTField>, sep: &SqPSep) -> SqPVal {
+fn sq_p_object_fields_x1(depth: i64, fields: &Vec<SqsField>, sep: &SqPSep) -> SqPVal {
     if sep.done || sep.p.failed {
-        return SqPVal { p: sep.p, value: JsonT::JObject(sq_dedup_fields(fields)) };
+        return SqPVal { p: sep.p, value: SqsValue::JObject(sq_dedup_fields(fields)) };
     };
     return sq_p_object_fields(sep.p, depth, fields);
 }
@@ -1451,16 +2138,16 @@ fn sq_p_object_fields_x1(depth: i64, fields: &Vec<JsonTField>, sep: &SqPSep) -> 
 
 fn sq_p_object(p: SqP, depth: i64) -> SqPVal {
     let q: SqP = sq_p_expect(p, 123);
-    if q.failed { return SqPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return SqPVal { p: q, value: SqsValue::JNull }; };
     q = sq_p_skip(q);
-    if q.failed { return SqPVal { p: q, value: JsonT::JNull }; };
+    if q.failed { return SqPVal { p: q, value: SqsValue::JNull }; };
     return sq_p_object_x1(&p, depth, &q);
 }
 
 fn sq_p_object_x1(p: &SqP, depth: i64, q: &SqP) -> SqPVal {
     if sq_p_peek_is(&q, 125) {
         q.pos = q.pos + 1;
-        return SqPVal { p: q, value: JsonT::JObject(Vec::new()) };
+        return SqPVal { p: q, value: SqsValue::JObject(Vec::new()) };
     };
     return sq_p_object_x2(depth, &q);
 }
@@ -1481,7 +2168,7 @@ fn sq_json_parse(input: Str) -> SqJsonParse {
         q = sq_p_fail(q, sq_s("Unexpected trailing content"));
     };
     if q.failed {
-        return SqJsonParse { ok: false, value: JsonT::JNull, err_msg: q.err_msg, err_off: q.err_off };
+        return SqJsonParse { ok: false, value: SqsValue::JNull, err_msg: q.err_msg, err_off: q.err_off };
     };
     return SqJsonParse { ok: true, value: r.value, err_msg: sq_s(""), err_off: 0 };
 }
@@ -1510,19 +2197,19 @@ fn sq_json_error_string(input: Str, msg: Str, offset: u64) -> Str {
 
 // ---------- Json.t helpers (lib/pty.ml jstr/jint/jnum) ----------
 
-fn sq_jfield(key: string, value: JsonT) -> JsonTField {
-    return JsonTField { key: sq_s(key), value: value };
+fn sq_jfield(key: string, value: SqsValue) -> SqsField {
+    return SqsField { key: sq_s(key), value: value };
 }
-fn sq_jstr_field(key: string, value: Str) -> JsonTField {
-    return JsonTField { key: sq_s(key), value: JsonT::JString(value) };
+fn sq_jstr_field(key: string, value: Str) -> SqsField {
+    return SqsField { key: sq_s(key), value: SqsValue::JString(value) };
 }
-fn sq_jnum_field(key: string, value: i64) -> JsonTField {
-    return JsonTField {
+fn sq_jnum_field(key: string, value: i64) -> SqsField {
+    return SqsField {
         key: sq_s(key),
-        value: JsonT::JNumber(sq_i64_str(value)),
+        value: SqsValue::JNumber(sq_i64_str(value)),
     };
 }
-fn sq_jnum(n: i64) -> JsonT { return JsonT::JNumber(sq_i64_str(n)); }
+fn sq_jnum(n: i64) -> SqsValue { return SqsValue::JNumber(sq_i64_str(n)); }
 // ---------- error / SQL literal encoding (lines 19-111) ----------
 
 fn sq_error_to_string(error: SqError) -> Str {
@@ -2062,11 +2749,12 @@ fn sq_columns3(a: string, b: string, c: string) -> Vec<Str> {
 
 // ---------- Json.t helpers ----------
 
-fn sq_json_to_string(j: JsonT) -> Str { return jsonm_to_string(&j); }
+fn sq_json_to_string(j: &SqsValue) -> Str { return sqs_to_string(j); }
+fn sq_json_to_string_owned(j: SqsValue) -> Str { return sqs_to_string(&j); }
 
 struct SqJsonRes {
     ok: bool,
-    value: JsonT,
+    value: SqsValue,
     error: Str,
 }
 
@@ -2077,29 +2765,29 @@ fn sq_json_parse_res(text: Str) -> SqJsonRes {
     };
     return SqJsonRes {
         ok: false,
-        value: JsonT::JNull,
+        value: SqsValue::JNull,
         error: sq_json_error_string(text, parsed.err_msg, parsed.err_off),
     };
 }
 
-fn sq_json_find(fields: Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    return json_find_in_fields(key, &fields);
+fn sq_json_find(fields: &Vec<SqsField>, key: Str) -> Option<SqsValue> {
+    return sqs_find_in_fields(key, fields);
 }
 
-fn sq_json_as_string(v: JsonT) -> Option<Str> { return json_as_string(&v); }
+fn sq_json_as_string(v: &SqsValue) -> Option<Str> { return sqs_as_string(v); }
 
-fn sq_field_str(fields: Vec<JsonTField>, key: Str) -> Option<Str> {
-    let found: Option<JsonT> = sq_json_find(fields, key);
+fn sq_field_str(fields: &Vec<SqsField>, key: Str) -> Option<Str> {
+    let found: Option<SqsValue> = sq_json_find(fields, key);
     return match found {
-        Some(v) => { sq_json_as_string(v) },
+        Some(v) => { sq_json_as_string(&v) },
         None => { None }
     };
 }
 
 // Json.as_int: Number via float, integer-valued, |f| < 2^53.
-fn sq_json_as_int(v: JsonT) -> Option<i64> {
+fn sq_json_as_int(v: &SqsValue) -> Option<i64> {
     let raw: Str = match v {
-        JsonT::JNumber(s) => { s },
+        SqsValue::JNumber(s) => { s },
         _ => { return None; }
     };
     let parsed: SqFloatOpt = sq_float_of_string_opt(raw);
@@ -2116,7 +2804,7 @@ fn sq_json_as_int(v: JsonT) -> Option<i64> {
 // ---------- Message_json face ----------
 
 fn sq_msg_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    return jsonm_escape_into(out, s);
+    return sqs_escape_into(out, s);
 }
 
 fn sq_msg_float_str(bits: u64) -> Str {
@@ -2136,12 +2824,12 @@ fn sq_msg_float_str(bits: u64) -> Str {
 
 fn sq_msg_json_write(out: Vec<u8>, v: SqMsgJson) -> Vec<u8> {
     return match v {
-        SqMsgJson::SqJNull => { jsonm_write_lit(out, "null") },
+        SqMsgJson::SqJNull => { sqs_write_lit(out, "null") },
         SqMsgJson::SqJBool(b) => {
-            if b { jsonm_write_lit(out, "true") } else { jsonm_write_lit(out, "false") }
+            if b { sqs_write_lit(out, "true") } else { sqs_write_lit(out, "false") }
         },
-        SqMsgJson::SqJInt(n) => { jsonm_write_str(out, sq_i64_str(n)) },
-        SqMsgJson::SqJFloat(bits) => { jsonm_write_str(out, sq_msg_float_str(bits)) },
+        SqMsgJson::SqJInt(n) => { sqs_write_str(out, sq_i64_str(n)) },
+        SqMsgJson::SqJFloat(bits) => { sqs_write_str(out, sq_msg_float_str(bits)) },
         SqMsgJson::SqJString(s) => { sq_msg_escape_into(out, s) },
         SqMsgJson::SqJArray(items) => { sq_msg_json_write_array(out, items) },
         SqMsgJson::SqJObject(fields) => { sq_msg_json_write_object(out, fields) }
@@ -2200,37 +2888,37 @@ fn sq_msg_json_number(raw: Str) -> SqMsgJson {
     };
 }
 
-fn sq_msg_json_array(items: Vec<JsonT>) -> SqMsgJson {
+fn sq_msg_json_array(items: &Vec<SqsValue>) -> SqMsgJson {
     let out: Vec<SqMsgJson> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        sq_push_msgjson(&out, sq_msg_json_of_json_t(items[i]));
+        sq_push_msgjson(&out, sq_msg_json_of_json_t(&items[i]));
         i = i + 1;
     }
     return SqMsgJson::SqJArray(out);
 }
 
-fn sq_msg_json_object(fields: Vec<JsonTField>) -> SqMsgJson {
+fn sq_msg_json_object(fields: &Vec<SqsField>) -> SqMsgJson {
     let out: Vec<SqMsgField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         sq_push_msgfield(&out, SqMsgField {
             key: fields[i].key,
-            value: sq_msg_json_of_json_t(fields[i].value),
+            value: sq_msg_json_of_json_t(&fields[i].value),
         });
         i = i + 1;
     }
     return SqMsgJson::SqJObject(out);
 }
 
-fn sq_msg_json_of_json_t(v: JsonT) -> SqMsgJson {
+fn sq_msg_json_of_json_t(v: &SqsValue) -> SqMsgJson {
     return match v {
-        JsonT::JNull => { SqMsgJson::SqJNull },
-        JsonT::JBool(b) => { SqMsgJson::SqJBool(b) },
-        JsonT::JNumber(raw) => { sq_msg_json_number(raw) },
-        JsonT::JString(s) => { SqMsgJson::SqJString(s) },
-        JsonT::JArray(items) => { sq_msg_json_array(items) },
-        JsonT::JObject(fields) => { sq_msg_json_object(fields) }
+        SqsValue::JNull => { SqMsgJson::SqJNull },
+        SqsValue::JBool(b) => { SqMsgJson::SqJBool(b) },
+        SqsValue::JNumber(raw) => { sq_msg_json_number(raw) },
+        SqsValue::JString(s) => { SqMsgJson::SqJString(s) },
+        SqsValue::JArray(items) => { sq_msg_json_array(&items) },
+        SqsValue::JObject(fields) => { sq_msg_json_object(&fields) }
     };
 }
 
@@ -2247,7 +2935,7 @@ fn sq_msg_json_of_string(text: Str) -> SqMsgJsonRes {
     };
     return SqMsgJsonRes {
         ok: true,
-        value: sq_msg_json_of_json_t(parsed.value),
+        value: sq_msg_json_of_json_t(&parsed.value),
         error: sq_s(""),
     };
 }
@@ -3051,12 +3739,12 @@ fn sq_message_of_json_x1(fields: &Vec<SqMsgField>, message: &SqMessage) -> SqMes
 
 // ---------- Credential value codec ----------
 
-fn sq_cred_metadata_field(metadata: Option<Str>) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
+fn sq_cred_metadata_field(metadata: Option<Str>) -> Vec<SqsField> {
+    let fields: Vec<SqsField> = Vec::new();
     match metadata {
         Some(text) => {
             let parsed: SqJsonRes = sq_json_parse_res(text);
-            sq_push_field(&fields, JsonTField {
+            sq_push_field(&fields, SqsField {
                 key: sq_s("metadata"),
                 value: parsed.value,
             });
@@ -3066,25 +3754,25 @@ fn sq_cred_metadata_field(metadata: Option<Str>) -> Vec<JsonTField> {
     return fields;
 }
 
-fn sq_jfield_push_str(out: &Vec<JsonTField>, key: string, value: Str) {
-    sq_push_field(&out, JsonTField {
+fn sq_jfield_push_str(out: &Vec<SqsField>, key: string, value: Str) {
+    sq_push_field(&out, SqsField {
         key: sq_s(key),
-        value: JsonT::JString(value),
+        value: SqsValue::JString(value),
     });
 }
 
-fn sq_jfield_push_number(out: &Vec<JsonTField>, key: string, text: Str) {
-    sq_push_field(&out, JsonTField {
+fn sq_jfield_push_number(out: &Vec<SqsField>, key: string, text: Str) {
+    sq_push_field(&out, SqsField {
         key: sq_s(key),
-        value: JsonT::JNumber(text),
+        value: SqsValue::JNumber(text),
     });
 }
 
-fn sq_jfield_push_at(out: &Vec<JsonTField>, src: &Vec<JsonTField>, i: i64) {
+fn sq_jfield_push_at(out: &Vec<SqsField>, src: &Vec<SqsField>, i: i64) {
     sq_push_field(&out, src[i]);
 }
 
-fn sq_json_find_index(fields: &Vec<JsonTField>, key: Str) -> i64 {
+fn sq_json_find_index(fields: &Vec<SqsField>, key: Str) -> i64 {
     let i: i64 = 0;
     while i < len(fields) {
         if sq_eq(fields[i].key, key) { return i; };
@@ -3093,9 +3781,9 @@ fn sq_json_find_index(fields: &Vec<JsonTField>, key: Str) -> i64 {
     return 0 - 1;
 }
 
-fn sq_json_fields_of(value: &JsonT, fields: &Vec<JsonTField>) -> bool {
+fn sq_json_fields_of(value: &SqsValue, fields: &Vec<SqsField>) -> bool {
     match value {
-        JsonT::JObject(object_fields) => {
+        SqsValue::JObject(object_fields) => {
             let i: i64 = 0;
             while i < len(object_fields) {
                 sq_jfield_push_at(fields, &object_fields, i);
@@ -3143,14 +3831,14 @@ fn sq_cred_res_empty_err(error: Str) -> SqCredValueRes {
     };
 }
 
-fn sq_cred_req_str(fields: &Vec<JsonTField>, key: string, out: &Str) -> Option<Str> {
+fn sq_cred_req_str(fields: &Vec<SqsField>, key: string, out: &Str) -> Option<Str> {
     let key_str: Str = sq_s(key);
     let idx: i64 = sq_json_find_index(fields, key_str);
     if idx < 0 {
         return Some(sq_cat(sq_s("missing "), key_str));
     };
     match fields[idx].value {
-        JsonT::JString(s) => {
+        SqsValue::JString(s) => {
             out = s;
             return None;
         },
@@ -3160,12 +3848,12 @@ fn sq_cred_req_str(fields: &Vec<JsonTField>, key: string, out: &Str) -> Option<S
     };
 }
 
-fn sq_cvtj_key(value: &SqCredValue, fields: &Vec<JsonTField>) {
+fn sq_cvtj_key(value: &SqCredValue, fields: &Vec<SqsField>) {
     sq_jfield_push_str(fields, "type", sq_s("key"));
     sq_jfield_push_str(fields, "key", value.key);
 }
 
-fn sq_cvtj_oauth(value: &SqCredValue, fields: &Vec<JsonTField>) {
+fn sq_cvtj_oauth(value: &SqCredValue, fields: &Vec<SqsField>) {
     sq_jfield_push_str(fields, "type", sq_s("oauth"));
     sq_jfield_push_str(fields, "methodID", value.method_id);
     sq_jfield_push_str(fields, "refresh", value.refresh);
@@ -3173,13 +3861,13 @@ fn sq_cvtj_oauth(value: &SqCredValue, fields: &Vec<JsonTField>) {
     sq_jfield_push_number(fields, "expires", sq_i64_str(value.expires));
 }
 
-fn sq_cvtj_external(value: &SqCredValue, fields: &Vec<JsonTField>) {
+fn sq_cvtj_external(value: &SqCredValue, fields: &Vec<SqsField>) {
     sq_jfield_push_str(fields, "type", sq_s("external"));
     sq_jfield_push_str(fields, "methodID", value.method_id);
 }
 
-fn sq_cvtj_metadata(value: &SqCredValue, fields: &Vec<JsonTField>) {
-    let extra: Vec<JsonTField> = sq_cred_metadata_field(value.metadata);
+fn sq_cvtj_metadata(value: &SqCredValue, fields: &Vec<SqsField>) {
+    let extra: Vec<SqsField> = sq_cred_metadata_field(value.metadata);
     let i: i64 = 0;
     while i < len(extra) {
         sq_jfield_push_at(fields, &extra, i);
@@ -3187,8 +3875,8 @@ fn sq_cvtj_metadata(value: &SqCredValue, fields: &Vec<JsonTField>) {
     }
 }
 
-fn sq_cred_value_to_json(value: &SqCredValue) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn sq_cred_value_to_json(value: &SqCredValue) -> SqsValue {
+    let fields: Vec<SqsField> = Vec::new();
     if value.kind == 0 {
         sq_cvtj_key(value, &fields);
     } else {
@@ -3199,11 +3887,11 @@ fn sq_cred_value_to_json(value: &SqCredValue) -> JsonT {
         };
     };
     sq_cvtj_metadata(value, &fields);
-    return JsonT::JObject(fields);
+    return SqsValue::JObject(fields);
 }
 
 fn sq_cred_value_to_string(value: &SqCredValue) -> Str {
-    return sq_json_to_string(sq_cred_value_to_json(value));
+    return sq_json_to_string_owned(sq_cred_value_to_json(value));
 }
 
 struct SqCredValueRes {
@@ -3224,15 +3912,15 @@ fn sq_empty_cred_value() -> SqCredValue {
     };
 }
 
-fn sq_cred_required_string(fields: Vec<JsonTField>, name: string) -> SqStrRes {
+fn sq_cred_required_string(fields: &Vec<SqsField>, name: string) -> SqStrRes {
     let name_str: Str = sq_s(name);
-    let found: Option<JsonT> = sq_json_find(fields, name_str);
+    let found: Option<SqsValue> = sq_json_find(fields, name_str);
     return match found {
         None => {
             SqStrRes::SqErrStr(SqError::SqDecode(sq_cat(sq_s("missing "), name_str)))
         },
         Some(v) => {
-            match sq_json_as_string(v) {
+            match sq_json_as_string(&v) {
                 Some(s) => { SqStrRes::SqOkStr(s) },
                 None => {
                     SqStrRes::SqErrStr(SqError::SqDecode(
@@ -3249,17 +3937,17 @@ struct SqMetadataRes {
     error: Str,
 }
 
-fn sq_cred_optional_metadata(fields: Vec<JsonTField>) -> SqMetadataRes {
-    let found: Option<JsonT> = sq_json_find(fields, sq_s("metadata"));
+fn sq_cred_optional_metadata(fields: &Vec<SqsField>) -> SqMetadataRes {
+    let found: Option<SqsValue> = sq_json_find(fields, sq_s("metadata"));
     return match found {
         None => { SqMetadataRes { ok: true, metadata: None, error: sq_s("") } },
         Some(metadata_json) => {
             match metadata_json {
-                JsonT::JObject(metadata) => {
+                SqsValue::JObject(metadata) => {
                     SqMetadataRes {
                         ok: true,
-                        metadata: Some(sq_json_to_string(
-                            JsonT::JObject(metadata))),
+                        metadata: Some(sq_json_to_string_owned(
+                            SqsValue::JObject(metadata))),
                         error: sq_s(""),
                     }
                 },
@@ -3275,7 +3963,7 @@ fn sq_cred_optional_metadata(fields: Vec<JsonTField>) -> SqMetadataRes {
     };
 }
 
-fn sq_cvoj_merge_base(base: &Vec<JsonTField>, configuration: &Vec<JsonTField>, merged: &Vec<JsonTField>) {
+fn sq_cvoj_merge_base(base: &Vec<SqsField>, configuration: &Vec<SqsField>, merged: &Vec<SqsField>) {
     let i: i64 = 0;
     while i < len(base) {
         if sq_json_find_index(configuration, base[i].key) < 0 {
@@ -3285,29 +3973,29 @@ fn sq_cvoj_merge_base(base: &Vec<JsonTField>, configuration: &Vec<JsonTField>, m
     }
 }
 
-fn sq_cvoj_merge(configuration: &Vec<JsonTField>, value: &SqCredValue) {
-    let base: Vec<JsonTField> = match value.metadata {
+fn sq_cvoj_merge(configuration: &Vec<SqsField>, value: &SqCredValue) {
+    let base: Vec<SqsField> = match value.metadata {
         Some(existing) => {
             match sq_json_parse_res(existing).value {
-                JsonT::JObject(existing_fields) => { existing_fields },
+                SqsValue::JObject(existing_fields) => { existing_fields },
                 _ => { Vec::new() }
             }
         },
         None => { Vec::new() }
     };
-    let merged: Vec<JsonTField> = Vec::new();
+    let merged: Vec<SqsField> = Vec::new();
     sq_cvoj_merge_base(&base, configuration, &merged);
     let j: i64 = 0;
     while j < len(configuration) {
         sq_jfield_push_at(&merged, configuration, j);
         j = j + 1;
     }
-    value.metadata = Some(sq_json_to_string(JsonT::JObject(merged)));
+    value.metadata = Some(sq_json_to_string_owned(SqsValue::JObject(merged)));
 }
 
-fn sq_cvoj_config_obj(configuration_json: &JsonT, value: &SqCredValue) -> Option<Str> {
+fn sq_cvoj_config_obj(configuration_json: &SqsValue, value: &SqCredValue) -> Option<Str> {
     match configuration_json {
-        JsonT::JObject(configuration) => {
+        SqsValue::JObject(configuration) => {
             sq_cvoj_merge(&configuration, value);
             return None;
         },
@@ -3315,13 +4003,13 @@ fn sq_cvoj_config_obj(configuration_json: &JsonT, value: &SqCredValue) -> Option
     };
 }
 
-fn sq_cvoj_config(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<Str> {
+fn sq_cvoj_config(fields: &Vec<SqsField>, value: &SqCredValue) -> Option<Str> {
     let idx: i64 = sq_json_find_index(fields, sq_s("configuration"));
     if idx < 0 { return None; };
     return sq_cvoj_config_obj(&fields[idx].value, value);
 }
 
-fn sq_cvoj_key(fields: &Vec<JsonTField>, value: &SqCredValue) -> SqCredValueRes {
+fn sq_cvoj_key(fields: &Vec<SqsField>, value: &SqCredValue) -> SqCredValueRes {
     value.kind = 0;
     match sq_cred_req_str(fields, "key", &value.key) {
         Some(error) => { return sq_cred_res_err(value, error); },
@@ -3334,10 +4022,10 @@ fn sq_cvoj_key(fields: &Vec<JsonTField>, value: &SqCredValue) -> SqCredValueRes 
     return sq_cred_res_ok(value);
 }
 
-fn sq_cvoj_expires(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<Str> {
+fn sq_cvoj_expires(fields: &Vec<SqsField>, value: &SqCredValue) -> Option<Str> {
     let idx: i64 = sq_json_find_index(fields, sq_s("expires"));
     if idx < 0 { return Some(sq_s("missing expires")); };
-    match sq_json_as_int(fields[idx].value) {
+    match sq_json_as_int(&fields[idx].value) {
         Some(expires) => {
             if expires < 0 {
                 return Some(sq_s("expires must be a non-negative integer"));
@@ -3351,7 +4039,7 @@ fn sq_cvoj_expires(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<Str>
     };
 }
 
-fn sq_cvoj_oauth_stages(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option<Str> {
+fn sq_cvoj_oauth_stages(fields: &Vec<SqsField>, value: &SqCredValue) -> Option<Str> {
     match sq_cred_req_str(fields, "methodID", &value.method_id) {
         Some(error) => { return Some(error); },
         None => {}
@@ -3367,7 +4055,7 @@ fn sq_cvoj_oauth_stages(fields: &Vec<JsonTField>, value: &SqCredValue) -> Option
     return sq_cvoj_expires(fields, value);
 }
 
-fn sq_cvoj_oauth(fields: &Vec<JsonTField>, value: &SqCredValue) -> SqCredValueRes {
+fn sq_cvoj_oauth(fields: &Vec<SqsField>, value: &SqCredValue) -> SqCredValueRes {
     value.kind = 1;
     let error: Option<Str> = sq_cvoj_oauth_stages(fields, value);
     match error {
@@ -3377,7 +4065,7 @@ fn sq_cvoj_oauth(fields: &Vec<JsonTField>, value: &SqCredValue) -> SqCredValueRe
     return sq_cred_res_ok(value);
 }
 
-fn sq_cvoj_external(fields: &Vec<JsonTField>, value: &SqCredValue) -> SqCredValueRes {
+fn sq_cvoj_external(fields: &Vec<SqsField>, value: &SqCredValue) -> SqCredValueRes {
     value.kind = 2;
     match sq_cred_req_str(fields, "methodID", &value.method_id) {
         Some(error) => { return sq_cred_res_err(value, error); },
@@ -3386,7 +4074,7 @@ fn sq_cvoj_external(fields: &Vec<JsonTField>, value: &SqCredValue) -> SqCredValu
     return sq_cred_res_ok(value);
 }
 
-fn sq_cvoj_dispatch(fields: &Vec<JsonTField>, value: &SqCredValue, type_name: Str) -> SqCredValueRes {
+fn sq_cvoj_dispatch(fields: &Vec<SqsField>, value: &SqCredValue, type_name: Str) -> SqCredValueRes {
     if sq_eq(type_name, sq_s("key")) {
         return sq_cvoj_key(fields, value);
     };
@@ -3400,8 +4088,8 @@ fn sq_cvoj_dispatch(fields: &Vec<JsonTField>, value: &SqCredValue, type_name: St
         sq_cat(sq_s("unknown credential type: "), type_name));
 }
 
-fn sq_cred_value_of_json(v: &JsonT) -> SqCredValueRes {
-    let fields: Vec<JsonTField> = Vec::new();
+fn sq_cred_value_of_json(v: &SqsValue) -> SqCredValueRes {
+    let fields: Vec<SqsField> = Vec::new();
     if !sq_json_fields_of(v, &fields) {
         return sq_cred_res_empty_err(
             sq_s("credential value must be an object"));
@@ -3411,7 +4099,7 @@ fn sq_cred_value_of_json(v: &JsonT) -> SqCredValueRes {
         Some(error) => { return sq_cred_res_empty_err(error); },
         None => {}
     };
-    let metadata_res: SqMetadataRes = sq_cred_optional_metadata(fields);
+    let metadata_res: SqMetadataRes = sq_cred_optional_metadata(&fields);
     if !metadata_res.ok {
         return sq_cred_res_empty_err(metadata_res.error);
     };
@@ -3795,19 +4483,19 @@ fn sq_pack_rev(vec: &Vec<SqMessage>) -> Str {
     return str_from_vec(out);
 }
 
-fn sq_jfield_push_opt_str(out: &Vec<JsonTField>, key: string, value: &Option<Str>) {
+fn sq_jfield_push_opt_str(out: &Vec<SqsField>, key: string, value: &Option<Str>) {
     match value {
         Some(v) => { sq_jfield_push_str(out, key, v); },
         None => {}
     };
 }
 
-fn sq_json_push(out: &Vec<JsonT>, value: &JsonT) {
+fn sq_json_push(out: &Vec<SqsValue>, value: &SqsValue) {
     sq_push_json(&out, value);
 }
 
-fn sq_jsons_clone(items: &Vec<JsonT>) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
+fn sq_jsons_clone(items: &Vec<SqsValue>) -> Vec<SqsValue> {
+    let out: Vec<SqsValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
         sq_json_push(&out, &items[i]);
@@ -3816,15 +4504,15 @@ fn sq_jsons_clone(items: &Vec<JsonT>) -> Vec<JsonT> {
     return out;
 }
 
-fn sq_jfield_push_arr(out: &Vec<JsonTField>, key: string, items: &Vec<JsonT>) {
-    sq_push_field(&out, JsonTField {
+fn sq_jfield_push_arr(out: &Vec<SqsField>, key: string, items: &Vec<SqsValue>) {
+    sq_push_field(&out, SqsField {
         key: sq_s(key),
-        value: JsonT::JArray(sq_jsons_clone(items)),
+        value: SqsValue::JArray(sq_jsons_clone(items)),
     });
 }
 
-fn sq_revert_json(revert: &SqRevert) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn sq_revert_json(revert: &SqRevert) -> SqsValue {
+    let fields: Vec<SqsField> = Vec::new();
     sq_jfield_push_str(&fields, "messageID", revert.message_id);
     sq_jfield_push_opt_str(&fields, "partID", &revert.part_id);
     sq_jfield_push_opt_str(&fields, "snapshot", &revert.snapshot);
@@ -3834,12 +4522,12 @@ fn sq_revert_json(revert: &SqRevert) -> JsonT {
         },
         None => {}
     };
-    return JsonT::JObject(fields);
+    return SqsValue::JObject(fields);
 }
 
 // ---------- instruction entries (lines 872-907) ----------
 
-fn sq_json_pair_push(out: &Vec<SqJsonPair>, key: Str, value: &JsonT) {
+fn sq_json_pair_push(out: &Vec<SqJsonPair>, key: Str, value: &SqsValue) {
     sq_push_jsonpair(&out, SqJsonPair { key: key, value: value });
 }
 
@@ -3920,13 +4608,13 @@ fn sq_instruction_entries(host: &SqHost, store: &SqStore, session_id: Str) -> Sq
     return sq_instruction_entries_ok_result(&result);
 }
 
-fn sq_instruction_entry_put(host: &SqHost, store: &SqStore, session_id: Str, key: Str, value: Option<JsonT>) -> SqUnitRes {
+fn sq_instruction_entry_put(host: &SqHost, store: &SqStore, session_id: Str, key: Str, value: Option<SqsValue>) -> SqUnitRes {
     let now: i64 = sq_now_ms(host);
     let value_sql: Str = sq_s("NULL");
     let removed: Str = sq_s("1");
     match value {
         Some(json) => {
-            value_sql = sq_sql_text(sq_json_to_string(json));
+            value_sql = sq_sql_text(sq_json_to_string(&json));
             removed = sq_s("0");
         },
         None => {}
@@ -4322,7 +5010,7 @@ fn sq_model_of_sql(value: Option<Str>) -> SqModelOptRes {
 
 struct SqJsonOptRes {
     ok: bool,
-    value: Option<JsonT>,
+    value: Option<SqsValue>,
     error: SqError,
 }
 
@@ -4334,7 +5022,7 @@ fn sq_json_opt_none() -> SqJsonOptRes {
     };
 }
 
-fn sq_json_opt_ok(value: &JsonT) -> SqJsonOptRes {
+fn sq_json_opt_ok(value: &SqsValue) -> SqJsonOptRes {
     return SqJsonOptRes {
         ok: true,
         value: Some(value),
@@ -4365,21 +5053,21 @@ fn sq_json_of_sql(value: Option<Str>) -> SqJsonOptRes {
     };
 }
 
-fn sq_json_to_sql(value: Option<JsonT>) -> Str {
+fn sq_json_to_sql(value: Option<SqsValue>) -> Str {
     return match value {
         None => { sq_s("NULL") },
-        Some(json) => { sq_sql_text(sq_json_to_string(json)) }
+        Some(json) => { sq_sql_text(sq_json_to_string(&json)) }
     };
 }
 
 struct SqMetadataOptRes {
     ok: bool,
-    metadata: Option<Vec<JsonTField>>,
+    metadata: Option<Vec<SqsField>>,
     error: SqError,
 }
 
-fn sq_jfields_clone(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn sq_jfields_clone(fields: &Vec<SqsField>) -> Vec<SqsField> {
+    let out: Vec<SqsField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         sq_jfield_push_at(&out, fields, i);
@@ -4396,7 +5084,7 @@ fn sq_metadata_opt_none() -> SqMetadataOptRes {
     };
 }
 
-fn sq_metadata_opt_some(fields: &Vec<JsonTField>) -> SqMetadataOptRes {
+fn sq_metadata_opt_some(fields: &Vec<SqsField>) -> SqMetadataOptRes {
     return SqMetadataOptRes {
         ok: true,
         metadata: Some(sq_jfields_clone(fields)),
@@ -4412,9 +5100,9 @@ fn sq_metadata_opt_err(error: &SqError) -> SqMetadataOptRes {
     };
 }
 
-fn sq_metadata_of_json(value: &JsonT) -> SqMetadataOptRes {
+fn sq_metadata_of_json(value: &SqsValue) -> SqMetadataOptRes {
     match value {
-        JsonT::JObject(fields) => {
+        SqsValue::JObject(fields) => {
             if len(fields) == 0 {
                 return sq_metadata_opt_none();
             };
@@ -4446,21 +5134,21 @@ fn sq_metadata_to_sql(metadata: Option<Str>) -> Str {
 fn sq_metadata_text_of_res(res: &SqMetadataOptRes) -> Option<Str> {
     return match res.metadata {
         None => { None },
-        Some(fields) => { Some(sq_json_to_string(JsonT::JObject(fields))) }
+        Some(fields) => { Some(sq_json_to_string_owned(SqsValue::JObject(fields))) }
     };
 }
 
 fn sq_json_text_of_res(res: &SqJsonOptRes) -> Option<Str> {
     return match res.value {
         None => { None },
-        Some(json) => { Some(sq_json_to_string(json)) }
+        Some(json) => { Some(sq_json_to_string(&json)) }
     };
 }
 
-fn sq_metadata_json_of_res(res: &SqMetadataOptRes) -> Option<JsonT> {
+fn sq_metadata_json_of_res(res: &SqMetadataOptRes) -> Option<SqsValue> {
     return match res.metadata {
         None => { None },
-        Some(fields) => { Some(JsonT::JObject(fields)) }
+        Some(fields) => { Some(SqsValue::JObject(fields)) }
     };
 }
 
@@ -4499,7 +5187,7 @@ fn sq_revert_opt_ok(revert: &SqRevert) -> SqRevertOptRes {
     };
 }
 
-fn sq_revert_fields_of(result: &SqJsonOptRes, fields: &Vec<JsonTField>) -> bool {
+fn sq_revert_fields_of(result: &SqJsonOptRes, fields: &Vec<SqsField>) -> bool {
     match result.value {
         Some(revert_json) => {
             return sq_json_fields_of(&revert_json, fields);
@@ -4508,9 +5196,9 @@ fn sq_revert_fields_of(result: &SqJsonOptRes, fields: &Vec<JsonTField>) -> bool 
     };
 }
 
-fn sq_revert_rename_field(item_fields: &Vec<JsonTField>, j: i64, renamed: &Vec<JsonTField>) {
+fn sq_revert_rename_field(item_fields: &Vec<SqsField>, j: i64, renamed: &Vec<SqsField>) {
     if sq_eq(item_fields[j].key, sq_s("path")) {
-        sq_push_field(&renamed, JsonTField {
+        sq_push_field(&renamed, SqsField {
             key: sq_s("file"),
             value: item_fields[j].value,
         });
@@ -4519,31 +5207,31 @@ fn sq_revert_rename_field(item_fields: &Vec<JsonTField>, j: i64, renamed: &Vec<J
     };
 }
 
-fn sq_revert_file_object(item_fields: &Vec<JsonTField>, items: &Vec<JsonT>, i: i64, mapped: &Vec<JsonT>) {
+fn sq_revert_file_object(item_fields: &Vec<SqsField>, items: &Vec<SqsValue>, i: i64, mapped: &Vec<SqsValue>) {
     if sq_json_find_index(item_fields, sq_s("path")) < 0 {
         sq_json_push(mapped, &items[i]);
         return;
     };
-    let renamed: Vec<JsonTField> = Vec::new();
+    let renamed: Vec<SqsField> = Vec::new();
     let j: i64 = 0;
     while j < len(item_fields) {
         sq_revert_rename_field(item_fields, j, &renamed);
         j = j + 1;
     }
-    sq_push_json(&mapped, JsonT::JObject(renamed));
+    sq_push_json(&mapped, SqsValue::JObject(renamed));
 }
 
-fn sq_revert_file_item(items: &Vec<JsonT>, i: i64, mapped: &Vec<JsonT>) {
+fn sq_revert_file_item(items: &Vec<SqsValue>, i: i64, mapped: &Vec<SqsValue>) {
     match items[i] {
-        JsonT::JObject(item_fields) => {
+        SqsValue::JObject(item_fields) => {
             sq_revert_file_object(&item_fields, items, i, mapped);
         },
         _ => { sq_json_push(mapped, &items[i]); }
     };
 }
 
-fn sq_revert_files_map(items: &Vec<JsonT>) -> Vec<JsonT> {
-    let mapped: Vec<JsonT> = Vec::new();
+fn sq_revert_files_map(items: &Vec<SqsValue>) -> Vec<SqsValue> {
+    let mapped: Vec<SqsValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
         sq_revert_file_item(items, i, &mapped);
@@ -4552,22 +5240,22 @@ fn sq_revert_files_map(items: &Vec<JsonT>) -> Vec<JsonT> {
     return mapped;
 }
 
-fn sq_revert_files(fields: &Vec<JsonTField>, revert: &SqRevert) {
+fn sq_revert_files(fields: &Vec<SqsField>, revert: &SqRevert) {
     let idx: i64 = sq_json_find_index(fields, sq_s("files"));
     if idx < 0 { return; };
     match fields[idx].value {
-        JsonT::JArray(items) => {
+        SqsValue::JArray(items) => {
             revert.files = Some(sq_revert_files_map(&items));
         },
         _ => {}
     };
 }
 
-fn sq_revert_build(fields: &Vec<JsonTField>, message_id: Str) -> SqRevertOptRes {
+fn sq_revert_build(fields: &Vec<SqsField>, message_id: Str) -> SqRevertOptRes {
     let revert: SqRevert = SqRevert {
         message_id: message_id,
-        part_id: sq_field_str(fields, sq_s("partID")),
-        snapshot: sq_field_str(fields, sq_s("snapshot")),
+        part_id: sq_field_str(&fields, sq_s("partID")),
+        snapshot: sq_field_str(&fields, sq_s("snapshot")),
         files: None,
     };
     sq_revert_files(fields, &revert);
@@ -4579,11 +5267,11 @@ fn sq_revert_of_sql(value: Option<Str>) -> SqRevertOptRes {
     if !result.ok {
         return sq_revert_opt_err(&result.error);
     };
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<SqsField> = Vec::new();
     if !sq_revert_fields_of(&result, &fields) {
         return sq_revert_opt_none();
     };
-    let message_id: Option<Str> = sq_field_str(fields, sq_s("messageID"));
+    let message_id: Option<Str> = sq_field_str(&fields, sq_s("messageID"));
     match message_id {
         Some(message_id) => {
             return sq_revert_build(&fields, message_id);
@@ -4607,12 +5295,12 @@ fn sq_revert_text_of_res(res: &SqRevertOptRes) -> Option<Str> {
                 snapshot: revert.snapshot,
                 files: revert.files,
             };
-            Some(sq_json_to_string(sq_revert_json(&revert_copy)))
+            Some(sq_json_to_string_owned(sq_revert_json(&revert_copy)))
         }
     };
 }
 
-fn sq_revert_json_of_res(res: &SqRevertOptRes) -> Option<JsonT> {
+fn sq_revert_json_of_res(res: &SqRevertOptRes) -> Option<SqsValue> {
     return match res.revert {
         None => { None },
         Some(revert) => {
@@ -4641,11 +5329,11 @@ fn sq_fork_boundary_of_sql(value: Option<Str>) -> Option<SqForkBoundary> {
                 None
             } else {
                 match parsed.value {
-                    JsonT::JObject(fields) => {
+                    SqsValue::JObject(fields) => {
                         let boundary_type: Option<Str> =
-                            sq_field_str(fields, sq_s("type"));
+                            sq_field_str(&fields, sq_s("type"));
                         let boundary_message_id: Option<Str> =
-                            sq_field_str(fields, sq_s("messageID"));
+                            sq_field_str(&fields, sq_s("messageID"));
                         match boundary_type {
                             Some(boundary_type) => {
                                 match boundary_message_id {
@@ -4672,16 +5360,16 @@ fn sq_fork_boundary_to_sql(fork: Option<SqFork>) -> Str {
     return match fork {
         None => { sq_s("NULL") },
         Some(fork) => {
-            let fields: Vec<JsonTField> = Vec::new();
-            sq_push_field(&fields, JsonTField {
+            let fields: Vec<SqsField> = Vec::new();
+            sq_push_field(&fields, SqsField {
                 key: sq_s("type"),
-                value: JsonT::JString(fork.boundary_type),
+                value: SqsValue::JString(fork.boundary_type),
             });
-            sq_push_field(&fields, JsonTField {
+            sq_push_field(&fields, SqsField {
                 key: sq_s("messageID"),
-                value: JsonT::JString(fork.boundary_message_id),
+                value: SqsValue::JString(fork.boundary_message_id),
             });
-            sq_sql_text(sq_json_to_string(JsonT::JObject(fields)))
+            sq_sql_text(sq_json_to_string_owned(SqsValue::JObject(fields)))
         }
     };
 }
@@ -8918,7 +9606,7 @@ fn sq_event_latest_seq(host: &SqHost, store: &SqStore, aggregate_id: Str) -> Opt
     };
 }
 
-fn sq_event_append(host: &SqHost, store: &SqStore, aggregate_id: Str, type_name: Str, data: JsonT) -> SqEventRes {
+fn sq_event_append(host: &SqHost, store: &SqStore, aggregate_id: Str, type_name: Str, data: SqsValue) -> SqEventRes {
     let seq: i64 = match sq_event_latest_seq(host, store, aggregate_id) {
         Some(latest) => { latest + 1 },
         None => { 0 }
@@ -8931,7 +9619,7 @@ fn sq_event_append(host: &SqHost, store: &SqStore, aggregate_id: Str, type_name:
     sq_push_str(&values, sq_sql_int(seq));
     sq_push_str(&values, sq_sql_int64(created));
     sq_push_str(&values, sq_sql_text(type_name));
-    sq_push_str(&values, sq_sql_text(sq_json_to_string(data)));
+    sq_push_str(&values, sq_sql_text(sq_json_to_string(&data)));
     let script: Str = sq_cat3(
         sq_cat3(sq_s("INSERT INTO event_sequence (aggregate_id, seq) VALUES ("),
             sq_sql_text(aggregate_id),
@@ -8942,7 +9630,7 @@ fn sq_event_append(host: &SqHost, store: &SqStore, aggregate_id: Str, type_name:
     return sq_event_append_x1(host, store, &aggregate_id, &type_name, &data, seq, &id, created, &script);
 }
 
-fn sq_event_append_x1(host: &SqHost, store: &SqStore, aggregate_id: &Str, type_name: &Str, data: &JsonT, seq: i64, id: &Str, created: i64, script: &Str) -> SqEventRes {
+fn sq_event_append_x1(host: &SqHost, store: &SqStore, aggregate_id: &Str, type_name: &Str, data: &SqsValue, seq: i64, id: &Str, created: i64, script: &Str) -> SqEventRes {
     let result: SqLinesRes = sq_exec(host, store, script);
     return match result {
         SqLinesRes::SqOkLines(_) => {
@@ -9042,7 +9730,7 @@ fn sq_event_head(id: &Option<Str>, seq: &Option<Str>, created: &Option<Str>, typ
     return true;
 }
 
-fn sq_event_some(head: &SqEventHead, aggregate_id: Str, data: &JsonT) -> Option<SqDurableEvent> {
+fn sq_event_some(head: &SqEventHead, aggregate_id: Str, data: &SqsValue) -> Option<SqDurableEvent> {
     return Some(SqDurableEvent {
         event_id: head.event_id,
         aggregate_id: aggregate_id,
@@ -9160,9 +9848,9 @@ fn sq_instruction_blob_value(host: &SqHost, store: &SqStore, hash: Str, key: Str
     };
 }
 
-fn sq_instruction_values_field(host: &SqHost, store: &SqStore, fields: &Vec<JsonTField>, i: i64, values: &Vec<SqJsonPair>) {
+fn sq_instruction_values_field(host: &SqHost, store: &SqStore, fields: &Vec<SqsField>, i: i64, values: &Vec<SqJsonPair>) {
     match fields[i].value {
-        JsonT::JString(hash) => {
+        SqsValue::JString(hash) => {
             sq_instruction_blob_value(host, store, hash, fields[i].key, values);
         },
         _ => {}
@@ -9179,7 +9867,7 @@ fn sq_instruction_values_load(host: &SqHost, store: &SqStore, session_id: Str) -
     if !sq_row_first_text(&result, &raw) { return values; };
     let parsed: SqJsonRes = sq_json_parse_res(raw);
     if !parsed.ok { return values; };
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<SqsField> = Vec::new();
     if !sq_json_fields_of(&parsed.value, &fields) { return values; };
     let i: i64 = 0;
     while i < len(fields) {
@@ -9189,10 +9877,10 @@ fn sq_instruction_values_load(host: &SqHost, store: &SqStore, session_id: Str) -
     return values;
 }
 
-fn sq_canonical_json(value: JsonT) -> Str {
+fn sq_canonical_json(value: SqsValue) -> Str {
     return match value {
-        JsonT::JObject(fields) => {
-            let sorted: Vec<JsonTField> = Vec::new();
+        SqsValue::JObject(fields) => {
+            let sorted: Vec<SqsField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
                 sq_push_field(&sorted, fields[i]);
@@ -9201,7 +9889,7 @@ fn sq_canonical_json(value: JsonT) -> Str {
             // insertion sort by key (String.compare)
             let a: i64 = 1;
             while a < len(sorted) {
-                let item: JsonTField = sorted[a];
+                let item: SqsField = sorted[a];
                 let b: i64 = a - 1;
                 while b >= 0 && sq_str_compare(sorted[b].key, item.key) > 0 {
                     sorted[b + 1] = sorted[b];
@@ -9214,18 +9902,18 @@ fn sq_canonical_json(value: JsonT) -> Str {
             let j: i64 = 0;
             while j < len(sorted) {
                 sq_push_str(&parts, sq_cat3(
-                    sq_json_to_string(JsonT::JString(sorted[j].key)),
+                    sq_json_to_string_owned(SqsValue::JString(sorted[j].key)),
                     sq_s(":"),
                     sq_canonical_json(sorted[j].value)));
                 j = j + 1;
             }
             sq_cat3(sq_s("{"), sq_join(parts, sq_s(",")), sq_s("}"))
         },
-        _ => { sq_json_to_string(value) }
+        _ => { sq_json_to_string(&value) }
     };
 }
 
-fn sq_instruction_hash(value: JsonT) -> Str {
+fn sq_instruction_hash(value: SqsValue) -> Str {
     return sha256_hex(sq_canonical_json(value));
 }
 
@@ -9247,7 +9935,7 @@ fn sq_instruction_values_save(host: &SqHost, store: &SqStore, session_id: Str, v
             sq_s("INSERT OR REPLACE INTO instruction_blob (hash, value) VALUES ("),
             sq_sql_text(hashes[j].value),
             sq_cat3(sq_s(", "),
-                sq_sql_text(sq_json_to_string(values[j].value)),
+                sq_sql_text(sq_json_to_string(&values[j].value)),
                 sq_s(");"))));
         j = j + 1;
     }
@@ -9282,15 +9970,15 @@ fn sq_hash_map_of_json_text(raw: Str) -> SqHashMapRes {
     if !parsed.ok {
         return SqHashMapRes { ok: false, values: Vec::new() };
     };
-    let fields: Vec<JsonTField> = match parsed.value {
-        JsonT::JObject(fields) => { fields },
+    let fields: Vec<SqsField> = match parsed.value {
+        SqsValue::JObject(fields) => { fields },
         _ => { return SqHashMapRes { ok: false, values: Vec::new() }; }
     };
     let values: Vec<SqPair> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         match fields[i].value {
-            JsonT::JString(hash) => {
+            SqsValue::JString(hash) => {
                 sq_push_pair(&values, SqPair { key: fields[i].key, value: hash });
             },
             _ => { return SqHashMapRes { ok: false, values: Vec::new() }; }
@@ -9301,16 +9989,16 @@ fn sq_hash_map_of_json_text(raw: Str) -> SqHashMapRes {
 }
 
 fn sq_hash_map_to_json_text(values: Vec<SqPair>) -> Str {
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<SqsField> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
-        sq_push_field(&fields, JsonTField {
+        sq_push_field(&fields, SqsField {
             key: values[i].key,
-            value: JsonT::JString(values[i].value),
+            value: SqsValue::JString(values[i].value),
         });
         i = i + 1;
     }
-    return sq_json_to_string(JsonT::JObject(fields));
+    return sq_json_to_string_owned(SqsValue::JObject(fields));
 }
 
 // delta entry: removed flag + hash.
@@ -9325,16 +10013,16 @@ struct SqDeltaRes {
     delta: Vec<SqDeltaEntry>,
 }
 
-fn sq_instruction_delta_of_json(value: JsonT) -> SqDeltaRes {
-    let fields: Vec<JsonTField> = match value {
-        JsonT::JObject(fields) => { fields },
+fn sq_instruction_delta_of_json(value: SqsValue) -> SqDeltaRes {
+    let fields: Vec<SqsField> = match value {
+        SqsValue::JObject(fields) => { fields },
         _ => { return SqDeltaRes { ok: false, delta: Vec::new() }; }
     };
     let delta: Vec<SqDeltaEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         match fields[i].value {
-            JsonT::JString(text) => {
+            SqsValue::JString(text) => {
                 if sq_eq(text, sq_s("removed")) {
                     sq_push_deltaentry(&delta, SqDeltaEntry {
                         key: fields[i].key,
@@ -9490,22 +10178,22 @@ fn sq_notice_of_row(row: SqRow) -> Option<SqNotice> {
     };
     let parsed: SqJsonRes = sq_json_parse_res(data);
     if !parsed.ok { return None; };
-    let fields: Vec<JsonTField> = match parsed.value {
-        JsonT::JObject(fields) => { fields },
+    let fields: Vec<SqsField> = match parsed.value {
+        SqsValue::JObject(fields) => { fields },
         _ => { return None; }
     };
-    let metadata: Option<JsonT> = sq_json_find(fields, sq_s("metadata"));
-    let metadata_fields: Vec<JsonTField> = match metadata {
+    let metadata: Option<SqsValue> = sq_json_find(&fields, sq_s("metadata"));
+    let metadata_fields: Vec<SqsField> = match metadata {
         Some(metadata_json) => {
             match metadata_json {
-                JsonT::JObject(fields) => { fields },
+                SqsValue::JObject(fields) => { fields },
                 _ => { return None; }
             }
         },
         None => { return None; }
     };
-    let delta_json: Option<JsonT> =
-        sq_json_find(metadata_fields, sq_s("instructionDelta"));
+    let delta_json: Option<SqsValue> =
+        sq_json_find(&metadata_fields, sq_s("instructionDelta"));
     return match delta_json {
         None => { None },
         Some(delta_json) => {

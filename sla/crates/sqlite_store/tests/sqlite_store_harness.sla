@@ -6,8 +6,8 @@
 // virtual FS/stub scripts are injected into SqHost.
 @import "../src/sqlite_store.sla"
 
-fn h_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
-fn h_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_json(v: &Vec<SqsValue>, x: SqsValue) { v.push(x); }
+fn h_push_field(v: &Vec<SqsField>, x: SqsField) { v.push(x); }
 fn h_push_activityrow(v: &Vec<SqActivityRow>, x: SqActivityRow) { v.push(x); }
 fn h_push_assetrow(v: &Vec<SqAssetRow>, x: SqAssetRow) { v.push(x); }
 fn h_push_blob(v: &Vec<SqBlob>, x: SqBlob) { v.push(x); }
@@ -884,17 +884,17 @@ fn h_pure_x3(host: &SqHost) {
 }
 
 fn h_pure_x3_x1(host: &SqHost) {
-    let delta_fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&delta_fields, JsonTField {
+    let delta_fields: Vec<SqsField> = Vec::new();
+    h_push_field(&delta_fields, SqsField {
         key: h_s("a"),
-        value: JsonT::JString(h_s("removed")),
+        value: SqsValue::JString(h_s("removed")),
     });
-    h_push_field(&delta_fields, JsonTField {
+    h_push_field(&delta_fields, SqsField {
         key: h_s("b"),
-        value: JsonT::JString(h_s("h2")),
+        value: SqsValue::JString(h_s("h2")),
     });
     let delta_res: SqDeltaRes =
-        sq_instruction_delta_of_json(JsonT::JObject(delta_fields));
+        sq_instruction_delta_of_json(SqsValue::JObject(delta_fields));
     if delta_res.ok {
         let parts: Vec<Str> = Vec::new();
         let p: i64 = 0;
@@ -1260,17 +1260,17 @@ fn h_flush_repl(host: &SqHost) {
     host.repl_log = Vec::new();
 }
 
-fn h_jfield(key: string, value: JsonT) -> JsonTField {
-    return JsonTField { key: h_s(key), value: value };
+fn h_jfield(key: string, value: SqsValue) -> SqsField {
+    return SqsField { key: h_s(key), value: value };
 }
 
-fn h_jobj1(key: string, value: JsonT) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn h_jobj1(key: string, value: SqsValue) -> SqsValue {
+    let fields: Vec<SqsField> = Vec::new();
     h_push_field(&fields, h_jfield(key, value));
-    return JsonT::JObject(fields);
+    return SqsValue::JObject(fields);
 }
 
-fn h_jnum(text: string) -> JsonT { return JsonT::JNumber(h_s(text)); }
+fn h_jnum(text: string) -> SqsValue { return SqsValue::JNumber(h_s(text)); }
 
 fn h_out_opt_int(name: string, value: Option<i64>) {
     let name_str: Str = h_s(name);
@@ -1370,30 +1370,30 @@ fn h_oauth_value() -> SqCredValue {
     value.refresh = h_s("r");
     value.access = h_s("a");
     value.expires = 123;
-    let metadata: Vec<JsonTField> = Vec::new();
+    let metadata: Vec<SqsField> = Vec::new();
     h_push_field(&metadata, h_jfield("x", h_jnum("1")));
-    value.metadata = Some(sq_json_to_string(JsonT::JObject(metadata)));
+    value.metadata = Some(sq_json_to_string_owned(SqsValue::JObject(metadata)));
     return value;
 }
 
 fn h_mk_session() -> SqSession {
-    let metadata: Vec<JsonTField> = Vec::new();
+    let metadata: Vec<SqsField> = Vec::new();
     h_push_field(&metadata, h_jfield("k", h_jnum("1")));
-    let perm_fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&perm_fields, h_jfield("permission", JsonT::JString(h_s("edit"))));
-    let permissions: Vec<JsonT> = Vec::new();
+    let perm_fields: Vec<SqsField> = Vec::new();
+    h_push_field(&perm_fields, h_jfield("permission", SqsValue::JString(h_s("edit"))));
+    let permissions: Vec<SqsValue> = Vec::new();
     return h_mk_session_x1(&metadata, &perm_fields, &permissions);
 }
 
-fn h_mk_session_x1(metadata: &Vec<JsonTField>, perm_fields: &Vec<JsonTField>, permissions: &Vec<JsonT>) -> SqSession {
-    h_push_json(&permissions, JsonT::JObject(perm_fields));
-    let revert_file_fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&revert_file_fields, h_jfield("file", JsonT::JString(h_s("f.txt"))));
-    let revert_files: Vec<JsonT> = Vec::new();
+fn h_mk_session_x1(metadata: &Vec<SqsField>, perm_fields: &Vec<SqsField>, permissions: &Vec<SqsValue>) -> SqSession {
+    h_push_json(&permissions, SqsValue::JObject(perm_fields));
+    let revert_file_fields: Vec<SqsField> = Vec::new();
+    h_push_field(&revert_file_fields, h_jfield("file", SqsValue::JString(h_s("f.txt"))));
+    let revert_files: Vec<SqsValue> = Vec::new();
     return h_mk_session_x1_x1(metadata, permissions, &revert_file_fields, &revert_files);
 }
 
-fn h_mk_session_x1_x1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, revert_file_fields: &Vec<JsonTField>, revert_files: &Vec<JsonT>) -> SqSession {
+fn h_mk_session_x1_x1(metadata: &Vec<SqsField>, permissions: &Vec<SqsValue>, revert_file_fields: &Vec<SqsField>, revert_files: &Vec<SqsValue>) -> SqSession {
     h_mk_session_x1_x1_b1(revert_file_fields, revert_files);
     let ctl_h_mk_session_x1_b1: Option<SqSession> = h_mk_session_x1_b1(metadata, permissions, &revert_files);
     match ctl_h_mk_session_x1_b1 {
@@ -1403,8 +1403,8 @@ fn h_mk_session_x1_x1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, reve
     return h_mk_session_x1_x2();
 }
 
-fn h_mk_session_x1_x1_b1(revert_file_fields: &Vec<JsonTField>, revert_files: &Vec<JsonT>) {
-    h_push_json(&revert_files, JsonT::JObject(revert_file_fields));
+fn h_mk_session_x1_x1_b1(revert_file_fields: &Vec<SqsField>, revert_files: &Vec<SqsValue>) {
+    h_push_json(&revert_files, SqsValue::JObject(revert_file_fields));
 }
 
 
@@ -1413,7 +1413,7 @@ fn h_mk_session_x1_x2() -> SqSession {
 }
 
 
-fn h_mk_session_x1_b1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, revert_files: &Vec<JsonT>) -> Option<SqSession> {
+fn h_mk_session_x1_b1(metadata: &Vec<SqsField>, permissions: &Vec<SqsValue>, revert_files: &Vec<SqsValue>) -> Option<SqSession> {
     return Some(SqSession {
         id: h_s("ses1"),
         parent_id: Some(h_s("parent1")),
@@ -1439,8 +1439,8 @@ fn h_mk_session_x1_b1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, reve
             directory: h_s("/work"), workspace_id: Some(h_s("ws1")),
         },
         subpath: Some(h_s("sub")),
-        metadata: Some(sq_json_to_string(JsonT::JObject(metadata))),
-        permissions: Some(sq_json_to_string(JsonT::JArray(permissions))),
+        metadata: Some(sq_json_to_string_owned(SqsValue::JObject(metadata))),
+        permissions: Some(sq_json_to_string_owned(SqsValue::JArray(permissions))),
         revert: Some(h_revert_text(revert_files)),
         time_created: 1000,
         time_updated: 2000,
@@ -1460,14 +1460,14 @@ fn h_mk_session_x1_b1_x1() -> Option<SqSession> {
 
 
 
-fn h_revert_text(revert_files: Vec<JsonT>) -> Str {
+fn h_revert_text(revert_files: Vec<SqsValue>) -> Str {
     let revert: SqRevert = SqRevert {
         message_id: h_s("msg8"),
         part_id: Some(h_s("p1")),
         snapshot: Some(h_s("snap")),
         files: Some(revert_files),
     };
-    return sq_json_to_string(sq_revert_json(&revert));
+    return sq_json_to_string_owned(sq_revert_json(&revert));
 }
 
 fn h_session_row_variant(index: i64, value: Option<Str>) -> SqRow {
@@ -1507,7 +1507,7 @@ fn h_instruction_project(host: &SqHost, store: &SqStore) {
             let i: i64 = 0;
             while i < len(entries) {
                 h_push_str(&parts, sq_cat3(entries[i].key, h_s("="),
-                    sq_json_to_string(entries[i].value)));
+                    sq_json_to_string(&entries[i].value)));
                 i = i + 1;
             }
             h_out(h_s("instruction_entries"), sq_join(parts, h_s(",")));
@@ -2949,7 +2949,7 @@ fn h_event(host: &SqHost, store: &SqStore) {
                     sq_cat3(sq_i64_str(event.seq), h_s("|"),
                         sq_cat3(sq_i64_str(event.created), h_s("|"),
                             sq_cat3(event.type_name, h_s("|"),
-                                sq_json_to_string(event.data)))))));
+                                sq_json_to_string(&event.data)))))));
         },
         SqEventRes::SqErrEvent(error) => {
             h_out(h_s("event_append"),
@@ -2961,7 +2961,7 @@ fn h_event(host: &SqHost, store: &SqStore) {
     h_q_empty(host);
     h_q_err(host, h_one_str("insert failed"));
     match sq_event_append(host, store, h_s("agg2"), h_s("created"),
-        JsonT::JNull) {
+        SqsValue::JNull) {
         SqEventRes::SqOkEvent(_) => {
             h_out(h_s("event_append_err"), h_s("ok"));
         },
@@ -2991,7 +2991,7 @@ fn h_event(host: &SqHost, store: &SqStore) {
             sq_cat3(sq_i64_str(events[i].seq), h_s("|"),
                 sq_cat3(sq_i64_str(events[i].created), h_s("|"),
                     sq_cat3(events[i].type_name, h_s("|"),
-                        sq_json_to_string(events[i].data))))));
+                        sq_json_to_string(&events[i].data))))));
         i = i + 1;
     }
     h_out(h_s("event_log_read"), sq_join(parts, h_s(";")));
@@ -3053,7 +3053,7 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
     let i: i64 = 0;
     while i < len(values) {
         h_push_str(&parts, sq_cat3(values[i].key, h_s("="),
-            sq_json_to_string(values[i].value)));
+            sq_json_to_string(&values[i].value)));
         i = i + 1;
     }
     h_out(h_s("instruction_values_load"), sq_join(parts, h_s(",")));
@@ -3067,23 +3067,23 @@ fn h_instruction_state(host: &SqHost, store: &SqStore) {
 fn h_instruction_state_x1(host: &SqHost, store: &SqStore) {
     h_drain(host);
     h_q_empty(host);
-    let save_fields: Vec<JsonTField> = Vec::new();
+    let save_fields: Vec<SqsField> = Vec::new();
     h_push_field(&save_fields, h_jfield("b", h_jnum("2")));
     h_push_field(&save_fields, h_jfield("a", h_jnum("1")));
-    let arr_items: Vec<JsonT> = Vec::new();
+    let arr_items: Vec<SqsValue> = Vec::new();
     h_instruction_state_x1_x1(host, store, &save_fields, &arr_items);
 }
 
-fn h_instruction_state_x1_x1(host: &SqHost, store: &SqStore, save_fields: &Vec<JsonTField>, arr_items: &Vec<JsonT>) {
+fn h_instruction_state_x1_x1(host: &SqHost, store: &SqStore, save_fields: &Vec<SqsField>, arr_items: &Vec<SqsValue>) {
     h_push_json(&arr_items, h_jnum("1"));
     let save_values: Vec<SqJsonPair> = Vec::new();
     h_instruction_state_x1_b1(&save_fields, &save_values);
     h_instruction_state_x1_x1_x1(host, store, arr_items, &save_values);
 }
 
-fn h_instruction_state_x1_x1_x1(host: &SqHost, store: &SqStore, arr_items: &Vec<JsonT>, save_values: &Vec<SqJsonPair>) {
+fn h_instruction_state_x1_x1_x1(host: &SqHost, store: &SqStore, arr_items: &Vec<SqsValue>, save_values: &Vec<SqJsonPair>) {
     h_push_jsonpair(&save_values, SqJsonPair {
-        key: h_s("arr"), value: JsonT::JArray(arr_items),
+        key: h_s("arr"), value: SqsValue::JArray(arr_items),
     });
     h_instruction_state_x1_x1_x2(host, store, &save_values);
 }
@@ -3108,9 +3108,9 @@ fn h_instruction_state_x1_x3(host: &SqHost, store: &SqStore) {
 }
 
 
-fn h_instruction_state_x1_b1(save_fields: &Vec<JsonTField>, save_values: &Vec<SqJsonPair>) {
+fn h_instruction_state_x1_b1(save_fields: &Vec<SqsField>, save_values: &Vec<SqJsonPair>) {
     h_push_jsonpair(&save_values, SqJsonPair {
-        key: h_s("core"), value: JsonT::JObject(save_fields),
+        key: h_s("core"), value: SqsValue::JObject(save_fields),
     });
 }
 
