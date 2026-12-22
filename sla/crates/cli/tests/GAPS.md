@@ -166,7 +166,9 @@
   covered auth list/export seeded3. AB7-S79 covered
   mcp/plugin list seeded3. AB7-S80 covered session
   list/debug config seeded3 (seeded3 increment over
-  S68 seeded2 base forms). Remaining
+  S68 seeded2 base forms). AB7-S81 covered service
+  status/stop seeded3 (seeded3 increment only).
+  Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
