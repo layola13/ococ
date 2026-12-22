@@ -171,7 +171,9 @@
   AB7-S82 covered wizard/mini seeded3 (seeded3
   increment only). AB7-S83 covered machine
   list/add seeded3 (seeded3 increment only).
-  Remaining
+  AB7-S84 covered upgrade/uninstall seeded3
+  (seeded3 increment only; real execution and
+  network paths remain POSTPARSE). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
