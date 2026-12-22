@@ -14,12 +14,11 @@
 // injected lines, so the filtering/lossy behaviour stays in the port.
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 
 // P2 face75: shared push helpers (volume convergence).
 fn tg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn tg_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn tg_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn tg_push_metafield(v: &Vec<TgMetaField>, x: TgMetaField) { v.push(x); }
 fn tg_push_permreq(v: &Vec<TgPermReq>, x: TgPermReq) { v.push(x); }
 fn tg_push_entry(v: &Vec<TgEntry>, x: TgEntry) { v.push(x); }
 
@@ -213,7 +212,94 @@ struct TgPermReq {
     resources: Vec<Str>,
     has_save: bool,
     save: Vec<Str>,
-    metadata: Vec<JsonTField>,
+    metadata: Vec<TgMetaField>,
+}
+
+// P2 face212: metadata values are only ever Str/bool/i64-text;
+// local slim enum + direct JSON writer replace JsonT/JsonTField
+// (escape byte-identical to json_t_escape_into).
+enum TgMetaValue {
+    MStr(Str),
+    MBool(bool),
+    MNum(Str),
+}
+
+struct TgMetaField {
+    key: Str,
+    value: TgMetaValue,
+}
+
+fn tg_meta_escape_into(out: &Vec<u8>, s: Str) {
+    tg_push_u8(out, 34 as u8);
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 34 as u8);
+        } else if b == 92 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 92 as u8);
+        } else if b == 10 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 110 as u8);
+        } else if b == 13 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 114 as u8);
+        } else if b == 9 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 116 as u8);
+        } else if b == 8 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 98 as u8);
+        } else if b == 12 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 102 as u8);
+        } else if b < 32 {
+            tg_push_u8(out, 92 as u8);
+            tg_push_u8(out, 117 as u8);
+            tg_push_u8(out, 48 as u8);
+            tg_push_u8(out, 48 as u8);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { tg_push_u8(out, (48 + hi) as u8); } else { tg_push_u8(out, (87 + hi) as u8); };
+            if lo < 10 { tg_push_u8(out, (48 + lo) as u8); } else { tg_push_u8(out, (87 + lo) as u8); };
+        } else {
+            tg_push_u8(out, b as u8);
+        };
+        i = i + 1;
+    }
+    tg_push_u8(out, 34 as u8);
+}
+
+fn tg_meta_push_str(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        tg_push_u8(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn tg_metadata_json_string(fields: &Vec<TgMetaField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    tg_push_u8(&out, 123 as u8);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { tg_push_u8(&out, 44 as u8); };
+        tg_meta_escape_into(&out, fields[i].key);
+        tg_push_u8(&out, 58 as u8);
+        match fields[i].value {
+            TgMetaValue::MStr(v) => { tg_meta_escape_into(&out, v); },
+            TgMetaValue::MBool(b) => {
+                if b { tg_meta_push_str(&out, tg_lit("true")); }
+                else { tg_meta_push_str(&out, tg_lit("false")); };
+            },
+            TgMetaValue::MNum(raw) => { tg_meta_push_str(&out, raw); }
+        };
+        i = i + 1;
+    }
+    tg_push_u8(&out, 125 as u8);
+    return str_from_vec(out);
 }
 
 struct TgExternal {
@@ -232,26 +318,25 @@ fn tg_search_path(input: &TgInput) -> Str {
     return tg_lit(".");
 }
 
-fn tg_meta_base(input: &TgInput) -> Vec<JsonTField> {
-    let metadata: Vec<JsonTField> = Vec::new();
-    tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("root"), value: JsonT::JString(tg_search_path(input)) });
+fn tg_meta_base(input: &TgInput) -> Vec<TgMetaField> {
+    let metadata: Vec<TgMetaField> = Vec::new();
+    tg_push_metafield(&metadata, TgMetaField { key: tg_lit("root"), value: TgMetaValue::MStr(tg_search_path(input)) });
     if input.has_path {
-        tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("path"), value: JsonT::JString(input.path) });
+        tg_push_metafield(&metadata, TgMetaField { key: tg_lit("path"), value: TgMetaValue::MStr(input.path) });
     };
     return metadata;
 }
 
-fn tg_meta_tail(metadata: Vec<JsonTField>, input: &TgInput) -> Vec<JsonTField> {
+fn tg_meta_tail(metadata: &Vec<TgMetaField>, input: &TgInput) {
     if input.hidden >= 0 {
-        tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("hidden"), value: JsonT::JBool(input.hidden == 1) });
+        tg_push_metafield(metadata, TgMetaField { key: tg_lit("hidden"), value: TgMetaValue::MBool(input.hidden == 1) });
     };
     if input.has_limit {
-        tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("limit"), value: JsonT::JNumber(tg_i64_s(input.limit)) });
+        tg_push_metafield(metadata, TgMetaField { key: tg_lit("limit"), value: TgMetaValue::MNum(tg_i64_s(input.limit)) });
     };
-    return metadata;
 }
 
-fn tg_external_req(external: TgExternal) -> TgPermReq {
+fn tg_external_req(external: &TgExternal) -> TgPermReq {
     let save: Vec<Str> = Vec::new();
     if external.has_save { tg_push_str(&save, external.save); };
     let resources: Vec<Str> = Vec::new();
@@ -270,16 +355,18 @@ fn tg_glob_req(input: &TgInput) -> TgPermReq {
     tg_push_str(&resources, input.pattern);
     let save: Vec<Str> = Vec::new();
     tg_push_str(&save, tg_lit("*"));
+    let metadata: Vec<TgMetaField> = tg_meta_base(input);
+    tg_meta_tail(&metadata, input);
     return TgPermReq {
         action: tg_name(),
         resources: resources,
         has_save: true,
         save: save,
-        metadata: tg_meta_tail(tg_meta_base(input), input),
+        metadata: metadata,
     };
 }
 
-fn tg_permission_requests(external: TgExternal, input: &TgInput) -> Vec<TgPermReq> {
+fn tg_permission_requests(external: &TgExternal, input: &TgInput) -> Vec<TgPermReq> {
     let requests: Vec<TgPermReq> = Vec::new();
     if external.has {
         tg_push_permreq(&requests, tg_external_req(external));
@@ -441,15 +528,38 @@ struct TgExecResult {
     auth_trace: Str,
 }
 
-fn tg_exec_error(err: Str, args: Vec<Str>, requests: Vec<TgPermReq>, trace: Str) -> TgExecResult {
+fn tg_empty_strs() -> Vec<Str> { return Vec::new(); }
+fn tg_empty_reqs() -> Vec<TgPermReq> { return Vec::new(); }
+
+fn tg_clone_strs(list: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        tg_push_str(&out, list[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tg_clone_reqs(list: &Vec<TgPermReq>) -> Vec<TgPermReq> {
+    let out: Vec<TgPermReq> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        tg_push_permreq(&out, list[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tg_exec_error(err: Str, args: &Vec<Str>, requests: &Vec<TgPermReq>, trace: Str) -> TgExecResult {
     return TgExecResult {
         ok: false,
         err: err,
         entries: Vec::new(),
         truncated: false,
         count: 0,
-        args: args,
-        requests: requests,
+        args: tg_clone_strs(args),
+        requests: tg_clone_reqs(requests),
         auth_trace: trace,
     };
 }
@@ -488,32 +598,33 @@ fn tg_entries_of(rows: &Vec<Str>, root: Str, from: Str) -> Vec<TgEntry> {
     return entries;
 }
 
-fn tg_execute_run(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInput, requests: Vec<TgPermReq>, trace: Str) -> TgExecResult {
+fn tg_execute_run(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInput, requests: &Vec<TgPermReq>, trace: Str) -> TgExecResult {
+    let empty_args: Vec<Str> = tg_empty_strs();
     let search_path: Str = tg_search_path(input);
     if host.path_kind < 0 {
-        return tg_exec_error(str_cat(tg_lit("Search path does not exist: "), search_path), Vec::new(), requests, trace);
+        return tg_exec_error(str_cat(tg_lit("Search path does not exist: "), search_path), &empty_args, requests, trace);
     };
     if host.path_kind != 0 {
-        return tg_exec_error(str_cat(tg_lit("Search path is not a directory: "), search_path), Vec::new(), requests, trace);
+        return tg_exec_error(str_cat(tg_lit("Search path is not a directory: "), search_path), &empty_args, requests, trace);
     };
     let limit: i64 = tg_default_search_limit();
     if input.has_limit { limit = input.limit; };
     let args: Vec<Str> = tg_build_args(input);
     if host.rg_timed_out {
-        return tg_exec_error(tg_timeout_message(), args, requests, trace);
+        return tg_exec_error(tg_timeout_message(), &args, requests, trace);
     };
     if host.rg_code == 2 {
         match tg_invalid_glob_message(host.rg_stderr) {
             Some(m) => {
-                return tg_exec_error(str_cat(tg_lit("Invalid glob in pattern "), m), args, requests, trace);
+                return tg_exec_error(str_cat(tg_lit("Invalid glob in pattern "), m), &args, requests, trace);
             },
             None => {}
         };
     };
     if host.rg_code != 0 && host.rg_code != 1 && host.rg_code != 2 {
-        return tg_exec_error(str_cat(tg_lit("Unable to find files matching "), input.pattern), args, requests, trace);
+        return tg_exec_error(str_cat(tg_lit("Unable to find files matching "), input.pattern), &args, requests, trace);
     };
-    return tg_execute_rows(host, cwd, location, input, requests, trace, args, limit);
+    return tg_execute_rows(host, cwd, location, input, requests, trace, &args, limit);
 }
 
 fn tg_rows_of(host: &TgHost) -> Vec<Str> {
@@ -521,7 +632,7 @@ fn tg_rows_of(host: &TgHost) -> Vec<Str> {
     return tg_clean_lines(&host.rg_lines);
 }
 
-fn tg_execute_rows(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInput, requests: Vec<TgPermReq>, trace: Str, args: Vec<Str>, limit: i64) -> TgExecResult {
+fn tg_execute_rows(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInput, requests: &Vec<TgPermReq>, trace: Str, args: &Vec<Str>, limit: i64) -> TgExecResult {
     let rows: Vec<Str> = tg_rows_of(host);
     let truncated: bool = len(rows) > limit;
     let kept: Vec<Str> = Vec::new();
@@ -544,31 +655,33 @@ fn tg_execute_rows(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInp
         entries: entries,
         truncated: truncated,
         count: count,
-        args: args,
-        requests: requests,
+        args: tg_clone_strs(args),
+        requests: tg_clone_reqs(requests),
         auth_trace: trace,
     };
 }
 
 fn tg_execute(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInput) -> TgExecResult {
+    let empty_args: Vec<Str> = tg_empty_strs();
+    let empty_reqs: Vec<TgPermReq> = tg_empty_reqs();
     if input.has_limit && input.limit <= 0 {
-        return tg_exec_error(tg_lit("Limit must be a positive integer"), Vec::new(), Vec::new(), tg_lit(""));
+        return tg_exec_error(tg_lit("Limit must be a positive integer"), &empty_args, &empty_reqs, tg_lit(""));
     };
     let rg_found: bool = match host.rg {
         Some(p) => { true },
         None => { false }
     };
     if !rg_found {
-        return tg_exec_error(tg_lit("Search is not available on local yet."), Vec::new(), Vec::new(), tg_lit(""));
+        return tg_exec_error(tg_lit("Search is not available on local yet."), &empty_args, &empty_reqs, tg_lit(""));
     };
-    let requests: Vec<TgPermReq> = tg_permission_requests(host.external, input);
+    let requests: Vec<TgPermReq> = tg_permission_requests(&host.external, input);
     let trace: Str = tg_authorize(&requests, host.deny_at);
     if host.deny_at >= 0 && host.deny_at < len(requests) {
         return tg_exec_error(
             str_cat(str_cat(tg_lit("Permission denied: "), tg_name()), str_cat(tg_lit(" "), input.pattern)),
-            Vec::new(), requests, trace);
+            &empty_args, &requests, trace);
     };
-    return tg_execute_run(host, cwd, location, input, requests, trace);
+    return tg_execute_run(host, cwd, location, input, &requests, trace);
 }
 
 // Model content lists absolute paths, as the original resolves each

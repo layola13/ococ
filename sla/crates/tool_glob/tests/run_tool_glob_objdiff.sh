@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # tool_glob object-mode differential: oracle (real lib/tool_glob.ml
-# P2 face75 volume convergence: shared tg_push_*/
-# h_push_* helpers at 47 push sites; dump-sa 178775
-# -> 170723 lines (6378773 -> 6085417 B,
-# -4.5%/-4.6%), fn-size over5000 0 -> 0 peak
-# tg_execute_run 3973. Oracle 230 lines sha
-# c852c56d double-run identical; JS node --jitless
-# 230/230 0 diff byte-identical to before. Runner
-# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
-# native pending bear SA rerun (WIP, not PASS).
+# P2 face212 volume convergence round2: local slim enum
+# TgMetaValue{MStr,MBool,MNum}/TgMetaField replaces
+# JsonT/JsonTField (metadata only ever root/path Str,
+# hidden bool, limit i64-text; direct writer escape
+# byte-identical to json_t_escape_into; no external SLA
+# consumers; public-surface change approved xiaomao DM
+# 82473), src+harness json @import deleted; widened
+# requests/args/external value threading -> & (meta tail
+# in place, tg_clone_strs/tg_clone_reqs single clone
+# points). dump-sa 158922 -> 25659 lines (5659387 ->
+# 901561 B, -83.9%), probe 25821 (-83.8%), AGGCPY
+# lines 16511 -> 850, fn-size over5000 0 -> 0 peak
+# tg_execute_run 3973 -> 2329 no raise. Oracle 230
+# lines sha c852c56d double-run identical; JS node
+# --jitless --stack-size=8000 @fn-size-error 5000
+# 230/230 0 diff byte-identical to oracle and before.
+# Runner gained oracle double-run + JS leg; native
+# pending bear SA rerun (WIP, not PASS).
 # with stubbed host modules + a fake rg script, so run_rg's
 # fork/pipe/select path runs for real) vs SLA port compiled natively.
 # Host facts on the SLA side are injected per case (TODO(G79)).
@@ -67,13 +76,29 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
   || { echo "ORACLE BUILD FAILED"; tail -8 "$EVIDENCE/oracle_build.log"; exit 1; }
 timeout 120 env -u HOME "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle.txt" 2> "$EVIDENCE/oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -8 "$EVIDENCE/oracle_err.log"; exit 1; }
+timeout 120 env -u HOME "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle2.txt" 2>> "$EVIDENCE/oracle_err.log" \
+  || { echo "ORACLE RUN2 FAILED"; exit 1; }
+cmp "$EVIDENCE/oracle.txt" "$EVIDENCE/oracle2.txt" \
+  || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tool_glob_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -8 "$EVIDENCE/dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+step "JS leg"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/tool_glob_harness.mjs") 2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/tool_glob_harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/js.err"; exit 1; }
+if diff -u "$EVIDENCE/oracle.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+  echo "JS differential: $(wc -l < "$EVIDENCE/js.txt") lines, 0 diff"
+else
+  echo "FAIL tool_glob JS differential"; head -60 "$EVIDENCE/js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()

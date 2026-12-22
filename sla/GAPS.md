@@ -10630,3 +10630,32 @@ pre-change JS; part harnesses p1-p5 dump-sa rc0;
 runner gained oracle double-run + JS leg. WIP not
 PASS, native pending xiaomao/bear serial rerun
 after face210.
+
+## P2-tool_glob-2. tool_glob volume convergence round2 (P2 face212)
+
+JsonT was used only for TgPermReq.metadata (root/path
+strings, hidden bool, limit i64 text), rendered once
+via json_t_to_string in the harness, and there are no
+external SLA consumers, yet the json @import emitted
+the whole json family (~77% of dump-sa). Replaced
+with local slim enum TgMetaValue{MStr(Str),
+MBool(bool), MNum(Str)} + TgMetaField{key, value} and
+tg_metadata_json_string direct writer (escape
+byte-identical to json_t_escape_into, field order and
+optional omission kept), src+harness json @import
+deleted (public-surface change: TgPermReq.metadata
+Vec<JsonTField> -> Vec<TgMetaField>, approved by
+xiaomao DM 82473). Widened: requests/args/external
+value threading -> & (meta tail in place,
+tg_clone_strs/tg_clone_reqs single clone points,
+harness external temporaries bound). Probe 158922
+-> 25821 (-83.8%), widened -> 25659 lines (5659387
+-> 901561 B, -83.9%/-84.1%), AGGCPY lines 16511 ->
+850, fn-size over5000 0 -> 0, peak tg_execute_run
+3973 -> 2329, no raise. Oracle 230 sha c852c56d
+double-run identical; JS node --jitless
+--stack-size=8000 at --fn-size-error 5000: 230/230
+0 diff byte-identical to oracle and pre-change JS;
+runner gained oracle double-run + JS leg. WIP not
+PASS, native pending xiaomao/bear serial rerun
+after face211.

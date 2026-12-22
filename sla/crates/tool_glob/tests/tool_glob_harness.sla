@@ -2,7 +2,6 @@
 // Host facts (rg outcome, stat kind, external resolution, authorize script,
 // HOME) are injected per case; see tool_glob.sla header (TODO(G79)).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../src/tool_glob.sla"
 
 // P2 face75: shared push helpers (volume convergence).
@@ -112,7 +111,7 @@ fn req_s(r: &TgPermReq) -> Str {
     let resources: Str = tg_join(&r.resources, lit(","));
     let save: Str = lit("-");
     if r.has_save { save = tg_join(&r.save, lit(",")); };
-    let meta: Str = json_t_to_string(JsonT::JObject(r.metadata));
+    let meta: Str = tg_metadata_json_string(&r.metadata);
     return str_cat(str_cat(str_cat(r.action, lit(":")), str_cat(resources, lit(":"))),
         str_cat(str_cat(save, lit(":")), meta));
 }
@@ -362,22 +361,28 @@ fn findrg_cases() {
 
 fn perm_cases() {
     let in0: TgInput = input_s(lit("**/*.ts"), false, lit(""), -1, false, 0);
-    let reqs0: Vec<TgPermReq> = tg_permission_requests(tg_no_external(), &in0);
+    let ext_reqs0: TgExternal = tg_no_external();
+    let reqs0: Vec<TgPermReq> = tg_permission_requests(&ext_reqs0, &in0);
     line3(lit("perm"), lit("p00"), reqs_s(&reqs0));
     let in1: TgInput = input_s(lit("src/**"), true, lit("src"), 1, true, 5);
-    let reqs1: Vec<TgPermReq> = tg_permission_requests(tg_no_external(), &in1);
+    let ext_reqs1: TgExternal = tg_no_external();
+    let reqs1: Vec<TgPermReq> = tg_permission_requests(&ext_reqs1, &in1);
     line3(lit("perm"), lit("p01"), reqs_s(&reqs1));
     let in2: TgInput = input_s(lit("*.md"), true, lit("~/x"), 0, true, 0);
-    let reqs2: Vec<TgPermReq> = tg_permission_requests(TgExternal { has: true, resource: lit("/ext"), has_save: false, save: lit("") }, &in2);
+    let ext_reqs2: TgExternal = TgExternal { has: true, resource: lit("/ext"), has_save: false, save: lit("") };
+    let reqs2: Vec<TgPermReq> = tg_permission_requests(&ext_reqs2, &in2);
     line3(lit("perm"), lit("p02"), reqs_s(&reqs2));
     let in3: TgInput = input_s(lit("x"), true, lit("/abs"), -1, false, 0);
-    let reqs3: Vec<TgPermReq> = tg_permission_requests(TgExternal { has: true, resource: lit("/ext2"), has_save: true, save: lit("/save2") }, &in3);
+    let ext_reqs3: TgExternal = TgExternal { has: true, resource: lit("/ext2"), has_save: true, save: lit("/save2") };
+    let reqs3: Vec<TgPermReq> = tg_permission_requests(&ext_reqs3, &in3);
     line3(lit("perm"), lit("p03"), reqs_s(&reqs3));
     let in4: TgInput = input_s(lit(""), false, lit(""), -1, false, 0);
-    let reqs4: Vec<TgPermReq> = tg_permission_requests(TgExternal { has: true, resource: lit(""), has_save: true, save: lit("") }, &in4);
+    let ext_reqs4: TgExternal = TgExternal { has: true, resource: lit(""), has_save: true, save: lit("") };
+    let reqs4: Vec<TgPermReq> = tg_permission_requests(&ext_reqs4, &in4);
     line3(lit("perm"), lit("p04"), reqs_s(&reqs4));
     let in5: TgInput = input_s(lit("a b"), true, lit("rel/dir"), 1, true, 100);
-    let reqs5: Vec<TgPermReq> = tg_permission_requests(tg_no_external(), &in5);
+    let ext_reqs5: TgExternal = tg_no_external();
+    let reqs5: Vec<TgPermReq> = tg_permission_requests(&ext_reqs5, &in5);
     line3(lit("perm"), lit("p05"), reqs_s(&reqs5));
 }
 
