@@ -303,26 +303,11 @@ fn h_fs0() -> TeFs {
     return TeFs { files: files, dirs: dirs };
 }
 
-fn h_lc(fs: TeFs, label: Str, path: Str, env_content: Str) -> TeFs {
-    str_println(str_cat(str_cat(str_cat(str_from_string("lc "), label), str_from_string(" -> ")), json_t_to_string(te_load_config(h_clone_fs(&fs), Option::Some(env_content), path))));
-    return fs;
+fn h_lc(fs: &TeFs, label: Str, path: Str, env_content: Str) {
+    str_println(str_cat(str_cat(str_cat(str_from_string("lc "), label), str_from_string(" -> ")), json_t_to_string(te_unpack_json(te_pk_load_config(fs, Option::Some(env_content), path)))));
 }
 
-fn h_clone_fs(fs: &TeFs) -> TeFs {
-    let files: Vec<TeFile> = Vec::new();
-    let i: u64 = 0;
-    while i < fs.files.len() {
-        h_push_file(&files, TeFile { path: fs.files[i].path, content: fs.files[i].content });
-        i = i + 1;
-    }
-    let dirs: Vec<Str> = Vec::new();
-    let j: u64 = 0;
-    while j < fs.dirs.len() {
-        h_push_str(&dirs, fs.dirs[j]);
-        j = j + 1;
-    }
-    return TeFs { files: files, dirs: dirs };
-}
+
 
 fn h_clone_str_vec(items: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
@@ -354,20 +339,22 @@ fn h_fs_case(id: Str) {
     str_println(str_cat(str_cat(str_cat(str_from_string("fs "), id), str_from_string(" -> ")), rendered));
 }
 
-fn h_mp(fs: TeFs, dir: Str) -> TeFs {
-    let result: TeMkdirResult = te_mkdir_p(fs, dir);
-    str_println(str_cat(str_cat(str_cat(str_cat(str_from_string("mp "), dir), str_from_string(" -> [")), h_join(result.created, str_from_string(","))), str_from_string("]")));
-    return result.fs;
+fn h_mp(fs: &TeFs, dir: Str) {
+    let created: Vec<Str> = te_mkdir_p(fs, dir);
+    str_println(str_cat(str_cat(str_cat(str_cat(str_from_string("mp "), dir), str_from_string(" -> [")), h_join(created, str_from_string(","))), str_from_string("]")));
 }
 
-fn h_ss(fs: TeFs, label: Str, path: Str, config: JsonT, path_keys: Vec<Str>, value: TeSettingValue) -> TeFs {
+fn h_ss(fs: &TeFs, label: Str, path: Str, config: JsonT, path_keys: Vec<Str>, value: TeSettingValue) {
     let setting: TeSetting = te_mk_setting(str_from_string("T"), str_from_string("C"), path_keys, str_from_string("D"), TeSettingValue::TeSBool(false));
-    let result: TeSaveResult = te_save_setting(fs, path, config, setting, value);
-    let file_content: Str = match te_fs_read(h_clone_fs(&result.fs), path) {
+    let holder: TeFs = TeFs { files: fs.files, dirs: fs.dirs };
+    let result: TeSaveResult = te_save_setting(holder, path, config, setting, value);
+    fs.files = result.fs.files;
+    fs.dirs = result.fs.dirs;
+    let file_content: Str = match te_fs_read(fs, path) {
         Option::None => { str_from_string("<missing>") },
         Option::Some(text) => { h_esc(text) },
     };
-    let tmp_exists: bool = match te_fs_read(h_clone_fs(&result.fs), str_cat(path, str_from_string(".tmp"))) {
+    let tmp_exists: bool = match te_fs_read(fs, str_cat(path, str_from_string(".tmp"))) {
         Option::None => { false },
         Option::Some(text) => { true },
     };
@@ -379,28 +366,26 @@ fn h_ss(fs: TeFs, label: Str, path: Str, config: JsonT, path_keys: Vec<Str>, val
     out = str_cat(out, str_from_string(" tmp="));
     out = str_cat(out, if tmp_exists { str_from_string("true") } else { str_from_string("false") });
     str_println(out);
-    return result.fs;
 }
 
 fn h_main_c() {
     let fs: TeFs = h_fs0();
-    fs = h_lc(fs, str_from_string("missing"), str_from_string("TMP/none/cli.json"), str_from_string(""));
-    fs = te_fs_write(fs, str_from_string("TMP/cli.json"), str_from_string("{\"theme\":{\"name\":\"x\"},\"n\":1}"));
-    fs = h_lc(fs, str_from_string("file"), str_from_string("TMP/cli.json"), str_from_string(""));
-    fs = h_lc(fs, str_from_string("env-merge"), str_from_string("TMP/cli.json"), str_from_string("{\"n\":2,\"extra\":true}"));
-    fs = h_lc(fs, str_from_string("env-invalid"), str_from_string("TMP/cli.json"), str_from_string("{oops"));
-    fs = h_lc(fs, str_from_string("env-nonobj"), str_from_string("TMP/cli.json"), str_from_string("[1,2]"));
-    fs = h_lc(fs, str_from_string("env-empty"), str_from_string("TMP/cli.json"), str_from_string(""));
-    fs = te_fs_write(fs, str_from_string("TMP/tui.json"), str_from_string("{\"legacy\":true}"));
-    let leg: TeMkdirResult = te_mkdir_p(fs, str_from_string("TMP/leg"));
-    fs = leg.fs;
-    fs = te_fs_write(fs, str_from_string("TMP/leg/tui.json"), str_from_string("{\"legacy\":1}"));
-    fs = h_lc(fs, str_from_string("legacy"), str_from_string("TMP/leg/cli.json"), str_from_string(""));
-    fs = h_lc(fs, str_from_string("legacy-noncli"), str_from_string("TMP/leg/other.json"), str_from_string(""));
-    fs = te_fs_write(fs, str_from_string("TMP/bad.json"), str_from_string("{broken"));
-    fs = h_lc(fs, str_from_string("badjson"), str_from_string("TMP/bad.json"), str_from_string(""));
-    fs = te_fs_write(fs, str_from_string("TMP/arr.json"), str_from_string("[3,4]"));
-    fs = h_lc(fs, str_from_string("arrayfile"), str_from_string("TMP/arr.json"), str_from_string(""));
+    h_lc(&fs, str_from_string("missing"), str_from_string("TMP/none/cli.json"), str_from_string(""));
+    te_fs_write(&fs, str_from_string("TMP/cli.json"), str_from_string("{\"theme\":{\"name\":\"x\"},\"n\":1}"));
+    h_lc(&fs, str_from_string("file"), str_from_string("TMP/cli.json"), str_from_string(""));
+    h_lc(&fs, str_from_string("env-merge"), str_from_string("TMP/cli.json"), str_from_string("{\"n\":2,\"extra\":true}"));
+    h_lc(&fs, str_from_string("env-invalid"), str_from_string("TMP/cli.json"), str_from_string("{oops"));
+    h_lc(&fs, str_from_string("env-nonobj"), str_from_string("TMP/cli.json"), str_from_string("[1,2]"));
+    h_lc(&fs, str_from_string("env-empty"), str_from_string("TMP/cli.json"), str_from_string(""));
+    te_fs_write(&fs, str_from_string("TMP/tui.json"), str_from_string("{\"legacy\":true}"));
+    let leg_created: Vec<Str> = te_mkdir_p(&fs, str_from_string("TMP/leg"));
+    te_fs_write(&fs, str_from_string("TMP/leg/tui.json"), str_from_string("{\"legacy\":1}"));
+    h_lc(&fs, str_from_string("legacy"), str_from_string("TMP/leg/cli.json"), str_from_string(""));
+    h_lc(&fs, str_from_string("legacy-noncli"), str_from_string("TMP/leg/other.json"), str_from_string(""));
+    te_fs_write(&fs, str_from_string("TMP/bad.json"), str_from_string("{broken"));
+    h_lc(&fs, str_from_string("badjson"), str_from_string("TMP/bad.json"), str_from_string(""));
+    te_fs_write(&fs, str_from_string("TMP/arr.json"), str_from_string("[3,4]"));
+    h_lc(&fs, str_from_string("arrayfile"), str_from_string("TMP/arr.json"), str_from_string(""));
     h_st(str_from_string("{\"theme\":{\"name\":\"x\"}}"), te_path2(str_from_string("theme"), str_from_string("name")));
     h_st(str_from_string("{\"theme\":{}}"), te_path2(str_from_string("theme"), str_from_string("name")));
     h_st(str_from_string("{\"n\":0.4}"), te_path1(str_from_string("n")));
@@ -413,16 +398,16 @@ fn h_main_c() {
     h_fs_case(str_from_string("theme"));
     h_fs_case(str_from_string("debug.devtools"));
     h_fs_case(str_from_string("mouse"));
-    fs = h_mp(fs, str_from_string("TMP/a/b/c"));
-    fs = h_mp(fs, str_from_string("TMP/a/b"));
-    fs = h_mp(fs, str_from_string("TMP/a"));
-    fs = h_mp(fs, str_from_string(""));
-    fs = h_mp(fs, str_from_string("."));
-    fs = h_mp(fs, str_from_string("TMP/x/y/"));
-    fs = h_ss(fs, str_from_string("new"), str_from_string("TMP/cfg/cli.json"), h_json(str_from_string("{}")), te_path2(str_from_string("theme"), str_from_string("name")), TeSettingValue::TeSString(str_from_string("dracula")));
-    fs = h_ss(fs, str_from_string("update"), str_from_string("TMP/cfg/cli.json"), h_json(str_from_string("{\"theme\":{\"name\":\"x\",\"mode\":\"dark\"},\"n\":1}")), te_path2(str_from_string("theme"), str_from_string("name")), TeSettingValue::TeSString(str_from_string("y")));
-    fs = h_ss(fs, str_from_string("number"), str_from_string("TMP/cfg/cli.json"), h_json(str_from_string("{}")), te_path2(str_from_string("scroll"), str_from_string("speed")), TeSettingValue::TeSNumber(f64_to_bits(3.0)));
-    fs = h_ss(fs, str_from_string("bool"), str_from_string("TMP/deep/nest/cli.json"), h_json(str_from_string("{\"a\":1}")), te_path1(str_from_string("mouse")), TeSettingValue::TeSBool(true));
+    h_mp(&fs, str_from_string("TMP/a/b/c"));
+    h_mp(&fs, str_from_string("TMP/a/b"));
+    h_mp(&fs, str_from_string("TMP/a"));
+    h_mp(&fs, str_from_string(""));
+    h_mp(&fs, str_from_string("."));
+    h_mp(&fs, str_from_string("TMP/x/y/"));
+    h_ss(&fs, str_from_string("new"), str_from_string("TMP/cfg/cli.json"), h_json(str_from_string("{}")), te_path2(str_from_string("theme"), str_from_string("name")), TeSettingValue::TeSString(str_from_string("dracula")));
+    h_ss(&fs, str_from_string("update"), str_from_string("TMP/cfg/cli.json"), h_json(str_from_string("{\"theme\":{\"name\":\"x\",\"mode\":\"dark\"},\"n\":1}")), te_path2(str_from_string("theme"), str_from_string("name")), TeSettingValue::TeSString(str_from_string("y")));
+    h_ss(&fs, str_from_string("number"), str_from_string("TMP/cfg/cli.json"), h_json(str_from_string("{}")), te_path2(str_from_string("scroll"), str_from_string("speed")), TeSettingValue::TeSNumber(f64_to_bits(3.0)));
+    h_ss(&fs, str_from_string("bool"), str_from_string("TMP/deep/nest/cli.json"), h_json(str_from_string("{\"a\":1}")), te_path1(str_from_string("mouse")), TeSettingValue::TeSBool(true));
 }
 
 fn h_server(name: Str, status: Str, error: Option<Str>, integration_id: Option<Str>) -> TeMcpServer {

@@ -31,6 +31,376 @@ fn te_push_setting(v: &Vec<TeSetting>, x: TeSetting) { v.push(x); }
 
 // ---------- small helpers ----------
 
+// P2 face199: lossless packed JsonT text (length-prefix codec,
+// duplicate keys / raw number text preserved) for the merge /
+// set_path / get_path / load_config chain; typed JsonT only at
+// pack/unpack boundaries.
+fn te_pk_str(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        te_push_u8(out, str_byte_at(s, i));
+        i = i + 1;
+    }
+}
+
+fn te_pk_len(out: &Vec<u8>, n: u64) {
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    if m == 0 { te_push_u8(&digits, 48 as u8); };
+    while m > 0 {
+        te_push_u8(&digits, (48 + (m % 10) as i64) as u8);
+        m = m / 10;
+    }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        te_push_u8(out, digits[i]);
+        i = i - 1;
+    }
+    te_push_u8(out, 58 as u8);
+}
+
+fn te_pk_value(out: &Vec<u8>, v: &JsonT) {
+    match v {
+        JsonT::JNull => { te_push_u8(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { te_push_u8(out, 84 as u8); }
+            else { te_push_u8(out, 70 as u8); };
+        },
+        JsonT::JNumber(text) => {
+            te_push_u8(out, 82 as u8);
+            te_pk_len(out, text.len);
+            te_pk_str(out, text);
+        },
+        JsonT::JString(text) => {
+            te_push_u8(out, 83 as u8);
+            te_pk_len(out, text.len);
+            te_pk_str(out, text);
+        },
+        JsonT::JArray(items) => {
+            te_push_u8(out, 65 as u8);
+            te_pk_len(out, items.len());
+            let i: u64 = 0;
+            while i < items.len() {
+                te_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            te_push_u8(out, 79 as u8);
+            te_pk_len(out, fields.len());
+            let i: u64 = 0;
+            while i < fields.len() {
+                te_pk_len(out, fields[i].key.len);
+                te_pk_str(out, fields[i].key);
+                te_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+
+fn te_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    te_pk_value(&out, v);
+    return str_from_vec(out);
+}
+
+struct TeUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn te_up_len(h: &TeUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn te_up_bytes(h: &TeUnpack, n: u64) -> Str {
+    let text: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return text;
+}
+
+fn te_up_value(h: &TeUnpack) -> JsonT {
+    if h.pos >= h.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 82 { return JsonT::JNumber(te_up_bytes(h, te_up_len(h))); };
+    if tag == 83 { return JsonT::JString(te_up_bytes(h, te_up_len(h))); };
+    if tag == 65 {
+        let count: u64 = te_up_len(h);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            let item: JsonT = te_up_value(h);
+            items.push(item);
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = te_up_len(h);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = te_up_bytes(h, te_up_len(h));
+        let value: JsonT = te_up_value(h);
+        te_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+
+fn te_unpack_json(text: Str) -> JsonT {
+    let h: TeUnpack = TeUnpack { text: text, pos: 0 };
+    return te_up_value(&h);
+}
+
+fn te_pk_is_object(packed: Str) -> bool {
+    return packed.len > 0 && str_byte(packed, 0) == 79;
+}
+
+fn te_pk_span(h: &TeUnpack) {
+    if h.pos >= h.text.len { return; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 || tag == 84 || tag == 70 { return; };
+    if tag == 82 || tag == 83 {
+        let n: u64 = te_up_len(h);
+        h.pos = h.pos + n;
+        return;
+    };
+    let count: u64 = te_up_len(h);
+    let i: u64 = 0;
+    while i < count {
+        if tag == 79 {
+            let klen: u64 = te_up_len(h);
+            h.pos = h.pos + klen;
+        };
+        te_pk_span(h);
+        i = i + 1;
+    }
+}
+
+fn te_pk_entry(key: Str, packed_value: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    te_pk_len(&out, key.len);
+    te_pk_str(&out, key);
+    te_pk_str(&out, packed_value);
+    return str_from_vec(out);
+}
+
+fn te_pk_entries(packed: Str) -> Vec<Str> {
+    let entries: Vec<Str> = Vec::new();
+    if !te_pk_is_object(packed) { return entries; };
+    let h: TeUnpack = TeUnpack { text: packed, pos: 1 };
+    let count: u64 = te_up_len(&h);
+    let i: u64 = 0;
+    while i < count {
+        let start: u64 = h.pos;
+        let klen: u64 = te_up_len(&h);
+        h.pos = h.pos + klen;
+        te_pk_span(&h);
+        te_push_str(&entries, str_sub(packed, start, h.pos - start));
+        i = i + 1;
+    }
+    return entries;
+}
+
+fn te_pk_entry_key(entry: Str) -> Str {
+    let h: TeUnpack = TeUnpack { text: entry, pos: 0 };
+    return te_up_bytes(&h, te_up_len(&h));
+}
+
+fn te_pk_entry_value(entry: Str) -> Str {
+    let h: TeUnpack = TeUnpack { text: entry, pos: 0 };
+    let klen: u64 = te_up_len(&h);
+    h.pos = h.pos + klen;
+    return str_sub(entry, h.pos, entry.len - h.pos);
+}
+
+fn te_pk_object(entries: &Vec<Str>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    te_push_u8(&out, 79 as u8);
+    te_pk_len(&out, entries.len());
+    let i: u64 = 0;
+    while i < entries.len() {
+        te_pk_str(&out, entries[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn te_pk_singleton(key: Str, packed_value: Str) -> Str {
+    let entries: Vec<Str> = Vec::new();
+    te_push_str(&entries, te_pk_entry(key, packed_value));
+    return te_pk_object(&entries);
+}
+
+fn te_pk_empty_object() -> Str {
+    return str_from_string("O0:");
+}
+
+fn te_pk_lookup(entries: &Vec<Str>, key: Str) -> Str {
+    let i: u64 = 0;
+    while i < entries.len() {
+        if te_str_eq(te_pk_entry_key(entries[i]), key) {
+            return te_pk_entry_value(entries[i]);
+        }
+        i = i + 1;
+    }
+    return str_from_string("");
+}
+
+fn te_pk_fields_set(entries: &Vec<Str>, key: Str, packed_value: Str) {
+    let i: u64 = 0;
+    while i < entries.len() {
+        if te_str_eq(te_pk_entry_key(entries[i]), key) {
+            entries[i] = te_pk_entry(te_pk_entry_key(entries[i]), packed_value);
+            return;
+        }
+        i = i + 1;
+    }
+    te_push_str(entries, te_pk_entry(key, packed_value));
+}
+
+fn te_pk_get_path(packed: Str, path: &Vec<Str>) -> Str {
+    let current: Str = packed;
+    let i: u64 = 0;
+    while i < path.len() {
+        if !te_pk_is_object(current) {
+            return str_from_string("");
+        }
+        let entries: Vec<Str> = te_pk_entries(current);
+        let found: Str = te_pk_lookup(&entries, path[i]);
+        if found.len == 0 {
+            return str_from_string("");
+        }
+        current = found;
+        i = i + 1;
+    }
+    return current;
+}
+
+fn te_pk_child_object(entries: &Vec<Str>, key: Str) -> Str {
+    let found: Str = te_pk_lookup(entries, key);
+    if te_pk_is_object(found) {
+        return found;
+    }
+    return te_pk_empty_object();
+}
+
+fn te_pk_set_path_from(packed: Str, path: &Vec<Str>, idx: u64, packed_value: Str) -> Str {
+    if idx >= path.len() {
+        return packed_value;
+    }
+    let key: Str = path[idx];
+    if idx + 1 == path.len() {
+        if te_pk_is_object(packed) {
+            let entries: Vec<Str> = te_pk_entries(packed);
+            te_pk_fields_set(&entries, key, packed_value);
+            return te_pk_object(&entries);
+        }
+        return te_pk_singleton(key, packed_value);
+    }
+    if te_pk_is_object(packed) {
+        let entries: Vec<Str> = te_pk_entries(packed);
+        let child: Str = te_pk_child_object(&entries, key);
+        let updated: Str = te_pk_set_path_from(child, path, idx + 1, packed_value);
+        te_pk_fields_set(&entries, key, updated);
+        return te_pk_object(&entries);
+    }
+    return te_pk_singleton(key, te_pk_set_path_from(te_pk_empty_object(), path, idx + 1, packed_value));
+}
+
+fn te_pk_merge_pair(existing: Str, value: Str) -> Str {
+    if te_pk_is_object(existing) && te_pk_is_object(value) {
+        return te_pk_merge_records(existing, value);
+    }
+    return value;
+}
+
+fn te_pk_merge_fields(base_entries: &Vec<Str>, overlay_entries: &Vec<Str>) {
+    let i: u64 = 0;
+    while i < overlay_entries.len() {
+        let key: Str = te_pk_entry_key(overlay_entries[i]);
+        let value: Str = te_pk_entry_value(overlay_entries[i]);
+        let existing: Str = te_pk_lookup(base_entries, key);
+        if existing.len == 0 {
+            te_push_str(base_entries, te_pk_entry(key, value));
+        } else {
+            let merged: Str = te_pk_merge_pair(existing, value);
+            te_pk_fields_set(base_entries, key, merged);
+        }
+        i = i + 1;
+    }
+}
+
+fn te_pk_merge_records(base: Str, overlay: Str) -> Str {
+    if te_pk_is_object(base) && te_pk_is_object(overlay) {
+        let base_entries: Vec<Str> = te_pk_entries(base);
+        let overlay_entries: Vec<Str> = te_pk_entries(overlay);
+        te_pk_merge_fields(&base_entries, &overlay_entries);
+        return te_pk_object(&base_entries);
+    }
+    return overlay;
+}
+
+fn te_pk_of_setting_value(value: TeSettingValue) -> Str {
+    let out: Vec<u8> = Vec::new();
+    match value {
+        TeSettingValue::TeSBool(b) => {
+            if b { te_push_u8(&out, 84 as u8); }
+            else { te_push_u8(&out, 70 as u8); };
+        },
+        TeSettingValue::TeSString(s) => {
+            te_push_u8(&out, 83 as u8);
+            te_pk_len(&out, s.len);
+            te_pk_str(&out, s);
+        },
+        TeSettingValue::TeSNumber(bits) => {
+            let raw: Str = if te_is_integer(bits) {
+                te_int_of_float_string(bits)
+            } else {
+                te_sprintf_g(bits)
+            };
+            te_push_u8(&out, 82 as u8);
+            te_pk_len(&out, raw.len);
+            te_pk_str(&out, raw);
+        },
+    };
+    return str_from_vec(out);
+}
+
+fn te_setting_value_of_packed(packed: Str) -> Option<TeSettingValue> {
+    if packed.len == 0 { return Option::None; };
+    let tag: i64 = str_byte(packed, 0);
+    if tag == 84 { return Option::Some(TeSettingValue::TeSBool(true)); };
+    if tag == 70 { return Option::Some(TeSettingValue::TeSBool(false)); };
+    let h: TeUnpack = TeUnpack { text: packed, pos: 1 };
+    if tag == 83 {
+        return Option::Some(TeSettingValue::TeSString(te_up_bytes(&h, te_up_len(&h))));
+    };
+    if tag == 82 {
+        let raw: Str = te_up_bytes(&h, te_up_len(&h));
+        let parsed: Option<u64> = te_parse_float_bits(raw);
+        return match parsed {
+            Option::None => { Option::None },
+            Option::Some(bits) => { Option::Some(TeSettingValue::TeSNumber(bits)) },
+        };
+    };
+    return Option::None;
+}
+
+
 fn str_byte_at(s: Str, i: u64) -> u8 {
     return str_byte(s, i) as u8;
 }
@@ -646,109 +1016,31 @@ fn te_setting_value_of_json(json: JsonT) -> Option<TeSettingValue> {
 }
 
 fn te_get_path(json: JsonT, path: Vec<Str>) -> Option<JsonT> {
-    let current: JsonT = json;
-    let i: u64 = 0;
-    while i < path.len() {
-        let found: Option<JsonT> = json_find(path[i], &current);
-        match found {
-            Option::None => {
-                return Option::None;
-            },
-            Option::Some(child) => {
-                current = child;
-            },
-        }
-        i = i + 1;
+    let found: Str = te_pk_get_path(te_pack_json(&json), &path);
+    if found.len == 0 {
+        return Option::None;
     }
-    return Option::Some(current);
+    return Option::Some(te_unpack_json(found));
 }
 
-fn te_fields_set(fields: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
-    let found: i64 = -1;
-    let i: u64 = 0;
-    while i < fields.len() {
-        if found < 0 && te_str_eq(fields[i].key, key) {
-            found = i as i64;
-        }
-        i = i + 1;
-    }
-    if found >= 0 {
-        let idx: u64 = found as u64;
-        fields[idx] = JsonTField { key: fields[idx].key, value: value };
-        return fields;
-    }
-    te_push_jsontfield(&fields, JsonTField { key: key, value: value });
-    return fields;
-}
 
-fn te_set_path_from(json: JsonT, path: Vec<Str>, idx: u64, value: JsonT) -> JsonT {
-    if idx >= path.len() {
-        return value;
-    }
-    let key: Str = path[idx];
-    if idx + 1 == path.len() {
-        return te_set_path_last(json, key, value);
-    }
-    return te_set_path_step(json, path, idx, key, value);
-}
 
-fn te_set_path_last(json: JsonT, key: Str, value: JsonT) -> JsonT {
-    return match json {
-        JsonT::JObject(fields) => { JsonT::JObject(te_fields_set(fields, key, value)) },
-        JsonT::JNull => { te_singleton_object(key, value) },
-        JsonT::JBool(b) => { te_singleton_object(key, value) },
-        JsonT::JNumber(raw) => { te_singleton_object(key, value) },
-        JsonT::JString(s) => { te_singleton_object(key, value) },
-        JsonT::JArray(items) => { te_singleton_object(key, value) },
-    };
-}
 
-fn te_set_path_step(json: JsonT, path: Vec<Str>, idx: u64, key: Str, value: JsonT) -> JsonT {
-    return match json {
-        JsonT::JObject(fields) => {
-            let child: JsonT = te_child_object(fields, key);
-            let updated: JsonT = te_set_path_from(child, path, idx + 1, value);
-            JsonT::JObject(te_fields_set(fields, key, updated))
-        },
-        JsonT::JNull => { te_singleton_object(key, te_set_path_from(te_empty_object(), path, idx + 1, value)) },
-        JsonT::JBool(b) => { te_singleton_object(key, te_set_path_from(te_empty_object(), path, idx + 1, value)) },
-        JsonT::JNumber(raw) => { te_singleton_object(key, te_set_path_from(te_empty_object(), path, idx + 1, value)) },
-        JsonT::JString(s) => { te_singleton_object(key, te_set_path_from(te_empty_object(), path, idx + 1, value)) },
-        JsonT::JArray(items) => { te_singleton_object(key, te_set_path_from(te_empty_object(), path, idx + 1, value)) },
-    };
-}
 
-fn te_singleton_object(key: Str, value: JsonT) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    te_push_jsontfield(&fields, JsonTField { key: key, value: value });
-    return JsonT::JObject(fields);
-}
+
+
+
+
+
 
 fn te_empty_object() -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    return JsonT::JObject(fields);
+    return te_unpack_json(te_pk_empty_object());
 }
 
-fn te_child_object(fields: Vec<JsonTField>, key: Str) -> JsonT {
-    let i: u64 = 0;
-    while i < fields.len() {
-        if te_str_eq(fields[i].key, key) {
-            return match fields[i].value {
-                JsonT::JObject(child_fields) => { JsonT::JObject(child_fields) },
-                JsonT::JNull => { te_empty_object() },
-                JsonT::JBool(b) => { te_empty_object() },
-                JsonT::JNumber(raw) => { te_empty_object() },
-                JsonT::JString(s) => { te_empty_object() },
-                JsonT::JArray(items) => { te_empty_object() },
-            };
-        }
-        i = i + 1;
-    }
-    return te_empty_object();
-}
+
 
 fn te_set_path(json: JsonT, path: Vec<Str>, value: JsonT) -> JsonT {
-    return te_set_path_from(json, path, 0, value);
+    return te_unpack_json(te_pk_set_path_from(te_pack_json(&json), &path, 0, te_pack_json(&value)));
 }
 
 // ---------- filesystem facts (G77) ----------
@@ -763,7 +1055,7 @@ struct TeFs {
     dirs: Vec<Str>,
 }
 
-fn te_fs_read(fs: TeFs, path: Str) -> Option<Str> {
+fn te_fs_read(fs: &TeFs, path: Str) -> Option<Str> {
     let i: u64 = 0;
     while i < fs.files.len() {
         if te_str_eq(fs.files[i].path, path) {
@@ -774,21 +1066,19 @@ fn te_fs_read(fs: TeFs, path: Str) -> Option<Str> {
     return Option::None;
 }
 
-fn te_fs_write(fs: TeFs, path: Str, content: Str) -> TeFs {
-    let files: Vec<TeFile> = fs.files;
+fn te_fs_write(fs: &TeFs, path: Str, content: Str) {
     let i: u64 = 0;
-    while i < files.len() {
-        if te_str_eq(files[i].path, path) {
-            files[i] = TeFile { path: files[i].path, content: content };
-            return TeFs { files: files, dirs: fs.dirs };
+    while i < fs.files.len() {
+        if te_str_eq(fs.files[i].path, path) {
+            fs.files[i] = TeFile { path: fs.files[i].path, content: content };
+            return;
         }
         i = i + 1;
     }
-    te_push_file(&files, TeFile { path: path, content: content });
-    return TeFs { files: files, dirs: fs.dirs };
+    te_push_file(&fs.files, TeFile { path: path, content: content });
 }
 
-fn te_fs_remove(fs: TeFs, path: Str) -> TeFs {
+fn te_fs_remove(fs: &TeFs, path: Str) {
     let out: Vec<TeFile> = Vec::new();
     let i: u64 = 0;
     while i < fs.files.len() {
@@ -797,10 +1087,10 @@ fn te_fs_remove(fs: TeFs, path: Str) -> TeFs {
         }
         i = i + 1;
     }
-    return TeFs { files: out, dirs: fs.dirs };
+    fs.files = out;
 }
 
-fn te_fs_dir_exists(fs: TeFs, dir: Str) -> bool {
+fn te_fs_dir_exists(fs: &TeFs, dir: Str) -> bool {
     let i: u64 = 0;
     while i < fs.dirs.len() {
         if te_str_eq(fs.dirs[i], dir) {
@@ -811,7 +1101,7 @@ fn te_fs_dir_exists(fs: TeFs, dir: Str) -> bool {
     return false;
 }
 
-fn te_read_file(fs: TeFs, path: Str) -> Option<Str> {
+fn te_read_file(fs: &TeFs, path: Str) -> Option<Str> {
     return te_fs_read(fs, path);
 }
 
@@ -872,107 +1162,57 @@ fn te_concat_path(dir: Str, file: Str) -> Str {
 }
 
 fn te_merge_records(base: JsonT, overlay: JsonT) -> JsonT {
-    return match base {
-        JsonT::JObject(base_fields) => { te_merge_records_obj(base_fields, overlay) },
-        JsonT::JNull => { overlay },
-        JsonT::JBool(b) => { overlay },
-        JsonT::JNumber(raw) => { overlay },
-        JsonT::JString(s) => { overlay },
-        JsonT::JArray(items) => { overlay },
-    };
+    return te_unpack_json(te_pk_merge_records(te_pack_json(&base), te_pack_json(&overlay)));
 }
 
-fn te_merge_records_obj(base_fields: Vec<JsonTField>, overlay: JsonT) -> JsonT {
-    return match overlay {
-        JsonT::JObject(overlay_fields) => { JsonT::JObject(te_merge_fields(base_fields, overlay_fields)) },
-        JsonT::JNull => { overlay },
-        JsonT::JBool(b) => { overlay },
-        JsonT::JNumber(raw) => { overlay },
-        JsonT::JString(s) => { overlay },
-        JsonT::JArray(items) => { overlay },
-    };
-}
 
-fn te_merge_fields(base_fields: Vec<JsonTField>, overlay_fields: Vec<JsonTField>) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = base_fields;
-    let i: u64 = 0;
-    while i < overlay_fields.len() {
-        let key: Str = overlay_fields[i].key;
-        let value: JsonT = overlay_fields[i].value;
-        let existing: Option<JsonT> = te_fields_lookup(fields, key);
-        match existing {
-            Option::None => {
-                te_push_jsontfield(&fields, JsonTField { key: key, value: value });
-            },
-            Option::Some(existing_value) => {
-                let merged: JsonT = te_merge_pair(existing_value, value);
-                fields = te_fields_set(fields, key, merged);
-            },
-        }
-        i = i + 1;
-    }
-    return fields;
-}
 
-fn te_merge_pair(existing: JsonT, value: JsonT) -> JsonT {
-    return match existing {
-        JsonT::JObject(existing_fields) => { te_merge_pair_obj(existing_fields, value) },
-        JsonT::JNull => { value },
-        JsonT::JBool(b) => { value },
-        JsonT::JNumber(raw) => { value },
-        JsonT::JString(s) => { value },
-        JsonT::JArray(items) => { value },
-    };
-}
 
-fn te_merge_pair_obj(existing_fields: Vec<JsonTField>, value: JsonT) -> JsonT {
-    return match value {
-        JsonT::JObject(value_fields) => { te_merge_records(JsonT::JObject(existing_fields), JsonT::JObject(value_fields)) },
-        JsonT::JNull => { value },
-        JsonT::JBool(b) => { value },
-        JsonT::JNumber(raw) => { value },
-        JsonT::JString(s) => { value },
-        JsonT::JArray(items) => { value },
-    };
-}
 
-fn te_fields_lookup(fields: Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    let i: u64 = 0;
-    while i < fields.len() {
-        if te_str_eq(fields[i].key, key) {
-            return Option::Some(fields[i].value);
-        }
-        i = i + 1;
-    }
-    return Option::None;
-}
+
+
+
+
+
 
 fn te_cli_config_content(env_content: Option<Str>) -> Option<JsonT> {
+    let packed: Str = te_pk_cli_config_content(env_content);
+    if packed.len == 0 {
+        return Option::None;
+    }
+    return Option::Some(te_unpack_json(packed));
+}
+
+fn te_pk_cli_config_content(env_content: Option<Str>) -> Str {
     return match env_content {
-        Option::None => { Option::None },
-        Option::Some(text) => { te_cli_config_content_text(text) },
+        Option::None => { str_from_string("") },
+        Option::Some(text) => { te_pk_cli_config_content_text(text) },
     };
 }
 
-fn te_cli_config_content_text(text: Str) -> Option<JsonT> {
+fn te_pk_cli_config_content_text(text: Str) -> Str {
     if text.len == 0 {
-        return Option::None;
+        return str_from_string("");
     }
     let parsed: Option<JsonT> = jsonm_parse(text);
     return match parsed {
-        Option::None => { Option::None },
-        Option::Some(json) => { te_json_if_object(json) },
+        Option::None => { str_from_string("") },
+        Option::Some(json) => {
+            let packed: Str = te_pack_json(&json);
+            if te_pk_is_object(packed) { packed } else { str_from_string("") }
+        },
     };
 }
 
-fn te_json_if_object(json: JsonT) -> Option<JsonT> {
-    return match json {
-        JsonT::JObject(fields) => { Option::Some(JsonT::JObject(fields)) },
-        _ => { Option::None },
-    };
-}
+
+
+
 
 fn te_load_config(fs: TeFs, env_content: Option<Str>, path: Str) -> JsonT {
+    return te_unpack_json(te_pk_load_config(&fs, env_content, path));
+}
+
+fn te_pk_load_config(fs: &TeFs, env_content: Option<Str>, path: Str) -> Str {
     let found: Option<Str> = te_read_file(fs, path);
     let text_opt: Option<Str> = match found {
         Option::Some(text) => { Option::Some(text) },
@@ -984,57 +1224,49 @@ fn te_load_config(fs: TeFs, env_content: Option<Str>, path: Str) -> JsonT {
             }
         },
     };
-    let file: JsonT = match text_opt {
-        Option::None => { te_empty_object() },
+    let file: Str = match text_opt {
+        Option::None => { te_pk_empty_object() },
         Option::Some(text) => {
             let parsed: Option<JsonT> = jsonm_parse(text);
             match parsed {
-                Option::None => { te_empty_object() },
-                Option::Some(json) => { json },
+                Option::None => { te_pk_empty_object() },
+                Option::Some(json) => { te_pack_json(&json) },
             }
         },
     };
-    let content: Option<JsonT> = te_cli_config_content(env_content);
-    return match content {
-        Option::None => { file },
-        Option::Some(env_json) => { te_merge_records(file, env_json) },
-    };
+    let content: Str = te_pk_cli_config_content(env_content);
+    if content.len == 0 {
+        return file;
+    }
+    return te_pk_merge_records(file, content);
 }
 
 fn te_stored_of_config(config: JsonT, setting: TeSetting) -> Option<TeSettingValue> {
-    let found: Option<JsonT> = te_get_path(config, setting.path);
-    return match found {
-        Option::None => { Option::None },
-        Option::Some(json) => { te_setting_value_of_json(json) },
-    };
+    let found: Str = te_pk_get_path(te_pack_json(&config), &setting.path);
+    if found.len == 0 {
+        return Option::None;
+    }
+    return te_setting_value_of_packed(found);
 }
 
 fn te_stored_lookup(config: JsonT, setting: TeSetting) -> Option<TeSettingValue> {
     return te_stored_of_config(config, setting);
 }
 
-struct TeMkdirResult {
-    fs: TeFs,
-    created: Vec<Str>,
-}
 
-fn te_mkdir_p(fs: TeFs, dir: Str) -> TeMkdirResult {
+fn te_mkdir_p(fs: &TeFs, dir: Str) -> Vec<Str> {
     let created: Vec<Str> = Vec::new();
-    let current: TeFs = fs;
-    if dir.len > 0 && !te_str_eq(dir, str_from_string(".")) && !te_fs_dir_exists(current, dir) {
-        let parent_result: TeMkdirResult = te_mkdir_p(current, te_dirname(dir));
-        current = parent_result.fs;
+    if dir.len > 0 && !te_str_eq(dir, str_from_string(".")) && !te_fs_dir_exists(fs, dir) {
+        let parent_created: Vec<Str> = te_mkdir_p(fs, te_dirname(dir));
         let i: u64 = 0;
-        while i < parent_result.created.len() {
-            te_push_str(&created, parent_result.created[i]);
+        while i < parent_created.len() {
+            te_push_str(&created, parent_created[i]);
             i = i + 1;
         }
-        let dirs: Vec<Str> = current.dirs;
-        te_push_str(&dirs, dir);
-        current = TeFs { files: current.files, dirs: dirs };
+        te_push_str(&fs.dirs, dir);
         te_push_str(&created, dir);
     }
-    return TeMkdirResult { fs: current, created: created };
+    return created;
 }
 
 struct TeSaveResult {
@@ -1044,15 +1276,16 @@ struct TeSaveResult {
 }
 
 fn te_save_setting(fs: TeFs, path: Str, config: JsonT, setting: TeSetting, value: TeSettingValue) -> TeSaveResult {
-    let new_config: JsonT = te_set_path(config, setting.path, te_json_of_setting_value(value));
-    let mkdir_result: TeMkdirResult = te_mkdir_p(fs, te_dirname(path));
-    let current: TeFs = mkdir_result.fs;
+    let new_packed: Str = te_pk_set_path_from(te_pack_json(&config), &setting.path, 0, te_pk_of_setting_value(value));
+    let new_config: JsonT = te_unpack_json(new_packed);
+    let current: TeFs = fs;
+    let created: Vec<Str> = te_mkdir_p(&current, te_dirname(path));
     let tmp: Str = str_cat(path, str_from_string(".tmp"));
     let content: Str = str_cat(json_t_to_string_pretty(new_config), str_from_string("\n"));
-    current = te_fs_write(current, tmp, content);
-    current = te_fs_remove(current, tmp);
-    current = te_fs_write(current, path, content);
-    return TeSaveResult { config: new_config, fs: current, created: mkdir_result.created };
+    te_fs_write(&current, tmp, content);
+    te_fs_remove(&current, tmp);
+    te_fs_write(&current, path, content);
+    return TeSaveResult { config: new_config, fs: current, created: created };
 }
 
 fn te_find_setting(id: Str) -> Option<TeSetting> {

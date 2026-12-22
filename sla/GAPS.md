@@ -10239,3 +10239,40 @@ byte-identical; JS node --jitless
 JS (runner SKIP_NATIVE rc0). WIP not PASS,
 native pending xiaomao/bear serial rerun after
 face197.
+
+## P2-tui_effects-2. tui_effects round-2 volume convergence (P2 face199)
+
+Designated by xiaomao (DM 81934, correcting the
+mcp_skill designation in DM 81932; tui_pixel
+deferred, tu_step peak 11756 + face128 risk)
+stacked on 656e8a0. Baseline relay 81937:
+dump-sa 211047 lines / 7525616 B, 427 fn, own
+te+h 84858 (40.2%), AGGCPY lines 23316 (own
+8666), peak jval_clone 3427 (import),
+over5000 0, oracle 203 sha e72de581 double-run,
+JS before jitless 203/203 0 diff. No external
+SLA consumers; imported json family untouched.
+Probe single cut: merge / set_path / get_path /
+load_config / stored / save chain JsonT value
+threading -> lossless packed JsonT text internal
+form (local length-prefix codec, duplicate keys /
+raw number text preserved, first-match lookup /
+fields-set semantics kept; typed JsonT only at
+pack/unpack boundaries, public signatures
+unchanged) -> 180449 lines (-14.5%, relay
+81946), JS probe 203/203 0 diff byte-identical.
+Widened same round: TeFs value threading ->
+&TeFs in-place (fs_read/write/remove/dir_exists/
+read_file void or & reads, te_mkdir_p returns
+created Vec<Str>, TeMkdirResult deleted, harness
+h_lc/h_mp/h_ss &TeFs single holder, h_clone_fs
+deleted). Final dump-sa 174545 lines / 6206137 B
+(-17.3% lines, -17.5% bytes), own te+h
+84858 -> 48355, AGGCPY lines 23316 -> 19019,
+over5000 0 -> 0, peak 3427 -> te_up_value 3863,
+no raise. Oracle 203 double-run byte-identical;
+JS node --jitless --stack-size=8000
+@fn-size-error 5000 203/203 0 diff byte-identical
+to oracle and pre-change JS (runner SKIP_NATIVE
+rc0). WIP not PASS, native pending xiaomao/bear
+serial rerun after face198.

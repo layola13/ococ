@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # tui_effects object-mode differential: OCaml oracle
-# P2 face60 volume convergence: shared te_push_*/
-# h_push_* helpers at 187 push sites; dump-sa 252952
-# -> 222848 lines (9061228 -> 7951646 B,
-# -11.9%/-12.2%), fn-size over5000 0 -> 0 peak
-# jsonm_object_fields 3445. Oracle 203 lines sha
-# e72de581 (runner double-run byte-identical); JS
-# leg via this runner 203 lines 0 diff byte-identical
-# to before. Native pending (WIP, not PASS).
+# P2 face199 round-2 volume convergence: merge /
+# set_path / get_path / load_config chain JsonT ->
+# lossless packed text internal form (probe
+# 211047 -> 180449, -14.5%), TeFs & in-place;
+# dump-sa 211047 -> 174545 lines (7525616 ->
+# 6206137 B, -17.3%), AGGCPY lines 23316 ->
+# 19019, fn-size over5000 0 -> 0 peak
+# te_up_value 3863 no raise. Oracle 203 lines sha
+# e72de581 double-run byte-identical; JS jitless
+# 203/203 0 diff byte-identical to before.
+# Native pending (WIP, not PASS).
 # (lib/tui_effects.ml, run twice, byte-identical) vs SLA
 # port via dump-sa -> build-js -> node (JS leg) and, unless
 # SKIP_NATIVE=1, dump-sa -> build-asm --object + runtime -> ld
