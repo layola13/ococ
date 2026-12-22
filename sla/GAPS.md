@@ -9608,3 +9608,41 @@ byte-identical. JS node --jitless
 JS (runner SKIP_NATIVE rc0). Native leg not run
 locally; pending xiaomao/bear serial rerun. WIP,
 not PASS.
+
+## P2-connect_exec-2. connect_exec second volume convergence (P2 face182)
+
+Stacked on ec939ed (face181). Baseline dump-sa
+258456 lines / 9156573 B, 553 fn, own ce+h 110927
+(42.9%), peak h_base_integrations 4668,
+over5000=0, AGGCPY 31955, oracle 73 sha 78618ec4,
+JS before 73/73 0 diff. Probe single cut:
+CeIntegration methods/connections Vec<CeMethod> /
+Vec<AuthConnection> by value -> packed text in the
+existing G62 codec format (ce_encode_methods /
+ce_encode_connections; read points
+ce_parse_methods / ce_parse_connections on demand,
+harness construction encodes, canon parses):
+227395 lines (-12.0%, over the 10% line). Widened:
+CeAccountsView.accounts -> accounts_text codec rows
+(ce_encode_accounts / ce_parse_accounts);
+ce_action_pair/str/answers and ce_action_parts by
+&CeAction, ce_action_clone deleted, ce_handle_*
+chain takes &CeActionParts; ce_toast_show
+&CeToastQueue in-place; ce_push_str &Vec<Str>
+in-place plus shared ce_push_integration/method/
+connection/cred/choice/account/toast/answer
+helpers at src+harness wide push sites; attempt/
+error carriers and harness canon fns by &. No
+external SLA consumers; imported json/auth_models
+untouched (auth_models itself imports json, so the
+json family stays). Final dump-sa 201454 lines /
+7138461 B (-22.1%/-22.0%), own ce+h 110927 ->
+53925, AGGCPY 31955 -> 22383, over5000 0 -> 0,
+peak 4668 -> jval_clone 3427 (import), no raise.
+Oracle 73 lines sha 78618ec4 double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000: 73/73
+0 diff vs oracle, byte-identical to before-change
+JS (runner SKIP_NATIVE rc0). Native leg not run
+locally; pending xiaomao/bear serial rerun. WIP,
+not PASS.

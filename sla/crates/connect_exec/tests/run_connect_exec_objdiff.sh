@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # connect_exec object-mode differential. The oracle
+# P2 face182 second volume convergence: CeIntegration
+# methods/connections and CeAccountsView.accounts ->
+# packed codec text, action/toast/push carriers by &
+# (ce_action_clone deleted); dump-sa 258456 -> 201454
+# lines (9156573 -> 7138461 B, -22.1%/-22.0%),
+# fn-size over5000 0 -> 0 peak jval_clone 3427
+# (import). Oracle 73 lines sha 78618ec4 double-run
+# byte-identical; JS 73/73 0 diff byte-identical to
+# before. Native pending (WIP, not PASS).
 # drives the real lib/connect_exec.ml + lib/json.ml
 # with auth_models/auth_login/connect/tui_screens/
 # tui_app stubs. P2 face22 volume convergence: see

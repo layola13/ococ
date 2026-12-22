@@ -59,41 +59,41 @@ fn h_integration(id: string, name: string, methods: Vec<CeMethod>, connections: 
         id: h_lit(id),
         name: h_lit(name),
         metadata_source: None,
-        methods: methods,
-        connections: connections,
+        methods_text: ce_encode_methods(&methods),
+        connections_text: ce_encode_connections(&connections),
     };
 }
 
 fn h_base_a() -> CeIntegration {
     let m1: Vec<CeMethod> = Vec::new();
-    m1.push(h_oauth("oauth1"));
-    m1.push(h_key_method());
-    m1.push(h_env_method());
+    ce_push_method(&m1, h_oauth("oauth1"));
+    ce_push_method(&m1, h_key_method());
+    ce_push_method(&m1, h_env_method());
     let c1: Vec<AuthConnection> = Vec::new();
-    c1.push(h_cred("c1", "Anthropic work", None));
+    ce_push_connection(&c1, h_cred("c1", "Anthropic work", None));
     return h_integration("anthropic", "Anthropic", m1, c1);
 }
 
 fn h_base_b() -> CeIntegration {
     let m2: Vec<CeMethod> = Vec::new();
-    m2.push(h_oauth("oauth2"));
+    ce_push_method(&m2, h_oauth("oauth2"));
     let c2: Vec<AuthConnection> = Vec::new();
-    c2.push(h_cred("c2", "Agent key", Some(h_lit("agent@example.com"))));
+    ce_push_connection(&c2, h_cred("c2", "Agent key", Some(h_lit("agent@example.com"))));
     return h_integration("claude-agent", "Claude Agent", m2, c2);
 }
 
 fn h_base_c() -> CeIntegration {
     let m3: Vec<CeMethod> = Vec::new();
-    m3.push(h_cmd("cmd1"));
-    m3.push(h_ext("ext1"));
+    ce_push_method(&m3, h_cmd("cmd1"));
+    ce_push_method(&m3, h_ext("ext1"));
     return h_integration("openai", "OpenAI", m3, Vec::new());
 }
 
 fn h_base_integrations() -> Vec<CeIntegration> {
     let out: Vec<CeIntegration> = Vec::new();
-    out.push(h_base_a());
-    out.push(h_base_b());
-    out.push(h_base_c());
+    ce_push_integration(&out, h_base_a());
+    ce_push_integration(&out, h_base_b());
+    ce_push_integration(&out, h_base_c());
     return out;
 }
 
@@ -147,111 +147,111 @@ fn h_row_add(text: Str, row: Str) -> Str {
 
 fn h_unit_row(integration_id: string, method_id: string, ok: bool, err: string, add_id: string, add_label: string, add_identity: Option<Str>) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(integration_id));
-    f.push(h_lit(method_id));
-    f.push(h_bool01(ok));
-    f.push(h_lit(err));
-    f.push(h_lit(add_id));
-    f.push(h_lit(add_label));
-    f.push(h_lit("m"));
-    f.push(h_opt01(add_identity));
+    ce_push_str(&f, h_lit(integration_id));
+    ce_push_str(&f, h_lit(method_id));
+    ce_push_str(&f, h_bool01(ok));
+    ce_push_str(&f, h_lit(err));
+    ce_push_str(&f, h_lit(add_id));
+    ce_push_str(&f, h_lit(add_label));
+    ce_push_str(&f, h_lit("m"));
+    ce_push_str(&f, h_opt01(add_identity));
     return h_join(f);
 }
 
 fn h_attempt_row(integration_id: string, method_id: string, attempt_id: string, mode: string, paste: bool, expires: i64) -> Str {
     let id_str: Str = h_lit(attempt_id);
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(integration_id));
-    f.push(h_lit(method_id));
-    f.push(h_lit("1"));
-    f.push(h_lit(""));
-    f.push(id_str);
-    f.push(str_cat(h_lit("https://example.com/"), id_str));
-    f.push(h_lit("go"));
-    f.push(h_lit(mode));
-    f.push(h_bool01(paste));
-    f.push(h_lit("note"));
-    f.push(h_i64_str(expires));
+    ce_push_str(&f, h_lit(integration_id));
+    ce_push_str(&f, h_lit(method_id));
+    ce_push_str(&f, h_lit("1"));
+    ce_push_str(&f, h_lit(""));
+    ce_push_str(&f, id_str);
+    ce_push_str(&f, str_cat(h_lit("https://example.com/"), id_str));
+    ce_push_str(&f, h_lit("go"));
+    ce_push_str(&f, h_lit(mode));
+    ce_push_str(&f, h_bool01(paste));
+    ce_push_str(&f, h_lit("note"));
+    ce_push_str(&f, h_i64_str(expires));
     return h_join(f);
 }
 
 fn h_attempt_err_row(integration_id: string, method_id: string, err: string) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(integration_id));
-    f.push(h_lit(method_id));
-    f.push(h_lit("0"));
-    f.push(h_lit(err));
-    f.push(h_lit("x"));
-    f.push(h_lit("https://example.com/x"));
-    f.push(h_lit("go"));
-    f.push(h_lit("auto"));
-    f.push(h_lit("0"));
-    f.push(h_lit("note"));
-    f.push(h_lit("0"));
+    ce_push_str(&f, h_lit(integration_id));
+    ce_push_str(&f, h_lit(method_id));
+    ce_push_str(&f, h_lit("0"));
+    ce_push_str(&f, h_lit(err));
+    ce_push_str(&f, h_lit("x"));
+    ce_push_str(&f, h_lit("https://example.com/x"));
+    ce_push_str(&f, h_lit("go"));
+    ce_push_str(&f, h_lit("auto"));
+    ce_push_str(&f, h_lit("0"));
+    ce_push_str(&f, h_lit("note"));
+    ce_push_str(&f, h_lit("0"));
     return h_join(f);
 }
 
 fn h_oauth_q_row(attempt_id: string, kind: i64, message: string, add_id: string, add_label: string) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(attempt_id));
-    f.push(h_i64_str(kind));
-    f.push(h_lit(message));
-    f.push(h_lit(add_id));
-    f.push(h_lit(add_label));
-    f.push(h_lit("m"));
-    f.push(h_lit("-"));
+    ce_push_str(&f, h_lit(attempt_id));
+    ce_push_str(&f, h_i64_str(kind));
+    ce_push_str(&f, h_lit(message));
+    ce_push_str(&f, h_lit(add_id));
+    ce_push_str(&f, h_lit(add_label));
+    ce_push_str(&f, h_lit("m"));
+    ce_push_str(&f, h_lit("-"));
     return h_join(f);
 }
 
 fn h_complete_row(attempt_id: string, ok: bool, err: string, add_id: string, add_label: string) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(attempt_id));
-    f.push(h_bool01(ok));
-    f.push(h_lit(err));
-    f.push(h_lit(add_id));
-    f.push(h_lit(add_label));
-    f.push(h_lit("m"));
-    f.push(h_lit("-"));
+    ce_push_str(&f, h_lit(attempt_id));
+    ce_push_str(&f, h_bool01(ok));
+    ce_push_str(&f, h_lit(err));
+    ce_push_str(&f, h_lit(add_id));
+    ce_push_str(&f, h_lit(add_label));
+    ce_push_str(&f, h_lit("m"));
+    ce_push_str(&f, h_lit("-"));
     return h_join(f);
 }
 
 fn h_cmd_connect_row(integration_id: string, method_id: string, ok: bool, err: string, attempt_id: string, expires: i64) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(integration_id));
-    f.push(h_lit(method_id));
-    f.push(h_bool01(ok));
-    f.push(h_lit(err));
-    f.push(h_lit(attempt_id));
-    f.push(h_i64_str(expires));
+    ce_push_str(&f, h_lit(integration_id));
+    ce_push_str(&f, h_lit(method_id));
+    ce_push_str(&f, h_bool01(ok));
+    ce_push_str(&f, h_lit(err));
+    ce_push_str(&f, h_lit(attempt_id));
+    ce_push_str(&f, h_i64_str(expires));
     return h_join(f);
 }
 
 fn h_cmd_q_row(attempt_id: string, kind: i64, has_output: bool, output: string, message: string, add_id: string, add_label: string) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(attempt_id));
-    f.push(h_i64_str(kind));
-    f.push(h_bool01(has_output));
-    f.push(h_lit(output));
-    f.push(h_lit(message));
-    f.push(h_lit(add_id));
-    f.push(h_lit(add_label));
-    f.push(h_lit("m"));
-    f.push(h_lit("-"));
+    ce_push_str(&f, h_lit(attempt_id));
+    ce_push_str(&f, h_i64_str(kind));
+    ce_push_str(&f, h_bool01(has_output));
+    ce_push_str(&f, h_lit(output));
+    ce_push_str(&f, h_lit(message));
+    ce_push_str(&f, h_lit(add_id));
+    ce_push_str(&f, h_lit(add_label));
+    ce_push_str(&f, h_lit("m"));
+    ce_push_str(&f, h_lit("-"));
     return h_join(f);
 }
 
 fn h_keyres_row(key: string, ok: bool, err: string) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(key));
-    f.push(h_bool01(ok));
-    f.push(h_lit(err));
+    ce_push_str(&f, h_lit(key));
+    ce_push_str(&f, h_bool01(ok));
+    ce_push_str(&f, h_lit(err));
     return h_join(f);
 }
 
 fn h_copy_row(value: string, result: bool) -> Str {
     let f: Vec<Str> = Vec::new();
-    f.push(h_lit(value));
-    f.push(h_bool01(result));
+    ce_push_str(&f, h_lit(value));
+    ce_push_str(&f, h_bool01(result));
     return h_join(f);
 }
 
@@ -309,7 +309,7 @@ fn h_variant_name(v: i64) -> Str {
     return h_lit("error");
 }
 
-fn h_toast_canon(t: CeToast) -> Str {
+fn h_toast_canon(t: &CeToast) -> Str {
     return str_cat(str_cat(h_variant_name(t.variant), h_lit(":")), t.message);
 }
 
@@ -349,7 +349,7 @@ fn h_cat(a: Str, b: Str) -> Str {
     return str_cat(a, b);
 }
 
-fn h_prompt_canon(p: CePrompt) -> Str {
+fn h_prompt_canon(p: &CePrompt) -> Str {
     let s: Str = h_lit("p(");
     s = h_cat(s, p.integration);
     s = h_cat(s, h_lit(","));
@@ -385,7 +385,7 @@ fn h_attempt_canon(a: CeAttempt) -> Str {
     return s;
 }
 
-fn h_account_canon(a: CeAccount) -> Str {
+fn h_account_canon(a: &CeAccount) -> Str {
     let s: Str = a.member_id;
     s = h_cat(s, h_lit(":"));
     s = h_cat(s, a.credential_id);
@@ -403,13 +403,13 @@ fn h_accounts_canon(accounts: &Vec<CeAccount>) -> Str {
     let i: i64 = 0;
     while i < len(accounts) {
         if i > 0 { s = h_cat(s, h_lit(",")); };
-        s = h_cat(s, h_account_canon(accounts[i]));
+        s = h_cat(s, h_account_canon(&accounts[i]));
         i = i + 1;
     }
     return h_cat(s, h_lit("]"));
 }
 
-fn h_view_canon(view: CeView) -> Str {
+fn h_view_canon(view: &CeView) -> Str {
     return match view {
         CeView::CeNoView => { h_lit("none") },
         CeView::CeAccountsView(v) => {
@@ -417,12 +417,13 @@ fn h_view_canon(view: CeView) -> Str {
             s = h_cat(s, h_lit(","));
             s = h_cat(s, h_opt_str(v.deleting));
             s = h_cat(s, h_lit(","));
-            s = h_cat(s, h_accounts_canon(&v.accounts));
+            let accounts: Vec<CeAccount> = ce_parse_accounts(v.accounts_text);
+            s = h_cat(s, h_accounts_canon(&accounts));
             s = h_cat(s, h_lit(")"));
             s
         },
         CeView::CeMethodsView(id) => { h_cat(h_cat(h_lit("methods("), id), h_lit(")")) },
-        CeView::CeKeyView(p) => { h_cat(h_cat(h_lit("key("), h_prompt_canon(p)), h_lit(")")) },
+        CeView::CeKeyView(p) => { h_cat(h_cat(h_lit("key("), h_prompt_canon(&p)), h_lit(")")) },
         CeView::CeOauthView(v) => {
             let att: Str = match v.attempt {
                 None => { h_lit("-") },
@@ -439,14 +440,14 @@ fn h_view_canon(view: CeView) -> Str {
             s
         },
         CeView::CeOauthCodeView(pa) => {
-            let s: Str = h_cat(h_lit("oauth_code("), h_prompt_canon(pa.prompt));
+            let s: Str = h_cat(h_lit("oauth_code("), h_prompt_canon(&pa.prompt));
             s = h_cat(s, h_lit(","));
             s = h_cat(s, h_attempt_canon(pa.attempt));
             s = h_cat(s, h_lit(")"));
             s
         },
         CeView::CeOauthPasteView(pa) => {
-            let s: Str = h_cat(h_lit("oauth_paste("), h_prompt_canon(pa.prompt));
+            let s: Str = h_cat(h_lit("oauth_paste("), h_prompt_canon(&pa.prompt));
             s = h_cat(s, h_lit(","));
             s = h_cat(s, h_attempt_canon(pa.attempt));
             s = h_cat(s, h_lit(")"));
@@ -511,10 +512,11 @@ fn h_ints_canon(ints: &Vec<CeIntegration>) -> Str {
         s = h_cat(s, h_lit("{"));
         s = h_cat(s, ints[i].name);
         s = h_cat(s, h_lit("}["));
+        let connections: Vec<AuthConnection> = ce_parse_connections(ints[i].connections_text);
         let j: i64 = 0;
-        while j < len(ints[i].connections) {
+        while j < len(connections) {
             if j > 0 { s = h_cat(s, h_lit(",")); };
-            s = h_cat(s, h_conn_canon(ints[i].connections[j]));
+            s = h_cat(s, h_conn_canon(connections[j]));
             j = j + 1;
         }
         s = h_cat(s, h_lit("]"));
@@ -526,7 +528,7 @@ fn h_ints_canon(ints: &Vec<CeIntegration>) -> Str {
 fn h_state_canon(st: &CeState) -> Str {
     let cur: Str = match st.toast_queue.current {
         None => { h_lit("-") },
-        Some(t) => { h_toast_canon(t) }
+        Some(t) => { h_toast_canon(&t) }
     };
     let q: Str = h_lit("-");
     if len(st.toast_queue.queue) > 0 {
@@ -534,7 +536,7 @@ fn h_state_canon(st: &CeState) -> Str {
         let i: i64 = 0;
         while i < len(st.toast_queue.queue) {
             if i > 0 { q = h_cat(q, h_lit(",")); };
-            q = h_cat(q, h_toast_canon(st.toast_queue.queue[i]));
+            q = h_cat(q, h_toast_canon(&st.toast_queue.queue[i]));
             i = i + 1;
         }
     };
@@ -548,7 +550,7 @@ fn h_state_canon(st: &CeState) -> Str {
             i = i + 1;
         }
     };
-    let s: Str = h_cat(h_lit("view="), h_view_canon(st.view));
+    let s: Str = h_cat(h_lit("view="), h_view_canon(&st.view));
     s = h_cat(s, h_lit(" toast="));
     s = h_cat(s, h_opt_str(st.toast_msg));
     s = h_cat(s, h_lit(" tq="));
@@ -691,8 +693,8 @@ env3.key_text = h_row_add(env3.key_text, h_unit_row("anthropic", "", true, "", "
 let exec3: CeExec = ce_create(env3);
 let st3: CeState = h_state(CeView::CeKeyView(h_prompt("anthropic", "API key")), h_base_integrations());
 let ans3: Vec<CeAnswer> = Vec::new();
-ans3.push(h_answer("region", h_json_str("eu")));
-ans3.push(h_answer("n", h_json_int(3)));
+ce_push_answer(&ans3, h_answer("region", h_json_str("eu")));
+ce_push_answer(&ans3, h_answer("n", h_json_int(3)));
 let out3: CeOut = ce_handle(&exec3, &st3, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("key"), answers: ans3 }));
 h_step(&exec3, &st3, "key3-stash");
 let out3b: CeOut = ce_handle(&exec3, &st3, CeAction::CeKeySubmit(CeIdPair { first: h_lit("anthropic"), second: h_lit("sk-3") }));
@@ -704,7 +706,7 @@ fn h_scen_4() {
 let exec4: CeExec = ce_create(h_env(h_base_integrations()));
 let st4: CeState = h_state(CeView::CeKeyView(h_prompt("claude-agent", "API key")), h_base_integrations());
 let ans4: Vec<CeAnswer> = Vec::new();
-ans4.push(h_answer("region", h_json_str("eu")));
+ce_push_answer(&ans4, h_answer("region", h_json_str("eu")));
 let out4: CeOut = ce_handle(&exec4, &st4, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("key"), answers: ans4 }));
 let out4b: CeOut = ce_handle(&exec4, &st4, CeAction::CeKeySubmit(CeIdPair { first: h_lit("claude-agent"), second: h_lit("sk-4") }));
 h_step(&exec4, &st4, "key4-mismatch");
@@ -904,7 +906,7 @@ h_step(&exec14b, &st14b, "ext14-err");
 
 fn h_accounts_state() -> CeState {
     let acc: Vec<CeAccount> = Vec::new();
-    return h_state(CeView::CeAccountsView(CeAccountsView { integration_id: h_lit("anthropic"), deleting: None, accounts: acc }), h_base_integrations());
+    return h_state(CeView::CeAccountsView(CeAccountsView { integration_id: h_lit("anthropic"), deleting: None, accounts_text: ce_encode_accounts(&acc) }), h_base_integrations());
 }
 
 fn h_open_step(exec: &CeExec, state: &CeState, label: string) -> CeOut {
@@ -1016,10 +1018,10 @@ h_step(&exec19b, &st19b, "del19-reopen");
 fn h_single_anthropic() -> Vec<CeIntegration> {
     let out: Vec<CeIntegration> = Vec::new();
     let m: Vec<CeMethod> = Vec::new();
-    m.push(h_key_method());
+    ce_push_method(&m, h_key_method());
     let c: Vec<AuthConnection> = Vec::new();
-    c.push(h_cred("c1", "One", None));
-    out.push(h_integration("anthropic", "Anthropic", m, c));
+    ce_push_connection(&c, h_cred("c1", "One", None));
+    ce_push_integration(&out, h_integration("anthropic", "Anthropic", m, c));
     return out;
 }
 
@@ -1150,7 +1152,7 @@ env26.oauth_connect_text = h_row_add(env26.oauth_connect_text, h_attempt_row("an
 let exec26: CeExec = ce_create(env26);
 let st26: CeState = h_state(h_oauth_view(), h_base_integrations());
 let ans26: Vec<CeAnswer> = Vec::new();
-ans26.push(h_answer("scope", h_json_str("all")));
+ce_push_answer(&ans26, h_answer("scope", h_json_str("all")));
 let out26: CeOut = ce_handle(&exec26, &st26, CeAction::CeFormAnswer(CeFormAnswer { integration_id: h_lit("anthropic"), method_id: h_lit("oauth1"), answers: ans26 }));
 h_step(&exec26, &st26, "form26-oauth-answer");
 }
@@ -1186,18 +1188,18 @@ fn main() {
 
 fn h_ints17_a() -> CeIntegration {
     let m1: Vec<CeMethod> = Vec::new();
-    m1.push(h_oauth("oauth1"));
-    m1.push(h_key_method());
+    ce_push_method(&m1, h_oauth("oauth1"));
+    ce_push_method(&m1, h_key_method());
     let c1: Vec<AuthConnection> = Vec::new();
-    c1.push(h_cred("c1", "One", None));
-    c1.push(h_cred("c0", "Zero", None));
-    c1.push(h_env_conn("ENVK"));
+    ce_push_connection(&c1, h_cred("c1", "One", None));
+    ce_push_connection(&c1, h_cred("c0", "Zero", None));
+    ce_push_connection(&c1, h_env_conn("ENVK"));
     return h_integration("anthropic", "Anthropic", m1, c1);
 }
 
 fn h_ints17() -> Vec<CeIntegration> {
     let out: Vec<CeIntegration> = Vec::new();
-    out.push(h_ints17_a());
-    out.push(h_base_b());
+    ce_push_integration(&out, h_ints17_a());
+    ce_push_integration(&out, h_base_b());
     return out;
 }
