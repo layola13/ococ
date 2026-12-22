@@ -708,6 +708,8 @@ let setups : (string * setup) list = [
   ("ab7-mcp-add-jsonc-mcp", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // servers here\n  \"mcp\": { \"old\": { \"type\": \"local\", \"command\": [\"ls\"] } }\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-import-bad", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/bad.json", "not json\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-add-global-merge", { env = []; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-delete-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-agents-pure", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3705,5 +3707,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-add-global-merge", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "--global"; "web"; "--url"; "https://example.com/mcp"]))
+  );
+  ("ab7-session-delete-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_unknown"]))
+  );
+  ("ab7-debug-agents-pure", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"; "--pure"]))
   );
 ]
