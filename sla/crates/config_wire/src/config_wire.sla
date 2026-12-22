@@ -39,19 +39,80 @@ fn cw_push_loadentry(v: &Vec<CwLoadEntry>, x: CwLoadEntry) { v.push(x); }
 
 
 // ---- Json face (lib/json.ml, the faces the observers use) ----
-
-enum CwJson {
-    Null,
-    Bool(bool),
-    Number(Str),
-    Text(Str),
-    Arr(Vec<CwJson>),
-    Obj(Vec<CwField>),
-}
+// P2 face207: CwField.value is lossless packed text instead of
+// the recursive Json enum (length-prefix codec; duplicate
+// keys keep first-match lookup, number raw text preserved).
+// Pack at construction boundary, direct readers below.
+//   null "n" | bool "b0"/"b1" | number "N<len>:<raw>"
+//   text "T<len>:<text>" | arr "A<count>;<len>:<packed>..."
+//   obj "O<count>;<klen>:<key><vlen>:<packed>..."
 
 struct CwField {
     key: Str,
-    value: CwJson,
+    value: Str,
+}
+
+fn cw_p_prefix(s: Str) -> Str {
+    return str_cat(str_from_string(format("{}", s.len)), str_from_string(":"));
+}
+
+fn cw_pack_bool(b: bool) -> Str {
+    if b { return str_from_string("b1"); };
+    return str_from_string("b0");
+}
+
+fn cw_pack_number(raw: Str) -> Str {
+    return str_cat(str_cat(str_from_string("N"), cw_p_prefix(raw)), raw);
+}
+
+fn cw_pack_text(t: Str) -> Str {
+    return str_cat(str_cat(str_from_string("T"), cw_p_prefix(t)), t);
+}
+
+fn cw_pack_arr(items: &Vec<Str>) -> Str {
+    let s: Str = str_cat(str_cat(str_from_string("A"), str_from_string(format("{}", len(items)))), str_from_string(";"));
+    let i: i64 = 0;
+    while i < len(items) {
+        s = str_cat(s, cw_p_prefix(items[i]));
+        s = str_cat(s, items[i]);
+        i = i + 1;
+    }
+    return s;
+}
+
+fn cw_pack_obj(fields: &Vec<CwField>) -> Str {
+    let s: Str = str_cat(str_cat(str_from_string("O"), str_from_string(format("{}", len(fields)))), str_from_string(";"));
+    let i: i64 = 0;
+    while i < len(fields) {
+        s = str_cat(s, cw_p_prefix(fields[i].key));
+        s = str_cat(s, fields[i].key);
+        s = str_cat(s, cw_p_prefix(fields[i].value));
+        s = str_cat(s, fields[i].value);
+        i = i + 1;
+    }
+    return s;
+}
+
+fn cw_p_num(s: Str, pos: i64) -> i64 {
+    let v: i64 = 0;
+    let i: i64 = pos;
+    while i < s.len {
+        let b: i64 = str_byte(s, i as u64);
+        if b < 48 || b > 57 { return v; };
+        v = v * 10 + (b - 48);
+        i = i + 1;
+    }
+    return v;
+}
+
+fn cw_p_digits(s: Str, pos: i64) -> i64 {
+    let i: i64 = pos;
+    while i < s.len {
+        let b: i64 = str_byte(s, i as u64);
+        if b < 48 || b > 57 { return i - pos; };
+        i = i + 1;
+    }
+    return i - pos;
 }
 
 fn cw_json_find_index(fields: &Vec<CwField>, key: Str) -> i64 {
@@ -65,47 +126,75 @@ fn cw_json_find_index(fields: &Vec<CwField>, key: Str) -> i64 {
     return 0 - 1;
 }
 
-fn cw_json_obj_value(fields: &Vec<CwField>, idx: i64) -> CwJson {
-    return fields[idx].value;
-}
-
-fn cw_json_find_obj(fields: &Vec<CwField>, key: Str) -> Option<CwJson> {
-    let idx: i64 = cw_json_find_index(fields, key);
-    if idx < 0 { return None; };
-    return Some(cw_json_obj_value(fields, idx));
-}
-
-fn cw_json_find(key: Str, json: &CwJson) -> Option<CwJson> {
-    return match json {
-        CwJson::Obj(fields) => { cw_json_find_obj(&fields, key) },
-        CwJson::Null => { None },
-        CwJson::Bool(b) => { None },
-        CwJson::Number(n) => { None },
-        CwJson::Text(t) => { None },
-        CwJson::Arr(items) => { None }
+// Json.find: first-match field of an Obj packed value.
+fn cw_p_find(packed: Str, key: Str) -> Option<Str> {
+    if packed.len == 0 || str_byte(packed, 0) != 79 {
+        return None;
     };
+    let count: i64 = cw_p_num(packed, 1);
+    let pos: i64 = 1 + cw_p_digits(packed, 1) + 1;
+    let i: i64 = 0;
+    while i < count {
+        let klen: i64 = cw_p_num(packed, pos);
+        pos = pos + cw_p_digits(packed, pos) + 1;
+        let k: Str = str_sub(packed, pos as u64, klen as u64);
+        pos = pos + klen;
+        let vlen: i64 = cw_p_num(packed, pos);
+        pos = pos + cw_p_digits(packed, pos) + 1;
+        if str_equal(k, key) {
+            return Some(str_sub(packed, pos as u64, vlen as u64));
+        };
+        pos = pos + vlen;
+        i = i + 1;
+    }
+    return None;
 }
 
-fn cw_json_as_string(json: &CwJson) -> Option<Str> {
-    return match json {
-        CwJson::Text(s) => { Some(s) },
-        CwJson::Null => { None },
-        CwJson::Bool(b) => { None },
-        CwJson::Number(n) => { None },
-        CwJson::Arr(items) => { None },
-        CwJson::Obj(fields) => { None }
-    };
+fn cw_p_scalar(packed: Str) -> Str {
+    let n: i64 = cw_p_num(packed, 1);
+    let start: i64 = 1 + cw_p_digits(packed, 1) + 1;
+    return str_sub(packed, start as u64, n as u64);
 }
 
-fn cw_json_as_bool(json: &CwJson) -> Option<bool> {
-    return match json {
-        CwJson::Bool(b) => { Some(b) },
-        CwJson::Null => { None },
-        CwJson::Number(n) => { None },
-        CwJson::Text(t) => { None },
-        CwJson::Arr(items) => { None },
-        CwJson::Obj(fields) => { None }
+fn cw_p_as_string(packed: Str) -> Option<Str> {
+    if packed.len == 0 || str_byte(packed, 0) != 84 {
+        return None;
     };
+    return Some(cw_p_scalar(packed));
+}
+
+fn cw_p_as_bool(packed: Str) -> Option<bool> {
+    if packed.len < 2 || str_byte(packed, 0) != 98 {
+        return None;
+    };
+    return Some(str_byte(packed, 1) == 49);
+}
+
+fn cw_p_is_false(packed: Str) -> bool {
+    return packed.len >= 2 && str_byte(packed, 0) == 98 && str_byte(packed, 1) == 48;
+}
+
+// Arr packed value: collect Text items into out; false if
+// not an Arr (caller keeps previous value then).
+fn cw_p_arr_strings(packed: Str, out: &Vec<Str>) -> bool {
+    if packed.len == 0 || str_byte(packed, 0) != 65 {
+        return false;
+    };
+    let count: i64 = cw_p_num(packed, 1);
+    let pos: i64 = 1 + cw_p_digits(packed, 1) + 1;
+    let i: i64 = 0;
+    while i < count {
+        let vlen: i64 = cw_p_num(packed, pos);
+        pos = pos + cw_p_digits(packed, pos) + 1;
+        let item: Str = str_sub(packed, pos as u64, vlen as u64);
+        match cw_p_as_string(item) {
+            Some(s) => { cw_push_str(&out, s); },
+            None => {}
+        };
+        pos = pos + vlen;
+        i = i + 1;
+    }
+    return true;
 }
 
 // Json.as_int: Number text parsed as a float; integer-valued
@@ -131,15 +220,11 @@ fn cw_as_int_raw(raw: Str) -> Option<i64> {
     };
 }
 
-fn cw_json_as_int(json: &CwJson) -> Option<i64> {
-    return match json {
-        CwJson::Number(raw) => { cw_as_int_raw(raw) },
-        CwJson::Null => { None },
-        CwJson::Bool(b) => { None },
-        CwJson::Text(t) => { None },
-        CwJson::Arr(items) => { None },
-        CwJson::Obj(fields) => { None }
+fn cw_p_as_int(packed: Str) -> Option<i64> {
+    if packed.len == 0 || str_byte(packed, 0) != 78 {
+        return None;
     };
+    return cw_as_int_raw(cw_p_scalar(packed));
 }
 
 // ---- Config / Config_load faces ----
@@ -186,12 +271,12 @@ fn cw_obs_directory(path: Str) -> CwObsEntry {
     return CwObsEntry { kind: 2, config_idx: 0 - 1, path: path };
 }
 
-fn cw_extra(key: Str, config: &CwConfig) -> Option<CwJson> {
+fn cw_extra(key: Str, config: &CwConfig) -> Option<Str> {
     let idx: i64 = cw_json_find_index(&config.extra, key);
     if idx < 0 {
         return None;
     };
-    return Some(cw_json_obj_value(&config.extra, idx));
+    return Some(config.extra[idx].value);
 }
 
 fn cw_clone_obs_entries(entries: &Vec<CwObsEntry>) -> Vec<CwObsEntry> {
@@ -234,8 +319,8 @@ fn cw_latest_snapshots(state: &CwState, entries: &Vec<CwObsEntry>) -> Option<boo
     return acc;
 }
 
-fn cw_latest_extra(state: &CwState, entries: &Vec<CwObsEntry>, key: Str) -> Option<CwJson> {
-    let acc: Option<CwJson> = None;
+fn cw_latest_extra(state: &CwState, entries: &Vec<CwObsEntry>, key: Str) -> Option<Str> {
+    let acc: Option<Str> = None;
     let i: i64 = 0;
     while i < len(entries) {
         if entries[i].config_idx >= 0 {
@@ -533,12 +618,12 @@ fn cw_tool_output_reload(state: &CwState) {
     while t < state.core.tool_output.transforms {
         match cw_latest_extra(state, &entries, str_from_string("tool_output")) {
             Some(configured) => {
-                let ml: Option<i64> = match cw_json_find(str_from_string("max_lines"), &configured) {
-                    Some(v) => { cw_json_as_int(&v) },
+                let ml: Option<i64> = match cw_p_find(configured, str_from_string("max_lines")) {
+                    Some(v) => { cw_p_as_int(v) },
                     None => { None }
                 };
-                let mb: Option<i64> = match cw_json_find(str_from_string("max_bytes"), &configured) {
-                    Some(v) => { cw_json_as_int(&v) },
+                let mb: Option<i64> = match cw_p_find(configured, str_from_string("max_bytes")) {
+                    Some(v) => { cw_p_as_int(v) },
                     None => { None }
                 };
                 cw_tool_output_configure(state, ml, mb);
@@ -560,26 +645,19 @@ fn cw_ws_editor(state: &CwState) {
     let entries: Vec<CwObsEntry> = cw_clone_obs_entries(&state.core.loaded.entries);
     match cw_latest_extra(state, &entries, str_from_string("websearch")) {
         Some(configured) => {
-            match configured {
-                CwJson::Bool(b) => {
-                    if !b {
-                        state.core.websearch.selection = Some(CwWsSelection { kind: 0, provider: str_empty() });
-                    };
-                },
-                CwJson::Null => { cw_ws_editor_provider(state, &configured); },
-                CwJson::Number(n) => { cw_ws_editor_provider(state, &configured); },
-                CwJson::Text(t) => { cw_ws_editor_provider(state, &configured); },
-                CwJson::Arr(items) => { cw_ws_editor_provider(state, &configured); },
-                CwJson::Obj(fields) => { cw_ws_editor_provider(state, &configured); }
+            if cw_p_is_false(configured) {
+                state.core.websearch.selection = Some(CwWsSelection { kind: 0, provider: str_empty() });
+            } else if !(configured.len >= 2 && str_byte(configured, 0) == 98) {
+                cw_ws_editor_provider(state, configured);
             };
         },
         None => {}
     };
 }
 
-fn cw_ws_editor_provider(state: &CwState, configured: &CwJson) {
-    let provider: Option<Str> = match cw_json_find(str_from_string("provider"), configured) {
-        Some(v) => { cw_json_as_string(&v) },
+fn cw_ws_editor_provider(state: &CwState, configured: Str) {
+    let provider: Option<Str> = match cw_p_find(configured, str_from_string("provider")) {
+        Some(v) => { cw_p_as_string(v) },
         None => { None }
     };
     match provider {
@@ -691,25 +769,24 @@ fn cw_ws_available(state: &CwState) -> bool {
 
 fn cw_apply_image_entry(state: &CwState, entry: &CwObsEntry) {
     if entry.config_idx >= 0 {
-        let c: CwConfig = state.configs[entry.config_idx];
-            match cw_extra(str_from_string("media"), &c) {
+            match cw_extra(str_from_string("media"), &state.configs[entry.config_idx]) {
                 Some(media) => {
-                    match cw_json_find(str_from_string("image"), &media) {
+                    match cw_p_find(media, str_from_string("image")) {
                         Some(configured) => {
-                            match cw_json_find(str_from_string("auto_resize"), &configured) {
-                                Some(v) => { state.core.image_limits.auto_resize = cw_json_as_bool(&v); },
+                            match cw_p_find(configured, str_from_string("auto_resize")) {
+                                Some(v) => { state.core.image_limits.auto_resize = cw_p_as_bool(v); },
                                 None => {}
                             };
-                            match cw_json_find(str_from_string("max_width"), &configured) {
-                                Some(v) => { state.core.image_limits.max_width = cw_json_as_int(&v); },
+                            match cw_p_find(configured, str_from_string("max_width")) {
+                                Some(v) => { state.core.image_limits.max_width = cw_p_as_int(v); },
                                 None => {}
                             };
-                            match cw_json_find(str_from_string("max_height"), &configured) {
-                                Some(v) => { state.core.image_limits.max_height = cw_json_as_int(&v); },
+                            match cw_p_find(configured, str_from_string("max_height")) {
+                                Some(v) => { state.core.image_limits.max_height = cw_p_as_int(v); },
                                 None => {}
                             };
-                            match cw_json_find(str_from_string("max_base64_bytes"), &configured) {
-                                Some(v) => { state.core.image_limits.max_base64_bytes = cw_json_as_int(&v); },
+                            match cw_p_find(configured, str_from_string("max_base64_bytes")) {
+                                Some(v) => { state.core.image_limits.max_base64_bytes = cw_p_as_int(v); },
                                 None => {}
                             };
                         },
@@ -745,25 +822,24 @@ fn cw_apply_image(state: &CwState) {
 
 fn cw_apply_compaction_entry(state: &CwState, entry: &CwObsEntry) {
     if entry.config_idx >= 0 {
-        let c: CwConfig = state.configs[entry.config_idx];
-            match cw_extra(str_from_string("compaction"), &c) {
+            match cw_extra(str_from_string("compaction"), &state.configs[entry.config_idx]) {
                 Some(configured) => {
-                    match cw_json_find(str_from_string("auto"), &configured) {
-                        Some(v) => { state.core.compaction.auto = cw_json_as_bool(&v); },
+                    match cw_p_find(configured, str_from_string("auto")) {
+                        Some(v) => { state.core.compaction.auto = cw_p_as_bool(v); },
                         None => {}
                     };
-                    match cw_json_find(str_from_string("background"), &configured) {
-                        Some(v) => { state.core.compaction.background = cw_json_as_bool(&v); },
+                    match cw_p_find(configured, str_from_string("background")) {
+                        Some(v) => { state.core.compaction.background = cw_p_as_bool(v); },
                         None => {}
                     };
-                    match cw_json_find(str_from_string("buffer"), &configured) {
-                        Some(v) => { state.core.compaction.buffer = cw_json_as_int(&v); },
+                    match cw_p_find(configured, str_from_string("buffer")) {
+                        Some(v) => { state.core.compaction.buffer = cw_p_as_int(v); },
                         None => {}
                     };
-                    match cw_json_find(str_from_string("keep"), &configured) {
+                    match cw_p_find(configured, str_from_string("keep")) {
                         Some(keep) => {
-                            match cw_json_find(str_from_string("tokens"), &keep) {
-                                Some(v) => { state.core.compaction.keep = cw_json_as_int(&v); },
+                            match cw_p_find(keep, str_from_string("tokens")) {
+                                Some(v) => { state.core.compaction.keep = cw_p_as_int(v); },
                                 None => {}
                             };
                         },
@@ -812,29 +888,13 @@ fn cw_render_strs(v: &Vec<Str>) -> Str {
 
 fn cw_apply_location_watcher_entry(state: &CwState, entry: &CwObsEntry) {
     if entry.config_idx >= 0 {
-        let c: CwConfig = state.configs[entry.config_idx];
-            match cw_extra(str_from_string("watcher"), &c) {
+            match cw_extra(str_from_string("watcher"), &state.configs[entry.config_idx]) {
                 Some(watcher) => {
-                    match cw_json_find(str_from_string("ignore"), &watcher) {
+                    match cw_p_find(watcher, str_from_string("ignore")) {
                         Some(v) => {
-                            match v {
-                                CwJson::Arr(items) => {
-                                    let out: Vec<Str> = Vec::new();
-                                    let i: i64 = 0;
-                                    while i < len(items) {
-                                        match cw_json_as_string(&items[i]) {
-                                            Some(s) => { cw_push_str(&out, s); },
-                                            None => {}
-                                        };
-                                        i = i + 1;
-                                    }
-                                    state.core.watcher_ignore = out;
-                                },
-                                CwJson::Null => {},
-                                CwJson::Bool(b) => {},
-                                CwJson::Number(n) => {},
-                                CwJson::Text(t) => {},
-                                CwJson::Obj(fields) => {}
+                            let out: Vec<Str> = Vec::new();
+                            if cw_p_arr_strings(v, &out) {
+                                state.core.watcher_ignore = out;
                             };
                         },
                         None => {}
@@ -863,11 +923,10 @@ fn cw_is_relative(path: Str) -> bool {
 
 fn cw_apply_worktree_entry(state: &CwState, entry: &CwObsEntry) {
     if entry.config_idx >= 0 {
-        let c: CwConfig = state.configs[entry.config_idx];
-            match cw_extra(str_from_string("worktree"), &c) {
+            match cw_extra(str_from_string("worktree"), &state.configs[entry.config_idx]) {
                 Some(worktree) => {
-                    let directory: Option<Str> = match cw_json_find(str_from_string("directory"), &worktree) {
-                        Some(v) => { cw_json_as_string(&v) },
+                    let directory: Option<Str> = match cw_p_find(worktree, str_from_string("directory")) {
+                        Some(v) => { cw_p_as_string(v) },
                         None => { None }
                     };
                     match directory {
@@ -943,47 +1002,23 @@ fn cw_clone_load_entries(entries: &Vec<CwLoadEntry>) -> Vec<CwLoadEntry> {
     return out;
 }
 
-fn cw_empty_shell() -> CwShell {
-    return CwShell { shell: None, transforms: 0 };
-}
-
-fn cw_empty_websearch() -> CwWebsearch {
-    return CwWebsearch { providers: Vec::new(), selection: None, transforms: 0, stored: None };
-}
-
-fn cw_empty_tool_output() -> CwToolOutput {
-    return CwToolOutput { max_lines: 2000, max_bytes: 51200, transforms: 0 };
-}
-
-fn cw_empty_snapshot() -> CwSnapshot {
-    return CwSnapshot { enabled_cell: true, local: true, vcs_git: false, transforms: 0 };
-}
-
 fn cw_empty_image() -> CwImageLimits {
     return CwImageLimits { auto_resize: None, max_width: None, max_height: None, max_base64_bytes: None };
 }
 
-fn cw_empty_compaction() -> CwCompaction {
-    return CwCompaction { auto: None, background: None, buffer: None, keep: None };
-}
-
-fn cw_empty_core() -> CwCore {
-    return CwCore {
-        shell: cw_empty_shell(),
-        websearch: cw_empty_websearch(),
-        tool_output: cw_empty_tool_output(),
-        snapshot: cw_empty_snapshot(),
-        image_limits: cw_empty_image(),
-        compaction: cw_empty_compaction(),
-        watcher_ignore: Vec::new(),
-        worktree_directory: None,
-        loaded: CwLoaded { entries: Vec::new() },
-    };
-}
-
 fn cw_empty_state() -> CwState {
     return CwState {
-        core: cw_empty_core(),
+        core: CwCore {
+            shell: CwShell { shell: None, transforms: 0 },
+            websearch: CwWebsearch { providers: Vec::new(), selection: None, transforms: 0, stored: None },
+            tool_output: CwToolOutput { max_lines: 2000, max_bytes: 51200, transforms: 0 },
+            snapshot: CwSnapshot { enabled_cell: true, local: true, vcs_git: false, transforms: 0 },
+            image_limits: cw_empty_image(),
+            compaction: CwCompaction { auto: None, background: None, buffer: None, keep: None },
+            watcher_ignore: Vec::new(),
+            worktree_directory: None,
+            loaded: CwLoaded { entries: Vec::new() },
+        },
         subscribers: Vec::new(),
         home: str_empty(),
         directory: str_empty(),

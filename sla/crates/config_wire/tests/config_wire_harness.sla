@@ -6,7 +6,7 @@
 
 // P2 face67: shared push helpers (volume convergence).
 fn h_push_field(v: &Vec<CwField>, x: CwField) { v.push(x); }
-fn h_push_cwjson(v: &Vec<CwJson>, x: CwJson) { v.push(x); }
+fn h_push_packed(v: &Vec<Str>, x: Str) { v.push(x); }
 fn h_push_config(v: &Vec<CwConfig>, x: CwConfig) { v.push(x); }
 fn h_push_loadentry(v: &Vec<CwLoadEntry>, x: CwLoadEntry) { v.push(x); }
 fn h_push_obsentry(v: &Vec<CwObsEntry>, x: CwObsEntry) { v.push(x); }
@@ -16,51 +16,51 @@ fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn root() -> Str { return lit("__ROOT__"); }
 
-fn jf(k: string, v: CwJson) -> CwField {
+fn jf(k: string, v: Str) -> CwField {
     return CwField { key: lit(k), value: v };
 }
 
-fn push_jf(fields: &Vec<CwField>, k: string, v: CwJson) {
+fn push_jf(fields: &Vec<CwField>, k: string, v: Str) {
     h_push_field(&fields, jf(k, v));
 }
 
-fn jobj1(a: CwField) -> CwJson {
+fn jobj1(a: CwField) -> Str {
     let v: Vec<CwField> = Vec::new();
     h_push_field(&v, a);
-    return CwJson::Obj(v);
+    return cw_pack_obj(&v);
 }
 
-fn jobj2(a: CwField, b: CwField) -> CwJson {
+fn jobj2(a: CwField, b: CwField) -> Str {
     let v: Vec<CwField> = Vec::new();
     h_push_field(&v, a);
     h_push_field(&v, b);
-    return CwJson::Obj(v);
+    return cw_pack_obj(&v);
 }
 
-fn image_obj() -> CwJson {
+fn image_obj() -> Str {
     let v: Vec<CwField> = Vec::new();
-    push_jf(&v, "auto_resize", CwJson::Bool(true));
-    push_jf(&v, "max_width", CwJson::Number(lit("800")));
-    push_jf(&v, "max_height", CwJson::Number(lit("600.0")));
-    push_jf(&v, "max_base64_bytes", CwJson::Text(lit("x")));
-    return CwJson::Obj(v);
+    push_jf(&v, "auto_resize", cw_pack_bool(true));
+    push_jf(&v, "max_width", cw_pack_number(lit("800")));
+    push_jf(&v, "max_height", cw_pack_number(lit("600.0")));
+    push_jf(&v, "max_base64_bytes", cw_pack_text(lit("x")));
+    return cw_pack_obj(&v);
 }
 
-fn compaction_obj() -> CwJson {
+fn compaction_obj() -> Str {
     let v: Vec<CwField> = Vec::new();
-    push_jf(&v, "auto", CwJson::Bool(true));
-    push_jf(&v, "background", CwJson::Bool(false));
-    push_jf(&v, "buffer", CwJson::Number(lit("2048")));
-    push_jf(&v, "keep", jobj1(jf("tokens", CwJson::Number(lit("1000")))));
-    return CwJson::Obj(v);
+    push_jf(&v, "auto", cw_pack_bool(true));
+    push_jf(&v, "background", cw_pack_bool(false));
+    push_jf(&v, "buffer", cw_pack_number(lit("2048")));
+    push_jf(&v, "keep", jobj1(jf("tokens", cw_pack_number(lit("1000")))));
+    return cw_pack_obj(&v);
 }
 
-fn ignore_arr() -> CwJson {
-    let v: Vec<CwJson> = Vec::new();
-    h_push_cwjson(&v, CwJson::Text(lit("*.log")));
-    h_push_cwjson(&v, CwJson::Number(lit("5")));
-    h_push_cwjson(&v, CwJson::Text(lit("tmp")));
-    return CwJson::Arr(v);
+fn ignore_arr() -> Str {
+    let v: Vec<Str> = Vec::new();
+    h_push_packed(&v, cw_pack_text(lit("*.log")));
+    h_push_packed(&v, cw_pack_number(lit("5")));
+    h_push_packed(&v, cw_pack_text(lit("tmp")));
+    return cw_pack_arr(&v);
 }
 
 fn cfg_a() -> CwConfig {
@@ -68,38 +68,38 @@ fn cfg_a() -> CwConfig {
     push_jf(&extra, "media", jobj1(jf("image", image_obj())));
     push_jf(&extra, "compaction", compaction_obj());
     push_jf(&extra, "watcher", jobj1(jf("ignore", ignore_arr())));
-    push_jf(&extra, "worktree", jobj1(jf("directory", CwJson::Text(lit("~/wt")))));
-    push_jf(&extra, "tool_output", jobj2(jf("max_lines", CwJson::Number(lit("50"))), jf("max_bytes", CwJson::Number(lit("4096.5")))));
-    push_jf(&extra, "websearch", jobj1(jf("provider", CwJson::Text(lit("exa")))));
+    push_jf(&extra, "worktree", jobj1(jf("directory", cw_pack_text(lit("~/wt")))));
+    push_jf(&extra, "tool_output", jobj2(jf("max_lines", cw_pack_number(lit("50"))), jf("max_bytes", cw_pack_number(lit("4096.5")))));
+    push_jf(&extra, "websearch", jobj1(jf("provider", cw_pack_text(lit("exa")))));
     return CwConfig { id: lit("A"), shell: Some(lit("zsh")), snapshots: Some(true), extra: extra };
 }
 
 fn cfg_b() -> CwConfig {
     let extra: Vec<CwField> = Vec::new();
-    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", CwJson::Number(lit("1024")))))));
-    let ig: Vec<CwJson> = Vec::new();
-    h_push_cwjson(&ig, CwJson::Text(lit("build")));
-    push_jf(&extra, "watcher", jobj1(jf("ignore", CwJson::Arr(ig))));
-    push_jf(&extra, "worktree", jobj1(jf("directory", CwJson::Text(lit("rel/path")))));
-    push_jf(&extra, "websearch", CwJson::Bool(false));
+    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", cw_pack_number(lit("1024")))))));
+    let ig: Vec<Str> = Vec::new();
+    h_push_packed(&ig, cw_pack_text(lit("build")));
+    push_jf(&extra, "watcher", jobj1(jf("ignore", cw_pack_arr(&ig))));
+    push_jf(&extra, "worktree", jobj1(jf("directory", cw_pack_text(lit("rel/path")))));
+    push_jf(&extra, "websearch", cw_pack_bool(false));
     return CwConfig { id: lit("B"), shell: None, snapshots: Some(false), extra: extra };
 }
 
 fn cfg_c() -> CwConfig {
     let extra: Vec<CwField> = Vec::new();
-    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_height", CwJson::Number(lit("1200")))))));
-    push_jf(&extra, "compaction", jobj1(jf("keep", jobj1(jf("tokens", CwJson::Text(lit("900")))))));
+    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_height", cw_pack_number(lit("1200")))))));
+    push_jf(&extra, "compaction", jobj1(jf("keep", jobj1(jf("tokens", cw_pack_text(lit("900")))))));
     return CwConfig { id: lit("C"), shell: Some(lit("fish")), snapshots: None, extra: extra };
 }
 
 fn cfg_d() -> CwConfig {
     let extra: Vec<CwField> = Vec::new();
-    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", CwJson::Number(lit("640")))))));
-    push_jf(&extra, "websearch", jobj1(jf("provider", CwJson::Text(lit("random")))));
-    push_jf(&extra, "tool_output", jobj1(jf("max_bytes", CwJson::Number(lit("8192")))));
-    let ig: Vec<CwJson> = Vec::new();
-    push_jf(&extra, "watcher", jobj1(jf("ignore", CwJson::Arr(ig))));
-    push_jf(&extra, "worktree", jobj1(jf("directory", CwJson::Text(lit("/abs/wt")))));
+    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", cw_pack_number(lit("640")))))));
+    push_jf(&extra, "websearch", jobj1(jf("provider", cw_pack_text(lit("random")))));
+    push_jf(&extra, "tool_output", jobj1(jf("max_bytes", cw_pack_number(lit("8192")))));
+    let ig: Vec<Str> = Vec::new();
+    push_jf(&extra, "watcher", jobj1(jf("ignore", cw_pack_arr(&ig))));
+    push_jf(&extra, "worktree", jobj1(jf("directory", cw_pack_text(lit("/abs/wt")))));
     return CwConfig { id: lit("D"), shell: Some(lit("bash")), snapshots: None, extra: extra };
 }
 
@@ -186,7 +186,7 @@ fn part_main(state: &CwState) -> i64 {
 
 fn cfg_width(id: string, width: string) -> CwConfig {
     let extra: Vec<CwField> = Vec::new();
-    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", CwJson::Number(lit(width)))))));
+    push_jf(&extra, "media", jobj1(jf("image", jobj1(jf("max_width", cw_pack_number(lit(width)))))));
     return CwConfig { id: lit(id), shell: None, snapshots: None, extra: extra };
 }
 
@@ -210,8 +210,7 @@ fn part_layers(state: &CwState, flag: bool) {
 }
 
 fn ai(i: i64, raw: string) {
-    let v: CwJson = CwJson::Number(lit(raw));
-    let parsed: Option<i64> = cw_json_as_int(&v);
+    let parsed: Option<i64> = cw_p_as_int(cw_pack_number(lit(raw)));
     str_println(str_cat(str_from_string(format("ai{}=", i)), cw_opt_int(&parsed)));
 }
 

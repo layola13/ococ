@@ -10496,3 +10496,28 @@ JS node --jitless --stack-size=8000 at
 ids/time/fs env) identical to the before run; runner
 SKIP_NATIVE rc0. WIP not PASS, native pending
 xiaomao/bear serial rerun after face204.
+
+## P2-config_wire-2. config_wire volume convergence round2 (P2 face207)
+
+Stacked on d42fdd2 (face206; face205 video_generation
+probe files still dirty and excluded). CwField.value
+recursive Json enum -> lossless packed text
+(length-prefix codec, duplicate keys first-match,
+number raw text preserved, pack at construction
+boundary, direct cw_p_find/as_* readers; CwConfig.extra
+still Vec<CwField>, no external SLA consumers).
+Probe 176421 -> 146866 (-16.7%; first probe run had a
+provider argument-order bug, 3 JS diff lines, fixed
+and rerun byte-identical, disclosed), widened
+apply_* entry config whole-copy to & direct reads,
+pack_obj/arr by reference, empty constructors inlined
+into cw_empty_state -> 145837 lines (6256089 ->
+5158947 B, -17.3%/-17.5%), AGGCPY lines 20414 ->
+16105, fn-size over5000 0 -> 0, peak cw_json_find
+4861 -> jval_clone 3427 (import), no raise. Oracle
+127 sha a357f025 double-run identical; JS node
+--jitless --stack-size=8000 at --fn-size-error 5000:
+127/127 0 diff byte-identical to oracle and
+pre-change JS; runner SKIP_NATIVE rc0. WIP not PASS,
+native pending xiaomao/bear serial rerun after
+face206.

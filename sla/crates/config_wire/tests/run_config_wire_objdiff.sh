@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 # config_wire object-mode differential (AD8): OCaml oracle
+# P2 face207 volume convergence round2: CwField.value
+# recursive Json enum -> lossless packed text
+# (length-prefix codec, first-match duplicates, raw
+# number text), direct cw_p_find/as_* readers,
+# apply_* entry config & direct reads, pack_obj/arr
+# by reference, empty constructors inlined; dump-sa
+# 176421 -> 145837 lines (6256089 -> 5158947 B,
+# -17.3%/-17.5%), AGGCPY 20414 -> 16105, over5000 0
+# peak cw_json_find 4861 -> jval_clone 3427 (import).
+# Oracle 127 sha a357f025 double-run identical; JS
+# jitless 127/127 0 diff byte-identical to before
+# (first probe provider arg-order bug fixed, disclosed
+# in GAPS P2-config_wire-2). Native pending bear SA
+# rerun (WIP, not PASS).
 # P2 face67 volume convergence: shared cw_push_*/
 # h_push_* helpers at 30 push sites; dump-sa 201232
 # -> 194081 lines (7144458 -> 6885539 B,
