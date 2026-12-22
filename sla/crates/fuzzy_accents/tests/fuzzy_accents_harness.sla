@@ -8,19 +8,14 @@ fn i64s(v: i64) -> Str {
     let neg: bool = v < 0;
     let n: i64 = v;
     if neg { n = 0 - v; };
-    let digits: Vec<u8> = Vec::new();
+    let digits: Str = str_from_string("0123456789");
+    let out: Str = str_empty();
     while n > 0 {
-        digits.push((48 + (n % 10)) as u8);
+        out = str_cat(str_sub(digits, (n % 10) as u64, 1), out);
         n = n / 10;
     }
-    let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
-    let i: i64 = len(digits) - 1;
-    while i >= 0 {
-        out.push(digits[i]);
-        i = i - 1;
-    }
-    return str_from_vec(out);
+    if neg { return str_cat(str_from_string("-"), out); };
+    return out;
 }
 
 fn bytes(s: Str) -> Str {

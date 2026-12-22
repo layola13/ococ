@@ -22,35 +22,33 @@ fn fa_fold_key(keys: &Vec<i64>, i: i64) -> i64 {
     return keys[i];
 }
 
-// UTF-8 encode one codepoint (values are <= 0x17f here,
-// but the encoder covers the full range).
-fn fa_utf8(cp: i64) -> Str {
+// Single-byte Str (one Vec push site, shared by fa_utf8).
+fn fa_byte_str(b: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    if cp < 128 {
-        out.push(cp as u8);
-    } else if cp < 2048 {
-        let b0: i64 = 192 + cp / 64;
-        let b1: i64 = 128 + cp % 64;
-        out.push(b0 as u8);
-        out.push(b1 as u8);
-    } else if cp < 65536 {
-        let b0: i64 = 224 + cp / 4096;
-        let b1: i64 = 128 + (cp / 64) % 64;
-        let b2: i64 = 128 + cp % 64;
-        out.push(b0 as u8);
-        out.push(b1 as u8);
-        out.push(b2 as u8);
-    } else {
-        let b0: i64 = 240 + cp / 262144;
-        let b1: i64 = 128 + (cp / 4096) % 64;
-        let b2: i64 = 128 + (cp / 64) % 64;
-        let b3: i64 = 128 + cp % 64;
-        out.push(b0 as u8);
-        out.push(b1 as u8);
-        out.push(b2 as u8);
-        out.push(b3 as u8);
-    };
+    out.push(b as u8);
     return str_from_vec(out);
+}
+
+// UTF-8 encode one codepoint (values are <= 0x17f here,
+// but the encoder covers the full range). Builds by str_cat
+// accumulation over fa_byte_str instead of Vec<u8> pushes.
+fn fa_utf8(cp: i64) -> Str {
+    if cp < 128 {
+        return fa_byte_str(cp);
+    };
+    if cp < 2048 {
+        let a: Str = fa_byte_str(192 + cp / 64);
+        return str_cat(a, fa_byte_str(128 + cp % 64));
+    };
+    if cp < 65536 {
+        let a: Str = fa_byte_str(224 + cp / 4096);
+        let b: Str = str_cat(a, fa_byte_str(128 + (cp / 64) % 64));
+        return str_cat(b, fa_byte_str(128 + cp % 64));
+    };
+    let a: Str = fa_byte_str(240 + cp / 262144);
+    let b: Str = str_cat(a, fa_byte_str(128 + (cp / 4096) % 64));
+    let c: Str = str_cat(b, fa_byte_str(128 + (cp / 64) % 64));
+    return str_cat(c, fa_byte_str(128 + cp % 64));
 }
 
 fn fa_fold_value(vals: &Vec<i64>, i: i64) -> Str {

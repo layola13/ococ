@@ -384,6 +384,14 @@ the xiaomao-sla segment through the five gates, not here.
   returns through a single GuardOutcome construction
   (359 -> 273, violation push order unchanged).
   Differential 36 lines 0 diff object+whole.
+- Update (AA-next volume): fuzzy_accents harness dump-sa
+  2398 -> 1520 lines, fn peak fa_utf8 819 -> 160
+  (fa_parse_b36, unchanged, now the peak; no fn raised).
+  Src fa_utf8 builds by str_cat accumulation over a shared
+  fa_byte_str single-push helper instead of 10 Vec<u8>
+  pushes (819 -> 94, new fa_byte_str 93); harness i64s
+  likewise via str_sub digit table (317 -> 69).
+  Differential 637 lines 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
