@@ -11071,3 +11071,39 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face222); WIP, not PASS.
+
+## P2-shell_result-2. shell_result volume convergence round2 (P2 face224)
+
+Scheme A (xiaomao DM 82914, recon relay
+82910, probe relay 82924): local slim
+SrValue/SrPair replace the json crate
+JsonE/JsonEPair face and the json @import
+is deleted (json family was ~83.5% of the
+unit; src only constructed JsonE metadata
+pairs, the harness canon consumed them, no
+parser/find; external consumers
+form_elicitation/session/sqlite_store only
+use sr_g6, signature unchanged;
+sr_metadata/sr_background_metadata/
+SrNotification.metadata types change
+JsonEPair -> SrPair). Field order and raw
+number text preserved. Widened metadata
+Vec threading to & in-place (sr_push_*/
+sr_append_pairs, sr_metadata/
+sr_background_metadata take &SrOutput),
+harness canon/meta_s & single holders.
+Volume A/B (whole unit dump-sa, paired
+baseline a9cc6fb): before 145061 lines /
+5138148 B, probe 20496 lines (-85.9%),
+after 13772 lines / 467054 B (-90.5% /
+-90.9%). AGGCPY lines 16569 -> 1151.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> main 2058, no raise.
+Oracle 59 lines sha ce6a0a9c, double-run
+identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+59/59, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face223); WIP, not PASS.

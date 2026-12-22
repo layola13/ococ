@@ -42,23 +42,23 @@ fn opt_line(label: string, value: Option<Str>) {
     };
 }
 
-fn canon(v: JsonE) -> Str {
+fn canon(v: &SrValue) -> Str {
     return match v {
-        JsonE::Null => { sr_lit("null") },
-        JsonE::Bool(b) => { if b { sr_lit("true") } else { sr_lit("false") } },
-        JsonE::Number(raw) => { str_cat(sr_lit("num:"), raw) },
-        JsonE::Text(s) => { str_cat(sr_lit("str:"), s) },
-        JsonE::Arr(items) => { sr_lit("arr") },
-        JsonE::Obj(fields) => { sr_lit("obj") }
+        SrValue::Null => { sr_lit("null") },
+        SrValue::Bool(b) => { if b { sr_lit("true") } else { sr_lit("false") } },
+        SrValue::Number(raw) => { str_cat(sr_lit("num:"), raw) },
+        SrValue::Text(s) => { str_cat(sr_lit("str:"), s) },
+        SrValue::Arr(items) => { sr_lit("arr") },
+        SrValue::Obj(fields) => { sr_lit("obj") }
     };
 }
 
-fn meta_s(meta: Vec<JsonEPair>) -> Str {
+fn meta_s(meta: &Vec<SrPair>) -> Str {
     let out: Str = sr_lit("");
     let i: i64 = 0;
     while i < len(meta) {
         if i > 0 { out = str_cat(out, sr_lit(",")); };
-        out = str_cat(str_cat(out, meta[i].key), str_cat(sr_lit(":"), canon(meta[i].value)));
+        out = str_cat(str_cat(out, meta[i].key), str_cat(sr_lit(":"), canon(&meta[i].value)));
         i = i + 1;
     }
     return out;
@@ -158,17 +158,29 @@ fn main() {
     notice_case("notice_exit2", sr_output(r9), None);
     notice_case("notice_sigonly", sr_output(r7), None);
 
-    line(sr_lit("meta_r1"), meta_s(sr_metadata(sr_output(r1))));
-    line(sr_lit("meta_r2"), meta_s(sr_metadata(sr_output(r2))));
-    line(sr_lit("meta_r3"), meta_s(sr_metadata(sr_output(r3))));
-    line(sr_lit("meta_r9"), meta_s(sr_metadata(sr_output(r9))));
+    let _o1: SrOutput = sr_output(r1);
+    let _m1: Vec<SrPair> = sr_metadata(&_o1);
+    line(sr_lit("meta_r1"), meta_s(&_m1));
+    let _o2: SrOutput = sr_output(r2);
+    let _m2: Vec<SrPair> = sr_metadata(&_o2);
+    line(sr_lit("meta_r2"), meta_s(&_m2));
+    let _o3: SrOutput = sr_output(r3);
+    let _m3: Vec<SrPair> = sr_metadata(&_o3);
+    line(sr_lit("meta_r3"), meta_s(&_m3));
+    let _o4: SrOutput = sr_output(r9);
+    let _m4: Vec<SrPair> = sr_metadata(&_o4);
+    line(sr_lit("meta_r9"), meta_s(&_m4));
 
     line(sr_lit("utf16_ascii"), sr_i64_s(sr_utf16_length(sr_lit("hello"))));
     line(sr_lit("utf16_empty"), sr_i64_s(sr_utf16_length(sr_lit(""))));
     line(sr_lit("utf16_mixed"), sr_i64_s(sr_utf16_length(utf16_sample())));
-    line(sr_lit("bgmeta_r1"), meta_s(sr_background_metadata(sr_output(r1))));
+    let _o5: SrOutput = sr_output(r1);
+    let _m5: Vec<SrPair> = sr_background_metadata(&_o5);
+    line(sr_lit("bgmeta_r1"), meta_s(&_m5));
     let r10: SrResult = SrResult { info: info("s10", "completed", Some(0), None), capture: cap("", false, None) };
-    line(sr_lit("bgmeta_empty"), meta_s(sr_background_metadata(sr_output(r10))));
+    let _o6: SrOutput = sr_output(r10);
+    let _m6: Vec<SrPair> = sr_background_metadata(&_o6);
+    line(sr_lit("bgmeta_empty"), meta_s(&_m6));
 
     line(sr_lit("render"), sr_background_render(sr_lit("a=\"1\""), sr_lit("body")));
 
@@ -189,7 +201,7 @@ fn int_case(label: string, r: SrResult) {
 }
 
 fn notif_case(label: string, n: SrNotification) {
-    line(sr_lit(label), str_cat(str_cat(sr_lit("t="), n.text), str_cat(sr_lit("|m="), meta_s(n.metadata))));
+    line(sr_lit(label), str_cat(str_cat(sr_lit("t="), n.text), str_cat(sr_lit("|m="), meta_s(&n.metadata))));
 }
 
 fn utf16_sample() -> Str {

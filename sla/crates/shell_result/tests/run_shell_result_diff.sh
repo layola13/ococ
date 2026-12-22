@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 # Differential run: OCaml lib/shell_result.ml vs SLA port.
-# P2 face89 volume convergence: shared sr_push_*/
-# h_push_* helpers at 28 push sites; dump-sa 159619
-# -> 156862 lines (5663805 -> 5564178 B,
-# -1.7%/-1.8%), fn-size over5000 0 -> 0 peak
-# jsonm_object_fields 3445. Oracle 59 lines sha
-# ce6a0a9c double-run identical (ORACLE_ONLY); JS
-# node --jitless 59/59 0 diff byte-identical to
-# before. Runner paths modernized + ORACLE_ONLY;
-# native pending bear SA rerun (WIP, not PASS).
+# P2 face224 volume convergence round2: local slim
+# SrValue/SrPair replace JsonE/JsonEPair, json
+# @import deleted (external consumers
+# form_elicitation/session/sqlite_store only use
+# sr_g6, signature unchanged; sr_metadata/
+# sr_background_metadata/SrNotification.metadata
+# types change JsonEPair -> SrPair, scheme A
+# xiaomao DM 82914, recon relay 82910, probe relay
+# 82924); widened metadata Vec threading to &
+# in-place, harness canon/meta_s & single holders;
+# dump-sa 145061 -> 13772 lines (5138148 ->
+# 467054 B, -90.5%), probe 20496 (-85.9%), AGGCPY
+# lines 16569 -> 1151, over5000 0 -> 0 peak
+# jval_clone 3427 (import) -> main 2058 no raise,
+# oracle 59 sha ce6a0a9c double-run identical, JS
+# jitless 59/59 0 diff byte-identical to before,
+# runner gained oracle double-run + JS leg; GAPS
+# P2-shell_result-2; native pending xiaomao bear SA
+# rerun after face223, WIP not PASS.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
@@ -24,8 +34,33 @@ trap 'rm -rf "$WORK"' EXIT
 cp lib/json.ml lib/shell_result.ml sla/crates/shell_result/tests/shell_result_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/shell_result.ml" "$WORK/shell_result_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/shell_result_ocaml.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/shell_result_ocaml2.txt"
+cmp "$EVIDENCE/shell_result_ocaml.txt" "$EVIDENCE/shell_result_ocaml2.txt"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
+
+# JS leg: dump-sa + build-js + node --jitless vs oracle.
+SA_BIN="${SA_BIN:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+SA_STD_PATH="$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local" \
+  "$SLA_TEST_SLA" --dump-sa sla/crates/shell_result/tests/shell_result_harness.sla \
+  > "$WORK/shell_result_unit.sa" 2> "$EVIDENCE/shell_result_dump_stderr.txt"
+( ulimit -s unlimited
+  SA_STD_PATH="$HOME/workspace/sci" SA_MAX_SOURCE_BYTES=536870912 \
+  "$SA_BIN" --fn-size-warn 1 --fn-size-error 5000 build-js \
+    "$WORK/shell_result_unit.sa" -o "$WORK/shell_result_harness.mjs" ) \
+  2> "$EVIDENCE/shell_result_buildjs_stderr.txt"
+node --jitless --stack-size=8000 --max-old-space-size=2048 \
+  "$WORK/shell_result_harness.mjs" > "$EVIDENCE/shell_result_js.txt" \
+  2> "$EVIDENCE/shell_result_js_stderr.txt"
+if diff -u "$EVIDENCE/shell_result_ocaml.txt" "$EVIDENCE/shell_result_js.txt" > "$EVIDENCE/shell_result_js_diff.txt"; then
+  echo "shell_result JS: PASS ($(wc -l < "$EVIDENCE/shell_result_js.txt") lines, 0 diff)"
+else
+  echo "shell_result JS: FAIL"
+  cat "$EVIDENCE/shell_result_js_diff.txt"
+  exit 1
+fi
+
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/shell_result/tests/shell_result_harness.sla > "$EVIDENCE/shell_result_sla_raw.txt" 2> "$EVIDENCE/shell_result_sla_stderr.txt"
 python3 - "$EVIDENCE/shell_result_sla_raw.txt" "$EVIDENCE/shell_result_sla.txt" <<'PY'
 import sys

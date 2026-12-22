@@ -1,18 +1,36 @@
 // Shell_result -- SLA port of lib/shell_result.ml: what the
 // model and the user read for a finished, killed or interrupted
-// shell command. Pure formatting/decision surface; Json values
-// use the JsonE face of the json crate (lib/json.ml Json.t).
+// shell command. Pure formatting/decision surface; metadata
+// values use local slim SrValue/SrPair (P2 face224 scheme A,
+// json @import deleted; sr_metadata/sr_background_metadata/
+// SrNotification.metadata types change SrPair -> SrPair;
+// external consumers form_elicitation/session/sqlite_store
+// only use sr_g6, signature unchanged).
 // Printf "%g" for the timeout seconds is implemented as sr_g6
 // (C %g, 6 significant digits) over the f64 the original
 // computes (timeout_ms / 1000).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
+
+// P2 face224: local slim metadata value (was SrValue/SrPair).
+enum SrValue {
+    Null,
+    Bool(bool),
+    Number(Str),
+    Text(Str),
+    Arr(Vec<SrValue>),
+    Obj(Vec<SrPair>),
+}
+
+struct SrPair {
+    key: Str,
+    value: SrValue,
+}
 
 // P2 face89: shared push helpers (volume convergence).
 fn sr_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn sr_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
-fn sr_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+fn sr_push_srpair(v: &Vec<SrPair>, x: SrPair) { v.push(x); }
 
 
 fn sr_lit(s: string) -> Str { return str_from_string(s); }
@@ -429,53 +447,51 @@ fn sr_failed_exit(output: SrOutput) -> bool {
     return match output.exit { Some(e) => { e != 0 }, None => { false } };
 }
 
-fn sr_pair(key: string, value: JsonE) -> JsonEPair {
-    return JsonEPair { key: sr_lit(key), value: value };
+fn sr_pair(key: string, value: SrValue) -> SrPair {
+    return SrPair { key: sr_lit(key), value: value };
 }
 
-// Single-push helpers: each Vec<JsonEPair> push inlines an
+// Single-push helpers: each Vec<SrPair> push inlines an
 // element deep copy in SA, so pushes are funneled through
 // one-site helpers to stay under the SA function-size limit.
-fn sr_push_pair(meta: Vec<JsonEPair>, pair: JsonEPair) -> Vec<JsonEPair> {
-    sr_push_jsonepair(&meta, pair);
-    return meta;
+fn sr_push_pair(meta: &Vec<SrPair>, pair: SrPair) {
+    sr_push_srpair(meta, pair);
 }
 
-fn sr_push_text(meta: Vec<JsonEPair>, key: string, value: Str) -> Vec<JsonEPair> {
-    return sr_push_pair(meta, sr_pair(key, JsonE::Text(value)));
+fn sr_push_text(meta: &Vec<SrPair>, key: string, value: Str) {
+    sr_push_pair(meta, sr_pair(key, SrValue::Text(value)));
 }
 
-fn sr_push_bool(meta: Vec<JsonEPair>, key: string, value: bool) -> Vec<JsonEPair> {
-    return sr_push_pair(meta, sr_pair(key, JsonE::Bool(value)));
+fn sr_push_bool(meta: &Vec<SrPair>, key: string, value: bool) {
+    sr_push_pair(meta, sr_pair(key, SrValue::Bool(value)));
 }
 
-fn sr_push_num(meta: Vec<JsonEPair>, key: string, raw: Str) -> Vec<JsonEPair> {
-    return sr_push_pair(meta, sr_pair(key, JsonE::Number(raw)));
+fn sr_push_num(meta: &Vec<SrPair>, key: string, raw: Str) {
+    sr_push_pair(meta, sr_pair(key, SrValue::Number(raw)));
 }
 
-fn sr_append_pairs(meta: Vec<JsonEPair>, more: Vec<JsonEPair>) -> Vec<JsonEPair> {
+fn sr_append_pairs(meta: &Vec<SrPair>, more: &Vec<SrPair>) {
     let i: i64 = 0;
     while i < len(more) {
-        sr_push_jsonepair(&meta, more[i]);
+        sr_push_srpair(meta, more[i]);
         i = i + 1;
     }
-    return meta;
 }
 
-fn sr_metadata(output: SrOutput) -> Vec<JsonEPair> {
-    let out: Vec<JsonEPair> = Vec::new();
-    out = sr_push_bool(out, "truncated", output.truncated);
+fn sr_metadata(output: &SrOutput) -> Vec<SrPair> {
+    let out: Vec<SrPair> = Vec::new();
+    sr_push_bool(&out, "truncated", output.truncated);
     match output.exit {
-        Some(e) => { out = sr_push_num(out, "exit", sr_i64_s(e)); },
+        Some(e) => { sr_push_num(&out, "exit", sr_i64_s(e)); },
         None => {}
     };
     match output.signal {
-        Some(s) => { out = sr_push_text(out, "signal", s); },
+        Some(s) => { sr_push_text(&out, "signal", s); },
         None => {}
     };
-    if output.timeout { out = sr_push_bool(out, "timeout", true); };
+    if output.timeout { sr_push_bool(&out, "timeout", true); };
     match output.killed {
-        Some(k) => { out = sr_push_bool(out, "killed", true); },
+        Some(k) => { sr_push_bool(&out, "killed", true); },
         None => {}
     };
     return out;
@@ -495,10 +511,11 @@ fn sr_utf16_length(s: Str) -> i64 {
     return acc;
 }
 
-fn sr_background_metadata(output: SrOutput) -> Vec<JsonEPair> {
+fn sr_background_metadata(output: &SrOutput) -> Vec<SrPair> {
     let text: Str = if output.output.len > 0 { output.output } else { sr_no_output(output.exit) };
-    let out: Vec<JsonEPair> = Vec::new();
-    return sr_push_num(out, "outputLength", sr_i64_s(sr_utf16_length(text)));
+    let out: Vec<SrPair> = Vec::new();
+    sr_push_num(&out, "outputLength", sr_i64_s(sr_utf16_length(text)));
+    return out;
 }
 
 fn sr_clone_output(output: &SrOutput) -> SrOutput {
@@ -520,7 +537,7 @@ fn sr_background_render(attributes: Str, body: Str) -> Str {
 
 struct SrNotification {
     text: Str,
-    metadata: Vec<JsonEPair>,
+    metadata: Vec<SrPair>,
 }
 
 fn sr_notification(shell_id: Str, job_id: Option<Str>, command: Str, state: Str, text: Str, output: Option<SrOutput>) -> SrNotification {
@@ -529,20 +546,22 @@ fn sr_notification(shell_id: Str, job_id: Option<Str>, command: Str, state: Str,
         str_cat(sr_lit("kind=\"shell\" id=\""), id),
         str_cat(str_cat(sr_lit("\" state=\""), state),
             str_cat(str_cat(sr_lit("\" command=\""), command), sr_lit("\""))));
-    let meta: Vec<JsonEPair> = Vec::new();
-    meta = sr_push_text(meta, "source", sr_lit("shell"));
-    meta = sr_push_text(meta, "shellID", shell_id);
+    let meta: Vec<SrPair> = Vec::new();
+    sr_push_text(&meta, "source", sr_lit("shell"));
+    sr_push_text(&meta, "shellID", shell_id);
     match job_id {
-        Some(j) => { meta = sr_push_text(meta, "jobID", j); },
+        Some(j) => { sr_push_text(&meta, "jobID", j); },
         None => {}
     };
-    meta = sr_push_text(meta, "state", state);
+    sr_push_text(&meta, "state", state);
     match output {
         Some(o) => {
-            meta = sr_append_pairs(meta, sr_metadata(sr_clone_output(&o)));
+            let m1: Vec<SrPair> = sr_metadata(&o);
+            sr_append_pairs(&meta, &m1);
             match job_id {
                 Some(j) => {
-                    meta = sr_append_pairs(meta, sr_background_metadata(o));
+                    let m2: Vec<SrPair> = sr_background_metadata(&o);
+                    sr_append_pairs(&meta, &m2);
                 },
                 None => {}
             };
