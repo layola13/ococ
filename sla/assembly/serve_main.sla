@@ -2410,7 +2410,32 @@ fn sv_config_entries_body(ctx: &SvCtx) -> Str {
     return sv_cat(out, sv_s("]"));
 }
 
+
+// L5 slice2 catalog minimal: free opencode provider only.
+// Location envelope + Model.Info/Provider.Info key order per
+// lib/models_catalog.ml; full snapshot catalog not wired yet.
+fn sv_location_data(ctx: &SvCtx, raw: Str, value: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"location\":{\"directory\":\""),
+        sv_json_escape(ctx.directory), sv_s("\"},\"data\":"));
+    body = sv_cat3(body, value, sv_s("}"));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_iceman_model_json() -> Str {
+    return sv_s("{\"id\":\"iceman-free\",\"modelID\":\"iceman-free\",\"providerID\":\"opencode\",\"name\":\"Iceman Free\",\"package\":\"@opencode/ai/providers/openai-compatible\",\"settings\":{\"provider\":\"opencode\",\"baseURL\":\"https://opencode.ai/inference/openai/v1\"},\"capabilities\":{\"tools\":true,\"input\":[\"text\"],\"output\":[\"text\"]},\"variants\":[],\"time\":{\"released\":0},\"cost\":[],\"status\":\"active\",\"enabled\":true,\"limit\":{\"context\":262144,\"output\":131072}}");
+}
+
+fn sv_opencode_provider_json() -> Str {
+    return sv_s("{\"id\":\"opencode\",\"integrationID\":\"opencode\",\"name\":\"OpenCode\",\"activation\":\"enabled\",\"package\":\"@opencode/ai/providers/openai-compatible\",\"settings\":{\"baseURL\":\"https://opencode.ai/inference/openai/v1\"}}");
+}
+
+fn sv_free_disabled() -> bool {
+    let v: Str = sv_env(sv_s("OPENCODE_DISABLE_FREE_MODELS"));
+    return str_equal(v, sv_s("1")) || str_equal(v, sv_s("true"));
+}
+
 fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
+
     // request line: METHOD SP PATH SP VERSION
     let sp1: i64 = sv_find(raw, sv_s(" "), 0);
     if sp1 < 0 { return sv_render(400, sv_s(""), sv_s(""), false); };
@@ -2445,6 +2470,36 @@ fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
         let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
         headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
         return sv_render(200, headers, sv_config_entries_body(ctx), head);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/model")) {
+        let data: Str = sv_s("[]");
+        if !sv_free_disabled() {
+            data = sv_cat3(sv_s("["), sv_iceman_model_json(), sv_s("]"));
+        };
+        return sv_location_data(ctx, raw, data);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/model/default")) {
+        let data: Str = sv_s("null");
+        if !sv_free_disabled() { data = sv_iceman_model_json(); };
+        return sv_location_data(ctx, raw, data);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/provider")) {
+        let data: Str = sv_s("[]");
+        if !sv_free_disabled() {
+            data = sv_cat3(sv_s("["), sv_opencode_provider_json(), sv_s("]"));
+        };
+        return sv_location_data(ctx, raw, data);
+    };
+    if str_equal(eff_method, sv_s("GET")) && sv_starts(path, sv_s("/api/provider/")) {
+        let pid: Str = sv_url_decode(str_sub(path, 14, path.len - 14));
+        if str_equal(pid, sv_s("opencode")) {
+            return sv_location_data(ctx, raw, sv_opencode_provider_json());
+        };
+        let fields: Str = sv_cat3(sv_s("\"providerID\":\""),
+            sv_json_escape(pid), sv_s("\""));
+        let msg: Str = sv_cat(sv_s("Provider not found: "), pid);
+        let body: Str = sv_err_body(sv_s("ProviderNotFoundError"), fields, msg);
+        return sv_render(404, sv_json_headers(ctx, raw), body, head);
     };
     // L3 session routes (real in-memory store)
     if str_equal(path, sv_s("/api/session")) {
