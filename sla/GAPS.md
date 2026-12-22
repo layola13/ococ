@@ -11107,3 +11107,40 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face223); WIP, not PASS.
+
+## P2-sqrequest-2. sqrequest volume convergence round2 (P2 face225)
+
+Scheme A (xiaomao DM 82944, recon relay
+82941, probe relay 82953): local slim
+SqValue/SqField + local JSONC parser
+replicate jsonm_parse semantics (BOM strip,
+comments, trailing commas, duplicate keys
+first-position/last-value, depth cap 512,
+escapes with surrogate pairs, raw number
+text; error text unobservable), replacing
+the json crate JsonT/JsonTField/jsonm_parse
+face, and the json @import is deleted (json
+family was ~78.3% of the unit; src only used
+JsonT in internal sq_frame_*/SqParsedObject
+frame parsing plus one jsonm_parse call, no
+find/render; no external SLA consumers,
+public signatures unchanged). Field order
+and raw number text preserved. Widened by
+dropping the unused sqv_find pair and
+sq_parsed_object &Option in-place with a
+single sqv_clone_fields clone point.
+Volume A/B (whole unit dump-sa, paired
+baseline 717fd56): before 152399 lines /
+5407762 B, probe 47441 lines (-68.9%),
+after 43209 lines / 1503538 B (-71.6% /
+-72.2%). AGGCPY lines 15394 -> 2738.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> sqv_clone_value 2865, no
+raise. Oracle 528 lines sha 826d3a9c,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+528/528, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face224); WIP, not PASS.

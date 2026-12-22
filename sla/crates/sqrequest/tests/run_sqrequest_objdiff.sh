@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 # sqrequest object-mode differential. The OCaml oracle runs
-# P2 face165 second volume convergence: SqState
-# value-threading -> &SqState in-place, carriers
-# deleted; dump-sa 320906 -> 152399 lines
-# (11833566 -> 5407762 B, -52.5%/-54.3%), fn-size
-# over5000 0 -> 0 peak h_scen_c13_a 4704 ->
-# jval_clone 3427 (import). Oracle 528 lines sha
-# 826d3a9c double-run identical; JS node --jitless
-# 528/528 0 diff vs oracle. ORACLE_ONLY/SKIP_NATIVE;
-# native pending bear SA rerun (WIP, not PASS).
+# P2 face225 volume convergence round2: local slim
+# SqValue/SqField + local JSONC parser replicate
+# jsonm_parse semantics (BOM/comments/trailing
+# commas/dup-key first-position last-value/depth
+# 512/escapes+surrogates/raw number text; error
+# text unobservable), json @import deleted (no
+# external SLA consumers, public signatures
+# unchanged, scheme A xiaomao DM 82944, recon relay
+# 82941, probe relay 82953); widened by dropping
+# unused sqv_find pair and sq_parsed_object
+# &Option in-place with single clone point; dump-sa
+# 152399 -> 43209 lines (5407762 -> 1503538 B,
+# -71.6%), probe 47441 (-68.9%), AGGCPY lines
+# 15394 -> 2738, over5000 0 -> 0 peak jval_clone
+# 3427 (import) -> sqv_clone_value 2865 no raise,
+# oracle 528 sha 826d3a9c double-run identical, JS
+# jitless 528/528 0 diff byte-identical to before,
+# runner gained oracle double-run + JS leg; GAPS
+# P2-sqrequest-2; native pending xiaomao bear SA
+# rerun after face224, WIP not PASS.
 # the real lib/sqrequest.ml on a fixture tree under $WORK
 # (sqrequest candidates next to the oracle binary, PATH
 # dirs, env overrides, real chmod, real Debug_log file);
@@ -57,12 +68,39 @@ src = src.replace(sys.argv[3], "/w")
 open(sys.argv[2], "w").write(src)
 PYEOF
 step "oracle lines: $(wc -l < "$EVIDENCE/sqrequest_ocaml.txt")"
+# Oracle double-run in a fresh WORK2 (oracle mutates fixture).
+WORK2="$(mktemp -d /tmp/sqreq2.XXXXXX)"
+mkdir -p "$WORK2/fix" "$WORK2/cwd" "$WORK2/xdg"
+cp "$WORK/oracle" "$WORK2/oracle"
+SQWORK="$WORK2" XDG_DATA_HOME="$WORK2/xdg" timeout 120 "$WORK2/oracle" > "$EVIDENCE/sqrequest_ocaml2_raw.txt" 2> "$EVIDENCE/sqrequest_oracle2_err.log" \
+  || { echo "ORACLE RUN2 FAILED"; tail -5 "$EVIDENCE/sqrequest_oracle2_err.log"; exit 1; }
+python3 - "$EVIDENCE/sqrequest_ocaml2_raw.txt" "$EVIDENCE/sqrequest_ocaml2.txt" "$WORK2" <<'PYEOF2'
+import sys
+src = open(sys.argv[1]).read()
+src = src.replace(sys.argv[3], "/w")
+open(sys.argv[2], "w").write(src)
+PYEOF2
+rm -rf "$WORK2"
+cmp "$EVIDENCE/sqrequest_ocaml.txt" "$EVIDENCE/sqrequest_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN MISMATCH"; exit 1; }
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/sqrequest_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/sqrequest_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/sqrequest_dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+# JS leg: build-js + node jitless vs oracle.
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/sqrequest_harness.mjs") 2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/sqrequest_harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/js.err"; exit 1; }
+if diff -u "$EVIDENCE/sqrequest_ocaml.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+  echo "sqrequest JS differential: $(wc -l < "$EVIDENCE/js.txt") lines, 0 diff"
+else
+  echo "sqrequest JS differential: FAIL"; head -60 "$EVIDENCE/js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

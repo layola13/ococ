@@ -36,18 +36,453 @@
 //       * find_cache_mutex -> no-op: the differential is
 //         single-threaded, where lock/unlock around the
 //         cache read/write is unobservable.
-//   - Json.parse -> jsonm_parse (json crate, the
-//     differential-verified port of lib/json.ml parse,
-//     including duplicate-key dedup).
+//   - Json.parse -> local sqv_parse (P2 face225 scheme A:
+//     local slim SqValue + JSONC parser mirroring
+//     lib/json.ml parse, including duplicate-key dedup).
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 
 // P2 face42: shared push helpers (volume convergence).
 fn sqp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn sqp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn sqp_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
 fn sqp_push_header(v: &Vec<SqHeader>, x: SqHeader) { v.push(x); }
+
+// P2 face225: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (SqValue only in internal sq_frame_*/SqParsedObject).
+enum SqValue {
+    SqNull,
+    SqBool(bool),
+    SqNum(Str),
+    SqStr(Str),
+    SqArr(Vec<SqValue>),
+    SqObj(Vec<SqField>),
+}
+
+struct SqField {
+    key: Str,
+    value: SqValue,
+}
+
+struct SqParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn sqv_push_sqvalue(v: &Vec<SqValue>, x: SqValue) { v.push(x); }
+fn sqv_push_sqfield(v: &Vec<SqField>, x: SqField) { v.push(x); }
+
+fn sqv_clone_value(v: &SqValue) -> SqValue {
+    return match v {
+        SqValue::SqNull => { SqValue::SqNull },
+        SqValue::SqBool(b) => { SqValue::SqBool(b) },
+        SqValue::SqNum(n) => { SqValue::SqNum(n) },
+        SqValue::SqStr(t) => { SqValue::SqStr(t) },
+        SqValue::SqArr(items) => { SqValue::SqArr(sqv_clone_items(&items)) },
+        SqValue::SqObj(fields) => { SqValue::SqObj(sqv_clone_fields(&fields)) }
+    };
+}
+
+fn sqv_clone_items(items: &Vec<SqValue>) -> Vec<SqValue> {
+    let out: Vec<SqValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        sqv_push_sqvalue(&out, sqv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sqv_clone_fields(fields: &Vec<SqField>) -> Vec<SqField> {
+    let out: Vec<SqField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        sqv_push_sqfield(&out, SqField {
+            key: fields[i].key,
+            value: sqv_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn sqv_byte(p: &SqParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn sqv_peek(p: &SqParser) -> i64 {
+    return sqv_byte(p, p.pos);
+}
+
+fn sqv_skip_block_comment(p: &SqParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn sqv_skip(p: &SqParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if sqv_peek(p) == 32 || sqv_peek(p) == 9
+            || sqv_peek(p) == 10 || sqv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if sqv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if sqv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            sqv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn sqv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        sqp_push_u8(out, code as u8);
+    } else if code < 2048 {
+        sqp_push_u8(out, (192 | (code >> 6)) as u8);
+        sqp_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        sqp_push_u8(out, (224 | (code >> 12)) as u8);
+        sqp_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        sqp_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        sqp_push_u8(out, (240 | (code >> 18)) as u8);
+        sqp_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        sqp_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        sqp_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn sqv_hex4(p: &SqParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn sqv_string_unicode(p: &SqParser, out: &Vec<u8>) {
+    let code: i64 = sqv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = sqv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                sqv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                sqv_utf8_encode(out, 65533);
+            };
+        } else {
+            sqv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        sqv_utf8_encode(out, 65533);
+    } else {
+        sqv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn sqv_string_escape(p: &SqParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { sqp_push_u8(out, 34); }
+    else if esc == 92 { sqp_push_u8(out, 92); }
+    else if esc == 47 { sqp_push_u8(out, 47); }
+    else if esc == 98 { sqp_push_u8(out, 8); }
+    else if esc == 102 { sqp_push_u8(out, 12); }
+    else if esc == 110 { sqp_push_u8(out, 10); }
+    else if esc == 114 { sqp_push_u8(out, 13); }
+    else if esc == 116 { sqp_push_u8(out, 9); }
+    else if esc == 117 { sqv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn sqv_parse_string(p: &SqParser) -> Str {
+    if sqv_peek(p) != 34 {
+        p.failed = true;
+        return sq_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                sqv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                sqp_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn sqv_digit_at(p: &SqParser, at: u64) -> bool {
+    let c: i64 = sqv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn sqv_scan_digits(p: &SqParser) {
+    while sqv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn sqv_number_tail(p: &SqParser) {
+    if sqv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !sqv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        sqv_scan_digits(p);
+    };
+    let e: i64 = sqv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if sqv_peek(p) == 43 || sqv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !sqv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        sqv_scan_digits(p);
+    };
+}
+
+fn sqv_parse_number(p: &SqParser) -> SqValue {
+    let start: u64 = p.pos;
+    if sqv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = sqv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        sqv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return SqValue::SqNull;
+    };
+    sqv_number_tail(p);
+    if p.failed { return SqValue::SqNull; };
+    return SqValue::SqNum(str_sub(p.input, start, p.pos - start));
+}
+
+fn sqv_parse_literal(p: &SqParser, word: Str, value: SqValue) -> SqValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if sqv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return SqValue::SqNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn sqv_sep(p: &SqParser, close_b: i64) -> bool {
+    sqv_skip(p);
+    let b: i64 = sqv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        sqv_skip(p);
+        if sqv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn sqv_parse_array(p: &SqParser, depth: i64) -> SqValue {
+    p.pos = p.pos + 1;
+    sqv_skip(p);
+    let items: Vec<SqValue> = Vec::new();
+    if sqv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return SqValue::SqArr(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: SqValue = sqv_parse_value(p, depth + 1);
+        if !p.failed {
+            sqv_push_sqvalue(&items, v);
+            done = sqv_sep(p, 93);
+        };
+    }
+    if p.failed { return SqValue::SqNull; };
+    return SqValue::SqArr(items);
+}
+
+// Duplicate keys: first position, last value.
+fn sqv_field_insert(fields: &Vec<SqField>, field: SqField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = SqField { key: fields[found].key, value: field.value };
+    } else {
+        sqv_push_sqfield(fields, field);
+    };
+}
+
+fn sqv_parse_object(p: &SqParser, depth: i64) -> SqValue {
+    p.pos = p.pos + 1;
+    sqv_skip(p);
+    let fields: Vec<SqField> = Vec::new();
+    if sqv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return SqValue::SqObj(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        sqv_skip(p);
+        if sqv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = sqv_parse_string(p);
+            if !p.failed {
+                sqv_skip(p);
+                if sqv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: SqValue = sqv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        sqv_field_insert(&fields, SqField { key: key, value: v });
+                        done = sqv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return SqValue::SqNull; };
+    return SqValue::SqObj(fields);
+}
+
+fn sqv_parse_value(p: &SqParser, depth: i64) -> SqValue {
+    if depth > 512 {
+        p.failed = true;
+        return SqValue::SqNull;
+    };
+    sqv_skip(p);
+    if p.failed { return SqValue::SqNull; };
+    let b: i64 = sqv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return SqValue::SqNull;
+    };
+    if b == 123 { return sqv_parse_object(p, depth); };
+    if b == 91 { return sqv_parse_array(p, depth); };
+    if b == 34 { return SqValue::SqStr(sqv_parse_string(p)); };
+    if b == 116 { return sqv_parse_literal(p, sq_s("true"), SqValue::SqBool(true)); };
+    if b == 102 { return sqv_parse_literal(p, sq_s("false"), SqValue::SqBool(false)); };
+    if b == 110 { return sqv_parse_literal(p, sq_s("null"), SqValue::SqNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return sqv_parse_number(p); };
+    p.failed = true;
+    return SqValue::SqNull;
+}
+
+fn sqv_parse(input: Str) -> Option<SqValue> {
+    let p: SqParser = SqParser { input: input, pos: 0, failed: false };
+    let v: SqValue = sqv_parse_value(&p, 0);
+    if !p.failed {
+        sqv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
 
 
 enum SqMode {
@@ -1091,12 +1526,12 @@ fn sq_frame_none() -> SqFrame {
     };
 }
 
-fn sq_frame_int_field(fields: &Vec<JsonTField>, name: Str) -> i64 {
+fn sq_frame_int_field(fields: &Vec<SqField>, name: Str) -> i64 {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, name) {
             return match fields[i].value {
-                JsonT::JNumber(n) => {
+                SqValue::SqNum(n) => {
                     let r: SqOptI64 = sq_int_of_string_opt(n);
                     if r.has { r.value } else { 0 }
                 },
@@ -1108,12 +1543,12 @@ fn sq_frame_int_field(fields: &Vec<JsonTField>, name: Str) -> i64 {
     return 0;
 }
 
-fn sq_frame_string_field(fields: &Vec<JsonTField>, name: Str) -> SqOptStr {
+fn sq_frame_string_field(fields: &Vec<SqField>, name: Str) -> SqOptStr {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, name) {
             return match fields[i].value {
-                JsonT::JString(s) => { sq_opt_some(s) },
+                SqValue::SqStr(s) => { sq_opt_some(s) },
                 _ => { sq_opt_none() }
             };
         };
@@ -1122,21 +1557,21 @@ fn sq_frame_string_field(fields: &Vec<JsonTField>, name: Str) -> SqOptStr {
     return sq_opt_none();
 }
 
-fn sq_frame_headers_from_array(pairs: &Vec<JsonT>) -> Vec<SqHeader> {
+fn sq_frame_headers_from_array(pairs: &Vec<SqValue>) -> Vec<SqHeader> {
     let out: Vec<SqHeader> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
-        let pair: Vec<JsonT> = match pairs[i] {
-            JsonT::JArray(items) => { items },
+        let pair: Vec<SqValue> = match pairs[i] {
+            SqValue::SqArr(items) => { items },
             _ => { Vec::new() }
         };
         if len(pair) == 2 {
             let name: SqOptStr = match pair[0] {
-                JsonT::JString(s) => { sq_opt_some(s) },
+                SqValue::SqStr(s) => { sq_opt_some(s) },
                 _ => { sq_opt_none() }
             };
             let value: SqOptStr = match pair[1] {
-                JsonT::JString(s) => { sq_opt_some(s) },
+                SqValue::SqStr(s) => { sq_opt_some(s) },
                 _ => { sq_opt_none() }
             };
             if name.has && value.has {
@@ -1148,12 +1583,12 @@ fn sq_frame_headers_from_array(pairs: &Vec<JsonT>) -> Vec<SqHeader> {
     return out;
 }
 
-fn sq_frame_headers_from_object(pairs: &Vec<JsonTField>) -> Vec<SqHeader> {
+fn sq_frame_headers_from_object(pairs: &Vec<SqField>) -> Vec<SqHeader> {
     let out: Vec<SqHeader> = Vec::new();
     let i: i64 = 0;
     while i < len(pairs) {
         let value: SqOptStr = match pairs[i].value {
-            JsonT::JString(s) => { sq_opt_some(s) },
+            SqValue::SqStr(s) => { sq_opt_some(s) },
             _ => { sq_opt_none() }
         };
         if value.has {
@@ -1164,13 +1599,13 @@ fn sq_frame_headers_from_object(pairs: &Vec<JsonTField>) -> Vec<SqHeader> {
     return out;
 }
 
-fn sq_frame_headers(fields: &Vec<JsonTField>) -> Vec<SqHeader> {
+fn sq_frame_headers(fields: &Vec<SqField>) -> Vec<SqHeader> {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, sq_s("headers")) {
             return match fields[i].value {
-                JsonT::JArray(pairs) => { sq_frame_headers_from_array(&pairs) },
-                JsonT::JObject(pairs) => { sq_frame_headers_from_object(&pairs) },
+                SqValue::SqArr(pairs) => { sq_frame_headers_from_array(&pairs) },
+                SqValue::SqObj(pairs) => { sq_frame_headers_from_object(&pairs) },
                 _ => { Vec::new() }
             };
         };
@@ -1182,14 +1617,14 @@ fn sq_frame_headers(fields: &Vec<JsonTField>) -> Vec<SqHeader> {
 
 struct SqParsedObject {
     is_object: bool,
-    fields: Vec<JsonTField>,
+    fields: Vec<SqField>,
 }
 
-fn sq_parsed_object(parsed: Option<JsonT>) -> SqParsedObject {
+fn sq_parsed_object(parsed: &Option<SqValue>) -> SqParsedObject {
     return match parsed {
         Option::Some(v) => {
             match v {
-                JsonT::JObject(fs) => { SqParsedObject { is_object: true, fields: fs } },
+                SqValue::SqObj(fs) => { SqParsedObject { is_object: true, fields: sqv_clone_fields(&fs) } },
                 _ => { SqParsedObject { is_object: false, fields: Vec::new() } }
             }
         },
@@ -1198,9 +1633,10 @@ fn sq_parsed_object(parsed: Option<JsonT>) -> SqParsedObject {
 }
 
 fn sq_parse_response_frame(line: Str) -> SqFrame {
-    let obj: SqParsedObject = sq_parsed_object(jsonm_parse(line));
+    let parsed: Option<SqValue> = sqv_parse(line);
+    let obj: SqParsedObject = sq_parsed_object(&parsed);
     if !obj.is_object { return sq_frame_none(); };
-    let fields: Vec<JsonTField> = obj.fields;
+    let fields: Vec<SqField> = obj.fields;
     let id: i64 = sq_frame_int_field(&fields, sq_s("id"));
     let ty: SqOptStr = sq_frame_string_field(&fields, sq_s("type"));
     if !ty.has { return sq_frame_none(); };
