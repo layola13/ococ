@@ -9215,3 +9215,49 @@ byte-identical to before-change JS. Runner JS leg +
 toolchain probes modernized (SKIP_NATIVE now oracle
 + dump-sa + JS). Native leg not run locally; pending
 xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-session-2. session second volume convergence (P2 face170)
+
+Stacked on cf54a05 (face169 bus), xiaomao DM 80662
+designated session, probe A/B first, <10% stop-report.
+Baseline dump-sa 264935 lines / 9501153 B, own
+se+scen+params+push+blank+harness helpers 52404
+(19.8%), peak fe_requested_schema 4975 (import),
+over5000=0, AGGCPY 27303; oracle 133 sha b59a88e3,
+JS 133/133 0 diff. SeSession/SeCreateParams metadata
+(Vec<JsonTField>) + permissions (JsonT) and
+SeRevert.files (Vec<JsonT>) become lossless packed
+JsonT text (se_pack_json codec N|T|F|#len:raw|
+Slen:bytes|Acount:|Ocount:keylen:key value, duplicate
+keys/raw number text preserved, blank = absent,
+has_* retained); SePublicMetadata.fields packed.
+Probe1 packed fields only: 262453 (-0.9%) -- the
+unpack codec (se_up_value 4886) ate the blank-
+constructor cut (se_blank_session 3062 -> 867,
+blank_params 2698 -> 503). Probe2: unpack family
+deleted, packed direct readers (se_field_span/
+se_string_field/se_filtered_metadata entry-span
+rebuild/se_cwd/se_set_cwd packed, se_append_field/
+se_append_item/se_append_span Vec<u8> builders --
+str_sub/str_cat results point into the shared fmt
+buffer, so spans/keys are copied by byte range and
+packed text is built in Vec<u8>, never nested
+str_cat), Session.Info builders return packed text
+(se_entry/se_str_entry/se_num_entry entry tables +
+se_pack_object, metadata/permissions/files inserted
+packed verbatim, se_packed_to_json direct writer
+reusing json_t_escape_into), se_clone_fields/
+se_clone_jsons/se_push_field/se_cwd_place_json
+deleted: 239231 (-9.7%). Final knife:
+se_push_message/se_assign_message shared wide
+SeMessage copy (add/replace/history): 237633 lines /
+8489512 B (-10.3%/-10.7%), own 52404 -> 25102,
+over5000=0, peak 4975 unchanged, no raise, AGGCPY
+27303 -> 23801. External consumer goal_wire only
+uses se_fmt0f, untouched. Oracle 133 sha b59a88e3
+double-run identical (standing normalization). JS
+node --jitless --stack-size=8000 at --fn-size-error
+5000: 133/133 0 diff vs oracle, byte-identical to
+before-change JS (runner SKIP_NATIVE rc0). Native
+leg not run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

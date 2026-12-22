@@ -201,7 +201,7 @@ struct SeRevert {
     has_snapshot: bool,
     snapshot: Str,
     has_files: bool,
-    files: Vec<JsonT>,
+    files: Str,
 }
 
 struct SeTokens {
@@ -237,9 +237,9 @@ struct SeSession {
     has_subpath: bool,
     subpath: Str,
     has_metadata: bool,
-    metadata: Vec<JsonTField>,
+    metadata: Str,
     has_permissions: bool,
-    permissions: JsonT,
+    permissions: Str,
     has_revert: bool,
     revert: SeRevert,
     time_created: i64,
@@ -277,9 +277,9 @@ struct SeCreateParams {
     has_subpath: bool,
     subpath: Str,
     has_metadata: bool,
-    metadata: Vec<JsonTField>,
+    metadata: Str,
     has_permissions: bool,
-    permissions: JsonT,
+    permissions: Str,
     has_revert: bool,
     revert: SeRevert,
     has_created: bool,
@@ -304,9 +304,9 @@ fn se_blank_session() -> SeSession {
         has_model: false, model: se_empty_model(), cost_bits: 0, tokens: se_zero_tokens(),
         has_outcome: false, outcome: se_lit(""), has_title: false, title: se_lit(""),
         location: SeLocation { directory: se_lit(""), has_workspace: false, workspace_id: se_lit("") },
-        has_subpath: false, subpath: se_lit(""), has_metadata: false, metadata: Vec::new(),
-        has_permissions: false, permissions: JsonT::JNull,
-        has_revert: false, revert: SeRevert { message_id: se_lit(""), has_part: false, part_id: se_lit(""), has_snapshot: false, snapshot: se_lit(""), has_files: false, files: Vec::new() },
+        has_subpath: false, subpath: se_lit(""), has_metadata: false, metadata: se_lit(""),
+        has_permissions: false, permissions: se_lit(""),
+        has_revert: false, revert: SeRevert { message_id: se_lit(""), has_part: false, part_id: se_lit(""), has_snapshot: false, snapshot: se_lit(""), has_files: false, files: se_lit("") },
         time_created: 0, time_updated: 0,
         has_busy: false, time_busy: 0, has_idle: false, time_idle: 0,
         has_viewed: false, time_viewed: 0, has_archived: false, time_archived: 0,
@@ -345,17 +345,330 @@ fn se_create_into(host: &SeHost, p: &SeCreateParams, out: &SeSession) -> i64 {
     return 0;
 }
 
-fn se_cwd_key() -> Str { return se_lit("$opencode_experimental_cwd"); }
 
-fn se_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    let i: i64 = 0;
-    while i < len(fields) {
-        out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+// Lossless packed JsonT text (face170): N|T|F|#<len>:<raw number>|
+// S<len>:<bytes>|A<count>:<items>|O<count>:<keylen>:<key><value>.
+// Duplicate keys and raw number text preserved; blank = absent.
+fn se_push_byte(out: &Vec<u8>, b: u8) -> void { out.push(b); }
+fn se_pk_len(out: &Vec<u8>, n: u64) -> void {
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    if m == 0 { se_push_byte(&digits, 48 as u8); };
+    while m > 0 {
+        se_push_byte(&digits, (48 + (m % 10)) as u8);
+        m = m / 10;
+    }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        se_push_byte(out, digits[i]);
+        i = i - 1;
+    }
+    se_push_byte(out, 58 as u8);
+}
+fn se_pk_str(out: &Vec<u8>, s: Str) -> void {
+    let i: u64 = 0;
+    while i < s.len {
+        se_push_byte(out, str_byte(s, i) as u8);
         i = i + 1;
     }
-    return out;
 }
+fn se_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+    match v {
+        JsonT::JNull => { se_push_byte(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { se_push_byte(out, 84 as u8); } else { se_push_byte(out, 70 as u8); };
+        },
+        JsonT::JNumber(raw) => {
+            se_push_byte(out, 35 as u8);
+            se_pk_len(out, raw.len);
+            se_pk_str(out, raw);
+        },
+        JsonT::JString(text) => {
+            se_push_byte(out, 83 as u8);
+            se_pk_len(out, text.len);
+            se_pk_str(out, text);
+        },
+        JsonT::JArray(items) => {
+            se_push_byte(out, 65 as u8);
+            se_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                se_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            se_push_byte(out, 79 as u8);
+            se_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) {
+                se_pk_len(out, fields[i].key.len);
+                se_pk_str(out, fields[i].key);
+                se_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+fn se_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_pk_value(&out, v);
+    return str_from_vec(out);
+}
+
+fn se_copy_range(t: Str, start: u64, n: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < n {
+        se_push_byte(&out, str_byte(t, start + i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn se_pk_range(out: &Vec<u8>, t: Str, start: u64, n: u64) -> void {
+    let i: u64 = 0;
+    while i < n {
+        se_push_byte(out, str_byte(t, start + i) as u8);
+        i = i + 1;
+    }
+}
+struct SeScan {
+    text: Str,
+    pos: u64,
+}
+fn se_scan_len(hd: &SeScan) -> u64 {
+    let n: u64 = 0;
+    while hd.pos < hd.text.len {
+        let b: i64 = str_byte(hd.text, hd.pos);
+        hd.pos = hd.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn se_scan_skip(hd: &SeScan) -> void {
+    if hd.pos >= hd.text.len { return; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 || tag == 84 || tag == 70 { return; };
+    if tag == 35 || tag == 83 {
+        let n: u64 = se_scan_len(hd);
+        hd.pos = hd.pos + n;
+        return;
+    };
+    if tag == 65 {
+        let count: u64 = se_scan_len(hd);
+        let i: u64 = 0;
+        while i < count {
+            se_scan_skip(hd);
+            i = i + 1;
+        }
+        return;
+    };
+    let count: u64 = se_scan_len(hd);
+    let i: u64 = 0;
+    while i < count {
+        let klen: u64 = se_scan_len(hd);
+        hd.pos = hd.pos + klen;
+        se_scan_skip(hd);
+        i = i + 1;
+    }
+}
+fn se_packed_body_start(t: Str) -> u64 {
+    let i: u64 = 1;
+    while i < t.len {
+        if str_byte(t, i) == 58 { return i + 1; };
+        i = i + 1;
+    }
+    return t.len;
+}
+fn se_packed_count(t: Str) -> i64 {
+    let hd: SeScan = SeScan { text: t, pos: 1 };
+    return se_scan_len(&hd) as i64;
+}
+fn se_pack_str_value(v: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_push_byte(&out, 83 as u8);
+    se_pk_len(&out, v.len);
+    se_pk_str(&out, v);
+    return str_from_vec(out);
+}
+fn se_pack_num_value(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_push_byte(&out, 35 as u8);
+    se_pk_len(&out, raw.len);
+    se_pk_str(&out, raw);
+    return str_from_vec(out);
+}
+fn se_entry(key: Str, packed_value: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_pk_len(&out, key.len);
+    se_pk_str(&out, key);
+    se_pk_str(&out, packed_value);
+    return str_from_vec(out);
+}
+fn se_str_entry(key: Str, v: Str) -> Str {
+    return se_entry(key, se_pack_str_value(v));
+}
+fn se_num_entry(key: Str, raw: Str) -> Str {
+    return se_entry(key, se_pack_num_value(raw));
+}
+fn se_append_entry(packed: Str, entry: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_push_byte(&out, 79 as u8);
+    if packed.len == 0 {
+        se_pk_len(&out, 1);
+    } else {
+        se_pk_len(&out, (se_packed_count(packed) + 1) as u64);
+        let start: u64 = se_packed_body_start(packed);
+        se_pk_range(&out, packed, start, packed.len - start);
+    };
+    se_pk_str(&out, entry);
+    return str_from_vec(out);
+}
+fn se_append_span(packed: Str, src: Str, start: u64, n: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_push_byte(&out, 79 as u8);
+    if packed.len == 0 {
+        se_pk_len(&out, 1);
+    } else {
+        se_pk_len(&out, (se_packed_count(packed) + 1) as u64);
+        let bstart: u64 = se_packed_body_start(packed);
+        se_pk_range(&out, packed, bstart, packed.len - bstart);
+    };
+    se_pk_range(&out, src, start, n);
+    return str_from_vec(out);
+}
+fn se_append_field(packed: Str, key: Str, packed_value: Str) -> Str {
+    return se_append_entry(packed, se_entry(key, packed_value));
+}
+fn se_append_item(packed: Str, packed_value: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_push_byte(&out, 65 as u8);
+    if packed.len == 0 {
+        se_pk_len(&out, 1);
+    } else {
+        se_pk_len(&out, (se_packed_count(packed) + 1) as u64);
+        let start: u64 = se_packed_body_start(packed);
+        se_pk_range(&out, packed, start, packed.len - start);
+    };
+    se_pk_str(&out, packed_value);
+    return str_from_vec(out);
+}
+fn se_append_json_field(packed: Str, key: Str, value: JsonT) -> Str {
+    return se_append_field(packed, key, se_pack_json(&value));
+}
+fn se_append_json_item(packed: Str, value: JsonT) -> Str {
+    return se_append_item(packed, se_pack_json(&value));
+}
+fn se_push_str(v: &Vec<Str>, x: Str) -> void { v.push(x); }
+fn se_pack_object(entries: &Vec<Str>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    se_push_byte(&out, 79 as u8);
+    se_pk_len(&out, len(entries) as u64);
+    let i: i64 = 0;
+    while i < len(entries) {
+        se_pk_str(&out, entries[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn se_field_span(packed: Str, key: Str) -> Str {
+    if packed.len == 0 || str_byte(packed, 0) != 79 { return se_lit(""); };
+    let hd: SeScan = SeScan { text: packed, pos: 1 };
+    let count: u64 = se_scan_len(&hd);
+    let i: u64 = 0;
+    while i < count {
+        let klen: u64 = se_scan_len(&hd);
+        let kstart: u64 = hd.pos;
+        hd.pos = hd.pos + klen;
+        let vstart: u64 = hd.pos;
+        se_scan_skip(&hd);
+        if klen == key.len && str_equal(se_copy_range(packed, kstart, klen), key) {
+            return se_copy_range(packed, vstart, hd.pos - vstart);
+        };
+        i = i + 1;
+    }
+    return se_lit("");
+}
+struct SeOptStr {
+    found: bool,
+    value: Str,
+}
+fn se_string_field(packed: Str, key: Str) -> SeOptStr {
+    let span: Str = se_field_span(packed, key);
+    if span.len == 0 || str_byte(span, 0) != 83 {
+        return SeOptStr { found: false, value: se_lit("") };
+    };
+    let hd: SeScan = SeScan { text: span, pos: 1 };
+    let n: u64 = se_scan_len(&hd);
+    return SeOptStr { found: true, value: se_copy_range(span, hd.pos, n) };
+}
+fn se_write_packed(out: &Vec<u8>, hd: &SeScan) -> void {
+    if hd.pos >= hd.text.len { return; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 { se_pk_str(out, se_lit("null")); return; };
+    if tag == 84 { se_pk_str(out, se_lit("true")); return; };
+    if tag == 70 { se_pk_str(out, se_lit("false")); return; };
+    if tag == 35 {
+        let n: u64 = se_scan_len(hd);
+        se_pk_str(out, str_sub(hd.text, hd.pos, n));
+        hd.pos = hd.pos + n;
+        return;
+    };
+    if tag == 83 {
+        let n: u64 = se_scan_len(hd);
+        let v: Str = str_sub(hd.text, hd.pos, n);
+        hd.pos = hd.pos + n;
+        let esc: Vec<u8> = json_t_escape_into(Vec::new(), v);
+        let i: i64 = 0;
+        while i < len(esc) {
+            se_push_byte(out, esc[i]);
+            i = i + 1;
+        }
+        return;
+    };
+    if tag == 65 {
+        let count: u64 = se_scan_len(hd);
+        se_push_byte(out, 91 as u8);
+        let i: u64 = 0;
+        while i < count {
+            if i > 0 { se_push_byte(out, 44 as u8); };
+            se_write_packed(out, hd);
+            i = i + 1;
+        }
+        se_push_byte(out, 93 as u8);
+        return;
+    };
+    let count: u64 = se_scan_len(hd);
+    se_push_byte(out, 123 as u8);
+    let i: u64 = 0;
+    while i < count {
+        if i > 0 { se_push_byte(out, 44 as u8); };
+        let klen: u64 = se_scan_len(hd);
+        let k: Str = str_sub(hd.text, hd.pos, klen);
+        hd.pos = hd.pos + klen;
+        let esc: Vec<u8> = json_t_escape_into(Vec::new(), k);
+        let j: i64 = 0;
+        while j < len(esc) {
+            se_push_byte(out, esc[j]);
+            j = j + 1;
+        }
+        se_push_byte(out, 58 as u8);
+        se_write_packed(out, hd);
+        i = i + 1;
+    }
+    se_push_byte(out, 125 as u8);
+}
+fn se_packed_to_json(t: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let hd: SeScan = SeScan { text: t, pos: 0 };
+    se_write_packed(&out, &hd);
+    return str_from_vec(out);
+}
+fn se_cwd_key() -> Str { return se_lit("$opencode_experimental_cwd"); }
+
 
 struct SeCwd {
     found: bool,
@@ -366,98 +679,65 @@ struct SeCwd {
 fn se_cwd(session: &SeSession) -> SeCwd {
     let none: SeCwd = SeCwd { found: false, absolute: se_lit(""), environment_id: se_lit("") };
     if !session.has_metadata { return none; };
-    let i: i64 = 0;
-    while i < len(session.metadata) {
-        if str_equal(session.metadata[i].key, se_cwd_key()) {
-            let place: JsonT = json_t_clone(&session.metadata[i].value);
-            return se_cwd_of_place(&place);
+    let place: Str = se_field_span(session.metadata, se_cwd_key());
+    if place.len == 0 { return none; };
+    let absolute: SeOptStr = se_string_field(place, se_lit("absolute"));
+    if !absolute.found { return none; };
+    let env: Str = se_field_span(place, se_lit("environment"));
+    if env.len == 0 { return none; };
+    let id: SeOptStr = se_string_field(env, se_lit("id"));
+    if !id.found { return none; };
+    return SeCwd { found: true, absolute: absolute.value, environment_id: id.value };
+}
+
+
+fn se_filtered_metadata(session: &SeSession) -> Str {
+    if !session.has_metadata { return se_lit(""); };
+    let packed: Str = session.metadata;
+    if packed.len == 0 || str_byte(packed, 0) != 79 { return se_lit(""); };
+    let hd: SeScan = SeScan { text: packed, pos: 1 };
+    let count: u64 = se_scan_len(&hd);
+    let body: Str = se_lit("");
+    let i: u64 = 0;
+    while i < count {
+        let estart: u64 = hd.pos;
+        let klen: u64 = se_scan_len(&hd);
+        let kstart: u64 = hd.pos;
+        hd.pos = hd.pos + klen;
+        se_scan_skip(&hd);
+        let cwd_key: Str = se_cwd_key();
+        if !(klen == cwd_key.len && str_equal(se_copy_range(packed, kstart, klen), cwd_key)) {
+            body = se_append_span(body, packed, estart, hd.pos - estart);
         };
         i = i + 1;
     }
-    return none;
+    return body;
 }
 
-fn se_cwd_of_place(place: &JsonT) -> SeCwd {
-    let none: SeCwd = SeCwd { found: false, absolute: se_lit(""), environment_id: se_lit("") };
-    match place {
-        JsonT::JObject(fields) => {
-            let ai: i64 = se_field_idx(&fields, se_lit("absolute"));
-            let ei: i64 = se_field_idx(&fields, se_lit("environment"));
-            if ai < 0 || ei < 0 { return none; };
-            let absolute: Str = se_lit("");
-            let got_a: bool = false;
-            match fields[ai].value {
-                JsonT::JString(s) => { absolute = s; got_a = true; },
-                _ => {}
-            };
-            if !got_a { return none; };
-            match fields[ei].value {
-                JsonT::JObject(env) => {
-                    let ii: i64 = se_field_idx(&env, se_lit("id"));
-                    if ii < 0 { return none; };
-                    match env[ii].value {
-                        JsonT::JString(id) => {
-                            return SeCwd { found: true, absolute: absolute, environment_id: id };
-                        },
-                        _ => { return none; }
-                    };
-                },
-                _ => { return none; }
-            };
-        },
-        _ => { return none; }
-    };
-}
-
-fn se_field_idx(fields: &Vec<JsonTField>, key: Str) -> i64 {
-    let i: i64 = 0;
-    while i < len(fields) {
-        if str_equal(fields[i].key, key) { return i; };
-        i = i + 1;
-    }
-    return -1;
-}
-
-fn se_filtered_metadata(session: &SeSession) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    if !session.has_metadata { return out; };
-    let i: i64 = 0;
-    while i < len(session.metadata) {
-        if !str_equal(session.metadata[i].key, se_cwd_key()) {
-            out.push(JsonTField { key: session.metadata[i].key, value: json_t_clone(&session.metadata[i].value) });
-        };
-        i = i + 1;
-    }
-    return out;
-}
-
-fn se_cwd_place_json(absolute: Str, environment_id: Str) -> JsonT {
-    let env: Vec<JsonTField> = Vec::new();
-    env.push(JsonTField { key: se_lit("id"), value: JsonT::JString(environment_id) });
-    let place: Vec<JsonTField> = Vec::new();
-    place.push(JsonTField { key: se_lit("absolute"), value: JsonT::JString(absolute) });
-    place.push(JsonTField { key: se_lit("environment"), value: JsonT::JObject(env) });
-    return JsonT::JObject(place);
+fn se_cwd_place_packed(absolute: Str, environment_id: Str) -> Str {
+    let env: Str = se_append_field(se_lit(""), se_lit("id"), se_pack_str_value(environment_id));
+    let place: Str = se_append_field(se_lit(""), se_lit("absolute"), se_pack_str_value(absolute));
+    return se_append_field(place, se_lit("environment"), env);
 }
 
 fn se_set_cwd(session: &SeSession, has_place: bool, absolute: Str, environment_id: Str) -> i64 {
-    let fields: Vec<JsonTField> = se_filtered_metadata(session);
+    let fields: Str = se_filtered_metadata(session);
     if has_place {
-        fields.push(JsonTField { key: se_cwd_key(), value: se_cwd_place_json(absolute, environment_id) });
+        fields = se_append_field(fields, se_cwd_key(), se_cwd_place_packed(absolute, environment_id));
     };
-    session.has_metadata = len(fields) > 0;
+    session.has_metadata = fields.len > 0;
     session.metadata = fields;
     return 0;
 }
 
 struct SePublicMetadata {
     found: bool,
-    fields: Vec<JsonTField>,
+    fields: Str,
 }
 
 fn se_public_metadata(session: &SeSession) -> SePublicMetadata {
-    let fields: Vec<JsonTField> = se_filtered_metadata(session);
-    return SePublicMetadata { found: len(fields) > 0, fields: fields };
+    let fields: Str = se_filtered_metadata(session);
+    return SePublicMetadata { found: fields.len > 0, fields: fields };
 }
 
 // Unix.gmtime civil conversion (Hinnant days->civil).
@@ -546,16 +826,22 @@ fn se_message_idx(session: &SeSession, id: Str) -> i64 {
     return -1;
 }
 
+fn se_push_message(out: &Vec<SeMessage>, message: &SeMessage) -> void {
+    out.push(message);
+}
+fn se_assign_message(out: &Vec<SeMessage>, idx: i64, message: &SeMessage) -> void {
+    out[idx] = message;
+}
 fn se_add_message(now: i64, session: &SeSession, message: SeMessage) -> i64 {
     let idx: i64 = se_message_idx(session, message.id);
     if idx >= 0 {
-        session.messages_rev[idx] = message;
+        se_assign_message(&session.messages_rev, idx, &message);
     } else {
         let out: Vec<SeMessage> = Vec::new();
-        out.push(message);
+        se_push_message(&out, &message);
         let i: i64 = 0;
         while i < len(session.messages_rev) {
-            out.push(session.messages_rev[i]);
+            se_push_message(&out, &session.messages_rev[i]);
             i = i + 1;
         }
         session.messages_rev = out;
@@ -567,7 +853,7 @@ fn se_add_message(now: i64, session: &SeSession, message: SeMessage) -> i64 {
 fn se_replace_message(now: i64, session: &SeSession, message: SeMessage) -> i64 {
     let idx: i64 = se_message_idx(session, message.id);
     if idx >= 0 {
-        session.messages_rev[idx] = message;
+        se_assign_message(&session.messages_rev, idx, &message);
     };
     session.time_updated = now;
     return 0;
@@ -696,7 +982,7 @@ fn se_history(session: &SeSession) -> Vec<SeMessage> {
     let out: Vec<SeMessage> = Vec::new();
     let i: i64 = len(session.messages_rev) - 1;
     while i >= 0 {
-        out.push(session.messages_rev[i]);
+        se_push_message(&out, &session.messages_rev[i]);
         i = i - 1;
     }
     return out;
@@ -712,64 +998,50 @@ fn se_clear(now: i64, session: &SeSession) -> i64 {
 
 // --- Session.Info JSON ---
 
-fn se_push_field(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> i64 {
-    fields.push(JsonTField { key: key, value: value });
-    return 0;
+fn se_model_json(ref: &SeModelRef) -> Str {
+    let fields: Vec<Str> = Vec::new();
+    se_push_str(&fields, se_str_entry(se_lit("id"), ref.id));
+    se_push_str(&fields, se_str_entry(se_lit("providerID"), ref.provider_id));
+    se_push_str(&fields, se_str_entry(se_lit("variant"), se_norm_variant(ref.has_variant, ref.variant)));
+    return se_pack_object(&fields);
 }
 
-fn se_model_json(ref: &SeModelRef) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    se_push_field(&fields, se_lit("id"), JsonT::JString(ref.id));
-    se_push_field(&fields, se_lit("providerID"), JsonT::JString(ref.provider_id));
-    se_push_field(&fields, se_lit("variant"), JsonT::JString(se_norm_variant(ref.has_variant, ref.variant)));
-    return JsonT::JObject(fields);
+fn se_fork_json(fork: &SeFork) -> Str {
+    let boundary: Vec<Str> = Vec::new();
+    se_push_str(&boundary, se_str_entry(se_lit("type"), fork.boundary_type));
+    se_push_str(&boundary, se_str_entry(se_lit("messageID"), fork.boundary_message_id));
+    let fields: Vec<Str> = Vec::new();
+    se_push_str(&fields, se_str_entry(se_lit("sessionID"), fork.session_id));
+    se_push_str(&fields, se_entry(se_lit("boundary"), se_pack_object(&boundary)));
+    return se_pack_object(&fields);
 }
 
-fn se_fork_json(fork: &SeFork) -> JsonT {
-    let boundary: Vec<JsonTField> = Vec::new();
-    se_push_field(&boundary, se_lit("type"), JsonT::JString(fork.boundary_type));
-    se_push_field(&boundary, se_lit("messageID"), JsonT::JString(fork.boundary_message_id));
-    let fields: Vec<JsonTField> = Vec::new();
-    se_push_field(&fields, se_lit("sessionID"), JsonT::JString(fork.session_id));
-    se_push_field(&fields, se_lit("boundary"), JsonT::JObject(boundary));
-    return JsonT::JObject(fields);
-}
-
-fn se_revert_json(revert: &SeRevert) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    se_push_field(&fields, se_lit("messageID"), JsonT::JString(revert.message_id));
+fn se_revert_json(revert: &SeRevert) -> Str {
+    let fields: Vec<Str> = Vec::new();
+    se_push_str(&fields, se_str_entry(se_lit("messageID"), revert.message_id));
     if revert.has_part {
-        se_push_field(&fields, se_lit("partID"), JsonT::JString(revert.part_id));
+        se_push_str(&fields, se_str_entry(se_lit("partID"), revert.part_id));
     };
     if revert.has_snapshot {
-        se_push_field(&fields, se_lit("snapshot"), JsonT::JString(revert.snapshot));
+        se_push_str(&fields, se_str_entry(se_lit("snapshot"), revert.snapshot));
     };
     if revert.has_files {
-        se_push_field(&fields, se_lit("files"), JsonT::JArray(se_clone_jsons(&revert.files)));
+        se_push_str(&fields, se_entry(se_lit("files"), revert.files));
     };
-    return JsonT::JObject(fields);
+    return se_pack_object(&fields);
 }
 
-fn se_clone_jsons(values: &Vec<JsonT>) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
-    let i: i64 = 0;
-    while i < len(values) {
-        out.push(json_t_clone(&values[i]));
-        i = i + 1;
-    }
-    return out;
-}
 
-fn se_tokens_json(tokens: &SeTokens) -> JsonT {
-    let cache: Vec<JsonTField> = Vec::new();
-    se_push_field(&cache, se_lit("read"), JsonT::JNumber(fe_i64_s(tokens.cache_read)));
-    se_push_field(&cache, se_lit("write"), JsonT::JNumber(fe_i64_s(tokens.cache_write)));
-    let fields: Vec<JsonTField> = Vec::new();
-    se_push_field(&fields, se_lit("input"), JsonT::JNumber(fe_i64_s(tokens.input)));
-    se_push_field(&fields, se_lit("output"), JsonT::JNumber(fe_i64_s(tokens.output)));
-    se_push_field(&fields, se_lit("reasoning"), JsonT::JNumber(fe_i64_s(tokens.reasoning)));
-    se_push_field(&fields, se_lit("cache"), JsonT::JObject(cache));
-    return JsonT::JObject(fields);
+fn se_tokens_json(tokens: &SeTokens) -> Str {
+    let cache: Vec<Str> = Vec::new();
+    se_push_str(&cache, se_num_entry(se_lit("read"), fe_i64_s(tokens.cache_read)));
+    se_push_str(&cache, se_num_entry(se_lit("write"), fe_i64_s(tokens.cache_write)));
+    let fields: Vec<Str> = Vec::new();
+    se_push_str(&fields, se_num_entry(se_lit("input"), fe_i64_s(tokens.input)));
+    se_push_str(&fields, se_num_entry(se_lit("output"), fe_i64_s(tokens.output)));
+    se_push_str(&fields, se_num_entry(se_lit("reasoning"), fe_i64_s(tokens.reasoning)));
+    se_push_str(&fields, se_entry(se_lit("cache"), se_pack_object(&cache)));
+    return se_pack_object(&fields);
 }
 
 fn se_big_divmod_small(v: &Vec<u64>, d: u64) -> Vec<u64> {
@@ -842,15 +1114,15 @@ fn se_fmt0f(bits: u64) -> Str {
     return digits;
 }
 
-fn se_cost_json(bits: u64) -> JsonT {
+fn se_cost_json(bits: u64) -> Str {
     if fe_is_integer(bits) {
-        return JsonT::JNumber(se_fmt0f(bits));
+        return se_pack_num_value(se_fmt0f(bits));
     };
     let s: Str = sr_g6(f64_from_bits(bits));
     if (bits >> 63) == 1 && str_equal(s, se_lit("nan")) {
         s = se_lit("-nan");
     };
-    return JsonT::JNumber(s);
+    return se_pack_num_value(s);
 }
 
 fn se_aggregate_tokens(session: &SeSession) -> SeTokens {
@@ -882,25 +1154,25 @@ struct SeInfoParams {
     directory: Str,
 }
 
-fn se_info_head(session: &SeSession, p: &SeInfoParams) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
-    se_push_field(&fields, se_lit("id"), JsonT::JString(session.id));
+fn se_info_head(session: &SeSession, p: &SeInfoParams) -> Vec<Str> {
+    let fields: Vec<Str> = Vec::new();
+    se_push_str(&fields, se_str_entry(se_lit("id"), session.id));
     if session.has_parent {
-        se_push_field(&fields, se_lit("parentID"), JsonT::JString(session.parent_id));
+        se_push_str(&fields, se_str_entry(se_lit("parentID"), session.parent_id));
     };
     if session.has_fork {
         let fork_v: SeFork = session.fork;
-        se_push_field(&fields, se_lit("fork"), se_fork_json(&fork_v));
+        se_push_str(&fields, se_entry(se_lit("fork"), se_fork_json(&fork_v)));
     };
     let project: Str = session.project_id;
     if p.has_project { project = p.project_id; };
-    se_push_field(&fields, se_lit("projectID"), JsonT::JString(project));
+    se_push_str(&fields, se_str_entry(se_lit("projectID"), project));
     if session.has_agent {
-        se_push_field(&fields, se_lit("agent"), JsonT::JString(session.agent));
+        se_push_str(&fields, se_str_entry(se_lit("agent"), session.agent));
     };
     if session.has_model {
         let model_v: SeModelRef = session.model;
-        se_push_field(&fields, se_lit("model"), se_model_json(&model_v));
+        se_push_str(&fields, se_entry(se_lit("model"), se_model_json(&model_v)));
     };
     return fields;
 }
@@ -912,63 +1184,63 @@ fn se_info_tokens(session: &SeSession) -> SeTokens {
     return aggregated;
 }
 
-fn se_info_time(session: &SeSession) -> JsonT {
-    let time: Vec<JsonTField> = Vec::new();
-    se_push_field(&time, se_lit("created"), JsonT::JNumber(fe_i64_s(session.time_created)));
-    se_push_field(&time, se_lit("updated"), JsonT::JNumber(fe_i64_s(session.time_updated)));
+fn se_info_time(session: &SeSession) -> Str {
+    let time: Vec<Str> = Vec::new();
+    se_push_str(&time, se_num_entry(se_lit("created"), fe_i64_s(session.time_created)));
+    se_push_str(&time, se_num_entry(se_lit("updated"), fe_i64_s(session.time_updated)));
     if session.has_busy {
-        se_push_field(&time, se_lit("busy"), JsonT::JNumber(fe_i64_s(session.time_busy)));
+        se_push_str(&time, se_num_entry(se_lit("busy"), fe_i64_s(session.time_busy)));
     };
     if session.has_idle {
-        se_push_field(&time, se_lit("idle"), JsonT::JNumber(fe_i64_s(session.time_idle)));
+        se_push_str(&time, se_num_entry(se_lit("idle"), fe_i64_s(session.time_idle)));
     };
     if session.has_viewed {
-        se_push_field(&time, se_lit("viewed"), JsonT::JNumber(fe_i64_s(session.time_viewed)));
+        se_push_str(&time, se_num_entry(se_lit("viewed"), fe_i64_s(session.time_viewed)));
     };
     if session.has_archived {
-        se_push_field(&time, se_lit("archived"), JsonT::JNumber(fe_i64_s(session.time_archived)));
+        se_push_str(&time, se_num_entry(se_lit("archived"), fe_i64_s(session.time_archived)));
     };
-    return JsonT::JObject(time);
+    return se_pack_object(&time);
 }
 
-fn se_info_tail(fields: &Vec<JsonTField>, session: &SeSession, p: &SeInfoParams) -> i64 {
+fn se_info_tail(fields: &Vec<Str>, session: &SeSession, p: &SeInfoParams) -> i64 {
     if session.has_title {
-        se_push_field(&fields, se_lit("title"), JsonT::JString(session.title));
+        se_push_str(&fields, se_str_entry(se_lit("title"), session.title));
     };
     if session.has_subpath && !str_equal(session.subpath, se_lit("")) {
-        se_push_field(&fields, se_lit("subpath"), JsonT::JString(session.subpath));
+        se_push_str(&fields, se_str_entry(se_lit("subpath"), session.subpath));
     };
     let public: SePublicMetadata = se_public_metadata(session);
     if public.found {
-        se_push_field(&fields, se_lit("metadata"), JsonT::JObject(public.fields));
+        se_push_str(&fields, se_entry(se_lit("metadata"), public.fields));
     };
     if session.has_permissions {
-        se_push_field(&fields, se_lit("permissions"), json_t_clone(&session.permissions));
+        se_push_str(&fields, se_entry(se_lit("permissions"), session.permissions));
     };
     if session.has_revert {
         let revert_v: SeRevert = session.revert;
-        se_push_field(&fields, se_lit("revert"), se_revert_json(&revert_v));
+        se_push_str(&fields, se_entry(se_lit("revert"), se_revert_json(&revert_v)));
     };
     let directory: Str = session.location.directory;
     if p.has_directory { directory = p.directory; };
-    let location: Vec<JsonTField> = Vec::new();
-    se_push_field(&location, se_lit("directory"), JsonT::JString(directory));
+    let location: Vec<Str> = Vec::new();
+    se_push_str(&location, se_str_entry(se_lit("directory"), directory));
     if session.location.has_workspace {
-        se_push_field(&location, se_lit("workspaceID"), JsonT::JString(session.location.workspace_id));
+        se_push_str(&location, se_str_entry(se_lit("workspaceID"), session.location.workspace_id));
     };
-    se_push_field(&fields, se_lit("location"), JsonT::JObject(location));
+    se_push_str(&fields, se_entry(se_lit("location"), se_pack_object(&location)));
     return 0;
 }
 
-fn se_info_json(session: &SeSession, p: &SeInfoParams) -> JsonT {
-    let fields: Vec<JsonTField> = se_info_head(session, p);
+fn se_info_json(session: &SeSession, p: &SeInfoParams) -> Str {
+    let fields: Vec<Str> = se_info_head(session, p);
     let tokens: SeTokens = se_info_tokens(session);
-    se_push_field(&fields, se_lit("cost"), se_cost_json(session.cost_bits));
-    se_push_field(&fields, se_lit("tokens"), se_tokens_json(&tokens));
+    se_push_str(&fields, se_entry(se_lit("cost"), se_cost_json(session.cost_bits)));
+    se_push_str(&fields, se_entry(se_lit("tokens"), se_tokens_json(&tokens)));
     if session.has_outcome {
-        se_push_field(&fields, se_lit("outcome"), JsonT::JString(session.outcome));
+        se_push_str(&fields, se_str_entry(se_lit("outcome"), session.outcome));
     };
-    se_push_field(&fields, se_lit("time"), se_info_time(session));
+    se_push_str(&fields, se_entry(se_lit("time"), se_info_time(session)));
     se_info_tail(&fields, session, p);
-    return JsonT::JObject(fields);
+    return se_pack_object(&fields);
 }

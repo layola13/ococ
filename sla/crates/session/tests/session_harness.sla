@@ -23,14 +23,6 @@ fn fbits(s: Str) -> u64 {
         None => { return 0; }
     };
 }
-fn push_field(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> i64 {
-    fields.push(JsonTField { key: key, value: value });
-    return 0;
-}
-fn push_json(values: &Vec<JsonT>, value: JsonT) -> i64 {
-    values.push(value);
-    return 0;
-}
 fn default_params_into(p: &SeCreateParams) -> i64 {
     p.id = lit(""); p.has_parent = false; p.parent_id = lit("");
     p.has_fork = false; p.fork = SeFork { session_id: lit(""), boundary_type: lit(""), boundary_message_id: lit("") };
@@ -38,9 +30,9 @@ fn default_params_into(p: &SeCreateParams) -> i64 {
     p.has_model = false; p.model = se_empty_model(); p.cost_bits = 0; p.tokens = se_zero_tokens();
     p.has_outcome = false; p.outcome = lit(""); p.has_title = false; p.title = lit("");
     p.has_location = false; p.location = SeLocation { directory: lit(""), has_workspace: false, workspace_id: lit("") };
-    p.has_subpath = false; p.subpath = lit(""); p.has_metadata = false; p.metadata = Vec::new();
-    p.has_permissions = false; p.permissions = JsonT::JNull;
-    p.has_revert = false; p.revert = SeRevert { message_id: lit(""), has_part: false, part_id: lit(""), has_snapshot: false, snapshot: lit(""), has_files: false, files: Vec::new() };
+    p.has_subpath = false; p.subpath = lit(""); p.has_metadata = false; p.metadata = lit("");
+    p.has_permissions = false; p.permissions = lit("");
+    p.has_revert = false; p.revert = SeRevert { message_id: lit(""), has_part: false, part_id: lit(""), has_snapshot: false, snapshot: lit(""), has_files: false, files: lit("") };
     p.has_created = false; p.time_created = 0; p.has_updated = false; p.time_updated = 0;
     p.has_busy = false; p.time_busy = 0; p.has_idle = false; p.time_idle = 0;
     p.has_viewed = false; p.time_viewed = 0; p.has_archived = false; p.time_archived = 0;
@@ -55,9 +47,9 @@ fn blank_params() -> SeCreateParams {
         has_model: false, model: se_empty_model(), cost_bits: 0, tokens: se_zero_tokens(),
         has_outcome: false, outcome: lit(""), has_title: false, title: lit(""),
         has_location: false, location: SeLocation { directory: lit(""), has_workspace: false, workspace_id: lit("") },
-        has_subpath: false, subpath: lit(""), has_metadata: false, metadata: Vec::new(),
-        has_permissions: false, permissions: JsonT::JNull,
-        has_revert: false, revert: SeRevert { message_id: lit(""), has_part: false, part_id: lit(""), has_snapshot: false, snapshot: lit(""), has_files: false, files: Vec::new() },
+        has_subpath: false, subpath: lit(""), has_metadata: false, metadata: lit(""),
+        has_permissions: false, permissions: lit(""),
+        has_revert: false, revert: SeRevert { message_id: lit(""), has_part: false, part_id: lit(""), has_snapshot: false, snapshot: lit(""), has_files: false, files: lit("") },
         has_created: false, time_created: 0, has_updated: false, time_updated: 0,
         has_busy: false, time_busy: 0, has_idle: false, time_idle: 0,
         has_viewed: false, time_viewed: 0, has_archived: false, time_archived: 0,
@@ -75,7 +67,7 @@ fn cwd_s(s: &SeSession) -> Str {
 fn public_s(s: &SeSession) -> Str {
     let p: SePublicMetadata = se_public_metadata(s);
     if !p.found { return lit("-"); };
-    return json_t_to_string(JsonT::JObject(p.fields));
+    return se_packed_to_json(p.fields);
 }
 fn idle_s(s: &SeSession) -> Str {
     if !s.has_idle { return lit("-"); };
@@ -143,16 +135,16 @@ fn params_c02_0(p: &SeCreateParams) -> i64 {
     p.has_location = true; p.location = SeLocation { directory: lit("/work/dir"), has_workspace: true, workspace_id: lit("ws_1") };
     p.has_subpath = true; p.subpath = lit("sub/dir");
     p.has_metadata = true;
-    push_field(&p.metadata, lit("k1"), pj(lit("\"v1\"")));
-    push_field(&p.metadata, lit("n"), pj(lit("42")));
-    p.has_permissions = true; p.permissions = pj(lit("{\"edit\":\"allow\"}"));
+    p.metadata = se_append_json_field(p.metadata, lit("k1"), pj(lit("\"v1\"")));
+    p.metadata = se_append_json_field(p.metadata, lit("n"), pj(lit("42")));
+    p.has_permissions = true; let perm_v: JsonT = pj(lit("{\"edit\":\"allow\"}")); p.permissions = se_pack_json(&perm_v);
     p.has_revert = true;
     p.revert.message_id = lit("msg_7");
     p.revert.has_part = true; p.revert.part_id = lit("part_1");
     p.revert.has_snapshot = true; p.revert.snapshot = lit("snap1");
     p.revert.has_files = true;
-    push_json(&p.revert.files, JsonT::JString(lit("a.txt")));
-    push_json(&p.revert.files, JsonT::JString(lit("b.txt")));
+    p.revert.files = se_append_json_item(p.revert.files, JsonT::JString(lit("a.txt")));
+    p.revert.files = se_append_json_item(p.revert.files, JsonT::JString(lit("b.txt")));
     p.has_created = true; p.time_created = 1700000000123;
     p.has_updated = true; p.time_updated = 1700000000456;
     p.has_busy = true; p.time_busy = 1700000000500;
@@ -166,37 +158,37 @@ fn params_c03_0(p: &SeCreateParams) -> i64 {
     p.id = lit("ses_c03");
     p.has_subpath = true; p.subpath = lit("");
     p.has_metadata = true;
-    push_field(&p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":\"/home/u/proj\",\"environment\":{\"id\":\"env1\"}}")));
+    p.metadata = se_append_json_field(p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":\"/home/u/proj\",\"environment\":{\"id\":\"env1\"}}")));
     return 0;
 }
 fn params_c04_0(p: &SeCreateParams) -> i64 {
     default_params_into(p);
     p.id = lit("ses_c04");
     p.has_metadata = true;
-    push_field(&p.metadata, lit("a"), pj(lit("1")));
-    push_field(&p.metadata, lit("$opencode_experimental_cwd"), pj(lit("\"notobject\"")));
-    push_field(&p.metadata, lit("b"), pj(lit("2")));
+    p.metadata = se_append_json_field(p.metadata, lit("a"), pj(lit("1")));
+    p.metadata = se_append_json_field(p.metadata, lit("$opencode_experimental_cwd"), pj(lit("\"notobject\"")));
+    p.metadata = se_append_json_field(p.metadata, lit("b"), pj(lit("2")));
     return 0;
 }
 fn params_c05_0(p: &SeCreateParams) -> i64 {
     default_params_into(p);
     p.id = lit("ses_c05");
     p.has_metadata = true;
-    push_field(&p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":5,\"environment\":{\"id\":\"e\"}}")));
+    p.metadata = se_append_json_field(p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":5,\"environment\":{\"id\":\"e\"}}")));
     return 0;
 }
 fn params_c05_2(p: &SeCreateParams) -> i64 {
     default_params_into(p);
     p.id = lit("ses_c05");
     p.has_metadata = true;
-    push_field(&p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":\"/a\",\"environment\":{\"id\":7}}")));
+    p.metadata = se_append_json_field(p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":\"/a\",\"environment\":{\"id\":7}}")));
     return 0;
 }
 fn params_c05_4(p: &SeCreateParams) -> i64 {
     default_params_into(p);
     p.id = lit("ses_c05");
     p.has_metadata = true;
-    push_field(&p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":\"/a\"}")));
+    p.metadata = se_append_json_field(p.metadata, lit("$opencode_experimental_cwd"), pj(lit("{\"absolute\":\"/a\"}")));
     return 0;
 }
 fn params_f01_0(p: &SeCreateParams) -> i64 {
@@ -407,7 +399,7 @@ fn scen_c01_0(s: &SeSession) -> i64 {
 }
 fn scen_c01_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np1: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np1)));
+    let np1: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np1)));
     return 0;
 }
 fn scen_c01_2(s: &SeSession) -> i64 {
@@ -453,12 +445,12 @@ fn scen_c02_0(s: &SeSession) -> i64 {
 }
 fn scen_c02_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np7: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np7)));
+    let np7: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np7)));
     return 0;
 }
 fn scen_c02_2(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let ip8: SeInfoParams = SeInfoParams { has_project: true, project_id: lit("proj_x"), has_directory: true, directory: lit("/other") }; line3(lit("info2"), json_t_to_string(se_info_json(s, &ip8)));
+    let ip8: SeInfoParams = SeInfoParams { has_project: true, project_id: lit("proj_x"), has_directory: true, directory: lit("/other") }; line3(lit("info2"), se_packed_to_json(se_info_json(s, &ip8)));
     return 0;
 }
 fn scen_c02_3(s: &SeSession) -> i64 {
@@ -493,7 +485,7 @@ fn scen_c03_0(s: &SeSession) -> i64 {
 }
 fn scen_c03_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np12: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np12)));
+    let np12: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np12)));
     return 0;
 }
 fn scen_c03_2(s: &SeSession) -> i64 {
@@ -518,7 +510,7 @@ fn scen_c03_5(s: &SeSession) -> i64 {
 }
 fn scen_c03_6(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np17: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np17)));
+    let np17: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np17)));
     return 0;
 }
 fn scen_c03_7(s: &SeSession) -> i64 {
@@ -533,7 +525,7 @@ fn scen_c03_8(s: &SeSession) -> i64 {
 }
 fn scen_c03_9(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np20: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np20)));
+    let np20: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np20)));
     return 0;
 }
 fn scen_c03() -> i64 {
@@ -567,7 +559,7 @@ fn scen_c04_2(s: &SeSession) -> i64 {
 }
 fn scen_c04_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np23: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np23)));
+    let np23: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np23)));
     return 0;
 }
 fn scen_c04_4(s: &SeSession) -> i64 {
@@ -587,7 +579,7 @@ fn scen_c04_6(s: &SeSession) -> i64 {
 }
 fn scen_c04_7(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np27: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np27)));
+    let np27: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np27)));
     return 0;
 }
 fn scen_c04() -> i64 {
@@ -915,7 +907,7 @@ fn scen_m02_4(s: &SeSession) -> i64 {
 }
 fn scen_m02_5(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np59: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np59)));
+    let np59: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np59)));
     return 0;
 }
 fn scen_m02() -> i64 {
@@ -945,7 +937,7 @@ fn scen_m03_2(s: &SeSession) -> i64 {
 }
 fn scen_m03_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np62: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np62)));
+    let np62: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np62)));
     return 0;
 }
 fn scen_m03() -> i64 {
@@ -973,7 +965,7 @@ fn scen_s01_2(s: &SeSession) -> i64 {
 }
 fn scen_s01_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np65: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np65)));
+    let np65: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np65)));
     return 0;
 }
 fn scen_s01_4(s: &SeSession) -> i64 {
@@ -998,7 +990,7 @@ fn scen_s01_7(s: &SeSession) -> i64 {
 }
 fn scen_s01_8(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np70: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np70)));
+    let np70: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np70)));
     return 0;
 }
 fn scen_s01_9(s: &SeSession) -> i64 {
@@ -1013,7 +1005,7 @@ fn scen_s01_10(s: &SeSession) -> i64 {
 }
 fn scen_s01_11(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np73: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np73)));
+    let np73: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np73)));
     return 0;
 }
 fn scen_s01() -> i64 {
@@ -1059,7 +1051,7 @@ fn scen_s02_4(s: &SeSession) -> i64 {
 }
 fn scen_s02_5(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np78: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np78)));
+    let np78: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np78)));
     return 0;
 }
 fn scen_s02() -> i64 {
@@ -1089,7 +1081,7 @@ fn scen_t01_2(s: &SeSession) -> i64 {
 }
 fn scen_t01_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np81: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np81)));
+    let np81: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np81)));
     return 0;
 }
 fn scen_t01() -> i64 {
@@ -1112,7 +1104,7 @@ fn scen_t02_1(s: &SeSession) -> i64 {
 }
 fn scen_t02_2(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np83: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np83)));
+    let np83: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np83)));
     return 0;
 }
 fn scen_t02() -> i64 {
@@ -1134,7 +1126,7 @@ fn scen_t03_1(s: &SeSession) -> i64 {
 }
 fn scen_t03_2(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np85: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np85)));
+    let np85: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np85)));
     return 0;
 }
 fn scen_t03() -> i64 {
@@ -1161,7 +1153,7 @@ fn scen_e01_2(s: &SeSession) -> i64 {
 }
 fn scen_e01_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np88: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np88)));
+    let np88: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np88)));
     return 0;
 }
 fn scen_e01_4(s: &SeSession) -> i64 {
@@ -1195,7 +1187,7 @@ fn scen_e02_2(s: &SeSession) -> i64 {
 }
 fn scen_e02_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np92: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np92)));
+    let np92: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np92)));
     return 0;
 }
 fn scen_e02() -> i64 {
@@ -1245,7 +1237,7 @@ fn scen_e04_2(s: &SeSession) -> i64 {
 }
 fn scen_e04_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np97: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np97)));
+    let np97: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np97)));
     return 0;
 }
 fn scen_e04_4(s: &SeSession) -> i64 {
@@ -1279,7 +1271,7 @@ fn scen_e05_2(s: &SeSession) -> i64 {
 }
 fn scen_e05_3(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np101: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np101)));
+    let np101: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np101)));
     return 0;
 }
 fn scen_e05_4(s: &SeSession) -> i64 {
@@ -1323,7 +1315,7 @@ fn scen_e06_4(s: &SeSession) -> i64 {
 }
 fn scen_e06_5(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np107: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np107)));
+    let np107: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np107)));
     return 0;
 }
 fn scen_e06() -> i64 {
@@ -1343,7 +1335,7 @@ fn scen_k01_0(s: &SeSession) -> i64 {
 }
 fn scen_k01_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np108: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np108)));
+    let np108: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np108)));
     return 0;
 }
 fn scen_k01() -> i64 {
@@ -1359,7 +1351,7 @@ fn scen_k02_0(s: &SeSession) -> i64 {
 }
 fn scen_k02_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np109: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np109)));
+    let np109: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np109)));
     return 0;
 }
 fn scen_k02() -> i64 {
@@ -1375,7 +1367,7 @@ fn scen_k03_0(s: &SeSession) -> i64 {
 }
 fn scen_k03_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np110: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np110)));
+    let np110: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np110)));
     return 0;
 }
 fn scen_k03() -> i64 {
@@ -1391,7 +1383,7 @@ fn scen_k04_0(s: &SeSession) -> i64 {
 }
 fn scen_k04_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np111: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np111)));
+    let np111: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np111)));
     return 0;
 }
 fn scen_k04() -> i64 {
@@ -1407,7 +1399,7 @@ fn scen_k05_0(s: &SeSession) -> i64 {
 }
 fn scen_k05_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np112: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np112)));
+    let np112: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np112)));
     return 0;
 }
 fn scen_k05() -> i64 {
@@ -1423,7 +1415,7 @@ fn scen_k06_0(s: &SeSession) -> i64 {
 }
 fn scen_k06_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np113: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np113)));
+    let np113: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np113)));
     return 0;
 }
 fn scen_k06() -> i64 {
@@ -1439,7 +1431,7 @@ fn scen_k07_0(s: &SeSession) -> i64 {
 }
 fn scen_k07_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np114: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np114)));
+    let np114: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np114)));
     return 0;
 }
 fn scen_k07() -> i64 {
@@ -1455,7 +1447,7 @@ fn scen_k08_0(s: &SeSession) -> i64 {
 }
 fn scen_k08_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np115: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np115)));
+    let np115: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np115)));
     return 0;
 }
 fn scen_k08() -> i64 {
@@ -1471,7 +1463,7 @@ fn scen_k09_0(s: &SeSession) -> i64 {
 }
 fn scen_k09_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np116: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np116)));
+    let np116: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np116)));
     return 0;
 }
 fn scen_k09() -> i64 {
@@ -1487,7 +1479,7 @@ fn scen_k10_0(s: &SeSession) -> i64 {
 }
 fn scen_k10_1(s: &SeSession) -> i64 {
     let host: SeHost = SeHost { now: NOW, cwd: lit("/host/cwd") };
-    let np117: SeInfoParams = no_params(); line3(lit("info"), json_t_to_string(se_info_json(s, &np117)));
+    let np117: SeInfoParams = no_params(); line3(lit("info"), se_packed_to_json(se_info_json(s, &np117)));
     return 0;
 }
 fn scen_k10() -> i64 {

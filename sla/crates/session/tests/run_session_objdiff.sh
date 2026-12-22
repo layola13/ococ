@@ -20,6 +20,27 @@
 # directory) sha b59a88e3, JS node --jitless 133/133
 # 0 diff at --fn-size-error 5000, byte-identical to
 # pre-change JS.
+# P2 face170 second convergence (stacked cf54a05):
+# SeSession/SeCreateParams metadata + permissions and
+# SeRevert.files become lossless packed JsonT text
+# (se_pack_json codec, duplicate keys/raw number text
+# preserved, blank = absent, has_* retained); packed
+# direct readers (se_field_span/se_string_field/
+# se_filtered_metadata span rebuild, se_cwd/se_set_cwd
+# packed), Session.Info builders return packed text
+# (se_entry/se_pack_object entry tables, metadata/
+# permissions/files inserted packed, se_packed_to_json
+# writer), clone_fields/clone_jsons/se_push_field
+# deleted, se_push_message/se_assign_message shared
+# wide-message copy. Probe1 packed-only 262453 (-0.9%,
+# unpack codec ate the cut), probe2 packed readers +
+# info packed 239231 (-9.7%), final 237633 lines /
+# 8489512 B (-10.3%/-10.7% vs 264935/9501153), own
+# 52404 -> 25102, over5000 0, peak fe_requested_schema
+# 4975 (import) unchanged, no raise, AGGCPY 27303 ->
+# 23801. Oracle 133 sha b59a88e3 double-run, JS jitless
+# 133/133 0 diff byte-identical to before. GAPS
+# P2-session-2. WIP, not PASS.
 # WIP: native build-asm not run locally (bear SA rerun by
 # xiaomao); this script must not be read as native PASS.
 # ORACLE_ONLY=1 stops after oracle; SKIP_NATIVE=1 stops
