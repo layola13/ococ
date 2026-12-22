@@ -925,6 +925,24 @@ let setups : (string * setup) list = [
   ("plugin-remove-both", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"plugins\":[\"some-plugin@1.2.3\"]}"); ("home/.config/opencode/cli.json", "{\"plugins\":[\"some-plugin\",\"other\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-remove-tuple", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"plugins\":[{\"package\":\"some-plugin\",\"opt\":true},\"keep\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-remove-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "not json {")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-import-stdin-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-import-stdin-empty-array", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "not json {"; cwd_sub = "cwd" });
+  ("auth-import-stdin-object", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{}"; cwd_sub = "cwd" });
+  ("auth-import-stdin-missing-id", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-key", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-two", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}, {\"id\": \"cred_2\", \"integrationID\": \"anthropic\", \"label\": \"work\", \"active\": false, \"value\": {\"type\": \"oauth\", \"methodID\": \"m1\", \"refresh\": \"r-fake\", \"access\": \"a-fake\", \"expires\": 1893456000000}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-dup-id", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}, {\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-external", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_3\", \"integrationID\": \"google\", \"label\": \"ext\", \"active\": true, \"value\": {\"type\": \"external\", \"methodID\": \"ext1\"}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-unknown-type", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_9\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"weird\"}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-missing-active", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-expires-neg", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_9\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"oauth\", \"methodID\": \"m\", \"refresh\": \"r\", \"access\": \"a\", \"expires\": -1}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-metadata-bad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_9\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"k\", \"metadata\": 42}}]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-nonobject", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[42]"; cwd_sub = "cwd" });
+  ("auth-import-stdin-legacy-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "[{\"id\": \"cred_9\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"k\", \"metadata\": {\"a\": 1}, \"configuration\": {\"b\": 2}}}]"; cwd_sub = "cwd" });
+  ("auth-import-file-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "[{\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}, {\"id\": \"cred_2\", \"integrationID\": \"anthropic\", \"label\": \"work\", \"active\": false, \"value\": {\"type\": \"oauth\", \"methodID\": \"m1\", \"refresh\": \"r-fake\", \"access\": \"a-fake\", \"expires\": 1893456000000}}]")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-import-file-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-import-tty-no-input", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4573,5 +4591,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("plugin-remove-badjson", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "some-plugin"]))
+  );
+  ("auth-import-stdin-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-empty-array", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-object", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-missing-id", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-key", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-two", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-dup-id", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-external", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-unknown-type", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-missing-active", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-expires-neg", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-metadata-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-nonobject", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-stdin-legacy-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("auth-import-file-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "creds.json"]))
+  );
+  ("auth-import-file-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"; "nope.json"]))
+  );
+  ("auth-import-tty-no-input", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
   );
 ]

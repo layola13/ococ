@@ -7131,3 +7131,52 @@ headers. Credential-shaped values are all fake.
   0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
   untouched), heap SA_HEAP_BYTES=1900000000. Native
   serial rerun after S17 decides PASS/score.
+
+## AE12-S19 cli auth-import-shell
+
+- auth import execution body over the POSTPARSE stub,
+  recon first (18 auth-import oracle probe cases in
+  ae12-evidence-s19/, each double-run byte-identical;
+  stats/plugin-list alternates probed and excluded),
+  confirmed xiaomao 81681. Mirrors lib/cli.ml
+  auth_import_command (17146: tty-no-input and file
+  read happen before load_context, so those error
+  faces carry no discovery clog; unreadable file
+  reports the ENOENT form) + Auth_login.import_text
+  (JSON parse / array / per-entry validation, then
+  existing-id skip counting and the Imported summary)
+  + Credential.entry_of_json/value_of_json validation
+  order and wording (required strings, active bool,
+  metadata/configuration objects, key/oauth/external
+  shapes, expires non-negative integer via Json.as_int
+  semantics) over the load_context host-injected empty
+  store (cl_session_context clog). 18 cases:
+  auth-import-stdin-empty/empty-array/badjson/object/
+  missing-id/key/two/dup-id/external/unknown-type/
+  missing-active/expires-neg/metadata-bad/nonobject/
+  legacy-config (15) + file-ok/file-missing (2) +
+  tty-no-input (1); help/badflag/arity already
+  parse-covered, not repeated. Prefix new; no overlap
+  with S8-S18 (auth list/logout/switch/export only,
+  S12), Sunny191 openapi, Kit S69 service, xiaohuoji
+  tui_themes. Credential values all fake.
+- Disclosed: seeded existing-credential store
+  unreachable (empty injected store; existing-id skip
+  only via in-input dup, active-selection adoption
+  invisible); wired-store write-through error face
+  unmodeled; non-ENOENT file error shapes unprobed
+  (directory-as-file / unreadable report the ENOENT
+  form here); auth login stays POSTPARSE
+  (OAuth/method network).
+- Differential: cli harness 929 cases (18 new),
+  19030 canonical lines, oracle run1/run3
+  byte-identical (script 600s oracle timeout now
+  exceeded at 911 cases, legs rerun manually at 900s;
+  one leg died on the fixture-cleanup ENOTEMPTY race,
+  run2 differed only by a root-drive-lmstudio
+  "(Cannot print locations...)" stderr flake line,
+  run3 identical to run1; SLA legs on run1 oracle),
+  whole+object native 0 diff, fn-size peak 4976
+  < 5000 (cw_cmd_store untouched), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S18 decides PASS/score.

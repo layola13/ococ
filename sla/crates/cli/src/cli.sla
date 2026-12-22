@@ -4096,6 +4096,320 @@ fn cl_cmd_auth_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S19 auth-import-shell: mirror auth_import_command +
+// Auth_login.import_text + Credential.entry_of_json/value_of_json
+// over the load_context host-injected empty store (cl_session_
+// context clog). tty/file reads happen before load_context, so
+// those error faces carry no discovery clog. Seeded existing
+// credential store is unreachable (existing-id skip only via
+// in-input dup); wired-store write-through errors unmodeled;
+// non-ENOENT file error shapes unprobed (any unreadable file
+// reports the ENOENT form); auth login stays POSTPARSE.
+// See GAPS AE12-S19.
+struct ClCredRes {
+    ok: bool,
+    id: Str,
+    err: Str,
+}
+
+fn cl_cred_ok(id: Str) -> ClCredRes {
+    return ClCredRes { ok: true, id: id, err: cl_s("") };
+}
+
+fn cl_cred_err(err: Str) -> ClCredRes {
+    return ClCredRes { ok: false, id: cl_s(""), err: err };
+}
+
+fn cl_cred_req_str(fields: &Vec<JsonTField>, name: Str) -> ClCredRes {
+    match json_find_in_fields(name, fields) {
+        None => {
+            return cl_cred_err(cl_cat(cl_s("missing "), name));
+        },
+        Some(v) => {
+            match v {
+                JsonT::JString(s) => { return cl_cred_ok(s); },
+                _ => {
+                    return cl_cred_err(
+                        cl_cat(name, cl_s(" must be a string")));
+                }
+            }
+        },
+    }
+    return cl_cred_err(cl_s("missing value"));
+}
+
+// Json.as_int >= 0 over the raw JSON number text: float value
+// must be integral with abs < 2^53.
+fn cl_cred_expires_ok(raw: Str) -> bool {
+    let n: i64 = cl_len(raw);
+    let i: i64 = 0;
+    let neg: bool = false;
+    if i < n && cl_byte(raw, i) == 45 { neg = true; i = i + 1; };
+    let digits: Str = cl_s("");
+    let frac_len: i64 = 0;
+    let seen_dot: bool = false;
+    while i < n {
+        let b: i64 = cl_byte(raw, i);
+        if b == 46 {
+            seen_dot = true;
+        } else if b == 101 || b == 69 {
+            break;
+        } else {
+            digits = cl_cat(digits, cl_sub(raw, i, 1));
+            if seen_dot { frac_len = frac_len + 1; };
+        };
+        i = i + 1;
+    }
+    let exp_val: i64 = 0;
+    if i < n {
+        i = i + 1;
+        let exp_neg: bool = false;
+        if i < n && cl_byte(raw, i) == 45 {
+            exp_neg = true; i = i + 1;
+        } else if i < n && cl_byte(raw, i) == 43 {
+            i = i + 1;
+        };
+        while i < n {
+            exp_val = exp_val * 10 + (cl_byte(raw, i) - 48);
+            if exp_val > 100000 { exp_val = 100000; };
+            i = i + 1;
+        }
+        if exp_neg { exp_val = 0 - exp_val; };
+    };
+    // strip leading zeros; all-zero mantissa is the integer 0
+    let d: Str = digits;
+    while cl_len(d) > 0 && cl_byte(d, 0) == 48 {
+        d = cl_sub(d, 1, cl_len(d) - 1);
+    }
+    if cl_len(d) == 0 { return true; };
+    if neg { return false; };
+    let scale: i64 = exp_val - frac_len;
+    if scale < 0 {
+        let need: i64 = 0 - scale;
+        if need >= cl_len(d) { return false; };
+        let j: i64 = 0;
+        while j < need {
+            if cl_byte(d, cl_len(d) - 1 - j) != 48 {
+                return false;
+            };
+            j = j + 1;
+        }
+    };
+    // magnitude: effective digit count must stay under 2^53
+    let eff: i64 = cl_len(d) + scale;
+    if eff > 16 { return false; };
+    if eff == 16 {
+        let head: Str = cl_sub(d, 0, 16);
+        if cl_len(head) < 16 {
+            let pad: i64 = 16 - cl_len(head);
+            while pad > 0 {
+                head = cl_cat(head, cl_s("0"));
+                pad = pad - 1;
+            }
+        };
+        let limit: Str = cl_s("9007199254740991");
+        let k: i64 = 0;
+        while k < 16 {
+            if cl_byte(head, k) > cl_byte(limit, k) {
+                return false;
+            };
+            if cl_byte(head, k) < cl_byte(limit, k) {
+                k = 16;
+            } else {
+                k = k + 1;
+            };
+        }
+    };
+    return true;
+}
+
+fn cl_cred_value_err(value: JsonT) -> Str {
+    match value {
+        JsonT::JObject(fields) => {
+            let fs: Vec<JsonTField> = fields;
+            let type_res: ClCredRes =
+                cl_cred_req_str(&fs, cl_s("type"));
+            if !type_res.ok { return type_res.err; };
+            match json_find_in_fields(cl_s("metadata"), &fs) {
+                None => {},
+                Some(m) => {
+                    match m {
+                        JsonT::JObject(_) => {},
+                        _ => {
+                            return cl_s("metadata must be an object");
+                        }
+                    }
+                },
+            }
+            let type_name: Str = type_res.id;
+            if cl_eq(type_name, cl_s("key")) {
+                let key_res: ClCredRes =
+                    cl_cred_req_str(&fs, cl_s("key"));
+                if !key_res.ok { return key_res.err; };
+                match json_find_in_fields(
+                    cl_s("configuration"), &fs) {
+                    None => { return cl_s(""); },
+                    Some(c) => {
+                        match c {
+                            JsonT::JObject(_) => {
+                                return cl_s("");
+                            },
+                            _ => {
+                                return cl_s(
+                                    "configuration must be an object");
+                            }
+                        }
+                    },
+                }
+                return cl_s("");
+            };
+            if cl_eq(type_name, cl_s("oauth")) {
+                let m_res: ClCredRes =
+                    cl_cred_req_str(&fs, cl_s("methodID"));
+                if !m_res.ok { return m_res.err; };
+                let r_res: ClCredRes =
+                    cl_cred_req_str(&fs, cl_s("refresh"));
+                if !r_res.ok { return r_res.err; };
+                let a_res: ClCredRes =
+                    cl_cred_req_str(&fs, cl_s("access"));
+                if !a_res.ok { return a_res.err; };
+                match json_find_in_fields(cl_s("expires"), &fs) {
+                    None => { return cl_s("missing expires"); },
+                    Some(e) => {
+                        match e {
+                            JsonT::JNumber(raw) => {
+                                if cl_cred_expires_ok(raw) {
+                                    return cl_s("");
+                                };
+                                return cl_s("expires must be a non-negative integer");
+                            },
+                            _ => {
+                                return cl_s("expires must be a non-negative integer");
+                            }
+                        }
+                    },
+                }
+                return cl_s("");
+            };
+            if cl_eq(type_name, cl_s("external")) {
+                let m_res: ClCredRes =
+                    cl_cred_req_str(&fs, cl_s("methodID"));
+                if !m_res.ok { return m_res.err; };
+                return cl_s("");
+            };
+            return cl_cat(
+                cl_s("unknown credential type: "), type_name);
+        },
+        _ => { return cl_s("credential value must be an object"); }
+    }
+    return cl_s("credential value must be an object");
+}
+
+fn cl_cred_entry(item: JsonT) -> ClCredRes {
+    match item {
+        JsonT::JObject(fields) => {
+            let fs: Vec<JsonTField> = fields;
+            let id_res: ClCredRes =
+                cl_cred_req_str(&fs, cl_s("id"));
+            if !id_res.ok { return id_res; };
+            let int_res: ClCredRes =
+                cl_cred_req_str(&fs, cl_s("integrationID"));
+            if !int_res.ok { return int_res; };
+            let label_res: ClCredRes =
+                cl_cred_req_str(&fs, cl_s("label"));
+            if !label_res.ok { return label_res; };
+            match json_find_in_fields(cl_s("active"), &fs) {
+                None => {
+                    return cl_cred_err(cl_s("missing active"));
+                },
+                Some(a) => {
+                    match a {
+                        JsonT::JBool(_) => {},
+                        _ => {
+                            return cl_cred_err(
+                                cl_s("active must be a boolean"));
+                        }
+                    }
+                },
+            }
+            match json_find_in_fields(cl_s("value"), &fs) {
+                None => {
+                    return cl_cred_err(cl_s("missing value"));
+                },
+                Some(v) => {
+                    let err: Str = cl_cred_value_err(v);
+                    if cl_len(err) > 0 {
+                        return cl_cred_err(err);
+                    };
+                    return cl_cred_ok(id_res.id);
+                },
+            }
+            return cl_cred_err(cl_s("missing value"));
+        },
+        _ => {
+            return cl_cred_err(
+                cl_s("credential entry must be an object"));
+        }
+    }
+    return cl_cred_err(cl_s("credential entry must be an object"));
+}
+
+fn cl_auth_import_exec(st: &ClState, text: Str) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let parsed: SvcJsonParseRes = svc_json_parse(text);
+    if !parsed.ok {
+        cl_eprintln(st, cl_s("Expected a valid JSON string"));
+        return cl_flow_ok(1);
+    };
+    match parsed.value {
+        JsonT::JArray(items) => {
+            let seen: Vec<Str> = Vec::new();
+            let imported: i64 = 0;
+            let i: i64 = 0;
+            while i < items.len() as i64 {
+                let entry: ClCredRes = cl_cred_entry(items[i]);
+                if !entry.ok {
+                    cl_eprintln(st, entry.err);
+                    return cl_flow_ok(1);
+                };
+                let dup: bool = false;
+                let j: i64 = 0;
+                while j < seen.len() as i64 {
+                    if cl_eq(seen[j], entry.id) { dup = true; };
+                    j = j + 1;
+                }
+                if !dup {
+                    seen.push(entry.id);
+                    imported = imported + 1;
+                };
+                i = i + 1;
+            }
+            let total: i64 = items.len() as i64;
+            let summary: Str = cl_cat3(
+                cl_s("Imported "), cl_j_int_str(imported),
+                if imported == 1 {
+                    cl_s(" credential")
+                } else {
+                    cl_s(" credentials")
+                });
+            if total > imported {
+                summary = cl_cat4(summary,
+                    cl_s(", skipped "),
+                    cl_j_int_str(total - imported),
+                    cl_s(" already present"));
+            };
+            cl_eprintln(st, summary);
+            return cl_flow_ok(0);
+        },
+        _ => {
+            cl_eprintln(st, cl_s("Expected array"));
+            return cl_flow_ok(1);
+        }
+    }
+    return cl_flow_ok(1);
+}
+
 fn cl_cmd_auth_import(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = cl_no_vf();
     let res: ClParseCmdRes = cl_auth_parse_positionals(st, cl_help_auth_import_help(), cl_s("opencode auth import"), &vf, args);
@@ -4109,7 +4423,32 @@ fn cl_cmd_auth_import(st: &ClState, args: &Vec<Str>) -> ClFlow {
         }
         return cl_flow_ok(cl_error_exit(st, false, cl_help_auth_import_help(), cl_unexpected_positionals(&extras)));
     };
-    return cl_post_parse(st, cl_s("auth import"));
+    if res.parsed.positionals.len() as i64 == 0 {
+        if st.stdin_tty {
+            cl_eprintln(st, cl_s("Pipe auth export output into stdin or pass a file to import"));
+            return cl_flow_ok(1);
+        };
+        let text: Str = cl_sub(st.stdin_data, st.stdin_pos,
+            cl_len(st.stdin_data) - st.stdin_pos);
+        st.stdin_pos = cl_len(st.stdin_data);
+        return cl_auth_import_exec(st, text);
+    };
+    let file: Str = res.parsed.positionals[0];
+    let resolved: Str = cl_normalize_path(
+        if cl_starts_with(file, cl_s("/")) { file }
+        else { cl_cat3(st.cwd, cl_s("/"), file) });
+    match cl_fs_read(st, resolved) {
+        None => {
+            cl_eprintln(st, cl_cat3(
+                cl_s("ENOENT: no such file or directory, open '"),
+                file, cl_s("'")));
+            return cl_flow_ok(1);
+        },
+        Some(text) => {
+            return cl_auth_import_exec(st, text);
+        },
+    }
+    return cl_flow_ok(1);
 }
 
 fn cl_cmd_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {

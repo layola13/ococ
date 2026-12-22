@@ -374,3 +374,19 @@
   in the case set, read/write error faces unmodeled
   (exists-but-not-regular POSTPARSE), header values
   verbatim in fs dump both sides (fake).
+- AE12-S19 auth-import-shell: 18 cases (probed first,
+  18 auth-import oracle probe cases in
+  ae12-evidence-s19/): stdin empty/empty-array/
+  badjson/object/missing-id/key/two/dup-id/external/
+  unknown-type/missing-active/expires-neg/
+  metadata-bad/nonobject/legacy-config + file-ok/
+  file-missing + tty-no-input; tty/file reads precede
+  load_context (no clog on those error faces).
+  Oracle run1/run3 byte-identical (script 600s oracle
+  timeout exceeded, manual 900s legs; ENOTEMPTY
+  fixture race leg and a root-drive-lmstudio stderr
+  flake leg disclosed, SLA legs on run1). Disclosed:
+  seeded credential store unreachable (skip only via
+  in-input dup), wired write-through errors
+  unmodeled, non-ENOENT file errors unprobed,
+  auth login POSTPARSE, credential values fake.
