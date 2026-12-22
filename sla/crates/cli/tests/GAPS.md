@@ -279,3 +279,15 @@
   Disclosed: start/restart real spawn stays POSTPARSE;
   live-pid status url and live-pid stop signal/wait are
   unmodeled; non-plain-integer pid reads bad-shape.
+- AE12-S12 auth-shell: 14 auth-* cases (probed first,
+  22+8 oracle probe cases in ae12-evidence-s12/):
+  list/list-json/list-default/export/export-unknown/
+  export-known/export-name/export-slash/logout-unknown/
+  switch-unknown/logout-known/switch-known/logout-name/
+  switch-name over load_context empty store + bundled
+  resolve, export config-only. Disclosed:
+  stored-credential and env-connection rows unreachable
+  unmodeled; catalog ids beyond known-provider table
+  and config renames unmodeled; login/import excluded;
+  tty pickers POSTPARSE; export db-is-directory error
+  unmodeled.

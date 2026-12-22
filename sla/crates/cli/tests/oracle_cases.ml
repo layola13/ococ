@@ -822,6 +822,20 @@ let setups : (string * setup) list = [
   ("service-unset-seeded-port", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("service-set-seeded-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("service-unset-seeded-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"port\":4096,\"hostname\":\"h1\",\"env\":{\"K\":\"V\"}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-json", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-default", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-export", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-export-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-export-known", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-export-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-export-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-logout-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-switch-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-logout-known", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-switch-known", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-logout-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-switch-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4161,5 +4175,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("service-unset-seeded-env", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["service"; "unset"; "env"; "K"]))
+  );
+  ("auth-list", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"; "--format"; "json"]))
+  );
+  ("auth-list-default", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"; "--format"; "default"]))
+  );
+  ("auth-export", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"]))
+  );
+  ("auth-export-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"; "nope"]))
+  );
+  ("auth-export-known", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"; "openai"]))
+  );
+  ("auth-export-name", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"; "OpenAI"]))
+  );
+  ("auth-export-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "export"; "openai/"]))
+  );
+  ("auth-logout-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "logout"; "nope"; "cred1"]))
+  );
+  ("auth-switch-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "switch"; "nope"; "cred1"]))
+  );
+  ("auth-logout-known", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "logout"; "openai"; "cred1"]))
+  );
+  ("auth-switch-known", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "switch"; "openai"; "cred1"]))
+  );
+  ("auth-logout-name", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "logout"; "OpenAI"; "cred1"]))
+  );
+  ("auth-switch-name", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "switch"; "Anthropic"; "cred1"]))
   );
 ]
