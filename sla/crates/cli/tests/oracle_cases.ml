@@ -781,6 +781,25 @@ let setups : (string * setup) list = [
   ("root-tty-edit-ctrl-d", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "abc\001\004Z"; cwd_sub = "cwd" });
   ("root-tty-edit-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/ex\127"; cwd_sub = "cwd" });
   ("root-tty-edit-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\127\001\005\011\021\023\027[D\027[C\027[H\027[F"; cwd_sub = "cwd" });
+  ("root-tty-hist-up", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-up-up-down", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "\027[A\027[A\027[B"; cwd_sub = "cwd" });
+  ("root-tty-hist-up-past", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "\027[A\027[A\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-draft", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "draft\001\027[A\027[B"; cwd_sub = "cwd" });
+  ("root-tty-hist-badline-selfheal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "garbage\n{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"nope\":1}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-noseed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-shell", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"ls -la\",\"pasted\":[],\"mode\":\"shell\"}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-edit-recall", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "\027[AX\027[B"; cwd_sub = "cwd" });
+  ("root-tty-hist-submit-nowrite", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "gamma prompt\r"; cwd_sub = "cwd" });
+  ("root-tty-hist-cap51-selfheal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"hist 01\",\"pasted\":[]}\n{\"text\":\"hist 02\",\"pasted\":[]}\n{\"text\":\"hist 03\",\"pasted\":[]}\n{\"text\":\"hist 04\",\"pasted\":[]}\n{\"text\":\"hist 05\",\"pasted\":[]}\n{\"text\":\"hist 06\",\"pasted\":[]}\n{\"text\":\"hist 07\",\"pasted\":[]}\n{\"text\":\"hist 08\",\"pasted\":[]}\n{\"text\":\"hist 09\",\"pasted\":[]}\n{\"text\":\"hist 10\",\"pasted\":[]}\n{\"text\":\"hist 11\",\"pasted\":[]}\n{\"text\":\"hist 12\",\"pasted\":[]}\n{\"text\":\"hist 13\",\"pasted\":[]}\n{\"text\":\"hist 14\",\"pasted\":[]}\n{\"text\":\"hist 15\",\"pasted\":[]}\n{\"text\":\"hist 16\",\"pasted\":[]}\n{\"text\":\"hist 17\",\"pasted\":[]}\n{\"text\":\"hist 18\",\"pasted\":[]}\n{\"text\":\"hist 19\",\"pasted\":[]}\n{\"text\":\"hist 20\",\"pasted\":[]}\n{\"text\":\"hist 21\",\"pasted\":[]}\n{\"text\":\"hist 22\",\"pasted\":[]}\n{\"text\":\"hist 23\",\"pasted\":[]}\n{\"text\":\"hist 24\",\"pasted\":[]}\n{\"text\":\"hist 25\",\"pasted\":[]}\n{\"text\":\"hist 26\",\"pasted\":[]}\n{\"text\":\"hist 27\",\"pasted\":[]}\n{\"text\":\"hist 28\",\"pasted\":[]}\n{\"text\":\"hist 29\",\"pasted\":[]}\n{\"text\":\"hist 30\",\"pasted\":[]}\n{\"text\":\"hist 31\",\"pasted\":[]}\n{\"text\":\"hist 32\",\"pasted\":[]}\n{\"text\":\"hist 33\",\"pasted\":[]}\n{\"text\":\"hist 34\",\"pasted\":[]}\n{\"text\":\"hist 35\",\"pasted\":[]}\n{\"text\":\"hist 36\",\"pasted\":[]}\n{\"text\":\"hist 37\",\"pasted\":[]}\n{\"text\":\"hist 38\",\"pasted\":[]}\n{\"text\":\"hist 39\",\"pasted\":[]}\n{\"text\":\"hist 40\",\"pasted\":[]}\n{\"text\":\"hist 41\",\"pasted\":[]}\n{\"text\":\"hist 42\",\"pasted\":[]}\n{\"text\":\"hist 43\",\"pasted\":[]}\n{\"text\":\"hist 44\",\"pasted\":[]}\n{\"text\":\"hist 45\",\"pasted\":[]}\n{\"text\":\"hist 46\",\"pasted\":[]}\n{\"text\":\"hist 47\",\"pasted\":[]}\n{\"text\":\"hist 48\",\"pasted\":[]}\n{\"text\":\"hist 49\",\"pasted\":[]}\n{\"text\":\"hist 50\",\"pasted\":[]}\n{\"text\":\"hist 51\",\"pasted\":[]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("root-tty-hist-submit-noseed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello world\r"; cwd_sub = "cwd" });
+  ("root-tty-complete-tab-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/ex\t"; cwd_sub = "cwd" });
+  ("root-tty-complete-tab-slash-enter", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/ex\t\r"; cwd_sub = "cwd" });
+  ("root-tty-complete-tab-plain", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\t"; cwd_sub = "cwd" });
+  ("root-tty-complete-at-menu", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/readme.txt", "hi")]; links = []; stdin = "@"; cwd_sub = "cwd" });
+  ("root-tty-complete-at-nomatch", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/readme.txt", "hi")]; links = []; stdin = "@rea\t"; cwd_sub = "cwd" });
+  ("root-tty-complete-slash-menu-down", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/e\027[B\027[B"; cwd_sub = "cwd" });
+  ("root-tty-complete-slash-menu-up", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"alpha prompt\",\"pasted\":[]}\n{\"text\":\"beta prompt\",\"pasted\":[]}\n")]; links = []; stdin = "/e\027[A"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3798,6 +3817,63 @@ let bodies : (string * (unit -> int)) list = [
     Cli.run (Array.of_list ("opencode" :: []))
   );
   ("root-tty-edit-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-up", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-up-up-down", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-up-past", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-draft", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-badline-selfheal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-noseed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-shell", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-edit-recall", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-submit-nowrite", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-cap51-selfheal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-hist-submit-noseed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-tab-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-tab-slash-enter", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-tab-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-at-menu", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-at-nomatch", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-slash-menu-down", fun () ->
+    Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("root-tty-complete-slash-menu-up", fun () ->
     Cli.run (Array.of_list ("opencode" :: []))
   );
 ]
