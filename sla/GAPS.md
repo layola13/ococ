@@ -10963,3 +10963,37 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face219); WIP, not PASS.
+
+## P2-machine_iroh-2. machine_iroh volume convergence round2 (P2 face221)
+
+Scheme A (xiaomao DM 82805, recon relay
+82801, probe relay 82814): local slim
+MiValue/MiField replace the json crate
+JsonT/JsonTField describe face and the json
+@import is deleted (json family was ~80% of
+the unit; src used JsonT only to construct
+mi_describe/mi_carrier_describe results and
+the harness render consumed them; no parser
+or find surface, no external SLA consumers;
+public describe return types change to
+MiValue). Field order and raw number text
+preserved. Widened mi_choose_path,
+mi_path_after, mi_route_fields, mi_describe
+and mi_carrier_describe value threading to
+&, harness render/render_arr/render_obj to &
+with single holders.
+Volume A/B (whole unit dump-sa, paired
+baseline 46274fa): before 157614 lines /
+5613593 B, probe 33050 lines (-79.0%),
+after 31899 lines / 1123687 B (-79.8% /
+-80.0%). AGGCPY lines 15901 -> 1217.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> mi_read 3232, no raise.
+Oracle 79 lines sha 74e357bb, double-run
+identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+79/79, 0 diff vs oracle, byte-identical to
+the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face220); WIP, not PASS.

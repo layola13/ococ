@@ -27,18 +27,33 @@
 // outcomes. Threads, mutexes, the clock and fd IO are injected
 // facts (TODO G73): read/write/drop are chunk scripts, a stalled
 // write is a scripted fact, and the handshake counter is
-// threaded state. Json values are the json crate's JsonT face.
+// threaded state. Describe values use the local slim MiValue
+// face (P2 face221 round2: json @import deleted, no external
+// SLA consumers; field order and raw number text preserved).
 
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
-@import "../../json/src/json.sla"
+
+enum MiValue {
+    MNull,
+    MBool(bool),
+    MNum(Str),
+    MStr(Str),
+    MArr(Vec<MiValue>),
+    MObj(Vec<MiField>),
+}
+
+struct MiField {
+    key: Str,
+    value: MiValue,
+}
 
 // P2 face76: shared push helpers (volume convergence).
 fn mi_push_builderstep(v: &Vec<MiBuilderStep>, x: MiBuilderStep) { v.push(x); }
 fn mi_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn mi_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn mi_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
-fn mi_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn mi_push_mifield(v: &Vec<MiField>, x: MiField) { v.push(x); }
 
 
 fn mi_alpn() -> Str { return str_from_string("opencode-link/1"); }
@@ -197,7 +212,7 @@ struct MiPath {
     is_selected: bool,
 }
 
-fn mi_path_rtt(p: MiPath) -> f64 {
+fn mi_path_rtt(p: &MiPath) -> f64 {
     return f64_from_bits(p.rtt_bits);
 }
 
@@ -323,7 +338,7 @@ fn mi_exp_digits(e: i64) -> Str {
 // old connection's path stays selected and the home never
 // selects one on the new connection. Fall back to direct before
 // relayed, then the lowest round trip.
-fn mi_choose_path(paths: Vec<MiPath>) -> i64 {
+fn mi_choose_path(paths: &Vec<MiPath>) -> i64 {
     let n: i64 = len(paths);
     let i: i64 = 0;
     while i < n {
@@ -339,7 +354,7 @@ fn mi_choose_path(paths: Vec<MiPath>) -> i64 {
     while a < n {
         let key: i64 = idx[a];
         let b: i64 = a - 1;
-        while b >= 0 && mi_path_after(paths[idx[b]], paths[key]) {
+        while b >= 0 && mi_path_after(&paths[idx[b]], &paths[key]) {
             idx[b + 1] = idx[b];
             b = b - 1;
         }
@@ -349,7 +364,7 @@ fn mi_choose_path(paths: Vec<MiPath>) -> i64 {
     return idx[0];
 }
 
-fn mi_path_after(a: MiPath, b: MiPath) -> bool {
+fn mi_path_after(a: &MiPath, b: &MiPath) -> bool {
     let ra: i64 = 0;
     if a.is_relay { ra = 1; };
     let rb: i64 = 0;
@@ -358,14 +373,14 @@ fn mi_path_after(a: MiPath, b: MiPath) -> bool {
     return mi_path_rtt(a) > mi_path_rtt(b);
 }
 
-fn mi_push_str_field(fields: &Vec<JsonTField>, key: string, value: Str) { fields.push(JsonTField { key: str_from_string(key), value: JsonT::JString(value) }); }
+fn mi_push_str_field(fields: &Vec<MiField>, key: string, value: Str) { fields.push(MiField { key: str_from_string(key), value: MiValue::MStr(value) }); }
 
-fn mi_push_num_field(fields: &Vec<JsonTField>, key: string, value: Str) { fields.push(JsonTField { key: str_from_string(key), value: JsonT::JNumber(value) }); }
+fn mi_push_num_field(fields: &Vec<MiField>, key: string, value: Str) { fields.push(MiField { key: str_from_string(key), value: MiValue::MNum(value) }); }
 
-fn mi_push_obj_field(fields: &Vec<JsonTField>, key: string, value: Vec<JsonTField>) { fields.push(JsonTField { key: str_from_string(key), value: JsonT::JObject(value) }); }
+fn mi_push_obj_field(fields: &Vec<MiField>, key: string, value: Vec<MiField>) { fields.push(MiField { key: str_from_string(key), value: MiValue::MObj(value) }); }
 
-fn mi_route_fields(p: MiPath) -> Vec<JsonTField> {
-    let route: Vec<JsonTField> = Vec::new();
+fn mi_route_fields(p: &MiPath) -> Vec<MiField> {
+    let route: Vec<MiField> = Vec::new();
     let kind: Str = str_from_string("direct");
     if p.is_relay { kind = str_from_string("relayed"); };
     mi_push_str_field(&route, "path", kind);
@@ -373,14 +388,14 @@ fn mi_route_fields(p: MiPath) -> Vec<JsonTField> {
     return route;
 }
 
-fn mi_describe(paths: Vec<MiPath>) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
+fn mi_describe(paths: &Vec<MiPath>) -> MiValue {
+    let fields: Vec<MiField> = Vec::new();
     mi_push_str_field(&fields, "type", str_from_string("iroh"));
     let chosen: i64 = mi_choose_path(paths);
     if chosen >= 0 {
-        mi_push_obj_field(&fields, "route", mi_route_fields(paths[chosen]));
+        mi_push_obj_field(&fields, "route", mi_route_fields(&paths[chosen]));
     };
-    return JsonT::JObject(fields);
+    return MiValue::MObj(fields);
 }
 
 // One bidirectional stream as the link's carrier, either side
@@ -538,10 +553,10 @@ fn mi_carrier_receive(c: MiCarrier) -> MiRecv {
     return MiRecv { carrier: c, message: Some(message) };
 }
 
-fn mi_carrier_describe(c: MiCarrier) -> JsonT {
-    if c.has_paths { return mi_describe(c.paths); };
+fn mi_carrier_describe(c: &MiCarrier) -> MiValue {
+    if c.has_paths { return mi_describe(&c.paths); };
     let none: Vec<MiPath> = Vec::new();
-    return mi_describe(none);
+    return mi_describe(&none);
 }
 
 // Machine_link.serve scripted outcome (TODO G72/G73): serve

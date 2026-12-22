@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # machine_iroh object-mode differential: OCaml oracle vs SLA port compiled
-# P2 face76 volume convergence: shared mi_push_*/
-# h_push_* helpers at 49 push sites +
-# mi_push_str/num/obj_field -> &Vec in place;
-# dump-sa 178130 -> 169415 lines (6356801 ->
-# 6039623 B, -4.9%/-5.0%), fn-size over5000 0 -> 0
-# peak jsonm_object_fields 3445. Oracle 79 lines
-# sha 74e357bb double-run identical; JS node
-# --jitless 79/79 0 diff byte-identical to before.
-# Runner paths modernized + ORACLE_ONLY/
-# SKIP_NATIVE; native pending (WIP, not PASS).
+# P2 face221 volume convergence round2: local
+# slim MiValue/MiField replace JsonT/JsonTField,
+# json @import deleted (no external SLA
+# consumers, scheme A xiaomao DM 82805, recon
+# relay 82801, probe relay 82814); widened
+# choose/route/describe/carrier-describe and
+# harness render value threading to & (single
+# holders); dump-sa 157614 -> 31899 lines
+# (5613593 -> 1123687 B, -79.8%), probe 33050
+# (-79.0%), AGGCPY lines 15901 -> 1217,
+# over5000 0 -> 0 peak jval_clone 3427 (import)
+# -> mi_read 3232 no raise, oracle 79 sha
+# 74e357bb double-run identical, JS jitless
+# 79/79 0 diff byte-identical to before, runner
+# gained oracle double-run + JS leg; GAPS
+# P2-machine_iroh-2; native pending xiaomao
+# bear SA rerun after face220, WIP not PASS.
 # natively (dump-sa -> bear build-asm --object + runtime -> ld -> run).
 # Seconds-level route per user rule 2026-12-20: every step capped
 # at 120s. Exit 0 iff canonical outputs are identical.
@@ -40,6 +47,9 @@ cp "$CRATE/tests/machine_iroh_oracle.ml" "$WORK/"
 timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/machine_link.ml" "$WORK/machine_iroh.ml" "$WORK/machine_iroh_oracle.ml" > "$EVIDENCE/machine_iroh_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/machine_iroh_oracle_build.log"; exit 1; }
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/machine_iroh_ocaml.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/machine_iroh_ocaml2.txt"
+cmp "$EVIDENCE/machine_iroh_ocaml.txt" "$EVIDENCE/machine_iroh_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN MISMATCH"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/machine_iroh_ocaml.txt")"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
@@ -48,7 +58,19 @@ obj_run() {
   step "dump-sa $tag"
   timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/$harness" > "$WORK/$tag.sa" 2> "$EVIDENCE/machine_iroh_obj_${tag}_dump.err" \
     || { echo "DUMP FAILED $tag"; tail -5 "$EVIDENCE/machine_iroh_obj_${tag}_dump.err"; return 1; }
-  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE $tag: dump-sa only"; return 0; fi
+  # JS leg: build-js + node jitless vs oracle.
+  SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+  export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+  (ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/$tag.sa" -o "$EVIDENCE/machine_iroh_harness.mjs") 2> "$EVIDENCE/buildjs.err" \
+    || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/buildjs.err"; return 1; }
+  timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/machine_iroh_harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
+    || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/js.err"; return 1; }
+  if diff -u "$EVIDENCE/machine_iroh_ocaml.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+    echo "machine_iroh JS differential: $(wc -l < "$EVIDENCE/js.txt") lines, 0 diff"
+  else
+    echo "machine_iroh JS differential: FAIL"; head -60 "$EVIDENCE/js_diff.txt"; return 1
+  fi
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
   python3 - "$WORK/$tag.sa" "$WORK/${tag}_runtime.sa" <<'PYEOF' 
 import re, sys
 src = open(sys.argv[1]).read()

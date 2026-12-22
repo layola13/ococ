@@ -11,30 +11,30 @@ fn h_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
 fn h_push_incomingscript(v: &Vec<MiIncomingScript>, x: MiIncomingScript) { v.push(x); }
 
 
-fn render(j: JsonT) -> Str {
+fn render(j: &MiValue) -> Str {
     return match j {
-        JsonT::JNull => { str_from_string("null") },
-        JsonT::JBool(b) => { if b { str_from_string("true") } else { str_from_string("false") } },
-        JsonT::JNumber(n) => { str_cat(str_from_string("n:"), n) },
-        JsonT::JString(s) => { str_cat(str_cat(str_from_string("["), s), str_from_string("]")) },
-        JsonT::JArray(items) => { render_arr(items) },
-        JsonT::JObject(fields) => { render_obj(fields) }
+        MiValue::MNull => { str_from_string("null") },
+        MiValue::MBool(b) => { if b { str_from_string("true") } else { str_from_string("false") } },
+        MiValue::MNum(n) => { str_cat(str_from_string("n:"), n) },
+        MiValue::MStr(s) => { str_cat(str_cat(str_from_string("["), s), str_from_string("]")) },
+        MiValue::MArr(items) => { render_arr(&items) },
+        MiValue::MObj(fields) => { render_obj(&fields) }
     };
 }
 
-fn render_arr(items: Vec<JsonT>) -> Str {
+fn render_arr(items: &Vec<MiValue>) -> Str {
     let out: Str = str_from_string("[");
     let i: i64 = 0;
     let n: i64 = len(items);
     while i < n {
         if i > 0 { out = str_cat(out, str_from_string(",")); };
-        out = str_cat(out, render(items[i]));
+        out = str_cat(out, render(&items[i]));
         i = i + 1;
     }
     return str_cat(out, str_from_string("]"));
 }
 
-fn render_obj(fields: Vec<JsonTField>) -> Str {
+fn render_obj(fields: &Vec<MiField>) -> Str {
     let out: Str = str_from_string("{");
     let i: i64 = 0;
     let n: i64 = len(fields);
@@ -42,7 +42,7 @@ fn render_obj(fields: Vec<JsonTField>) -> Str {
         if i > 0 { out = str_cat(out, str_from_string(",")); };
         out = str_cat(out, fields[i].key);
         out = str_cat(out, str_from_string("="));
-        out = str_cat(out, render(fields[i].value));
+        out = str_cat(out, render(&fields[i].value));
         i = i + 1;
     }
     return str_cat(out, str_from_string("}"));
@@ -157,7 +157,7 @@ fn paths1(a: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); h_push_pa
 fn paths2(a: MiPath, b: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); h_push_path(&v, a); h_push_path(&v, b); return v; }
 fn paths3(a: MiPath, b: MiPath, c: MiPath) -> Vec<MiPath> { let v: Vec<MiPath> = Vec::new(); h_push_path(&v, a); h_push_path(&v, b); h_push_path(&v, c); return v; }
 
-fn desc(name: string, paths: Vec<MiPath>) { line(name, render(mi_describe(paths))); }
+fn desc(name: string, paths: Vec<MiPath>) { let _d: MiValue = mi_describe(&paths); line(name, render(&_d)); }
 
 fn eid(name: string, pk: Str) {
     line_b(name, mi_endpoint_id(MiIdentity { seed: str_empty(), public_key: pk }));
@@ -312,9 +312,9 @@ fn main_b2() {
     s2 = mi_carrier_send(s2, str_from_string("hi"));
     line("send_fail", str_cat(str_from_string("drops="), str_from_string(format("{}", s2.drop_count))));
     let cd1: MiCarrier = mi_carrier_new(Vec::new(), Vec::new(), false, false, false, Vec::new());
-    line("cdesc_none", render(mi_carrier_describe(cd1)));
+    let _cd1: MiValue = mi_carrier_describe(&cd1); line("cdesc_none", render(&_cd1));
     let cd2: MiCarrier = mi_carrier_new(Vec::new(), Vec::new(), false, false, true, paths1(path(true, 7.5, true)));
-    line("cdesc_paths", render(mi_carrier_describe(cd2)));
+    let _cd2: MiValue = mi_carrier_describe(&cd2); line("cdesc_paths", render(&_cd2));
     let fdc: MiCarrier = mi_carrier_of_fd(unhex("000361626300017a"), false, Vec::new());
     fdc = recv("fd_recv_a", fdc);
     fdc = recv("fd_recv_b", fdc);
