@@ -16,17 +16,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            lg_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            lg_push_u8(&out, 92);
+            lg_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            lg_push_u8(&out, 92);
+            lg_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { lg_push_u8(&out, (48 + hi) as u8); } else { lg_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { lg_push_u8(&out, (48 + lo) as u8); } else { lg_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -91,7 +91,7 @@ fn replay_b1() -> BulkResult {
 fn append_all(dst: Vec<Str>, src: Vec<Str>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(src) {
-        dst.push(src[i]);
+        lg_push_str(&dst, src[i]);
         i = i + 1;
     }
     return dst;
@@ -110,13 +110,13 @@ fn int_str(n: i64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let v: i64 = n;
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        lg_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        lg_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -154,7 +154,7 @@ fn repeat_byte(b: u8, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(b);
+        lg_push_u8(&out, b);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -199,15 +199,15 @@ fn build_big() -> Str {
     let buf: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 9000 {
-        buf.push(114); buf.push(111); buf.push(119); buf.push(45);
-        let d4: i64 = 48 + (i / 10000) % 10; buf.push(d4 as u8);
-        let d3: i64 = 48 + (i / 1000) % 10; buf.push(d3 as u8);
-        let d2: i64 = 48 + (i / 100) % 10; buf.push(d2 as u8);
-        let d1: i64 = 48 + (i / 10) % 10; buf.push(d1 as u8);
-        let d0: i64 = 48 + i % 10; buf.push(d0 as u8);
-        buf.push(45); buf.push(97); buf.push(98); buf.push(99);
-        buf.push(100); buf.push(101); buf.push(102); buf.push(103);
-        buf.push(104); buf.push(105); buf.push(106); buf.push(10);
+        lg_push_u8(&buf, 114); lg_push_u8(&buf, 111); lg_push_u8(&buf, 119); lg_push_u8(&buf, 45);
+        let d4: i64 = 48 + (i / 10000) % 10; lg_push_u8(&buf, d4 as u8);
+        let d3: i64 = 48 + (i / 1000) % 10; lg_push_u8(&buf, d3 as u8);
+        let d2: i64 = 48 + (i / 100) % 10; lg_push_u8(&buf, d2 as u8);
+        let d1: i64 = 48 + (i / 10) % 10; lg_push_u8(&buf, d1 as u8);
+        let d0: i64 = 48 + i % 10; lg_push_u8(&buf, d0 as u8);
+        lg_push_u8(&buf, 45); lg_push_u8(&buf, 97); lg_push_u8(&buf, 98); lg_push_u8(&buf, 99);
+        lg_push_u8(&buf, 100); lg_push_u8(&buf, 101); lg_push_u8(&buf, 102); lg_push_u8(&buf, 103);
+        lg_push_u8(&buf, 104); lg_push_u8(&buf, 105); lg_push_u8(&buf, 106); lg_push_u8(&buf, 10);
         i = i + 1;
     }
     return str_from_vec(buf);

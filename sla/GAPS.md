@@ -8137,3 +8137,30 @@ including tree/mode/sha256 listing,
 byte-identical to the before run. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-logging-1. logging volume convergence (P2 face116)
+
+Next unconverged crate in the chain (17032
+dump-sa lines, main harness unit; baseline
+5580f9b). Imported global_paths/fs_util
+(gp_*/fs_*) are 8548 of the unit and
+untouched. Converged by shared lg_push_u8 /
+lg_push_str / lg_push_envpair helpers in src,
+reused by all harness parts: 5 src push sites
+plus 19 main-harness sites (parts p1-p3d
+likewise). Volume A/B (whole main-harness
+unit dump-sa, paired baseline 5580f9b):
+before 17032 lines / 580532 B, after 15430
+lines / 525275 B (-9.4% lines, -9.5% bytes).
+Fn-size over-5000 0 -> 0, peak gp_entries
+1421 (import) unchanged. Oracle 30 lines sha
+55f05b4d, double-run identical via
+ORACLE_ONLY (objdiff runner paths modernized
++ ORACLE_ONLY). JS node --jitless at
+--fn-size-error 5000, eight parts
+p1/p2a/p2b/p2c/p3a/p3b/p3c/p3d concatenated:
+30/30, 0 diff vs oracle, byte-identical to
+the before run; trim fixture bytes identical
+on all 10 entries. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

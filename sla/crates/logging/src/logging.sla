@@ -28,6 +28,23 @@
 @import "sa_std/fs.sai"
 @import "sa_std/time.sai"
 
+
+// ---- P2 face116 volume convergence helpers ----
+// Shared push helpers (also reused by harness
+// parts) so each push expansion exists once.
+
+fn lg_push_u8(v: &Vec<u8>, x: u8) {
+    v.push(x);
+}
+
+fn lg_push_str(v: &Vec<Str>, x: Str) {
+    v.push(x);
+}
+
+fn lg_push_envpair(v: &Vec<EnvPair>, x: EnvPair) {
+    v.push(x);
+}
+
 // Logging.file: local installs log to a channel-specific file,
 // others to opencode.log.
 fn log_sanitize_channel(channel: Str) -> Str {
@@ -37,7 +54,7 @@ fn log_sanitize_channel(channel: Str) -> Str {
         let b: i64 = str_byte(channel, i);
         let keep: bool = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
             || (b >= 48 && b <= 57) || b == 46 || b == 95 || b == 45;
-        if keep { out.push(b as u8); } else { out.push(45); };
+        if keep { lg_push_u8(&out, b as u8); } else { lg_push_u8(&out, 45); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -104,7 +121,7 @@ fn log_format_lines(level: LogLevel, message: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(raw) {
         if raw[i].len != 0 {
-            out.push(str_cat(prefix, raw[i]));
+            lg_push_str(&out, str_cat(prefix, raw[i]));
         };
         i = i + 1;
     }
@@ -116,7 +133,7 @@ fn log_append(state: LogState, level: LogLevel, message: Str) -> LogAppendResult
     let all: Vec<Str> = state.entries;
     let i: i64 = 0;
     while i < len(lines) {
-        all.push(lines[i]);
+        lg_push_str(&all, lines[i]);
         i = i + 1;
     }
     let excess: i64 = len(all) - log_capacity();
@@ -125,7 +142,7 @@ fn log_append(state: LogState, level: LogLevel, message: Str) -> LogAppendResult
     if excess > 0 { start = excess; };
     let j: i64 = start;
     while j < len(all) {
-        kept.push(all[j]);
+        lg_push_str(&kept, all[j]);
         j = j + 1;
     }
     return LogAppendResult {

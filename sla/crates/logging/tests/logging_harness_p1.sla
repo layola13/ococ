@@ -16,17 +16,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            lg_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            lg_push_u8(&out, 92);
+            lg_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            lg_push_u8(&out, 92);
+            lg_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { lg_push_u8(&out, (48 + hi) as u8); } else { lg_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { lg_push_u8(&out, (48 + lo) as u8); } else { lg_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -59,7 +59,7 @@ fn esc_join(list: &Vec<Str>, sep: string) -> Str {
 
 fn cases_a(fixdir: Str) {
     let env: Vec<EnvPair> = Vec::new();
-    env.push(EnvPair { key: lit("HOME"), value: str_cat(fixdir, lit("/home")) });
+    lg_push_envpair(&env, EnvPair { key: lit("HOME"), value: str_cat(fixdir, lit("/home")) });
     let paths: GlobalPaths = gp_of_env_from(env, fixdir, lit(""));
     let log_dir: Str = paths.log;
     line("file[local]=", esc(log_file_from(log_dir, true, lit("local"))));
@@ -68,11 +68,11 @@ fn cases_a(fixdir: Str) {
     line("file[empty-channel]=", esc(log_file_from(log_dir, true, lit(""))));
     line("file[kept-chars]=", esc(log_file_from(log_dir, true, lit("a.b_c-d"))));
     let cafe: Vec<u8> = Vec::new();
-    cafe.push(99);
-    cafe.push(97);
-    cafe.push(102);
-    cafe.push(195);
-    cafe.push(169);
+    lg_push_u8(&cafe, 99);
+    lg_push_u8(&cafe, 97);
+    lg_push_u8(&cafe, 102);
+    lg_push_u8(&cafe, 195);
+    lg_push_u8(&cafe, 169);
     line("file[utf8]=", esc(log_file_from(log_dir, true, str_from_vec(cafe))));
     line("file[nonlocal-channel]=", esc(log_file_from(log_dir, false, lit("whatever"))));
     line("level=", log_level_name(LogLevel::Debug));
@@ -122,7 +122,7 @@ fn replay_b1() -> BulkResult {
 fn append_all(dst: Vec<Str>, src: Vec<Str>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(src) {
-        dst.push(src[i]);
+        lg_push_str(&dst, src[i]);
         i = i + 1;
     }
     return dst;
@@ -133,13 +133,13 @@ fn int_str(n: i64) -> Str {
     let digits: Vec<u8> = Vec::new();
     let v: i64 = n;
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        lg_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        lg_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -184,7 +184,7 @@ fn repeat_byte(b: u8, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(b);
+        lg_push_u8(&out, b);
         i = i + 1;
     }
     return str_from_vec(out);
