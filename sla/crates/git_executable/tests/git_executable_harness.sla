@@ -3,133 +3,133 @@
 // injected explicitly through the *_with cores.
 @import "../src/git_executable.sla"
 
-fn lit(s: string) -> Str {
-    return str_from_string(s);
+fn num(i: i64) -> Str {
+    return git_lit(format("{}", i));
 }
 
-fn num(i: i64) -> Str {
-    return str_from_string(format("{}", i));
+fn line2(a: Str, b: Str) {
+    str_println(git_cat(git_cat_lit(a, " "), b));
 }
 
 fn line3(a: Str, b: Str, c: Str) {
-    let s: Str = str_cat(a, lit(" "));
-    s = str_cat(s, b);
-    s = str_cat(s, lit(" "));
-    s = str_cat(s, c);
+    let s: Str = git_cat_lit(a, " ");
+    s = git_cat(s, b);
+    s = git_cat_lit(s, " ");
+    s = git_cat(s, c);
     str_println(s);
 }
 
 fn path_at(i: i64) -> Str {
-    if i == 0 { return lit(""); };
-    if i == 1 { return lit("."); };
-    if i == 2 { return lit(".."); };
-    if i == 3 { return lit("/"); };
-    if i == 4 { return lit("//"); };
-    if i == 5 { return lit("a"); };
-    if i == 6 { return lit("a/b"); };
-    if i == 7 { return lit("a/./b"); };
-    if i == 8 { return lit("a/../b"); };
-    if i == 9 { return lit("../a"); };
-    if i == 10 { return lit("../../a"); };
-    if i == 11 { return lit("/a/b/../../c"); };
-    if i == 12 { return lit("/../a"); };
-    if i == 13 { return lit("a//b///c"); };
-    if i == 14 { return lit("./a"); };
-    if i == 15 { return lit("a/."); };
-    if i == 16 { return lit("a/.."); };
-    if i == 17 { return lit("/a/.."); };
-    if i == 18 { return lit("a/b/c/../../../d"); };
-    if i == 19 { return lit("a/b/../../../../d"); };
-    if i == 20 { return lit("/usr/bin/git"); };
-    if i == 21 { return lit("usr/bin/git"); };
-    if i == 22 { return lit("/Applications/Xcode.app/Contents/Developer"); };
-    if i == 23 { return lit("a/./././b"); };
-    if i == 24 { return lit("..a"); };
-    if i == 25 { return lit("a.."); };
-    if i == 26 { return lit("..."); };
-    return lit("a/.../b");
+    if i == 0 { return git_lit(""); };
+    if i == 1 { return git_lit("."); };
+    if i == 2 { return git_lit(".."); };
+    if i == 3 { return git_lit("/"); };
+    if i == 4 { return git_lit("//"); };
+    if i == 5 { return git_lit("a"); };
+    if i == 6 { return git_lit("a/b"); };
+    if i == 7 { return git_lit("a/./b"); };
+    if i == 8 { return git_lit("a/../b"); };
+    if i == 9 { return git_lit("../a"); };
+    if i == 10 { return git_lit("../../a"); };
+    if i == 11 { return git_lit("/a/b/../../c"); };
+    if i == 12 { return git_lit("/../a"); };
+    if i == 13 { return git_lit("a//b///c"); };
+    if i == 14 { return git_lit("./a"); };
+    if i == 15 { return git_lit("a/."); };
+    if i == 16 { return git_lit("a/.."); };
+    if i == 17 { return git_lit("/a/.."); };
+    if i == 18 { return git_lit("a/b/c/../../../d"); };
+    if i == 19 { return git_lit("a/b/../../../../d"); };
+    if i == 20 { return git_lit("/usr/bin/git"); };
+    if i == 21 { return git_lit("usr/bin/git"); };
+    if i == 22 { return git_lit("/Applications/Xcode.app/Contents/Developer"); };
+    if i == 23 { return git_lit("a/./././b"); };
+    if i == 24 { return git_lit("..a"); };
+    if i == 25 { return git_lit("a.."); };
+    if i == 26 { return git_lit("..."); };
+    return git_lit("a/.../b");
 }
 
 fn run_paths() {
     let i: i64 = 0;
     while i < 28 {
         let p: Str = path_at(i);
-        line3(lit("norm"), num(i), str_cat(str_cat(lit("["), git_posix_normalize(p)), lit("]")));
+        line3(git_lit("norm"), num(i), git_bracket(git_posix_normalize(p)));
         if git_posix_is_absolute(p) {
-            line3(lit("abs"), num(i), lit("true"));
+            line3(git_lit("abs"), num(i), git_lit("true"));
         } else {
-            line3(lit("abs"), num(i), lit("false"));
+            line3(git_lit("abs"), num(i), git_lit("false"));
         };
-        line3(lit("resolve"), num(i), str_cat(str_cat(lit("["), git_host_resolve_with(lit("/tmp/gcwd"), p)), lit("]")));
+        line3(git_lit("resolve"), num(i), git_bracket(git_host_resolve_with(git_lit("/tmp/gcwd"), p)));
         i = i + 1;
     }
 }
 
 fn run_joins() {
-    line3(lit("join"), num(0), str_cat(str_cat(lit("["), git_posix_join(lit("/a"), lit("usr/bin/git"))), lit("]")));
-    line3(lit("join"), num(1), str_cat(str_cat(lit("["), git_posix_join(lit("/a/"), lit("b"))), lit("]")));
-    line3(lit("join"), num(2), str_cat(str_cat(lit("["), git_posix_join(lit("a"), lit("b"))), lit("]")));
-    line3(lit("join"), num(3), str_cat(str_cat(lit("["), git_posix_join(lit("/"), lit("b"))), lit("]")));
-    line3(lit("join"), num(4), str_cat(str_cat(lit("["), git_posix_join(lit(""), lit("b"))), lit("]")));
-    line3(lit("join"), num(5), str_cat(str_cat(lit("["), git_posix_join(lit("/a/b"), lit("../c"))), lit("]")));
-    line3(lit("join"), num(6), str_cat(str_cat(lit("["), git_posix_join(lit("/a"), lit("/b"))), lit("]")));
+    line3(git_lit("join"), num(0), git_bracket(git_posix_join(git_lit("/a"), git_lit("usr/bin/git"))));
+    line3(git_lit("join"), num(1), git_bracket(git_posix_join(git_lit("/a/"), git_lit("b"))));
+    line3(git_lit("join"), num(2), git_bracket(git_posix_join(git_lit("a"), git_lit("b"))));
+    line3(git_lit("join"), num(3), git_bracket(git_posix_join(git_lit("/"), git_lit("b"))));
+    line3(git_lit("join"), num(4), git_bracket(git_posix_join(git_lit(""), git_lit("b"))));
+    line3(git_lit("join"), num(5), git_bracket(git_posix_join(git_lit("/a/b"), git_lit("../c"))));
+    line3(git_lit("join"), num(6), git_bracket(git_posix_join(git_lit("/a"), git_lit("/b"))));
 }
 
 fn show_dirs(label: Str, dirs: Vec<Str>) {
-    let s: Str = lit("");
+    let s: Str = git_lit("");
     let i: i64 = 0;
     while i < len(dirs) {
-        if i > 0 { s = str_cat(s, lit(";")); };
-        s = str_cat(s, dirs[i]);
+        if i > 0 { s = git_cat_lit(s, ";"); };
+        s = git_cat(s, dirs[i]);
         i = i + 1;
     }
-    line3(lit("dirs"), label, str_cat(str_cat(lit("["), s), lit("]")));
+    line3(git_lit("dirs"), label, git_bracket(s));
 }
 
 fn run_dirs() {
-    show_dirs(lit("env"), git_darwin_developer_dirs_with(None, Some(lit("  /env/dir  ")), None));
-    show_dirs(lit("explicit"), git_darwin_developer_dirs_with(Some(lit("/explicit")), Some(lit("  /env/dir  ")), Some(lit("/opt/dev"))));
-    show_dirs(lit("explicit-empty"), git_darwin_developer_dirs_with(Some(lit("")), Some(lit("  /env/dir  ")), Some(lit("/opt/dev"))));
-    show_dirs(lit("explicit-spaces"), git_darwin_developer_dirs_with(Some(lit("  ")), Some(lit("  /env/dir  ")), None));
-    show_dirs(lit("env-blank-link"), git_darwin_developer_dirs_with(None, Some(lit("   ")), Some(lit("/opt/dev"))));
-    show_dirs(lit("env-blank-nolink"), git_darwin_developer_dirs_with(None, Some(lit("   ")), None));
+    show_dirs(git_lit("env"), git_darwin_developer_dirs_with(None, Some(git_lit("  /env/dir  ")), None));
+    show_dirs(git_lit("explicit"), git_darwin_developer_dirs_with(Some(git_lit("/explicit")), Some(git_lit("  /env/dir  ")), Some(git_lit("/opt/dev"))));
+    show_dirs(git_lit("explicit-empty"), git_darwin_developer_dirs_with(Some(git_lit("")), Some(git_lit("  /env/dir  ")), Some(git_lit("/opt/dev"))));
+    show_dirs(git_lit("explicit-spaces"), git_darwin_developer_dirs_with(Some(git_lit("  ")), Some(git_lit("  /env/dir  ")), None));
+    show_dirs(git_lit("env-blank-link"), git_darwin_developer_dirs_with(None, Some(git_lit("   ")), Some(git_lit("/opt/dev"))));
+    show_dirs(git_lit("env-blank-nolink"), git_darwin_developer_dirs_with(None, Some(git_lit("   ")), None));
 }
 
 fn resolve_case(i: i64, platform: Str, resolved: Option<Str>, existing: Vec<Str>) {
-    let r: Str = git_resolve_with(platform, resolved, None, Some(lit("   ")), None, existing, lit("/tmp/gcwd"));
-    line3(lit("resolve-git"), num(i), str_cat(str_cat(lit("["), r), lit("]")));
+    let r: Str = git_resolve_with(platform, resolved, None, Some(git_lit("   ")), None, existing, git_lit("/tmp/gcwd"));
+    line3(git_lit("resolve-git"), num(i), git_bracket(r));
 }
 
 fn run_resolve() {
-    resolve_case(0, lit("win32"), Some(lit("C:\\git\\git.exe")), Vec::new());
-    resolve_case(1, lit("win32"), Some(lit("git.exe")), Vec::new());
-    resolve_case(2, lit("win32"), None, Vec::new());
-    resolve_case(3, lit("linux"), Some(lit("/usr/bin/git")), Vec::new());
-    resolve_case(4, lit("linux"), None, Vec::new());
-    resolve_case(5, lit("darwin"), None, Vec::new());
-    resolve_case(6, lit("darwin"), Some(lit("/opt/homebrew/bin/git")), Vec::new());
-    resolve_case(7, lit("darwin"), Some(lit("/usr/bin/git")), git_cons(lit("/Library/Developer/CommandLineTools/usr/bin/git"), Vec::new()));
-    resolve_case(8, lit("darwin"), Some(lit("/usr/bin/git")), Vec::new());
-    resolve_case(9, lit("darwin"), Some(lit("/usr/bin/git")), git_cons(lit("/Applications/Xcode.app/Contents/Developer/usr/bin/git"), Vec::new()));
-    resolve_case(10, lit("darwin"), Some(lit("git")), Vec::new());
-    resolve_case(11, lit("darwin"), Some(lit("/usr/bin/../bin/git")), git_cons(lit("/Library/Developer/CommandLineTools/usr/bin/git"), Vec::new()));
+    resolve_case(0, git_lit("win32"), Some(git_lit("C:\\git\\git.exe")), Vec::new());
+    resolve_case(1, git_lit("win32"), Some(git_lit("git.exe")), Vec::new());
+    resolve_case(2, git_lit("win32"), None, Vec::new());
+    resolve_case(3, git_lit("linux"), Some(git_lit("/usr/bin/git")), Vec::new());
+    resolve_case(4, git_lit("linux"), None, Vec::new());
+    resolve_case(5, git_lit("darwin"), None, Vec::new());
+    resolve_case(6, git_lit("darwin"), Some(git_lit("/opt/homebrew/bin/git")), Vec::new());
+    resolve_case(7, git_lit("darwin"), Some(git_lit("/usr/bin/git")), git_singleton(git_lit("/Library/Developer/CommandLineTools/usr/bin/git")));
+    resolve_case(8, git_lit("darwin"), Some(git_lit("/usr/bin/git")), Vec::new());
+    resolve_case(9, git_lit("darwin"), Some(git_lit("/usr/bin/git")), git_singleton(git_lit("/Applications/Xcode.app/Contents/Developer/usr/bin/git")));
+    resolve_case(10, git_lit("darwin"), Some(git_lit("git")), Vec::new());
+    resolve_case(11, git_lit("darwin"), Some(git_lit("/usr/bin/../bin/git")), git_singleton(git_lit("/Library/Developer/CommandLineTools/usr/bin/git")));
     let dirs: Vec<Str> = Vec::new();
-    dirs.push(lit(""));
-    dirs.push(lit("relative"));
-    dirs.push(lit("/custom/dev"));
-    let r1: Str = git_resolve_with(lit("darwin"), Some(lit("/usr/bin/git")), Some(dirs), None, None, git_cons(lit("/custom/dev/usr/bin/git"), Vec::new()), lit("/tmp/gcwd"));
-    str_println(str_cat(str_cat(lit("resolve-git-dirs"), lit(" ")), str_cat(str_cat(lit("["), r1), lit("]"))));
-    let r2: Str = git_resolve_with(lit("darwin"), Some(lit("/usr/bin/git")), Some(git_cons(lit("/usr"), Vec::new())), None, None, git_cons(lit("/usr/bin/git"), Vec::new()), lit("/tmp/gcwd"));
-    str_println(str_cat(str_cat(lit("resolve-git-dirs-shim"), lit(" ")), str_cat(str_cat(lit("["), r2), lit("]"))));
+    git_push_str(&dirs, git_lit(""));
+    git_push_str(&dirs, git_lit("relative"));
+    git_push_str(&dirs, git_lit("/custom/dev"));
+    let r1: Str = git_resolve_with(git_lit("darwin"), Some(git_lit("/usr/bin/git")), Some(dirs), None, None, git_singleton(git_lit("/custom/dev/usr/bin/git")), git_lit("/tmp/gcwd"));
+    line2(git_lit("resolve-git-dirs"), git_bracket(r1));
+    let r2: Str = git_resolve_with(git_lit("darwin"), Some(git_lit("/usr/bin/git")), Some(git_singleton(git_lit("/usr"))), None, None, git_singleton(git_lit("/usr/bin/git")), git_lit("/tmp/gcwd"));
+    line2(git_lit("resolve-git-dirs-shim"), git_bracket(r2));
 }
 
 fn run_git_exe() {
-    let r1: Str = git_executable_with(lit("linux"), Some(lit("/x/git")), None, Some(lit("   ")), None, Vec::new(), lit("/tmp/gcwd"));
-    line3(lit("git-exe"), lit("linux"), str_cat(str_cat(lit("["), r1), lit("]")));
-    let r2: Str = git_executable_with(lit("win32"), Some(lit("git.exe")), None, Some(lit("   ")), None, Vec::new(), lit("/tmp/gcwd"));
-    line3(lit("git-exe"), lit("win32"), str_cat(str_cat(lit("["), r2), lit("]")));
-    let r3: Str = git_executable_with(lit("darwin"), None, None, Some(lit("   ")), None, Vec::new(), lit("/tmp/gcwd"));
-    line3(lit("git-exe"), lit("darwin-none"), str_cat(str_cat(lit("["), r3), lit("]")));
+    let r1: Str = git_executable_with(git_lit("linux"), Some(git_lit("/x/git")), None, Some(git_lit("   ")), None, Vec::new(), git_lit("/tmp/gcwd"));
+    line3(git_lit("git-exe"), git_lit("linux"), git_bracket(r1));
+    let r2: Str = git_executable_with(git_lit("win32"), Some(git_lit("git.exe")), None, Some(git_lit("   ")), None, Vec::new(), git_lit("/tmp/gcwd"));
+    line3(git_lit("git-exe"), git_lit("win32"), git_bracket(r2));
+    let r3: Str = git_executable_with(git_lit("darwin"), None, None, Some(git_lit("   ")), None, Vec::new(), git_lit("/tmp/gcwd"));
+    line3(git_lit("git-exe"), git_lit("darwin-none"), git_bracket(r3));
 }
 
 fn main() -> i32 {
