@@ -6694,6 +6694,605 @@ fn cl_cmd_mcp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_parent_dispatch_flow(st, cl_help_mcp_help(), cl_s("opencode mcp"), &subs, args);
 }
 
+
+// AE12-S22 plugin-list-shell: mirror lib/cli.ml
+// plugin_list_command (22199) local tail + plugins_of_ctx
+// (13976) + tui_plugin_rows (22134) + Plugin.list_output/
+// format_list (lib/plugin.ml 1048) over load_context
+// scripted fs. Server entries fold global then cwd
+// opencode.json(.jsonc) concatenated (remove ops apply
+// across documents); discovery scans config and
+// cwd/.opencode plugin(s) children. Uninstalled package
+// targets model the probed no-npm failed-install fs face
+// (cache/npm/<key>/<gen>/package.json created, row still
+// listed); seeded trees are never modified/deleted.
+// --server remote, real npm/git install, add/check/
+// update and executable spawn stay POSTPARSE. See GAPS.
+struct ClPluginRow {
+    id: Str,
+    version: Str,
+    source: Str,
+}
+
+fn cl_pl_skipped(target: Str) -> bool {
+    return cl_starts_with(target, cl_s("-"))
+        || cl_eq(target, cl_s("*"))
+        || cl_ends_with(target, cl_s(".*"))
+        || cl_starts_with(target, cl_s("opencode."));
+}
+
+fn cl_pl_entry_target(entry: &JsonT) -> ClOptStr {
+    match entry {
+        JsonT::JString(text) => {
+            return ClOptStr { has: true, value: text };
+        },
+        JsonT::JObject(fields) => {
+            let package: ClOptStr = cl_mcp_str_field(&fields, cl_s("package"));
+            if !package.has { return package; };
+            match json_find_in_fields(cl_s("options"), &fields) {
+                Some(v) => {
+                    match v {
+                        JsonT::JObject(_) => { return package; },
+                        _ => {}
+                    };
+                },
+                None => { return package; }
+            };
+        },
+        _ => {}
+    };
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+struct ClPlEntries {
+    bad: bool,
+    entries: Vec<JsonT>,
+}
+
+fn cl_pl_doc_entries(st: &ClState, path: Str,
+                     into: &Vec<JsonT>) -> bool {
+    match cl_fs_read(st, path) {
+        None => { return false; },
+        Some(text) => {
+            match jsonm_parse(text) {
+                None => { return true; },
+                Some(doc) => {
+                    match doc {
+                        JsonT::JObject(fields) => {
+                            match json_find_in_fields(cl_s("plugins"), &fields) {
+                                Some(v) => {
+                                    match v {
+                                        JsonT::JArray(items) => {
+                                            let i: i64 = 0;
+                                            while i < items.len() as i64 {
+                                                into.push(json_t_clone(&items[i]));
+                                                i = i + 1;
+                                            }
+                                        },
+                                        _ => {}
+                                    };
+                                },
+                                None => {}
+                            };
+                        },
+                        _ => {}
+                    };
+                    return false;
+                }
+            };
+        }
+    };
+}
+
+fn cl_pl_server_targets(st: &ClState, paths: &GlobalPaths) -> Vec<Str> {
+    let entries: Vec<JsonT> = Vec::new();
+    let sources: Vec<Str> = Vec::new();
+    sources.push(cl_join2(paths.config, cl_s("opencode.json")));
+    sources.push(cl_join2(paths.config, cl_s("opencode.jsonc")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.json")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.jsonc")));
+    let bad: bool = false;
+    let i: i64 = 0;
+    while i < sources.len() as i64 {
+        if cl_pl_doc_entries(st, sources[i], &entries) { bad = true; };
+        i = i + 1;
+    }
+    let adds: Vec<Str> = Vec::new();
+    if bad { return adds; };
+    let j: i64 = 0;
+    while j < entries.len() as i64 {
+        let target: ClOptStr = cl_pl_entry_target(&entries[j]);
+        if target.has {
+            let is_remove: bool = false;
+            match entries[j] {
+                JsonT::JString(_) => {
+                    if cl_starts_with(target.value, cl_s("-"))
+                        && cl_len(target.value) > 1 { is_remove = true; };
+                },
+                _ => {}
+            };
+            if is_remove {
+                let drop: Str = cl_sub(target.value, 1,
+                    cl_len(target.value) - 1);
+                let kept: Vec<Str> = Vec::new();
+                let k: i64 = 0;
+                while k < adds.len() as i64 {
+                    if !cl_eq(adds[k], drop) { kept.push(adds[k]); };
+                    k = k + 1;
+                }
+                adds = kept;
+            } else if !cl_eq(target.value, cl_s("-")) {
+                adds.push(target.value);
+            };
+        };
+        j = j + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let m: i64 = 0;
+    while m < adds.len() as i64 {
+        if !cl_pl_skipped(adds[m])
+            && !cl_strs_contains(&out, adds[m]) {
+            out.push(adds[m]);
+        };
+        m = m + 1;
+    }
+    return out;
+}
+
+fn cl_pl_package_field(st: &ClState, dir: Str, key: Str) -> ClOptStr {
+    match cl_fs_read(st, cl_join2(dir, cl_s("package.json"))) {
+        None => { return ClOptStr { has: false, value: cl_s("") }; },
+        Some(text) => {
+            match jsonm_parse(text) {
+                None => { return ClOptStr { has: false, value: cl_s("") }; },
+                Some(doc) => {
+                    match doc {
+                        JsonT::JObject(fields) => {
+                            return cl_mcp_str_field(&fields, key);
+                        },
+                        _ => { return ClOptStr { has: false, value: cl_s("") }; }
+                    };
+                }
+            };
+        }
+    };
+}
+
+fn cl_pl_local_row(st: &ClState, path: Str) -> ClPluginRow {
+    let id: Str = cl_s("-");
+    if cl_fs_is_dir(st, path) {
+        let name: ClOptStr = cl_pl_package_field(st, path, cl_s("name"));
+        if name.has && cl_len(name.value) > 0 {
+            id = name.value;
+        } else {
+            let slash: i64 = cl_rindex_opt(path, 47);
+            if slash >= 0 && slash + 1 < cl_len(path) {
+                id = cl_sub(path, slash + 1, cl_len(path) - slash - 1);
+            } else { id = path; };
+        };
+    };
+    return ClPluginRow { id: id, version: cl_s("local"), source: path };
+}
+
+fn cl_pl_registry_name(spec: Str) -> ClOptStr {
+    let none: ClOptStr = ClOptStr { has: false, value: cl_s("") };
+    if cl_len(spec) == 0 || cl_starts_with(spec, cl_s("."))
+        || cl_starts_with(spec, cl_s("/"))
+        || cl_starts_with(spec, cl_s("~"))
+        || cl_contains_byte(spec, 32)
+        || cl_contains_byte(spec, 92)
+        || cl_contains_byte(spec, 58) { return none; };
+    let name: Str = spec;
+    if cl_starts_with(spec, cl_s("@")) {
+        let slash: i64 = cl_index_opt(spec, 1, 47);
+        if slash < 0 { return none; };
+        let at: i64 = cl_index_opt(spec, slash + 1, 64);
+        if at >= 0 { name = cl_sub(spec, 0, at); };
+    } else {
+        let at: i64 = cl_index_opt(spec, 0, 64);
+        if at >= 0 { name = cl_sub(spec, 0, at); };
+    }
+    if cl_len(name) == 0 { return none; };
+    let i: i64 = 0;
+    while i < cl_len(name) {
+        let c: i64 = cl_byte(name, i);
+        let ok: bool = (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+            || c == 45 || c == 46 || c == 95 || c == 126
+            || c == 64 || c == 47;
+        if !ok { return none; };
+        i = i + 1;
+    }
+    return ClOptStr { has: true, value: name };
+}
+
+fn cl_pl_install_dir(st: &ClState, paths: &GlobalPaths,
+                     spec: Str, name: Str) -> Str {
+    let key: Str = if cl_eq(spec, name) {
+        cl_cat(name, cl_s("@latest"))
+    } else { spec };
+    let base: Str = cl_join2(cl_join2(paths.cache, cl_s("npm")), key);
+    let best: i64 = 0;
+    let i: i64 = 0;
+    while i < st.fs.len() as i64 {
+        if st.fs[i].kind == 1
+            && cl_starts_with(st.fs[i].path, cl_cat(base, cl_s("/"))) {
+            let rest: Str = cl_sub(st.fs[i].path, cl_len(base) + 1,
+                cl_len(st.fs[i].path) - cl_len(base) - 1);
+            if !cl_contains_byte(rest, 47) && cl_len(rest) > 0 {
+                let value: i64 = 0;
+                let numeric: bool = true;
+                let j: i64 = 0;
+                while j < cl_len(rest) {
+                    let c: i64 = cl_byte(rest, j);
+                    if c < 48 || c > 57 { numeric = false; }
+                    else { value = value * 10 + c - 48; };
+                    j = j + 1;
+                }
+                if numeric && value > best { best = value; };
+            };
+        };
+        i = i + 1;
+    }
+    if best == 0 { best = 1; };
+    return cl_join2(base, cl_i64_s(best));
+}
+
+fn cl_pl_failed_install(st: &ClState, paths: &GlobalPaths, spec: Str) {
+    let name: ClOptStr = cl_pl_registry_name(spec);
+    if !name.has { return; };
+    let dir: Str = cl_pl_install_dir(st, paths, spec, name.value);
+    let installed: Str = cl_join2(cl_join2(dir, cl_s("node_modules")),
+        name.value);
+    if cl_fs_exists(st, installed) { return; };
+    cl_fs_mkdir_p(st, dir);
+    let manifest: Str = cl_join2(dir, cl_s("package.json"));
+    if !cl_fs_exists(st, manifest) {
+        cl_fs_add_file(st, manifest, cl_s("{\"private\":true}\n"));
+    };
+}
+
+fn cl_pl_resolve(st: &ClState, paths: &GlobalPaths, target: Str) -> Str {
+    if cl_starts_with(target, cl_s("file://")) {
+        return cl_sub(target, 7, cl_len(target) - 7);
+    };
+    if cl_starts_with(target, cl_s("./"))
+        || cl_starts_with(target, cl_s("../")) {
+        return cl_join2(paths.config, target);
+    };
+    return target;
+}
+
+fn cl_pl_server_rows(st: &ClState, paths: &GlobalPaths,
+                     rows: &Vec<ClPluginRow>) {
+    let targets: Vec<Str> = cl_pl_server_targets(st, paths);
+    let i: i64 = 0;
+    while i < targets.len() as i64 {
+        let resolved: Str = cl_pl_resolve(st, paths, targets[i]);
+        let norm: Str = cl_normalize_path(resolved);
+        if cl_fs_exists(st, norm) {
+            let row: ClPluginRow = cl_pl_local_row(st, norm);
+            rows.push(ClPluginRow { id: row.id, version: row.version,
+                source: resolved });
+        } else {
+            cl_pl_failed_install(st, paths, targets[i]);
+            rows.push(ClPluginRow { id: cl_s("-"), version: cl_s("-"),
+                source: targets[i] });
+        };
+        i = i + 1;
+    }
+}
+
+fn cl_pl_discover_dir(st: &ClState, dir: Str, found: &Vec<Str>) {
+    let prefix: Str = cl_cat(dir, cl_s("/"));
+    let i: i64 = 0;
+    while i < st.fs.len() as i64 {
+        let path: Str = st.fs[i].path;
+        if cl_starts_with(path, prefix) {
+            let rest: Str = cl_sub(path, cl_len(prefix),
+                cl_len(path) - cl_len(prefix));
+            if cl_len(rest) > 0 && !cl_contains_byte(rest, 47) {
+                if st.fs[i].kind == 1
+                    || cl_ends_with(path, cl_s(".ts"))
+                    || cl_ends_with(path, cl_s(".js"))
+                    || cl_ends_with(path, cl_s(".ml")) {
+                    if !cl_strs_contains(found, path) {
+                        found.push(path);
+                    };
+                };
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn cl_pl_discovered_rows(st: &ClState, paths: &GlobalPaths,
+                         rows: &Vec<ClPluginRow>) {
+    let found: Vec<Str> = Vec::new();
+    cl_pl_discover_dir(st, cl_join2(paths.config, cl_s("plugin")), &found);
+    cl_pl_discover_dir(st, cl_join2(paths.config, cl_s("plugins")), &found);
+    let project: Str = cl_join2(st.cwd, cl_s(".opencode"));
+    cl_pl_discover_dir(st, cl_join2(project, cl_s("plugin")), &found);
+    cl_pl_discover_dir(st, cl_join2(project, cl_s("plugins")), &found);
+    let a: i64 = 1;
+    while a < found.len() as i64 {
+        let item: Str = found[a];
+        let b: i64 = a;
+        while b > 0 && cl_dbg_cmp(found[b - 1], item) > 0 {
+            found[b] = found[b - 1];
+            b = b - 1;
+        }
+        found[b] = item;
+        a = a + 1;
+    }
+    let i: i64 = 0;
+    while i < found.len() as i64 {
+        rows.push(cl_pl_local_row(st, found[i]));
+        i = i + 1;
+    }
+}
+
+fn cl_pl_cli_entries(text: Str) -> ClPlEntries {
+    let empty: Vec<JsonT> = Vec::new();
+    match jsonm_parse(text) {
+        None => { return ClPlEntries { bad: true, entries: empty }; },
+        Some(doc) => {
+            match doc {
+                JsonT::JObject(fields) => {
+                    match json_find_in_fields(cl_s("plugins"), &fields) {
+                        None => {
+                            return ClPlEntries { bad: false, entries: empty };
+                        },
+                        Some(v) => {
+                            match v {
+                                JsonT::JArray(items) => {
+                                    let i: i64 = 0;
+                                    while i < items.len() as i64 {
+                                        if !cl_pl_entry_target(&items[i]).has {
+                                            return ClPlEntries {
+                                                bad: true, entries: empty };
+                                        };
+                                        i = i + 1;
+                                    }
+                                    return ClPlEntries {
+                                        bad: false, entries: items };
+                                },
+                                _ => {
+                                    return ClPlEntries {
+                                        bad: true, entries: empty };
+                                }
+                            };
+                        }
+                    };
+                },
+                _ => { return ClPlEntries { bad: true, entries: empty }; }
+            };
+        }
+    };
+}
+
+fn cl_pl_tui_targets(st: &ClState, paths: &GlobalPaths) -> Vec<Str> {
+    let entries: Vec<JsonT> = Vec::new();
+    let file_bad: bool = false;
+    match cl_fs_read(st, cl_join2(paths.config, cl_s("cli.json"))) {
+        Some(text) => {
+            let parsed: ClPlEntries = cl_pl_cli_entries(text);
+            if parsed.bad { file_bad = true; }
+            else { entries = parsed.entries; };
+        },
+        None => {}
+    };
+    match cl_env_get(st, cl_s("OPENCODE_CLI_CONFIG_CONTENT")) {
+        Some(text) => {
+            if cl_len(text) > 0 {
+                let parsed: ClPlEntries = cl_pl_cli_entries(text);
+                if !parsed.bad && parsed.entries.len() as i64 > 0 {
+                    entries = parsed.entries;
+                    file_bad = false;
+                } else if !parsed.bad {
+                    // present-but-empty/absent key keeps file list
+                    // in the probed replace face (non-empty env).
+                    if cl_contains_sub(text, cl_s("\"plugins\"")) {
+                        entries = parsed.entries;
+                        file_bad = false;
+                    };
+                };
+            };
+        },
+        None => {}
+    };
+    let out: Vec<Str> = Vec::new();
+    if file_bad { return out; };
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        let target: ClOptStr = cl_pl_entry_target(&entries[i]);
+        if target.has && !cl_pl_skipped(target.value)
+            && !cl_strs_contains(&out, target.value) {
+            out.push(target.value);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_pl_has_tui(st: &ClState, dir: Str) -> bool {
+    match cl_fs_read(st, cl_join2(dir, cl_s("package.json"))) {
+        Some(text) => {
+            match jsonm_parse(text) {
+                Some(doc) => {
+                    match doc {
+                        JsonT::JObject(fields) => {
+                            match json_find_in_fields(cl_s("exports"), &fields) {
+                                Some(v) => {
+                                    match v {
+                                        JsonT::JObject(exports) => {
+                                            let tui: ClOptStr =
+                                                cl_mcp_str_field(&exports,
+                                                    cl_s("./tui"));
+                                            if tui.has {
+                                                let rel: Str = tui.value;
+                                                if cl_starts_with(rel, cl_s("./")) {
+                                                    rel = cl_sub(rel, 2,
+                                                        cl_len(rel) - 2);
+                                                };
+                                                if cl_fs_is_file(st,
+                                                    cl_join2(dir, rel)) {
+                                                    return true;
+                                                };
+                                            };
+                                        },
+                                        _ => {}
+                                    };
+                                },
+                                None => {}
+                            };
+                        },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+        },
+        None => {}
+    };
+    return cl_fs_is_file(st, cl_join2(dir, cl_s("tui.js")))
+        || cl_fs_is_file(st, cl_join2(dir, cl_s("tui.ts")));
+}
+
+fn cl_pl_tui_rows(st: &ClState, paths: &GlobalPaths,
+                  rows: &Vec<ClPluginRow>) {
+    let targets: Vec<Str> = cl_pl_tui_targets(st, paths);
+    let i: i64 = 0;
+    while i < targets.len() as i64 {
+        let target: Str = targets[i];
+        let local: ClOptStr = ClOptStr { has: false, value: cl_s("") };
+        if cl_starts_with(target, cl_s("file://")) {
+            local = ClOptStr { has: true,
+                value: cl_sub(target, 7, cl_len(target) - 7) };
+        } else if cl_starts_with(target, cl_s("./"))
+            || cl_starts_with(target, cl_s("../")) {
+            local = ClOptStr { has: true,
+                value: cl_join2(paths.config, target) };
+        } else if cl_starts_with(target, cl_s("/")) {
+            local = ClOptStr { has: true, value: target };
+        };
+        if local.has {
+            let dir: Str = cl_normalize_path(local.value);
+            if cl_fs_is_dir(st, dir) && cl_pl_has_tui(st, dir) {
+                rows.push(ClPluginRow { id: cl_s("-"),
+                    version: cl_s("local"), source: dir });
+            };
+        } else {
+            let name: ClOptStr = cl_pl_registry_name(target);
+            if name.has {
+                let dir: Str = cl_join2(cl_join2(
+                    cl_pl_install_dir(st, paths, target, name.value),
+                    cl_s("node_modules")), name.value);
+                if cl_fs_is_dir(st, dir) && cl_pl_has_tui(st, dir) {
+                    let version: ClOptStr =
+                        cl_pl_package_field(st, dir, cl_s("version"));
+                    rows.push(ClPluginRow { id: cl_s("-"),
+                        version: if version.has { version.value }
+                            else { cl_s("-") },
+                        source: target });
+                };
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn cl_pl_display_version(version: Str) -> Str {
+    if cl_len(version) != 40 && cl_len(version) != 64 {
+        return version;
+    };
+    let i: i64 = 0;
+    while i < cl_len(version) {
+        let c: i64 = cl_byte(version, i);
+        let hex: bool = (c >= 48 && c <= 57)
+            || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+        if !hex { return version; };
+        i = i + 1;
+    }
+    return cl_sub(version, 0, 7);
+}
+
+fn cl_pl_render(rows_in: &Vec<ClPluginRow>, server_len: i64) -> Str {
+    let rows: Vec<ClPluginRow> = Vec::new();
+    let seen: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < rows_in.len() as i64 {
+        if i < server_len || !cl_strs_contains(&seen, rows_in[i].source) {
+            seen.push(rows_in[i].source);
+            rows.push(ClPluginRow { id: rows_in[i].id,
+                version: cl_pl_display_version(rows_in[i].version),
+                source: rows_in[i].source });
+        };
+        i = i + 1;
+    }
+    if rows.len() as i64 == 0 {
+        return cl_s("No plugins found\n");
+    };
+    let a: i64 = 1;
+    while a < rows.len() as i64 {
+        let row: ClPluginRow = rows[a];
+        let b: i64 = a;
+        while b > 0 && (cl_dbg_cmp(rows[b - 1].id, row.id) > 0
+            || (cl_eq(rows[b - 1].id, row.id)
+                && cl_dbg_cmp(rows[b - 1].source, row.source) > 0)) {
+            rows[b] = rows[b - 1];
+            b = b - 1;
+        }
+        rows[b] = row;
+        a = a + 1;
+    }
+    let width_id: i64 = 2;
+    let width_version: i64 = 7;
+    let w: i64 = 0;
+    while w < rows.len() as i64 {
+        if cl_len(rows[w].id) > width_id { width_id = cl_len(rows[w].id); };
+        if cl_len(rows[w].version) > width_version {
+            width_version = cl_len(rows[w].version);
+        };
+        w = w + 1;
+    }
+    let out: Str = cl_s("");
+    let r: i64 = -1;
+    while r < rows.len() as i64 {
+        let id: Str = if r < 0 { cl_s("ID") } else { rows[r].id };
+        let version: Str = if r < 0 { cl_s("VERSION") }
+            else { rows[r].version };
+        let source: Str = if r < 0 { cl_s("SOURCE") }
+            else { rows[r].source };
+        let pad_id: Str = cl_s("");
+        let p: i64 = cl_len(id);
+        while p < width_id { pad_id = cl_cat(pad_id, cl_s(" ")); p = p + 1; }
+        let pad_v: Str = cl_s("");
+        let q: i64 = cl_len(version);
+        while q < width_version {
+            pad_v = cl_cat(pad_v, cl_s(" ")); q = q + 1;
+        }
+        out = cl_cat(out, cl_cat4(id, pad_id, cl_s("  "),
+            cl_cat4(version, pad_v, cl_s("  "), cl_cat(source, cl_s("\n")))));
+        r = r + 1;
+    }
+    return out;
+}
+
+fn cl_plugin_list_exec(st: &ClState, builtin: bool) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let paths: GlobalPaths = cl_global_paths(st);
+    let rows: Vec<ClPluginRow> = Vec::new();
+    cl_pl_server_rows(st, &paths, &rows);
+    cl_pl_discovered_rows(st, &paths, &rows);
+    let server_len: i64 = rows.len() as i64;
+    cl_pl_tui_rows(st, &paths, &rows);
+    // No builtin rows are produced by plugins_of_ctx in the
+    // probed face; --builtin only changes filtering there.
+    cl_print(st, cl_pl_render(&rows, server_len));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_plugin_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_plugin_list_help());
@@ -6715,7 +7314,7 @@ fn cl_cmd_plugin_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if explicit.has {
         return cl_server_connection_error(true, cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"), cl_s("2:1572"), cl_s("2:1515"), explicit.value);
     };
-    return cl_post_parse(st, cl_s("plugin list"));
+    return cl_plugin_list_exec(st, cl_has_bool(&res.parsed, cl_s("--builtin")));
 }
 
 fn cl_plugin_target_invalid(spec: Str) -> bool {

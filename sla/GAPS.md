@@ -7272,3 +7272,63 @@ headers. Credential-shaped values are all fake.
   cl_mcp_merge_extra split after 5929 guard hit),
   heap SA_HEAP_BYTES=1900000000. Native serial
   rerun after S20 decides PASS/score.
+
+## AE12-S22 cli plugin-list-shell
+- Confirmed xiaomao 82381 (recon 25 oracle probe
+  cases in ae12-evidence-s22/, double-run identical
+  incl. side-effect lists). Mirrors lib/cli.ml
+  plugin_list_command (22199) local tail +
+  plugins_of_ctx (13976) + tui_plugin_rows (22134) +
+  Plugin.list_output/format_list (lib/plugin.ml 1048)
+  over load_context scripted fs: server entries fold
+  global then cwd opencode.json(.jsonc) concatenated
+  (remove ops across documents, invalid/skipped
+  filtered, dedup), local dir/file rows (package.json
+  id, unresolved ./ source spelling), package rows,
+  config + cwd/.opencode discovery, TUI local/cache
+  rows (highest numeric generation, package version,
+  OPENCODE_CLI_CONFIG_CONTENT replace), server/TUI
+  dedup, id/source sort, ID/VERSION/SOURCE pad,
+  empty "No plugins found", --builtin filtering
+  (no builtin rows produced in probed face).
+- 21 cases: plugin-list-empty/builtin-empty/
+  package-cache/package-object-scoped/
+  package-uninstalled-no-npm/invalid-skipped-remove/
+  dedup-sort/global-config/jsonc/local-dir/
+  local-file/discovered-config/discovered-project/
+  tui-local/tui-cache-generation/tui-uninstalled/
+  tui-env-replace/duplicate-server-tui/badjson/
+  builtin-package/global-cwd-remove; help/version/
+  arity/explicit-server already parse-covered.
+- Failed-install fs face modeled per probe: an
+  uninstalled configured package creates
+  cache/npm/<key>/<gen>/package.json
+  ({"private":true}) and still lists; seeded config/
+  cli.json/discovery/installed-cache trees are never
+  modified or deleted. Cache-hit and TUI cache lookup
+  are read-only; uninstalled TUI creates nothing.
+- Disclosed: --server remote plugin list, real
+  npm/git install success/registry/network, plugin
+  add/check/update execution, and OCaml executable
+  plugin spawn/load stay POSTPARSE/unmodeled; config
+  discovery/merge beyond global+cwd concat/remove
+  (parent/.opencode documents, system/explicit,
+  OPENCODE_CONFIG_CONTENT server entries, legacy
+  "plugin" key transform, managed-policy deny,
+  unreadable shapes beyond badjson) unmodeled;
+  discovery symlink/executable/.ml classification
+  beyond extension, entrypoint exports beyond probed
+  server/tui shapes, failed-state overlay, and
+  builtin rows not separately modeled; badjson
+  document empties server config per load_context
+  defect face.
+- Differential: cli harness 982 cases (21 new),
+  20511 canonical lines, oracle double-run
+  byte-identical, whole+object native byte-identical,
+  0 diff vs oracle; script 600s oracle timeout
+  exceeded (982 cases), manual 900s oracle legs;
+  first SLA leg differed only in local ./ resolution
+  (fixed, rerun PASS), fn-size peak 4976 < 5000
+  (cw_cmd_store untouched, helpers split), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S21 decides PASS/score.

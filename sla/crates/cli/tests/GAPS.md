@@ -424,3 +424,22 @@
   rows/auth/logout POSTPARSE, local
   connected/failed/needs_auth unreachable,
   discovery/merge beyond global+cwd fold unmodeled.
+- AE12-S22 plugin-list-shell: 21 cases (probed
+  first, 25 oracle probe cases in
+  ae12-evidence-s22/ incl. side effects):
+  plugin-list-empty/builtin-empty/package-cache/
+  package-object-scoped/package-uninstalled-no-npm/
+  invalid-skipped-remove/dedup-sort/global-config/
+  jsonc/local-dir/local-file/discovered-config/
+  discovered-project/tui-local/tui-cache-generation/
+  tui-uninstalled/tui-env-replace/
+  duplicate-server-tui/badjson/builtin-package/
+  global-cwd-remove over load_context scripted fs.
+  Failed-install fs face modeled (cache/npm
+  package.json created, seeded trees untouched).
+  Script 600s oracle timeout exceeded (982 cases),
+  manual 900s oracle legs double-run byte-identical,
+  whole+object 0 diff (20511 lines, fn peak 4976).
+  Disclosed: --server remote/real install/
+  add-check-update/spawn POSTPARSE, discovery/merge
+  beyond global+cwd concat/remove unmodeled.
