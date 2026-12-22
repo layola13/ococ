@@ -187,12 +187,14 @@ struct McCacheEntry {
     meta: McCacheMeta,
     version: Str,
     base: Str,
-    date_costs: JsonT,
+    // P2 face152: packed JsonT text (mc_pack_json format).
+    date_costs: Str,
 }
 
 struct McPairJson {
     key: Str,
-    value: JsonT,
+    // P2 face152: packed JsonT text (mc_pack_json format).
+    packed: Str,
 }
 
 struct McConfigProvider {
@@ -1821,23 +1823,44 @@ fn mc_merge_json(base: JsonT, overlay: JsonT) -> JsonT {
     return JsonT::JObject(acc);
 }
 
+// P2 face152: McOptJson stores the JsonT packed as text
+// (mc_pack_json format, "N" = JNull) instead of by value:
+// a JsonT field made every copy/return of McOptJson /
+// McOverlay expand the full JsonT deepcopy inline across
+// the mc_var/mc_overlay/mc_apply chains. Reads unpack on
+// demand (mc_opt_is_object/mc_opt_fields/*_packed).
 struct McOptJson {
-    value: JsonT,
+    packed: Str,
     has: bool,
+}
+
+fn mc_opt_is_object(v: &McOptJson) -> bool {
+    let j: JsonT = mc_unpack_json(v.packed);
+    return mc_json_is_object(&j);
+}
+
+fn mc_opt_fields(v: &McOptJson) -> Vec<JsonTField> {
+    let j: JsonT = mc_unpack_json(v.packed);
+    return mc_json_fields(&j);
+}
+
+fn mc_opt_field(name: Str, v: &McOptJson) -> Option<JsonT> {
+    let j: JsonT = mc_unpack_json(v.packed);
+    return mc_field(name, &j);
 }
 
 fn mc_merge_overlay(base: McOptJson, overlay: McOptJson) -> McOptJson {
     if !base.has { return overlay; };
     if !overlay.has { return base; };
     return McOptJson {
-        value: mc_merge_json(base.value, overlay.value), has: true
+        packed: mc_pack_json(mc_merge_json(mc_unpack_json(base.packed), mc_unpack_json(overlay.packed))), has: true
     };
 }
 
 fn mc_opt_of(value: Option<JsonT>) -> McOptJson {
     return match value {
-        Some(v) => { McOptJson { value: v, has: true } },
-        None => { McOptJson { value: JsonT::JNull, has: false } }
+        Some(v) => { McOptJson { packed: mc_pack_json(v), has: true } },
+        None => { McOptJson { packed: mc_s("N"), has: false } }
     };
 }
 
@@ -1851,16 +1874,14 @@ fn mc_with_prompt_cache_compatibility(settings: McOptJson,
 }
 
 fn mc_with_prompt_cache_compatibility_b1(compatibility: &McOptJson, out: &McOptJson) {
-    match mc_field_bool(mc_s("supportsPromptCacheKey"),
-            &compatibility.value) {
+    match mc_field_bool_packed(mc_s("supportsPromptCacheKey"), compatibility.packed) {
         Some(value) => {
             let fields: Vec<JsonTField> = Vec::new();
             mc_push_json_field(&fields, JsonTField {
                 key: mc_s("supportsPromptCacheKey"),
                 value: JsonT::JBool(value)
             });
-            out = mc_merge_overlay(out, McOptJson {
-                value: JsonT::JObject(fields), has: true
+            out = mc_merge_overlay(out, McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true
             });
         },
         None => { }
@@ -1871,14 +1892,13 @@ fn mc_with_prompt_cache_compatibility_b1(compatibility: &McOptJson, out: &McOptJ
     mc_push_str(&names, mc_s("mediaInput"));
     let i: i64 = 0;
     while i < len(names) {
-        match mc_field_string(names[i], &compatibility.value) {
+        match mc_field_string_packed(names[i], compatibility.packed) {
             Some(value) => {
                 let fields: Vec<JsonTField> = Vec::new();
                 mc_push_json_field(&fields, JsonTField {
                     key: names[i], value: JsonT::JString(value)
                 });
-                out = mc_merge_overlay(out, McOptJson {
-                    value: JsonT::JObject(fields), has: true
+                out = mc_merge_overlay(out, McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true
                 });
             }
         , None => { } };
@@ -1894,12 +1914,12 @@ fn mc_with_prompt_cache_compatibility_x1(out: &McOptJson) -> McOptJson {
 
 fn mc_prompt_cache_compatibility(settings: McOptJson) -> Option<bool> {
     if !settings.has { return None; };
-    return mc_field_bool(mc_s("supportsPromptCacheKey"), &settings.value);
+    return mc_field_bool_packed(mc_s("supportsPromptCacheKey"), settings.packed);
 }
 
 fn mc_without_prompt_cache_compatibility(settings: McOptJson) -> McOptJson {
-    if settings.has && mc_json_is_object(&settings.value) {
-        let fields: Vec<JsonTField> = mc_json_fields(&settings.value);
+    if settings.has && mc_opt_is_object(&settings) {
+        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
         let kept: Vec<JsonTField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
@@ -1912,16 +1932,16 @@ fn mc_without_prompt_cache_compatibility(settings: McOptJson) -> McOptJson {
             i = i + 1;
         }
         if len(kept) == 0 {
-            return McOptJson { value: JsonT::JNull, has: false };
+            return McOptJson { packed: mc_s("N"), has: false };
         };
-        return McOptJson { value: JsonT::JObject(kept), has: true };
+        return McOptJson { packed: mc_pack_json(JsonT::JObject(kept)), has: true };
     };
     return settings;
 }
 
 fn mc_order_settings(settings: McOptJson) -> McOptJson {
-    if settings.has && mc_json_is_object(&settings.value) {
-        let fields: Vec<JsonTField> = mc_json_fields(&settings.value);
+    if settings.has && mc_opt_is_object(&settings) {
+        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
         let out: Vec<JsonTField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
@@ -1937,7 +1957,7 @@ fn mc_order_settings(settings: McOptJson) -> McOptJson {
             };
             i = i + 1;
         }
-        return McOptJson { value: JsonT::JObject(out), has: true };
+        return McOptJson { packed: mc_pack_json(JsonT::JObject(out)), has: true };
     };
     return settings;
 }
@@ -3192,20 +3212,20 @@ struct McOverlay {
 
 fn mc_var_no_overlay() -> McOverlay {
     return McOverlay {
-        settings: McOptJson { value: JsonT::JNull, has: false },
-        body: McOptJson { value: JsonT::JNull, has: false }
+        settings: McOptJson { packed: mc_s("N"), has: false },
+        body: McOptJson { packed: mc_s("N"), has: false }
     };
 }
 
 fn mc_var_settings_overlay(fields: Vec<JsonTField>) -> McOverlay {
     let out: McOverlay = mc_var_no_overlay();
-    out.settings = McOptJson { value: JsonT::JObject(fields), has: true };
+    out.settings = McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true };
     return out;
 }
 
 fn mc_var_body_overlay(fields: Vec<JsonTField>) -> McOverlay {
     let out: McOverlay = mc_var_no_overlay();
-    out.body = McOptJson { value: JsonT::JObject(fields), has: true };
+    out.body = McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true };
     return out;
 }
 
@@ -3239,11 +3259,11 @@ fn mc_var_merge_json(base: McOptJson, overlay: McOptJson) -> McOptJson {
     // Models_catalog.merge_json).
     if !base.has { return overlay; };
     if !overlay.has { return base; };
-    if mc_json_is_object(&base.value)
-        && mc_json_is_object(&overlay.value) {
-        let base_fields: Vec<JsonTField> = mc_json_fields(&base.value);
+    if mc_opt_is_object(&base)
+        && mc_opt_is_object(&overlay) {
+        let base_fields: Vec<JsonTField> = mc_opt_fields(&base);
         let overlay_fields: Vec<JsonTField> =
-            mc_json_fields(&overlay.value);
+            mc_opt_fields(&overlay);
         let out: Vec<JsonTField> = Vec::new();
         let i: i64 = 0;
         while i < len(base_fields) {
@@ -3257,7 +3277,7 @@ fn mc_var_merge_json(base: McOptJson, overlay: McOptJson) -> McOptJson {
             mc_push_json_field(&out, overlay_fields[i]);
             i = i + 1;
         }
-        return McOptJson { value: JsonT::JObject(out), has: true };
+        return McOptJson { packed: mc_pack_json(JsonT::JObject(out)), has: true };
     };
     return mc_var_merge_json_x1(&overlay);
 }
@@ -3269,12 +3289,10 @@ fn mc_var_merge_json_x1(overlay: &McOptJson) -> McOptJson {
 
 fn mc_var_clone_overlay(overlay: &McOverlay) -> McOverlay {
     return McOverlay {
-        settings: McOptJson {
-            value: json_t_clone(&overlay.settings.value),
+        settings: McOptJson { packed: overlay.settings.packed,
             has: overlay.settings.has
         },
-        body: McOptJson {
-            value: json_t_clone(&overlay.body.value),
+        body: McOptJson { packed: overlay.body.packed,
             has: overlay.body.has
         }
     };
@@ -3290,10 +3308,10 @@ fn mc_var_merge_overlay(a: McOverlay, b: McOverlay) -> McOverlay {
 fn mc_var_variant(id: Str, overlay: McOverlay) -> McVariant {
     return McVariant {
         id: id,
-        settings: mc_pack_json(overlay.settings.value),
+        settings: overlay.settings.packed,
         has_settings: overlay.settings.has,
         headers: Vec::new(), has_headers: false,
-        body: mc_pack_json(overlay.body.value), has_body: overlay.body.has
+        body: overlay.body.packed, has_body: overlay.body.has
     };
 }
 
@@ -5446,12 +5464,10 @@ fn mc_decode_route_x3(provider_id: &Str, model_id: &Str, protocol: &Str, entry: 
 }
 
 fn mc_decode_route_x4(provider_id: &Str, model_id: &Str, protocol: &Str, entry: &JsonT, effort_updates: &Option<bool>, system_updates: &Option<bool>, freeform: &Option<Vec<Str>>, compat_fields: &Vec<JsonTField>) -> Option<McRoute> {
-    let compatibility: McOptJson = McOptJson {
-        value: JsonT::JNull, has: false
+    let compatibility: McOptJson = McOptJson { packed: mc_s("N"), has: false
     };
     if len(compat_fields) > 0 {
-        compatibility = McOptJson {
-            value: JsonT::JObject(compat_fields), has: true
+        compatibility = McOptJson { packed: mc_pack_json(JsonT::JObject(compat_fields)), has: true
         };
     };
     return Some(McRoute {
@@ -5460,15 +5476,14 @@ fn mc_decode_route_x4(provider_id: &Str, model_id: &Str, protocol: &Str, entry: 
         effort_updates: effort_updates,
         system_updates: system_updates,
         freeform: freeform,
-        compatibility: mc_pack_json(compatibility.value),
+        compatibility: compatibility.packed,
         has_compatibility: compatibility.has
     });
 }
 
 
 fn mc_clone_opt_json(v: &McOptJson) -> McOptJson {
-    return McOptJson {
-        value: json_t_clone(&v.value), has: v.has
+    return McOptJson { packed: v.packed, has: v.has
     };
 }
 
@@ -5640,14 +5655,12 @@ fn mc_decode_source_model_x8(collect: bool, today: &Str, provider_id: &Str, valu
     let base_cost: Vec<McCost> = mc_decode_cost(&cost_json);
     let promotion: McPromotionResult = mc_base_promotion(collect, today,
         provider_id, id, cost_json, &base_cost);
-    let settings0: McOptJson = McOptJson {
-        value: JsonT::JNull, has: false
+    let settings0: McOptJson = McOptJson { packed: mc_s("N"), has: false
     };
     match route.base_url {
         Some(url) => {
-            settings0 = McOptJson {
-                value: JsonT::JObject(mc_fields1(
-                    mc_jf("baseURL", mc_jstr(url)))),
+            settings0 = McOptJson { packed: mc_pack_json(JsonT::JObject(mc_fields1(
+                    mc_jf("baseURL", mc_jstr(url))))),
                 has: true
             };
         },
@@ -5659,8 +5672,7 @@ fn mc_decode_source_model_x8(collect: bool, today: &Str, provider_id: &Str, valu
 fn mc_decode_source_model_x9(provider_id: &Str, value: &JsonT, id: &Str, type_: &Str, name: &Str, release_date: &Str, capabilities_json: &JsonT, input: &Vec<Str>, output: &Vec<Str>, tools: bool, route: &McRoute, route_saved: &McRoute, limit: &Option<JsonT>, limit_output: i64, variants: &Vec<McVariant>, status: &Str, base_cost: &Vec<McCost>, promotion: &McPromotionResult, settings0: &McOptJson, out: &McSourceModel) -> bool {
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
         mc_clone_opt_json(settings0),
-        McOptJson {
-            value: mc_unpack_json(route.compatibility),
+        McOptJson { packed: mc_pack_json(mc_unpack_json(route.compatibility)),
             has: route.has_compatibility
         });
     let tools_async: Option<bool> = None;
@@ -5680,7 +5692,7 @@ fn mc_decode_source_model_x10(provider_id: &Str, value: &JsonT, id: &Str, name: 
     model.family = mc_field_string(mc_s("family"), value);
     model.name = name;
     model.package = route.package;
-    model.settings = mc_pack_json(settings.value);
+    model.settings = settings.packed;
     model.has_settings = settings.has;
     model.capabilities = McCapabilities {
         tools: tools,
@@ -5969,18 +5981,15 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
                 };
             }
         , None => { } };
-        let settings0: McOptJson = McOptJson {
-            value: JsonT::JNull, has: false
+        let settings0: McOptJson = McOptJson { packed: mc_s("N"), has: false
         };
         if len(fields) > 0 {
-            settings0 = McOptJson {
-                value: JsonT::JObject(fields), has: true
+            settings0 = McOptJson { packed: mc_pack_json(JsonT::JObject(fields)), has: true
             };
         };
         let settings: McOptJson = mc_with_prompt_cache_compatibility(
-            settings0, McOptJson {
-                value: mc_unpack_json(
-                    decoded[i].route.compatibility),
+            settings0, McOptJson { packed: mc_pack_json(mc_unpack_json(
+                    decoded[i].route.compatibility)),
                 has: decoded[i].route.has_compatibility
             });
         let same_package: bool = false;
@@ -5990,7 +5999,7 @@ fn mc_decode_source_provider_x5(value: &JsonT, id: &Str, name: &Str, environment
         };
         if same_package { model.package = None; }
         else { model.package = decoded[i].route.package; };
-        model.settings = mc_pack_json(settings.value);
+        model.settings = settings.packed;
         model.has_settings = settings.has;
         mc_push_model(&out_models, model);
         i = i + 1;
@@ -7183,13 +7192,12 @@ fn mc_overlay_variants(base_variants: &Vec<McVariant>,
                                 variant = mc_clone_variant(&acc[at]);
                             };
                             let settings: McOptJson = mc_merge_overlay(
-                                McOptJson {
-                                    value: mc_unpack_json(variant.settings),
+                                McOptJson { packed: mc_pack_json(mc_unpack_json(variant.settings)),
                                     has: variant.has_settings
                                 },
                                 mc_opt_of(mc_field(mc_s("settings"),
                                     &entries[i])));
-                            variant.settings = mc_pack_json(settings.value);
+                            variant.settings = settings.packed;
                             variant.has_settings = settings.has;
                             let headers_in: McOptHeaders = McOptHeaders {
                                 headers: Vec::new(), has: false
@@ -7217,13 +7225,12 @@ fn mc_overlay_variants(base_variants: &Vec<McVariant>,
                             variant.headers = headers.headers;
                             variant.has_headers = headers.has;
                             let body: McOptJson = mc_merge_overlay(
-                                McOptJson {
-                                    value: mc_unpack_json(variant.body),
+                                McOptJson { packed: mc_pack_json(mc_unpack_json(variant.body)),
                                     has: variant.has_body
                                 },
                                 mc_opt_of(mc_field(mc_s("body"),
                                     &entries[i])));
-                            variant.body = mc_pack_json(body.value);
+                            variant.body = body.packed;
                             variant.has_body = body.has;
                             if at < 0 {
                                 mc_push_variant(&acc, variant);
@@ -7297,11 +7304,10 @@ fn mc_overlay_model(provider_package: Option<Str>, provider_id: Str,
 
 fn mc_overlay_model_x1(config: &JsonT, model: &McModel, capabilities: &McCapabilities, limit: &Option<JsonT>, variants: &Vec<McVariant>, out: &McModel) -> McModel {
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
-        mc_merge_overlay(McOptJson {
-            value: mc_unpack_json(model.settings), has: model.has_settings
+        mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(model.settings)), has: model.has_settings
         }, mc_opt_of(mc_field(mc_s("settings"), config))),
         mc_opt_of(mc_field(mc_s("compatibility"), config)));
-    out.settings = mc_pack_json(settings.value);
+    out.settings = settings.packed;
     out.has_settings = settings.has;
     let headers_in: McOptHeaders = McOptHeaders {
         headers: Vec::new(), has: false
@@ -7324,14 +7330,12 @@ fn mc_overlay_model_x1(config: &JsonT, model: &McModel, capabilities: &McCapabil
     }, headers_in);
     out.headers = headers.headers;
     out.has_headers = headers.has;
-    let realtime: McOptJson = McOptJson {
-        value: JsonT::JNull, has: false
+    let realtime: McOptJson = McOptJson { packed: mc_s("N"), has: false
     };
     match mc_field(mc_s("realtime"), config) {
         Some(r) => {
-            realtime = McOptJson {
-                value: JsonT::JObject(mc_fields1(
-                    mc_jf("realtime", r))),
+            realtime = McOptJson { packed: mc_pack_json(JsonT::JObject(mc_fields1(
+                    mc_jf("realtime", r)))),
                 has: true
             };
         },
@@ -7342,11 +7346,10 @@ fn mc_overlay_model_x1(config: &JsonT, model: &McModel, capabilities: &McCapabil
 
 fn mc_overlay_model_x2(config: &JsonT, model: &McModel, capabilities: &McCapabilities, limit: &Option<JsonT>, variants: &Vec<McVariant>, out: &McModel, realtime: &McOptJson) -> McModel {
     let body: McOptJson = mc_merge_overlay(
-        mc_merge_overlay(McOptJson {
-            value: mc_unpack_json(model.body), has: model.has_body
+        mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(model.body)), has: model.has_body
         }, mc_opt_of(mc_field(mc_s("body"), config))),
         realtime);
-    out.body = mc_pack_json(body.value);
+    out.body = body.packed;
     out.has_body = body.has;
     out.capabilities = capabilities;
     out.variants = variants;
@@ -7389,8 +7392,8 @@ fn mc_overlay_model_x3(out: &McModel) -> McModel {
 
 
 fn mc_remove_base_url(settings: McOptJson) -> McOptJson {
-    if settings.has && mc_json_is_object(&settings.value) {
-        let fields: Vec<JsonTField> = mc_json_fields(&settings.value);
+    if settings.has && mc_opt_is_object(&settings) {
+        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
         let kept: Vec<JsonTField> = Vec::new();
         let i: i64 = 0;
         let removed: bool = false;
@@ -7404,9 +7407,9 @@ fn mc_remove_base_url(settings: McOptJson) -> McOptJson {
             i = i + 1;
         }
         if len(kept) == 0 {
-            return McOptJson { value: JsonT::JNull, has: false };
+            return McOptJson { packed: mc_s("N"), has: false };
         };
-        return McOptJson { value: JsonT::JObject(kept), has: true };
+        return McOptJson { packed: mc_pack_json(JsonT::JObject(kept)), has: true };
     };
     return settings;
 }
@@ -7702,17 +7705,14 @@ fn mc_apply_config_i1_x1(catalog: &Vec<McSnapshot>, acc: &Vec<McSnapshot>, e: &i
         None => { }
     };
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
-        mc_merge_overlay(McOptJson {
-            value: mc_unpack_json(base_provider.settings),
+        mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(base_provider.settings)),
             has: base_provider.has_settings
-        }, McOptJson {
-            value: mc_unpack_json(item.settings), has: item.has_settings
+        }, McOptJson { packed: mc_pack_json(mc_unpack_json(item.settings)), has: item.has_settings
         }),
-        McOptJson {
-            value: mc_unpack_json(item.compatibility),
+        McOptJson { packed: mc_pack_json(mc_unpack_json(item.compatibility)),
             has: item.has_compatibility
         });
-    provider.settings = mc_pack_json(settings.value);
+    provider.settings = settings.packed;
     provider.has_settings = settings.has;
     let headers: McOptHeaders = mc_merge_headers(McOptHeaders {
         headers: mc_clone_headers(&base_provider.headers),
@@ -7722,10 +7722,9 @@ fn mc_apply_config_i1_x1(catalog: &Vec<McSnapshot>, acc: &Vec<McSnapshot>, e: &i
     });
     provider.headers = headers.headers;
     provider.has_headers = headers.has;
-    let body: McOptJson = mc_merge_overlay(McOptJson {
-        value: mc_unpack_json(base_provider.body), has: base_provider.has_body
-    }, McOptJson { value: mc_unpack_json(item.body), has: item.has_body });
-    provider.body = mc_pack_json(json_t_clone(&body.value));
+    let body: McOptJson = mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(base_provider.body)), has: base_provider.has_body
+    }, McOptJson { packed: mc_pack_json(mc_unpack_json(item.body)), has: item.has_body });
+    provider.body = body.packed;
     mc_apply_config_i1_x2(catalog, acc, e, &provider_id, &item, source_at, &base_models, &environment, &provider, &body);
 }
 
@@ -7772,11 +7771,10 @@ fn mc_apply_config_i1_x2(catalog: &Vec<McSnapshot>, acc: &Vec<McSnapshot>, e: &i
         match provider_base_url {
             Some(_) => {
                 let cleaned: McOptJson = mc_remove_base_url(
-                    McOptJson {
-                        value: mc_unpack_json(model.settings),
+                    McOptJson { packed: mc_pack_json(mc_unpack_json(model.settings)),
                         has: model.has_settings
                     });
-                model.settings = mc_pack_json(cleaned.value);
+                model.settings = cleaned.packed;
                 model.has_settings = cleaned.has;
             }
         , None => { } };
@@ -7801,7 +7799,7 @@ fn mc_apply_config_i1_x3(catalog: &Vec<McSnapshot>, acc: &Vec<McSnapshot>, e: &i
 
 fn mc_apply_config_i1_x3_i1(catalog: &Vec<McSnapshot>, provider_id: &Str, source_at: i64, provider: &McProvider, models: &Vec<McModel>, i: &i64, item_models: &Vec<McPairJson>, m: &i64) {
     let model_id: Str = item_models[m].key;
-    let model_config: JsonT = item_models[m].value;
+    let model_config: JsonT = mc_unpack_json(item_models[m].packed);
     let wanted: Str = model_id;
     match mc_field_string(mc_s("modelID"), &model_config) {
         Some(v) => { wanted = v; },
@@ -8345,8 +8343,8 @@ fn mc_model_settings_keys() -> Vec<Str> {
 }
 
 fn mc_omit_settings(keys: &Vec<Str>, settings: McOptJson) -> McOptJson {
-    if settings.has && mc_json_is_object(&settings.value) {
-        let fields: Vec<JsonTField> = mc_json_fields(&settings.value);
+    if settings.has && mc_opt_is_object(&settings) {
+        let fields: Vec<JsonTField> = mc_opt_fields(&settings);
         let kept: Vec<JsonTField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
@@ -8355,7 +8353,7 @@ fn mc_omit_settings(keys: &Vec<Str>, settings: McOptJson) -> McOptJson {
             };
             i = i + 1;
         }
-        return McOptJson { value: JsonT::JObject(kept), has: true };
+        return McOptJson { packed: mc_pack_json(JsonT::JObject(kept)), has: true };
     };
     return settings;
 }
@@ -8392,7 +8390,7 @@ fn mc_timeout_value(settings: McOptJson, name: Str) -> McTimeoutValue {
         present: false, disabled: false, ms: 0
     };
     if !settings.has { return none; };
-    return match mc_field(name, &settings.value) {
+    return match mc_opt_field(name, &settings) {
         None => { none },
         Some(v) => {
             match v {
@@ -8962,8 +8960,7 @@ fn mc_model_compatibility_fields(model: &McModel) -> Vec<JsonTField> {
         },
         None => { }
     };
-    match mc_prompt_cache_compatibility(McOptJson {
-            value: mc_unpack_json(model.settings), has: model.has_settings }) {
+    match mc_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(mc_unpack_json(model.settings)), has: model.has_settings }) {
         Some(v) => {
             mc_push_json_field(&fields, mc_jf("supportsPromptCacheKey", mc_jbool(v)));
         },
@@ -9015,11 +9012,10 @@ fn mc_model_to_json(model: &McModel) -> JsonT {
         None => { }
     };
     let settings: McOptJson = mc_order_settings(
-        mc_without_prompt_cache_compatibility(McOptJson {
-            value: mc_unpack_json(model.settings), has: model.has_settings
+        mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(mc_unpack_json(model.settings)), has: model.has_settings
         }));
     if settings.has {
-        mc_push_json_field(&fields, mc_jf("settings", settings.value));
+        mc_push_json_field(&fields, mc_jf("settings", mc_unpack_json(settings.packed)));
     };
     if model.has_headers {
         mc_push_json_field(&fields, mc_jf("headers",
@@ -9120,13 +9116,11 @@ fn mc_snapshot_model(provider: &McProvider, model: &McModel)
         }
     };
     let settings: McOptJson = mc_merge_overlay(
-        mc_model_settings(McOptJson {
-            value: mc_unpack_json(provider.settings), has: provider.has_settings
+        mc_model_settings(McOptJson { packed: mc_pack_json(mc_unpack_json(provider.settings)), has: provider.has_settings
         }),
-        mc_model_settings(McOptJson {
-            value: mc_unpack_json(model.settings), has: model.has_settings
+        mc_model_settings(McOptJson { packed: mc_pack_json(mc_unpack_json(model.settings)), has: model.has_settings
         }));
-    out.settings = mc_pack_json(settings.value);
+    out.settings = settings.packed;
     out.has_settings = settings.has;
     let headers: McOptHeaders = mc_merge_headers(McOptHeaders {
         headers: provider.headers, has: provider.has_headers
@@ -9135,10 +9129,9 @@ fn mc_snapshot_model(provider: &McProvider, model: &McModel)
     });
     out.headers = headers.headers;
     out.has_headers = headers.has;
-    let body: McOptJson = mc_merge_overlay(McOptJson {
-        value: mc_unpack_json(provider.body), has: provider.has_body
-    }, McOptJson { value: mc_unpack_json(model.body), has: model.has_body });
-    out.body = mc_pack_json(body.value);
+    let body: McOptJson = mc_merge_overlay(McOptJson { packed: mc_pack_json(mc_unpack_json(provider.body)), has: provider.has_body
+    }, McOptJson { packed: mc_pack_json(mc_unpack_json(model.body)), has: model.has_body });
+    out.body = body.packed;
     out.has_body = body.has;
     return out;
 }
@@ -9166,8 +9159,7 @@ fn mc_provider_to_json(provider: &McProvider) -> JsonT {
     mc_push_json_field(&fields, mc_jf("activation",
         mc_jstr(mc_activation_to_string(provider.activation))));
     mc_push_json_field(&fields, mc_jf("package", mc_jstr(provider.package)));
-    match mc_prompt_cache_compatibility(McOptJson {
-            value: mc_unpack_json(provider.settings), has: provider.has_settings }) {
+    match mc_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(mc_unpack_json(provider.settings)), has: provider.has_settings }) {
         Some(v) => {
             mc_push_json_field(&fields, mc_jf("compatibility", JsonT::JObject(
                 mc_fields1(mc_jf("supportsPromptCacheKey",
@@ -9176,11 +9168,10 @@ fn mc_provider_to_json(provider: &McProvider) -> JsonT {
         None => { }
     };
     let settings: McOptJson = mc_order_settings(
-        mc_without_prompt_cache_compatibility(McOptJson {
-            value: mc_unpack_json(provider.settings), has: provider.has_settings
+        mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(mc_unpack_json(provider.settings)), has: provider.has_settings
         }));
     if settings.has {
-        mc_push_json_field(&fields, mc_jf("settings", settings.value));
+        mc_push_json_field(&fields, mc_jf("settings", mc_unpack_json(settings.packed)));
     };
     if provider.has_headers {
         mc_push_json_field(&fields, mc_jf("headers",
@@ -9396,7 +9387,7 @@ fn mc_model_of_json(value: &JsonT) -> Option<McModel> {
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
         mc_opt_of(mc_field(mc_s("settings"), value)),
         mc_opt_of(mc_field(mc_s("compatibility"), value)));
-    model.settings = mc_pack_json(settings.value);
+    model.settings = settings.packed;
     model.has_settings = settings.has;
     match mc_field(mc_s("headers"), value) {
         Some(h) => {
@@ -9626,7 +9617,7 @@ fn mc_provider_of_json(value: &JsonT) -> Option<McProvider> {
     let settings: McOptJson = mc_with_prompt_cache_compatibility(
         mc_opt_of(mc_field(mc_s("settings"), value)),
         mc_opt_of(mc_field(mc_s("compatibility"), value)));
-    provider.settings = mc_pack_json(settings.value);
+    provider.settings = settings.packed;
     provider.has_settings = settings.has;
     match mc_field(mc_s("headers"), value) {
         Some(h) => {
@@ -10117,7 +10108,7 @@ fn mc_cache_entry_to_json(entry: &McCacheEntry) -> JsonT {
         mc_json_number(entry.meta.updated_at_bits)));
     mc_push_json_field(&fields, mc_jf("version", mc_jstr(entry.version)));
     mc_push_json_field(&fields, mc_jf("base", mc_jstr(entry.base)));
-    mc_push_json_field(&fields, mc_jf("dateCosts", json_t_clone(&entry.date_costs)));
+    mc_push_json_field(&fields, mc_jf("dateCosts", mc_unpack_json(entry.date_costs)));
     mc_push_opt_str_field(&fields, mc_s("digest"), entry.meta.digest);
     mc_push_opt_str_field(&fields, mc_s("etag"), entry.meta.etag);
     return JsonT::JObject(fields);
@@ -10160,7 +10151,7 @@ fn mc_cache_entry_of_json_x2(meta: &McCacheMeta, version: &Str, base: &Str, date
     meta.version = Some(version);
     return Some(McCacheEntry {
         meta: meta, version: version, base: base,
-        date_costs: date_costs
+        date_costs: mc_pack_json(date_costs)
     });
 }
 
@@ -10180,7 +10171,7 @@ fn mc_make_cache_entry(date_costs: &Vec<McDateCost>,
         },
         version: version,
         base: mc_catalog_json_text(catalog),
-        date_costs: mc_date_costs_to_json(date_costs)
+        date_costs: mc_pack_json(mc_date_costs_to_json(date_costs))
     };
 }
 
@@ -10196,7 +10187,8 @@ fn mc_catalog_of_cache_entry(today: Str, entry: &McCacheEntry,
 fn mc_catalog_of_cache_entry_x1(today: &Str, entry: &McCacheEntry,
         catalog: &Vec<McSnapshot>,
         out: &Vec<McSnapshot>) -> bool {
-    match mc_date_costs_of_json(&entry.date_costs) {
+    let dc_json: JsonT = mc_unpack_json(entry.date_costs);
+    match mc_date_costs_of_json(&dc_json) {
         Some(overrides) => {
             out = mc_apply_date_costs(today, catalog, &overrides);
         },

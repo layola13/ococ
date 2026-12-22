@@ -58,7 +58,8 @@ fn h_json_text(j: &JsonT) -> Str { return jsonm_to_string(j); }
 
 fn h_opt_json(value: McOptJson) -> Str {
     if !value.has { return h_s("none"); };
-    return str_cat(h_s("some:"), jsonm_to_string(&value.value));
+    let j: JsonT = mc_unpack_json(value.packed);
+    return str_cat(h_s("some:"), jsonm_to_string(&j));
 }
 
 fn h_opt_json_opt(value: Option<JsonT>) -> Str {
@@ -303,40 +304,35 @@ fn h_main_1_x1() {
         JsonT::JNumber(h_s("5")));
     h_out("merge_json.scalar", h_json_text(&merged2));
     h_out("merge_overlay.none_left", h_opt_json(mc_merge_overlay(
-        McOptJson { value: JsonT::JNull, has: false },
-        McOptJson { value: JsonT::JNumber(h_s("1")), has: true })));
+        McOptJson { packed: mc_s("N"), has: false },
+        McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))), has: true })));
     h_out("merge_overlay.none_right", h_opt_json(mc_merge_overlay(
-        McOptJson { value: JsonT::JNumber(h_s("1")), has: true },
-        McOptJson { value: JsonT::JNull, has: false })));
+        McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))), has: true },
+        McOptJson { packed: mc_s("N"), has: false })));
     h_out("merge_overlay.both_none", h_opt_json(mc_merge_overlay(
-        McOptJson { value: JsonT::JNull, has: false },
-        McOptJson { value: JsonT::JNull, has: false })));
-    let compat: McOptJson = McOptJson {
-        value: h_parse("{\"supportsPromptCacheKey\":true,\"reasoningField\":\"reasoning_content\",\"maxTokensField\":\"max_tokens\",\"mediaInput\":\"assets\",\"other\":1}"),
+        McOptJson { packed: mc_s("N"), has: false },
+        McOptJson { packed: mc_s("N"), has: false })));
+    let compat: McOptJson = McOptJson { packed: mc_pack_json(h_parse("{\"supportsPromptCacheKey\":true,\"reasoningField\":\"reasoning_content\",\"maxTokensField\":\"max_tokens\",\"mediaInput\":\"assets\",\"other\":1}")),
         has: true
     };
     let with_compat: McOptJson = mc_with_prompt_cache_compatibility(
-        McOptJson { value: h_parse("{\"apiKey\":\"k\",\"x\":1}"),
+        McOptJson { packed: mc_pack_json(h_parse("{\"apiKey\":\"k\",\"x\":1}")),
             has: true }, compat);
     h_out("with_prompt_cache", h_opt_json(with_compat));
     h_out("prompt_cache_compatibility",
         h_opt_bool(mc_prompt_cache_compatibility(with_compat)));
     h_out("prompt_cache_compatibility.none", h_opt_bool(
-        mc_prompt_cache_compatibility(McOptJson {
-            value: JsonT::JNull, has: false })));
+        mc_prompt_cache_compatibility(McOptJson { packed: mc_s("N"), has: false })));
     h_out("without_prompt_cache", h_opt_json(
         mc_without_prompt_cache_compatibility(with_compat)));
     h_out("without_prompt_cache.only", h_opt_json(
-        mc_without_prompt_cache_compatibility(McOptJson {
-            value: h_parse("{\"supportsPromptCacheKey\":false}"),
+        mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(h_parse("{\"supportsPromptCacheKey\":false}")),
             has: true })));
     h_out("without_prompt_cache.scalar", h_opt_json(
-        mc_without_prompt_cache_compatibility(McOptJson {
-            value: JsonT::JNumber(h_s("3")), has: true })));
-    h_out("order_settings", h_opt_json(mc_order_settings(McOptJson {
-        value: h_parse("{\"x\":1,\"apiKey\":\"k\",\"y\":2}"), has: true })));
+        mc_without_prompt_cache_compatibility(McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("3"))), has: true })));
+    h_out("order_settings", h_opt_json(mc_order_settings(McOptJson { packed: mc_pack_json(h_parse("{\"x\":1,\"apiKey\":\"k\",\"y\":2}")), has: true })));
     h_out("order_settings.none", h_opt_json(mc_order_settings(
-        McOptJson { value: JsonT::JNull, has: false })));
+        McOptJson { packed: mc_s("N"), has: false })));
     h_out("merge_headers", h_headers_text(mc_merge_headers(
         McOptHeaders { headers: h_headers3("X-A", "1", "x-b", "2",
             "X-A", "dup"), has: true },
@@ -780,8 +776,7 @@ fn h_route(label: string, provider_id: string, model_id: string,
             out = str_cat(out, h_s(" freeform="));
             out = str_cat(out, h_opt_strs(r.freeform));
             out = str_cat(out, h_s(" compat="));
-            out = str_cat(out, h_opt_json(McOptJson {
-                value: mc_unpack_json(r.compatibility),
+            out = str_cat(out, h_opt_json(McOptJson { packed: mc_pack_json(mc_unpack_json(r.compatibility)),
                 has: r.has_compatibility
             }));
             h_out(format("{}", label), out);
@@ -1016,14 +1011,14 @@ fn h_main_4_x1() {
     h_overlay("overlay_model.empty_name", None, Some(h_base_model()),
         "{\"name\":\"\"}");
     h_out("remove_base_url", h_opt_json(mc_remove_base_url(
-        McOptJson { value: h_parse(
-            "{\"baseURL\":\"u\",\"x\":1,\"baseURL\":\"u2\"}"),
+        McOptJson { packed: mc_pack_json(h_parse(
+            "{\"baseURL\":\"u\",\"x\":1,\"baseURL\":\"u2\"}")),
             has: true })));
     h_out("remove_base_url.only", h_opt_json(mc_remove_base_url(
-        McOptJson { value: h_parse("{\"baseURL\":\"u\"}"),
+        McOptJson { packed: mc_pack_json(h_parse("{\"baseURL\":\"u\"}")),
             has: true })));
     h_out("remove_base_url.scalar", h_opt_json(mc_remove_base_url(
-        McOptJson { value: JsonT::JNumber(h_s("1")), has: true })));
+        McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))), has: true })));
     let rw1: McProvider = mc_empty_provider(h_s("anthropic"));
     rw1.package = h_s("@ai-sdk/anthropic");
     rw1.settings = mc_pack_json(h_parse("{\"apiKey\":\"k\"}"));
@@ -1118,9 +1113,9 @@ fn h_apply_all() {
     p1.has_compatibility = true;
     let models1: Vec<McPairJson> = Vec::new();
     mc_push_pair_json(&models1, McPairJson { key: h_s("claude-opus-4-8"),
-        value: h_parse("{\"name\":\"Opus Custom\",\"disabled\":false}") });
+        packed: mc_pack_json(h_parse("{\"name\":\"Opus Custom\",\"disabled\":false}")) });
     mc_push_pair_json(&models1, McPairJson { key: h_s("new-model"),
-        value: h_parse("{\"name\":\"New\"}") });
+        packed: mc_pack_json(h_parse("{\"name\":\"New\"}")) });
     p1.models = Some(models1);
     h_apply_all_x1(&p1);
 }
@@ -1149,7 +1144,7 @@ fn h_apply_all_x2(e2: &Vec<McConfigEntry>) {
     p3.has_settings = true;
     let models3: Vec<McPairJson> = Vec::new();
     mc_push_pair_json(&models3, McPairJson { key: h_s("nm"),
-        value: h_parse("{\"name\":\"NM\"}") });
+        packed: mc_pack_json(h_parse("{\"name\":\"NM\"}")) });
     p3.models = Some(models3);
     let e3: Vec<McConfigEntry> = Vec::new();
     mc_push_config_entry(&e3, McConfigEntry { id: h_s("brand-new"), provider: p3 });
@@ -1271,8 +1266,7 @@ fn h_main_5() {
     h_out("provider_settings_keys",
         h_strs(mc_provider_settings_keys()));
     h_out("model_settings_keys", h_strs(mc_model_settings_keys()));
-    let settings_doc: McOptJson = McOptJson {
-        value: h_parse("{\"timeout\":1,\"compaction\":2,\"cache\":3,\"apiKey\":\"k\",\"tls\":4}"),
+    let settings_doc: McOptJson = McOptJson { packed: mc_pack_json(h_parse("{\"timeout\":1,\"compaction\":2,\"cache\":3,\"apiKey\":\"k\",\"tls\":4}")),
         has: true };
     h_out("native_settings", h_opt_json(mc_native_settings(
         settings_doc)));
@@ -1280,26 +1274,19 @@ fn h_main_5() {
         settings_doc)));
     let omit_keys: Vec<Str> = h_one("a");
     h_out("omit_settings.scalar", h_opt_json(mc_omit_settings(
-        &omit_keys, McOptJson { value: JsonT::JNumber(h_s("1")),
+        &omit_keys, McOptJson { packed: mc_pack_json(JsonT::JNumber(h_s("1"))),
             has: true })));
-    h_timeouts("provider_timeouts.defaults", McOptJson {
-        value: JsonT::JNull, has: false }, None);
-    h_timeouts("provider_timeouts.gemini", McOptJson {
-        value: JsonT::JNull, has: false },
+    h_timeouts("provider_timeouts.defaults", McOptJson { packed: mc_s("N"), has: false }, None);
+    h_timeouts("provider_timeouts.gemini", McOptJson { packed: mc_s("N"), has: false },
         Some(h_s("gemini-flash")));
-    h_timeouts("provider_timeouts.deepseek", McOptJson {
-        value: JsonT::JNull, has: false },
+    h_timeouts("provider_timeouts.deepseek", McOptJson { packed: mc_s("N"), has: false },
         Some(h_s("deepseek-v4")));
-    h_timeouts("provider_timeouts.values", McOptJson {
-        value: h_parse("{\"timeout\":5000,\"headerTimeout\":false,\"chunkTimeout\":123.9}"),
+    h_timeouts("provider_timeouts.values", McOptJson { packed: mc_pack_json(h_parse("{\"timeout\":5000,\"headerTimeout\":false,\"chunkTimeout\":123.9}")),
         has: true }, None);
-    h_timeouts("provider_timeouts.invalid", McOptJson {
-        value: h_parse("{\"timeout\":0,\"headerTimeout\":-5,\"chunkTimeout\":\"x\"}"),
+    h_timeouts("provider_timeouts.invalid", McOptJson { packed: mc_pack_json(h_parse("{\"timeout\":0,\"headerTimeout\":-5,\"chunkTimeout\":\"x\"}")),
         has: true }, None);
-    h_timeouts("provider_timeouts.fraction", McOptJson {
-        value: h_parse("{\"timeout\":0.5}"), has: true }, None);
-    let tv: McTimeoutValue = mc_timeout_value(McOptJson {
-        value: h_parse("{\"t\":false}"), has: true }, h_s("t"));
+    h_timeouts("provider_timeouts.fraction", McOptJson { packed: mc_pack_json(h_parse("{\"timeout\":0.5}")), has: true }, None);
+    let tv: McTimeoutValue = mc_timeout_value(McOptJson { packed: mc_pack_json(h_parse("{\"t\":false}")), has: true }, h_s("t"));
     if !tv.present {
         h_out("timeout_value.false", h_s("none"));
     } else if tv.disabled {
@@ -1965,13 +1952,13 @@ fn h_cache(decoded: &Vec<McSnapshot>) {
     h_catalog_entry_opt("catalog_of_cache_entry", &entry);
     let bad_base: McCacheEntry = McCacheEntry { meta: entry.meta,
         version: entry.version, base: h_s("{bad"),
-        date_costs: json_t_clone(&entry.date_costs) };
+        date_costs: entry.date_costs };
     h_catalog_entry_opt("catalog_of_cache_entry.bad_base", &bad_base);
     let bad_costs_items: Vec<JsonT> = Vec::new();
     mc_push_json(&bad_costs_items, JsonT::JNumber(h_s("1")));
     let bad_costs: McCacheEntry = McCacheEntry { meta: entry.meta,
         version: entry.version, base: entry.base,
-        date_costs: JsonT::JArray(bad_costs_items) };
+        date_costs: mc_pack_json(JsonT::JArray(bad_costs_items)) };
     h_catalog_entry_opt("catalog_of_cache_entry.bad_costs", &bad_costs);
     h_out_bool("cache_usable.yes", mc_cache_usable(h_s("1.0"), &entry));
     h_out_bool("cache_usable.no", mc_cache_usable(h_s("2.0"), &entry));

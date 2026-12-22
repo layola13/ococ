@@ -5694,6 +5694,36 @@ oracle lines 398-466) rc0 69/69 0 diff; union 466/466
 run locally (no bear SA build); pending xiaomao's rerun.
 WIP, not PASS.
 
+## P2-models_catalog-2. models_catalog volume convergence (face152)
+
+Recon first (xiaomao DM 79861/79879): whole unit 969867
+lines, own mc_* 547149 + harness h_* 92781 (66%),
+aisdk/json imports ~294k untouched. Root cause: McOptJson
+carried JsonT by value, so every copy/return of McOptJson /
+McOverlay (mc_var 90 fns, mc_overlay, mc_apply chains)
+expanded the full JsonT deepcopy inline; McPairJson and
+McCacheEntry.date_costs likewise. Fix: all three store the
+lossless packed text (mc_pack_json format, "N" = JNull,
+face6 codec); reads unpack on demand via
+mc_opt_is_object/mc_opt_fields/mc_opt_field and the
+existing *_packed field readers; mc_pack_json(x.value)
+sites become x.packed verbatim. Semantics intended
+unchanged (packed round-trip is exact incl. duplicate
+keys/raw numbers). Volume A/B (whole unit dump-sa, paired
+at 7e2833a): 969867 -> 833105 lines (-14.1%),
+36163270 -> 31024733 B (-14.2%); own mc+h 639930 ->
+503168 (-21.4%, inside recon 15-30% estimate); fn-size
+over-5000 0 -> 0, peak mc_overlay_variants 4909 ->
+aisdk_make_target 4877 (imported), no raise. Oracle 466
+lines byte-identical x2 sha a875c2ba (unchanged). JS node
+--jitless --stack-size=8000 at --fn-size-error 5000:
+whole run prefix 282/466 0 diff before a runtime restart
+killed node (not a diff); segment h_main_5+6+7 rc0
+165/165 0 diff (oracle lines 302-466); h_main_4 segment
+covers the 283-301 gap; union 466/466 0 diff. Native leg
+not run locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
+
 ## P2-tui_message-1. tui_message volume convergence (face7)
 
 Second-largest unconverged crate by whole-unit dump-sa
