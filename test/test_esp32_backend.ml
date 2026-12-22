@@ -66,12 +66,39 @@ let () =
     | None -> assert false
   in
   hit "metadata has no history" (Session.history meta = []);
-  (* list finds it *)
-  let listed =
-    Esp32_session_file.list_sessions root ~order:Desc ~limit:10
+  (* list finds it, and the filters behave like Session_store.list *)
+  let list ?(parent = Session_store.All) ?search ?directory ?project_id
+      ?subpath ?archived () =
+    Esp32_session_file.list_sessions root ~order:Desc ~parent ~search
+      ~directory ~project_id ~subpath ~archived ~limit:10
   in
+  let listed = list () in
   hit "list contains session"
     (List.exists (fun s -> Session.id s = sid) listed);
+  hit "root filter keeps root session"
+    (List.exists (fun s -> Session.id s = sid)
+       (list ~parent:Session_store.Root ()));
+  hit "parent filter excludes root"
+    (not
+       (List.exists (fun s -> Session.id s = sid)
+          (list ~parent:(Session_store.Parent "ses_nope") ())));
+  hit "directory filter matches"
+    (List.exists (fun s -> Session.id s = sid)
+       (list ~directory:root ()));
+  hit "directory filter rejects"
+    (not
+       (List.exists (fun s -> Session.id s = sid)
+          (list ~directory:"/elsewhere" ())));
+  hit "project filter matches"
+    (List.exists (fun s -> Session.id s = sid)
+       (list ~project_id:Session.global_project_id ()));
+  hit "search by title (none set -> only empty search matches)"
+    (List.exists (fun s -> Session.id s = sid) (list ~search:"" ()));
+  hit "archived=false includes unarchived"
+    (List.exists (fun s -> Session.id s = sid) (list ~archived:false ()));
+  hit "archived=true excludes unarchived"
+    (not
+       (List.exists (fun s -> Session.id s = sid) (list ~archived:true ())));
   (* message owner *)
   let first =
     match hist with m :: _ -> m | [] -> assert false

@@ -240,7 +240,56 @@ let load_metadata root session_id : Session.t option =
       | None -> None
       | Some info -> info_json_to_session info)
 
-let list_sessions root ~order ~limit : Session.t list =
+(* Filters mirror Session_store.list's contract: parent (All /
+   Root / Parent id), case-insensitive title search, directory,
+   project_id, subpath, archived. Applied on metadata rows only, so
+   no history is loaded. *)
+let matches_filters (s : Session.t) ~parent ~search ~directory ~project_id
+    ~subpath ~archived =
+  let parent_ok =
+    match parent with
+    | Session_store.All -> true
+    | Session_store.Root -> s.Session.parentID = None
+    | Session_store.Parent id -> s.Session.parentID = Some id
+  in
+  let search_ok =
+    match search with
+    | None -> true
+    | Some needle when needle = "" -> true
+    | Some needle ->
+        String.length needle = 0
+        ||
+        let title = Option.value s.Session.title ~default:"" in
+        let tl = String.lowercase_ascii title
+        and nl = String.lowercase_ascii needle in
+        let n = String.length nl and m = String.length tl in
+        let rec go i = i + n <= m && (String.sub tl i n = nl || go (i + 1)) in
+        go 0
+  in
+  let directory_ok =
+    match directory with
+    | None -> true
+    | Some dir -> s.Session.location.Session.directory = dir
+  in
+  let project_ok =
+    match project_id with
+    | None -> true
+    | Some id -> s.Session.projectID = id
+  in
+  let subpath_ok =
+    match subpath with None -> true | Some sp -> s.Session.subpath = Some sp
+  in
+  let archived_ok =
+    match archived with
+    | None -> true
+    | Some true -> s.Session.time_archived <> None
+    | Some false -> s.Session.time_archived = None
+  in
+  parent_ok && search_ok && directory_ok && project_ok && subpath_ok
+  && archived_ok
+
+let list_sessions root ~order ~parent ~search ~directory ~project_id ~subpath
+    ~archived ~limit : Session.t list =
   let dir = sessions_dir root in
   let files =
     if not (Sys.file_exists dir) then []
@@ -254,6 +303,12 @@ let list_sessions root ~order ~limit : Session.t list =
              in
              load_metadata root id)
   in
+  let filtered =
+    List.filter
+      (matches_filters ~parent ~search ~directory ~project_id ~subpath
+         ~archived)
+      files
+  in
   let sorted =
     List.sort
       (fun a b ->
@@ -262,7 +317,7 @@ let list_sessions root ~order ~limit : Session.t list =
          in
          let cmp = if cmp = 0 then compare a.Session.id b.Session.id else cmp in
          match order with Session_store.Asc -> cmp | Desc -> -cmp)
-      files
+      filtered
   in
   Session_store.take limit sorted
 
@@ -318,9 +373,10 @@ let backend root : Session_store.backend =
     Session_store.load = (fun session_id -> load_session root session_id);
     load_metadata = (fun session_id -> load_metadata root session_id);
     list =
-      (fun ~order ~parent:_ ~search:_ ~directory:_ ~project_id:_ ~subpath:_
-             ~archived:_ ~limit ->
-        list_sessions root ~order ~limit);
+      (fun ~order ~parent ~search ~directory ~project_id ~subpath ~archived
+             ~limit ->
+        list_sessions root ~order ~parent ~search ~directory ~project_id
+          ~subpath ~archived ~limit);
     save = (fun session -> write_session root session);
     remove = (fun session_id -> remove_session root session_id);
     message_owner = (fun message_id -> find_owner root message_id);
