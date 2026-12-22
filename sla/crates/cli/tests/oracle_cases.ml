@@ -672,6 +672,8 @@ let setups : (string * setup) list = [
   ("ab7-uninstall-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-pair-remote-url", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-pair-url-invalid", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-serve-port", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-serve-conflict", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3561,5 +3563,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-pair-url-invalid", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["pair"; "--url"; "notaurl"]))
+  );
+  ("ab7-serve-port", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "70000"]))
+  );
+  ("ab7-serve-conflict", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"; "--stdio"]))
   );
 ]

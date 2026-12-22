@@ -99,6 +99,8 @@
   stop, shell cleanup not yet modeled). AB7-S27 ported
   pair --remote/--url conflict + invalid url (consent,
   service start, pairing links not yet modeled).
+  AB7-S28 ported serve port-range + service/stdio
+  conflict (real server start not yet modeled).
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
