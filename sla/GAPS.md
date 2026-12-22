@@ -8990,3 +8990,41 @@ unchanged, no raise; AGGCPY 72138 -> 57605. Oracle
 0 diff vs oracle, byte-identical to the pre-change JS
 (sha 10eabb4c). Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-aisdk_native-2. aisdk_native second volume convergence (P2 face163)
+
+Baseline 54ec615 (face162), dump-sa 367042 lines /
+13342234 B, own src 178348 + harness 62037 (65.5%),
+imported json family 125775, peak spec_target 4887,
+over-5000 0, AGGCPY 42525. Method: wide carriers store
+lossless packed-JsonT text instead of JsonT by value --
+AisdkTarget/AisdkVariant settings/body, AisdkVariants
+settings/body Vec<Str>, AisdkOverlay overlay_body (Str,
+blank = absent, has_* flags kept; codec an_pack_json/
+an_unpack_json, format identical to models_catalog
+mc_pack_json: duplicate keys, raw number text, arbitrary
+string bytes round-trip). aisdk_opt_json/aisdk_flat_json/
+aisdk_merge_overlay/aisdk_bedrock_body/
+aisdk_bedrock_request speak packed text (blank = None);
+aisdk_assoc_packed + direct aisdk_string_field replace
+Option<JsonT> clone readers; decode_settings unpacks at
+the rewrite boundary. External consumer models_catalog
+synced at its AisdkTarget/AisdkVariants construction and
+read points (its settings/body were already mc-packed, so
+the sync deletes unpack/repack pairs; its dump-sa
+833105 -> 792032, oracle 466 sha a875c2ba, JS union
+466/466 0 diff: whole JIT prefix 382 exact then local
+OOM, tail jitless lines 302-411, h_main_6 segment
+380-414 and h_main_7 segment 415-466 exact rc0).
+Imports (json/str_util) untouched.
+Volume A/B (whole unit dump-sa, paired baseline
+54ec615): before 367042 lines / 13342234 B, after
+316113 lines / 11448783 B (-13.9% lines, -14.2%
+bytes). Fn-size over-5000 0 -> 0, peak spec_target
+4887 -> aisdk_decode_entry_a2 4520, no raise; AGGCPY
+42525 -> 35038. Oracle 823 lines sha 5be5596e,
+double-run identical. JS node --jitless at
+--fn-size-error 5000: 823/823, 0 diff vs oracle,
+byte-identical to the pre-change JS. Native leg not
+run locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.

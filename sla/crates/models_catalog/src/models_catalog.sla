@@ -7445,11 +7445,11 @@ fn mc_rewrite_provider(provider: &McProvider) -> McProvider {
     let db: PpDb = pp_db();
     let target: AisdkTarget = AisdkTarget {
         package: provider.package, has_package: true,
-        settings: mc_unpack_json(provider.settings),
+        settings: provider.settings,
         has_settings: provider.has_settings,
         headers: mc_to_aisdk_headers(&provider.headers),
         has_headers: provider.has_headers,
-        body: mc_unpack_json(provider.body),
+        body: provider.body,
         has_body: provider.has_body,
         variants: AisdkVariants {
             ids: Vec::new(), settings: Vec::new(),
@@ -7470,11 +7470,11 @@ fn mc_rewrite_provider(provider: &McProvider) -> McProvider {
     let result: AisdkTarget = aisdk_rewrite(&target, input);
     let out: McProvider = mc_clone_provider(provider);
     if result.has_package { out.package = result.package; };
-    out.settings = mc_pack_json(result.settings);
+    out.settings = result.settings;
     out.has_settings = result.has_settings;
     out.headers = mc_from_aisdk_headers(&result.headers);
     out.has_headers = result.has_headers;
-    out.body = mc_pack_json(result.body);
+    out.body = result.body;
     out.has_body = result.has_body;
     return out;
 }
@@ -7504,12 +7504,12 @@ fn mc_rewrite_model(provider_package: Str,
     let i: i64 = 0;
     while i < len(model.variants) {
         mc_push_str(&variants.ids, model.variants[i].id);
-        mc_push_json(&variants.settings, mc_unpack_json(model.variants[i].settings));
+        mc_push_str(&variants.settings, model.variants[i].settings);
         variants.has_settings.push(model.variants[i].has_settings);
         variants.headers.push(mc_to_aisdk_headers(
             &model.variants[i].headers));
         variants.has_headers.push(model.variants[i].has_headers);
-        mc_push_json(&variants.body, mc_unpack_json(model.variants[i].body));
+        mc_push_str(&variants.body, model.variants[i].body);
         variants.has_body.push(model.variants[i].has_body);
         i = i + 1;
     }
@@ -7525,11 +7525,11 @@ fn mc_rewrite_model(provider_package: Str,
 fn mc_rewrite_model_x1(provider_canonical: &Option<Str>, model: &McModel, specifier: &Option<Str>, spec: &Str, db: &PpDb, variants: &AisdkVariants, i: i64, target_package: &Str, has_target_package: bool) -> McModel {
     let target: AisdkTarget = AisdkTarget {
         package: target_package, has_package: has_target_package,
-        settings: mc_unpack_json(model.settings),
+        settings: model.settings,
         has_settings: model.has_settings,
         headers: mc_to_aisdk_headers(&model.headers),
         has_headers: model.has_headers,
-        body: mc_unpack_json(model.body), has_body: model.has_body,
+        body: model.body, has_body: model.has_body,
         variants: variants, has_variants: true
     };
     let canonical: Option<Str> = model.canonical;
@@ -7552,11 +7552,11 @@ fn mc_rewrite_model_x1(provider_canonical: &Option<Str>, model: &McModel, specif
     } else {
         out.package = None;
     };
-    out.settings = mc_pack_json(result.settings);
+    out.settings = result.settings;
     out.has_settings = result.has_settings;
     out.headers = mc_from_aisdk_headers(&result.headers);
     out.has_headers = result.has_headers;
-    out.body = mc_pack_json(result.body);
+    out.body = result.body;
     out.has_body = result.has_body;
     if result.has_variants {
         let new_variants: Vec<McVariant> = Vec::new();
@@ -7564,12 +7564,12 @@ fn mc_rewrite_model_x1(provider_canonical: &Option<Str>, model: &McModel, specif
         while i < len(result.variants.ids) {
             mc_push_variant(&new_variants, McVariant {
                 id: result.variants.ids[i],
-                settings: mc_pack_json(result.variants.settings[i]),
+                settings: result.variants.settings[i],
                 has_settings: result.variants.has_settings[i],
                 headers: mc_from_aisdk_headers(
                     &result.variants.headers[i]),
                 has_headers: result.variants.has_headers[i],
-                body: mc_pack_json(result.variants.body[i]),
+                body: result.variants.body[i],
                 has_body: result.variants.has_body[i]
             });
             i = i + 1;

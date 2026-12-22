@@ -23,6 +23,11 @@
 //     unchanged.
 // Tables (packages/hosts/legacy_vertex/option_table) are
 // transcribed verbatim from the original.
+// P2 face163: AisdkTarget/AisdkVariant/AisdkVariants/
+// AisdkOverlay settings/body store lossless packed-JsonT
+// text (Str, blank = absent; has_* flags kept), merge_overlay
+// and bedrock body/request speak packed text (blank = None).
+// Packed format matches models_catalog mc_pack_json.
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
@@ -40,6 +45,170 @@ fn an_push_optionmapping(v: &Vec<AisdkOptionMapping>, x: AisdkOptionMapping) { v
 
 
 fn aisdk_lit(s: string) -> Str { return str_from_string(s); }
+
+// P2 face163: lossless packed-JsonT text (same format as
+// models_catalog mc_pack_json: N | T | F | #len:raw |
+// Slen:bytes | Acount:item* | Ocount:(klen:key value)*;
+// blank = absent/None, unpacks to JNull). Wide carriers
+// (AisdkTarget/Variant/Variants/Overlay settings/body) store
+// packed Str instead of JsonT by value, so struct copies no
+// longer inline a JsonT deepcopy per field. Duplicate keys,
+// raw number text and arbitrary string bytes round-trip.
+fn an_pk_byte(out: &Vec<u8>, b: u8) { an_push_u8(&out, b); }
+
+fn an_pk_str(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        an_pk_byte(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn an_u64_str(n: u64) -> Str {
+    if n == 0 { return aisdk_lit("0"); };
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    while m > 0 {
+        an_push_u8(&digits, (48 + (m % 10) as i64) as u8);
+        m = m / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        an_push_u8(&out, digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn an_pk_len(out: &Vec<u8>, n: u64) {
+    an_pk_str(out, an_u64_str(n));
+    an_pk_byte(out, 58 as u8);
+}
+
+fn an_pk_value(out: &Vec<u8>, v: &JsonT) {
+    match v {
+        JsonT::JNull => { an_pk_byte(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { an_pk_byte(out, 84 as u8); }
+            else { an_pk_byte(out, 70 as u8); };
+        },
+        JsonT::JNumber(raw) => {
+            an_pk_byte(out, 35 as u8);
+            an_pk_len(out, raw.len);
+            an_pk_str(out, raw);
+        },
+        JsonT::JString(s) => {
+            an_pk_byte(out, 83 as u8);
+            an_pk_len(out, s.len);
+            an_pk_str(out, s);
+        },
+        JsonT::JArray(items) => {
+            an_pk_byte(out, 65 as u8);
+            an_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                an_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            an_pk_byte(out, 79 as u8);
+            an_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) {
+                an_pk_len(out, fields[i].key.len);
+                an_pk_str(out, fields[i].key);
+                an_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+
+fn an_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    an_pk_value(&out, v);
+    return str_from_vec(out);
+}
+
+fn an_pack_fields(fields: &Vec<JsonTField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    an_pk_byte(&out, 79 as u8);
+    an_pk_len(&out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) {
+        an_pk_len(&out, fields[i].key.len);
+        an_pk_str(&out, fields[i].key);
+        an_pk_value(&out, &fields[i].value);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+struct AnUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn an_up_len(h: &AnUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn an_up_bytes(h: &AnUnpack, n: u64) -> Str {
+    let s: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return s;
+}
+
+fn an_up_value(h: &AnUnpack) -> JsonT {
+    if h.pos >= h.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 {
+        return JsonT::JNumber(an_up_bytes(h, an_up_len(h)));
+    };
+    if tag == 83 {
+        return JsonT::JString(an_up_bytes(h, an_up_len(h)));
+    };
+    if tag == 65 {
+        let count: u64 = an_up_len(h);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            an_push_jsont(&items, an_up_value(h));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = an_up_len(h);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = an_up_bytes(h, an_up_len(h));
+        let value: JsonT = an_up_value(h);
+        an_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+
+fn an_unpack_json(s: Str) -> JsonT {
+    let h: AnUnpack = AnUnpack { text: s, pos: 0 };
+    return an_up_value(&h);
+}
+
+fn an_blank() -> Str { return aisdk_lit(""); }
 
 struct AisdkPair {
     key: Str,
@@ -70,11 +239,11 @@ struct AisdkContext {
 // JNull / empty Vec / empty Str and is never observed.
 struct AisdkVariant {
     id: Str,
-    settings: JsonT,
+    settings: Str,
     has_settings: bool,
     headers: Vec<AisdkHeader>,
     has_headers: bool,
-    body: JsonT,
+    body: Str,
     has_body: bool,
 }
 
@@ -83,22 +252,22 @@ struct AisdkVariant {
 // field once through its own helper).
 struct AisdkVariants {
     ids: Vec<Str>,
-    settings: Vec<JsonT>,
+    settings: Vec<Str>,
     has_settings: Vec<bool>,
     headers: Vec<Vec<AisdkHeader>>,
     has_headers: Vec<bool>,
-    body: Vec<JsonT>,
+    body: Vec<Str>,
     has_body: Vec<bool>,
 }
 
 struct AisdkTarget {
     package: Str,
     has_package: bool,
-    settings: JsonT,
+    settings: Str,
     has_settings: bool,
     headers: Vec<AisdkHeader>,
     has_headers: bool,
-    body: JsonT,
+    body: Str,
     has_body: bool,
     variants: AisdkVariants,
     has_variants: bool,
@@ -114,13 +283,14 @@ struct AisdkOverlay {
     overlay_settings: Vec<JsonTField>,
     overlay_headers: Vec<AisdkHeader>,
     has_overlay_headers: bool,
-    overlay_body: JsonT,
+    overlay_body: Str,
     has_overlay_body: bool,
 }
 
-fn aisdk_opt_json(value: JsonT, has: bool) -> Option<JsonT> {
-    if has { return Some(value); };
-    return None;
+// Packed optional: blank text = None.
+fn aisdk_opt_json(value: Str, has: bool) -> Str {
+    if has { return value; };
+    return an_blank();
 }
 
 fn aisdk_opt_headers(headers: Vec<AisdkHeader>,
@@ -319,17 +489,21 @@ fn aisdk_omit_fields(fields: &Vec<JsonTField>, keys: &Vec<Str>) -> Vec<JsonTFiel
     return out;
 }
 
+fn aisdk_assoc_packed(fields: &Vec<JsonTField>, key: Str) -> Str {
+    let i: i64 = aisdk_field_index(fields, key);
+    if i < 0 { return an_blank(); };
+    return an_pack_json(&fields[i].value);
+}
+
 fn aisdk_string_field(fields: &Vec<JsonTField>, key: Str) -> Option<Str> {
     let result: Option<Str> = None;
-    match aisdk_assoc(fields, key) {
-        Some(v) => {
-            match v {
-                JsonT::JString(s) => { result = Some(s); },
-                _ => { result = None; }
-            }
-        },
-        None => { result = None; }
-    }
+    let i: i64 = aisdk_field_index(fields, key);
+    if i >= 0 {
+        match fields[i].value {
+            JsonT::JString(s) => { result = Some(s); },
+            _ => { result = None; }
+        }
+    };
     return result;
 }
 
@@ -426,25 +600,17 @@ fn aisdk_merge_record(base: &Vec<JsonTField>, overlay: &Vec<JsonTField>) -> Vec<
     return out;
 }
 
-fn aisdk_merge_overlay_some(bv: JsonT, ov: JsonT) -> JsonT {
+// Packed merge_overlay: blank = None on either side.
+fn aisdk_merge_overlay(base: Str, overlay: Str) -> Str {
+    if base.len == 0 { return overlay; };
+    if overlay.len == 0 { return base; };
+    let bv: JsonT = an_unpack_json(base);
+    let ov: JsonT = an_unpack_json(overlay);
     if aisdk_is_object(&bv) && aisdk_is_object(&ov) {
-        return aisdk_merge_objects(&bv, &ov);
+        let merged: JsonT = aisdk_merge_objects(&bv, &ov);
+        return an_pack_json(&merged);
     };
-    return ov;
-}
-
-fn aisdk_merge_overlay(base: Option<JsonT>, overlay: Option<JsonT>) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
-    match base {
-        None => { result = overlay; },
-        Some(bv) => {
-            match overlay {
-                None => { result = Some(bv); },
-                Some(ov) => { result = Some(aisdk_merge_overlay_some(bv, ov)); }
-            }
-        }
-    }
-    return result;
+    return overlay;
 }
 
 fn aisdk_clone_headers(headers: &Vec<AisdkHeader>) -> Vec<AisdkHeader> {
@@ -1556,7 +1722,7 @@ fn aisdk_effort_entry(additional: &Vec<JsonTField>, anthropic: bool,
 }
 
 fn aisdk_bedrock_body(fields: Vec<JsonTField>,
-        settings: &Vec<JsonTField>) -> Option<JsonT> {
+        settings: &Vec<JsonTField>) -> Str {
     let body: Vec<JsonTField> = Vec::new();
     if len(fields) > 0 {
         body = aisdk_set_field(&body, aisdk_lit("additionalModelRequestFields"),
@@ -1572,12 +1738,12 @@ fn aisdk_bedrock_body(fields: Vec<JsonTField>,
         },
         None => { }
     }
-    if len(body) == 0 { return None; };
-    return Some(JsonT::JObject(body));
+    if len(body) == 0 { return an_blank(); };
+    return an_pack_fields(&body);
 }
 
 fn aisdk_bedrock_request(model_id: Option<Str>,
-        settings: &Vec<JsonTField>) -> Option<JsonT> {
+        settings: &Vec<JsonTField>) -> Str {
     let additional: Vec<JsonTField> =
         aisdk_record_fields(settings, aisdk_lit("additionalModelRequestFields"));
     let reasoning: Vec<JsonTField> =
@@ -1602,17 +1768,13 @@ fn aisdk_bedrock_request(model_id: Option<Str>,
     overlay = aisdk_push_opt_field(overlay,
         aisdk_effort_entry(&additional, anthropic, openai, harmony,
             reasoning_type, budget, effort));
-    let additional_obj: JsonT = JsonT::JObject(aisdk_clone_fields(&additional));
-    let overlay_obj: JsonT = JsonT::JObject(overlay);
-    let merged: Option<JsonT> = aisdk_merge_overlay(
-        Some(additional_obj), Some(overlay_obj));
+    let merged: Str = aisdk_merge_overlay(
+        an_pack_fields(&additional), an_pack_fields(&overlay));
     let fields: Vec<JsonTField> = Vec::new();
-    match merged {
-        Some(v) => {
-            if aisdk_is_object(&v) { fields = aisdk_object_fields(&v); };
-        },
-        None => { }
-    }
+    if merged.len > 0 {
+        let v: JsonT = an_unpack_json(merged);
+        if aisdk_is_object(&v) { fields = aisdk_object_fields(&v); };
+    };
     return aisdk_bedrock_body(fields, settings);
 }
 
@@ -1696,25 +1858,19 @@ fn aisdk_options_settings(replacement: Str, model_id: Option<Str>,
 
 fn aisdk_overlay_of(settings: Vec<JsonTField>,
         headers: Option<Vec<AisdkHeader>>,
-        body: Option<JsonT>) -> AisdkOverlay {
+        body: Str) -> AisdkOverlay {
     let flat_headers: Vec<AisdkHeader> = Vec::new();
     let has_headers: bool = false;
     match headers {
         Some(h) => { flat_headers = h; has_headers = true; },
         None => { }
     }
-    let flat_body: JsonT = JsonT::JNull;
-    let has_body: bool = false;
-    match body {
-        Some(b) => { flat_body = b; has_body = true; },
-        None => { }
-    }
     return AisdkOverlay {
         overlay_settings: settings,
         overlay_headers: flat_headers,
         has_overlay_headers: has_headers,
-        overlay_body: flat_body,
-        has_overlay_body: has_body,
+        overlay_body: body,
+        has_overlay_body: body.len > 0,
     };
 }
 
@@ -1730,12 +1886,10 @@ fn aisdk_options(replacement: Str, model_id: Option<Str>,
     let translated: Vec<JsonTField> =
         aisdk_options_settings(replacement, model_id, settings, converse);
     let headers: Option<Vec<AisdkHeader>> = aisdk_headers_of_settings(settings);
-    let body: Option<JsonT> = aisdk_assoc(settings, aisdk_lit("extraBody"));
+    let body: Str = aisdk_assoc_packed(settings, aisdk_lit("extraBody"));
     if converse {
-        match aisdk_bedrock_request(model_id, settings) {
-            Some(b) => { body = Some(b); },
-            None => { }
-        }
+        let bedrock: Str = aisdk_bedrock_request(model_id, settings);
+        if bedrock.len > 0 { body = bedrock; };
     };
     if str_equal(replacement, aisdk_lit("@opencode/ai/providers/openrouter")) {
         match aisdk_openrouter_request(settings) {
@@ -1749,11 +1903,11 @@ fn aisdk_options(replacement: Str, model_id: Option<Str>,
 // --- rewrite ---
 
 fn aisdk_variant_settings(variant: AisdkVariant,
-        overlay: AisdkOverlay) -> JsonT {
+        overlay: AisdkOverlay) -> Str {
     if variant.has_settings {
-        return JsonT::JObject(overlay.overlay_settings);
+        return an_pack_fields(&overlay.overlay_settings);
     };
-    return JsonT::JNull;
+    return an_blank();
 }
 
 fn aisdk_flat_headers(headers: Option<Vec<AisdkHeader>>) -> Vec<AisdkHeader> {
@@ -1774,14 +1928,18 @@ fn aisdk_has_opt_headers(headers: Option<Vec<AisdkHeader>>) -> bool {
     return result;
 }
 
-fn aisdk_flat_json(value: Option<JsonT>) -> JsonT {
-    let result: JsonT = JsonT::JNull;
+fn aisdk_flat_json(value: Option<JsonT>) -> Str {
+    let result: Str = an_blank();
     match value {
-        Some(v) => { result = v; },
+        Some(v) => { result = an_pack_json(&v); },
         None => { }
     }
     return result;
 }
+
+fn aisdk_flat_packed(value: Str) -> Str { return value; }
+
+fn aisdk_has_packed(value: Str) -> bool { return value.len > 0; }
 
 fn aisdk_has_opt_json(value: Option<JsonT>) -> bool {
     let result: bool = false;
@@ -1796,13 +1954,14 @@ fn aisdk_rewrite_variant(variant: AisdkVariant, replacement: Str,
         model_id: Option<Str>) -> AisdkVariant {
     let id: Str = variant.id;
     let has_settings: bool = variant.has_settings;
-    let v_settings: Vec<JsonTField> = aisdk_decode_settings(&variant.settings);
+    let settings_json: JsonT = an_unpack_json(variant.settings);
+    let v_settings: Vec<JsonTField> = aisdk_decode_settings(&settings_json);
     let overlay: AisdkOverlay = aisdk_options(replacement, model_id, &v_settings);
-    let new_settings: JsonT = aisdk_variant_settings(variant, overlay);
+    let new_settings: Str = aisdk_variant_settings(variant, overlay);
     let headers: Option<Vec<AisdkHeader>> = aisdk_merge_headers(
         aisdk_opt_headers(overlay.overlay_headers, overlay.has_overlay_headers),
         aisdk_opt_headers(variant.headers, variant.has_headers));
-    let body: Option<JsonT> = aisdk_merge_overlay(
+    let body: Str = aisdk_merge_overlay(
         aisdk_opt_json(overlay.overlay_body, overlay.has_overlay_body),
         aisdk_opt_json(variant.body, variant.has_body));
     return AisdkVariant {
@@ -1811,13 +1970,9 @@ fn aisdk_rewrite_variant(variant: AisdkVariant, replacement: Str,
         has_settings: has_settings,
         headers: aisdk_flat_headers(headers),
         has_headers: aisdk_has_opt_headers(headers),
-        body: aisdk_flat_json(body),
-        has_body: aisdk_has_opt_json(body),
+        body: body,
+        has_body: aisdk_has_packed(body),
     };
-}
-
-fn aisdk_push_json(list: &Vec<JsonT>, value: JsonT) {
-    an_push_jsont(&list, value);
 }
 
 fn aisdk_push_bool(list: &Vec<bool>, value: bool) {
@@ -1848,11 +2003,11 @@ fn aisdk_variants_empty() -> AisdkVariants {
 fn aisdk_variants_push(out: AisdkVariants,
         variant: AisdkVariant) -> AisdkVariants {
     aisdk_push_str(&out.ids, variant.id);
-    aisdk_push_json(&out.settings, variant.settings);
+    aisdk_push_str(&out.settings, variant.settings);
     aisdk_push_bool(&out.has_settings, variant.has_settings);
     aisdk_push_headers_vec(&out.headers, variant.headers);
     aisdk_push_bool(&out.has_headers, variant.has_headers);
-    aisdk_push_json(&out.body, variant.body);
+    aisdk_push_str(&out.body, variant.body);
     aisdk_push_bool(&out.has_body, variant.has_body);
     return out;
 }
@@ -1904,8 +2059,8 @@ fn aisdk_rewrite_identity(replacement: Str, specifier: Str,
 
 fn aisdk_rewrite_settings(has_settings: bool,
         overlay_settings: Vec<JsonTField>,
-        identity: Option<Str>) -> JsonT {
-    if !has_settings { return JsonT::JNull; };
+        identity: Option<Str>) -> Str {
+    if !has_settings { return an_blank(); };
     let fields: Vec<JsonTField> = overlay_settings;
     match identity {
         Some(provider) => {
@@ -1914,12 +2069,12 @@ fn aisdk_rewrite_settings(has_settings: bool,
         },
         None => { }
     }
-    return JsonT::JObject(fields);
+    return an_pack_fields(&fields);
 }
 
-fn aisdk_make_target(package: Str, has_package: bool, settings: JsonT,
+fn aisdk_make_target(package: Str, has_package: bool, settings: Str,
         has_settings: bool, headers: Vec<AisdkHeader>, has_headers: bool,
-        body: JsonT, has_body: bool, variants: AisdkVariants,
+        body: Str, has_body: bool, variants: AisdkVariants,
         has_variants: bool) -> AisdkTarget {
     return AisdkTarget {
         package: package,
@@ -1946,26 +2101,27 @@ fn aisdk_rewrite_apply(target: &AisdkTarget, input: AisdkRewriteInput,
         || !str_equal(replacement, specifier);
     let package: Str = target.package;
     if has_package { package = replacement; };
-    let new_settings: JsonT = aisdk_rewrite_settings(target.has_settings,
+    let new_settings: Str = aisdk_rewrite_settings(target.has_settings,
         translated.overlay_settings, identity);
     let headers: Option<Vec<AisdkHeader>> = aisdk_merge_headers(
         aisdk_opt_headers(translated.overlay_headers,
             translated.has_overlay_headers),
         aisdk_opt_headers(target.headers, target.has_headers));
-    let body: Option<JsonT> = aisdk_merge_overlay(
+    let body: Str = aisdk_merge_overlay(
         aisdk_opt_json(translated.overlay_body, translated.has_overlay_body),
         aisdk_opt_json(target.body, target.has_body));
     let variants: AisdkVariants = aisdk_rewrite_variants(target.variants,
         target.has_variants, replacement, input.context.model_id);
     return aisdk_make_target(package, has_package, new_settings,
         target.has_settings, aisdk_flat_headers(headers),
-        aisdk_has_opt_headers(headers), aisdk_flat_json(body),
-        aisdk_has_opt_json(body), variants, target.has_variants);
+        aisdk_has_opt_headers(headers), body,
+        aisdk_has_packed(body), variants, target.has_variants);
 }
 
 fn aisdk_rewrite_replacement(target: &AisdkTarget, input: AisdkRewriteInput,
         specifier: Str) -> Option<Str> {
-    let settings: Vec<JsonTField> = aisdk_decode_settings(&target.settings);
+    let settings_json: JsonT = an_unpack_json(target.settings);
+    let settings: Vec<JsonTField> = aisdk_decode_settings(&settings_json);
     let resolve_settings: JsonT = JsonT::JObject(aisdk_clone_fields(&settings));
     return aisdk_resolve(specifier, input, Some(resolve_settings));
 }
@@ -1985,8 +2141,9 @@ fn aisdk_rewrite_some(target: &AisdkTarget, input: AisdkRewriteInput,
     match replacement {
         None => { },
         Some(repl) => {
+            let settings_json: JsonT = an_unpack_json(target.settings);
             let settings: Vec<JsonTField> =
-                aisdk_decode_settings(&target.settings);
+                aisdk_decode_settings(&settings_json);
             result = aisdk_rewrite_apply(target, input, specifier, repl,
                 &settings);
         }

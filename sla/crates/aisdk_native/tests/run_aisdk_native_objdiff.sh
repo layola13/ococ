@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # aisdk_native object-mode differential. The oracle drives the
-# P2 face34 volume convergence: shared an_push_*/
-# h_push_* helpers at 223 push sites; dump-sa 423993
-# -> 378843 lines (15485936 -> 13784258 B,
-# -10.6%/-11.0%), fn-size over5000 0 -> 0 peak
-# spec_target 4887. Oracle 823 lines sha 5be5596e;
-# JS leg via this runner 823/823 0 diff
+# P2 face163 second volume convergence: AisdkTarget/
+# Variant/Variants/Overlay settings/body store lossless
+# packed-JsonT text (blank = absent), merge_overlay and
+# bedrock body/request speak packed (blank = None);
+# dump-sa 367042 -> 316113 lines (13342234 ->
+# 11448783 B, -13.9%/-14.2%), fn-size over5000 0 -> 0
+# peak aisdk_decode_entry_a2 4520. Oracle 823 lines sha
+# 5be5596e; JS leg via this runner 823/823 0 diff
 # byte-identical to before. Native pending bear
 # SA rerun (WIP, not PASS).
 # real lib/aisdk_native.ml with the real lib/json.ml (its only
