@@ -310,6 +310,12 @@ fn h_fs_dump(st: &ClState) -> Vec<Str> {
         } else if kinds[j] == 2 {
             let idx: i64 = cl_fs_find(st, abs);
             out.push(cl_cat4(h_s("l "), rel, h_s(" -> "), h_norm(st.fs[idx].content)));
+        } else if cl_starts_with(rel, h_s("tmp/opencode-service-")) && cl_ends_with(rel, h_s(".stderr")) {
+            let content2: Str = match cl_fs_read(st, abs) {
+                Some(c) => { c },
+                None => { h_s("") }
+            };
+            out.push(cl_cat4(h_s("f tmp/opencode-service-X.stderr"), h_s(""), cl_cat(h_s(" "), cl_i64_s(cl_len(content2))), cl_cat(h_s(" "), h_quote_big(h_norm(content2)))));
         } else if h_is_debug_log(rel) {
             out.push(cl_cat3(h_s("f "), h_debug_rel(rel), h_s(" debuglog")));
         } else if h_is_db(rel) {
@@ -14979,6 +14985,43 @@ fn h_case_661() {
     h_run_case(cl_s("ab7-reload-conflict"), code, &st, &detail);
 }
 
+fn h_case_662() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("api"));
+    argv.push(cl_s("nosuchop"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-api-unknown"), code, &st, &detail);
+}
+
+fn h_case_663() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("api"));
+    argv.push(cl_s("FETCH"));
+    argv.push(cl_s("/x"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-api-badmethod"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -15642,5 +15685,7 @@ fn main() -> i64 {
     h_case_659();
     h_case_660();
     h_case_661();
+    h_case_662();
+    h_case_663();
     return 0;
 }

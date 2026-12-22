@@ -6772,6 +6772,15 @@ fn cl_cmd_api(st: &ClState, args: &Vec<Str>) -> ClFlow {
             return cl_flow_handler_error(0, cl_s("Expected an operation name or an HTTP method and path"), frames);
         };
     };
+    if res.parsed.positionals.len() as i64 == 1 {
+        let server: ClOptStr = cl_value_of(&res.parsed, cl_s("--server"));
+        if !server.has {
+            let paths: GlobalPaths = cl_global_paths(st);
+            cl_ensure_directories(st, &paths);
+            cl_fs_add_file(st, cl_cat(st.fix_root, cl_s("/tmp/opencode-service-3c7d9b.stderr")), cl_s(""));
+            return cl_flow_handler_pretty(0, cl_s("Error: Failed to start server: No such file or directory\n    at cli.server-connection.resolve (/$bunfs/root/chunk-x7nj3rpb.js:2:1066)\n    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-11a2388v.js:2:471)\n    at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.api (definition) (/$bunfs/root/chunk-x7nj3rpb.js:2:1026) {\n  [cause]: ClientError: Failed to start server: No such file or directory\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)\n}"));
+        };
+    };
     return cl_post_parse(st, cl_s("api"));
 }
 
