@@ -137,7 +137,8 @@
   plugin/mcp list seeded. AB7-S48 covered debug
   config/auth list seeded. AB7-S49 covered models/
   stats seeded (debug agents seeded OOM heap arena
-  at 700 cases, disclosed). Remaining
+  at 700 cases, disclosed). AB7-S50 covered session
+  list seeded + debug paths env. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
