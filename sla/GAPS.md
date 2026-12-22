@@ -7332,3 +7332,57 @@ headers. Credential-shaped values are all fake.
   (cw_cmd_store untouched, helpers split), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun
   after S21 decides PASS/score.
+
+## AE12-S23 cli mcp-auth-logout-shell
+- Confirmed xiaomao 82586 (recon 22 oracle probe
+  cases in ae12-evidence-s23/, double-run identical
+  incl. side-effect lists). Mirrors lib/cli.ml
+  mcp_auth_command (21842) + mcp_logout_command
+  (21940) local tails + Mcp_wiring.start_auth/
+  plan_auth/logout texts over load_context scripted
+  fs (three discovery clog), reusing S21 mcp decode
+  (legacy+native, enabled-only omitted, invalid
+  filtered, global+cwd fold): auth clack intro,
+  noname non-tty pass-name Failed (no load_context),
+  noname tty no-OAuth-capable example + Done,
+  unknown/badjson not-found Failed, local/disabled
+  not-OAuth-capable Failed, remote (incl. disabled)
+  authorize scripted discovery failure (four
+  discovery GETs + DCR error) Failed; logout
+  unknown handler-error shape, known name
+  No stored credentials (empty injected store).
+- 18 cases: mcp-auth-noname-nontty/noname-tty-empty/
+  noname-tty-local/unknown/unknown-seeded/local/
+  local-disabled/remote-disabled/remote-refused/
+  badjson; mcp-logout-unknown/unknown-seeded/local/
+  remote/remote-disabled/native-servers/
+  global-config/jsonc; help/version/arity already
+  parse-covered. Seeded files never modified/deleted.
+- Disclosed: real OAuth authorize success (discovery
+  documents, dynamic registration, browser/callback,
+  token exchange, credential store write) unmodeled,
+  only scripted discovery-failure/DCR face modeled;
+  existing-credential faces unreachable (empty
+  injected store): expired-warning, already-valid
+  confirm, oauth picker, logout removing stored
+  rows, sync_credentials write-through error;
+  identity-backed remote, managed-policy deny, and
+  config discovery/merge beyond global+cwd
+  opencode.json(.jsonc) (parent/.opencode/system/
+  explicit/content, read-error shapes beyond badjson)
+  unmodeled; badjson empties config per load_context
+  defect face.
+- Differential: cli harness 1000 cases (18 new),
+  20974 canonical lines, oracle double-run
+  byte-identical, whole+object native
+  byte-identical, 0 diff vs oracle; script 600s
+  oracle timeout exceeded (1000 cases), manual
+  900s+ oracle legs (first oracle leg killed by
+  runtime restart at 19819 lines and rerun; one
+  oracle leg contaminated by parallel SLA fixture
+  use and rerun alone; first SLA leg differed only
+  in logout-unknown error-log tick stamp, fixed,
+  rerun PASS), fn-size peak 4976 < 5000
+  (cw_cmd_store untouched, helpers split), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S22 decides PASS/score.

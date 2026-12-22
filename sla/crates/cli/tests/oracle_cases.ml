@@ -996,6 +996,24 @@ let setups : (string * setup) list = [
   ("plugin-list-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad"); ("home/.config/opencode/cli.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-list-builtin-package", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin\"]}"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.0.0\",\"exports\":{\"./server\":\"./index.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-list-global-cwd-remove", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"plugins\":[\"alpha-plugin\"]}"); ("cwd/opencode.json", "{\"plugins\":[\"zeta-plugin\",\"-alpha-plugin\"]}"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.0.0\",\"exports\":{\"./server\":\"./index.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/tui.js", "export default {}\n"); ("home/.cache/opencode/npm/zeta-plugin@latest/1/node_modules/zeta-plugin/package.json", "{\"name\":\"zeta-plugin\",\"version\":\"1.0.0\",\"exports\":{\"./server\":\"./index.js\"}}"); ("home/.cache/opencode/npm/zeta-plugin@latest/1/node_modules/zeta-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/zeta-plugin@latest/1/node_modules/zeta-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-noname-nontty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-noname-tty-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-noname-tty-local", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-unknown-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-local", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-local-disabled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"],\"disabled\":true}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-remote-disabled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"beta\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\",\"enabled\":false}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-remote-refused", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"beta\":{\"type\":\"remote\",\"url\":\"http://127.0.0.1:9/mcp\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-auth-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-unknown-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-local", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-remote", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"beta\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-remote-disabled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"beta\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\",\"enabled\":false}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-native-servers", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-global-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mcp-logout-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4857,5 +4875,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("plugin-list-global-cwd-remove", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "list"]))
+  );
+  ("mcp-auth-noname-nontty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"]))
+  );
+  ("mcp-auth-noname-tty-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"]))
+  );
+  ("mcp-auth-noname-tty-local", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"]))
+  );
+  ("mcp-auth-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "nosuch"]))
+  );
+  ("mcp-auth-unknown-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "nosuch"]))
+  );
+  ("mcp-auth-local", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "alpha"]))
+  );
+  ("mcp-auth-local-disabled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "alpha"]))
+  );
+  ("mcp-auth-remote-disabled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "beta"]))
+  );
+  ("mcp-auth-remote-refused", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "beta"]))
+  );
+  ("mcp-auth-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "auth"; "alpha"]))
+  );
+  ("mcp-logout-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "nosuch"]))
+  );
+  ("mcp-logout-unknown-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "nosuch"]))
+  );
+  ("mcp-logout-local", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "alpha"]))
+  );
+  ("mcp-logout-remote", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "beta"]))
+  );
+  ("mcp-logout-remote-disabled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "beta"]))
+  );
+  ("mcp-logout-native-servers", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "alpha"]))
+  );
+  ("mcp-logout-global-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "alpha"]))
+  );
+  ("mcp-logout-jsonc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "alpha"]))
   );
 ]

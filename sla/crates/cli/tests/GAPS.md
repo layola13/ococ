@@ -443,3 +443,20 @@
   Disclosed: --server remote/real install/
   add-check-update/spawn POSTPARSE, discovery/merge
   beyond global+cwd concat/remove unmodeled.
+- AE12-S23 mcp-auth-logout-shell: 18 cases (probed
+  first, 22 oracle probe cases in
+  ae12-evidence-s23/ incl. side effects):
+  mcp-auth-noname-nontty/noname-tty-empty/
+  noname-tty-local/unknown/unknown-seeded/local/
+  local-disabled/remote-disabled/remote-refused/
+  badjson; mcp-logout-unknown/unknown-seeded/local/
+  remote/remote-disabled/native-servers/
+  global-config/jsonc over load_context scripted fs.
+  Script 600s oracle timeout exceeded (1000 cases),
+  manual oracle legs double-run byte-identical,
+  whole+object 0 diff (20974
+  lines, fn peak 4976). Disclosed: real OAuth
+  success/existing-credential faces unmodeled (only
+  scripted discovery failure + empty store),
+  identity remote/managed-policy/discovery-merge
+  beyond global+cwd unmodeled.

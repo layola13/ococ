@@ -6636,6 +6636,204 @@ fn cl_cmd_mcp_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_mcp_add_exec(st, &res.parsed);
 }
 
+// AE12-S23 mcp-auth-logout-shell: mirror lib/cli.ml
+// mcp_auth_command (21842) + mcp_logout_command (21940)
+// local tails + Mcp_wiring.start_auth/plan_auth/logout
+// texts over load_context host-injected surface (scripted
+// fs + three discovery clog), reusing S21 mcp decode.
+// Remote authorize models only the scripted discovery-
+// failure face (four discovery GETs + DCR error); real
+// OAuth success, existing-credential confirm/warning/
+// picker/logout-delete faces (empty injected store),
+// identity remote, managed-policy and discovery/merge
+// beyond global+cwd opencode.json(.jsonc) are unmodeled.
+// See GAPS AE12-S23.
+struct ClMcpEntry {
+    name: Str,
+    remote: bool,
+    url: Str,
+}
+
+fn cl_mcp_entry_upsert(rows: &Vec<ClMcpEntry>, entry: ClMcpEntry,
+                       replace: bool) {
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if cl_eq(rows[i].name, entry.name) {
+            if replace { rows[i] = entry; };
+            return;
+        };
+        i = i + 1;
+    }
+    rows.push(entry);
+}
+
+fn cl_mcp_entry_collect(rows: &Vec<ClMcpEntry>,
+                  entries: &Vec<JsonTField>, native: bool) {
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        let name: Str = entries[i].key;
+        let skip: bool = false;
+        if !native && (cl_eq(name, cl_s("servers"))
+            || cl_eq(name, cl_s("timeout"))) { skip = true; };
+        if !native && !skip {
+            match entries[i].value {
+                JsonT::JObject(entry) => {
+                    if !cl_mcp_str_field(&entry, cl_s("type")).has
+                        && cl_mcp_bool_field(&entry,
+                            cl_s("enabled")) >= 0 { skip = true; };
+                },
+                _ => {}
+            };
+        };
+        if !skip && cl_mcp_decode_server(&entries[i].value) >= 0 {
+            match entries[i].value {
+                JsonT::JObject(fields) => {
+                    let kind: ClOptStr =
+                        cl_mcp_str_field(&fields, cl_s("type"));
+                    let url: ClOptStr =
+                        cl_mcp_str_field(&fields, cl_s("url"));
+                    cl_mcp_entry_upsert(rows, ClMcpEntry {
+                        name: name,
+                        remote: cl_eq(kind.value, cl_s("remote")),
+                        url: url.value }, native);
+                },
+                _ => {}
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn cl_mcp_entries_of(mcp: JsonT) -> Vec<ClMcpEntry> {
+    let rows: Vec<ClMcpEntry> = Vec::new();
+    match mcp {
+        JsonT::JObject(fields) => {
+            cl_mcp_entry_collect(&rows, &fields, false);
+            match json_find_in_fields(cl_s("servers"), &fields) {
+                Some(servers) => {
+                    if !cl_mcp_is_direct_legacy(&servers) {
+                        match servers {
+                            JsonT::JObject(entries) => {
+                                cl_mcp_entry_collect(&rows, &entries, true);
+                            },
+                            _ => {}
+                        };
+                    };
+                },
+                None => {}
+            };
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_mcp_entry_find(st: &ClState, name: Str) -> ClMcpEntry {
+    let rows: Vec<ClMcpEntry> =
+        cl_mcp_entries_of(cl_mcp_config_extra(st));
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if cl_eq(rows[i].name, name) { return rows[i]; };
+        i = i + 1;
+    }
+    return ClMcpEntry { name: cl_s(""), remote: false, url: cl_s("") };
+}
+
+fn cl_mcp_any_remote(st: &ClState) -> bool {
+    let rows: Vec<ClMcpEntry> =
+        cl_mcp_entries_of(cl_mcp_config_extra(st));
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if rows[i].remote { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cl_mcp_auth_intro(st: &ClState) {
+    cl_print(st, cl_s("┌  Authenticate an MCP server\n│\n"));
+}
+
+fn cl_mcp_auth_failed(st: &ClState, message: Str) -> ClFlow {
+    cl_print(st, cl_cat3(cl_s("■  "), message,
+        cl_s("\n│\n└  Failed\n\n")));
+    return cl_flow_ok(1);
+}
+
+fn cl_mcp_discovery_log(st: &ClState, url: Str) {
+    let scheme: i64 = cl_index_opt(url, 0, 58);
+    let rest: i64 = scheme + 3;
+    let slash: i64 = cl_index_opt(url, rest, 47);
+    let origin: Str = url;
+    let path: Str = cl_s("");
+    if slash >= 0 {
+        origin = cl_sub(url, 0, slash);
+        path = cl_sub(url, slash, cl_len(url) - slash);
+    };
+    cl_log(st, cl_cat3(cl_s("http GET "), origin,
+        cl_cat3(cl_s("/.well-known/oauth-protected-resource"),
+            path, cl_s(" \"\""))));
+    cl_log(st, cl_cat3(cl_s("http GET "), origin,
+        cl_s("/.well-known/oauth-authorization-server \"\"")));
+    cl_log(st, cl_cat3(cl_s("http GET "), origin,
+        cl_s("/.well-known/openid-configuration \"\"")));
+    cl_log(st, cl_cat3(cl_s("http GET "), origin,
+        cl_s("/.well-known/openid-configuration \"\"")));
+}
+
+fn cl_mcp_auth_no_oauth(st: &ClState) -> ClFlow {
+    cl_print(st, cl_s("▲  No OAuth-capable MCP servers configured\n"));
+    cl_print(st, cl_s("●  Remote MCP servers support OAuth by default. Add one with `opencode mcp add` or in opencode.json:\n\n  \"mcp\": {\n    \"servers\": {\n      \"my-server\": {\n        \"type\": \"remote\",\n        \"url\": \"https://example.com/mcp\"\n      }\n    }\n  }\n"));
+    cl_print(st, cl_s("│\n└  Done\n\n"));
+    return cl_flow_ok(0);
+}
+
+fn cl_mcp_auth_exec(st: &ClState, name: Str, has_name: bool) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    cl_mcp_auth_intro(st);
+    if !has_name {
+        if cl_mcp_any_remote(st) {
+            return cl_post_parse(st, cl_s("mcp auth"));
+        };
+        return cl_mcp_auth_no_oauth(st);
+    };
+    let entry: ClMcpEntry = cl_mcp_entry_find(st, name);
+    if cl_len(entry.name) == 0 {
+        return cl_mcp_auth_failed(st,
+            cl_cat(cl_s("MCP server not found: "), name));
+    };
+    if !entry.remote {
+        return cl_mcp_auth_failed(st, cl_cat3(
+            cl_s("MCP server "), cl_quote(name),
+            cl_s(" is not an OAuth-capable remote server")));
+    };
+    cl_mcp_discovery_log(st, entry.url);
+    return cl_mcp_auth_failed(st, cl_s(
+        "OAuth server does not support dynamic client registration"));
+}
+
+fn cl_mcp_logout_exec(st: &ClState, name: Str) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let entry: ClMcpEntry = cl_mcp_entry_find(st, name);
+    if cl_len(entry.name) == 0 {
+        // load_context/logout clock reads before the
+        // handler-error log line (probed +8s stamp).
+        let t: i64 = 0;
+        while t < 7 { cl_tick(st); t = t + 1; }
+        let frames: Vec<Str> = Vec::new();
+        frames.push(cl_s("at <anonymous> (/$bunfs/root/chunk-c44mwh5r.js:2:1066)"));
+        frames.push(cl_s("at cli.mcp.logout (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+        frames.push(cl_s("at cli.mcp.logout (definition) (/$bunfs/root/chunk-c44mwh5r.js:2:1303)"));
+        return cl_flow_handler_error(0,
+            cl_cat(cl_s("MCP server not found: "), name), frames);
+    };
+    cl_println(st, cl_cat(
+        cl_s("No stored credentials for "), name));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_mcp_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_mcp_auth_help());
@@ -6659,7 +6857,10 @@ fn cl_cmd_mcp_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_print(st, cl_s("│\n└  Failed\n\n"));
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("mcp auth"));
+    if res.parsed.positionals.len() as i64 == 0 {
+        return cl_mcp_auth_exec(st, cl_s(""), false);
+    };
+    return cl_mcp_auth_exec(st, res.parsed.positionals[0], true);
 }
 
 fn cl_cmd_mcp_logout(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -6682,7 +6883,7 @@ fn cl_cmd_mcp_logout(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 == 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_mcp_logout_help(), cl_s("Missing required argument: name")));
     };
-    return cl_post_parse(st, cl_s("mcp logout"));
+    return cl_mcp_logout_exec(st, res.parsed.positionals[0]);
 }
 
 fn cl_cmd_mcp(st: &ClState, args: &Vec<Str>) -> ClFlow {
