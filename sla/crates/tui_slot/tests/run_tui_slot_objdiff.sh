@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # tui_slot object-mode differential: OCaml oracle vs SLA port compiled
+# P2 face98 volume convergence: shared ts_push_*/
+# h_push_* helpers at 45 push sites; dump-sa 95890
+# -> 89130 lines (3412291 -> 3165156 B,
+# -7.0%/-7.2%), fn-size over5000 0 -> 0 peak
+# ts_paths_g1 1969. Oracle 900 lines sha 3a426303
+# double-run identical; JS node --jitless 900/900
+# 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY/SKIP_NATIVE; native
+# pending bear SA rerun (WIP, not PASS).
 # natively (dump-sa -> bear build-asm --object + runtime -> ld -> run).
 # Seconds-level route; every step capped at 120s. Exit 0 iff the two
 # canonical outputs are identical.
@@ -8,9 +17,9 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tui_slot"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-sla-slice3-evidence/tui_slot}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlopt.opt}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 mkdir -p "$EVIDENCE"
@@ -34,10 +43,12 @@ cp "$CRATE/tests/tui_slot_oracle.ml" "$WORK/tui_slot_oracle.ml"
 "$WORK/oracle" > "$EVIDENCE/tui_slot_oracle.txt"
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_slot_oracle.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa harness"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_slot_harness.sla" > "$WORK/tui_slot.sa" 2> "$EVIDENCE/tui_slot_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tui_slot_dump.err"; exit 1; }
 
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/tui_slot.sa" "$WORK/tui_slot_runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()

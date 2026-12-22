@@ -9,6 +9,12 @@
 @import "../src/tui_slot.sla"
 @import "tui_slot_cases.sla"
 
+// P2 face98: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_claim(v: &Vec<TuiClaim>, x: TuiClaim) { v.push(x); }
+
+
 // Length-prefixed canonical form: "<len>:<escaped>" where
 // escaped keeps printable bytes (32..126) except backslash,
 // doubles backslash, and writes every other byte as \xNN.
@@ -19,17 +25,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -97,9 +103,9 @@ fn slot_canon(entry: &TuiSlottedEntry) -> Str {
 
 fn children() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(lit("HOST"));
-    v.push(lit(""));
-    v.push(lit("tail"));
+    h_push_str(&v, lit("HOST"));
+    h_push_str(&v, lit(""));
+    h_push_str(&v, lit("tail"));
     return v;
 }
 
@@ -223,7 +229,7 @@ fn print_lines() {
         let claims: Vec<TuiClaim> = Vec::new();
         let j: i64 = 0;
         while j < len(texts) {
-            claims.push(TuiClaim { placement: lit(""), path: lit(""), text: texts[j] });
+            h_push_claim(&claims, TuiClaim { placement: lit(""), path: lit(""), text: texts[j] });
             j = j + 1;
         }
         let lines: Vec<Str> = tui_lines_of_claims(&claims);

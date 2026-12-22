@@ -7749,3 +7749,23 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY mode added. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-tui_slot-1. tui_slot volume convergence (P2 face98)
+
+Next unconverged crate in the face18 re-ranking
+(95890 dump-sa lines; baseline 599052e).
+Converged by the face4-14 push method: shared
+ts_push_*/h_push_* helpers at 45 push sites (32
+src + 13 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+599052e): before 95890 lines / 3412291 B, after
+89130 lines / 3165156 B (-7.0% lines, -7.2%
+bytes). Fn-size over-5000 0 -> 0, peak ts_paths_g1
+1969 (was tui_extend_entries 2370). Oracle 900
+lines sha 3a426303, double-run identical. JS node
+--jitless at --fn-size-error 5000: 900/900, 0
+diff vs oracle, byte-identical to the before
+run. Runner toolchain paths modernized and
+ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

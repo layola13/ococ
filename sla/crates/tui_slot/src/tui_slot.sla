@@ -42,6 +42,17 @@
 //     glue is inlined per function).
 @import "../../str_util/src/str_util.sla"
 
+// P2 face98: shared push helpers (volume convergence).
+fn ts_push_winner(v: &Vec<TuiWinner>, x: TuiWinner) { v.push(x); }
+fn ts_push_suppressed(v: &Vec<TuiSuppressed>, x: TuiSuppressed) { v.push(x); }
+fn ts_push_decision(v: &Vec<TuiDecision>, x: TuiDecision) { v.push(x); }
+fn ts_push_degraded(v: &Vec<TuiDegraded>, x: TuiDegraded) { v.push(x); }
+fn ts_push_add(v: &Vec<TuiAdd>, x: TuiAdd) { v.push(x); }
+fn ts_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ts_push_claim(v: &Vec<TuiClaim>, x: TuiClaim) { v.push(x); }
+fn ts_push_slottedentry(v: &Vec<TuiSlottedEntry>, x: TuiSlottedEntry) { v.push(x); }
+
+
 struct TuiClaim {
     placement: Str,
     path: Str,
@@ -224,11 +235,11 @@ fn tui_containing(boundaries: &Vec<TuiWinner>, path: Str) -> Option<TuiClaim> {
 // prepended, any prior entry for the path removed.
 fn tui_winners_update(winners: &Vec<TuiWinner>, claim: TuiClaim) -> Vec<TuiWinner> {
     let next: Vec<TuiWinner> = Vec::new();
-    next.push(TuiWinner { path: claim.path, claim: claim });
+    ts_push_winner(&next, TuiWinner { path: claim.path, claim: claim });
     let i: i64 = 0;
     while i < len(winners) {
         if !str_equal(winners[i].path, claim.path) {
-            next.push(winners[i]);
+            ts_push_winner(&next, winners[i]);
         };
         i = i + 1;
     }
@@ -252,11 +263,11 @@ fn tui_pass1(paths: &Vec<Str>, claims: &Vec<TuiClaim>) -> TuiPass1 {
         let claim: TuiClaim = claims[ci];
         if tui_is(claim.placement, "replace") {
             if !tui_valid_path(claim.path) || !tui_mem(paths, claim.path) {
-                suppressed.push(TuiSuppressed { claim: claim, by: None });
+                ts_push_suppressed(&suppressed, TuiSuppressed { claim: claim, by: None });
             } else {
                 let prior: i64 = tui_winner_index(&winners, claim.path);
                 if prior >= 0 {
-                    suppressed.push(TuiSuppressed {
+                    ts_push_suppressed(&suppressed, TuiSuppressed {
                         claim: winners[prior].claim,
                         by: Some(claim),
                     });
@@ -276,7 +287,7 @@ fn tui_sort_winners(winners: &Vec<TuiWinner>) -> Vec<TuiWinner> {
     let sorted: Vec<TuiWinner> = Vec::new();
     let ci: i64 = 0;
     while ci < len(winners) {
-        sorted.push(winners[ci]);
+        ts_push_winner(&sorted, winners[ci]);
         ci = ci + 1;
     }
     let i: i64 = 1;
@@ -314,9 +325,9 @@ fn tui_make_boundaries(winners: &Vec<TuiWinner>) -> TuiBoundaryPass {
             Option::None => { false }
         };
         if swallowed {
-            suppressed.push(TuiSuppressed { claim: winner.claim, by: outer });
+            ts_push_suppressed(&suppressed, TuiSuppressed { claim: winner.claim, by: outer });
         } else {
-            boundaries.push(winner);
+            ts_push_winner(&boundaries, winner);
         };
         i = i + 1;
     }
@@ -370,7 +381,7 @@ fn tui_decisions(paths: &Vec<Str>, claims: &Vec<TuiClaim>, boundaries: &Vec<TuiW
     let out: Vec<TuiDecision> = Vec::new();
     let i: i64 = 0;
     while i < len(claims) {
-        out.push(tui_decide(paths, boundaries, claims[i]));
+        ts_push_decision(&out, tui_decide(paths, boundaries, claims[i]));
         i = i + 1;
     }
     return out;
@@ -391,10 +402,10 @@ fn tui_pass2_diag(claims: &Vec<TuiClaim>, decisions: &Vec<TuiDecision>) -> TuiPa
         if !tui_is(claim.placement, "replace") {
             let d: TuiDecision = decisions[i];
             if d.action == 0 || d.action == 1 {
-                suppressed.push(TuiSuppressed { claim: claim, by: d.by });
+                ts_push_suppressed(&suppressed, TuiSuppressed { claim: claim, by: d.by });
             };
             if d.action == 3 {
-                degraded.push(TuiDegraded { claim: claim, to_path: d.to_path });
+                ts_push_degraded(&degraded, TuiDegraded { claim: claim, to_path: d.to_path });
             };
         };
         i = i + 1;
@@ -422,14 +433,14 @@ fn tui_pass2_adds(claims: &Vec<TuiClaim>, decisions: &Vec<TuiDecision>) -> Vec<T
         if !tui_is(claim.placement, "replace") {
             let d: TuiDecision = decisions[i];
             if d.action == 2 {
-                adds.push(TuiAdd {
+                ts_push_add(&adds, TuiAdd {
                     path: claim.path,
                     kind: tui_kind_of(claim.placement),
                     claim: claim,
                 });
             };
             if d.action == 3 {
-                adds.push(TuiAdd { path: d.to_path, kind: 2, claim: claim });
+                ts_push_add(&adds, TuiAdd { path: d.to_path, kind: 2, claim: claim });
             };
         };
         i = i + 1;
@@ -444,7 +455,7 @@ fn tui_bucket_paths(adds: &Vec<TuiAdd>) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(adds) {
         if !tui_mem(&out, adds[i].path) {
-            out.push(adds[i].path);
+            ts_push_str(&out, adds[i].path);
         };
         i = i + 1;
     }
@@ -456,7 +467,7 @@ fn tui_adds_of_kind(adds: &Vec<TuiAdd>, path: Str, kind: i64) -> Vec<TuiClaim> {
     let i: i64 = 0;
     while i < len(adds) {
         if adds[i].kind == kind && str_equal(adds[i].path, path) {
-            out.push(adds[i].claim);
+            ts_push_claim(&out, adds[i].claim);
         };
         i = i + 1;
     }
@@ -480,7 +491,7 @@ fn tui_boundary_entries(adds: &Vec<TuiAdd>, boundaries: &Vec<TuiWinner>) -> Vec<
     let i: i64 = len(boundaries) - 1;
     while i >= 0 {
         let winner: TuiWinner = boundaries[i];
-        out.push(TuiSlottedEntry {
+        ts_push_slottedentry(&out, TuiSlottedEntry {
             path: winner.path,
             slot: tui_slot_from_adds(adds, winner.path, Some(winner.claim)),
         });
@@ -497,7 +508,7 @@ fn tui_plain_entries(adds: &Vec<TuiAdd>, boundaries: &Vec<TuiWinner>) -> Vec<Tui
     let i: i64 = 0;
     while i < len(paths) {
         if tui_winner_index(boundaries, paths[i]) < 0 {
-            out.push(TuiSlottedEntry {
+            ts_push_slottedentry(&out, TuiSlottedEntry {
                 path: paths[i],
                 slot: tui_slot_from_adds(adds, paths[i], None),
             });
@@ -511,7 +522,7 @@ fn tui_extend_entries(dst: Vec<TuiSlottedEntry>, src: &Vec<TuiSlottedEntry>) -> 
     let out: Vec<TuiSlottedEntry> = dst;
     let i: i64 = 0;
     while i < len(src) {
-        out.push(src[i]);
+        ts_push_slottedentry(&out, src[i]);
         i = i + 1;
     }
     return out;
@@ -521,7 +532,7 @@ fn tui_extend_suppressed(dst: Vec<TuiSuppressed>, src: &Vec<TuiSuppressed>) -> V
     let out: Vec<TuiSuppressed> = dst;
     let i: i64 = 0;
     while i < len(src) {
-        out.push(src[i]);
+        ts_push_suppressed(&out, src[i]);
         i = i + 1;
     }
     return out;
@@ -563,12 +574,12 @@ fn tui_split_lines(text: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < text.len {
         if str_byte(text, i) == 10 {
-            out.push(str_sub(text, start, i - start));
+            ts_push_str(&out, str_sub(text, start, i - start));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(str_sub(text, start, text.len - start));
+    ts_push_str(&out, str_sub(text, start, text.len - start));
     return out;
 }
 
@@ -576,7 +587,7 @@ fn tui_extend(dst: Vec<Str>, src: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = dst;
     let i: i64 = 0;
     while i < len(src) {
-        out.push(src[i]);
+        ts_push_str(&out, src[i]);
         i = i + 1;
     }
     return out;
@@ -595,7 +606,7 @@ fn tui_lines_of_claims(claims: &Vec<TuiClaim>) -> Vec<Str> {
 
 fn tui_winner_lines(winner: TuiClaim) -> Vec<Str> {
     let single: Vec<TuiClaim> = Vec::new();
-    single.push(winner);
+    ts_push_claim(&single, winner);
     return tui_lines_of_claims(&single);
 }
 
@@ -655,19 +666,19 @@ fn tui_compose_inline(resolved: &TuiResolved, path: Str, children: Vec<Str>) -> 
 // session (sidebar only while it is rendered).
 fn tui_mounted_paths(home: bool, sidebar: bool) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(tui_lit("app"));
-    out.push(tui_lit("prompt.footer"));
-    out.push(tui_lit("prompt.footer.status"));
-    out.push(tui_lit("prompt.footer.file"));
+    ts_push_str(&out, tui_lit("app"));
+    ts_push_str(&out, tui_lit("prompt.footer"));
+    ts_push_str(&out, tui_lit("prompt.footer.status"));
+    ts_push_str(&out, tui_lit("prompt.footer.file"));
     if home {
-        out.push(tui_lit("home.footer"));
-        out.push(tui_lit("home.footer.status"));
+        ts_push_str(&out, tui_lit("home.footer"));
+        ts_push_str(&out, tui_lit("home.footer.status"));
     } else {
-        out.push(tui_lit("session.composer.top"));
-        out.push(tui_lit("session.panel"));
+        ts_push_str(&out, tui_lit("session.composer.top"));
+        ts_push_str(&out, tui_lit("session.panel"));
         if sidebar {
-            out.push(tui_lit("sidebar.content"));
-            out.push(tui_lit("sidebar.footer"));
+            ts_push_str(&out, tui_lit("sidebar.content"));
+            ts_push_str(&out, tui_lit("sidebar.footer"));
         };
     };
     return out;
