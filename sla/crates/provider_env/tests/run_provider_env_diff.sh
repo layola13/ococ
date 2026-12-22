@@ -2,9 +2,10 @@
 # Differential run: OCaml stdlib Filename/String vs SLA provider_env.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-c}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -12,7 +13,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/model_ref.ml lib/provider_env.ml sla/crates/provider_env/tests/provider_env_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/model_ref.ml" "$WORK/provider_env.ml" "$WORK/provider_env_oracle.ml"
-OCOC_PE1=val OCOC_PE2= "$WORK/oracle" > "$EVIDENCE/provider_env_ocaml.txt"
+OCOC_PE1=val OCOC_PE2= "$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/provider_env_ocaml.txt"
 
 OCOC_PE1=val OCOC_PE2= "$SLA_TEST_SLA" --run-file sla/crates/provider_env/tests/provider_env_harness.sla > "$EVIDENCE/provider_env_sla_raw.txt" 2> "$EVIDENCE/provider_env_sla_stderr.txt"
 python3 - "$EVIDENCE/provider_env_sla_raw.txt" "$EVIDENCE/provider_env_sla.txt" <<'PY'

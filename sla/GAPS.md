@@ -8436,3 +8436,39 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-provider_env-1. provider_env volume convergence (P2 face129)
+
+Face after paused face128 tui (muse ruling:
+do not wait, next independent face first;
+tui uncommitted tree preserved untouched in
+the other clone, to rebase onto the new
+cat-sla-sunny head later). This face built in
+a separate worktree from ccbadfd. Converged
+by shared pe_push_str / pe_push_lit /
+pe_push_u8 / pe_push_envpair / pe_cat /
+pe_cat_lit helpers in src, reused by the
+harness, and a table-driven
+provider_env_known_env_names: the 24-branch
+provider table is one "id=name1|name2;..."
+string parsed by a single loop
+(pe_names_csv_str splits the name list), so
+the per-branch Option<Vec<Str>> construction
+expansion exists once. Diff runner toolchain
+paths modernized to toolchain/root +
+ocaml-sci-merge, oracle run via ocamlrun
+(bytecode). Volume A/B (whole unit dump-sa,
+paired baseline ccbadfd): before 11796
+lines / 403321 B, after 6983 lines /
+235614 B (-40.8% lines, -41.6% bytes).
+Fn-size over-5000 0 -> 0, peak
+provider_env_known_env_names 2757 ->
+provider_env_configured_model 582. Oracle
+57 lines sha 201d4f00, double-run identical,
+interp diff runner PASS 0 diff before and
+after. JS node --jitless at
+--fn-size-error 5000: 57/57, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.

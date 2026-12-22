@@ -14,57 +14,53 @@ struct EnvHit {
     value: Str,
 }
 
+
+// Shared push/cat helpers (also reused by harness) so each
+// Vec element-copy / str_cat expansion exists once (P2 face129).
+fn pe_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn pe_push_lit(v: &Vec<Str>, x: string) { pe_push_str(v, str_from_string(x)); }
+fn pe_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn pe_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
+fn pe_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn pe_cat_lit(a: Str, b: string) -> Str { return str_cat(a, str_from_string(b)); }
+fn pe_is(id: Str, x: string) -> bool { return str_equal(id, str_from_string(x)); }
+
+// "A|B|C" -> [A; B; C]; single name without '|' -> [name].
+fn pe_names_csv_str(text: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    while true {
+        let at: i64 = str_find_byte(text, start, 124);
+        if at < 0 {
+            pe_push_str(&v, str_sub(text, start, text.len - start));
+            return v;
+        };
+        pe_push_str(&v, str_sub(text, start, (at as u64) - start));
+        start = (at as u64) + 1;
+    }
+    return v;
+}
+
 fn provider_env_config_model_field() -> Str { return str_from_string("model"); }
 fn provider_env_config_providers_field() -> Str { return str_from_string("providers"); }
 fn provider_env_provider_env_field() -> Str { return str_from_string("env"); }
 fn provider_env_provider_settings_api_key_field() -> Str { return str_from_string("settings.apiKey"); }
 
-fn names1(a: string) -> Vec<Str> {
-    let v: Vec<Str> = Vec::new();
-    v.push(str_from_string(a));
-    return v;
-}
-
-fn names2(a: string, b: string) -> Vec<Str> {
-    let v: Vec<Str> = Vec::new();
-    v.push(str_from_string(a));
-    v.push(str_from_string(b));
-    return v;
-}
-
-fn names3(a: string, b: string, c: string) -> Vec<Str> {
-    let v: Vec<Str> = Vec::new();
-    v.push(str_from_string(a));
-    v.push(str_from_string(b));
-    v.push(str_from_string(c));
-    return v;
-}
-
 fn provider_env_known_env_names(provider_id: Str) -> Option<Vec<Str>> {
-    if str_equal(provider_id, str_from_string("opencode")) { return Some(names1("OPENCODE_API_KEY")); };
-    if str_equal(provider_id, str_from_string("anthropic")) { return Some(names1("ANTHROPIC_API_KEY")); };
-    if str_equal(provider_id, str_from_string("openai")) { return Some(names1("OPENAI_API_KEY")); };
-    if str_equal(provider_id, str_from_string("google")) { return Some(names3("GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY")); };
-    if str_equal(provider_id, str_from_string("google-vertex")) { return Some(names1("GOOGLE_VERTEX_API_KEY")); };
-    if str_equal(provider_id, str_from_string("github-copilot")) { return Some(names1("COPILOT_GITHUB_TOKEN")); };
-    if str_equal(provider_id, str_from_string("azure")) { return Some(names3("AZURE_API_KEY", "AZURE_COGNITIVE_SERVICES_API_KEY", "AZURE_OPENAI_API_KEY")); };
-    if str_equal(provider_id, str_from_string("amazon-bedrock")) { return Some(names1("AWS_BEARER_TOKEN_BEDROCK")); };
-    if str_equal(provider_id, str_from_string("cloudflare-ai-gateway")) { return Some(names2("CLOUDFLARE_API_TOKEN", "CF_AIG_TOKEN")); };
-    if str_equal(provider_id, str_from_string("alibaba")) { return Some(names2("DASHSCOPE_API_KEY", "ALIBABA_API_KEY")); };
-    if str_equal(provider_id, str_from_string("openrouter")) { return Some(names1("OPENROUTER_API_KEY")); };
-    if str_equal(provider_id, str_from_string("groq")) { return Some(names1("GROQ_API_KEY")); };
-    if str_equal(provider_id, str_from_string("mistral")) { return Some(names1("MISTRAL_API_KEY")); };
-    if str_equal(provider_id, str_from_string("xai")) { return Some(names1("XAI_API_KEY")); };
-    if str_equal(provider_id, str_from_string("meta")) { return Some(names1("META_API_KEY")); };
-    if str_equal(provider_id, str_from_string("deepseek")) { return Some(names1("DEEPSEEK_API_KEY")); };
-    if str_equal(provider_id, str_from_string("bifrost")) { return Some(names1("BIFROST_API_KEY")); };
-    if str_equal(provider_id, str_from_string("kong")) { return Some(names1("KONG_API_KEY")); };
-    if str_equal(provider_id, str_from_string("litellm")) { return Some(names2("LITELLM_API_KEY", "LITELLM_PROXY_API_KEY")); };
-    if str_equal(provider_id, str_from_string("portkey")) { return Some(names1("PORTKEY_API_KEY")); };
-    if str_equal(provider_id, str_from_string("databricks")) { return Some(names1("DATABRICKS_TOKEN")); };
-    if str_equal(provider_id, str_from_string("neon")) { return Some(names1("NEON_AI_GATEWAY_TOKEN")); };
-    if str_equal(provider_id, str_from_string("cloudflare-workers-ai")) { return Some(names3("CLOUDFLARE_API_KEY", "CLOUDFLARE_WORKERS_AI_TOKEN", "CLOUDFLARE_API_TOKEN")); };
-    if str_equal(provider_id, str_from_string("snowflake-cortex")) { return Some(names2("SNOWFLAKE_CORTEX_TOKEN", "SNOWFLAKE_CORTEX_PAT")); };
+    // Table-driven: "id=name1|name2;id2=name" (order preserved).
+    let table: Str = str_from_string("opencode=OPENCODE_API_KEY;anthropic=ANTHROPIC_API_KEY;openai=OPENAI_API_KEY;google=GOOGLE_API_KEY|GOOGLE_GENERATIVE_AI_API_KEY|GEMINI_API_KEY;google-vertex=GOOGLE_VERTEX_API_KEY;github-copilot=COPILOT_GITHUB_TOKEN;azure=AZURE_API_KEY|AZURE_COGNITIVE_SERVICES_API_KEY|AZURE_OPENAI_API_KEY;amazon-bedrock=AWS_BEARER_TOKEN_BEDROCK;cloudflare-ai-gateway=CLOUDFLARE_API_TOKEN|CF_AIG_TOKEN;alibaba=DASHSCOPE_API_KEY|ALIBABA_API_KEY;openrouter=OPENROUTER_API_KEY;groq=GROQ_API_KEY;mistral=MISTRAL_API_KEY;xai=XAI_API_KEY;meta=META_API_KEY;deepseek=DEEPSEEK_API_KEY;bifrost=BIFROST_API_KEY;kong=KONG_API_KEY;litellm=LITELLM_API_KEY|LITELLM_PROXY_API_KEY;portkey=PORTKEY_API_KEY;databricks=DATABRICKS_TOKEN;neon=NEON_AI_GATEWAY_TOKEN;cloudflare-workers-ai=CLOUDFLARE_API_KEY|CLOUDFLARE_WORKERS_AI_TOKEN|CLOUDFLARE_API_TOKEN;snowflake-cortex=SNOWFLAKE_CORTEX_TOKEN|SNOWFLAKE_CORTEX_PAT");
+    let start: u64 = 0;
+    while start < table.len {
+        let semi: i64 = str_find_byte(table, start, 59);
+        let end: u64 = table.len;
+        if semi >= 0 { end = semi as u64; };
+        let eq: i64 = str_find_byte(table, start, 61);
+        if eq >= 0 && str_equal(provider_id, str_sub(table, start, (eq as u64) - start)) {
+            return Some(pe_names_csv_str(str_sub(table, (eq as u64) + 1, end - ((eq as u64) + 1))));
+        };
+        if semi < 0 { return None; };
+        start = (semi as u64) + 1;
+    }
     return None;
 }
 
@@ -136,7 +132,7 @@ fn provider_env_present_names(env: Vec<EnvPair>, names: Vec<Str>) -> Vec<Str> {
     while i < len(names) {
         match env_assoc_opt(env, names[i]) {
             Some(value) => {
-                if value.len > 0 { out.push(names[i]); };
+                if value.len > 0 { pe_push_str(&out, names[i]); };
             },
             None => {}
         }
@@ -151,7 +147,7 @@ fn provider_env_present_names_sys(names: Vec<Str>) -> Vec<Str> {
     while i < len(names) {
         match sys_getenv_opt(names[i]) {
             Some(value) => {
-                if value.len > 0 { out.push(names[i]); };
+                if value.len > 0 { pe_push_str(&out, names[i]); };
             },
             None => {}
         }
