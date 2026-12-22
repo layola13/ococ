@@ -5,8 +5,12 @@
 // resolve_flags consumes config entries only through each
 // entry's experimental Json value (None for Directory entries
 // and documents without one), so the port takes
-// Vec<Option<JVal>> experimentals plus an explicit environment
-// (GAPS.md G12). The live service is mutable state with
+// Vec<Option<FsExp>> experimentals plus an explicit environment
+// (GAPS.md G12). P2 face211: FsExp is a local slim enum --
+// resolve only ever reads bool fields, so non-bool values and
+// non-object experimentals collapse to FOther (both resolve to
+// None, exactly as the JVal version did); this drops the json
+// @import that emitted the whole json family. The live service is mutable state with
 // subscriber callbacks in the original; SLA models it as an
 // explicit state value: refresh returns the updated service
 // and the changed-key list the original delivers to
@@ -16,13 +20,27 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../filename_util/src/filename_util.sla"
 @import "../../env_util/src/env_util.sla"
-@import "../../json/src/json.sla"
 
 // P2 face70: shared push helpers (volume convergence).
 fn fs_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn fs_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
 fn fs_push_flagoverride(v: &Vec<FlagOverride>, x: FlagOverride) { v.push(x); }
 fn fs_push_flagentry(v: &Vec<FlagEntry>, x: FlagEntry) { v.push(x); }
+
+enum FsExp {
+    FBool(bool),
+    FObj(Vec<FsExpField>),
+    FOther,
+}
+
+struct FsExpField {
+    key: Str,
+    value: FsExp,
+}
+
+fn fs_exp_field(key: string, value: FsExp) -> FsExpField {
+    return FsExpField { key: str_from_string(key), value: value };
+}
 
 
 struct FlagState {
@@ -60,6 +78,32 @@ struct FlagRegistry {
 struct FsRegistryResult {
     registry: FlagRegistry,
     rebuilt: bool,
+}
+
+fn fs_clone_entries(list: &Vec<FlagEntry>) -> Vec<FlagEntry> {
+    let out: Vec<FlagEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        fs_push_flagentry(&out, list[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn fs_clone_gated(gated: &GatedTools) -> GatedTools {
+    let registered: Vec<Str> = Vec::new();
+    let direct: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(gated.registered) {
+        fs_push_str(&registered, gated.registered[i]);
+        i = i + 1;
+    }
+    let j: i64 = 0;
+    while j < len(gated.direct) {
+        fs_push_str(&direct, gated.direct[j]);
+        j = j + 1;
+    }
+    return GatedTools { registered: registered, direct: direct };
 }
 
 fn flag_registry() -> Vec<Str> {
@@ -204,25 +248,35 @@ fn flag_override_opt(overrides: &Vec<FlagOverride>, key: Str) -> Option<bool> {
     return None;
 }
 
-fn flag_json_bool(value: Option<JVal>) -> Option<bool> {
+fn flag_exp_bool(value: &FsExp) -> Option<bool> {
     return match value {
-        Some(j) => {
-            match j {
-                JVal::JBool(b) => { Some(b) },
-                JVal::JNull => { None },
-                JVal::JNumber(n) => { None },
-                JVal::JString(s) => { None },
-                JVal::JArray(a) => { None },
-                JVal::JObject(o) => { None }
-            }
-        },
-        None => { None }
+        FsExp::FBool(b) => { Some(b) },
+        _ => { None }
     };
 }
 
-fn flag_configured(last: &Option<JVal>, key: Str) -> Option<bool> {
+// First-match key lookup in an FObj experimental; non-object
+// experimental or absent key -> None (jval_find semantics).
+fn flag_configured(last: &Option<FsExp>, key: Str) -> Option<bool> {
     return match last {
-        Some(exp) => { flag_json_bool(jval_find(key, &exp)) },
+        Some(exp) => {
+            match exp {
+                FsExp::FObj(fields) => {
+                    let i: i64 = 0;
+                    let found: Option<bool> = None;
+                    let done: bool = false;
+                    while i < len(fields) && !done {
+                        if str_equal(fields[i].key, key) {
+                            found = flag_exp_bool(&fields[i].value);
+                            done = true;
+                        };
+                        i = i + 1;
+                    }
+                    found
+                },
+                _ => { None }
+            }
+        },
         None => { None }
     };
 }
@@ -230,22 +284,22 @@ fn flag_configured(last: &Option<JVal>, key: Str) -> Option<bool> {
 fn flag_resolve(
     env: &Vec<EnvPair>,
     channel: Str,
-    experimentals: &Vec<Option<JVal>>
+    experimentals: &Vec<Option<FsExp>>
 ) -> Vec<FlagEntry> {
     let overrides: Vec<FlagOverride> = flag_parse_overrides(env);
     let all: bool = match flag_override_opt(&overrides, str_from_string("all")) {
         Some(b) => { b },
         None => { false }
     };
-    let last_experimental: Option<JVal> = None;
+    let last_exp_index: i64 = -1;
     let all_flags: bool = false;
     let ei: i64 = 0;
     while ei < len(experimentals) {
         let has_exp: bool = match experimentals[ei] {
             Some(exp) => {
-                last_experimental = Some(jval_clone(&exp));
-                all_flags = match flag_json_bool(
-                    jval_find(str_from_string("all_flags"), &exp)) {
+                last_exp_index = ei;
+                all_flags = match flag_configured(
+                    &experimentals[ei], str_from_string("all_flags")) {
                     Some(b) => { b },
                     None => { all_flags }
                 };
@@ -255,6 +309,11 @@ fn flag_resolve(
         };
         ei = ei + 1;
     }
+    let last_experimental: Option<FsExp> = if last_exp_index >= 0 {
+        experimentals[last_exp_index]
+    } else {
+        None
+    };
     let on_by_default: bool = str_equal(channel, str_from_string("local"))
         || str_equal(channel, str_from_string("dev"));
     let opt_in_only: Vec<Str> = flag_opt_in_only();
@@ -323,10 +382,10 @@ fn flag_enabled_in(flags: &Vec<FlagEntry>, key: Str) -> bool {
 // Service make: initial resolution, then the gap-closing
 // refresh resolution becomes current (no subscribers yet, so
 // its changed list is delivered to nobody).
-fn fs_make(channel: Str, first: Vec<FlagEntry>, second: Vec<FlagEntry>) -> FlagService {
+fn fs_make(channel: Str, first: &Vec<FlagEntry>, second: &Vec<FlagEntry>) -> FlagService {
     return FlagService {
         channel: channel,
-        current: second,
+        current: fs_clone_entries(second),
         subscriber_count: 0,
     };
 }
@@ -337,7 +396,7 @@ fn fs_current(service: &FlagService) -> Vec<FlagEntry> {
 
 // refresh: changed = keys in next whose enabled flipped vs
 // current (keys absent from current do not count).
-fn fs_refresh(service: FlagService, next: Vec<FlagEntry>) -> FsRefreshResult {
+fn fs_refresh(service: &FlagService, next: &Vec<FlagEntry>) -> FsRefreshResult {
     let changed: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(next) {
@@ -351,7 +410,7 @@ fn fs_refresh(service: FlagService, next: Vec<FlagEntry>) -> FsRefreshResult {
     return FsRefreshResult {
         service: FlagService {
             channel: service.channel,
-            current: next,
+            current: fs_clone_entries(next),
             subscriber_count: service.subscriber_count,
         },
         changed: changed,
@@ -359,14 +418,14 @@ fn fs_refresh(service: FlagService, next: Vec<FlagEntry>) -> FsRefreshResult {
 }
 
 // enabled resolves fresh entries.
-fn fs_enabled(resolved: Vec<FlagEntry>, key: Str) -> bool {
-    return flag_enabled_in(&resolved, key);
+fn fs_enabled(resolved: &Vec<FlagEntry>, key: Str) -> bool {
+    return flag_enabled_in(resolved, key);
 }
 
-fn fs_on_changes(service: FlagService) -> FlagService {
+fn fs_on_changes(service: &FlagService) -> FlagService {
     return FlagService {
         channel: service.channel,
-        current: service.current,
+        current: fs_clone_entries(&service.current),
         subscriber_count: service.subscriber_count + 1,
     };
 }
@@ -379,28 +438,28 @@ fn fs_session_search_id() -> Str {
 
 // apply(): start the build when sqlite_fts is on (the start
 // latch itself is the caller's).
-fn fs_session_search_apply(resolved: Vec<FlagEntry>) -> bool {
+fn fs_session_search_apply(resolved: &Vec<FlagEntry>) -> bool {
     return fs_enabled(resolved, str_from_string("sqlite_fts"));
 }
 
 // The changes-feed callback: apply only when sqlite_fts is in
 // the changed keys.
-fn fs_session_search_on_changes(changed: Vec<Str>, resolved: Vec<FlagEntry>) -> bool {
-    if !flag_str_mem(&changed, str_from_string("sqlite_fts")) { return false; };
+fn fs_session_search_on_changes(changed: &Vec<Str>, resolved: &Vec<FlagEntry>) -> bool {
+    if !flag_str_mem(changed, str_from_string("sqlite_fts")) { return false; };
     return fs_session_search_apply(resolved);
 }
 
 // --- plugin/internal.ts flag-gated built-in tools ---
 
-fn fs_gated_tools_of_flags(flags: Vec<FlagEntry>) -> GatedTools {
-    let full_codemode: bool = flag_enabled_in(&flags, str_from_string("full_codemode"));
+fn fs_gated_tools_of_flags(flags: &Vec<FlagEntry>) -> GatedTools {
+    let full_codemode: bool = flag_enabled_in(flags, str_from_string("full_codemode"));
     let registered: Vec<Str> = Vec::new();
     fs_push_str(&registered, str_from_string("shell"));
     fs_push_str(&registered, str_from_string("opencode_session_interrupt"));
-    if flag_enabled_in(&flags, str_from_string("artifacts")) {
+    if flag_enabled_in(flags, str_from_string("artifacts")) {
         fs_push_str(&registered, str_from_string("opencode_artifact_create"));
     };
-    if flag_enabled_in(&flags, str_from_string("todo")) {
+    if flag_enabled_in(flags, str_from_string("todo")) {
         fs_push_str(&registered, str_from_string("todowrite"));
     };
     if full_codemode {
@@ -442,11 +501,11 @@ fn fs_gated_snapshot_keys() -> Vec<Str> {
 }
 
 // One rebuild per changed snapshot.
-fn fs_gated_snapshot_changed(previous: Vec<FlagEntry>, next: Vec<FlagEntry>) -> bool {
+fn fs_gated_snapshot_changed(previous: &Vec<FlagEntry>, next: &Vec<FlagEntry>) -> bool {
     let keys: Vec<Str> = fs_gated_snapshot_keys();
     let i: i64 = 0;
     while i < len(keys) {
-        if flag_enabled_in(&previous, keys[i]) != flag_enabled_in(&next, keys[i]) {
+        if flag_enabled_in(previous, keys[i]) != flag_enabled_in(next, keys[i]) {
             return true;
         };
         i = i + 1;
@@ -454,19 +513,19 @@ fn fs_gated_snapshot_changed(previous: Vec<FlagEntry>, next: Vec<FlagEntry>) -> 
     return false;
 }
 
-fn fs_make_registry(flags: Vec<FlagEntry>) -> FlagRegistry {
+fn fs_make_registry(flags: &Vec<FlagEntry>) -> FlagRegistry {
     return FlagRegistry {
-        snapshot: flags,
+        snapshot: fs_clone_entries(flags),
         gated: fs_gated_tools_of_flags(flags),
         rebuilds: 1,
     };
 }
 
-fn fs_refresh_registry(registry: FlagRegistry, flags: Vec<FlagEntry>) -> FsRegistryResult {
-    if fs_gated_snapshot_changed(registry.snapshot, flags) {
+fn fs_refresh_registry(registry: &FlagRegistry, flags: &Vec<FlagEntry>) -> FsRegistryResult {
+    if fs_gated_snapshot_changed(&registry.snapshot, flags) {
         return FsRegistryResult {
             registry: FlagRegistry {
-                snapshot: flags,
+                snapshot: fs_clone_entries(flags),
                 gated: fs_gated_tools_of_flags(flags),
                 rebuilds: registry.rebuilds + 1,
             },
@@ -475,8 +534,8 @@ fn fs_refresh_registry(registry: FlagRegistry, flags: Vec<FlagEntry>) -> FsRegis
     };
     return FsRegistryResult {
         registry: FlagRegistry {
-            snapshot: flags,
-            gated: registry.gated,
+            snapshot: fs_clone_entries(flags),
+            gated: fs_clone_gated(&registry.gated),
             rebuilds: registry.rebuilds,
         },
         rebuilt: false,

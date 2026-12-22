@@ -10598,3 +10598,35 @@ npm_config_apply_line 764, no raise. Oracle 17 sha
 runner gained oracle double-run + JS leg +
 SKIP_NATIVE. WIP not PASS, native pending
 xiaomao/bear serial rerun after face209.
+
+## P2-flag_service-2. flag_service volume convergence round2 (P2 face211)
+
+JVal was used only to read bool fields out of each
+config entry's experimental object (first-match key
+lookup; non-bool field or non-object experimental
+resolves None) and there are no external SLA
+consumers, yet the json @import emitted the whole
+json family (~76% of dump-sa). Replaced with local
+slim enum FsExp{FBool(bool), FObj(Vec<FsExpField>),
+FOther} + FsExpField{key, value}, json @import
+deleted, harness JObject/JBool constructions renamed
+and the non-bool jstr("yes") case mapped to FOther
+(public-surface change: flag_resolve experimentals
+Vec<Option<JVal>> -> Vec<Option<FsExp>>, approved by
+xiaomao DM 82425; G12 note in source header updated).
+Widened: service/registry/flags value threading ->
+& (fs_make/fs_refresh/fs_enabled/fs_on_changes/
+session-search/gated/snapshot/registry by reference,
+fs_clone_entries/fs_clone_gated single clone points,
+harness temporaries bound). Probe 156949 -> 16893
+(-89.2%), widened -> 16027 lines (5559988 -> 544136
+B, -89.8%/-90.2%), AGGCPY lines 17576 -> 540,
+fn-size over5000 0 -> 0, peak jval_clone 3427
+(import) -> fs_refresh_registry 971, no raise.
+Oracle 39 sha 445a3425 double-run identical; JS
+node --jitless --stack-size=8000 at --fn-size-error
+5000: 39/39 0 diff byte-identical to oracle and
+pre-change JS; part harnesses p1-p5 dump-sa rc0;
+runner gained oracle double-run + JS leg. WIP not
+PASS, native pending xiaomao/bear serial rerun
+after face210.

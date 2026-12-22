@@ -43,55 +43,55 @@ fn fs_env_flags(value: string) -> Vec<EnvPair> {
     return env;
 }
 
-fn no_exps() -> Vec<Option<JVal>> {
-    let out: Vec<Option<JVal>> = Vec::new();
+fn no_exps() -> Vec<Option<FsExp>> {
+    let out: Vec<Option<FsExp>> = Vec::new();
     return out;
 }
 
-fn no_exp() -> Option<JVal> {
+fn no_exp() -> Option<FsExp> {
     return None;
 }
 
-fn exp_obj(fields: Vec<JField>) -> Option<JVal> {
-    return Some(JVal::JObject(fields));
+fn exp_obj(fields: Vec<FsExpField>) -> Option<FsExp> {
+    return Some(FsExp::FObj(fields));
 }
 
-fn exp_obj1(fields: Vec<JField>) -> Vec<Option<JVal>> {
-    let out: Vec<Option<JVal>> = Vec::new();
-    out.push(Some(JVal::JObject(fields)));
+fn exp_obj1(fields: Vec<FsExpField>) -> Vec<Option<FsExp>> {
+    let out: Vec<Option<FsExp>> = Vec::new();
+    out.push(Some(FsExp::FObj(fields)));
     return out;
 }
 
-fn exps_push_obj(exps: Vec<Option<JVal>>, fields: Vec<JField>) -> Vec<Option<JVal>> {
-    exps.push(Some(JVal::JObject(fields)));
+fn exps_push_obj(exps: Vec<Option<FsExp>>, fields: Vec<FsExpField>) -> Vec<Option<FsExp>> {
+    exps.push(Some(FsExp::FObj(fields)));
     return exps;
 }
 
-fn exps_push_none(exps: Vec<Option<JVal>>) -> Vec<Option<JVal>> {
+fn exps_push_none(exps: Vec<Option<FsExp>>) -> Vec<Option<FsExp>> {
     exps.push(no_exp());
     return exps;
 }
 
-fn exps1(a: Option<JVal>) -> Vec<Option<JVal>> {
-    let out: Vec<Option<JVal>> = Vec::new();
+fn exps1(a: Option<FsExp>) -> Vec<Option<FsExp>> {
+    let out: Vec<Option<FsExp>> = Vec::new();
     out.push(a);
     return out;
 }
 
 fn resolve_case(env: Vec<EnvPair>, channel: string,
-        exps: Vec<Option<JVal>>, tag: string) {
+        exps: Vec<Option<FsExp>>, tag: string) {
     let flags: Vec<FlagEntry> = flag_resolve(&env, lit(channel), &exps);
     line(tag, flags_canon(&flags));
 }
 
-fn resolve_beta_owned(exps: Vec<Option<JVal>>) -> Vec<FlagEntry> {
+fn resolve_beta_owned(exps: Vec<Option<FsExp>>) -> Vec<FlagEntry> {
     let env: Vec<EnvPair> = fs_env0();
     return flag_resolve(&env, lit("beta"), &exps);
 }
 
-fn exp_todo(b: bool) -> Vec<Option<JVal>> {
-    let f: Vec<JField> = Vec::new();
-    f.push(jfield("todo", JVal::JBool(b)));
+fn exp_todo(b: bool) -> Vec<Option<FsExp>> {
+    let f: Vec<FsExpField> = Vec::new();
+    f.push(fs_exp_field("todo", FsExp::FBool(b)));
     return exp_obj1(f);
 }
 
@@ -142,9 +142,9 @@ fn clone_entries(list: &Vec<FlagEntry>) -> Vec<FlagEntry> {
     return out;
 }
 
-fn exp_fts(b: bool) -> Vec<Option<JVal>> {
-    let f: Vec<JField> = Vec::new();
-    f.push(jfield("sqlite_fts", JVal::JBool(b)));
+fn exp_fts(b: bool) -> Vec<Option<FsExp>> {
+    let f: Vec<FsExpField> = Vec::new();
+    f.push(fs_exp_field("sqlite_fts", FsExp::FBool(b)));
     return exp_obj1(f);
 }
 
@@ -155,13 +155,13 @@ fn st_entry(key: string, enabled: bool) -> FlagEntry {
     };
 }
 
-fn gated_case(flags: Vec<FlagEntry>, tag: string) {
+fn gated_case(flags: &Vec<FlagEntry>, tag: string) {
     let g: GatedTools = fs_gated_tools_of_flags(flags);
     line(tag, str_cat(str_cat(str_cat(str_cat(lit("reg["),
         join_strs(&g.registered, ",")), lit("] direct[")), join_strs(&g.direct, ",")), lit("]")));
 }
 
-fn snap_case(a: Vec<FlagEntry>, b: Vec<FlagEntry>, tag: string) {
+fn snap_case(a: &Vec<FlagEntry>, b: &Vec<FlagEntry>, tag: string) {
     line(tag, bool_s(fs_gated_snapshot_changed(a, b)));
 }
 
@@ -192,30 +192,31 @@ fn cases_c() {
     // value; make resolves twice (initial + gap-closing).
     let first: Vec<FlagEntry> = resolve_beta_owned(no_exps());
     let second: Vec<FlagEntry> = resolve_beta_owned(exp_todo(true));
-    let svc: FlagService = fs_make(lit("beta"), first, second);
+    let svc: FlagService = fs_make(lit("beta"), &first, &second);
     let cur0: Vec<FlagEntry> = fs_current(&svc);
     line("svc_current=", flags_canon(&cur0));
+    let enabled_probe: Vec<FlagEntry> = resolve_beta_owned(exp_todo(true));
     line("svc_enabled_todo=", bool_s(fs_enabled(
-        resolve_beta_owned(exp_todo(true)), lit("todo"))));
+        &enabled_probe, lit("todo"))));
     line("svc_enabled_nope=", bool_s(fs_enabled(
-        resolve_beta_owned(exp_todo(true)), lit("nope"))));
-    svc = fs_on_changes(svc);
-    svc = fs_on_changes(svc);
+        &enabled_probe, lit("nope"))));
+    svc = fs_on_changes(&svc);
+    svc = fs_on_changes(&svc);
     cases_c_refresh(svc);
 }
 
 fn cases_c_refresh(svc_in: FlagService) {
     let svc: FlagService = svc_in;
-    let f: Vec<JField> = Vec::new();
-    f.push(jfield("todo", JVal::JBool(false)));
-    f.push(jfield("artifacts", JVal::JBool(true)));
+    let f: Vec<FsExpField> = Vec::new();
+    f.push(fs_exp_field("todo", FsExp::FBool(false)));
+    f.push(fs_exp_field("artifacts", FsExp::FBool(true)));
     let next: Vec<FlagEntry> = resolve_beta_owned(exp_obj1(f));
-    let r1: FsRefreshResult = fs_refresh(svc, clone_entries(&next));
+    let r1: FsRefreshResult = fs_refresh(&svc, &next);
     svc = r1.service;
     let cur1: Vec<FlagEntry> = fs_current(&svc);
     line("svc_after=", flags_canon(&cur1));
     line("svc_events=", events_canon(&r1.changed));
-    let r2: FsRefreshResult = fs_refresh(svc, clone_entries(&next));
+    let r2: FsRefreshResult = fs_refresh(&svc, &next);
     svc = r2.service;
     line("svc_events2=", events2_canon(&r1.changed, &r2.changed));
     line("svc_all=", flags_canon(&next));
