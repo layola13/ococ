@@ -366,6 +366,16 @@ the xiaomao-sla segment through the five gates, not here.
   (bases3 gone, run_fs 196 -> 106). lowercase_ascii builds
   by str_cat accumulation instead of Vec<u8> pushes
   (202 -> 65). Differential 144 lines 0 diff object+whole.
+- Update (AA-next volume): web_bundle harness dump-sa
+  2951 -> 1814 lines, fn peak wb_files 705 -> 244
+  (h_file, unchanged, now the peak; no fn raised).
+  wb_files builds over wb_path_at/wb_content_at index
+  selectors with one shared Vec<WbFile> push site
+  (705 -> 195; selectors 54/54, content literals
+  unchanged); harness h_render/h_int build by str_cat
+  accumulation instead of Vec<u8> pushes (575 -> 101,
+  317 -> 68; h_hex_digit gone). Differential 74 lines
+  0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

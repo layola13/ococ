@@ -55,12 +55,31 @@ fn wb_content_manifest_webmanifest() -> Str {
     return wb_s("{\"background_color\":\"#0b0d10\",\"display\":\"standalone\",\"icons\":[{\"sizes\":\"any\",\"src\":\"/icons/icon.svg\",\"type\":\"image/svg+xml\"}],\"name\":\"OpenCode\",\"short_name\":\"OpenCode\",\"start_url\":\"/\",\"theme_color\":\"#0b0d10\"}");
 }
 
+// Index selectors + one shared push site in wb_files
+// (Vec push expansion is ~140 dump lines per site; five
+// inline pushes made wb_files the 705-line peak).
+fn wb_path_at(i: i64) -> Str {
+    if i == 0 { return wb_s("assets/app.css"); };
+    if i == 1 { return wb_s("assets/app.js"); };
+    if i == 2 { return wb_s("icons/icon.svg"); };
+    if i == 3 { return wb_s("index.html"); };
+    return wb_s("manifest.webmanifest");
+}
+
+fn wb_content_at(i: i64) -> Str {
+    if i == 0 { return wb_content_assets_app_css(); };
+    if i == 1 { return wb_content_assets_app_js(); };
+    if i == 2 { return wb_content_icons_icon_svg(); };
+    if i == 3 { return wb_content_index_html(); };
+    return wb_content_manifest_webmanifest();
+}
+
 fn wb_files() -> Vec<WbFile> {
     let files: Vec<WbFile> = Vec::new();
-    files.push(WbFile { path: wb_s("assets/app.css"), content: wb_content_assets_app_css() });
-    files.push(WbFile { path: wb_s("assets/app.js"), content: wb_content_assets_app_js() });
-    files.push(WbFile { path: wb_s("icons/icon.svg"), content: wb_content_icons_icon_svg() });
-    files.push(WbFile { path: wb_s("index.html"), content: wb_content_index_html() });
-    files.push(WbFile { path: wb_s("manifest.webmanifest"), content: wb_content_manifest_webmanifest() });
+    let i: i64 = 0;
+    while i < 5 {
+        files.push(WbFile { path: wb_path_at(i), content: wb_content_at(i) });
+        i = i + 1;
+    }
     return files;
 }

@@ -14,53 +14,45 @@
 // for hit, miss, case, whitespace and prefix/suffix near-misses.
 @import "../src/web_bundle.sla";
 
+// str_cat accumulation instead of Vec<u8> pushes (~90 dump
+// lines per push site; completions/project_id esc precedent).
 fn h_int(v: i64) -> Str {
     if v == 0 { return wb_s("0"); };
     let neg: bool = v < 0;
     let n: i64 = v;
     if neg { n = 0 - v; };
-    let out: Vec<u8> = Vec::new();
+    let digits: Str = wb_s("0123456789");
+    let out: Str = wb_s("");
     while n > 0 {
-        out.push((48 + (n % 10)) as u8);
+        out = str_cat(str_sub(digits, (n % 10) as u64, 1), out);
         n = n / 10;
     }
-    let rev: Vec<u8> = Vec::new();
-    if neg { rev.push(45 as u8); };
-    let i: i64 = len(out) - 1;
-    while i >= 0 {
-        rev.push(out[i]);
-        i = i - 1;
-    }
-    return str_from_vec(rev);
-}
-
-fn h_hex_digit(d: i64) -> u8 {
-    if d < 10 { return (48 + d) as u8; };
-    return (87 + d) as u8;
+    if neg { out = str_cat(wb_s("-"), out); };
+    return out;
 }
 
 // Render bytes [start, start+count) of s as ASCII: printable
 // bytes (32..126) as-is except backslash (doubled); every other
-// byte as \xNN with lowercase hex.
+// byte as hex-escaped lowercase. str_cat accumulation instead
+// of Vec<u8> pushes (esc precedent).
 fn h_render(s: Str, start: i64, count: i64) -> Str {
-    let out: Vec<u8> = Vec::new();
+    let hex: Str = wb_s("0123456789abcdef");
+    let out: Str = wb_s("");
     let i: i64 = 0;
     while i < count {
         let b: i64 = str_byte(s, (start + i) as u64);
         if b == 92 {
-            out.push(92 as u8);
-            out.push(92 as u8);
+            out = str_cat(out, wb_s("\\\\"));
         } else if b >= 32 && b < 127 {
-            out.push(b as u8);
+            out = str_cat(out, str_sub(s, (start + i) as u64, 1));
         } else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(h_hex_digit(b / 16));
-            out.push(h_hex_digit(b % 16));
+            out = str_cat(out, wb_s("\\x"));
+            out = str_cat(out, str_sub(hex, (b / 16) as u64, 1));
+            out = str_cat(out, str_sub(hex, (b % 16) as u64, 1));
         };
         i = i + 1;
     }
-    return str_from_vec(out);
+    return out;
 }
 
 fn h_count_nl(s: Str) -> i64 {
