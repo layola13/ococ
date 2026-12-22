@@ -682,6 +682,8 @@ let setups : (string * setup) list = [
   ("ab7-root-nodir", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-wizard-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-wizard-badval", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-badlimit", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3601,5 +3603,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-wizard-badval", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["--wizard=maybe"]))
+  );
+  ("ab7-mini-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"]))
+  );
+  ("ab7-mini-badlimit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--replay-limit"; "x"]))
   );
 ]
