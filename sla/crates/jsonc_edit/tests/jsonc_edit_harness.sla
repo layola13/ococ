@@ -12,17 +12,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            jc_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jc_push_u8(&out, (48 + hi) as u8); } else { jc_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jc_push_u8(&out, (48 + lo) as u8); } else { jc_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -47,27 +47,27 @@ fn jv_num(s: string) -> JsonT {
 
 fn jv_arr1(a: JsonT) -> JsonT {
     let v: Vec<JsonT> = Vec::new();
-    v.push(a);
+    jc_push_jsont(&v, a);
     return JsonT::JArray(v);
 }
 
 fn jv_arr2(a: JsonT, b: JsonT) -> JsonT {
     let v: Vec<JsonT> = Vec::new();
-    v.push(a);
-    v.push(b);
+    jc_push_jsont(&v, a);
+    jc_push_jsont(&v, b);
     return JsonT::JArray(v);
 }
 
 fn jv_obj1(k: string, v: JsonT) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(JsonTField { key: str_from_string(k), value: v });
+    jc_push_field(&f, JsonTField { key: str_from_string(k), value: v });
     return JsonT::JObject(f);
 }
 
 fn jv_obj2(k1: string, v1: JsonT, k2: string, v2: JsonT) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(JsonTField { key: str_from_string(k1), value: v1 });
-    f.push(JsonTField { key: str_from_string(k2), value: v2 });
+    jc_push_field(&f, JsonTField { key: str_from_string(k1), value: v1 });
+    jc_push_field(&f, JsonTField { key: str_from_string(k2), value: v2 });
     return JsonT::JObject(f);
 }
 
@@ -90,17 +90,17 @@ fn jv_value(idx: i64) -> JsonT {
 
 fn jv_esc_string() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(97);
-    out.push(34);
-    out.push(98);
-    out.push(92);
-    out.push(99);
-    out.push(10);
-    out.push(100);
-    out.push(9);
-    out.push(101);
-    out.push(1);
-    out.push(102);
+    jc_push_u8(&out, 97);
+    jc_push_u8(&out, 34);
+    jc_push_u8(&out, 98);
+    jc_push_u8(&out, 92);
+    jc_push_u8(&out, 99);
+    jc_push_u8(&out, 10);
+    jc_push_u8(&out, 100);
+    jc_push_u8(&out, 9);
+    jc_push_u8(&out, 101);
+    jc_push_u8(&out, 1);
+    jc_push_u8(&out, 102);
     return str_from_vec(out);
 }
 
@@ -306,22 +306,22 @@ fn num_of(kind: i64, idx: i64) -> i64 {
 
 fn path1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(lit(a));
+    jc_push_str(&v, lit(a));
     return v;
 }
 
 fn path2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(lit(a));
-    v.push(lit(b));
+    jc_push_str(&v, lit(a));
+    jc_push_str(&v, lit(b));
     return v;
 }
 
 fn path3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(lit(a));
-    v.push(lit(b));
-    v.push(lit(c));
+    jc_push_str(&v, lit(a));
+    jc_push_str(&v, lit(b));
+    jc_push_str(&v, lit(c));
     return v;
 }
 
@@ -499,7 +499,7 @@ fn ad7_hex(s: string) -> Str {
     while i + 1 < t.len {
         let hi: i64 = ad7_hex_digit(str_byte(t, i));
         let lo: i64 = ad7_hex_digit(str_byte(t, i + 1));
-        out.push((hi * 16 + lo) as u8);
+        jc_push_u8(&out, (hi * 16 + lo) as u8);
         i = i + 2;
     }
     return str_from_vec(out);
@@ -507,36 +507,36 @@ fn ad7_hex(s: string) -> Str {
 
 fn ad7_path4(a: string, b: string, c: string, d: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(lit(a));
-    v.push(lit(b));
-    v.push(lit(c));
-    v.push(lit(d));
+    jc_push_str(&v, lit(a));
+    jc_push_str(&v, lit(b));
+    jc_push_str(&v, lit(c));
+    jc_push_str(&v, lit(d));
     return v;
 }
 
 fn ad7_path5(a: string, b: string, c: string, d: string, e: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(lit(a));
-    v.push(lit(b));
-    v.push(lit(c));
-    v.push(lit(d));
-    v.push(lit(e));
+    jc_push_str(&v, lit(a));
+    jc_push_str(&v, lit(b));
+    jc_push_str(&v, lit(c));
+    jc_push_str(&v, lit(d));
+    jc_push_str(&v, lit(e));
     return v;
 }
 
 fn ad7_obj1(k: Str, v: JsonT) -> JsonT {
     let f: Vec<JsonTField> = Vec::new();
-    f.push(JsonTField { key: k, value: v });
+    jc_push_field(&f, JsonTField { key: k, value: v });
     return JsonT::JObject(f);
 }
 
 fn ad7_arr_push(v: Vec<JsonT>, x: JsonT) -> Vec<JsonT> {
-    v.push(x);
+    jc_push_jsont(&v, x);
     return v;
 }
 
 fn ad7_field_push(v: Vec<JsonTField>, k: Str, x: JsonT) -> Vec<JsonTField> {
-    v.push(JsonTField { key: k, value: x });
+    jc_push_field(&v, JsonTField { key: k, value: x });
     return v;
 }
 
@@ -600,31 +600,31 @@ fn ad7_sp(label: Str, doc: Str, start: i64, key: Str) {
 
 fn ad7_path_0() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ad7_hex("636166c3a9"));
+    jc_push_str(&v, ad7_hex("636166c3a9"));
     return v;
 }
 
 fn ad7_path_1() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ad7_hex("e282ac"));
+    jc_push_str(&v, ad7_hex("e282ac"));
     return v;
 }
 
 fn ad7_path_2() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ad7_hex("61011f62"));
+    jc_push_str(&v, ad7_hex("61011f62"));
     return v;
 }
 
 fn ad7_path_3() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ad7_hex("610062"));
+    jc_push_str(&v, ad7_hex("610062"));
     return v;
 }
 
 fn ad7_path_4() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(ad7_hex("610062"));
+    jc_push_str(&v, ad7_hex("610062"));
     return v;
 }
 

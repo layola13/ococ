@@ -21,6 +21,16 @@
 //     original's int indices are all within [0, length].
 @import "../../json/src/json.sla"
 
+// ---- P2 face124 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn jc_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn jc_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn jc_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn jc_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+
+
 struct JsoncProperty {
     value_start: u64,
     value_end: u64,
@@ -117,10 +127,10 @@ fn jsonc_scan_string(text: Str, i: u64) -> JsoncScanStr {
             j = j + 1;
             done = true;
         } else if str_byte(text, j) == 92 && j + 1 < n {
-            out.push(str_byte(text, j + 1) as u8);
+            jc_push_u8(&out, str_byte(text, j + 1) as u8);
             j = j + 2;
         } else {
-            out.push(str_byte(text, j) as u8);
+            jc_push_u8(&out, str_byte(text, j) as u8);
             j = j + 1;
         };
     }
@@ -290,53 +300,53 @@ fn jsonc_indent(depth: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < depth * 2 {
-        out.push(32);
+        jc_push_u8(&out, 32);
         i = i + 1;
     }
     return str_from_vec(out);
 }
 
 fn jsonc_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    out.push(34);
+    jc_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 92);
         } else if b == 10 {
-            out.push(92);
-            out.push(110);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 110);
         } else if b == 13 {
-            out.push(92);
-            out.push(114);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 114);
         } else if b == 9 {
-            out.push(92);
-            out.push(116);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 116);
         } else if b == 8 {
-            out.push(92);
-            out.push(98);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 98);
         } else if b == 12 {
-            out.push(92);
-            out.push(102);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 102);
         } else if b < 32 {
-            out.push(92);
-            out.push(117);
-            out.push(48);
-            out.push(48);
+            jc_push_u8(&out, 92);
+            jc_push_u8(&out, 117);
+            jc_push_u8(&out, 48);
+            jc_push_u8(&out, 48);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { jc_push_u8(&out, (48 + hi) as u8); } else { jc_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { jc_push_u8(&out, (48 + lo) as u8); } else { jc_push_u8(&out, (87 + lo) as u8); };
         } else {
-            out.push(b as u8);
+            jc_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
-    out.push(34);
+    jc_push_u8(&out, 34);
     return out;
 }
 
@@ -373,35 +383,35 @@ fn jsonc_push_str(out: Vec<u8>, s: string) -> Vec<u8> {
 fn jsonc_push_bytes(out: Vec<u8>, s: Str) -> Vec<u8> {
     let i: u64 = 0;
     while i < s.len {
-        out.push(str_byte(s, i) as u8);
+        jc_push_u8(&out, str_byte(s, i) as u8);
         i = i + 1;
     }
     return out;
 }
 
 fn jsonc_json_write_array(out: Vec<u8>, items: Vec<JsonT>) -> Vec<u8> {
-    out.push(91);
+    jc_push_u8(&out, 91);
     let i: i64 = 0;
     while i < len(items) {
-        if i > 0 { out.push(44); };
+        if i > 0 { jc_push_u8(&out, 44); };
         out = jsonc_json_write(out, &items[i]);
         i = i + 1;
     }
-    out.push(93);
+    jc_push_u8(&out, 93);
     return out;
 }
 
 fn jsonc_json_write_object(out: Vec<u8>, fields: Vec<JsonTField>) -> Vec<u8> {
-    out.push(123);
+    jc_push_u8(&out, 123);
     let i: i64 = 0;
     while i < len(fields) {
-        if i > 0 { out.push(44); };
+        if i > 0 { jc_push_u8(&out, 44); };
         out = jsonc_escape_into(out, fields[i].key);
-        out.push(58);
+        jc_push_u8(&out, 58);
         out = jsonc_json_write(out, &fields[i].value);
         i = i + 1;
     }
-    out.push(125);
+    jc_push_u8(&out, 125);
     return out;
 }
 
@@ -464,7 +474,7 @@ fn jsonc_replace_span(text: Str, start: u64, stop: u64, replacement: Str) -> Str
 fn jsonc_nest(path: Vec<Str>, from: i64, value: JsonT) -> JsonT {
     if from >= len(path) { return value; };
     let fields: Vec<JsonTField> = Vec::new();
-    fields.push(JsonTField { key: path[from], value: jsonc_nest(path, from + 1, value) });
+    jc_push_field(&fields, JsonTField { key: path[from], value: jsonc_nest(path, from + 1, value) });
     return JsonT::JObject(fields);
 }
 
