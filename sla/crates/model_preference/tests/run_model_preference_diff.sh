@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
-# Differential run: OCaml stdlib Filename/String vs SLA model_preference.
-# P2 face80 volume convergence: shared mp_push_*/
-# h_push_* helpers at 33 push sites; dump-sa 170848
-# -> 163856 lines (6068162 -> 5814902 B,
-# -4.1%/-4.2%), fn-size over5000 0 -> 0 peak
-# jsonm_object_fields 3445. Oracle 30 lines sha
-# ab475daa double-run identical (ORACLE_ONLY); JS
-# node --jitless 30/30 0 diff byte-identical to
-# before. Runner paths modernized + ORACLE_ONLY;
-# native pending bear SA rerun (WIP, not PASS).
+# Differential run: OCaml lib/model_preference.ml vs SLA
+# model_preference.
+# P2 face215 volume convergence round2 (scheme A, xiaomao
+# DM 82572, probe relay 82579, widen approved DM 82580):
+# local slim recursive MpValue{MNull,MBool,MNum(Str),
+# MStr(Str),MArr(Vec<MpValue>),MObj(Vec<MpField>)}/MpField
+# replaces JVal/JField; json @import deleted (str_util +
+# filename_util only; no external SLA consumers; public
+# model_pref_decode/encode types change accordingly).
+# Field order/duplicate keys kept, mp_find first-match,
+# non-string/empty provider/model/variant entries filtered,
+# number raw text kept. Widened decode/encode/pref and
+# harness dump/canon/builder value threading -> &
+# (single holders, mp_clone_* single clone points).
+# dump-sa 152175 -> 25888 lines (5392473 -> 880999 B,
+# -83.0%), probe 31708 (-79.2%), AGGCPY lines 17009 ->
+# 2564, fn-size over5000 0 -> 0 peak jval_clone 3427
+# (import) -> mp_find 3011 no raise. Oracle 30 lines
+# sha ab475daa double-run identical; JS node --jitless
+# --stack-size=8000 @fn-size-error 5000 30/30 0 diff
+# byte-identical to oracle and before. Runner gained
+# oracle double-run + JS leg; native pending bear SA
+# rerun by xiaomao (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
 OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
@@ -24,6 +37,8 @@ cp lib/json.ml lib/global_paths.ml lib/model_preference.ml sla/crates/model_pref
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/global_paths.ml" "$WORK/model_preference.ml" "$WORK/model_preference_oracle.ml"
 mkdir -p "$WORK/fix"
 FIXDIR="$WORK/fix" "$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/model_preference_ocaml.txt"
+FIXDIR="$WORK/fix" "$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/model_preference_ocaml2.txt"
+cmp "$EVIDENCE/model_preference_ocaml.txt" "$EVIDENCE/model_preference_ocaml2.txt"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 FIXDIR="$WORK/fix" "$SLA_TEST_SLA" --run-file sla/crates/model_preference/tests/model_preference_harness.sla > "$EVIDENCE/model_preference_sla_raw.txt" 2> "$EVIDENCE/model_preference_sla_stderr.txt"
@@ -64,3 +79,20 @@ else
   cat "$EVIDENCE/model_preference_diff.txt"
   exit 1
 fi
+
+# JS leg: dump-sa + build-js + node jitless vs oracle.
+SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}" \
+  timeout 300 "$SLA_TEST_SLA" --dump-sa sla/crates/model_preference/tests/model_preference_harness.sla > "$WORK/unit.sa" 2> "$EVIDENCE/model_preference_dump.err" \
+  || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/model_preference_dump.err"; exit 1; }
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/model_preference_harness.mjs") 2> "$EVIDENCE/model_preference_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/model_preference_buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/model_preference_harness.mjs" > "$EVIDENCE/model_preference_js.txt" 2> "$EVIDENCE/model_preference_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/model_preference_js.err"; exit 1; }
+if diff -u "$EVIDENCE/model_preference_ocaml.txt" "$EVIDENCE/model_preference_js.txt" > "$EVIDENCE/model_preference_js_diff.txt"; then
+  echo "model_preference JS differential: $(wc -l < "$EVIDENCE/model_preference_js.txt") lines, 0 diff"
+else
+  echo "model_preference JS differential: FAIL"; head -60 "$EVIDENCE/model_preference_js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + interp + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi

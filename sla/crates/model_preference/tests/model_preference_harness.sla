@@ -7,8 +7,8 @@
 
 // P2 face80: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn h_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
-fn h_push_jval(v: &Vec<JVal>, x: JVal) { v.push(x); }
+fn h_push_mpfield(v: &Vec<MpField>, x: MpField) { v.push(x); }
+fn h_push_mpvalue(v: &Vec<MpValue>, x: MpValue) { v.push(x); }
 fn h_push_prefmodel(v: &Vec<PrefModel>, x: PrefModel) { v.push(x); }
 fn h_push_variantpair(v: &Vec<VariantPair>, x: VariantPair) { v.push(x); }
 
@@ -38,44 +38,44 @@ fn esc(s: Str) -> Str {
 
 fn lit(s: string) -> Str { return str_from_string(s); }
 
-fn jval_dump(j: JVal) -> Str {
+fn mp_dump(j: &MpValue) -> Str {
     return match j {
-        JVal::JNull => { lit("null") },
-        JVal::JBool(b) => {
+        MpValue::MNull => { lit("null") },
+        MpValue::MBool(b) => {
             if b { lit("true") } else { lit("false") }
         },
-        JVal::JNumber(raw) => { str_cat(str_cat(lit("num<"), esc(raw)), lit(">")) },
-        JVal::JString(s) => { str_cat(str_cat(lit("str<"), esc(s)), lit(">")) },
-        JVal::JArray(items) => { jval_dump_array(items) },
-        JVal::JObject(fields) => { jval_dump_object(fields) }
+        MpValue::MNum(raw) => { str_cat(str_cat(lit("num<"), esc(raw)), lit(">")) },
+        MpValue::MStr(s) => { str_cat(str_cat(lit("str<"), esc(s)), lit(">")) },
+        MpValue::MArr(items) => { mp_dump_array(&items) },
+        MpValue::MObj(fields) => { mp_dump_object(&fields) }
     };
 }
 
-fn jval_dump_array(items: Vec<JVal>) -> Str {
+fn mp_dump_array(items: &Vec<MpValue>) -> Str {
     let out: Str = lit("arr[");
     let i: i64 = 0;
     while i < len(items) {
         if i > 0 { out = str_cat(out, lit(",")); };
-        out = str_cat(out, jval_dump(items[i]));
+        out = str_cat(out, mp_dump(&items[i]));
         i = i + 1;
     }
     return str_cat(out, lit("]"));
 }
 
-fn jval_dump_object(fields: Vec<JField>) -> Str {
+fn mp_dump_object(fields: &Vec<MpField>) -> Str {
     let out: Str = lit("obj{");
     let i: i64 = 0;
     while i < len(fields) {
         if i > 0 { out = str_cat(out, lit(",")); };
         out = str_cat(out, esc(fields[i].key));
         out = str_cat(out, lit("="));
-        out = str_cat(out, jval_dump(fields[i].value));
+        out = str_cat(out, mp_dump(&fields[i].value));
         i = i + 1;
     }
     return str_cat(out, lit("}"));
 }
 
-fn models_canon(models: Vec<PrefModel>) -> Str {
+fn models_canon(models: &Vec<PrefModel>) -> Str {
     let out: Str = lit("[");
     let i: i64 = 0;
     while i < len(models) {
@@ -90,7 +90,7 @@ fn models_canon(models: Vec<PrefModel>) -> Str {
     return str_cat(out, lit("]"));
 }
 
-fn variant_canon(variant: Vec<VariantPair>) -> Str {
+fn variant_canon(variant: &Vec<VariantPair>) -> Str {
     let out: Str = lit("[");
     let i: i64 = 0;
     while i < len(variant) {
@@ -105,82 +105,83 @@ fn variant_canon(variant: Vec<VariantPair>) -> Str {
     return str_cat(out, lit("]"));
 }
 
-fn pref_canon(pref: ModelPref) -> Str {
+fn pref_canon(pref: &ModelPref) -> Str {
     let out: Str = lit("recent:");
-    out = str_cat(out, models_canon(pref.recent));
+    out = str_cat(out, models_canon(&pref.recent));
     out = str_cat(out, lit(",favorite:"));
-    out = str_cat(out, models_canon(pref.favorite));
+    out = str_cat(out, models_canon(&pref.favorite));
     out = str_cat(out, lit(",variant:"));
-    out = str_cat(out, variant_canon(pref.variant));
+    out = str_cat(out, variant_canon(&pref.variant));
     return out;
 }
 
-fn fields0() -> Vec<JField> {
-    let f: Vec<JField> = Vec::new();
+fn fields0() -> Vec<MpField> {
+    let f: Vec<MpField> = Vec::new();
     return f;
 }
 
-fn push_f(fields: Vec<JField>, key: string, value: JVal) -> Vec<JField> {
-    h_push_jfield(&fields, jfield(key, value));
-    return fields;
+fn push_f(fields: &Vec<MpField>, key: string, value: MpValue) {
+    h_push_mpfield(fields, mp_field(key, value));
 }
-
-fn items0() -> Vec<JVal> {
-    let v: Vec<JVal> = Vec::new();
+fn items0() -> Vec<MpValue> {
+    let v: Vec<MpValue> = Vec::new();
     return v;
 }
 
-fn push_i(items: Vec<JVal>, value: JVal) -> Vec<JVal> {
-    h_push_jval(&items, value);
-    return items;
+fn push_i(items: &Vec<MpValue>, value: MpValue) {
+    h_push_mpvalue(items, value);
 }
-
-fn model_obj(p: string, m: string) -> JVal {
-    let f: Vec<JField> = push_f(fields0(), "providerID", jstr(p));
-    let f2: Vec<JField> = push_f(f, "modelID", jstr(m));
-    return JVal::JObject(f2);
+fn model_obj(p: string, m: string) -> MpValue {
+    let f: Vec<MpField> = fields0();
+    push_f(&f, "providerID", mp_str(p));
+    push_f(&f, "modelID", mp_str(m));
+    return MpValue::MObj(f);
 }
-
-fn full_json() -> JVal {
-    let recent: Vec<JVal> = items0();
-    let r1: Vec<JVal> = push_i(recent, model_obj("p1", "m1"));
-    let r2: Vec<JVal> = push_i(r1, model_obj("p2", "m2"));
-    let favorite: Vec<JVal> = push_i(items0(), model_obj("p3", "m3"));
-    let variant: Vec<JField> = fields0();
-    let v1: Vec<JField> = push_f(variant, "p1/m1", jstr("fast"));
-    let v2: Vec<JField> = push_f(v1, "p2/m2", jstr("default"));
-    let f: Vec<JField> = fields0();
-    let f1: Vec<JField> = push_f(f, "recent", JVal::JArray(r2));
-    let f2: Vec<JField> = push_f(f1, "favorite", JVal::JArray(favorite));
-    let f3: Vec<JField> = push_f(f2, "variant", JVal::JObject(v2));
-    return JVal::JObject(f3);
+fn full_json() -> MpValue {
+    let recent: Vec<MpValue> = items0();
+    push_i(&recent, model_obj("p1", "m1"));
+    push_i(&recent, model_obj("p2", "m2"));
+    let favorite: Vec<MpValue> = items0();
+    push_i(&favorite, model_obj("p3", "m3"));
+    let variant: Vec<MpField> = fields0();
+    push_f(&variant, "p1/m1", mp_str("fast"));
+    push_f(&variant, "p2/m2", mp_str("default"));
+    let f: Vec<MpField> = fields0();
+    push_f(&f, "recent", MpValue::MArr(recent));
+    push_f(&f, "favorite", MpValue::MArr(favorite));
+    push_f(&f, "variant", MpValue::MObj(variant));
+    return MpValue::MObj(f);
 }
-
-fn messy_json() -> JVal {
-    let recent: Vec<JVal> = items0();
-    let r1: Vec<JVal> = push_i(recent, JVal::JObject(push_f(fields0(), "providerID", jstr("p1"))));
-    let r2: Vec<JVal> = push_i(r1, model_obj("", "m1"));
-    let r3: Vec<JVal> = push_i(r2, JVal::JObject(push_f(push_f(fields0(), "providerID", JVal::JNumber(lit("3"))), "modelID", jstr("m"))));
-    let r4: Vec<JVal> = push_i(r3, jstr("notanobject"));
-    let r5: Vec<JVal> = push_i(r4, model_obj("p9", "m9"));
-    let variant: Vec<JField> = fields0();
-    let v1: Vec<JField> = push_f(variant, "", jstr("x"));
-    let v2: Vec<JField> = push_f(v1, "k", jstr(""));
-    let v3: Vec<JField> = push_f(v2, "k2", JVal::JNumber(lit("3")));
-    let v4: Vec<JField> = push_f(v3, "k3", jstr("v"));
-    let v5: Vec<JField> = push_f(v4, "k3", jstr("v2"));
-    let f: Vec<JField> = fields0();
-    let f1: Vec<JField> = push_f(f, "recent", JVal::JArray(r5));
-    let f2: Vec<JField> = push_f(f1, "favorite", JVal::JObject(fields0()));
-    let f3: Vec<JField> = push_f(f2, "variant", JVal::JObject(v5));
-    return JVal::JObject(f3);
+fn messy_json() -> MpValue {
+    let recent: Vec<MpValue> = items0();
+    let only_pid: Vec<MpField> = fields0();
+    push_f(&only_pid, "providerID", mp_str("p1"));
+    push_i(&recent, MpValue::MObj(only_pid));
+    push_i(&recent, model_obj("", "m1"));
+    let num_pid: Vec<MpField> = fields0();
+    push_f(&num_pid, "providerID", MpValue::MNum(lit("3")));
+    push_f(&num_pid, "modelID", mp_str("m"));
+    push_i(&recent, MpValue::MObj(num_pid));
+    push_i(&recent, mp_str("notanobject"));
+    push_i(&recent, model_obj("p9", "m9"));
+    let variant: Vec<MpField> = fields0();
+    push_f(&variant, "", mp_str("x"));
+    push_f(&variant, "k", mp_str(""));
+    push_f(&variant, "k2", MpValue::MNum(lit("3")));
+    push_f(&variant, "k3", mp_str("v"));
+    push_f(&variant, "k3", mp_str("v2"));
+    let f: Vec<MpField> = fields0();
+    push_f(&f, "recent", MpValue::MArr(recent));
+    push_f(&f, "favorite", MpValue::MObj(fields0()));
+    push_f(&f, "variant", MpValue::MObj(variant));
+    return MpValue::MObj(f);
 }
-
-fn decode_case(json: JVal, tag: string) {
+fn decode_case(json: &MpValue, tag: string) {
     let out: Str = lit("decode[");
     out = str_cat(out, lit(tag));
     out = str_cat(out, lit("]="));
-    out = str_cat(out, pref_canon(model_pref_decode(json)));
+    let decoded: ModelPref = model_pref_decode(json);
+    out = str_cat(out, pref_canon(&decoded));
     str_println(out);
 }
 
@@ -192,11 +193,9 @@ fn models_vec(items: Vec<PrefModel>) -> Vec<PrefModel> {
     return items;
 }
 
-fn push_m(models: Vec<PrefModel>, model: PrefModel) -> Vec<PrefModel> {
-    h_push_prefmodel(&models, model);
-    return models;
+fn push_m(models: &Vec<PrefModel>, model: PrefModel) {
+    h_push_prefmodel(models, model);
 }
-
 fn opt_esc(v: Option<Str>) -> Str {
     return match v {
         Some(s) => { esc(s) },
@@ -204,7 +203,7 @@ fn opt_esc(v: Option<Str>) -> Str {
     };
 }
 
-fn resolve_case(pref: ModelPref, model: PrefModel, tag: string) {
+fn resolve_case(pref: &ModelPref, model: &PrefModel, tag: string) {
     let out: Str = lit("resolve_variant[");
     out = str_cat(out, lit(tag));
     out = str_cat(out, lit("]="));
@@ -212,50 +211,53 @@ fn resolve_case(pref: ModelPref, model: PrefModel, tag: string) {
     str_println(out);
 }
 
-fn recent_case(model: PrefModel, recent: Vec<PrefModel>, tag: string) {
+fn recent_case(model: &PrefModel, recent: &Vec<PrefModel>, tag: string) {
     let out: Str = lit("recent_models[");
     out = str_cat(out, lit(tag));
     out = str_cat(out, lit("]="));
-    out = str_cat(out, models_canon(model_pref_recent_models(model, recent)));
+    let got: Vec<PrefModel> = model_pref_recent_models(model, recent);
+    out = str_cat(out, models_canon(&got));
     str_println(out);
 }
 
-fn favorite_case(model: PrefModel, favorite: Vec<PrefModel>, enabled: bool, tag: string) {
+fn favorite_case(model: &PrefModel, favorite: &Vec<PrefModel>, enabled: bool, tag: string) {
     let out: Str = lit("favorite_models[");
     out = str_cat(out, lit(tag));
     out = str_cat(out, lit("]="));
-    out = str_cat(out, models_canon(model_pref_favorite_models(model, favorite, enabled)));
+    let got: Vec<PrefModel> = model_pref_favorite_models(model, favorite, enabled);
+    out = str_cat(out, models_canon(&got));
     str_println(out);
 }
 
-fn with_variant_case(pref: ModelPref, model: PrefModel, value: Option<Str>, tag: string) {
+fn with_variant_case(pref: &ModelPref, model: &PrefModel, value: Option<Str>, tag: string) {
     let out: Str = lit("with_variant[");
     out = str_cat(out, lit(tag));
     out = str_cat(out, lit("]="));
-    out = str_cat(out, pref_canon(model_pref_with_variant(pref, model, value)));
+    let got: ModelPref = model_pref_with_variant(pref, model, value);
+    out = str_cat(out, pref_canon(&got));
     str_println(out);
 }
 
-fn toggle_case(pref: ModelPref, model: PrefModel, tag: string) {
+fn toggle_case(pref: &ModelPref, model: &PrefModel, tag: string) {
     let k: Str = model_pref_key(model);
     let exists: bool = false;
     let i: i64 = 0;
     while i < len(pref.favorite) {
-        if str_equal(model_pref_key(pref.favorite[i]), k) { exists = true; };
+        if str_equal(model_pref_key(&pref.favorite[i]), k) { exists = true; };
         i = i + 1;
     }
     let enabled: bool = !exists;
     let new_pref: ModelPref = ModelPref {
-        recent: pref.recent,
-        favorite: model_pref_favorite_models(model, pref.favorite, enabled),
-        variant: pref.variant,
+        recent: mp_clone_models(&pref.recent),
+        favorite: model_pref_favorite_models(model, &pref.favorite, enabled),
+        variant: mp_clone_pairs(&pref.variant),
     };
     let out: Str = lit("toggle[");
     out = str_cat(out, lit(tag));
     out = str_cat(out, lit("]=enabled:"));
     out = str_cat(out, if enabled { lit("true") } else { lit("false") });
     out = str_cat(out, lit(","));
-    out = str_cat(out, pref_canon(new_pref));
+    out = str_cat(out, pref_canon(&new_pref));
     str_println(out);
 }
 
@@ -265,11 +267,10 @@ fn base_pref() -> ModelPref {
     h_push_variantpair(&variant, VariantPair { name: lit("c/d"), value: lit("y") });
     let recent: Vec<PrefModel> = Vec::new();
     let favorite: Vec<PrefModel> = Vec::new();
-    let f1: Vec<PrefModel> = push_m(favorite, pm("p1", "m1"));
-    let f2: Vec<PrefModel> = push_m(f1, pm("p2", "m2"));
-    return ModelPref { recent: recent, favorite: f2, variant: variant };
+    push_m(&favorite, pm("p1", "m1"));
+    push_m(&favorite, pm("p2", "m2"));
+    return ModelPref { recent: recent, favorite: favorite, variant: variant };
 }
-
 fn base_favorite() -> Vec<PrefModel> {
     let bp: ModelPref = base_pref();
     return bp.favorite;
@@ -277,55 +278,75 @@ fn base_favorite() -> Vec<PrefModel> {
 
 fn many_recent() -> Vec<PrefModel> {
     let v: Vec<PrefModel> = Vec::new();
-    let a: Vec<PrefModel> = push_m(v, pm("p1", "m"));
-    let b: Vec<PrefModel> = push_m(a, pm("p2", "m"));
-    let c: Vec<PrefModel> = push_m(b, pm("p3", "m"));
-    let d: Vec<PrefModel> = push_m(c, pm("p4", "m"));
-    let e: Vec<PrefModel> = push_m(d, pm("p5", "m"));
-    let f: Vec<PrefModel> = push_m(e, pm("p6", "m"));
-    let g: Vec<PrefModel> = push_m(f, pm("p7", "m"));
-    let h: Vec<PrefModel> = push_m(g, pm("p8", "m"));
-    let i2: Vec<PrefModel> = push_m(h, pm("p9", "m"));
-    let j: Vec<PrefModel> = push_m(i2, pm("p10", "m"));
-    let k: Vec<PrefModel> = push_m(j, pm("p11", "m"));
-    let l: Vec<PrefModel> = push_m(k, pm("p12", "m"));
-    return l;
+    push_m(&v, pm("p1", "m"));
+    push_m(&v, pm("p2", "m"));
+    push_m(&v, pm("p3", "m"));
+    push_m(&v, pm("p4", "m"));
+    push_m(&v, pm("p5", "m"));
+    push_m(&v, pm("p6", "m"));
+    push_m(&v, pm("p7", "m"));
+    push_m(&v, pm("p8", "m"));
+    push_m(&v, pm("p9", "m"));
+    push_m(&v, pm("p10", "m"));
+    push_m(&v, pm("p11", "m"));
+    push_m(&v, pm("p12", "m"));
+    return v;
 }
-
 fn main() {
-    decode_case(full_json(), "full");
-    decode_case(messy_json(), "messy");
-    decode_case(JVal::JArray(items0()), "array");
-    decode_case(JVal::JNull, "null");
-    decode_case(JVal::JObject(fields0()), "empty-obj");
-    str_println(str_cat(lit("encode_full="), jval_dump(model_pref_encode(model_pref_decode(full_json())))));
-    str_println(str_cat(lit("encode_empty="), jval_dump(model_pref_encode(model_pref_empty()))));
-    let pref: ModelPref = model_pref_decode(full_json());
-    resolve_case(pref, pm("p1", "m1"), "fast");
-    resolve_case(pref, pm("p2", "m2"), "default");
-    resolve_case(pref, pm("p9", "m9"), "missing");
+    let full: MpValue = full_json();
+    decode_case(&full, "full");
+    let messy: MpValue = messy_json();
+    decode_case(&messy, "messy");
+    let arr_case: MpValue = MpValue::MArr(items0());
+    decode_case(&arr_case, "array");
+    let null_case: MpValue = MpValue::MNull;
+    decode_case(&null_case, "null");
+    let empty_case: MpValue = MpValue::MObj(fields0());
+    decode_case(&empty_case, "empty-obj");
+    let decoded_full: ModelPref = model_pref_decode(&full);
+    let encoded_full: MpValue = model_pref_encode(&decoded_full);
+    str_println(str_cat(lit("encode_full="), mp_dump(&encoded_full)));
+    let empty_pref: ModelPref = model_pref_empty();
+    let encoded_empty: MpValue = model_pref_encode(&empty_pref);
+    str_println(str_cat(lit("encode_empty="), mp_dump(&encoded_empty)));
+    let pref: ModelPref = model_pref_decode(&full);
+    let m_p1m1: PrefModel = pm("p1", "m1");
+    resolve_case(&pref, &m_p1m1, "fast");
+    let m_p2m2: PrefModel = pm("p2", "m2");
+    resolve_case(&pref, &m_p2m2, "default");
+    let m_p9m9: PrefModel = pm("p9", "m9");
+    resolve_case(&pref, &m_p9m9, "missing");
     let recent: Vec<PrefModel> = Vec::new();
-    let r1: Vec<PrefModel> = push_m(recent, pm("p1", "m1"));
-    let r2: Vec<PrefModel> = push_m(r1, pm("p0", "m0"));
-    let r3: Vec<PrefModel> = push_m(r2, pm("p1", "m1"));
-    let r4: Vec<PrefModel> = push_m(r3, pm("p2", "m2"));
-    recent_case(pm("p0", "m0"), r4, "dedup");
-    recent_case(pm("p0", "m0"), many_recent(), "cap10");
-    recent_case(pm("p5", "m"), many_recent(), "cap10-existing");
-    favorite_case(pm("p3", "m3"), base_favorite(), true, "add");
-    favorite_case(pm("p1", "m1"), base_favorite(), false, "remove");
-    favorite_case(pm("p1", "m1"), base_favorite(), true, "re-add-front");
-    favorite_case(pm("p9", "m9"), base_favorite(), false, "remove-missing");
-    with_variant_case(base_pref(), pm("a", "b"), Some(lit("z")), "replace");
-    with_variant_case(base_pref(), pm("a", "b"), None, "none-to-default");
-    with_variant_case(base_pref(), pm("a", "b"), Some(lit("default")), "default-stays");
-    with_variant_case(base_pref(), pm("e", "f"), Some(lit("w")), "new-front");
-    toggle_case(base_pref(), pm("p1", "m1"), "off");
-    toggle_case(base_pref(), pm("p9", "m9"), "on");
+    push_m(&recent, pm("p1", "m1"));
+    push_m(&recent, pm("p0", "m0"));
+    push_m(&recent, pm("p1", "m1"));
+    push_m(&recent, pm("p2", "m2"));
+    let m_p0m0: PrefModel = pm("p0", "m0");
+    recent_case(&m_p0m0, &recent, "dedup");
+    let many: Vec<PrefModel> = many_recent();
+    recent_case(&m_p0m0, &many, "cap10");
+    let m_p5m: PrefModel = pm("p5", "m");
+    recent_case(&m_p5m, &many, "cap10-existing");
+    let base_fav: Vec<PrefModel> = base_favorite();
+    let m_p3m3: PrefModel = pm("p3", "m3");
+    favorite_case(&m_p3m3, &base_fav, true, "add");
+    favorite_case(&m_p1m1, &base_fav, false, "remove");
+    favorite_case(&m_p1m1, &base_fav, true, "re-add-front");
+    favorite_case(&m_p9m9, &base_fav, false, "remove-missing");
+    let bp: ModelPref = base_pref();
+    let m_ab: PrefModel = pm("a", "b");
+    with_variant_case(&bp, &m_ab, Some(lit("z")), "replace");
+    with_variant_case(&bp, &m_ab, None, "none-to-default");
+    with_variant_case(&bp, &m_ab, Some(lit("default")), "default-stays");
+    let m_ef: PrefModel = pm("e", "f");
+    with_variant_case(&bp, &m_ef, Some(lit("w")), "new-front");
+    toggle_case(&bp, &m_p1m1, "off");
+    toggle_case(&bp, &m_p9m9, "on");
     str_println(str_cat(lit("normalize_default="), opt_esc(model_pref_normalize_variant(Some(lit("default"))))));
     str_println(str_cat(lit("normalize_x="), opt_esc(model_pref_normalize_variant(Some(lit("x"))))));
     str_println(str_cat(lit("normalize_none="), opt_esc(model_pref_normalize_variant(None))));
-    str_println(str_cat(lit("key="), esc(model_pref_key(pm("prov", "mod")))));
+    let m_provmod: PrefModel = pm("prov", "mod");
+    str_println(str_cat(lit("key="), esc(model_pref_key(&m_provmod))));
     str_println(str_cat(lit("file_path_state="), esc(model_pref_file_path_from_state(lit("/state")))));
     str_println(str_cat(lit("file_path_empty="), esc(model_pref_file_path_from_state(lit("")))));
     str_println(str_cat(lit("file_path_slash="), esc(model_pref_file_path_from_state(lit("/state/")))));

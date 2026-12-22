@@ -10749,3 +10749,39 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face213); WIP, not PASS.
+
+## P2-model_preference-2. model_preference volume convergence round2 (P2 face215)
+
+Scheme A (xiaomao DM 82572, probe relay
+82579, widen approved DM 82580): local slim
+recursive MpValue{MNull,MBool,MNum(Str),
+MStr(Str),MArr(Vec<MpValue>),
+MObj(Vec<MpField>)}/MpField replaces
+JVal/JField; json @import deleted (str_util
++ filename_util only; no external SLA
+consumers; public model_pref_decode/encode
+types change accordingly). Json family was
+~79.5% of the unit. Field order and
+duplicate keys preserved; mp_find
+first-match; non-string/empty
+provider/model/variant entries filtered;
+number raw text preserved. Widened
+decode/encode/pref and harness
+dump/canon/builder value threading to &
+(single holders, mp_clone_* single clone
+points).
+Volume A/B (whole unit dump-sa, paired
+baseline 87fcf93): before 152175 lines /
+5392473 B, probe 31708 lines (-79.2%),
+after 25888 lines / 880999 B (-83.0% /
+-83.7%). AGGCPY lines 17009 -> 2564.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> mp_find 3011, no raise.
+Oracle 30 lines sha ab475daa, double-run
+identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+30/30, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face214); WIP, not PASS.

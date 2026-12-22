@@ -16,14 +16,64 @@
 // unreadable. file_path_from_state is the pure tail of
 // file_path (Filename.concat state "model.json").
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../filename_util/src/filename_util.sla"
 
+// P2 face215: local slim recursive MpValue/MpField replaces
+// json JVal/JField (json @import deleted; decode reads
+// MObj/MArr/MStr, encode constructs them; MNull/MBool/MNum
+// keep harness non-string cases representable). Field order
+// and duplicate keys preserved; mp_find is first-match.
+enum MpValue {
+    MNull,
+    MBool(bool),
+    MNum(Str),
+    MStr(Str),
+    MArr(Vec<MpValue>),
+    MObj(Vec<MpField>),
+}
+struct MpField {
+    key: Str,
+    value: MpValue,
+}
+fn mp_field(key: string, value: MpValue) -> MpField {
+    return MpField { key: str_from_string(key), value: value };
+}
+fn mp_str(s: string) -> MpValue {
+    return MpValue::MStr(str_from_string(s));
+}
+fn mp_find(name: Str, v: &MpValue) -> Option<MpValue> {
+    return match v {
+        MpValue::MObj(fields) => {
+            let i: i64 = 0;
+            let found: Option<MpValue> = None;
+            while i < len(fields) {
+                if str_equal(fields[i].key, name) {
+                    found = Some(fields[i].value);
+                    i = len(fields);
+                } else {
+                    i = i + 1;
+                };
+            }
+            found
+        },
+        _ => { None }
+    };
+}
+fn mp_as_string(v: &MpValue) -> Option<Str> {
+    return match v {
+        MpValue::MStr(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+// P2 face215: decode/encode values are local slim
+// MpValue/MpField (json @import deleted, scheme A);
+// load/save stubs unchanged (G12/G14).
 // P2 face80: shared push helpers (volume convergence).
 fn mp_push_prefmodel(v: &Vec<PrefModel>, x: PrefModel) { v.push(x); }
 fn mp_push_variantpair(v: &Vec<VariantPair>, x: VariantPair) { v.push(x); }
-fn mp_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
-fn mp_push_jval(v: &Vec<JVal>, x: JVal) { v.push(x); }
+fn mp_push_mpfield(v: &Vec<MpField>, x: MpField) { v.push(x); }
+fn mp_push_mpvalue(v: &Vec<MpValue>, x: MpValue) { v.push(x); }
 fn mp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 
 
@@ -43,6 +93,32 @@ struct ModelPref {
     variant: Vec<VariantPair>,
 }
 
+// P2 face215 widening: single clone points for & threading.
+fn mp_clone_model(m: &PrefModel) -> PrefModel {
+    return PrefModel { provider_id: m.provider_id, model_id: m.model_id };
+}
+fn mp_clone_pair(v: &VariantPair) -> VariantPair {
+    return VariantPair { name: v.name, value: v.value };
+}
+fn mp_clone_models(models: &Vec<PrefModel>) -> Vec<PrefModel> {
+    let out: Vec<PrefModel> = Vec::new();
+    let i: i64 = 0;
+    while i < len(models) {
+        mp_push_prefmodel(&out, mp_clone_model(&models[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn mp_clone_pairs(pairs: &Vec<VariantPair>) -> Vec<VariantPair> {
+    let out: Vec<VariantPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(pairs) {
+        mp_push_variantpair(&out, mp_clone_pair(&pairs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
 fn model_pref_empty() -> ModelPref {
     let recent: Vec<PrefModel> = Vec::new();
     let favorite: Vec<PrefModel> = Vec::new();
@@ -50,7 +126,7 @@ fn model_pref_empty() -> ModelPref {
     return ModelPref { recent: recent, favorite: favorite, variant: variant };
 }
 
-fn model_pref_key(model: PrefModel) -> Str {
+fn model_pref_key(model: &PrefModel) -> Str {
     return str_cat(str_cat(model.provider_id, str_from_string("/")), model.model_id);
 }
 
@@ -63,13 +139,13 @@ fn model_pref_normalize_variant(value: Option<Str>) -> Option<Str> {
     };
 }
 
-fn decode_model_item(item: JVal) -> Option<PrefModel> {
-    let pid: Option<Str> = match jval_find(str_from_string("providerID"), &item) {
-        Some(pv) => { jval_as_string(pv) },
+fn decode_model_item(item: &MpValue) -> Option<PrefModel> {
+    let pid: Option<Str> = match mp_find(str_from_string("providerID"), item) {
+        Some(pv) => { mp_as_string(&pv) },
         None => { None }
     };
-    let mid: Option<Str> = match jval_find(str_from_string("modelID"), &item) {
-        Some(mv) => { jval_as_string(mv) },
+    let mid: Option<Str> = match mp_find(str_from_string("modelID"), item) {
+        Some(mv) => { mp_as_string(&mv) },
         None => { None }
     };
     return match pid {
@@ -89,11 +165,11 @@ fn decode_model_item(item: JVal) -> Option<PrefModel> {
     };
 }
 
-fn decode_model_items(items: Vec<JVal>) -> Vec<PrefModel> {
+fn decode_model_items(items: &Vec<MpValue>) -> Vec<PrefModel> {
     let out: Vec<PrefModel> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        match decode_model_item(items[i]) {
+        match decode_model_item(&items[i]) {
             Some(m) => { mp_push_prefmodel(&out, m); },
             None => {}
         }
@@ -102,11 +178,11 @@ fn decode_model_items(items: Vec<JVal>) -> Vec<PrefModel> {
     return out;
 }
 
-fn decode_models(json: JVal, name: string) -> Vec<PrefModel> {
-    return match jval_find(str_from_string(name), &json) {
+fn decode_models(json: &MpValue, name: string) -> Vec<PrefModel> {
+    return match mp_find(str_from_string(name), json) {
         Some(v) => {
             match v {
-                JVal::JArray(items) => { decode_model_items(items) },
+                MpValue::MArr(items) => { decode_model_items(&items) },
                 _ => {
                     let empty: Vec<PrefModel> = Vec::new();
                     empty
@@ -120,11 +196,11 @@ fn decode_models(json: JVal, name: string) -> Vec<PrefModel> {
     };
 }
 
-fn decode_variant_fields(fields: Vec<JField>) -> Vec<VariantPair> {
+fn decode_variant_fields(fields: &Vec<MpField>) -> Vec<VariantPair> {
     let variant: Vec<VariantPair> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        match jval_as_string(fields[i].value) {
+        match mp_as_string(&fields[i].value) {
             Some(value) => {
                 if fields[i].key.len > 0 && value.len > 0 {
                     mp_push_variantpair(&variant, VariantPair { name: fields[i].key, value: value });
@@ -137,11 +213,11 @@ fn decode_variant_fields(fields: Vec<JField>) -> Vec<VariantPair> {
     return variant;
 }
 
-fn model_pref_decode(json: JVal) -> ModelPref {
-    let variant: Vec<VariantPair> = match jval_find(str_from_string("variant"), &json) {
+fn model_pref_decode(json: &MpValue) -> ModelPref {
+    let variant: Vec<VariantPair> = match mp_find(str_from_string("variant"), json) {
         Some(v) => {
             match v {
-                JVal::JObject(fields) => { decode_variant_fields(fields) },
+                MpValue::MObj(fields) => { decode_variant_fields(&fields) },
                 _ => {
                     let empty: Vec<VariantPair> = Vec::new();
                     empty
@@ -160,42 +236,42 @@ fn model_pref_decode(json: JVal) -> ModelPref {
     };
 }
 
-fn encode_model_item(model: PrefModel) -> JVal {
-    let fields: Vec<JField> = Vec::new();
-    mp_push_jfield(&fields, jfield("providerID", JVal::JString(model.provider_id)));
-    mp_push_jfield(&fields, jfield("modelID", JVal::JString(model.model_id)));
-    return JVal::JObject(fields);
+fn encode_model_item(model: &PrefModel) -> MpValue {
+    let fields: Vec<MpField> = Vec::new();
+    mp_push_mpfield(&fields, mp_field("providerID", MpValue::MStr(model.provider_id)));
+    mp_push_mpfield(&fields, mp_field("modelID", MpValue::MStr(model.model_id)));
+    return MpValue::MObj(fields);
 }
 
-fn encode_models(models: Vec<PrefModel>) -> JVal {
-    let items: Vec<JVal> = Vec::new();
+fn encode_models(models: &Vec<PrefModel>) -> MpValue {
+    let items: Vec<MpValue> = Vec::new();
     let i: i64 = 0;
     while i < len(models) {
-        mp_push_jval(&items, encode_model_item(models[i]));
+        mp_push_mpvalue(&items, encode_model_item(&models[i]));
         i = i + 1;
     }
-    return JVal::JArray(items);
+    return MpValue::MArr(items);
 }
 
-fn encode_variant_fields(variant: Vec<VariantPair>) -> Vec<JField> {
-    let variant_fields: Vec<JField> = Vec::new();
+fn encode_variant_fields(variant: &Vec<VariantPair>) -> Vec<MpField> {
+    let variant_fields: Vec<MpField> = Vec::new();
     let i: i64 = 0;
     while i < len(variant) {
-        mp_push_jfield(&variant_fields, JField { key: variant[i].name, value: JVal::JString(variant[i].value) });
+        mp_push_mpfield(&variant_fields, MpField { key: variant[i].name, value: MpValue::MStr(variant[i].value) });
         i = i + 1;
     }
     return variant_fields;
 }
 
-fn model_pref_encode(pref: ModelPref) -> JVal {
-    let fields: Vec<JField> = Vec::new();
-    mp_push_jfield(&fields, jfield("recent", encode_models(pref.recent)));
-    mp_push_jfield(&fields, jfield("favorite", encode_models(pref.favorite)));
-    mp_push_jfield(&fields, jfield("variant", JVal::JObject(encode_variant_fields(pref.variant))));
-    return JVal::JObject(fields);
+fn model_pref_encode(pref: &ModelPref) -> MpValue {
+    let fields: Vec<MpField> = Vec::new();
+    mp_push_mpfield(&fields, mp_field("recent", encode_models(&pref.recent)));
+    mp_push_mpfield(&fields, mp_field("favorite", encode_models(&pref.favorite)));
+    mp_push_mpfield(&fields, mp_field("variant", MpValue::MObj(encode_variant_fields(&pref.variant))));
+    return MpValue::MObj(fields);
 }
 
-fn variant_assoc_opt(variant: Vec<VariantPair>, name: Str) -> Option<Str> {
+fn variant_assoc_opt(variant: &Vec<VariantPair>, name: Str) -> Option<Str> {
     let i: i64 = 0;
     while i < len(variant) {
         if str_equal(variant[i].name, name) { return Some(variant[i].value); };
@@ -204,14 +280,14 @@ fn variant_assoc_opt(variant: Vec<VariantPair>, name: Str) -> Option<Str> {
     return None;
 }
 
-fn model_pref_resolve_variant(pref: ModelPref, model: PrefModel) -> Option<Str> {
-    return model_pref_normalize_variant(variant_assoc_opt(pref.variant, model_pref_key(model)));
+fn model_pref_resolve_variant(pref: &ModelPref, model: &PrefModel) -> Option<Str> {
+    return model_pref_normalize_variant(variant_assoc_opt(&pref.variant, model_pref_key(model)));
 }
 
 // The pure transform inside save_variant: stored is the
 // normalized value or "default"; the pair moves to the front,
 // older pairs for the same key drop out.
-fn model_pref_with_variant(pref: ModelPref, model: PrefModel, value: Option<Str>) -> ModelPref {
+fn model_pref_with_variant(pref: &ModelPref, model: &PrefModel, value: Option<Str>) -> ModelPref {
     let stored: Str = match model_pref_normalize_variant(value) {
         Some(v) => { v },
         None => { str_from_string("default") }
@@ -221,13 +297,13 @@ fn model_pref_with_variant(pref: ModelPref, model: PrefModel, value: Option<Str>
     mp_push_variantpair(&variant, VariantPair { name: k, value: stored });
     let i: i64 = 0;
     while i < len(pref.variant) {
-        if !str_equal(pref.variant[i].name, k) { mp_push_variantpair(&variant, pref.variant[i]); };
+        if !str_equal(pref.variant[i].name, k) { mp_push_variantpair(&variant, mp_clone_pair(&pref.variant[i])); };
         i = i + 1;
     }
-    return ModelPref { recent: pref.recent, favorite: pref.favorite, variant: variant };
+    return ModelPref { recent: mp_clone_models(&pref.recent), favorite: mp_clone_models(&pref.favorite), variant: variant };
 }
 
-fn key_seen(seen: Vec<Str>, k: Str) -> bool {
+fn key_seen(seen: &Vec<Str>, k: Str) -> bool {
     let i: i64 = 0;
     while i < len(seen) {
         if str_equal(seen[i], k) { return true; };
@@ -238,44 +314,44 @@ fn key_seen(seen: Vec<Str>, k: Str) -> bool {
 
 // model :: recent, deduped by key (first occurrence wins),
 // capped at 10.
-fn model_pref_recent_models(model: PrefModel, recent: Vec<PrefModel>) -> Vec<PrefModel> {
+fn model_pref_recent_models(model: &PrefModel, recent: &Vec<PrefModel>) -> Vec<PrefModel> {
     let seen: Vec<Str> = Vec::new();
     let out: Vec<PrefModel> = Vec::new();
     let k0: Str = model_pref_key(model);
     mp_push_str(&seen, k0);
-    mp_push_prefmodel(&out, model);
+    mp_push_prefmodel(&out, mp_clone_model(model));
     let i: i64 = 0;
     while i < len(recent) {
-        let k: Str = model_pref_key(recent[i]);
-        if !key_seen(seen, k) {
+        let k: Str = model_pref_key(&recent[i]);
+        if !key_seen(&seen, k) {
             mp_push_str(&seen, k);
-            mp_push_prefmodel(&out, recent[i]);
+            mp_push_prefmodel(&out, mp_clone_model(&recent[i]));
         };
         i = i + 1;
     }
     let capped: Vec<PrefModel> = Vec::new();
     let j: i64 = 0;
     while j < len(out) && j < 10 {
-        mp_push_prefmodel(&capped, out[j]);
+        mp_push_prefmodel(&capped, mp_clone_model(&out[j]));
         j = j + 1;
     }
     return capped;
 }
 
-fn model_pref_favorite_models(model: PrefModel, favorite: Vec<PrefModel>, enabled: bool) -> Vec<PrefModel> {
+fn model_pref_favorite_models(model: &PrefModel, favorite: &Vec<PrefModel>, enabled: bool) -> Vec<PrefModel> {
     let k: Str = model_pref_key(model);
     let current: Vec<PrefModel> = Vec::new();
     let i: i64 = 0;
     while i < len(favorite) {
-        if !str_equal(model_pref_key(favorite[i]), k) { mp_push_prefmodel(&current, favorite[i]); };
+        if !str_equal(model_pref_key(&favorite[i]), k) { mp_push_prefmodel(&current, mp_clone_model(&favorite[i])); };
         i = i + 1;
     }
     if !enabled { return current; };
     let out: Vec<PrefModel> = Vec::new();
-    mp_push_prefmodel(&out, model);
+    mp_push_prefmodel(&out, mp_clone_model(model));
     let j: i64 = 0;
     while j < len(current) {
-        mp_push_prefmodel(&out, current[j]);
+        mp_push_prefmodel(&out, mp_clone_model(&current[j]));
         j = j + 1;
     }
     return out;
@@ -295,5 +371,5 @@ fn model_pref_load(path: Str) -> ModelPref {
 
 // TODO(G14): save needs Json.to_string_pretty + atomic rename;
 // stub is a no-op.
-fn model_pref_save(path: Str, pref: ModelPref) {
+fn model_pref_save(path: Str, pref: &ModelPref) {
 }
