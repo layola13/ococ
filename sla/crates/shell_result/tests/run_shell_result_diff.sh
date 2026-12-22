@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # Differential run: OCaml lib/shell_result.ml vs SLA port.
+# P2 face89 volume convergence: shared sr_push_*/
+# h_push_* helpers at 28 push sites; dump-sa 159619
+# -> 156862 lines (5663805 -> 5564178 B,
+# -1.7%/-1.8%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 59 lines sha
+# ce6a0a9c double-run identical (ORACLE_ONLY); JS
+# node --jitless 59/59 0 diff byte-identical to
+# before. Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-n}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -16,6 +25,7 @@ cp lib/json.ml lib/shell_result.ml sla/crates/shell_result/tests/shell_result_or
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/shell_result.ml" "$WORK/shell_result_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/shell_result_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/shell_result/tests/shell_result_harness.sla > "$EVIDENCE/shell_result_sla_raw.txt" 2> "$EVIDENCE/shell_result_sla_stderr.txt"
 python3 - "$EVIDENCE/shell_result_sla_raw.txt" "$EVIDENCE/shell_result_sla.txt" <<'PY'
 import sys

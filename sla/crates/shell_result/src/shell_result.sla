@@ -9,6 +9,12 @@
 @import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// P2 face89: shared push helpers (volume convergence).
+fn sr_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn sr_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn sr_push_jsonepair(v: &Vec<JsonEPair>, x: JsonEPair) { v.push(x); }
+
+
 fn sr_lit(s: string) -> Str { return str_from_string(s); }
 
 struct SrInfo {
@@ -49,14 +55,14 @@ fn sr_i64_s(n: i64) -> Str {
     let v: Vec<u8> = Vec::new();
     let t: u64 = m;
     while t > 0 {
-        v.push((48 + (t % 10)) as u8);
+        sr_push_u8(&v, (48 + (t % 10)) as u8);
         t = t / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { sr_push_u8(&out, 45); };
     let i: i64 = len(v) - 1;
     while i >= 0 {
-        out.push(v[i]);
+        sr_push_u8(&out, v[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -232,7 +238,7 @@ fn sr_big_mul_small(limbs: Vec<u64>, n: u64) -> Vec<u64> {
         i = i + 1;
     }
     while carry > 0 {
-        limbs.push(carry % 1000000000);
+        sr_push_u64(&limbs, carry % 1000000000);
         carry = carry / 1000000000;
     }
     return limbs;
@@ -282,9 +288,9 @@ fn sr_g6_digits(x: f64) -> SrG6Digits {
         e = (exp_bits as i64) - 1075;
     };
     let limbs: Vec<u64> = Vec::new();
-    limbs.push(m % 1000000000);
-    limbs.push((m / 1000000000) % 1000000000);
-    limbs.push(m / 1000000000000000000);
+    sr_push_u64(&limbs, m % 1000000000);
+    sr_push_u64(&limbs, (m / 1000000000) % 1000000000);
+    sr_push_u64(&limbs, m / 1000000000000000000);
     if e >= 0 {
         let i: i64 = 0;
         while i < e { limbs = sr_big_mul_small(limbs, 2); i = i + 1; };
@@ -431,7 +437,7 @@ fn sr_pair(key: string, value: JsonE) -> JsonEPair {
 // element deep copy in SA, so pushes are funneled through
 // one-site helpers to stay under the SA function-size limit.
 fn sr_push_pair(meta: Vec<JsonEPair>, pair: JsonEPair) -> Vec<JsonEPair> {
-    meta.push(pair);
+    sr_push_jsonepair(&meta, pair);
     return meta;
 }
 
@@ -450,7 +456,7 @@ fn sr_push_num(meta: Vec<JsonEPair>, key: string, raw: Str) -> Vec<JsonEPair> {
 fn sr_append_pairs(meta: Vec<JsonEPair>, more: Vec<JsonEPair>) -> Vec<JsonEPair> {
     let i: i64 = 0;
     while i < len(more) {
-        meta.push(more[i]);
+        sr_push_jsonepair(&meta, more[i]);
         i = i + 1;
     }
     return meta;
