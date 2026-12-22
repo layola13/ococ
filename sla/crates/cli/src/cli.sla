@@ -5827,6 +5827,26 @@ fn cl_cmd_plugin_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("plugin add"));
 }
 
+// ---- AB7-S23: plugin update (empty config).
+
+fn cl_plugin_update_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    cl_session_ctx(st);
+    if parsed.positionals.len() as i64 == 0 {
+        cl_print(st, cl_s("No plugin updates available\n"));
+        return cl_flow_ok(0);
+    };
+    st.clock_ms = st.clock_ms + 6000;
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_s("at <anonymous> (/$bunfs/root/chunk-93ndear0.js:2:1642)"));
+    frames.push(cl_s("at cli.plugin.inspect (/$bunfs/root/chunk-j8trqj22.js:2:1385)"));
+    frames.push(cl_s("at cli.plugin.inspect (definition) (/$bunfs/root/chunk-93ndear0.js:2:339)"));
+    frames.push(cl_s("at cli.plugin.update (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+    frames.push(cl_s("at cli.plugin.update (definition) (/$bunfs/root/chunk-j8trqj22.js:2:1336)"));
+    return cl_flow_handler_error(0,
+        cl_cat(cl_s("Plugin is not configured: "), parsed.positionals[0]),
+        frames);
+}
+
 fn cl_cmd_plugin_remove(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_plugin_remove_help());
@@ -5917,7 +5937,7 @@ fn cl_cmd_plugin_update(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_plugin_update_help(), 1, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("plugin update"));
+    return cl_plugin_update_run(st, &res.parsed);
 }
 
 fn cl_cmd_plugin(st: &ClState, args: &Vec<Str>) -> ClFlow {

@@ -662,6 +662,8 @@ let setups : (string * setup) list = [
   ("ab7-plugin-remove-version", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-check", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-check-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-update", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-update-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3521,5 +3523,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-check-unknown", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"; "somepkg"]))
+  );
+  ("ab7-plugin-update", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("ab7-plugin-update-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "somepkg"]))
   );
 ]
