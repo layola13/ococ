@@ -432,6 +432,26 @@ the xiaomao-sla segment through the five gates, not here.
   object+whole (filesystem scenarios with tree/mode/sha256
   listing).
 
+- Update (AA-next volume): error_summary harness
+  dump-sa 27366 -> 23364 lines, fn peak
+  error_push_code_field 3011 -> 1921 (new shared
+  error_push_field, now the peak; no fn raised).
+  Src error_push_field is the single JsonField
+  construction/push site for entry_json's five fields
+  (type/message/code-string/code-number/errno):
+  error_push_code_field 3011 -> 1133,
+  error_push_message_field 1794 -> 823,
+  error_push_errno_field 1785 -> 801 (wrappers now take
+  the scalar option, not the whole Entry),
+  error_entry_json 2539 -> 1625. error_causes_of
+  (1661 -> 1403) and error_from (1350 -> 1234) merge
+  their two push sites into one loop each (index -1 is
+  the outer node; the 8-entry cap is unchanged).
+  Harness esc builds by str_cat accumulation with
+  str_sub hex table instead of 7 Vec<u8> pushes
+  (756 -> 107); hex16 likewise (192 -> 36).
+  Differential 20 lines 0 diff object+whole.
+
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
 - Construct: OCaml heap records with mutable fields and

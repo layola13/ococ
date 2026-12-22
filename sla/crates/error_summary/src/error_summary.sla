@@ -55,10 +55,11 @@ fn error_causes_of(cause: Option<Error>) -> Vec<ErrorNode> {
     let causes: Vec<ErrorNode> = Vec::new();
     match cause {
         Some(c) => {
-            causes.push(c.node);
-            let i: i64 = 0;
+            let i: i64 = -1;
             while i < len(c.causes) {
-                causes.push(c.causes[i]);
+                let node: ErrorNode = c.node;
+                if i >= 0 { node = c.causes[i]; };
+                causes.push(node);
                 i = i + 1;
             }
         },
@@ -118,10 +119,11 @@ fn error_from(error: Option<Error>) -> Vec<Entry> {
     let out: Vec<Entry> = Vec::new();
     match error {
         Some(e) => {
-            out.push(error_entry_of(e.node));
-            let i: i64 = 0;
+            let i: i64 = -1;
             while i < len(e.causes) && len(out) < 8 {
-                out.push(error_entry_of(e.causes[i]));
+                let node: ErrorNode = e.node;
+                if i >= 0 { node = e.causes[i]; };
+                out.push(error_entry_of(node));
                 i = i + 1;
             }
         },
@@ -134,32 +136,38 @@ fn error_from(error: Option<Error>) -> Vec<Entry> {
 // order, absent options omitted.
 fn error_entry_json(entry: Entry) -> Json {
     let fields: Vec<JsonField> = Vec::new();
-    fields.push(JsonField { key: str_from_string("type"), value: Json::Text(entry.type_) });
-    fields = error_push_message_field(fields, entry);
-    fields = error_push_code_field(fields, entry);
-    fields = error_push_errno_field(fields, entry);
+    fields = error_push_field(fields, "type", Json::Text(entry.type_));
+    fields = error_push_message_field(fields, entry.message);
+    fields = error_push_code_field(fields, entry.code);
+    fields = error_push_errno_field(fields, entry.errno);
     return Json::Obj(fields);
 }
 
-fn error_push_message_field(fields: Vec<JsonField>, entry: Entry) -> Vec<JsonField> {
-    match entry.message {
+// Single JsonField construction/push site for entry_json.
+fn error_push_field(fields: Vec<JsonField>, key: string, value: Json) -> Vec<JsonField> {
+    fields.push(JsonField { key: str_from_string(key), value: value });
+    return fields;
+}
+
+fn error_push_message_field(fields: Vec<JsonField>, message: Option<Str>) -> Vec<JsonField> {
+    match message {
         Some(m) => {
-            fields.push(JsonField { key: str_from_string("message"), value: Json::Text(m) });
+            fields = error_push_field(fields, "message", Json::Text(m));
         },
         None => {}
     }
     return fields;
 }
 
-fn error_push_code_field(fields: Vec<JsonField>, entry: Entry) -> Vec<JsonField> {
-    match entry.code {
+fn error_push_code_field(fields: Vec<JsonField>, code: Option<ErrorCode>) -> Vec<JsonField> {
+    match code {
         Some(c) => {
             match c {
                 ErrorCode::CodeString(s) => {
-                    fields.push(JsonField { key: str_from_string("code"), value: Json::Text(s) });
+                    fields = error_push_field(fields, "code", Json::Text(s));
                 },
                 ErrorCode::CodeNumber(bits) => {
-                    fields.push(JsonField { key: str_from_string("code"), value: Json::Float(bits) });
+                    fields = error_push_field(fields, "code", Json::Float(bits));
                 }
             }
         },
@@ -168,10 +176,10 @@ fn error_push_code_field(fields: Vec<JsonField>, entry: Entry) -> Vec<JsonField>
     return fields;
 }
 
-fn error_push_errno_field(fields: Vec<JsonField>, entry: Entry) -> Vec<JsonField> {
-    match entry.errno {
+fn error_push_errno_field(fields: Vec<JsonField>, errno: Option<u64>) -> Vec<JsonField> {
+    match errno {
         Some(bits) => {
-            fields.push(JsonField { key: str_from_string("errno"), value: Json::Float(bits) });
+            fields = error_push_field(fields, "errno", Json::Float(bits));
         },
         None => {}
     }

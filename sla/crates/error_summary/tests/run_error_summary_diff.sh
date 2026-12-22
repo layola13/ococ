@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Differential run for the error_summary crate (C/J cases):
-# OCaml originals vs SLA port. The oracle compiles the original
-# lib/error_summary.ml against the `json` type extracted verbatim
-# from lib/message.ml (lines 64-71; the full message.ml module
-# closure is a later slice). Exit 0 iff canonical outputs match.
-# Env: OCAMLC, SLA_TEST_SLA, EVIDENCE (see run_model_ref_diff.sh).
+# Differential run: OCaml lib/error_summary.ml vs SLA port (whole mode).
+# The oracle compiles the original lib/error_summary.ml against the
+# `json` type extracted verbatim from lib/message.ml (lines 64-71;
+# the full message.ml module closure is a later slice). The cyclic
+# case evidence goes to error_summary_cycle_evidence.txt (stderr).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+OCAMLRUN="${OCAMLRUN:-$HOME/.opam/5.3.0/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/error_summary_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -22,11 +24,12 @@ trap 'rm -rf "$WORK"' EXIT
 grep -q "type json =" "$WORK/message.ml"
 grep -q "Object of (string \* json) list" "$WORK/message.ml"
 cp lib/error_summary.ml sla/crates/error_summary/tests/error_summary_oracle.ml "$WORK/"
-"$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/message.ml" "$WORK/error_summary.ml" "$WORK/error_summary_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/error_summary_ocaml.txt" 2> "$EVIDENCE/error_summary_cycle_evidence.txt"
+"$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/message.ml" "$WORK/error_summary.ml" "$WORK/error_summary_oracle.ml" > "$EVIDENCE/oracle_build.log" 2>&1
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/error_summary_ocaml_raw.txt" 2> "$EVIDENCE/error_summary_cycle_evidence.txt"
+cp "$EVIDENCE/error_summary_ocaml_raw.txt" "$EVIDENCE/error_summary_ocaml.txt"
 
 "$SLA_TEST_SLA" --run-file sla/crates/error_summary/tests/error_summary_harness.sla > "$EVIDENCE/error_summary_sla_raw.txt" 2> "$EVIDENCE/error_summary_sla_stderr.txt"
-python3 - "$EVIDENCE/error_summary_sla_raw.txt" "$EVIDENCE/error_summary_sla.txt" <<'PY'
+python3 - "$EVIDENCE/error_summary_sla_raw.txt" "$EVIDENCE/error_summary_sla.txt" <<'PYEOF2'
 import sys
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
 marker = "stdout: "
@@ -54,7 +57,7 @@ while i < len(body):
             out.append("\r"); i += 2; continue
     out.append(c); i += 1
 open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
-PY
+PYEOF2
 
 if diff -u "$EVIDENCE/error_summary_ocaml.txt" "$EVIDENCE/error_summary_sla.txt" > "$EVIDENCE/error_summary_diff.txt"; then
   echo "error_summary differential: PASS ($(wc -l < "$EVIDENCE/error_summary_ocaml.txt") canonical lines, 0 diff)"
