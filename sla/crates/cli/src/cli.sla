@@ -418,6 +418,21 @@ fn cl_fs_mkdir_p(st: &ClState, dir: Str) {
     cl_fs_add_dir(st, dir);
 }
 
+// Remove a path and everything under it from the scripted fs
+// (lib/cli.ml remove_tree on the cache dir, AB7-S35).
+fn cl_fs_remove_tree(st: &ClState, path: Str) {
+    let kept: Vec<ClFsEntry> = Vec::new();
+    let prefix: Str = cl_cat(path, cl_s("/"));
+    let i: i64 = 0;
+    while i < st.fs.len() as i64 {
+        if !cl_eq(st.fs[i].path, path) && !cl_starts_with(st.fs[i].path, prefix) {
+            kept.push(st.fs[i]);
+        };
+        i = i + 1;
+    }
+    st.fs = kept;
+}
+
 fn cl_env_clone(st: &ClState) -> Vec<EnvPair> {
     let out: Vec<EnvPair> = Vec::new();
     let i: i64 = 0;
@@ -6683,7 +6698,10 @@ fn cl_cmd_uninstall(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_uninstall_run(st, &res.parsed);
 }
 
-// ---- AB7-S26: uninstall dry-run / noninteractive face.
+// ---- AB7-S26/S35: uninstall dry-run / noninteractive /
+// ---- force face (empty env: method unknown, no services,
+// ---- no shell files, no package removal; force removes
+// ---- only the cache tree inside the scripted fs).
 
 fn cl_uninstall_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
     let paths: GlobalPaths = cl_global_paths(st);
@@ -6695,13 +6713,20 @@ fn cl_uninstall_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
         cl_println(st, cl_cat(cl_s("●    Cache: "), paths.cache));
         cl_print(st, cl_s("│\n"));
     };
-    cl_print(st, cl_s("▲  Could not detect the installation method. Remove the installation manually after cleanup.\n│\n"));
+    cl_print(st, cl_s("▲  Could not detect the installation method. Remove the installation manually after cleanup.\n"));
+    if !cl_has_bool(parsed, cl_s("--force")) && !cl_has_bool(parsed, cl_s("-f")) {
+        cl_print(st, cl_s("│\n"));
+    };
     if cl_has_bool(parsed, cl_s("--dry-run")) {
         cl_print(st, cl_s("▲  Dry run - no changes made\n│\n└  Done\n\n"));
         return cl_flow_ok(0);
     };
     if cl_has_bool(parsed, cl_s("--force")) || cl_has_bool(parsed, cl_s("-f")) {
-        return cl_post_parse(st, cl_s("uninstall"));
+        cl_print(st, cl_cat3(cl_char_str(27), cl_s("[?25l"), cl_s("│\n")));
+        cl_fs_remove_tree(st, paths.cache);
+        cl_print(st, cl_cat(cl_s("◇  Removed Cache\n"), cl_cat3(cl_char_str(27), cl_s("[?25h"), cl_s("│\n"))));
+        cl_print(st, cl_s("└  Done\n\n"));
+        return cl_flow_ok(0);
     };
     cl_print(st, cl_s("■  Use --force to uninstall without an interactive terminal, or --dry-run to preview.\n│\n└  Failed\n\n"));
     return cl_flow_ok(1);

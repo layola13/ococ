@@ -95,8 +95,11 @@
   invalid-method + undetectable-method clack fail
   (valid method / release network / real upgrade not
   yet modeled). AB7-S26 ported uninstall dry-run +
-  noninteractive refusal (force/real removal, service
-  stop, shell cleanup not yet modeled). AB7-S27 ported
+  noninteractive refusal; AB7-S35 ported uninstall
+  --force/-f in the empty env (method unknown: spinner
+  lines + cache-tree removal in the scripted fs only;
+  service stop, shell cleanup, package/binary removal
+  not yet modeled). AB7-S27 ported
   pair --remote/--url conflict + invalid url (consent,
   service start, pairing links not yet modeled).
   AB7-S28 ported serve port-range + service/stdio
@@ -112,7 +115,8 @@
   navigation not yet modeled). AB7-S33 covered
   mini non-TTY + bad replay-limit (TTY UI remains
   POSTPARSE). AB7-S34 covered unknown-subcommand
-  dispatch errors (auth/session). Remaining
+  dispatch errors (auth/session). AB7-S35 covered
+  uninstall --force/-f empty-env removal. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
