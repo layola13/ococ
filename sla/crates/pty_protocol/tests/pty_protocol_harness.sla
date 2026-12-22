@@ -1,26 +1,6 @@
 @import "../src/pty_protocol.sla"
 
-fn lit(s: string) -> Str { return str_from_string(s); }
-fn num(i: i64) -> Str { return str_from_string(format("{}", i)); }
 
-fn esc(s: Str) -> Str {
-    let out: Vec<u8> = Vec::new();
-    let i: u64 = 0;
-    while i < s.len {
-        let b: i64 = str_byte(s, i);
-        if b >= 32 && b <= 126 && b != 92 { out.push(b as u8); }
-        else if b == 92 { out.push(92); out.push(92); }
-        else {
-            out.push(92); out.push(120);
-            let hi: i64 = b >> 4;
-            let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
-        };
-        i = i + 1;
-    }
-    return str_from_vec(out);
-}
 
 // Sparse checksum (every 997th byte + length): the SA interpreter
 // is too slow for per-byte checksums over 64KiB frames in a light
@@ -36,10 +16,10 @@ fn checksum(s: Str) -> i64 {
 }
 
 fn print_meta(cursor: i64) {
-    let line: Str = lit("M cursor=");
-    line = str_cat(line, num(cursor));
-    line = str_cat(line, lit(" frame="));
-    line = str_cat(line, esc(pty_meta_frame(cursor)));
+    let line: Str = ptp_lit("M cursor=");
+    line = ptp_cat(line, ptp_num(cursor));
+    line = ptp_cat_lit(line, " frame=");
+    line = ptp_cat(line, ptp_esc(pty_meta_frame(cursor)));
     str_println(line);
 }
 
@@ -48,7 +28,7 @@ fn pattern_block() -> Str {
     let i: i64 = 0;
     while i < 256 {
         let m: i64 = 256;
-        v.push(((i * 37 + 11) % m) as u8);
+        ptp_push_u8(&v, ((i * 37 + 11) % m) as u8);
         i = i + 1;
     }
     return str_from_vec(v);
@@ -60,7 +40,7 @@ fn pattern(n: i64) -> Str {
     let block: Str = pattern_block();
     if n <= 256 { return str_sub(block, 0, n as u64); };
     while block.len < n as u64 {
-        block = str_cat(block, block);
+        block = ptp_cat(block, block);
     }
     return str_sub(block, 0, n as u64);
 }
@@ -85,38 +65,38 @@ fn checksum_frames(frames: Vec<Str>) -> i64 {
 
 fn print_chunks(label: string, data: Str) {
     let frames: Vec<Str> = pty_chunks(data);
-    let line: Str = lit("CH ");
-    line = str_cat(line, lit(label));
-    line = str_cat(line, lit(" n="));
-    line = str_cat(line, num(len(frames)));
+    let line: Str = ptp_lit("CH ");
+    line = ptp_cat_lit(line, label);
+    line = ptp_cat_lit(line, " n=");
+    line = ptp_cat(line, ptp_num(len(frames)));
     let i: i64 = 0;
     while i < len(frames) {
-        line = str_cat(line, lit(" ["));
-        line = str_cat(line, num(frames[i].len as i64));
-        line = str_cat(line, lit(":"));
-        line = str_cat(line, num(checksum(frames[i])));
-        line = str_cat(line, lit("]"));
+        line = ptp_cat_lit(line, " [");
+        line = ptp_cat(line, ptp_num(frames[i].len as i64));
+        line = ptp_cat_lit(line, ":");
+        line = ptp_cat(line, ptp_num(checksum(frames[i])));
+        line = ptp_cat_lit(line, "]");
         i = i + 1;
     }
-    line = str_cat(line, lit(" joined="));
-    line = str_cat(line, num(checksum_frames(frames)));
-    line = str_cat(line, lit(" orig="));
-    line = str_cat(line, num(checksum(data)));
+    line = ptp_cat_lit(line, " joined=");
+    line = ptp_cat(line, ptp_num(checksum_frames(frames)));
+    line = ptp_cat_lit(line, " orig=");
+    line = ptp_cat(line, ptp_num(checksum(data)));
     str_println(line);
 }
 
 fn bytes_of(a: i64, b: i64, c: i64, d: i64, n: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    if n > 0 { v.push(a as u8); };
-    if n > 1 { v.push(b as u8); };
-    if n > 2 { v.push(c as u8); };
-    if n > 3 { v.push(d as u8); };
+    if n > 0 { ptp_push_u8(&v, a as u8); };
+    if n > 1 { ptp_push_u8(&v, b as u8); };
+    if n > 2 { ptp_push_u8(&v, c as u8); };
+    if n > 3 { ptp_push_u8(&v, d as u8); };
     return str_from_vec(v);
 }
 
 fn utf8_case(i: i64) -> Str {
-    if i == 0 { return lit(""); };
-    if i == 1 { return lit("hello"); };
+    if i == 0 { return ptp_lit(""); };
+    if i == 1 { return ptp_lit("hello"); };
     if i == 2 { return bytes_of(194, 128, 0, 0, 2); };
     if i == 3 { return bytes_of(223, 191, 0, 0, 2); };
     if i == 4 { return bytes_of(192, 128, 0, 0, 2); };
@@ -132,15 +112,15 @@ fn utf8_case(i: i64) -> Str {
     if i == 14 { return bytes_of(245, 128, 128, 128, 4); };
     if i == 15 { return bytes_of(226, 130, 0, 0, 2); };
     if i == 16 { return bytes_of(128, 0, 0, 0, 1); };
-    if i == 17 { return lit("aé€😀z"); };
+    if i == 17 { return ptp_lit("aé€😀z"); };
     if i == 18 { return bytes_of(255, 254, 253, 0, 3); };
     return bytes_of(97, 195, 40, 0, 3);
 }
 
 fn opt_esc(v: Option<Str>) -> Str {
     return match v {
-        Some(s) => { esc(s) },
-        None => { lit("-") }
+        Some(s) => { ptp_esc(s) },
+        None => { ptp_lit("-") }
     };
 }
 
@@ -148,16 +128,16 @@ fn run_utf8() {
     let i: i64 = 0;
     while i < 20 {
         let s: Str = utf8_case(i);
-        let line: Str = lit("U");
-        line = str_cat(line, num(i));
-        line = str_cat(line, lit(" in="));
-        line = str_cat(line, esc(s));
-        line = str_cat(line, lit(" valid="));
-        if pty_valid_utf8(s) { line = str_cat(line, lit("1")); } else { line = str_cat(line, lit("0")); };
-        line = str_cat(line, lit(" bin="));
-        line = str_cat(line, opt_esc(pty_decode_input(PtyInput::Binary(s))));
-        line = str_cat(line, lit(" text="));
-        line = str_cat(line, opt_esc(pty_decode_input(PtyInput::Text(s))));
+        let line: Str = ptp_lit("U");
+        line = ptp_cat(line, ptp_num(i));
+        line = ptp_cat_lit(line, " in=");
+        line = ptp_cat(line, ptp_esc(s));
+        line = ptp_cat_lit(line, " valid=");
+        if pty_valid_utf8(s) { line = ptp_cat_lit(line, "1"); } else { line = ptp_cat_lit(line, "0"); };
+        line = ptp_cat_lit(line, " bin=");
+        line = ptp_cat(line, opt_esc(pty_decode_input(PtyInput::Binary(s))));
+        line = ptp_cat_lit(line, " text=");
+        line = ptp_cat(line, opt_esc(pty_decode_input(PtyInput::Text(s))));
         str_println(line);
         i = i + 1;
     }
@@ -168,8 +148,8 @@ fn main() -> i32 {
     print_meta(0);
     print_meta(42);
     print_meta(2147483647);
-    print_chunks("empty", lit(""));
-    print_chunks("small", lit("abc"));
+    print_chunks("empty", ptp_lit(""));
+    print_chunks("small", ptp_lit("abc"));
     print_chunks("65535", pattern(65535));
     print_chunks("65536", pattern(65536));
     print_chunks("65537", pattern(65537));

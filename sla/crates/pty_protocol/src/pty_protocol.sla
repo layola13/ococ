@@ -4,17 +4,45 @@
 // only when strictly valid UTF-8 (TextDecoder fatal semantics).
 @import "../../str_util/src/str_util.sla"
 
+// Shared volume-convergence helpers (face144): single expansion
+// site for literal/cat/push/esc patterns reused by the harness.
+fn ptp_lit(s: string) -> Str { return str_from_string(s); }
+fn ptp_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn ptp_cat_lit(a: Str, b: string) -> Str { return str_cat(a, ptp_lit(b)); }
+fn ptp_lit_cat(a: string, b: Str) -> Str { return str_cat(ptp_lit(a), b); }
+fn ptp_num(i: i64) -> Str { return str_from_string(format("{}", i)); }
+fn ptp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn ptp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn ptp_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 { ptp_push_u8(&out, b as u8); }
+        else if b == 92 { ptp_push_u8(&out, 92); ptp_push_u8(&out, 92); }
+        else {
+            ptp_push_u8(&out, 92); ptp_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { ptp_push_u8(&out, (48 + hi) as u8); } else { ptp_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { ptp_push_u8(&out, (48 + lo) as u8); } else { ptp_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
 fn pty_replay_chunk() -> i64 {
     return 65536;
 }
 
 fn pty_meta_frame(cursor: i64) -> Str {
     let head: Vec<u8> = Vec::new();
-    head.push(0);
+    ptp_push_u8(&head, 0);
     let frame: Str = str_from_vec(head);
-    frame = str_cat(frame, str_from_string("{\"cursor\":"));
-    frame = str_cat(frame, str_from_string(format("{}", cursor)));
-    frame = str_cat(frame, str_from_string("}"));
+    frame = ptp_cat_lit(frame, "{\"cursor\":");
+    frame = ptp_cat(frame, ptp_num(cursor));
+    frame = ptp_cat_lit(frame, "}");
     return frame;
 }
 
@@ -25,7 +53,7 @@ fn pty_chunks(data: Str) -> Vec<Str> {
         let remaining: u64 = data.len - offset;
         let size: u64 = 65536;
         if remaining < size { size = remaining; };
-        out.push(str_sub(data, offset, size));
+        ptp_push_str(&out, str_sub(data, offset, size));
         offset = offset + size;
     }
     return out;
