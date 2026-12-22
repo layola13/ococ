@@ -333,8 +333,14 @@ Session_runner.prompt runner ~session_id text
     `test_esp32_flow`（mock provider 三步：read→edit 写回
     AGENTS.md→回答，含多步续跑与持久化），全过。
   - 字节码实测（`esp32/e2e_main.bc`，链接整个 lib）：
-    文件 30.4 MiB，其中 **CODE 4.66 MiB + DATA 1.83 MiB =
-    6.49 MiB** 真实字节码，DBUG 调试段 23.9 MiB 可裁掉。
+    文件 32.20 MiB，其中 **CODE 4.93 MiB + DATA 1.87 MiB =
+    6.80 MiB** 真实字节码，DBUG 调试段 25.37 MiB 可裁掉
+    （按 `.bc` 尾部的段目录精确统计；更早的 30.4/4.66/1.83/23.9
+    数字是同一文件稍旧的构建）。
+  - 运行时内存实测（桌面，真实模型两轮 `hi` + 读文件）：
+    宿主进程峰值 RSS **26 MiB**，它派生的 sqrequest 子进程峰值
+    **7 MiB**。原生可执行文件 30.6 MiB（含字节码）仅供参考，
+    设备上只需要解释器 + 6.80 MiB 字节码。
   - 已知：`esp32/e2e_main` 对真实 free 模型发请求会被网关判
     free-limit（桌面 occ 同模型同出口正常），按用户指示暂不追查；
     网关外验收以 mock 流程测试为准。
