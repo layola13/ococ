@@ -14571,7 +14571,7 @@ fn h_case_643() {
     h_run_case(cl_s("ab7-mcp-logout"), code, &st, &detail);
 }
 
-fn h_case_640() {
+fn h_case_644() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14590,7 +14590,7 @@ fn h_case_640() {
     h_run_case(cl_s("ab7-mcp-auth"), code, &st, &detail);
 }
 
-fn h_case_641() {
+fn h_case_645() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14612,7 +14612,7 @@ fn h_case_641() {
     h_run_case(cl_s("ab7-mcp-add"), code, &st, &detail);
 }
 
-fn h_case_642() {
+fn h_case_646() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14631,7 +14631,7 @@ fn h_case_642() {
     h_run_case(cl_s("ab7-mcp-add-none"), code, &st, &detail);
 }
 
-fn h_case_643() {
+fn h_case_647() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14650,7 +14650,7 @@ fn h_case_643() {
     h_run_case(cl_s("ab7-plugin-remove"), code, &st, &detail);
 }
 
-fn h_case_644() {
+fn h_case_648() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14669,7 +14669,7 @@ fn h_case_644() {
     h_run_case(cl_s("ab7-plugin-remove-scoped"), code, &st, &detail);
 }
 
-fn h_case_645() {
+fn h_case_649() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14688,7 +14688,7 @@ fn h_case_645() {
     h_run_case(cl_s("ab7-plugin-remove-version"), code, &st, &detail);
 }
 
-fn h_case_646() {
+fn h_case_650() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14706,7 +14706,7 @@ fn h_case_646() {
     h_run_case(cl_s("ab7-plugin-check"), code, &st, &detail);
 }
 
-fn h_case_647() {
+fn h_case_651() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14725,7 +14725,7 @@ fn h_case_647() {
     h_run_case(cl_s("ab7-plugin-check-unknown"), code, &st, &detail);
 }
 
-fn h_case_648() {
+fn h_case_652() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14743,7 +14743,7 @@ fn h_case_648() {
     h_run_case(cl_s("ab7-plugin-update"), code, &st, &detail);
 }
 
-fn h_case_649() {
+fn h_case_653() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14762,7 +14762,7 @@ fn h_case_649() {
     h_run_case(cl_s("ab7-plugin-update-unknown"), code, &st, &detail);
 }
 
-fn h_case_650() {
+fn h_case_654() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14781,7 +14781,7 @@ fn h_case_650() {
     h_run_case(cl_s("ab7-plugin-add-invalid"), code, &st, &detail);
 }
 
-fn h_case_651() {
+fn h_case_655() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14800,7 +14800,7 @@ fn h_case_651() {
     h_run_case(cl_s("ab7-plugin-add-url"), code, &st, &detail);
 }
 
-fn h_case_652() {
+fn h_case_656() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14819,7 +14819,7 @@ fn h_case_652() {
     h_run_case(cl_s("ab7-upgrade-method"), code, &st, &detail);
 }
 
-fn h_case_653() {
+fn h_case_657() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14836,7 +14836,7 @@ fn h_case_653() {
     h_run_case(cl_s("ab7-upgrade-plain"), code, &st, &detail);
 }
 
-fn h_case_654() {
+fn h_case_658() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14854,7 +14854,7 @@ fn h_case_654() {
     h_run_case(cl_s("ab7-uninstall-dry"), code, &st, &detail);
 }
 
-fn h_case_655() {
+fn h_case_659() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14871,7 +14871,7 @@ fn h_case_655() {
     h_run_case(cl_s("ab7-uninstall-plain"), code, &st, &detail);
 }
 
-fn h_case_656() {
+fn h_case_660() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14891,7 +14891,7 @@ fn h_case_656() {
     h_run_case(cl_s("ab7-pair-remote-url"), code, &st, &detail);
 }
 
-fn h_case_657() {
+fn h_case_661() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14910,7 +14910,7 @@ fn h_case_657() {
     h_run_case(cl_s("ab7-pair-url-invalid"), code, &st, &detail);
 }
 
-fn h_case_658() {
+fn h_case_662() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14929,7 +14929,7 @@ fn h_case_658() {
     h_run_case(cl_s("ab7-serve-port"), code, &st, &detail);
 }
 
-fn h_case_659() {
+fn h_case_663() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14948,7 +14948,7 @@ fn h_case_659() {
     h_run_case(cl_s("ab7-serve-conflict"), code, &st, &detail);
 }
 
-fn h_case_660() {
+fn h_case_664() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14965,7 +14965,7 @@ fn h_case_660() {
     h_run_case(cl_s("ab7-reload-plain"), code, &st, &detail);
 }
 
-fn h_case_661() {
+fn h_case_665() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -14985,7 +14985,7 @@ fn h_case_661() {
     h_run_case(cl_s("ab7-reload-conflict"), code, &st, &detail);
 }
 
-fn h_case_662() {
+fn h_case_666() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -15003,7 +15003,7 @@ fn h_case_662() {
     h_run_case(cl_s("ab7-api-unknown"), code, &st, &detail);
 }
 
-fn h_case_663() {
+fn h_case_667() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -15022,7 +15022,7 @@ fn h_case_663() {
     h_run_case(cl_s("ab7-api-badmethod"), code, &st, &detail);
 }
 
-fn h_case_664() {
+fn h_case_668() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -15040,7 +15040,7 @@ fn h_case_664() {
     h_run_case(cl_s("ab7-root-session"), code, &st, &detail);
 }
 
-fn h_case_665() {
+fn h_case_669() {
     let st: ClState = h_new_state();
     cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
     cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
@@ -15724,5 +15724,9 @@ fn main() -> i64 {
     h_case_663();
     h_case_664();
     h_case_665();
+    h_case_666();
+    h_case_667();
+    h_case_668();
+    h_case_669();
     return 0;
 }
