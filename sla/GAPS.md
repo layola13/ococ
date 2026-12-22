@@ -10711,3 +10711,41 @@ double-run + JS leg. Native leg not run
 locally (no bear SA build); pending
 xiaomao's serial rerun after face212. WIP,
 not PASS.
+
+## P2-provider_options_v1-2. provider_options_v1 volume convergence round2 (P2 face214)
+
+Scheme A (xiaomao DM 82540): local slim
+recursive PoValue{PNull,PBool,PNum(Str),
+PStr(Str),PArr(Vec<PoValue>),
+PObj(Vec<PoField>)}/PoField replaces
+JVal/JField; json @import deleted (str_util
+only; no external SLA consumers; public
+ProviderOptionsResult/CompatibleResult field
+types change accordingly). Src only used
+JVal/JField plus jval_is_object /
+jval_object_fields, values otherwise pass
+through, while the json family was ~77.8%
+of the unit. Entry order and duplicate keys
+preserved; headers/body assoc lookups stay
+first-match (now index-based, no value
+clone); non-object headers/body overlay ->
+None; headers non-string values skipped;
+compatible empty body -> None; number raw
+text preserved. Widened entries / overlay /
+assoc and harness dump/canon/push value
+threading to & (single holders).
+Volume A/B (whole unit dump-sa, paired
+baseline 9ad4cb4): before 153421 lines /
+5436239 B, probe 31521 lines (-79.5%),
+after 25650 lines / 872168 B (-83.3% /
+-84.0%). AGGCPY lines 17932 -> 2923.
+Fn-size over-5000 0 -> 0, peak main 3506 ->
+provider_options_provider 3526, no raise.
+Oracle 22 lines sha db508bb7, double-run
+identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+22/22, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face213); WIP, not PASS.

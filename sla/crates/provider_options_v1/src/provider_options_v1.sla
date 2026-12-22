@@ -1,13 +1,62 @@
 // Provider_options_v1 -- SLA port of lib/provider_options_v1.ml
-// (v1 ConfigProviderOptionsV1). Pure over lib/json.ml Json.t
-// (json crate JVal). Entry order preserved exactly; assoc
+// (v1 ConfigProviderOptionsV1). Pure over lib/json.ml Json.t,
+// represented locally by slim PoValue/PoField (P2 face214:
+// json @import deleted, no external SLA consumers). Entry order preserved exactly; assoc
 // lookups are first-match (List.assoc_opt). OCaml
 // (string * string) header pairs map to HeaderPair (G2).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+// Local slim value mirroring Json.t variants exactly:
+// number keeps raw text, entry order and duplicate keys
+// preserved, lookups first-match.
+enum PoValue {
+    PNull,
+    PBool(bool),
+    PNum(Str),
+    PStr(Str),
+    PArr(Vec<PoValue>),
+    PObj(Vec<PoField>),
+}
+
+struct PoField {
+    key: Str,
+    value: PoValue,
+}
+
+fn po_field(key: string, value: PoValue) -> PoField {
+    return PoField { key: str_from_string(key), value: value };
+}
+
+fn po_str(s: string) -> PoValue {
+    return PoValue::PStr(str_from_string(s));
+}
+
+fn po_is_object(v: &PoValue) -> bool {
+    return match v {
+        PoValue::PObj(fields) => { true },
+        _ => { false }
+    };
+}
+
+fn po_clone_fields(list: &Vec<PoField>) -> Vec<PoField> {
+    let out: Vec<PoField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(list) {
+        po_push_pofield(&out, list[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn po_str_value(v: &PoValue) -> Option<Str> {
+    return match v {
+        PoValue::PStr(s) => { Some(s) },
+        _ => { None }
+    };
+}
 
 // P2 face81: shared push helpers (volume convergence).
-fn po_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn po_push_pofield(v: &Vec<PoField>, x: PoField) { v.push(x); }
 fn po_push_headerpair(v: &Vec<HeaderPair>, x: HeaderPair) { v.push(x); }
 fn po_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 
@@ -18,92 +67,104 @@ struct HeaderPair {
 }
 
 struct ProviderOptionsResult {
-    settings: Vec<JField>,
+    settings: Vec<PoField>,
     headers: Option<Vec<HeaderPair>>,
-    body: Option<Vec<JField>>,
+    body: Option<Vec<PoField>>,
 }
 
 struct CompatibleResult {
-    compatible_settings: Vec<JField>,
-    compatible_body: Option<Vec<JField>>,
+    compatible_settings: Vec<PoField>,
+    compatible_body: Option<Vec<PoField>>,
 }
 
-fn provider_options_is_record(options: JVal) -> bool {
-    return jval_is_object(options);
+fn provider_options_is_record(options: &PoValue) -> bool {
+    return po_is_object(options);
 }
 
-fn assoc_opt_field(entries: Vec<JField>, key: string) -> Option<JVal> {
+fn assoc_opt_index(entries: &Vec<PoField>, key: string) -> i64 {
     let k: Str = str_from_string(key);
     let i: i64 = 0;
     while i < len(entries) {
-        if str_equal(entries[i].key, k) { return Some(entries[i].value); };
+        if str_equal(entries[i].key, k) { return i; };
         i = i + 1;
     }
-    return None;
+    return -1;
 }
 
-fn settings_without_overlays(entries: Vec<JField>) -> Vec<JField> {
-    let settings: Vec<JField> = Vec::new();
+fn settings_without_overlays(entries: &Vec<PoField>) -> Vec<PoField> {
+    let settings: Vec<PoField> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
         if !str_equal(entries[i].key, str_from_string("headers")) && !str_equal(entries[i].key, str_from_string("body")) {
-            po_push_jfield(&settings, entries[i]);
+            po_push_pofield(&settings, entries[i]);
         };
         i = i + 1;
     }
     return settings;
 }
 
-fn header_pairs_of(header_entries: Vec<JField>) -> Vec<HeaderPair> {
+fn header_pairs_of(header_entries: &Vec<PoField>) -> Vec<HeaderPair> {
     let pairs: Vec<HeaderPair> = Vec::new();
     let j: i64 = 0;
     while j < len(header_entries) {
-        match header_entries[j].value {
-            JVal::JString(v) => {
+        match po_str_value(&header_entries[j].value) {
+            Some(v) => {
                 po_push_headerpair(&pairs, HeaderPair { key: header_entries[j].key, value: v });
             },
-            _ => {}
+            None => {}
         }
         j = j + 1;
     }
     return pairs;
 }
 
-fn header_overlay_of(headers: Option<JVal>) -> Option<Vec<HeaderPair>> {
-    return match headers {
-        Some(h) => {
-            match h {
-                JVal::JObject(header_entries) => { Some(header_pairs_of(header_entries)) },
-                _ => { None }
-            }
-        },
-        None => { None }
+fn header_overlay_of(entries: &Vec<PoField>) -> Option<Vec<HeaderPair>> {
+    let idx: i64 = assoc_opt_index(entries, "headers");
+    if idx < 0 { return None; };
+    return header_pairs_of_value(&entries[idx].value);
+}
+
+fn header_pairs_of_value(v: &PoValue) -> Option<Vec<HeaderPair>> {
+    return match v {
+        PoValue::PObj(header_entries) => { Some(header_pairs_of(&header_entries)) },
+        _ => { None }
     };
 }
 
-fn body_overlay_of(body: Option<JVal>) -> Option<Vec<JField>> {
-    return match body {
-        Some(b) => {
-            match b {
-                JVal::JObject(body_entries) => { Some(body_entries) },
-                _ => { None }
-            }
-        },
-        None => { None }
+fn body_fields_of_value(v: &PoValue) -> Option<Vec<PoField>> {
+    return match v {
+        PoValue::PObj(body_entries) => { Some(po_clone_fields(&body_entries)) },
+        _ => { None }
     };
 }
 
-fn provider_options_provider(options: JVal) -> ProviderOptionsResult {
-    let entries: Vec<JField> = jval_object_fields(options);
-    return ProviderOptionsResult {
-        settings: settings_without_overlays(entries),
-        headers: header_overlay_of(assoc_opt_field(entries, "headers")),
-        body: body_overlay_of(assoc_opt_field(entries, "body")),
+fn body_overlay_of(entries: &Vec<PoField>) -> Option<Vec<PoField>> {
+    let idx: i64 = assoc_opt_index(entries, "body");
+    if idx < 0 { return None; };
+    return body_fields_of_value(&entries[idx].value);
+}
+
+fn provider_options_provider(options: &PoValue) -> ProviderOptionsResult {
+    return match options {
+        PoValue::PObj(entries) => {
+            ProviderOptionsResult {
+                settings: settings_without_overlays(&entries),
+                headers: header_overlay_of(&entries),
+                body: body_overlay_of(&entries),
+            }
+        },
+        _ => {
+            ProviderOptionsResult {
+                settings: Vec::new(),
+                headers: None,
+                body: None,
+            }
+        }
     };
 }
 
 // model is the identity in v1.
-fn provider_options_model(options: JVal) -> JVal {
+fn provider_options_model(options: PoValue) -> PoValue {
     return options;
 }
 
@@ -125,7 +186,7 @@ fn compatible_key_list() -> Vec<Str> {
     return v;
 }
 
-fn is_compatible_key(keys: Vec<Str>, key: Str) -> bool {
+fn is_compatible_key(keys: &Vec<Str>, key: Str) -> bool {
     let i: i64 = 0;
     while i < len(keys) {
         if str_equal(keys[i], key) { return true; };
@@ -134,20 +195,23 @@ fn is_compatible_key(keys: Vec<Str>, key: Str) -> bool {
     return false;
 }
 
-fn provider_options_compatible_model(options: JVal) -> CompatibleResult {
-    let entries: Vec<JField> = jval_object_fields(options);
+fn provider_options_compatible_model(options: &PoValue) -> CompatibleResult {
+    let entries: Vec<PoField> = match options {
+        PoValue::PObj(fields) => { po_clone_fields(&fields) },
+        _ => { Vec::new() }
+    };
     let keys: Vec<Str> = compatible_key_list();
-    let settings: Vec<JField> = Vec::new();
-    let body: Vec<JField> = Vec::new();
+    let settings: Vec<PoField> = Vec::new();
+    let body: Vec<PoField> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        if is_compatible_key(keys, entries[i].key) {
-            po_push_jfield(&settings, entries[i]);
+        if is_compatible_key(&keys, entries[i].key) {
+            po_push_pofield(&settings, entries[i]);
         } else {
-            po_push_jfield(&body, entries[i]);
+            po_push_pofield(&body, entries[i]);
         };
         i = i + 1;
     }
-    let compatible_body: Option<Vec<JField>> = if len(body) == 0 { None } else { Some(body) };
+    let compatible_body: Option<Vec<PoField>> = if len(body) == 0 { None } else { Some(body) };
     return CompatibleResult { compatible_settings: settings, compatible_body: compatible_body };
 }
