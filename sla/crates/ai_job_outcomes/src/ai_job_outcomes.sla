@@ -7,16 +7,102 @@
 // defaults to an internal Provider failure; result_failure on an
 // unfinished job is JobIncomplete, except a failed job, which
 // fails with its own classified tag. Json is lib/json.ml's
-// Json.t (json crate JVal surface); field lookup is
-// List.assoc_opt over Object fields (first match wins), exactly
-// jval_find. The OCaml `%S` conversion in the unknown-status
+// Json.t, carried by the local slim AjValue/AjField surface
+// (P2 face219: json crate AjValue/JField replaced, json @import
+// deleted; public body parameter types change accordingly);
+// field lookup is List.assoc_opt over Object fields (first
+// match wins), exactly aj_find. The OCaml `%S` conversion in
+// the unknown-status
 // message is reproduced byte-exactly (ocaml_quote_s).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 
 // P2 face90: shared push helpers (volume convergence).
 fn aj_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn aj_push_jobpair(v: &Vec<JobPair>, x: JobPair) { v.push(x); }
+fn aj_push_ajfield(v: &Vec<AjField>, x: AjField) { v.push(x); }
+
+// Local slim Json.t surface (P2 face219): same constructors and
+// first-match object lookup as the json crate AjValue surface it
+// replaces; Number keeps source text, Object preserves field
+// order and duplicate keys exactly.
+enum AjValue {
+    AjNull,
+    AjBool(bool),
+    AjNumber(Str),
+    AjString(Str),
+    AjArray(Vec<AjValue>),
+    AjObject(Vec<AjField>),
+}
+
+struct AjField {
+    key: Str,
+    value: AjValue,
+}
+
+fn aj_field(key: string, value: AjValue) -> AjField {
+    return AjField { key: str_from_string(key), value: value };
+}
+
+fn aj_str(s: string) -> AjValue {
+    return AjValue::AjString(str_from_string(s));
+}
+
+// Json.find: first field with the key, None for non-objects.
+fn aj_find(key: Str, j: &AjValue) -> Option<AjValue> {
+    return match j {
+        AjValue::AjObject(fields) => { aj_find_in(&fields, key) },
+        _ => { None }
+    };
+}
+
+fn aj_find_in(fields: &Vec<AjField>, key: Str) -> Option<AjValue> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) {
+            return Some(aj_clone_value(&fields[i].value));
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn aj_clone_value(j: &AjValue) -> AjValue {
+    return match j {
+        AjValue::AjNull => { AjValue::AjNull },
+        AjValue::AjBool(b) => { AjValue::AjBool(b) },
+        AjValue::AjNumber(n) => { AjValue::AjNumber(n) },
+        AjValue::AjString(s) => { AjValue::AjString(s) },
+        AjValue::AjArray(items) => { AjValue::AjArray(aj_clone_items(&items)) },
+        AjValue::AjObject(fields) => { AjValue::AjObject(aj_clone_fields(&fields)) }
+    };
+}
+
+fn aj_clone_items(items: &Vec<AjValue>) -> Vec<AjValue> {
+    let out: Vec<AjValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        out.push(aj_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn aj_clone_fields(fields: &Vec<AjField>) -> Vec<AjField> {
+    let out: Vec<AjField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        aj_push_ajfield(&out, AjField { key: fields[i].key, value: aj_clone_value(&fields[i].value) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn aj_as_string(j: AjValue) -> Option<Str> {
+    return match j {
+        AjValue::AjString(s) => { Some(s) },
+        _ => { None }
+    };
+}
 
 
 enum JobOutcome {
@@ -200,25 +286,25 @@ fn xai_video_failure_table() -> Vec<JobPair> {
     return t;
 }
 
-fn job_field_string(body: JVal, key: Str) -> Option<Str> {
-    return match jval_find(key, &body) {
-        Some(v) => { jval_as_string(v) },
+fn job_field_string(body: &AjValue, key: Str) -> Option<Str> {
+    return match aj_find(key, body) {
+        Some(v) => { aj_as_string(v) },
         None => { None }
     };
 }
 
-fn job_field(body: JVal, key: Str) -> Option<JVal> {
-    return jval_find(key, &body);
+fn job_field(body: &AjValue, key: Str) -> Option<AjValue> {
+    return aj_find(key, body);
 }
 
-fn xai_video_status(body: JVal) -> JobOutcome {
+fn xai_video_status(body: &AjValue) -> JobOutcome {
     return match job_field_string(body, str_from_string("status")) {
         None => {
             JobOutcome::JobInvalidOutput(str_from_string("xAI Video returned an invalid response"))
         },
         Some(raw) => {
             let code: Option<Str> = match job_field(body, str_from_string("error")) {
-                Some(error) => { job_field_string(error, str_from_string("code")) },
+                Some(error) => { job_field_string(&error, str_from_string("code")) },
                 None => { None }
             };
             job_status(
@@ -258,18 +344,18 @@ fn minimax_video_failure_table() -> Vec<JobPair> {
 
 // The task document nests under [task]; a task without a status
 // is an invalid response, not a running job.
-fn minimax_video_status(body: JVal) -> JobOutcome {
-    let task: JVal = match job_field(body, str_from_string("task")) {
+fn minimax_video_status(body: &AjValue) -> JobOutcome {
+    let task: AjValue = match job_field(body, str_from_string("task")) {
         Some(t) => { t },
-        None => { body }
+        None => { aj_clone_value(body) }
     };
-    return match job_field_string(task, str_from_string("status")) {
+    return match job_field_string(&task, str_from_string("status")) {
         None => {
             JobOutcome::JobInvalidOutput(str_from_string("MiniMax Video returned an invalid response"))
         },
         Some(raw) => {
-            let code: Option<Str> = match job_field(task, str_from_string("error")) {
-                Some(error) => { minimax_error_code(error) },
+            let code: Option<Str> = match job_field(&task, str_from_string("error")) {
+                Some(error) => { minimax_error_code(&error) },
                 None => { None }
             };
             job_status(
@@ -282,12 +368,12 @@ fn minimax_video_status(body: JVal) -> JobOutcome {
     };
 }
 
-fn minimax_error_code(error: JVal) -> Option<Str> {
+fn minimax_error_code(error: &AjValue) -> Option<Str> {
     return match job_field(error, str_from_string("code")) {
         Some(v) => {
             match v {
-                JVal::JNumber(n) => { Some(n) },
-                JVal::JString(s) => { Some(s) },
+                AjValue::AjNumber(n) => { Some(n) },
+                AjValue::AjString(s) => { Some(s) },
                 _ => { None }
             }
         },
@@ -305,7 +391,7 @@ fn queued_image_status_table() -> Vec<JobPair> {
     return t;
 }
 
-fn queued_image_status(body: JVal) -> JobOutcome {
+fn queued_image_status(body: &AjValue) -> JobOutcome {
     return match job_field_string(body, str_from_string("status")) {
         None => {
             JobOutcome::JobInvalidOutput(str_from_string("Queued Image returned an invalid response"))
@@ -332,7 +418,7 @@ fn assemblyai_status_table() -> Vec<JobPair> {
     return t;
 }
 
-fn assemblyai_status(body: JVal) -> JobOutcome {
+fn assemblyai_status(body: &AjValue) -> JobOutcome {
     return match job_field_string(body, str_from_string("status")) {
         None => {
             JobOutcome::JobInvalidOutput(str_from_string("AssemblyAI returned an invalid response"))

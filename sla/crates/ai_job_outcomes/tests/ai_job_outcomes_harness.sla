@@ -3,7 +3,7 @@
 
 // P2 face90: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn h_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn h_push_ajfield(v: &Vec<AjField>, x: AjField) { v.push(x); }
 fn h_push_jobpair(v: &Vec<JobPair>, x: JobPair) { v.push(x); }
 
 
@@ -51,31 +51,31 @@ fn case_line(label: string, o: JobOutcome) {
     str_println(line);
 }
 
-fn fields0() -> Vec<JField> {
-    let f: Vec<JField> = Vec::new();
+fn fields0() -> Vec<AjField> {
+    let f: Vec<AjField> = Vec::new();
     return f;
 }
 
-fn push_f(f: Vec<JField>, k: string, v: JVal) -> Vec<JField> {
-    h_push_jfield(&f, jfield(k, v));
+fn push_f(f: Vec<AjField>, k: string, v: AjValue) -> Vec<AjField> {
+    h_push_ajfield(&f, aj_field(k, v));
     return f;
 }
 
-fn obj1(k: string, v: JVal) -> JVal {
-    return JVal::JObject(push_f(fields0(), k, v));
+fn obj1(k: string, v: AjValue) -> AjValue {
+    return AjValue::AjObject(push_f(fields0(), k, v));
 }
 
-fn status_body(raw: string) -> JVal {
-    return obj1("status", jstr(raw));
+fn status_body(raw: string) -> AjValue {
+    return obj1("status", aj_str(raw));
 }
 
-fn status_body_str(raw: Str) -> JVal {
-    return obj1("status", JVal::JString(raw));
+fn status_body_str(raw: Str) -> AjValue {
+    return obj1("status", AjValue::AjString(raw));
 }
 
-fn xai_err_body(raw: string, code: JVal) -> JVal {
-    let f: Vec<JField> = push_f(fields0(), "status", jstr(raw));
-    return JVal::JObject(push_f(f, "error", obj1("code", code)));
+fn xai_err_body(raw: string, code: AjValue) -> AjValue {
+    let f: Vec<AjField> = push_f(fields0(), "status", aj_str(raw));
+    return AjValue::AjObject(push_f(f, "error", obj1("code", code)));
 }
 
 fn weird_raw() -> Str {
@@ -101,41 +101,41 @@ fn unfinished_case(label: string, o: JobOutcome) {
 
 fn main() {
     // xAI video
-    case_line("xai_pending", xai_video_status(status_body("pending")));
-    case_line("xai_done", xai_video_status(status_body("done")));
-    case_line("xai_canceled", xai_video_status(status_body("canceled")));
-    case_line("xai_expired", xai_video_status(status_body("expired")));
-    case_line("xai_failed_nocode", xai_video_status(status_body("failed")));
-    case_line("xai_failed_mod", xai_video_status(xai_err_body("failed", jstr("imagine:content-moderated"))));
-    case_line("xai_failed_unknowncode", xai_video_status(xai_err_body("failed", jstr("weird"))));
-    case_line("xai_failed_numcode", xai_video_status(xai_err_body("failed", JVal::JNumber(lit("42")))));
-    case_line("xai_unknown", xai_video_status(status_body("melting")));
-    case_line("xai_unknown_weird", xai_video_status(status_body_str(weird_raw())));
-    case_line("xai_nostatus", xai_video_status(obj1("x", jstr("y"))));
-    case_line("xai_status_num", xai_video_status(obj1("status", JVal::JNumber(lit("3")))));
-    case_line("xai_nonobj", xai_video_status(JVal::JArray(fields0_items())));
-    case_line("xai_dup_status", xai_video_status(dup_status_body()));
+    let _b1: AjValue = status_body("pending"); case_line("xai_pending", xai_video_status(&_b1));
+    let _b2: AjValue = status_body("done"); case_line("xai_done", xai_video_status(&_b2));
+    let _b3: AjValue = status_body("canceled"); case_line("xai_canceled", xai_video_status(&_b3));
+    let _b4: AjValue = status_body("expired"); case_line("xai_expired", xai_video_status(&_b4));
+    let _b5: AjValue = status_body("failed"); case_line("xai_failed_nocode", xai_video_status(&_b5));
+    let _b6: AjValue = xai_err_body("failed", aj_str("imagine:content-moderated")); case_line("xai_failed_mod", xai_video_status(&_b6));
+    let _b7: AjValue = xai_err_body("failed", aj_str("weird")); case_line("xai_failed_unknowncode", xai_video_status(&_b7));
+    let _b8: AjValue = xai_err_body("failed", AjValue::AjNumber(lit("42"))); case_line("xai_failed_numcode", xai_video_status(&_b8));
+    let _b9: AjValue = status_body("melting"); case_line("xai_unknown", xai_video_status(&_b9));
+    let _b10: AjValue = status_body_str(weird_raw()); case_line("xai_unknown_weird", xai_video_status(&_b10));
+    let _b11: AjValue = obj1("x", aj_str("y")); case_line("xai_nostatus", xai_video_status(&_b11));
+    let _b12: AjValue = obj1("status", AjValue::AjNumber(lit("3"))); case_line("xai_status_num", xai_video_status(&_b12));
+    let _b13: AjValue = AjValue::AjArray(fields0_items()); case_line("xai_nonobj", xai_video_status(&_b13));
+    let _b14: AjValue = dup_status_body(); case_line("xai_dup_status", xai_video_status(&_b14));
     // MiniMax video
-    case_line("mm_queued", minimax_video_status(mm_task_body("queued", JVal::JNull, false)));
-    case_line("mm_succeeded", minimax_video_status(mm_task_body("succeeded", JVal::JNull, false)));
-    case_line("mm_failed_num", minimax_video_status(mm_task_body("failed", JVal::JNumber(lit("1026")), true)));
-    case_line("mm_failed_str", minimax_video_status(mm_task_body("failed", jstr("2049"), true)));
-    case_line("mm_failed_bool", minimax_video_status(mm_task_body("failed", JVal::JBool(true), true)));
-    case_line("mm_flat", minimax_video_status(status_body("running")));
-    case_line("mm_task_nonobj", minimax_video_status(obj1("task", jstr("nope"))));
-    case_line("mm_task_nostatus", minimax_video_status(obj1("task", obj1("x", jstr("y")))));
-    case_line("mm_unknown", minimax_video_status(mm_task_body("paused", JVal::JNull, false)));
+    let _b15: AjValue = mm_task_body("queued", AjValue::AjNull, false); case_line("mm_queued", minimax_video_status(&_b15));
+    let _b16: AjValue = mm_task_body("succeeded", AjValue::AjNull, false); case_line("mm_succeeded", minimax_video_status(&_b16));
+    let _b17: AjValue = mm_task_body("failed", AjValue::AjNumber(lit("1026")), true); case_line("mm_failed_num", minimax_video_status(&_b17));
+    let _b18: AjValue = mm_task_body("failed", aj_str("2049"), true); case_line("mm_failed_str", minimax_video_status(&_b18));
+    let _b19: AjValue = mm_task_body("failed", AjValue::AjBool(true), true); case_line("mm_failed_bool", minimax_video_status(&_b19));
+    let _b20: AjValue = status_body("running"); case_line("mm_flat", minimax_video_status(&_b20));
+    let _b21: AjValue = obj1("task", aj_str("nope")); case_line("mm_task_nonobj", minimax_video_status(&_b21));
+    let _b22: AjValue = obj1("task", obj1("x", aj_str("y"))); case_line("mm_task_nostatus", minimax_video_status(&_b22));
+    let _b23: AjValue = mm_task_body("paused", AjValue::AjNull, false); case_line("mm_unknown", minimax_video_status(&_b23));
     // Queued image
-    case_line("qi_pending", queued_image_status(status_body("pending")));
-    case_line("qi_done", queued_image_status(status_body("done")));
-    case_line("qi_failed", queued_image_status(status_body("failed")));
-    case_line("qi_running_unknown", queued_image_status(status_body("running")));
-    case_line("qi_nostatus", queued_image_status(JVal::JNull));
+    let _b24: AjValue = status_body("pending"); case_line("qi_pending", queued_image_status(&_b24));
+    let _b25: AjValue = status_body("done"); case_line("qi_done", queued_image_status(&_b25));
+    let _b26: AjValue = status_body("failed"); case_line("qi_failed", queued_image_status(&_b26));
+    let _b27: AjValue = status_body("running"); case_line("qi_running_unknown", queued_image_status(&_b27));
+    let _b28: AjValue = AjValue::AjNull; case_line("qi_nostatus", queued_image_status(&_b28));
     // AssemblyAI
-    case_line("aai_queued", assemblyai_status(status_body("queued")));
-    case_line("aai_error", assemblyai_status(status_body("error")));
-    case_line("aai_completed", assemblyai_status(status_body("completed")));
-    case_line("aai_unknown", assemblyai_status(status_body("transcribing")));
+    let _b29: AjValue = status_body("queued"); case_line("aai_queued", assemblyai_status(&_b29));
+    let _b30: AjValue = status_body("error"); case_line("aai_error", assemblyai_status(&_b30));
+    let _b31: AjValue = status_body("completed"); case_line("aai_completed", assemblyai_status(&_b31));
+    let _b32: AjValue = status_body("transcribing"); case_line("aai_unknown", assemblyai_status(&_b32));
     // direct status/state_of/failure_of
     case_line("direct_weird_state", job_status(lit("Proto"), weird_table(), lit("paused"), lit("Provider")));
     case_line("direct_failed", job_status(lit("Proto"), weird_table(), lit("dead"), lit("Auth")));
@@ -153,22 +153,22 @@ fn main() {
     unfinished_case("unf_invalid", JobOutcome::JobInvalidOutput(lit("m")));
 }
 
-fn fields0_items() -> Vec<JVal> {
-    let v: Vec<JVal> = Vec::new();
+fn fields0_items() -> Vec<AjValue> {
+    let v: Vec<AjValue> = Vec::new();
     return v;
 }
 
-fn dup_status_body() -> JVal {
-    let f: Vec<JField> = push_f(fields0(), "status", jstr("done"));
-    return JVal::JObject(push_f(f, "status", jstr("failed")));
+fn dup_status_body() -> AjValue {
+    let f: Vec<AjField> = push_f(fields0(), "status", aj_str("done"));
+    return AjValue::AjObject(push_f(f, "status", aj_str("failed")));
 }
 
-fn mm_task_body(raw: string, code: JVal, with_code: bool) -> JVal {
-    let t: Vec<JField> = push_f(fields0(), "status", jstr(raw));
+fn mm_task_body(raw: string, code: AjValue, with_code: bool) -> AjValue {
+    let t: Vec<AjField> = push_f(fields0(), "status", aj_str(raw));
     if with_code {
-        return obj1("task", JVal::JObject(push_f(t, "error", obj1("code", code))));
+        return obj1("task", AjValue::AjObject(push_f(t, "error", obj1("code", code))));
     };
-    return obj1("task", JVal::JObject(t));
+    return obj1("task", AjValue::AjObject(t));
 }
 
 fn weird_table() -> Vec<JobPair> {

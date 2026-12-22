@@ -10887,3 +10887,35 @@ the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face217); WIP, not PASS.
+
+## P2-ai_job_outcomes-2. ai_job_outcomes volume convergence round2 (P2 face219)
+
+Scheme A (xiaomao DM 82715, recon relay
+82714, baseline relay 82728, probe relay
+82732): local slim AjValue/AjField replaces
+the json crate JVal/JField surface and the
+json @import is deleted (json family was
+~85% of the unit; src used only the JVal
+type plus jval_find/jval_as_string, no
+parser; no external SLA consumers; public
+body parameter types change to AjValue).
+First-match lookup, non-object -> None and
+raw number text preserved; aj_clone_value
+is the single clone point. Widened body
+params to &AjValue, harness binds
+temporaries to single holders.
+Volume A/B (whole unit dump-sa, paired
+baseline 64ed9f5): before 140076 lines /
+4957887 B, probe 25979 lines (-81.5%),
+after 24301 lines / 825325 B (-82.7% /
+-83.4%). AGGCPY lines 16380 -> 3011.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> aj_clone_value 2865, no
+raise. Oracle 45 lines sha a658cad1,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+45/45, 0 diff vs oracle, byte-identical to
+the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face218); WIP, not PASS.
