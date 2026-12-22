@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 # Differential run: OCaml stdlib Filename/String vs SLA provider_options_v1.
+# P2 face81 volume convergence: shared po_push_*/
+# h_push_* helpers at 27 push sites; dump-sa 168933
+# -> 165222 lines (5997105 -> 5862269 B,
+# -2.2%/-2.2%), fn-size over5000 0 -> 0 peak main
+# 3506. Oracle 22 lines sha db508bb7 double-run
+# identical (ORACLE_ONLY); JS node --jitless 22/22
+# 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-c}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -12,8 +22,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/json.ml lib/provider_options_v1.ml sla/crates/provider_options_v1/tests/provider_options_v1_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/provider_options_v1.ml" "$WORK/provider_options_v1_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/provider_options_v1_ocaml.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/provider_options_v1_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/provider_options_v1/tests/provider_options_v1_harness.sla > "$EVIDENCE/provider_options_v1_sla_raw.txt" 2> "$EVIDENCE/provider_options_v1_sla_stderr.txt"
 python3 - "$EVIDENCE/provider_options_v1_sla_raw.txt" "$EVIDENCE/provider_options_v1_sla.txt" <<'PY'
 import sys

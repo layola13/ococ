@@ -6,6 +6,12 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face81: shared push helpers (volume convergence).
+fn po_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn po_push_headerpair(v: &Vec<HeaderPair>, x: HeaderPair) { v.push(x); }
+fn po_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 struct HeaderPair {
     key: Str,
     value: Str,
@@ -41,7 +47,7 @@ fn settings_without_overlays(entries: Vec<JField>) -> Vec<JField> {
     let i: i64 = 0;
     while i < len(entries) {
         if !str_equal(entries[i].key, str_from_string("headers")) && !str_equal(entries[i].key, str_from_string("body")) {
-            settings.push(entries[i]);
+            po_push_jfield(&settings, entries[i]);
         };
         i = i + 1;
     }
@@ -54,7 +60,7 @@ fn header_pairs_of(header_entries: Vec<JField>) -> Vec<HeaderPair> {
     while j < len(header_entries) {
         match header_entries[j].value {
             JVal::JString(v) => {
-                pairs.push(HeaderPair { key: header_entries[j].key, value: v });
+                po_push_headerpair(&pairs, HeaderPair { key: header_entries[j].key, value: v });
             },
             _ => {}
         }
@@ -103,19 +109,19 @@ fn provider_options_model(options: JVal) -> JVal {
 
 fn compatible_key_list() -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(str_from_string("apiKey"));
-    v.push(str_from_string("baseURL"));
-    v.push(str_from_string("headers"));
-    v.push(str_from_string("body"));
-    v.push(str_from_string("extraBody"));
-    v.push(str_from_string("timeout"));
-    v.push(str_from_string("chunkTimeout"));
-    v.push(str_from_string("headerTimeout"));
-    v.push(str_from_string("disabled"));
-    v.push(str_from_string("reasoningEffort"));
-    v.push(str_from_string("textVerbosity"));
-    v.push(str_from_string("user"));
-    v.push(str_from_string("strictJsonSchema"));
+    po_push_str(&v, str_from_string("apiKey"));
+    po_push_str(&v, str_from_string("baseURL"));
+    po_push_str(&v, str_from_string("headers"));
+    po_push_str(&v, str_from_string("body"));
+    po_push_str(&v, str_from_string("extraBody"));
+    po_push_str(&v, str_from_string("timeout"));
+    po_push_str(&v, str_from_string("chunkTimeout"));
+    po_push_str(&v, str_from_string("headerTimeout"));
+    po_push_str(&v, str_from_string("disabled"));
+    po_push_str(&v, str_from_string("reasoningEffort"));
+    po_push_str(&v, str_from_string("textVerbosity"));
+    po_push_str(&v, str_from_string("user"));
+    po_push_str(&v, str_from_string("strictJsonSchema"));
     return v;
 }
 
@@ -136,9 +142,9 @@ fn provider_options_compatible_model(options: JVal) -> CompatibleResult {
     let i: i64 = 0;
     while i < len(entries) {
         if is_compatible_key(keys, entries[i].key) {
-            settings.push(entries[i]);
+            po_push_jfield(&settings, entries[i]);
         } else {
-            body.push(entries[i]);
+            po_push_jfield(&body, entries[i]);
         };
         i = i + 1;
     }

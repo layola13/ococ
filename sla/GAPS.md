@@ -7399,3 +7399,24 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-provider_options_v1-1. provider_options_v1 volume convergence (P2 face81)
+
+Next unconverged crate in the face18 re-ranking
+(168933 dump-sa lines; baseline ce7a8b9).
+Converged by the face4-14 push method: shared
+po_push_*/h_push_* helpers at 27 push sites (17
+src + 10 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+ce7a8b9): before 168933 lines / 5997105 B, after
+165222 lines / 5862269 B (-2.2% lines, -2.2%
+bytes). Fn-size over-5000 0 -> 0, peak main 3506
+(was provider_options_compatible_model 4398).
+Oracle 22 lines sha db508bb7, double-run
+identical via ORACLE_ONLY. JS node --jitless at
+--fn-size-error 5000: 22/22, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths modernized and ORACLE_ONLY mode
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.
