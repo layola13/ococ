@@ -53,6 +53,7 @@
 @import "../../auth_models/src/auth_models.sla";
 @import "connect_local.sla";
 @import "tui_pixel_local.sla";
+@import "tui_notty_local.sla";
 @import "../../worktree/src/worktree.sla";
 @import "../../qr/src/qr.sla";
 @import "../../tui_slot/src/tui_slot.sla";
@@ -33186,4 +33187,1054 @@ fn ta_media_mouse_click(g: &TaGlobals, st: &TaState, kind: TaMouseKind, x: i64, 
     (*st.scalars).mouse_press = None;
     ta_media_click_body(g, st, x, y, out);
     if !out.has { (*st.scalars).mouse_press = saved; };
+}
+// ---- S9: image_of_state / connect_view_image / graphics_overlay /
+// form_cursor / cursor_style_param / cursor_of_state
+// (lib 15299-15942). TODO(G417): base renders clear
+// dialog/panel/connect/toast in place and restore (lib builds a
+// record copy); graphics protocol is None (blocks) in this face.
+
+struct TaCursorPos {
+    x: i64,
+    y: i64,
+}
+
+fn ta_s9_tny_color(c: TtColor) -> TnyColor {
+    return TnyColor { r: c.r, g: c.g, b: c.b, a: c.a };
+}
+
+fn ta_s9_tp_img(img: &TnyImage) -> TpImg {
+    let cells: Vec<TpCell> = Vec::new();
+    let i: i64 = 0;
+    while i < len(img.cells) {
+        let kind: i64 = 1;
+        if img.cells[i].void { kind = 0; } else if img.cells[i].cont { kind = 2; };
+        cells.push(TpCell {
+            kind: kind,
+            g: ta_str_copy(img.cells[i].text),
+            fg: img.cells[i].fg,
+            bg: img.cells[i].bg,
+            bold: (img.cells[i].styles & 1) != 0,
+        });
+        i = i + 1;
+    }
+    return TpImg { w: img.w, h: img.h, cells: cells };
+}
+
+fn ta_s9_base_lines(g: &TaGlobals, st: &TaState, theme: &TtTheme, width: i64, height: i64) -> TpImg {
+    let lines: Vec<Str> = ta_render_lines(g, st, None);
+    let tny: TnyState = tny_state_new();
+    let img: TnyImage = tny_image_of_lines(&tny, true, tny_notty_color(ta_s9_tny_color(theme.background_base)), true, width, true, height, &lines);
+    return ta_s9_tp_img(&img);
+}
+
+fn ta_s9_dim_base_lines(g: &TaGlobals, st: &TaState, theme: &TtTheme, width: i64, height: i64) -> TpImg {
+    let lines: Vec<Str> = ta_render_lines(g, st, None);
+    let tny: TnyState = tny_state_new();
+    let img: TnyImage = tny_dim_image_of_lines(&tny, true, ta_s9_tny_color(theme.background_base), true, width, true, height, &lines);
+    return ta_s9_tp_img(&img);
+}
+
+struct TaS9Saved {
+    dialog_has: bool,
+    panel_has: bool,
+    connect_has: bool,
+    toast: TscToastQueue,
+}
+
+fn ta_s9_clear(g: &TaGlobals, st: &TaState, clear_dialog: bool, clear_panel: bool, clear_connect: bool) -> TaS9Saved {
+    let saved: TaS9Saved = TaS9Saved {
+        dialog_has: (*st.dialog).has,
+        panel_has: (*st.panel).has,
+        connect_has: (*st.connect_view).has,
+        toast: (*st.toast_queue),
+    };
+    if clear_dialog { (*st.dialog).has = false; };
+    if clear_panel { (*st.panel).has = false; };
+    if clear_connect { (*st.connect_view).has = false; };
+    (*st.toast_queue) = tsc_toast_empty();
+    return saved;
+}
+
+fn ta_s9_restore(st: &TaState, saved: TaS9Saved) {
+    (*st.dialog).has = saved.dialog_has;
+    (*st.panel).has = saved.panel_has;
+    (*st.connect_view).has = saved.connect_has;
+    (*st.toast_queue) = saved.toast;
+}
+
+fn ta_s9_dim_base(g: &TaGlobals, st: &TaState, theme: &TtTheme, width: i64, height: i64, clear_dialog: bool, clear_panel: bool, clear_connect: bool) -> TpImg {
+    let saved: TaS9Saved = ta_s9_clear(g, st, clear_dialog, clear_panel, clear_connect);
+    let img: TpImg = ta_s9_dim_base_lines(g, st, theme, width, height);
+    ta_s9_restore(st, saved);
+    return img;
+}
+
+fn ta_s9_base(g: &TaGlobals, st: &TaState, theme: &TtTheme, width: i64, height: i64) -> TpImg {
+    let saved: TaS9Saved = ta_s9_clear(g, st, false, false, false);
+    let img: TpImg = ta_s9_base_lines(g, st, theme, width, height);
+    ta_s9_restore(st, saved);
+    return img;
+}
+
+fn ta_s9_hints(actions: &Vec<TgAction>) -> Vec<TpHint> {
+    let out: Vec<TpHint> = Vec::new();
+    let i: i64 = 0;
+    while i < len(actions) {
+        out.push(TpHint { title: ta_str_copy(actions[i].title), key: ta_str_copy(actions[i].key) });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s9_tp_panel(panel: &TgPanel) -> TpPanel {
+    let muted: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(panel.muted_lines) { muted.push(panel.muted_lines[i]); i = i + 1; }
+    return TpPanel {
+        title: ta_str_copy(panel.title),
+        close_label: ta_str_copy(panel.close_label),
+        lines: ta_strs_copy(&panel.lines),
+        muted_lines: muted,
+        footer_actions: ta_s9_hints(&panel.footer_actions),
+        footer_secondary: panel.footer_secondary,
+        size: ta_tp_size_of(panel.size),
+        new_designs: panel.new_designs,
+        color_enabled: panel.color_enabled,
+    };
+}
+
+fn ta_s9_tp_dlg_item(item: &TdItem) -> TpDlgItem {
+    return TpDlgItem {
+        value: ta_str_copy(item.value),
+        title: ta_str_copy(item.title),
+        description: ta_opt_str_copy(&item.description),
+        search_description: ta_opt_str_copy(&item.search_description),
+        footer: ta_opt_str_copy(&item.footer),
+        search_footer: ta_opt_str_copy(&item.search_footer),
+        category: ta_opt_str_copy(&item.category),
+        search_text: ta_str_copy(item.search_text),
+        current: item.current,
+        disabled: item.disabled,
+        suggested: item.suggested,
+        footer_danger: item.footer_danger,
+        footer_selected_only: item.footer_selected_only,
+        details: ta_strs_copy(&item.details),
+        detail: ta_opt_str_copy(&item.detail),
+        gutter: ta_opt_str_copy(&item.gutter),
+        footer_warning: item.footer_warning,
+        row_bg: item.row_bg,
+        row_fg: item.row_fg,
+    };
+}
+
+fn ta_s9_tp_dlg_kind(kind: TdKind) -> TpDlgKind {
+    return match kind {
+        TdKind::Commands => { TpDlgKind::Commands },
+        TdKind::Model => { TpDlgKind::Model },
+        TdKind::Agent => { TpDlgKind::Agent },
+        TdKind::Sessions => { TpDlgKind::Sessions }
+    };
+}
+
+fn ta_s9_tp_dlg_size(size: TdSize) -> TpSize {
+    return match size {
+        TdSize::Medium => { TpSize::Medium },
+        TdSize::Large => { TpSize::Large },
+        TdSize::Xlarge => { TpSize::Xlarge }
+    };
+}
+
+fn ta_s9_tp_dlg_state(state: &TdState, new_designs: bool) -> TpDlgState {
+    let options: Vec<TpDlgItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len(state.options) {
+        options.push(ta_s9_tp_dlg_item(&state.options[i]));
+        i = i + 1;
+    }
+    let footer: Vec<TpHint> = Vec::new();
+    let j: i64 = 0;
+    while j < len(state.footer_actions) {
+        footer.push(TpHint { title: ta_str_copy(state.footer_actions[j].a), key: ta_str_copy(state.footer_actions[j].b) });
+        j = j + 1;
+    }
+    return TpDlgState {
+        kind: ta_s9_tp_dlg_kind(state.kind),
+        title: ta_str_copy(state.title),
+        title_placeholder: ta_str_copy(state.title_placeholder),
+        options: options,
+        filter: ta_str_copy(state.filter),
+        selected: state.selected,
+        current: ta_opt_str_copy(&state.current),
+        flat: state.flat,
+        filter_threshold_bits: state.filter_threshold_bits as u64,
+        size: ta_s9_tp_dlg_size(state.size),
+        footer_actions: footer,
+        footer_secondary: state.footer_secondary,
+        navigated: state.navigated,
+        scroll_offset: state.scroll_offset,
+        scroll_reveal: state.scroll_reveal,
+        description: ta_opt_str_copy(&state.description),
+        search_in_title: state.search_in_title,
+        render_filter: state.render_filter,
+        empty_view: ta_opt_str_copy(&state.empty_view),
+        no_match_view: ta_opt_str_copy(&state.no_match_view),
+        empty_error: state.empty_error,
+        skip_filter: state.skip_filter,
+        buttons: ta_strs_copy(&state.buttons),
+        footer_text: ta_opt_str_copy(&state.footer_text),
+        hide_list: state.hide_list,
+        centered: state.centered,
+        fit: state.fit,
+        new_designs: new_designs,
+        color_enabled: state.color_enabled,
+    };
+}
+
+fn ta_s9_tp_toast(toast: &TscToast) -> TpToast {
+    let variant: TpToastVariant = match toast.variant {
+        TscToastVariant::TscToastInfo => { TpToastVariant::ToastInfo },
+        TscToastVariant::TscToastSuccess => { TpToastVariant::ToastSuccess },
+        TscToastVariant::TscToastWarning => { TpToastVariant::ToastWarning },
+        TscToastVariant::TscToastError => { TpToastVariant::ToastError }
+    };
+    return TpToast {
+        toast_title: ta_opt_str_copy(&toast.toast_title),
+        message: ta_str_copy(toast.message),
+        variant: variant,
+        duration_ms: toast.duration_ms,
+        action_label: ta_opt_str_copy(&toast.action_label),
+    };
+}
+
+fn ta_s9_tp_toast_queue(st: &TaState) -> TpToastQueue {
+    let current: Option<TpToast> = None;
+    match (*st.toast_queue).current {
+        Some(toast) => { current = Some(ta_s9_tp_toast(&toast)); },
+        None => {}
+    }
+    let queue: Vec<TpToast> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.toast_queue).queue) {
+        queue.push(ta_s9_tp_toast(&(*st.toast_queue).queue[i]));
+        i = i + 1;
+    }
+    return TpToastQueue {
+        current: current,
+        queue: queue,
+        paused: (*st.toast_queue).paused,
+        remaining_ms: (*st.toast_queue).remaining_ms,
+        started_at_ms_bits: (*st.toast_queue).started_at_ms_bits,
+    };
+}
+
+fn ta_s9_tp_media_item(item: &TscMediaItem) -> TpMediaItem {
+    let kind: TpMediaKind = match item.kind {
+        TscMediaKind::TscMediaImage => { TpMediaKind::MediaImage },
+        TscMediaKind::TscMediaVideo => { TpMediaKind::MediaVideo },
+        TscMediaKind::TscMediaOther => { TpMediaKind::MediaOther }
+    };
+    return TpMediaItem {
+        media_id: ta_str_copy(item.media_id),
+        kind: kind,
+        mime: ta_str_copy(item.mime),
+        uri: ta_str_copy(item.uri),
+        name: ta_opt_str_copy(&item.name),
+        path: ta_opt_str_copy(&item.path),
+        source: ta_opt_str_copy(&item.source),
+        mention: ta_opt_str_copy(&item.mention),
+    };
+}
+
+fn ta_s9_tp_media_items(st: &TaState) -> Vec<TpMediaItem> {
+    let out: Vec<TpMediaItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_c).media_items) {
+        out.push(ta_s9_tp_media_item(&(*st.lists_c).media_items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s9_tp_images(st: &TaState) -> Vec<TpImageItem> {
+    let out: Vec<TpImageItem> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).images) {
+        out.push(TpImageItem {
+            uri: ta_str_copy((*st.screens).images[i].uri),
+            mention: ta_opt_str_copy(&(*st.screens).images[i].mention),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s9_tp_pair_load(load: &TscPairLoad) -> TpPairLoad {
+    return match load {
+        TscPairLoad::TscPairLoading => { TpPairLoad::PairLoading },
+        TscPairLoad::TscPairFailed(message) => { TpPairLoad::PairFailed(ta_str_copy(message)) },
+        TscPairLoad::TscPairLoaded(info) => {
+            TpPairLoad::PairLoaded(TpPairInfo {
+                links: ta_strs_copy(&info.links),
+                localhost: ta_opt_str_copy(&info.localhost),
+                minutes: info.minutes,
+                loopback: info.loopback,
+            })
+        }
+    };
+}
+
+fn ta_s9_tp_update_state(state: &TscUpdateState) -> TpUpdateState {
+    return match state {
+        TscUpdateState::TscUpdateChecking => { TpUpdateState::UpdateChecking },
+        TscUpdateState::TscUpdateAvailable => { TpUpdateState::UpdateAvailable },
+        TscUpdateState::TscUpdateAvailableVersion(v) => { TpUpdateState::UpdateAvailableVersion(ta_str_copy(v)) },
+        TscUpdateState::TscUpdateInstalling(v) => { TpUpdateState::UpdateInstalling(ta_str_copy(v)) },
+        TscUpdateState::TscUpdateInstalled => { TpUpdateState::UpdateInstalled },
+        TscUpdateState::TscUpdateInstalledVersion(v) => { TpUpdateState::UpdateInstalledVersion(ta_str_copy(v)) },
+        TscUpdateState::TscUpdateCurrent => { TpUpdateState::UpdateCurrent },
+        TscUpdateState::TscUpdateUnavailable(m) => { TpUpdateState::UpdateUnavailable(ta_str_copy(m)) },
+        TscUpdateState::TscUpdateFailed(m) => { TpUpdateState::UpdateFailed(ta_str_copy(m)) },
+        TscUpdateState::TscUpdateCheckFailed(m) => { TpUpdateState::UpdateCheckFailed(ta_str_copy(m)) }
+    };
+}
+
+fn ta_s9_tp_shell_view(view: &TscShellView) -> TpShellView {
+    let status: TpShellStatus = match view.shell_status {
+        TscShellStatus::TscShellRunning => { TpShellStatus::ShellRunning },
+        TscShellStatus::TscShellTimeout => { TpShellStatus::ShellTimeout },
+        TscShellStatus::TscShellKilled => { TpShellStatus::ShellKilled },
+        TscShellStatus::TscShellExited(code) => { TpShellStatus::ShellExited(code) }
+    };
+    return TpShellView {
+        command: ta_str_copy(view.shell_command),
+        output: ta_opt_str_copy(&view.shell_output),
+        status: status,
+        omitted: view.shell_omitted,
+        error: ta_opt_str_copy(&view.shell_error),
+    };
+}
+
+fn ta_s9_tp_shell_copy(copied: &Option<TscShellCopy>) -> Option<TpShellCopy> {
+    return match copied {
+        Some(c) => {
+            let cc: TscShellCopy = c;
+            match cc {
+                TscShellCopy::TscShellCopyCommand => { Some(TpShellCopy::ShellCopyCommand) },
+                TscShellCopy::TscShellCopyOutput => { Some(TpShellCopy::ShellCopyOutput) }
+            }
+        },
+        None => { None }
+    };
+}
+
+fn ta_s9_tp_error_details(details: &TscErrorDetails) -> TpErrorDetails {
+    return TpErrorDetails {
+        error_title: ta_str_copy(details.error_title),
+        source: ta_opt_str_copy(&details.source),
+        error: ta_str_copy(details.error),
+        context: ta_opt_str_copy(&details.context),
+        diagnostic_ref: ta_opt_str_copy(&details.diagnostic_ref),
+    };
+}
+
+fn ta_s9_tp_usage_view(view: &TgUsageView) -> TpUsageView {
+    return match view {
+        TgUsageView::TgUsageLoadingView => { TpUsageView::UsageLoading },
+        TgUsageView::TgUsageSignedOutView => { TpUsageView::UsageSignedOut },
+        TgUsageView::TgUsageLimitsView(limits) => {
+            let rows: Vec<TpUsageRow> = Vec::new();
+            let i: i64 = 0;
+            while i < len(limits.rows) {
+                rows.push(TpUsageRow {
+                    value: ta_str_copy(limits.rows[i].usage_value),
+                    title: ta_str_copy(limits.rows[i].usage_title),
+                    category: ta_opt_str_copy(&limits.rows[i].usage_category),
+                    description: ta_opt_str_copy(&limits.rows[i].usage_description),
+                    footer: ta_opt_str_copy(&limits.rows[i].usage_footer),
+                    footer_danger: limits.rows[i].usage_footer_danger,
+                    footer_selected_only: limits.rows[i].usage_footer_selected_only,
+                });
+                i = i + 1;
+            }
+            TpUsageView::UsageLimits(ta_str_copy(limits.description), rows)
+        },
+        TgUsageView::TgUsageLinesView(lines) => { TpUsageView::UsageLines(ta_strs_copy(&lines)) }
+    };
+}
+
+fn ta_s9_tp_usage_model(detail: &TgUsageModelDetail) -> TpUsageModelDetail {
+    let limits: Vec<TpLimit> = Vec::new();
+    let i: i64 = 0;
+    while i < len(detail.limits) {
+        limits.push(TpLimit {
+            spent: ta_str_copy(detail.limits[i].spent),
+            budget: ta_str_copy(detail.limits[i].budget),
+            scope: ta_str_copy(detail.limits[i].scope),
+        });
+        i = i + 1;
+    }
+    return TpUsageModelDetail {
+        model_name: ta_str_copy(detail.model_name),
+        left: ta_opt_str_copy(&detail.left),
+        resets: ta_opt_str_copy(&detail.resets),
+        short: detail.short,
+        reached: detail.reached,
+        limits: limits,
+    };
+}
+
+fn ta_s9_tp_mcp_servers(st: &TaState) -> Vec<TpMcpServer> {
+    let out: Vec<TpMcpServer> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_a).mcp_servers) {
+        out.push(TpMcpServer {
+            name: ta_str_copy((*st.lists_a).mcp_servers[i].name),
+            status: ta_str_copy((*st.lists_a).mcp_servers[i].status),
+            error: ta_opt_str_copy(&(*st.lists_a).mcp_servers[i].error),
+            integration_id: ta_opt_str_copy(&(*st.lists_a).mcp_servers[i].integration_id),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s9_tp_debug_entries(st: &TaState) -> Vec<TpDebugEntry> {
+    let out: Vec<TpDebugEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.lists_a).debug_entries) {
+        out.push(TpDebugEntry {
+            label: ta_str_copy((*st.lists_a).debug_entries[i].label),
+            value: ta_str_copy((*st.lists_a).debug_entries[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s9_tp_highlights(st: &TaState) -> Vec<TpHighlight> {
+    let out: Vec<TpHighlight> = Vec::new();
+    let i: i64 = 0;
+    while i < len((*st.screens).highlights_items) {
+        out.push(TpHighlight {
+            highlight_title: ta_str_copy((*st.screens).highlights_items[i].highlight_title),
+            body: ta_str_copy((*st.screens).highlights_items[i].body),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+fn ta_s9_prompt_image(env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, base: TpImg, title: Str, placeholder: Str, value: Str, cursor: i64) -> TpImg {
+    let hints: Vec<TpHint> = Vec::new();
+    return tp_prompt_image(env, theme, width, height, nd, None, hints, false, TpSize::Medium, false, ta_s(""), title, placeholder, value, cursor, Some(base));
+}
+
+fn ta_s9_connect_form_image(g: &TaGlobals, st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, base: TpImg) -> TpImg {
+    let form: TaConnectForm = (*st.connect_view).view.form;
+    let current: i64 = ta_connect_form_current(st, &form);
+    if current < 0 {
+        return tp_connect_oauth_view(env, theme, width, height, ta_str_copy(form.cf_title), None, None, None, cn_connecting_external(), ta_s(""), false, false, None, nd, Some(base));
+    };
+    let field: CnFormField = (*st.catalog).fields[current];
+    if form.cf_opening {
+        let label: Str = ta_form_field_label(st, current);
+        let title: Str = label;
+        if label.len == 0 { title = ta_str_copy(form.cf_title); };
+        return tp_connect_oauth_view(env, theme, width, height, title, None, None, None, cn_opening_link(), ta_s(""), false, false, None, nd, Some(base));
+    };
+    let title: Str = ta_form_field_label(st, current);
+    let cell: TaDialogCell = TaDialogCell { has: false, dialog: td_state_blank() };
+    ta_connect_form_dialog_into(st, &form, current, &cell);
+    if cell.has {
+        return tp_connect_form_select_image(env, theme, width, height, ta_s9_tp_dlg_state(&cell.dialog, nd), (*st.scalars).footer_hover, nd, Some(base));
+    };
+    if ta_eq(field.field_type, ta_s("string")) && len(field.options_idx) > 0 && field.custom {
+        let rows: Vec<TpChoiceRow> = Vec::new();
+        let i: i64 = 0;
+        while i < len(field.options_idx) {
+            let opt: CnPair = (*st.catalog).pairs[field.options_idx[i]];
+            let description: Option<Str> = None;
+            let j: i64 = 0;
+            while j < len(field.odesc_idx) {
+                let odesc: CnPair = (*st.catalog).pairs[field.odesc_idx[j]];
+                if ta_eq(odesc.first, opt.first) { description = Some(ta_str_copy(odesc.second)); };
+                j = j + 1;
+            }
+            rows.push(TpChoiceRow { label: ta_str_copy(opt.second), description: description });
+            i = i + 1;
+        }
+        return tp_connect_string_choice_image(env, theme, width, height, title, ta_opt_str_copy(&field.description), rows, form.cf_selected, form.cf_editing, ta_str_copy(form.cf_text), ta_opt_str_copy(&field.placeholder), field.required, ta_opt_str_copy(&form.cf_error), nd, Some(base));
+    };
+    if ta_eq(field.field_type, ta_s("multiselect")) && form.cf_editing {
+        return tp_connect_form_text_image(env, theme, width, height, ta_str_copy(form.cf_title), Some(cn_type_your_own_title()), None, ta_opt_str_copy(&form.cf_error), ta_str_copy(form.cf_text), form.cf_cursor, nd, Some(base));
+    };
+    let placeholder: Option<Str> = None;
+    if ta_eq(field.field_type, ta_s("string")) { placeholder = ta_opt_str_copy(&field.placeholder); };
+    return tp_connect_form_text_image(env, theme, width, height, title, placeholder, ta_opt_str_copy(&field.description), ta_opt_str_copy(&form.cf_error), ta_str_copy(form.cf_text), form.cf_cursor, nd, Some(base));
+}
+
+fn ta_s9_connect_image_a(st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, base: TpImg, view: &TaConnectView) -> Option<TpImg> {
+    if view.kind == 0 || view.kind == 1 {
+        return Some(tp_select_image(&env, &theme, width, height, ta_s9_tp_dlg_state(&view.dialog, nd), (*st.scalars).footer_hover, nd, Some(base)));
+    };
+    if view.kind == 2 {
+        return Some(tp_connect_key_image(&env, &theme, width, height, ta_str_copy(view.prompt.cp_title), ta_opt_str_copy(&view.prompt.cp_error), ta_str_copy(view.prompt.cp_text), view.prompt.cp_cursor, nd, Some(base)));
+    };
+    if view.kind == 3 {
+        match view.attempt {
+            Some(attempt) => {
+                return Some(tp_connect_oauth_view(&env, &theme, width, height, ta_str_copy(view.title), Some(ta_str_copy(attempt.url)), Some(ta_str_copy(attempt.instructions)), ta_opt_str_copy(&attempt.notice), ta_str_copy(view.text_c), cn_copy_action_title(&attempt), true, true, (*st.scalars).footer_hover, nd, Some(base)));
+            },
+            None => {
+                return Some(tp_connect_oauth_view(&env, &theme, width, height, ta_str_copy(view.title), None, None, None, ta_str_copy(view.text_c), ta_s(""), false, false, None, nd, Some(base)));
+            }
+        }
+    };
+    return None;
+}
+
+fn ta_s9_connect_image_b(st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, base: TpImg, view: &TaConnectView) -> Option<TpImg> {
+    if view.kind == 4 || view.kind == 5 {
+        match view.attempt {
+            Some(attempt) => {
+                if view.kind == 4 {
+                    return Some(tp_connect_oauth_code_image(&env, &theme, width, height, ta_str_copy(view.prompt.cp_title), attempt, ta_opt_str_copy(&view.prompt.cp_error), ta_str_copy(view.prompt.cp_text), view.prompt.cp_cursor, nd, Some(base)));
+                };
+                return Some(tp_connect_oauth_paste_image(&env, &theme, width, height, ta_str_copy(view.prompt.cp_title), attempt, ta_opt_str_copy(&view.prompt.cp_error), ta_str_copy(view.prompt.cp_text), view.prompt.cp_cursor, nd, Some(base)));
+            },
+            None => { return Some(base); }
+        }
+    };
+    if view.kind == 6 {
+        return Some(tp_connect_command_view(&env, &theme, width, height, ta_str_copy(view.title), ta_str_copy(view.text_a), ta_str_copy(view.text_b), nd, Some(base)));
+    };
+    if view.kind == 7 {
+        return Some(tp_connect_rename_image(&env, &theme, width, height, ta_str_copy(view.text_b), view.cursor, nd, Some(base)));
+    };
+    return None;
+}
+
+fn ta_connect_view_image(g: &TaGlobals, st: &TaState) -> TpImg {
+    let width: i64 = ta_width(st);
+    let height: i64 = ta_height(st);
+    let theme: TtTheme = ta_current_theme(st);
+    let nd: bool = ta_new_designs(st);
+    let env: TpEnv = ta_tp_env();
+    let base: TpImg = ta_s9_dim_base(g, st, &theme, width, height, true, true, true);
+    let view: TaConnectView = (*st.connect_view).view;
+    match ta_s9_connect_image_a(st, &env, &theme, width, height, nd, tp_img_clone(base), &view) {
+        Some(img) => { return img; },
+        None => {}
+    }
+    match ta_s9_connect_image_b(st, &env, &theme, width, height, nd, tp_img_clone(base), &view) {
+        Some(img) => { return img; },
+        None => {}
+    }
+    return ta_s9_connect_form_image(g, st, &env, &theme, width, height, nd, base);
+}
+
+fn ta_s9_panel_image_a(g: &TaGlobals, st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, tag: i64, base: TpImg) -> Option<TpImg> {
+    if tag == 7 {
+        return Some(tp_pair_image(env, theme, width, height, (*st.scalars).screen_scroll, ta_s9_tp_pair_load(&(*st.screens).pair_load), Some(base)));
+    };
+    if tag == 8 {
+        return Some(tp_update_image(env, theme, width, height, (*st.scalars).update_active, ta_s9_tp_update_state(&(*st.screens).update_state), Some(base)));
+    };
+    if tag == 9 {
+        let viewer: TpImg = TpImg { w: 0, h: 0, cells: Vec::new() };
+        if (*st.scalars).media_viewer {
+            let osd: Option<Str> = None;
+            match (*st.scalars).media_osd {
+                Some(o) => { osd = Some(ta_str_copy(o.message)); },
+                None => {}
+            }
+            viewer = tp_media_viewer_image(env, theme, width, height, (*st.scalars).image_index, (*st.scalars).media_playing, f64_from_bits((*st.scalars).media_position_bits), f64_from_bits((*st.scalars).media_duration_bits), (*st.scalars).media_muted, f64_from_bits((*st.scalars).media_volume_bits), (*st.scalars).media_loop, (*st.scalars).media_info, (*st.scalars).media_keys, (*st.scalars).media_keys_scroll, osd, f64_from_bits((*st.scalars).media_zoom_bits), ta_s9_tp_media_items(st), nd);
+        } else {
+            viewer = tp_image_preview_image(env, theme, width, height, (*st.scalars).image_failed, (*st.scalars).image_index, ta_s9_tp_images(st), nd, Some(base));
+        };
+        return Some(tp_overlay_toast_image(env, theme, width, height, (*st.scalars).toast_hovered, ta_s9_tp_toast_queue(st), viewer));
+    };
+    if tag == 0 {
+        return Some(tp_help_image(env, theme, width, height, ta_palette_shortcut(st), nd, Some(base)));
+    };
+    if tag == 1 {
+        return Some(tp_status_image(env, theme, width, height, ta_s9_tp_mcp_servers(st), Some(base)));
+    };
+    if tag == 2 {
+        return Some(tp_debug_image(env, theme, width, height, (*st.scalars).debug_copied, ta_s9_tp_debug_entries(st), Some(base)));
+    };
+    if tag == 3 {
+        return Some(tp_usage_view_image(env, theme, width, height, ta_s9_tp_usage_view(&(*st.lists_a).usage_view), (*st.scalars).footer_hover, Some(base)));
+    };
+    if tag == 12 {
+        match (*st.scalars).usage_model {
+            Some(detail) => {
+                return Some(tp_usage_model_image(env, theme, width, height, ta_s9_tp_usage_model(&detail), Some(base)));
+            },
+            None => {
+                let lines: Vec<Str> = Vec::new();
+                return Some(tp_usage_image(env, theme, width, height, lines, Some(base)));
+            }
+        }
+    };
+    if tag == 6 {
+        return Some(tp_highlights_image(env, theme, width, height, (*st.scalars).screen_scroll, ta_str_copy((*st.screens).highlights_version), ta_s9_tp_highlights(st), nd, Some(base)));
+    };
+    if tag == 10 {
+        match (*st.screens).shell_view {
+            Some(view) => {
+                return Some(tp_shell_image(env, theme, width, height, (*st.scalars).screen_scroll, ta_s9_tp_shell_copy(&(*st.scalars).shell_copied), ta_s9_tp_shell_view(&view), nd, Some(base)));
+            },
+            None => {
+                let lines: Vec<Str> = Vec::new();
+                lines.push(ta_cat(ta_s("Loading output"), ta_ev_utf8(8230)));
+                let panel: TgPanel = ta_panel_new(theme, ta_color_enabled(st), ta_s("Shell output"), lines);
+                return Some(tp_panel_image(env, theme, width, height, ta_s9_tp_panel(&panel), Some(base)));
+            }
+        }
+    };
+    if tag == 11 {
+        match (*st.screens).error_details {
+            Some(details) => {
+                return Some(tp_error_image(env, theme, width, height, (*st.scalars).screen_scroll, (*st.scalars).error_copied, ta_s9_tp_error_details(&details), nd, Some(base)));
+            },
+            None => {
+                let lines: Vec<Str> = Vec::new();
+                let panel: TgPanel = ta_panel_new(theme, ta_color_enabled(st), ta_s("Error"), lines);
+                return Some(tp_panel_image(env, theme, width, height, ta_s9_tp_panel(&panel), Some(base)));
+            }
+        }
+    };
+    return None;
+}
+
+fn ta_s9_panel_image_b(g: &TaGlobals, st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, tag: i64, base: TpImg) -> Option<TpImg> {
+    if tag == 4 {
+        return Some(ta_s9_prompt_image(env, theme, width, height, nd, base, tg_rename_title(), tg_rename_placeholder(), ta_str_copy((*st.scalars).rename_text), (*st.scalars).rename_cursor));
+    };
+    if tag == 13 {
+        let stars: Str = ta_s("");
+        let i: i64 = 0;
+        while i < (*st.scalars).rename_text.len {
+            stars = ta_cat(stars, ta_s("*"));
+            i = i + 1;
+        }
+        return Some(ta_s9_prompt_image(env, theme, width, height, nd, base, ta_cat(ta_s("Provide "), (*st.scalars).secret_name), ta_s("Secret value"), stars, (*st.scalars).rename_cursor));
+    };
+    if tag == 5 {
+        return Some(tp_panel_image(env, theme, width, height, ta_s9_tp_panel(&(*st.panel).panel), Some(base)));
+    };
+    if tag == 14 {
+        let frame: i64 = (*st.wb).states[ta_live_idx(st)].frame;
+        return Some(tp_go_upsell_image(env, theme, width, height, ta_str_copy((*st.scalars).go_selected), ta_opt_str_copy(&(*st.scalars).go_reset), (frame as f64) * 40.0, ta_feature_animations(st), Some(base)));
+    };
+    if tag == 15 {
+        return Some(tp_go_upsell_connect_image(env, theme, width, height, ta_tp_go_attempt(&(*st.scalars).go_attempt), ta_str_copy((*st.scalars).go_connect_title), nd, Some(base)));
+    };
+    if tag == 17 {
+        return Some(ta_s9_prompt_image(env, theme, width, height, nd, base, ta_s("/btw"), ta_s("Ask anything"), ta_str_copy((*st.scalars).rename_text), (*st.scalars).rename_cursor));
+    };
+    if tag == 18 {
+        return Some(ta_s9_prompt_image(env, theme, width, height, nd, base, ta_s("Name worktree"), ta_s("Worktree name"), ta_str_copy((*st.scalars).rename_text), (*st.scalars).rename_cursor));
+    };
+    if tag == 30 {
+        let project_name: Option<Str> = None;
+        match (*st.scalars).open_view_project {
+            Some(project_id) => {
+                let i: i64 = 0;
+                while i < len((*st.screens).open_projects) {
+                    match (*st.screens).open_projects[i].project_id {
+                        Some(pid) => {
+                            if ta_eq(pid, project_id) { project_name = ta_opt_str_copy(&(*st.screens).open_projects[i].name); };
+                        },
+                        None => {}
+                    }
+                    i = i + 1;
+                }
+            },
+            None => {}
+        }
+        let bw: i64 = tp_box_width(width, TpSize::Large);
+        let inner: i64 = ta_max(1, bw - 2 * td_dialog_inset());
+        let description: TpImg = tp_paragraph_fg(env, theme.text_muted, theme.dialog_background_base, inner, ta_s("Leave blank for a random name."));
+        let hints: Vec<TpHint> = Vec::new();
+        return Some(tp_prompt_image(env, theme, width, height, nd, Some(description), hints, false, TpSize::Large, false, ta_s(""), tsc_open_new_worktree_title(&project_name), ta_s("Worktree name (optional)"), ta_str_copy((*st.scalars).rename_text), (*st.scalars).rename_cursor, Some(base)));
+    };
+    return None;
+}
+
+fn ta_s9_panel_image_c(g: &TaGlobals, st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, tag: i64, base: TpImg) -> Option<TpImg> {
+    if tag == 16 {
+        return Some(tp_btw_image(env, theme, width, height, (*st.scalars).screen_scroll, (*st.scalars).btw_copied, ta_str_copy((*st.scalars).btw_question), ta_str_copy((*st.scalars).btw_answer), nd, Some(base)));
+    };
+    if tag == 19 {
+        match (*st.scalars).goal_view {
+            Some(goal) => {
+                return Some(tp_goal_image(env, theme, width, height, (*st.scalars).screen_scroll, ta_tp_goal_view(&goal), nd, Some(base)));
+            },
+            None => { return Some(base); }
+        }
+    };
+    if tag == 20 {
+        match (*st.scalars).execute_view {
+            Some(view) => {
+                return Some(tp_execute_image(env, theme, width, height, (*st.scalars).screen_scroll, ta_tp_execute_copy(&(*st.scalars).execute_copied), ta_tp_execute_view(&view), nd, Some(base)));
+            },
+            None => { return Some(base); }
+        }
+    };
+    if tag == 21 {
+        return Some(tp_alert_image(env, theme, width, height, ta_str_copy((*st.scalars).alert_title), ta_str_copy((*st.scalars).alert_message), nd, Some(base)));
+    };
+    if tag == 22 {
+        return Some(tp_export_options_image(env, theme, width, height, ta_tp_export_options(&(*st.lists_e).export_options), nd, Some(base)));
+    };
+    if tag == 23 {
+        return Some(tp_export_result_image(env, theme, width, height, (*st.scalars).export_copied, ta_str_copy((*st.scalars).export_path), nd, Some(base)));
+    };
+    if tag == 24 {
+        let hint: TpHint = TpHint { title: ta_str_copy((*st.scalars).workspace_changes_confirm.first), key: ta_str_copy((*st.scalars).workspace_changes_confirm.second) };
+        return Some(tp_workspace_file_changes_image(env, theme, width, height, ta_opt_str_copy(&(*st.scalars).workspace_changes_title), ta_opt_str_copy(&(*st.scalars).workspace_changes_message), hint, ta_str_copy((*st.scalars).workspace_changes_active), (*st.scalars).screen_scroll, ta_tp_workspace_changes(&(*st.lists_c).workspace_changes), nd, Some(base)));
+    };
+    return None;
+}
+
+fn ta_s9_panel_image(g: &TaGlobals, st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool, tag: i64) -> TpImg {
+    let base: TpImg = ta_s9_dim_base(g, st, theme, width, height, false, true, false);
+    match ta_s9_panel_image_a(g, st, env, theme, width, height, nd, tag, tp_img_clone(base)) {
+        Some(img) => { return img; },
+        None => {}
+    }
+    match ta_s9_panel_image_b(g, st, env, theme, width, height, nd, tag, tp_img_clone(base)) {
+        Some(img) => { return img; },
+        None => {}
+    }
+    match ta_s9_panel_image_c(g, st, env, theme, width, height, nd, tag, base) {
+        Some(img) => { return img; },
+        None => {}
+    }
+    return ta_s9_base_lines(g, st, theme, width, height);
+}
+
+fn ta_s9_no_panel_image(g: &TaGlobals, st: &TaState, env: &TpEnv, theme: &TtTheme, width: i64, height: i64, nd: bool) -> TpImg {
+    if (*st.dialog).has {
+        match (*st.scalars).text_selection {
+            Some(_) => { return ta_s9_base_lines(g, st, theme, width, height); },
+            None => {}
+        }
+        let base: TpImg = ta_s9_dim_base(g, st, theme, width, height, true, false, false);
+        return tp_select_image(env, theme, width, height, ta_s9_tp_dlg_state(&(*st.dialog).dialog, nd), (*st.scalars).footer_hover, nd, Some(base));
+    };
+    let base: TpImg = ta_s9_base(g, st, theme, width, height);
+    if (*st.screens).session_scrollbar {
+        let layout: TaLayout = ta_layout_of(st, width);
+        let metrics: TaMetrics = ta_transcript_metrics(g, st);
+        if metrics.total > metrics.view {
+            let strip: i64 = 0;
+            if layout.tabs_horizontal { strip = 1; };
+            base = tp_overlay(layout.tabs_width + layout.content_width - 1, strip, tp_scrollbar_image(env, theme, metrics.view, metrics.total, metrics.view, metrics.offset), base);
+        };
+    };
+    match (*st.scalars).pip_item {
+        Some(item) => {
+            let moved: Option<TpPipPlace> = None;
+            match (*st.scalars).pip_moved {
+                Some(place) => { moved = Some(TpPipPlace { left: place.x, top: place.y }); },
+                None => {}
+            }
+            let pip: TpPip = tp_media_pip_image(env, theme, width, height, ta_s9_tp_media_item(&item), (*st.scalars).pip_playing, f64_from_bits((*st.scalars).pip_position_bits), f64_from_bits((*st.scalars).pip_duration_bits), (*st.scalars).pip_muted, (*st.scalars).pip_loop, moved);
+            base = tp_overlay(pip.left, pip.top, pip.img, base);
+        },
+        None => {}
+    }
+    return tp_overlay_toast_image(env, theme, width, height, (*st.scalars).toast_hovered, ta_s9_tp_toast_queue(st), base);
+}
+
+fn ta_image_of_state(g: &TaGlobals, st: &TaState) -> TpImg {
+    let width: i64 = ta_width(st);
+    let height: i64 = ta_height(st);
+    let theme: TtTheme = ta_current_theme(st);
+    let nd: bool = ta_new_designs(st);
+    let env: TpEnv = ta_tp_env();
+    if (*st.connect_view).has {
+        return ta_connect_view_image(g, st);
+    };
+    if (*st.panel).has {
+        return ta_s9_panel_image(g, st, &env, &theme, width, height, nd, ta_panel_kind_tag((*st.panel).kind));
+    };
+    return ta_s9_no_panel_image(g, st, &env, &theme, width, height, nd);
+}
+
+fn ta_graphics_overlay(st: &TaState) -> Option<Str> {
+    if (*st.panel).has && ta_panel_kind_tag((*st.panel).kind) == 9 && !(*st.scalars).media_viewer {
+        let env: TpEnv = ta_tp_env();
+        let theme: TtTheme = ta_current_theme(st);
+        return tp_image_preview_graphics(&env, &theme, ta_width(st), ta_height(st), (*st.scalars).image_failed, (*st.scalars).image_index, ta_s9_tp_images(st), None);
+    };
+    return None;
+}
+
+fn ta_form_cursor(st: &TaState) -> Option<TaCursorPos> {
+    let form: TaFormOpt = ta_visible_form(st);
+    if !form.has { return None; };
+    let view: FpView = form.view;
+    if fp_confirm(&view) { return None; };
+    let field_idx: i64 = fp_current_idx(&view);
+    if field_idx < 0 { return None; };
+    let field: FpField = view.fields[field_idx];
+    let layout: TaLayout = ta_layout(st);
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let pad: i64 = 2;
+    if layout.content_width < 44 { pad = 1; };
+    let inner: i64 = ta_max(1, layout.content_width - 2 * pad);
+    let form_len: i64 = len(ta_form_lines(st, Some(false), inner, &view));
+    let form_top: i64 = strip + (ta_height(st) - strip) - 1 - form_len;
+    let body_top: i64 = 3;
+    if view.title.len > 0 { body_top = body_top + 2; };
+    if !fp_single(&view) { body_top = body_top + 2; };
+    let width: i64 = ta_width(st);
+    if fp_textual(&field) {
+        let x: i64 = layout.tabs_width + pad + 1 + 3 + tul_string_width(view.text);
+        return Some(TaCursorPos { x: ta_max(0, ta_min(x, width - 1)), y: form_top + body_top });
+    };
+    if view.editing && fp_has_custom(&field) {
+        let rows: Vec<FpRow> = fp_rows(&field);
+        let spans: i64 = 0;
+        let i: i64 = 0;
+        while i < len(rows) {
+            spans = spans + 1;
+            if rows[i].has_description && rows[i].description.len > 0 { spans = spans + 1; };
+            i = i + 1;
+        }
+        let prefix: i64 = 2 + ta_i64_s(len(rows) + 1).len + 2;
+        if ta_eq(field.type_, ta_s("multiselect")) { prefix = prefix + 4; };
+        let x: i64 = layout.tabs_width + pad + 1 + prefix + tul_string_width(view.text);
+        return Some(TaCursorPos { x: ta_max(0, ta_min(x, width - 1)), y: form_top + body_top + spans });
+    };
+    return None;
+}
+
+fn ta_cursor_style_param(st: &TaState) -> Option<i64> {
+    let style: Str = (*st.screens).cursor_style;
+    let blinking: bool = (*st.screens).cursor_blinking;
+    if ta_eq(style, ta_s("underline")) {
+        if blinking { return Some(3); };
+        return Some(4);
+    };
+    if ta_eq(style, ta_s("line")) {
+        if blinking { return Some(5); };
+        return Some(6);
+    };
+    if ta_eq(style, ta_s("default")) { return Some(0); };
+    if blinking { return Some(1); };
+    return Some(2);
+}
+
+struct TaS9CursorParts {
+    has: bool,
+    parts: Vec<i64>,
+    value: Str,
+    cursor: i64,
+}
+
+fn ta_s9_connect_cursor_parts(st: &TaState, w: i64, inner: i64, view: &TaConnectView) -> TaS9CursorParts {
+    let parts: Vec<i64> = Vec::new();
+    let value: Str = ta_s("");
+    let cursor: i64 = 0;
+    let has: bool = false;
+    if view.kind == 2 {
+        match view.prompt.cp_error {
+            Some(error) => { parts.push(td_wrap_line_count(inner, error)); },
+            None => {}
+        }
+        value = ta_str_copy(view.prompt.cp_text);
+        cursor = view.prompt.cp_cursor;
+        has = true;
+    } else if view.kind == 4 || view.kind == 5 {
+        match view.attempt {
+            Some(attempt) => {
+                parts.push(td_wrap_line_count(inner, attempt.instructions));
+                match attempt.notice {
+                    Some(notice) => { parts.push(td_wrap_line_count(inner, notice)); },
+                    None => {}
+                }
+                parts.push(len(cn_link_rows(w, ta_str_copy(attempt.url))));
+                if view.kind == 5 { parts.push(td_wrap_line_count(inner, cn_paste_waiting_text())); };
+            },
+            None => {}
+        }
+        match view.prompt.cp_error {
+            Some(error) => { parts.push(td_wrap_line_count(inner, error)); },
+            None => {}
+        }
+        value = ta_str_copy(view.prompt.cp_text);
+        cursor = view.prompt.cp_cursor;
+        has = true;
+    } else if view.kind == 7 {
+        value = ta_str_copy(view.text_b);
+        cursor = view.cursor;
+        has = true;
+    } else if view.kind == 8 {
+        let form: TaConnectForm = view.form;
+        let current: i64 = ta_connect_form_current(st, &form);
+        if current >= 0 {
+            let field: CnFormField = (*st.catalog).fields[current];
+            let textual: bool = !ta_eq(field.field_type, ta_s("boolean"))
+                && !ta_eq(field.field_type, ta_s("multiselect"))
+                && !ta_eq(field.field_type, ta_s("external"))
+                && len(field.options_idx) == 0;
+            if form.cf_editing || textual {
+                match field.description {
+                    Some(text) => { parts.push(td_wrap_line_count(inner, text)); },
+                    None => {}
+                }
+                match form.cf_error {
+                    Some(error) => { parts.push(td_wrap_line_count(inner, error)); },
+                    None => {}
+                }
+                value = ta_str_copy(form.cf_text);
+                cursor = form.cf_cursor;
+                has = true;
+            };
+        };
+    };
+    return TaS9CursorParts { has: has, parts: parts, value: value, cursor: cursor };
+}
+
+fn ta_s9_connect_cursor(st: &TaState) -> Option<TaCursorPos> {
+    let w: i64 = ta_width(st);
+    let h: i64 = ta_height(st);
+    let bw: i64 = tp_box_width(w, TpSize::Medium);
+    let inner: i64 = ta_max(1, bw - 2 * td_dialog_inset());
+    let view: TaConnectView = (*st.connect_view).view;
+    let found: TaS9CursorParts = ta_s9_connect_cursor_parts(st, w, inner, &view);
+    if !found.has { return None; };
+    let parts: Vec<i64> = found.parts;
+    let value: Str = found.value;
+    let cursor: i64 = found.cursor;
+    let env: TpEnv = ta_tp_env();
+    let lay: TpPromptLayout = tp_prompt_layout(w, h, false);
+    let offset: i64 = 0;
+    if len(parts) > 0 {
+        let i: i64 = 0;
+        while i < len(parts) { offset = offset + parts[i]; i = i + 1; }
+        offset = offset + len(parts) - 1 + 1;
+    };
+    let pos: TpCursorPos = tp_prompt_cursor(&env, w, h, value, cursor);
+    return Some(TaCursorPos { x: pos.x, y: lay.input_y + offset });
+}
+
+fn ta_s9_prompt_cursor(g: &TaGlobals, st: &TaState) -> Option<TaCursorPos> {
+    let layout: TaLayout = ta_layout(st);
+    let content: i64 = layout.content_width;
+    let strip: i64 = 0;
+    if layout.tabs_horizontal { strip = 1; };
+    let body_height: i64 = ta_max(1, ta_height(st) - strip);
+    let home: bool = ta_is_home(st);
+    let session_pad: i64 = 0;
+    if !home {
+        session_pad = 2;
+        if content < 44 { session_pad = 1; };
+    };
+    let inner_width: i64 = content;
+    if !home { inner_width = ta_max(1, content - 2 * session_pad); };
+    let prompt_width: i64 = inner_width;
+    if home { prompt_width = ta_min(inner_width, 75); };
+    let prompt_left: i64 = (inner_width - prompt_width + 1) / 2;
+    let padding: i64 = 2;
+    if prompt_width < 44 { padding = 1; };
+    let visual: TaPromptVisual = ta_prompt_visual(st, prompt_width, body_height);
+    let col: i64 = visual.pv_cursor_col;
+    let shown: i64 = visual.pv_shown;
+    let visible_index: i64 = visual.pv_cursor_row - visual.pv_start;
+    let composer: TsbComposer = ta_composer_with_live_jobs(g, st);
+    let composer_rows: i64 = len(tsb_render_composer(Some(false), inner_width, &composer));
+    let children: Vec<Str> = Vec::new();
+    children.push(ta_s(""));
+    let footer_rows: i64 = len(ta_slot_compose(st, ta_s("prompt.footer"), children));
+    let resolved: TuiResolved = ta_slot_resolved(st);
+    let slot: TuiSlotted = tui_slotted_for(&resolved, ta_s("app"));
+    let app_shift: i64 = 0;
+    match slot.replace {
+        Some(_) => {},
+        None => {
+            let claims: Vec<TuiClaim> = Vec::new();
+            let i: i64 = 0;
+            while i < len(slot.before) { claims.push(slot.before[i]); i = i + 1; }
+            let j: i64 = 0;
+            while j < len(slot.prepend) { claims.push(slot.prepend[j]); j = j + 1; }
+            app_shift = len(tui_lines_of_claims(&claims));
+        }
+    }
+    let row: i64 = 0;
+    let excess: i64 = 0;
+    if home {
+        let logo: i64 = 4;
+        if body_height < 12 { logo = 0; };
+        let update_rows: i64 = 0;
+        if !(*st.scalars).update_dismissed && !ta_str_in(&(*st.lists_c).plugin_disabled, ta_s("opencode.home")) {
+            let notif: TaUpdateNotif = ta_update_notification_of_state((*st.screens).update_remote, (*st.screens).update_state);
+            if notif.has {
+                match ta_update_notification_text(notif) {
+                    Some(_) => { update_rows = 1; },
+                    None => {}
+                }
+            };
+        };
+        let home_children: Vec<Str> = Vec::new();
+        home_children.push(ta_s(""));
+        let slot_lines: i64 = ta_max(0, len(ta_slot_compose(st, ta_s("home.footer"), home_children)) - 1);
+        let block: i64 = logo + 2 + update_rows + composer_rows + shown + 4 + footer_rows;
+        let avail: i64 = ta_max(0, body_height - 3 - slot_lines);
+        let slack: i64 = ta_max(0, avail - block);
+        let top: i64 = slack;
+        if slack > 3 { top = (slack - 2) / 2 + 3; };
+        if top > slack { top = slack; };
+        let total: i64 = top + block + (slack - top) + slot_lines + 3;
+        row = strip + top + logo + 2 + update_rows + composer_rows + 1 + visible_index;
+        excess = ta_max(0, total - body_height);
+    } else {
+        let empty_children: Vec<Str> = Vec::new();
+        let composer_top: i64 = len(ta_slot_compose(st, ta_s("session.composer.top"), empty_children));
+        let bottom: i64 = composer_top + composer_rows + shown + 4 + footer_rows + 1;
+        row = ta_height(st) - 5 - footer_rows - (shown - 1 - visible_index);
+        excess = ta_max(0, bottom - body_height);
+    };
+    row = row + app_shift - excess;
+    let x: i64 = layout.tabs_width + session_pad + prompt_left + 1 + padding + col;
+    return Some(TaCursorPos {
+        x: ta_min(x, ta_max(0, ta_width(st) - 1)),
+        y: ta_max(0, ta_min(row, ta_height(st) - 1)),
+    });
+}
+
+fn ta_cursor_of_state(g: &TaGlobals, st: &TaState) -> Option<TaCursorPos> {
+    if (*st.panel).has {
+        let tag: i64 = ta_panel_kind_tag((*st.panel).kind);
+        if tag == 4 || tag == 13 || tag == 17 || tag == 18 || tag == 30 {
+            let env: TpEnv = ta_tp_env();
+            let pos: TpCursorPos = tp_prompt_cursor(&env, ta_width(st), ta_height(st), ta_str_copy((*st.scalars).rename_text), (*st.scalars).rename_cursor);
+            return Some(TaCursorPos { x: pos.x, y: pos.y });
+        };
+    };
+    if (*st.connect_view).has {
+        return ta_s9_connect_cursor(st);
+    };
+    if ta_dialog_open(st) {
+        if (*st.dialog).has {
+            let lay: TdLayout = td_layout(ta_width(st), ta_height(st), &(*st.dialog).dialog);
+            let y: i64 = lay.header_y + lay.header_height - 1;
+            if (*st.dialog).dialog.search_in_title { y = lay.header_y; };
+            return Some(TaCursorPos {
+                x: lay.box_x + td_dialog_list_inset() + tul_string_width((*st.dialog).dialog.filter),
+                y: y,
+            });
+        };
+        return None;
+    };
+    if ta_awaiting_visible_permission(st) { return None; };
+    if ta_form_visible(st) { return ta_form_cursor(st); };
+    return ta_s9_prompt_cursor(g, st);
 }

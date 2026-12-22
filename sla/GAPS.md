@@ -5916,3 +5916,21 @@ the vec out through a helper fn by value.
   it exhausts the SA arena). Differential runner now builds
   thirteen SLA segments (S1-S6, S7 x3, S8 x9) because the SA
   arena is cumulative across a whole run.
+
+- G417 (tui_app S9, image/cursor face): connect_view_image,
+  image_of_state, graphics_overlay, form_cursor,
+  cursor_style_param and cursor_of_state ported (lib 15299-15942,
+  file end). Approximations to reconcile: (a) the dim base is
+  produced by clearing dialog/panel/connect/toast in place and
+  restoring afterwards (lib renders from a record copy); the
+  restore covers has-flags and the toast queue only. (b)
+  graphics_overlay passes no graphics protocol (blocks rendering;
+  lib reads the terminal protocol from state). (c) the
+  differential dumps dumb-rendered image text (80x24, right
+  trimmed) plus cursor/graphics/style lines, so cell colours and
+  styles are not differentially covered. (d) tui_notty_local.sla
+  is imported for the base-lines face and must be reconciled
+  against the real tui_notty crate at merge, like the other
+  *_local mirrors. Differential runner now builds fifteen SLA
+  segments (S1-S6, S7 x3, S8 x9, S9 x2) because the SA arena is
+  cumulative across a whole run.

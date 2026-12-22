@@ -6546,5 +6546,354 @@ sub";
     s8_step "diff.left" (n0 +. 1.0) s8_left;
     s8_step "diff.q" (n0 +. 1.1) (s8_ascii 'q');
     upd (fun s -> Tui_app.open_panel s Tui_app.Diff);
-    s8_step "diff.ctrlc" (n0 +. 1.2) (s8_ctrl 'c')
+    s8_step "diff.ctrlc" (n0 +. 1.2) (s8_ctrl 'c');
+    let s9_rtrim s =
+      let n = ref (String.length s) in
+      while !n > 0 && s.[!n - 1] = ' ' do
+        decr n
+      done;
+      String.sub s 0 !n
+    in
+    let s9_dump_cursor tag =
+      (match Tui_app.cursor_of_state !st with
+       | Some (x, y) -> p "cursor %s %d %d" tag x y
+       | None -> p "cursor %s -" tag);
+      match Tui_app.graphics_overlay !st with
+      | Some text -> p "graphics %s %d" tag (String.length text)
+      | None -> p "graphics %s -" tag
+    in
+    let s9_dump_image tag =
+      p "img %s" tag;
+      let width = (!st.live.Tui_live.app).Tui_notty.width in
+      let height = (!st.live.Tui_live.app).Tui_notty.height in
+      let text =
+        Tui_notty.render_to_string ~width ~height (Tui_app.image_of_state !st)
+      in
+      let lines = String.split_on_char '\n' text in
+      let lines =
+        match List.rev lines with "" :: rest -> List.rev rest | _ -> lines
+      in
+      List.iter (fun line -> p "img|%s" (s9_rtrim line)) lines;
+      s9_dump_cursor tag
+    in
+    let s9_panel tag kind =
+      upd (fun s -> Tui_app.open_panel s kind);
+      s9_dump_image tag
+    in
+    let s9_panel_setup () =
+      upd (fun s ->
+          {
+            s with
+            Tui_app.rename_text = "new name";
+            secret_name = "API_KEY";
+            screens =
+              {
+                s.Tui_app.screens with
+                highlights_version = "2.5.1";
+                highlights_items =
+                  [
+                    { Tui_screens.highlight_title = "Faster startup";
+                      body = "The `tui` now starts in half the time for large projects everywhere" };
+                    { Tui_screens.highlight_title = "New themes"; body = "Try `opencode` light" };
+                  ];
+                pair_load =
+                  Tui_screens.Pair_loaded
+                    (Tui_screens.pair_info_of
+                       ~urls:[ "http://192.168.1.5:4096/"; "http://localhost:4096" ]
+                       ~code:"abc123" ~expires_in:600);
+                update_state = Tui_screens.Update_available_version "2.6.0";
+                images =
+                  [
+                    { Tui_screens.uri = "file:///tmp/a.png"; mention = Some "@a.png" };
+                    { Tui_screens.uri = "file:///tmp/b.png"; mention = None };
+                  ];
+                shell_view =
+                  Some
+                    {
+                      Tui_screens.shell_command = "make build";
+                      shell_status = Tui_screens.Shell_exited (Some 2);
+                      shell_output = Some "line one\n\027[31mred\027[0m text\r\nlast";
+                      shell_omitted = true;
+                      shell_error = None;
+                    };
+                error_details =
+                  Some
+                    {
+                      Tui_screens.error_title = "Plugin failed";
+                      source = Some "/home/u/.config/opencode/plugin.ts";
+                      error = "boom happened\nsecond line here";
+                      context = Some "Plugin: demo";
+                      diagnostic_ref = Some "ref-123";
+                    };
+                diff_lines = [ "src/a.ml | 2 +-"; " 1 file changed" ];
+                diff_files =
+                  [
+                    { Tui_feature.file = "src/a.ml"; patch = ""; additions = 1; deletions = 1; status = "modified" };
+                    { Tui_feature.file = "src/sub/b.ml"; patch = ""; additions = 3; deletions = 0; status = "added" };
+                  ];
+                plugin_lines = [ "demo-plugin active" ];
+                stats_lines = [ "tokens 1234" ];
+                terminal_lines = [ "term one" ];
+                plugin_entries =
+                  [
+                    { Tui_feature.key = "demo"; runtime = `Tui; internal = false;
+                      id = Some "demo"; target = "/home/u/plugins/demo"; status = "active";
+                      error = None; error_ref = None; version = Some "1.0"; outdated = false;
+                      updating = false; local = true; package_target = None };
+                    { Tui_feature.key = "srv"; runtime = `Server; internal = false;
+                      id = None; target = "npm:srv-pkg"; status = "failed";
+                      error = Some "load failed"; error_ref = Some "err-9"; version = None;
+                      outdated = true; updating = false; local = false;
+                      package_target = Some "srv-pkg@2" };
+                    { Tui_feature.key = "core"; runtime = `Tui; internal = true;
+                      id = Some "core"; target = "builtin"; status = "inactive";
+                      error = None; error_ref = None; version = None; outdated = false;
+                      updating = false; local = false; package_target = None };
+                  ];
+              };
+          })
+    in
+    p "case s9_image";
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    s9_dump_image "home";
+    st := s7_session ();
+    s8_dialog_setup ();
+    s9_dump_image "session";
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s9_dump_image "dialog_models";
+    upd (fun s ->
+        match s.Tui_app.dialog with
+        | Some (kind, dialog) ->
+            { s with dialog = Some (kind, { dialog with Tui_dialog.filter = "mod" }) }
+        | None -> s);
+    s9_dump_image "dialog_filter";
+    upd (fun s -> { s with Tui_app.text_selection = Some ((5, 3), (9, 3)) });
+    s9_dump_image "dialog_selection";
+    upd (fun s -> { s with Tui_app.text_selection = None });
+    upd (fun s -> Tui_app.close_dialog s);
+    upd (fun s ->
+        Tui_app.show_toast ~now:999. s
+          (Tui_screens.toast_make ~duration_ms:5000
+             ~action_label:"open" ~variant:Tui_screens.Toast_info "hello toast"));
+    s9_dump_image "toast";
+    st := s7_session ();
+    s8_dialog_setup ();
+    s9_panel_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.debug_entries =
+            [ { Tui_dialogs.label = "Version"; value = "2.5.1 (stable)" };
+              { Tui_dialogs.label = "OS"; value = "linux" } ] });
+    s9_panel "panel_help" Tui_app.Help;
+    s9_panel "panel_status" Tui_app.Status;
+    s9_panel "panel_debug" Tui_app.Debug;
+    s9_panel "panel_usage" Tui_app.Usage;
+    s9_panel "panel_highlights" Tui_app.Highlights;
+    s9_panel "panel_shell" Tui_app.Shell_output;
+    s9_panel "panel_error" Tui_app.Error_details;
+    s9_panel "panel_pair" Tui_app.Pair;
+    s9_panel "panel_update" Tui_app.Update;
+    s9_panel "panel_image" Tui_app.Image_preview;
+    s8_media_setup ();
+    s9_panel "panel_media" Tui_app.Image_preview;
+    upd (fun s -> { s with Tui_app.media_viewer = false });
+    s9_panel "panel_image2" Tui_app.Image_preview;
+    st := s7_session ();
+    s8_dialog_setup ();
+    s9_panel_setup ();
+    upd (fun s -> { s with Tui_app.rename_text = "new name"; rename_cursor = 4 });
+    s9_panel "panel_rename" Tui_app.Rename;
+    upd (fun s -> { s with Tui_app.rename_text = "s3cr3t"; rename_cursor = 6 });
+    s9_panel "panel_secret" Tui_app.Secret;
+    s9_panel "panel_mcp_detail" Tui_app.Mcp_detail;
+    upd (fun s -> Tui_app.open_go_upsell s);
+    s9_dump_image "panel_go";
+    upd (fun s -> Tui_app.open_go_upsell_connect s);
+    s9_dump_image "panel_go_connect";
+    upd (fun s -> Tui_app.set_go_attempt s (Some { Tui_screens.go_url = "https://x"; go_instructions = None }));
+    s9_panel "panel_go_connect2" Tui_app.Go_upsell_connect;
+    upd (fun s -> { s with Tui_app.rename_text = "why is"; rename_cursor = 6 });
+    s9_panel "panel_btw_prompt" Tui_app.Btw_prompt;
+    s9_panel "panel_worktree" Tui_app.Worktree_name;
+    upd (fun s -> { s with Tui_app.open_view_project = Some "proj1" });
+    s9_panel "panel_open_new" Tui_app.Open_new_worktree;
+    upd (fun s -> Tui_app.open_btw s ~question:"why?" ~answer:"because\nreasons");
+    s9_dump_image "panel_btw";
+    upd (fun s ->
+        Tui_app.open_goal s
+          (Some
+             { Tui_screens.goal_objective = "ship it";
+               goal_status = Tui_screens.Goal_paused; goal_reason = None }));
+    s9_dump_image "panel_goal";
+    upd (fun s ->
+        Tui_app.open_execute s
+          { Tui_screens.execute_code = Some "run()";
+            execute_output = Some "out\nline"; execute_status = "done";
+            execute_failed = false; execute_completed = true });
+    s9_dump_image "panel_execute";
+    upd (fun s -> Tui_app.open_alert s ~title:"Heads up" ~message:"something happened");
+    s9_dump_image "panel_alert";
+    upd (fun s -> Tui_app.open_export s);
+    s9_dump_image "panel_export";
+    upd (fun s -> Tui_app.open_export_result s "/tmp/out.md");
+    s9_dump_image "panel_export_result";
+    st := s7_session ();
+    s8_dialog_setup ();
+    s9_panel_setup ();
+    upd (fun s ->
+        Tui_app.open_workspace_changes s
+          [ { Tui_screens.change_file = "src/a.ml"; change_status = "modified";
+              change_additions = 2; change_deletions = 1 };
+            { Tui_screens.change_file = "README.md"; change_status = "added";
+              change_additions = 5; change_deletions = 0 } ]);
+    s9_dump_image "panel_ws_changes";
+    s9_panel "panel_compact" Tui_app.Compact;
+    s8_diff_setup ();
+    s9_panel "panel_diff" Tui_app.Diff;
+    s9_panel "panel_plugins" Tui_app.Plugins;
+    s9_panel "panel_stats" Tui_app.Stats;
+    s9_panel "panel_terminal" Tui_app.Terminal;
+    upd (fun s ->
+        { s with screens = { s.Tui_app.screens with Tui_screens.shell_view = None } });
+    s9_panel "panel_shell_none" Tui_app.Shell_output;
+    upd (fun s ->
+        { s with screens = { s.Tui_app.screens with Tui_screens.error_details = None } });
+    s9_panel "panel_error_none" Tui_app.Error_details;
+    upd (fun s -> { s with Tui_app.goal_view = None });
+    s9_panel "panel_goal_none" Tui_app.Goal_panel;
+    upd (fun s -> { s with Tui_app.execute_view = None });
+    s9_panel "panel_execute_none" Tui_app.Execute_panel;
+    upd (fun s ->
+        { s with
+          Tui_app.usage_model =
+            Some
+              { Tui_dialogs.model_name = "prov/mod1"; left = Some "3h left";
+                resets = Some "resets soon"; short = false; reached = false;
+                limits = [] } });
+    s9_panel "panel_usage_model" Tui_app.Usage_model;
+    upd (fun s -> { s with Tui_app.usage_model = None });
+    s9_panel "panel_usage_model_none" Tui_app.Usage_model;
+    st := s7_long_session ();
+    s8_dialog_setup ();
+    upd (fun s ->
+        { s with screens = { s.Tui_app.screens with Tui_screens.session_scrollbar = true } });
+    s9_dump_image "scrollbar";
+    upd (fun s ->
+        { s with screens = { s.Tui_app.screens with Tui_screens.session_scrollbar = false } });
+    s8_media_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.pip_item = Some (List.hd s.Tui_app.media_items);
+          pip_playing = true; pip_position = 5.0; pip_duration = 60.0 });
+    s9_dump_image "pip";
+    upd (fun s -> { s with Tui_app.pip_moved = Some (10, 5) });
+    s9_dump_image "pip_moved";
+    st := s7_session ();
+    s8_dialog_setup ();
+    s8_new_designs_off ();
+    s9_panel_setup ();
+    s9_panel "legacy_help" Tui_app.Help;
+    s9_panel "legacy_image" Tui_app.Image_preview;
+    upd (fun s -> Tui_app.open_export s);
+    s9_dump_image "legacy_export";
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> fst (Tui_app.open_connect_integration s "int2"));
+    s9_dump_image "conn_accounts";
+    upd (fun s -> fst (Tui_app.open_connect_methods s (List.find (fun i -> i.Connect.id = "int2") s.Tui_app.integrations)));
+    s9_dump_image "conn_methods";
+    let s9_choices =
+      Connect.choices
+        (List.filter (fun i -> i.Connect.id = "int2") !st.Tui_app.integrations)
+    in
+    upd (fun s -> fst (Tui_app.open_connect_method s (List.nth s9_choices 0)));
+    s9_dump_image "conn_method0";
+    upd (fun s -> fst (Tui_app.open_connect_method s (List.nth s9_choices 1)));
+    s9_dump_image "conn_method1";
+    upd (fun s -> fst (Tui_app.open_connect_method s (List.nth s9_choices 2)));
+    s9_dump_image "conn_method2";
+    upd (fun s -> fst (Tui_app.open_connect_integration s "int3"));
+    s9_dump_image "conn_int3";
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    s9_dump_cursor "cur_home";
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with Tui_input.text = "hello world"; cursor = 5 } });
+    s9_dump_cursor "cur_home_type";
+    st := s7_session ();
+    s8_dialog_setup ();
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with Tui_input.text = "draft text here"; cursor = 15 } });
+    s9_dump_cursor "cur_session";
+    upd (fun s ->
+        { s with
+          Tui_app.input =
+            { s.Tui_app.input with
+              Tui_input.text = "line one\nline two is longer\nthird"; cursor = 20 } });
+    s9_dump_cursor "cur_session_multi";
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Models);
+    s9_dump_cursor "cur_dialog";
+    upd (fun s ->
+        match s.Tui_app.dialog with
+        | Some (kind, dialog) ->
+            { s with dialog = Some (kind, { dialog with Tui_dialog.filter = "mod" }) }
+        | None -> s);
+    s9_dump_cursor "cur_dialog_filter";
+    upd (fun s -> Tui_app.open_dialog s Tui_app.Diff_base);
+    s9_dump_cursor "cur_dialog_diffbase";
+    upd (fun s -> Tui_app.close_dialog s);
+    s7_perm_setup ();
+    s9_dump_cursor "cur_permission";
+    upd (fun s -> { s with Tui_app.rename_text = "new name"; rename_cursor = 4 });
+    upd (fun s -> Tui_app.open_panel s Tui_app.Rename);
+    s9_dump_cursor "cur_panel_rename";
+    upd (fun s -> Tui_app.open_panel s Tui_app.Help);
+    s9_dump_cursor "cur_panel_help";
+    st := s6_fresh ();
+    s8_dialog_setup ();
+    upd (fun s -> fst (Tui_app.open_connect_integration s "int2"));
+    s9_dump_cursor "cur_conn_accounts";
+    let s9_choices2 =
+      Connect.choices
+        (List.filter (fun i -> i.Connect.id = "int2") !st.Tui_app.integrations)
+    in
+    upd (fun s -> fst (Tui_app.open_connect_method s (List.nth s9_choices2 0)));
+    s9_dump_cursor "cur_conn_method0";
+    upd (fun s -> fst (Tui_app.open_connect_method s (List.nth s9_choices2 1)));
+    s9_dump_cursor "cur_conn_method1";
+    upd (fun s -> fst (Tui_app.open_connect_method s (List.nth s9_choices2 2)));
+    s9_dump_cursor "cur_conn_method2";
+    let s9_style tag =
+      match Tui_app.cursor_style_param !st with
+      | Some param -> p "style %s %d" tag param
+      | None -> p "style %s -" tag
+    in
+    let s9_set_style style blinking =
+      upd (fun s ->
+          { s with
+            screens =
+              { s.Tui_app.screens with
+                Tui_screens.cursor_style = style; cursor_blinking = blinking } })
+    in
+    s9_set_style "underline" true;
+    s9_style "underline_true";
+    s9_set_style "underline" false;
+    s9_style "underline_false";
+    s9_set_style "line" true;
+    s9_style "line_true";
+    s9_set_style "line" false;
+    s9_style "line_false";
+    s9_set_style "default" true;
+    s9_style "default_true";
+    s9_set_style "default" false;
+    s9_style "default_false";
+    s9_set_style "block" true;
+    s9_style "block_true";
+    s9_set_style "block" false;
+    s9_style "block_false"
 

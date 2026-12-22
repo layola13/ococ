@@ -4514,6 +4514,328 @@ fn h_s8_cases(g: &TaGlobals) {
     h_s8_diff(g);
 }
 
+fn h_s9_rtrim(s: Str) -> Str {
+    let n: i64 = s.len;
+    while n > 0 && str_byte(s, (n - 1) as u64) == 32 { n = n - 1; }
+    return ta_sub(s, 0, n);
+}
+
+fn h_s9_dump_image(g: &TaGlobals, st: &TaState, tag: Str) {
+    h_p(ta_cat(ta_s("img "), tag));
+    let img: TpImg = ta_image_of_state(g, st);
+    let lines: Vec<Str> = ta_tp_render_dumb(&img, ta_width(st), ta_height(st));
+    let i: i64 = 0;
+    while i < len(lines) {
+        h_p(ta_cat(ta_s("img|"), h_s9_rtrim(lines[i])));
+        i = i + 1;
+    }
+    h_s9_dump_cursor(g, st, tag);
+}
+
+fn h_s9_dump_cursor(g: &TaGlobals, st: &TaState, tag: Str) {
+    match ta_cursor_of_state(g, st) {
+        Some(pos) => {
+            h_p(ta_cat3(ta_cat3(ta_s("cursor "), tag, ta_s(" ")), ta_i64_s(pos.x), ta_cat(ta_s(" "), ta_i64_s(pos.y))));
+        },
+        None => { h_p(ta_cat3(ta_s("cursor "), tag, ta_s(" -"))); }
+    }
+    match ta_graphics_overlay(st) {
+        Some(text) => { h_p(ta_cat3(ta_s("graphics "), tag, ta_cat(ta_s(" "), ta_i64_s(text.len)))); },
+        None => { h_p(ta_cat3(ta_s("graphics "), tag, ta_s(" -"))); }
+    }
+}
+
+fn h_s9_panel(g: &TaGlobals, st: &TaState, tag: Str, kind: TaPanelKind) {
+    ta_open_panel(&st, kind);
+    h_s9_dump_image(g, st, tag);
+}
+
+fn h_s9_image_a(g: &TaGlobals) {
+    h_p(ta_s("case s9_image"));
+    let st: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st);
+    h_s9_dump_image(g, &st, ta_s("home"));
+    h_s9_image_a2(g);
+}
+
+fn h_s9_image_a2(g: &TaGlobals) {
+    let st2: TaState = h_s7_session(g);
+    h_s8_dialog_setup(g, &st2);
+    h_s9_dump_image(g, &st2, ta_s("session"));
+    ta_open_dialog(g, &st2, TaDialogKind::TaModels);
+    h_s9_dump_image(g, &st2, ta_s("dialog_models"));
+    h_s9_image_a_b(g, &st2);
+}
+
+fn h_s9_image_a_b(g: &TaGlobals, st2: &TaState) {
+    (*st2.dialog).dialog.filter = ta_s("mod");
+    h_s9_dump_image(g, &st2, ta_s("dialog_filter"));
+    (*st2.scalars).text_selection = Some(TaSelection { ax: 5, ay: 3, bx: 9, by: 3 });
+    h_s9_dump_image(g, &st2, ta_s("dialog_selection"));
+    (*st2.scalars).text_selection = None;
+    ta_close_dialog(&st2);
+    ta_show_toast(g, &st2, true, 999.0, tsc_toast_make(None, 5000, Some(ta_s("open")), TscToastVariant::TscToastInfo, ta_s("hello toast")));
+    h_s9_dump_image(g, &st2, ta_s("toast"));
+}
+
+fn h_s9_image_panels_a(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    h_s8_dialog_setup(g, &st);
+    h_panel_setup(&st);
+    let entries: Vec<TgDebugEntry> = Vec::new();
+    entries.push(TgDebugEntry { label: ta_s("Version"), value: ta_s("2.5.1 (stable)") });
+    entries.push(TgDebugEntry { label: ta_s("OS"), value: ta_s("linux") });
+    (*st.lists_a).debug_entries = entries;
+    h_s9_panel(g, &st, ta_s("panel_help"), TaPanelKind::TaHelp);
+    h_s9_panel(g, &st, ta_s("panel_status"), TaPanelKind::TaStatus);
+    h_s9_panel(g, &st, ta_s("panel_debug"), TaPanelKind::TaDebug);
+    h_s9_image_panels_a_b(g, &st);
+}
+
+fn h_s9_image_panels_a_b(g: &TaGlobals, st: &TaState) {
+    h_s9_panel(g, &st, ta_s("panel_usage"), TaPanelKind::TaUsage);
+    h_s9_panel(g, &st, ta_s("panel_highlights"), TaPanelKind::TaHighlights);
+    h_s9_panel(g, &st, ta_s("panel_shell"), TaPanelKind::TaShellOutput);
+    h_s9_panel(g, &st, ta_s("panel_error"), TaPanelKind::TaErrorDetails);
+    h_s9_panel(g, &st, ta_s("panel_pair"), TaPanelKind::TaPair);
+    h_s9_panel(g, &st, ta_s("panel_update"), TaPanelKind::TaUpdate);
+    h_s9_panel(g, &st, ta_s("panel_image"), TaPanelKind::TaImagePreview);
+    h_s8_media_setup(&st);
+    h_s9_panel(g, &st, ta_s("panel_media"), TaPanelKind::TaImagePreview);
+    (*st.scalars).media_viewer = false;
+    h_s9_panel(g, &st, ta_s("panel_image2"), TaPanelKind::TaImagePreview);
+}
+
+fn h_s9_image_panels_b(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    h_s8_dialog_setup(g, &st);
+    h_panel_setup(&st);
+    (*st.scalars).rename_text = ta_s("new name");
+    (*st.scalars).rename_cursor = 4;
+    h_s9_panel(g, &st, ta_s("panel_rename"), TaPanelKind::TaRename);
+    (*st.scalars).rename_text = ta_s("s3cr3t");
+    (*st.scalars).rename_cursor = 6;
+    h_s9_panel(g, &st, ta_s("panel_secret"), TaPanelKind::TaSecret);
+    h_s9_panel(g, &st, ta_s("panel_mcp_detail"), TaPanelKind::TaMcpDetail);
+    ta_open_go_upsell(&st, None);
+    h_s9_dump_image(g, &st, ta_s("panel_go"));
+    ta_open_go_upsell_connect(&st, None);
+    h_s9_dump_image(g, &st, ta_s("panel_go_connect"));
+    ta_set_go_attempt(&st, Some(TscGoUpsellAttempt { go_url: ta_s("https://x"), go_instructions: None }));
+    h_s9_panel(g, &st, ta_s("panel_go_connect2"), TaPanelKind::TaGoUpsellConnect);
+    (*st.scalars).rename_text = ta_s("why is");
+    h_s9_image_panels_b_b(g, &st);
+}
+
+fn h_s9_image_panels_b_b(g: &TaGlobals, st: &TaState) {
+    (*st.scalars).rename_cursor = 6;
+    h_s9_panel(g, &st, ta_s("panel_btw_prompt"), TaPanelKind::TaBtwPrompt);
+    h_s9_panel(g, &st, ta_s("panel_worktree"), TaPanelKind::TaWorktreeName);
+    (*st.scalars).open_view_project = Some(ta_s("proj1"));
+    h_s9_panel(g, &st, ta_s("panel_open_new"), TaPanelKind::TaOpenNewWorktree);
+    ta_open_btw(&st, ta_s("why?"), ta_s("because\nreasons"));
+    h_s9_dump_image(g, &st, ta_s("panel_btw"));
+    ta_open_goal(g, &st, Some(TscGoalView { goal_objective: ta_s("ship it"), goal_status: TscGoalStatus::TscGoalPaused, goal_reason: None }));
+    h_s9_dump_image(g, &st, ta_s("panel_goal"));
+    ta_open_execute(&st, TscExecuteView { execute_code: Some(ta_s("run()")), execute_output: Some(ta_s("out\nline")), execute_status: ta_s("done"), execute_failed: false, execute_completed: true });
+    h_s9_dump_image(g, &st, ta_s("panel_execute"));
+    ta_open_alert(&st, ta_s("Heads up"), ta_s("something happened"));
+    h_s9_dump_image(g, &st, ta_s("panel_alert"));
+    ta_open_export(&st, true);
+    h_s9_dump_image(g, &st, ta_s("panel_export"));
+    ta_open_export_result(&st, ta_s("/tmp/out.md"));
+    h_s9_dump_image(g, &st, ta_s("panel_export_result"));
+}
+
+fn h_s9_image_panels_c(g: &TaGlobals) {
+    let st: TaState = h_s7_session(g);
+    h_s8_dialog_setup(g, &st);
+    h_panel_setup(&st);
+    let changes: Vec<TscWorkspaceFileChange> = Vec::new();
+    changes.push(TscWorkspaceFileChange { change_file: ta_s("src/a.ml"), change_status: ta_s("modified"), change_additions: 2, change_deletions: 1 });
+    changes.push(TscWorkspaceFileChange { change_file: ta_s("README.md"), change_status: ta_s("added"), change_additions: 5, change_deletions: 0 });
+    ta_open_workspace_changes(&st, None, None, None, changes);
+    h_s9_dump_image(g, &st, ta_s("panel_ws_changes"));
+    h_s9_panel(g, &st, ta_s("panel_compact"), TaPanelKind::TaCompact);
+    h_s8_diff_setup(&st);
+    h_s9_panel(g, &st, ta_s("panel_diff"), TaPanelKind::TaDiff);
+    h_s9_panel(g, &st, ta_s("panel_plugins"), TaPanelKind::TaPlugins);
+    h_s9_panel(g, &st, ta_s("panel_stats"), TaPanelKind::TaStats);
+    h_s9_image_panels_c_b(g, &st);
+}
+
+fn h_s9_image_panels_c_b(g: &TaGlobals, st: &TaState) {
+    h_s9_panel(g, &st, ta_s("panel_terminal"), TaPanelKind::TaTerminal);
+    (*st.screens).shell_view = None;
+    h_s9_panel(g, &st, ta_s("panel_shell_none"), TaPanelKind::TaShellOutput);
+    (*st.screens).error_details = None;
+    h_s9_panel(g, &st, ta_s("panel_error_none"), TaPanelKind::TaErrorDetails);
+    (*st.scalars).goal_view = None;
+    h_s9_panel(g, &st, ta_s("panel_goal_none"), TaPanelKind::TaGoalPanel);
+    (*st.scalars).execute_view = None;
+    h_s9_panel(g, &st, ta_s("panel_execute_none"), TaPanelKind::TaExecutePanel);
+    (*st.scalars).usage_model = Some(TgUsageModelDetail { model_name: ta_s("prov/mod1"), left: Some(ta_s("3h left")), resets: Some(ta_s("resets soon")), short: false, reached: false, limits: Vec::new() });
+    h_s9_panel(g, &st, ta_s("panel_usage_model"), TaPanelKind::TaUsageModel);
+    (*st.scalars).usage_model = None;
+    h_s9_panel(g, &st, ta_s("panel_usage_model_none"), TaPanelKind::TaUsageModel);
+}
+
+fn h_s9_image_misc(g: &TaGlobals) {
+    let st: TaState = h_s7_long_session(g);
+    h_s8_dialog_setup(g, &st);
+    (*st.screens).session_scrollbar = true;
+    h_s9_dump_image(g, &st, ta_s("scrollbar"));
+    (*st.screens).session_scrollbar = false;
+    h_s8_media_setup(&st);
+    (*st.scalars).pip_item = Some((*st.lists_c).media_items[0]);
+    (*st.scalars).pip_playing = true;
+    (*st.scalars).pip_position_bits = f64_to_bits(5.0);
+    (*st.scalars).pip_duration_bits = f64_to_bits(60.0);
+    h_s9_image_misc_b(g, &st);
+}
+
+fn h_s9_image_misc_b(g: &TaGlobals, st: &TaState) {
+    h_s9_dump_image(g, &st, ta_s("pip"));
+    (*st.scalars).pip_moved = Some(TaPipMoved { x: 10, y: 5 });
+    h_s9_dump_image(g, &st, ta_s("pip_moved"));
+    let st2_b: TaState = h_s7_session(g);
+    h_s8_dialog_setup(g, &st2_b);
+    h_s8_new_designs_off(&st2_b);
+    h_panel_setup(&st2_b);
+    h_s9_panel(g, &st2_b, ta_s("legacy_help"), TaPanelKind::TaHelp);
+    h_s9_panel(g, &st2_b, ta_s("legacy_image"), TaPanelKind::TaImagePreview);
+    ta_open_export(&st2_b, true);
+    h_s9_dump_image(g, &st2_b, ta_s("legacy_export"));
+}
+
+fn h_s9_connect_image(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st);
+    ta_open_connect_integration(g, &st, ta_s("int2"));
+    h_s9_dump_image(g, &st, ta_s("conn_accounts"));
+    ta_open_connect_methods(g, &st, ta_connect_integration_idx(&st, ta_s("int2")), None);
+    h_s9_dump_image(g, &st, ta_s("conn_methods"));
+    let members: Vec<i64> = cn_members(&(*st.catalog), ta_connect_integration_idx(&st, ta_s("int2")));
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    h_s9_connect_image_b(g, &st);
+}
+
+fn h_s9_connect_image_b(g: &TaGlobals, st: &TaState) {
+    let members: Vec<i64> = cn_members(&(*st.catalog), ta_connect_integration_idx(st, ta_s("int2")));
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    ta_open_connect_method(g, st, choices[0]);
+    h_s9_dump_image(g, &st, ta_s("conn_method0"));
+    ta_open_connect_method(g, st, choices[1]);
+    h_s9_dump_image(g, st, ta_s("conn_method1"));
+    ta_open_connect_method(g, st, choices[2]);
+    h_s9_dump_image(g, st, ta_s("conn_method2"));
+    ta_open_connect_integration(g, st, ta_s("int3"));
+    h_s9_dump_image(g, st, ta_s("conn_int3"));
+}
+
+fn h_s9_cursor_a(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st);
+    h_s9_dump_cursor(g, &st, ta_s("cur_home"));
+    (*st.input).text = ta_s("hello world");
+    (*st.input).cursor = 5;
+    h_s9_dump_cursor(g, &st, ta_s("cur_home_type"));
+    h_s9_cursor_a2(g);
+}
+
+fn h_s9_cursor_a2(g: &TaGlobals) {
+    let st2: TaState = h_s7_session(g);
+    h_s8_dialog_setup(g, &st2);
+    (*st2.input).text = ta_s("draft text here");
+    (*st2.input).cursor = 15;
+    h_s9_dump_cursor(g, &st2, ta_s("cur_session"));
+    (*st2.input).text = ta_s("line one\nline two is longer\nthird");
+    (*st2.input).cursor = 20;
+    h_s9_dump_cursor(g, &st2, ta_s("cur_session_multi"));
+    h_s9_cursor_a_b(g, &st2);
+}
+
+fn h_s9_cursor_a_b(g: &TaGlobals, st2: &TaState) {
+    ta_open_dialog(g, &st2, TaDialogKind::TaModels);
+    h_s9_dump_cursor(g, &st2, ta_s("cur_dialog"));
+    (*st2.dialog).dialog.filter = ta_s("mod");
+    h_s9_dump_cursor(g, &st2, ta_s("cur_dialog_filter"));
+    ta_open_dialog(g, &st2, TaDialogKind::TaDiffBase);
+    h_s9_dump_cursor(g, &st2, ta_s("cur_dialog_diffbase"));
+    ta_close_dialog(&st2);
+    h_s7_perm_setup(g, &st2);
+    h_s9_dump_cursor(g, &st2, ta_s("cur_permission"));
+    (*st2.scalars).rename_text = ta_s("new name");
+    (*st2.scalars).rename_cursor = 4;
+    ta_open_panel(&st2, TaPanelKind::TaRename);
+    h_s9_dump_cursor(g, &st2, ta_s("cur_panel_rename"));
+    ta_open_panel(&st2, TaPanelKind::TaHelp);
+    h_s9_dump_cursor(g, &st2, ta_s("cur_panel_help"));
+}
+
+fn h_s9_cursor_b(g: &TaGlobals) {
+    let st: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st);
+    ta_open_connect_integration(g, &st, ta_s("int2"));
+    h_s9_dump_cursor(g, &st, ta_s("cur_conn_accounts"));
+    let members: Vec<i64> = cn_members(&(*st.catalog), ta_connect_integration_idx(&st, ta_s("int2")));
+    let choices: Vec<CnChoice> = cn_choices(&(*st.catalog), &members);
+    ta_open_connect_method(g, &st, choices[0]);
+    h_s9_dump_cursor(g, &st, ta_s("cur_conn_method0"));
+    ta_open_connect_method(g, &st, choices[1]);
+    h_s9_dump_cursor(g, &st, ta_s("cur_conn_method1"));
+    ta_open_connect_method(g, &st, choices[2]);
+    h_s9_dump_cursor(g, &st, ta_s("cur_conn_method2"));
+    h_s9_cursor_b2(g);
+}
+
+fn h_s9_cursor_b2(g: &TaGlobals) {
+    let st2: TaState = h_s7_fresh(g);
+    h_s8_dialog_setup(g, &st2);
+    (*st2.screens).cursor_style = ta_s("underline");
+    (*st2.screens).cursor_blinking = true;
+    h_s9_style(&st2, ta_s("underline_true"));
+    h_s9_cursor_b_b(g, &st2);
+}
+
+fn h_s9_cursor_b_b(g: &TaGlobals, st2: &TaState) {
+    (*st2.screens).cursor_blinking = false;
+    h_s9_style(&st2, ta_s("underline_false"));
+    (*st2.screens).cursor_style = ta_s("line");
+    (*st2.screens).cursor_blinking = true;
+    h_s9_style(&st2, ta_s("line_true"));
+    (*st2.screens).cursor_blinking = false;
+    h_s9_style(&st2, ta_s("line_false"));
+    (*st2.screens).cursor_style = ta_s("default");
+    (*st2.screens).cursor_blinking = true;
+    h_s9_style(&st2, ta_s("default_true"));
+    (*st2.screens).cursor_blinking = false;
+    h_s9_style(&st2, ta_s("default_false"));
+    (*st2.screens).cursor_style = ta_s("block");
+    (*st2.screens).cursor_blinking = true;
+    h_s9_style(&st2, ta_s("block_true"));
+    (*st2.screens).cursor_blinking = false;
+    h_s9_style(&st2, ta_s("block_false"));
+}
+
+fn h_s9_style(st: &TaState, tag: Str) {
+    match ta_cursor_style_param(st) {
+        Some(param) => { h_p(ta_cat3(ta_s("style "), tag, ta_cat(ta_s(" "), ta_i64_s(param)))); },
+        None => { h_p(ta_cat3(ta_s("style "), tag, ta_s(" -"))); }
+    }
+}
+
+fn h_s9_cases(g: &TaGlobals) {
+    h_s9_image_a(g);
+    h_s9_image_panels_a(g);
+    h_s9_image_panels_b(g);
+    h_s9_image_panels_c(g);
+    h_s9_image_misc(g);
+    h_s9_connect_image(g);
+    h_s9_cursor_a(g);
+    h_s9_cursor_b(g);
+}
+
 fn main() {
     let g: TaGlobals = ta_globals_new(ta_host_empty());
     let st: TaState = h_setup(&g);
@@ -4541,6 +4863,7 @@ fn main() {
     h_s6_cases(&g, &st);
     h_s7_cases(&g);
     h_s8_cases(&g);
+    h_s9_cases(&g);
 }
 
 fn h_setup(g: &TaGlobals) -> TaState {
