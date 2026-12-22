@@ -5,11 +5,17 @@
 @import "../../json/src/json.sla"
 @import "../src/tool_glob.sla"
 
+// P2 face75: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_entry(v: &Vec<TgEntry>, x: TgEntry) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn tg_push_u64(v: Vec<u8>, a: u64, n: i64) -> Vec<u8> {
     let i: i64 = 0;
-    while i < n { v.push(((a >> ((8 * i) as u64)) & 255) as u8); i = i + 1; }
+    while i < n { h_push_u8(&v, ((a >> ((8 * i) as u64)) & 255) as u8); i = i + 1; }
     return v;
 }
 
@@ -134,12 +140,12 @@ fn tg_split_slash_nl(raw: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < tg_len(raw) {
         if str_byte(raw, i as u64) == 10 {
-            parts.push(str_sub(raw, start as u64, (i - start) as u64));
+            h_push_str(&parts, str_sub(raw, start as u64, (i - start) as u64));
             start = i + 1;
         };
         i = i + 1;
     }
-    parts.push(str_sub(raw, start as u64, (tg_len(raw) - start) as u64));
+    h_push_str(&parts, str_sub(raw, start as u64, (tg_len(raw) - start) as u64));
     return parts;
 }
 
@@ -158,7 +164,7 @@ fn args_s(args: &Vec<Str>) -> Str {
     if len(args) == 0 { return lit("-"); };
     let parts: Vec<Str> = Vec::new();
     let i: i64 = 0;
-    while i < len(args) { parts.push(esc(args[i])); i = i + 1; }
+    while i < len(args) { h_push_str(&parts, esc(args[i])); i = i + 1; }
     return tg_join(&parts, lit(" "));
 }
 
@@ -538,27 +544,27 @@ fn model_cases() {
     let ents0: Vec<TgEntry> = Vec::new();
     line3(lit("model"), lit("m00"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), None, &ents0, false)));
     let ents1: Vec<TgEntry> = Vec::new();
-    ents1.push(TgEntry { path: lit("src/a.ts"), entry_type: lit("file") });
+    h_push_entry(&ents1, TgEntry { path: lit("src/a.ts"), entry_type: lit("file") });
     line3(lit("model"), lit("m01"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), None, &ents1, false)));
     let ents2: Vec<TgEntry> = Vec::new();
-    ents2.push(TgEntry { path: lit("a.ts"), entry_type: lit("file") });
-    ents2.push(TgEntry { path: lit("b.ts"), entry_type: lit("file") });
+    h_push_entry(&ents2, TgEntry { path: lit("a.ts"), entry_type: lit("file") });
+    h_push_entry(&ents2, TgEntry { path: lit("b.ts"), entry_type: lit("file") });
     line3(lit("model"), lit("m02"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), None, &ents2, true)));
     let ents3: Vec<TgEntry> = Vec::new();
-    ents3.push(TgEntry { path: lit("../x.ts"), entry_type: lit("file") });
+    h_push_entry(&ents3, TgEntry { path: lit("../x.ts"), entry_type: lit("file") });
     line3(lit("model"), lit("m03"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), None, &ents3, false)));
     let ents4: Vec<TgEntry> = Vec::new();
-    ents4.push(TgEntry { path: lit("/abs/y.ts"), entry_type: lit("file") });
+    h_push_entry(&ents4, TgEntry { path: lit("/abs/y.ts"), entry_type: lit("file") });
     line3(lit("model"), lit("m04"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), None, &ents4, false)));
     let ents5: Vec<TgEntry> = Vec::new();
-    ents5.push(TgEntry { path: lit("~/z.ts"), entry_type: lit("file") });
+    h_push_entry(&ents5, TgEntry { path: lit("~/z.ts"), entry_type: lit("file") });
     line3(lit("model"), lit("m05"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), Some(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix")), &ents5, false)));
     let ents6: Vec<TgEntry> = Vec::new();
     line3(lit("model"), lit("m06"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj"), None, &ents6, true)));
     let ents7: Vec<TgEntry> = Vec::new();
-    ents7.push(TgEntry { path: lit("../a.ts"), entry_type: lit("file") });
-    ents7.push(TgEntry { path: lit("b.ts"), entry_type: lit("file") });
-    ents7.push(TgEntry { path: lit("./c.ts"), entry_type: lit("file") });
+    h_push_entry(&ents7, TgEntry { path: lit("../a.ts"), entry_type: lit("file") });
+    h_push_entry(&ents7, TgEntry { path: lit("b.ts"), entry_type: lit("file") });
+    h_push_entry(&ents7, TgEntry { path: lit("./c.ts"), entry_type: lit("file") });
     line3(lit("model"), lit("m07"), esc(tg_to_model_content(lit("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob/fix/proj/src"), None, &ents7, true)));
 }
 

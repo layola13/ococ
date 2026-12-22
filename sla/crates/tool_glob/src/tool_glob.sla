@@ -16,6 +16,14 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face75: shared push helpers (volume convergence).
+fn tg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn tg_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn tg_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn tg_push_permreq(v: &Vec<TgPermReq>, x: TgPermReq) { v.push(x); }
+fn tg_push_entry(v: &Vec<TgEntry>, x: TgEntry) { v.push(x); }
+
+
 fn tg_lit(s: string) -> Str { return str_from_string(s); }
 
 fn tg_len(s: Str) -> i64 { return s.len as i64; }
@@ -35,9 +43,9 @@ fn tg_join(parts: &Vec<Str>, sep: Str) -> Str {
 
 fn tg_replacement() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(0xEF as u8);
-    v.push(0xBF as u8);
-    v.push(0xBD as u8);
+    tg_push_u8(&v, 0xEF as u8);
+    tg_push_u8(&v, 0xBF as u8);
+    tg_push_u8(&v, 0xBD as u8);
     return str_from_vec(v);
 }
 
@@ -81,12 +89,12 @@ fn tg_split_slash(path: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < tg_len(path) {
         if str_byte(path, i as u64) == 47 {
-            parts.push(str_sub(path, (start) as u64, (i - start) as u64));
+            tg_push_str(&parts, str_sub(path, (start) as u64, (i - start) as u64));
             start = i + 1;
         };
         i = i + 1;
     }
-    parts.push(str_sub(path, start as u64, (tg_len(path) - start) as u64));
+    tg_push_str(&parts, str_sub(path, start as u64, (tg_len(path) - start) as u64));
     return parts;
 }
 
@@ -102,10 +110,10 @@ fn tg_normalize(path: Str) -> Str {
             if len(acc) > 0 {
                 let popped: Str = acc.pop().unwrap();
             } else if !absolute {
-                acc.push(tg_lit(".."));
+                tg_push_str(&acc, tg_lit(".."));
             };
         } else {
-            acc.push(part);
+            tg_push_str(&acc, part);
         };
         i = i + 1;
     }
@@ -154,7 +162,7 @@ fn tg_split_nonempty(p: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(parts) {
-        if !str_equal(parts[i], tg_lit("")) { out.push(parts[i]); };
+        if !str_equal(parts[i], tg_lit("")) { tg_push_str(&out, parts[i]); };
         i = i + 1;
     }
     return out;
@@ -172,12 +180,12 @@ fn tg_relative_to(from: Str, path: Str) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: i64 = common;
     while i < len(from_parts) {
-        parts.push(tg_lit(".."));
+        tg_push_str(&parts, tg_lit(".."));
         i = i + 1;
     }
     let j: i64 = common;
     while j < len(path_parts) {
-        parts.push(path_parts[j]);
+        tg_push_str(&parts, path_parts[j]);
         j = j + 1;
     }
     if len(parts) == 0 { return tg_lit("."); };
@@ -226,28 +234,28 @@ fn tg_search_path(input: &TgInput) -> Str {
 
 fn tg_meta_base(input: &TgInput) -> Vec<JsonTField> {
     let metadata: Vec<JsonTField> = Vec::new();
-    metadata.push(JsonTField { key: tg_lit("root"), value: JsonT::JString(tg_search_path(input)) });
+    tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("root"), value: JsonT::JString(tg_search_path(input)) });
     if input.has_path {
-        metadata.push(JsonTField { key: tg_lit("path"), value: JsonT::JString(input.path) });
+        tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("path"), value: JsonT::JString(input.path) });
     };
     return metadata;
 }
 
 fn tg_meta_tail(metadata: Vec<JsonTField>, input: &TgInput) -> Vec<JsonTField> {
     if input.hidden >= 0 {
-        metadata.push(JsonTField { key: tg_lit("hidden"), value: JsonT::JBool(input.hidden == 1) });
+        tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("hidden"), value: JsonT::JBool(input.hidden == 1) });
     };
     if input.has_limit {
-        metadata.push(JsonTField { key: tg_lit("limit"), value: JsonT::JNumber(tg_i64_s(input.limit)) });
+        tg_push_jsontfield(&metadata, JsonTField { key: tg_lit("limit"), value: JsonT::JNumber(tg_i64_s(input.limit)) });
     };
     return metadata;
 }
 
 fn tg_external_req(external: TgExternal) -> TgPermReq {
     let save: Vec<Str> = Vec::new();
-    if external.has_save { save.push(external.save); };
+    if external.has_save { tg_push_str(&save, external.save); };
     let resources: Vec<Str> = Vec::new();
-    resources.push(external.resource);
+    tg_push_str(&resources, external.resource);
     return TgPermReq {
         action: tg_lit("external_directory"),
         resources: resources,
@@ -259,9 +267,9 @@ fn tg_external_req(external: TgExternal) -> TgPermReq {
 
 fn tg_glob_req(input: &TgInput) -> TgPermReq {
     let resources: Vec<Str> = Vec::new();
-    resources.push(input.pattern);
+    tg_push_str(&resources, input.pattern);
     let save: Vec<Str> = Vec::new();
-    save.push(tg_lit("*"));
+    tg_push_str(&save, tg_lit("*"));
     return TgPermReq {
         action: tg_name(),
         resources: resources,
@@ -274,9 +282,9 @@ fn tg_glob_req(input: &TgInput) -> TgPermReq {
 fn tg_permission_requests(external: TgExternal, input: &TgInput) -> Vec<TgPermReq> {
     let requests: Vec<TgPermReq> = Vec::new();
     if external.has {
-        requests.push(tg_external_req(external));
+        tg_push_permreq(&requests, tg_external_req(external));
     };
-    requests.push(tg_glob_req(input));
+    tg_push_permreq(&requests, tg_glob_req(input));
     return requests;
 }
 
@@ -398,13 +406,13 @@ fn tg_utf8_lossy(text: Str) -> Str {
 
 fn tg_build_args(input: &TgInput) -> Vec<Str> {
     let args: Vec<Str> = Vec::new();
-    args.push(tg_lit("--no-config"));
-    args.push(tg_lit("--files"));
-    if input.hidden == 1 { args.push(tg_lit("--hidden")); };
-    args.push(str_cat(tg_lit("--glob="), input.pattern));
-    if input.hidden != 1 { args.push(tg_lit("--glob=!**/.*")); };
-    args.push(tg_lit("--glob=!**/.git/**"));
-    args.push(tg_lit("."));
+    tg_push_str(&args, tg_lit("--no-config"));
+    tg_push_str(&args, tg_lit("--files"));
+    if input.hidden == 1 { tg_push_str(&args, tg_lit("--hidden")); };
+    tg_push_str(&args, str_cat(tg_lit("--glob="), input.pattern));
+    if input.hidden != 1 { tg_push_str(&args, tg_lit("--glob=!**/.*")); };
+    tg_push_str(&args, tg_lit("--glob=!**/.git/**"));
+    tg_push_str(&args, tg_lit("."));
     return args;
 }
 
@@ -462,7 +470,7 @@ fn tg_clean_lines(raw: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(raw) {
-        if !str_equal(raw[i], tg_lit("")) { out.push(tg_utf8_lossy(raw[i])); };
+        if !str_equal(raw[i], tg_lit("")) { tg_push_str(&out, tg_utf8_lossy(raw[i])); };
         i = i + 1;
     }
     return out;
@@ -474,7 +482,7 @@ fn tg_entries_of(rows: &Vec<Str>, root: Str, from: Str) -> Vec<TgEntry> {
     while i < len(rows) {
         let relative: Str = tg_normalize_entry_path(rows[i]);
         let absolute: Str = tg_normalize(str_cat(str_cat(root, tg_lit("/")), relative));
-        entries.push(TgEntry { path: tg_relative_to(from, absolute), entry_type: tg_lit("file") });
+        tg_push_entry(&entries, TgEntry { path: tg_relative_to(from, absolute), entry_type: tg_lit("file") });
         i = i + 1;
     }
     return entries;
@@ -519,7 +527,7 @@ fn tg_execute_rows(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInp
     let kept: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(rows) && i < limit {
-        kept.push(rows[i]);
+        tg_push_str(&kept, rows[i]);
         i = i + 1;
     }
     let root: Str = tg_resolve(cwd, host.home, tg_search_path(input));
@@ -568,17 +576,17 @@ fn tg_execute(host: &TgHost, cwd: Str, location: Option<Str>, input: &TgInput) -
 fn tg_to_model_content(cwd: Str, home: Option<Str>, entries: &Vec<TgEntry>, truncated: bool) -> Str {
     let lines: Vec<Str> = Vec::new();
     if len(entries) == 0 {
-        lines.push(tg_lit("No files found"));
+        tg_push_str(&lines, tg_lit("No files found"));
     } else {
         let i: i64 = 0;
         while i < len(entries) {
-            lines.push(tg_normalize(tg_resolve(cwd, home, entries[i].path)));
+            tg_push_str(&lines, tg_normalize(tg_resolve(cwd, home, entries[i].path)));
             i = i + 1;
         }
     };
     if truncated {
-        lines.push(tg_lit(""));
-        lines.push(str_cat(
+        tg_push_str(&lines, tg_lit(""));
+        tg_push_str(&lines, str_cat(
             str_cat(tg_lit("(Results are truncated: showing first "), tg_i64_s(len(entries))),
             tg_lit(" results. Consider using a more specific path or pattern.)")));
     };

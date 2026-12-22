@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # tool_glob object-mode differential: oracle (real lib/tool_glob.ml
+# P2 face75 volume convergence: shared tg_push_*/
+# h_push_* helpers at 47 push sites; dump-sa 178775
+# -> 170723 lines (6378773 -> 6085417 B,
+# -4.5%/-4.6%), fn-size over5000 0 -> 0 peak
+# tg_execute_run 3973. Oracle 230 lines sha
+# c852c56d double-run identical; JS node --jitless
+# 230/230 0 diff byte-identical to before. Runner
+# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # with stubbed host modules + a fake rg script, so run_rg's
 # fork/pipe/select path runs for real) vs SLA port compiled natively.
 # Host facts on the SLA side are injected per case (TODO(G79)).
@@ -8,9 +17,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tool_glob"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-s-evidence/tool_glob}"
 FIX="$EVIDENCE/fix"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="$HOME_TC/bin/ocamlc.opt"; OCAMLRUN="$HOME_TC/bin/ocamlrun"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 mkdir -p "$EVIDENCE"; WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
@@ -35,6 +44,8 @@ exit "${TG_RG_CODE:-0}"
 RG
 chmod +x "$EVIDENCE/fake-rg"
 
+export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
 step "oracle"
 cp lib/json.ml lib/message.ml lib/tool_glob.ml "$WORK/"
 cp "$CRATE/tests/stubs/file_access.ml" "$CRATE/tests/stubs/tool_read.ml" \
@@ -58,9 +69,11 @@ timeout 120 env -u HOME "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle.txt" 2> "
   || { echo "ORACLE RUN FAILED"; tail -8 "$EVIDENCE/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tool_glob_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -8 "$EVIDENCE/dump.err"; exit 1; }
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()
