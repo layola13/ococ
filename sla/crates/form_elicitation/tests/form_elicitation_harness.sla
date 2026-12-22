@@ -259,7 +259,8 @@ fn params_cases() {
 
 fn fld_dump(text: Str) -> Str {
     let one: Vec<JsonT> = fields1(text);
-    let store: FeStore = fe_elicit_all(fe_parse_fields(&one));
+    let store: FeStore = fe_parse_fields(&one);
+    fe_elicit_all(&store);
     if len(store.fields) == 0 { return lit("none"); };
     let keys: Vec<Str> = Vec::new();
     let s: Str = esc(store.fields[0].key);

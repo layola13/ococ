@@ -10034,3 +10034,47 @@ byte-identical to before-change JS, same
 exactly that one line). Native leg not
 run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-form_elicitation-2. form_elicitation round2 (P2 face194)
+
+Baseline f66cd49: dump-sa 222211 lines /
+7909161 B, 411 fn, own fe_ 71572 (32.2%),
+AGGCPY lines 24287 (own 7419), peak
+fe_requested_schema 4975, over5000 0, oracle
+364 sha 1faaae2a double-run identical, JS
+before jitless 364/364 0 diff. No external
+SLA consumers; imported json family
+untouched; public signatures
+(fe_requested_schema/fe_answer/fe_create_params)
+unchanged.
+Probe single cut: FeStore value threading ->
+&FeStore in-place (fe_push_core/fe_push_big/
+fe_fill_text/fe_fill_nums/fe_parse_one_obj/
+fe_parse_one/fe_elicit_at/fe_elicit_all drop
+the store return; harness synced) -> 207903
+lines (-6.4%), below the 10% line, stop-
+reported; xiaomao ruled same-round widening.
+Widened: properties chain Vec<JsonTField>
+value returns -> &Vec out-param
+(fe_append_fields/fe_string_constraints/
+fe_base_properties/fe_default_property/
+fe_other_property/fe_properties_*/fe_multi_*)
+-> 198087 (-10.9%); answer chain &Vec
+(fe_content_fields/fe_answer_step) and
+Option<JsonT> carriers by &/index direct-read
+(fe_schema_kind_ok/fe_value_items/
+fe_merge_custom &Option, fe_custom_text/
+fe_field_answer fe_find_index direct-read,
+fe_clone_at single clone site keeps peak
+under limit) -> 194917.
+Final dump-sa 194917 lines / 6923411 B
+(-12.3%/-12.4%), AGGCPY lines 24287 ->
+21415, over5000 0 -> 0, peak 4975 -> 4974,
+no raise. Oracle 364 double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+364/364 0 diff vs oracle, byte-identical to
+before-change JS (runner RUN_JS+SKIP_NATIVE
+rc0; runner gained oracle double-run + JS
+leg). Native leg not run locally; pending
+xiaomao/bear serial rerun. WIP, not PASS.
