@@ -144,9 +144,16 @@ let fs_dump () =
           && String.sub base 0 15 = "opencode-debug-"
           && Filename.check_suffix base ".log"
         in
+        let is_service_stderr =
+          String.length base > 17
+          && String.sub base 0 17 = "opencode-service-"
+          && Filename.check_suffix base ".stderr"
+        in
         let rel =
           if is_debug_log then
             Filename.concat (Filename.dirname rel) "opencode-debug-TS.log"
+          else if is_service_stderr then
+            Filename.concat (Filename.dirname rel) "opencode-service-X.stderr"
           else rel
         in
         if is_db then lines := ("f " ^ rel ^ " db") :: !lines
