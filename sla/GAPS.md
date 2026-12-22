@@ -400,6 +400,13 @@ the xiaomao-sla segment through the five gates, not here.
   src handoff_alloc_words merges its two push loops into
   one push site (197 -> 124).
   Differential 19 lines 0 diff object+whole.
+- Update (AA-next volume): app harness dump-sa
+  1803 -> 1157 lines, fn peak esc 756 -> 197
+  (main, unchanged, now the peak; no fn raised).
+  Harness esc builds by str_cat accumulation with str_sub
+  hex table instead of 7 Vec<u8> pushes (756 -> 107);
+  src app.sla has no Vec push site.
+  Differential 8 lines 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
