@@ -356,3 +356,21 @@
   managed-owner errors, installer spawn) unmodeled
   POSTPARSE, method detection host surface beyond
   unknown unmodeled, version stub 2.5.1.
+- AE12-S18 mcp-plugin-config-shell: 19 cases (probed
+  first, 19 oracle probe cases in
+  ae12-evidence-s18/): mcp-add 13 (local/env/url/
+  url-headers/global/seeded-merge/seeded-overwrite/
+  badjson + both/env-url/header-local/invalid-url/
+  nameonly handler errors) + plugin-remove 6
+  (unconfigured/seeded/tui/both/tuple/badjson) over
+  the scripted fs, JSONC in-place edits preserving
+  seeded formatting. Oracle double-run
+  byte-identical (script 600s oracle timeout now
+  borderline: timeout/ENOENT legs, final run2 manual
+  900s rerun identical, SLA legs on same oracle).
+  Disclosed: mcp list/auth/logout and
+  plugin list/add/check/update network faces
+  POSTPARSE, jsonc/.opencode seeded candidates not
+  in the case set, read/write error faces unmodeled
+  (exists-but-not-regular POSTPARSE), header values
+  verbatim in fs dump both sides (fake).

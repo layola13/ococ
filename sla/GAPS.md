@@ -7076,3 +7076,58 @@ headers. Credential-shaped values are all fake.
   fn-size peak 4976 < 5000 (cw_cmd_store untouched),
   heap SA_HEAP_BYTES=1900000000. Native serial rerun
   after S16 decides PASS/score.
+
+## AE12-S18 cli mcp-plugin-config-shell
+
+- mcp add + plugin remove execution bodies over the
+  POSTPARSE stubs, recon first (19 oracle probe cases
+  in ae12-evidence-s18/, each double-run
+  byte-identical), confirmed xiaomao 81443. Mirrors
+  lib/cli.ml mcp_add_command (21359) with Mcp.add_server
+  validation order/wording and handler_fail sites
+  (chunk-8zpbk6kj 2:542/636/733/784/859),
+  Mcp.resolve_config_path candidates
+  (opencode.json, opencode.jsonc,
+  .opencode/opencode.json, .opencode/opencode.jsonc;
+  first regular file, else opencode.json),
+  Mcp.add_to_config_text (Jsonc_edit.modify in-place,
+  pretty-document fallback), and plugin_remove_command
+  (22605) with plugins_of_config_text /
+  remove_plugin_config / write_plugins (exact-string
+  or {package} entry match, name@version does not
+  match the bare name; server config then cli.json,
+  removed paths joined) over the scripted fs;
+  jsonc_edit crate imported, mc/pl crate faces are the
+  reference mirrors, not whole-imported. 19 cases:
+  mcp-add-local/local-env/url/url-headers/global/
+  seeded-merge/seeded-overwrite/badjson/both/env-url/
+  header-local/invalid-url/nameonly (13) +
+  plugin-remove-unconfigured/seeded/tui/both/tuple/
+  badjson (6); help/badflag/arity already
+  parse-covered, not repeated. Prefixes new; no
+  overlap with S8-S17, Kit S47 seeded list rows
+  (list face untouched), Sunny face184 identity_wire,
+  xiaohuoji tui_slash.
+- Disclosed: mcp list/auth/logout (registry connect /
+  OAuth network) and plugin list/add/check/update
+  (npm install / registry) stay POSTPARSE; config
+  candidates beyond opencode.json are resolved by
+  the candidate scan but jsonc/.opencode seeded
+  variants were not probed in the case set;
+  read/write error faces unmodeled (config path
+  exists-but-not-regular stays POSTPARSE, read-only
+  fs write errors not modeled, scripted fs writes
+  always succeed); header values appear verbatim in
+  the fs dump both sides (fake values only).
+- Differential: cli harness 911 cases (19 new),
+  18581 canonical lines, oracle double-run
+  byte-identical (script oracle legs now borderline
+  vs the 600s timeout: one leg timed out at
+  machine-unscripted, one hit the fixture-cleanup
+  ENOENT race, run2 timed out at mcp-add-url; final
+  run1 clean via script, run2 rerun manually with a
+  900s timeout byte-identical, SLA legs rerun on the
+  same oracle output), whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched), heap SA_HEAP_BYTES=1900000000. Native
+  serial rerun after S17 decides PASS/score.

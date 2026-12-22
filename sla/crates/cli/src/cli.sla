@@ -28,6 +28,7 @@
 @import "../../machine/src/machine.sla";
 @import "../../tui_slash/src/tui_slash.sla";
 @import "../../fuzzy/src/fuzzy.sla";
+@import "../../jsonc_edit/src/jsonc_edit.sla";
 
 fn cl_s(s: string) -> Str {
     return str_from_string(s);
@@ -5432,6 +5433,412 @@ fn cl_cmd_serve(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("serve"));
 }
 
+
+// ---- AE12-S18 mcp add / plugin remove config-write faces ----
+// Mirror lib/cli.ml mcp_add_command (21359) + Mcp.add_server /
+// add_to_config_text / resolve_config_path (lib/mcp.ml) and
+// plugin_remove_command (22605) + plugins_of_config_text /
+// remove_plugin_config / write_plugins over the scripted fs.
+// Network faces (mcp list/auth/logout, plugin
+// list/add/check/update) stay POSTPARSE; see GAPS AE12-S18.
+
+struct ClPairsOpt {
+    has: bool,
+    pairs: Vec<ClStrPair>,
+}
+
+fn cl_split_key_value(text: Str) -> ClPairsOpt {
+    let out: Vec<ClStrPair> = Vec::new();
+    let i: i64 = cl_index_opt(text, 0, 61);
+    if i < 0 { return ClPairsOpt { has: false, pairs: out }; };
+    out.push(ClStrPair {
+        name: cl_sub(text, 0, i),
+        value: cl_sub(text, i + 1, cl_len(text) - i - 1),
+    });
+    return ClPairsOpt { has: true, pairs: out };
+}
+
+fn cl_mcp_collect(parsed: &ClParsed, flag: Str) -> ClPairsOpt {
+    let out: Vec<ClStrPair> = Vec::new();
+    let any: bool = false;
+    let i: i64 = 0;
+    while i < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[i].name, flag) {
+            any = true;
+            let kv: ClPairsOpt = cl_split_key_value(parsed.values[i].value);
+            if kv.has { out.push(kv.pairs[0]); };
+        };
+        i = i + 1;
+    }
+    return ClPairsOpt { has: any, pairs: out };
+}
+
+fn cl_mcp_url_can_parse(url: Str) -> bool {
+    let index: i64 = cl_index_opt(url, 0, 58);
+    if index <= 0 { return false; };
+    let first: i64 = cl_byte(url, 0);
+    if !((first >= 97 && first <= 122) || (first >= 65 && first <= 90)) {
+        return false;
+    };
+    let i: i64 = 0;
+    while i < index {
+        let c: i64 = cl_byte(url, i);
+        let ok: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57) || c == 43 || c == 45 || c == 46;
+        if !ok { return false; };
+        i = i + 1;
+    }
+    return cl_len(url) > index + 1;
+}
+
+fn cl_mcp_add_error(has_command: bool, url: ClOptStr,
+    headers_has: bool, env_has: bool) -> Str {
+    let has_url: bool = url.has && cl_len(url.value) > 0;
+    if has_url && has_command {
+        return cl_s("Provide either --url <url> or a command after --, not both");
+    };
+    if !has_url && !has_command {
+        return cl_s("Provide either --url <url> or a command after --");
+    };
+    if has_url && !cl_mcp_url_can_parse(url.value) {
+        return cl_cat(cl_s("Invalid URL: "), url.value);
+    };
+    if has_url && env_has {
+        return cl_s("--env is only valid for local MCP servers");
+    };
+    if !has_url && headers_has {
+        return cl_s("--header is only valid for remote MCP servers");
+    };
+    return cl_s("");
+}
+
+fn cl_pairs_json(pairs: &Vec<ClStrPair>) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < pairs.len() as i64 {
+        fields.push(JsonTField {
+            key: pairs[i].name,
+            value: JsonT::JString(pairs[i].value),
+        });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+
+fn cl_mcp_remote_json(url: Str, headers: ClPairsOpt) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: cl_s("type"), value: JsonT::JString(cl_s("remote")) });
+    fields.push(JsonTField { key: cl_s("url"), value: JsonT::JString(url) });
+    if headers.has {
+        fields.push(JsonTField { key: cl_s("headers"), value: cl_pairs_json(&headers.pairs) });
+    };
+    return JsonT::JObject(fields);
+}
+
+fn cl_command_json(command: &Vec<Str>) -> JsonT {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < command.len() as i64 {
+        items.push(JsonT::JString(command[i]));
+        i = i + 1;
+    }
+    return JsonT::JArray(items);
+}
+
+fn cl_mcp_local_json(command: &Vec<Str>, environment: ClPairsOpt) -> JsonT {
+    let fields: Vec<JsonTField> = Vec::new();
+    fields.push(JsonTField { key: cl_s("type"), value: JsonT::JString(cl_s("local")) });
+    fields.push(JsonTField { key: cl_s("command"), value: cl_command_json(command) });
+    if environment.has {
+        fields.push(JsonTField { key: cl_s("environment"), value: cl_pairs_json(&environment.pairs) });
+    };
+    return JsonT::JObject(fields);
+}
+
+fn cl_mcp_server_json(command: &Vec<Str>, url: ClOptStr,
+    headers: ClPairsOpt, environment: ClPairsOpt) -> JsonT {
+    if url.has && cl_len(url.value) > 0 {
+        return cl_mcp_remote_json(url.value, headers);
+    };
+    return cl_mcp_local_json(command, environment);
+}
+
+fn cl_join2(dir: Str, name: Str) -> Str {
+    if cl_len(dir) > 0 && cl_byte(dir, cl_len(dir) - 1) == 47 {
+        return cl_cat(dir, name);
+    };
+    return cl_cat3(dir, cl_s("/"), name);
+}
+
+fn cl_resolve_config_path(st: &ClState, directory: Str) -> Str {
+    let candidates: Vec<Str> = Vec::new();
+    candidates.push(cl_join2(directory, cl_s("opencode.json")));
+    candidates.push(cl_join2(directory, cl_s("opencode.jsonc")));
+    let sub: Str = cl_join2(directory, cl_s(".opencode"));
+    candidates.push(cl_join2(sub, cl_s("opencode.json")));
+    candidates.push(cl_join2(sub, cl_s("opencode.jsonc")));
+    let i: i64 = 0;
+    while i < candidates.len() as i64 {
+        if cl_fs_is_file(st, candidates[i]) { return candidates[i]; };
+        i = i + 1;
+    }
+    return candidates[0];
+}
+
+fn cl_json_set_field(fields: &Vec<JsonTField>, key: Str, value: JsonT)
+    -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    let found: bool = false;
+    let i: i64 = 0;
+    while i < fields.len() as i64 {
+        if cl_eq(fields[i].key, key) {
+            found = true;
+            out.push(JsonTField { key: fields[i].key, value: json_t_clone(&value) });
+        } else {
+            out.push(JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+        };
+        i = i + 1;
+    }
+    if !found { out.push(JsonTField { key: key, value: value }); };
+    return out;
+}
+
+fn cl_json_object_fields(v: JsonT) -> Vec<JsonTField> {
+    let out: Vec<JsonTField> = Vec::new();
+    match v {
+        JsonT::JObject(fields) => { out = fields; },
+        _ => {}
+    };
+    return out;
+}
+
+fn cl_mcp_add_to_config_text(text: Str, name: Str, server: JsonT) -> Str {
+    let path: Vec<Str> = Vec::new();
+    path.push(cl_s("mcp"));
+    path.push(cl_s("servers"));
+    path.push(name);
+    let updated: Option<Str> = jsonc_modify(text, path, json_t_clone(&server));
+    match updated {
+        Some(u) => {
+            if cl_ends_with(u, cl_s("\n")) { return u; };
+            return cl_cat(u, cl_s("\n"));
+        },
+        None => {}
+    };
+    let document: Vec<JsonTField> = Vec::new();
+    match jsonm_parse(text) {
+        Some(v) => { document = cl_json_object_fields(v); },
+        None => {}
+    };
+    let mcp_fields: Vec<JsonTField> = Vec::new();
+    match json_find_in_fields(cl_s("mcp"), &document) {
+        Some(v) => { mcp_fields = cl_json_object_fields(v); },
+        None => {}
+    };
+    let server_fields: Vec<JsonTField> = Vec::new();
+    match json_find_in_fields(cl_s("servers"), &mcp_fields) {
+        Some(v) => { server_fields = cl_json_object_fields(v); },
+        None => {}
+    };
+    let new_mcp: Vec<JsonTField> = cl_json_set_field(&mcp_fields,
+        cl_s("servers"),
+        JsonT::JObject(cl_json_set_field(&server_fields, name, server)));
+    let doc: JsonT = JsonT::JObject(
+        cl_json_set_field(&document, cl_s("mcp"), JsonT::JObject(new_mcp)));
+    return cl_cat(json_t_to_string_pretty(doc), cl_s("\n"));
+}
+
+fn cl_mcp_add_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let name: Str = parsed.positionals[0];
+    let command: Vec<Str> = Vec::new();
+    let i: i64 = 1;
+    while i < parsed.positionals.len() as i64 {
+        command.push(parsed.positionals[i]);
+        i = i + 1;
+    }
+    let url: ClOptStr = cl_value_of(parsed, cl_s("--url"));
+    let headers: ClPairsOpt = cl_mcp_collect(parsed, cl_s("--header"));
+    let environment: ClPairsOpt = cl_mcp_collect(parsed, cl_s("--env"));
+    let error: Str = cl_mcp_add_error(command.len() as i64 > 0, url,
+        headers.has, environment.has);
+    if cl_len(error) > 0 {
+        let site: Str = cl_s("2:636");
+        if cl_starts_with(error, cl_s("Invalid URL")) { site = cl_s("2:733"); };
+        if cl_eq(error, cl_s("Provide either --url <url> or a command after --, not both")) { site = cl_s("2:542"); };
+        if cl_eq(error, cl_s("--env is only valid for local MCP servers")) { site = cl_s("2:784"); };
+        if cl_eq(error, cl_s("--header is only valid for remote MCP servers")) { site = cl_s("2:859"); };
+        let frames: Vec<Str> = Vec::new();
+        frames.push(cl_cat3(cl_s("at <anonymous> (/$bunfs/root/chunk-8zpbk6kj.js:"), site, cl_s(")")));
+        frames.push(cl_s("at cli.mcp.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+        frames.push(cl_s("at cli.mcp.add (definition) (/$bunfs/root/chunk-8zpbk6kj.js:2:352)"));
+        return cl_flow_handler_error(0, error, frames);
+    };
+    let directory: Str = st.cwd;
+    if cl_has_bool(parsed, cl_s("--global")) {
+        directory = cl_global_paths(st).config;
+    };
+    let config_path: Str = cl_resolve_config_path(st, directory);
+    if cl_fs_exists(st, config_path) && !cl_fs_is_file(st, config_path) {
+        return cl_post_parse(st, cl_s("mcp add"));
+    };
+    let existing: Str = cl_s("{}");
+    match cl_fs_read(st, config_path) {
+        Some(text) => { existing = text; },
+        None => {}
+    };
+    let server: JsonT = cl_mcp_server_json(&command, url, headers, environment);
+    cl_fs_mkdir_p(st, cl_fs_dirname(config_path));
+    cl_fs_add_file(st, config_path,
+        cl_mcp_add_to_config_text(existing, name, server));
+    cl_print(st, cl_cat4(cl_s("MCP server \""), name,
+        cl_s("\" added to "), cl_cat(config_path, cl_s("\n"))));
+    return cl_flow_ok(0);
+}
+
+struct ClPluginsCfg {
+    kind: i64,
+    text: Str,
+    entries: Vec<JsonT>,
+    error: Str,
+}
+
+fn cl_plugins_of_config(st: &ClState, path: Str) -> ClPluginsCfg {
+    let empty: Vec<JsonT> = Vec::new();
+    let text_opt: Option<Str> = cl_fs_read(st, path);
+    match text_opt {
+        None => {
+            return ClPluginsCfg { kind: 0, text: cl_s(""), entries: empty, error: cl_s("") };
+        },
+        Some(text) => {
+            match jsonm_parse(text) {
+                Some(v) => {
+                    match v {
+                        JsonT::JObject(fields) => {
+                            match json_find_in_fields(cl_s("plugins"), &fields) {
+                                None => {
+                                    return ClPluginsCfg { kind: 1, text: text, entries: empty, error: cl_s("") };
+                                },
+                                Some(pv) => {
+                                    match pv {
+                                        JsonT::JArray(items) => {
+                                            return ClPluginsCfg { kind: 1, text: text, entries: items, error: cl_s("") };
+                                        },
+                                        _ => {
+                                            return ClPluginsCfg { kind: 2, text: text, entries: empty, error: cl_cat(cl_s("Invalid plugins configuration: "), path) };
+                                        }
+                                    };
+                                }
+                            };
+                        },
+                        _ => {
+                            return ClPluginsCfg { kind: 2, text: text, entries: empty, error: cl_cat(cl_s("Invalid global configuration: "), path) };
+                        }
+                    };
+                },
+                None => {
+                    return ClPluginsCfg { kind: 2, text: text, entries: empty, error: cl_cat(cl_s("Invalid global configuration: "), path) };
+                }
+            };
+        }
+    };
+}
+
+fn cl_plugin_entry_matches(entry: &JsonT, spec: Str) -> bool {
+    match entry {
+        JsonT::JString(s) => { return cl_eq(s, spec); },
+        JsonT::JObject(fields) => {
+            match json_find_in_fields(cl_s("package"), &fields) {
+                Some(v) => {
+                    match v {
+                        JsonT::JString(s) => { return cl_eq(s, spec); },
+                        _ => { return false; }
+                    };
+                },
+                None => { return false; }
+            };
+        },
+        _ => { return false; }
+    };
+}
+
+fn cl_write_plugins(st: &ClState, path: Str, text: Str, entries: Vec<JsonT>) {
+    let path_keys: Vec<Str> = Vec::new();
+    path_keys.push(cl_s("plugins"));
+    let updated: Str = cl_s("");
+    match jsonc_modify(text, path_keys, JsonT::JArray(entries)) {
+        Some(u) => { updated = u; },
+        None => {
+            let fields: Vec<JsonTField> = Vec::new();
+            fields.push(JsonTField { key: cl_s("plugins"), value: JsonT::JArray(entries) });
+            updated = json_t_to_string_pretty(JsonT::JObject(fields));
+        }
+    };
+    if !cl_ends_with(updated, cl_s("\n")) {
+        updated = cl_cat(updated, cl_s("\n"));
+    };
+    cl_fs_mkdir_p(st, cl_fs_dirname(path));
+    cl_fs_add_file(st, path, updated);
+}
+
+struct ClRemoveRes {
+    ok: bool,
+    removed: bool,
+    error: Str,
+}
+
+fn cl_remove_plugin_config(st: &ClState, path: Str, spec: Str) -> ClRemoveRes {
+    let cfg: ClPluginsCfg = cl_plugins_of_config(st, path);
+    if cfg.kind == 2 {
+        return ClRemoveRes { ok: false, removed: false, error: cfg.error };
+    };
+    if cfg.kind == 0 {
+        return ClRemoveRes { ok: true, removed: false, error: cl_s("") };
+    };
+    let kept: Vec<JsonT> = Vec::new();
+    let found: bool = false;
+    let i: i64 = 0;
+    while i < cfg.entries.len() as i64 {
+        if cl_plugin_entry_matches(&cfg.entries[i], spec) {
+            found = true;
+        } else {
+            kept.push(json_t_clone(&cfg.entries[i]));
+        };
+        i = i + 1;
+    }
+    if !found {
+        return ClRemoveRes { ok: true, removed: false, error: cl_s("") };
+    };
+    cl_write_plugins(st, path, cfg.text, kept);
+    return ClRemoveRes { ok: true, removed: true, error: cl_s("") };
+}
+
+fn cl_plugin_remove_exec(st: &ClState, package: Str) -> ClFlow {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let config_path: Str = cl_resolve_config_path(st, paths.config);
+    let server: ClRemoveRes = cl_remove_plugin_config(st, config_path, package);
+    if !server.ok {
+        cl_eprintln(st, cl_cat(cl_s("Error: "), server.error));
+        return cl_flow_ok(1);
+    };
+    let tui_path: Str = cl_join2(paths.config, cl_s("cli.json"));
+    let tui: ClRemoveRes = cl_remove_plugin_config(st, tui_path, package);
+    if !tui.ok {
+        cl_eprintln(st, cl_cat(cl_s("Error: "), tui.error));
+        return cl_flow_ok(1);
+    };
+    let removed: Vec<Str> = Vec::new();
+    if server.removed { removed.push(config_path); };
+    if tui.removed { removed.push(tui_path); };
+    if removed.len() as i64 == 0 {
+        cl_println(st, cl_cat3(cl_s("Plugin "), cl_quote(package),
+            cl_s(" is not configured")));
+    } else {
+        cl_println(st, cl_cat3(cl_s("Plugin "), cl_quote(package),
+            cl_cat(cl_s(" removed from "), cl_join_strs(&removed, cl_s(", ")))));
+    };
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_mcp_list_help());
@@ -5477,7 +5884,7 @@ fn cl_cmd_mcp_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 == 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_mcp_add_help(), cl_s("Missing required argument: name")));
     };
-    return cl_post_parse(st, cl_s("mcp add"));
+    return cl_mcp_add_exec(st, &res.parsed);
 }
 
 fn cl_cmd_mcp_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -5656,7 +6063,7 @@ fn cl_cmd_plugin_remove(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 == 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_plugin_remove_help(), cl_s("Missing required argument: package")));
     };
-    return cl_post_parse(st, cl_s("plugin remove"));
+    return cl_plugin_remove_exec(st, res.parsed.positionals[0]);
 }
 
 fn cl_cmd_plugin_check(st: &ClState, args: &Vec<Str>) -> ClFlow {
