@@ -20,6 +20,16 @@
 # SqSession value copies (~3400 SA lines per copy in
 # SqSessionRes/SqSessionOptRes returns) - out-param
 # conversion is the next lever if xiaomao wants deeper.
+# P2 face153 second convergence: SqPackedMsg.json and
+# SqSession.messages_rev store lossless packed text
+# (sq_pk_value / sq_pk_packed codecs) instead of the
+# recursive SqMsgJson enum / Vec<SqPackedMsg> by value;
+# dump-sa 700810 -> 603413 lines (25674785 -> 21994508
+# B, -13.9%/-14.3%), own sq+h 556898 -> 459501, peak
+# sq_push_session 4189 -> jval_clone 3427 imported,
+# over5000 0 -> 0. Oracle 821 sha 5d898ebb x2, JS
+# jitless 821/821 0 diff byte-identical. GAPS
+# P2-sqlite_store-2.
 # ORACLE_ONLY=1 stops after the oracle leg;
 # SKIP_NATIVE=1 stops after oracle + dump-sa + JS. Native
 # leg written, pending bear SA rerun by xiaomao (WIP).

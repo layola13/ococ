@@ -207,7 +207,12 @@ struct SqMessage {
 // drops). Packing keeps the SqSession copy program small
 // enough for the SA fn-size limit.
 struct SqPackedMsg {
-    json: SqMsgJson,
+    // json holds the lossless packed text of the SqMsgJson
+    // form (sq_pk_value codec below), not the recursive
+    // enum by value: P2 face153, SqSession/SqStoredChanged
+    // copy expansion was dominated by the inline SqMsgJson
+    // deepcopy. Decode is sq_up_value, exact inverse.
+    json: Str,
     uid: i64,
     refs: Vec<SqRef>,
 }
@@ -263,7 +268,10 @@ struct SqSession {
     time_idle: Option<i64>,
     time_viewed: Option<i64>,
     time_archived: Option<i64>,
-    messages_rev: Vec<SqPackedMsg>,
+    // messages_rev holds the packed-text history codec
+    // (sq_pk_packed/sq_up_packed, newest first; blank =
+    // empty), not Vec<SqPackedMsg> by value (P2 face153).
+    messages_rev: Str,
 }
 
 enum SqSessionRes {
@@ -3459,7 +3467,7 @@ fn sq_empty_session() -> SqSession {
         time_idle: None,
         time_viewed: None,
         time_archived: None,
-        messages_rev: Vec::new(),
+        messages_rev: sq_s(""),
     };
 }
 
@@ -3512,16 +3520,161 @@ fn sq_msg_clone(src: &SqMessage) -> SqMessage {
     return dst;
 }
 
+// Lossless packed-text codec for SqMsgJson (P2 face153,
+// same format family as models_catalog mc_pk_value):
+// N | T | F | I<decimal>: | D<u64 decimal>: | Slen:bytes |
+// Acount:item* | Ocount:(klen:key value)*. Duplicate keys,
+// i64 extremes, raw f64 bits and arbitrary string bytes
+// all round-trip; empty text unpacks to SqJNull.
+fn sq_pk_byte(out: &Vec<u8>, b: u8) { sq_push_u8(&out, b); }
+
+fn sq_pk_str(out: &Vec<u8>, text: Str) {
+    let i: u64 = 0;
+    while i < text.len {
+        sq_pk_byte(out, str_byte(text, i) as u8);
+        i = i + 1;
+    }
+}
+
+fn sq_pk_len(out: &Vec<u8>, n: u64) {
+    sq_pk_str(out, sq_u64_str(n));
+    sq_pk_byte(out, 58 as u8);
+}
+
+fn sq_pk_value(out: &Vec<u8>, v: &SqMsgJson) {
+    match v {
+        SqMsgJson::SqJNull => { sq_pk_byte(out, 78 as u8); },
+        SqMsgJson::SqJBool(b) => {
+            if b { sq_pk_byte(out, 84 as u8); }
+            else { sq_pk_byte(out, 70 as u8); };
+        },
+        SqMsgJson::SqJInt(n) => {
+            sq_pk_byte(out, 73 as u8);
+            sq_pk_str(out, sq_i64_str(n));
+            sq_pk_byte(out, 58 as u8);
+        },
+        SqMsgJson::SqJFloat(bits) => {
+            sq_pk_byte(out, 68 as u8);
+            sq_pk_len(out, bits);
+        },
+        SqMsgJson::SqJString(text) => {
+            sq_pk_byte(out, 83 as u8);
+            sq_pk_len(out, text.len);
+            sq_pk_str(out, text);
+        },
+        SqMsgJson::SqJArray(items) => {
+            sq_pk_byte(out, 65 as u8);
+            sq_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                sq_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        SqMsgJson::SqJObject(fields) => {
+            sq_pk_byte(out, 79 as u8);
+            sq_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) {
+                sq_pk_len(out, fields[i].key.len);
+                sq_pk_str(out, fields[i].key);
+                sq_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+
+fn sq_pack_msgjson(v: SqMsgJson) -> Str {
+    let out: Vec<u8> = Vec::new();
+    sq_pk_value(&out, &v);
+    return str_from_vec(out);
+}
+
+struct SqUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn sq_up_len(h: &SqUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn sq_up_int(h: &SqUnpack) -> i64 {
+    let neg: bool = false;
+    if h.pos < h.text.len && str_byte(h.text, h.pos) == 45 {
+        neg = true;
+        h.pos = h.pos + 1;
+    };
+    let n: u64 = sq_up_len(h);
+    if neg { return (0 as u64 - n) as i64; };
+    return n as i64;
+}
+
+fn sq_up_bytes(h: &SqUnpack, n: u64) -> Str {
+    let text: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return text;
+}
+
+fn sq_up_value(h: &SqUnpack) -> SqMsgJson {
+    if h.pos >= h.text.len { return SqMsgJson::SqJNull; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 { return SqMsgJson::SqJNull; };
+    if tag == 84 { return SqMsgJson::SqJBool(true); };
+    if tag == 70 { return SqMsgJson::SqJBool(false); };
+    if tag == 73 { return SqMsgJson::SqJInt(sq_up_int(h)); };
+    if tag == 68 { return SqMsgJson::SqJFloat(sq_up_len(h)); };
+    if tag == 83 {
+        return SqMsgJson::SqJString(sq_up_bytes(h, sq_up_len(h)));
+    };
+    if tag == 65 {
+        let count: u64 = sq_up_len(h);
+        let items: Vec<SqMsgJson> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            sq_push_msgjson(&items, sq_up_value(h));
+            i = i + 1;
+        }
+        return SqMsgJson::SqJArray(items);
+    };
+    let count: u64 = sq_up_len(h);
+    let fields: Vec<SqMsgField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = sq_up_bytes(h, sq_up_len(h));
+        let value: SqMsgJson = sq_up_value(h);
+        sq_push_msgfield(&fields, SqMsgField {
+            key: key, value: value });
+        i = i + 1;
+    }
+    return SqMsgJson::SqJObject(fields);
+}
+
+fn sq_unpack_msgjson(text: Str) -> SqMsgJson {
+    let h: SqUnpack = SqUnpack { text: text, pos: 0 };
+    return sq_up_value(&h);
+}
+
 fn sq_pack_message(message: &SqMessage) -> SqPackedMsg {
     return SqPackedMsg {
-        json: sq_message_to_json(message),
+        json: sq_pack_msgjson(sq_message_to_json(message)),
         uid: message.uid,
         refs: message.refs,
     };
 }
 
 fn sq_unpack_message(packed: &SqPackedMsg) -> SqMessage {
-    let res: SqMessageOfJsonRes = sq_message_of_json(&packed.json);
+    let decoded: SqMsgJson = sq_unpack_msgjson(packed.json);
+    let res: SqMessageOfJsonRes = sq_message_of_json(&decoded);
     let message: SqMessage = sq_empty_message();
     sq_msg_clone_into(&message, &res.message);
     message.uid = packed.uid;
@@ -3533,37 +3686,113 @@ fn sq_hist_push_packed(out: &Vec<SqMessage>, packed: &SqPackedMsg) {
     sq_push_message(&out, sq_unpack_message(packed));
 }
 
+// Packed-history codec (P2 face153): count: then per
+// packed message uid: jsonlen:json refcount: and per ref
+// hashlen:hash mimelen:mime (N | Slen:name). Blank text
+// is the empty history. Exact inverse pair.
+fn sq_pk_opt_str(out: &Vec<u8>, value: &Option<Str>) {
+    match value {
+        Some(text) => {
+            sq_pk_byte(out, 83 as u8);
+            sq_pk_len(out, text.len);
+            sq_pk_str(out, text);
+        },
+        None => { sq_pk_byte(out, 78 as u8); }
+    };
+}
+
+fn sq_pk_packed(out: &Vec<u8>, packed: &SqPackedMsg) {
+    sq_pk_str(out, sq_i64_str(packed.uid));
+    sq_pk_byte(out, 58 as u8);
+    sq_pk_len(out, packed.json.len);
+    sq_pk_str(out, packed.json);
+    sq_pk_len(out, len(packed.refs) as u64);
+    let i: i64 = 0;
+    while i < len(packed.refs) {
+        sq_pk_len(out, packed.refs[i].hash.len);
+        sq_pk_str(out, packed.refs[i].hash);
+        sq_pk_len(out, packed.refs[i].mime.len);
+        sq_pk_str(out, packed.refs[i].mime);
+        sq_pk_opt_str(out, &packed.refs[i].name);
+        i = i + 1;
+    }
+}
+
+fn sq_up_opt_str(h: &SqUnpack) -> Option<Str> {
+    if h.pos >= h.text.len { return None; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 { return None; };
+    return Some(sq_up_bytes(h, sq_up_len(h)));
+}
+
+fn sq_up_packed(h: &SqUnpack) -> SqPackedMsg {
+    let uid: i64 = sq_up_int(h);
+    let json: Str = sq_up_bytes(h, sq_up_len(h));
+    let count: u64 = sq_up_len(h);
+    let refs: Vec<SqRef> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let hash: Str = sq_up_bytes(h, sq_up_len(h));
+        let mime: Str = sq_up_bytes(h, sq_up_len(h));
+        let name: Option<Str> = sq_up_opt_str(h);
+        sq_push_ref(&refs, SqRef {
+            hash: hash, mime: mime, name: name });
+        i = i + 1;
+    }
+    return SqPackedMsg { json: json, uid: uid, refs: refs };
+}
+
+fn sq_unpack_history(text: Str) -> Vec<SqPackedMsg> {
+    let out: Vec<SqPackedMsg> = Vec::new();
+    if text.len == 0 { return out; };
+    let h: SqUnpack = SqUnpack { text: text, pos: 0 };
+    let count: u64 = sq_up_len(&h);
+    let i: u64 = 0;
+    while i < count {
+        sq_push_packedmsg(&out, sq_up_packed(&h));
+        i = i + 1;
+    }
+    return out;
+}
+
 fn sq_session_history(session: SqSession) -> Vec<SqMessage> {
+    let packed: Vec<SqPackedMsg> =
+        sq_unpack_history(session.messages_rev);
     let out: Vec<SqMessage> = Vec::new();
-    let i: i64 = len(session.messages_rev) - 1;
+    let i: i64 = len(packed) - 1;
     while i >= 0 {
-        sq_hist_push_packed(&out, &session.messages_rev[i]);
+        sq_hist_push_packed(&out, &packed[i]);
         i = i - 1;
     }
     return out;
 }
 
 // Pack an oldest-first history vec into newest-first
-// packed form.
-fn sq_pack_history(vec: &Vec<SqMessage>) -> Vec<SqPackedMsg> {
-    let out: Vec<SqPackedMsg> = Vec::new();
+// packed text.
+fn sq_pack_history(vec: &Vec<SqMessage>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    sq_pk_len(&out, len(vec) as u64);
     let i: i64 = len(vec) - 1;
     while i >= 0 {
-        sq_push_packedmsg(&out, sq_pack_message(&vec[i]));
+        let packed: SqPackedMsg = sq_pack_message(&vec[i]);
+        sq_pk_packed(&out, &packed);
         i = i - 1;
     }
-    return out;
+    return str_from_vec(out);
 }
 
-// Pack a newest-first vec into packed form (same order).
-fn sq_pack_rev(vec: &Vec<SqMessage>) -> Vec<SqPackedMsg> {
-    let out: Vec<SqPackedMsg> = Vec::new();
+// Pack a newest-first vec into packed text (same order).
+fn sq_pack_rev(vec: &Vec<SqMessage>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    sq_pk_len(&out, len(vec) as u64);
     let i: i64 = 0;
     while i < len(vec) {
-        sq_push_packedmsg(&out, sq_pack_message(&vec[i]));
+        let packed: SqPackedMsg = sq_pack_message(&vec[i]);
+        sq_pk_packed(&out, &packed);
         i = i + 1;
     }
-    return out;
+    return str_from_vec(out);
 }
 
 fn sq_jfield_push_opt_str(out: &Vec<JsonTField>, key: string, value: &Option<Str>) {
@@ -6925,7 +7154,7 @@ fn sq_stored_clone(seq: i64, ext: &SqExternalizeRes) -> SqStoredChanged {
 
 fn sq_empty_packed() -> SqPackedMsg {
     return SqPackedMsg {
-        json: SqMsgJson::SqJNull,
+        json: sq_s("N"),
         uid: 0,
         refs: Vec::new(),
     };

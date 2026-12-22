@@ -8632,3 +8632,40 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-sqlite_store-2. sqlite_store second convergence (P2 face153)
+
+Recon at 5e230d0: dump-sa 700810 lines / 25674785 B,
+own sq 451841 + h 105057 = 79.5%, peak
+sq_push_session 4189, over-5000 0. Root cause was
+SqPackedMsg.json holding the recursive SqMsgJson enum
+by value, inlined into every SqSession /
+SqStoredChanged / SqExternalizeRes copy program
+(SqSessionRes/SqSessionOptRes returns included), plus
+SqSession.messages_rev as Vec<SqPackedMsg>. Face153
+stores both as lossless packed text instead:
+SqPackedMsg.json is now the sq_pk_value codec text
+(N|T|F|I<decimal>:|D<u64>:|Slen:bytes|Acount:items|
+Ocount:fields; duplicate keys, i64 extremes, raw f64
+bits, arbitrary string bytes round-trip; sq_up_value
+is the exact inverse, blank = SqJNull) and
+messages_rev is the sq_pk_packed history codec text
+(count: uid: jsonlen:json refcount: refs; blank =
+empty), decoded on sq_session_history only. Public
+signatures unchanged; no external SLA consumer of
+SqSession/SqPackedMsg. Volume A/B (whole unit
+dump-sa, paired baseline 5e230d0): before 700810
+lines / 25674785 B, after 603413 lines / 21994508 B
+(-13.9% lines, -14.3% bytes); own sq+h 556898 ->
+459501 (-17.5%); imported json*/sr_*/sha* untouched.
+Fn-size over-5000 0 -> 0, peak sq_push_session 4189
+-> jval_clone 3427 (imported json clone), no raise.
+Oracle 821 lines byte-identical x2 sha 5d898ebb
+unchanged. JS node --jitless --stack-size=8000 at
+--fn-size-error 5000: 821/821 0 diff, byte-identical
+to the pre-change JS output. Remaining wide copies:
+SqMessage (content Vec<SqPart>), SqJsonPair.value /
+SqDurableEvent.data JsonT by value, imported json
+clones. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

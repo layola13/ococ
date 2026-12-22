@@ -1448,7 +1448,7 @@ fn h_mk_session_x1_b1(metadata: &Vec<JsonTField>, permissions: &Vec<JsonT>, reve
         time_idle: None,
         time_viewed: Some(2200),
         time_archived: Some(2300),
-        messages_rev: Vec::new(),
+        messages_rev: h_s(""),
     });
     return h_mk_session_x1_b1_x1();
 }
