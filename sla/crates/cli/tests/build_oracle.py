@@ -82,6 +82,7 @@ def assemble():
             src = src.replace(
                 'let utc_day () = utc_day_of_ms (Unix.gettimeofday () *. 1000.)',
                 'let utc_day () = utc_day_of_ms (Int64.to_float (Cliscript.tick ()))')
+        src = src.replace('Unix.isatty', 'Cliscript.isatty')
         open(os.path.join(WORK, base + '.ml'), 'w').write(src)
     for base in stubs:
         if base == 'cliscript':
