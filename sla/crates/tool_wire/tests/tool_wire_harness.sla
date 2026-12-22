@@ -24,14 +24,10 @@ fn esc(s: Str) -> Str {
             if b == 92 {
                 out = str_cat(out, str_from_string("\\\\"));
             } else {
-                let hex: Vec<u8> = Vec::new();
-                hex.push(92);
-                hex.push(120);
-                let hi: i64 = b >> 4;
-                let lo: i64 = b & 15;
-                if hi < 10 { hex.push((48 + hi) as u8); } else { hex.push((87 + hi) as u8); };
-                if lo < 10 { hex.push((48 + lo) as u8); } else { hex.push((87 + lo) as u8); };
-                out = str_cat(out, str_from_vec(hex));
+                let hex: Str = str_from_string("0123456789abcdef");
+                out = str_cat(out, str_from_string("\\x"));
+                out = str_cat(out, str_sub(hex, (b >> 4) as u64, 1));
+                out = str_cat(out, str_sub(hex, (b & 15) as u64, 1));
             };
             i = i + 1;
             run_start = i;
@@ -52,14 +48,15 @@ fn idx_str(i: i64) -> Str {
 }
 
 fn hex16(v: u64) -> Str {
-    let out: Vec<u8> = Vec::new();
+    let out: Str = str_empty();
+    let hex: Str = str_from_string("0123456789abcdef");
     let shift: i64 = 60;
     while shift >= 0 {
-        let d: i64 = ((v >> (shift as u64)) & 15) as i64;
-        if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+        let d: u64 = (v >> (shift as u64)) & 15;
+        out = str_cat(out, str_sub(hex, d, 1));
         shift = shift - 4;
     }
-    return str_from_vec(out);
+    return out;
 }
 
 // Canon matches on &Json and threads payloads by borrow:

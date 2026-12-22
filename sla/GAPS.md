@@ -451,6 +451,21 @@ the xiaomao-sla segment through the five gates, not here.
   str_sub hex table instead of 7 Vec<u8> pushes
   (756 -> 107); hex16 likewise (192 -> 36).
   Differential 20 lines 0 diff object+whole.
+- Update (AA-next volume): tool_wire harness
+  dump-sa 17681 -> 14699 lines, fn peak
+  tool_wire_overrides 2939 unchanged (no fn raised).
+  Src tw_value_scalar has a single tw_mk exit instead of
+  five by-value Json construction sites (2808 -> 1506;
+  tw_int returns scalars as tw_int_parts, 592 gone / 45
+  new), tw_mk takes &Json so the one deep copy is *v
+  (998 -> 776), and tw_year_str renders via format
+  (317 -> 17; i64 decimal, exact for localtime years).
+  Harness esc keeps its clean-run str_cat slices and
+  builds the \xNN tail from a hex table instead of
+  4 Vec<u8> pushes (592 -> 136); hex16 likewise
+  (192 -> 36). Differential 12 lines incl YEAR (11 tools,
+  per-year sections 2025/2026/2027, current-year section
+  extracted) 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

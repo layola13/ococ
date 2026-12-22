@@ -64,13 +64,16 @@ fn tw_string(data: Str, pos: u64) -> TwStr {
 
 // Single TwVal construction site: by-value Json returns
 // inline recursive copy glue at every construction site
-// (GAPS.md G9/G21), so all parser returns funnel here.
-fn tw_mk(v: Json, next: u64) -> TwVal {
-    return TwVal { v: v, next: next };
+// (GAPS.md G9/G21), so all parser returns funnel here and
+// pass the value by borrow (the one deep copy is *v).
+fn tw_mk(v: &Json, next: u64) -> TwVal {
+    return TwVal { v: *v, next: next };
 }
 
-// 'i' ['-'] <digits> ';' at pos (pos at 'i').
-fn tw_int(data: Str, pos: u64) -> TwVal {
+// 'i' ['-'] <digits> ';' at pos (pos at 'i'): value and
+// end position as scalars, so the scalar dispatch below
+// has a single TwVal construction site.
+fn tw_int_parts(data: Str, pos: u64) -> TwNum {
     let i: u64 = pos + 1;
     let neg: bool = false;
     if str_byte(data, i) == 45 {
@@ -80,7 +83,7 @@ fn tw_int(data: Str, pos: u64) -> TwVal {
     let n: TwNum = tw_digits(data, i);
     let v: i64 = n.v;
     if neg { v = 0 - v; };
-    return tw_mk(Json::Int(v), n.next + 1);
+    return TwNum { v: v, next: n.next + 1 };
 }
 
 // 'a' <count> ':' value* at pos (pos at 'a').
@@ -95,7 +98,8 @@ fn tw_array(data: Str, pos: u64) -> TwVal {
         i = item.next;
         k = k + 1;
     }
-    return tw_mk(Json::Arr(items), i);
+    let v: Json = Json::Arr(items);
+    return tw_mk(&v, i);
 }
 
 // 'o' <count> ':' (str value)* at pos (pos at 'o').
@@ -111,16 +115,30 @@ fn tw_object(data: Str, pos: u64) -> TwVal {
         i = val.next;
         k = k + 1;
     }
-    return tw_mk(Json::Obj(fields), i);
+    let v: Json = Json::Obj(fields);
+    return tw_mk(&v, i);
 }
 
+// Scalar dispatch with a single tw_mk exit: each extra
+// by-value Json construction site inlines the recursive
+// copy glue again (GAPS.md G9/G21).
 fn tw_value_scalar(data: Str, pos: u64, tag: i64) -> TwVal {
-    if tag == 110 { return tw_mk(Json::Null, pos + 1); };
-    if tag == 116 { return tw_mk(Json::Bool(true), pos + 1); };
-    if tag == 102 { return tw_mk(Json::Bool(false), pos + 1); };
-    if tag == 105 { return tw_int(data, pos); };
-    let s: TwStr = tw_string(data, pos + 1);
-    return tw_mk(Json::Text(s.s), s.next);
+    let v: Json = Json::Null;
+    let next: u64 = pos + 1;
+    if tag == 116 {
+        v = Json::Bool(true);
+    } else if tag == 102 {
+        v = Json::Bool(false);
+    } else if tag == 105 {
+        let n: TwNum = tw_int_parts(data, pos);
+        v = Json::Int(n.v);
+        next = n.next;
+    } else if tag != 110 {
+        let s: TwStr = tw_string(data, pos + 1);
+        v = Json::Text(s.s);
+        next = s.next;
+    };
+    return tw_mk(&v, next);
 }
 
 fn tw_value(data: Str, pos: u64) -> TwVal {
@@ -130,27 +148,11 @@ fn tw_value(data: Str, pos: u64) -> TwVal {
     return tw_value_scalar(data, pos, tag);
 }
 
-// OCaml string_of_int for the year (host years are far from
-// i64 extremes; the magnitude path is exact for every year
-// Unix.localtime can produce).
+// OCaml string_of_int for the year: format renders i64
+// decimal exactly as string_of_int does (sign, no padding)
+// for every value Unix.localtime can produce.
 fn tw_year_str(year: i64) -> Str {
-    if year == 0 { return str_from_string("0"); };
-    let mag: u64 = year as u64;
-    if year < 0 { mag = (0 - year) as u64; };
-    let rev: Vec<u8> = Vec::new();
-    let m: u64 = mag;
-    while m > 0 {
-        rev.push((48 + ((m % 10) as i64)) as u8);
-        m = m / 10;
-    }
-    let out: Vec<u8> = Vec::new();
-    if year < 0 { out.push(45); };
-    let i: i64 = len(rev) - 1;
-    while i >= 0 {
-        out.push(rev[i]);
-        i = i - 1;
-    }
-    return str_from_vec(out);
+    return str_from_string(format("{}", year));
 }
 
 fn tw_entry(idx: i64, year: i64) -> ToolWireEntry {

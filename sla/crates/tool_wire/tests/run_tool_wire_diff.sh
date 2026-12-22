@@ -6,20 +6,19 @@
 # the oracle output, the committed data file matches the
 # generator output, and the other probed year sections
 # differ only in the year digits.
-# Env: OCAMLC, SLA_TEST_SLA, EVIDENCE (see model_ref runner).
+# Env: OCAMLC, OCAMLRUN, SLA_TEST_SLA, EVIDENCE.
 # --regen rewrites src/tool_wire_data.sla from the generator
 # (tests/gen_tool_wire.py, a mechanical parse of
 # lib/tool_wire.ml).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-# Native compiler: bytecode executables need /usr/bin/ocamlrun,
-# which a VM replacement can wipe; ocamlopt.opt binaries are
-# self-contained.
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlopt.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+OCAMLRUN="${OCAMLRUN:-$HOME/.opam/5.3.0/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/tool_wire_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -29,6 +28,7 @@ trap 'rm -rf "$WORK"' EXIT
   sed -n '64,71p' lib/message.ml
 } > "$WORK/message.ml"
 grep -q "type json =" "$WORK/message.ml"
+grep -q "Object of (string \* json) list" "$WORK/message.ml"
 cp lib/tool_wire.ml "$WORK/"
 cp sla/crates/tool_wire/tests/tool_wire_oracle.ml "$WORK/"
 
@@ -43,11 +43,11 @@ if ! diff -u "$WORK/tool_wire_data_before.sla" sla/crates/tool_wire/src/tool_wir
   exit 1
 fi
 
-"$OCAMLC" -I "$WORK" -o "$WORK/oracle" unix.cmxa "$WORK/message.ml" "$WORK/tool_wire.ml" "$WORK/tool_wire_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/tool_wire_ocaml.txt"
+"$OCAMLC" -I "$WORK" -o "$WORK/oracle" unix.cma "$WORK/message.ml" "$WORK/tool_wire.ml" "$WORK/tool_wire_oracle.ml" > "$EVIDENCE/oracle_build.log" 2>&1
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tool_wire_ocaml.txt"
 
 "$SLA_TEST_SLA" --run-file sla/crates/tool_wire/tests/tool_wire_harness.sla > "$EVIDENCE/tool_wire_sla_raw.txt" 2> "$EVIDENCE/tool_wire_sla_stderr.txt"
-python3 - "$EVIDENCE/tool_wire_sla_raw.txt" "$EVIDENCE/tool_wire_sla.txt" <<'PY'
+python3 - "$EVIDENCE/tool_wire_sla_raw.txt" "$EVIDENCE/tool_wire_sla.txt" <<'PYEOF2'
 import sys
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
 marker = "stdout: "
@@ -75,10 +75,10 @@ while i < len(body):
             out.append("\r"); i += 2; continue
     out.append(c); i += 1
 open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
-PY
+PYEOF2
 
-python3 - "$EVIDENCE/tool_wire_ocaml.txt" "$EVIDENCE/tool_wire_sla.txt" "$EVIDENCE/tool_wire_diff.txt" <<'PY'
-import re, sys
+python3 - "$EVIDENCE/tool_wire_ocaml.txt" "$EVIDENCE/tool_wire_sla.txt" "$EVIDENCE/tool_wire_diff.txt" <<'PYEOF2'
+import sys
 oracle = open(sys.argv[1], encoding="utf-8").read().splitlines()
 sla = open(sys.argv[2], encoding="utf-8").read().splitlines()
 year = int(oracle[0].split()[1])
@@ -114,5 +114,5 @@ if fail:
     print("tool_wire differential: FAIL")
     print("\n".join(fail))
     sys.exit(1)
-print(f"tool_wire differential: PASS ({len(oracle) - 1} tools, oracle year {year}, 0 diff)")
-PY
+print(f"tool_wire differential: PASS ({len(oracle)} lines incl YEAR, {len(oracle) - 1} tools, oracle year {year}, 0 diff)")
+PYEOF2
