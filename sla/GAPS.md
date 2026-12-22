@@ -9394,3 +9394,25 @@ vs oracle, byte-identical to before-change JS
 (runner SKIP_NATIVE rc0). Native leg not run
 locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-provider3_wire-2. provider3_wire second volume convergence (P2 face175)
+
+PwTool input_schema/native, PwJsonOut/PwHostedOne value and
+PwToolsOut tools carry lossless packed Json text
+(N|T|F|I<dec>;|D<u64dec>;|S<len>:bytes|A<n>;|O<n>;,
+duplicate keys, i64 extremes and raw Float bits preserved;
+native blank = absent) instead of typed Json by value;
+gemini/moonshot step families thread out: &Vec<JsonTField>
+in place (pw_jt_push_field void) instead of Vec by value.
+Probes: PwTool packed alone 415341 -> 387784 lines
+(-6.6%), + out in-place 373376 (-10.1%), final
+345168 lines / 12467725 B (-16.9% lines, -17.4% bytes
+from 415341 / 15095290 B), AGGCPY 46307 -> 37655.
+Fn-size over-5000 0 -> 0, peak pw_push_tool 4813 ->
+ms_json_deepcopy 3866 (import), no raise. No external
+SLA consumers; imported json/message/generation untouched.
+Oracle 382 lines sha 4ad9e049 double-run byte-identical;
+JS node --jitless --stack-size=8000: 382/382 0 diff vs
+oracle, byte-identical to before-change JS (runner
+SKIP_NATIVE rc0). Native leg not run locally; pending
+xiaomao/bear serial rerun. WIP, not PASS.

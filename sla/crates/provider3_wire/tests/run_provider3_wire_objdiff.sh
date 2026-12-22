@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # provider3_wire object-mode differential. The oracle compiles the
-# P2 face29 volume convergence: shared pw_push_*/
-# h_push_* helpers at 108 push sites; dump-sa 487557
-# -> 431415 lines (17797456 -> 15696963 B,
-# -11.5%/-11.8%), fn-size over5000 0 -> 0 peak
-# pw_push_tool 4813. Oracle 382 lines sha 4ad9e049
-# double-run identical; JS node --jitless 382/382
-# 0 diff byte-identical to before. Runner paths
+# P2 face175 second volume convergence: PwTool
+# input_schema/native, PwJsonOut/PwHostedOne value,
+# PwToolsOut tools as lossless packed Json text;
+# gemini/moonshot out: &Vec<JsonTField> in place.
+# dump-sa 415341 -> 345168 lines (15095290 ->
+# 12467725 B, -16.9%/-17.4%), fn-size over5000
+# 0 -> 0 peak ms_json_deepcopy 3866 (import).
+# Oracle 382 lines sha 4ad9e049 double-run
+# identical; JS node --jitless 382/382 0 diff
+# byte-identical to before. Runner paths
 # modernized + ORACLE_ONLY/SKIP_NATIVE; native leg
 # pending bear SA rerun (WIP, not PASS).
 # real lib/provider3_wire.ml + lib/json.ml +

@@ -181,12 +181,162 @@ struct PwFreeform {
     field: Option<Str>,
 }
 
+
+// P2 face175: PwTool input_schema/native carry lossless packed
+// Json text (N|T|F|I<dec>;|D<u64dec>;|S<len>:bytes|A<n>;|O<n>;)
+// instead of typed Json by value; native blank = absent. Packed
+// equality is old structural equality (duplicate keys, i64
+// extremes and raw Float bits preserved).
+fn pw_pk_bytes(out: &Vec<u8>, s: Str) -> void {
+    let i: i64 = 0;
+    while i < s.len as i64 {
+        pw_push_u8(&out, pw_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+fn pw_pk_u64(out: &Vec<u8>, v: u64) -> void {
+    if v == 0 as u64 { pw_push_u8(&out, 48 as u8); return; };
+    let digits: Vec<u8> = Vec::new();
+    let n: u64 = v;
+    while n > 0 as u64 {
+        pw_push_u8(&digits, (48 as u64 + n % 10 as u64) as u8);
+        n = n / 10 as u64;
+    }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        pw_push_u8(&out, digits[i]);
+        i = i - 1;
+    }
+}
+fn pw_pk_str(out: &Vec<u8>, s: Str) -> void {
+    pw_push_u8(&out, 83 as u8);
+    pw_pk_u64(&out, s.len);
+    pw_push_u8(&out, 58 as u8);
+    pw_pk_bytes(&out, s);
+}
+fn pw_pk_json(out: &Vec<u8>, j: Json) -> void {
+    match j {
+        Json::Null => { pw_push_u8(&out, 78 as u8); },
+        Json::Bool(b) => { if b { pw_push_u8(&out, 84 as u8); } else { pw_push_u8(&out, 70 as u8); }; },
+        Json::Int(v) => {
+            pw_push_u8(&out, 73 as u8);
+            if v < 0 {
+                pw_push_u8(&out, 45 as u8);
+                pw_pk_u64(&out, (0 - (v + 1)) as u64 + 1 as u64);
+            } else {
+                pw_pk_u64(&out, v as u64);
+            };
+            pw_push_u8(&out, 59 as u8);
+        },
+        Json::Float(bits) => {
+            pw_push_u8(&out, 68 as u8);
+            pw_pk_u64(&out, bits);
+            pw_push_u8(&out, 59 as u8);
+        },
+        Json::Text(t) => { pw_pk_str(&out, t); },
+        Json::Arr(items) => {
+            pw_push_u8(&out, 65 as u8);
+            pw_pk_u64(&out, len(items) as u64);
+            pw_push_u8(&out, 59 as u8);
+            let i: i64 = 0;
+            while i < len(items) {
+                pw_pk_json(&out, items[i]);
+                i = i + 1;
+            }
+        },
+        Json::Obj(fields) => {
+            pw_push_u8(&out, 79 as u8);
+            pw_pk_u64(&out, len(fields) as u64);
+            pw_push_u8(&out, 59 as u8);
+            let i: i64 = 0;
+            while i < len(fields) {
+                pw_pk_str(&out, fields[i].key);
+                pw_pk_json(&out, fields[i].value);
+                i = i + 1;
+            }
+        },
+    }
+}
+fn pw_pack_json(j: Json) -> Str {
+    let out: Vec<u8> = Vec::new();
+    pw_pk_json(&out, j);
+    return str_from_vec(out);
+}
+struct PwPk {
+    s: Str,
+    pos: i64,
+}
+fn pw_up_u64(pk: &PwPk) -> u64 {
+    let v: u64 = 0 as u64;
+    while pw_byte(pk.s, pk.pos) != 59 && pw_byte(pk.s, pk.pos) != 58 {
+        v = v * 10 as u64 + (pw_byte(pk.s, pk.pos) - 48) as u64;
+        pk.pos = pk.pos + 1;
+    }
+    pk.pos = pk.pos + 1;
+    return v;
+}
+fn pw_up_str(pk: &PwPk) -> Str {
+    pk.pos = pk.pos + 1;
+    let n: u64 = pw_up_u64(&pk);
+    let out: Str = pw_sub(pk.s, pk.pos, n as i64);
+    pk.pos = pk.pos + n as i64;
+    return out;
+}
+fn pw_up_json(pk: &PwPk) -> Json {
+    let tag: i64 = pw_byte(pk.s, pk.pos);
+    if tag == 78 { pk.pos = pk.pos + 1; return Json::Null; };
+    if tag == 84 { pk.pos = pk.pos + 1; return Json::Bool(true); };
+    if tag == 70 { pk.pos = pk.pos + 1; return Json::Bool(false); };
+    if tag == 73 {
+        pk.pos = pk.pos + 1;
+        let neg: bool = false;
+        if pw_byte(pk.s, pk.pos) == 45 { neg = true; pk.pos = pk.pos + 1; };
+        let mag: u64 = pw_up_u64(&pk);
+        if neg {
+            if mag == 9223372036854775808 as u64 { return Json::Int(0 - 9223372036854775807 - 1); };
+            return Json::Int(0 - mag as i64);
+        };
+        return Json::Int(mag as i64);
+    };
+    if tag == 68 {
+        pk.pos = pk.pos + 1;
+        return Json::Float(pw_up_u64(&pk));
+    };
+    if tag == 83 { return Json::Text(pw_up_str(&pk)); };
+    if tag == 65 {
+        pk.pos = pk.pos + 1;
+        let count: u64 = pw_up_u64(&pk);
+        let items: Vec<Json> = Vec::new();
+        let i: u64 = 0 as u64;
+        while i < count {
+            pw_push_json(&items, pw_up_json(&pk));
+            i = i + 1 as u64;
+        }
+        return Json::Arr(items);
+    };
+    pk.pos = pk.pos + 1;
+    let count2: u64 = pw_up_u64(&pk);
+    let fields: Vec<JsonField> = Vec::new();
+    let j: u64 = 0 as u64;
+    while j < count2 {
+        let key: Str = pw_up_str(&pk);
+        let value: Json = pw_up_json(&pk);
+        pw_push_jsonfield(&fields, JsonField { key: key, value: value });
+        j = j + 1 as u64;
+    }
+    return Json::Obj(fields);
+}
+fn pw_unpack_json(s: Str) -> Json {
+    let pk: PwPk = PwPk { s: s, pos: 0 };
+    return pw_up_json(&pk);
+}
+
 struct PwTool {
     name: Str,
     description: Str,
-    input_schema: Json,
+    input_schema: Str,
     async_: Option<bool>,
-    native: Option<Json>,
+    native: Str,
     freeform: Option<PwFreeform>,
 }
 
@@ -226,13 +376,13 @@ struct PwModelInfo {
 
 struct PwToolsOut {
     ok: bool,
-    tools: Vec<Json>,
+    tools: Vec<Str>,
     raised: Str,
 }
 
 struct PwJsonOut {
     ok: bool,
-    value: Json,
+    value: Str,
     raised: Str,
 }
 
@@ -488,9 +638,8 @@ fn pw_jt_map_values(record: JsonT, mode: i64, target: Str, safe: bool) -> JsonT 
     return JsonT::JObject(out);
 }
 
-fn pw_jt_push_field(out: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
+fn pw_jt_push_field(out: &Vec<JsonTField>, key: Str, value: JsonT) -> void {
     pw_push_jsontfield(&out, JsonTField { key: key, value: value });
-    return out;
 }
 
 fn pw_gemini_required(schema: JsonT, value: JsonT) -> JsonT {
@@ -523,7 +672,7 @@ fn pw_gemini_required(schema: JsonT, value: JsonT) -> JsonT {
     return JsonT::JNull;
 }
 
-fn pw_gemini_exclusive(schema: JsonT, key: Str, bound_key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_gemini_exclusive(schema: JsonT, key: Str, bound_key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     match value {
         JsonT::JBool(b) => {
             if b {
@@ -531,21 +680,21 @@ fn pw_gemini_exclusive(schema: JsonT, key: Str, bound_key: Str, value: JsonT, ou
                 match m {
                     Some(mv) => {
                         match mv {
-                            JsonT::JNumber(n) => { return pw_jt_push_field(out, key, mv); },
-                            _ => { return out; },
+                            JsonT::JNumber(n) => { pw_jt_push_field(&out, key, mv); return; },
+                            _ => { return; },
                         }
                     },
-                    None => { return out; },
+                    None => { return; },
                 }
             };
-            return out;
+            return;
         },
-        _ => { return pw_jt_push_field(out, key, pw_gemini_node(value)); },
+        _ => { pw_jt_push_field(&out, key, pw_gemini_node(value)); return; },
     }
-    return Vec::new();
+    return;
 }
 
-fn pw_gemini_items(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_gemini_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     match value {
         JsonT::JArray(items) => {
             let mapped: Vec<JsonT> = Vec::new();
@@ -554,33 +703,33 @@ fn pw_gemini_items(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) 
                 pw_push_jsont(&mapped, pw_gemini_node(items[i]));
                 i = i + 1;
             }
-            return pw_jt_push_field(out, pw_s("prefixItems"), JsonT::JArray(mapped));
+            pw_jt_push_field(&out, pw_s("prefixItems"), JsonT::JArray(mapped)); return;
         },
-        _ => { return pw_jt_push_field(out, key, pw_gemini_node(value)); },
+        _ => { pw_jt_push_field(&out, key, pw_gemini_node(value)); return; },
     }
-    return Vec::new();
+    return;
 }
 
-fn pw_gemini_additional_items(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_gemini_additional_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     let items: Option<JsonT> = pw_jt_find(schema, pw_s("items"));
     match items {
         Some(iv) => {
             match iv {
-                JsonT::JArray(arr) => { return pw_jt_push_field(out, pw_s("items"), pw_gemini_node(value)); },
-                _ => { return pw_jt_push_field(out, key, pw_gemini_node(value)); },
+                JsonT::JArray(arr) => { pw_jt_push_field(&out, pw_s("items"), pw_gemini_node(value)); return; },
+                _ => { pw_jt_push_field(&out, key, pw_gemini_node(value)); return; },
             }
         },
-        None => { return pw_jt_push_field(out, key, pw_gemini_node(value)); },
+        None => { pw_jt_push_field(&out, key, pw_gemini_node(value)); return; },
     }
-    return Vec::new();
+    return;
 }
 
-fn pw_gemini_step(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_gemini_step(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     if pw_mem_str(pw_schema_values(), key) {
-        return pw_jt_push_field(out, key, value);
+        pw_jt_push_field(&out, key, value); return;
     };
     if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(value) {
-        return pw_jt_push_field(out, key, pw_jt_map_values(value, 0, pw_s(""), false));
+        pw_jt_push_field(&out, key, pw_jt_map_values(value, 0, pw_s(""), false)); return;
     };
     if str_equal(key, pw_s("required")) {
         let props: Option<JsonT> = pw_jt_find(schema, pw_s("properties"));
@@ -592,53 +741,53 @@ fn pw_gemini_step(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -
             None => { },
         }
         if has_props {
-            return pw_jt_push_field(out, key, pw_gemini_required(schema, value));
+            pw_jt_push_field(&out, key, pw_gemini_required(schema, value)); return;
         };
-        return pw_jt_push_field(out, key, pw_gemini_node(value));
+        pw_jt_push_field(&out, key, pw_gemini_node(value)); return;
     };
     if str_equal(key, pw_s("exclusiveMinimum")) {
-        return pw_gemini_exclusive(schema, key, pw_s("minimum"), value, out);
+        pw_gemini_exclusive(schema, key, pw_s("minimum"), value, &out); return;
     };
     if str_equal(key, pw_s("exclusiveMaximum")) {
-        return pw_gemini_exclusive(schema, key, pw_s("maximum"), value, out);
+        pw_gemini_exclusive(schema, key, pw_s("maximum"), value, &out); return;
     };
-    return pw_gemini_step_tail(schema, key, value, out);
+    pw_gemini_step_tail(schema, key, value, &out); return;
 }
 
-fn pw_gemini_step_tail(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_gemini_step_tail(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     if str_equal(key, pw_s("minimum")) {
         let ex: Option<JsonT> = pw_jt_find(schema, pw_s("exclusiveMinimum"));
         match ex {
             Some(ev) => {
                 match ev {
-                    JsonT::JBool(b) => { if b { return out; }; },
+                    JsonT::JBool(b) => { if b { return; }; },
                     _ => { },
                 }
             },
             None => { },
         }
-        return pw_jt_push_field(out, key, pw_gemini_node(value));
+        pw_jt_push_field(&out, key, pw_gemini_node(value)); return;
     };
     if str_equal(key, pw_s("maximum")) {
         let ex: Option<JsonT> = pw_jt_find(schema, pw_s("exclusiveMaximum"));
         match ex {
             Some(ev) => {
                 match ev {
-                    JsonT::JBool(b) => { if b { return out; }; },
+                    JsonT::JBool(b) => { if b { return; }; },
                     _ => { },
                 }
             },
             None => { },
         }
-        return pw_jt_push_field(out, key, pw_gemini_node(value));
+        pw_jt_push_field(&out, key, pw_gemini_node(value)); return;
     };
     if str_equal(key, pw_s("items")) {
-        return pw_gemini_items(schema, key, value, out);
+        pw_gemini_items(schema, key, value, &out); return;
     };
     if str_equal(key, pw_s("additionalItems")) {
-        return pw_gemini_additional_items(schema, key, value, out);
+        pw_gemini_additional_items(schema, key, value, &out); return;
     };
-    return pw_jt_push_field(out, key, pw_gemini_node(value));
+    pw_jt_push_field(&out, key, pw_gemini_node(value)); return;
 }
 
 fn pw_gemini_node(schema: JsonT) -> JsonT {
@@ -656,7 +805,7 @@ fn pw_gemini_node(schema: JsonT) -> JsonT {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
-                out = pw_gemini_step(schema, fields[i].key, fields[i].value, out);
+                pw_gemini_step(schema, fields[i].key, fields[i].value, &out);
                 i = i + 1;
             }
             return JsonT::JObject(out);
@@ -844,22 +993,22 @@ fn pw_enum_type(values: Vec<JsonT>) -> Option<JsonT> {
     return None;
 }
 
-fn pw_moonshot_items(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_moonshot_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     let prefix: Option<JsonT> = pw_jt_find(schema, pw_s("prefixItems"));
     match prefix {
         Some(pv) => {
             match pv {
-                JsonT::JArray(arr) => { return out; },
+                JsonT::JArray(arr) => { return; },
                 _ => { },
             }
         },
         None => { },
     }
     match value {
-        JsonT::JArray(items) => { return pw_jt_push_field(out, key, pw_tuple_items(items)); },
-        _ => { return pw_jt_push_field(out, key, pw_moonshot_node(value)); },
+        JsonT::JArray(items) => { pw_jt_push_field(&out, key, pw_tuple_items(items)); return; },
+        _ => { pw_jt_push_field(&out, key, pw_moonshot_node(value)); return; },
     }
-    return Vec::new();
+    return;
 }
 
 fn pw_moonshot_prefix_rest(schema: JsonT) -> Vec<JsonT> {
@@ -881,50 +1030,50 @@ fn pw_moonshot_prefix_rest(schema: JsonT) -> Vec<JsonT> {
     return rest;
 }
 
-fn pw_moonshot_prefix_arr(schema: JsonT, prefix: Vec<JsonT>, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_moonshot_prefix_arr(schema: JsonT, prefix: Vec<JsonT>, out: &Vec<JsonTField>) -> void {
     let rest: Vec<JsonT> = pw_moonshot_prefix_rest(schema);
     let all: Vec<JsonT> = Vec::new();
     let i: i64 = 0;
     while i < len(prefix) { pw_push_jsont(&all, prefix[i]); i = i + 1; }
     i = 0;
     while i < len(rest) { pw_push_jsont(&all, rest[i]); i = i + 1; }
-    return pw_jt_push_field(out, pw_s("items"), pw_tuple_items(all));
+    pw_jt_push_field(&out, pw_s("items"), pw_tuple_items(all)); return;
 }
 
-fn pw_moonshot_prefix_other(schema: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_moonshot_prefix_other(schema: JsonT, out: &Vec<JsonTField>) -> void {
     let items: Option<JsonT> = pw_jt_find(schema, pw_s("items"));
     match items {
-        Some(iv) => { return out; },
-        None => { return pw_jt_push_field(out, pw_s("items"), JsonT::JObject(Vec::new())); },
+        Some(iv) => { return; },
+        None => { pw_jt_push_field(&out, pw_s("items"), JsonT::JObject(Vec::new())); return; },
     }
-    return Vec::new();
+    return;
 }
 
-fn pw_moonshot_prefix(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_moonshot_prefix(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     match value {
-        JsonT::JArray(prefix) => { return pw_moonshot_prefix_arr(schema, prefix, out); },
-        _ => { return pw_moonshot_prefix_other(schema, out); },
+        JsonT::JArray(prefix) => { pw_moonshot_prefix_arr(schema, prefix, &out); return; },
+        _ => { pw_moonshot_prefix_other(schema, &out); return; },
     }
-    return Vec::new();
+    return;
 }
 
-fn pw_moonshot_step(schema: JsonT, key: Str, value: JsonT, out: Vec<JsonTField>) -> Vec<JsonTField> {
+fn pw_moonshot_step(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
     if pw_mem_str(pw_schema_values(), key) {
-        return pw_jt_push_field(out, key, value);
+        pw_jt_push_field(&out, key, value); return;
     };
     if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(value) {
-        return pw_jt_push_field(out, key, pw_jt_map_values(value, 1, pw_s(""), false));
+        pw_jt_push_field(&out, key, pw_jt_map_values(value, 1, pw_s(""), false)); return;
     };
     if str_equal(key, pw_s("items")) {
-        return pw_moonshot_items(schema, key, value, out);
+        pw_moonshot_items(schema, key, value, &out); return;
     };
     if str_equal(key, pw_s("prefixItems")) {
-        return pw_moonshot_prefix(schema, key, value, out);
+        pw_moonshot_prefix(schema, key, value, &out); return;
     };
     if str_equal(key, pw_s("unevaluatedItems")) {
-        return out;
+        return;
     };
-    return pw_jt_push_field(out, key, pw_moonshot_node(value));
+    pw_jt_push_field(&out, key, pw_moonshot_node(value)); return;
 }
 
 fn pw_moonshot_ref_collapse(schema: JsonT) -> Option<JsonT> {
@@ -980,7 +1129,7 @@ fn pw_moonshot_node_obj(schema: JsonT, fields: Vec<JsonTField>) -> JsonT {
     }
     let i: i64 = 0;
     while i < len(fields) {
-        out = pw_moonshot_step(schema, fields[i].key, fields[i].value, out);
+        pw_moonshot_step(schema, fields[i].key, fields[i].value, &out);
         i = i + 1;
     }
     return JsonT::JObject(out);
@@ -1208,8 +1357,8 @@ fn pw_sanitizer_of_settings(settings: Option<JsonT>) -> Option<Str> {
 }
 
 fn pw_project_one(sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, model_id: Str, t: PwTool) -> PwTool {
-    let schema: Json = pw_message_of_json(pw_model_compatibility(sanitizer, protocol_sanitizer, model_id, pw_json_of_message(t.input_schema)));
-    return PwTool { name: t.name, description: t.description, input_schema: schema, async_: t.async_, native: t.native, freeform: t.freeform };
+    let schema: Json = pw_message_of_json(pw_model_compatibility(sanitizer, protocol_sanitizer, model_id, pw_json_of_message(pw_unpack_json(t.input_schema))));
+    return PwTool { name: t.name, description: t.description, input_schema: pw_pack_json(schema), async_: t.async_, native: t.native, freeform: t.freeform };
 }
 
 fn pw_project_push(out: &Vec<PwTool>, sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, model_id: Str, t: PwTool) -> void {
@@ -1782,12 +1931,12 @@ fn pw_strip_hosted_overlay(overlay: Option<JsonT>) -> Option<JsonT> {
 
 struct PwHostedOne {
     state: i64,
-    value: Json,
+    value: Str,
     raised: Str,
 }
 
 fn pw_hosted_one_raised(protocol_name: Str, name: Str) -> PwHostedOne {
-    return PwHostedOne { state: 2, value: Json::Null, raised: str_cat(protocol_name, str_cat(pw_s(" does not support provider-native tool "), name)) };
+    return PwHostedOne { state: 2, value: pw_pack_json(Json::Null), raised: str_cat(protocol_name, str_cat(pw_s(" does not support provider-native tool "), name)) };
 }
 
 fn pw_hosted_of_native(key: Str, protocol_name: Str, name: Str, native: Json) -> PwHostedOne {
@@ -1797,7 +1946,7 @@ fn pw_hosted_of_native(key: Str, protocol_name: Str, name: Str, native: Json) ->
             match found {
                 Some(nv) => {
                     match nv {
-                        Json::Obj(nf) => { return PwHostedOne { state: 1, value: nv, raised: pw_s("") }; },
+                        Json::Obj(nf) => { return PwHostedOne { state: 1, value: pw_pack_json(nv), raised: pw_s("") }; },
                         _ => { return pw_hosted_one_raised(protocol_name, name); },
                     }
                 },
@@ -1806,26 +1955,25 @@ fn pw_hosted_of_native(key: Str, protocol_name: Str, name: Str, native: Json) ->
         },
         _ => { return pw_hosted_one_raised(protocol_name, name); },
     }
-    return PwHostedOne { state: 0, value: Json::Null, raised: pw_s("") };
+    return PwHostedOne { state: 0, value: pw_pack_json(Json::Null), raised: pw_s("") };
 }
 
 fn pw_hosted_of_one(key: Str, protocol_name: Str, t: PwTool) -> PwHostedOne {
-    match t.native {
-        Some(native) => { return pw_hosted_of_native(key, protocol_name, t.name, native); },
-        None => { return PwHostedOne { state: 0, value: Json::Null, raised: pw_s("") }; },
-    }
-    return PwHostedOne { state: 0, value: Json::Null, raised: pw_s("") };
+    if t.native.len == 0 as u64 {
+        return PwHostedOne { state: 0, value: pw_pack_json(Json::Null), raised: pw_s("") };
+    };
+    return pw_hosted_of_native(key, protocol_name, t.name, pw_unpack_json(t.native));
 }
 
 fn pw_hosted_of_tools(key: Str, protocol_name: Str, tools: Vec<PwTool>) -> PwToolsOut {
-    let out: Vec<Json> = Vec::new();
+    let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(tools) {
         let one: PwHostedOne = pw_hosted_of_one(key, protocol_name, tools[i]);
         if one.state == 2 {
             return PwToolsOut { ok: false, tools: Vec::new(), raised: one.raised };
         };
-        if one.state == 1 { pw_push_json(&out, one.value); };
+        if one.state == 1 { pw_push_str(&out, one.value); };
         i = i + 1;
     }
     return PwToolsOut { ok: true, tools: out, raised: pw_s("") };
@@ -1979,7 +2127,7 @@ fn pw_ns_build(fields: Vec<JsonField>, name: Str, projected: Vec<Json>) -> Json 
 }
 
 fn pw_ns_raised(name: Str) -> PwJsonOut {
-    return PwJsonOut { ok: false, value: Json::Null, raised: str_cat(pw_s("OpenAI Responses namespace tool "), str_cat(name, pw_s(" requires a tools array"))) };
+    return PwJsonOut { ok: false, value: pw_pack_json(Json::Null), raised: str_cat(pw_s("OpenAI Responses namespace tool "), str_cat(name, pw_s(" requires a tools array"))) };
 }
 
 fn pw_project_namespace_obj(model_id: Str, sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, tool: Json, fields: Vec<JsonField>) -> PwJsonOut {
@@ -1990,7 +2138,7 @@ fn pw_project_namespace_obj(model_id: Str, sanitizer: Option<Str>, protocol_sani
             match tv {
                 Json::Arr(entries) => {
                     let projected: Vec<Json> = pw_ns_project_entries(entries, sanitizer, protocol_sanitizer, model_id);
-                    return PwJsonOut { ok: true, value: pw_ns_build(fields, name, projected), raised: pw_s("") };
+                    return PwJsonOut { ok: true, value: pw_pack_json(pw_ns_build(fields, name, projected)), raised: pw_s("") };
                 },
                 _ => { return pw_ns_raised(name); },
             }
@@ -2003,9 +2151,9 @@ fn pw_project_namespace_obj(model_id: Str, sanitizer: Option<Str>, protocol_sani
 fn pw_project_namespace(model_id: Str, sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, tool: Json) -> PwJsonOut {
     match tool {
         Json::Obj(fields) => { return pw_project_namespace_obj(model_id, sanitizer, protocol_sanitizer, tool, fields); },
-        _ => { return PwJsonOut { ok: true, value: tool, raised: pw_s("") }; },
+        _ => { return PwJsonOut { ok: true, value: pw_pack_json(tool), raised: pw_s("") }; },
     }
-    return PwJsonOut { ok: false, value: Json::Null, raised: pw_s("") };
+    return PwJsonOut { ok: false, value: pw_pack_json(Json::Null), raised: pw_s("") };
 }
 
 fn pw_anthropic_server_tool(type_: Str) -> bool {
@@ -2021,11 +2169,11 @@ fn pw_anthropic_server_tool(type_: Str) -> bool {
 }
 
 fn pw_v_ok(tool: Json) -> PwJsonOut {
-    return PwJsonOut { ok: true, value: tool, raised: pw_s("") };
+    return PwJsonOut { ok: true, value: pw_pack_json(tool), raised: pw_s("") };
 }
 
 fn pw_v_raised(msg: Str) -> PwJsonOut {
-    return PwJsonOut { ok: false, value: Json::Null, raised: msg };
+    return PwJsonOut { ok: false, value: pw_pack_json(Json::Null), raised: msg };
 }
 
 fn pw_v_unsupported(protocol: Str, tv: Str) -> PwJsonOut {
@@ -2193,14 +2341,14 @@ fn pw_validate_one(kind: i64, model_id: Str, sanitizer: Option<Str>, protocol_sa
 }
 
 fn pw_validate_hosted(kind: i64, model_id: Str, sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, hosted: Vec<Json>) -> PwToolsOut {
-    let out: Vec<Json> = Vec::new();
+    let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(hosted) {
         let r: PwJsonOut = pw_validate_one(kind, model_id, sanitizer, protocol_sanitizer, hosted[i]);
         if !r.ok {
             return PwToolsOut { ok: false, tools: Vec::new(), raised: r.raised };
         };
-        pw_push_json(&out, r.value);
+        pw_push_str(&out, r.value);
         i = i + 1;
     }
     return PwToolsOut { ok: true, tools: out, raised: pw_s("") };

@@ -124,11 +124,8 @@ fn h_show_freeform(v: Option<PwFreeform>) -> Str {
 
 fn h_show_tool(t: &PwTool) -> Str {
     let native: Str = pw_s("-");
-    match t.native {
-        Some(n) => { native = h_show_msg(n); },
-        None => { },
-    }
-    return str_cat(t.name, str_cat(pw_s("|"), str_cat(t.description, str_cat(pw_s("|"), str_cat(h_show_msg(t.input_schema), str_cat(pw_s("|"), str_cat(h_show_opt_bool(t.async_), str_cat(pw_s("|"), str_cat(native, str_cat(pw_s("|"), h_show_freeform(t.freeform)))))))))));
+    if t.native.len > 0 as u64 { native = h_show_msg(pw_unpack_json(t.native)); };
+    return str_cat(t.name, str_cat(pw_s("|"), str_cat(t.description, str_cat(pw_s("|"), str_cat(h_show_msg(pw_unpack_json(t.input_schema)), str_cat(pw_s("|"), str_cat(h_show_opt_bool(t.async_), str_cat(pw_s("|"), str_cat(native, str_cat(pw_s("|"), h_show_freeform(t.freeform)))))))))));
 }
 
 fn h_show_tools(tools: &Vec<PwTool>) -> Str {
@@ -161,9 +158,20 @@ fn h_show_msg_list(items: Vec<Json>) -> Str {
     return str_cat(out, pw_s("]"));
 }
 
+fn h_show_packed_list(items: Vec<Str>) -> Str {
+    let out: Str = pw_s("[");
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = str_cat(out, pw_s(";")); };
+        out = str_cat(out, h_show_msg(pw_unpack_json(items[i])));
+        i = i + 1;
+    }
+    return str_cat(out, pw_s("]"));
+}
+
 fn h_show_tools_out(r: PwToolsOut) -> void {
     if r.ok {
-        str_println(h_show_msg_list(r.tools));
+        str_println(h_show_packed_list(r.tools));
     } else {
         str_println(str_cat(pw_s("RAISED "), r.raised));
     };
@@ -187,7 +195,7 @@ fn h_msg(text: Str) -> Json {
 }
 
 fn h_tool(name: Str, schema: Str) -> PwTool {
-    return PwTool { name: name, description: str_cat(pw_s("desc-"), name), input_schema: h_msg(schema), async_: None, native: None, freeform: None };
+    return PwTool { name: name, description: str_cat(pw_s("desc-"), name), input_schema: pw_pack_json(h_msg(schema)), async_: None, native: pw_s(""), freeform: None };
 }
 
 fn h_tools1(t: PwTool) -> Vec<PwTool> {
@@ -276,7 +284,7 @@ fn h_cases_d() {
     h_push_tool(&tools3, h_tool(pw_s("a"), pw_s("{\"n\":3}")));
     h_print_tools(pw_dedupe_tools(tools3));
     h_case(pw_s("d04"));
-    let t: PwTool = PwTool { name: pw_s("t"), description: pw_s("d"), input_schema: Json::Null, async_: Some(true), native: Some(h_msg(pw_s("{\"openai\":{\"type\":\"web_search\"}}"))), freeform: Some(PwFreeform { kind: 1, grammar: pw_s("g"), pattern: pw_s(""), field: Some(pw_s("f")) }) };
+    let t: PwTool = PwTool { name: pw_s("t"), description: pw_s("d"), input_schema: pw_pack_json(Json::Null), async_: Some(true), native: pw_pack_json(h_msg(pw_s("{\"openai\":{\"type\":\"web_search\"}}"))), freeform: Some(PwFreeform { kind: 1, grammar: pw_s("g"), pattern: pw_s(""), field: Some(pw_s("f")) }) };
     h_print_tools(pw_dedupe_tools(h_tools1(t)));
 }
 
@@ -535,7 +543,7 @@ fn h_cases_h() {
 }
 
 fn h_native_tool(name: Str, native: Json) -> PwTool {
-    return PwTool { name: name, description: pw_s("d"), input_schema: Json::Null, async_: None, native: Some(native), freeform: None };
+    return PwTool { name: name, description: pw_s("d"), input_schema: pw_pack_json(Json::Null), async_: None, native: pw_pack_json(native), freeform: None };
 }
 
 fn h_cases_o() {
@@ -606,14 +614,14 @@ fn h_cases_v2() {
     h_case(pw_s("v33"));
     let r33: PwJsonOut = pw_project_namespace(pw_s("gpt-6"), None, None, h_msg(pw_s("5")));
     if r33.ok {
-        str_println(h_show_msg(r33.value));
+        str_println(h_show_msg(pw_unpack_json(r33.value)));
     } else {
         str_println(str_cat(pw_s("RAISED "), r33.raised));
     };
     h_case(pw_s("v34"));
     let r34: PwJsonOut = pw_project_namespace(pw_s("gemini-2.5-pro"), None, None, h_msg(pw_s("{\"type\":\"namespace\",\"name\":\"ns\",\"tools\":[{\"type\":\"function\",\"name\":\"f\",\"parameters\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"array\",\"items\":[{\"type\":\"string\"}]}}}}]}")));
     if r34.ok {
-        str_println(h_show_msg(r34.value));
+        str_println(h_show_msg(pw_unpack_json(r34.value)));
     } else {
         str_println(str_cat(pw_s("RAISED "), r34.raised));
     };
