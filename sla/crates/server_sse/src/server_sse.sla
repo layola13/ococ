@@ -613,8 +613,8 @@ fn ss_owners_remove(owners: Vec<SsOwner>, session_id: Str) -> Vec<SsOwner> {
     return out;
 }
 
-fn ss_routing_seed(rt: SsRouting, session_id: Str, location: SsLocation) -> SsRouting {
-    return SsRouting { owners: ss_owners_replace(rt.owners, session_id, location) };
+fn ss_routing_seed(rt: &SsRouting, session_id: Str, location: SsLocation) {
+    rt.owners = ss_owners_replace(rt.owners, session_id, location);
 }
 
 fn ss_is_session_event(type_: Str) -> bool {
@@ -713,7 +713,7 @@ fn ss_scopes_of(rt: &SsRouting, location: Option<SsLocation>, type_: Str, data: 
     return out2;
 }
 
-fn ss_apply_transition(rt: SsRouting, type_: Str, data: &JsonT) -> SsRouting {
+fn ss_apply_transition(rt: &SsRouting, type_: Str, data: &JsonT) {
     let session_id: Option<Str> = ss_string_field(ss_s("sessionID"), data);
     let sid: Str = ss_s("");
     let has_sid: bool = false;
@@ -721,46 +721,38 @@ fn ss_apply_transition(rt: SsRouting, type_: Str, data: &JsonT) -> SsRouting {
         Some(x) => { sid = x; has_sid = true; },
         None => {}
     }
-    if !has_sid { return rt; };
+    if !has_sid { return; };
     if str_equal(type_, ss_s("session.created")) || str_equal(type_, ss_s("session.moved")) {
         let loc: Option<SsLocation> = ss_data_location(data);
-        let out: SsRouting = rt;
         match loc {
-            Some(l) => { out = ss_routing_seed(out, sid, l); },
+            Some(l) => { ss_routing_seed(rt, sid, l); },
             None => {}
         }
-        return out;
+        return;
     };
     if str_equal(type_, ss_s("session.forked")) {
         let parent_id: Option<Str> = ss_string_field(ss_s("parentID"), data);
-        let out: SsRouting = rt;
         match parent_id {
             Some(pid) => {
                 let parent: Option<SsLocation> = ss_owners_find(&rt.owners, pid);
                 match parent {
-                    Some(p) => { out = ss_routing_seed(out, sid, p); },
+                    Some(p) => { ss_routing_seed(rt, sid, p); },
                     None => {}
                 }
             },
             None => {}
         }
-        return out;
+        return;
     };
     if str_equal(type_, ss_s("session.deleted")) {
-        return SsRouting { owners: ss_owners_remove(rt.owners, sid) };
+        rt.owners = ss_owners_remove(rt.owners, sid);
     };
-    return rt;
 }
 
-struct SsRouteOut {
-    routing: SsRouting,
-    scopes: Vec<Option<SsLocation>>,
-}
-
-fn ss_route(rt: SsRouting, location: Option<SsLocation>, type_: Str, data: &JsonT) -> SsRouteOut {
-    let scopes: Vec<Option<SsLocation>> = ss_scopes_of(&rt, location, type_, data);
-    let rt2: SsRouting = ss_apply_transition(rt, type_, data);
-    return SsRouteOut { routing: rt2, scopes: scopes };
+fn ss_route(rt: &SsRouting, location: Option<SsLocation>, type_: Str, data: &JsonT) -> Vec<Option<SsLocation>> {
+    let scopes: Vec<Option<SsLocation>> = ss_scopes_of(rt, location, type_, data);
+    ss_apply_transition(rt, type_, data);
+    return scopes;
 }
 
 fn ss_scope_matches(scopes: &Vec<Option<SsLocation>>, scope: Option<SsLocation>) -> bool {
@@ -817,9 +809,8 @@ fn ss_create_bus(capacity: i64, encode_mode: i64, extensions: Vec<SsExtension>) 
     return SsBus { capacity: capacity, encode_mode: encode_mode, extensions: extensions, routing: ss_routing_create(), subs: Vec::new() };
 }
 
-fn ss_seed_session(bus: SsBus, session_id: Str, location: SsLocation) -> SsBus {
-    let rt: SsRouting = ss_routing_seed(bus.routing, session_id, location);
-    return SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: rt, subs: bus.subs };
+fn ss_seed_session(bus: &SsBus, session_id: Str, location: SsLocation) {
+    ss_routing_seed(&bus.routing, session_id, location);
 }
 
 fn ss_subscriber_count(bus: &SsBus) -> i64 {
@@ -836,53 +827,35 @@ fn ss_sub_clone(s: &SsSub) -> SsSub {
     return SsSub { id: s.id, has_types: s.has_types, types: s.types, scope: s.scope, queue: s.queue, qhead: s.qhead, has_failure: s.has_failure, failure: s.failure, closed: s.closed, removed: s.removed };
 }
 
-fn ss_sub_set(bus: SsBus, idx: i64, sub: SsSub) -> SsBus {
-    let out: Vec<SsSub> = Vec::new();
-    let i: i64 = 0;
-    while i < len(bus.subs) {
-        if i == idx { ss_push_sub(&out, ss_sub_clone(&sub)); } else { ss_push_sub(&out, ss_sub_clone(&bus.subs[i])); };
-        i = i + 1;
-    }
-    return SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: bus.routing, subs: out };
-}
-
 fn ss_pending(bus: &SsBus, idx: i64) -> i64 {
     return len(bus.subs[idx].queue) - bus.subs[idx].qhead;
 }
 
-fn ss_remove_subscriber(bus: SsBus, idx: i64) -> SsBus {
-    let s: SsSub = ss_sub_clone(&bus.subs[idx]);
-    s.removed = true;
-    return ss_sub_set(bus, idx, s);
+fn ss_remove_subscriber(bus: &SsBus, idx: i64) {
+    bus.subs[idx].removed = true;
 }
 
-fn ss_fail_all(bus: SsBus, error: SsError) -> SsBus {
-    let out: Vec<SsSub> = Vec::new();
+fn ss_fail_all(bus: &SsBus, error: SsError) {
     let i: i64 = 0;
     while i < len(bus.subs) {
-        let s: SsSub = ss_sub_clone(&bus.subs[i]);
-        if !s.removed {
-            if !s.has_failure { s.has_failure = true; s.failure = error; };
-            s.removed = true;
+        if !bus.subs[i].removed {
+            if !bus.subs[i].has_failure { bus.subs[i].has_failure = true; bus.subs[i].failure = error; };
+            bus.subs[i].removed = true;
         };
-        ss_push_sub(&out, s);
         i = i + 1;
     }
-    return SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: bus.routing, subs: out };
 }
 
 // Queue.offerUnsafe on a dropping queue.
-fn ss_offer(bus: SsBus, idx: i64, encoded: Str) -> SsBus {
-    let s: SsSub = ss_sub_clone(&bus.subs[idx]);
-    if s.closed || s.has_failure { return bus; };
-    if len(s.queue) - s.qhead >= bus.capacity {
-        s.removed = true;
-        s.has_failure = true;
-        s.failure = ss_overflow_error(bus.capacity);
-        return ss_sub_set(bus, idx, s);
+fn ss_offer(bus: &SsBus, idx: i64, encoded: Str) {
+    if bus.subs[idx].closed || bus.subs[idx].has_failure { return; };
+    if len(bus.subs[idx].queue) - bus.subs[idx].qhead >= bus.capacity {
+        bus.subs[idx].removed = true;
+        bus.subs[idx].has_failure = true;
+        bus.subs[idx].failure = ss_overflow_error(bus.capacity);
+        return;
     };
-    ss_push_str(&s.queue, encoded);
-    return ss_sub_set(bus, idx, s);
+    ss_push_str(&bus.subs[idx].queue, encoded);
 }
 
 struct SsEncode {
@@ -905,7 +878,6 @@ fn ss_encode(bus: &SsBus, event: &JsonT) -> SsEncode {
 }
 
 struct SsPubRoute {
-    bus: SsBus,
     scopes: Vec<Option<SsLocation>>,
     type_text: Str,
 }
@@ -931,8 +903,7 @@ fn ss_event_data_loc(event: &JsonT) -> SsDataLoc {
     return SsDataLoc { data: data, loc: loc };
 }
 
-fn ss_publish_route(bus: SsBus, event: &JsonT) -> SsPubRoute {
-    let b: SsBus = bus;
+fn ss_publish_route(bus: &SsBus, event: &JsonT) -> SsPubRoute {
     let ev_type: Option<Str> = ss_event_type(event);
     let scopes: Vec<Option<SsLocation>> = ss_scopes1(None);
     let type_text: Str = ss_s("");
@@ -940,86 +911,76 @@ fn ss_publish_route(bus: SsBus, event: &JsonT) -> SsPubRoute {
         Some(t) => {
             type_text = t;
             let dl: SsDataLoc = ss_event_data_loc(event);
-            let routed: SsRouteOut = ss_route(b.routing, dl.loc, t, &dl.data);
-            b = SsBus { capacity: b.capacity, encode_mode: b.encode_mode, extensions: b.extensions, routing: routed.routing, subs: b.subs };
-            scopes = routed.scopes;
+            scopes = ss_route(&bus.routing, dl.loc, t, &dl.data);
         },
         None => {}
     }
-    return SsPubRoute { bus: b, scopes: scopes, type_text: type_text };
+    return SsPubRoute { scopes: scopes, type_text: type_text };
 }
 
 struct SsFanState {
-    bus: SsBus,
     has_enc: bool,
     enc_text: Str,
     failed: bool,
 }
 
-fn ss_publish_encode_step(state: SsFanState, event: &JsonT, type_text: Str, idx: i64) -> SsFanState {
-    let st: SsFanState = state;
-    let enc: SsEncode = ss_encode(&st.bus, event);
+fn ss_publish_encode_step(bus: &SsBus, state: &SsFanState, event: &JsonT, type_text: Str, idx: i64) {
+    let enc: SsEncode = ss_encode(bus, event);
     if enc.ok {
-        st.has_enc = true;
-        st.enc_text = enc.text;
-        st.bus = ss_offer(st.bus, idx, st.enc_text);
+        state.has_enc = true;
+        state.enc_text = enc.text;
+        ss_offer(bus, idx, state.enc_text);
     } else {
-        st.failed = true;
-        st.bus = ss_fail_all(st.bus, ss_encoding_error(ss_event_id(event), type_text));
+        state.failed = true;
+        ss_fail_all(bus, ss_encoding_error(ss_event_id(event), type_text));
     };
-    return st;
 }
 
-fn ss_publish_step(state: SsFanState, event: &JsonT, scopes: &Vec<Option<SsLocation>>, type_text: Str, idx: i64) -> SsFanState {
-    let st: SsFanState = state;
-    let deliver: bool = !st.failed && ss_scope_matches(scopes, st.bus.subs[idx].scope);
+fn ss_publish_step(bus: &SsBus, state: &SsFanState, event: &JsonT, scopes: &Vec<Option<SsLocation>>, type_text: Str, idx: i64) {
+    let deliver: bool = !state.failed && ss_scope_matches(scopes, bus.subs[idx].scope);
     if deliver {
-        let filtered: bool = st.bus.subs[idx].has_types && !ss_str_mem(&st.bus.subs[idx].types, type_text);
+        let filtered: bool = bus.subs[idx].has_types && !ss_str_mem(&bus.subs[idx].types, type_text);
         if !filtered {
-            if st.has_enc {
-                st.bus = ss_offer(st.bus, idx, st.enc_text);
+            if state.has_enc {
+                ss_offer(bus, idx, state.enc_text);
             } else {
-                st = ss_publish_encode_step(st, event, type_text, idx);
+                ss_publish_encode_step(bus, state, event, type_text, idx);
             };
         };
     };
-    return st;
 }
 
-fn ss_publish_fanout(bus: SsBus, event: &JsonT, scopes: Vec<Option<SsLocation>>, type_text: Str) -> SsBus {
+fn ss_publish_fanout(bus: &SsBus, event: &JsonT, scopes: Vec<Option<SsLocation>>, type_text: Str) {
     let snapshot: Vec<i64> = Vec::new();
     let si: i64 = 0;
     while si < len(bus.subs) {
         if !bus.subs[si].removed { ss_push_i64(&snapshot, si); };
         si = si + 1;
     }
-    let state: SsFanState = SsFanState { bus: bus, has_enc: false, enc_text: ss_s(""), failed: false };
+    let state: SsFanState = SsFanState { has_enc: false, enc_text: ss_s(""), failed: false };
     let i: i64 = 0;
     while i < len(snapshot) {
-        state = ss_publish_step(state, event, &scopes, type_text, snapshot[i]);
+        ss_publish_step(bus, &state, event, &scopes, type_text, snapshot[i]);
         i = i + 1;
     }
-    return state.bus;
 }
 
-fn ss_publish(bus: SsBus, event: JsonT) -> SsBus {
+fn ss_publish(bus: &SsBus, event: JsonT) {
     let routed: SsPubRoute = ss_publish_route(bus, &event);
-    if !ss_is_public_event(&event) { return routed.bus; };
-    return ss_publish_fanout(routed.bus, &event, routed.scopes, routed.type_text);
+    if !ss_is_public_event(&event) { return; };
+    ss_publish_fanout(bus, &event, routed.scopes, routed.type_text);
 }
 
 struct SsSubOut {
-    bus: SsBus,
     gen: SsGen,
     idx: i64,
     id: Str,
 }
 
-fn ss_ext_send(bus: SsBus, idx: i64, event: &JsonT) -> SsBus {
-    if bus.subs[idx].removed { return bus; };
-    let enc: SsEncode = ss_encode(&bus, event);
-    if enc.ok { return ss_offer(bus, idx, enc.text); };
-    return bus;
+fn ss_ext_send(bus: &SsBus, idx: i64, event: &JsonT) {
+    if bus.subs[idx].removed { return; };
+    let enc: SsEncode = ss_encode(bus, event);
+    if enc.ok { ss_offer(bus, idx, enc.text); };
 }
 
 struct SsNormTypes {
@@ -1036,83 +997,67 @@ fn ss_norm_types(types: Option<Vec<Str>>) -> SsNormTypes {
     };
 }
 
-fn ss_subscribe_add(bus: SsBus, gen: SsGen, types: Option<Vec<Str>>, scope: Option<SsLocation>) -> SsSubOut {
+fn ss_subscribe_add(bus: &SsBus, gen: SsGen, types: Option<Vec<Str>>, scope: Option<SsLocation>) -> SsSubOut {
     let norm: SsNormTypes = ss_norm_types(types);
     let has_types: bool = norm.has;
     let type_list: Vec<Str> = norm.types;
     let u: SsGenStr = ss_random_uuid(gen);
     let idx: i64 = len(bus.subs);
     let sub: SsSub = SsSub { id: u.text, has_types: has_types, types: type_list, scope: scope, queue: Vec::new(), qhead: 0, has_failure: false, failure: ss_overflow_error(0), closed: false, removed: false };
-    let subs2: Vec<SsSub> = Vec::new();
-    let ci: i64 = 0;
-    while ci < len(bus.subs) {
-        ss_push_sub(&subs2, ss_sub_clone(&bus.subs[ci]));
-        ci = ci + 1;
-    }
-    ss_push_sub(&subs2, sub);
-    let b: SsBus = SsBus { capacity: bus.capacity, encode_mode: bus.encode_mode, extensions: bus.extensions, routing: bus.routing, subs: subs2 };
-    return SsSubOut { bus: b, gen: u.gen, idx: idx, id: u.text };
+    ss_push_sub(&bus.subs, sub);
+    return SsSubOut { gen: u.gen, idx: idx, id: u.text };
 }
 
-fn ss_run_one_extension(bus: SsBus, idx: i64, ei: i64) -> SsBus {
-    let b: SsBus = bus;
-    if !b.extensions[ei].fail_open {
+fn ss_run_one_extension(bus: &SsBus, idx: i64, ei: i64) {
+    if !bus.extensions[ei].fail_open {
         let vi: i64 = 0;
-        while vi < len(b.extensions[ei].events) {
-            b = ss_ext_send(b, idx, &b.extensions[ei].events[vi]);
+        while vi < len(bus.extensions[ei].events) {
+            ss_ext_send(bus, idx, &bus.extensions[ei].events[vi]);
             vi = vi + 1;
         }
     };
-    return b;
 }
 
-fn ss_run_extensions(bus: SsBus, idx: i64) -> SsBus {
-    let b: SsBus = bus;
+fn ss_run_extensions(bus: &SsBus, idx: i64) {
     let ei: i64 = 0;
-    while ei < len(b.extensions) {
-        b = ss_run_one_extension(b, idx, ei);
+    while ei < len(bus.extensions) {
+        ss_run_one_extension(bus, idx, ei);
         ei = ei + 1;
     }
-    return b;
 }
 
-fn ss_subscribe(bus: SsBus, gen: SsGen, types: Option<Vec<Str>>, scope: Option<SsLocation>) -> SsSubOut {
+fn ss_subscribe(bus: &SsBus, gen: SsGen, types: Option<Vec<Str>>, scope: Option<SsLocation>) -> SsSubOut {
     let added: SsSubOut = ss_subscribe_add(bus, gen, types, scope);
-    let b: SsBus = ss_run_extensions(added.bus, added.idx);
-    return SsSubOut { bus: b, gen: added.gen, idx: added.idx, id: added.id };
+    ss_run_extensions(bus, added.idx);
+    return added;
 }
 
 fn ss_subscription_id(bus: &SsBus, idx: i64) -> Str {
     return bus.subs[idx].id;
 }
 
-fn ss_close(bus: SsBus, idx: i64) -> SsBus {
-    let s: SsSub = ss_sub_clone(&bus.subs[idx]);
-    s.closed = true;
-    s.removed = true;
-    return ss_sub_set(bus, idx, s);
+fn ss_close(bus: &SsBus, idx: i64) {
+    bus.subs[idx].closed = true;
+    bus.subs[idx].removed = true;
 }
 
 // kind 0 = None, 1 = Ok text, 2 = Error
 struct SsPollOut {
-    bus: SsBus,
     kind: i64,
     text: Str,
     error: SsError,
 }
 
-fn ss_poll(bus: SsBus, idx: i64) -> SsPollOut {
-    let s: SsSub = ss_sub_clone(&bus.subs[idx]);
-    if s.qhead < len(s.queue) {
-        let text: Str = s.queue[s.qhead];
-        s.qhead = s.qhead + 1;
-        let b2: SsBus = ss_sub_set(bus, idx, s);
-        return SsPollOut { bus: b2, kind: 1, text: text, error: ss_overflow_error(0) };
+fn ss_poll(bus: &SsBus, idx: i64) -> SsPollOut {
+    if bus.subs[idx].qhead < len(bus.subs[idx].queue) {
+        let text: Str = bus.subs[idx].queue[bus.subs[idx].qhead];
+        bus.subs[idx].qhead = bus.subs[idx].qhead + 1;
+        return SsPollOut { kind: 1, text: text, error: ss_overflow_error(0) };
     };
-    if s.has_failure {
-        return SsPollOut { bus: bus, kind: 2, text: ss_s(""), error: s.failure };
+    if bus.subs[idx].has_failure {
+        return SsPollOut { kind: 2, text: ss_s(""), error: bus.subs[idx].failure };
     };
-    return SsPollOut { bus: bus, kind: 0, text: ss_s(""), error: ss_overflow_error(0) };
+    return SsPollOut { kind: 0, text: ss_s(""), error: ss_overflow_error(0) };
 }
 
 struct SsFailureOut {
@@ -1339,18 +1284,11 @@ fn ss_out_drained(conn: &SsConn) -> bool {
     return conn.out_offset >= (conn.out.len as i64);
 }
 
-struct SsPumpOut {
-    bus: SsBus,
-    conn: SsConn,
-}
-
-fn ss_pump(bus: SsBus, conn: SsConn) -> SsPumpOut {
-    let b: SsBus = bus;
+fn ss_pump(bus: &SsBus, conn: SsConn) -> SsConn {
     let c: SsConn = conn;
     let more: bool = true;
     while more {
-        let p: SsPollOut = ss_poll(b, c.sub_idx);
-        b = p.bus;
+        let p: SsPollOut = ss_poll(bus, c.sub_idx);
         if p.kind == 1 {
             c = ss_queue_out(c, ss_chunk_frame(p.text));
         } else if p.kind == 2 {
@@ -1360,5 +1298,5 @@ fn ss_pump(bus: SsBus, conn: SsConn) -> SsPumpOut {
             more = false;
         };
     }
-    return SsPumpOut { bus: b, conn: c };
+    return c;
 }

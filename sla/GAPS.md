@@ -9416,3 +9416,26 @@ JS node --jitless --stack-size=8000: 382/382 0 diff vs
 oracle, byte-identical to before-change JS (runner
 SKIP_NATIVE rc0). Native leg not run locally; pending
 xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-server_sse-2. server_sse second volume convergence (P2 face176)
+
+SsBus and SsRouting threaded by & in-place mutation
+instead of by value: ss_publish/ss_subscribe/ss_close/
+ss_offer/ss_fail_all/ss_ext_send/ss_seed_session take
+&SsBus, SsSubOut/SsPollOut/SsPubRoute drop the embedded
+bus field, ss_pump returns SsConn directly, fan-out
+state is a small &SsFanState holder; harness HState and
+the E/F/G/J/M section carriers pass by & (HSub drops
+embedded state). Dead ss_sub_clone/ss_sub_set deleted.
+Probe (single cut) 365895 -> 203525 lines (-44.4%),
+final 203152 lines / 7243349 B (-44.5% lines, -45.8%
+bytes from 365895 / 13375297 B), AGGCPY 33386 ->
+21776. Fn-size over-5000 0 -> 0, peak section_j1 4959
+-> jval_clone 3427 (import), no raise. No external SLA
+consumers; imported json family untouched. Oracle 270
+lines sha 8bbba20d double-run byte-identical; JS node
+--jitless --stack-size=8000 at --fn-size-error 5000:
+270/270 0 diff vs oracle, byte-identical to
+before-change JS (runner SKIP_NATIVE rc0). Native leg
+not run locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.

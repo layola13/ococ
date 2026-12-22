@@ -127,12 +127,10 @@ fn ev(gen: SsGen, id: Str, type_: Str, data: JsonT) -> SsMakeOut {
     return ss_make_event(gen, Some(id), None, None, None, type_, data);
 }
 
-fn drain(bus: SsBus, idx: i64, label: Str) -> SsBus {
-    let b: SsBus = bus;
+fn drain(bus: &SsBus, idx: i64, label: Str) {
     let more: bool = true;
     while more {
-        let p: SsPollOut = ss_poll(b, idx);
-        b = p.bus;
+        let p: SsPollOut = ss_poll(bus, idx);
         if p.kind == 1 {
             pline(str_cat(label, hs(" ok")), esc(p.text));
         } else if p.kind == 2 {
@@ -143,7 +141,6 @@ fn drain(bus: SsBus, idx: i64, label: Str) -> SsBus {
             more = false;
         };
     }
-    return b;
 }
 
 fn no_exts() -> Vec<SsExtension> {
@@ -284,19 +281,20 @@ struct HState {
 }
 
 struct HSub {
-    st: HState,
     idx: i64,
     id: Str,
 }
 
-fn pub_ev(st: HState, id: Str, type_: Str, data: JsonT) -> HState {
+fn pub_ev(st: &HState, id: Str, type_: Str, data: JsonT) {
     let e: SsMakeOut = ev(st.gen, id, type_, data);
-    return HState { bus: ss_publish(st.bus, e.event), gen: e.gen };
+    st.gen = e.gen;
+    ss_publish(&st.bus, e.event);
 }
 
-fn sub_ev(st: HState, types: Option<Vec<Str>>, scope: Option<SsLocation>) -> HSub {
-    let s: SsSubOut = ss_subscribe(st.bus, st.gen, types, scope);
-    return HSub { st: HState { bus: s.bus, gen: s.gen }, idx: s.idx, id: s.id };
+fn sub_ev(st: &HState, types: Option<Vec<Str>>, scope: Option<SsLocation>) -> HSub {
+    let s: SsSubOut = ss_subscribe(&st.bus, st.gen, types, scope);
+    st.gen = s.gen;
+    return HSub { idx: s.idx, id: s.id };
 }
 
 fn data_sid(sid: Str) -> JsonT {
@@ -309,21 +307,20 @@ fn data_sid_loc(sid: Str, dir: Str) -> JsonT {
 
 fn section_d(gen0: SsGen) -> SsGen {
     let st: HState = HState { bus: ss_create_bus(4096, 0, no_exts()), gen: gen0 };
-    let s0: HSub = sub_ev(st, None, None);
-    st = s0.st;
+    let s0: HSub = sub_ev(&st, None, None);
     pint(hs("d count"), ss_subscriber_count(&st.bus));
     pbool(hs("d sub-id-shape"), uuid_shape(s0.id));
-    st = pub_ev(st, hs("evt_a"), hs("session.created"), data_sid_loc(hs("s1"), hs("/a")));
-    st = pub_ev(st, hs("evt_x"), hs("unknown.thing"), jobj0());
-    st = pub_ev(st, hs("evt_b"), hs("session.text.delta"), jobj2(jf(hs("sessionID"), JsonT::JString(hs("s1"))), jf(hs("text"), JsonT::JString(hs("hi")))));
-    st = pub_ev(st, hs("evt_c"), hs("rpc.custom"), jobj1(jf(hs("k"), JsonT::JBool(false))));
-    return d_tail(st, s0.idx);
+    pub_ev(&st, hs("evt_a"), hs("session.created"), data_sid_loc(hs("s1"), hs("/a")));
+    pub_ev(&st, hs("evt_x"), hs("unknown.thing"), jobj0());
+    pub_ev(&st, hs("evt_b"), hs("session.text.delta"), jobj2(jf(hs("sessionID"), JsonT::JString(hs("s1"))), jf(hs("text"), JsonT::JString(hs("hi")))));
+    pub_ev(&st, hs("evt_c"), hs("rpc.custom"), jobj1(jf(hs("k"), JsonT::JBool(false))));
+    return d_tail(&st, s0.idx);
 }
 
-fn d_tail(st: HState, idx: i64) -> SsGen {
+fn d_tail(st: &HState, idx: i64) -> SsGen {
     pint(hs("d pending"), ss_pending(&st.bus, idx));
-    let b: SsBus = drain(st.bus, idx, hs("d poll"));
-    pint(hs("d pending-after"), ss_pending(&b, idx));
+    drain(&st.bus, idx, hs("d poll"));
+    pint(hs("d pending-after"), ss_pending(&st.bus, idx));
     return st.gen;
 }
 
@@ -336,46 +333,38 @@ struct EState {
 
 fn section_e_subs(gen0: SsGen) -> EState {
     let st: HState = HState { bus: ss_create_bus(4096, 0, no_exts()), gen: gen0 };
-    let sa: HSub = sub_ev(st, types_of2(hs("session.created"), hs("session.deleted")), None);
-    st = sa.st;
+    let sa: HSub = sub_ev(&st, types_of2(hs("session.created"), hs("session.deleted")), None);
     let empty_types: Vec<Str> = Vec::new();
-    let sb: HSub = sub_ev(st, Some(empty_types), None);
-    st = sb.st;
-    let sc: HSub = sub_ev(st, types_of(hs("rpc.custom")), None);
-    st = sc.st;
+    let sb: HSub = sub_ev(&st, Some(empty_types), None);
+    let sc: HSub = sub_ev(&st, types_of(hs("rpc.custom")), None);
     return EState { st: st, a: sa.idx, b: sb.idx, c: sc.idx };
 }
 
-fn section_e_pubs1(es: EState) -> EState {
-    let st: HState = es.st;
-    st = pub_ev(st, hs("evt_e1"), hs("session.created"), data_sid(hs("s1")));
-    st = pub_ev(st, hs("evt_e2"), hs("session.text.delta"), data_sid(hs("s1")));
-    return EState { st: st, a: es.a, b: es.b, c: es.c };
+fn section_e_pubs1(es: &EState) {
+    pub_ev(&es.st, hs("evt_e1"), hs("session.created"), data_sid(hs("s1")));
+    pub_ev(&es.st, hs("evt_e2"), hs("session.text.delta"), data_sid(hs("s1")));
 }
 
-fn section_e_pubs(es: EState) -> EState {
-    let e2: EState = section_e_pubs1(es);
-    let st: HState = e2.st;
-    st = pub_ev(st, hs("evt_e3"), hs("rpc.custom"), jobj0());
-    st = pub_ev(st, hs("evt_e4"), hs("session.deleted"), data_sid(hs("s1")));
-    return EState { st: st, a: e2.a, b: e2.b, c: e2.c };
+fn section_e_pubs(es: &EState) {
+    section_e_pubs1(es);
+    pub_ev(&es.st, hs("evt_e3"), hs("rpc.custom"), jobj0());
+    pub_ev(&es.st, hs("evt_e4"), hs("session.deleted"), data_sid(hs("s1")));
 }
 
 fn section_e(gen0: SsGen) -> SsGen {
     let es: EState = section_e_subs(gen0);
-    es = section_e_pubs(es);
-    es.st.bus = drain(es.st.bus, es.a, hs("e A"));
-    es.st.bus = drain(es.st.bus, es.b, hs("e B"));
-    es.st.bus = drain(es.st.bus, es.c, hs("e C"));
+    section_e_pubs(&es);
+    drain(&es.st.bus, es.a, hs("e A"));
+    drain(&es.st.bus, es.b, hs("e B"));
+    drain(&es.st.bus, es.c, hs("e C"));
     return es.st.gen;
 }
 
-fn drain4(bus: SsBus, g: i64, a: i64, b: i64, b2: i64, tag: Str) -> SsBus {
-    let bb: SsBus = drain(bus, g, str_cat(tag, hs(" G")));
-    bb = drain(bb, a, str_cat(tag, hs(" A")));
-    bb = drain(bb, b, str_cat(tag, hs(" B")));
-    bb = drain(bb, b2, str_cat(tag, hs(" B2")));
-    return bb;
+fn drain4(bus: &SsBus, g: i64, a: i64, b: i64, b2: i64, tag: Str) {
+    drain(bus, g, str_cat(tag, hs(" G")));
+    drain(bus, a, str_cat(tag, hs(" A")));
+    drain(bus, b, str_cat(tag, hs(" B")));
+    drain(bus, b2, str_cat(tag, hs(" B2")));
 }
 
 struct FState {
@@ -386,95 +375,78 @@ struct FState {
     b2: i64,
 }
 
-fn f_pub(fs: FState, id: Str, type_: Str, data: JsonT, tag: Str) -> FState {
-    let st2: HState = pub_ev(fs.st, id, type_, data);
-    st2.bus = drain4(st2.bus, fs.g, fs.a, fs.b, fs.b2, tag);
-    return FState { st: st2, g: fs.g, a: fs.a, b: fs.b, b2: fs.b2 };
+fn f_pub(fs: &FState, id: Str, type_: Str, data: JsonT, tag: Str) {
+    pub_ev(&fs.st, id, type_, data);
+    drain4(&fs.st.bus, fs.g, fs.a, fs.b, fs.b2, tag);
 }
 
-fn section_f1a(fs: FState) -> FState {
-    let f: FState = fs;
-    f = f_pub(f, hs("evt_f1"), hs("session.created"), data_sid_loc(hs("s1"), hs("/a")), hs("f1"));
-    f = f_pub(f, hs("evt_f2"), hs("session.text.delta"), data_sid(hs("s1")), hs("f2"));
-    f = f_pub(f, hs("evt_f3"), hs("session.text.delta"), data_sid(hs("s0")), hs("f3"));
-    return f;
+fn section_f1a(fs: &FState) {
+    f_pub(fs, hs("evt_f1"), hs("session.created"), data_sid_loc(hs("s1"), hs("/a")), hs("f1"));
+    f_pub(fs, hs("evt_f2"), hs("session.text.delta"), data_sid(hs("s1")), hs("f2"));
+    f_pub(fs, hs("evt_f3"), hs("session.text.delta"), data_sid(hs("s0")), hs("f3"));
 }
 
-fn section_f1b(fs: FState) -> FState {
-    let f: FState = fs;
-    f = f_pub(f, hs("evt_f4"), hs("session.text.delta"), data_sid(hs("ghost")), hs("f4"));
-    f = f_pub(f, hs("evt_f5"), hs("session.moved"), data_sid_loc(hs("s1"), hs("/b")), hs("f5"));
-    f = f_pub(f, hs("evt_f6"), hs("session.text.delta"), data_sid(hs("s1")), hs("f6"));
-    return f;
+fn section_f1b(fs: &FState) {
+    f_pub(fs, hs("evt_f4"), hs("session.text.delta"), data_sid(hs("ghost")), hs("f4"));
+    f_pub(fs, hs("evt_f5"), hs("session.moved"), data_sid_loc(hs("s1"), hs("/b")), hs("f5"));
+    f_pub(fs, hs("evt_f6"), hs("session.text.delta"), data_sid(hs("s1")), hs("f6"));
 }
 
-fn section_f1(fs: FState) -> FState {
-    let f: FState = section_f1a(fs);
-    f = section_f1b(f);
-    f = f_pub(f, hs("evt_f7"), hs("session.forked"), jobj2(jf(hs("sessionID"), JsonT::JString(hs("s2"))), jf(hs("parentID"), JsonT::JString(hs("s1")))), hs("f7"));
-    f = f_pub(f, hs("evt_f8"), hs("session.text.delta"), data_sid(hs("s2")), hs("f8"));
-    f = f_pub(f, hs("evt_f9"), hs("session.deleted"), data_sid(hs("s1")), hs("f9"));
-    return f;
+fn section_f1(fs: &FState) {
+    section_f1a(fs);
+    section_f1b(fs);
+    f_pub(fs, hs("evt_f7"), hs("session.forked"), jobj2(jf(hs("sessionID"), JsonT::JString(hs("s2"))), jf(hs("parentID"), JsonT::JString(hs("s1")))), hs("f7"));
+    f_pub(fs, hs("evt_f8"), hs("session.text.delta"), data_sid(hs("s2")), hs("f8"));
+    f_pub(fs, hs("evt_f9"), hs("session.deleted"), data_sid(hs("s1")), hs("f9"));
 }
 
-fn section_f2a(fs: FState) -> FState {
-    let f: FState = fs;
-    f = f_pub(f, hs("evt_f10"), hs("session.text.delta"), data_sid(hs("s1")), hs("f10"));
-    f = f_pub(f, hs("evt_f11"), hs("model.updated"), jobj0(), hs("f11"));
-    f = f_pub(f, hs("evt_f12"), hs("session.created"), data_sid(hs("s3")), hs("f12"));
-    f = f_pub(f, hs("evt_f13"), hs("session.text.delta"), data_sid(hs("s3")), hs("f13"));
-    return f;
+fn section_f2a(fs: &FState) {
+    f_pub(fs, hs("evt_f10"), hs("session.text.delta"), data_sid(hs("s1")), hs("f10"));
+    f_pub(fs, hs("evt_f11"), hs("model.updated"), jobj0(), hs("f11"));
+    f_pub(fs, hs("evt_f12"), hs("session.created"), data_sid(hs("s3")), hs("f12"));
+    f_pub(fs, hs("evt_f13"), hs("session.text.delta"), data_sid(hs("s3")), hs("f13"));
 }
 
-fn section_f14(fs: FState) -> FState {
-    let f: FState = fs;
-    let m14: SsMakeOut = ss_make_event(f.st.gen, Some(hs("evt_f14")), None, Some(jobj1(jf(hs("directory"), JsonT::JString(hs("/a"))))), None, hs("session.text.delta"), data_sid(hs("s0")));
-    f.st = HState { bus: ss_publish(f.st.bus, m14.event), gen: m14.gen };
-    f.st.bus = drain4(f.st.bus, f.g, f.a, f.b, f.b2, hs("f14"));
-    return f;
+fn section_f14(fs: &FState) {
+    let m14: SsMakeOut = ss_make_event(fs.st.gen, Some(hs("evt_f14")), None, Some(jobj1(jf(hs("directory"), JsonT::JString(hs("/a"))))), None, hs("session.text.delta"), data_sid(hs("s0")));
+    fs.st.gen = m14.gen; ss_publish(&fs.st.bus, m14.event);
+    drain4(&fs.st.bus, fs.g, fs.a, fs.b, fs.b2, hs("f14"));
 }
 
-fn section_f15(fs: FState) -> FState {
-    let f: FState = fs;
-    let m15: SsMakeOut = ss_make_event(f.st.gen, Some(hs("evt_f15")), None, Some(jobj1(jf(hs("directory"), JsonT::JString(hs("/a"))))), None, hs("session.moved"), jobj2(jf(hs("sessionID"), JsonT::JString(hs("s9"))), jf(hs("location"), jobj2(jf(hs("directory"), JsonT::JString(hs("/b"))), jf(hs("workspaceID"), JsonT::JString(hs("w1")))))));
-    f.st = HState { bus: ss_publish(f.st.bus, m15.event), gen: m15.gen };
-    f.st.bus = drain4(f.st.bus, f.g, f.a, f.b, f.b2, hs("f15"));
-    return f;
+fn section_f15(fs: &FState) {
+    let m15: SsMakeOut = ss_make_event(fs.st.gen, Some(hs("evt_f15")), None, Some(jobj1(jf(hs("directory"), JsonT::JString(hs("/a"))))), None, hs("session.moved"), jobj2(jf(hs("sessionID"), JsonT::JString(hs("s9"))), jf(hs("location"), jobj2(jf(hs("directory"), JsonT::JString(hs("/b"))), jf(hs("workspaceID"), JsonT::JString(hs("w1")))))));
+    fs.st.gen = m15.gen; ss_publish(&fs.st.bus, m15.event);
+    drain4(&fs.st.bus, fs.g, fs.a, fs.b, fs.b2, hs("f15"));
 }
 
-fn section_f2(fs: FState) -> FState {
-    let f: FState = section_f2a(fs);
-    f = section_f14(f);
-    f = section_f15(f);
-    f = f_pub(f, hs("evt_f16"), hs("session.text.delta"), data_sid(hs("s9")), hs("f16"));
-    f.st.bus = ss_publish(f.st.bus, jobj1(jf(hs("data"), jobj0())));
-    f.st.bus = drain4(f.st.bus, f.g, f.a, f.b, f.b2, hs("f17"));
-    return f;
+fn section_f2(fs: &FState) {
+    section_f2a(fs);
+    section_f14(fs);
+    section_f15(fs);
+    f_pub(fs, hs("evt_f16"), hs("session.text.delta"), data_sid(hs("s9")), hs("f16"));
+    ss_publish(&fs.st.bus, jobj1(jf(hs("data"), jobj0())));
+    drain4(&fs.st.bus, fs.g, fs.a, fs.b, fs.b2, hs("f17"));
 }
 
 fn section_f_subs1(gen0: SsGen) -> FState {
     let st: HState = HState { bus: ss_create_bus(4096, 0, no_exts()), gen: gen0 };
-    let sg: HSub = sub_ev(st, None, None);
-    st = sg.st;
-    let sa: HSub = sub_ev(st, None, Some(loc(hs("/a"))));
-    st = sa.st;
+    let sg: HSub = sub_ev(&st, None, None);
+    let sa: HSub = sub_ev(&st, None, Some(loc(hs("/a"))));
     return FState { st: st, g: sg.idx, a: sa.idx, b: -1, b2: -1 };
 }
 
 fn section_f_subs(fs: FState) -> FState {
     let st: HState = fs.st;
-    let sb: HSub = sub_ev(st, None, Some(loc(hs("/b"))));
-    st = sb.st;
-    let sb2: HSub = sub_ev(st, None, Some(loc_ws(hs("/b"), hs("w1"))));
-    st = sb2.st;
-    st.bus = ss_seed_session(st.bus, hs("s0"), loc(hs("/b")));
+    let sb: HSub = sub_ev(&st, None, Some(loc(hs("/b"))));
+    let sb2: HSub = sub_ev(&st, None, Some(loc_ws(hs("/b"), hs("w1"))));
+    ss_seed_session(&st.bus, hs("s0"), loc(hs("/b")));
     return FState { st: st, g: fs.g, a: fs.a, b: sb.idx, b2: sb2.idx };
 }
 
 fn section_f(gen0: SsGen) -> SsGen {
     let fs: FState = section_f_subs(section_f_subs1(gen0));
-    fs = section_f1(fs);
-    fs = section_f2(fs);
+    section_f1(&fs);
+    section_f2(&fs);
     return fs.st.gen;
 }
 
@@ -486,13 +458,11 @@ struct GState {
 
 fn section_g1a(gen0: SsGen) -> GState {
     let st: HState = HState { bus: ss_create_bus(3, 0, no_exts()), gen: gen0 };
-    let s0: HSub = sub_ev(st, None, None);
-    st = s0.st;
-    let s1: HSub = sub_ev(st, None, None);
-    st = s1.st;
+    let s0: HSub = sub_ev(&st, None, None);
+    let s1: HSub = sub_ev(&st, None, None);
     let i: i64 = 1;
     while i <= 3 {
-        st = pub_ev(st, str_cat(hs("evt_g"), ss_i64_str(i)), hs("session.created"), data_sid(hs("s1")));
+        pub_ev(&st, str_cat(hs("evt_g"), ss_i64_str(i)), hs("session.created"), data_sid(hs("s1")));
         i = i + 1;
     }
     return GState { st: st, s0: s0.idx, s1: s1.idx };
@@ -500,90 +470,82 @@ fn section_g1a(gen0: SsGen) -> GState {
 
 fn section_g1(gen0: SsGen) -> GState {
     let gs: GState = section_g1a(gen0);
-    let st: HState = gs.st;
-    pint(hs("g pending0"), ss_pending(&st.bus, gs.s0));
-    pint(hs("g count"), ss_subscriber_count(&st.bus));
-    st = pub_ev(st, hs("evt_g4"), hs("session.created"), data_sid(hs("s1")));
-    pint(hs("g count-after-overflow"), ss_subscriber_count(&st.bus));
-    st.bus = drain(st.bus, gs.s0, hs("g0"));
-    st.bus = drain(st.bus, gs.s1, hs("g1"));
-    return GState { st: st, s0: gs.s0, s1: gs.s1 };
+    pint(hs("g pending0"), ss_pending(&gs.st.bus, gs.s0));
+    pint(hs("g count"), ss_subscriber_count(&gs.st.bus));
+    pub_ev(&gs.st, hs("evt_g4"), hs("session.created"), data_sid(hs("s1")));
+    pint(hs("g count-after-overflow"), ss_subscriber_count(&gs.st.bus));
+    drain(&gs.st.bus, gs.s0, hs("g0"));
+    drain(&gs.st.bus, gs.s1, hs("g1"));
+    return gs;
 }
 
-fn section_g2(gs: GState) -> SsGen {
+fn section_g2(gs: &GState) -> SsGen {
     let st: HState = gs.st;
-    st = pub_ev(st, hs("evt_g5"), hs("session.created"), data_sid(hs("s1")));
-    let s2: HSub = sub_ev(st, None, None);
-    st = s2.st;
-    st = pub_ev(st, hs("evt_g6"), hs("session.created"), data_sid(hs("s1")));
+    pub_ev(&st, hs("evt_g5"), hs("session.created"), data_sid(hs("s1")));
+    let s2: HSub = sub_ev(&st, None, None);
+    pub_ev(&st, hs("evt_g6"), hs("session.created"), data_sid(hs("s1")));
     pint(hs("g count-final"), ss_subscriber_count(&st.bus));
-    st.bus = drain(st.bus, s2.idx, hs("g2"));
+    drain(&st.bus, s2.idx, hs("g2"));
     return st.gen;
 }
 
 fn section_g0(gen0: SsGen) -> SsGen {
     let st0: HState = HState { bus: ss_create_bus(0, 0, no_exts()), gen: gen0 };
-    let sz: HSub = sub_ev(st0, None, None);
-    st0 = sz.st;
-    st0 = pub_ev(st0, hs("evt_gz"), hs("session.created"), jobj0());
+    let sz: HSub = sub_ev(&st0, None, None);
+    pub_ev(&st0, hs("evt_gz"), hs("session.created"), jobj0());
     pint(hs("g0 count"), ss_subscriber_count(&st0.bus));
-    st0.bus = drain(st0.bus, sz.idx, hs("gz"));
+    drain(&st0.bus, sz.idx, hs("gz"));
     return st0.gen;
 }
 
 fn section_g(gen0: SsGen) -> SsGen {
     let gs: GState = section_g1(gen0);
-    let g: SsGen = section_g2(gs);
+    let g: SsGen = section_g2(&gs);
     return section_g0(g);
 }
 
-fn section_h1_tail(st: HState, a: i64, b: i64) -> SsGen {
+fn section_h1_tail(st: &HState, a: i64, b: i64) -> SsGen {
     pint(hs("h count"), ss_subscriber_count(&st.bus));
-    let bus: SsBus = drain(st.bus, a, hs("h A"));
-    bus = drain(bus, b, hs("h B"));
+    drain(&st.bus, a, hs("h A"));
+    drain(&st.bus, b, hs("h B"));
     return st.gen;
 }
 
 fn section_h1(gen0: SsGen) -> SsGen {
     let st: HState = HState { bus: ss_create_bus(4096, 1, no_exts()), gen: gen0 };
-    let sa: HSub = sub_ev(st, types_of(hs("session.created")), None);
-    st = sa.st;
-    let sb: HSub = sub_ev(st, None, None);
-    st = sb.st;
-    st = pub_ev(st, hs("evt_h1"), hs("session.created"), data_sid(hs("s1")));
-    st = pub_ev(st, hs("evt_boom"), hs("rpc.boom"), jobj0());
-    return section_h1_tail(st, sa.idx, sb.idx);
+    let sa: HSub = sub_ev(&st, types_of(hs("session.created")), None);
+    let sb: HSub = sub_ev(&st, None, None);
+    pub_ev(&st, hs("evt_h1"), hs("session.created"), data_sid(hs("s1")));
+    pub_ev(&st, hs("evt_boom"), hs("rpc.boom"), jobj0());
+    return section_h1_tail(&st, sa.idx, sb.idx);
 }
 
 fn section_h2a(gen0: SsGen) -> SsGen {
     let st: HState = HState { bus: ss_create_bus(4096, 1, no_exts()), gen: gen0 };
-    let sf: HSub = sub_ev(st, types_of(hs("session.created")), None);
-    st = sf.st;
-    st = pub_ev(st, hs("evt_boom2"), hs("rpc.boom"), jobj0());
+    let sf: HSub = sub_ev(&st, types_of(hs("session.created")), None);
+    pub_ev(&st, hs("evt_boom2"), hs("rpc.boom"), jobj0());
     pint(hs("h2 count"), ss_subscriber_count(&st.bus));
     let f2: SsFailureOut = ss_failure(&st.bus, sf.idx);
     pbool(hs("h2 failure"), f2.has);
-    st.bus = drain(st.bus, sf.idx, hs("h2"));
-    st = pub_ev(st, hs("evt_h4"), hs("session.created"), jobj0());
-    st.bus = drain(st.bus, sf.idx, hs("h2b"));
+    drain(&st.bus, sf.idx, hs("h2"));
+    pub_ev(&st, hs("evt_h4"), hs("session.created"), jobj0());
+    drain(&st.bus, sf.idx, hs("h2b"));
     return st.gen;
 }
 
 fn section_h2b(gen0: SsGen) -> SsGen {
     let st3: HState = HState { bus: ss_create_bus(4096, 2, no_exts()), gen: gen0 };
-    let s3: HSub = sub_ev(st3, None, None);
-    st3 = s3.st;
-    st3 = pub_ev(st3, hs("evt_h5"), hs("session.created"), jobj0());
-    st3.bus = drain(st3.bus, s3.idx, hs("h3"));
+    let s3: HSub = sub_ev(&st3, None, None);
+    pub_ev(&st3, hs("evt_h5"), hs("session.created"), jobj0());
+    drain(&st3.bus, s3.idx, hs("h3"));
     return st3.gen;
 }
 
 fn section_h2c(gen0: SsGen) -> SsGen {
     let st4: HState = HState { bus: ss_create_bus(4096, 1, no_exts()), gen: gen0 };
-    let s4: HSub = sub_ev(st4, None, None);
-    st4 = s4.st;
-    st4.bus = ss_publish(st4.bus, jobj2(jf(hs("type"), JsonT::JString(hs("rpc.boom"))), jf(hs("data"), jobj0())));
-    st4.bus = drain(st4.bus, s4.idx, hs("h4"));
+    let s4: HSub = sub_ev(&st4, None, None);
+    ss_publish(&st4.bus, jobj2(jf(hs("type"), JsonT::JString(hs("rpc.boom"))), jf(hs("data"), jobj0())));
+    drain(&st4.bus, s4.idx, hs("h4"));
     return st4.gen;
 }
 
@@ -640,13 +602,12 @@ fn section_i1_events(gen0: SsGen) -> IExts {
 
 fn section_i1_run(ie: IExts) -> SsGen {
     let st: HState = HState { bus: ss_create_bus(4096, 0, ie.exts), gen: ie.gen };
-    let s0: HSub = sub_ev(st, types_of(hs("session.deleted")), None);
-    st = s0.st;
+    let s0: HSub = sub_ev(&st, types_of(hs("session.deleted")), None);
     pbool(hs("i ext-open-id-shape"), uuid_shape(s0.id));
     pint(hs("i pending"), ss_pending(&st.bus, s0.idx));
-    st = pub_ev(st, hs("evt_d1"), hs("session.deleted"), data_sid(hs("s1")));
-    st = pub_ev(st, hs("evt_c1"), hs("session.created"), data_sid(hs("s1")));
-    st.bus = drain(st.bus, s0.idx, hs("i"));
+    pub_ev(&st, hs("evt_d1"), hs("session.deleted"), data_sid(hs("s1")));
+    pub_ev(&st, hs("evt_c1"), hs("session.created"), data_sid(hs("s1")));
+    drain(&st.bus, s0.idx, hs("i"));
     return st.gen;
 }
 
@@ -662,10 +623,9 @@ fn section_i2a(gen0: SsGen) -> SsGen {
     let exts3: Vec<SsExtension> = Vec::new();
     h_push_extension(&exts3, SsExtension { fail_open: false, events: evs3 });
     let st: HState = HState { bus: ss_create_bus(2, 0, exts3), gen: gen };
-    let s3: HSub = sub_ev(st, None, None);
-    st = s3.st;
+    let s3: HSub = sub_ev(&st, None, None);
     pint(hs("i3 count"), ss_subscriber_count(&st.bus));
-    st.bus = drain(st.bus, s3.idx, hs("i3"));
+    drain(&st.bus, s3.idx, hs("i3"));
     return st.gen;
 }
 
@@ -684,11 +644,10 @@ fn section_i2b_events(gen0: SsGen) -> IExts {
 fn section_i2b(gen0: SsGen) -> SsGen {
     let ie: IExts = section_i2b_events(gen0);
     let st4: HState = HState { bus: ss_create_bus(4096, 1, ie.exts), gen: ie.gen };
-    let s4: HSub = sub_ev(st4, None, None);
-    st4 = s4.st;
+    let s4: HSub = sub_ev(&st4, None, None);
     let f4: SsFailureOut = ss_failure(&st4.bus, s4.idx);
     pbool(hs("i4 failure"), f4.has);
-    st4.bus = drain(st4.bus, s4.idx, hs("i4"));
+    drain(&st4.bus, s4.idx, hs("i4"));
     return st4.gen;
 }
 
@@ -706,12 +665,10 @@ struct JState {
 
 fn section_j1(gen0: SsGen) -> JState {
     let st: HState = HState { bus: ss_create_bus(4096, 0, no_exts()), gen: gen0 };
-    let s0: HSub = sub_ev(st, None, None);
-    st = s0.st;
-    let s1: HSub = sub_ev(st, None, None);
-    st = s1.st;
-    st = pub_ev(st, hs("evt_j1"), hs("session.created"), jobj0());
-    st.bus = ss_close(st.bus, s0.idx);
+    let s0: HSub = sub_ev(&st, None, None);
+    let s1: HSub = sub_ev(&st, None, None);
+    pub_ev(&st, hs("evt_j1"), hs("session.created"), jobj0());
+    ss_close(&st.bus, s0.idx);
     pint(hs("j count"), ss_subscriber_count(&st.bus));
     return JState { st: st, s0: s0.idx, s1: s1.idx };
 }
@@ -719,10 +676,10 @@ fn section_j1(gen0: SsGen) -> JState {
 fn section_j(gen0: SsGen) -> SsGen {
     let js: JState = section_j1(gen0);
     let st: HState = js.st;
-    st = pub_ev(st, hs("evt_j2"), hs("session.created"), jobj0());
-    st.bus = drain(st.bus, js.s0, hs("j0"));
-    st.bus = drain(st.bus, js.s1, hs("j1"));
-    st.bus = ss_close(st.bus, js.s0);
+    pub_ev(&st, hs("evt_j2"), hs("session.created"), jobj0());
+    drain(&st.bus, js.s0, hs("j0"));
+    drain(&st.bus, js.s1, hs("j1"));
+    ss_close(&st.bus, js.s0);
     pint(hs("j count-after-reclose"), ss_subscriber_count(&st.bus));
     let f0: SsFailureOut = ss_failure(&st.bus, js.s0);
     pbool(hs("j0 failure"), f0.has);
@@ -844,13 +801,13 @@ fn section_l(gen0: SsGen) -> SsGen {
     }
     pline(hs("l chunk-255"), esc(ss_chunk_frame(str_from_vec(big))));
     let bus: SsBus = ss_create_bus(4096, 0, no_exts());
-    let s0: SsSubOut = ss_subscribe(bus, gen, None, None);
-    bus = s0.bus; gen = s0.gen;
+    let s0: SsSubOut = ss_subscribe(&bus, gen, None, None);
+    gen = s0.gen;
     let cf: SsGenStr = ss_connected_frame(gen, s0.id);
     gen = cf.gen;
     pline(hs("l connected"), esc(replace_all(cf.text, s0.id, hs("UUID"))));
-    let s1: SsSubOut = ss_subscribe(bus, gen, None, None);
-    bus = s1.bus; gen = s1.gen;
+    let s1: SsSubOut = ss_subscribe(&bus, gen, None, None);
+    gen = s1.gen;
     let cf2: SsGenStr = ss_connected_frame(gen, s1.id);
     gen = cf2.gen;
     pbool(hs("l connected-normalized-eq"), str_equal(replace_all(cf.text, s0.id, hs("UUID")), replace_all(cf2.text, s1.id, hs("UUID"))));
@@ -865,8 +822,7 @@ struct MState {
 
 fn section_m_setup(gen0: SsGen) -> MState {
     let st: HState = HState { bus: ss_create_bus(4096, 0, no_exts()), gen: gen0 };
-    let s0: HSub = sub_ev(st, None, None);
-    st = s0.st;
+    let s0: HSub = sub_ev(&st, None, None);
     let req: SsRequest = req_with(Vec::new(), Vec::new());
     let conn: SsConn = ss_conn_new(s0.idx);
     conn = ss_queue_out(conn, ss_response_head_for(&req, fixed_date()));
@@ -877,50 +833,44 @@ fn section_m_setup(gen0: SsGen) -> MState {
     return MState { st: st, conn: conn, s0_id: s0.id };
 }
 
-fn section_m1a(ms: MState) -> MState {
-    let st: HState = ms.st;
-    st = pub_ev(st, hs("evt_m1"), hs("session.created"), jobj0());
-    st = pub_ev(st, hs("evt_m2"), hs("session.deleted"), jobj0());
-    let p1: SsPumpOut = ss_pump(st.bus, ms.conn);
-    st.bus = p1.bus;
-    pline(hs("m out"), esc(replace_all(p1.conn.out, ms.s0_id, hs("UUID"))));
-    pbool(hs("m done"), p1.conn.done_);
-    pbool(hs("m drained"), ss_out_drained(&p1.conn));
-    return MState { st: st, conn: p1.conn, s0_id: ms.s0_id };
+fn section_m1a(ms: &MState) -> SsConn {
+    pub_ev(&ms.st, hs("evt_m1"), hs("session.created"), jobj0());
+    pub_ev(&ms.st, hs("evt_m2"), hs("session.deleted"), jobj0());
+    let conn1: SsConn = ss_pump(&ms.st.bus, ms.conn);
+    pline(hs("m out"), esc(replace_all(conn1.out, ms.s0_id, hs("UUID"))));
+    pbool(hs("m done"), conn1.done_);
+    pbool(hs("m drained"), ss_out_drained(&conn1));
+    return conn1;
 }
 
-fn section_m1(ms: MState) -> MState {
-    let m2: MState = section_m1a(ms);
-    let st: HState = m2.st;
-    let conn2: SsConn = SsConn { out: m2.conn.out, out_offset: 10, done_: m2.conn.done_, sub_idx: m2.conn.sub_idx };
+fn section_m1(ms: &MState) {
+    let conn1: SsConn = section_m1a(ms);
+    let conn2: SsConn = SsConn { out: conn1.out, out_offset: 10, done_: conn1.done_, sub_idx: conn1.sub_idx };
     conn2 = ss_queue_out(conn2, hs("XYZ"));
-    pline(hs("m compacted"), esc(replace_all(conn2.out, m2.s0_id, hs("UUID"))));
+    pline(hs("m compacted"), esc(replace_all(conn2.out, ms.s0_id, hs("UUID"))));
     pint(hs("m offset"), conn2.out_offset);
-    let p2: SsPumpOut = ss_pump(st.bus, conn2);
-    st.bus = p2.bus;
-    pbool(hs("m done2"), p2.conn.done_);
-    return MState { st: st, conn: p2.conn, s0_id: m2.s0_id };
+    let conn3: SsConn = ss_pump(&ms.st.bus, conn2);
+    pbool(hs("m done2"), conn3.done_);
 }
 
 fn section_m2(gen0: SsGen) -> SsGen {
     let st: HState = HState { bus: ss_create_bus(1, 0, no_exts()), gen: gen0 };
-    let sz: HSub = sub_ev(st, None, None);
-    st = sz.st;
-    st = pub_ev(st, hs("evt_m3"), hs("session.created"), jobj0());
-    st = pub_ev(st, hs("evt_m4"), hs("session.created"), jobj0());
+    let sz: HSub = sub_ev(&st, None, None);
+    pub_ev(&st, hs("evt_m3"), hs("session.created"), jobj0());
+    pub_ev(&st, hs("evt_m4"), hs("session.created"), jobj0());
     let connz: SsConn = ss_conn_new(sz.idx);
-    let pz: SsPumpOut = ss_pump(st.bus, connz);
-    st.bus = pz.bus;
-    pline(hs("m overflow-out"), esc(pz.conn.out));
-    pbool(hs("m overflow-done"), pz.conn.done_);
-    pbool(hs("m overflow-drained"), ss_out_drained(&pz.conn));
-    let connz2: SsConn = SsConn { out: pz.conn.out, out_offset: pz.conn.out.len as i64, done_: pz.conn.done_, sub_idx: pz.conn.sub_idx };
+    let connz1: SsConn = ss_pump(&st.bus, connz);
+    pline(hs("m overflow-out"), esc(connz1.out));
+    pbool(hs("m overflow-done"), connz1.done_);
+    pbool(hs("m overflow-drained"), ss_out_drained(&connz1));
+    let connz2: SsConn = SsConn { out: connz1.out, out_offset: connz1.out.len as i64, done_: connz1.done_, sub_idx: connz1.sub_idx };
     pbool(hs("m overflow-drained2"), ss_out_drained(&connz2));
     return st.gen;
 }
 
 fn section_m(gen0: SsGen) -> SsGen {
-    let ms: MState = section_m1(section_m_setup(gen0));
+    let ms: MState = section_m_setup(gen0);
+    section_m1(&ms);
     return section_m2(ms.st.gen);
 }
 

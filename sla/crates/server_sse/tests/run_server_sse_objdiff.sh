@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # server_sse object-mode differential. The oracle drives the
-# P2 face35 volume convergence: shared ss_push_*/
-# h_push_* helpers at 227 push sites; dump-sa 419162
-# -> 377696 lines (15378493 -> 13817261 B,
-# -9.9%/-10.2%), fn-size over5000 0 -> 0 peak
-# section_j1 4959. Oracle 270 lines sha 8bbba20d
-# double-run identical; JS node --jitless 270/270
-# 0 diff byte-identical to before. Runner paths
-# modernized + ORACLE_ONLY/SKIP_NATIVE; native
-# pending bear SA rerun (WIP, not PASS).
+# P2 face176 second volume convergence: SsBus and
+# SsRouting threaded by & in-place mutation instead
+# of by value (SsSubOut/SsPollOut/SsPubRoute drop bus,
+# ss_pump returns SsConn, harness HState and section
+# carriers by &); dump-sa 365895 -> 203152 lines
+# (13375297 -> 7243349 B, -44.5%/-45.8%), AGGCPY
+# 33386 -> 21776, fn-size over5000 0 -> 0 peak
+# section_j1 4959 -> jval_clone 3427 (import) no
+# raise. Oracle 270 lines sha 8bbba20d double-run
+# identical; JS node --jitless 270/270 0 diff
+# byte-identical to before. Runner paths modernized
+# + ORACLE_ONLY/SKIP_NATIVE; native pending bear SA
+# rerun (WIP, not PASS).
 # real lib/server_sse.ml over stub Http_server/Protocol/Bus/
 # Message surfaces (real frame/cors/routing logic copied into
 # the stubs, deterministic ascending/ms feeds, fixed http
