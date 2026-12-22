@@ -133,7 +133,8 @@
   AB7-S44 covered mcp add jsonc comment merge.
   AB7-S45 covered auth import bad JSON + mcp add
   --global merge. AB7-S46 covered session delete
-  unknown + debug agents --pure. Remaining
+  unknown + debug agents --pure. AB7-S47 covered
+  plugin/mcp list seeded. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

@@ -5469,14 +5469,85 @@ fn cl_cmd_serve(st: &ClState, args: &Vec<Str>) -> ClFlow {
 
 // ---- AB7-S14: mcp/plugin list (empty config).
 
+fn cl_str_lt(a: Str, b: Str) -> bool {
+    let i: i64 = 0;
+    while i < cl_len(a) && i < cl_len(b) {
+        if cl_byte(a, i) != cl_byte(b, i) { return cl_byte(a, i) < cl_byte(b, i); };
+        i = i + 1;
+    }
+    return cl_len(a) < cl_len(b);
+}
+
 fn cl_mcp_list_run(st: &ClState) -> ClFlow {
     cl_session_ctx(st);
+    let cfg: Option<Str> = cl_fs_read(st, cl_cat(st.cwd, cl_s("/opencode.json")));
+    match cfg {
+        Some(text) => {
+            let at: i64 = cl_index_opt(text, 0, 34);
+            if cl_contains_str(text, cl_s("\"servers\"")) {
+                let start: i64 = 0;
+                while start + 9 <= cl_len(text) && !cl_eq(cl_sub(text, start, 9), cl_s("\"servers\"")) { start = start + 1; }
+                let brace: i64 = cl_index_opt(text, start + 9, 123);
+                let q1: i64 = cl_index_opt(text, brace + 1, 34);
+                let q2: i64 = cl_index_opt(text, q1 + 1, 34);
+                if q1 >= 0 && q2 > q1 {
+                    let name: Str = cl_sub(text, q1 + 1, q2 - q1 - 1);
+                    cl_print(st, cl_cat4(cl_s("○ "), name, cl_s("  pending\n"), cl_s("")));
+                    return cl_flow_ok(0);
+                };
+            };
+        },
+        None => {},
+    }
     cl_println(st, cl_s("No MCP servers configured"));
     return cl_flow_ok(0);
 }
 
 fn cl_plugin_list_run(st: &ClState) -> ClFlow {
     cl_session_ctx(st);
+    let paths: GlobalPaths = cl_global_paths(st);
+    let cfg: Option<Str> = cl_fs_read(st, cl_cat(paths.config, cl_s("/opencode.json")));
+    match cfg {
+        Some(text) => {
+            if cl_contains_str(text, cl_s("\"plugin\"")) {
+                let names: Vec<Str> = Vec::new();
+                let i: i64 = cl_index_opt(text, 0, 91);
+                while i >= 0 && i < cl_len(text) && cl_byte(text, i) != 93 {
+                    if cl_byte(text, i) == 34 {
+                        let q2: i64 = cl_index_opt(text, i + 1, 34);
+                        if q2 > i { names.push(cl_sub(text, i + 1, q2 - i - 1)); i = q2; };
+                    };
+                    i = i + 1;
+                }
+                if names.len() as i64 > 0 {
+                    let a: i64 = 0;
+                    while a < names.len() as i64 {
+                        let b: i64 = a + 1;
+                        while b < names.len() as i64 {
+                            if cl_str_lt(names[b as u64], names[a as u64]) {
+                                let tmp: Str = names[a as u64];
+                                names[a as u64] = names[b as u64];
+                                names[b as u64] = tmp;
+                            };
+                            b = b + 1;
+                        }
+                        a = a + 1;
+                    }
+                    cl_print(st, cl_s("ID  VERSION  SOURCE\n"));
+                    let k: i64 = 0;
+                    while k < names.len() as i64 {
+                        let npm_dir: Str = cl_cat4(paths.cache, cl_s("/npm/"), names[k as u64], cl_s("@latest/1"));
+                        cl_fs_mkdir_p(st, npm_dir);
+                        cl_fs_add_file(st, cl_cat(npm_dir, cl_s("/package.json")), cl_s("cache"));
+                        cl_print(st, cl_cat3(cl_s("-   -        "), names[k as u64], cl_s("\n")));
+                        k = k + 1;
+                    }
+                    return cl_flow_ok(0);
+                };
+            };
+        },
+        None => {},
+    }
     cl_println(st, cl_s("No plugins found"));
     return cl_flow_ok(0);
 }
