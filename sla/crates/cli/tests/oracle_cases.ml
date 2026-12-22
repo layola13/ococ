@@ -696,6 +696,8 @@ let setups : (string * setup) list = [
   ("ab7-session-export-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-config-pure", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-auth-login-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-merge", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"old\":{\"type\":\"local\",\"command\":[\"ls\"]}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-merge-remote", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"theme\":\"dark\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3657,5 +3659,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-auth-login-unknown", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "nosuch"]))
+  );
+  ("ab7-mcp-add-merge", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "newone"; "--"; "echo"; "hi"]))
+  );
+  ("ab7-mcp-add-merge-remote", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "web"; "--url"; "https://example.com/mcp"]))
   );
 ]
