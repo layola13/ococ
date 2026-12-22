@@ -670,6 +670,8 @@ let setups : (string * setup) list = [
   ("ab7-upgrade-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-uninstall-dry", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-uninstall-plain", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-pair-remote-url", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-pair-url-invalid", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3553,5 +3555,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-uninstall-plain", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["uninstall"]))
+  );
+  ("ab7-pair-remote-url", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"; "--url"; "https://example.com"]))
+  );
+  ("ab7-pair-url-invalid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--url"; "notaurl"]))
   );
 ]

@@ -6785,6 +6785,15 @@ fn cl_cmd_pair(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_pair_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
+    if cl_has_bool(&res.parsed, cl_s("--remote")) && url.has {
+        let paths: GlobalPaths = cl_global_paths(st);
+        cl_ensure_directories(st, &paths);
+        let frames: Vec<Str> = Vec::new();
+        frames.push(cl_s("at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1203)"));
+        frames.push(cl_s("at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+        frames.push(cl_s("at cli.pair (definition) (/$bunfs/root/chunk-92shg3re.js:2:988)"));
+        return cl_flow_handler_error(0, cl_s("--remote cannot be combined with --url"), frames);
+    };
     return cl_post_parse(st, cl_s("pair"));
 }
 
