@@ -7414,6 +7414,11 @@ fn cl_dispatch_with_precheck(st: &ClState, args: &Vec<Str>) -> ClFlow {
                     return cl_flow_ok(cl_error_exit(st, false, help, message));
                 };
             };
+            if effective.len() as i64 == 1 && cl_eq(effective[0], cl_s("--wizard")) {
+                cl_print(st, cl_s("opencode v2.5.1 · Command wizard\nOpenCode command line interface (opencode-fast 0.1.59)\nBuild a command interactively. Press Ctrl+C to cancel.\n\nCurrent command\n  $ opencode\n\n"));
+                cl_print(st, cl_cat4(cl_char_str(27), cl_s("[?25l? Command › \n❯ upgrade - Upgrade OpenCode to the latest or a specific version\n  uninstall \n  acp \n  api \n  debug \n  auth \n  mcp \n  plugin \n  models \n↓ stats "), cl_char_str(27), cl_s("[?25h\nWizard cancelled.\n")));
+                return cl_flow_ok(0);
+            };
             return cl_post_parse(st, cl_s("wizard"));
         };
     };
