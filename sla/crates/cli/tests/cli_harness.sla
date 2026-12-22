@@ -341,7 +341,6 @@ fn h_fs_dump(st: &ClState) -> Vec<Str> {
     while j < rels.len() as i64 {
         let rel: Str = rels[j];
         let abs: Str = cl_cat3(fix, h_s("/"), rel);
-        if kinds[j] == 1 {
         if h_is_catalog_artifact(rel) || cl_ends_with(rel, h_s(".db-wal")) || cl_ends_with(rel, h_s(".db-shm")) || cl_eq(rel, h_s("tmp/opencode")) {
             // AE12-S1a: bundled-catalog background decode
             // artifacts dropped on both sides (timing-dependent
