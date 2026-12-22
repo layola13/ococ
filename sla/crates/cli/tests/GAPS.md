@@ -197,7 +197,8 @@
   AB7-S98 covered serve/api seeded4
   (seeded4 increment only). AB7-S99 covered
   root/acp seeded4 (seeded4 increment only).
-  Remaining
+  AB7-S100 covered debug paths/heap-dump
+  seeded4 (seeded4 increment only). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
