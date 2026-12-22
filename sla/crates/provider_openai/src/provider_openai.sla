@@ -3802,8 +3802,9 @@ fn po_finish_tool_events(parser: &PoParser, tool: &PoToolState) -> Vec<PoEvent> 
         raw = close.raw;
         native = close.native;
     };
-    let state: Vec<AtEntry> = at_start(Vec::new(), po_s("0"), id, name, raw, false);
-    let finished: AtStepResult = at_finish(state, po_s("0"), None);
+    let state: Vec<AtEntry> = Vec::new();
+    at_start(&state, po_s("0"), id, name, raw, false);
+    let finished: AtStepResult = at_finish(&state, po_s("0"), None);
     let events: Vec<PoEvent> = close_events;
     if !finished.ok {
         let end_event: PoEvent = po_event_empty(8);
@@ -3828,7 +3829,8 @@ fn po_finish_tool_events(parser: &PoParser, tool: &PoToolState) -> Vec<PoEvent> 
         } else if ev.kind == 4 {
             let e: PoEvent = po_event_empty(10);
             e.id = ev.id; e.name = ev.name;
-            e.input = po_convert_json_t(&ev.input);
+            let ev_input: JsonT = at_unpack_json(ev.input);
+            e.input = po_convert_json_t(&ev_input);
             if ev.provider_executed { e.provider_executed = Some(true); };
             e.native = native;
             po_push_poevent(&events, e);

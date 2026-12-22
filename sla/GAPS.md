@@ -9566,3 +9566,45 @@ crash after 25 lines, face40 legacy; remaining
 judge; not claimed full JS green). Native leg
 not run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-ai_tool_stream-2. ai_tool_stream second volume convergence (P2 face181)
+
+Baseline e2caff9 (face180): dump-sa 259340 lines /
+9264575 B, 362 fn, own atp+at 130452 (50.3%),
+AGGCPY 30750, peak jval_clone 3427 (import),
+over5000=0. Probe single cut: AtEvent.input JsonT
+by value -> lossless packed text (N/T/F/R/S/A/O
+length-prefix codec at_pack_json/at_unpack_json,
+duplicate keys and raw number text preserved;
+at_event_delta/at_event_call signatures unchanged,
+pack inside; at_ev_*_json unpack) -> 227453 lines
+(-12.3%, over the 10% line). Widened: AtpValue.value
+and AtParsed.input packed (at_partial_input_packed
+direct entry, at_partial_input unpacks, signature
+unchanged); obj/arr accumulators Vec<Str> packed
+entries/items in append order (duplicate key
+removes earlier entry then appends = move-to-last,
+same as prepend+remove_assoc+rev; finish builds
+packed object/array directly); state/events by &
+in-place mutation (at_replace/at_start/at_append*/
+at_finish/at_finish_all take &Vec<AtEntry>,
+AtStepResult drops state field, finish_all clears
+state, harness print_step takes state by &).
+External consumers synced: provider_openai
+(at_start/at_finish by &, ev.input unpack before
+po_convert_json_t; its dump-sa 556814 -> 447863,
+oracle 1224, JS 1224/1224 0 diff) and ai_freeform
+harness ev.input unpack (its dump-sa 429209 ->
+320274, oracle 2271, JS jitless 2271/2271 0 diff);
+ai_freeform src unchanged. Final dump-sa 157267
+lines / 5580889 B (-39.4%/-39.8%), own
+atp+at+harness 133417 -> 31342, AGGCPY 30750 ->
+16844, over5000 0 -> 0, peak 3427 (import)
+unchanged, no raise. Imported json family
+untouched. Oracle 59 lines sha 16f625cc double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000: 59/59
+0 diff vs oracle, byte-identical to before-change
+JS (runner SKIP_NATIVE rc0). Native leg not run
+locally; pending xiaomao/bear serial rerun. WIP,
+not PASS.

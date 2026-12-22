@@ -23,6 +23,186 @@ fn at_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
 fn at_push_entry(v: &Vec<AtEntry>, x: AtEntry) { v.push(x); }
 fn at_push_event(v: &Vec<AtEvent>, x: AtEvent) { v.push(x); }
 
+// P2 face181: lossless packed-text codec for JsonT fields
+// (AtEvent.input stores packed Str instead of JsonT by value;
+// exact inverse, duplicate keys and raw number text preserved,
+// so packed text equality is JsonT equality).
+fn at_pk_str(out: &Vec<u8>, s: Str) {
+    let i: u64 = 0;
+    while i < s.len {
+        at_push_u8(out, str_byte(s, i) as u8);
+        i = i + 1;
+    };
+}
+
+fn at_pk_len(out: &Vec<u8>, n: u64) {
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    if m == 0 { at_push_u8(&digits, 48 as u8); };
+    while m > 0 {
+        at_push_u8(&digits, (48 + (m % 10) as i64) as u8);
+        m = m / 10;
+    }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        at_push_u8(out, digits[i]);
+        i = i - 1;
+    }
+    at_push_u8(out, 58 as u8);
+}
+
+fn at_pk_value(out: &Vec<u8>, v: &JsonT) {
+    match v {
+        JsonT::JNull => { at_push_u8(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { at_push_u8(out, 84 as u8); }
+            else { at_push_u8(out, 70 as u8); };
+        },
+        JsonT::JNumber(text) => {
+            at_push_u8(out, 82 as u8);
+            at_pk_len(out, text.len);
+            at_pk_str(out, text);
+        },
+        JsonT::JString(text) => {
+            at_push_u8(out, 83 as u8);
+            at_pk_len(out, text.len);
+            at_pk_str(out, text);
+        },
+        JsonT::JArray(items) => {
+            at_push_u8(out, 65 as u8);
+            at_pk_len(out, items.len());
+            let i: u64 = 0;
+            while i < items.len() {
+                at_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            at_push_u8(out, 79 as u8);
+            at_pk_len(out, fields.len());
+            let i: u64 = 0;
+            while i < fields.len() {
+                at_pk_len(out, fields[i].key.len);
+                at_pk_str(out, fields[i].key);
+                at_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+
+fn at_pack_string(text: Str) -> Str {
+    let v: JsonT = JsonT::JString(text);
+    return at_pack_json(&v);
+}
+
+fn at_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    at_pk_value(&out, v);
+    return str_from_vec(out);
+}
+
+struct AtUnpack {
+    text: Str,
+    pos: u64,
+}
+
+fn at_up_len(h: &AtUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+
+fn at_up_bytes(h: &AtUnpack, n: u64) -> Str {
+    let text: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return text;
+}
+
+fn at_up_value(h: &AtUnpack) -> JsonT {
+    if h.pos >= h.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 82 { return JsonT::JNumber(at_up_bytes(h, at_up_len(h))); };
+    if tag == 83 { return JsonT::JString(at_up_bytes(h, at_up_len(h))); };
+    if tag == 65 {
+        let count: u64 = at_up_len(h);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            at_push_jsont(&items, at_up_value(h));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = at_up_len(h);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = at_up_bytes(h, at_up_len(h));
+        let value: JsonT = at_up_value(h);
+        at_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+
+fn at_unpack_json(text: Str) -> JsonT {
+    let h: AtUnpack = AtUnpack { text: text, pos: 0 };
+    return at_up_value(&h);
+}
+
+fn at_pk_entry(key: Str, packed_value: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    at_pk_len(&out, key.len);
+    at_pk_str(&out, key);
+    at_pk_str(&out, packed_value);
+    return str_from_vec(out);
+}
+
+fn at_entry_key(entry: Str) -> Str {
+    let h: AtUnpack = AtUnpack { text: entry, pos: 0 };
+    return at_up_bytes(&h, at_up_len(&h));
+}
+
+fn at_pack_object_entries(fields: &Vec<Str>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    at_push_u8(&out, 79 as u8);
+    at_pk_len(&out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) {
+        at_pk_str(&out, fields[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn at_pack_array_items(items: &Vec<Str>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    at_push_u8(&out, 65 as u8);
+    at_pk_len(&out, len(items) as u64);
+    let i: i64 = 0;
+    while i < len(items) {
+        at_pk_str(&out, items[i]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn at_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+fn at_event_input_json(ev: &AtEvent) -> JsonT {
+    return at_unpack_json(ev.input);
+}
+
 
 // ---- partial JSON face (Ai_core.parse_partial) ----
 
@@ -126,7 +306,7 @@ struct AtpState {
 
 struct AtpValue {
     st: AtpState,
-    value: JsonT,
+    value: Str,
 }
 
 struct AtpStrValue {
@@ -245,7 +425,7 @@ fn atp_parse_str(st0: AtpState, allow: i64) -> AtpStrValue {
 fn atp_word_value(st: AtpState, wlen: u64, value: JsonT) -> AtpValue {
     return AtpValue {
         st: AtpState { s: st.s, index: st.index + wlen, status: 0 },
-        value: value,
+        value: at_pack_json(&value),
     };
 }
 
@@ -306,8 +486,8 @@ fn atp_parse_word(st: AtpState, allow: i64) -> AtpValue {
 
 fn atp_parse_any_str(st: AtpState, allow: i64) -> AtpValue {
     let r: AtpStrValue = atp_parse_str(st, allow);
-    if r.st.status != 0 { return AtpValue { st: r.st, value: JsonT::JNull }; };
-    return AtpValue { st: r.st, value: JsonT::JString(r.value) };
+    if r.st.status != 0 { return AtpValue { st: r.st, value: str_from_string("N") }; };
+    return AtpValue { st: r.st, value: at_pack_string(r.value) };
 }
 
 struct AtpHead {
@@ -324,7 +504,7 @@ fn atp_parse_head(st0: AtpState) -> AtpHead {
 }
 
 fn atp_null_value(st: AtpState) -> AtpValue {
-    return AtpValue { st: st, value: JsonT::JNull };
+    return AtpValue { st: st, value: str_from_string("N") };
 }
 
 fn atp_parse_dispatch2(st: AtpState, c: i64, allow: i64) -> AtpValue {
@@ -351,61 +531,32 @@ fn atp_parse_any(st0: AtpState, allow: i64) -> AtpValue {
 
 
 
-fn atp_remove_assoc(fields: Vec<JsonTField>, key: Str) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    let removed: bool = false;
+fn atp_obj_add(fields: &Vec<Str>, key: Str, packed_value: Str) {
     let i: i64 = 0;
-    while i < len(fields) {
-        if removed == false && str_equal(fields[i].key, key) {
+    let removed: bool = false;
+    while i < len(fields) && removed == false {
+        if str_equal(at_entry_key(fields[i]), key) {
+            let j: i64 = i;
+            while j + 1 < len(fields) {
+                fields[j] = fields[j + 1];
+                j = j + 1;
+            }
+            let dropped: Str = fields.pop().unwrap();
             removed = true;
         } else {
-            at_push_jsontfield(&out, fields[i]);
+            i = i + 1;
         };
-        i = i + 1;
     }
-    return out;
-}
-
-fn atp_rev_fields(fields: Vec<JsonTField>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    let i: i64 = len(fields) - 1;
-    while i >= 0 {
-        at_push_jsontfield(&out, fields[i]);
-        i = i - 1;
-    }
-    return out;
-}
-
-fn atp_rev_items(items: Vec<JsonT>) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
-    let i: i64 = len(items) - 1;
-    while i >= 0 {
-        at_push_jsont(&out, items[i]);
-        i = i - 1;
-    }
-    return out;
+    at_push_str(fields, at_pk_entry(key, packed_value));
 }
 
 struct AtpObjWork {
     st: AtpState,
-    fields: Vec<JsonTField>,
+    fields: Vec<Str>,
     r_status: i64,
     r_index: u64,
     done: bool,
 }
-
-fn atp_obj_object(fields: Vec<JsonTField>) -> JsonT {
-    return JsonT::JObject(atp_rev_fields(fields));
-}
-
-fn atp_value_at(st: AtpState, index: u64, value: JsonT) -> AtpValue {
-    return AtpValue {
-        st: AtpState { s: st.s, index: index, status: 0 },
-        value: value,
-    };
-}
-
-
 
 fn atp_obj_close(w: AtpObjWork) -> AtpObjWork {
     w.r_status = 0;
@@ -428,29 +579,6 @@ fn atp_obj_eof(w: AtpObjWork) -> AtpObjWork {
 
 
 
-
-
-
-fn atp_prepend_rest(next: Vec<JsonTField>, rest: Vec<JsonTField>) -> Vec<JsonTField> {
-    let i: i64 = 0;
-    while i < len(rest) {
-        at_push_jsontfield(&next, rest[i]);
-        i = i + 1;
-    }
-    return next;
-}
-
-fn atp_obj_prepend1(key: Str, value: JsonT) -> Vec<JsonTField> {
-    let next: Vec<JsonTField> = Vec::new();
-    at_push_jsontfield(&next, JsonTField { key: key, value: value });
-    return next;
-}
-
-fn atp_obj_prepend(fields: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
-    let rest: Vec<JsonTField> = atp_remove_assoc(fields, key);
-    let next: Vec<JsonTField> = atp_obj_prepend1(key, value);
-    return atp_prepend_rest(next, rest);
-}
 
 
 
@@ -477,7 +605,7 @@ fn atp_obj_after_value(w: AtpObjWork) -> AtpObjWork {
 
 fn atp_obj_value_ok(w: AtpObjWork, key: Str, vr: AtpValue) -> AtpObjWork {
     w.st = vr.st;
-    w.fields = atp_obj_prepend(w.fields, key, vr.value);
+    atp_obj_add(&w.fields, key, vr.value);
     return atp_obj_after_value(w);
 }
 
@@ -544,8 +672,7 @@ fn atp_obj_step(w: AtpObjWork, allow: i64) -> AtpObjWork {
 
 
 fn atp_obj_finish_partial(w: AtpObjWork, st0: AtpState) -> AtpValue {
-    let fields: Vec<JsonTField> = w.fields;
-    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: 0 }, value: JsonT::JObject(atp_rev_fields(fields)) };
+    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: 0 }, value: at_pack_object_entries(&w.fields) };
 }
 
 fn atp_obj_finish_rest(w: AtpObjWork, st0: AtpState, allow: i64) -> AtpValue {
@@ -556,7 +683,7 @@ fn atp_obj_finish_rest(w: AtpObjWork, st0: AtpState, allow: i64) -> AtpValue {
     if status == 1 && allow & 8 == 0 {
         status = 1;
     };
-    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: status }, value: JsonT::JNull };
+    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: status }, value: str_from_string("N") };
 }
 
 
@@ -590,7 +717,7 @@ fn atp_parse_obj(st0: AtpState, allow: i64) -> AtpValue {
 
 struct AtpArrWork {
     st: AtpState,
-    items: Vec<JsonT>,
+    items: Vec<Str>,
     r_status: i64,
     r_index: u64,
     done: bool,
@@ -605,25 +732,9 @@ fn atp_arr_close(w: AtpArrWork) -> AtpArrWork {
 
 
 
-fn atp_prepend_items(next: Vec<JsonT>, items: Vec<JsonT>) -> Vec<JsonT> {
-    let i: i64 = 0;
-    while i < len(items) {
-        at_push_jsont(&next, items[i]);
-        i = i + 1;
-    }
-    return next;
-}
-
-fn atp_arr_prepend(items: Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
-    let next: Vec<JsonT> = Vec::new();
-    at_push_jsont(&next, value);
-    return atp_prepend_items(next, items);
-}
-
-
 fn atp_arr_value_ok(w: AtpArrWork, vr: AtpValue) -> AtpArrWork {
     w.st = vr.st;
-    w.items = atp_arr_prepend(w.items, vr.value);
+    at_push_str(&w.items, vr.value);
     w.st = atp_skip_blank(w.st);
     if w.st.index < w.st.s.len && str_byte(w.st.s, w.st.index) == 44 {
         w.st = AtpState { s: w.st.s, index: w.st.index + 1, status: 0 };
@@ -663,8 +774,7 @@ fn atp_arr_step(w: AtpArrWork, allow: i64) -> AtpArrWork {
 
 
 fn atp_arr_finish_partial(w: AtpArrWork, st0: AtpState) -> AtpValue {
-    let items: Vec<JsonT> = w.items;
-    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: 0 }, value: JsonT::JArray(atp_rev_items(items)) };
+    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: 0 }, value: at_pack_array_items(&w.items) };
 }
 
 fn atp_arr_finish(w: AtpArrWork, st0: AtpState, allow: i64) -> AtpValue {
@@ -672,7 +782,7 @@ fn atp_arr_finish(w: AtpArrWork, st0: AtpState, allow: i64) -> AtpValue {
     if partial {
         return atp_arr_finish_partial(w, st0);
     };
-    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: w.r_status }, value: JsonT::JNull };
+    return AtpValue { st: AtpState { s: st0.s, index: w.r_index, status: w.r_status }, value: str_from_string("N") };
 }
 
 
@@ -701,7 +811,7 @@ fn atp_parse_arr(st0: AtpState, allow: i64) -> AtpValue {
 
 fn atp_num_whole_e(st: AtpState, allow: i64) -> AtpValue {
     if allow & 2 == 0 {
-        return AtpValue { st: atp_fail(st, 2), value: JsonT::JNull };
+        return AtpValue { st: atp_fail(st, 2), value: str_from_string("N") };
     };
     return atp_num_finish_e2(st, st, 0);
 }
@@ -711,7 +821,7 @@ fn atp_num_whole_e(st: AtpState, allow: i64) -> AtpValue {
 fn atp_num_whole_parsed(st: AtpState, allow: i64) -> AtpValue {
     let whole: Option<JsonT> = jsonm_parse(st.s);
     match whole {
-        Some(v) => { return AtpValue { st: st, value: v }; },
+        Some(v) => { return AtpValue { st: st, value: at_pack_json(&v) }; },
         None => { },
     }
     return atp_num_whole_e(st, allow);
@@ -719,7 +829,7 @@ fn atp_num_whole_parsed(st: AtpState, allow: i64) -> AtpValue {
 
 fn atp_num_whole(st: AtpState, allow: i64) -> AtpValue {
     if str_equal(st.s, str_from_string("-")) {
-        return AtpValue { st: atp_fail(st, 2), value: JsonT::JNull };
+        return AtpValue { st: atp_fail(st, 2), value: str_from_string("N") };
     };
     return atp_num_whole_parsed(st, allow);
 }
@@ -750,16 +860,16 @@ fn atp_num_finish_e2(st: AtpState, st2: AtpState, start: u64) -> AtpValue {
     if e >= 0 && (e as u64) > start {
         let part: Option<JsonT> = jsonm_parse(str_sub(st.s, start, (e as u64) - start));
         match part {
-            Some(v) => { return AtpValue { st: st2, value: v }; },
+            Some(v) => { return AtpValue { st: st2, value: at_pack_json(&v) }; },
             None => { },
         }
     };
-    return AtpValue { st: atp_fail(st2, 2), value: JsonT::JNull };
+    return AtpValue { st: atp_fail(st2, 2), value: str_from_string("N") };
 }
 
 fn atp_num_finish_e(st: AtpState, st2: AtpState, start: u64, text: Str) -> AtpValue {
     if str_equal(text, str_from_string("-")) {
-        return AtpValue { st: atp_fail(st2, 1), value: JsonT::JNull };
+        return AtpValue { st: atp_fail(st2, 1), value: str_from_string("N") };
     };
     return atp_num_finish_e2(st, st2, start);
 }
@@ -768,7 +878,7 @@ fn atp_num_finish_e(st: AtpState, st2: AtpState, start: u64, text: Str) -> AtpVa
 fn atp_num_finish_parsed(st: AtpState, st2: AtpState, start: u64, text: Str) -> AtpValue {
     let parsed: Option<JsonT> = jsonm_parse(text);
     match parsed {
-        Some(v) => { return AtpValue { st: st2, value: v }; },
+        Some(v) => { return AtpValue { st: st2, value: at_pack_json(&v) }; },
         None => { },
     }
     return atp_num_finish_e(st, st2, start, text);
@@ -777,7 +887,7 @@ fn atp_num_finish_parsed(st: AtpState, st2: AtpState, start: u64, text: Str) -> 
 fn atp_num_finish(st: AtpState, allow: i64, start: u64, index: u64) -> AtpValue {
     let st2: AtpState = AtpState { s: st.s, index: index, status: 0 };
     if index == st.s.len && allow & 2 == 0 {
-        return AtpValue { st: atp_fail(st2, 1), value: JsonT::JNull };
+        return AtpValue { st: atp_fail(st2, 1), value: str_from_string("N") };
     };
     let text: Str = str_sub(st.s, start, index - start);
     return atp_num_finish_parsed(st, st2, start, text);
@@ -803,14 +913,14 @@ fn atp_parse_fallback(s: Str, allow: i64) -> AtpValue {
 fn atp_partial_ok(input: Str, v: JsonT) -> AtpValue {
     return AtpValue {
         st: AtpState { s: input, index: input.len, status: 0 },
-        value: v,
+        value: at_pack_json(&v),
     };
 }
 
 fn atp_partial_miss(input: Str) -> AtpValue {
     return AtpValue {
         st: AtpState { s: input, index: 0, status: 1 },
-        value: JsonT::JNull,
+        value: str_from_string("N"),
     };
 }
 
@@ -845,7 +955,7 @@ fn atp_parse_partial(text: Str, allow: i64) -> AtpValue {
     if input.len == 0 {
         return AtpValue {
             st: AtpState { s: input, index: 0, status: 3 },
-            value: JsonT::JNull,
+            value: str_from_string("N"),
         };
     };
     let w: AtpValue = atp_partial_try(input, input);
@@ -854,13 +964,17 @@ fn atp_parse_partial(text: Str, allow: i64) -> AtpValue {
 }
 
 
-fn at_partial_input(text: Str) -> JsonT {
+fn at_partial_input_packed(text: Str) -> Str {
     if at_trim(text).len == 0 {
-        return JsonT::JObject(Vec::new());
+        return str_from_string("O0:");
     };
     let r: AtpValue = atp_parse_partial(text, 511);
     if r.st.status == 0 { return r.value; };
-    return JsonT::JObject(Vec::new());
+    return str_from_string("O0:");
+}
+
+fn at_partial_input(text: Str) -> JsonT {
+    return at_unpack_json(at_partial_input_packed(text));
 }
 
 // ---- ToolStream state machine ----
@@ -878,16 +992,28 @@ struct AtEvent {
     id: Str,
     name: Str,
     text: Str,
-    input: JsonT,
+    input: Str,
     raw: Str,
     provider_executed: bool,
 }
 
-fn at_event_make(kind: i64, id: Str, name: Str, text: Str, input: JsonT, raw: Str, provider_executed: bool) -> AtEvent {
+fn at_event_make_packed(kind: i64, id: Str, name: Str, text: Str, input: Str, raw: Str, provider_executed: bool) -> AtEvent {
     return AtEvent {
         kind: kind, id: id, name: name, text: text,
         input: input, raw: raw, provider_executed: provider_executed,
     };
+}
+
+fn at_event_make(kind: i64, id: Str, name: Str, text: Str, input: JsonT, raw: Str, provider_executed: bool) -> AtEvent {
+    return at_event_make_packed(kind, id, name, text, at_pack_json(&input), raw, provider_executed);
+}
+
+fn at_event_delta_packed(id: Str, name: Str, text: Str, input: Str) -> AtEvent {
+    return at_event_make_packed(1, id, name, text, input, str_from_string(""), false);
+}
+
+fn at_event_call_packed(id: Str, name: Str, input: Str, provider_executed: bool) -> AtEvent {
+    return at_event_make_packed(4, id, name, str_from_string(""), input, str_from_string(""), provider_executed);
 }
 
 fn at_event_start(id: Str, name: Str) -> AtEvent {
@@ -936,7 +1062,7 @@ fn at_ev_base(ev: &AtEvent, ty: string) -> Vec<JsonTField> {
 fn at_ev_delta_json(ev: &AtEvent) -> JsonT {
     let fields: Vec<JsonTField> = at_ev_base(ev, "tool-input-delta");
     fields = at_ev_push(fields, "text", JsonT::JString(ev.text));
-    fields = at_ev_push(fields, "input", ev.input);
+    fields = at_ev_push(fields, "input", at_unpack_json(ev.input));
     return JsonT::JObject(fields);
 }
 
@@ -948,7 +1074,7 @@ fn at_ev_error_json(ev: &AtEvent) -> JsonT {
 
 fn at_ev_call_json(ev: &AtEvent) -> JsonT {
     let fields: Vec<JsonTField> = at_ev_base(ev, "tool-call");
-    fields = at_ev_push(fields, "input", ev.input);
+    fields = at_ev_push(fields, "input", at_unpack_json(ev.input));
     if ev.provider_executed {
         fields = at_ev_push(fields, "providerExecuted", JsonT::JBool(true));
     };
@@ -991,32 +1117,21 @@ fn at_clone_entry(entry: &AtEntry) -> AtEntry {
     };
 }
 
-fn at_replace_step(out: Vec<AtEntry>, state: &Vec<AtEntry>, entry: &AtEntry, i: i64) -> Vec<AtEntry> {
-    if str_equal(state[i].key, entry.key) {
-        at_push_entry(&out, at_clone_entry(entry));
-        return out;
+fn at_replace(state: &Vec<AtEntry>, entry: &AtEntry) {
+    let idx: i64 = at_find_index(state, entry.key);
+    if idx >= 0 {
+        state[idx] = at_clone_entry(entry);
+    } else {
+        at_push_entry(state, at_clone_entry(entry));
     };
-    at_push_entry(&out, state[i]);
-    return out;
 }
 
-fn at_replace(state: Vec<AtEntry>, entry: AtEntry) -> Vec<AtEntry> {
-    let out: Vec<AtEntry> = Vec::new();
-    let i: i64 = 0;
-    while i < len(state) {
-        out = at_replace_step(out, &state, &entry, i);
-        i = i + 1;
-    }
-    if at_find_index(&out, entry.key) < 0 { at_push_entry(&out, entry); };
-    return out;
-}
-
-
-fn at_start(state: Vec<AtEntry>, key: Str, id: Str, name: Str, input: Str, provider_executed: bool) -> Vec<AtEntry> {
-    return at_replace(state, AtEntry {
+fn at_start(state: &Vec<AtEntry>, key: Str, id: Str, name: Str, input: Str, provider_executed: bool) {
+    let entry: AtEntry = AtEntry {
         key: key, id: id, name: name, text: input,
         provider_executed: provider_executed,
-    });
+    };
+    at_replace(state, &entry);
 }
 
 struct AtDelta {
@@ -1028,24 +1143,21 @@ struct AtDelta {
 struct AtStepResult {
     ok: bool,
     error: Str,
-    state: Vec<AtEntry>,
     events: Vec<AtEvent>,
 }
 
-fn at_step_ok(state: Vec<AtEntry>, events: Vec<AtEvent>) -> AtStepResult {
+fn at_step_ok(events: Vec<AtEvent>) -> AtStepResult {
     return AtStepResult {
         ok: true,
         error: str_from_string(""),
-        state: state,
         events: events,
     };
 }
 
-fn at_step_err(state: Vec<AtEntry>, missing: Str) -> AtStepResult {
+fn at_step_err(missing: Str) -> AtStepResult {
     return AtStepResult {
         ok: false,
         error: missing,
-        state: state,
         events: Vec::new(),
     };
 }
@@ -1061,14 +1173,15 @@ fn at_entry_appended(e: &AtEntry, text: Str) -> AtEntry {
 }
 
 fn at_delta_event(e: &AtEntry, text: Str) -> AtEvent {
-    return at_event_delta(e.id, e.name, text, at_partial_input(e.text));
+    return at_event_delta_packed(e.id, e.name, text, at_partial_input_packed(e.text));
 }
 
-fn at_append_at(state: Vec<AtEntry>, idx: i64, delta: AtDelta) -> AtStepResult {
+fn at_append_at(state: &Vec<AtEntry>, idx: i64, delta: AtDelta) -> AtStepResult {
     let entry: AtEntry = at_entry_appended(&state[idx], delta.d_text);
     let events: Vec<AtEvent> = Vec::new();
     at_push_event(&events, at_delta_event(&entry, delta.d_text));
-    return at_step_ok(at_replace(state, entry), events);
+    at_replace(state, &entry);
+    return at_step_ok(events);
 }
 
 
@@ -1087,24 +1200,20 @@ fn at_entry_from_delta(key: Str, id: Str, name: Str, text: Str) -> AtEntry {
     };
 }
 
-fn at_start_push_delta(events: Vec<AtEvent>, entry: &AtEntry, text: Str) -> Vec<AtEvent> {
+fn at_start_events(id: Str, name: Str, entry: &AtEntry, text: Str) -> Vec<AtEvent> {
+    let events: Vec<AtEvent> = Vec::new();
+    at_push_event(&events, at_event_start(id, name));
     at_push_event(&events, at_delta_event(entry, text));
     return events;
 }
 
-fn at_start_events(id: Str, name: Str, entry: &AtEntry, text: Str) -> Vec<AtEvent> {
-    let events: Vec<AtEvent> = Vec::new();
-    at_push_event(&events, at_event_start(id, name));
-    return at_start_push_delta(events, entry, text);
-}
-
-
-fn at_start_from_delta(state: Vec<AtEntry>, key: Str, delta: AtDelta) -> AtStepResult {
+fn at_start_from_delta(state: &Vec<AtEntry>, key: Str, delta: AtDelta) -> AtStepResult {
     let id: Str = at_opt_str(&delta.d_id);
     let name: Str = at_opt_str(&delta.d_name);
     let entry: AtEntry = at_entry_from_delta(key, id, name, delta.d_text);
     let events: Vec<AtEvent> = at_start_events(id, name, &entry, delta.d_text);
-    return at_step_ok(at_replace(state, entry), events);
+    at_replace(state, &entry);
+    return at_step_ok(events);
 }
 
 
@@ -1117,15 +1226,15 @@ fn at_opt_nonempty(v: Option<Str>) -> bool {
     return false;
 }
 
-fn at_append_or_start2(state: Vec<AtEntry>, key: Str, delta: AtDelta, missing: Str) -> AtStepResult {
+fn at_append_or_start2(state: &Vec<AtEntry>, key: Str, delta: AtDelta, missing: Str) -> AtStepResult {
     if at_opt_nonempty(delta.d_id) && at_opt_nonempty(delta.d_name) {
         return at_start_from_delta(state, key, delta);
     };
-    return at_step_err(state, missing);
+    return at_step_err(missing);
 }
 
-fn at_append_or_start(state: Vec<AtEntry>, key: Str, delta: AtDelta, missing: Str) -> AtStepResult {
-    let idx: i64 = at_find_index(&state, key);
+fn at_append_or_start(state: &Vec<AtEntry>, key: Str, delta: AtDelta, missing: Str) -> AtStepResult {
+    let idx: i64 = at_find_index(state, key);
     if idx >= 0 {
         return at_append_at(state, idx, delta);
     };
@@ -1134,18 +1243,18 @@ fn at_append_or_start(state: Vec<AtEntry>, key: Str, delta: AtDelta, missing: St
 
 
 
-fn at_append_existing_at(state: Vec<AtEntry>, idx: i64, text: Str) -> AtStepResult {
+fn at_append_existing_at(state: &Vec<AtEntry>, idx: i64, text: Str) -> AtStepResult {
     let entry: AtEntry = at_entry_appended(&state[idx], text);
     let events: Vec<AtEvent> = Vec::new();
     at_push_event(&events, at_delta_event(&entry, text));
-    return at_step_ok(at_replace(state, entry), events);
+    at_replace(state, &entry);
+    return at_step_ok(events);
 }
 
-
-fn at_append_existing(state: Vec<AtEntry>, key: Str, text: Str, missing: Str) -> AtStepResult {
-    let idx: i64 = at_find_index(&state, key);
+fn at_append_existing(state: &Vec<AtEntry>, key: Str, text: Str, missing: Str) -> AtStepResult {
+    let idx: i64 = at_find_index(state, key);
     if idx < 0 {
-        return at_step_err(state, missing);
+        return at_step_err(missing);
     };
     return at_append_existing_at(state, idx, text);
 }
@@ -1159,26 +1268,22 @@ struct AtFinishResult {
 
 struct AtParsed {
     ok: bool,
-    input: JsonT,
+    input: Str,
 }
 
 
 
 
 
-fn at_finish_push_call(events: Vec<AtEvent>, entry: &AtEntry, input: JsonT) -> Vec<AtEvent> {
-    at_push_event(&events, at_event_call(entry.id, entry.name, input, entry.provider_executed));
+fn at_finish_ok_events(entry: &AtEntry, input: Str) -> Vec<AtEvent> {
+    let events: Vec<AtEvent> = Vec::new();
+    at_push_event(&events, at_event_end(entry.id, entry.name));
+    at_push_event(&events, at_event_call_packed(entry.id, entry.name, input, entry.provider_executed));
     return events;
 }
 
-fn at_finish_ok_events(entry: &AtEntry, input: JsonT) -> Vec<AtEvent> {
-    let events: Vec<AtEvent> = Vec::new();
-    at_push_event(&events, at_event_end(entry.id, entry.name));
-    return at_finish_push_call(events, entry, input);
-}
 
-
-fn at_finish_ok(entry: AtEntry, input: JsonT) -> AtFinishResult {
+fn at_finish_ok(entry: AtEntry, input: Str) -> AtFinishResult {
     return AtFinishResult { ok: true, error: str_from_string(""), events: at_finish_ok_events(&entry, input) };
 }
 
@@ -1186,15 +1291,11 @@ fn at_finish_ok(entry: AtEntry, input: JsonT) -> AtFinishResult {
 
 
 
-fn at_finish_push_error(events: Vec<AtEvent>, entry: &AtEntry, raw: Str) -> Vec<AtEvent> {
-    at_push_event(&events, at_event_error(entry.id, entry.name, raw));
-    return events;
-}
-
 fn at_finish_bad_events(entry: &AtEntry, raw: Str) -> Vec<AtEvent> {
     let events: Vec<AtEvent> = Vec::new();
     at_push_event(&events, at_event_end(entry.id, entry.name));
-    return at_finish_push_error(events, entry, raw);
+    at_push_event(&events, at_event_error(entry.id, entry.name, raw));
+    return events;
 }
 
 
@@ -1217,14 +1318,14 @@ fn at_finish_bad(entry: AtEntry, raw: Str) -> AtFinishResult {
 
 
 fn at_finish_parse(raw: Str) -> AtParsed {
-    let parsed: AtParsed = AtParsed { ok: false, input: JsonT::JNull };
+    let parsed: AtParsed = AtParsed { ok: false, input: str_from_string("N") };
     if at_trim(raw).len == 0 {
         parsed.ok = true;
-        parsed.input = JsonT::JObject(Vec::new());
+        parsed.input = str_from_string("O0:");
         return parsed;
     };
     match jsonm_parse(raw) {
-        Some(v) => { parsed.ok = true; parsed.input = v; },
+        Some(v) => { parsed.ok = true; parsed.input = at_pack_json(&v); },
         None => { },
     }
     return parsed;
@@ -1252,35 +1353,33 @@ fn at_finish_entry(entry: AtEntry, final: Option<Str>) -> AtFinishResult {
 
 
 
-fn at_without(state: Vec<AtEntry>, idx: i64) -> Vec<AtEntry> {
-    let rest: Vec<AtEntry> = Vec::new();
-    let i: i64 = 0;
-    while i < len(state) {
-        if i != idx { at_push_entry(&rest, state[i]); };
+fn at_remove_at(state: &Vec<AtEntry>, idx: i64) {
+    let i: i64 = idx;
+    while i + 1 < len(state) {
+        state[i] = state[i + 1];
         i = i + 1;
     }
-    return rest;
+    let dropped: AtEntry = state.pop().unwrap();
 }
 
-fn at_finish_result(rest: Vec<AtEntry>, fr: AtFinishResult) -> AtStepResult {
+fn at_finish_result(fr: AtFinishResult) -> AtStepResult {
     return AtStepResult {
         ok: fr.ok,
         error: fr.error,
-        state: rest,
         events: fr.events,
     };
 }
 
-fn at_finish_at(state: Vec<AtEntry>, idx: i64, final: Option<Str>) -> AtStepResult {
-    let entry: AtEntry = state[idx];
-    let rest: Vec<AtEntry> = at_without(state, idx);
-    return at_finish_result(rest, at_finish_entry(entry, final));
+fn at_finish_at(state: &Vec<AtEntry>, idx: i64, final: Option<Str>) -> AtStepResult {
+    let entry: AtEntry = at_clone_entry(&state[idx]);
+    at_remove_at(state, idx);
+    return at_finish_result(at_finish_entry(entry, final));
 }
 
-fn at_finish(state: Vec<AtEntry>, key: Str, final: Option<Str>) -> AtStepResult {
-    let idx: i64 = at_find_index(&state, key);
+fn at_finish(state: &Vec<AtEntry>, key: Str, final: Option<Str>) -> AtStepResult {
+    let idx: i64 = at_find_index(state, key);
     if idx < 0 {
-        return at_step_ok(state, Vec::new());
+        return at_step_ok(Vec::new());
     };
     return at_finish_at(state, idx, final);
 }
@@ -1293,46 +1392,46 @@ struct AtAllWork {
     failed: bool,
 }
 
-fn at_all_append(w: AtAllWork, events: &Vec<AtEvent>) -> AtAllWork {
+fn at_all_append(w: &AtAllWork, events: &Vec<AtEvent>) {
     let j: i64 = 0;
     while j < len(events) {
         at_push_event(&w.events, events[j]);
         j = j + 1;
     }
-    return w;
 }
 
-fn at_all_step(w: AtAllWork, entry: AtEntry) -> AtAllWork {
-    let fr: AtFinishResult = at_finish_entry(entry, None);
+fn at_all_step(w: &AtAllWork, entry: &AtEntry) {
+    let fr: AtFinishResult = at_finish_entry(at_clone_entry(entry), None);
     if fr.ok == false {
         w.error = fr.error;
         w.failed = true;
-        return w;
+        return;
     };
-    return at_all_append(w, &fr.events);
+    at_all_append(w, &fr.events);
 }
 
-
-fn at_all_failed(w: AtAllWork) -> AtStepResult {
+fn at_all_failed(w: &AtAllWork) -> AtStepResult {
     return AtStepResult {
         ok: false,
         error: w.error,
-        state: Vec::new(),
         events: Vec::new(),
     };
 }
 
-fn at_finish_all(state: Vec<AtEntry>) -> AtStepResult {
+fn at_finish_all(state: &Vec<AtEntry>) -> AtStepResult {
     let w: AtAllWork = AtAllWork { events: Vec::new(), error: str_from_string(""), failed: false };
     let i: i64 = 0;
     while i < len(state) && w.failed == false {
-        w = at_all_step(w, state[i]);
+        at_all_step(&w, &state[i]);
         i = i + 1;
     }
+    while len(state) > 0 {
+        let dropped: AtEntry = state.pop().unwrap();
+        }
     if w.failed {
-        return at_all_failed(w);
+        return at_all_failed(&w);
     };
-    return at_step_ok(Vec::new(), w.events);
+    return at_step_ok(w.events);
 }
 
 

@@ -1339,7 +1339,8 @@ fn hs_close() {
                 out = str_cat(out, hs(" text="));
                 out = str_cat(out, hs_esc(ev.text));
                 out = str_cat(out, hs(" input="));
-                out = str_cat(out, hs_pj(&ev.input));
+                let ev_input: JsonT = at_unpack_json(ev.input);
+                out = str_cat(out, hs_pj(&ev_input));
             } else {
                 out = str_cat(out, hs(" other"));
             };

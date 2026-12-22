@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 # ai_tool_stream object-mode differential (AD8): OCaml oracle (run
+# P2 face181 second volume convergence: AtEvent.input /
+# AtpValue.value / AtParsed.input JsonT by value ->
+# lossless packed text, obj/arr accumulators packed
+# entries, state/events & in-place (AtStepResult drops
+# state); dump-sa 259340 -> 157267 lines (9264575 ->
+# 5580889 B, -39.4%/-39.8%), fn-size over5000 0 -> 0
+# peak jval_clone 3427 (import). Oracle 59 lines sha
+# 16f625cc double-run byte-identical; JS 59/59 0 diff
+# byte-identical to before. External provider_openai /
+# ai_freeform synced + JS verified. Native pending
+# (WIP, not PASS).
 # P2 face50 volume convergence: shared at_push_*/
 # h_push_* helpers at 44 push sites; dump-sa 300226
 # -> 271141 lines (10791027 -> 9706683 B,
