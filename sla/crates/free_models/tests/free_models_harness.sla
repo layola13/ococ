@@ -75,19 +75,26 @@ fn h_csv(items: &Vec<Str>) -> Str {
 }
 
 fn h_opt_json_idx(cat: &FmCatalog, idx: i64) -> Str {
-    if idx < 0 { return fm_s("-"); };
-    return fm_json_to_string(&cat.json[idx]);
+    let v: Option<JsonT> = fm_cat_json(cat, idx);
+    return match v {
+        Some(x) => { fm_json_to_string(&x) },
+        None => { fm_s("-") }
+    };
 }
 
 fn h_headers_idx(cat: &FmCatalog, idx: i64) -> Str {
     if idx < 0 { return fm_s("-"); };
+    let items: Vec<FmHeader> = match fm_cat_headers(cat, idx) {
+        Some(x) => { x },
+        None => { Vec::new() }
+    };
     let out: Str = fm_s("");
     let i: i64 = 0;
-    while i < len(cat.headers[idx]) {
+    while i < len(items) {
         if i > 0 { out = str_cat(out, fm_s(";")); };
-        out = str_cat(out, cat.headers[idx][i].key);
+        out = str_cat(out, items[i].key);
         out = str_cat(out, fm_s("="));
-        out = str_cat(out, cat.headers[idx][i].value);
+        out = str_cat(out, items[i].value);
         i = i + 1;
     }
     return out;
@@ -108,11 +115,12 @@ fn h_cost_str(c: &FmCost) -> Str {
 
 fn h_costs_str(cat: &FmCatalog, idx: i64) -> Str {
     if idx < 0 { return fm_s(""); };
+    let items: Vec<FmCost> = fm_cat_costs(cat, idx);
     let out: Str = fm_s("");
     let i: i64 = 0;
-    while i < len(cat.costs[idx]) {
+    while i < len(items) {
         if i > 0 { out = str_cat(out, fm_s(";")); };
-        out = str_cat(out, h_cost_str(&cat.costs[idx][i]));
+        out = str_cat(out, h_cost_str(&items[i]));
         i = i + 1;
     }
     return out;
@@ -120,17 +128,18 @@ fn h_costs_str(cat: &FmCatalog, idx: i64) -> Str {
 
 fn h_variants_str(cat: &FmCatalog, idx: i64) -> Str {
     if idx < 0 { return fm_s(""); };
+    let items: Vec<FmVariant> = fm_cat_variants(cat, idx);
     let out: Str = fm_s("");
     let i: i64 = 0;
-    while i < len(cat.variants[idx]) {
+    while i < len(items) {
         if i > 0 { out = str_cat(out, fm_s(";")); };
-        out = str_cat(out, cat.variants[idx][i].id);
+        out = str_cat(out, items[i].id);
         out = str_cat(out, fm_s(":"));
-        out = str_cat(out, h_opt_json_idx(cat, cat.variants[idx][i].settings));
+        out = str_cat(out, h_opt_json_idx(cat, items[i].settings));
         out = str_cat(out, fm_s(":"));
-        out = str_cat(out, h_headers_idx(cat, cat.variants[idx][i].headers));
+        out = str_cat(out, h_headers_idx(cat, items[i].headers));
         out = str_cat(out, fm_s(":"));
-        out = str_cat(out, h_opt_json_idx(cat, cat.variants[idx][i].body));
+        out = str_cat(out, h_opt_json_idx(cat, items[i].body));
         i = i + 1;
     }
     return out;
@@ -293,9 +302,10 @@ fn h_print_catalog(cat: &FmCatalog) {
     let i: i64 = 0;
     while i < len(cat.snapshots) {
         h_out(h_snap_line(cat, &cat.snapshots[i]));
+        let models: Vec<FmModel> = fm_snapshot_models_list(&cat.snapshots[i]);
         let j: i64 = 0;
-        while j < len(cat.snapshots[i].models) {
-            h_out(h_model_line(cat, &cat.snapshots[i].models[j]));
+        while j < len(models) {
+            h_out(h_model_line(cat, &models[j]));
             j = j + 1;
         }
         h_out(fm_s("ENDSNAP"));
@@ -936,9 +946,10 @@ fn h_section_default(cat: &FmCatalog) {
 fn h_section_modelflags(cat: &FmCatalog) {
     let i: i64 = 0;
     while i < len(cat.snapshots) {
+        let models: Vec<FmModel> = fm_snapshot_models_list(&cat.snapshots[i]);
         let j: i64 = 0;
-        while j < len(cat.snapshots[i].models) {
-            let m: &FmModel = &cat.snapshots[i].models[j];
+        while j < len(models) {
+            let m: &FmModel = &models[j];
             let out: Str = fm_s("MODELFLAGS ");
             out = str_cat(out, m.provider_id);
             out = str_cat(out, fm_s("/"));
@@ -1101,7 +1112,8 @@ fn h_section_refresh(cat_a: &FmCatalog, dcs_a: &Vec<FmDateCost>, digest_a: Str) 
             out = str_cat(out, h_opt_s(ee.meta.version));
             h_out(out);
             h_out(str_cat(fm_s("ENTRY_RT_BASE "), ee.base));
-            h_out(str_cat(fm_s("ENTRY_RT_DC "), fm_json_to_string(&ee.date_costs)));
+            let dc_v: JsonT = fm_unpack_json(ee.date_costs);
+            h_out(str_cat(fm_s("ENTRY_RT_DC "), fm_json_to_string(&dc_v)));
         },
         None => { h_out(fm_s("ENTRY_RT none")); }
     };
@@ -1217,7 +1229,8 @@ fn h_dc_json_value() -> JsonT {
 
 fn h_section_refresh_dc(entry: &FmCacheEntry) {
     let e2: FmCacheEntry = fm_cache_entry_clone(entry);
-    e2.date_costs = h_dc_json_value();
+    let dc_v: JsonT = h_dc_json_value();
+    e2.date_costs = fm_pack_json(&dc_v);
     let coce: Option<FmCatalog> = fm_catalog_of_cache_entry(&e2, h_today());
     match coce {
         Some(c) => {
@@ -1284,10 +1297,11 @@ fn h_section_dc(cat_a: &FmCatalog) {
                 let applied: FmCatalog = fm_apply_date_costs(cat_a, &ll, h_today());
                 let i: i64 = 0;
                 while i < len(applied.snapshots) {
+                    let models: Vec<FmModel> = fm_snapshot_models_list(&applied.snapshots[i]);
                     let j: i64 = 0;
-                    while j < len(applied.snapshots[i].models) {
-                        if str_equal(applied.snapshots[i].models[j].id, fm_s("paid-pro")) {
-                            h_out(h_model_line(&applied, &applied.snapshots[i].models[j]));
+                    while j < len(models) {
+                        if str_equal(models[j].id, fm_s("paid-pro")) {
+                            h_out(h_model_line(&applied, &models[j]));
                         };
                         j = j + 1;
                     }
@@ -1470,7 +1484,7 @@ fn h_section_manual() {
     let models: Vec<FmModel> = Vec::new();
     h_manual_models1(&cat, &models);
     h_manual_models2(&cat, &models);
-    h_push_snapshot(&cat.snapshots, FmSnapshot { provider: provider, models: models, environment: -1 });
+    h_push_snapshot(&cat.snapshots, FmSnapshot { provider: provider, models: fm_pack_models(&models), environment: -1 });
     let avail: Vec<FmModel> = fm_available_models(&cat);
     h_print_ids(fm_s("MANUAL_AVAILABLE"), &avail);
     let env0: Vec<FmEnvPair> = h_env(0);
@@ -1485,9 +1499,10 @@ fn h_section_manual() {
 }
 
 fn h_manual_flags(cat: &FmCatalog) {
+    let models: Vec<FmModel> = fm_snapshot_models_list(&cat.snapshots[0]);
     let j: i64 = 0;
-    while j < len(cat.snapshots[0].models) {
-        let m: &FmModel = &cat.snapshots[0].models[j];
+    while j < len(models) {
+        let m: &FmModel = &models[j];
         let out: Str = fm_s("MANUALFLAGS ");
         out = str_cat(out, m.id);
         out = str_cat(out, fm_s(" free="));

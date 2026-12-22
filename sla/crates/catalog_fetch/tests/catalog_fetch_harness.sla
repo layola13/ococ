@@ -60,13 +60,14 @@ fn h_catalog_ids(catalog: &FmCatalog) -> Str {
     let first: bool = true;
     let i: i64 = 0;
     while i < len(catalog.snapshots) {
+        let models: Vec<FmModel> = fm_snapshot_models_list(&catalog.snapshots[i]);
         let j: i64 = 0;
-        while j < len(catalog.snapshots[i].models) {
+        while j < len(models) {
             if !first { out = h_cat(out, cf_s(",")); };
             first = false;
             out = h_cat(out, catalog.snapshots[i].provider.id);
             out = h_cat(out, cf_s("/"));
-            out = h_cat(out, catalog.snapshots[i].models[j].id);
+            out = h_cat(out, models[j].id);
             j = j + 1;
         };
         i = i + 1;
@@ -942,7 +943,7 @@ fn h_part3_9(host: &CfHost, catalog1: &FmCatalog, date_costs: &Vec<FmDateCost>) 
     if w13 { };
     let entry13: FmCacheEntry = match cf_read_entry(host, &t13) {
         Some(e) => { e },
-        None => { FmCacheEntry { meta: FmCacheMeta { updated_at_bits: 0, digest: None, etag: None, version: None }, version: cf_s(""), base: cf_s(""), date_costs: JsonT::JNull } }
+        None => { FmCacheEntry { meta: FmCacheMeta { updated_at_bits: 0, digest: None, etag: None, version: None }, version: cf_s(""), base: cf_s(""), date_costs: cf_s("N") } }
     };
     let decoded_path: Str = cf_decoded_cache_path(host, &opts13, entry13.base);
     h_corrupt(host, &t13, decoded_path, cf_s("decoded-wrong-magic"), cf_s("wrong\nxyz"));
@@ -1605,8 +1606,9 @@ fn h_part6_5(host: &CfHost, catalog1: &FmCatalog, t29: &CfT, cache_dir29: Str) {
 // ---- AD6 expansion mirror ----
 fn h_ad6_cost(catalog: &FmCatalog) -> Str {
     if len(catalog.snapshots) == 0 { return cf_s("-"); };
-    if len(catalog.snapshots[0].models) == 0 { return cf_s("-"); };
-    let costs: Vec<FmCost> = fm_cat_costs(catalog, catalog.snapshots[0].models[0].cost);
+    let models: Vec<FmModel> = fm_snapshot_models_list(&catalog.snapshots[0]);
+    if len(models) == 0 { return cf_s("-"); };
+    let costs: Vec<FmCost> = fm_cat_costs(catalog, models[0].cost);
     if len(costs) == 0 { return cf_s("-"); };
     return h_cat(h_cat(fm_json_number_text(costs[0].input_bits), cf_s("/")), fm_json_number_text(costs[0].output_bits));
 }
@@ -1806,7 +1808,7 @@ fn h_ad6_kv_entry(base: Str) -> Str {
         meta: FmCacheMeta { updated_at_bits: h_now(1000000.0), digest: Some(cf_s("d40")), etag: None, version: Some(cf_s("1.0")) },
         version: cf_s("1.0"),
         base: base,
-        date_costs: JsonT::JArray(Vec::new()),
+        date_costs: cf_s("A0:"),
     };
     let json: JsonT = fm_cache_entry_to_json(&entry);
     return fm_json_to_string(&json);

@@ -59,10 +59,6 @@ fn fm_push_route(v: &Vec<FmRoute>, x: FmRoute) { v.push(x); }
 fn fm_push_snapshot(v: &Vec<FmSnapshot>, x: FmSnapshot) { v.push(x); }
 fn fm_push_span(v: &Vec<FmSpan>, x: FmSpan) { v.push(x); }
 fn fm_push_variant(v: &Vec<FmVariant>, x: FmVariant) { v.push(x); }
-fn fm_push_vec_variant(v: &Vec<Vec<FmVariant>>, x: Vec<FmVariant>) { v.push(x); }
-fn fm_push_vec_str(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
-fn fm_push_vec_header(v: &Vec<Vec<FmHeader>>, x: Vec<FmHeader>) { v.push(x); }
-fn fm_push_vec_cost(v: &Vec<Vec<FmCost>>, x: Vec<FmCost>) { v.push(x); }
 
 // ---------- small helpers ----------
 
@@ -1668,17 +1664,21 @@ struct FmProvider {
 
 struct FmSnapshot {
     provider: FmProvider,
-    models: Vec<FmModel>,
+    // Packed FmModel text per element (P2 face154);
+    // read via fm_snapshot_models_list.
+    models: Vec<Str>,
     environment: i64,
 }
 
 struct FmCatalog {
     snapshots: Vec<FmSnapshot>,
-    json: Vec<JsonT>,
-    variants: Vec<Vec<FmVariant>>,
-    strs: Vec<Vec<Str>>,
-    headers: Vec<Vec<FmHeader>>,
-    costs: Vec<Vec<FmCost>>,
+    // Packed-text arenas (P2 face154): element i is the
+    // lossless packed form read back via fm_cat_* accessors.
+    json: Vec<Str>,
+    variants: Vec<Str>,
+    strs: Vec<Str>,
+    headers: Vec<Str>,
+    costs: Vec<Str>,
 }
 
 struct FmDateRange {
@@ -1711,7 +1711,8 @@ struct FmCacheEntry {
     meta: FmCacheMeta,
     version: Str,
     base: Str,
-    date_costs: JsonT,
+    // Packed JsonT text (P2 face154); fm_pack_json form.
+    date_costs: Str,
 }
 
 struct FmEnvPair {
@@ -1728,6 +1729,422 @@ fn fm_getenv(env: &Vec<FmEnvPair>, name: Str) -> Option<Str> {
     return None;
 }
 
+
+// ---------- packed arena codec (P2 face154) ----------
+// FmCatalog arenas store lossless packed text (Vec<Str>)
+// instead of Vec<JsonT>/Vec<Vec<wide>> by value, so the
+// FmCatalog copy floor no longer inlines the recursive
+// JsonT / nested-Vec deepcopy at every copy site. Accessor
+// signatures (fm_cat_push_*/fm_cat_*) are unchanged; pack
+// on push, unpack on read. Format is length-prefixed and
+// exact: duplicate keys, raw number text and arbitrary
+// string bytes round-trip (same scheme as models_catalog
+// mc_pack_json / sqlite_store sq_pk_value).
+fn fm_pk_byte(out: &Vec<u8>, b: u8) -> void { fm_push_u8(&out, b); }
+fn fm_pk_raw(out: &Vec<u8>, s: Str) -> void {
+    let i: u64 = 0;
+    while i < s.len { fm_pk_byte(out, str_byte(s, i) as u8); i = i + 1; }
+}
+fn fm_pk_len(out: &Vec<u8>, n: u64) -> void {
+    fm_pk_raw(out, fm_u64_str(n));
+    fm_pk_byte(out, 58 as u8);
+}
+fn fm_pk_str(out: &Vec<u8>, s: Str) -> void {
+    fm_pk_len(out, s.len);
+    fm_pk_raw(out, s);
+}
+fn fm_pk_i64(out: &Vec<u8>, v: i64) -> void {
+    fm_pk_raw(out, fm_i64_str(v));
+    fm_pk_byte(out, 59 as u8);
+}
+fn fm_pk_u64(out: &Vec<u8>, v: u64) -> void {
+    fm_pk_raw(out, fm_u64_str(v));
+    fm_pk_byte(out, 59 as u8);
+}
+fn fm_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+    match v {
+        JsonT::JNull => { fm_pk_byte(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { fm_pk_byte(out, 84 as u8); }
+            else { fm_pk_byte(out, 70 as u8); };
+        },
+        JsonT::JNumber(raw) => {
+            fm_pk_byte(out, 35 as u8);
+            fm_pk_str(out, raw);
+        },
+        JsonT::JString(x) => {
+            fm_pk_byte(out, 83 as u8);
+            fm_pk_str(out, x);
+        },
+        JsonT::JArray(items) => {
+            fm_pk_byte(out, 65 as u8);
+            fm_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) { fm_pk_value(out, &items[i]); i = i + 1; }
+        },
+        JsonT::JObject(fields) => {
+            fm_pk_byte(out, 79 as u8);
+            fm_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) {
+                fm_pk_str(out, fields[i].key);
+                fm_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+fn fm_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    fm_pk_value(&out, v);
+    return str_from_vec(out);
+}
+fn fm_pack_strs(v: &Vec<Str>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    fm_pk_len(&out, len(v) as u64);
+    let i: i64 = 0;
+    while i < len(v) { fm_pk_str(&out, v[i]); i = i + 1; }
+    return str_from_vec(out);
+}
+fn fm_pack_headers(v: &Vec<FmHeader>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    fm_pk_len(&out, len(v) as u64);
+    let i: i64 = 0;
+    while i < len(v) {
+        fm_pk_str(&out, v[i].key);
+        fm_pk_str(&out, v[i].value);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn fm_pack_costs(v: &Vec<FmCost>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    fm_pk_len(&out, len(v) as u64);
+    let i: i64 = 0;
+    while i < len(v) {
+        match v[i].tier_size {
+            Some(t) => { fm_pk_byte(&out, 83 as u8); fm_pk_i64(&out, t); },
+            None => { fm_pk_byte(&out, 78 as u8); }
+        };
+        fm_pk_u64(&out, v[i].input_bits);
+        fm_pk_u64(&out, v[i].output_bits);
+        fm_pk_u64(&out, v[i].cache_read_bits);
+        fm_pk_u64(&out, v[i].cache_write_bits);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn fm_pack_variants(v: &Vec<FmVariant>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    fm_pk_len(&out, len(v) as u64);
+    let i: i64 = 0;
+    while i < len(v) {
+        fm_pk_str(&out, v[i].id);
+        fm_pk_i64(&out, v[i].settings);
+        fm_pk_i64(&out, v[i].headers);
+        fm_pk_i64(&out, v[i].body);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+struct FmUnpack { text: Str, pos: u64 }
+fn fm_up_len(h: &FmUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn fm_up_bytes(h: &FmUnpack, n: u64) -> Str {
+    let x: Str = str_sub(h.text, h.pos, n);
+    h.pos = h.pos + n;
+    return x;
+}
+fn fm_up_str(h: &FmUnpack) -> Str { return fm_up_bytes(h, fm_up_len(h)); }
+fn fm_up_i64(h: &FmUnpack) -> i64 {
+    let neg: bool = false;
+    if h.pos < h.text.len && str_byte(h.text, h.pos) == 45 {
+        neg = true;
+        h.pos = h.pos + 1;
+    };
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 59 { break; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    if neg { return 0 - (n as i64); };
+    return n as i64;
+}
+fn fm_up_u64(h: &FmUnpack) -> u64 {
+    let n: u64 = 0;
+    while h.pos < h.text.len {
+        let b: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        if b == 59 { break; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn fm_up_value(h: &FmUnpack) -> JsonT {
+    if h.pos >= h.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 { return JsonT::JNumber(fm_up_str(h)); };
+    if tag == 83 { return JsonT::JString(fm_up_str(h)); };
+    if tag == 65 {
+        let count: u64 = fm_up_len(h);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count { fm_push_json(&items, fm_up_value(h)); i = i + 1; }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = fm_up_len(h);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = fm_up_str(h);
+        let value: JsonT = fm_up_value(h);
+        fm_push_field(&fields, JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+fn fm_unpack_json(s: Str) -> JsonT {
+    let h: FmUnpack = FmUnpack { text: s, pos: 0 };
+    return fm_up_value(&h);
+}
+fn fm_unpack_strs(s: Str) -> Vec<Str> {
+    let h: FmUnpack = FmUnpack { text: s, pos: 0 };
+    let count: u64 = fm_up_len(&h);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < count { fm_push_str(&out, fm_up_str(&h)); i = i + 1; }
+    return out;
+}
+fn fm_unpack_headers(s: Str) -> Vec<FmHeader> {
+    let h: FmUnpack = FmUnpack { text: s, pos: 0 };
+    let count: u64 = fm_up_len(&h);
+    let out: Vec<FmHeader> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = fm_up_str(&h);
+        let value: Str = fm_up_str(&h);
+        fm_push_header(&out, FmHeader { key: key, value: value });
+        i = i + 1;
+    }
+    return out;
+}
+fn fm_unpack_costs(s: Str) -> Vec<FmCost> {
+    let h: FmUnpack = FmUnpack { text: s, pos: 0 };
+    let count: u64 = fm_up_len(&h);
+    let out: Vec<FmCost> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let tag: i64 = str_byte(h.text, h.pos);
+        h.pos = h.pos + 1;
+        let tier: Option<i64> = if tag == 83 { Some(fm_up_i64(&h)) } else { None };
+        let c: FmCost = FmCost {
+            tier_size: tier,
+            input_bits: fm_up_u64(&h),
+            output_bits: fm_up_u64(&h),
+            cache_read_bits: fm_up_u64(&h),
+            cache_write_bits: fm_up_u64(&h),
+        };
+        fm_push_cost(&out, c);
+        i = i + 1;
+    }
+    return out;
+}
+fn fm_unpack_variants(s: Str) -> Vec<FmVariant> {
+    let h: FmUnpack = FmUnpack { text: s, pos: 0 };
+    let count: u64 = fm_up_len(&h);
+    let out: Vec<FmVariant> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let id: Str = fm_up_str(&h);
+        let v: FmVariant = FmVariant {
+            id: id,
+            settings: fm_up_i64(&h),
+            headers: fm_up_i64(&h),
+            body: fm_up_i64(&h),
+        };
+        fm_push_variant(&out, v);
+        i = i + 1;
+    }
+    return out;
+}
+
+
+// FmSnapshot.models packed codec (P2 face154): each model
+// is one lossless packed Str (all 31 fields, length-
+// prefixed; Option tags N/S, bool T/F), so FmSnapshot /
+// FmCatalog copies no longer inline the wide FmModel
+// deepcopy. Read via fm_snapshot_models_list.
+fn fm_pk_opt_str(out: &Vec<u8>, v: &Option<Str>) -> void {
+    match v {
+        Some(x) => { fm_pk_byte(out, 83 as u8); fm_pk_str(out, x); },
+        None => { fm_pk_byte(out, 78 as u8); }
+    };
+}
+fn fm_pk_bool(out: &Vec<u8>, v: bool) -> void {
+    if v { fm_pk_byte(out, 84 as u8); } else { fm_pk_byte(out, 70 as u8); };
+}
+fn fm_pk_opt_bool(out: &Vec<u8>, v: &Option<bool>) -> void {
+    match v {
+        Some(x) => { fm_pk_bool(out, x); },
+        None => { fm_pk_byte(out, 78 as u8); }
+    };
+}
+fn fm_pack_model(m: &FmModel) -> Str {
+    let out: Vec<u8> = Vec::new();
+    fm_pk_str(&out, m.id);
+    fm_pk_str(&out, m.model_id);
+    fm_pk_str(&out, m.provider_id);
+    fm_pk_opt_str(&out, &m.canonical);
+    fm_pk_str(&out, m.type_);
+    fm_pk_opt_str(&out, &m.family);
+    fm_pk_str(&out, m.name);
+    fm_pk_opt_str(&out, &m.package);
+    fm_pk_i64(&out, m.settings);
+    fm_pk_i64(&out, m.headers);
+    fm_pk_i64(&out, m.body);
+    fm_pk_bool(&out, m.tools);
+    fm_pk_i64(&out, m.input);
+    fm_pk_i64(&out, m.output);
+    fm_pk_opt_bool(&out, &m.temperature);
+    fm_pk_opt_bool(&out, &m.reasoning_updates);
+    fm_pk_opt_bool(&out, &m.reasoning_block_binding);
+    fm_pk_opt_bool(&out, &m.tools_async);
+    fm_pk_i64(&out, m.tools_freeform);
+    fm_pk_i64(&out, m.tools_updates);
+    fm_pk_opt_bool(&out, &m.system_updates);
+    fm_pk_i64(&out, m.variants);
+    fm_pk_u64(&out, m.released_bits);
+    fm_pk_i64(&out, m.cost);
+    fm_pk_str(&out, m.status);
+    fm_pk_bool(&out, m.enabled);
+    match m.speed {
+        Some(sp) => {
+            fm_pk_byte(&out, 83 as u8);
+            fm_pk_str(&out, sp.base);
+            fm_pk_str(&out, sp.id);
+            fm_pk_bool(&out, sp.faster);
+        },
+        None => { fm_pk_byte(&out, 78 as u8); }
+    };
+    match m.promotion {
+        Some(pr) => {
+            fm_pk_byte(&out, 83 as u8);
+            fm_pk_u64(&out, pr.factor_bits);
+            fm_pk_str(&out, pr.until);
+        },
+        None => { fm_pk_byte(&out, 78 as u8); }
+    };
+    fm_pk_i64(&out, m.limit_context);
+    match m.limit_input {
+        Some(x) => { fm_pk_byte(&out, 83 as u8); fm_pk_i64(&out, x); },
+        None => { fm_pk_byte(&out, 78 as u8); }
+    };
+    fm_pk_i64(&out, m.limit_output);
+    return str_from_vec(out);
+}
+fn fm_pack_models(v: &Vec<FmModel>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) { fm_push_str(&out, fm_pack_model(&v[i])); i = i + 1; }
+    return out;
+}
+fn fm_up_tag(h: &FmUnpack) -> i64 {
+    let tag: i64 = str_byte(h.text, h.pos);
+    h.pos = h.pos + 1;
+    return tag;
+}
+fn fm_up_opt_str(h: &FmUnpack) -> Option<Str> {
+    if fm_up_tag(h) == 83 { return Some(fm_up_str(h)); };
+    return None;
+}
+fn fm_up_bool(h: &FmUnpack) -> bool { return fm_up_tag(h) == 84; }
+fn fm_up_opt_bool(h: &FmUnpack) -> Option<bool> {
+    let tag: i64 = fm_up_tag(h);
+    if tag == 78 { return None; };
+    return Some(tag == 84);
+}
+fn fm_unpack_model(s: Str) -> FmModel {
+    let h: FmUnpack = FmUnpack { text: s, pos: 0 };
+    let id: Str = fm_up_str(&h);
+    let model_id: Str = fm_up_str(&h);
+    let provider_id: Str = fm_up_str(&h);
+    let canonical: Option<Str> = fm_up_opt_str(&h);
+    let type_: Str = fm_up_str(&h);
+    let family: Option<Str> = fm_up_opt_str(&h);
+    let name: Str = fm_up_str(&h);
+    let package: Option<Str> = fm_up_opt_str(&h);
+    let settings: i64 = fm_up_i64(&h);
+    let headers: i64 = fm_up_i64(&h);
+    let body: i64 = fm_up_i64(&h);
+    let tools: bool = fm_up_bool(&h);
+    let input: i64 = fm_up_i64(&h);
+    let output: i64 = fm_up_i64(&h);
+    let temperature: Option<bool> = fm_up_opt_bool(&h);
+    let reasoning_updates: Option<bool> = fm_up_opt_bool(&h);
+    let reasoning_block_binding: Option<bool> = fm_up_opt_bool(&h);
+    let tools_async: Option<bool> = fm_up_opt_bool(&h);
+    let tools_freeform: i64 = fm_up_i64(&h);
+    let tools_updates: i64 = fm_up_i64(&h);
+    let system_updates: Option<bool> = fm_up_opt_bool(&h);
+    let variants: i64 = fm_up_i64(&h);
+    let released_bits: u64 = fm_up_u64(&h);
+    let cost: i64 = fm_up_i64(&h);
+    let status: Str = fm_up_str(&h);
+    let enabled: bool = fm_up_bool(&h);
+    let speed: Option<FmSpeed> = if fm_up_tag(&h) == 83 {
+        let base: Str = fm_up_str(&h);
+        let sid: Str = fm_up_str(&h);
+        Some(FmSpeed { base: base, id: sid, faster: fm_up_bool(&h) })
+    } else { None };
+    let promotion: Option<FmPromotion> = if fm_up_tag(&h) == 83 {
+        let factor_bits: u64 = fm_up_u64(&h);
+        Some(FmPromotion { factor_bits: factor_bits, until: fm_up_str(&h) })
+    } else { None };
+    let limit_context: i64 = fm_up_i64(&h);
+    let limit_input: Option<i64> = if fm_up_tag(&h) == 83 {
+        Some(fm_up_i64(&h))
+    } else { None };
+    let limit_output: i64 = fm_up_i64(&h);
+    return FmModel {
+        id: id, model_id: model_id, provider_id: provider_id,
+        canonical: canonical, type_: type_, family: family,
+        name: name, package: package, settings: settings,
+        headers: headers, body: body, tools: tools,
+        input: input, output: output, temperature: temperature,
+        reasoning_updates: reasoning_updates,
+        reasoning_block_binding: reasoning_block_binding,
+        tools_async: tools_async, tools_freeform: tools_freeform,
+        tools_updates: tools_updates, system_updates: system_updates,
+        variants: variants, released_bits: released_bits, cost: cost,
+        status: status, enabled: enabled, speed: speed,
+        promotion: promotion, limit_context: limit_context,
+        limit_input: limit_input, limit_output: limit_output,
+    };
+}
+fn fm_snapshot_models_list(s: &FmSnapshot) -> Vec<FmModel> {
+    let out: Vec<FmModel> = Vec::new();
+    let i: i64 = 0;
+    while i < len(s.models) {
+        fm_push_model(&out, fm_unpack_model(s.models[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
 // ---------- arena access ----------
 
 fn fm_cat_new() -> FmCatalog {
@@ -1742,7 +2159,7 @@ fn fm_cat_new() -> FmCatalog {
 }
 
 fn fm_cat_push_json(cat: &FmCatalog, v: JsonT) -> i64 {
-    fm_push_json(&cat.json, v);
+    fm_push_str(&cat.json, fm_pack_json(&v));
     return len(cat.json) - 1;
 }
 
@@ -1755,21 +2172,21 @@ fn fm_cat_push_opt_json(cat: &FmCatalog, v: Option<JsonT>) -> i64 {
 
 fn fm_cat_json(cat: &FmCatalog, idx: i64) -> Option<JsonT> {
     if idx < 0 { return None; };
-    return Some(json_t_clone(&cat.json[idx]));
+    return Some(fm_unpack_json(cat.json[idx]));
 }
 
 fn fm_cat_push_strs(cat: &FmCatalog, v: Vec<Str>) -> i64 {
-    fm_push_vec_str(&cat.strs, v);
+    fm_push_str(&cat.strs, fm_pack_strs(&v));
     return len(cat.strs) - 1;
 }
 
 fn fm_cat_strs(cat: &FmCatalog, idx: i64) -> Vec<Str> {
     if idx < 0 { return Vec::new(); };
-    return fm_strs_clone(&cat.strs[idx]);
+    return fm_unpack_strs(cat.strs[idx]);
 }
 
 fn fm_cat_push_headers(cat: &FmCatalog, v: Vec<FmHeader>) -> i64 {
-    cat.headers.push(v);
+    fm_push_str(&cat.headers, fm_pack_headers(&v));
     return len(cat.headers) - 1;
 }
 
@@ -1782,27 +2199,27 @@ fn fm_cat_push_opt_headers(cat: &FmCatalog, v: Option<Vec<FmHeader>>) -> i64 {
 
 fn fm_cat_headers(cat: &FmCatalog, idx: i64) -> Option<Vec<FmHeader>> {
     if idx < 0 { return None; };
-    return Some(fm_headers_clone(&cat.headers[idx]));
+    return Some(fm_unpack_headers(cat.headers[idx]));
 }
 
 fn fm_cat_push_costs(cat: &FmCatalog, v: Vec<FmCost>) -> i64 {
-    fm_push_vec_cost(&cat.costs, v);
+    fm_push_str(&cat.costs, fm_pack_costs(&v));
     return len(cat.costs) - 1;
 }
 
 fn fm_cat_costs(cat: &FmCatalog, idx: i64) -> Vec<FmCost> {
     if idx < 0 { return Vec::new(); };
-    return fm_costs_clone(&cat.costs[idx]);
+    return fm_unpack_costs(cat.costs[idx]);
 }
 
 fn fm_cat_push_variants(cat: &FmCatalog, v: Vec<FmVariant>) -> i64 {
-    fm_push_vec_variant(&cat.variants, v);
+    fm_push_str(&cat.variants, fm_pack_variants(&v));
     return len(cat.variants) - 1;
 }
 
 fn fm_cat_variants(cat: &FmCatalog, idx: i64) -> Vec<FmVariant> {
     if idx < 0 { return Vec::new(); };
-    return fm_variants_clone(&cat.variants[idx]);
+    return fm_unpack_variants(cat.variants[idx]);
 }
 
 // ---------- small clone helpers ----------
@@ -1926,7 +2343,7 @@ fn fm_provider_clone(p: &FmProvider) -> FmProvider {
 }
 
 fn fm_snapshot_clone(s: &FmSnapshot) -> FmSnapshot {
-    return FmSnapshot { provider: fm_provider_clone(&s.provider), models: fm_models_clone(&s.models), environment: s.environment };
+    return FmSnapshot { provider: fm_provider_clone(&s.provider), models: fm_strs_clone(&s.models), environment: s.environment };
 }
 
 fn fm_snapshots_clone(v: &Vec<FmSnapshot>) -> Vec<FmSnapshot> {
@@ -1936,42 +2353,14 @@ fn fm_snapshots_clone(v: &Vec<FmSnapshot>) -> Vec<FmSnapshot> {
     return out;
 }
 
-fn fm_variants_arena_clone(v: &Vec<Vec<FmVariant>>) -> Vec<Vec<FmVariant>> {
-    let out: Vec<Vec<FmVariant>> = Vec::new();
-    let i: i64 = 0;
-    while i < len(v) { fm_push_vec_variant(&out, fm_variants_clone(&v[i])); i = i + 1; };
-    return out;
-}
-
-fn fm_strs_arena_clone(v: &Vec<Vec<Str>>) -> Vec<Vec<Str>> {
-    let out: Vec<Vec<Str>> = Vec::new();
-    let i: i64 = 0;
-    while i < len(v) { fm_push_vec_str(&out, fm_strs_clone(&v[i])); i = i + 1; };
-    return out;
-}
-
-fn fm_headers_arena_clone(v: &Vec<Vec<FmHeader>>) -> Vec<Vec<FmHeader>> {
-    let out: Vec<Vec<FmHeader>> = Vec::new();
-    let i: i64 = 0;
-    while i < len(v) { fm_push_vec_header(&out, fm_headers_clone(&v[i])); i = i + 1; };
-    return out;
-}
-
-fn fm_costs_arena_clone(v: &Vec<Vec<FmCost>>) -> Vec<Vec<FmCost>> {
-    let out: Vec<Vec<FmCost>> = Vec::new();
-    let i: i64 = 0;
-    while i < len(v) { fm_push_vec_cost(&out, fm_costs_clone(&v[i])); i = i + 1; };
-    return out;
-}
-
 fn fm_catalog_clone(cat: &FmCatalog) -> FmCatalog {
     return FmCatalog {
         snapshots: fm_snapshots_clone(&cat.snapshots),
-        json: json_t_clone_items(&cat.json),
-        variants: fm_variants_arena_clone(&cat.variants),
-        strs: fm_strs_arena_clone(&cat.strs),
-        headers: fm_headers_arena_clone(&cat.headers),
-        costs: fm_costs_arena_clone(&cat.costs),
+        json: fm_strs_clone(&cat.json),
+        variants: fm_strs_clone(&cat.variants),
+        strs: fm_strs_clone(&cat.strs),
+        headers: fm_strs_clone(&cat.headers),
+        costs: fm_strs_clone(&cat.costs),
     };
 }
 
@@ -4296,7 +4685,7 @@ fn fm_provider_assemble(cat: &FmCatalog, head: &FmProviderHead, decoded_models: 
 
 fn fm_provider_finish(cat: &FmCatalog, head: &FmProviderHead, provider: FmProvider, models_out: Vec<FmModel>, date_costs: Vec<FmDateCost>) -> FmProviderDecode {
     return FmProviderDecode {
-        snapshot: FmSnapshot { provider: provider, models: models_out, environment: fm_cat_push_strs(cat, fm_strs_clone(&head.environment)) },
+        snapshot: FmSnapshot { provider: provider, models: fm_pack_models(&models_out), environment: fm_cat_push_strs(cat, fm_strs_clone(&head.environment)) },
         date_costs: date_costs,
     };
 }
@@ -4958,9 +5347,10 @@ fn fm_all_models(cat: &FmCatalog) -> Vec<FmModel> {
     let out: Vec<FmModel> = Vec::new();
     let i: i64 = 0;
     while i < len(cat.snapshots) {
+        let models: Vec<FmModel> = fm_snapshot_models_list(&cat.snapshots[i]);
         let j: i64 = 0;
-        while j < len(cat.snapshots[i].models) {
-            fm_push_model(&out, fm_model_clone(&cat.snapshots[i].models[j]));
+        while j < len(models) {
+            fm_push_model(&out, fm_model_clone(&models[j]));
             j = j + 1;
         }
         i = i + 1;
@@ -4971,9 +5361,10 @@ fn fm_all_models(cat: &FmCatalog) -> Vec<FmModel> {
 fn fm_find_model(cat: &FmCatalog, provider_id: Str, model_id: Str) -> Option<FmModel> {
     let i: i64 = 0;
     while i < len(cat.snapshots) {
+        let models: Vec<FmModel> = fm_snapshot_models_list(&cat.snapshots[i]);
         let j: i64 = 0;
-        while j < len(cat.snapshots[i].models) {
-            let m: FmModel = cat.snapshots[i].models[j];
+        while j < len(models) {
+            let m: FmModel = models[j];
             if str_equal(m.provider_id, provider_id) && str_equal(m.id, model_id) {
                 return Some(fm_model_clone(&m));
             };
@@ -5479,8 +5870,9 @@ fn fm_provider_to_json(cat: &FmCatalog, provider: &FmProvider) -> JsonT {
 
 fn fm_snapshot_models_json(cat: &FmCatalog, snapshot: &FmSnapshot) -> JsonT {
     let model_items: Vec<JsonT> = Vec::new();
+    let models: Vec<FmModel> = fm_snapshot_models_list(snapshot);
     let i: i64 = 0;
-    while i < len(snapshot.models) { fm_push_json(&model_items, fm_model_to_json(cat, &snapshot.models[i])); i = i + 1; };
+    while i < len(models) { fm_push_json(&model_items, fm_model_to_json(cat, &models[i])); i = i + 1; };
     return JsonT::JArray(model_items);
 }
 
@@ -5787,7 +6179,7 @@ fn fm_snapshot_of_json(cat: &FmCatalog, value: &JsonT) -> Option<FmSnapshot> {
     let provider_v: FmProvider = match provider { Some(p) => { p }, None => { return None; } };
     let models: Vec<FmModel> = fm_snapshot_models_of_json(cat, &model_items);
     let environment: Vec<Str> = match fm_field_string_list(fm_s("environment"), value) { Some(v) => { v }, None => { Vec::new() } };
-    return Some(FmSnapshot { provider: provider_v, models: models, environment: fm_cat_push_strs(cat, environment) });
+    return Some(FmSnapshot { provider: provider_v, models: fm_pack_models(&models), environment: fm_cat_push_strs(cat, environment) });
 }
 
 fn fm_snapshot_models_of_json(cat: &FmCatalog, model_items: &Vec<JsonT>) -> Vec<FmModel> {
@@ -6068,18 +6460,20 @@ fn fm_apply_date_costs(cat: &FmCatalog, overrides: &Vec<FmDateCost>, today: Str)
     let out: FmCatalog = fm_catalog_clone(cat);
     let s: i64 = 0;
     while s < len(out.snapshots) {
+        let models: Vec<FmModel> = fm_snapshot_models_list(&out.snapshots[s]);
         let m: i64 = 0;
-        while m < len(out.snapshots[s].models) {
-            let hit: Option<FmDateCase> = fm_matched_lookup(&matched, out.snapshots[s].provider.id, out.snapshots[s].models[m].id);
+        while m < len(models) {
+            let hit: Option<FmDateCase> = fm_matched_lookup(&matched, out.snapshots[s].provider.id, models[m].id);
             match hit {
                 Some(case_) => {
-                    out.snapshots[s].models[m].cost = fm_cat_push_costs(&out, case_.case_cost);
-                    out.snapshots[s].models[m].promotion = fm_promotion_clone(&case_.case_promotion);
+                    models[m].cost = fm_cat_push_costs(&out, case_.case_cost);
+                    models[m].promotion = fm_promotion_clone(&case_.case_promotion);
                 },
                 None => { }
             };
             m = m + 1;
         }
+        out.snapshots[s].models = fm_pack_models(&models);
         s = s + 1;
     }
     return out;
@@ -6141,7 +6535,7 @@ fn fm_entry_push_head(fields: &Vec<JsonTField>, entry: &FmCacheEntry) {
 }
 
 fn fm_entry_push_tail(fields: &Vec<JsonTField>, entry: &FmCacheEntry) {
-    fm_push_field(&fields, JsonTField { key: fm_s("dateCosts"), value: json_t_clone(&entry.date_costs) });
+    fm_push_field(&fields, JsonTField { key: fm_s("dateCosts"), value: fm_unpack_json(entry.date_costs) });
     match entry.meta.digest { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("digest"), value: JsonT::JString(v) }); }, None => { } };
     match entry.meta.etag { Some(v) => { fm_push_field(&fields, JsonTField { key: fm_s("etag"), value: JsonT::JString(v) }); }, None => { } };
 }
@@ -6163,7 +6557,7 @@ fn fm_cache_entry_clone(entry: &FmCacheEntry) -> FmCacheEntry {
         },
         version: entry.version,
         base: entry.base,
-        date_costs: json_t_clone(&entry.date_costs),
+        date_costs: entry.date_costs,
     };
 }
 
@@ -6186,21 +6580,23 @@ fn fm_cache_entry_of_json(value: &JsonT) -> Option<FmCacheEntry> {
     let base_v: Str = match base { Some(v) => { v }, None => { fm_s("") } };
     let date_costs_v: JsonT = match date_costs { Some(d) => { d }, None => { JsonT::JNull } };
     meta_v.version = Some(version_v);
-    return Some(FmCacheEntry { meta: meta_v, version: version_v, base: base_v, date_costs: date_costs_v });
+    return Some(FmCacheEntry { meta: meta_v, version: version_v, base: base_v, date_costs: fm_pack_json(&date_costs_v) });
 }
 
 fn fm_make_cache_entry(cat: &FmCatalog, date_costs: &Vec<FmDateCost>, updated_at_bits: u64, version: Str, digest: Option<Str>, etag: Option<Str>) -> FmCacheEntry {
     let catalog_json: JsonT = fm_catalog_to_json(cat);
+    let dc_json: JsonT = fm_date_costs_to_json(date_costs);
     return FmCacheEntry {
         meta: FmCacheMeta { updated_at_bits: updated_at_bits, digest: digest, etag: etag, version: Some(version) },
         version: version,
         base: fm_json_to_string(&catalog_json),
-        date_costs: fm_date_costs_to_json(date_costs),
+        date_costs: fm_pack_json(&dc_json),
     };
 }
 
 fn fm_catalog_apply_entry_costs(cat: &FmCatalog, entry: &FmCacheEntry, today: Str) -> FmCatalog {
-    let overrides: Option<Vec<FmDateCost>> = fm_date_costs_of_json(&entry.date_costs);
+    let dc_json: JsonT = fm_unpack_json(entry.date_costs);
+    let overrides: Option<Vec<FmDateCost>> = fm_date_costs_of_json(&dc_json);
     return match overrides {
         Some(list) => { fm_apply_date_costs(cat, &list, today) },
         None => { fm_catalog_clone(cat) }
@@ -6424,13 +6820,15 @@ fn fm_apply_models(env: &Vec<FmEnvPair>, connected: bool, cat: &FmCatalog) -> Fm
     let s: i64 = 0;
     while s < len(out.snapshots) {
         if str_equal(out.snapshots[s].provider.id, fm_provider_id()) {
+            let models: Vec<FmModel> = fm_snapshot_models_list(&out.snapshots[s]);
             let m: i64 = 0;
-            while m < len(out.snapshots[s].models) {
-                if fm_model_has_paid_input(&out, &out.snapshots[s].models[m]) {
-                    out.snapshots[s].models[m].enabled = false;
+            while m < len(models) {
+                if fm_model_has_paid_input(&out, &models[m]) {
+                    models[m].enabled = false;
                 };
                 m = m + 1;
             }
+            out.snapshots[s].models = fm_pack_models(&models);
         };
         s = s + 1;
     }
@@ -6444,14 +6842,15 @@ fn fm_apply_disable_free(env: &Vec<FmEnvPair>, cat: &FmCatalog) -> FmCatalog {
     while s < len(out.snapshots) {
         if str_equal(out.snapshots[s].provider.id, fm_provider_id()) || str_equal(out.snapshots[s].provider.id, fm_go_provider_id()) {
             let kept: Vec<FmModel> = Vec::new();
+            let models: Vec<FmModel> = fm_snapshot_models_list(&out.snapshots[s]);
             let m: i64 = 0;
-            while m < len(out.snapshots[s].models) {
-                if fm_model_has_paid_input(&out, &out.snapshots[s].models[m]) {
-                    fm_push_model(&kept, fm_model_clone(&out.snapshots[s].models[m]));
+            while m < len(models) {
+                if fm_model_has_paid_input(&out, &models[m]) {
+                    fm_push_model(&kept, fm_model_clone(&models[m]));
                 };
                 m = m + 1;
             }
-            out.snapshots[s].models = kept;
+            out.snapshots[s].models = fm_pack_models(&kept);
         };
         s = s + 1;
     }
@@ -6635,14 +7034,14 @@ struct FmRefreshResult {
 
 fn fm_catalog_assign_a(out: &FmCatalog, src: &FmCatalog) {
     out.snapshots = fm_snapshots_clone(&src.snapshots);
-    out.json = json_t_clone_items(&src.json);
-    out.variants = fm_variants_arena_clone(&src.variants);
+    out.json = fm_strs_clone(&src.json);
+    out.variants = fm_strs_clone(&src.variants);
 }
 
 fn fm_catalog_assign_b(out: &FmCatalog, src: &FmCatalog) {
-    out.strs = fm_strs_arena_clone(&src.strs);
-    out.headers = fm_headers_arena_clone(&src.headers);
-    out.costs = fm_costs_arena_clone(&src.costs);
+    out.strs = fm_strs_clone(&src.strs);
+    out.headers = fm_strs_clone(&src.headers);
+    out.costs = fm_strs_clone(&src.costs);
 }
 
 fn fm_catalog_assign(out: &FmCatalog, src: &FmCatalog) {
@@ -6755,7 +7154,7 @@ fn fm_refresh_same_digest(stored: &Option<FmCacheEntry>, digest: Str) -> bool {
 fn fm_refresh_same_digest_result(now_ms_bits: u64, stored: &Option<FmCacheEntry>, stored_catalog: &FmCatalog, has_catalog: bool, updated: &FmUpdatedFetch) -> FmRefreshResult {
     let entry: FmCacheEntry = match fm_refresh_clone_entry(stored) {
         Some(e) => { e },
-        None => { FmCacheEntry { meta: FmCacheMeta { updated_at_bits: 0, digest: None, etag: None, version: None }, version: fm_s(""), base: fm_s(""), date_costs: JsonT::JNull } }
+        None => { FmCacheEntry { meta: FmCacheMeta { updated_at_bits: 0, digest: None, etag: None, version: None }, version: fm_s(""), base: fm_s(""), date_costs: fm_s("N") } }
     };
     entry.meta.updated_at_bits = now_ms_bits;
     let has_etag: bool = match updated.etag { Some(_) => { true }, None => { false } };

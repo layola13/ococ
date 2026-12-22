@@ -21,6 +21,13 @@
 # seg4 77) covers 776/812 with 0 diff, the missing 36
 # lines are the fetchbad deep section (pre-existing JS
 # stack crash, native rerun to judge).
+# P2 face154 second convergence: FmCatalog arenas +
+# FmSnapshot.models + FmCacheEntry.date_costs store
+# lossless packed text; dump-sa 674363 -> 581755 lines
+# (24856324 -> 21364759 B, -13.7%/-14.0%), fn-size
+# over5000 0 -> 0 peak 4920 -> 4737, oracle 812 sha
+# 7ec1eb29 x2, JS prefix 275 + segmented union 776/812
+# 0 diff (fetchbad deep 36 pre-existing stack crash).
 # WIP: native build-asm not run locally (bear SA rerun
 # by xiaomao); not native PASS. ORACLE_ONLY=1 stops
 # after oracle; SKIP_NATIVE=1 stops after oracle +

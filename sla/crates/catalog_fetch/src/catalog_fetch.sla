@@ -1377,7 +1377,8 @@ fn cf_load_from_cache_into(host: &CfHost, t: &CfT, out: &FmCatalog) -> bool {
         cf_evict_cache(host, t);
         return false;
     };
-    let overrides: Option<Vec<FmDateCost>> = fm_date_costs_of_json(&entry.date_costs);
+    let dc_json: JsonT = fm_unpack_json(entry.date_costs);
+    let overrides: Option<Vec<FmDateCost>> = fm_date_costs_of_json(&dc_json);
     match overrides {
         Some(list) => {
             let applied: FmCatalog = fm_apply_date_costs(&catalog, &list, cf_utc_day(host));
@@ -1395,11 +1396,12 @@ fn cf_write_cache(host: &CfHost, t: &CfT, date_costs: &Vec<FmDateCost>, now_bits
         etag: fm_opt_str_clone(&etag),
         version: Some(t.options[0].app_version),
     };
+    let dc_json: JsonT = fm_date_costs_to_json(date_costs);
     let entry: FmCacheEntry = FmCacheEntry {
         meta: cf_meta_clone(&meta),
         version: t.options[0].app_version,
         base: cf_encode_base(host, catalog),
-        date_costs: fm_date_costs_to_json(date_costs),
+        date_costs: fm_pack_json(&dc_json),
     };
     let entry_json: JsonT = fm_cache_entry_to_json(&entry);
     let meta_json: JsonT = fm_cache_meta_to_json(&meta);

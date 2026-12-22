@@ -8669,3 +8669,42 @@ SqDurableEvent.data JsonT by value, imported json
 clones. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP, not
 PASS.
+
+## P2-free_models-2. free_models second convergence (P2 face154)
+
+Recon at 930ee83: dump-sa 674363 lines / 24856324 B,
+own fm 467258 (69.3%) + h 63460 (9.4%) = 78.7%, peak
+fm_refresh_same_digest_result 4920, over5000=0.
+Root cause: FmCatalog copy floor inlined the recursive
+JsonT arena (Vec<JsonT>) plus Vec<Vec<FmVariant/Str/
+FmHeader/FmCost>> arenas and Vec<FmSnapshot> with
+Vec<FmModel> (31-field wide struct) by value at every
+copy site. Face154 stores all five arenas as lossless
+packed text (Vec<Str>, fm_pack_json/strs/headers/costs/
+variants codecs, length-prefixed exact inverses; pack
+on fm_cat_push_*, unpack on fm_cat_* reads, accessor
+signatures unchanged), FmSnapshot.models as packed
+FmModel text per element (fm_pack_model all 31 fields,
+read via fm_snapshot_models_list; mutation sites
+unpack/repack), and FmCacheEntry.date_costs as packed
+JsonT text (blank "N" = JNull). External consumer
+catalog_fetch updated at its date_costs/models read
+sites only; its unit also shrinks 710702 -> 613280
+lines and its JS differential stays 595/595 0 diff.
+Volume A/B (whole unit dump-sa, paired baseline
+930ee83): before 674363 lines / 24856324 B, after
+581755 lines / 21364759 B (-13.7% lines, -14.0%
+bytes); own fm+h 530718 -> 438229 (-17.4%); imported
+json*/gn_* untouched. Fn-size over-5000 0 -> 0, peak
+fm_refresh_same_digest_result 4920 ->
+fm_decode_source_model 4737, no raise. Oracle 812
+lines byte-identical x2 sha 7ec1eb29 unchanged. JS
+node --jitless --stack-size=8000 at --fn-size-error
+5000: whole run crashes (stack) after 275 lines in the
+fetchbad deep-decode section, same point as face16;
+segmented union (seg1 275 + seg2 337 + seg3 87 +
+seg4 77) covers 776/812 with 0 diff, the missing 36
+lines are the fetchbad deep section (pre-existing JS
+stack crash; native rerun to judge). Native leg not
+run locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
