@@ -10,8 +10,8 @@ fn hex_of(s: Str) -> Str {
         let b: i64 = PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64;
         let hi: i64 = b >> 4;
         let lo: i64 = b & 15;
-        if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-        if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+        if hi < 10 { x25519_push_u8(&out, (48 + hi) as u8); } else { x25519_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { x25519_push_u8(&out, (48 + lo) as u8); } else { x25519_push_u8(&out, (87 + lo) as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -24,7 +24,7 @@ fn unhex(h: string) -> Str {
     while i + 1 < s.len {
         let hi: i64 = nibble(PTR_BYTE_AT(s.ptr as ptr, i as i64) as i64);
         let lo: i64 = nibble(PTR_BYTE_AT(s.ptr as ptr, (i + 1) as i64) as i64);
-        out.push(((hi << 4) | lo) as u8);
+        x25519_push_u8(&out, ((hi << 4) | lo) as u8);
         i = i + 2;
     }
     return str_from_vec(out);
@@ -37,8 +37,8 @@ fn nibble(c: i64) -> i64 {
 }
 
 fn line(name: string, value: Str) {
-    let l: Str = str_cat(str_from_string(name), str_from_string(" "));
-    l = str_cat(l, hex_of(value));
+    let l: Str = x25519_cat_lit(str_from_string(name), " ");
+    l = x25519_cat(l, hex_of(value));
     str_println(l);
 }
 
@@ -47,7 +47,7 @@ fn gen_key(i: i64) -> Str {
     let j: i64 = 0;
     while j < 32 {
         let v: i64 = (i * 37 + j * 11 + 5) % 256;
-        out.push(v as u8);
+        x25519_push_u8(&out, v as u8);
         j = j + 1;
     }
     return str_from_vec(out);
@@ -58,7 +58,7 @@ fn gen_u(i: i64) -> Str {
     let j: i64 = 0;
     while j < 32 {
         let v: i64 = (i * 91 + j * 7 + 3) % 256;
-        out.push(v as u8);
+        x25519_push_u8(&out, v as u8);
         j = j + 1;
     }
     return str_from_vec(out);
@@ -67,25 +67,25 @@ fn gen_u(i: i64) -> Str {
 fn main() {
     let i: i64 = 2;
     while i < 4 {
-        let name1: Str = str_cat(str_from_string("pub"), str_from_string(format("{}", i)));
+        let name1: Str = x25519_cat(str_from_string("pub"), str_from_string(format("{}", i)));
         line_str(name1, x25519_derive_public_key(gen_key(i)));
-        let name2: Str = str_cat(str_from_string("mult"), str_from_string(format("{}", i)));
+        let name2: Str = x25519_cat(str_from_string("mult"), str_from_string(format("{}", i)));
         line_str(name2, x25519_scalar_mult(gen_key(i), gen_u(i)));
         i = i + 1;
     }
 }
 
 fn line_str(name: Str, value: Str) {
-    let l: Str = str_cat(name, str_from_string(" "));
-    l = str_cat(l, hex_of(value));
+    let l: Str = x25519_cat_lit(name, " ");
+    l = x25519_cat(l, hex_of(value));
     str_println(l);
 }
 
 fn err_line(name: string, r: Result<Str, Str>) {
-    let l: Str = str_cat(str_from_string(name), str_from_string(" "));
+    let l: Str = x25519_cat_lit(str_from_string(name), " ");
     match r {
-        Ok(_v) => { l = str_cat(l, str_from_string("ok")); },
-        Err(e) => { l = str_cat(l, e); }
+        Ok(_v) => { l = x25519_cat_lit(l, "ok"); },
+        Err(e) => { l = x25519_cat(l, e); }
     }
     str_println(l);
 }

@@ -35,6 +35,46 @@ struct Fe {
     a5: i64, a6: i64, a7: i64, a8: i64, a9: i64,
 }
 
+
+// Shared limb-step / push / cat helpers (also reused by
+// harness) so each carry/borrow/push expansion exists once
+// (P2 face132). Arithmetic is unchanged step for step.
+struct FeStep { limb: i64, carry: i64 }
+fn fe_carry_step(v: i64) -> FeStep {
+    return FeStep { limb: v & 67108863, carry: v >> 26 };
+}
+struct FeBorrow { limb: i64, borrow: i64 }
+fn fe_borrow_step(v: i64) -> FeBorrow {
+    if v < 0 { return FeBorrow { limb: v + 67108864, borrow: 1 }; };
+    return FeBorrow { limb: v, borrow: 0 };
+}
+fn fe_limb_gt(x: i64, y: i64) -> i64 {
+    if x > y { return 1; };
+    if x < y { return 0 - 1; };
+    return 0;
+}
+struct FeNorm { fe: Fe, carry: i64 }
+fn fe_normalize10(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64, carry0: i64) -> FeNorm {
+    let s0: FeStep = fe_carry_step(v0 + carry0);
+    let s1: FeStep = fe_carry_step(v1 + s0.carry);
+    let s2: FeStep = fe_carry_step(v2 + s1.carry);
+    let s3: FeStep = fe_carry_step(v3 + s2.carry);
+    let s4: FeStep = fe_carry_step(v4 + s3.carry);
+    let s5: FeStep = fe_carry_step(v5 + s4.carry);
+    let s6: FeStep = fe_carry_step(v6 + s5.carry);
+    let s7: FeStep = fe_carry_step(v7 + s6.carry);
+    let s8: FeStep = fe_carry_step(v8 + s7.carry);
+    let s9: FeStep = fe_carry_step(v9 + s8.carry);
+    return FeNorm {
+        fe: Fe { a0: s0.limb, a1: s1.limb, a2: s2.limb, a3: s3.limb, a4: s4.limb, a5: s5.limb, a6: s6.limb, a7: s7.limb, a8: s8.limb, a9: s9.limb },
+        carry: s9.carry,
+    };
+}
+fn x25519_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn x25519_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn x25519_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn x25519_cat_lit(a: Str, b: string) -> Str { return str_cat(a, str_from_string(b)); }
+
 fn fe_zero() -> Fe {
     return Fe { a0: 0, a1: 0, a2: 0, a3: 0, a4: 0, a5: 0, a6: 0, a7: 0, a8: 0, a9: 0 };
 }
@@ -50,99 +90,59 @@ fn fe_clone(a: &Fe) -> Fe {
 // a >= p, with p's limbs inlined (limb0 = 2^26-19,
 // limbs 1..8 = 2^26-1, limb9 = 2^21-1); a normalized.
 fn fe_ge_p(a: &Fe) -> bool {
-    if a.a9 != 2097151 { return a.a9 > 2097151; };
-    if a.a8 != 67108863 { return a.a8 > 67108863; };
-    if a.a7 != 67108863 { return a.a7 > 67108863; };
-    if a.a6 != 67108863 { return a.a6 > 67108863; };
-    if a.a5 != 67108863 { return a.a5 > 67108863; };
-    if a.a4 != 67108863 { return a.a4 > 67108863; };
-    if a.a3 != 67108863 { return a.a3 > 67108863; };
-    if a.a2 != 67108863 { return a.a2 > 67108863; };
-    if a.a1 != 67108863 { return a.a1 > 67108863; };
+    let c9: i64 = fe_limb_gt(a.a9, 2097151); if c9 != 0 { return c9 > 0; };
+    let c8: i64 = fe_limb_gt(a.a8, 67108863); if c8 != 0 { return c8 > 0; };
+    let c7: i64 = fe_limb_gt(a.a7, 67108863); if c7 != 0 { return c7 > 0; };
+    let c6: i64 = fe_limb_gt(a.a6, 67108863); if c6 != 0 { return c6 > 0; };
+    let c5: i64 = fe_limb_gt(a.a5, 67108863); if c5 != 0 { return c5 > 0; };
+    let c4: i64 = fe_limb_gt(a.a4, 67108863); if c4 != 0 { return c4 > 0; };
+    let c3: i64 = fe_limb_gt(a.a3, 67108863); if c3 != 0 { return c3 > 0; };
+    let c2: i64 = fe_limb_gt(a.a2, 67108863); if c2 != 0 { return c2 > 0; };
+    let c1: i64 = fe_limb_gt(a.a1, 67108863); if c1 != 0 { return c1 > 0; };
     return a.a0 >= 67108845;
 }
 
 // a - p, assuming a >= p, limbs normalized.
 fn fe_sub_p(a: &Fe) -> Fe {
-    let borrow: i64 = 0;
-    let v0: i64 = a.a0 - 67108845;
-    let r0: i64 = 0;
-    if v0 < 0 { r0 = v0 + 67108864; borrow = 1; } else { r0 = v0; };
-    let v1: i64 = a.a1 - 67108863 - borrow;
-    let r1: i64 = 0;
-    if v1 < 0 { r1 = v1 + 67108864; borrow = 1; } else { r1 = v1; borrow = 0; };
-    let v2: i64 = a.a2 - 67108863 - borrow;
-    let r2: i64 = 0;
-    if v2 < 0 { r2 = v2 + 67108864; borrow = 1; } else { r2 = v2; borrow = 0; };
-    let v3: i64 = a.a3 - 67108863 - borrow;
-    let r3: i64 = 0;
-    if v3 < 0 { r3 = v3 + 67108864; borrow = 1; } else { r3 = v3; borrow = 0; };
-    let v4: i64 = a.a4 - 67108863 - borrow;
-    let r4: i64 = 0;
-    if v4 < 0 { r4 = v4 + 67108864; borrow = 1; } else { r4 = v4; borrow = 0; };
-    let v5: i64 = a.a5 - 67108863 - borrow;
-    let r5: i64 = 0;
-    if v5 < 0 { r5 = v5 + 67108864; borrow = 1; } else { r5 = v5; borrow = 0; };
-    let v6: i64 = a.a6 - 67108863 - borrow;
-    let r6: i64 = 0;
-    if v6 < 0 { r6 = v6 + 67108864; borrow = 1; } else { r6 = v6; borrow = 0; };
-    let v7: i64 = a.a7 - 67108863 - borrow;
-    let r7: i64 = 0;
-    if v7 < 0 { r7 = v7 + 67108864; borrow = 1; } else { r7 = v7; borrow = 0; };
-    let v8: i64 = a.a8 - 67108863 - borrow;
-    let r8: i64 = 0;
-    if v8 < 0 { r8 = v8 + 67108864; borrow = 1; } else { r8 = v8; borrow = 0; };
-    let r9: i64 = a.a9 - 2097151 - borrow;
-    return Fe { a0: r0, a1: r1, a2: r2, a3: r3, a4: r4, a5: r5, a6: r6, a7: r7, a8: r8, a9: r9 };
+    let s0: FeBorrow = fe_borrow_step(a.a0 - 67108845);
+    let s1: FeBorrow = fe_borrow_step(a.a1 - 67108863 - s0.borrow);
+    let s2: FeBorrow = fe_borrow_step(a.a2 - 67108863 - s1.borrow);
+    let s3: FeBorrow = fe_borrow_step(a.a3 - 67108863 - s2.borrow);
+    let s4: FeBorrow = fe_borrow_step(a.a4 - 67108863 - s3.borrow);
+    let s5: FeBorrow = fe_borrow_step(a.a5 - 67108863 - s4.borrow);
+    let s6: FeBorrow = fe_borrow_step(a.a6 - 67108863 - s5.borrow);
+    let s7: FeBorrow = fe_borrow_step(a.a7 - 67108863 - s6.borrow);
+    let s8: FeBorrow = fe_borrow_step(a.a8 - 67108863 - s7.borrow);
+    let r9: i64 = a.a9 - 2097151 - s8.borrow;
+    return Fe { a0: s0.limb, a1: s1.limb, a2: s2.limb, a3: s3.limb, a4: s4.limb, a5: s5.limb, a6: s6.limb, a7: s7.limb, a8: s8.limb, a9: r9 };
 }
 
 fn fe_ge(a: &Fe, b: &Fe) -> bool {
-    if a.a9 != b.a9 { return a.a9 > b.a9; };
-    if a.a8 != b.a8 { return a.a8 > b.a8; };
-    if a.a7 != b.a7 { return a.a7 > b.a7; };
-    if a.a6 != b.a6 { return a.a6 > b.a6; };
-    if a.a5 != b.a5 { return a.a5 > b.a5; };
-    if a.a4 != b.a4 { return a.a4 > b.a4; };
-    if a.a3 != b.a3 { return a.a3 > b.a3; };
-    if a.a2 != b.a2 { return a.a2 > b.a2; };
-    if a.a1 != b.a1 { return a.a1 > b.a1; };
+    let c9: i64 = fe_limb_gt(a.a9, b.a9); if c9 != 0 { return c9 > 0; };
+    let c8: i64 = fe_limb_gt(a.a8, b.a8); if c8 != 0 { return c8 > 0; };
+    let c7: i64 = fe_limb_gt(a.a7, b.a7); if c7 != 0 { return c7 > 0; };
+    let c6: i64 = fe_limb_gt(a.a6, b.a6); if c6 != 0 { return c6 > 0; };
+    let c5: i64 = fe_limb_gt(a.a5, b.a5); if c5 != 0 { return c5 > 0; };
+    let c4: i64 = fe_limb_gt(a.a4, b.a4); if c4 != 0 { return c4 > 0; };
+    let c3: i64 = fe_limb_gt(a.a3, b.a3); if c3 != 0 { return c3 > 0; };
+    let c2: i64 = fe_limb_gt(a.a2, b.a2); if c2 != 0 { return c2 > 0; };
+    let c1: i64 = fe_limb_gt(a.a1, b.a1); if c1 != 0 { return c1 > 0; };
     return a.a0 >= b.a0;
 }
 
 // a - b, assuming a >= b, limbs normalized.
 fn fe_sub_raw(a: &Fe, b: &Fe) -> Fe {
-    let borrow: i64 = 0;
-    let v0: i64 = a.a0 - b.a0 - borrow;
-    let r0: i64 = 0;
-    if v0 < 0 { r0 = v0 + 67108864; borrow = 1; } else { r0 = v0; borrow = 0; };
-    let v1: i64 = a.a1 - b.a1 - borrow;
-    let r1: i64 = 0;
-    if v1 < 0 { r1 = v1 + 67108864; borrow = 1; } else { r1 = v1; borrow = 0; };
-    let v2: i64 = a.a2 - b.a2 - borrow;
-    let r2: i64 = 0;
-    if v2 < 0 { r2 = v2 + 67108864; borrow = 1; } else { r2 = v2; borrow = 0; };
-    let v3: i64 = a.a3 - b.a3 - borrow;
-    let r3: i64 = 0;
-    if v3 < 0 { r3 = v3 + 67108864; borrow = 1; } else { r3 = v3; borrow = 0; };
-    let v4: i64 = a.a4 - b.a4 - borrow;
-    let r4: i64 = 0;
-    if v4 < 0 { r4 = v4 + 67108864; borrow = 1; } else { r4 = v4; borrow = 0; };
-    let v5: i64 = a.a5 - b.a5 - borrow;
-    let r5: i64 = 0;
-    if v5 < 0 { r5 = v5 + 67108864; borrow = 1; } else { r5 = v5; borrow = 0; };
-    let v6: i64 = a.a6 - b.a6 - borrow;
-    let r6: i64 = 0;
-    if v6 < 0 { r6 = v6 + 67108864; borrow = 1; } else { r6 = v6; borrow = 0; };
-    let v7: i64 = a.a7 - b.a7 - borrow;
-    let r7: i64 = 0;
-    if v7 < 0 { r7 = v7 + 67108864; borrow = 1; } else { r7 = v7; borrow = 0; };
-    let v8: i64 = a.a8 - b.a8 - borrow;
-    let r8: i64 = 0;
-    if v8 < 0 { r8 = v8 + 67108864; borrow = 1; } else { r8 = v8; borrow = 0; };
-    let v9: i64 = a.a9 - b.a9 - borrow;
-    let r9: i64 = 0;
-    if v9 < 0 { r9 = v9 + 67108864; borrow = 1; } else { r9 = v9; borrow = 0; };
-    return Fe { a0: r0, a1: r1, a2: r2, a3: r3, a4: r4, a5: r5, a6: r6, a7: r7, a8: r8, a9: r9 };
+    let s0: FeBorrow = fe_borrow_step(a.a0 - b.a0);
+    let s1: FeBorrow = fe_borrow_step(a.a1 - b.a1 - s0.borrow);
+    let s2: FeBorrow = fe_borrow_step(a.a2 - b.a2 - s1.borrow);
+    let s3: FeBorrow = fe_borrow_step(a.a3 - b.a3 - s2.borrow);
+    let s4: FeBorrow = fe_borrow_step(a.a4 - b.a4 - s3.borrow);
+    let s5: FeBorrow = fe_borrow_step(a.a5 - b.a5 - s4.borrow);
+    let s6: FeBorrow = fe_borrow_step(a.a6 - b.a6 - s5.borrow);
+    let s7: FeBorrow = fe_borrow_step(a.a7 - b.a7 - s6.borrow);
+    let s8: FeBorrow = fe_borrow_step(a.a8 - b.a8 - s7.borrow);
+    let s9: FeBorrow = fe_borrow_step(a.a9 - b.a9 - s8.borrow);
+    return Fe { a0: s0.limb, a1: s1.limb, a2: s2.limb, a3: s3.limb, a4: s4.limb, a5: s5.limb, a6: s6.limb, a7: s7.limb, a8: s8.limb, a9: s9.limb };
 }
 
 // Reduce a normalized value below 2^260 modulo p: fold bits
@@ -151,164 +151,60 @@ fn fe_sub_raw(a: &Fe, b: &Fe) -> Fe {
 fn fe_reduce255(r: Fe) -> Fe {
     let carry: i64 = (r.a9 >> 21) * 19;
     let r9: i64 = r.a9 & 2097151;
-    let v0: i64 = r.a0 + carry;
-    let s0: i64 = v0 & 67108863;
-    carry = v0 >> 26;
-    let v1: i64 = r.a1 + carry;
-    let s1: i64 = v1 & 67108863;
-    carry = v1 >> 26;
-    let v2: i64 = r.a2 + carry;
-    let s2: i64 = v2 & 67108863;
-    carry = v2 >> 26;
-    let v3: i64 = r.a3 + carry;
-    let s3: i64 = v3 & 67108863;
-    carry = v3 >> 26;
-    let v4: i64 = r.a4 + carry;
-    let s4: i64 = v4 & 67108863;
-    carry = v4 >> 26;
-    let v5: i64 = r.a5 + carry;
-    let s5: i64 = v5 & 67108863;
-    carry = v5 >> 26;
-    let v6: i64 = r.a6 + carry;
-    let s6: i64 = v6 & 67108863;
-    carry = v6 >> 26;
-    let v7: i64 = r.a7 + carry;
-    let s7: i64 = v7 & 67108863;
-    carry = v7 >> 26;
-    let v8: i64 = r.a8 + carry;
-    let s8: i64 = v8 & 67108863;
-    carry = v8 >> 26;
-    let v9: i64 = r9 + carry;
-    let s9: i64 = v9 & 67108863;
-    let out: Fe = Fe { a0: s0, a1: s1, a2: s2, a3: s3, a4: s4, a5: s5, a6: s6, a7: s7, a8: s8, a9: s9 };
+    let out: Fe = fe_normalize10(r.a0, r.a1, r.a2, r.a3, r.a4, r.a5, r.a6, r.a7, r.a8, r9, carry).fe;
     if fe_ge_p(&out) { return fe_sub_p(&out); };
     return out;
 }
 
 fn fe_addmod(a: &Fe, b: &Fe) -> Fe {
-    let carry: i64 = 0;
-    let v0: i64 = a.a0 + b.a0 + carry;
-    let s0: i64 = v0 & 67108863;
-    carry = v0 >> 26;
-    let v1: i64 = a.a1 + b.a1 + carry;
-    let s1: i64 = v1 & 67108863;
-    carry = v1 >> 26;
-    let v2: i64 = a.a2 + b.a2 + carry;
-    let s2: i64 = v2 & 67108863;
-    carry = v2 >> 26;
-    let v3: i64 = a.a3 + b.a3 + carry;
-    let s3: i64 = v3 & 67108863;
-    carry = v3 >> 26;
-    let v4: i64 = a.a4 + b.a4 + carry;
-    let s4: i64 = v4 & 67108863;
-    carry = v4 >> 26;
-    let v5: i64 = a.a5 + b.a5 + carry;
-    let s5: i64 = v5 & 67108863;
-    carry = v5 >> 26;
-    let v6: i64 = a.a6 + b.a6 + carry;
-    let s6: i64 = v6 & 67108863;
-    carry = v6 >> 26;
-    let v7: i64 = a.a7 + b.a7 + carry;
-    let s7: i64 = v7 & 67108863;
-    carry = v7 >> 26;
-    let v8: i64 = a.a8 + b.a8 + carry;
-    let s8: i64 = v8 & 67108863;
-    carry = v8 >> 26;
-    let v9: i64 = a.a9 + b.a9 + carry;
-    let s9: i64 = v9 & 67108863;
-    carry = v9 >> 26;
-    return fe_reduce255(Fe { a0: s0, a1: s1, a2: s2, a3: s3, a4: s4, a5: s5, a6: s6, a7: s7, a8: s8, a9: s9 });
+    return fe_reduce255(fe_normalize10(a.a0 + b.a0, a.a1 + b.a1, a.a2 + b.a2, a.a3 + b.a3, a.a4 + b.a4, a.a5 + b.a5, a.a6 + b.a6, a.a7 + b.a7, a.a8 + b.a8, a.a9 + b.a9, 0).fe);
 }
 
 fn fe_submod(a: &Fe, b: &Fe) -> Fe {
     if fe_ge(a, b) { return fe_sub_raw(a, b); };
     // a + p - b: add p's limbs, normalize, subtract raw
-    let v0: i64 = a.a0 + 67108845;
-    let s0: i64 = v0 & 67108863;
-    let carry: i64 = v0 >> 26;
-    let v1: i64 = a.a1 + 67108863 + carry;
-    let s1: i64 = v1 & 67108863;
-    carry = v1 >> 26;
-    let v2: i64 = a.a2 + 67108863 + carry;
-    let s2: i64 = v2 & 67108863;
-    carry = v2 >> 26;
-    let v3: i64 = a.a3 + 67108863 + carry;
-    let s3: i64 = v3 & 67108863;
-    carry = v3 >> 26;
-    let v4: i64 = a.a4 + 67108863 + carry;
-    let s4: i64 = v4 & 67108863;
-    carry = v4 >> 26;
-    let v5: i64 = a.a5 + 67108863 + carry;
-    let s5: i64 = v5 & 67108863;
-    carry = v5 >> 26;
-    let v6: i64 = a.a6 + 67108863 + carry;
-    let s6: i64 = v6 & 67108863;
-    carry = v6 >> 26;
-    let v7: i64 = a.a7 + 67108863 + carry;
-    let s7: i64 = v7 & 67108863;
-    carry = v7 >> 26;
-    let v8: i64 = a.a8 + 67108863 + carry;
-    let s8: i64 = v8 & 67108863;
-    carry = v8 >> 26;
-    let s9: i64 = a.a9 + 2097151 + carry;
-    let sum: Fe = Fe { a0: s0, a1: s1, a2: s2, a3: s3, a4: s4, a5: s5, a6: s6, a7: s7, a8: s8, a9: s9 };
+    // (limb9 sum < 2^22, so normalize10's mask is a no-op there)
+    let sum: Fe = fe_normalize10(a.a0 + 67108845, a.a1 + 67108863, a.a2 + 67108863, a.a3 + 67108863, a.a4 + 67108863, a.a5 + 67108863, a.a6 + 67108863, a.a7 + 67108863, a.a8 + 67108863, a.a9 + 2097151, 0).fe;
     return fe_sub_raw(&sum, b);
+}
+
+
+// Fold an escaped carry: value = r + add, 2^260 == 608 (mod p)
+// already applied by caller; repeat while a carry escapes
+// limb 9 (at most twice in the callers), then reduce255.
+fn fe_fold608(r: Fe, add0: i64) -> Fe {
+    let add: i64 = add0;
+    let rounds: i64 = 0;
+    while add != 0 && rounds < 3 {
+        let n: FeNorm = fe_normalize10(r.a0, r.a1, r.a2, r.a3, r.a4, r.a5, r.a6, r.a7, r.a8, r.a9, add);
+        r = n.fe;
+        add = n.carry * 608;
+        rounds = rounds + 1;
+    }
+    return fe_reduce255(r);
 }
 
 // Multiply by a small constant (a24 = 121665 in the ladder).
 fn fe_mul_small(a: &Fe, m: i64) -> Fe {
-    let carry: i64 = 0;
-    let v0: i64 = (a.a0 * m) + carry;
-    let s0: i64 = v0 & 67108863;
-    carry = v0 >> 26;
-    let v1: i64 = (a.a1 * m) + carry;
-    let s1: i64 = v1 & 67108863;
-    carry = v1 >> 26;
-    let v2: i64 = (a.a2 * m) + carry;
-    let s2: i64 = v2 & 67108863;
-    carry = v2 >> 26;
-    let v3: i64 = (a.a3 * m) + carry;
-    let s3: i64 = v3 & 67108863;
-    carry = v3 >> 26;
-    let v4: i64 = (a.a4 * m) + carry;
-    let s4: i64 = v4 & 67108863;
-    carry = v4 >> 26;
-    let v5: i64 = (a.a5 * m) + carry;
-    let s5: i64 = v5 & 67108863;
-    carry = v5 >> 26;
-    let v6: i64 = (a.a6 * m) + carry;
-    let s6: i64 = v6 & 67108863;
-    carry = v6 >> 26;
-    let v7: i64 = (a.a7 * m) + carry;
-    let s7: i64 = v7 & 67108863;
-    carry = v7 >> 26;
-    let v8: i64 = (a.a8 * m) + carry;
-    let s8: i64 = v8 & 67108863;
-    carry = v8 >> 26;
-    let v9: i64 = (a.a9 * m) + carry;
-    let s9: i64 = v9 & 67108863;
-    carry = v9 >> 26;
-    // value = s + carry * 2^260, and 2^260 == 608 (mod p);
-    // fold the carry by 608, repeating while a carry escapes
-    // limb 9 (at most twice: carry < 2^12 here)
-    let add: i64 = carry * 608;
-    let rounds: i64 = 0;
-    let r: Fe = Fe { a0: s0, a1: s1, a2: s2, a3: s3, a4: s4, a5: s5, a6: s6, a7: s7, a8: s8, a9: s9 };
-    while add != 0 && rounds < 3 {
-        let w0: i64 = r.a0 + add; r.a0 = w0 & 67108863; add = w0 >> 26;
-        let w1: i64 = r.a1 + add; r.a1 = w1 & 67108863; add = w1 >> 26;
-        let w2: i64 = r.a2 + add; r.a2 = w2 & 67108863; add = w2 >> 26;
-        let w3: i64 = r.a3 + add; r.a3 = w3 & 67108863; add = w3 >> 26;
-        let w4: i64 = r.a4 + add; r.a4 = w4 & 67108863; add = w4 >> 26;
-        let w5: i64 = r.a5 + add; r.a5 = w5 & 67108863; add = w5 >> 26;
-        let w6: i64 = r.a6 + add; r.a6 = w6 & 67108863; add = w6 >> 26;
-        let w7: i64 = r.a7 + add; r.a7 = w7 & 67108863; add = w7 >> 26;
-        let w8: i64 = r.a8 + add; r.a8 = w8 & 67108863; add = w8 >> 26;
-        let w9: i64 = r.a9 + add; r.a9 = w9 & 67108863; add = w9 >> 26;
-        add = add * 608;
-        rounds = rounds + 1;
-    }
-    return fe_reduce255(r);
+    let n: FeNorm = fe_normalize10(a.a0 * m, a.a1 * m, a.a2 * m, a.a3 * m, a.a4 * m, a.a5 * m, a.a6 * m, a.a7 * m, a.a8 * m, a.a9 * m, 0);
+    // value = n.fe + n.carry * 2^260, and 2^260 == 608 (mod p)
+    return fe_fold608(n.fe, n.carry * 608);
+}
+
+
+// Shared mul/sqr tail: normalize 19 product limbs, fold
+// limbs 10..18 by 608 (2^260 == 608 mod p), fold escaped
+// carry, reduce255. Identical steps to the inlined tails.
+fn fe_reduce19(p0: i64, p1: i64, p2: i64, p3: i64, p4: i64, p5: i64, p6: i64, p7: i64, p8: i64, p9: i64, p10: i64, p11: i64, p12: i64, p13: i64, p14: i64, p15: i64, p16: i64, p17: i64, p18: i64) -> Fe {
+    let n0: FeNorm = fe_normalize10(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, 0);
+    let n1: FeNorm = fe_normalize10(p10, p11, p12, p13, p14, p15, p16, p17, p18, 0, n0.carry);
+    let lo: Fe = n0.fe;
+    let hi: Fe = n1.fe;
+    // hi.a9 + n1.carry * 2^26 is the original carry out of
+    // limb 18; r9 = lo.a9 + 608 * that carry, and the
+    // 608 * n1.carry * 2^260 part folds by another 608.
+    let n: FeNorm = fe_normalize10(lo.a0 + 608 * hi.a0, lo.a1 + 608 * hi.a1, lo.a2 + 608 * hi.a2, lo.a3 + 608 * hi.a3, lo.a4 + 608 * hi.a4, lo.a5 + 608 * hi.a5, lo.a6 + 608 * hi.a6, lo.a7 + 608 * hi.a7, lo.a8 + 608 * hi.a8, lo.a9 + 608 * hi.a9, 0);
+    return fe_fold608(n.fe, n.carry * 608 + 608 * 608 * n1.carry);
 }
 
 fn fe_mulmod(a: &Fe, b: &Fe) -> Fe {
@@ -331,123 +227,7 @@ fn fe_mulmod(a: &Fe, b: &Fe) -> Fe {
     let p16: i64 = (a.a7 * b.a9) + (a.a8 * b.a8) + (a.a9 * b.a7);
     let p17: i64 = (a.a8 * b.a9) + (a.a9 * b.a8);
     let p18: i64 = (a.a9 * b.a9);
-    let carry: i64 = 0;
-    let nv0: i64 = p0 + carry;
-    p0 = nv0 & 67108863;
-    carry = nv0 >> 26;
-    let nv1: i64 = p1 + carry;
-    p1 = nv1 & 67108863;
-    carry = nv1 >> 26;
-    let nv2: i64 = p2 + carry;
-    p2 = nv2 & 67108863;
-    carry = nv2 >> 26;
-    let nv3: i64 = p3 + carry;
-    p3 = nv3 & 67108863;
-    carry = nv3 >> 26;
-    let nv4: i64 = p4 + carry;
-    p4 = nv4 & 67108863;
-    carry = nv4 >> 26;
-    let nv5: i64 = p5 + carry;
-    p5 = nv5 & 67108863;
-    carry = nv5 >> 26;
-    let nv6: i64 = p6 + carry;
-    p6 = nv6 & 67108863;
-    carry = nv6 >> 26;
-    let nv7: i64 = p7 + carry;
-    p7 = nv7 & 67108863;
-    carry = nv7 >> 26;
-    let nv8: i64 = p8 + carry;
-    p8 = nv8 & 67108863;
-    carry = nv8 >> 26;
-    let nv9: i64 = p9 + carry;
-    p9 = nv9 & 67108863;
-    carry = nv9 >> 26;
-    let nv10: i64 = p10 + carry;
-    p10 = nv10 & 67108863;
-    carry = nv10 >> 26;
-    let nv11: i64 = p11 + carry;
-    p11 = nv11 & 67108863;
-    carry = nv11 >> 26;
-    let nv12: i64 = p12 + carry;
-    p12 = nv12 & 67108863;
-    carry = nv12 >> 26;
-    let nv13: i64 = p13 + carry;
-    p13 = nv13 & 67108863;
-    carry = nv13 >> 26;
-    let nv14: i64 = p14 + carry;
-    p14 = nv14 & 67108863;
-    carry = nv14 >> 26;
-    let nv15: i64 = p15 + carry;
-    p15 = nv15 & 67108863;
-    carry = nv15 >> 26;
-    let nv16: i64 = p16 + carry;
-    p16 = nv16 & 67108863;
-    carry = nv16 >> 26;
-    let nv17: i64 = p17 + carry;
-    p17 = nv17 & 67108863;
-    carry = nv17 >> 26;
-    let nv18: i64 = p18 + carry;
-    p18 = nv18 & 67108863;
-    carry = nv18 >> 26;
-    let r0: i64 = p0 + (608 * p10);
-    let r1: i64 = p1 + (608 * p11);
-    let r2: i64 = p2 + (608 * p12);
-    let r3: i64 = p3 + (608 * p13);
-    let r4: i64 = p4 + (608 * p14);
-    let r5: i64 = p5 + (608 * p15);
-    let r6: i64 = p6 + (608 * p16);
-    let r7: i64 = p7 + (608 * p17);
-    let r8: i64 = p8 + (608 * p18);
-    let r9: i64 = p9 + (608 * carry);
-    let carry2: i64 = 0;
-    let rv0: i64 = r0 + carry2;
-    let s0: i64 = rv0 & 67108863;
-    carry2 = rv0 >> 26;
-    let rv1: i64 = r1 + carry2;
-    let s1: i64 = rv1 & 67108863;
-    carry2 = rv1 >> 26;
-    let rv2: i64 = r2 + carry2;
-    let s2: i64 = rv2 & 67108863;
-    carry2 = rv2 >> 26;
-    let rv3: i64 = r3 + carry2;
-    let s3: i64 = rv3 & 67108863;
-    carry2 = rv3 >> 26;
-    let rv4: i64 = r4 + carry2;
-    let s4: i64 = rv4 & 67108863;
-    carry2 = rv4 >> 26;
-    let rv5: i64 = r5 + carry2;
-    let s5: i64 = rv5 & 67108863;
-    carry2 = rv5 >> 26;
-    let rv6: i64 = r6 + carry2;
-    let s6: i64 = rv6 & 67108863;
-    carry2 = rv6 >> 26;
-    let rv7: i64 = r7 + carry2;
-    let s7: i64 = rv7 & 67108863;
-    carry2 = rv7 >> 26;
-    let rv8: i64 = r8 + carry2;
-    let s8: i64 = rv8 & 67108863;
-    carry2 = rv8 >> 26;
-    let rv9: i64 = r9 + carry2;
-    let s9: i64 = rv9 & 67108863;
-    carry2 = rv9 >> 26;
-    let add: i64 = carry2 * 608;
-    let rounds: i64 = 0;
-    let r: Fe = Fe { a0: s0, a1: s1, a2: s2, a3: s3, a4: s4, a5: s5, a6: s6, a7: s7, a8: s8, a9: s9 };
-    while add != 0 && rounds < 3 {
-        let w0: i64 = r.a0 + add; r.a0 = w0 & 67108863; add = w0 >> 26;
-        let w1: i64 = r.a1 + add; r.a1 = w1 & 67108863; add = w1 >> 26;
-        let w2: i64 = r.a2 + add; r.a2 = w2 & 67108863; add = w2 >> 26;
-        let w3: i64 = r.a3 + add; r.a3 = w3 & 67108863; add = w3 >> 26;
-        let w4: i64 = r.a4 + add; r.a4 = w4 & 67108863; add = w4 >> 26;
-        let w5: i64 = r.a5 + add; r.a5 = w5 & 67108863; add = w5 >> 26;
-        let w6: i64 = r.a6 + add; r.a6 = w6 & 67108863; add = w6 >> 26;
-        let w7: i64 = r.a7 + add; r.a7 = w7 & 67108863; add = w7 >> 26;
-        let w8: i64 = r.a8 + add; r.a8 = w8 & 67108863; add = w8 >> 26;
-        let w9: i64 = r.a9 + add; r.a9 = w9 & 67108863; add = w9 >> 26;
-        add = add * 608;
-        rounds = rounds + 1;
-    }
-    return fe_reduce255(r);
+    return fe_reduce19(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18);
 }
 
 fn fe_sqr(a: &Fe) -> Fe {
@@ -470,123 +250,7 @@ fn fe_sqr(a: &Fe) -> Fe {
     let p16: i64 = (2 * (a.a7 * a.a9)) + (a.a8 * a.a8);
     let p17: i64 = (2 * (a.a8 * a.a9));
     let p18: i64 = (a.a9 * a.a9);
-    let carry: i64 = 0;
-    let nv0: i64 = p0 + carry;
-    p0 = nv0 & 67108863;
-    carry = nv0 >> 26;
-    let nv1: i64 = p1 + carry;
-    p1 = nv1 & 67108863;
-    carry = nv1 >> 26;
-    let nv2: i64 = p2 + carry;
-    p2 = nv2 & 67108863;
-    carry = nv2 >> 26;
-    let nv3: i64 = p3 + carry;
-    p3 = nv3 & 67108863;
-    carry = nv3 >> 26;
-    let nv4: i64 = p4 + carry;
-    p4 = nv4 & 67108863;
-    carry = nv4 >> 26;
-    let nv5: i64 = p5 + carry;
-    p5 = nv5 & 67108863;
-    carry = nv5 >> 26;
-    let nv6: i64 = p6 + carry;
-    p6 = nv6 & 67108863;
-    carry = nv6 >> 26;
-    let nv7: i64 = p7 + carry;
-    p7 = nv7 & 67108863;
-    carry = nv7 >> 26;
-    let nv8: i64 = p8 + carry;
-    p8 = nv8 & 67108863;
-    carry = nv8 >> 26;
-    let nv9: i64 = p9 + carry;
-    p9 = nv9 & 67108863;
-    carry = nv9 >> 26;
-    let nv10: i64 = p10 + carry;
-    p10 = nv10 & 67108863;
-    carry = nv10 >> 26;
-    let nv11: i64 = p11 + carry;
-    p11 = nv11 & 67108863;
-    carry = nv11 >> 26;
-    let nv12: i64 = p12 + carry;
-    p12 = nv12 & 67108863;
-    carry = nv12 >> 26;
-    let nv13: i64 = p13 + carry;
-    p13 = nv13 & 67108863;
-    carry = nv13 >> 26;
-    let nv14: i64 = p14 + carry;
-    p14 = nv14 & 67108863;
-    carry = nv14 >> 26;
-    let nv15: i64 = p15 + carry;
-    p15 = nv15 & 67108863;
-    carry = nv15 >> 26;
-    let nv16: i64 = p16 + carry;
-    p16 = nv16 & 67108863;
-    carry = nv16 >> 26;
-    let nv17: i64 = p17 + carry;
-    p17 = nv17 & 67108863;
-    carry = nv17 >> 26;
-    let nv18: i64 = p18 + carry;
-    p18 = nv18 & 67108863;
-    carry = nv18 >> 26;
-    let r0: i64 = p0 + (608 * p10);
-    let r1: i64 = p1 + (608 * p11);
-    let r2: i64 = p2 + (608 * p12);
-    let r3: i64 = p3 + (608 * p13);
-    let r4: i64 = p4 + (608 * p14);
-    let r5: i64 = p5 + (608 * p15);
-    let r6: i64 = p6 + (608 * p16);
-    let r7: i64 = p7 + (608 * p17);
-    let r8: i64 = p8 + (608 * p18);
-    let r9: i64 = p9 + (608 * carry);
-    let carry2: i64 = 0;
-    let rv0: i64 = r0 + carry2;
-    let s0: i64 = rv0 & 67108863;
-    carry2 = rv0 >> 26;
-    let rv1: i64 = r1 + carry2;
-    let s1: i64 = rv1 & 67108863;
-    carry2 = rv1 >> 26;
-    let rv2: i64 = r2 + carry2;
-    let s2: i64 = rv2 & 67108863;
-    carry2 = rv2 >> 26;
-    let rv3: i64 = r3 + carry2;
-    let s3: i64 = rv3 & 67108863;
-    carry2 = rv3 >> 26;
-    let rv4: i64 = r4 + carry2;
-    let s4: i64 = rv4 & 67108863;
-    carry2 = rv4 >> 26;
-    let rv5: i64 = r5 + carry2;
-    let s5: i64 = rv5 & 67108863;
-    carry2 = rv5 >> 26;
-    let rv6: i64 = r6 + carry2;
-    let s6: i64 = rv6 & 67108863;
-    carry2 = rv6 >> 26;
-    let rv7: i64 = r7 + carry2;
-    let s7: i64 = rv7 & 67108863;
-    carry2 = rv7 >> 26;
-    let rv8: i64 = r8 + carry2;
-    let s8: i64 = rv8 & 67108863;
-    carry2 = rv8 >> 26;
-    let rv9: i64 = r9 + carry2;
-    let s9: i64 = rv9 & 67108863;
-    carry2 = rv9 >> 26;
-    let add: i64 = carry2 * 608;
-    let rounds: i64 = 0;
-    let r: Fe = Fe { a0: s0, a1: s1, a2: s2, a3: s3, a4: s4, a5: s5, a6: s6, a7: s7, a8: s8, a9: s9 };
-    while add != 0 && rounds < 3 {
-        let w0: i64 = r.a0 + add; r.a0 = w0 & 67108863; add = w0 >> 26;
-        let w1: i64 = r.a1 + add; r.a1 = w1 & 67108863; add = w1 >> 26;
-        let w2: i64 = r.a2 + add; r.a2 = w2 & 67108863; add = w2 >> 26;
-        let w3: i64 = r.a3 + add; r.a3 = w3 & 67108863; add = w3 >> 26;
-        let w4: i64 = r.a4 + add; r.a4 = w4 & 67108863; add = w4 >> 26;
-        let w5: i64 = r.a5 + add; r.a5 = w5 & 67108863; add = w5 >> 26;
-        let w6: i64 = r.a6 + add; r.a6 = w6 & 67108863; add = w6 >> 26;
-        let w7: i64 = r.a7 + add; r.a7 = w7 & 67108863; add = w7 >> 26;
-        let w8: i64 = r.a8 + add; r.a8 = w8 & 67108863; add = w8 >> 26;
-        let w9: i64 = r.a9 + add; r.a9 = w9 & 67108863; add = w9 >> 26;
-        add = add * 608;
-        rounds = rounds + 1;
-    }
-    return fe_reduce255(r);
+    return fe_reduce19(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18);
 }
 
 fn fe_sqr_n(a: &Fe, n: i64) -> Fe {
@@ -691,7 +355,7 @@ fn fe_encode(a: &Fe) -> Str {
         let lo: i64 = fe_limb(a, idx) >> shift;
         let hi: i64 = 0;
         if idx + 1 < 10 { hi = fe_limb(a, idx + 1) << (26 - shift); };
-        buf.push(((lo | hi) & 255) as u8);
+        x25519_push_u8(&buf, ((lo | hi) & 255) as u8);
         k = k + 1;
     }
     return str_from_vec(buf);
@@ -700,7 +364,7 @@ fn fe_encode(a: &Fe) -> Str {
 fn x25519_clamp(k: Str) -> Vec<i64> {
     let bytes: Vec<i64> = Vec::new();
     let i: i64 = 0;
-    while i < 32 { bytes.push(str_byte(k, i as u64)); i = i + 1; }
+    while i < 32 { x25519_push_i64(&bytes, str_byte(k, i as u64)); i = i + 1; }
     bytes[0] = bytes[0] & 248;
     bytes[31] = (bytes[31] & 127) | 64;
     return bytes;
@@ -708,9 +372,9 @@ fn x25519_clamp(k: Str) -> Vec<i64> {
 
 fn x25519_base_point() -> Str {
     let buf: Vec<u8> = Vec::new();
-    buf.push(9);
+    x25519_push_u8(&buf, 9);
     let i: i64 = 0;
-    while i < 31 { buf.push(0); i = i + 1; }
+    while i < 31 { x25519_push_u8(&buf, 0); i = i + 1; }
     return str_from_vec(buf);
 }
 

@@ -8534,3 +8534,38 @@ tree: 22/22, 0 diff vs oracle,
 byte-identical to the before run. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-x25519-1. x25519 volume convergence (P2 face132)
+
+Next largest unconverged after shell_cleanup
+(xiaomao confirmed, baseline reported relay
+79254). Arithmetic unchanged step for step;
+converged by shared limb-step helpers:
+fe_carry_step / fe_borrow_step / fe_limb_gt,
+fe_normalize10 (10-limb carry chain used by
+reduce255 / addmod / submod / mul_small and
+twice inside the new fe_reduce19),
+fe_fold608 (escaped-carry fold shared by
+mul_small and fe_reduce19), and fe_reduce19
+(the identical normalize+608-fold tail of
+fe_mulmod and fe_sqr, now one function;
+r9 = lo.a9 + 608 * carry-out-of-limb-18 kept
+exact). Shared x25519_push_u8 / x25519_push_i64
+/ x25519_cat / x25519_cat_lit reused by the
+monolithic harness and all five segment
+harnesses. Diff runner toolchain paths
+modernized to toolchain/root +
+ocaml-sci-merge. Volume A/B (whole unit
+dump-sa, paired baseline 0073392): before
+8166 lines / 279872 B, after 6038 lines /
+214260 B (-26.1% lines, -23.4% bytes).
+Fn-size over-5000 0 -> 0, peak fe_mulmod 890
+-> ladder_step 784. Oracle 21 lines sha
+eb4d64d9, double-run identical, interp diff
+runner (five segments) PASS 0 diff before
+and after, RFC 7748 vectors OK both sides.
+JS node --jitless at --fn-size-error 5000:
+21/21, 0 diff vs oracle, byte-identical to
+the before run. Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.
