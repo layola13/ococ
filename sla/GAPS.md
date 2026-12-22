@@ -6666,3 +6666,35 @@ headers. Credential-shaped values are all fake.
   0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
   untouched), heap SA_HEAP_BYTES=1900000000. Native
   serial rerun after S5 decides PASS/score.
+
+## AE12-S7 cli root tty @ fuzzy
+
+- @ agent candidate ranking over the S4 completion model:
+  cl_tty_filter generalized to Tui_input.filter_options
+  Reference mode (Fuzzy.go threshold 0.5, limit 10, target
+  "@general"/"@explore", description not keyed, aliases
+  empty, prefix match doubles the score; replay heap gate
+  applies denormalize(threshold) after doubling, as
+  Fuzzy.go). Slash Command mode unchanged (threshold 0,
+  description keyed). Probed first (30 oracle probe cases,
+  evidence ae12-evidence-s7/oracle_probe.txt +
+  probe_summary.txt): @gen/@GEN/@e/@eneral/@xplore/@eral/@x
+  never reach No matching while typing; @gnrl/@gneral turn
+  at @gn, @agent at @a, @explroe at @explr, @plore at @p.
+- Disclosed: final row order / single-vs-double row is
+  canonical-unobservable (vis dedup; both agent rows
+  already present in the empty-query frame), no order
+  claim; @file candidates remain async/unobservable in
+  the harness (S4 disclosure stands). Harness
+  normalization additions (timing flakes observed in
+  oracle double-runs, unrelated cases): tmp/opencode dir
+  line dropped from the fs dump on both sides
+  (background-thread creation timing), and a headerless
+  Raised-by/Called-from background-thread report tail
+  stripped from canonical stderr (S1a strip extended).
+- Differential: cli harness 750 cases (12 new
+  root-tty-at-fuzzy-*), 14559 canonical lines, oracle
+  double-run byte-identical, whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched), heap SA_HEAP_BYTES=1900000000. Native
+  serial rerun after S6 decides PASS/score.

@@ -78,6 +78,20 @@ let strip_thread_report s =
   let rec go acc = function
     | [] -> List.rev acc
     | line :: rest
+      when String.length line >= 27
+           && String.sub line 0 27 = "Raised by primitive operati" ->
+        (* AE12-S7: same background-thread report can also
+           reach stderr without its Thread header (only the
+           Raised-by + Called-from tail); strip it too. *)
+        let rec drop = function
+          | l :: r
+            when String.length l >= 12
+                 && String.sub l 0 12 = "Called from " ->
+              drop r
+          | r -> r
+        in
+        go acc (drop rest)
+    | line :: rest
       when String.length line > 7
            && String.sub line 0 7 = "Thread "
            && (let rec has i =
@@ -311,7 +325,13 @@ let fs_dump () =
     let abs = if rel = "" then fix_root else Filename.concat fix_root rel in
     match (Unix.lstat abs).Unix.st_kind with
     | Unix.S_DIR ->
-        if rel <> "" then lines := ("d " ^ rel) :: !lines;
+        (* AE12-S7: tmp/opencode is created by a background
+           thread; its presence at dump time is timing-
+           dependent (observed absent in one oracle run of
+           root-tty-edit-alt-f), so the dir line is dropped
+           on both sides (disclosed). *)
+        if rel <> "" && rel <> "tmp/opencode" then
+          lines := ("d " ^ rel) :: !lines;
         let names = Sys.readdir abs |> Array.to_list |> List.sort String.compare in
         List.iter (fun n -> walk (if rel = "" then n else rel ^ "/" ^ n)) names
     | Unix.S_LNK ->

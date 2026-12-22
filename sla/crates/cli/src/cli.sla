@@ -5936,23 +5936,29 @@ fn cl_matched_alias(query: Str, opt: &TsCompletionOption) -> ClOptStr {
     return ClOptStr { has: false, value: cl_s("") };
 }
 
-// Local mirror of Tui_input.filter_options Command mode:
-// fuzzysort go over (target, description, aliases joined),
-// threshold 0, limit 10, prefix/alias match doubles the score.
+// Local mirror of Tui_input.filter_options: fuzzysort go over
+// (target, description, aliases joined), limit 10, prefix/alias
+// match doubles the score. Command mode (reference=false):
+// threshold 0, prefix "/", description keyed. Reference mode
+// (AE12-S7): threshold 0.5, prefix "@", description not keyed.
 // The fuzzy crate's fz_go score_fn kinds cannot double per
 // target, so run it uncapped with the identity kind and replay
 // its logged combined scores through the same heap with the
-// doubling applied (matched set and tie order identical).
-fn cl_tty_filter(query: Str, options: Vec<TsCompletionOption>)
-    -> Vec<TsCompletionOption> {
+// doubling applied (matched set and tie order identical); the
+// replay heap gate applies denormalize(threshold) exactly as
+// Fuzzy.go does after score_fn.
+fn cl_tty_filter(query: Str, options: Vec<TsCompletionOption>,
+    reference: bool) -> Vec<TsCompletionOption> {
     if cl_len(query) == 0 { return options; };
+    let prefix: Str = if reference { cl_s("@") } else { cl_s("/") };
+    let threshold: f64 = if reference { 0.5 } else { 0.0 };
     let search: Str = cl_strip_file_line_range(query);
     let keys_list: Vec<Vec<FzKeyOpt>> = Vec::new();
     let double_flags: Vec<bool> = Vec::new();
     let i: i64 = 0;
     while i < options.len() as i64 {
         let opt: TsCompletionOption = options[i];
-        let raw_target: Str = if cl_starts_with(opt.display, cl_s("/")) {
+        let raw_target: Str = if cl_starts_with(opt.display, prefix) {
             opt.display
         } else {
             opt.value
@@ -5960,15 +5966,19 @@ fn cl_tty_filter(query: Str, options: Vec<TsCompletionOption>)
         let target: Str = cl_strip_file_line_range(cl_trim_end(raw_target));
         let keys: Vec<FzKeyOpt> = Vec::new();
         keys.push(fz_key(target));
-        match opt.description {
-            Some(desc) => { keys.push(fz_key(desc)); },
-            None => { keys.push(fz_no_key()); }
-        }
+        if reference {
+            keys.push(fz_no_key());
+        } else {
+            match opt.description {
+                Some(desc) => { keys.push(fz_key(desc)); },
+                None => { keys.push(fz_no_key()); }
+            }
+        };
         keys.push(fz_key(cl_join_strs(&opt.aliases, cl_s(" "))));
         keys_list.push(keys);
         let alias: ClOptStr = cl_matched_alias(query, &opt);
         double_flags.push(
-            cl_starts_with(target, cl_cat(cl_s("/"), query)) || alias.has);
+            cl_starts_with(target, cl_cat(prefix, query)) || alias.has);
         i = i + 1;
     }
     // fz_go threads its partial array across targets; the
@@ -5986,7 +5996,7 @@ fn cl_tty_filter(query: Str, options: Vec<TsCompletionOption>)
             if double_flags[i] { total = total * 2.0; };
             if total != 0.0 && total == total {
                 let denorm: f64 = fz_denormalize(total);
-                if denorm >= fz_neg() {
+                if denorm >= fz_denormalize(threshold) {
                     if heap.len < 10 {
                         heap = fz_heap_add(heap, fz_bits(denorm), i);
                     } else if denorm > fz_from_bits(heap.scores[0]) {
@@ -6034,7 +6044,8 @@ fn cl_tty_filter(query: Str, options: Vec<TsCompletionOption>)
 
 fn cl_tty_menu_rows(candidates: Vec<TsCompletionOption>, query: Str)
     -> Vec<Str> {
-    let ranked: Vec<TsCompletionOption> = cl_tty_filter(query, candidates);
+    let ranked: Vec<TsCompletionOption> =
+        cl_tty_filter(query, candidates, false);
     let rows: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < ranked.len() as i64 && i < 10 {
@@ -6462,16 +6473,40 @@ fn cl_tty_menu_kind(submitted: bool, input: Str, cursor: i64) -> i64 {
 
 // @ rows: the two agent references (file candidates are an
 // async surface, unobservable in the harness; disclosed).
-// Empty query lists both; a prefix query lists its agent;
-// anything else is the empty message (probed @/@r/@re/@rea).
+// AE12-S7: ranking mirrors Tui_input.filter_options Reference
+// mode (Fuzzy threshold 0.5, target "@general"/"@explore",
+// description not keyed, aliases empty, prefix match doubles)
+// via cl_tty_filter; empty query lists both, a query under
+// threshold is the empty message. Final row order / single-vs-
+// double row is canonical-unobservable (vis dedup; both rows
+// already present in the empty-query frame) and disclosed.
+fn cl_tty_at_option(id: Str) -> TsCompletionOption {
+    return TsCompletionOption {
+        display: cl_cat(cl_s("@"), id),
+        value: id,
+        description: None,
+        kind: 1,
+        is_directory: false,
+        aliases: Vec::new(),
+        queueable: false,
+        takes_arguments: false,
+        command_id: None,
+    };
+}
+
 fn cl_tty_at_rows(query: Str) -> Vec<Str> {
+    let options: Vec<TsCompletionOption> = Vec::new();
+    options.push(cl_tty_at_option(cl_s("general")));
+    options.push(cl_tty_at_option(cl_s("explore")));
+    let ranked: Vec<TsCompletionOption> =
+        cl_tty_filter(query, options, true);
     let rows: Vec<Str> = Vec::new();
-    if cl_len(query) == 0 || cl_starts_with(cl_s("general"), query) {
-        rows.push(cl_s("┃ @general agent"));
-    };
-    if cl_len(query) == 0 || cl_starts_with(cl_s("explore"), query) {
-        rows.push(cl_s("┃ @explore agent"));
-    };
+    let i: i64 = 0;
+    while i < ranked.len() as i64 && i < 10 {
+        rows.push(cl_cat3(cl_s("┃ "), ranked[i].display,
+            cl_s(" agent")));
+        i = i + 1;
+    }
     if rows.len() as i64 == 0 {
         rows.push(cl_s("No matching files, agents, or references"));
     };
