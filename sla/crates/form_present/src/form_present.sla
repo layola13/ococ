@@ -27,6 +27,8 @@ fn fpr_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
 fn fpr_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
 fn fpr_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
 fn fpr_push_row(v: &Vec<FpRow>, x: FpRow) { v.push(x); }
+fn fpr_push_option(v: &Vec<FpOption>, x: FpOption) { v.push(x); }
+fn fpr_push_field(v: &Vec<FpField>, x: FpField) { v.push(x); }
 fn fpr_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
 
 
@@ -564,7 +566,6 @@ struct FpView {
 }
 
 struct FpStep {
-    view: FpView,
     kind: i64, // 0 none, 1 answered, 2 cancelled
     answers: Vec<JsonTField>,
 }
@@ -584,8 +585,24 @@ fn fp_clone_answers(answers: &Vec<JsonTField>) -> Vec<JsonTField> {
     return out;
 }
 
-fn fp_step_none(view: FpView) -> FpStep {
-    return FpStep { view: view, kind: 0, answers: Vec::new() };
+fn fp_step_none() -> FpStep {
+    return FpStep { kind: 0, answers: Vec::new() };
+}
+
+fn fp_clone_view(view: &FpView) -> FpView {
+    let fields: Vec<FpField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(view.fields) {
+        let options: Vec<FpOption> = Vec::new();
+        let j: i64 = 0;
+        while j < len(view.fields[i].options) {
+            fpr_push_option(&options, FpOption { value: view.fields[i].options[j].value, label: view.fields[i].options[j].label, has_description: view.fields[i].options[j].has_description, description: view.fields[i].options[j].description });
+            j = j + 1;
+        }
+        fpr_push_field(&fields, FpField { key: view.fields[i].key, has_title: view.fields[i].has_title, title: view.fields[i].title, has_description: view.fields[i].has_description, description: view.fields[i].description, type_: view.fields[i].type_, required: view.fields[i].required, custom: view.fields[i].custom, has_default: view.fields[i].has_default, default: view.fields[i].default, options: options });
+        i = i + 1;
+    }
+    return FpView { title: view.title, fields: fields, tab: view.tab, answers: fp_clone_answers(&view.answers), selected: view.selected, editing: view.editing, text: view.text, error: view.error };
 }
 
 fn fp_textual(field: &FpField) -> bool {
@@ -601,15 +618,14 @@ struct FpRow {
     description: Str,
 }
 
-fn fp_push_row(rows: Vec<FpRow>, value: JsonT, label: Str, has_description: bool, description: Str) -> Vec<FpRow> {
-    fpr_push_row(&rows, FpRow { value: value, label: label, has_description: has_description, description: description });
-    return rows;
+fn fp_push_row(rows: &Vec<FpRow>, value: JsonT, label: Str, has_description: bool, description: Str) {
+    fpr_push_row(rows, FpRow { value: value, label: label, has_description: has_description, description: description });
 }
 
 fn fp_rows_bool() -> Vec<FpRow> {
     let rows: Vec<FpRow> = Vec::new();
-    rows = fp_push_row(rows, JsonT::JBool(true), fp_lit("Yes"), false, fp_lit(""));
-    rows = fp_push_row(rows, JsonT::JBool(false), fp_lit("No"), false, fp_lit(""));
+    fp_push_row(&rows, JsonT::JBool(true), fp_lit("Yes"), false, fp_lit(""));
+    fp_push_row(&rows, JsonT::JBool(false), fp_lit("No"), false, fp_lit(""));
     return rows;
 }
 
@@ -618,7 +634,7 @@ fn fp_rows(field: &FpField) -> Vec<FpRow> {
     let rows: Vec<FpRow> = Vec::new();
     let i: i64 = 0;
     while i < len(field.options) {
-        rows = fp_push_row(rows, JsonT::JString(field.options[i].value), field.options[i].label, field.options[i].has_description, field.options[i].description);
+        fp_push_row(&rows, JsonT::JString(field.options[i].value), field.options[i].label, field.options[i].has_description, field.options[i].description);
         i = i + 1;
     }
     return rows;
@@ -654,7 +670,7 @@ fn fp_answer_idx(view: &FpView, key: Str) -> i64 {
     return -1;
 }
 
-fn fp_set_answer(view: FpView, key: Str, value: JsonT) -> FpView {
+fn fp_set_answer(view: &FpView, key: Str, value: JsonT) {
     let answers: Vec<JsonTField> = Vec::new();
     fpr_push_jsontfield(&answers, JsonTField { key: key, value: value });
     let i: i64 = 0;
@@ -666,7 +682,7 @@ fn fp_set_answer(view: FpView, key: Str, value: JsonT) -> FpView {
     }
     view.answers = answers;
     view.error = fp_lit("");
-    return view;
+    return;
 }
 
 fn fp_field_label(field: &FpField) -> Str {
@@ -715,18 +731,18 @@ fn fp_text_for(view: &FpView, field: &FpField) -> Str {
     return fp_lit("");
 }
 
-fn fp_focus_tab(view: FpView, tab: i64) -> FpView {
+fn fp_focus_tab(view: &FpView, tab: i64) {
     let count: i64 = len(view.fields);
     let m: i64 = count + 1;
     view.tab = ((tab % m) + m) % m;
     view.editing = false;
     view.error = fp_lit("");
-    let ci: i64 = fp_current_idx(&view);
+    let ci: i64 = fp_current_idx(view);
     if ci >= 0 {
-        view.selected = fp_selected_for(&view, &view.fields[ci]);
-        view.text = fp_text_for(&view, &view.fields[ci]);
+        view.selected = fp_selected_for(view, &view.fields[ci]);
+        view.text = fp_text_for(view, &view.fields[ci]);
     };
-    return view;
+    return;
 }
 
 fn fp_default_answer(field: &FpField) -> JsonT {
@@ -758,7 +774,8 @@ fn fp_create_view(title: Str, fields: Vec<FpField>) -> FpView {
         text: fp_lit(""),
         error: fp_lit(""),
     };
-    return fp_focus_tab(view, 0);
+    fp_focus_tab(&view, 0);
+    return view;
 }
 
 fn fp_answered_count(view: &FpView) -> i64 {
@@ -774,17 +791,16 @@ fn fp_answered_count(view: &FpView) -> i64 {
 fn fp_validate(view: &FpView) -> Option<Str> {
     let i: i64 = 0;
     while i < len(view.fields) {
-        let field: FpField = view.fields[i];
-        let ai: i64 = fp_answer_idx(view, field.key);
+        let ai: i64 = fp_answer_idx(view, view.fields[i].key);
         if ai < 0 {
-            if field.required { return Some(fp_lit("Answer required")); };
+            if view.fields[i].required { return Some(fp_lit("Answer required")); };
         } else {
             match view.answers[ai].value {
                 JsonT::JString(s) => {
-                    if field.required && str_equal(s, fp_lit("")) { return Some(fp_lit("Answer required")); };
+                    if view.fields[i].required && str_equal(s, fp_lit("")) { return Some(fp_lit("Answer required")); };
                 },
                 JsonT::JArray(items) => {
-                    if field.required && len(items) == 0 { return Some(fp_lit("Select at least one option")); };
+                    if view.fields[i].required && len(items) == 0 { return Some(fp_lit("Select at least one option")); };
                 },
                 _ => {}
             };
@@ -794,21 +810,22 @@ fn fp_validate(view: &FpView) -> Option<Str> {
     return None;
 }
 
-fn fp_advance(view: FpView) -> FpStep {
-    if fp_single(&view) {
-        match fp_validate(&view) {
+fn fp_advance(view: &FpView) -> FpStep {
+    if fp_single(view) {
+        match fp_validate(view) {
             Some(e) => {
                 view.error = e;
-                return fp_step_none(view);
+                return fp_step_none();
             },
             None => {
                 let answers: Vec<JsonTField> = fp_clone_answers(&view.answers);
-                return FpStep { view: view, kind: 1, answers: answers };
+                return FpStep { kind: 1, answers: answers };
             }
         };
     };
     let next: i64 = view.tab + 1;
-    return fp_step_none(fp_focus_tab(view, next));
+    fp_focus_tab(view, next);
+    return fp_step_none();
 }
 
 fn fp_current_values(view: &FpView, field: &FpField) -> Vec<JsonT> {
@@ -859,149 +876,154 @@ fn fp_values_with(values: &Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
     return out;
 }
 
-fn fp_toggle_multi(view: FpView, field: &FpField, value: JsonT) -> FpView {
+fn fp_toggle_multi(view: &FpView, field: &FpField, value: JsonT) {
     let values: Vec<JsonT> = fp_current_values(&view, field);
     let key: Str = field.key;
     if fp_values_contains(&values, &value) {
-        return fp_set_answer(view, key, JsonT::JArray(fp_values_without(&values, &value)));
+        fp_set_answer(view, key, JsonT::JArray(fp_values_without(&values, &value)));
+        return;
     };
-    return fp_set_answer(view, key, JsonT::JArray(fp_values_with(&values, value)));
+    fp_set_answer(view, key, JsonT::JArray(fp_values_with(&values, value)));
+        return;
 }
 
-fn fp_commit_number(view: FpView, field: &FpField) -> FpView {
+fn fp_commit_number(view: &FpView, field: &FpField) {
     let text: Str = fe_trim(view.text);
     match fe_parse_f64_bits(text) {
         Some(bits) => {
-            if str_equal(field.type_, fp_lit("integer")) && !fe_is_integer(bits) { return view; };
-            return fp_set_answer(view, field.key, JsonT::JNumber(fp_number_text(bits)));
+            if str_equal(field.type_, fp_lit("integer")) && !fe_is_integer(bits) { return; };
+            fp_set_answer(view, field.key, JsonT::JNumber(fp_number_text(bits)));
+            return;
         },
-        None => { return view; }
+        None => { return; }
     };
 }
 
-fn fp_commit_text(view: FpView) -> FpView {
-    let ci: i64 = fp_current_idx(&view);
-    if ci < 0 { return view; };
+fn fp_commit_text(view: &FpView) {
+    let ci: i64 = fp_current_idx(view);
+    if ci < 0 { return; };
     if fp_textual(&view.fields[ci]) {
         if str_equal(view.fields[ci].type_, fp_lit("number")) || str_equal(view.fields[ci].type_, fp_lit("integer")) {
-            return fp_commit_number(view, &view.fields[ci]);
+            fp_commit_number(view, &view.fields[ci]);
+        return;
         };
         let key: Str = view.fields[ci].key;
         let text: Str = view.text;
-        return fp_set_answer(view, key, JsonT::JString(text));
+        fp_set_answer(view, key, JsonT::JString(text));
+            return;
     };
     if view.editing {
         if str_equal(view.fields[ci].type_, fp_lit("multiselect")) {
             let trimmed: Str = fe_trim(view.text);
             if !str_equal(trimmed, fp_lit("")) {
-                let field: FpField = view.fields[ci];
-                view = fp_toggle_multi(view, &field, JsonT::JString(trimmed));
+                fp_toggle_multi(view, &view.fields[ci], JsonT::JString(trimmed));
             };
             view.editing = false;
-            return view;
+        return;
         };
         let key: Str = view.fields[ci].key;
         let text: Str = view.text;
-        view = fp_set_answer(view, key, JsonT::JString(text));
+        fp_set_answer(view, key, JsonT::JString(text));
         view.editing = false;
-        return view;
+        return;
     };
-    return view;
+    return;
 }
 
-fn fp_move(view: FpView, field: &FpField, delta: i64) -> FpView {
+fn fp_move(view: &FpView, field: &FpField, delta: i64) {
     let rows: Vec<FpRow> = fp_rows(field);
     let row_count: i64 = len(rows);
     if fp_has_custom(field) { row_count = row_count + 1; };
-    if row_count == 0 { return view; };
+    if row_count == 0 { return; };
     view.selected = ((view.selected + delta) % row_count + row_count) % row_count;
-    return view;
+    return;
 }
 
-fn fp_enter_number(view: FpView, field: &FpField) -> FpStep {
+fn fp_enter_number(view: &FpView, field: &FpField) -> FpStep {
     let text: Str = fe_trim(view.text);
     match fe_parse_f64_bits(text) {
         None => {
             view.error = fp_lit("Expected a number");
-            return fp_step_none(view);
+            return fp_step_none();
         },
         Some(bits) => {
             if str_equal(field.type_, fp_lit("integer")) && !fe_is_integer(bits) {
                 view.error = fp_lit("Expected an integer");
-                return fp_step_none(view);
+                return fp_step_none();
             };
             let key: Str = field.key;
-            return fp_advance(fp_set_answer(view, key, JsonT::JNumber(fp_number_text(bits))));
+            fp_set_answer(view, key, JsonT::JNumber(fp_number_text(bits)));
+            return fp_advance(view);
         }
     };
 }
 
-fn fp_enter_textual(view: FpView, field: &FpField) -> FpStep {
+fn fp_enter_textual(view: &FpView, field: &FpField) -> FpStep {
     let text: Str = fe_trim(view.text);
     if field.required && str_equal(text, fp_lit("")) {
         view.error = fp_lit("Answer required");
-        return fp_step_none(view);
+        return fp_step_none();
     };
     if str_equal(field.type_, fp_lit("number")) || str_equal(field.type_, fp_lit("integer")) {
         return fp_enter_number(view, field);
     };
     let key: Str = field.key;
     let raw: Str = view.text;
-    return fp_advance(fp_set_answer(view, key, JsonT::JString(raw)));
+    fp_set_answer(view, key, JsonT::JString(raw));
+            return fp_advance(view);
 }
 
-fn fp_enter_custom(view: FpView, field: &FpField) -> FpStep {
+fn fp_enter_custom(view: &FpView, field: &FpField) -> FpStep {
     if !view.editing {
         view.editing = true;
-        view.text = fp_text_for(&view, field);
-        return fp_step_none(view);
+        view.text = fp_text_for(view, field);
+        return fp_step_none();
     };
     if str_equal(field.type_, fp_lit("multiselect")) {
         let trimmed: Str = fe_trim(view.text);
         if !str_equal(trimmed, fp_lit("")) {
-            view = fp_toggle_multi(view, field, JsonT::JString(trimmed));
+            fp_toggle_multi(view, field, JsonT::JString(trimmed));
         };
         view.editing = false;
-        return fp_step_none(view);
+        return fp_step_none();
     };
     let key: Str = field.key;
     let raw: Str = view.text;
-    view = fp_set_answer(view, key, JsonT::JString(raw));
+    fp_set_answer(view, key, JsonT::JString(raw));
     view.editing = false;
     return fp_advance(view);
 }
 
-fn fp_enter_rows(view: FpView, ci: i64, rows: Vec<FpRow>) -> FpStep {
+fn fp_enter_rows(view: &FpView, ci: i64, rows: Vec<FpRow>) -> FpStep {
     if str_equal(view.fields[ci].type_, fp_lit("multiselect")) {
         if view.selected >= 0 && view.selected < len(rows) {
-            let field: FpField = view.fields[ci];
             let value: JsonT = json_t_clone(&rows[view.selected].value);
-            return fp_step_none(fp_toggle_multi(view, &field, value));
+            fp_toggle_multi(view, &view.fields[ci], value);
+            return fp_step_none();
         };
-        return fp_step_none(view);
+        return fp_step_none();
     };
     if view.selected >= 0 && view.selected < len(rows) {
         let key: Str = view.fields[ci].key;
         let value: JsonT = json_t_clone(&rows[view.selected].value);
-        return fp_advance(fp_set_answer(view, key, value));
+        fp_set_answer(view, key, value);
+            return fp_advance(view);
     };
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_enter(view: FpView, ci: i64) -> FpStep {
+fn fp_enter(view: &FpView, ci: i64) -> FpStep {
     if fp_textual(&view.fields[ci]) {
-        let field: FpField = view.fields[ci];
-        return fp_enter_textual(view, &field);
+        return fp_enter_textual(view, &view.fields[ci]);
     };
     let rows: Vec<FpRow> = fp_rows(&view.fields[ci]);
     if fp_has_custom(&view.fields[ci]) && view.selected == len(rows) {
-        let field: FpField = view.fields[ci];
-        return fp_enter_custom(view, &field);
+        return fp_enter_custom(view, &view.fields[ci]);
     };
     return fp_enter_rows(view, ci, rows);
 }
 
-fn fp_step_digit(view: FpView, ci: i64, digit: Str) -> FpStep {
+fn fp_step_digit(view: &FpView, ci: i64, digit: Str) -> FpStep {
     let rows: Vec<FpRow> = fp_rows(&view.fields[ci]);
     let row_count: i64 = len(rows);
     if fp_has_custom(&view.fields[ci]) { row_count = row_count + 1; };
@@ -1010,15 +1032,15 @@ fn fp_step_digit(view: FpView, ci: i64, digit: Str) -> FpStep {
         view.selected = index;
         return fp_enter(view, ci);
     };
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_move_at(view: FpView, ci: i64, delta: i64) -> FpStep {
-    let field: FpField = view.fields[ci];
-    return fp_step_none(fp_move(view, &field, delta));
+fn fp_move_at(view: &FpView, ci: i64, delta: i64) -> FpStep {
+    fp_move(view, &view.fields[ci], delta);
+    return fp_step_none();
 }
 
-fn fp_step_nav(view: FpView, ci: i64, key: FpKey) -> FpStep {
+fn fp_step_nav(view: &FpView, ci: i64, key: FpKey) -> FpStep {
     let delta: i64 = 0;
     if key.kind == 2 || str_equal(key.text, fp_lit("k")) { delta = -1; };
     if key.kind == 3 || str_equal(key.text, fp_lit("j")) { delta = 1; };
@@ -1029,43 +1051,43 @@ fn fp_step_nav(view: FpView, ci: i64, key: FpKey) -> FpStep {
             return fp_step_digit(view, ci, key.text);
         };
     };
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_step_text(view: FpView, key: FpKey) -> FpStep {
+fn fp_step_text(view: &FpView, key: FpKey) -> FpStep {
     if key.kind == 7 {
         view.text = fp_drop_last(view.text);
-        return fp_step_none(view);
+        return fp_step_none();
     };
     if key.kind == 5 {
         view.text = str_cat(view.text, fp_lit(" "));
-        return fp_step_none(view);
+        return fp_step_none();
     };
     view.text = str_cat(view.text, key.text);
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_step_space_multi(view: FpView, ci: i64) -> FpStep {
+fn fp_step_space_multi(view: &FpView, ci: i64) -> FpStep {
     let rows: Vec<FpRow> = fp_rows(&view.fields[ci]);
     if view.selected >= 0 && view.selected < len(rows) {
-        let field: FpField = view.fields[ci];
         let value: JsonT = json_t_clone(&rows[view.selected].value);
-        return fp_step_none(fp_toggle_multi(view, &field, value));
+        fp_toggle_multi(view, &view.fields[ci], value);
+        return fp_step_none();
     };
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_step_field_tail(view: FpView, ci: i64, key: FpKey) -> FpStep {
+fn fp_step_field_tail(view: &FpView, ci: i64, key: FpKey) -> FpStep {
     if key.kind == 5 && str_equal(view.fields[ci].type_, fp_lit("multiselect")) {
         return fp_step_space_multi(view, ci);
     };
     if key.kind == 4 {
         return fp_enter(view, ci);
     };
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_step_field(view: FpView, ci: i64, key: FpKey) -> FpStep {
+fn fp_step_field(view: &FpView, ci: i64, key: FpKey) -> FpStep {
     let textual: bool = fp_textual(&view.fields[ci]);
     if key.kind == 2 || key.kind == 3 { return fp_step_nav(view, ci, key); };
     if key.kind == 8 && !textual && !view.editing { return fp_step_nav(view, ci, key); };
@@ -1075,42 +1097,43 @@ fn fp_step_field(view: FpView, ci: i64, key: FpKey) -> FpStep {
     return fp_step_field_tail(view, ci, key);
 }
 
-fn fp_step_review(view: FpView, key: FpKey) -> FpStep {
+fn fp_step_review(view: &FpView, key: FpKey) -> FpStep {
     if key.kind == 4 {
-        match fp_validate(&view) {
+        match fp_validate(view) {
             Some(e) => {
                 view.error = e;
-                return fp_step_none(view);
+                return fp_step_none();
             },
             None => {
                 let answers: Vec<JsonTField> = fp_clone_answers(&view.answers);
-                return FpStep { view: view, kind: 1, answers: answers };
+                return FpStep { kind: 1, answers: answers };
             }
         };
     };
-    return fp_step_none(view);
+    return fp_step_none();
 }
 
-fn fp_step_tab(view: FpView, delta: i64) -> FpStep {
-    if fp_single(&view) { return fp_step_none(view); };
-    view = fp_commit_text(view);
+fn fp_step_tab(view: &FpView, delta: i64) -> FpStep {
+    if fp_single(view) { return fp_step_none(); };
+    fp_commit_text(view);
     let next: i64 = view.tab + delta;
-    return fp_step_none(fp_focus_tab(view, next));
+    fp_focus_tab(view, next);
+    return fp_step_none();
 }
 
-fn fp_step_escape(view: FpView) -> FpStep {
+fn fp_step_escape(view: &FpView) -> FpStep {
     if view.editing {
         view.editing = false;
-        return fp_step_none(view);
+        return fp_step_none();
     };
-    return FpStep { view: view, kind: 2, answers: Vec::new() };
+    return FpStep { kind: 2, answers: Vec::new() };
 }
 
-fn fp_step_view(view: FpView, key: FpKey) -> FpStep {
+fn fp_step_view(view: &FpView, key: FpKey) -> FpStep {
     if key.kind == 6 { return fp_step_escape(view); };
     if key.kind == 0 { return fp_step_tab(view, 1); };
     if key.kind == 1 { return fp_step_tab(view, -1); };
-    let ci: i64 = fp_current_idx(&view);
+    let ci: i64 = fp_current_idx(view);
     if ci < 0 { return fp_step_review(view, key); };
     return fp_step_field(view, ci, key);
 }
@@ -1176,16 +1199,15 @@ fn fp_display_value(view: &FpView, field: &FpField) -> Str {
     };
 }
 
-fn fp_select_option(view: FpView, index: i64) -> FpView {
+fn fp_select_option(view: &FpView, index: i64) {
     view.selected = index;
-    return view;
 }
 
-fn fp_select_tab(view: FpView, tab: i64) -> FpView {
-    return fp_focus_tab(view, tab);
+fn fp_select_tab(view: &FpView, tab: i64) {
+    fp_focus_tab(view, tab);
 }
 
-fn fp_confirm_option(view: FpView) -> FpStep {
+fn fp_confirm_option(view: &FpView) -> FpStep {
     return fp_step_view(view, FpKey { kind: 4, text: fp_lit("") });
 }
 
@@ -1213,11 +1235,5 @@ fn fp_present(presenter: &FpPresenter) -> FpPresentResult {
     if presenter.outcome_kind == 2 {
         return FpPresentResult { has: true, cancelled: true, answers: Vec::new() };
     };
-    let answers: Vec<JsonTField> = Vec::new();
-    let i: i64 = 0;
-    while i < len(presenter.answers) {
-        fpr_push_jsontfield(&answers, JsonTField { key: presenter.answers[i].key, value: json_t_clone(&presenter.answers[i].value) });
-        i = i + 1;
-    }
-    return FpPresentResult { has: true, cancelled: false, answers: answers };
+    return FpPresentResult { has: true, cancelled: false, answers: fp_clone_answers(&presenter.answers) };
 }

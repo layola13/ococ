@@ -9646,3 +9646,35 @@ byte-identical. JS node --jitless
 JS (runner SKIP_NATIVE rc0). Native leg not run
 locally; pending xiaomao/bear serial rerun. WIP,
 not PASS.
+
+## P2-form_present-2. form_present second volume convergence (P2 face183)
+
+Stacked on 0997496 (face182). Baseline dump-sa
+329267 lines / 11914022 B, 577 fn, own fp+fpr+h
+98137 (29.8%), peak fe_requested_schema 4975
+(import), over5000=0, AGGCPY 32270, oracle 445
+sha 589029ed, JS before 445/445 0 diff. No
+external SLA consumers; imported
+str_util/json/form_elicitation untouched. Probe
+single cut: FpView (fields Vec<FpField> + answers
+Vec<JsonTField>) value threading through
+set_answer/focus/toggle/commit/move/enter/step
+family -> &FpView in-place mutation, FpStep drops
+the embedded view field (kind/answers retained),
+harness single holder; harness direct cases that
+reused the pre-step view keep value semantics via
+fp_clone_view holders: 282301 lines (-14.3%, over
+the 10% line), own 98137 -> 51770. Widened:
+fp_push_row &Vec<FpRow> in-place; FpField copies
+at enter/commit/move/space/validate sites ->
+&view.fields[ci] direct; fp_present reuses
+fp_clone_answers. Final dump-sa 277853 lines /
+9963092 B (-15.6%/-16.4%), own 98137 -> 47322,
+AGGCPY 32270 -> 28309, over5000 0 -> 0, peak
+4975 (import) unchanged, no raise. Oracle 445
+lines sha 589029ed double-run byte-identical. JS
+node --jitless --stack-size=8000 at
+--fn-size-error 5000: 445/445 0 diff vs oracle,
+byte-identical to before-change JS. Native leg
+not run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

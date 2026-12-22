@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# P2 face183 second volume convergence: FpView
+# value threading -> &FpView in-place, FpStep drops
+# embedded view (harness fp_clone_view holders keep
+# value semantics), fp_push_row &Vec, FpField copies
+# -> &view.fields[ci]; dump-sa 329267 -> 277853
+# lines (11914022 -> 9963092 B, -15.6%/-16.4%),
+# fn-size over5000 0 -> 0 peak fe_requested_schema
+# 4975 (import). Oracle 445 lines sha 589029ed
+# double-run byte-identical; JS jitless 445/445
+# 0 diff byte-identical to before. Native pending
+# bear SA rerun (WIP, not PASS).
 # form_present object-mode differential: oracle (lib/json.ml
 # P2 face30 volume convergence: shared fpr_push_*/
 # h_push_* helpers at 498 push sites; dump-sa 480387

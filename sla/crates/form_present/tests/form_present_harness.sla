@@ -143,9 +143,8 @@ fn run_script(label: Str, fields: Vec<FpField>, keys: Vec<FpKey>) {
     line3(lit("script"), str_cat(label, lit("-create")), view_s(&view, lit("-")));
     let i: i64 = 0;
     while i < len(keys) {
-        let step: FpStep = fp_step_view(view, keys[i]);
+        let step: FpStep = fp_step_view(&view, keys[i]);
         let outcome: Str = outcome_s(&step);
-        view = step.view;
         let suffix: Str = fe_i64_s(i);
         if i < 10 { suffix = str_cat(lit("0"), suffix); };
         line3(lit("script"), str_cat(str_cat(label, lit("-")), suffix), view_s(&view, outcome));
@@ -1286,23 +1285,28 @@ fn direct_views() {
         None => {}
     };
     line3(lit("direct"), lit("d01"), str_cat(str_cat(str_cat(str_cat(str_cat(str_cat(lit("single="), bstr(fp_single(&v2))), str_cat(lit("|confirm="), bstr(fp_confirm(&v2)))), str_cat(lit("|action="), fp_action_label(&v2))), str_cat(lit("|disp0="), esc(fp_display_value(&v2, &v2.fields[0])))), str_cat(lit("|disp1="), esc(fp_display_value(&v2, &v2.fields[1])))), str_cat(lit("|valid="), valid)));
-    let v3: FpView = fp_select_tab(v2, 2);
+    let v3: FpView = fp_clone_view(&v2);
+    fp_select_tab(&v3, 2);
     line3(lit("direct"), lit("d02"), view_s(&v3, lit("-")));
-    let v4: FpView = fp_select_option(v2, 7);
+    let v4: FpView = fp_clone_view(&v2);
+    fp_select_option(&v4, 7);
     line3(lit("direct"), lit("d03"), view_s(&v4, lit("-")));
-    let s5: FpStep = fp_confirm_option(v2);
+    let v5: FpView = fp_clone_view(&v2);
+    let s5: FpStep = fp_confirm_option(&v5);
     let o5: Str = outcome_s(&s5);
-    line3(lit("direct"), lit("d04"), view_s(&s5.view, o5));
+    line3(lit("direct"), lit("d04"), view_s(&v5, o5));
     let fields6: Vec<FpField> = Vec::new();
     h_push_field(&fields6, multf);
     let v6: FpView = fp_create_view(lit("T"), fields6);
     line3(lit("direct"), lit("d05"), str_cat(str_cat(lit("action="), fp_action_label(&v6)), str_cat(lit("|disp="), esc(fp_display_value(&v6, &v6.fields[0])))));
-    let s7: FpStep = fp_step_view(v6, FpKey { kind: 4, text: lit("") });
-    line3(lit("direct"), lit("d06"), str_cat(str_cat(lit("action="), fp_action_label(&s7.view)), str_cat(lit("|disp="), esc(fp_display_value(&s7.view, &s7.view.fields[0])))));
-    let v8: FpView = fp_select_option(v6, 1);
+    let v7: FpView = fp_clone_view(&v6);
+    let s7: FpStep = fp_step_view(&v7, FpKey { kind: 4, text: lit("") });
+    line3(lit("direct"), lit("d06"), str_cat(str_cat(lit("action="), fp_action_label(&v7)), str_cat(lit("|disp="), esc(fp_display_value(&v7, &v7.fields[0])))));
+    let v8: FpView = fp_clone_view(&v6);
+    fp_select_option(&v8, 1);
     line3(lit("direct"), lit("d07"), str_cat(lit("action="), fp_action_label(&v8)));
-    let s9: FpStep = fp_step_view(v8, FpKey { kind: 4, text: lit("") });
-    line3(lit("direct"), lit("d08"), str_cat(str_cat(lit("action="), fp_action_label(&s9.view)), str_cat(lit("|text="), esc(s9.view.text))));
+    let s9: FpStep = fp_step_view(&v8, FpKey { kind: 4, text: lit("") });
+    line3(lit("direct"), lit("d08"), str_cat(str_cat(lit("action="), fp_action_label(&v8)), str_cat(lit("|text="), esc(v8.text))));
 }
 
 fn direct_present() {
