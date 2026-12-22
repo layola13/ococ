@@ -8,21 +8,38 @@ fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn root() -> Str { return lit("__ROOT__"); }
 
+
+fn h_push_u8(v: &Vec<u8>, x: u8) {
+    v.push(x);
+}
+
+fn h_push_str(v: &Vec<Str>, x: Str) {
+    v.push(x);
+}
+
+fn h_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+fn h_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    return str_cat(str_cat(str_cat(a, b), c), d);
+}
+
 fn payload() -> Str {
     let v: Vec<u8> = Vec::new();
     let base: Str = lit("fake-binary-v1\n");
     let i: u64 = 0;
     while i < base.len {
-        v.push(str_byte(base, i) as u8);
+        h_push_u8(&v, str_byte(base, i) as u8);
         i = i + 1;
     }
-    v.push(0);
-    v.push(1);
-    v.push(2);
+    h_push_u8(&v, 0);
+    h_push_u8(&v, 1);
+    h_push_u8(&v, 2);
     let tail: Str = lit("tail");
     i = 0;
     while i < tail.len {
-        v.push(str_byte(tail, i) as u8);
+        h_push_u8(&v, str_byte(tail, i) as u8);
         i = i + 1;
     }
     return str_from_vec(v);
@@ -36,18 +53,18 @@ fn show(tag: string, r: Result<Str, PeError>) {
     let tag4: string = format("{}", tag);
     match r {
         Ok(path) => {
-            str_println(str_cat(str_cat(lit(tag), lit("=ok:")), path));
+            str_println(h_cat3(lit(tag), lit("=ok:"), path));
         },
         Err(e) => {
             match e {
                 PeError::Fail(msg) => {
-                    str_println(str_cat(str_cat(lit(tag2), lit("=fail:")), msg));
+                    str_println(h_cat3(lit(tag2), lit("=fail:"), msg));
                 },
                 PeError::Unix(code) => {
-                    str_println(str_cat(str_cat(lit(tag3), lit("=unix:")), str_from_string(format("{}", code))));
+                    str_println(h_cat3(lit(tag3), lit("=unix:"), str_from_string(format("{}", code))));
                 },
                 PeError::Sys(code) => {
-                    str_println(str_cat(str_cat(lit(tag4), lit("=sys:")), str_from_string(format("{}", code))));
+                    str_println(h_cat3(lit(tag4), lit("=sys:"), str_from_string(format("{}", code))));
                 }
             };
         }
@@ -72,19 +89,19 @@ fn dest_of(r: Str) -> Str {
 
 fn part_filename() {
     let cases: Vec<Str> = Vec::new();
-    cases.push(lit(""));
-    cases.push(lit("a"));
-    cases.push(lit("a/"));
-    cases.push(lit("/"));
-    cases.push(lit("/a"));
-    cases.push(lit("a/b"));
-    cases.push(lit("a/b/"));
-    cases.push(lit("/a/b/c"));
-    cases.push(lit("."));
-    cases.push(lit("./a"));
+    h_push_str(&cases, lit(""));
+    h_push_str(&cases, lit("a"));
+    h_push_str(&cases, lit("a/"));
+    h_push_str(&cases, lit("/"));
+    h_push_str(&cases, lit("/a"));
+    h_push_str(&cases, lit("a/b"));
+    h_push_str(&cases, lit("a/b/"));
+    h_push_str(&cases, lit("/a/b/c"));
+    h_push_str(&cases, lit("."));
+    h_push_str(&cases, lit("./a"));
     let i: i64 = 0;
     while i < len(cases) {
-        str_println(str_cat(str_cat(str_cat(lit("dirname("), cases[i]), lit(")=")), pe_dirname(cases[i])));
+        str_println(h_cat4(lit("dirname("), cases[i], lit(")="), pe_dirname(cases[i])));
         i = i + 1;
     }
     show_concat(lit(""), lit("f"));
@@ -96,7 +113,7 @@ fn part_filename() {
 }
 
 fn show_concat(d: Str, f: Str) {
-    str_println(str_cat(str_cat(str_cat(str_cat(lit("concat("), d), lit(",")), str_cat(f, lit(")="))), pe_concat(d, f)));
+    str_println(h_cat4(h_cat3(lit("concat("), d, lit(",")), f, lit(")="), pe_concat(d, f)));
 }
 
 fn part_main(state: &PeState) {

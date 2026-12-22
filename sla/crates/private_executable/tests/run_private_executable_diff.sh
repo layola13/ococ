@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# P2 face115 volume convergence: shared pe_*/h_*
+# helpers; dump-sa 17140 -> 16134 lines
+# (567975 -> 532622 B, -5.9%/-6.2%), fn-size
+# over5000 0 -> 0 peak 949 -> 719. Oracle 58
+# lines sha 46577fe0 double-run identical
+# (ORACLE_ONLY); JS node --jitless 58/58 0 diff
+# byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear
+# SA rerun (WIP, not PASS).
 # Differential run: OCaml original (lib/private_executable.ml) vs
 # SLA port (sla/crates/private_executable/src/private_executable.sla).
 # Both sides run the same filesystem scenarios in their own
@@ -11,10 +20,10 @@
 # Env: OCAMLC, SLA_TEST_SLA, EVIDENCE (see run_model_ref_diff.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -27,7 +36,7 @@ mkdir -p "$OROOT" "$SROOT"
 cp lib/private_executable.ml sla/crates/server_auth/tests/provider_bedrock.ml "$WORK/"
 sed "s|__ROOT__|$OROOT|g" sla/crates/private_executable/tests/private_executable_oracle.ml > "$WORK/private_executable_oracle.ml"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/provider_bedrock.ml" "$WORK/private_executable.ml" "$WORK/private_executable_oracle.ml"
-"$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/private_executable_ocaml_raw.txt" 2> "$EVIDENCE/private_executable_exn_evidence.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/private_executable_ocaml_raw.txt" 2> "$EVIDENCE/private_executable_exn_evidence.txt"
 
 sed -e "s|__ROOT__|$SROOT|g" -e "s|@import \"../src/private_executable.sla\"|@import \"$PWD/sla/crates/private_executable/src/private_executable.sla\"|" sla/crates/private_executable/tests/private_executable_harness.sla > "$WORK/private_executable_harness.sla"
 "$SLA_TEST_SLA" --run-file "$WORK/private_executable_harness.sla" > "$EVIDENCE/private_executable_sla_raw.txt" 2> "$EVIDENCE/private_executable_sla_stderr.txt"
@@ -72,6 +81,7 @@ listing() {
 sed "s|$OROOT|<ROOT>|g" "$EVIDENCE/private_executable_ocaml_raw.txt" > "$EVIDENCE/private_executable_ocaml.txt"
 sed "s|$SROOT|<ROOT>|g" "$EVIDENCE/private_executable_sla_decoded.txt" > "$EVIDENCE/private_executable_sla.txt"
 listing "$OROOT" >> "$EVIDENCE/private_executable_ocaml.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 listing "$SROOT" >> "$EVIDENCE/private_executable_sla.txt"
 
 if diff -u "$EVIDENCE/private_executable_ocaml.txt" "$EVIDENCE/private_executable_sla.txt" > "$EVIDENCE/private_executable_diff.txt"; then

@@ -8108,3 +8108,32 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY mode added. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-private_executable-1. private_executable volume convergence (P2 face115)
+
+Next unconverged crate in the chain (17140
+dump-sa lines; baseline e4e8ba5). Imported
+server_auth (sauth_*) is 9211 of the unit and
+untouched. Converged own pe_*/harness volume:
+shared pe_push_str, pe_fail3/pe_cat4 failure
+messages, pe_fmt_i64, and pe_check_owned
+ownership/type gate shared by
+pe_private_directory and pe_validate (message
+text byte-identical), plus harness
+h_push_u8/h_push_str at 15 push sites and
+h_cat3/h_cat4 at 6 sites. A Result-propagation
+helper was tried and reverted (16320 > 16134).
+Volume A/B (whole unit dump-sa, paired
+baseline e4e8ba5): before 17140 lines / 567975
+B, after 16134 lines / 532622 B (-5.9% lines,
+-6.2% bytes). Fn-size over-5000 0 -> 0, peak
+part_filename 949 -> pe_install 719. Oracle
+58 lines sha 46577fe0, double-run identical
+via ORACLE_ONLY (runner toolchain paths
+modernized, ORACLE_ONLY exits after the oracle
+tree listing). JS node --jitless at
+--fn-size-error 5000: 58/58, 0 diff vs oracle
+including tree/mode/sha256 listing,
+byte-identical to the before run. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

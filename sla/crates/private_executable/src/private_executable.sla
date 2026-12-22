@@ -175,6 +175,49 @@ fn pe_remove(path: Str) {
     let st: i32 = sa_fs_remove_file(path.ptr as ptr, path.len);
 }
 
+
+// ---- P2 face115 volume convergence helpers ----
+// Shared push / failure-message / ownership-check
+// helpers so each expansion exists once in the unit.
+
+fn pe_push_str(v: &Vec<Str>, x: Str) {
+    v.push(x);
+}
+
+fn pe_fail3(a: Str, b: Str, c: Str) -> PeError {
+    return PeError::Fail(str_cat(str_cat(a, b), c));
+}
+
+fn pe_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    return str_cat(str_cat(str_cat(a, b), c), d);
+}
+
+fn pe_fmt_i64(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+
+// Ownership/type gate shared by pe_private_directory
+// (kind "directory", ok = is_dir) and pe_validate
+// (kind "executable", ok = is_reg); message text is
+// byte-identical to the inlined forms.
+fn pe_check_owned(info: PeStat, ok: bool, name: Str, kind: Str, path: Str) -> Result<bool, PeError> {
+    if !ok {
+        return Err(PeError::Fail(pe_cat4(
+            str_from_string("Unsafe "), name,
+            str_cat(str_cat(str_from_string(" "), kind), str_from_string(": ")), path)));
+    };
+    let uid: i64 = match pe_uid() {
+        Ok(v) => { v },
+        Err(e) => { return Err(e); }
+    };
+    if info.uid != uid {
+        return Err(PeError::Fail(pe_cat4(
+            name, str_cat(str_from_string(" "), kind),
+            str_from_string(" is owned by another user: "), path)));
+    };
+    return Ok(true);
+}
+
 // ---- module faces ----
 
 fn pe_mkdir_p(mode: u32, path: Str) -> Result<bool, PeError> {
@@ -193,7 +236,7 @@ fn pe_mkdir_p(mode: u32, path: Str) -> Result<bool, PeError> {
         } else if pe_exists(cur) {
             stop = true;
         } else {
-            todo.push(cur);
+            pe_push_str(&todo, cur);
             cur = pe_dirname(cur);
         };
     }
@@ -217,17 +260,9 @@ fn pe_private_directory(directory: Str, name: Str) -> Result<bool, PeError> {
         Ok(v) => { v },
         Err(e) => { return Err(e); }
     };
-    if !info.is_dir {
-        return Err(PeError::Fail(str_cat(str_cat(str_cat(
-            str_from_string("Unsafe "), name), str_from_string(" directory: ")), directory)));
-    };
-    let uid: i64 = match pe_uid() {
-        Ok(v) => { v },
+    match pe_check_owned(info, info.is_dir, name, str_from_string("directory"), directory) {
+        Ok(_) => {},
         Err(e) => { return Err(e); }
-    };
-    if info.uid != uid {
-        return Err(PeError::Fail(str_cat(str_cat(
-            name, str_from_string(" directory is owned by another user: ")), directory)));
     };
     return pe_chmod(directory, 448);
 }
@@ -237,25 +272,16 @@ fn pe_validate(file: Str, expected: Str, name: Str) -> Result<Str, PeError> {
         Ok(v) => { v },
         Err(e) => { return Err(e); }
     };
-    if !info.is_reg {
-        return Err(PeError::Fail(str_cat(str_cat(str_cat(
-            str_from_string("Unsafe "), name), str_from_string(" executable: ")), file)));
-    };
-    let uid: i64 = match pe_uid() {
-        Ok(v) => { v },
+    match pe_check_owned(info, info.is_reg, name, str_from_string("executable"), file) {
+        Ok(_) => {},
         Err(e) => { return Err(e); }
-    };
-    if info.uid != uid {
-        return Err(PeError::Fail(str_cat(str_cat(
-            name, str_from_string(" executable is owned by another user: ")), file)));
     };
     let bytes: Str = match pe_read_file(file) {
         Ok(v) => { v },
         Err(e) => { return Err(e); }
     };
     if !str_equal(sauth_sha256_hex(bytes), expected) {
-        return Err(PeError::Fail(str_cat(str_cat(str_cat(
-            str_from_string("Cached "), name), str_from_string(" checksum mismatch: ")), file)));
+        return Err(pe_fail3(str_from_string("Cached "), str_cat(name, str_from_string(" checksum mismatch: ")), file));
     };
     match pe_chmod(file, 493) {
         Ok(_) => {},
@@ -325,9 +351,9 @@ fn pe_temp_name(state: &PeState, directory: Str, name: Str) -> Str {
     let micros: i64 = sa_time_unix_ns() / 1000;
     let tail: i64 = micros & 16777215;
     let leaf: Str = str_cat(name, str_from_string(".0."));
-    leaf = str_cat(leaf, str_from_string(format("{}", state.counter)));
+    leaf = str_cat(leaf, pe_fmt_i64(state.counter));
     leaf = str_cat(leaf, str_from_string("-"));
-    leaf = str_cat(leaf, str_from_string(format("{}", tail)));
+    leaf = str_cat(leaf, pe_fmt_i64(tail));
     leaf = str_cat(leaf, str_from_string(".tmp"));
     return pe_concat(directory, leaf);
 }
@@ -400,8 +426,7 @@ fn pe_install(state: &PeState, platform: Str, replace_invalid: bool, root: Str, 
         None => { read.bytes }
     };
     if !str_equal(sauth_sha256_hex(bytes), expected) {
-        return Err(PeError::Fail(str_cat(str_cat(
-            str_from_string("Embedded "), name), str_from_string(" checksum mismatch"))));
+        return Err(pe_fail3(str_from_string("Embedded "), name, str_from_string(" checksum mismatch")));
     };
     return pe_write(state, directory, destination, name, bytes, expected);
 }
