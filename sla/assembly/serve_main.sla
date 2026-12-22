@@ -27,6 +27,9 @@ extern fn sa_time_unix_s() -> i64;
 extern fn sa_std_fs_open_read(path: ptr, path_len: u64, out_handle: ptr) -> i32;
 extern fn sa_std_fs_file_read(file: u64, buf: ptr, cap: u64, out_read: ptr) -> i32;
 extern fn sa_fs_file_close(file: u64) -> i32;
+extern fn sa_std_fs_metadata(path: ptr, path_len: u64, out_handle: ptr) -> i32;
+extern fn sa_fs_metadata_mode(handle: u64) -> u32;
+extern fn sa_std_fs_metadata_free(handle: u64);
 
 fn sv_s(s: string) -> Str {
     return str_from_string(s);
@@ -273,6 +276,7 @@ fn sv_http_date() -> Str {
 
 fn sv_reason(status: i64) -> Str {
     if status == 200 { return sv_s("OK"); };
+    if status == 204 { return sv_s("No Content"); };
     if status == 400 { return sv_s("Bad Request"); };
     if status == 401 { return sv_s("Unauthorized"); };
     if status == 404 { return sv_s("Not Found"); };
@@ -319,6 +323,7 @@ struct SvCtx {
     version: Str,
     tmp: Str,
     url: Str,
+    cors: Vec<Str>,
 }
 
 fn sv_info_body(ctx: &SvCtx) -> Str {
@@ -380,6 +385,264 @@ fn sv_known_api_route(path: Str) -> bool {
     return false;
 }
 
+
+fn sv_cors_allowed(ctx: &SvCtx, origin: Str) -> bool {
+    if sv_starts(origin, sv_s("http://localhost:")) { return true; };
+    if sv_starts(origin, sv_s("http://127.0.0.1:")) { return true; };
+    if sv_starts(origin, sv_s("oc://renderer")) { return true; };
+    if str_equal(origin, sv_s("tauri://localhost")) { return true; };
+    if str_equal(origin, sv_s("http://tauri.localhost")) { return true; };
+    if str_equal(origin, sv_s("https://tauri.localhost")) { return true; };
+    let i: i64 = 0;
+    while i < ctx.cors.len() as i64 {
+        if str_equal(origin, ctx.cors[i]) { return true; };
+        i = i + 1;
+    }
+    if sv_starts(origin, sv_s("https://")) {
+        let host: Str = str_sub(origin, 8, origin.len - 8);
+        if str_equal(host, sv_s("opencode.ai")) { return true; };
+        let suffix: Str = sv_s(".opencode.ai");
+        if host.len > suffix.len {
+            let tail: Str = str_sub(host, host.len - suffix.len, suffix.len);
+            if str_equal(tail, suffix) {
+                let labels: Str = str_sub(host, 0, host.len - suffix.len);
+                if labels.len > 0 {
+                    let ok: bool = true;
+                    let j: u64 = 0;
+                    while j < labels.len {
+                        let c: i64 = str_byte(labels, j);
+                        let good: bool = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 46;
+                        if !good { ok = false; };
+                        j = j + 1;
+                    }
+                    return ok;
+                };
+            };
+        };
+    };
+    return false;
+}
+
+fn sv_cors_header(ctx: &SvCtx, raw: Str) -> Str {
+    let origin: Str = sv_header(raw, sv_s("origin"));
+    if origin.len > 0 && sv_cors_allowed(ctx, origin) {
+        return sv_cat3(sv_s("access-control-allow-origin: "), origin, sv_s("\r\n"));
+    };
+    return sv_s("");
+}
+
+fn sv_basename(path: Str) -> Str {
+    let i: i64 = path.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(path, i as u64) == 47 {
+            return str_sub(path, (i + 1) as u64, path.len - (i + 1) as u64);
+        };
+        i = i - 1;
+    }
+    return path;
+}
+
+fn sv_in_path(name: Str) -> bool {
+    let path_env: Str = sv_env(sv_s("PATH"));
+    if path_env.len == 0 { return false; };
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= path_env.len {
+        if i == path_env.len || str_byte(path_env, i) == 58 {
+            if i > start {
+                let dir: Str = str_sub(path_env, start, i - start);
+                let cand: Str = sv_cat3(dir, sv_s("/"), name);
+                let handle: u64 = 0;
+                let rc: i32 = sa_std_fs_metadata(cand.ptr as ptr, cand.len, &handle);
+                if rc == 0 {
+                    let mode: u32 = sa_fs_metadata_mode(handle);
+                    sa_std_fs_metadata_free(handle);
+                    if (mode & 73) != 0 { return true; };
+                };
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// config.shells (server_gap.ml shells_list): /etc/shells lines,
+// blank/comment filtered, deduped, fallback bash/zsh/sh; name is
+// lowercase basename when it resolves executable in PATH.
+fn sv_shells_body() -> Str {
+    let content: Str = sv_read_file(sv_s("/etc/shells"), 65536);
+    let paths: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= content.len {
+        if i == content.len || str_byte(content, i) == 10 {
+            let line: Str = str_sub(content, start, i - start);
+            let t: Str = sv_trim(line);
+            if t.len > 0 && str_byte(t, 0) != 35 {
+                let dup: bool = false;
+                let j: i64 = 0;
+                while j < paths.len() as i64 {
+                    if str_equal(paths[j], line) { dup = true; };
+                    j = j + 1;
+                }
+                if !dup { paths.push(line); };
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    if paths.len() as i64 == 0 {
+        paths.push(sv_s("/bin/bash"));
+        paths.push(sv_s("/bin/zsh"));
+        paths.push(sv_s("/bin/sh"));
+    };
+    let out: Str = sv_s("[");
+    let k: i64 = 0;
+    while k < paths.len() as i64 {
+        if k > 0 { out = sv_cat(out, sv_s(",")); };
+        let path: Str = paths[k];
+        let name: Str = sv_lower(sv_basename(path));
+        let shown: Str = if sv_in_path(name) { name } else { path };
+        let acceptable: bool = !str_equal(name, sv_s("fish")) && !str_equal(name, sv_s("nu"));
+        out = sv_cat3(out, sv_s("{\"path\":\""), sv_json_escape(path));
+        out = sv_cat3(out, sv_s("\",\"name\":\""), sv_json_escape(shown));
+        out = sv_cat3(out, sv_s("\",\"acceptable\":"), if acceptable { sv_s("true") } else { sv_s("false") });
+        out = sv_cat(out, sv_s("}"));
+        k = k + 1;
+    }
+    return sv_cat(out, sv_s("]"));
+}
+
+fn sv_eprint(s: Str) {
+    let h: u64 = sa_io_stderr();
+    let rc: i32 = sa_io_write_all(h, s.ptr as ptr, s.len);
+    let rc2: i32 = sa_io_flush(h);
+}
+
+fn sv_argv() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let h: u64 = sa_env_args_json();
+    if h == 0 { return out; };
+    let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+    let i: u64 = 0;
+    while i < raw.len {
+        if str_byte(raw, i) == 34 {
+            let buf: Vec<u8> = Vec::new();
+            i = i + 1;
+            let closed: bool = false;
+            while i < raw.len && !closed {
+                let c: i64 = str_byte(raw, i);
+                if c == 34 { closed = true; i = i + 1; }
+                else if c == 92 && i + 1 < raw.len {
+                    let e: i64 = str_byte(raw, i + 1);
+                    if e == 110 { buf.push(10 as u8); }
+                    else if e == 114 { buf.push(13 as u8); }
+                    else if e == 116 { buf.push(9 as u8); }
+                    else if e == 98 { buf.push(8 as u8); }
+                    else if e == 102 { buf.push(12 as u8); }
+                    else { buf.push(e as u8); };
+                    i = i + 2;
+                } else {
+                    buf.push(c as u8);
+                    i = i + 1;
+                };
+            }
+            out.push(str_from_vec(buf));
+        } else {
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn sv_quote(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(34 as u8);
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 || c == 92 {
+            out.push(92 as u8); out.push(c as u8);
+        } else if c == 10 {
+            out.push(92 as u8); out.push(110 as u8);
+        } else if c == 13 {
+            out.push(92 as u8); out.push(114 as u8);
+        } else if c == 9 {
+            out.push(92 as u8); out.push(116 as u8);
+        } else if c < 32 || c == 127 {
+            out.push(92 as u8);
+            out.push((48 + c / 100) as u8);
+            out.push((48 + (c / 10) % 10) as u8);
+            out.push((48 + c % 10) as u8);
+        } else {
+            out.push(c as u8);
+        };
+        i = i + 1;
+    }
+    out.push(34 as u8);
+    return str_from_vec(out);
+}
+
+fn sv_serve_help() -> Str {
+    let out: Str = sv_s("DESCRIPTION\n  Start the v2 API and web server\n\nUSAGE\n  opencode serve [flags]\n\nFLAGS\n  --hostname string    \n  --port integer       \n  --cors string        Additional allowed CORS origin (repeat for multiple origins)\n  --service            \n  --stdio              \n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n");
+    return out;
+}
+
+fn sv_error_exit(message: Str) -> i64 {
+    str_print(sv_serve_help());
+    let shaped: bool = false;
+    if message.len > 0 && str_byte(message, 0) == 10 { shaped = true; };
+    if message.len > 1 && str_byte(message, 0) == 83 && str_byte(message, 1) == 10 { shaped = true; };
+    if shaped {
+        sv_eprint(sv_cat3(sv_s("\nERROR"), message, sv_s("\n")));
+    } else {
+        sv_eprint(sv_cat3(sv_s("\nERROR\n  "), message, sv_s("\n")));
+    };
+    return 1;
+}
+
+fn sv_handler_error(message: Str) -> i64 {
+    sv_eprint(sv_cat3(sv_s("Error: "), message, sv_s("\n    at <anonymous> (/$bunfs/root/chunk-myhqv5h9.js:3:9409)\n")));
+    return 1;
+}
+
+struct SvOpts {
+    host: Str,
+    has_host: bool,
+    port: i64,
+    has_port: bool,
+    cors: Vec<Str>,
+    service: bool,
+    stdio: bool,
+    code: i64,
+    done: bool,
+}
+
+fn sv_flag_like(s: Str) -> bool {
+    if s.len <= 1 || str_byte(s, 0) != 45 { return false; };
+    let c: i64 = str_byte(s, 1);
+    return c == 45 || (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+}
+
+fn sv_is_value_flag(name: Str) -> bool {
+    return str_equal(name, sv_s("--hostname")) || str_equal(name, sv_s("--port"))
+        || str_equal(name, sv_s("--cors")) || str_equal(name, sv_s("--log-level"))
+        || str_equal(name, sv_s("--completions"));
+}
+
+fn sv_is_bool_flag(name: Str) -> bool {
+    return str_equal(name, sv_s("--service")) || str_equal(name, sv_s("--stdio"))
+        || str_equal(name, sv_s("--print-logs")) || str_equal(name, sv_s("--wizard"));
+}
+
+fn sv_expected(name: Str) -> Str {
+    if str_equal(name, sv_s("--hostname")) { return sv_s("a string"); };
+    if str_equal(name, sv_s("--port")) { return sv_s("an integer"); };
+    if str_equal(name, sv_s("--cors")) { return sv_s("a string"); };
+    return sv_s("a value");
+}
+
 fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
     // request line: METHOD SP PATH SP VERSION
     let sp1: i64 = sv_find(raw, sv_s(" "), 0);
@@ -392,10 +655,24 @@ fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
     let path: Str = if q >= 0 { str_sub(target, 0, q as u64) } else { target };
     let head: bool = str_equal(method, sv_s("HEAD"));
     let eff_method: Str = if head { sv_s("GET") } else { method };
+    if str_equal(method, sv_s("OPTIONS")) {
+        let acrh: Str = sv_header(raw, sv_s("access-control-request-headers"));
+        let vary: Str = if acrh.len > 0 { sv_s("Origin, Access-Control-Request-Headers") } else { sv_s("Origin") };
+        let headers: Str = sv_cat3(sv_s("vary: "), vary, sv_s("\r\naccess-control-allow-methods: GET, HEAD, PUT, PATCH, POST, DELETE\r\naccess-control-max-age: 86400\r\naccess-control-allow-headers: "));
+        headers = sv_cat3(headers, acrh, sv_s("\r\n"));
+        headers = sv_cat(headers, sv_cors_header(ctx, raw));
+        return sv_render(204, headers, sv_s(""), false);
+    };
     if !sv_authorized(ctx, raw) { return sv_unauthorized(raw); };
     if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/info")) {
-        let headers: Str = sv_s("content-type: application/json\r\nvary: Origin, Accept-Encoding\r\n");
+        let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+        headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
         return sv_render(200, headers, sv_info_body(ctx), head);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/config/shell")) {
+        let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+        headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+        return sv_render(200, headers, sv_shells_body(), head);
     };
     if sv_known_api_route(path) && sv_starts(path, sv_s("/api/")) {
         // route known but handler not wired: defect shape, except
@@ -464,14 +741,346 @@ fn sv_parse_port(s: Str) -> i64 {
     return n;
 }
 
+fn sv_parse_port_value(text: Str) -> i64 {
+    // parse_int_flag numeric/integer/range, returns value or
+    // encodes error class in caller via sv_port_error
+    let n: u64 = text.len;
+    let i: u64 = 0;
+    let neg: bool = false;
+    if n > 0 && (str_byte(text, 0) == 43 || str_byte(text, 0) == 45) {
+        neg = str_byte(text, 0) == 45;
+        i = 1;
+    };
+    let v: i64 = 0;
+    let digits: i64 = 0;
+    while i < n && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+        if v < 100000000 { v = v * 10 + (str_byte(text, i) - 48); };
+        digits = digits + 1;
+        i = i + 1;
+    }
+    if digits == 0 { return -1000001; };
+    let frac_nonzero: bool = false;
+    if i < n && str_byte(text, i) == 46 {
+        i = i + 1;
+        let fd: i64 = 0;
+        while i < n && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+            if str_byte(text, i) != 48 { frac_nonzero = true; };
+            fd = fd + 1;
+            i = i + 1;
+        }
+        if fd == 0 { return -1000001; };
+    };
+    let exp: i64 = 0;
+    if i < n && (str_byte(text, i) == 101 || str_byte(text, i) == 69) {
+        i = i + 1;
+        let eneg: bool = false;
+        if i < n && (str_byte(text, i) == 43 || str_byte(text, i) == 45) {
+            eneg = str_byte(text, i) == 45;
+            i = i + 1;
+        };
+        let ed: i64 = 0;
+        while i < n && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+            if exp < 1000 { exp = exp * 10 + (str_byte(text, i) - 48); };
+            ed = ed + 1;
+            i = i + 1;
+        }
+        if ed == 0 { return -1000001; };
+        if eneg { exp = 0 - exp; };
+    };
+    if i != n { return -1000001; };
+    if frac_nonzero && exp <= 0 { return -1000002; };
+    let e: i64 = exp;
+    while e > 0 {
+        if v < 100000000 { v = v * 10; };
+        e = e - 1;
+    }
+    if neg { v = 0 - v; };
+    return v;
+}
+
+fn sv_port_error(text: Str, v: i64) -> Str {
+    if v == -1000001 {
+        return sv_cat3(sv_s("Invalid value for flag --port: "), sv_quote(text), sv_s(". Expected a string representing a finite number"));
+    };
+    if v == -1000002 {
+        return sv_cat3(sv_s("Invalid value for flag --port: "), sv_quote(text), sv_s(". Expected an integer"));
+    };
+    if v < 0 || v > 65535 {
+        return sv_cat3(sv_s("Invalid value for flag --port: "), sv_quote(sv_int(v)), sv_s(". Expected: Schema validation failed: Expected a value between 0 and 65535"));
+    };
+    return sv_s("");
+}
+
+fn sv_bool_of(s: Str) -> i64 {
+    if str_equal(s, sv_s("true")) { return 1; };
+    if str_equal(s, sv_s("false")) { return 0; };
+    return -1;
+}
+
+fn sv_format_errors(errors: &Vec<Str>) -> Str {
+    if errors.len() as i64 == 1 {
+        return sv_cat(sv_s("\n  "), errors[0]);
+    };
+    let out: Str = sv_s("S\n  ");
+    let i: i64 = 0;
+    while i < errors.len() as i64 {
+        if i > 0 { out = sv_cat(out, sv_s("\n  ")); };
+        out = sv_cat(out, errors[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sv_parse_opts(args: &Vec<Str>, start: i64) -> SvOpts {
+    let opts: SvOpts = SvOpts {
+        host: sv_s(""), has_host: false, port: -1, has_port: false,
+        cors: Vec::new(), service: false, stdio: false, code: 0, done: false,
+    };
+    // help/version scan (before --)
+    let hi: i64 = start;
+    while hi < args.len() as i64 {
+        let a: Str = args[hi];
+        if str_equal(a, sv_s("--")) { break; };
+        if str_equal(a, sv_s("--help")) || str_equal(a, sv_s("-h")) || str_equal(a, sv_s("--h")) {
+            str_print(sv_serve_help());
+            opts.done = true;
+            return opts;
+        };
+        if str_equal(a, sv_s("--version")) || str_equal(a, sv_s("-v")) || str_equal(a, sv_s("--v")) {
+            let version: Str = sv_env(sv_s("OPENCODE_SERVE_VERSION"));
+            str_println(sv_cat(sv_s("opencode v"), if version.len > 0 { version } else { sv_s("0.0.0-serve-attack") }));
+            opts.done = true;
+            return opts;
+        };
+        hi = hi + 1;
+    }
+    let errors: Vec<Str> = Vec::new();
+    let local_val: Str = sv_s("");
+    let global_val: Str = sv_s("");
+    let pos: Vec<Str> = Vec::new();
+    let counts: Vec<Str> = Vec::new();
+    let idx: i64 = start;
+    let after_dd: bool = false;
+    while idx < args.len() as i64 {
+        let arg: Str = args[idx];
+        if after_dd {
+            pos.push(arg);
+            idx = idx + 1;
+            continue;
+        };
+        if str_equal(arg, sv_s("--")) {
+            after_dd = true;
+            idx = idx + 1;
+            continue;
+        };
+        // split =inline
+        let eq: i64 = sv_find(arg, sv_s("="), 0);
+        let name: Str = if eq > 0 { str_sub(arg, 0, eq as u64) } else { arg };
+        let has_inline: bool = eq > 0;
+        let inline_val: Str = if has_inline { str_sub(arg, (eq + 1) as u64, arg.len - (eq + 1) as u64) } else { sv_s("") };
+        if arg.len >= 2 && str_byte(arg, 0) == 45 && str_byte(arg, 1) == 45 {
+            // long flag, resolve --no- negation for bools
+            let canonical: Str = name;
+            let negated: bool = false;
+            if sv_starts(name, sv_s("--no-")) {
+                let base: Str = sv_cat(sv_s("--"), str_sub(name, 5, name.len - 5));
+                if sv_is_bool_flag(base) {
+                    canonical = base;
+                    negated = true;
+                };
+            };
+            if sv_is_value_flag(canonical) && !negated {
+                // duplicate count (cors repeatable)
+                if !str_equal(canonical, sv_s("--cors")) {
+                    let seen: i64 = 0;
+                    let ci: i64 = 0;
+                    while ci < counts.len() as i64 {
+                        if str_equal(counts[ci], canonical) { seen = seen + 1; };
+                        ci = ci + 1;
+                    }
+                    counts.push(canonical);
+                    if seen == 1 && local_val.len == 0 {
+                        local_val = sv_cat3(sv_s("Invalid value for flag "), canonical, sv_s(": \"2 occurrences\". Expected: at most 1 value"));
+                    };
+                };
+                let value: Str = sv_s("");
+                let have: bool = false;
+                if has_inline {
+                    value = inline_val;
+                    have = true;
+                    idx = idx + 1;
+                } else if idx + 1 < args.len() as i64 && !sv_flag_like(args[idx + 1]) {
+                    value = args[idx + 1];
+                    have = true;
+                    idx = idx + 2;
+                } else {
+                    let expected: Str = if str_equal(canonical, sv_s("--port")) { sv_s("integer") }
+                        else if str_equal(canonical, sv_s("--log-level")) { sv_s("all | trace | debug | info | warn | warning | error | fatal | none") }
+                        else if str_equal(canonical, sv_s("--completions")) { sv_s("bash | zsh | fish | powershell | sh | pwsh") }
+                        else { sv_s("string") };
+                    errors.push(sv_cat3(sv_s("Missing value for flag "), canonical, sv_cat(sv_s(". Expected: "), expected)));
+                    idx = idx + 1;
+                };
+                if have {
+                    if has_inline && value.len == 0 {
+                        if str_equal(canonical, sv_s("--port")) {
+                            errors.push(sv_s("Missing value for flag --port. Expected a string representing a finite number"));
+                        } else if str_equal(canonical, sv_s("--log-level")) {
+                            errors.push(sv_s("Missing value for flag --log-level. Expected: \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \"error\" | \"fatal\" | \"none\""));
+                        } else if str_equal(canonical, sv_s("--completions")) {
+                            errors.push(sv_s("Missing value for flag --completions. Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""));
+                        };
+                    };
+                    if str_equal(canonical, sv_s("--hostname")) {
+                        opts.host = value; opts.has_host = true;
+                    } else if str_equal(canonical, sv_s("--port")) {
+                        opts.has_port = true;
+                        let v: i64 = sv_parse_port_value(value);
+                        opts.port = v;
+                        let perr: Str = sv_port_error(value, v);
+                        if perr.len > 0 && local_val.len == 0 { local_val = perr; };
+                    } else if str_equal(canonical, sv_s("--cors")) {
+                        opts.cors.push(value);
+                    } else if str_equal(canonical, sv_s("--log-level")) {
+                        let ok: bool = str_equal(value, sv_s("all")) || str_equal(value, sv_s("trace")) || str_equal(value, sv_s("debug")) || str_equal(value, sv_s("info")) || str_equal(value, sv_s("warn")) || str_equal(value, sv_s("warning")) || str_equal(value, sv_s("error")) || str_equal(value, sv_s("fatal")) || str_equal(value, sv_s("none"));
+                        if !ok && global_val.len == 0 {
+                            global_val = sv_cat3(sv_s("Invalid value for flag --log-level: "), sv_quote(value), sv_s(". Expected: \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \"error\" | \"fatal\" | \"none\""));
+                        };
+                    } else if str_equal(canonical, sv_s("--completions")) {
+                        let ok: bool = str_equal(value, sv_s("bash")) || str_equal(value, sv_s("zsh")) || str_equal(value, sv_s("fish")) || str_equal(value, sv_s("powershell")) || str_equal(value, sv_s("sh")) || str_equal(value, sv_s("pwsh"));
+                        if !ok && global_val.len == 0 {
+                            global_val = sv_cat3(sv_s("Invalid value for flag --completions: "), sv_quote(value), sv_s(". Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""));
+                        };
+                    };
+                };
+                continue;
+            };
+            if sv_is_bool_flag(canonical) {
+                let seen: i64 = 0;
+                let ci: i64 = 0;
+                while ci < counts.len() as i64 {
+                    if str_equal(counts[ci], canonical) { seen = seen + 1; };
+                    ci = ci + 1;
+                }
+                counts.push(canonical);
+                if seen == 1 && local_val.len == 0 {
+                    local_val = sv_cat3(sv_s("Invalid value for flag "), canonical, sv_s(": \"2 occurrences\". Expected: at most 1 value"));
+                };
+                let value: bool = !negated;
+                let consumed: i64 = 1;
+                if has_inline {
+                    if negated {
+                        errors.push(sv_cat3(sv_s("Invalid value for flag "), canonical, sv_cat3(sv_s(": "), sv_quote(inline_val), sv_cat3(sv_s(". Expected: omit the value and use --no-"), str_sub(canonical, 2, canonical.len - 2), sv_cat3(sv_s("="), inline_val, sv_cat3(sv_s(" by itself to set "), canonical, sv_s(" to false")))))));
+                    } else if inline_val.len == 0 {
+                        errors.push(sv_cat3(sv_s("Missing value for flag "), canonical, sv_s(". Expected \"true\" | \"false\"")));
+                    } else {
+                        let b: i64 = sv_bool_of(inline_val);
+                        if b >= 0 { value = b == 1; }
+                        else if local_val.len == 0 {
+                            local_val = sv_cat3(sv_s("Invalid value for flag "), canonical, sv_cat3(sv_s(": "), sv_quote(inline_val), sv_s(". Expected \"true\" | \"false\"")));
+                        };
+                    };
+                } else if !negated && idx + 1 < args.len() as i64 && sv_bool_of(args[idx + 1]) >= 0 {
+                    value = sv_bool_of(args[idx + 1]) == 1;
+                    consumed = 2;
+                };
+                if str_equal(canonical, sv_s("--service")) { opts.service = value; };
+                if str_equal(canonical, sv_s("--stdio")) { opts.stdio = value; };
+                idx = idx + consumed;
+                continue;
+            };
+            errors.push(sv_cat3(sv_s("Unrecognized flag: "), name, sv_s(" in command opencode serve")));
+            idx = idx + 1;
+            continue;
+        };
+        if arg.len > 1 && str_byte(arg, 0) == 45 && !(str_byte(arg, 1) >= 48 && str_byte(arg, 1) <= 57) {
+            errors.push(sv_cat3(sv_s("Unrecognized flag: "), name, sv_s(" in command opencode serve")));
+            idx = idx + 1;
+            continue;
+        };
+        pos.push(arg);
+        idx = idx + 1;
+    }
+    // precedence: errors > local validation > arity > global
+    if errors.len() as i64 > 0 {
+        opts.code = sv_error_exit(sv_format_errors(&errors));
+        opts.done = true;
+        return opts;
+    };
+    if local_val.len > 0 {
+        let e1: Vec<Str> = Vec::new();
+        e1.push(local_val);
+        opts.code = sv_error_exit(sv_format_errors(&e1));
+        opts.done = true;
+        return opts;
+    };
+    if pos.len() as i64 > 0 {
+        let msg: Str = if pos.len() as i64 == 1 {
+            sv_cat(sv_s("Unexpected positional argument: "), sv_quote(pos[0]))
+        } else {
+            let joined: Str = sv_s("");
+            let pi: i64 = 0;
+            while pi < pos.len() as i64 {
+                if pi > 0 { joined = sv_cat(joined, sv_s(", ")); };
+                joined = sv_cat(joined, sv_quote(pos[pi]));
+                pi = pi + 1;
+            }
+            sv_cat(sv_s("Unexpected positional arguments: "), joined)
+        };
+        let e2: Vec<Str> = Vec::new();
+        e2.push(msg);
+        opts.code = sv_error_exit(sv_format_errors(&e2));
+        opts.done = true;
+        return opts;
+    };
+    if global_val.len > 0 {
+        let e3: Vec<Str> = Vec::new();
+        e3.push(global_val);
+        opts.code = sv_error_exit(sv_format_errors(&e3));
+        opts.done = true;
+        return opts;
+    };
+    // validate_serve_options (service.ml): conflict, port range
+    // (already in parse_int_flag), cors origin non-empty
+    if opts.service && opts.stdio {
+        opts.code = sv_handler_error(sv_s("--service and --stdio cannot be combined"));
+        opts.done = true;
+        return opts;
+    };
+    let ci: i64 = 0;
+    while ci < opts.cors.len() as i64 {
+        if opts.cors[ci].len == 0 {
+            opts.code = sv_handler_error(sv_s("cors origin must not be empty"));
+            opts.done = true;
+            return opts;
+        };
+        ci = ci + 1;
+    }
+    return opts;
+}
+
 fn main() -> i64 {
-    // argv via env args json is L2 wiring; slice takes
-    // SERVE_HOST / SERVE_PORT env (oracle mini-serve contract)
-    // plus the real password/version/tmp env names.
-    let host: Str = sv_env(sv_s("SERVE_HOST"));
-    if host.len == 0 { host = sv_s("127.0.0.1"); };
-    let port_env: Str = sv_env(sv_s("SERVE_PORT"));
-    let want_port: i64 = if port_env.len == 0 { -1 } else { sv_parse_port(port_env) };
+    let argv: Vec<Str> = sv_argv();
+    let start: i64 = 1;
+    if argv.len() as i64 > 1 && str_equal(argv[1], sv_s("serve")) {
+        start = 2;
+    };
+    let opts: SvOpts = sv_parse_opts(&argv, start);
+    if opts.done { return opts.code; };
+    // argv flags win; SERVE_HOST/SERVE_PORT env retained as
+    // override fallback for the slice contract (L1)
+    let host: Str = opts.host;
+    if !opts.has_host {
+        host = sv_env(sv_s("SERVE_HOST"));
+        if host.len == 0 { host = sv_s("127.0.0.1"); };
+    };
+    let want_port: i64 = -1;
+    if opts.has_port {
+        want_port = opts.port;
+    } else {
+        let port_env: Str = sv_env(sv_s("SERVE_PORT"));
+        if port_env.len > 0 { want_port = sv_parse_port(port_env); };
+    };
     let password: Str = sv_env(sv_s("OPENCODE_PASSWORD"));
     let env_password: bool = password.len > 0;
     if !env_password {
@@ -483,7 +1092,6 @@ fn main() -> i64 {
     if version.len == 0 { version = sv_s("0.0.0-serve-attack"); };
     let tmp: Str = sv_env(sv_s("TMPDIR"));
     if tmp.len == 0 { tmp = sv_s("/tmp"); };
-    // listen: explicit port once; no port tries 4096 upward
     let listener: u64 = 0;
     let bound: u64 = 0;
     let rc: i32 = -1;
@@ -502,11 +1110,15 @@ fn main() -> i64 {
     };
     let url: Str = sv_cat3(sv_s("http://"), host, sv_s(":"));
     url = sv_cat(url, sv_int(bound as i64));
-    str_println(sv_cat(sv_s("server listening on "), url));
-    if !env_password {
-        str_println(sv_cat(sv_s("server password "), password));
+    if opts.stdio {
+        str_println(sv_cat3(sv_s("{\"url\":\""), url, sv_s("\"}")));
+    } else {
+        str_println(sv_cat(sv_s("server listening on "), url));
+        if !env_password && !opts.service {
+            str_println(sv_cat(sv_s("server password "), password));
+        };
     };
-    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url };
+    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors };
     while true {
         let stream: u64 = 0;
         let arc: i32 = sa_std_net_tcp_accept(listener, &stream);
