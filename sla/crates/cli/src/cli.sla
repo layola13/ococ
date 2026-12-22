@@ -8266,6 +8266,65 @@ fn cl_root_tty_exec(st: &ClState, prompt: ClOptStr) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S5 Goal.unquote mirror (lib/goal.ml): four quote pairs;
+// only unquotes when the text ends with some closing quote and
+// the matching opening pair wraps it (any-close mismatch keeps
+// the text). Inner text is trimmed; unquote runs once.
+fn cl_goal_unquote_pair(text: Str, open_q: Str, close_q: Str) -> Str {
+    if cl_starts_with(text, open_q) && cl_ends_with(text, close_q)
+        && cl_len(text) >= cl_len(open_q) + cl_len(close_q) {
+        return cl_trim(cl_sub(text, cl_len(open_q),
+            cl_len(text) - cl_len(open_q) - cl_len(close_q)));
+    };
+    return text;
+}
+
+fn cl_goal_unquote(text: Str) -> Str {
+    let any_close: bool = cl_ends_with(text, cl_s("\""))
+        || cl_ends_with(text, cl_s("'"))
+        || cl_ends_with(text, cl_s("”"))
+        || cl_ends_with(text, cl_s("’"));
+    if !any_close { return text; };
+    let out: Str = cl_goal_unquote_pair(text, cl_s("\""), cl_s("\""));
+    if !cl_eq(out, text) { return out; };
+    out = cl_goal_unquote_pair(text, cl_s("'"), cl_s("'"));
+    if !cl_eq(out, text) { return out; };
+    out = cl_goal_unquote_pair(text, cl_s("“"), cl_s("”"));
+    if !cl_eq(out, text) { return out; };
+    out = cl_goal_unquote_pair(text, cl_s("‘"), cl_s("’"));
+    return out;
+}
+
+// AE12-S5 Goal.utf16_length mirror: JS UTF-16 code units over
+// UTF-8 code points (astral counts 2; invalid lead bytes count
+// one unit each, continuation bytes are not validated, exactly
+// as lib/goal.ml code_points).
+fn cl_utf16_len(text: Str) -> i64 {
+    let n: i64 = cl_len(text);
+    let i: i64 = 0;
+    let units: i64 = 0;
+    while i < n {
+        let byte: i64 = cl_byte(text, i);
+        if byte < 128 {
+            i = i + 1;
+            units = units + 1;
+        } else if byte >= 194 && byte <= 223 && i + 1 < n {
+            i = i + 2;
+            units = units + 1;
+        } else if byte >= 224 && byte <= 239 && i + 2 < n {
+            i = i + 3;
+            units = units + 1;
+        } else if byte >= 240 && byte <= 244 && i + 3 < n {
+            i = i + 4;
+            units = units + 2;
+        } else {
+            i = i + 1;
+            units = units + 1;
+        };
+    }
+    return units;
+}
+
 fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag: bool, auto_flag: bool, remote_mode: Str, remote_base: Str) -> ClFlow {
     // root_command: flush_deps_gate, then root_tui.
     let gate: ClFlow = cl_flush_deps_gate(st);
@@ -8317,8 +8376,14 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
             };
             if cl_eq(name, cl_s("secret")) { continue; };
             if cl_eq(name, cl_s("goal")) {
-                let rest: Str = if sp < 0 { cl_s("") }
-                    else { cl_lower(cl_trim(cl_sub(line, sp + 1, cl_len(line) - sp - 1))) };
+                // AE12-S5 Goal.command scalar: unquote(trim(rest))
+                // first, then empty/control (case-insensitive)/
+                // objective length in UTF-16 units (max 4000).
+                // Command_error changes no state, drives no turn
+                // and prints nothing non-tty.
+                let goal_text: Str = if sp < 0 { cl_s("") }
+                    else { cl_goal_unquote(cl_trim(cl_sub(line, sp + 1, cl_len(line) - sp - 1))) };
+                let rest: Str = cl_lower(goal_text);
                 if cl_eq(rest, cl_s("pause")) {
                     if goal_state == 1 { goal_state = 2; };
                 } else if cl_eq(rest, cl_s("resume")) {
@@ -8333,8 +8398,8 @@ fn cl_root_exec(st: &ClState, prompt: ClOptStr, session: ClOptStr, continue_flag
                         };
                     };
                 } else if cl_eq(rest, cl_s("clear")) {
-                    goal_state = 0;
-                } else if cl_len(rest) > 0 {
+                    if goal_state != 0 { goal_state = 0; };
+                } else if cl_len(goal_text) > 0 && cl_utf16_len(goal_text) <= 4000 {
                     goal_state = 1;
                     if model_selected {
                         if cl_len(remote_mode) > 0 {
