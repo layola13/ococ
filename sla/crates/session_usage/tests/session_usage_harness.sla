@@ -3,6 +3,13 @@
 // payloads are unobservable in SLA, GAPS.md G6).
 @import "../src/session_usage.sla"
 
+// P2 face101: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_cost(v: &Vec<UsageCost>, x: UsageCost) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn h_push_nativepair(v: &Vec<NativePair>, x: NativePair) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn f64_dump(x: f64) -> Str {
@@ -15,7 +22,7 @@ fn u64_hex(n: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let d: u64 = (n >> (shift as u64)) & 15;
-        if d < 10 { out.push((48 + d as i64) as u8); } else { out.push((87 + d as i64) as u8); };
+        if d < 10 { h_push_u8(&out, (48 + d as i64) as u8); } else { h_push_u8(&out, (87 + d as i64) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -87,22 +94,22 @@ fn costs0() -> Vec<UsageCost> {
 
 fn costs1(a: UsageCost) -> Vec<UsageCost> {
     let v: Vec<UsageCost> = Vec::new();
-    v.push(a);
+    h_push_cost(&v, a);
     return v;
 }
 
 fn costs2(a: UsageCost, b: UsageCost) -> Vec<UsageCost> {
     let v: Vec<UsageCost> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_cost(&v, a);
+    h_push_cost(&v, b);
     return v;
 }
 
 fn costs3(a: UsageCost, b: UsageCost, c: UsageCost) -> Vec<UsageCost> {
     let v: Vec<UsageCost> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_cost(&v, a);
+    h_push_cost(&v, b);
+    h_push_cost(&v, c);
     return v;
 }
 
@@ -142,21 +149,21 @@ fn jfield_s(key: string, value: Json) -> JsonField {
 
 fn jobj1(k: string, v: Json) -> Json {
     let f: Vec<JsonField> = Vec::new();
-    f.push(jfield_s(k, v));
+    h_push_jsonfield(&f, jfield_s(k, v));
     return Json::Obj(f);
 }
 
 fn jobj2(k1: string, v1: Json, k2: string, v2: Json) -> Json {
     let f: Vec<JsonField> = Vec::new();
-    f.push(jfield_s(k1, v1));
-    f.push(jfield_s(k2, v2));
+    h_push_jsonfield(&f, jfield_s(k1, v1));
+    h_push_jsonfield(&f, jfield_s(k2, v2));
     return Json::Obj(f);
 }
 
 fn usage_native(raw: Json) -> Usage {
     let u: Usage = usage_empty();
     let native: Vec<NativePair> = Vec::new();
-    native.push(NativePair { key: lit("anthropic"), value: raw });
+    h_push_nativepair(&native, NativePair { key: lit("anthropic"), value: raw });
     u.native = native;
     return u;
 }

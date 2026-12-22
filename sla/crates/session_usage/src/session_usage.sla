@@ -23,6 +23,10 @@
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../message/src/message.sla"
 
+// P2 face101: shared push helpers (volume convergence).
+fn su_push_tierentry(v: &Vec<TierEntry>, x: TierEntry) { v.push(x); }
+
+
 struct Usage {
     non_cached_input_tokens: Option<u64>,
     cache_read_input_tokens: Option<u64>,
@@ -341,13 +345,13 @@ fn usage_tier_insert(tiers: Vec<TierEntry>, entry: TierEntry) -> Vec<TierEntry> 
     let i: i64 = 0;
     while i < len(tiers) {
         if !inserted && ocaml_compare_f64(f64_from_bits(entry.size_bits), f64_from_bits(tiers[i].size_bits)) > 0 {
-            out.push(entry);
+            su_push_tierentry(&out, entry);
             inserted = true;
         };
-        out.push(tiers[i]);
+        su_push_tierentry(&out, tiers[i]);
         i = i + 1;
     }
-    if !inserted { out.push(entry); };
+    if !inserted { su_push_tierentry(&out, entry); };
     return out;
 }
 
