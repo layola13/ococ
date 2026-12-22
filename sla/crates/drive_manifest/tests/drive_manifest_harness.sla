@@ -7,7 +7,7 @@
 // P2 face84: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn h_push_envpair(v: &Vec<EnvPair>, x: EnvPair) { v.push(x); }
-fn h_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn h_push_dmfield(v: &Vec<DmField>, x: DmField) { v.push(x); }
 
 
 fn esc(s: Str) -> Str {
@@ -79,7 +79,7 @@ fn line2(label: string, value: Str) {
     str_println(str_cat(str_cat(lit(label), lit("=")), value));
 }
 
-fn manifest_dump(m: DriveManifest) -> Str {
+fn manifest_dump(m: &DriveManifest) -> Str {
     let out: Str = str_cat(lit("ui="), esc(m.ui));
     out = str_cat(out, lit(",backend="));
     out = str_cat(out, esc(m.backend));
@@ -106,7 +106,7 @@ fn opt_str_dump(o: Option<Str>) -> Str {
     };
 }
 
-fn error_dump(e: DriveError) -> Str {
+fn error_dump(e: &DriveError) -> Str {
     let out: Str = str_cat(lit("reason="), esc(e.reason));
     out = str_cat(out, lit(",path="));
     out = str_cat(out, opt_str_dump(e.path));
@@ -115,20 +115,18 @@ fn error_dump(e: DriveError) -> Str {
     return out;
 }
 
-fn resolve_dump(r: Result<DriveManifest, DriveError>) -> Str {
+fn resolve_dump(r: &Result<DriveManifest, DriveError>) -> Str {
     return match r {
-        Ok(m) => { str_cat(lit("Ok("), str_cat(manifest_dump(m), lit(")"))) },
-        Err(e) => { str_cat(lit("Error("), str_cat(error_dump(e), lit(")"))) }
+        Ok(m) => { str_cat(lit("Ok("), str_cat(manifest_dump(&m), lit(")"))) },
+        Err(e) => { str_cat(lit("Error("), str_cat(error_dump(&e), lit(")"))) }
     };
 }
-
-fn decode_dump(r: Result<DriveManifest, Str>) -> Str {
+fn decode_dump(r: &Result<DriveManifest, Str>) -> Str {
     return match r {
-        Ok(m) => { str_cat(lit("Ok("), str_cat(manifest_dump(m), lit(")"))) },
+        Ok(m) => { str_cat(lit("Ok("), str_cat(manifest_dump(&m), lit(")"))) },
         Err(msg) => { str_cat(str_cat(lit("Error("), esc(msg)), lit(")")) }
     };
 }
-
 fn fixdir() -> Str {
     return match sys_getenv_opt(lit("FIXDIR")) {
         Some(v) => { v },
@@ -141,24 +139,23 @@ fn env0() -> Vec<EnvPair> {
     return v;
 }
 
-fn env_push(env: Vec<EnvPair>, key: string, value: Str) -> Vec<EnvPair> {
-    h_push_envpair(&env, EnvPair { key: lit(key), value: value });
-    return env;
+fn env_push(env: &Vec<EnvPair>, key: string, value: Str) {
+    h_push_envpair(env, EnvPair { key: lit(key), value: value });
 }
-
 fn env_name(name: string) -> Vec<EnvPair> {
-    return env_push(env0(), "OPENCODE_DRIVE", lit(name));
+    let e: Vec<EnvPair> = env0();
+    env_push(&e, "OPENCODE_DRIVE", lit(name));
+    return e;
 }
-
 fn env_name_reg(name: string) -> Vec<EnvPair> {
     let e: Vec<EnvPair> = env_name(name);
-    return env_push(e, "DRIVE_REGISTRY_DIR", fixdir());
+    env_push(&e, "DRIVE_REGISTRY_DIR", fixdir());
+    return e;
 }
-
 fn resolve_case(label: string, env: Vec<EnvPair>, read: DriveRead) {
-    line2(label, resolve_dump(drive_resolve(env, read)));
+    let r: Result<DriveManifest, DriveError> = drive_resolve(&env, &read);
+    line2(label, resolve_dump(&r));
 }
-
 fn name_case(label: string, name: string) {
     line2(label, bool_s(drive_valid_name(lit(name))));
 }
@@ -167,58 +164,58 @@ fn endpoint_case(label: string, value: string) {
     line2(label, bool_s(drive_valid_endpoint(lit(value))));
 }
 
-fn obj(fields: Vec<JField>) -> JVal {
-    return JVal::JObject(fields);
+fn obj(fields: Vec<DmField>) -> DmValue {
+    return DmValue::DObj(fields);
 }
 
-fn fld(k: string, v: JVal) -> JField {
-    return jfield(k, v);
+fn fld(k: string, v: DmValue) -> DmField {
+    return dm_field(k, v);
 }
 
-fn fields1_dm(tag: Str, a: JField) -> Vec<JField> {
-    let v: Vec<JField> = Vec::new();
-    h_push_jfield(&v, a);
+fn fields1_dm(tag: Str, a: DmField) -> Vec<DmField> {
+    let v: Vec<DmField> = Vec::new();
+    h_push_dmfield(&v, a);
     return v;
 }
 
-fn fields2_dm(n: i64, a: JField, b: JField) -> Vec<JField> {
-    let v: Vec<JField> = Vec::new();
-    h_push_jfield(&v, a);
-    h_push_jfield(&v, b);
+fn fields2_dm(n: i64, a: DmField, b: DmField) -> Vec<DmField> {
+    let v: Vec<DmField> = Vec::new();
+    h_push_dmfield(&v, a);
+    h_push_dmfield(&v, b);
     return v;
 }
 
-fn fields3_dm(a: JField, b: JField, c: JField, n: i64) -> Vec<JField> {
-    let v: Vec<JField> = Vec::new();
-    h_push_jfield(&v, a);
-    h_push_jfield(&v, b);
-    h_push_jfield(&v, c);
+fn fields3_dm(a: DmField, b: DmField, c: DmField, n: i64) -> Vec<DmField> {
+    let v: Vec<DmField> = Vec::new();
+    h_push_dmfield(&v, a);
+    h_push_dmfield(&v, b);
+    h_push_dmfield(&v, c);
     return v;
 }
 
-fn endpoints_obj(ui: string, backend: string) -> JVal {
-    return obj(fields1_dm(lit("f"), fld("endpoints", obj(fields2_dm(2, fld("ui", jstr(ui)), fld("backend", jstr(backend)))))));
+fn endpoints_obj(ui: string, backend: string) -> DmValue {
+    return obj(fields1_dm(lit("f"), fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str(ui)), fld("backend", dm_str(backend)))))));
 }
 
-fn manifest_full() -> JVal {
+fn manifest_full() -> DmValue {
     return obj(fields3_dm(
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:40900")), fld("backend", jstr("ws://127.0.0.1:40950"))))),
-        fld("viewport", obj(fields2_dm(2, fld("cols", JVal::JNumber(lit("120"))), fld("rows", JVal::JNumber(lit("40")))))),
-        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", jstr("/tmp/timeline.jsonl"))))), 3
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:40900")), fld("backend", dm_str("ws://127.0.0.1:40950"))))),
+        fld("viewport", obj(fields2_dm(2, fld("cols", DmValue::DNum(lit("120"))), fld("rows", DmValue::DNum(lit("40")))))),
+        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", dm_str("/tmp/timeline.jsonl"))))), 3
     ));
 }
 
-fn manifest_viewport(cols: string, rows: string) -> JVal {
+fn manifest_viewport(cols: string, rows: string) -> DmValue {
     return obj(fields2_dm(2, 
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
-        fld("viewport", obj(fields2_dm(2, fld("cols", JVal::JNumber(lit(cols))), fld("rows", JVal::JNumber(lit(rows))))))
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
+        fld("viewport", obj(fields2_dm(2, fld("cols", DmValue::DNum(lit(cols))), fld("rows", DmValue::DNum(lit(rows))))))
     ));
 }
 
-fn decode_case(label: string, json: JVal) {
-    line2(label, decode_dump(drive_decode_json(json)));
+fn decode_case(label: string, json: DmValue) {
+    let r: Result<DriveManifest, Str> = drive_decode_json(&json);
+    line2(label, decode_dump(&r));
 }
-
 fn main() {
     name_cases();
     endpoint_cases();
@@ -263,20 +260,20 @@ fn decode_cases_a() {
     decode_case("dec_full", manifest_full());
     decode_case("dec_minimal", endpoints_obj("ws://127.0.0.1:1", "ws://127.0.0.1:2"));
     decode_case("dec_no_endpoints", obj(fields0()));
-    decode_case("dec_ui_missing", obj(fields1_dm(lit("f"), fld("endpoints", obj(fields1_dm(lit("f"), fld("backend", jstr("ws://127.0.0.1:2"))))))));
-    decode_case("dec_ui_number", obj(fields1_dm(lit("f"), fld("endpoints", obj(fields2_dm(2, fld("ui", JVal::JNumber(lit("3"))), fld("backend", jstr("ws://127.0.0.1:2"))))))));
+    decode_case("dec_ui_missing", obj(fields1_dm(lit("f"), fld("endpoints", obj(fields1_dm(lit("f"), fld("backend", dm_str("ws://127.0.0.1:2"))))))));
+    decode_case("dec_ui_number", obj(fields1_dm(lit("f"), fld("endpoints", obj(fields2_dm(2, fld("ui", DmValue::DNum(lit("3"))), fld("backend", dm_str("ws://127.0.0.1:2"))))))));
     decode_case("dec_ui_bad", endpoints_obj("http://127.0.0.1:1", "ws://127.0.0.1:2"));
-    decode_case("dec_nonobj", JVal::JArray(items0()));
-    decode_case("dec_endpoints_nonobj", obj(fields1_dm(lit("f"), fld("endpoints", jstr("x")))));
+    decode_case("dec_nonobj", DmValue::DArr(items0()));
+    decode_case("dec_endpoints_nonobj", obj(fields1_dm(lit("f"), fld("endpoints", dm_str("x")))));
 }
 
-fn fields0() -> Vec<JField> {
-    let v: Vec<JField> = Vec::new();
+fn fields0() -> Vec<DmField> {
+    let v: Vec<DmField> = Vec::new();
     return v;
 }
 
-fn items0() -> Vec<JVal> {
-    let v: Vec<JVal> = Vec::new();
+fn items0() -> Vec<DmValue> {
+    let v: Vec<DmValue> = Vec::new();
     return v;
 }
 
@@ -297,46 +294,46 @@ fn decode_cases_b() {
     decode_case("dec_both_bad", manifest_both_bad());
 }
 
-fn manifest_viewport_str() -> JVal {
+fn manifest_viewport_str() -> DmValue {
     return obj(fields2_dm(2, 
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
-        fld("viewport", obj(fields2_dm(2, fld("cols", jstr("120")), fld("rows", JVal::JNumber(lit("40"))))))
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
+        fld("viewport", obj(fields2_dm(2, fld("cols", dm_str("120")), fld("rows", DmValue::DNum(lit("40"))))))
     ));
 }
 
-fn manifest_viewport_nonobj() -> JVal {
+fn manifest_viewport_nonobj() -> DmValue {
     return obj(fields2_dm(2, 
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
-        fld("viewport", JVal::JNumber(lit("3")))
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
+        fld("viewport", DmValue::DNum(lit("3")))
     ));
 }
 
-fn manifest_timeline(path: string) -> JVal {
+fn manifest_timeline(path: string) -> DmValue {
     return obj(fields2_dm(2, 
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
-        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", jstr(path)))))
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
+        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", dm_str(path)))))
     ));
 }
 
-fn manifest_recording_empty() -> JVal {
+fn manifest_recording_empty() -> DmValue {
     return obj(fields2_dm(2, 
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
         fld("recording", obj(fields0()))
     ));
 }
 
-fn manifest_timeline_num() -> JVal {
+fn manifest_timeline_num() -> DmValue {
     return obj(fields2_dm(2, 
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
-        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", JVal::JNumber(lit("3"))))))
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
+        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", DmValue::DNum(lit("3"))))))
     ));
 }
 
-fn manifest_both_bad() -> JVal {
+fn manifest_both_bad() -> DmValue {
     return obj(fields3_dm(
-        fld("endpoints", obj(fields2_dm(2, fld("ui", jstr("ws://127.0.0.1:1")), fld("backend", jstr("ws://127.0.0.1:2"))))),
-        fld("viewport", obj(fields2_dm(2, fld("cols", JVal::JNumber(lit("0"))), fld("rows", JVal::JNumber(lit("40")))))),
-        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", jstr("relative"))))), 3
+        fld("endpoints", obj(fields2_dm(2, fld("ui", dm_str("ws://127.0.0.1:1")), fld("backend", dm_str("ws://127.0.0.1:2"))))),
+        fld("viewport", obj(fields2_dm(2, fld("cols", DmValue::DNum(lit("0"))), fld("rows", DmValue::DNum(lit("40")))))),
+        fld("recording", obj(fields1_dm(lit("f"), fld("timeline", dm_str("relative"))))), 3
     ));
 }
 
@@ -360,15 +357,16 @@ fn resolve_cases_b() {
 
 fn env_xdg() -> Vec<EnvPair> {
     let e: Vec<EnvPair> = env_name("inst1");
-    return env_push(e, "XDG_STATE_HOME", str_cat(fixdir(), lit("/state")));
+    env_push(&e, "XDG_STATE_HOME", str_cat(fixdir(), lit("/state")));
+    return e;
 }
-
 fn env_home() -> Vec<EnvPair> {
     let e: Vec<EnvPair> = env_name("inst1");
-    return env_push(e, "HOME", str_cat(fixdir(), lit("/home")));
+    env_push(&e, "HOME", str_cat(fixdir(), lit("/home")));
+    return e;
 }
-
 fn env_reg_empty() -> Vec<EnvPair> {
     let e: Vec<EnvPair> = env_name("inst1");
-    return env_push(e, "DRIVE_REGISTRY_DIR", lit(""));
+    env_push(&e, "DRIVE_REGISTRY_DIR", lit(""));
+    return e;
 }

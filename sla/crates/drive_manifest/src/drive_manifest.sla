@@ -7,14 +7,63 @@
 // Split per GAPS.md G10/G12/G14: the getenv callback becomes
 // an explicit Vec<EnvPair> (env_util), the file read becomes
 // a DriveRead outcome supplied by the host, and decode runs
-// over an already-parsed Json.t (JVal) because Json.parse is
+// over an already-parsed Json.t (local DmValue, P2
+// face216: json @import deleted) because Json.parse is
 // not ported yet (G14) -- drive_decode over raw contents is
 // a loud stub. All validation logic, error reasons and
 // message text are ported exactly.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../env_util/src/env_util.sla"
 @import "../../filename_util/src/filename_util.sla"
+
+// P2 face216: local slim recursive DmValue/DmField replaces
+// json JVal/JField (json @import deleted; decode reads
+// DObj/DNum/DStr, DNull for the loud stub, DBool/DArr keep
+// harness non-object cases representable). Field order and
+// duplicate keys preserved; dm_find is first-match; number
+// raw text preserved for ocaml_int_of_string_opt.
+enum DmValue {
+    DNull,
+    DBool(bool),
+    DNum(Str),
+    DStr(Str),
+    DArr(Vec<DmValue>),
+    DObj(Vec<DmField>),
+}
+struct DmField {
+    key: Str,
+    value: DmValue,
+}
+fn dm_field(key: string, value: DmValue) -> DmField {
+    return DmField { key: str_from_string(key), value: value };
+}
+fn dm_str(s: string) -> DmValue {
+    return DmValue::DStr(str_from_string(s));
+}
+fn dm_find(name: Str, v: &DmValue) -> Option<DmValue> {
+    return match v {
+        DmValue::DObj(fields) => {
+            let i: i64 = 0;
+            let found: Option<DmValue> = None;
+            while i < len(fields) {
+                if str_equal(fields[i].key, name) {
+                    found = Some(fields[i].value);
+                    i = len(fields);
+                } else {
+                    i = i + 1;
+                };
+            }
+            found
+        },
+        _ => { None }
+    };
+}
+fn dm_as_string(v: &DmValue) -> Option<Str> {
+    return match v {
+        DmValue::DStr(s) => { Some(s) },
+        _ => { None }
+    };
+}
 
 struct DriveViewport {
     cols: i64,
@@ -32,6 +81,17 @@ struct DriveError {
     reason: Str,
     path: Option<Str>,
     message: Str,
+}
+
+// P2 face216 widening: single clone point for env assoc.
+fn dm_clone_env(env: &Vec<EnvPair>) -> Vec<EnvPair> {
+    let out: Vec<EnvPair> = Vec::new();
+    let i: i64 = 0;
+    while i < len(env) {
+        out.push(EnvPair { key: env[i].key, value: env[i].value });
+        i = i + 1;
+    }
+    return out;
 }
 
 fn drive_defaults() -> DriveManifest {
@@ -171,11 +231,11 @@ fn ocaml_digit_value(b: i64, base: i64) -> i64 {
 
 // ---- decode over a parsed Json.t ----
 
-fn drive_string_field(obj: Option<JVal>, name: Str) -> Option<Str> {
+fn drive_string_field(obj: &Option<DmValue>, name: Str) -> Option<Str> {
     return match obj {
         Some(o) => {
-            match jval_find(name, &o) {
-                Some(v) => { jval_as_string(v) },
+            match dm_find(name, &o) {
+                Some(v) => { dm_as_string(&v) },
                 None => { None }
             }
         },
@@ -183,10 +243,10 @@ fn drive_string_field(obj: Option<JVal>, name: Str) -> Option<Str> {
     };
 }
 
-fn drive_decode_json(json: JVal) -> Result<DriveManifest, Str> {
-    let endpoints: Option<JVal> = jval_find(str_from_string("endpoints"), &json);
-    let ui: Option<Str> = drive_string_field(endpoints, str_from_string("ui"));
-    let backend: Option<Str> = drive_string_field(endpoints, str_from_string("backend"));
+fn drive_decode_json(json: &DmValue) -> Result<DriveManifest, Str> {
+    let endpoints: Option<DmValue> = dm_find(str_from_string("endpoints"), json);
+    let ui: Option<Str> = drive_string_field(&endpoints, str_from_string("ui"));
+    let backend: Option<Str> = drive_string_field(&endpoints, str_from_string("backend"));
     return match ui {
         Some(ui_v) => {
             match backend {
@@ -202,7 +262,7 @@ fn drive_decode_endpoints_error() -> Result<DriveManifest, Str> {
     return Err(str_from_string("endpoints.ui/backend must be loopback WebSocket endpoints with an explicit port"));
 }
 
-fn drive_decode_endpoints(json: JVal, ui: Str, backend: Str) -> Result<DriveManifest, Str> {
+fn drive_decode_endpoints(json: &DmValue, ui: Str, backend: Str) -> Result<DriveManifest, Str> {
     if !drive_valid_endpoint(ui) || !drive_valid_endpoint(backend) {
         return drive_decode_endpoints_error();
     };
@@ -221,12 +281,12 @@ fn drive_decode_endpoints(json: JVal, ui: Str, backend: Str) -> Result<DriveMani
     };
 }
 
-fn drive_decode_viewport(json: JVal) -> Result<Option<DriveViewport>, Str> {
-    return match jval_find(str_from_string("viewport"), &json) {
+fn drive_decode_viewport(json: &DmValue) -> Result<Option<DriveViewport>, Str> {
+    return match dm_find(str_from_string("viewport"), json) {
         None => { Ok(None) },
         Some(obj) => {
-            let cols: Option<i64> = drive_positive_int(obj, str_from_string("cols"));
-            let rows: Option<i64> = drive_positive_int(obj, str_from_string("rows"));
+            let cols: Option<i64> = drive_positive_int(&obj, str_from_string("cols"));
+            let rows: Option<i64> = drive_positive_int(&obj, str_from_string("rows"));
             match cols {
                 Some(c) => {
                     match rows {
@@ -240,11 +300,11 @@ fn drive_decode_viewport(json: JVal) -> Result<Option<DriveViewport>, Str> {
     };
 }
 
-fn drive_positive_int(obj: JVal, name: Str) -> Option<i64> {
-    return match jval_find(name, &obj) {
+fn drive_positive_int(obj: &DmValue, name: Str) -> Option<i64> {
+    return match dm_find(name, obj) {
         Some(v) => {
             match v {
-                JVal::JNumber(text) => {
+                DmValue::DNum(text) => {
                     match ocaml_int_of_string_opt(text) {
                         Some(value) => {
                             if value > 0 { Some(value) } else { None }
@@ -259,14 +319,14 @@ fn drive_positive_int(obj: JVal, name: Str) -> Option<i64> {
     };
 }
 
-fn drive_decode_timeline(json: JVal) -> Result<Option<Str>, Str> {
-    return match jval_find(str_from_string("recording"), &json) {
+fn drive_decode_timeline(json: &DmValue) -> Result<Option<Str>, Str> {
+    return match dm_find(str_from_string("recording"), json) {
         None => { Ok(None) },
         Some(obj) => {
-            match jval_find(str_from_string("timeline"), &obj) {
+            match dm_find(str_from_string("timeline"), &obj) {
                 Some(v) => {
                     match v {
-                        JVal::JString(path) => {
+                        DmValue::DStr(path) => {
                             if path.len > 0 && str_byte(path, 0) == 47 {
                                 Ok(Some(path))
                             } else {
@@ -286,7 +346,8 @@ fn drive_decode_timeline(json: JVal) -> Result<Option<Str>, Str> {
 // loud stub, never a fabricated parse.
 fn drive_decode(contents: Str) -> Result<DriveManifest, Str> {
     panic(9601);
-    return drive_decode_json(JVal::JNull);
+    let null_json: DmValue = DmValue::DNull;
+    return drive_decode_json(&null_json);
 }
 
 // ---- resolve ----
@@ -297,7 +358,7 @@ enum DrivePlan {
 }
 
 enum DriveRead {
-    DriveParsed(JVal),
+    DriveParsed(DmValue),
     DriveReadFailed(bool),
 }
 
@@ -309,8 +370,8 @@ fn drive_config_error(message: string) -> DriveError {
     };
 }
 
-fn drive_resolve_plan(env: Vec<EnvPair>) -> Result<DrivePlan, DriveError> {
-    return match env_assoc_opt(env, str_from_string("OPENCODE_DRIVE")) {
+fn drive_resolve_plan(env: &Vec<EnvPair>) -> Result<DrivePlan, DriveError> {
+    return match env_assoc_opt(dm_clone_env(env), str_from_string("OPENCODE_DRIVE")) {
         None => {
             Err(drive_config_error("Invalid Drive configuration: OPENCODE_DRIVE is not set"))
         },
@@ -318,7 +379,7 @@ fn drive_resolve_plan(env: Vec<EnvPair>) -> Result<DrivePlan, DriveError> {
     };
 }
 
-fn drive_resolve_plan_name(env: Vec<EnvPair>, name: Str) -> Result<DrivePlan, DriveError> {
+fn drive_resolve_plan_name(env: &Vec<EnvPair>, name: Str) -> Result<DrivePlan, DriveError> {
     if !drive_valid_name(name) {
         return Err(drive_config_error("Invalid Drive configuration: OPENCODE_DRIVE must be a valid Drive instance name"));
     };
@@ -331,29 +392,29 @@ fn drive_resolve_plan_name(env: Vec<EnvPair>, name: Str) -> Result<DrivePlan, Dr
     return Ok(DrivePlan::DriveFile(file));
 }
 
-fn drive_default_state(env: Vec<EnvPair>) -> Str {
+fn drive_default_state(env: &Vec<EnvPair>) -> Str {
     let home: Str = drive_env_or(env, "HOME", str_empty());
     return filename_concat(home, str_from_string(".local/state"));
 }
 
-fn drive_env_or(env: Vec<EnvPair>, name: string, fallback: Str) -> Str {
-    return match env_assoc_opt(env, str_from_string(name)) {
+fn drive_env_or(env: &Vec<EnvPair>, name: string, fallback: Str) -> Str {
+    return match env_assoc_opt(dm_clone_env(env), str_from_string(name)) {
         Some(v) => { v },
         None => { fallback }
     };
 }
 
-fn drive_resolve_finish(plan: DrivePlan, read: DriveRead) -> Result<DriveManifest, DriveError> {
+fn drive_resolve_finish(plan: &DrivePlan, read: &DriveRead) -> Result<DriveManifest, DriveError> {
     return match plan {
         DrivePlan::DriveDefaults => { Ok(drive_defaults()) },
         DrivePlan::DriveFile(file) => { drive_resolve_file(file, read) }
     };
 }
 
-fn drive_resolve_file(file: Str, read: DriveRead) -> Result<DriveManifest, DriveError> {
+fn drive_resolve_file(file: Str, read: &DriveRead) -> Result<DriveManifest, DriveError> {
     return match read {
         DriveRead::DriveParsed(json) => {
-            match drive_decode_json(json) {
+            match drive_decode_json(&json) {
                 Ok(manifest) => { Ok(manifest) },
                 Err(message) => {
                     Err(DriveError {
@@ -382,9 +443,9 @@ fn drive_resolve_file(file: Str, read: DriveRead) -> Result<DriveManifest, Drive
     };
 }
 
-fn drive_resolve(env: Vec<EnvPair>, read: DriveRead) -> Result<DriveManifest, DriveError> {
+fn drive_resolve(env: &Vec<EnvPair>, read: &DriveRead) -> Result<DriveManifest, DriveError> {
     return match drive_resolve_plan(env) {
-        Ok(plan) => { drive_resolve_finish(plan, read) },
+        Ok(plan) => { drive_resolve_finish(&plan, read) },
         Err(error) => { Err(error) }
     };
 }

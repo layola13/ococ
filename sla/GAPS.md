@@ -10785,3 +10785,39 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face214); WIP, not PASS.
+
+## P2-drive_manifest-2. drive_manifest volume convergence round2 (P2 face216)
+
+Scheme A (xiaomao DM 82613, recon relay
+82620, probe relay 82623): local slim
+recursive DmValue{DNull,DBool,DNum(Str),
+DStr(Str),DArr(Vec<DmValue>),
+DObj(Vec<DmField>)}/DmField replaces
+JVal/JField; json @import deleted (str_util
++ env_util + filename_util only; no
+external SLA consumers;
+DriveRead::DriveParsed / drive_decode_json
+types change accordingly). Json family was
+~80.2% of the unit. dm_find first-match;
+number raw text preserved for
+ocaml_int_of_string_opt; error reasons and
+message text unchanged. Widened
+decode/resolve/env and harness
+dump/builder value threading to & (single
+holders, dm_clone_env single clone point).
+Volume A/B (whole unit dump-sa, paired
+baseline a3c68da): before 150154 lines /
+5310192 B, probe 29685 lines (-80.2%),
+after 25377 lines / 856083 B (-83.1% /
+-83.9%). AGGCPY lines 17860 -> 3264.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> dm_find 3011, no raise.
+Oracle 59 lines sha ad50b8f7, double-run
+identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+59 lines, 0 diff vs oracle after $FIX
+prefix normalization, byte-identical to
+the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face215); WIP, not PASS.
