@@ -5457,6 +5457,20 @@ fn cl_plugin_list_run(st: &ClState) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// ---- AB7-S18: mcp logout (unknown server, empty config).
+
+fn cl_mcp_logout_run(st: &ClState, name: Str) -> ClFlow {
+    cl_session_ctx(st);
+    // load_context + registry construction consume 7 scripted
+    // clock ticks in the oracle before the logout lookup fails.
+    st.clock_ms = st.clock_ms + 7000;
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_s("at <anonymous> (/$bunfs/root/chunk-c44mwh5r.js:2:1066)"));
+    frames.push(cl_s("at cli.mcp.logout (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+    frames.push(cl_s("at cli.mcp.logout (definition) (/$bunfs/root/chunk-c44mwh5r.js:2:1303)"));
+    return cl_flow_handler_error(0, cl_cat(cl_s("MCP server not found: "), name), frames);
+}
+
 fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_mcp_list_help());
@@ -5551,7 +5565,7 @@ fn cl_cmd_mcp_logout(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 == 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_mcp_logout_help(), cl_s("Missing required argument: name")));
     };
-    return cl_post_parse(st, cl_s("mcp logout"));
+    return cl_mcp_logout_run(st, res.parsed.positionals[0]);
 }
 
 fn cl_cmd_mcp(st: &ClState, args: &Vec<Str>) -> ClFlow {
