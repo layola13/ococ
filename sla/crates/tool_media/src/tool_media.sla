@@ -5,15 +5,47 @@
 // background-result notices). Pure leaf: execution is the host
 // handler the CLI wires.
 //
-// Json.as_int is reproduced locally (tm_as_int) on JsonT via
-// generation's exact float_of_string_opt mirror, matching
-// lib/json.ml: Some (int_of_float f) when f is integer-valued
-// and |f| < 2^53. Config_model.decode comes from the
-// config_model crate.
+// P2 face213 (scheme A, xiaomao DM 82502): the setting value is
+// the local slim TmValue enum instead of json's JsonT, so the
+// json/config_model/generation imports are gone (str_util
+// only). Only the shapes the setting logic reads are carried:
+// bool (false disables), object fields (first-match lookup,
+// duplicate keys preserved in order), string and raw number
+// text (duration as_int). Config_model.decode is reproduced
+// locally (tm_decode_selection); Json.as_int is reproduced
+// locally (tm_as_int) over the exact float_of_string mirror
+// copied from generation below, matching lib/json.ml:
+// Some (int_of_float f) when f is integer-valued and
+// |f| < 2^53.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
-@import "../../config_model/src/config_model.sla"
-@import "../../generation/src/generation.sla"
+
+enum TmValue {
+    TNull,
+    TBool(bool),
+    TNum(Str),
+    TStr(Str),
+    TArr,
+    TObj(Vec<TmField>),
+}
+
+struct TmField {
+    key: Str,
+    value: TmValue,
+}
+
+fn tm_push_tmfield(v: &Vec<TmField>, x: TmField) { v.push(x); }
+
+// First-match field lookup (Json.find semantics); returns the
+// field index or -1 so callers read in place without copying
+// the wide TmValue.
+fn tm_find_field(fields: &Vec<TmField>, key: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
 
 // P2 face72: shared push helpers (volume convergence).
 fn tm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
@@ -88,19 +120,19 @@ fn tm_str_mem(list: &Vec<Str>, value: Str) -> bool {
     return false;
 }
 
-// Json.as_int on JsonT (lib/json.ml): as_float then integer and
-// |f| < 9007199254740992.0 (2^53).
-fn tm_as_int(value: &JsonT) -> Option<i64> {
+// Json.as_int on TmValue (lib/json.ml): as_float then integer
+// and |f| < 9007199254740992.0 (2^53).
+fn tm_as_int(value: &TmValue) -> Option<i64> {
     let raw: Str = str_empty();
     let is_number: bool = false;
     match value {
-        JsonT::JNumber(r) => { raw = r; is_number = true; },
+        TmValue::TNum(r) => { raw = r; is_number = true; },
         _ => {}
     }
     if !is_number { return None; };
-    let parsed: GnParse = gn_float_of_string(raw);
+    let parsed: TmParse = tm_float_of_string(raw);
     if !parsed.ok { return None; };
-    let f: f64 = f64_from_bits(parsed.bits);
+    let f: f64 = tm_f64_from_bits(parsed.bits);
     let bound: f64 = 9007199254740992.0;
     if f < bound && f > (0.0 - bound) {
         let i: i64 = f as i64;
@@ -115,6 +147,605 @@ fn tm_started_hint(offered: bool) -> Str {
         return tm_s("Keep working on other tasks, or call `wait` when you have nothing else to do.");
     }
     return tm_s("Work on other tasks, or briefly tell the user what you started and end your response.");
+}
+
+// ---- exact float_of_string mirror (P2 face213) ----
+// Copied from generation's gn_float_of_string chain and
+// float_bits_util, renamed tm_, so tool_media no longer
+// imports generation/json/config_model. Rounding is
+// round-to-nearest-even via bignum ratio rounding,
+// identical to the generation copy (duration as_int
+// edge 4503599627370496.5 -> Some(4503599627370496)).
+fn tm_scale_pow2(v: f64, e: i64) -> f64 {
+    let r: f64 = v;
+    let i: i64 = 0;
+    if e > 0 {
+        while i < e {
+            r = r * 2.0;
+            i = i + 1;
+        }
+    } else {
+        while i < (0 - e) {
+            r = r / 2.0;
+            i = i + 1;
+        }
+    };
+    return r;
+}
+
+fn tm_f64_to_bits(x: f64) -> u64 {
+    if x != x { return 9221120237041090560; };
+    let sign: u64 = 0;
+    if x < 0.0 { sign = 1; };
+    if x == 0.0 {
+        if (1.0 / x) < 0.0 { sign = 1; };
+    };
+    let ax: f64 = x;
+    if ax < 0.0 { ax = 0.0 - ax; };
+    if ax == 0.0 { return sign << (63 as u64); };
+    if ax > 1.7976931348623157e308 {
+        return (sign << (63 as u64)) | ((2047 as u64) << (52 as u64));
+    };
+    let e: i64 = 0;
+    while ax >= 2.0 {
+        ax = ax / 2.0;
+        e = e + 1;
+    }
+    while ax < 1.0 {
+        ax = ax * 2.0;
+        e = e - 1;
+    }
+    let biased: i64 = e + 1023;
+    if biased >= 1 {
+        let frac: u64 = ((ax - 1.0) * 4503599627370496.0) as u64;
+        return (sign << (63 as u64)) | ((biased as u64) << (52 as u64)) | frac;
+    };
+    // Subnormal: value = ax * 2^e with ax in [1,2); the stored
+    // fraction is value / 2^-1074 = ax * 2^(e+1074), an integer.
+    let m: f64 = ax;
+    let steps: i64 = e + 1074;
+    let i: i64 = 0;
+    while i < steps {
+        m = m * 2.0;
+        i = i + 1;
+    }
+    return (sign << (63 as u64)) | (m as u64);
+}
+
+fn tm_f64_from_bits(bits: u64) -> f64 {
+    let sign: u64 = bits >> (63 as u64);
+    let biased: u64 = (bits >> (52 as u64)) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    let v: f64 = 0.0;
+    if biased == 2047 {
+        if frac == 0 { v = 1.0 / 0.0; } else { v = 0.0 / 0.0; };
+    } else if biased == 0 {
+        v = tm_scale_pow2(frac as f64, -1074);
+    } else {
+        v = tm_scale_pow2(1.0 + (frac as f64) / 4503599627370496.0,
+                          (biased as i64) - 1023);
+    };
+    if sign == 1 { v = v * -1.0; };
+    return v;
+}
+
+fn tm_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+
+fn tm_bn_zero() -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    tm_push_u32(&b, 0);
+    return b;
+}
+
+fn tm_bn_is_zero(b: &Vec<u32>) -> bool {
+    let i: i64 = 0;
+    let zero: bool = true;
+    while i < len(b) {
+        if b[i] != 0 { zero = false; };
+        i = i + 1;
+    }
+    return zero;
+}
+
+fn tm_bn_bitlen(b: &Vec<u32>) -> i64 {
+    let i: i64 = len(b) - 1;
+    while i > 0 && b[i] == 0 { i = i - 1; }
+    let top: u32 = b[i];
+    let bits: i64 = 0;
+    let t: u32 = top;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return i * 32 + bits;
+}
+
+fn tm_bn_mul_small(b: &Vec<u32>, m: u32) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) {
+        let cur: u64 = (b[i] as u64) * (m as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        tm_push_u32(&b, (carry & 4294967295) as u32);
+        carry = carry >> 32;
+    }
+}
+
+fn tm_bn_add_small(b: &Vec<u32>, a: u32) {
+    let carry: u64 = a as u64;
+    let i: i64 = 0;
+    while carry > 0 {
+        if i >= len(b) { tm_push_u32(&b, 0); };
+        let cur: u64 = (b[i] as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn tm_bn_copy(b: &Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < len(b) {
+        tm_push_u32(&out, b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tm_bn_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
+    if k == 0 { return tm_bn_copy(b); };
+    let limb_shift: i64 = k / 32;
+    let bit_shift: u64 = (k % 32) as u64;
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < limb_shift {
+        tm_push_u32(&out, 0);
+        i = i + 1;
+    }
+    // carry is u64, not u32: a u32 variable initialized from a
+    // literal and reassigned in the loop merges i64/u32 tracked
+    // types at the (carry as u64) zext and build-asm rejects it
+    // (batch AD, catalog_fetch differential). Value stays < 2^32.
+    let carry: u64 = 0;
+    let j: i64 = 0;
+    while j < len(b) {
+        let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
+        tm_push_u32(&out, (cur & 4294967295) as u32);
+        carry = cur >> 32;
+        j = j + 1;
+    }
+    if carry > 0 { tm_push_u32(&out, carry as u32); };
+    return out;
+}
+
+fn tm_bn_cmp(a: &Vec<u32>, b: &Vec<u32>) -> i64 {
+    let la: i64 = tm_bn_bitlen(a);
+    let lb: i64 = tm_bn_bitlen(b);
+    if la < lb { return -1; };
+    if la > lb { return 1; };
+    let i: i64 = len(a) - 1;
+    if len(b) - 1 > i { i = len(b) - 1; };
+    while i >= 0 {
+        let av: u32 = 0;
+        if i < len(a) { av = a[i]; };
+        let bv: u32 = 0;
+        if i < len(b) { bv = b[i]; };
+        if av < bv { return -1; };
+        if av > bv { return 1; };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn tm_bn_sub(a: &Vec<u32>, b: &Vec<u32>) {
+    let borrow: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: i64 = 0;
+        if i < len(b) { bv = b[i] as i64; };
+        let cur: i64 = (a[i] as i64) - bv - borrow;
+        if cur < 0 {
+            a[i] = (cur & 4294967295) as u32;
+            borrow = 1;
+        } else {
+            a[i] = cur as u32;
+            borrow = 0;
+        };
+        i = i + 1;
+    }
+}
+
+struct TmDiv {
+    q: u64,
+    sticky: bool,
+}
+
+// Quotient must fit in 62 bits (callers scale accordingly).
+fn tm_bn_div_q(num: &Vec<u32>, den: &Vec<u32>) -> TmDiv {
+    let rem: Vec<u32> = tm_bn_copy(num);
+    let q: u64 = 0;
+    let shift: i64 = tm_bn_bitlen(num) - tm_bn_bitlen(den);
+    let i: i64 = shift;
+    while i >= 0 {
+        let d: Vec<u32> = tm_bn_shl(den, i);
+        if tm_bn_cmp(&rem, &d) >= 0 {
+            tm_bn_sub(&rem, &d);
+            q = q | (1 << (i as u64));
+        };
+        i = i - 1;
+    }
+    return TmDiv { q: q, sticky: !tm_bn_is_zero(&rem) };
+}
+
+fn tm_u64_bitlen(v: u64) -> i64 {
+    let bits: i64 = 0;
+    let t: u64 = v;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return bits;
+}
+
+// Round num/den * 2^exp2 to f64 bits (positive, round to
+// nearest even, subnormals and overflow included).
+fn tm_round_ratio(num: &Vec<u32>, den: &Vec<u32>, exp2: i64) -> u64 {
+    if tm_bn_is_zero(num) { return 0; };
+    let bl: i64 = tm_bn_bitlen(num) - tm_bn_bitlen(den);
+    let k: i64 = 60 - bl;
+    let n2: Vec<u32> = tm_bn_copy(num);
+    let d2: Vec<u32> = tm_bn_copy(den);
+    if k >= 0 {
+        n2 = tm_bn_shl(num, k);
+    } else {
+        d2 = tm_bn_shl(den, 0 - k);
+    };
+    let div: TmDiv = tm_bn_div_q(&n2, &d2);
+    let q: u64 = div.q;
+    let e2: i64 = exp2 - k;
+    let qbits: i64 = tm_u64_bitlen(q);
+    let shift: i64 = qbits - 53;
+    let e: i64 = e2 + shift + 52;
+    if e < -1022 {
+        let s: i64 = 0 - (e2 + 1074);
+        let units: u64 = q >> (s as u64);
+        let dropped: u64 = q & ((1 << (s as u64)) - 1);
+        let halfway: u64 = 1 << ((s - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || units % 2 == 1)) {
+            units = units + 1;
+        };
+        return units;
+    };
+    let mant: u64 = q;
+    if shift > 0 {
+        mant = q >> (shift as u64);
+        let dropped: u64 = q & ((1 << (shift as u64)) - 1);
+        let halfway: u64 = 1 << ((shift - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || mant % 2 == 1)) {
+            mant = mant + 1;
+        };
+    } else if shift < 0 {
+        mant = q << ((0 - shift) as u64);
+    };
+    let ee: i64 = e;
+    if mant == 9007199254740992 {
+        mant = mant >> 1;
+        ee = ee + 1;
+    };
+    if ee > 1023 { return 9218868437227405312; };
+    return (((ee + 1023) as u64) << 52) | (mant - 4503599627370496);
+}
+
+struct TmParts {
+    m: u64,
+    e: i64,
+}
+
+// Decompose positive finite f64: value = m * 2^e.
+fn tm_f64_parts(f: f64) -> TmParts {
+    let bits: u64 = tm_f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp_field == 0 {
+        return TmParts { m: frac, e: -1074 };
+    };
+    return TmParts { m: frac | 4503599627370496, e: (exp_field as i64) - 1075 };
+}
+
+fn tm_bn_from_u64(v: u64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    tm_push_u32(&b, (v & 4294967295) as u32);
+    tm_push_u32(&b, (v >> 32) as u32);
+    return b;
+}
+
+// Exact round-half-even of m * 2^e * 10^k to an integer
+// (result assumed to fit i64 comfortably).
+fn tm_bn_pow5(e: i64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    tm_push_u32(&b, 1);
+    let i: i64 = 0;
+    while i < e {
+        tm_bn_mul_small(&b, 5);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn tm_is_space(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13;
+}
+
+fn tm_lower(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+fn tm_match_word(s: Str, start: u64, word: Str) -> bool {
+    if start + word.len != s.len { return false; };
+    let i: u64 = 0;
+    let ok: bool = true;
+    while i < word.len && ok {
+        if tm_lower(str_byte(s, start + i)) != str_byte(word, i) { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+fn tm_hex_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
+struct TmParse {
+    ok: bool,
+    bits: u64,
+}
+
+fn tm_parse_fail() -> TmParse {
+    return TmParse { ok: false, bits: 0 };
+}
+
+// Decimal digit run with underscores: returns digits value
+// accumulated into bn and count via struct.
+struct TmDigits {
+    bn: Vec<u32>,
+    count: i64,
+    next: u64,
+}
+
+fn tm_scan_decimal_digits(s: Str, start: u64) -> TmDigits {
+    let bn: Vec<u32> = tm_bn_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            tm_bn_mul_small(&bn, 10);
+            tm_bn_add_small(&bn, (c - 48) as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return TmDigits { bn: bn, count: count, next: i };
+}
+
+fn tm_scan_hex_digits(s: Str, start: u64) -> TmDigits {
+    let bn: Vec<u32> = tm_bn_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = tm_hex_val(c);
+        if v >= 0 {
+            tm_bn_mul_small(&bn, 16);
+            tm_bn_add_small(&bn, v as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return TmDigits { bn: bn, count: count, next: i };
+}
+
+// Exponent digits (decimal, underscores allowed); value
+// capped at 1000000 in magnitude.
+struct TmExp {
+    ok: bool,
+    value: i64,
+    next: u64,
+}
+
+fn tm_scan_exponent(s: Str, start: u64) -> TmExp {
+    let i: u64 = start;
+    let neg: bool = false;
+    if i < s.len && (str_byte(s, i) == 43 || str_byte(s, i) == 45) {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let value: i64 = 0;
+    let count: i64 = 0;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            if value < 1000000 {
+                value = value * 10 + (c - 48);
+            };
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    if count == 0 { return TmExp { ok: false, value: 0, next: i }; };
+    if neg { value = 0 - value; };
+    return TmExp { ok: true, value: value, next: i };
+}
+
+fn tm_float_bits_of_string(s: Str) -> TmParse {
+    let i: u64 = 0;
+    while i < s.len && tm_is_space(str_byte(s, i)) { i = i + 1; }
+    if i >= s.len { return tm_parse_fail(); };
+    let neg: bool = false;
+    if str_byte(s, i) == 43 || str_byte(s, i) == 45 {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let sign_bits: u64 = 0;
+    if neg { sign_bits = 9223372036854775808; };
+    if tm_match_word(s, i, tm_s("inf")) || tm_match_word(s, i, tm_s("infinity")) {
+        return TmParse { ok: true, bits: sign_bits | 9218868437227405312 };
+    };
+    if tm_match_word(s, i, tm_s("nan")) {
+        return TmParse { ok: true, bits: sign_bits | 9221120237041090560 };
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48 && (str_byte(s, i + 1) == 120 || str_byte(s, i + 1) == 88) {
+        let int_part: TmDigits = tm_scan_hex_digits(s, i + 2);
+        let frac_part: TmDigits = TmDigits { bn: tm_bn_zero(), count: 0, next: int_part.next };
+        let mant: Vec<u32> = int_part.bn;
+        let frac_digits: i64 = 0;
+        let next: u64 = int_part.next;
+        if next < s.len && str_byte(s, next) == 46 {
+            frac_part = tm_scan_hex_digits(s, next + 1);
+            let j: i64 = 0;
+            while j < frac_part.count {
+                tm_bn_mul_small(&mant, 16);
+                j = j + 1;
+            }
+            tm_bn_add_bn(&mant, &frac_part.bn);
+            frac_digits = frac_part.count;
+            next = frac_part.next;
+        };
+        if int_part.count + frac_digits == 0 { return tm_parse_fail(); };
+        let pexp: i64 = 0;
+        if next < s.len && (str_byte(s, next) == 112 || str_byte(s, next) == 80) {
+            let e: TmExp = tm_scan_exponent(s, next + 1);
+            if !e.ok { return tm_parse_fail(); };
+            pexp = e.value;
+            next = e.next;
+        };
+        if next != s.len { return tm_parse_fail(); };
+        if tm_bn_is_zero(&mant) { return TmParse { ok: true, bits: sign_bits }; };
+        let exp2: i64 = pexp - 4 * frac_digits;
+        if exp2 > 10000 { return TmParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
+        if exp2 < -10000 { return TmParse { ok: true, bits: sign_bits }; };
+        let one: Vec<u32> = Vec::new();
+        tm_push_u32(&one, 1);
+        return TmParse { ok: true, bits: sign_bits | tm_round_ratio(&mant, &one, exp2) };
+    };
+    let int_part: TmDigits = tm_scan_decimal_digits(s, i);
+    let digits: Vec<u32> = int_part.bn;
+    let frac_digits: i64 = 0;
+    let next: u64 = int_part.next;
+    if next < s.len && str_byte(s, next) == 46 {
+        let frac_part: TmDigits = tm_scan_decimal_digits(s, next + 1);
+        let j: i64 = 0;
+        while j < frac_part.count {
+            tm_bn_mul_small(&digits, 10);
+            j = j + 1;
+        }
+        tm_bn_add_bn(&digits, &frac_part.bn);
+        frac_digits = frac_part.count;
+        next = frac_part.next;
+    };
+    if int_part.count + frac_digits == 0 { return tm_parse_fail(); };
+    let exp10: i64 = 0 - frac_digits;
+    if next < s.len && (str_byte(s, next) == 101 || str_byte(s, next) == 69) {
+        let e: TmExp = tm_scan_exponent(s, next + 1);
+        if !e.ok { return tm_parse_fail(); };
+        exp10 = exp10 + e.value;
+        next = e.next;
+    };
+    if next != s.len { return tm_parse_fail(); };
+    if tm_bn_is_zero(&digits) { return TmParse { ok: true, bits: sign_bits }; };
+    let total_digits: i64 = int_part.count + frac_digits;
+    if exp10 >= 0 {
+        if exp10 > 400 { return TmParse { ok: true, bits: sign_bits | 9218868437227405312 }; };
+        let num: Vec<u32> = tm_bn_copy(&digits);
+        let p5: Vec<u32> = tm_bn_pow5(exp10);
+        tm_bn_mul_bn(&num, &p5);
+        let one: Vec<u32> = Vec::new();
+        tm_push_u32(&one, 1);
+        return TmParse { ok: true, bits: sign_bits | tm_round_ratio(&num, &one, exp10) };
+    };
+    if total_digits + exp10 < -330 {
+        return TmParse { ok: true, bits: sign_bits };
+    };
+    let den: Vec<u32> = tm_bn_pow5(0 - exp10);
+    return TmParse { ok: true, bits: sign_bits | tm_round_ratio(&digits, &den, exp10) };
+}
+
+fn tm_bn_add_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) || carry > 0 {
+        if i >= len(a) { tm_push_u32(&a, 0); };
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i] as u64; };
+        let cur: u64 = (a[i] as u64) + bv + carry;
+        a[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn tm_bn_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let out: Vec<u32> = Vec::new();
+    let total: i64 = len(a) + len(b);
+    let z: i64 = 0;
+    while z < total {
+        tm_push_u32(&out, 0);
+        z = z + 1;
+    }
+    let i: i64 = 0;
+    while i < len(a) {
+        let carry: u64 = 0;
+        let j: i64 = 0;
+        while j < len(b) {
+            let cur: u64 = (out[i + j] as u64) + (a[i] as u64) * (b[j] as u64) + carry;
+            out[i + j] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            j = j + 1;
+        }
+        let k: i64 = i + len(b);
+        while carry > 0 {
+            let cur: u64 = (out[k] as u64) + carry;
+            out[k] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    let n: i64 = 0;
+    while n < len(out) {
+        if n < len(a) { a[n] = out[n]; } else { tm_push_u32(&a, out[n]); };
+        n = n + 1;
+    }
+}
+
+// float_of_string_opt equivalent: TmParse { ok, bits }
+// (Option<f64> is outside the SLA subset, GAPS.md G6).
+fn tm_float_of_string(s: Str) -> TmParse {
+    return tm_float_bits_of_string(s);
 }
 
 fn tm_background_notice(kind: Str, id: Str, state: Str, body: Str) -> Str {
@@ -157,64 +788,6 @@ fn tm_configured_copy(c: &TmConfigured) -> TmConfigured {
     };
 }
 
-// setting = Disabled | Enabled of configured option, flattened:
-// disabled=true is Disabled; otherwise Enabled(configured).
-struct TmSetting {
-    disabled: bool,
-    configured: Option<TmConfigured>,
-}
-
-fn tm_setting_enabled_none() -> TmSetting {
-    return TmSetting { disabled: false, configured: None };
-}
-
-fn tm_setting_configured_from_object(value: &JsonT) -> Option<TmConfigured> {
-    let selection_value: Option<JsonT> = json_find(tm_s("model"), value);
-    let selection: Selection = Selection { provider_id: str_empty(), model: str_empty(), variant: None };
-    let decoded_ok: bool = false;
-    match selection_value {
-        Some(sel) => {
-            let decoded: Result<Selection, Str> = config_model_decode(sel);
-            match decoded {
-                Ok(s) => { selection = s; decoded_ok = true; },
-                Err(_) => {}
-            }
-        },
-        None => {}
-    }
-    if !decoded_ok { return None; };
-    let duration: Option<i64> = None;
-    let duration_value: Option<JsonT> = json_find(tm_s("duration"), value);
-    match duration_value {
-        Some(dv) => { duration = tm_as_int(&dv); },
-        None => {}
-    }
-    return Some(TmConfigured {
-        provider_id: selection.provider_id,
-        model: selection.model,
-        variant: selection.variant,
-        duration: duration,
-    });
-}
-
-fn tm_setting_of_json(has_value: bool, value: JsonT) -> TmSetting {
-    if !has_value { return tm_setting_enabled_none(); };
-    let is_false: bool = false;
-    let is_object: bool = false;
-    match value {
-        JsonT::JBool(b) => { if !b { is_false = true; }; },
-        JsonT::JObject(_) => { is_object = true; },
-        _ => {}
-    }
-    if is_false {
-        return TmSetting { disabled: true, configured: None };
-    }
-    if is_object {
-        return TmSetting { disabled: false, configured: tm_setting_configured_from_object(&value) };
-    }
-    return tm_setting_enabled_none();
-}
-
 struct TmRef {
     provider_id: Str,
     id: Str,
@@ -248,6 +821,111 @@ fn tm_parse_ref(input: Str) -> Option<TmRef> {
         return None;
     };
     return Some(TmRef { provider_id: provider_id, id: id, variant: Some(variant) });
+}
+
+// setting = Disabled | Enabled of configured option, flattened:
+// disabled=true is Disabled; otherwise Enabled(configured).
+struct TmSetting {
+    disabled: bool,
+    configured: Option<TmConfigured>,
+}
+
+fn tm_setting_enabled_none() -> TmSetting {
+    return TmSetting { disabled: false, configured: None };
+}
+
+// Config_model.decode reproduced locally on TmValue (P2
+// face213): a short "provider/model#variant" string via
+// tm_parse_ref (same accept/reject and field values as
+// Model_ref.parse plus the provider/model/variant id checks),
+// or an explicit object with providerID/model/variant string
+// fields (first-match lookup, non-string or invalid id
+// rejects). The OCaml error text is not surfaced by the
+// setting logic, so this returns Option<TmRef>.
+fn tm_decode_selection(value: &TmValue) -> Option<TmRef> {
+    match value {
+        TmValue::TStr(input) => { return tm_parse_ref(input); },
+        TmValue::TObj(fields) => {
+            let provider: Str = str_empty();
+            let model: Str = str_empty();
+            let variant: Option<Str> = None;
+            let have_provider: bool = false;
+            let have_model: bool = false;
+            let variant_bad: bool = false;
+            let pi: i64 = tm_find_field(&fields, tm_s("providerID"));
+            if pi >= 0 {
+                match fields[pi].value {
+                    TmValue::TStr(s) => { provider = s; have_provider = true; },
+                    _ => {}
+                }
+            };
+            let mi: i64 = tm_find_field(&fields, tm_s("model"));
+            if mi >= 0 {
+                match fields[mi].value {
+                    TmValue::TStr(s) => { model = s; have_model = true; },
+                    _ => {}
+                }
+            };
+            let vi: i64 = tm_find_field(&fields, tm_s("variant"));
+            if vi >= 0 {
+                match fields[vi].value {
+                    TmValue::TStr(s) => {
+                        if s.len == 0 || str_contains_byte(s, 35) {
+                            variant_bad = true;
+                        } else {
+                            variant = Some(s);
+                        };
+                    },
+                    _ => { variant_bad = true; }
+                }
+            };
+            if have_provider && have_model && !variant_bad
+                && provider.len != 0 && !str_contains_byte(provider, 47)
+                && !str_contains_byte(provider, 35)
+                && model.len != 0 && !str_contains_byte(model, 35) {
+                return Some(TmRef { provider_id: provider, id: model, variant: variant });
+            };
+            return None;
+        },
+        _ => { return None; }
+    }
+    return None;
+}
+
+fn tm_setting_configured_from_object(fields: &Vec<TmField>) -> Option<TmConfigured> {
+    let selection: TmRef = TmRef { provider_id: str_empty(), id: str_empty(), variant: None };
+    let decoded_ok: bool = false;
+    let si: i64 = tm_find_field(fields, tm_s("model"));
+    if si >= 0 {
+        match tm_decode_selection(&fields[si].value) {
+            Some(sel) => { selection = sel; decoded_ok = true; },
+            None => {}
+        }
+    };
+    if !decoded_ok { return None; };
+    let duration: Option<i64> = None;
+    let di: i64 = tm_find_field(fields, tm_s("duration"));
+    if di >= 0 { duration = tm_as_int(&fields[di].value); };
+    return Some(TmConfigured {
+        provider_id: selection.provider_id,
+        model: selection.id,
+        variant: selection.variant,
+        duration: duration,
+    });
+}
+
+fn tm_setting_of_json(has_value: bool, value: &TmValue) -> TmSetting {
+    if !has_value { return tm_setting_enabled_none(); };
+    match value {
+        TmValue::TBool(b) => {
+            if !b { return TmSetting { disabled: true, configured: None }; };
+        },
+        TmValue::TObj(fields) => {
+            return TmSetting { disabled: false, configured: tm_setting_configured_from_object(&fields) };
+        },
+        _ => {}
+    }
+    return tm_setting_enabled_none();
 }
 
 fn tm_ref_string(model: &TmModel, variant: Option<Str>) -> Str {
@@ -450,7 +1128,7 @@ fn tm_resolve_default(kind: Str, available: &Vec<TmModel>, configured: &Option<T
     return Ok(TmResolved { model: model, variant: None, note: note });
 }
 
-fn tm_resolve(kind: Str, available: Vec<TmModel>, configured: Option<TmConfigured>, session_provider: Option<Str>, images: bool, input: Option<Str>) -> Result<TmResolved, Str> {
+fn tm_resolve(kind: Str, available: &Vec<TmModel>, configured: &Option<TmConfigured>, session_provider: &Option<Str>, images: bool, input: &Option<Str>) -> Result<TmResolved, Str> {
     let explicit: Str = str_empty();
     let has_explicit: bool = false;
     match input {
@@ -460,12 +1138,12 @@ fn tm_resolve(kind: Str, available: Vec<TmModel>, configured: Option<TmConfigure
         None => {}
     }
     if has_explicit {
-        return tm_resolve_explicit(kind, &available, images, explicit);
+        return tm_resolve_explicit(kind, available, images, explicit);
     };
-    return tm_resolve_default(kind, &available, &configured, &session_provider, images);
+    return tm_resolve_default(kind, available, configured, session_provider, images);
 }
 
-fn tm_configured_duration(configured: Option<TmConfigured>, model: &TmModel) -> Option<i64> {
+fn tm_configured_duration(configured: &Option<TmConfigured>, model: &TmModel) -> Option<i64> {
     let out: Option<i64> = None;
     match configured {
         Some(cfg) => {
@@ -518,14 +1196,12 @@ struct TmFieldDesc {
     text: Str,
 }
 
-fn tm_fd_push(list: Vec<TmFieldDesc>, field: Str, text: Str) -> Vec<TmFieldDesc> {
-    tm_push_fielddesc(&list, TmFieldDesc { field: field, text: text });
-    return list;
+fn tm_fd_push(list: &Vec<TmFieldDesc>, field: Str, text: Str) {
+    tm_push_fielddesc(list, TmFieldDesc { field: field, text: text });
 }
 
-fn tm_lines_push(list: Vec<Str>, line: Str) -> Vec<Str> {
-    tm_push_str(&list, line);
-    return list;
+fn tm_lines_push(list: &Vec<Str>, line: Str) {
+    tm_push_str(list, line);
 }
 
 // ---------- generate_image ----------
@@ -538,10 +1214,10 @@ fn tm_image_max_input_bytes() -> i64 { return 20971520; }
 
 fn tm_image_input_types() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out = tm_lines_push(out, tm_s("image/png"));
-    out = tm_lines_push(out, tm_s("image/jpeg"));
-    out = tm_lines_push(out, tm_s("image/webp"));
-    out = tm_lines_push(out, tm_s("image/gif"));
+    tm_lines_push(&out, tm_s("image/png"));
+    tm_lines_push(&out, tm_s("image/jpeg"));
+    tm_lines_push(&out, tm_s("image/webp"));
+    tm_lines_push(&out, tm_s("image/gif"));
     return out;
 }
 
@@ -550,23 +1226,22 @@ struct TmExt {
     ext: Str,
 }
 
-fn tm_ext_push(list: Vec<TmExt>, mime: Str, ext: Str) -> Vec<TmExt> {
-    tm_push_ext(&list, TmExt { mime: mime, ext: ext });
-    return list;
+fn tm_ext_push(list: &Vec<TmExt>, mime: Str, ext: Str) {
+    tm_push_ext(list, TmExt { mime: mime, ext: ext });
 }
 
 fn tm_image_extensions() -> Vec<TmExt> {
     let out: Vec<TmExt> = Vec::new();
-    out = tm_ext_push(out, tm_s("image/png"), tm_s(".png"));
-    out = tm_ext_push(out, tm_s("image/jpeg"), tm_s(".jpg"));
-    out = tm_ext_push(out, tm_s("image/webp"), tm_s(".webp"));
-    out = tm_ext_push(out, tm_s("image/gif"), tm_s(".gif"));
-    out = tm_ext_push(out, tm_s("image/svg+xml"), tm_s(".svg"));
-    out = tm_ext_push(out, tm_s("image/avif"), tm_s(".avif"));
-    out = tm_ext_push(out, tm_s("image/heic"), tm_s(".heic"));
-    out = tm_ext_push(out, tm_s("image/heif"), tm_s(".heif"));
-    out = tm_ext_push(out, tm_s("image/bmp"), tm_s(".bmp"));
-    out = tm_ext_push(out, tm_s("image/tiff"), tm_s(".tiff"));
+    tm_ext_push(&out, tm_s("image/png"), tm_s(".png"));
+    tm_ext_push(&out, tm_s("image/jpeg"), tm_s(".jpg"));
+    tm_ext_push(&out, tm_s("image/webp"), tm_s(".webp"));
+    tm_ext_push(&out, tm_s("image/gif"), tm_s(".gif"));
+    tm_ext_push(&out, tm_s("image/svg+xml"), tm_s(".svg"));
+    tm_ext_push(&out, tm_s("image/avif"), tm_s(".avif"));
+    tm_ext_push(&out, tm_s("image/heic"), tm_s(".heic"));
+    tm_ext_push(&out, tm_s("image/heif"), tm_s(".heif"));
+    tm_ext_push(&out, tm_s("image/bmp"), tm_s(".bmp"));
+    tm_ext_push(&out, tm_s("image/tiff"), tm_s(".tiff"));
     return out;
 }
 
@@ -593,23 +1268,23 @@ fn tm_image_format_list() -> Str {
 
 fn tm_image_description() -> Str {
     let lines: Vec<Str> = Vec::new();
-    lines = tm_lines_push(lines, tm_s("Generates a new image, or edits existing ones."));
-    lines = tm_lines_push(lines, tm_s("Only call this when the user asks you to create or edit an image. If you think an image would help but the user didn't ask for one, ask them first instead of generating it."));
-    lines = tm_lines_push(lines, tm_s("Images you pass are used as the source to edit, or as references for style and subject."));
-    lines = tm_lines_push(lines, tm_s("Each call makes one image. For several images, call it once per image."));
-    lines = tm_lines_push(lines, tm_s("It runs in the background: the call starts a job and returns right away, and you are notified automatically when the image is saved, with its path. Never poll, sleep, or check for the file while you wait."));
-    lines = tm_lines_push(lines, tm_s("Don't repeat a request unless the user asks."));
+    tm_lines_push(&lines, tm_s("Generates a new image, or edits existing ones."));
+    tm_lines_push(&lines, tm_s("Only call this when the user asks you to create or edit an image. If you think an image would help but the user didn't ask for one, ask them first instead of generating it."));
+    tm_lines_push(&lines, tm_s("Images you pass are used as the source to edit, or as references for style and subject."));
+    tm_lines_push(&lines, tm_s("Each call makes one image. For several images, call it once per image."));
+    tm_lines_push(&lines, tm_s("It runs in the background: the call starts a job and returns right away, and you are notified automatically when the image is saved, with its path. Never poll, sleep, or check for the file while you wait."));
+    tm_lines_push(&lines, tm_s("Don't repeat a request unless the user asks."));
     return tm_join(tm_s("\n"), &lines);
 }
 
 fn tm_image_field_descriptions() -> Vec<TmFieldDesc> {
     let out: Vec<TmFieldDesc> = Vec::new();
-    out = tm_fd_push(out, tm_s("prompt"), tm_s("What to create, or for edits, what to change. Be specific about subject, style, composition and any text that should appear in the image."));
-    out = tm_fd_push(out, tm_s("images"), tm_s("Images to edit, or to use as references for style and subject when creating a new image, in order (up to 16). Local file paths (relative to the session directory or absolute) or http(s) URLs."));
-    out = tm_fd_push(out, tm_s("aspect"), tm_s("Aspect ratio as \"width:height\", such as \"16:9\" or \"1:1\"."));
-    out = tm_fd_push(out, tm_s("resolution"), tm_s("Output size tier, such as \"1K\", \"2K\", or \"4K\"."));
-    out = tm_fd_push(out, tm_s("model"), tm_s("NEVER set this unless the user explicitly asks for a particular image model or variant. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look it up with the models tool using type: \"image\", filtering to your own provider first."));
-    out = tm_fd_push(out, tm_s("path"), tm_s("Where to save the image, relative to the session directory or absolute. The extension is replaced with the image's real format, and existing files are overwritten. Further images from the same request go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder."));
+    tm_fd_push(&out, tm_s("prompt"), tm_s("What to create, or for edits, what to change. Be specific about subject, style, composition and any text that should appear in the image."));
+    tm_fd_push(&out, tm_s("images"), tm_s("Images to edit, or to use as references for style and subject when creating a new image, in order (up to 16). Local file paths (relative to the session directory or absolute) or http(s) URLs."));
+    tm_fd_push(&out, tm_s("aspect"), tm_s("Aspect ratio as \"width:height\", such as \"16:9\" or \"1:1\"."));
+    tm_fd_push(&out, tm_s("resolution"), tm_s("Output size tier, such as \"1K\", \"2K\", or \"4K\"."));
+    tm_fd_push(&out, tm_s("model"), tm_s("NEVER set this unless the user explicitly asks for a particular image model or variant. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look it up with the models tool using type: \"image\", filtering to your own provider first."));
+    tm_fd_push(&out, tm_s("path"), tm_s("Where to save the image, relative to the session directory or absolute. The extension is replaced with the image's real format, and existing files are overwritten. Further images from the same request go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder."));
     return out;
 }
 
@@ -622,10 +1297,10 @@ fn tm_image_started_output(id: Str, ref: Str, stem: Str, note: Str, wait: bool) 
     first = tm_cat5(first, stem, tm_s(" with the extension of its real format ("), tm_image_format_list(), tm_s("); the notice gives the exact path."));
     first = str_cat(first, note);
     let lines: Vec<Str> = Vec::new();
-    lines = tm_lines_push(lines, first);
-    lines = tm_lines_push(lines, tm_s("You will be notified automatically when it finishes or fails."));
-    lines = tm_lines_push(lines, tm_s("DO NOT sleep, poll, check whether the file exists, or request the same image again while it runs."));
-    lines = tm_lines_push(lines, tm_started_hint(wait));
+    tm_lines_push(&lines, first);
+    tm_lines_push(&lines, tm_s("You will be notified automatically when it finishes or fails."));
+    tm_lines_push(&lines, tm_s("DO NOT sleep, poll, check whether the file exists, or request the same image again while it runs."));
+    tm_lines_push(&lines, tm_started_hint(wait));
     return tm_join(tm_s("\n"), &lines);
 }
 
@@ -664,9 +1339,9 @@ fn tm_image_finished_tail(count: i64, has_failed: bool) -> Str {
     return tm_s("Use the read tool on these paths to view the images.");
 }
 
-fn tm_image_finished_output(written: Vec<Str>, total: i64, ref: Str, warnings: Vec<Str>, failed: Option<TmFailed>) -> Str {
+fn tm_image_finished_output(written: &Vec<Str>, total: i64, ref: Str, warnings: &Vec<Str>, failed: &Option<TmFailed>) -> Str {
     let lines: Vec<Str> = Vec::new();
-    lines = tm_lines_push(lines, tm_image_finished_head(&written, total, ref, &failed));
+    tm_lines_push(&lines, tm_image_finished_head(written, total, ref, failed));
     let i: i64 = 0;
     while i < len(warnings) {
         tm_push_str(&lines, tm_cat3(tm_s("Note: "), warnings[i], tm_s(".")));
@@ -677,7 +1352,7 @@ fn tm_image_finished_output(written: Vec<Str>, total: i64, ref: Str, warnings: V
         Some(_) => { has_failed = true; },
         None => {}
     }
-    lines = tm_lines_push(lines, tm_image_finished_tail(len(written), has_failed));
+    tm_lines_push(&lines, tm_image_finished_tail(len(written), has_failed));
     return tm_join(tm_s("\n"), &lines);
 }
 
@@ -691,14 +1366,14 @@ fn tm_video_max_input_bytes() -> i64 { return 104857600; }
 
 fn tm_video_url_types() -> Vec<TmExt> {
     let out: Vec<TmExt> = Vec::new();
-    out = tm_ext_push(out, tm_s("mp4"), tm_s("video/mp4"));
-    out = tm_ext_push(out, tm_s("mov"), tm_s("video/quicktime"));
-    out = tm_ext_push(out, tm_s("webm"), tm_s("video/webm"));
-    out = tm_ext_push(out, tm_s("mp3"), tm_s("audio/mpeg"));
-    out = tm_ext_push(out, tm_s("wav"), tm_s("audio/wav"));
-    out = tm_ext_push(out, tm_s("m4a"), tm_s("audio/mp4"));
-    out = tm_ext_push(out, tm_s("ogg"), tm_s("audio/ogg"));
-    out = tm_ext_push(out, tm_s("flac"), tm_s("audio/flac"));
+    tm_ext_push(&out, tm_s("mp4"), tm_s("video/mp4"));
+    tm_ext_push(&out, tm_s("mov"), tm_s("video/quicktime"));
+    tm_ext_push(&out, tm_s("webm"), tm_s("video/webm"));
+    tm_ext_push(&out, tm_s("mp3"), tm_s("audio/mpeg"));
+    tm_ext_push(&out, tm_s("wav"), tm_s("audio/wav"));
+    tm_ext_push(&out, tm_s("m4a"), tm_s("audio/mp4"));
+    tm_ext_push(&out, tm_s("ogg"), tm_s("audio/ogg"));
+    tm_ext_push(&out, tm_s("flac"), tm_s("audio/flac"));
     return out;
 }
 
@@ -758,24 +1433,24 @@ fn tm_video_url_type(url: Str) -> Option<Str> {
 
 fn tm_video_description() -> Str {
     let lines: Vec<Str> = Vec::new();
-    lines = tm_lines_push(lines, tm_s("Generates a video from a prompt, optionally starting or ending on given images and guided by reference images, videos or audio."));
-    lines = tm_lines_push(lines, tm_s("Only call this when the user asks for a video: videos are slow and expensive."));
-    lines = tm_lines_push(lines, tm_s("It runs in the background, and you are notified with every saved file when it finishes. Never poll, sleep, or check for the file while you wait."));
+    tm_lines_push(&lines, tm_s("Generates a video from a prompt, optionally starting or ending on given images and guided by reference images, videos or audio."));
+    tm_lines_push(&lines, tm_s("Only call this when the user asks for a video: videos are slow and expensive."));
+    tm_lines_push(&lines, tm_s("It runs in the background, and you are notified with every saved file when it finishes. Never poll, sleep, or check for the file while you wait."));
     return tm_join(tm_s("\n"), &lines);
 }
 
 fn tm_video_field_descriptions() -> Vec<TmFieldDesc> {
     let out: Vec<TmFieldDesc> = Vec::new();
-    out = tm_fd_push(out, tm_s("prompt"), tm_s("What happens in the video. Describe the subject, action, camera movement, style and, when sound is on, any dialogue or sound."));
-    out = tm_fd_push(out, tm_s("start"), tm_s("Image the video starts on exactly. A local file path (relative to the session directory or absolute) or an http(s) URL."));
-    out = tm_fd_push(out, tm_s("end"), tm_s("Image the video ends on exactly. A local file path or an http(s) URL."));
-    out = tm_fd_push(out, tm_s("references"), tm_s("Images, videos or audio that guide the subject, style, motion or voice without being shown as-is. Local file paths or http(s) URLs."));
-    out = tm_fd_push(out, tm_s("duration"), tm_s("Length in seconds."));
-    out = tm_fd_push(out, tm_s("aspect"), tm_s("Aspect ratio as \"width:height\", such as \"16:9\" or \"9:16\", or \"auto\" to follow the start image."));
-    out = tm_fd_push(out, tm_s("resolution"), tm_s("Output resolution, such as \"480p\", \"720p\", \"1080p\" or \"4k\"."));
-    out = tm_fd_push(out, tm_s("sound"), tm_s("Whether the video has generated sound. Unset uses the model's default."));
-    out = tm_fd_push(out, tm_s("model"), tm_s("NEVER set this unless the user explicitly asks for a particular video model or variant. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look it up with the models tool using type: \"video\", filtering to your own provider first."));
-    out = tm_fd_push(out, tm_s("path"), tm_s("Where to save the video, relative to the session directory or absolute, usually ending in .mp4. An existing file is overwritten. Further videos from the same job go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder."));
+    tm_fd_push(&out, tm_s("prompt"), tm_s("What happens in the video. Describe the subject, action, camera movement, style and, when sound is on, any dialogue or sound."));
+    tm_fd_push(&out, tm_s("start"), tm_s("Image the video starts on exactly. A local file path (relative to the session directory or absolute) or an http(s) URL."));
+    tm_fd_push(&out, tm_s("end"), tm_s("Image the video ends on exactly. A local file path or an http(s) URL."));
+    tm_fd_push(&out, tm_s("references"), tm_s("Images, videos or audio that guide the subject, style, motion or voice without being shown as-is. Local file paths or http(s) URLs."));
+    tm_fd_push(&out, tm_s("duration"), tm_s("Length in seconds."));
+    tm_fd_push(&out, tm_s("aspect"), tm_s("Aspect ratio as \"width:height\", such as \"16:9\" or \"9:16\", or \"auto\" to follow the start image."));
+    tm_fd_push(&out, tm_s("resolution"), tm_s("Output resolution, such as \"480p\", \"720p\", \"1080p\" or \"4k\"."));
+    tm_fd_push(&out, tm_s("sound"), tm_s("Whether the video has generated sound. Unset uses the model's default."));
+    tm_fd_push(&out, tm_s("model"), tm_s("NEVER set this unless the user explicitly asks for a particular video model or variant. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look it up with the models tool using type: \"video\", filtering to your own provider first."));
+    tm_fd_push(&out, tm_s("path"), tm_s("Where to save the video, relative to the session directory or absolute, usually ending in .mp4. An existing file is overwritten. Further videos from the same job go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder."));
     return out;
 }
 
@@ -789,17 +1464,17 @@ fn tm_video_started_output(id: Str, ref: Str, model_given: bool, file: Str, wait
     let first: Str = tm_cat5(tm_s("Video job "), id, tm_s(" started in the background"), with_ref, tm_s(". It will be saved to "));
     first = tm_cat3(first, file, tm_s("; if the model returns more than one video, the others are saved next to it with -1, -2, … added to the name."));
     let lines: Vec<Str> = Vec::new();
-    lines = tm_lines_push(lines, first);
-    lines = tm_lines_push(lines, tm_s("You will be notified automatically when it finishes or fails. Videos usually take a few minutes."));
-    lines = tm_lines_push(lines, tm_s("DO NOT sleep, poll, check whether the file exists, or request the same video again while it runs."));
-    lines = tm_lines_push(lines, tm_started_hint(wait));
+    tm_lines_push(&lines, first);
+    tm_lines_push(&lines, tm_s("You will be notified automatically when it finishes or fails. Videos usually take a few minutes."));
+    tm_lines_push(&lines, tm_s("DO NOT sleep, poll, check whether the file exists, or request the same video again while it runs."));
+    tm_lines_push(&lines, tm_started_hint(wait));
     return tm_join(tm_s("\n"), &lines);
 }
 
-fn tm_video_finished_output(files: Vec<Str>) -> Str {
+fn tm_video_finished_output(files: &Vec<Str>) -> Str {
     if len(files) == 1 {
         return tm_cat3(tm_s("Video request finished. Saved video: "), files[0], tm_s("."));
     };
-    let out: Str = tm_cat5(tm_s("Video request finished. Saved "), tm_of_i64(len(files)), tm_s(" videos: "), tm_join(tm_s(", "), &files), tm_s("."));
+    let out: Str = tm_cat5(tm_s("Video request finished. Saved "), tm_of_i64(len(files)), tm_s(" videos: "), tm_join(tm_s(", "), files), tm_s("."));
     return out;
 }

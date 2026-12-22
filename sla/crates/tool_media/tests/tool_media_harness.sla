@@ -1,6 +1,6 @@
 // Differential harness for tool_media: mirrors
 // tool_media_oracle.ml case for case. Settings are parsed with
-// jsonm_parse (the JsonT parser face) and fed to
+// the local h_parse_json below into TmValue and fed to
 // tm_setting_of_json; the oracle parses with the real Json.parse.
 // Image.finished_output with no written files and no failure is
 // excluded: the OCaml raises Failure "hd" there.
@@ -29,8 +29,256 @@ fn h_opt_str(v: &Option<Str>) -> Str {
     };
 }
 
-fn h_show_setting(label: Str, has_value: bool, value: JsonT) {
-    let setting: TmSetting = tm_setting_of_json(has_value, value);
+
+// ---- local JSON parser (P2 face213) ----
+// Recursive descent into TmValue: object fields keep source
+// order (duplicate keys preserved, first-match lookup in
+// src), number tokens keep their raw spelling, strings are
+// unescaped (including \uXXXX with surrogate pairs). Arrays
+// carry no payload (TArr): the setting logic never inspects
+// array elements, but elements are still parsed/skipped so
+// malformed input rejects. Trailing garbage rejects.
+struct HParser {
+    s: Str,
+    pos: i64,
+    ok: bool,
+}
+
+fn h_peek(p: &HParser) -> i64 {
+    if p.pos >= (p.s.len as i64) { return -1; };
+    return str_byte(p.s, p.pos as u64);
+}
+
+fn h_skip_ws(p: &HParser) {
+    let c: i64 = h_peek(p);
+    while c == 32 || c == 9 || c == 10 || c == 13 {
+        p.pos = p.pos + 1;
+        c = h_peek(p);
+    }
+}
+
+fn h_expect(p: &HParser, byte: i64) -> bool {
+    h_skip_ws(p);
+    if h_peek(p) == byte {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.ok = false;
+    return false;
+}
+
+fn h_match_word(p: &HParser, word: Str) -> bool {
+    let i: i64 = 0;
+    while i < (word.len as i64) {
+        if p.pos + i >= (p.s.len as i64) { return false; };
+        if str_byte(p.s, (p.pos + i) as u64) != str_byte(word, i as u64) { return false; };
+        i = i + 1;
+    }
+    p.pos = p.pos + (word.len as i64);
+    return true;
+}
+
+fn h_hex4(p: &HParser) -> i64 {
+    let v: i64 = 0;
+    let i: i64 = 0;
+    while i < 4 {
+        let c: i64 = h_peek(p);
+        let d: i64 = -1;
+        if c >= 48 && c <= 57 { d = c - 48; };
+        if c >= 97 && c <= 102 { d = c - 87; };
+        if c >= 65 && c <= 70 { d = c - 55; };
+        if d < 0 {
+            p.ok = false;
+            return 0;
+        };
+        v = v * 16 + d;
+        p.pos = p.pos + 1;
+        i = i + 1;
+    }
+    return v;
+}
+
+fn h_push_utf8(v: &Vec<u8>, cp: i64) {
+    let b0: i64 = 0;
+    let b1: i64 = 0;
+    let b2: i64 = 0;
+    let b3: i64 = 0;
+    let n: i64 = 1;
+    if cp < 128 {
+        b0 = cp;
+    } else if cp < 2048 {
+        n = 2;
+        b0 = 192 + cp / 64;
+        b1 = 128 + cp % 64;
+    } else if cp < 65536 {
+        n = 3;
+        b0 = 224 + cp / 4096;
+        b1 = 128 + (cp / 64) % 64;
+        b2 = 128 + cp % 64;
+    } else {
+        n = 4;
+        b0 = 240 + cp / 262144;
+        b1 = 128 + (cp / 4096) % 64;
+        b2 = 128 + (cp / 64) % 64;
+        b3 = 128 + cp % 64;
+    };
+    tm_push_u8(v, b0 as u8);
+    if n >= 2 { tm_push_u8(v, b1 as u8); };
+    if n >= 3 { tm_push_u8(v, b2 as u8); };
+    if n >= 4 { tm_push_u8(v, b3 as u8); };
+}
+
+fn h_parse_string(p: &HParser) -> Str {
+    // opening quote already consumed by caller check
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done {
+        let c: i64 = h_peek(p);
+        if c < 0 {
+            p.ok = false;
+            done = true;
+        } else if c == 34 {
+            p.pos = p.pos + 1;
+            done = true;
+        } else if c == 92 {
+            p.pos = p.pos + 1;
+            let e: i64 = h_peek(p);
+            p.pos = p.pos + 1;
+            if e == 34 { tm_push_u8(&out, 34); }
+            else if e == 92 { tm_push_u8(&out, 92); }
+            else if e == 47 { tm_push_u8(&out, 47); }
+            else if e == 98 { tm_push_u8(&out, 8); }
+            else if e == 102 { tm_push_u8(&out, 12); }
+            else if e == 110 { tm_push_u8(&out, 10); }
+            else if e == 114 { tm_push_u8(&out, 13); }
+            else if e == 116 { tm_push_u8(&out, 9); }
+            else if e == 117 {
+                let cp: i64 = h_hex4(p);
+                if cp >= 55296 && cp <= 56319
+                    && h_peek(p) == 92
+                    && p.pos + 1 < (p.s.len as i64)
+                    && str_byte(p.s, (p.pos + 1) as u64) == 117 {
+                    p.pos = p.pos + 2;
+                    let lo: i64 = h_hex4(p);
+                    if lo >= 56320 && lo <= 57343 {
+                        cp = 65536 + (cp - 55296) * 1024 + (lo - 56320);
+                    } else {
+                        p.ok = false;
+                    };
+                };
+                h_push_utf8(&out, cp);
+            } else {
+                p.ok = false;
+            };
+        } else {
+            tm_push_u8(&out, c as u8);
+            p.pos = p.pos + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn h_parse_number(p: &HParser) -> TmValue {
+    let start: i64 = p.pos;
+    let c: i64 = h_peek(p);
+    while (c >= 48 && c <= 57) || c == 45 || c == 43 || c == 46 || c == 101 || c == 69 {
+        p.pos = p.pos + 1;
+        c = h_peek(p);
+    }
+    if p.pos == start {
+        p.ok = false;
+        return TmValue::TNull;
+    };
+    return TmValue::TNum(str_sub(p.s, start as u64, (p.pos - start) as u64));
+}
+
+fn h_parse_value(p: &HParser) -> TmValue {
+    h_skip_ws(p);
+    let c: i64 = h_peek(p);
+    if c == 123 {
+        p.pos = p.pos + 1;
+        let fields: Vec<TmField> = Vec::new();
+        h_skip_ws(p);
+        if h_peek(p) == 125 {
+            p.pos = p.pos + 1;
+            return TmValue::TObj(fields);
+        };
+        let more: bool = true;
+        while more && p.ok {
+            h_skip_ws(p);
+            if h_peek(p) != 34 {
+                p.ok = false;
+            } else {
+                let key: Str = h_parse_string(p);
+                if h_expect(p, 58) {
+                    let value: TmValue = h_parse_value(p);
+                    tm_push_tmfield(&fields, TmField { key: key, value: value });
+                };
+                h_skip_ws(p);
+                if h_peek(p) == 44 {
+                    p.pos = p.pos + 1;
+                } else if h_peek(p) == 125 {
+                    p.pos = p.pos + 1;
+                    more = false;
+                } else {
+                    p.ok = false;
+                };
+            };
+        }
+        return TmValue::TObj(fields);
+    };
+    if c == 91 {
+        p.pos = p.pos + 1;
+        h_skip_ws(p);
+        if h_peek(p) == 93 {
+            p.pos = p.pos + 1;
+            return TmValue::TArr;
+        };
+        let more: bool = true;
+        while more && p.ok {
+            let discarded: TmValue = h_parse_value(p);
+            h_skip_ws(p);
+            if h_peek(p) == 44 {
+                p.pos = p.pos + 1;
+            } else if h_peek(p) == 93 {
+                p.pos = p.pos + 1;
+                more = false;
+            } else {
+                p.ok = false;
+            };
+        }
+        return TmValue::TArr;
+    };
+    if c == 34 { return TmValue::TStr(h_parse_string(p)); };
+    if c == 116 {
+        if h_match_word(p, tm_s("true")) { return TmValue::TBool(true); };
+        p.ok = false;
+        return TmValue::TNull;
+    };
+    if c == 102 {
+        if h_match_word(p, tm_s("false")) { return TmValue::TBool(false); };
+        p.ok = false;
+        return TmValue::TNull;
+    };
+    if c == 110 {
+        if h_match_word(p, tm_s("null")) { return TmValue::TNull; };
+        p.ok = false;
+        return TmValue::TNull;
+    };
+    return h_parse_number(p);
+}
+
+fn h_parse_json(text: Str) -> Option<TmValue> {
+    let p: HParser = HParser { s: text, pos: 0, ok: true };
+    let value: TmValue = h_parse_value(&p);
+    h_skip_ws(&p);
+    if !p.ok || p.pos != (text.len as i64) { return None; };
+    return Some(value);
+}
+
+fn h_show_setting(label: Str, has_value: bool, value: TmValue) {
+    let setting: TmSetting = tm_setting_of_json(has_value, &value);
     let text: Str = str_empty();
     if setting.disabled {
         text = tm_s("disabled");
@@ -57,7 +305,7 @@ fn h_show_setting(label: Str, has_value: bool, value: JsonT) {
 }
 
 fn h_setting_json(label: Str, text: Str) {
-    let parsed: Option<JsonT> = jsonm_parse(text);
+    let parsed: Option<TmValue> = h_parse_json(text);
     match parsed {
         Some(v) => { h_show_setting(label, true, v); },
         None => { h_show(label, tm_s("parse-failed")); }
@@ -65,7 +313,7 @@ fn h_setting_json(label: Str, text: Str) {
 }
 
 fn h_part_settings() {
-    h_show_setting(tm_s("setting-none"), false, JsonT::JNull);
+    h_show_setting(tm_s("setting-none"), false, TmValue::TNull);
     h_setting_json(tm_s("setting-false"), tm_s("false"));
     h_setting_json(tm_s("setting-true"), tm_s("true"));
     h_setting_json(tm_s("setting-null"), tm_s("null"));
@@ -205,7 +453,7 @@ fn h_cfg(provider_id: Str, model: Str, variant: Option<Str>, duration: Option<i6
 }
 
 fn h_show_resolve(label: Str, kind: Str, available: Vec<TmModel>, configured: Option<TmConfigured>, session_provider: Option<Str>, images: bool, input: Option<Str>) {
-    let result: Result<TmResolved, Str> = tm_resolve(kind, available, configured, session_provider, images, input);
+    let result: Result<TmResolved, Str> = tm_resolve(kind, &available, &configured, &session_provider, images, &input);
     let text: Str = str_empty();
     match result {
         Ok(r) => {
@@ -276,7 +524,7 @@ fn h_models_b_empty() -> Vec<TmModel> {
 }
 
 fn h_show_dur(label: Str, configured: Option<TmConfigured>, model: &TmModel) {
-    let d: Option<i64> = tm_configured_duration(configured, model);
+    let d: Option<i64> = tm_configured_duration(&configured, model);
     let text: Str = tm_s("none");
     match d {
         Some(n) => { text = tm_of_i64(n); },
@@ -347,12 +595,30 @@ fn h_part_image() {
     h_show_fields(tm_s("image-field-"), &fields);
     h_show(tm_s("image-started-wait"), tm_image_started_output(tm_s("job1"), tm_s("provA/img1"), tm_s("out/pic"), tm_s(""), true));
     h_show(tm_s("image-started-nowait"), tm_image_started_output(tm_s("job2"), tm_s("provB/img2"), tm_s("pic"), tm_s(" provZ/img9 isn't available; used provB/img2."), false));
-    h_show(tm_s("image-finished-1"), tm_image_finished_output(h_strs1(tm_s("a.png")), 1, tm_s("provA/img1"), h_strs0(), None));
-    h_show(tm_s("image-finished-3"), tm_image_finished_output(h_strs3(tm_s("a.png"), tm_s("b.png"), tm_s("c.png")), 3, tm_s("provA/img1"), h_strs0(), None));
-    h_show(tm_s("image-finished-failed-1"), tm_image_finished_output(h_strs1(tm_s("a.png")), 3, tm_s("provA/img1"), h_strs0(), Some(TmFailed { file: tm_s("b.png"), reason: tm_s("disk full") })));
-    h_show(tm_s("image-finished-failed-0"), tm_image_finished_output(h_strs0(), 2, tm_s("provA/img1"), h_strs0(), Some(TmFailed { file: tm_s("a.png"), reason: tm_s("boom") })));
-    h_show(tm_s("image-finished-failed-2"), tm_image_finished_output(h_strs2(tm_s("a.png"), tm_s("b.png")), 4, tm_s("provA/img1"), h_strs2(tm_s("first"), tm_s("second")), Some(TmFailed { file: tm_s("c.png"), reason: tm_s("nope") })));
-    h_show(tm_s("image-finished-warnings"), tm_image_finished_output(h_strs1(tm_s("a.png")), 1, tm_s("provA/img1"), h_strs1(tm_s("clamped")), None));
+    let w1: Vec<Str> = h_strs1(tm_s("a.png"));
+    let wn1: Vec<Str> = h_strs0();
+    let f1: Option<TmFailed> = None;
+    h_show(tm_s("image-finished-1"), tm_image_finished_output(&w1, 1, tm_s("provA/img1"), &wn1, &f1));
+    let w3: Vec<Str> = h_strs3(tm_s("a.png"), tm_s("b.png"), tm_s("c.png"));
+    let wn3: Vec<Str> = h_strs0();
+    let f3: Option<TmFailed> = None;
+    h_show(tm_s("image-finished-3"), tm_image_finished_output(&w3, 3, tm_s("provA/img1"), &wn3, &f3));
+    let wf1: Vec<Str> = h_strs1(tm_s("a.png"));
+    let wnf1: Vec<Str> = h_strs0();
+    let ff1: Option<TmFailed> = Some(TmFailed { file: tm_s("b.png"), reason: tm_s("disk full") });
+    h_show(tm_s("image-finished-failed-1"), tm_image_finished_output(&wf1, 3, tm_s("provA/img1"), &wnf1, &ff1));
+    let wf0: Vec<Str> = h_strs0();
+    let wnf0: Vec<Str> = h_strs0();
+    let ff0: Option<TmFailed> = Some(TmFailed { file: tm_s("a.png"), reason: tm_s("boom") });
+    h_show(tm_s("image-finished-failed-0"), tm_image_finished_output(&wf0, 2, tm_s("provA/img1"), &wnf0, &ff0));
+    let wf2: Vec<Str> = h_strs2(tm_s("a.png"), tm_s("b.png"));
+    let wnf2: Vec<Str> = h_strs2(tm_s("first"), tm_s("second"));
+    let ff2: Option<TmFailed> = Some(TmFailed { file: tm_s("c.png"), reason: tm_s("nope") });
+    h_show(tm_s("image-finished-failed-2"), tm_image_finished_output(&wf2, 4, tm_s("provA/img1"), &wnf2, &ff2));
+    let ww: Vec<Str> = h_strs1(tm_s("a.png"));
+    let wnw: Vec<Str> = h_strs1(tm_s("clamped"));
+    let fw: Option<TmFailed> = None;
+    h_show(tm_s("image-finished-warnings"), tm_image_finished_output(&ww, 1, tm_s("provA/img1"), &wnw, &fw));
 }
 
 fn h_show_url(idx: i64, u: Str) {
@@ -400,9 +666,12 @@ fn h_part_video() {
     h_show_url(22, tm_s("a.b.c/d.e.mp4"));
     h_show(tm_s("video-started-given"), tm_video_started_output(tm_s("vjob1"), tm_s("provC/vid1"), true, tm_s("out/v.mp4"), true));
     h_show(tm_s("video-started-default"), tm_video_started_output(tm_s("vjob2"), tm_s("provC/vid1"), false, tm_s("v.mp4"), false));
-    h_show(tm_s("video-finished-1"), tm_video_finished_output(h_strs1(tm_s("a.mp4"))));
-    h_show(tm_s("video-finished-2"), tm_video_finished_output(h_strs2(tm_s("a.mp4"), tm_s("b.mp4"))));
-    h_show(tm_s("video-finished-0"), tm_video_finished_output(h_strs0()));
+    let v1: Vec<Str> = h_strs1(tm_s("a.mp4"));
+    h_show(tm_s("video-finished-1"), tm_video_finished_output(&v1));
+    let v2: Vec<Str> = h_strs2(tm_s("a.mp4"), tm_s("b.mp4"));
+    h_show(tm_s("video-finished-2"), tm_video_finished_output(&v2));
+    let v0: Vec<Str> = h_strs0();
+    h_show(tm_s("video-finished-0"), tm_video_finished_output(&v0));
 }
 
 fn main() {

@@ -10659,3 +10659,55 @@ double-run identical; JS node --jitless
 runner gained oracle double-run + JS leg. WIP not
 PASS, native pending xiaomao/bear serial rerun
 after face211.
+
+## P2-tool_media-2. tool_media volume convergence round2 (P2 face213)
+
+Scheme A (xiaomao DM 82502): local slim
+TmValue{TNull,TBool,TNum(Str),TStr(Str),TArr,
+TObj(Vec<TmField>)} replaces JsonT;
+json/config_model/generation @imports deleted
+(str_util only; no external SLA consumers;
+public-surface change tm_setting_of_json
+JsonT -> &TmValue approved). The imports were
+only used for JsonT/json_find x2,
+config_model_decode x1 and gn_float_of_string
+x1 in src, jsonm_parse in the harness, while
+the json family was ~73% of the unit.
+Config_model.decode localized as
+tm_decode_selection (short string via the
+existing tm_parse_ref, same accept/reject and
+fields; object providerID/model/variant
+first-match lookup, as_string and id checks;
+error text was never surfaced, so Option).
+Exact float_of_string chain copied from
+generation renamed tm_ (including the f64
+bits helpers from float_bits_util) so the
+duration as_int rounding edge
+(4503599627370496.5 -> Some) is preserved
+bit-exactly; this duplicates ~550 lines of
+SLA in tool_media instead of importing
+generation (which itself imports json).
+Harness parses the setting JSON texts with a
+local recursive-descent parser into TmValue
+(text cases verbatim, duplicate-key order
+and raw number spelling preserved; arrays
+carry no payload as the setting logic never
+inspects elements). Widened resolve /
+configured_duration / setting / push-chain /
+finished-output value threading to &.
+Volume A/B (whole unit dump-sa, paired
+baseline c11dcd1): before 166304 lines /
+5913678 B, probe 27806 lines (-83.3%),
+after 24081 lines / 824130 B (-85.5% /
+-86.1%). AGGCPY lines 16546 -> 1236.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> h_parse_value 2471, no
+raise. Oracle 557 lines sha ca215253,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+557/557, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (no bear SA build); pending
+xiaomao's serial rerun after face212. WIP,
+not PASS.

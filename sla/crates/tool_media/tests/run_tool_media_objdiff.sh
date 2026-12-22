@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
-# tool_media object-mode differential. The oracle
-# P2 face72 volume convergence: shared tm_push_*/
-# h_push_* helpers at 30 push sites; dump-sa 188682
-# -> 182378 lines (6727326 -> 6493838 B,
-# -3.3%/-3.5%), fn-size over5000 0 -> 0 peak
-# jsonm_object_fields 3445. Oracle 557 lines sha
-# ca215253 double-run identical; JS node --jitless
-# 557/557 0 diff byte-identical to before. Runner
-# paths modernized + ORACLE_ONLY/SKIP_NATIVE;
-# native pending bear SA rerun (WIP, not PASS).
+# tool_media object-mode differential: oracle (real lib/tool_media.ml
+# P2 face213 volume convergence round2 (scheme A, xiaomao
+# DM 82502): local slim TmValue{TNull,TBool,TNum,TStr,TArr,
+# TObj(Vec<TmField>)} replaces JsonT; json/config_model/
+# generation @imports deleted (str_util only; no external
+# SLA consumers; public-surface change tm_setting_of_json
+# JsonT -> &TmValue approved). Config_model.decode
+# localized (tm_decode_selection: short via tm_parse_ref,
+# object providerID/model/variant first-match + id checks);
+# exact float_of_string chain copied from generation
+# renamed tm_ (incl. f64 bits helpers) so duration as_int
+# rounding edge is preserved; harness local JSON parser
+# (text cases verbatim, duplicate-key order, raw number
+# spelling). Widened resolve/duration/setting/push-chain/
+# finished-output value threading -> &. dump-sa 166304 ->
+# 24081 lines (5913678 -> 824130 B, -85.5%), probe 27806
+# (-83.3%), AGGCPY lines 16546 -> 1236, fn-size over5000
+# 0 -> 0 peak jval_clone 3427 (import) -> h_parse_value
+# 2471 no raise. Oracle 557 lines sha ca215253 double-run
+# identical; JS node --jitless --stack-size=8000
+# @fn-size-error 5000 557/557 0 diff byte-identical to
+# oracle and before. Runner gained oracle double-run +
+# JS leg; native pending bear SA rerun (WIP, not PASS).
 # compiles the real lib/tool_media.ml + lib/json.ml
 # with stub Credential/Connect/Provider_bedrock modules
 # carrying only the used surface verbatim (credential value
@@ -43,13 +56,29 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/tool_media_oracle_build.log"; exit 1; }
 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tool_media_ocaml.txt" 2> "$EVIDENCE/tool_media_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/tool_media_oracle_err.log"; exit 1; }
+timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/tool_media_ocaml2.txt" 2>> "$EVIDENCE/tool_media_oracle_err.log" \
+  || { echo "ORACLE RUN2 FAILED"; exit 1; }
+cmp "$EVIDENCE/tool_media_ocaml.txt" "$EVIDENCE/tool_media_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/tool_media_ocaml.txt")"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tool_media_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/tool_media_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/tool_media_dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+SA_JS="${SA_JS:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
+step "JS leg"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; SA_STD_PATH="$HOME/workspace/sci" timeout 300 "$SA_JS" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/tool_media_harness.mjs") 2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/buildjs.err"; exit 1; }
+timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/tool_media_harness.mjs" > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/js.err"; exit 1; }
+if diff -u "$EVIDENCE/tool_media_ocaml.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+  echo "JS differential: $(wc -l < "$EVIDENCE/js.txt") lines, 0 diff"
+else
+  echo "FAIL tool_media JS differential"; head -60 "$EVIDENCE/js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle double-run + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()
