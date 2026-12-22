@@ -192,7 +192,9 @@
   increment only). AB7-S95 covered machine
   list/add seeded4 (seeded4 increment only).
   AB7-S96 covered upgrade/uninstall seeded4
-  (seeded4 increment only). Remaining
+  (seeded4 increment only). AB7-S97 covered
+  pair/reload seeded4 (seeded4 increment only).
+  Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
