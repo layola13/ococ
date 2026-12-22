@@ -390,3 +390,20 @@
   in-input dup), wired write-through errors
   unmodeled, non-ENOENT file errors unprobed,
   auth login POSTPARSE, credential values fake.
+- AE12-S20 stats-shell: 16 cases (probed first, 22
+  oracle probe cases in ae12-evidence-s20/):
+  stats-default/all/days0/days1/days7/year2025/
+  year1970/all-models/all-tools/all-cost/all-full/
+  all-project-dot/all-project-name/all-limit1/
+  json-year2025/json-all over load_context empty
+  store. build_oracle tick patch for stats now_ms
+  (harness-only, SLA cl_tick) and oracle driver
+  base_env TZ=UTC0 pin (SLA SdTz base 0) disclosed.
+  Script 600s oracle timeout exceeded (944/945),
+  manual 900s oracle legs; whole+object identical,
+  0 diff vs oracle run1 except 1 known deps-gate
+  "(Cannot print locations...)" stderr flake line
+  (run1/run2/run3 differ only in that flake).
+  Disclosed: seeded session store unreachable
+  (activity/model/tool rows unmodeled), --server
+  remote stats POSTPARSE.

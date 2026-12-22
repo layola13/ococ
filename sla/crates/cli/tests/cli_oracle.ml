@@ -694,7 +694,10 @@ let setup_case id =
   write_file (Filename.concat io_root "stdin") setup.Oracle_cases.stdin;
   write_file (Filename.concat io_root "result") "";
   let base_env =
-    [ ("PATH", "/usr/bin:/bin");
+    [ (* AE12-S20: pin TZ so stats localtime faces are
+         deterministic; SLA side injects SdTz base offset 0 *)
+      ("TZ", "UTC0");
+      ("PATH", "/usr/bin:/bin");
       ("HOME", Filename.concat fix_root "home");
       ("TMPDIR", Filename.concat fix_root "tmp") ]
   in

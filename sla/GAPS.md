@@ -7180,3 +7180,49 @@ headers. Credential-shaped values are all fake.
   < 5000 (cw_cmd_store untouched), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun
   after S18 decides PASS/score.
+
+## AE12-S20 cli stats-shell
+
+- stats execution tail over the POSTPARSE stub, recon
+  first (22 oracle probe cases in ae12-evidence-s20/,
+  per-case double-run; mcp-list/plugin-list/auth-tty
+  alternates probed and excluded), confirmed xiaomao
+  81919. Mirrors lib/cli.ml stats_command (19006)
+  local path over the load_context host-injected empty
+  store: sd_stats_range label/range, stats_of_store
+  empty (zeroed sessions/subagents/prompts/steps/
+  tokens/cost, tool kind via sd_requested_tool_mode,
+  no activity/models), sd_stats_output with COLUMNS
+  width (int_of_string_opt, default 80), color =
+  stdout tty and NO_COLOR absent, COLORFGBG env.
+  16 cases: stats-default/all/days0/days1/days7/
+  year2025/year1970/all-models/all-tools/all-cost/
+  all-full/all-project-dot/all-project-name/
+  all-limit1/json-year2025/json-all; help/validate
+  errors already parse-covered, not repeated. Prefix
+  new; no overlap with S8-S19 (stats help/validate/
+  arity only), Sunny197, Kit S75, xiaohuoji
+  ai_executor.
+- Disclosed: seeded session store unreachable (empty
+  injected store; activity calendar/model/tool rows
+  unmodeled); --server remote stats stays POSTPARSE
+  (path carries to=now, script face unprobed);
+  build_oracle tick patch for stats_command now_ms
+  (Unix.gettimeofday -> Cliscript.tick, harness-only,
+  SLA side cl_tick; json-all range.to=1700000002001
+  both sides); TZ pinned harness UTC both sides
+  (oracle driver base_env TZ=UTC0, SLA injected SdTz
+  base offset 0) so rerun-machine TZ cannot drift
+  the range/label faces.
+- Differential: cli harness 945 cases (16 new),
+  19430 canonical lines, whole+object native
+  byte-identical to each other and 0 diff vs oracle
+  except 1 known deps-gate "(Cannot print
+  locations...)" stderr flake line (script 600s
+  oracle timeout exceeded at 944/945, oracle legs
+  rerun manually at 900s; run1/run2/run3 differ
+  only in that flake's presence across deps-gate
+  cases, SLA legs clean; diff vs run1 = that 1
+  line), fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched), heap SA_HEAP_BYTES=1900000000.
+  Native serial rerun after S19 decides PASS/score.

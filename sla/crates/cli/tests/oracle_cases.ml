@@ -943,6 +943,22 @@ let setups : (string * setup) list = [
   ("auth-import-file-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/creds.json", "[{\"id\": \"cred_1\", \"integrationID\": \"openai\", \"label\": \"main\", \"active\": true, \"value\": {\"type\": \"key\", \"key\": \"sk-fake-1\"}}, {\"id\": \"cred_2\", \"integrationID\": \"anthropic\", \"label\": \"work\", \"active\": false, \"value\": {\"type\": \"oauth\", \"methodID\": \"m1\", \"refresh\": \"r-fake\", \"access\": \"a-fake\", \"expires\": 1893456000000}}]")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("auth-import-file-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("auth-import-tty-no-input", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-default", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-days0", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-days1", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-days7", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-year2025", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-year1970", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-models", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-tools", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-cost", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-full", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-project-dot", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-project-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-all-limit1", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-json-year2025", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-json-all", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4645,5 +4661,53 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("auth-import-tty-no-input", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "import"]))
+  );
+  ("stats-default", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"]))
+  );
+  ("stats-all", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"]))
+  );
+  ("stats-days0", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--days"; "0"]))
+  );
+  ("stats-days1", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--days"; "1"]))
+  );
+  ("stats-days7", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--days"; "7"]))
+  );
+  ("stats-year2025", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--year"; "2025"]))
+  );
+  ("stats-year1970", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--year"; "1970"]))
+  );
+  ("stats-all-models", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--models"]))
+  );
+  ("stats-all-tools", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--tools"]))
+  );
+  ("stats-all-cost", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--cost"]))
+  );
+  ("stats-all-full", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--full"]))
+  );
+  ("stats-all-project-dot", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--project"; "."]))
+  );
+  ("stats-all-project-name", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--project"; "foo"]))
+  );
+  ("stats-all-limit1", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--limit"; "1"]))
+  );
+  ("stats-json-year2025", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--json"; "--year"; "2025"]))
+  );
+  ("stats-json-all", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--json"; "--all"]))
   );
 ]

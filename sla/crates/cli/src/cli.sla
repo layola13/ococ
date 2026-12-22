@@ -5196,6 +5196,76 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_acp_exec(st);
 }
 
+// AE12-S20 stats-shell: mirror stats_command execution tail
+// over the load_context host-injected empty store
+// (stats_of_store empty: zeroed sessions/tokens/cost/tools/
+// activity/models, range from sd_stats_range). now_ms is the
+// scripted tick (build_oracle patches stats_command's
+// Unix.gettimeofday to Cliscript.tick, harness-only,
+// disclosed); TZ is the harness-pinned UTC (oracle base_env
+// TZ=UTC0, injected SdTz base offset 0). Seeded session
+// store is unreachable (activity/calendar/model/tool rows
+// unmodeled); --server remote stats stays POSTPARSE.
+// See GAPS AE12-S20.
+fn cl_stats_exec(st: &ClState, options: SdStatsOptions) -> ClFlow {
+    let now_ms: f64 = cl_tick(st) as f64;
+    let tz: SdTz = SdTz { base_offset_ms: 0, transitions: Vec::new() };
+    let range: SdStatsRange = sd_stats_range(&tz, now_ms, options);
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let stats: SdStats = SdStats {
+        range_from_ms_bits: if range.has_from {
+            range.from_ms_bits
+        } else {
+            f64_to_bits(0.0)
+        },
+        range_to_ms_bits: range.to_ms_bits,
+        sessions: 0,
+        subagents: 0,
+        prompts: 0,
+        steps: 0,
+        tokens: sd_zero_tokens(),
+        cost_bits: f64_to_bits(0.0),
+        tools: SdTools {
+            kind: sd_requested_tool_mode(options),
+            totals: sd_zero_totals(),
+            usage: Vec::new()
+        },
+        active_days: 0,
+        streak: 0,
+        activity: Vec::new(),
+        models: Vec::new()
+    };
+    let width: i64 = 80;
+    match cl_env_get(st, cl_s("COLUMNS")) {
+        Some(text) => {
+            match svc_int_of_string_opt(text) {
+                Some(n) => { width = n; },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    let color: bool = st.stdout_tty;
+    match cl_env_get(st, cl_s("NO_COLOR")) {
+        Some(_) => { color = false; },
+        None => {}
+    }
+    let has_colorfgbg: bool = false;
+    let colorfgbg: Str = cl_s("");
+    match cl_env_get(st, cl_s("COLORFGBG")) {
+        Some(text) => {
+            has_colorfgbg = true;
+            colorfgbg = text;
+        },
+        None => {}
+    }
+    cl_println(st, sd_stats_output(&tz, stats, options, range.label,
+                                   color, width, has_colorfgbg,
+                                   colorfgbg));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_stats_help());
@@ -5263,7 +5333,10 @@ fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_stats_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("stats"));
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_post_parse(st, cl_s("stats"));
+    };
+    return cl_stats_exec(st, validated.options);
 }
 
 fn cl_cmd_service_simple(st: &ClState, name: Str, description: Str, args: &Vec<Str>) -> ClFlow {

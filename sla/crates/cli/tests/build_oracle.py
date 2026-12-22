@@ -56,6 +56,11 @@ def patch_cli(src):
         'int_of_float (Unix.gettimeofday () *. 1000.) lxor Unix.getpid ()',
         'Int64.to_int (Cliscript.tick ()) lxor 4242')
     src = src.replace('~euid:(Unix.geteuid ())', '~euid:1000')
+    # AE12-S20: stats_command now_ms via scripted tick
+    # (harness-only; SLA side cl_tick, disclosed in GAPS)
+    src = src.replace(
+        'let now_ms = Unix.gettimeofday () *. 1000. in',
+        'let now_ms = Int64.to_float (Cliscript.tick ()) in')
     return src
 
 def assemble():
