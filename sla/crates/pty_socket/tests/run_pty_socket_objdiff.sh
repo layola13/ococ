@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # pty_socket object-mode differential (AD8): OCaml oracle (run
+# P2 face192 round2: PsConn & in-place + req/script carriers &
+# (dump-sa 255426 -> 171738 -32.8%, AGGCPY 19093 -> 18467,
+# peak 4776 -> 3968, oracle82 double, JS82/82 0diff, WIP).
 # P2 face52 volume convergence: shared ps_push_*/
 # h_push_* helpers at 93 push sites (12 ambiguous
 # .activate_events direct) + ps_push_str/num_field

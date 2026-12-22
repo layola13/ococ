@@ -93,18 +93,17 @@ fn hex_val(b: i64) -> i64 {
     return b - 55;
 }
 
-fn push_read(c: PsConn, kind: i64, chunk: Str) -> PsConn {
+fn push_read(c: &PsConn, kind: i64, chunk: Str) {
     h_push_i64(&c.read_kinds, kind);
     h_push_str(&c.read_chunks, chunk);
-    return c;
 }
 
-fn deliver(c: PsConn, frame: Str) -> PsConn {
-    c = push_read(c, 0, frame);
-    return ps_readable(c);
+fn deliver(c: &PsConn, frame: Str) {
+    push_read(c, 0, frame);
+    ps_readable(c);
 }
 
-fn render_conn(name: Str, c: PsConn) -> PsConn {
+fn render_conn(name: Str, c: &PsConn) {
     str_print(str_cat(name, str_from_string(" closed=")));
     str_print(bool_str(ps_is_closed(c)));
     str_print(str_from_string(" close_queued="));
@@ -115,7 +114,6 @@ fn render_conn(name: Str, c: PsConn) -> PsConn {
     str_print(hex_of(c.written));
     str_print(str_from_string("\n"));
     c.written = str_empty();
-    return c;
 }
 
 fn bool_str(b: bool) -> Str {
@@ -123,7 +121,7 @@ fn bool_str(b: bool) -> Str {
     return str_from_string("false");
 }
 
-fn render_response(name: Str, resp: PsResponse) {
+fn render_response(name: Str, resp: &PsResponse) {
     str_print(str_cat(name, str_from_string(" status=")));
     str_print(ps_int_to_string(resp.status));
     str_print(str_from_string(" headers=["));
@@ -186,10 +184,9 @@ fn default_persistent() -> PsPersistentScript {
     };
 }
 
-fn render_outcome_conn(name: Str, o: PsConnectOutcome) -> PsConnectOutcome {
+fn render_outcome_conn(name: Str, o: &PsConnectOutcome) {
     o.conn.written = str_cat(o.handshake, o.conn.written);
-    o.conn = render_conn(name, o.conn);
-    return o;
+    render_conn(name, &o.conn);
 }
 
 fn main() {
@@ -199,22 +196,22 @@ fn main() {
     main_size();
 }
 
-fn conn_partial(c: PsConn) -> PsConn {
+fn conn_partial(c: &PsConn) {
     // partial write + queue compaction + close
     c.write_accept = 1000;
     let big: Str = repeat_byte(120, 100000);
-    c = ps_queue(c, big);
-    c = ps_flush(c);
+    ps_queue(&c, big);
+    ps_flush(&c);
     str_print(str_from_string("partial wants="));
     str_print(bool_str(ps_wants_write(c)));
     str_print(str_from_string(" closed="));
     str_print(bool_str(ps_is_closed(c)));
     str_print(str_from_string("\n"));
-    c = ps_queue(c, str_from_string("ZZ"));
-    c = ps_queue_close(c, 1000, str_from_string("bye"));
-    c = ps_queue_close(c, 1001, str_from_string("ignored"));
+    ps_queue(&c, str_from_string("ZZ"));
+    ps_queue_close(&c, 1000, str_from_string("bye"));
+    ps_queue_close(&c, 1001, str_from_string("ignored"));
     c.write_accept = -1;
-    c = ps_flush(c);
+    ps_flush(&c);
     str_print(str_from_string("drained len="));
     str_print(ps_int_to_string(c.written.len as i64));
     str_print(str_from_string(" sum="));
@@ -226,27 +223,26 @@ fn conn_partial(c: PsConn) -> PsConn {
     str_print(str_from_string("\n"));
     c.written = str_empty();
     let ticks_before: i64 = c.tick_calls;
-    c = ps_tick(c);
+    ps_tick(&c);
     str_print(str_from_string("tick_closed delta="));
     str_print(ps_int_to_string(c.tick_calls - ticks_before));
     str_print(str_from_string("\n"));
-    return c;
 }
 
 fn main_conn() {
     let c: PsConn = ps_make(1000.0);
     str_print(str_from_string("make closed="));
-    str_print(bool_str(ps_is_closed(c)));
+    str_print(bool_str(ps_is_closed(&c)));
     str_print(str_from_string(" wants="));
-    str_print(bool_str(ps_wants_write(c)));
+    str_print(bool_str(ps_wants_write(&c)));
     str_print(str_from_string("\n"));
-    c = ps_queue(c, str_from_string("abc"));
+    ps_queue(&c, str_from_string("abc"));
     str_print(str_from_string("queued wants="));
-    str_print(bool_str(ps_wants_write(c)));
+    str_print(bool_str(ps_wants_write(&c)));
     str_print(str_from_string("\n"));
-    c = ps_flush(c);
-    c = render_conn(str_from_string("flush_abc"), c);
-    c = conn_partial(c);
+    ps_flush(&c);
+    render_conn(str_from_string("flush_abc"), &c);
+    conn_partial(&c);
     main_conn_1();
     main_conn_2();
     main_conn_3();
@@ -258,102 +254,97 @@ fn main_conn_1() {
     c2.has_keepalive = true;
     c2.keepalive_frame = str_from_string("{\"type\":\"keepalive\"}");
     c2.keepalive_interval_bits = f64_to_bits(0.05);
-    c2 = ps_tick(c2);
-    c2 = render_conn(str_from_string("ka_early"), c2);
+    ps_tick(&c2);
+    render_conn(str_from_string("ka_early"), &c2);
     c2.now_bits = f64_to_bits(1000.06);
-    c2 = ps_tick(c2);
-    c2 = render_conn(str_from_string("ka_fired"), c2);
+    ps_tick(&c2);
+    render_conn(str_from_string("ka_fired"), &c2);
     c2.now_bits = f64_to_bits(1000.12);
-    c2 = ps_queue_close(c2, 1000, str_empty());
-    c2 = ps_tick(c2);
-    c2 = render_conn(str_from_string("ka_suppressed"), c2);
+    ps_queue_close(&c2, 1000, str_empty());
+    ps_tick(&c2);
+    render_conn(str_from_string("ka_suppressed"), &c2);
 }
 
 fn main_conn_2() {
     // readable: text, fragments, ping/pong, close, other, protocol error
     let c3: PsConn = ps_make(1000.0);
-    c3 = push_read(c3, 0, client_frame(true, 1, str_from_string("hello")));
-    c3 = ps_readable(c3);
+    push_read(&c3, 0, client_frame(true, 1, str_from_string("hello")));
+    ps_readable(&c3);
     str_print(str_from_string("msg_text ["));
     str_print(join_strs(&c3.messages));
     str_print(str_from_string("]\n"));
-    c3 = conn_frag(c3);
-    c3 = conn_ping(c3);
-    c3 = conn_close_echo(c3);
+    conn_frag(&c3);
+    conn_ping(&c3);
+    conn_close_echo(&c3);
 }
 
-fn conn_frag(c3: PsConn) -> PsConn {
-    c3 = push_read(c3, 0, client_frame(false, 1, str_from_string("hel")));
-    c3 = ps_readable(c3);
-    c3 = push_read(c3, 0, client_frame(false, 0, str_from_string("lo")));
-    c3 = ps_readable(c3);
+fn conn_frag(c3: &PsConn) {
+    push_read(&c3, 0, client_frame(false, 1, str_from_string("hel")));
+    ps_readable(&c3);
+    push_read(&c3, 0, client_frame(false, 0, str_from_string("lo")));
+    ps_readable(&c3);
     str_print(str_from_string("msg_frag_pending ["));
     str_print(join_strs(&c3.messages));
     str_print(str_from_string("]\n"));
-    c3 = push_read(c3, 0, client_frame(true, 0, str_from_string("!")));
-    c3 = ps_readable(c3);
+    push_read(&c3, 0, client_frame(true, 0, str_from_string("!")));
+    ps_readable(&c3);
     str_print(str_from_string("msg_frag_done ["));
     str_print(join_strs(&c3.messages));
     str_print(str_from_string("]\n"));
-
-    return c3;
 }
 
-fn conn_ping(c3: PsConn) -> PsConn {
-    c3 = push_read(c3, 0, client_frame(true, 9, str_from_string("pp")));
-    c3 = ps_readable(c3);
-    c3 = ps_flush(c3);
-    c3 = render_conn(str_from_string("ping_pong"), c3);
-    c3 = push_read(c3, 0, client_frame(true, 10, str_from_string("zz")));
-    c3 = ps_readable(c3);
-    c3 = ps_flush(c3);
-    c3 = render_conn(str_from_string("pong_noop"), c3);
-    c3 = conn_other(c3);
-    return c3;
+fn conn_ping(c3: &PsConn) {
+    push_read(&c3, 0, client_frame(true, 9, str_from_string("pp")));
+    ps_readable(&c3);
+    ps_flush(&c3);
+    render_conn(str_from_string("ping_pong"), c3);
+    push_read(&c3, 0, client_frame(true, 10, str_from_string("zz")));
+    ps_readable(&c3);
+    ps_flush(&c3);
+    render_conn(str_from_string("pong_noop"), c3);
+    conn_other(c3);
 }
 
-fn conn_other(c3: PsConn) -> PsConn {
-    c3 = push_read(c3, 0, client_frame(true, 3, str_from_string("x")));
-    c3 = ps_readable(c3);
-    c3 = ps_flush(c3);
-    c3 = render_conn(str_from_string("other_1002"), c3);
-    return c3;
+fn conn_other(c3: &PsConn) {
+    push_read(&c3, 0, client_frame(true, 3, str_from_string("x")));
+    ps_readable(&c3);
+    ps_flush(&c3);
+    render_conn(str_from_string("other_1002"), c3);
 }
 
-fn conn_close_echo(c3: PsConn) -> PsConn {
-    c3 = push_read(c3, 0, unhex(str_from_string("810568656c6c6f")));
-    c3 = ps_readable(c3);
-    c3 = ps_flush(c3);
-    c3 = render_conn(str_from_string("unmasked_1002"), c3);
-    c3 = push_read(c3, 0, client_frame(true, 8, unhex(str_from_string("03e9627965"))));
-    c3 = ps_readable(c3);
+fn conn_close_echo(c3: &PsConn) {
+    push_read(&c3, 0, unhex(str_from_string("810568656c6c6f")));
+    ps_readable(&c3);
+    ps_flush(&c3);
+    render_conn(str_from_string("unmasked_1002"), c3);
+    push_read(&c3, 0, client_frame(true, 8, unhex(str_from_string("03e9627965"))));
+    ps_readable(&c3);
     str_print(str_from_string("close_echo closed="));
     str_print(bool_str(ps_is_closed(c3)));
     str_print(str_from_string(" close_queued="));
     str_print(bool_str(c3.close_queued));
     str_print(str_from_string("\n"));
-    c3 = ps_flush(c3);
-    c3 = render_conn(str_from_string("close_echo_flushed"), c3);
-    return c3;
+    ps_flush(&c3);
+    render_conn(str_from_string("close_echo_flushed"), c3);
 }
 
 fn main_conn_3() {
     // close with empty payload -> 1000
     let c4: PsConn = ps_make(1000.0);
-    c4 = push_read(c4, 0, client_frame(true, 8, str_empty()));
-    c4 = ps_readable(c4);
-    c4 = ps_flush(c4);
-    c4 = render_conn(str_from_string("close_empty"), c4);
+    push_read(&c4, 0, client_frame(true, 8, str_empty()));
+    ps_readable(&c4);
+    ps_flush(&c4);
+    render_conn(str_from_string("close_empty"), &c4);
     // readable EOF and EAGAIN
     let c5: PsConn = ps_make(1000.0);
-    c5 = ps_readable(c5);
+    ps_readable(&c5);
     str_print(str_from_string("readable_eagain closed="));
-    str_print(bool_str(ps_is_closed(c5)));
+    str_print(bool_str(ps_is_closed(&c5)));
     str_print(str_from_string("\n"));
-    c5 = push_read(c5, 3, str_empty());
-    c5 = ps_readable(c5);
+    push_read(&c5, 3, str_empty());
+    ps_readable(&c5);
     str_print(str_from_string("readable_eof closed="));
-    str_print(bool_str(ps_is_closed(c5)));
+    str_print(bool_str(ps_is_closed(&c5)));
     str_print(str_from_string("\n"));
     main_conn_3b();
 }
@@ -362,14 +353,14 @@ fn main_conn_3b() {
     // flush error
     let c6: PsConn = ps_make(1000.0);
     c6.write_kind = 2;
-    c6 = ps_queue(c6, str_from_string("data"));
-    c6 = ps_flush(c6);
+    ps_queue(&c6, str_from_string("data"));
+    ps_flush(&c6);
     str_print(str_from_string("flush_error closed="));
-    str_print(bool_str(ps_is_closed(c6)));
+    str_print(bool_str(ps_is_closed(&c6)));
     str_print(str_from_string("\n"));
     // close()
     let c7: PsConn = ps_make(1000.0);
-    c7 = ps_close(c7);
+    ps_close(&c7);
     str_print(str_from_string("close detach="));
     str_print(ps_int_to_string(c7.detach_calls));
     str_print(str_from_string(" fd_dead="));
@@ -412,7 +403,7 @@ fn origin_case(name: Str, origin: Str, has_host: bool, host: Str) {
     h_push_pair(&headers, pair(str_from_string("origin"), origin));
     h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, Vec::new());
-    let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
+    let o: PsConnectOutcome = ps_connect_pty(&script, false, str_empty(), str_from_string("/work"), &req, str_from_string("pty1"), 1000.0);
     str_print(str_cat(name, str_from_string(" status=")));
     str_print(ps_int_to_string(o.response.status));
     str_print(str_from_string("\n"));
@@ -425,7 +416,7 @@ fn cursor_case(name: Str, value: Str) {
     let query: Vec<PsPair> = Vec::new();
     h_push_pair(&query, pair(str_from_string("cursor"), value));
     let req: PsRequest = mk_req(headers, query);
-    let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
+    let o: PsConnectOutcome = ps_connect_pty(&script, false, str_empty(), str_from_string("/work"), &req, str_from_string("pty1"), 1000.0);
     str_print(str_cat(name, str_from_string(" cursor=")));
     if o.has_cursor {
         str_print(ps_int_to_string(o.requested_cursor));
@@ -443,8 +434,8 @@ fn main_pty() {
     h_push_pair(&headers, pair(str_from_string("host"), str_from_string("other.example")));
     h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, Vec::new());
-    let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
-    render_response(str_from_string("origin_forbidden"), o.response);
+    let o: PsConnectOutcome = ps_connect_pty(&script, false, str_empty(), str_from_string("/work"), &req, str_from_string("pty1"), 1000.0);
+    render_response(str_from_string("origin_forbidden"), &o.response);
     origin_case(str_from_string("origin_same_host"), str_from_string("http://example.com:8080/path"), true, str_from_string("example.com:8080"));
     origin_case(str_from_string("origin_localhost"), str_from_string("http://localhost:3000"), true, str_from_string("other.example"));
     origin_case(str_from_string("origin_tauri"), str_from_string("tauri://localhost"), true, str_from_string("other.example"));
@@ -464,7 +455,7 @@ fn main_pty() {
     h_push_pair(&headers2, ws_key_pair());
     let req2: PsRequest = mk_req(headers2, Vec::new());
     h_push_str(&req2.cors_extra, str_from_string("https://app.example"));
-    let o2: PsConnectOutcome = ps_connect_pty(script2, false, str_empty(), str_from_string("/work"), req2, str_from_string("pty1"), 1000.0);
+    let o2: PsConnectOutcome = ps_connect_pty(&script2, false, str_empty(), str_from_string("/work"), &req2, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("origin_cors_extra status="));
     str_print(ps_int_to_string(o2.response.status));
     str_print(str_from_string("\n"));
@@ -481,7 +472,7 @@ fn main_pty_1() {
     let query3: Vec<PsPair> = Vec::new();
     h_push_pair(&query3, pair(str_from_string("ticket"), str_from_string("bad")));
     let req3: PsRequest = mk_req(headers3, query3);
-    let o3: PsConnectOutcome = ps_connect_pty(script3, false, str_empty(), str_from_string("/work"), req3, str_from_string("pty1"), 1000.0);
+    let o3: PsConnectOutcome = ps_connect_pty(&script3, false, str_empty(), str_from_string("/work"), &req3, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("ticket_bad status="));
     str_print(ps_int_to_string(o3.response.status));
     str_print(str_from_string(" consumed="));
@@ -494,16 +485,16 @@ fn main_pty_1() {
     let query4: Vec<PsPair> = Vec::new();
     h_push_pair(&query4, pair(str_from_string("ticket"), str_empty()));
     let req4: PsRequest = mk_req(headers4, query4);
-    let o4: PsConnectOutcome = ps_connect_pty(script4, true, str_from_string("secret"), str_from_string("/work"), req4, str_from_string("pty1"), 1000.0);
-    render_response(str_from_string("empty_ticket_unauth"), o4.response);
+    let o4: PsConnectOutcome = ps_connect_pty(&script4, true, str_from_string("secret"), str_from_string("/work"), &req4, str_from_string("pty1"), 1000.0);
+    render_response(str_from_string("empty_ticket_unauth"), &o4.response);
     // unauthorized without challenge
     let script5: PsPtyScript = default_script();
     let headers5: Vec<PsPair> = Vec::new();
     h_push_pair(&headers5, ws_key_pair());
     h_push_pair(&headers5, pair(str_from_string("sec-fetch-mode"), str_from_string("cors")));
     let req5: PsRequest = mk_req(headers5, Vec::new());
-    let o5: PsConnectOutcome = ps_connect_pty(script5, true, str_from_string("secret"), str_from_string("/work"), req5, str_from_string("pty1"), 1000.0);
-    render_response(str_from_string("unauth_no_challenge"), o5.response);
+    let o5: PsConnectOutcome = ps_connect_pty(&script5, true, str_from_string("secret"), str_from_string("/work"), &req5, str_from_string("pty1"), 1000.0);
+    render_response(str_from_string("unauth_no_challenge"), &o5.response);
     // ticket ok bypasses auth
     let script6: PsPtyScript = default_script();
     script6.ticket_ok = true;
@@ -512,22 +503,22 @@ fn main_pty_1() {
     let query6: Vec<PsPair> = Vec::new();
     h_push_pair(&query6, pair(str_from_string("ticket"), str_from_string("good")));
     let req6: PsRequest = mk_req(headers6, query6);
-    let o6: PsConnectOutcome = ps_connect_pty(script6, true, str_from_string("secret"), str_from_string("/work"), req6, str_from_string("pty1"), 1000.0);
-    o6.conn = ps_flush(o6.conn);
-    o6 = render_outcome_conn(str_from_string("ticket_ok"), o6);
+    let o6: PsConnectOutcome = ps_connect_pty(&script6, true, str_from_string("secret"), str_from_string("/work"), &req6, str_from_string("pty1"), 1000.0);
+    ps_flush(&o6.conn);
+    render_outcome_conn(str_from_string("ticket_ok"), &o6);
     // 404 / 400
     let script7: PsPtyScript = default_script();
     script7.exists = false;
     let headers7: Vec<PsPair> = Vec::new();
     h_push_pair(&headers7, ws_key_pair());
     let req7: PsRequest = mk_req(headers7, Vec::new());
-    let o7: PsConnectOutcome = ps_connect_pty(script7, false, str_empty(), str_from_string("/work"), req7, str_from_string("pty1"), 1000.0);
+    let o7: PsConnectOutcome = ps_connect_pty(&script7, false, str_empty(), str_from_string("/work"), &req7, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("not_exists status="));
     str_print(ps_int_to_string(o7.response.status));
     str_print(str_from_string("\n"));
     let script8: PsPtyScript = default_script();
     let req8: PsRequest = mk_req(Vec::new(), Vec::new());
-    let o8: PsConnectOutcome = ps_connect_pty(script8, false, str_empty(), str_from_string("/work"), req8, str_from_string("pty1"), 1000.0);
+    let o8: PsConnectOutcome = ps_connect_pty(&script8, false, str_empty(), str_from_string("/work"), &req8, str_from_string("pty1"), 1000.0);
     str_print(str_from_string("no_key status="));
     str_print(ps_int_to_string(o8.response.status));
     str_print(str_from_string("\n"));
@@ -553,22 +544,22 @@ fn main_pty_2b() {
     let headers9: Vec<PsPair> = Vec::new();
     h_push_pair(&headers9, ws_key_pair());
     let req9: PsRequest = mk_req(headers9, Vec::new());
-    let o9: PsConnectOutcome = ps_connect_pty(script9, false, str_empty(), str_from_string("/work"), req9, str_from_string("pty1"), 1000.0);
-    o9.conn = ps_flush(o9.conn);
-    o9 = render_outcome_conn(str_from_string("attach_ok"), o9);
+    let o9: PsConnectOutcome = ps_connect_pty(&script9, false, str_empty(), str_from_string("/work"), &req9, str_from_string("pty1"), 1000.0);
+    ps_flush(&o9.conn);
+    render_outcome_conn(str_from_string("attach_ok"), &o9);
     str_print(str_from_string("attach_ok activated="));
     str_print(ps_int_to_string(bool_to_int(o9.activated)));
     str_print(str_from_string("\n"));
-    o9 = attach_inputs(o9);
+    attach_inputs(&o9);
 }
 
-fn attach_inputs(o9: PsConnectOutcome) -> PsConnectOutcome {
-    o9.conn = push_read(o9.conn, 0, client_frame(true, 1, str_from_string("input1")));
-    o9.conn = ps_readable(o9.conn);
-    o9.conn = push_read(o9.conn, 0, client_frame(true, 2, unhex(str_from_string("fffe"))));
-    o9.conn = ps_readable(o9.conn);
-    o9.conn = push_read(o9.conn, 0, client_frame(true, 1, unhex(str_from_string("68c3a96c6c6f"))));
-    o9.conn = ps_readable(o9.conn);
+fn attach_inputs(o9: &PsConnectOutcome) {
+    push_read(&o9.conn, 0, client_frame(true, 1, str_from_string("input1")));
+    ps_readable(&o9.conn);
+    push_read(&o9.conn, 0, client_frame(true, 2, unhex(str_from_string("fffe"))));
+    ps_readable(&o9.conn);
+    push_read(&o9.conn, 0, client_frame(true, 1, unhex(str_from_string("68c3a96c6c6f"))));
+    ps_readable(&o9.conn);
     str_print(str_from_string("attach_inputs ["));
     let ii: u64 = 0;
     while ii < o9.conn.written_inputs.len() {
@@ -578,15 +569,14 @@ fn attach_inputs(o9: PsConnectOutcome) -> PsConnectOutcome {
     };
     str_print(str_from_string("]\n"));
     let polls_before: i64 = o9.conn.tick_calls;
-    o9.conn = ps_tick(o9.conn);
+    ps_tick(&o9.conn);
     str_print(str_from_string("attach_tick_polls delta="));
     str_print(ps_int_to_string(o9.conn.tick_calls - polls_before));
     str_print(str_from_string("\n"));
-    o9.conn = ps_close(o9.conn);
+    ps_close(&o9.conn);
     str_print(str_from_string("attach_close detach="));
     str_print(ps_int_to_string(o9.conn.detach_calls));
     str_print(str_from_string("\n"));
-    return o9;
 }
 
 fn main_pty_3() {
@@ -597,8 +587,8 @@ fn main_pty_3() {
     let headers10: Vec<PsPair> = Vec::new();
     h_push_pair(&headers10, ws_key_pair());
     let req10: PsRequest = mk_req(headers10, Vec::new());
-    let o10: PsConnectOutcome = ps_connect_pty(script10, false, str_empty(), str_from_string("/work"), req10, str_from_string("pty1"), 1000.0);
-    o10.conn = ps_flush(o10.conn);
+    let o10: PsConnectOutcome = ps_connect_pty(&script10, false, str_empty(), str_from_string("/work"), &req10, str_from_string("pty1"), 1000.0);
+    ps_flush(&o10.conn);
     let total10: Str = str_cat(o10.handshake, o10.conn.written);
     str_print(str_from_string("replay_big len="));
     str_print(ps_int_to_string(total10.len as i64));
@@ -615,9 +605,9 @@ fn main_pty_3() {
     let headers11: Vec<PsPair> = Vec::new();
     h_push_pair(&headers11, ws_key_pair());
     let req11: PsRequest = mk_req(headers11, Vec::new());
-    let o11: PsConnectOutcome = ps_connect_pty(script11, false, str_empty(), str_from_string("/work"), req11, str_from_string("pty1"), 1000.0);
-    o11.conn = ps_flush(o11.conn);
-    o11 = render_outcome_conn(str_from_string("activate_end"), o11);
+    let o11: PsConnectOutcome = ps_connect_pty(&script11, false, str_empty(), str_from_string("/work"), &req11, str_from_string("pty1"), 1000.0);
+    ps_flush(&o11.conn);
+    render_outcome_conn(str_from_string("activate_end"), &o11);
 }
 
 
@@ -632,12 +622,12 @@ fn attach_err_case(name: Str, kind: i64) {
     let headers: Vec<PsPair> = Vec::new();
     h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, Vec::new());
-    let o: PsConnectOutcome = ps_connect_pty(script, false, str_empty(), str_from_string("/work"), req, str_from_string("pty1"), 1000.0);
-    o.conn = ps_flush(o.conn);
-    o = render_outcome_conn(name, o);
+    let o: PsConnectOutcome = ps_connect_pty(&script, false, str_empty(), str_from_string("/work"), &req, str_from_string("pty1"), 1000.0);
+    ps_flush(&o.conn);
+    render_outcome_conn(name, &o);
 }
 
-fn render_persistent_meta(name: Str, o: PsConnectOutcome) {
+fn render_persistent_meta(name: Str, o: &PsConnectOutcome) {
     str_print(str_cat(name, str_from_string(" cursor=")));
     str_print(ps_int_to_string(o.requested_cursor));
     str_print(str_from_string(" aid="));
@@ -682,20 +672,20 @@ fn info_size(cols_raw: Str, rows_raw: Str) -> JsonT {
     return JsonT::JObject(fields);
 }
 
-fn persistent_case(name: Str, script: PsPersistentScript, query: Vec<PsPair>) {
+fn persistent_case(name: Str, script: &PsPersistentScript, query: Vec<PsPair>) {
     let headers: Vec<PsPair> = Vec::new();
     h_push_pair(&headers, ws_key_pair());
     let req: PsRequest = mk_req(headers, query);
-    let o: PsConnectOutcome = ps_connect_persistent(script, false, str_empty(), req, str_from_string("pty1"), 1000.0);
+    let o: PsConnectOutcome = ps_connect_persistent(&script, false, str_empty(), &req, str_from_string("pty1"), 1000.0);
     if o.is_error {
         str_print(str_cat(name, str_from_string(" status=")));
         str_print(ps_int_to_string(o.response.status));
         str_print(str_from_string("\n"));
         return;
     };
-    o.conn = ps_flush(o.conn);
-    o = render_outcome_conn(name, o);
-    render_persistent_meta(name, o);
+    ps_flush(&o.conn);
+    render_outcome_conn(name, &o);
+    render_persistent_meta(name, &o);
 }
 
 fn main_persistent() {
@@ -707,7 +697,7 @@ fn main_persistent() {
     s1.replay_end = 11;
     s1.replay_truncated = true;
     s1.replay_data = str_from_string("REPLAY");
-    persistent_case(str_from_string("pers_basic"), s1, Vec::new());
+    persistent_case(str_from_string("pers_basic"), &s1, Vec::new());
     let s2: PsPersistentScript = default_persistent();
     s2.role_observer = true;
     let q2: Vec<PsPair> = Vec::new();
@@ -715,20 +705,22 @@ fn main_persistent() {
     h_push_pair(&q2, pair(str_from_string("attachment_id"), str_from_string("att-9")));
     h_push_pair(&q2, pair(str_from_string("takeover"), str_from_string("true")));
     h_push_pair(&q2, pair(str_from_string("cursor"), str_from_string("5")));
-    persistent_case(str_from_string("pers_observer_aid"), s2, q2);
+    persistent_case(str_from_string("pers_observer_aid"), &s2, q2);
     let q3: Vec<PsPair> = Vec::new();
     h_push_pair(&q3, pair(str_from_string("cursor"), str_from_string("-1")));
-    persistent_case(str_from_string("pers_cursor_neg"), default_persistent(), q3);
+    let s3d: PsPersistentScript = default_persistent();
+    persistent_case(str_from_string("pers_cursor_neg"), &s3d, q3);
     let q4: Vec<PsPair> = Vec::new();
     h_push_pair(&q4, pair(str_from_string("cursor"), str_from_string("abc")));
-    persistent_case(str_from_string("pers_cursor_abc"), default_persistent(), q4);
+    let s4d: PsPersistentScript = default_persistent();
+    persistent_case(str_from_string("pers_cursor_abc"), &s4d, q4);
     main_persistent_0b();
 }
 
 fn main_persistent_0b() {
     let s5: PsPersistentScript = default_persistent();
     s5.attach_ok = false;
-    persistent_case(str_from_string("pers_notfound"), s5, Vec::new());
+    persistent_case(str_from_string("pers_notfound"), &s5, Vec::new());
     let s6: PsPersistentScript = default_persistent();
     s6.activate_events.push(PsPersistentEvent::PsOutput(str_from_string("out")));
     s6.activate_events.push(PsPersistentEvent::PsResized(100, 30, 4, str_from_string("ckpt")));
@@ -740,7 +732,7 @@ fn main_persistent_0b() {
     s6.activate_events.push(PsPersistentEvent::PsForegroundChanged(Some(str_from_string("vim"))));
     s6.activate_events.push(PsPersistentEvent::PsForegroundChanged(None));
     s6.activate_end = true;
-    persistent_case(str_from_string("pers_events"), s6, Vec::new());
+    persistent_case(str_from_string("pers_events"), &s6, Vec::new());
     main_persistent_1();
     main_persistent_2();
 }
@@ -754,17 +746,17 @@ fn main_persistent_1() {
     let q7: Vec<PsPair> = Vec::new();
     h_push_pair(&q7, pair(str_from_string("input_protocol"), str_from_string("1")));
     let req7: PsRequest = mk_req(headers7, q7);
-    let o7: PsConnectOutcome = ps_connect_persistent(s7, false, str_empty(), req7, str_from_string("pty1"), 1000.0);
-    o7.conn = deliver(o7.conn, client_frame(true, 2, unhex(str_from_string("010064001e616263"))));
-    o7.conn = deliver(o7.conn, client_frame(true, 2, unhex(str_from_string("0000500018"))));
-    o7.conn = deliver(o7.conn, client_frame(true, 2, unhex(str_from_string("020064001e7a7a"))));
-    o7.conn = deliver(o7.conn, client_frame(true, 2, unhex(str_from_string("010000001e7a7a"))));
-    o7.conn = deliver(o7.conn, client_frame(true, 2, unhex(str_from_string("010064"))));
-    framed_render(o7);
+    let o7: PsConnectOutcome = ps_connect_persistent(&s7, false, str_empty(), &req7, str_from_string("pty1"), 1000.0);
+    deliver(&o7.conn, client_frame(true, 2, unhex(str_from_string("010064001e616263"))));
+    deliver(&o7.conn, client_frame(true, 2, unhex(str_from_string("0000500018"))));
+    deliver(&o7.conn, client_frame(true, 2, unhex(str_from_string("020064001e7a7a"))));
+    deliver(&o7.conn, client_frame(true, 2, unhex(str_from_string("010000001e7a7a"))));
+    deliver(&o7.conn, client_frame(true, 2, unhex(str_from_string("010064"))));
+    framed_render(&o7);
     main_persistent_1b();
 }
 
-fn framed_render(o7: PsConnectOutcome) {
+fn framed_render(o7: &PsConnectOutcome) {
     str_print(str_from_string("pers_framed inputs=["));
     let i7: u64 = 0;
     while i7 < o7.conn.inputs.len() {
@@ -796,9 +788,9 @@ fn main_persistent_1b() {
     let headers8: Vec<PsPair> = Vec::new();
     h_push_pair(&headers8, ws_key_pair());
     let req8: PsRequest = mk_req(headers8, Vec::new());
-    let o8: PsConnectOutcome = ps_connect_persistent(s8, false, str_empty(), req8, str_from_string("pty1"), 1000.0);
-    o8.conn = push_read(o8.conn, 0, client_frame(true, 1, str_from_string("raw input")));
-    o8.conn = ps_readable(o8.conn);
+    let o8: PsConnectOutcome = ps_connect_persistent(&s8, false, str_empty(), &req8, str_from_string("pty1"), 1000.0);
+    push_read(&o8.conn, 0, client_frame(true, 1, str_from_string("raw input")));
+    ps_readable(&o8.conn);
     str_print(str_from_string("pers_unframed inputs=["));
     let i8: u64 = 0;
     while i8 < o8.conn.inputs.len() {
@@ -813,16 +805,16 @@ fn main_persistent_1b() {
     str_print(str_from_string("]\n"));
     o8.conn.now_bits = f64_to_bits(1019.0);
     let polls_before: i64 = o8.conn.tick_calls;
-    o8.conn = ps_tick(o8.conn);
-    o8.conn = render_conn(str_from_string("pers_ka_19"), o8.conn);
+    ps_tick(&o8.conn);
+    render_conn(str_from_string("pers_ka_19"), &o8.conn);
     o8.conn.last_write_bits = f64_to_bits(1000.0);
     o8.conn.now_bits = f64_to_bits(1021.0);
-    o8.conn = ps_tick(o8.conn);
-    o8.conn = render_conn(str_from_string("pers_ka_21"), o8.conn);
+    ps_tick(&o8.conn);
+    render_conn(str_from_string("pers_ka_21"), &o8.conn);
     str_print(str_from_string("pers_tick_polls delta="));
     str_print(ps_int_to_string(o8.conn.tick_calls - polls_before));
     str_print(str_from_string("\n"));
-    o8.conn = ps_close(o8.conn);
+    ps_close(&o8.conn);
     str_print(str_from_string("pers_close detach="));
     str_print(ps_int_to_string(o8.conn.detach_calls));
     str_print(str_from_string("\n"));
@@ -835,9 +827,9 @@ fn main_persistent_2() {
     let headers9: Vec<PsPair> = Vec::new();
     h_push_pair(&headers9, ws_key_pair());
     let req9: PsRequest = mk_req(headers9, Vec::new());
-    let o9: PsConnectOutcome = ps_connect_persistent(s9, false, str_empty(), req9, str_from_string("pty1"), 1000.0);
-    o9.conn = push_read(o9.conn, 0, client_frame(true, 1, str_from_string("x")));
-    o9.conn = ps_readable(o9.conn);
+    let o9: PsConnectOutcome = ps_connect_persistent(&s9, false, str_empty(), &req9, str_from_string("pty1"), 1000.0);
+    push_read(&o9.conn, 0, client_frame(true, 1, str_from_string("x")));
+    ps_readable(&o9.conn);
     str_print(str_from_string("pers_nosize inputs=["));
     let i9: u64 = 0;
     while i9 < o9.conn.inputs.len() {
@@ -855,7 +847,7 @@ fn main_persistent_2() {
 
 fn size_case(i: i64, cols_raw: string, rows_raw: string) {
     let info: JsonT = info_size(str_from_string(cols_raw), str_from_string(rows_raw));
-    let sz: PsControlCall = ps_size_of(info);
+    let sz: PsControlCall = ps_size_of(&info);
     str_print(str_from_string("size"));
     str_print(ps_int_to_string(i));
     str_print(str_from_string("="));

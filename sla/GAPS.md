@@ -9960,3 +9960,40 @@ before-change JS. Runner: oracle double-run
 + RUN_JS=1 JS leg. Native leg not run
 locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-pty_socket-2. pty_socket round 2 (P2 face192)
+
+Baseline e36e05e: dump-sa 255426 lines /
+9284949 B, 363 fn, own ps+main+conn+attach+
+render+info+persistent ~118857 (46.5%),
+AGGCPY lines 19093, peak conn_ping 4776,
+over5000 0, oracle 82 sha f7bfb39f
+double-run identical, JS before jitless
+82/82 0 diff. No external SLA consumers;
+imported json family / websocket untouched.
+Probe single cut: PsConn value threading ->
+&PsConn in-place mutation (ps_queue /
+queue_close / flush / tick / deliver /
+handle_frame / handle_data / readable /
+close, WsFrame by &, harness conn chains /
+render / attach by &outcome) -> 179091
+lines (-29.9%), JS probe 82/82 0 diff
+byte-identical.
+Widened: PsRequest / PsResponse /
+PsPtyScript / PsPersistentScript carriers
+by &, ps_assoc &Vec<PsPair>, attached tail
+&Vec in place, ps_size_of / ps_json_as_int
+by &JsonT. Trial reverted: info JsonT
+packed text (codec read chain cost exceeded
+savings, 180557; disclosed).
+Final dump-sa 171738 lines / 6107242 B
+(-32.8%/-34.2%), AGGCPY lines 19093 ->
+18467, over5000 0 -> 0, peak 4776 ->
+main_persistent_0b 3968, no raise. Oracle
+82 double-run byte-identical. JS node
+--jitless --stack-size=8000 at
+--fn-size-error 5000: 82/82 0 diff vs
+oracle, byte-identical to before-change JS
+(runner SKIP_NATIVE rc0). Native leg not
+run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.
