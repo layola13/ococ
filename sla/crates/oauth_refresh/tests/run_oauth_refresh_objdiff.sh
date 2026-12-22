@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # oauth_refresh object-mode differential. Fixture: locks/
-# P2 face65 volume convergence: shared or_push_*/
-# h_push_* helpers at 46 push sites; dump-sa 212202
-# -> 204494 lines (7572577 -> 7292824 B,
-# -3.6%/-3.7%), fn-size over5000 0 -> 0 peak
-# or_refresh_via_endpoint 4188. Oracle 156 lines sha
-# df5fbf73 double-run identical; JS node --jitless
-# 156/156 byte-identical to before (3 pre-existing
-# diff lines vs oracle both sides). Runner paths
-# modernized + ORACLE_ONLY/SKIP_NATIVE; native
-# pending bear SA rerun (WIP, not PASS).
+# P2 face202 volume convergence round2: metadata
+# Vec<JsonTField> -> lossless packed text (probe
+# 193122 -> 159344, -17.5%), or_get/or_outcome_value
+# copy carriers -> index/direct reads; dump-sa
+# 193122 -> 157866 lines (6881173 -> 5605427 B,
+# -18.3%), AGGCPY lines 20398 -> 16366, fn-size
+# over5000 0 -> 0 peak jval_clone 3427 (import)
+# no raise. Oracle 156 lines sha df5fbf73
+# double-run identical; JS node --jitless
+# --stack-size=8000 @fn-size-error 5000 156/156
+# 0 diff byte-identical to oracle and before.
+# Runner gained oracle double-run + JS leg;
+# native pending bear SA rerun (WIP, not PASS).
 # dir in each tree for the file-lock case. Oracle stores
 # are real Credential stores; the SLA side mirrors the
 # store surface locally (GAPS.md G69).
@@ -21,7 +24,7 @@ HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
 TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
+SA="${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}"
 export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
 export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
@@ -31,7 +34,7 @@ trap 'rm -rf "$WORK"' EXIT
 t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 
-mkdir -p "$WORK/fix/locks" "$WORK/fixsla/locks"
+mkdir -p "$WORK/fix/locks" "$WORK/fix2/locks" "$WORK/fixjs/locks" "$WORK/fixsla/locks"
 
 step "build oracle"
 cp "$REPO_ROOT/lib/json.ml" "$REPO_ROOT/lib/message.ml" "$REPO_ROOT/lib/credential.ml" "$REPO_ROOT/lib/oauth_refresh.ml" "$WORK/"
@@ -43,12 +46,28 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
 FIXDIR="$WORK/fix" timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oauth_refresh_ocaml.txt" 2> "$EVIDENCE/oauth_refresh_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/oauth_refresh_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oauth_refresh_ocaml.txt")"
+FIXDIR="$WORK/fix2" timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oauth_refresh_ocaml2.txt" 2>> "$EVIDENCE/oauth_refresh_oracle_err.log" \
+  || { echo "ORACLE RUN2 FAILED"; exit 1; }
+cmp "$EVIDENCE/oauth_refresh_ocaml.txt" "$EVIDENCE/oauth_refresh_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
+step "oracle double-run byte-identical"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/oauth_refresh_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/oauth_refresh_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/oauth_refresh_dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+step "JS leg (dump-sa -> build-js -> node)"
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
+(ulimit -s unlimited; timeout 300 "$SA" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$EVIDENCE/oauth_refresh_harness.mjs") 2> "$EVIDENCE/oauth_refresh_buildjs.err" \
+  || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/oauth_refresh_buildjs.err"; exit 1; }
+FIXDIR="$WORK/fixjs" timeout 180 node --jitless --stack-size=8000 "$EVIDENCE/oauth_refresh_harness.mjs" > "$EVIDENCE/oauth_refresh_js.txt" 2> "$EVIDENCE/oauth_refresh_js.err" \
+  || { echo "JS RUN FAILED"; tail -5 "$EVIDENCE/oauth_refresh_js.err"; exit 1; }
+if diff -u "$EVIDENCE/oauth_refresh_ocaml.txt" "$EVIDENCE/oauth_refresh_js.txt" > "$EVIDENCE/oauth_refresh_js_diff.txt"; then
+  step "JS differential: $(wc -l < "$EVIDENCE/oauth_refresh_js.txt") lines, 0 diff"
+else
+  echo "FAIL oauth_refresh JS differential"; head -60 "$EVIDENCE/oauth_refresh_js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

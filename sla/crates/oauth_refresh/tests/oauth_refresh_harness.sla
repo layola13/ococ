@@ -26,7 +26,7 @@ fn bstr(b: bool) -> Str {
 
 fn show_meta(v: &OrCredValue) -> Str {
     if v.has_metadata {
-        return json_t_to_string(JsonT::JObject(v.metadata));
+        return json_t_to_string(JsonT::JObject(or_unpack_fields(v.metadata)));
     };
     return or_s("-");
 }
@@ -75,13 +75,13 @@ fn mk_store1(id: string, value: OrCredValue) -> OrStore {
 }
 
 fn show_store(name: string, store: &OrStore, id: string) {
-    match or_get(store, or_s(id)) {
-        Some(e) => {
-            let out: Str = str_cat(show_value(&e.value), or_s("|"));
-            line(format("{}", name), str_cat(out, e.label));
-        },
-        None => { line(format("{}", name), or_s("gone")); }
-    }
+    let sidx: i64 = or_find_idx(store, or_s(id));
+    if sidx < 0 {
+        line(format("{}", name), or_s("gone"));
+    } else {
+        let out: Str = str_cat(show_value(&store.rows[sidx].value), or_s("|"));
+        line(format("{}", name), str_cat(out, store.rows[sidx].label));
+    };
 }
 
 fn seq1(a: i64) -> Vec<i64> {
@@ -143,10 +143,7 @@ fn run_refresh(name: string, store: &OrStore, id: string, io: &OrRefreshIo, lock
         if r.outcome.kind == 1 { kind = or_s("already"); };
         if r.outcome.kind == 2 { kind = or_s("discarded"); };
         let value: Str = or_s("-");
-        match or_outcome_value(&r.outcome) {
-            Some(v) => { value = show_value(&v); },
-            None => {}
-        }
+        if r.outcome.kind != 3 { value = show_value(&r.outcome.value); };
         line(format("{}", name), str_cat(str_cat(kind, or_s(":")), value));
     };
     let upd: Str = str_empty();
@@ -158,13 +155,13 @@ fn run_refresh(name: string, store: &OrStore, id: string, io: &OrRefreshIo, lock
     }
     line2(str_cat(str_from_string(format("{}", name)), or_s(".updated")), upd);
     let sname: Str = str_cat(str_from_string(format("{}", name)), or_s(".store"));
-    match or_get(store, or_s(format("{}", id))) {
-        Some(e) => {
-            let out: Str = str_cat(show_value(&e.value), or_s("|"));
-            line2(sname, str_cat(out, e.label));
-        },
-        None => { line2(sname, or_s("gone")); }
-    }
+    let sidx: i64 = or_find_idx(store, or_s(format("{}", id)));
+    if sidx < 0 {
+        line2(sname, or_s("gone"));
+    } else {
+        let out: Str = str_cat(show_value(&store.rows[sidx].value), or_s("|"));
+        line2(sname, str_cat(out, store.rows[sidx].label));
+    };
 }
 
 fn main() {

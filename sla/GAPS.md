@@ -10370,3 +10370,39 @@ JS (runner SKIP_NATIVE rc0; runner gained
 oracle double-run + stack-size). WIP not PASS,
 native pending xiaomao/bear serial rerun after
 face200.
+
+## P2-oauth_refresh-2. oauth_refresh volume convergence round2 (P2 face202)
+
+Baseline 309edce (xiaomao DM 82082 designated,
+recon relay 82088, confirmed DM 82090): dump-sa
+193122 lines / 6881173 B, 337 fn, own or_ 40609
+(21.0%) + harness ~24k, imported json family
+~119643 (61.9%) untouched, AGGCPY lines 20398,
+peak or_refresh_via_endpoint 4188, over5000=0,
+oracle 156 sha df5fbf73, JS before jitless
+156/156 0 diff. No external SLA consumers
+(oauth_exec references only lib/oauth_refresh.ml
+on the oracle side). Probe single cut (relay
+82104, corrected 82105: first JS run had ap3-ap5
+diff from str_sub len-semantics misuse, fixed
+and re-run identical): OrCredValue.metadata
+Vec<JsonTField> -> lossless packed text
+(length-prefix codec, duplicate keys / raw
+number text preserved, constructors pack,
+apply/show unpack, public signatures kept)
+193122 -> 159344 lines (-17.5%). Widening:
+or_get/or_outcome_value copy carriers deleted,
+refresh finish/resolve/harness read store rows
+by index directly. A packed-direct apply +
+harness direct-push trial measured worse
+(160833, peak case_rq 4373) and was reverted.
+Final dump-sa 157866 lines / 5605427 B
+(-18.3% lines, -18.5% bytes), AGGCPY lines
+20398 -> 16366, over5000 0 -> 0, peak 4188 ->
+jval_clone 3427 (import), no raise. Oracle 156
+double-run byte-identical; JS node --jitless
+--stack-size=8000 @fn-size-error 5000 156/156
+0 diff byte-identical to oracle and pre-change
+JS (runner SKIP_NATIVE rc0; runner gained oracle
+double-run + JS leg). WIP not PASS, native
+pending xiaomao/bear serial rerun after face201.

@@ -65,6 +65,105 @@ fn or_i64_str(v: i64) -> Str {
     return str_from_vec(out);
 }
 
+
+// P2 face202: lossless packed JsonT-fields text for metadata
+// (length-prefix, duplicate keys / raw number text kept).
+fn or_pk_bytes(out: &Vec<u8>, text: Str) {
+    let i: u64 = 0;
+    while i < text.len { or_push_u8(out, str_byte(text, i) as u8); i = i + 1; }
+}
+fn or_pk_num(out: &Vec<u8>, n: i64) {
+    or_pk_bytes(out, or_i64_str(n));
+    or_push_u8(out, 58 as u8);
+}
+fn or_pk_json(out: &Vec<u8>, v: &JsonT) {
+    match v {
+        JsonT::JNull => { or_push_u8(out, 78 as u8); },
+        JsonT::JBool(b) => { if b { or_push_u8(out, 84 as u8); } else { or_push_u8(out, 70 as u8); }; },
+        JsonT::JNumber(raw) => { or_push_u8(out, 82 as u8); or_pk_num(out, raw.len as i64); or_pk_bytes(out, raw); },
+        JsonT::JString(text) => { or_push_u8(out, 83 as u8); or_pk_num(out, text.len as i64); or_pk_bytes(out, text); },
+        JsonT::JArray(items) => {
+            or_push_u8(out, 65 as u8); or_pk_num(out, len(items));
+            let i: i64 = 0;
+            while i < len(items) { or_pk_json(out, &items[i]); i = i + 1; }
+        },
+        JsonT::JObject(fields) => {
+            or_push_u8(out, 79 as u8); or_pk_num(out, len(fields));
+            let i: i64 = 0;
+            while i < len(fields) {
+                or_pk_num(out, fields[i].key.len as i64); or_pk_bytes(out, fields[i].key);
+                or_pk_json(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    }
+}
+fn or_pack_fields(fields: &Vec<JsonTField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    or_pk_num(&out, len(fields));
+    let i: i64 = 0;
+    while i < len(fields) {
+        or_pk_num(&out, fields[i].key.len as i64); or_pk_bytes(&out, fields[i].key);
+        or_pk_json(&out, &fields[i].value);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+struct OrPk { text: Str, pos: i64 }
+fn or_up_num(p: &OrPk) -> i64 {
+    let n: i64 = 0;
+    while p.pos < (p.text.len as i64) && str_byte(p.text, p.pos as u64) != 58 {
+        n = n * 10 + (str_byte(p.text, p.pos as u64) - 48);
+        p.pos = p.pos + 1;
+    }
+    p.pos = p.pos + 1;
+    return n;
+}
+fn or_up_str(p: &OrPk) -> Str {
+    let n: i64 = or_up_num(p);
+    let out: Str = str_sub(p.text, p.pos as u64, n as u64);
+    p.pos = p.pos + n;
+    return out;
+}
+fn or_up_json(p: &OrPk) -> JsonT {
+    let tag: i64 = str_byte(p.text, p.pos as u64);
+    p.pos = p.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 82 { return JsonT::JNumber(or_up_str(p)); };
+    if tag == 83 { return JsonT::JString(or_up_str(p)); };
+    if tag == 65 {
+        let count: i64 = or_up_num(p);
+        let items: Vec<JsonT> = Vec::new();
+        let i: i64 = 0;
+        while i < count { or_push_jsont(&items, or_up_json(p)); i = i + 1; }
+        return JsonT::JArray(items);
+    };
+    let count: i64 = or_up_num(p);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        let key: Str = or_up_str(p);
+        or_push_jsontfield(&fields, JsonTField { key: key, value: or_up_json(p) });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+fn or_unpack_fields(text: Str) -> Vec<JsonTField> {
+    let fields: Vec<JsonTField> = Vec::new();
+    if text.len == 0 { return fields; };
+    let p: OrPk = OrPk { text: text, pos: 0 };
+    let count: i64 = or_up_num(&p);
+    let i: i64 = 0;
+    while i < count {
+        let key: Str = or_up_str(&p);
+        or_push_jsontfield(&fields, JsonTField { key: key, value: or_up_json(&p) });
+        i = i + 1;
+    }
+    return fields;
+}
+
 // Credential.value mirror. kind: 0 Key, 1 OAuth, 2 External.
 struct OrCredValue {
     kind: i64,
@@ -74,27 +173,27 @@ struct OrCredValue {
     access: Str,
     expires: i64,
     has_metadata: bool,
-    metadata: Vec<JsonTField>,
+    metadata: Str,
 }
 
 fn or_value_copy(v: &OrCredValue) -> OrCredValue {
     return OrCredValue {
         kind: v.kind, key: v.key, method_id: v.method_id,
         refresh: v.refresh, access: v.access, expires: v.expires,
-        has_metadata: v.has_metadata, metadata: json_t_clone_fields(&v.metadata),
+        has_metadata: v.has_metadata, metadata: v.metadata,
     };
 }
 
 fn or_key(key: Str, has_metadata: bool, metadata: Vec<JsonTField>) -> OrCredValue {
-    return OrCredValue { kind: 0, key: key, method_id: str_empty(), refresh: str_empty(), access: str_empty(), expires: 0, has_metadata: has_metadata, metadata: metadata };
+    return OrCredValue { kind: 0, key: key, method_id: str_empty(), refresh: str_empty(), access: str_empty(), expires: 0, has_metadata: has_metadata, metadata: or_pack_fields(&metadata) };
 }
 
 fn or_oauth(method_id: Str, refresh: Str, access: Str, expires: i64, has_metadata: bool, metadata: Vec<JsonTField>) -> OrCredValue {
-    return OrCredValue { kind: 1, key: str_empty(), method_id: method_id, refresh: refresh, access: access, expires: expires, has_metadata: has_metadata, metadata: metadata };
+    return OrCredValue { kind: 1, key: str_empty(), method_id: method_id, refresh: refresh, access: access, expires: expires, has_metadata: has_metadata, metadata: or_pack_fields(&metadata) };
 }
 
 fn or_external(method_id: Str, has_metadata: bool, metadata: Vec<JsonTField>) -> OrCredValue {
-    return OrCredValue { kind: 2, key: str_empty(), method_id: method_id, refresh: str_empty(), access: str_empty(), expires: 0, has_metadata: has_metadata, metadata: metadata };
+    return OrCredValue { kind: 2, key: str_empty(), method_id: method_id, refresh: str_empty(), access: str_empty(), expires: 0, has_metadata: has_metadata, metadata: or_pack_fields(&metadata) };
 }
 
 struct OrEntry {
@@ -121,12 +220,6 @@ fn or_find_idx(store: &OrStore, id: Str) -> i64 {
         i = i + 1;
     }
     return found;
-}
-
-fn or_get(store: &OrStore, id: Str) -> Option<OrEntry> {
-    let idx: i64 = or_find_idx(store, id);
-    if idx < 0 { return None; };
-    return Some(or_entry_copy(&store.rows[idx]));
 }
 
 fn or_update(store: &OrStore, id: Str, has_label: bool, label: Str, has_value: bool, value: &OrCredValue) -> bool {
@@ -245,11 +338,6 @@ fn or_err_outcome(message: Str) -> OrRefreshResult {
     return OrRefreshResult { ok: false, raised: false, error: message, outcome: or_gone() };
 }
 
-fn or_outcome_value(outcome: &OrOutcome) -> Option<OrCredValue> {
-    if outcome.kind == 3 { return None; };
-    return Some(or_value_copy(&outcome.value));
-}
-
 fn or_pending_has(io: &OrRefreshIo, id: Str) -> bool {
     let i: i64 = 0;
     let found: bool = false;
@@ -293,11 +381,9 @@ fn or_run_script(store: &OrStore, io: &OrRefreshIo, id: Str) -> OrScriptResult {
 }
 
 fn or_refresh_body(store: &OrStore, io: &OrRefreshIo, timeout_ms: i64, id: Str, record_updated: bool) -> OrRefreshResult {
-    let entry: OrEntry = OrEntry { id: str_empty(), integration_id: str_empty(), label: str_empty(), active: false, value: or_key(str_empty(), false, Vec::new()) };
-    match or_get(store, id) {
-        None => { return or_ok_outcome(or_gone()); },
-        Some(e) => { entry = e; }
-    }
+    let eidx: i64 = or_find_idx(store, id);
+    if eidx < 0 { return or_ok_outcome(or_gone()); };
+    let entry: OrEntry = or_entry_copy(&store.rows[eidx]);
     if entry.value.kind != 1 {
         return or_ok_outcome(or_gone());
     };
@@ -318,16 +404,13 @@ fn or_refresh_body(store: &OrStore, io: &OrRefreshIo, timeout_ms: i64, id: Str, 
 }
 
 fn or_refresh_finish(store: &OrStore, io: &OrRefreshIo, id: Str, entry: &OrEntry, current: &OrCredValue, value: &OrCredValue, record_updated: bool) -> OrRefreshResult {
-    let latest: OrEntry = OrEntry { id: str_empty(), integration_id: str_empty(), label: str_empty(), active: false, value: or_key(str_empty(), false, Vec::new()) };
-    match or_get(store, id) {
-        None => { return or_ok_outcome(or_gone()); },
-        Some(e) => { latest = e; }
-    }
-    if latest.value.kind != 1 {
+    let lidx: i64 = or_find_idx(store, id);
+    if lidx < 0 { return or_ok_outcome(or_gone()); };
+    if store.rows[lidx].value.kind != 1 {
         return or_ok_outcome(or_gone());
     };
-    if !str_equal(latest.value.access, current.access) || !str_equal(latest.value.refresh, current.refresh) {
-        return or_ok_outcome(OrOutcome { kind: 2, value: or_value_copy(&latest.value) });
+    if !str_equal(store.rows[lidx].value.access, current.access) || !str_equal(store.rows[lidx].value.refresh, current.refresh) {
+        return or_ok_outcome(OrOutcome { kind: 2, value: or_value_copy(&store.rows[lidx].value) });
     };
     or_update(store, id, false, str_empty(), true, value);
     if value.kind == 1 && value.access.len == 0 && value.refresh.len == 0
@@ -579,7 +662,7 @@ fn or_apply_token_response(now_ms: i64, current: &OrCredValue, tokens: &OrTokenR
         return or_value_copy(current);
     };
     let has_metadata: bool = current.has_metadata;
-    let metadata: Vec<JsonTField> = json_t_clone_fields(&current.metadata);
+    let metadata: Vec<JsonTField> = or_unpack_fields(current.metadata);
     if tokens.has_scope {
         let kept: Vec<JsonTField> = Vec::new();
         if current.has_metadata {
@@ -601,7 +684,7 @@ fn or_apply_token_response(now_ms: i64, current: &OrCredValue, tokens: &OrTokenR
         kind: 1, key: str_empty(), method_id: current.method_id,
         refresh: tokens.refresh_token, access: tokens.access_token,
         expires: now_ms + expires_in * 1000,
-        has_metadata: has_metadata, metadata: metadata,
+        has_metadata: has_metadata, metadata: or_pack_fields(&metadata),
     };
 }
 
@@ -738,11 +821,11 @@ struct OrResolveResult {
 }
 
 fn or_resolve(store: &OrStore, io: &OrRefreshIo, lock_dir: Option<Str>, id: Str, has_impl: bool) -> OrResolveResult {
-    let entry: OrEntry = OrEntry { id: str_empty(), integration_id: str_empty(), label: str_empty(), active: false, value: or_key(str_empty(), false, Vec::new()) };
-    match or_get(store, id) {
-        None => { return OrResolveResult { ok: true, error: str_empty(), has_value: false, value: or_key(str_empty(), false, Vec::new()) }; },
-        Some(e) => { entry = e; }
-    }
+    let ridx: i64 = or_find_idx(store, id);
+    if ridx < 0 {
+        return OrResolveResult { ok: true, error: str_empty(), has_value: false, value: or_key(str_empty(), false, Vec::new()) };
+    };
+    let entry: OrEntry = or_entry_copy(&store.rows[ridx]);
     if entry.value.kind != 1 {
         return OrResolveResult { ok: true, error: str_empty(), has_value: true, value: or_value_copy(&entry.value) };
     };
@@ -765,9 +848,6 @@ fn or_resolve_refresh(store: &OrStore, io: &OrRefreshIo, lock_dir: Option<Str>, 
         return OrResolveResult { ok: false, error: r.error, has_value: false, value: or_key(str_empty(), false, Vec::new()) };
     };
     let result: OrResolveResult = OrResolveResult { ok: true, error: str_empty(), has_value: false, value: or_key(str_empty(), false, Vec::new()) };
-    match or_outcome_value(&r.outcome) {
-        Some(v) => { result.has_value = true; result.value = v; },
-        None => {}
-    }
+    if r.outcome.kind != 3 { result.has_value = true; result.value = or_value_copy(&r.outcome.value); };
     return result;
 }
