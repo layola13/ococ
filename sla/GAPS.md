@@ -8900,3 +8900,49 @@ AGGCPY 46233 -> 29345. Oracle 333 lines sha
 to the before run. Native leg not run locally
 (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-oauth_exec-2. oauth_exec second volume convergence (P2 face161)
+
+Recon at 4e37540: dump-sa 381140 lines / 13971251 B,
+own oe+h 249777 (65.5%), peak oe_oej_to_t 4979,
+AGGCPY 37483. Converged: oe_set/oe_set_s mutate in
+place through &OeJ (was by-value OeJ in/out at ~289
+call sites; recursive-enum copy expansion there was
+the dominant remaining volume -- note index-assign
+into a match-bound fields Vec does not persist, so
+oe_set_s rebuilds via oe_fields_set_inplace on the
+fields Vec and assigns the whole enum through the
+reference); oe_get_text/int/bool/opt_text/opt_int
+direct readers and oe_packed_*/oe_host_*/oe_st_*
+reader families replace oe_text(oe_get(...))-style
+OeJ temp copies (~110 sites); oe_text/opt_text/
+bool_of/int_of/opt_int/items/json_strs/json_pairs/
+obj_fields/metadata_of_j/pack_obj_fields take &OeJ;
+oe_pack_set/oe_pack_set_s set fields in place
+(oe_fields_set_inplace) instead of copying the
+fields Vec; oe_oej_to_t pushes via oe_push_jt/
+oe_push_jfield helpers; dead internal helpers
+deleted (oe_obj_fields, oe_fields_copy,
+oe_fields_has, oe_fields_set_s/obj/obj_s,
+oe_push_strvec, oe_push_oejvec, oe_json_fields --
+no callers, no external SLA consumer crate).
+Imports (json/str_util/float_bits_util/oauth_page/
+sha256_util) untouched. Volume A/B (whole unit
+dump-sa, paired baseline 4e37540): before 381140
+lines / 13971251 B, after 341365 lines /
+12487993 B (-10.4% lines, -10.6% bytes). Fn-size
+over-5000 0 -> 0, peak oe_oej_to_t 4979 ->
+oe_google_refresh_loop 3554, no raise; AGGCPY
+37483 -> 31854. Oracle 813 lines sha 13c16f58,
+double-run identical. JS at --fn-size-error 5000:
+whole node --jitless run prefix 287/813 exact
+before the runner's 300s node timeout (same
+jitless slowness as face13); seven harness
+sections under node JIT (unit 94 + device 127 +
+codeflow 110 + browser 135 + gateway 163 +
+executor 86 + refresh 98), each 0 diff, segmented
+union 813/813 0 diff, sha 13c16f58 identical to
+oracle (evidence face161-oauth_exec/segments.sh;
+caliber disclosed). Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.

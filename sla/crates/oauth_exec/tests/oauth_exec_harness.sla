@@ -110,9 +110,9 @@ fn h_canon(j: OeJ) -> Str {
             let i: i64 = 0;
             while i + 1 < len(fields) {
                 if i > 0 { out = h_cat(out, h_s(",")); };
-                out = h_cat(out, jsong_esc(oe_text(fields[i])));
+                out = h_cat(out, jsong_esc(oe_text(&fields[i])));
                 out = h_cat(out, h_s(":"));
-                if str_equal(oe_text(fields[i]), h_s("dpopKey")) {
+                if str_equal(oe_text(&fields[i]), h_s("dpopKey")) {
                     out = h_cat(out, h_canon_dpop_key(fields[i + 1]));
                 } else {
                     out = h_cat(out, h_canon(fields[i + 1]));
@@ -131,12 +131,12 @@ fn h_canon_dpop_key(j: OeJ) -> Str {
             let i: i64 = 0;
             while i + 1 < len(fields) {
                 if i > 0 { out = h_cat(out, h_s(",")); };
-                out = h_cat(out, jsong_esc(oe_text(fields[i])));
+                out = h_cat(out, jsong_esc(oe_text(&fields[i])));
                 out = h_cat(out, h_s(":"));
                 let is_coord: bool =
-                    str_equal(oe_text(fields[i]), h_s("x"))
-                    || str_equal(oe_text(fields[i]), h_s("y"))
-                    || str_equal(oe_text(fields[i]), h_s("d"));
+                    str_equal(oe_text(&fields[i]), h_s("x"))
+                    || str_equal(oe_text(&fields[i]), h_s("y"))
+                    || str_equal(oe_text(&fields[i]), h_s("d"));
                 if is_coord {
                     let v: OeJ = fields[i + 1];
                     match v {
@@ -482,45 +482,45 @@ fn h_print_submit(label: string, host: OeHost, auth: OeAuth,
 }
 
 fn h_print_logs(host: &OeHost) {
-    let http_log: Vec<OeJ> = oe_items(oe_host_get(host, "http_log"));
+    let http_log: Vec<OeJ> = oe_host_items(host, "http_log");
     let i: i64 = 0;
     while i < len(http_log) {
         let entry: OeJ = http_log[i];
         let headers: Vec<OePair> =
-            oe_json_pairs(oe_get(&entry, "headers"));
+            oe_get_pairs(&entry, "headers");
         let label: Str = h_cat3(h_s("http["), oe_i64_str(i), h_s("]"));
-        let value: Str = oe_text(oe_get(&entry, "meth"));
+        let value: Str = oe_get_text(&entry, "meth");
         value = h_cat(value, h_s(" "));
         value = h_cat(value,
-            h_q(h_normalize_ports(oe_text(oe_get(&entry, "url")))));
+            h_q(h_normalize_ports(oe_get_text(&entry, "url"))));
         value = h_cat(value, h_s(" headers="));
         value = h_cat(value, h_headers_str(&headers));
         value = h_cat(value, h_s(" body="));
         value = h_cat(value,
-            h_q(h_normalize_ports(oe_text(oe_get(&entry, "body")))));
+            h_q(h_normalize_ports(oe_get_text(&entry, "body"))));
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
-    let sleeps: Vec<OeJ> = oe_items(oe_host_get(host, "sleep_log"));
+    let sleeps: Vec<OeJ> = oe_host_items(host, "sleep_log");
     let sleep_str: Str = h_s("[");
     i = 0;
     while i < len(sleeps) {
         if i > 0 { sleep_str = h_cat(sleep_str, h_s(",")); };
         sleep_str = h_cat(sleep_str,
-            oe_i64_str(oe_int_of(sleeps[i])));
+            oe_i64_str(oe_int_of(&sleeps[i])));
         i = i + 1;
     }
     h_out("sleeps", h_cat(sleep_str, h_s("]")));
-    let save_log: Vec<OeJ> = oe_items(oe_host_get(host, "save_log"));
+    let save_log: Vec<OeJ> = oe_host_items(host, "save_log");
     i = 0;
     while i < len(save_log) {
         let entry: OeJ = save_log[i];
-        let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&entry, "cred")) };
+        let cred: OeCred = OeCred { fields: oe_pack_get(&entry, "cred") };
         let label: Str = h_cat3(h_s("save["), oe_i64_str(i), h_s("]"));
         let value: Str = h_cat3(h_s("("),
-            h_q(oe_text(oe_get(&entry, "integration_id"))), h_s(","));
+            h_q(oe_get_text(&entry, "integration_id")), h_s(","));
         value = h_cat(value,
-            h_ostr(oe_opt_text(oe_get(&entry, "label"))));
+            h_ostr(oe_get_opt_text(&entry, "label")));
         value = h_cat(value, h_s(","));
         value = h_cat(value, h_cred_str(&cred));
         value = h_cat(value, h_s(")"));
@@ -528,31 +528,31 @@ fn h_print_logs(host: &OeHost) {
         i = i + 1;
     }
     let storage_log: Vec<OeJ> =
-        oe_items(oe_host_get(host, "storage_log"));
+        oe_host_items(host, "storage_log");
     i = 0;
     while i < len(storage_log) {
         let entry: OeJ = storage_log[i];
         let label: Str = h_cat3(h_s("storage_set["),
             oe_i64_str(i), h_s("]"));
         let value: Str = h_cat3(h_s("("),
-            h_q(oe_text(oe_get(&entry, "k"))), h_s(","));
+            h_q(oe_get_text(&entry, "k")), h_s(","));
         value = h_cat(value, h_canon(oe_get(&entry, "v")));
         value = h_cat(value, h_s(")"));
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
     let respond_log: Vec<OeJ> =
-        oe_items(oe_host_get(host, "respond_log"));
+        oe_host_items(host, "respond_log");
     i = 0;
     while i < len(respond_log) {
         let entry: OeJ = respond_log[i];
-        let body: Str = oe_text(oe_get(&entry, "body"));
+        let body: Str = oe_get_text(&entry, "body");
         let label: Str = h_cat3(h_s("respond["),
             oe_i64_str(i), h_s("]"));
         let value: Str = h_cat3(h_s("("),
-            oe_i64_str(oe_int_of(oe_get(&entry, "status"))), h_s(","));
+            oe_i64_str(oe_get_int(&entry, "status")), h_s(","));
         value = h_cat(value,
-            h_q(oe_text(oe_get(&entry, "content_type"))));
+            h_q(oe_get_text(&entry, "content_type")));
         value = h_cat(value, h_s(",len="));
         value = h_cat(value, oe_i64_str(body.len as i64));
         value = h_cat(value, h_s(",sha256="));
@@ -561,13 +561,13 @@ fn h_print_logs(host: &OeHost) {
         str_println(h_cat3(label, h_s("="), value));
         i = i + 1;
     }
-    let curl_log: Vec<OeJ> = oe_items(oe_host_get(host, "curl_log"));
+    let curl_log: Vec<OeJ> = oe_host_items(host, "curl_log");
     i = 0;
     while i < len(curl_log) {
         let entry: OeJ = curl_log[i];
         let headers: Vec<OePair> =
-            oe_json_pairs(oe_get(&entry, "headers"));
-        let argv: Vec<Str> = oe_json_strs(oe_get(&entry, "argv"));
+            oe_get_pairs(&entry, "headers");
+        let argv: Vec<Str> = oe_get_strs(&entry, "argv");
         let argv_str: Str = h_s("[");
         let j: i64 = 0;
         while j < len(argv) {
@@ -577,15 +577,15 @@ fn h_print_logs(host: &OeHost) {
         }
         argv_str = h_cat(argv_str, h_s("]"));
         let label: Str = h_cat3(h_s("curl["), oe_i64_str(i), h_s("]"));
-        let value: Str = oe_text(oe_get(&entry, "meth"));
+        let value: Str = oe_get_text(&entry, "meth");
         value = h_cat(value, h_s(" "));
         value = h_cat(value,
-            h_q(h_normalize_ports(oe_text(oe_get(&entry, "url")))));
+            h_q(h_normalize_ports(oe_get_text(&entry, "url"))));
         value = h_cat(value, h_s(" headers="));
         value = h_cat(value, h_headers_str(&headers));
         value = h_cat(value, h_s(" body="));
         value = h_cat(value,
-            h_q(h_normalize_ports(oe_text(oe_get(&entry, "body")))));
+            h_q(h_normalize_ports(oe_get_text(&entry, "body"))));
         value = h_cat(value, h_s(" argv="));
         value = h_cat(value, argv_str);
         str_println(h_cat3(label, h_s("="), value));
@@ -614,7 +614,7 @@ fn h_print_revoke(label: string, res: &OeRevokeImplRes) {
 }
 
 fn h_store_str(store: &OeStore) -> Str {
-    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+    let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
     // sort active asc, seq asc, id asc (insertion sort)
     let sorted: Vec<OeJ> = Vec::new();
     let i: i64 = 0;
@@ -644,16 +644,16 @@ fn h_store_str(store: &OeStore) -> Str {
     while i < len(sorted) {
         if i > 0 { out = h_cat(out, h_s(",")); };
         let entry: OeJ = sorted[i];
-        let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&entry, "cred")) };
+        let cred: OeCred = OeCred { fields: oe_pack_get(&entry, "cred") };
         out = h_cat(out, h_cat3(h_s("entry(id="),
-            h_q(oe_text(oe_get(&entry, "id"))), h_s(",integration=")));
+            h_q(oe_get_text(&entry, "id")), h_s(",integration=")));
         out = h_cat(out,
-            h_q(oe_text(oe_get(&entry, "integration_id"))));
+            h_q(oe_get_text(&entry, "integration_id")));
         out = h_cat(out, h_s(",label="));
-        out = h_cat(out, h_q(oe_text(oe_get(&entry, "label"))));
+        out = h_cat(out, h_q(oe_get_text(&entry, "label")));
         out = h_cat(out, h_s(",active="));
         out = h_cat(out,
-            h_bool(oe_bool_of(oe_get(&entry, "active"))));
+            h_bool(oe_get_bool(&entry, "active")));
         out = h_cat(out, h_s(",cred="));
         out = h_cat(out, h_cred_str(&cred));
         out = h_cat(out, h_s(")"));
@@ -663,16 +663,16 @@ fn h_store_str(store: &OeStore) -> Str {
 }
 
 fn h_store_cmp(a: &OeJ, b: &OeJ) -> i64 {
-    let a_active: bool = oe_bool_of(oe_get(a, "active"));
-    let b_active: bool = oe_bool_of(oe_get(b, "active"));
+    let a_active: bool = oe_get_bool(a, "active");
+    let b_active: bool = oe_get_bool(b, "active");
     if !a_active && b_active { return -1; };
     if a_active && !b_active { return 1; };
-    let a_seq: i64 = oe_int_of(oe_get(a, "seq"));
-    let b_seq: i64 = oe_int_of(oe_get(b, "seq"));
+    let a_seq: i64 = oe_get_int(a, "seq");
+    let b_seq: i64 = oe_get_int(b, "seq");
     if a_seq < b_seq { return -1; };
     if a_seq > b_seq { return 1; };
-    return oe_str_compare(oe_text(oe_get(a, "id")),
-        oe_text(oe_get(b, "id")));
+    return oe_str_compare(oe_get_text(a, "id"),
+        oe_get_text(b, "id"));
 }
 
 // Fixed test vectors (throwaway test keys, mirror oracle).

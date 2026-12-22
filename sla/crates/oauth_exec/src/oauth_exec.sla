@@ -198,13 +198,6 @@ fn oe_obj() -> OeJ {
     return OeJ::Obj(fields);
 }
 
-fn oe_obj_fields(j: OeJ) -> Vec<OeJ> {
-    return match j {
-        OeJ::Obj(fields) => { fields },
-        _ => { Vec::new() }
-    };
-}
-
 fn oe_fields_of(j: &OeJ) -> Vec<OeJ> {
     return match j {
         OeJ::Obj(fields) => { fields },
@@ -247,16 +240,6 @@ fn oe_fields_clone(fields: &Vec<OeJ>) -> Vec<OeJ> {
 // Shallow fields copy (element copies in one loop): the
 // copy-expansion code lives here once instead of at every
 // wrapper copy site (AD5 fn-size split round).
-fn oe_fields_copy(fields: &Vec<OeJ>) -> Vec<OeJ> {
-    let out: Vec<OeJ> = Vec::new();
-    let i: i64 = 0;
-    while i < len(fields) {
-        oe_push(&out,fields[i]);
-        i = i + 1;
-    }
-    return out;
-}
-
 fn oe_host_copy(host: &OeHost) -> OeHost {
     return OeHost { fields: host.fields };
 }
@@ -269,7 +252,7 @@ fn oe_fields_has_s(fields: &Vec<OeJ>, k: &Str) -> bool {
     let i: i64 = 0;
     let found: bool = false;
     while i + 1 < len(fields) && !found {
-        if str_equal(oe_text(fields[i]), k) { found = true; };
+        if str_equal(oe_text(&fields[i]), k) { found = true; };
         i = i + 2;
     }
     return found;
@@ -280,7 +263,7 @@ fn oe_fields_get_s(fields: &Vec<OeJ>, k: &Str) -> OeJ {
     let out: OeJ = OeJ::Null;
     let done: bool = false;
     while i + 1 < len(fields) && !done {
-        if str_equal(oe_text(fields[i]), k) {
+        if str_equal(oe_text(&fields[i]), k) {
             out = fields[i + 1];
             done = true;
         };
@@ -289,48 +272,9 @@ fn oe_fields_get_s(fields: &Vec<OeJ>, k: &Str) -> OeJ {
     return out;
 }
 
-fn oe_fields_set_s(fields: Vec<OeJ>, k: &Str,
-        value: OeJ) -> Vec<OeJ> {
-    let out: Vec<OeJ> = Vec::new();
-    let replaced: bool = false;
-    let i: i64 = 0;
-    while i + 1 < len(fields) {
-        if str_equal(oe_text(fields[i]), k) && !replaced {
-            oe_push(&out,OeJ::Text(k));
-            oe_push(&out,oe_oej_clone(&value));
-            replaced = true;
-        } else {
-            oe_push(&out,fields[i]);
-            oe_push(&out,fields[i + 1]);
-        };
-        i = i + 2;
-    }
-    if !replaced {
-        oe_push(&out,OeJ::Text(k));
-        oe_push(&out,value);
-    };
-    return out;
-}
-
-fn oe_fields_has(fields: &Vec<OeJ>, key: string) -> bool {
-    let k: Str = oe_s(key);
-    return oe_fields_has_s(fields, &k);
-}
-
 fn oe_fields_get(fields: &Vec<OeJ>, key: string) -> OeJ {
     let k: Str = oe_s(key);
     return oe_fields_get_s(fields, &k);
-}
-
-fn oe_fields_set_obj(fields: Vec<OeJ>, key: string,
-        value: OeJ) -> OeJ {
-    let k: Str = oe_s(key);
-    return OeJ::Obj(oe_fields_set_s(fields, &k, value));
-}
-
-fn oe_fields_set_obj_s(fields: Vec<OeJ>, k: &Str,
-        value: OeJ) -> OeJ {
-    return OeJ::Obj(oe_fields_set_s(fields, k, value));
 }
 
 fn oe_has_s(j: &OeJ, k: &Str) -> bool {
@@ -343,9 +287,15 @@ fn oe_get_s(j: &OeJ, k: &Str) -> OeJ {
     return oe_fields_get_s(&fields, k);
 }
 
-fn oe_set_s(j: OeJ, k: &Str, value: OeJ) -> OeJ {
-    let fields: Vec<OeJ> = oe_fields_of(&j);
-    return OeJ::Obj(oe_fields_set_s(fields, k, value));
+// P2 face161: in-place set (was by-value OeJ in/out at
+// ~289 call sites; recursive-enum copy expansion there
+// was the unit's dominant volume). Obj fields mutate
+// directly; non-Obj j is left unchanged (all call sites
+// thread oe_obj()-built values).
+fn oe_set_s(j: &OeJ, k: &Str, value: OeJ) -> void {
+    let fields: Vec<OeJ> = oe_fields_of(j);
+    oe_fields_set_inplace(&fields, k, value);
+    j = OeJ::Obj(fields);
 }
 
 fn oe_has(j: &OeJ, key: string) -> bool {
@@ -358,9 +308,32 @@ fn oe_get(j: &OeJ, key: string) -> OeJ {
     return oe_get_s(j, &k);
 }
 
-fn oe_set(j: OeJ, key: string, value: OeJ) -> OeJ {
+// P2 face161 direct readers: one scan, no OeJ copy out
+// of oe_get at ~110 call sites.
+fn oe_get_text(j: &OeJ, key: string) -> Str {
+    let v: OeJ = oe_get(j, key);
+    return oe_text(&v);
+}
+fn oe_get_int(j: &OeJ, key: string) -> i64 {
+    let v: OeJ = oe_get(j, key);
+    return oe_int_of(&v);
+}
+fn oe_get_bool(j: &OeJ, key: string) -> bool {
+    let v: OeJ = oe_get(j, key);
+    return oe_bool_of(&v);
+}
+fn oe_get_opt_text(j: &OeJ, key: string) -> Option<Str> {
+    let v: OeJ = oe_get(j, key);
+    return oe_opt_text(&v);
+}
+fn oe_get_opt_int(j: &OeJ, key: string) -> Option<i64> {
+    let v: OeJ = oe_get(j, key);
+    return oe_opt_int(&v);
+}
+
+fn oe_set(j: &OeJ, key: string, value: OeJ) -> void {
     let k: Str = oe_s(key);
-    return oe_set_s(j, &k, value);
+    oe_set_s(j, &k, value);
 }
 
 fn oe_t(s: Str) -> OeJ { return OeJ::Text(s); }
@@ -382,14 +355,14 @@ fn oe_opt_num(v: Option<i64>) -> OeJ {
     };
 }
 
-fn oe_text(j: OeJ) -> Str {
+fn oe_text(&j: &OeJ) -> Str {
     return match j {
         OeJ::Text(s) => { s },
         _ => { oe_s("") }
     };
 }
 
-fn oe_opt_text(j: OeJ) -> Option<Str> {
+fn oe_opt_text(&j: &OeJ) -> Option<Str> {
     return match j {
         OeJ::Text(s) => { Some(s) },
         _ => { None }
@@ -403,7 +376,7 @@ fn oe_is_null(j: &OeJ) -> bool {
     };
 }
 
-fn oe_bool_of(j: OeJ) -> bool {
+fn oe_bool_of(&j: &OeJ) -> bool {
     return match j {
         OeJ::Bool(b) => { b },
         _ => { false }
@@ -430,7 +403,7 @@ fn oe_as_int_text(s: Str) -> Option<i64> {
     };
 }
 
-fn oe_int_of(j: OeJ) -> i64 {
+fn oe_int_of(&j: &OeJ) -> i64 {
     return match j {
         OeJ::Num(s) => {
             match oe_as_int_text(s) {
@@ -442,14 +415,14 @@ fn oe_int_of(j: OeJ) -> i64 {
     };
 }
 
-fn oe_opt_int(j: OeJ) -> Option<i64> {
+fn oe_opt_int(&j: &OeJ) -> Option<i64> {
     return match j {
         OeJ::Num(s) => { oe_as_int_text(s) },
         _ => { None }
     };
 }
 
-fn oe_items(j: OeJ) -> Vec<OeJ> {
+fn oe_items(&j: &OeJ) -> Vec<OeJ> {
     return match j {
         OeJ::Arr(items) => { items },
         _ => { Vec::new() }
@@ -470,12 +443,12 @@ fn oe_strs_json(strs: &Vec<Str>) -> OeJ {
     return OeJ::Arr(items);
 }
 
-fn oe_json_strs(j: OeJ) -> Vec<Str> {
+fn oe_json_strs(&j: &OeJ) -> Vec<Str> {
     let items: Vec<OeJ> = oe_items(j);
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        oe_push_str(&out,oe_text(items[i]));
+        oe_push_str(&out,oe_text(&items[i]));
         i = i + 1;
     }
     return out;
@@ -494,16 +467,16 @@ fn oe_pairs_json(pairs: &Vec<OePair>) -> OeJ {
     return OeJ::Arr(items);
 }
 
-fn oe_json_pairs(j: OeJ) -> Vec<OePair> {
+fn oe_json_pairs(&j: &OeJ) -> Vec<OePair> {
     let items: Vec<OeJ> = oe_items(j);
     let out: Vec<OePair> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        let pair: Vec<OeJ> = oe_items(items[i]);
+        let pair: Vec<OeJ> = oe_items(&items[i]);
         let k: Str = oe_s("");
         let v: Str = oe_s("");
-        if len(pair) > 0 { k = oe_text(pair[0]); };
-        if len(pair) > 1 { v = oe_text(pair[1]); };
+        if len(pair) > 0 { k = oe_text(&pair[0]); };
+        if len(pair) > 1 { v = oe_text(&pair[1]); };
         oe_push_pair(&out,OePair { k: k, v: v });
         i = i + 1;
     }
@@ -520,11 +493,9 @@ fn oe_pair2(k: Str, v: Str) -> OePair {
 
 fn oe_push_jt(items: &Vec<JsonT>, item: JsonT) -> void { items.push(item); }
 
+fn oe_push_jfield(fields: &Vec<JsonTField>, field: JsonTField) -> void { fields.push(field); }
+
 fn oe_push_str(items: &Vec<Str>, item: Str) -> void { items.push(item); }
-
-fn oe_push_strvec(items: &Vec<Vec<Str>>, item: Vec<Str>) -> void { items.push(item); }
-
-fn oe_push_oejvec(items: &Vec<Vec<OeJ>>, item: Vec<OeJ>) -> void { items.push(item); }
 
 fn oe_push_pair(pairs: &Vec<OePair>, pair: OePair) -> void { pairs.push(pair); }
 
@@ -857,16 +828,16 @@ fn oe_jfind(json: &JsonT, key: string) -> Option<JsonT> {
     return json_find(oe_s(key), json);
 }
 
-fn oe_jstring(json: &JsonT, key: string) -> Option<Str> {
-    let found: Option<JsonT> = oe_jfind(json, key);
+fn oe_jstring_s(json: &JsonT, key: &Str) -> Option<Str> {
+    let found: Option<JsonT> = json_find(str_cat(key, oe_s("")), json);
     return match found {
         Some(v) => { json_as_string(&v) },
         None => { None }
     };
 }
 
-fn oe_jstring_s(json: &JsonT, key: &Str) -> Option<Str> {
-    let found: Option<JsonT> = json_find(str_cat(key, oe_s("")), json);
+fn oe_jstring(json: &JsonT, key: string) -> Option<Str> {
+    let found: Option<JsonT> = oe_jfind(json, key);
     return match found {
         Some(v) => { json_as_string(&v) },
         None => { None }
@@ -995,7 +966,7 @@ fn oe_oej_to_t(j: &OeJ) -> JsonT {
             let out: Vec<JsonT> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
-                out.push(oe_oej_to_t(&items[i]));
+                oe_push_jt(&out, oe_oej_to_t(&items[i]));
                 i = i + 1;
             }
             JsonT::JArray(out)
@@ -1004,8 +975,8 @@ fn oe_oej_to_t(j: &OeJ) -> JsonT {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i + 1 < len(fields) {
-                out.push(JsonTField {
-                    key: oe_text(fields[i]),
+                oe_push_jfield(&out, JsonTField {
+                    key: oe_text(&fields[i]),
                     value: oe_oej_to_t(&fields[i + 1]),
                 });
                 i = i + 2;
@@ -1025,7 +996,6 @@ fn oe_jfield(key: string, value: JsonT) -> JsonTField {
     return JsonTField { key: oe_s(key), value: value };
 }
 
-fn oe_push_jfield(fields: &Vec<JsonTField>, field: JsonTField) -> void { fields.push(field); }
 
 // ---------- packed-Str codec (P2 face13 slimming) ----------
 // OeHost/OeAuth/OeCred/OeExec/OeStore hold their flat
@@ -1106,7 +1076,7 @@ fn oe_pack_fields(fields: &Vec<OeJ>) -> Str {
     return str_from_vec(out);
 }
 
-fn oe_pack_obj_fields(j: OeJ) -> Str {
+fn oe_pack_obj_fields(&j: &OeJ) -> Str {
     return match j {
         OeJ::Obj(fields) => { oe_pack_fields(&fields) },
         _ => {
@@ -1244,14 +1214,14 @@ struct OeMeta {
     fields: Vec<JsonTField>,
 }
 
-fn oe_metadata_of_j(j: OeJ) -> OeMeta {
+fn oe_metadata_of_j(&j: &OeJ) -> OeMeta {
     return match j {
         OeJ::Obj(fields) => {
             let out: Vec<JsonTField> = Vec::new();
             let i: i64 = 0;
             while i + 1 < len(fields) {
                 oe_push_jfield(&out,JsonTField {
-                    key: oe_text(fields[i]),
+                    key: oe_text(&fields[i]),
                     value: oe_oej_to_t(&fields[i + 1]),
                 });
                 i = i + 2;
@@ -1375,14 +1345,14 @@ fn oe_hex_encode(s: Str) -> Str {
 
 fn oe_cred_blank() -> OeCred {
     let j: OeJ = oe_obj();
-    j = oe_set(j, "kind", oe_num(0));
-    j = oe_set(j, "key", oe_lit(""));
-    j = oe_set(j, "method_id", oe_lit(""));
-    j = oe_set(j, "refresh", oe_lit(""));
-    j = oe_set(j, "access", oe_lit(""));
-    j = oe_set(j, "expires", oe_num(0));
-    j = oe_set(j, "metadata", OeJ::Null);
-    return OeCred { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "kind", oe_num(0));
+    oe_set(&j, "key", oe_lit(""));
+    oe_set(&j, "method_id", oe_lit(""));
+    oe_set(&j, "refresh", oe_lit(""));
+    oe_set(&j, "access", oe_lit(""));
+    oe_set(&j, "expires", oe_num(0));
+    oe_set(&j, "metadata", OeJ::Null);
+    return OeCred { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_cred_blank_json() -> OeJ {
@@ -1393,10 +1363,10 @@ fn oe_cred_blank_json() -> OeJ {
 fn oe_cred_key(key: Str, has_metadata: bool, metadata: &Vec<JsonTField>) -> OeCred {
     let c: OeCred = oe_cred_blank();
     let j: OeJ = OeJ::Obj(oe_unpack_fields(&c.fields));
-    j = oe_set(j, "kind", oe_num(0));
-    j = oe_set(j, "key", oe_t(key));
-    j = oe_set(j, "metadata", oe_metadata_to_j(has_metadata, metadata));
-    return OeCred { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "kind", oe_num(0));
+    oe_set(&j, "key", oe_t(key));
+    oe_set(&j, "metadata", oe_metadata_to_j(has_metadata, metadata));
+    return OeCred { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_cred_oauth(method_id: Str, refresh: Str, access: Str,
@@ -1404,58 +1374,57 @@ fn oe_cred_oauth(method_id: Str, refresh: Str, access: Str,
         metadata: &Vec<JsonTField>) -> OeCred {
     let c: OeCred = oe_cred_blank();
     let j: OeJ = OeJ::Obj(oe_unpack_fields(&c.fields));
-    j = oe_set(j, "kind", oe_num(1));
-    j = oe_set(j, "method_id", oe_t(method_id));
-    j = oe_set(j, "refresh", oe_t(refresh));
-    j = oe_set(j, "access", oe_t(access));
-    j = oe_set(j, "expires", oe_num(expires));
-    j = oe_set(j, "metadata", oe_metadata_to_j(has_metadata, metadata));
-    return OeCred { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "kind", oe_num(1));
+    oe_set(&j, "method_id", oe_t(method_id));
+    oe_set(&j, "refresh", oe_t(refresh));
+    oe_set(&j, "access", oe_t(access));
+    oe_set(&j, "expires", oe_num(expires));
+    oe_set(&j, "metadata", oe_metadata_to_j(has_metadata, metadata));
+    return OeCred { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_cred_external(method_id: Str, has_metadata: bool,
         metadata: &Vec<JsonTField>) -> OeCred {
     let c: OeCred = oe_cred_blank();
     let j: OeJ = OeJ::Obj(oe_unpack_fields(&c.fields));
-    j = oe_set(j, "kind", oe_num(2));
-    j = oe_set(j, "method_id", oe_t(method_id));
-    j = oe_set(j, "metadata", oe_metadata_to_j(has_metadata, metadata));
-    return OeCred { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "kind", oe_num(2));
+    oe_set(&j, "method_id", oe_t(method_id));
+    oe_set(&j, "metadata", oe_metadata_to_j(has_metadata, metadata));
+    return OeCred { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_cred_kind(c: &OeCred) -> i64 {
-    return oe_int_of(oe_packed_get(&c.fields, "kind"));
+    return oe_packed_int(&c.fields, "kind");
 }
 
 fn oe_cred_key_of(c: &OeCred) -> Str {
-    return oe_text(oe_packed_get(&c.fields, "key"));
+    return oe_packed_text(&c.fields, "key");
 }
 
 fn oe_cred_method(c: &OeCred) -> Str {
-    return oe_text(oe_packed_get(&c.fields, "method_id"));
+    return oe_packed_text(&c.fields, "method_id");
 }
 
 fn oe_cred_refresh(c: &OeCred) -> Str {
-    return oe_text(oe_packed_get(&c.fields, "refresh"));
+    return oe_packed_text(&c.fields, "refresh");
 }
 
 fn oe_cred_access(c: &OeCred) -> Str {
-    return oe_text(oe_packed_get(&c.fields, "access"));
+    return oe_packed_text(&c.fields, "access");
 }
 
 fn oe_cred_expires(c: &OeCred) -> i64 {
-    return oe_int_of(oe_packed_get(&c.fields, "expires"));
+    return oe_packed_int(&c.fields, "expires");
 }
 
 fn oe_cred_metadata(c: &OeCred) -> OeMeta {
-    return oe_metadata_of_j(oe_packed_get(&c.fields, "metadata"));
+    return oe_packed_metadata(&c.fields, "metadata");
 }
 
 fn oe_cred_with_metadata(c: &OeCred, has_metadata: bool,
         metadata: &Vec<JsonTField>) -> OeCred {
-    let j: OeJ = oe_fields_set_obj(oe_unpack_fields(&c.fields), "metadata",
-        oe_metadata_to_j(has_metadata, metadata));
-    return OeCred { fields: oe_pack_obj_fields(j) };
+    return OeCred { fields: oe_pack_set(oe_unpack_fields(&c.fields),
+        "metadata", oe_metadata_to_j(has_metadata, metadata)) };
 }
 
 // Credential.expiring default margin.
@@ -1467,36 +1436,127 @@ fn oe_cred_expiring(c: &OeCred, now_ms: i64) -> bool {
 
 // ---- host ----
 
+// P2 face161 packed/host direct readers (no OeJ temp
+// copy at reader call sites).
+fn oe_packed_text(packed: &Str, key: string) -> Str {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_text(&v);
+}
+fn oe_packed_int(packed: &Str, key: string) -> i64 {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_int_of(&v);
+}
+fn oe_packed_opt_text(packed: &Str, key: string) -> Option<Str> {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_opt_text(&v);
+}
+fn oe_packed_bool(packed: &Str, key: string) -> bool {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_bool_of(&v);
+}
+fn oe_packed_opt_int(packed: &Str, key: string) -> Option<i64> {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_opt_int(&v);
+}
+fn oe_packed_items(packed: &Str, key: string) -> Vec<OeJ> {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_items(&v);
+}
+fn oe_packed_items_s(packed: &Str, k: &Str) -> Vec<OeJ> {
+    let v: OeJ = oe_packed_get_s(packed, k);
+    return oe_items(&v);
+}
+fn oe_packed_metadata(packed: &Str, key: string) -> OeMeta {
+    let v: OeJ = oe_packed_get(packed, key);
+    return oe_metadata_of_j(&v);
+}
+fn oe_get_items(j: &OeJ, key: string) -> Vec<OeJ> {
+    let v: OeJ = oe_get(j, key);
+    return oe_items(&v);
+}
+fn oe_get_pairs(j: &OeJ, key: string) -> Vec<OePair> {
+    let v: OeJ = oe_get(j, key);
+    return oe_json_pairs(&v);
+}
+fn oe_get_strs(j: &OeJ, key: string) -> Vec<Str> {
+    let v: OeJ = oe_get(j, key);
+    return oe_json_strs(&v);
+}
+fn oe_pack_get(j: &OeJ, key: string) -> Str {
+    let v: OeJ = oe_get(j, key);
+    return oe_pack_obj_fields(&v);
+}
+fn oe_fields_set_inplace(fields: &Vec<OeJ>, k: &Str, value: OeJ) -> void {
+    let i: i64 = 0;
+    let done: bool = false;
+    while i + 1 < len(fields) && !done {
+        if str_equal(oe_text(&fields[i]), k) {
+            fields[i + 1] = oe_oej_clone(&value);
+            done = true;
+        };
+        i = i + 2;
+    }
+    if !done {
+        oe_push(fields, OeJ::Text(k));
+        oe_push(fields, value);
+    };
+}
+fn oe_pack_set(fields: Vec<OeJ>, key: string, value: OeJ) -> Str {
+    let k: Str = oe_s(key);
+    oe_fields_set_inplace(&fields, &k, value);
+    return oe_pack_fields(&fields);
+}
+fn oe_pack_set_s(fields: Vec<OeJ>, k: &Str, value: OeJ) -> Str {
+    oe_fields_set_inplace(&fields, k, value);
+    return oe_pack_fields(&fields);
+}
+fn oe_host_text(host: &OeHost, key: string) -> Str {
+    return oe_packed_text(&host.fields, key);
+}
+fn oe_host_int(host: &OeHost, key: string) -> i64 {
+    return oe_packed_int(&host.fields, key);
+}
+fn oe_host_opt_text(host: &OeHost, key: string) -> Option<Str> {
+    return oe_packed_opt_text(&host.fields, key);
+}
+fn oe_host_pairs(host: &OeHost, key: string) -> Vec<OePair> {
+    let v: OeJ = oe_host_get(host, key);
+    return oe_json_pairs(&v);
+}
+fn oe_host_items(host: &OeHost, key: string) -> Vec<OeJ> {
+    return oe_packed_items(&host.fields, key);
+}
+
 fn oe_host_new(user_agent: Str) -> OeHost {
     let j: OeJ = oe_obj();
-    j = oe_set(j, "user_agent", oe_t(user_agent));
-    j = oe_set(j, "now_ms", oe_num(0));
-    j = oe_set(j, "http_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "http_log", oe_arr(Vec::new()));
-    j = oe_set(j, "sleep_log", oe_arr(Vec::new()));
-    j = oe_set(j, "getenv", oe_arr(Vec::new()));
-    j = oe_set(j, "save_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "save_log", oe_arr(Vec::new()));
-    j = oe_set(j, "storage", oe_arr(Vec::new()));
-    j = oe_set(j, "storage_log", oe_arr(Vec::new()));
-    j = oe_set(j, "active", oe_arr(Vec::new()));
-    j = oe_set(j, "command_of", oe_arr(Vec::new()));
-    j = oe_set(j, "litellm_base", OeJ::Null);
-    j = oe_set(j, "random_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "random_counter", oe_num(0));
-    j = oe_set(j, "id_counter", oe_num(0));
-    j = oe_set(j, "listen_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "listen_log", oe_arr(Vec::new()));
-    j = oe_set(j, "callback_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "respond_log", oe_arr(Vec::new()));
-    j = oe_set(j, "process_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "process_log", oe_arr(Vec::new()));
-    j = oe_set(j, "temp_log", oe_arr(Vec::new()));
-    j = oe_set(j, "command_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "curl_queue", oe_arr(Vec::new()));
-    j = oe_set(j, "curl_log", oe_arr(Vec::new()));
-    j = oe_set(j, "gitlab_cache", oe_arr(Vec::new()));
-    return OeHost { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "user_agent", oe_t(user_agent));
+    oe_set(&j, "now_ms", oe_num(0));
+    oe_set(&j, "http_queue", oe_arr(Vec::new()));
+    oe_set(&j, "http_log", oe_arr(Vec::new()));
+    oe_set(&j, "sleep_log", oe_arr(Vec::new()));
+    oe_set(&j, "getenv", oe_arr(Vec::new()));
+    oe_set(&j, "save_queue", oe_arr(Vec::new()));
+    oe_set(&j, "save_log", oe_arr(Vec::new()));
+    oe_set(&j, "storage", oe_arr(Vec::new()));
+    oe_set(&j, "storage_log", oe_arr(Vec::new()));
+    oe_set(&j, "active", oe_arr(Vec::new()));
+    oe_set(&j, "command_of", oe_arr(Vec::new()));
+    oe_set(&j, "litellm_base", OeJ::Null);
+    oe_set(&j, "random_queue", oe_arr(Vec::new()));
+    oe_set(&j, "random_counter", oe_num(0));
+    oe_set(&j, "id_counter", oe_num(0));
+    oe_set(&j, "listen_queue", oe_arr(Vec::new()));
+    oe_set(&j, "listen_log", oe_arr(Vec::new()));
+    oe_set(&j, "callback_queue", oe_arr(Vec::new()));
+    oe_set(&j, "respond_log", oe_arr(Vec::new()));
+    oe_set(&j, "process_queue", oe_arr(Vec::new()));
+    oe_set(&j, "process_log", oe_arr(Vec::new()));
+    oe_set(&j, "temp_log", oe_arr(Vec::new()));
+    oe_set(&j, "command_queue", oe_arr(Vec::new()));
+    oe_set(&j, "curl_queue", oe_arr(Vec::new()));
+    oe_set(&j, "curl_log", oe_arr(Vec::new()));
+    oe_set(&j, "gitlab_cache", oe_arr(Vec::new()));
+    return OeHost { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_host_get(host: &OeHost, key: string) -> OeJ {
@@ -1504,14 +1564,14 @@ fn oe_host_get(host: &OeHost, key: string) -> OeJ {
 }
 
 fn oe_host_set(host: OeHost, key: string, value: OeJ) -> OeHost {
-    return OeHost { fields: oe_pack_obj_fields(oe_fields_set_obj(oe_unpack_fields(&host.fields), key, value)) };
+    return OeHost { fields: oe_pack_set(oe_unpack_fields(&host.fields), key, value) };
 }
 
 fn oe_host_push(host: OeHost, key: string, item: OeJ) -> OeHost {
     let k: Str = oe_s(key);
-    let items: Vec<OeJ> = oe_items(oe_packed_get_s(&host.fields, &k));
+    let items: Vec<OeJ> = oe_packed_items_s(&host.fields, &k);
     oe_push(&items,item);
-    return OeHost { fields: oe_pack_obj_fields(oe_fields_set_obj_s(oe_unpack_fields(&host.fields), &k, oe_arr(items))) };
+    return OeHost { fields: oe_pack_set_s(oe_unpack_fields(&host.fields), &k, oe_arr(items)) };
 }
 
 // Pop queue head; returns (host, item or Null).
@@ -1523,7 +1583,7 @@ struct OePopRes {
 
 fn oe_host_pop(host: OeHost, key: string) -> OePopRes {
     let k: Str = oe_s(key);
-    let items: Vec<OeJ> = oe_items(oe_packed_get_s(&host.fields, &k));
+    let items: Vec<OeJ> = oe_packed_items_s(&host.fields, &k);
     if len(items) == 0 {
         return OePopRes { host: host, item: OeJ::Null, has: false };
     };
@@ -1535,18 +1595,18 @@ fn oe_host_pop(host: OeHost, key: string) -> OePopRes {
         i = i + 1;
     }
     return OePopRes {
-        host: OeHost { fields: oe_pack_obj_fields(oe_fields_set_obj_s(oe_unpack_fields(&host.fields), &k, oe_arr(rest))) },
+        host: OeHost { fields: oe_pack_set_s(oe_unpack_fields(&host.fields), &k, oe_arr(rest)) },
         item: head,
         has: true,
     };
 }
 
 fn oe_user_agent(host: &OeHost) -> Str {
-    return oe_text(oe_host_get(host, "user_agent"));
+    return oe_host_text(host, "user_agent");
 }
 
 fn oe_now(host: &OeHost) -> i64 {
-    return oe_int_of(oe_host_get(host, "now_ms"));
+    return oe_host_int(host, "now_ms");
 }
 
 fn oe_host_set_now(host: OeHost, now_ms: i64) -> OeHost {
@@ -1559,12 +1619,12 @@ fn oe_sleep(host: OeHost, ms: i64) -> OeHost {
 }
 
 fn oe_getenv(host: &OeHost, name: string) -> Option<Str> {
-    let pairs: Vec<OePair> = oe_json_pairs(oe_host_get(host, "getenv"));
+    let pairs: Vec<OePair> = oe_host_pairs(host, "getenv");
     return oe_assoc(&pairs, oe_s(name));
 }
 
 fn oe_host_set_getenv(host: OeHost, name: string, value: Str) -> OeHost {
-    let pairs: Vec<OePair> = oe_json_pairs(oe_host_get(&host, "getenv"));
+    let pairs: Vec<OePair> = oe_host_pairs(&host, "getenv");
     oe_push_pair(&pairs,OePair { k: oe_s(name), v: value });
     return oe_host_set(host, "getenv", oe_pairs_json(&pairs));
 }
@@ -1573,10 +1633,10 @@ fn oe_host_set_getenv(host: OeHost, name: string, value: Str) -> OeHost {
 fn oe_transport(host: OeHost, meth: Str, url: Str,
         headers: &Vec<OePair>, body: Str) -> OeHttpRes {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "meth", oe_t(meth));
-    entry = oe_set(entry, "url", oe_t(url));
-    entry = oe_set(entry, "headers", oe_pairs_json(headers));
-    entry = oe_set(entry, "body", oe_t(body));
+    oe_set(&entry, "meth", oe_t(meth));
+    oe_set(&entry, "url", oe_t(url));
+    oe_set(&entry, "headers", oe_pairs_json(headers));
+    oe_set(&entry, "body", oe_t(body));
     let h: OeHost = oe_host_push(host, "http_log", entry);
     let popped: OePopRes = oe_host_pop(h, "http_queue");
     h = popped.host;
@@ -1590,24 +1650,24 @@ fn oe_transport(host: OeHost, meth: Str, url: Str,
     let item: OeJ = popped.item;
     // Scripted clock advance during transport (resolve timeout
     // / incumbent-cancel scenarios); absent slot means 0.
-    let advance_ms: i64 = oe_int_of(oe_get(&item, "advance_ms"));
+    let advance_ms: i64 = oe_get_int(&item, "advance_ms");
     if advance_ms != 0 {
         h = oe_host_set_now(h, oe_now(&h) + advance_ms);
     };
-    if !oe_bool_of(oe_get(&item, "ok")) {
+    if !oe_get_bool(&item, "ok") {
         let empty: Vec<OePair> = Vec::new();
         return OeHttpRes {
             host: h, ok: false, status: 0, headers: empty,
             body: oe_s(""),
-            error: oe_text(oe_get(&item, "error")),
+            error: oe_get_text(&item, "error"),
         };
     };
     return OeHttpRes {
         host: h,
         ok: true,
-        status: oe_int_of(oe_get(&item, "status")),
-        headers: oe_json_pairs(oe_get(&item, "headers")),
-        body: oe_text(oe_get(&item, "body")),
+        status: oe_get_int(&item, "status"),
+        headers: oe_get_pairs(&item, "headers"),
+        body: oe_get_text(&item, "body"),
         error: oe_s(""),
     };
 }
@@ -1615,11 +1675,11 @@ fn oe_transport(host: OeHost, meth: Str, url: Str,
 fn oe_host_queue_http(host: OeHost, status: i64,
         headers: &Vec<OePair>, body: Str) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(true));
-    item = oe_set(item, "status", oe_num(status));
-    item = oe_set(item, "headers", oe_pairs_json(headers));
-    item = oe_set(item, "body", oe_t(body));
-    item = oe_set(item, "error", oe_lit(""));
+    oe_set(&item, "ok", oe_boolj(true));
+    oe_set(&item, "status", oe_num(status));
+    oe_set(&item, "headers", oe_pairs_json(headers));
+    oe_set(&item, "body", oe_t(body));
+    oe_set(&item, "error", oe_lit(""));
     return oe_host_push(host, "http_queue", item);
 }
 
@@ -1627,22 +1687,22 @@ fn oe_host_queue_http_advance(host: OeHost, status: i64,
         headers: &Vec<OePair>, body: Str,
         advance_ms: i64) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(true));
-    item = oe_set(item, "status", oe_num(status));
-    item = oe_set(item, "headers", oe_pairs_json(headers));
-    item = oe_set(item, "body", oe_t(body));
-    item = oe_set(item, "error", oe_lit(""));
-    item = oe_set(item, "advance_ms", oe_num(advance_ms));
+    oe_set(&item, "ok", oe_boolj(true));
+    oe_set(&item, "status", oe_num(status));
+    oe_set(&item, "headers", oe_pairs_json(headers));
+    oe_set(&item, "body", oe_t(body));
+    oe_set(&item, "error", oe_lit(""));
+    oe_set(&item, "advance_ms", oe_num(advance_ms));
     return oe_host_push(host, "http_queue", item);
 }
 
 fn oe_host_queue_http_error(host: OeHost, error: Str) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(false));
-    item = oe_set(item, "status", oe_num(0));
-    item = oe_set(item, "headers", oe_arr(Vec::new()));
-    item = oe_set(item, "body", oe_lit(""));
-    item = oe_set(item, "error", oe_t(error));
+    oe_set(&item, "ok", oe_boolj(false));
+    oe_set(&item, "status", oe_num(0));
+    oe_set(&item, "headers", oe_arr(Vec::new()));
+    oe_set(&item, "body", oe_lit(""));
+    oe_set(&item, "error", oe_t(error));
     return oe_host_push(host, "http_queue", item);
 }
 
@@ -1717,13 +1777,13 @@ fn oe_oauth_error_fields(body: Str) -> OeOauthError {
 // ---- storage / save / active / command_of / random / id ----
 
 fn oe_storage_get(host: &OeHost, key: string) -> Option<JsonT> {
-    let items: Vec<OeJ> = oe_items(oe_host_get(host, "storage"));
+    let items: Vec<OeJ> = oe_host_items(host, "storage");
     let k: Str = oe_s(key);
     let i: i64 = 0;
     let out: Option<JsonT> = None;
     let done: bool = false;
     while i < len(items) && !done {
-        if str_equal(oe_text(oe_get(&items[i], "k")), k) {
+        if str_equal(oe_get_text(&items[i], "k"), k) {
             let stored: OeJ = oe_get(&items[i], "v");
             out = Some(oe_oej_to_t(&stored));
             done = true;
@@ -1736,15 +1796,15 @@ fn oe_storage_get(host: &OeHost, key: string) -> Option<JsonT> {
 fn oe_storage_set(host: OeHost, key: string, value: &JsonT) -> OeHost {
     let k: Str = oe_s(key);
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "k", oe_t(k));
-    entry = oe_set(entry, "v", oe_jsont_to_j(value));
+    oe_set(&entry, "k", oe_t(k));
+    oe_set(&entry, "v", oe_jsont_to_j(value));
     let h: OeHost = oe_host_push(host, "storage_log", oe_oej_clone(&entry));
-    let items: Vec<OeJ> = oe_items(oe_host_get(&h, "storage"));
+    let items: Vec<OeJ> = oe_host_items(&h, "storage");
     let out: Vec<OeJ> = Vec::new();
     let replaced: bool = false;
     let i: i64 = 0;
     while i < len(items) {
-        if str_equal(oe_text(oe_get(&items[i], "k")), k) && !replaced {
+        if str_equal(oe_get_text(&items[i], "k"), k) && !replaced {
             oe_push(&out,oe_oej_clone(&entry));
             replaced = true;
         } else {
@@ -1758,22 +1818,22 @@ fn oe_storage_set(host: OeHost, key: string, value: &JsonT) -> OeHost {
 
 fn oe_host_seed_storage(host: OeHost, key: string, value: &JsonT) -> OeHost {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "k", oe_lit(key));
-    entry = oe_set(entry, "v", oe_jsont_to_j(value));
+    oe_set(&entry, "k", oe_lit(key));
+    oe_set(&entry, "v", oe_jsont_to_j(value));
     return oe_host_push(host, "storage", entry);
 }
 
 fn oe_active_credential(host: &OeHost, integration_id: string) -> Option<OeCred> {
-    let items: Vec<OeJ> = oe_items(oe_host_get(host, "active"));
+    let items: Vec<OeJ> = oe_host_items(host, "active");
     let k: Str = oe_s(integration_id);
     let i: i64 = 0;
     let out: Option<OeCred> = None;
     let done: bool = false;
     while i < len(items) && !done {
-        if str_equal(oe_text(oe_get(&items[i], "k")), k) {
+        if str_equal(oe_get_text(&items[i], "k"), k) {
             let v: OeJ = oe_get(&items[i], "v");
             if !oe_is_null(&v) {
-                out = Some(OeCred { fields: oe_pack_obj_fields(v) });
+                out = Some(OeCred { fields: oe_pack_obj_fields(&v) });
             };
             done = true;
         };
@@ -1785,8 +1845,8 @@ fn oe_active_credential(host: &OeHost, integration_id: string) -> Option<OeCred>
 fn oe_host_set_active(host: OeHost, integration_id: string,
         cred: Option<OeCred>) -> OeHost {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "k", oe_lit(integration_id));
-    entry = oe_set(entry, "v", match cred {
+    oe_set(&entry, "k", oe_lit(integration_id));
+    oe_set(&entry, "v", match cred {
         Some(c) => { OeJ::Obj(oe_unpack_fields(&c.fields)) },
         None => { OeJ::Null }
     });
@@ -1796,16 +1856,16 @@ fn oe_host_set_active(host: OeHost, integration_id: string,
 fn oe_save(host: OeHost, integration_id: Str, label: Option<Str>,
         cred: &OeCred) -> OeUnitRes {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "integration_id", oe_t(integration_id));
-    entry = oe_set(entry, "label", oe_opt(label));
-    entry = oe_set(entry, "cred", OeJ::Obj(oe_unpack_fields(&cred.fields)));
+    oe_set(&entry, "integration_id", oe_t(integration_id));
+    oe_set(&entry, "label", oe_opt(label));
+    oe_set(&entry, "cred", OeJ::Obj(oe_unpack_fields(&cred.fields)));
     let h: OeHost = oe_host_push(host, "save_log", entry);
     let popped: OePopRes = oe_host_pop(h, "save_queue");
     h = popped.host;
-    if popped.has && !oe_bool_of(oe_get(&popped.item, "ok")) {
+    if popped.has && !oe_get_bool(&popped.item, "ok") {
         return OeUnitRes {
             host: h, ok: false,
-            error: oe_text(oe_get(&popped.item, "error")),
+            error: oe_get_text(&popped.item, "error"),
         };
     };
     return OeUnitRes { host: h, ok: true, error: oe_s("") };
@@ -1813,23 +1873,23 @@ fn oe_save(host: OeHost, integration_id: Str, label: Option<Str>,
 
 fn oe_host_queue_save_error(host: OeHost, error: Str) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(false));
-    item = oe_set(item, "error", oe_t(error));
+    oe_set(&item, "ok", oe_boolj(false));
+    oe_set(&item, "error", oe_t(error));
     return oe_host_push(host, "save_queue", item);
 }
 
 fn oe_command_of(host: &OeHost, integration_id: Str,
         method_id: Str) -> Option<Vec<Str>> {
-    let items: Vec<OeJ> = oe_items(oe_host_get(host, "command_of"));
+    let items: Vec<OeJ> = oe_host_items(host, "command_of");
     let i: i64 = 0;
     let out: Option<Vec<Str>> = None;
     let done: bool = false;
     while i < len(items) && !done {
-        if str_equal(oe_text(oe_get(&items[i], "integration_id")), integration_id)
-            && str_equal(oe_text(oe_get(&items[i], "method_id")), method_id) {
+        if str_equal(oe_get_text(&items[i], "integration_id"), integration_id)
+            && str_equal(oe_get_text(&items[i], "method_id"), method_id) {
             let argv: OeJ = oe_get(&items[i], "argv");
             if !oe_is_null(&argv) {
-                out = Some(oe_json_strs(argv));
+                out = Some(oe_json_strs(&argv));
             };
             done = true;
         };
@@ -1841,9 +1901,9 @@ fn oe_command_of(host: &OeHost, integration_id: Str,
 fn oe_host_set_command_of(host: OeHost, integration_id: string,
         method_id: string, argv: Option<Vec<Str>>) -> OeHost {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "integration_id", oe_lit(integration_id));
-    entry = oe_set(entry, "method_id", oe_lit(method_id));
-    entry = oe_set(entry, "argv", match argv {
+    oe_set(&entry, "integration_id", oe_lit(integration_id));
+    oe_set(&entry, "method_id", oe_lit(method_id));
+    oe_set(&entry, "argv", match argv {
         Some(a) => { oe_strs_json(&a) },
         None => { OeJ::Null }
     });
@@ -1851,7 +1911,7 @@ fn oe_host_set_command_of(host: OeHost, integration_id: string,
 }
 
 fn oe_litellm_base_url(host: &OeHost) -> Option<Str> {
-    return oe_opt_text(oe_host_get(host, "litellm_base"));
+    return oe_host_opt_text(host, "litellm_base");
 }
 
 fn oe_host_set_litellm_base(host: OeHost, value: Option<Str>) -> OeHost {
@@ -1868,12 +1928,12 @@ fn oe_random_bytes(host: OeHost, count: i64) -> OeBytesRes {
     if popped.has {
         return OeBytesRes {
             host: popped.host,
-            bytes: oe_text(popped.item),
+            bytes: oe_text(&popped.item),
         };
     };
     // Deterministic fallback, byte-mirrored by the oracle stub:
     // counter byte repeated, counter increments per call.
-    let counter: i64 = oe_int_of(oe_host_get(&host, "random_counter"));
+    let counter: i64 = oe_host_int(&host, "random_counter");
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < count {
@@ -1905,7 +1965,7 @@ fn oe_new_code_verifier(host: OeHost) -> OeStateRes {
 }
 
 fn oe_ascending_id(host: OeHost) -> OeStateRes {
-    let counter: i64 = oe_int_of(oe_host_get(&host, "id_counter")) + 1;
+    let counter: i64 = oe_host_int(&host, "id_counter") + 1;
     let digits: Str = oe_i64_str(counter);
     let padded: Str = digits;
     while padded.len < 6 {
@@ -1932,8 +1992,8 @@ struct OeListenRes {
 fn oe_listen_loopback(host: OeHost, listen_host: Str, port: i64,
         in_use_kind: i64) -> OeListenRes {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "host", oe_t(listen_host));
-    entry = oe_set(entry, "port", oe_num(port));
+    oe_set(&entry, "host", oe_t(listen_host));
+    oe_set(&entry, "port", oe_num(port));
     let h: OeHost = oe_host_push(host, "listen_log", entry);
     let popped: OePopRes = oe_host_pop(h, "listen_queue");
     h = popped.host;
@@ -1947,14 +2007,14 @@ fn oe_listen_loopback(host: OeHost, listen_host: Str, port: i64,
         return OeListenRes { host: h, ok: true, port: actual, error: oe_s("") };
     };
     let item: OeJ = popped.item;
-    if oe_bool_of(oe_get(&item, "ok")) {
+    if oe_get_bool(&item, "ok") {
         return OeListenRes {
             host: h, ok: true,
-            port: oe_int_of(oe_get(&item, "port")),
+            port: oe_get_int(&item, "port"),
             error: oe_s(""),
         };
     };
-    let kind: Str = oe_text(oe_get(&item, "error_kind"));
+    let kind: Str = oe_get_text(&item, "error_kind");
     let message: Str = oe_s("");
     if str_equal(kind, oe_s("inuse")) {
         if in_use_kind == 1 {
@@ -1972,35 +2032,35 @@ fn oe_listen_loopback(host: OeHost, listen_host: Str, port: i64,
                 oe_i64_str(port));
         };
     } else {
-        message = oe_text(oe_get(&item, "error"));
+        message = oe_get_text(&item, "error");
     };
     return OeListenRes { host: h, ok: false, port: 0, error: message };
 }
 
 fn oe_host_queue_listen_ok(host: OeHost, port: i64) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(true));
-    item = oe_set(item, "port", oe_num(port));
-    item = oe_set(item, "error_kind", oe_lit(""));
-    item = oe_set(item, "error", oe_lit(""));
+    oe_set(&item, "ok", oe_boolj(true));
+    oe_set(&item, "port", oe_num(port));
+    oe_set(&item, "error_kind", oe_lit(""));
+    oe_set(&item, "error", oe_lit(""));
     return oe_host_push(host, "listen_queue", item);
 }
 
 fn oe_host_queue_listen_inuse(host: OeHost) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(false));
-    item = oe_set(item, "port", oe_num(0));
-    item = oe_set(item, "error_kind", oe_lit("inuse"));
-    item = oe_set(item, "error", oe_lit(""));
+    oe_set(&item, "ok", oe_boolj(false));
+    oe_set(&item, "port", oe_num(0));
+    oe_set(&item, "error_kind", oe_lit("inuse"));
+    oe_set(&item, "error", oe_lit(""));
     return oe_host_push(host, "listen_queue", item);
 }
 
 fn oe_host_queue_listen_error(host: OeHost, error: Str) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(false));
-    item = oe_set(item, "port", oe_num(0));
-    item = oe_set(item, "error_kind", oe_lit("other"));
-    item = oe_set(item, "error", oe_t(error));
+    oe_set(&item, "ok", oe_boolj(false));
+    oe_set(&item, "port", oe_num(0));
+    oe_set(&item, "error_kind", oe_lit("other"));
+    oe_set(&item, "error", oe_t(error));
     return oe_host_push(host, "listen_queue", item);
 }
 
@@ -2010,12 +2070,12 @@ fn oe_host_queue_callback(host: OeHost, port: i64, meth: Str,
     let qi: i64 = oe_index_of(target, 63);
     if qi >= 0 { path = oe_sub_range(target, 0, qi); };
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "port", oe_num(port));
-    entry = oe_set(entry, "meth", oe_t(meth));
-    entry = oe_set(entry, "path", oe_t(path));
+    oe_set(&entry, "port", oe_num(port));
+    oe_set(&entry, "meth", oe_t(meth));
+    oe_set(&entry, "path", oe_t(path));
     let params: Vec<OePair> = oe_query_params(target);
-    entry = oe_set(entry, "params", oe_pairs_json(&params));
-    entry = oe_set(entry, "body", oe_t(body));
+    oe_set(&entry, "params", oe_pairs_json(&params));
+    oe_set(&entry, "body", oe_t(body));
     return oe_host_push(host, "callback_queue", entry);
 }
 
@@ -2033,11 +2093,11 @@ struct OeCallbackRes {
 }
 
 fn oe_poll_loopback(host: OeHost, port: i64) -> OeCallbackRes {
-    let items: Vec<OeJ> = oe_items(oe_host_get(&host, "callback_queue"));
+    let items: Vec<OeJ> = oe_host_items(&host, "callback_queue");
     let i: i64 = 0;
     let found: i64 = -1;
     while i < len(items) && found < 0 {
-        if oe_int_of(oe_get(&items[i], "port")) == port {
+        if oe_get_int(&items[i], "port") == port {
             found = i;
         };
         i = i + 1;
@@ -2063,10 +2123,10 @@ fn oe_poll_loopback(host: OeHost, port: i64) -> OeCallbackRes {
         host: oe_host_set(host, "callback_queue", oe_arr(rest)),
         has: true,
         request: OeCallback {
-            meth: oe_text(oe_get(&item, "meth")),
-            path: oe_text(oe_get(&item, "path")),
-            params: oe_json_pairs(oe_get(&item, "params")),
-            body: oe_text(oe_get(&item, "body")),
+            meth: oe_get_text(&item, "meth"),
+            path: oe_get_text(&item, "path"),
+            params: oe_get_pairs(&item, "params"),
+            body: oe_get_text(&item, "body"),
         },
     };
 }
@@ -2074,9 +2134,9 @@ fn oe_poll_loopback(host: OeHost, port: i64) -> OeCallbackRes {
 fn oe_respond(host: OeHost, status: i64, content_type: Str,
         body: Str) -> OeHost {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "status", oe_num(status));
-    entry = oe_set(entry, "content_type", oe_t(content_type));
-    entry = oe_set(entry, "body", oe_t(body));
+    oe_set(&entry, "status", oe_num(status));
+    oe_set(&entry, "content_type", oe_t(content_type));
+    oe_set(&entry, "body", oe_t(body));
     return oe_host_push(host, "respond_log", entry);
 }
 
@@ -2091,8 +2151,8 @@ struct OeCaptureRes {
 fn oe_run_capture(host: OeHost, argv: &Vec<Str>,
         stdin_text: Str) -> OeCaptureRes {
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "argv", oe_strs_json(argv));
-    entry = oe_set(entry, "stdin", oe_t(stdin_text));
+    oe_set(&entry, "argv", oe_strs_json(argv));
+    oe_set(&entry, "stdin", oe_t(stdin_text));
     let h: OeHost = oe_host_push(host, "process_log", entry);
     let popped: OePopRes = oe_host_pop(h, "process_queue");
     h = popped.host;
@@ -2101,16 +2161,16 @@ fn oe_run_capture(host: OeHost, argv: &Vec<Str>,
     };
     return OeCaptureRes {
         host: h,
-        exit_code: oe_int_of(oe_get(&popped.item, "exit_code")),
-        stdout: oe_text(oe_get(&popped.item, "stdout")),
+        exit_code: oe_get_int(&popped.item, "exit_code"),
+        stdout: oe_get_text(&popped.item, "stdout"),
     };
 }
 
 fn oe_host_queue_process(host: OeHost, exit_code: i64,
         stdout: Str) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "exit_code", oe_num(exit_code));
-    item = oe_set(item, "stdout", oe_t(stdout));
+    oe_set(&item, "exit_code", oe_num(exit_code));
+    oe_set(&item, "stdout", oe_t(stdout));
     return oe_host_push(host, "process_queue", item);
 }
 
@@ -3091,43 +3151,43 @@ fn oe_auth_make(kind: string, url: Str, instructions: Str,
         expires_at: Option<i64>, provider: Str,
         state: OeJ) -> OeAuth {
     let j: OeJ = oe_obj();
-    j = oe_set(j, "kind", oe_lit(kind));
-    j = oe_set(j, "url", oe_t(url));
-    j = oe_set(j, "instructions", oe_t(instructions));
-    j = oe_set(j, "notice", oe_opt(notice));
-    j = oe_set(j, "paste", oe_boolj(paste));
-    j = oe_set(j, "expires_at", oe_opt_num(expires_at));
-    j = oe_set(j, "provider", oe_t(provider));
-    j = oe_set(j, "state", state);
-    return OeAuth { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "kind", oe_lit(kind));
+    oe_set(&j, "url", oe_t(url));
+    oe_set(&j, "instructions", oe_t(instructions));
+    oe_set(&j, "notice", oe_opt(notice));
+    oe_set(&j, "paste", oe_boolj(paste));
+    oe_set(&j, "expires_at", oe_opt_num(expires_at));
+    oe_set(&j, "provider", oe_t(provider));
+    oe_set(&j, "state", state);
+    return OeAuth { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_auth_kind(auth: &OeAuth) -> Str {
-    return oe_text(oe_packed_get(&auth.fields, "kind"));
+    return oe_packed_text(&auth.fields, "kind");
 }
 
 fn oe_auth_url(auth: &OeAuth) -> Str {
-    return oe_text(oe_packed_get(&auth.fields, "url"));
+    return oe_packed_text(&auth.fields, "url");
 }
 
 fn oe_auth_instructions(auth: &OeAuth) -> Str {
-    return oe_text(oe_packed_get(&auth.fields, "instructions"));
+    return oe_packed_text(&auth.fields, "instructions");
 }
 
 fn oe_auth_notice(auth: &OeAuth) -> Option<Str> {
-    return oe_opt_text(oe_packed_get(&auth.fields, "notice"));
+    return oe_packed_opt_text(&auth.fields, "notice");
 }
 
 fn oe_auth_paste(auth: &OeAuth) -> bool {
-    return oe_bool_of(oe_packed_get(&auth.fields, "paste"));
+    return oe_packed_bool(&auth.fields, "paste");
 }
 
 fn oe_auth_expires_at(auth: &OeAuth) -> Option<i64> {
-    return oe_opt_int(oe_packed_get(&auth.fields, "expires_at"));
+    return oe_packed_opt_int(&auth.fields, "expires_at");
 }
 
 fn oe_auth_provider(auth: &OeAuth) -> Str {
-    return oe_text(oe_packed_get(&auth.fields, "provider"));
+    return oe_packed_text(&auth.fields, "provider");
 }
 
 fn oe_st(auth: &OeAuth, key: string) -> OeJ {
@@ -3136,25 +3196,34 @@ fn oe_st(auth: &OeAuth, key: string) -> OeJ {
 }
 
 fn oe_st_text(auth: &OeAuth, key: string) -> Str {
-    return oe_text(oe_st(auth, key));
+    let v: OeJ = oe_st(auth, key);
+    return oe_text(&v);
 }
 
 fn oe_st_opt(auth: &OeAuth, key: string) -> Option<Str> {
-    return oe_opt_text(oe_st(auth, key));
+    let v: OeJ = oe_st(auth, key);
+    return oe_opt_text(&v);
 }
 
 fn oe_st_int(auth: &OeAuth, key: string) -> i64 {
-    return oe_int_of(oe_st(auth, key));
+    let v: OeJ = oe_st(auth, key);
+    return oe_int_of(&v);
 }
 
 fn oe_st_bool(auth: &OeAuth, key: string) -> bool {
-    return oe_bool_of(oe_st(auth, key));
+    let v: OeJ = oe_st(auth, key);
+    return oe_bool_of(&v);
+}
+
+fn oe_st_pairs(auth: &OeAuth, key: string) -> Vec<OePair> {
+    let v: OeJ = oe_st(auth, key);
+    return oe_json_pairs(&v);
 }
 
 fn oe_auth_set(auth: OeAuth, key: string, value: OeJ) -> OeAuth {
     let state: OeJ = oe_packed_get(&auth.fields, "state");
-    state = oe_set(state, key, value);
-    return OeAuth { fields: oe_pack_obj_fields(oe_fields_set_obj(oe_unpack_fields(&auth.fields), "state", state)) };
+    oe_set(&state, key, value);
+    return OeAuth { fields: oe_pack_set(oe_unpack_fields(&auth.fields), "state", state) };
 }
 
 fn oe_auth_blank() -> OeAuth {
@@ -3320,11 +3389,11 @@ fn oe_copilot_authorize_3(h: OeHost, j: &JsonT, domain: Str,
                                         if interval < 1 { interval = 1; };
                                     };
                                     let state: OeJ = oe_obj();
-                                    state = oe_set(state, "domain", oe_t(domain));
-                                    state = oe_set(state, "enterprise", oe_boolj(enterprise));
-                                    state = oe_set(state, "device_code", oe_t(dcode));
-                                    state = oe_set(state, "interval", oe_num(interval));
-                                    state = oe_set(state, "first_poll", oe_boolj(true));
+                                    oe_set(&state, "domain", oe_t(domain));
+                                    oe_set(&state, "enterprise", oe_boolj(enterprise));
+                                    oe_set(&state, "device_code", oe_t(dcode));
+                                    oe_set(&state, "interval", oe_num(interval));
+                                    oe_set(&state, "first_poll", oe_boolj(true));
                                     oe_auth_ok(&h, oe_auth_make("copilot",
                                         vuri,
                                         oe_cat(oe_s("Enter code: "), ucode),
@@ -3651,9 +3720,9 @@ fn oe_xai_authorize_3(h: OeHost, j: &JsonT) -> OeAuthRes {
                                         None => { vuri }
                                     };
                                     let state: OeJ = oe_obj();
-                                    state = oe_set(state, "device_code", oe_t(dcode));
-                                    state = oe_set(state, "interval", oe_num(interval));
-                                    state = oe_set(state, "deadline", oe_num(deadline));
+                                    oe_set(&state, "device_code", oe_t(dcode));
+                                    oe_set(&state, "interval", oe_num(interval));
+                                    oe_set(&state, "deadline", oe_num(deadline));
                                     oe_auth_ok(&h, oe_auth_make("xai", url,
                                         oe_cat3(oe_s("Open "), vuri,
                                             oe_cat3(oe_s(" on any device and enter code: "), ucode, oe_s(""))),
@@ -3991,9 +4060,9 @@ fn oe_openai_headless_authorize(host: OeHost) -> OeAuthRes {
                             };
                             if interval_s < 1 { interval_s = 1; };
                             let state: OeJ = oe_obj();
-                            state = oe_set(state, "device_auth_id", oe_t(daid));
-                            state = oe_set(state, "user_code", oe_t(ucode));
-                            state = oe_set(state, "interval",
+                            oe_set(&state, "device_auth_id", oe_t(daid));
+                            oe_set(&state, "user_code", oe_t(ucode));
+                            oe_set(&state, "interval",
                                 oe_num(interval_s * 1000));
                             oe_auth_ok(&h, oe_auth_make("openai_headless",
                                 oe_s("https://auth.openai.com/codex/device"),
@@ -4228,22 +4297,22 @@ fn oe_start_code_flow(host: OeHost, provider: Str,
         oe_cat3(oe_s("http://"), listen_host, oe_s(":")),
         oe_i64_str(listened.port), path);
     let state: OeJ = oe_obj();
-    state = oe_set(state, "verifier", oe_t(verifier));
-    state = oe_set(state, "challenge", oe_t(challenge));
-    state = oe_set(state, "state", oe_t(state_value));
-    state = oe_set(state, "redirect", oe_t(redirect));
-    state = oe_set(state, "port", oe_num(listened.port));
-    state = oe_set(state, "path", oe_t(path));
-    state = oe_set(state, "ignore_state_mismatch",
+    oe_set(&state, "verifier", oe_t(verifier));
+    oe_set(&state, "challenge", oe_t(challenge));
+    oe_set(&state, "state", oe_t(state_value));
+    oe_set(&state, "redirect", oe_t(redirect));
+    oe_set(&state, "port", oe_num(listened.port));
+    oe_set(&state, "path", oe_t(path));
+    oe_set(&state, "ignore_state_mismatch",
         oe_boolj(ignore_state_mismatch));
-    state = oe_set(state, "check_kind", oe_lit(check_kind));
-    state = oe_set(state, "cancelled_kind", oe_lit(cancelled_kind));
-    state = oe_set(state, "received_kind", oe_num(0));
-    state = oe_set(state, "received_error", oe_lit(""));
-    state = oe_set(state, "received_code", oe_lit(""));
-    state = oe_set(state, "received_params", oe_arr(Vec::new()));
-    state = oe_set(state, "held", oe_boolj(false));
-    state = oe_set(state, "closed", oe_boolj(false));
+    oe_set(&state, "check_kind", oe_lit(check_kind));
+    oe_set(&state, "cancelled_kind", oe_lit(cancelled_kind));
+    oe_set(&state, "received_kind", oe_num(0));
+    oe_set(&state, "received_error", oe_lit(""));
+    oe_set(&state, "received_code", oe_lit(""));
+    oe_set(&state, "received_params", oe_arr(Vec::new()));
+    oe_set(&state, "held", oe_boolj(false));
+    oe_set(&state, "closed", oe_boolj(false));
     return OeFlowStart {
         host: listened.host, ok: true, state: state, error: oe_s(""),
     };
@@ -4388,7 +4457,7 @@ fn oe_code_flow_poll(host: OeHost, auth: OeAuth) -> OePollRes {
     };
     let code: Str = oe_st_text(&a, "received_code");
     let params: Vec<OePair> =
-        oe_json_pairs(oe_st(&a, "received_params"));
+        oe_st_pairs(&a, "received_params");
     let result: OeCredRes = oe_code_flow_exchange(h, &a, code, &params);
     h = result.host;
     if oe_st_bool(&a, "held") {
@@ -4676,14 +4745,14 @@ fn oe_gitlab_authorize(host: OeHost,
                     oe_auth_err(&started.host, started.error)
                 } else {
                     let state: OeJ = started.state;
-                    state = oe_set(state, "exchange_kind", oe_lit("gitlab"));
-                    state = oe_set(state, "instance_url",
+                    oe_set(&state, "exchange_kind", oe_lit("gitlab"));
+                    oe_set(&state, "instance_url",
                         oe_t(instance_url));
-                    state = oe_set(state, "client_id", oe_t(client_id));
+                    oe_set(&state, "client_id", oe_t(client_id));
                     let flow_state: Str =
-                        oe_text(oe_get(&state, "state"));
+                        oe_get_text(&state, "state");
                     let challenge: Str =
-                        oe_text(oe_get(&state, "challenge"));
+                        oe_get_text(&state, "challenge");
                     let fields: Vec<OePair> = Vec::new();
                     oe_push_pair(&fields,oe_pair("client_id", client_id));
                     oe_push_pair(&fields,oe_pair("redirect_uri",
@@ -4818,10 +4887,10 @@ fn oe_poe_authorize(host: OeHost) -> OeAuthRes {
         return oe_auth_err(&started.host, started.error);
     };
     let state: OeJ = started.state;
-    state = oe_set(state, "exchange_kind", oe_lit("poe"));
-    let redirect: Str = oe_text(oe_get(&state, "redirect"));
-    let challenge: Str = oe_text(oe_get(&state, "challenge"));
-    let flow_state: Str = oe_text(oe_get(&state, "state"));
+    oe_set(&state, "exchange_kind", oe_lit("poe"));
+    let redirect: Str = oe_get_text(&state, "redirect");
+    let challenge: Str = oe_get_text(&state, "challenge");
+    let flow_state: Str = oe_get_text(&state, "state");
     let url: Str = oe_cat3(
         oe_s("https://poe.com/oauth/authorize?response_type=code&client_id=client_728290227fc048cc9262091a1ea197ea&redirect_uri="),
         redirect,
@@ -5008,16 +5077,16 @@ fn oe_snowflake_authorize(host: OeHost,
         oe_cat3(oe_s(".snowflakecomputing.com/oauth/authorize?"),
             oe_form_encode(&fields), oe_s("")));
     let state: OeJ = oe_obj();
-    state = oe_set(state, "account", oe_t(account));
-    state = oe_set(state, "verifier", oe_t(verifier));
-    state = oe_set(state, "state", oe_t(state_value));
-    state = oe_set(state, "redirect", oe_t(redirect));
-    state = oe_set(state, "port", oe_num(listened.port));
-    state = oe_set(state, "received_kind", oe_num(0));
-    state = oe_set(state, "received_error", oe_lit(""));
-    state = oe_set(state, "received_code", oe_lit(""));
-    state = oe_set(state, "held", oe_boolj(false));
-    state = oe_set(state, "closed", oe_boolj(false));
+    oe_set(&state, "account", oe_t(account));
+    oe_set(&state, "verifier", oe_t(verifier));
+    oe_set(&state, "state", oe_t(state_value));
+    oe_set(&state, "redirect", oe_t(redirect));
+    oe_set(&state, "port", oe_num(listened.port));
+    oe_set(&state, "received_kind", oe_num(0));
+    oe_set(&state, "received_error", oe_lit(""));
+    oe_set(&state, "received_code", oe_lit(""));
+    oe_set(&state, "held", oe_boolj(false));
+    oe_set(&state, "closed", oe_boolj(false));
     return oe_auth_ok(&listened.host, oe_auth_make("snowflake", url,
         oe_s("Complete Snowflake sign-in in your browser."),
         None, true, None, oe_s("Snowflake"), state));
@@ -5325,18 +5394,18 @@ fn oe_chatgpt_authorize(host: OeHost) -> OeAuthRes {
         oe_s("https://auth.openai.com/api/accounts/authorize?"),
         oe_form_encode(&fields), oe_s(""));
     let state: OeJ = oe_obj();
-    state = oe_set(state, "verifier", oe_t(verifier));
-    state = oe_set(state, "state", oe_t(state_value));
-    state = oe_set(state, "nonce", oe_t(nonce));
-    state = oe_set(state, "redirect", oe_t(redirect));
-    state = oe_set(state, "port", oe_num(listened.port));
-    state = oe_set(state, "saved_id", oe_opt(saved_id));
-    state = oe_set(state, "received_kind", oe_num(0));
-    state = oe_set(state, "received_error", oe_lit(""));
-    state = oe_set(state, "received_code", oe_lit(""));
-    state = oe_set(state, "received_client", OeJ::Null);
-    state = oe_set(state, "held", oe_boolj(false));
-    state = oe_set(state, "closed", oe_boolj(false));
+    oe_set(&state, "verifier", oe_t(verifier));
+    oe_set(&state, "state", oe_t(state_value));
+    oe_set(&state, "nonce", oe_t(nonce));
+    oe_set(&state, "redirect", oe_t(redirect));
+    oe_set(&state, "port", oe_num(listened.port));
+    oe_set(&state, "saved_id", oe_opt(saved_id));
+    oe_set(&state, "received_kind", oe_num(0));
+    oe_set(&state, "received_error", oe_lit(""));
+    oe_set(&state, "received_code", oe_lit(""));
+    oe_set(&state, "received_client", OeJ::Null);
+    oe_set(&state, "held", oe_boolj(false));
+    oe_set(&state, "closed", oe_boolj(false));
     return oe_auth_ok(&h, oe_auth_make("chatgpt", url,
         oe_s("Complete authorization in your browser. This window will close automatically."),
         None, true, None, oe_s("ChatGPT"), state));
@@ -5875,14 +5944,14 @@ fn oe_openai_browser_authorize(host: OeHost) -> OeAuthRes {
     let url: Str = oe_cat3(oe_s("https://auth.openai.com/oauth/authorize?"),
         oe_form_encode(&fields), oe_s(""));
     let state: OeJ = oe_obj();
-    state = oe_set(state, "verifier", oe_t(verifier));
-    state = oe_set(state, "state", oe_t(state_value));
-    state = oe_set(state, "redirect", oe_t(redirect));
-    state = oe_set(state, "port", oe_num(server_port));
-    state = oe_set(state, "received_kind", oe_num(0));
-    state = oe_set(state, "received_error", oe_lit(""));
-    state = oe_set(state, "received_code", oe_lit(""));
-    state = oe_set(state, "closed", oe_boolj(false));
+    oe_set(&state, "verifier", oe_t(verifier));
+    oe_set(&state, "state", oe_t(state_value));
+    oe_set(&state, "redirect", oe_t(redirect));
+    oe_set(&state, "port", oe_num(server_port));
+    oe_set(&state, "received_kind", oe_num(0));
+    oe_set(&state, "received_error", oe_lit(""));
+    oe_set(&state, "received_code", oe_lit(""));
+    oe_set(&state, "closed", oe_boolj(false));
     return oe_auth_ok(&h, oe_auth_make("openai_browser", url,
         oe_s("Complete authorization in your browser. This window will close automatically."),
         None, true, None, oe_s("ChatGPT"), state));
@@ -6453,14 +6522,14 @@ fn oe_google_authorize(host: OeHost) -> OeAuthRes {
         return oe_auth_err(&started.host, started.error);
     };
     let state: OeJ = started.state;
-    state = oe_set(state, "exchange_kind", oe_lit("google"));
-    state = oe_set(state, "nonce", oe_t(nonce));
-    state = oe_set(state, "key_x", oe_t(generated.key.x));
-    state = oe_set(state, "key_y", oe_t(generated.key.y));
-    state = oe_set(state, "key_d", oe_t(generated.key.d));
-    let redirect: Str = oe_text(oe_get(&state, "redirect"));
-    let challenge: Str = oe_text(oe_get(&state, "challenge"));
-    let flow_state: Str = oe_text(oe_get(&state, "state"));
+    oe_set(&state, "exchange_kind", oe_lit("google"));
+    oe_set(&state, "nonce", oe_t(nonce));
+    oe_set(&state, "key_x", oe_t(generated.key.x));
+    oe_set(&state, "key_y", oe_t(generated.key.y));
+    oe_set(&state, "key_d", oe_t(generated.key.d));
+    let redirect: Str = oe_get_text(&state, "redirect");
+    let challenge: Str = oe_get_text(&state, "challenge");
+    let flow_state: Str = oe_get_text(&state, "state");
     let fields: Vec<OePair> = Vec::new();
     oe_push_pair(&fields,oe_pair("client_id", oe_google_client_id()));
     oe_push_pair(&fields,oe_pair("redirect_uri", redirect));
@@ -6838,16 +6907,6 @@ fn oe_litellm_contract_body(host: OeHost, root: Str,
     return oe_litellm_register(host, root, contract);
 }
 
-fn oe_json_fields(json: &JsonT) -> Vec<JsonTField> {
-    return match json {
-        JsonT::JObject(fields) => {
-            let out: Vec<JsonTField> = Vec::new();
-            oe_concat_jfields(out, &fields)
-        },
-        _ => { Vec::new() }
-    };
-}
-
 fn oe_litellm_register(host: OeHost, root: Str,
         contract: &JsonT) -> OeAuthRes {
     let state_bytes: OeBytesRes = oe_random_bytes(host, 32);
@@ -6948,20 +7007,20 @@ fn oe_litellm_register_4(h: &OeHost, root: Str,
             let url: Str = oe_cat3(auth_endpoint, oe_s("?"),
                 oe_form_encode(&fields));
             let state: OeJ = oe_obj();
-            state = oe_set(state, "root", oe_t(root));
-            state = oe_set(state, "contract",
+            oe_set(&state, "root", oe_t(root));
+            oe_set(&state, "contract",
                 oe_jsont_to_j(contract));
-            state = oe_set(state, "client_id", oe_t(cid));
-            state = oe_set(state, "resource", oe_t(resource));
-            state = oe_set(state, "verifier", oe_t(verifier));
-            state = oe_set(state, "state", oe_t(state_value));
-            state = oe_set(state, "redirect", oe_t(redirect));
-            state = oe_set(state, "port", oe_num(port));
-            state = oe_set(state, "received_kind", oe_num(0));
-            state = oe_set(state, "received_error", oe_lit(""));
-            state = oe_set(state, "received_code", oe_lit(""));
-            state = oe_set(state, "held", oe_boolj(false));
-            state = oe_set(state, "closed", oe_boolj(false));
+            oe_set(&state, "client_id", oe_t(cid));
+            oe_set(&state, "resource", oe_t(resource));
+            oe_set(&state, "verifier", oe_t(verifier));
+            oe_set(&state, "state", oe_t(state_value));
+            oe_set(&state, "redirect", oe_t(redirect));
+            oe_set(&state, "port", oe_num(port));
+            oe_set(&state, "received_kind", oe_num(0));
+            oe_set(&state, "received_error", oe_lit(""));
+            oe_set(&state, "received_code", oe_lit(""));
+            oe_set(&state, "held", oe_boolj(false));
+            oe_set(&state, "closed", oe_boolj(false));
     return oe_auth_ok(h, oe_auth_make("litellm", url,
                 oe_s("Sign in to LiteLLM in your browser and approve OpenCode. This window will close automatically."),
                 None, true, None, oe_s("LiteLLM"), state));
@@ -7295,13 +7354,13 @@ fn oe_digitalocean_authorize(host: OeHost) -> OeAuthRes {
         oe_s("https://cloud.digitalocean.com/v1/oauth/authorize?"),
         oe_form_encode(&fields), oe_s(""));
     let state: OeJ = oe_obj();
-    state = oe_set(state, "state", oe_t(state_value));
-    state = oe_set(state, "port", oe_num(listened.port));
-    state = oe_set(state, "received_kind", oe_num(0));
-    state = oe_set(state, "received_error", oe_lit(""));
-    state = oe_set(state, "received_access", oe_lit(""));
-    state = oe_set(state, "received_expires", oe_num(0));
-    state = oe_set(state, "closed", oe_boolj(false));
+    oe_set(&state, "state", oe_t(state_value));
+    oe_set(&state, "port", oe_num(listened.port));
+    oe_set(&state, "received_kind", oe_num(0));
+    oe_set(&state, "received_error", oe_lit(""));
+    oe_set(&state, "received_access", oe_lit(""));
+    oe_set(&state, "received_expires", oe_num(0));
+    oe_set(&state, "closed", oe_boolj(false));
     return oe_auth_ok(&listened.host, oe_auth_make("digitalocean", url,
         oe_s("Complete authorization in your browser. This window will close automatically."),
         None, false, None, oe_s("DigitalOcean"), state));
@@ -7554,13 +7613,13 @@ fn oe_console_authorize_body(host: OeHost, server: Str,
     let interval: i64 = (oe_float_value(&interval_f) * 1000.0) as i64;
     if interval < 1 { interval = 1; };
     let state: OeJ = oe_obj();
-    state = oe_set(state, "server", oe_t(server));
-    state = oe_set(state, "device_code", oe_t(match device_code {
+    oe_set(&state, "server", oe_t(server));
+    oe_set(&state, "device_code", oe_t(match device_code {
         Some(v) => { v },
         None => { oe_s("") }
     }));
-    state = oe_set(state, "interval", oe_num(interval));
-    state = oe_set(state, "next_poll",
+    oe_set(&state, "interval", oe_num(interval));
+    oe_set(&state, "next_poll",
         oe_num(oe_now(&host) + interval));
     return oe_auth_ok(&host, oe_auth_make("console", url_res.value,
         oe_cat(oe_s("Enter code: "), match user_code {
@@ -8004,9 +8063,9 @@ fn oe_auth_cancel(auth: OeAuth) -> OeAuth {
 
 fn oe_exec_new() -> OeExec {
     let j: OeJ = oe_obj();
-    j = oe_set(j, "attempts", oe_arr(Vec::new()));
-    j = oe_set(j, "commands", oe_arr(Vec::new()));
-    return OeExec { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "attempts", oe_arr(Vec::new()));
+    oe_set(&j, "commands", oe_arr(Vec::new()));
+    return OeExec { fields: oe_pack_obj_fields(&j) };
 }
 
 struct OeAttempt {
@@ -8037,12 +8096,12 @@ fn oe_attempt_blank() -> OeAttempt {
 }
 
 fn oe_exec_items(exec: &OeExec, key: string) -> Vec<OeJ> {
-    return oe_items(oe_packed_get(&exec.fields, key));
+    return oe_packed_items(&exec.fields, key);
 }
 
 fn oe_exec_set_items(exec: OeExec, key: string,
         items: Vec<OeJ>) -> OeExec {
-    return OeExec { fields: oe_pack_obj_fields(oe_fields_set_obj(oe_unpack_fields(&exec.fields), key, oe_arr(items))) };
+    return OeExec { fields: oe_pack_set(oe_unpack_fields(&exec.fields), key, oe_arr(items)) };
 }
 
 fn oe_exec_connect(host: OeHost, exec: OeExec,
@@ -8068,18 +8127,18 @@ fn oe_exec_connect(host: OeHost, exec: OeExec,
         None => { created + 600000 }
     };
     let pending: OeJ = oe_obj();
-    pending = oe_set(pending, "attempt_id", oe_t(attempt_id));
-    pending = oe_set(pending, "integration_id", oe_t(integration_id));
-    pending = oe_set(pending, "method_id", oe_t(method_id));
-    pending = oe_set(pending, "label", oe_opt(label));
-    pending = oe_set(pending, "expires_ms", oe_num(expires));
-    pending = oe_set(pending, "outcome_kind", oe_num(0));
-    pending = oe_set(pending, "outcome_label", OeJ::Null);
-    pending = oe_set(pending, "outcome_cred", oe_cred_blank_json());
-    pending = oe_set(pending, "outcome_error", oe_lit(""));
-    pending = oe_set(pending, "settled", oe_boolj(false));
-    pending = oe_set(pending, "completing", oe_boolj(true));
-    pending = oe_set(pending, "auth", OeJ::Obj(oe_unpack_fields(&auth.fields)));
+    oe_set(&pending, "attempt_id", oe_t(attempt_id));
+    oe_set(&pending, "integration_id", oe_t(integration_id));
+    oe_set(&pending, "method_id", oe_t(method_id));
+    oe_set(&pending, "label", oe_opt(label));
+    oe_set(&pending, "expires_ms", oe_num(expires));
+    oe_set(&pending, "outcome_kind", oe_num(0));
+    oe_set(&pending, "outcome_label", OeJ::Null);
+    oe_set(&pending, "outcome_cred", oe_cred_blank_json());
+    oe_set(&pending, "outcome_error", oe_lit(""));
+    oe_set(&pending, "settled", oe_boolj(false));
+    oe_set(&pending, "completing", oe_boolj(true));
+    oe_set(&pending, "auth", OeJ::Obj(oe_unpack_fields(&auth.fields)));
     let attempts: Vec<OeJ> = oe_exec_items(&exec, "attempts");
     oe_push(&attempts,pending);
     let next_exec: OeExec = oe_exec_set_items(exec, "attempts", attempts);
@@ -8105,10 +8164,9 @@ fn oe_find_pending(exec: &OeExec, integration_id: Str,
     let i: i64 = 0;
     let found: i64 = -1;
     while i < len(attempts) && found < 0 {
-        if str_equal(oe_text(oe_get(&attempts[i], "attempt_id")),
+        if str_equal(oe_get_text(&attempts[i], "attempt_id"),
                 attempt_id)
-            && str_equal(oe_text(oe_get(&attempts[i],
-                "integration_id")), integration_id) {
+            && str_equal(oe_get_text(&attempts[i], "integration_id"), integration_id) {
             found = i;
         };
         i = i + 1;
@@ -8141,27 +8199,28 @@ struct OeSettleRes {
 }
 
 fn oe_settle(host: OeHost, pending: OeJ) -> OeSettleRes {
-    let outcome_kind: i64 = oe_int_of(oe_get(&pending, "outcome_kind"));
+    let outcome_kind: i64 = oe_get_int(&pending, "outcome_kind");
     if outcome_kind == 2 {
-        let message: Str = oe_text(oe_get(&pending, "outcome_error"));
+        let message: Str = oe_get_text(&pending, "outcome_error");
         return OeSettleRes {
             host: host, pending: pending, status: 2,
             error: message,
         };
     };
-    if oe_bool_of(oe_get(&pending, "settled")) {
+    if oe_get_bool(&pending, "settled") {
         return OeSettleRes {
             host: host, pending: pending, status: 1, error: oe_s(""),
         };
     };
-    let p: OeJ = oe_set(pending, "settled", oe_boolj(true));
-    let label: Option<Str> = oe_opt_text(oe_get(&p, "label"));
+    let p: OeJ = oe_oej_clone(&pending);
+    oe_set(&p, "settled", oe_boolj(true));
+    let label: Option<Str> = oe_get_opt_text(&p, "label");
     if match label { None => { true }, Some(_) => { false } } {
-        label = oe_opt_text(oe_get(&p, "outcome_label"));
+        label = oe_get_opt_text(&p, "outcome_label");
     };
-    let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&p, "outcome_cred")) };
+    let cred: OeCred = OeCred { fields: oe_pack_get(&p, "outcome_cred") };
     let saved: OeUnitRes = oe_save(host,
-        oe_text(oe_get(&p, "integration_id")), label, &cred);
+        oe_get_text(&p, "integration_id"), label, &cred);
     if saved.ok {
         return OeSettleRes {
             host: saved.host, pending: p, status: 1, error: oe_s(""),
@@ -8183,7 +8242,7 @@ fn oe_exec_status(host: OeHost, exec: OeExec,
     };
     let attempts: Vec<OeJ> = oe_exec_items(&exec, "attempts");
     let pending: OeJ = attempts[index];
-    if oe_int_of(oe_get(&pending, "outcome_kind")) != 0 {
+    if oe_get_int(&pending, "outcome_kind") != 0 {
         let settled: OeSettleRes = oe_settle(host, pending);
         return OeStatusRes {
             host: settled.host,
@@ -8197,12 +8256,12 @@ fn oe_exec_status(host: OeHost, exec: OeExec,
 fn oe_exec_status_2(host: OeHost, exec: OeExec, index: i64,
         pending: OeJ) -> OeStatusRes {
     let pending: OeJ = pending;
-    if oe_now(&host) >= oe_int_of(oe_get(&pending, "expires_ms")) {
-        let auth: OeAuth = OeAuth { fields: oe_pack_obj_fields(oe_get(&pending, "auth")) };
+    if oe_now(&host) >= oe_get_int(&pending, "expires_ms") {
+        let auth: OeAuth = OeAuth { fields: oe_pack_get(&pending, "auth") };
         auth = oe_auth_cancel(auth);
-        pending = oe_set(pending, "auth", OeJ::Obj(oe_unpack_fields(&auth.fields)));
-        pending = oe_set(pending, "outcome_kind", oe_num(2));
-        pending = oe_set(pending, "outcome_error",
+        oe_set(&pending, "auth", OeJ::Obj(oe_unpack_fields(&auth.fields)));
+        oe_set(&pending, "outcome_kind", oe_num(2));
+        oe_set(&pending, "outcome_error",
             oe_lit("Authorization expired"));
         return OeStatusRes {
             host: host,
@@ -8210,7 +8269,7 @@ fn oe_exec_status_2(host: OeHost, exec: OeExec, index: i64,
             ok: true, status: 3, error: oe_s(""),
         };
     };
-    let auth: OeAuth = OeAuth { fields: oe_pack_obj_fields(oe_get(&pending, "auth")) };
+    let auth: OeAuth = OeAuth { fields: oe_pack_get(&pending, "auth") };
     let polled: OePollRes = oe_auth_poll(host, auth);
     let h: OeHost = polled.host;
     let polled_has: bool = polled.has;
@@ -8218,7 +8277,7 @@ fn oe_exec_status_2(host: OeHost, exec: OeExec, index: i64,
     let polled_label: Option<Str> = polled.label;
     let polled_cred: OeCred = polled.cred;
     let polled_error: Str = polled.error;
-    pending = oe_set(pending, "auth", OeJ::Obj(oe_unpack_fields(&polled.auth.fields)));
+    oe_set(&pending, "auth", OeJ::Obj(oe_unpack_fields(&polled.auth.fields)));
     if !polled_has {
         return OeStatusRes {
             host: h,
@@ -8236,17 +8295,17 @@ fn oe_exec_status_3(host: OeHost, exec: OeExec, index: i64,
         polled_error: Str) -> OeStatusRes {
     let pending: OeJ = pending;
     if polled_settled {
-        pending = oe_set(pending, "outcome_kind", oe_num(1));
-        pending = oe_set(pending, "outcome_label",
+        oe_set(&pending, "outcome_kind", oe_num(1));
+        oe_set(&pending, "outcome_label",
             oe_opt(polled_label));
-        pending = oe_set(pending, "outcome_cred", OeJ::Obj(oe_unpack_fields(&polled_cred.fields)));
+        oe_set(&pending, "outcome_cred", OeJ::Obj(oe_unpack_fields(&polled_cred.fields)));
     } else {
-        pending = oe_set(pending, "outcome_kind", oe_num(2));
-        pending = oe_set(pending, "outcome_error", oe_t(polled_error));
+        oe_set(&pending, "outcome_kind", oe_num(2));
+        oe_set(&pending, "outcome_error", oe_t(polled_error));
     };
     let cancel_auth: OeAuth =
-        oe_auth_cancel(OeAuth { fields: oe_pack_obj_fields(oe_get(&pending, "auth")) });
-    pending = oe_set(pending, "auth", OeJ::Obj(oe_unpack_fields(&cancel_auth.fields)));
+        oe_auth_cancel(OeAuth { fields: oe_pack_get(&pending, "auth") });
+    oe_set(&pending, "auth", OeJ::Obj(oe_unpack_fields(&cancel_auth.fields)));
     let settled: OeSettleRes = oe_settle(host, pending);
     return OeStatusRes {
         host: settled.host,
@@ -8274,12 +8333,12 @@ fn oe_exec_complete(host: OeHost, exec: OeExec,
     };
     let attempts: Vec<OeJ> = oe_exec_items(&exec, "attempts");
     let pending: OeJ = attempts[index];
-    if oe_int_of(oe_get(&pending, "outcome_kind")) != 0 {
+    if oe_get_int(&pending, "outcome_kind") != 0 {
         return OeCompleteRes {
             host: host, exec: exec, ok: true, error: oe_s(""),
         };
     };
-    let auth: OeAuth = OeAuth { fields: oe_pack_obj_fields(oe_get(&pending, "auth")) };
+    let auth: OeAuth = OeAuth { fields: oe_pack_get(&pending, "auth") };
     if !oe_auth_has_submit(&auth) {
         return OeCompleteRes {
             host: host, exec: exec, ok: false,
@@ -8289,7 +8348,7 @@ fn oe_exec_complete(host: OeHost, exec: OeExec,
         };
     };
     let submitted: OeSubmitRes = oe_auth_submit(host, auth, code);
-    pending = oe_set(pending, "auth", OeJ::Obj(oe_unpack_fields(&submitted.auth.fields)));
+    oe_set(&pending, "auth", OeJ::Obj(oe_unpack_fields(&submitted.auth.fields)));
     return OeCompleteRes {
         host: submitted.host,
         exec: oe_replace_pending(exec, index, pending),
@@ -8306,8 +8365,8 @@ fn oe_exec_cancel(exec: OeExec, integration_id: Str,
     let attempts: Vec<OeJ> = oe_exec_items(&exec, "attempts");
     let pending: OeJ = attempts[index];
     let auth: OeAuth = oe_auth_cancel(
-        OeAuth { fields: oe_pack_obj_fields(oe_get(&pending, "auth")) });
-    pending = oe_set(pending, "auth", OeJ::Obj(oe_unpack_fields(&auth.fields)));
+        OeAuth { fields: oe_pack_get(&pending, "auth") });
+    oe_set(&pending, "auth", OeJ::Obj(oe_unpack_fields(&auth.fields)));
     let kept: Vec<OeJ> = Vec::new();
     let i: i64 = 0;
     while i < len(attempts) {
@@ -8324,9 +8383,9 @@ fn oe_exec_cancel(exec: OeExec, integration_id: Str,
 fn oe_command_step(stdout: Str, stderr: Str,
         exit_code: Option<i64>) -> OeJ {
     let step: OeJ = oe_obj();
-    step = oe_set(step, "stdout", oe_t(stdout));
-    step = oe_set(step, "stderr", oe_t(stderr));
-    step = oe_set(step, "exit", oe_opt_num(exit_code));
+    oe_set(&step, "stdout", oe_t(stdout));
+    oe_set(&step, "stderr", oe_t(stderr));
+    oe_set(&step, "exit", oe_opt_num(exit_code));
     return step;
 }
 
@@ -8379,22 +8438,22 @@ fn oe_exec_command_connect(host: OeHost, exec: OeExec,
     let attempt_id: Str = oe_cat(oe_s("con_"), id_res.value);
     let created: i64 = oe_now(&h);
     let pending: OeJ = oe_obj();
-    pending = oe_set(pending, "attempt_id", oe_t(attempt_id));
-    pending = oe_set(pending, "integration_id", oe_t(integration_id));
-    pending = oe_set(pending, "label", OeJ::Null);
-    pending = oe_set(pending, "expires_ms",
+    oe_set(&pending, "attempt_id", oe_t(attempt_id));
+    oe_set(&pending, "integration_id", oe_t(integration_id));
+    oe_set(&pending, "label", OeJ::Null);
+    oe_set(&pending, "expires_ms",
         oe_num(created + 600000));
-    pending = oe_set(pending, "outcome_kind", oe_num(0));
-    pending = oe_set(pending, "outcome_label", OeJ::Null);
-    pending = oe_set(pending, "outcome_cred", oe_cred_blank_json());
-    pending = oe_set(pending, "outcome_error", oe_lit(""));
-    pending = oe_set(pending, "message", oe_lit(""));
-    pending = oe_set(pending, "steps", steps);
-    pending = oe_set(pending, "step_index", oe_num(0));
-    pending = oe_set(pending, "stdout_buf", oe_lit(""));
-    pending = oe_set(pending, "stderr_buf", oe_lit(""));
-    pending = oe_set(pending, "exited", OeJ::Null);
-    pending = oe_set(pending, "cancelled", oe_boolj(false));
+    oe_set(&pending, "outcome_kind", oe_num(0));
+    oe_set(&pending, "outcome_label", OeJ::Null);
+    oe_set(&pending, "outcome_cred", oe_cred_blank_json());
+    oe_set(&pending, "outcome_error", oe_lit(""));
+    oe_set(&pending, "message", oe_lit(""));
+    oe_set(&pending, "steps", steps);
+    oe_set(&pending, "step_index", oe_num(0));
+    oe_set(&pending, "stdout_buf", oe_lit(""));
+    oe_set(&pending, "stderr_buf", oe_lit(""));
+    oe_set(&pending, "exited", OeJ::Null);
+    oe_set(&pending, "cancelled", oe_boolj(false));
     let commands: Vec<OeJ> = oe_exec_items(&exec, "commands");
     oe_push(&commands,pending);
     return OeCommandConnectRes {
@@ -8416,10 +8475,9 @@ fn oe_find_command(exec: &OeExec, integration_id: Str,
     let i: i64 = 0;
     let found: i64 = -1;
     while i < len(commands) && found < 0 {
-        if str_equal(oe_text(oe_get(&commands[i], "attempt_id")),
+        if str_equal(oe_get_text(&commands[i], "attempt_id"),
                 attempt_id)
-            && str_equal(oe_text(oe_get(&commands[i],
-                "integration_id")), integration_id) {
+            && str_equal(oe_get_text(&commands[i], "integration_id"), integration_id) {
             found = i;
         };
         i = i + 1;
@@ -8429,54 +8487,54 @@ fn oe_find_command(exec: &OeExec, integration_id: Str,
 
 fn oe_command_poll(pending: OeJ) -> OeJ {
     let p: OeJ = pending;
-    let steps: Vec<OeJ> = oe_items(oe_get(&p, "steps"));
-    let index: i64 = oe_int_of(oe_get(&p, "step_index"));
+    let steps: Vec<OeJ> = oe_get_items(&p, "steps");
+    let index: i64 = oe_get_int(&p, "step_index");
     if index < len(steps) {
         let step: OeJ = steps[index];
-        p = oe_set(p, "stdout_buf", oe_t(oe_cat(
-            oe_text(oe_get(&p, "stdout_buf")),
-            oe_text(oe_get(&step, "stdout")))));
-        p = oe_set(p, "stderr_buf", oe_t(oe_cat(
-            oe_text(oe_get(&p, "stderr_buf")),
-            oe_text(oe_get(&step, "stderr")))));
-        let exit: Option<i64> = oe_opt_int(oe_get(&step, "exit"));
+        oe_set(&p, "stdout_buf", oe_t(oe_cat(
+            oe_get_text(&p, "stdout_buf"),
+            oe_get_text(&step, "stdout"))));
+        oe_set(&p, "stderr_buf", oe_t(oe_cat(
+            oe_get_text(&p, "stderr_buf"),
+            oe_get_text(&step, "stderr"))));
+        let exit: Option<i64> = oe_get_opt_int(&step, "exit");
         match exit {
             Some(code) => {
-                p = oe_set(p, "exited", oe_num(code));
+                oe_set(&p, "exited", oe_num(code));
             },
             None => {}
         };
-        p = oe_set(p, "step_index", oe_num(index + 1));
+        oe_set(&p, "step_index", oe_num(index + 1));
     };
-    p = oe_set(p, "message", oe_get(&p, "stderr_buf"));
-    let exited: Option<i64> = oe_opt_int(oe_get(&p, "exited"));
+    oe_set(&p, "message", oe_get(&p, "stderr_buf"));
+    let exited: Option<i64> = oe_get_opt_int(&p, "exited");
     match exited {
         Some(exit_code) => {
-            if oe_int_of(oe_get(&p, "outcome_kind")) == 0 {
+            if oe_get_int(&p, "outcome_kind") == 0 {
                 if exit_code != 0 {
                     let message: Str =
-                        oe_trim(oe_text(oe_get(&p, "stderr_buf")));
+                        oe_trim(oe_get_text(&p, "stderr_buf"));
                     let failure: Str = message;
                     if message.len == 0 {
                         failure = oe_cat(
                             oe_s("Authentication command exited "),
                             oe_i64_str(exit_code));
                     };
-                    p = oe_set(p, "outcome_kind", oe_num(2));
-                    p = oe_set(p, "outcome_error", oe_t(failure));
+                    oe_set(&p, "outcome_kind", oe_num(2));
+                    oe_set(&p, "outcome_error", oe_t(failure));
                 } else {
                     let credential: Str =
-                        oe_trim(oe_text(oe_get(&p, "stdout_buf")));
+                        oe_trim(oe_get_text(&p, "stdout_buf"));
                     if credential.len == 0 {
-                        p = oe_set(p, "outcome_kind", oe_num(2));
-                        p = oe_set(p, "outcome_error",
+                        oe_set(&p, "outcome_kind", oe_num(2));
+                        oe_set(&p, "outcome_error",
                             oe_lit("Authentication command returned no credential"));
                     } else {
                         let empty: Vec<JsonTField> = Vec::new();
                         let cred: OeCred = oe_cred_key(credential,
                             false, &empty);
-                        p = oe_set(p, "outcome_kind", oe_num(1));
-                        p = oe_set(p, "outcome_cred", OeJ::Obj(oe_unpack_fields(&cred.fields)));
+                        oe_set(&p, "outcome_kind", oe_num(1));
+                        oe_set(&p, "outcome_cred", OeJ::Obj(oe_unpack_fields(&cred.fields)));
                     };
                 };
             };
@@ -8510,7 +8568,7 @@ fn oe_exec_command_status(host: OeHost, exec: OeExec,
     };
     let commands: Vec<OeJ> = oe_exec_items(&exec, "commands");
     let pending: OeJ = oe_command_poll(commands[index]);
-    let outcome_kind: i64 = oe_int_of(oe_get(&pending, "outcome_kind"));
+    let outcome_kind: i64 = oe_get_int(&pending, "outcome_kind");
     return oe_exec_command_status_2(host, exec, integration_id,
         commands, index, pending, outcome_kind);
 }
@@ -8525,7 +8583,7 @@ fn oe_exec_command_status_2(host: OeHost, exec: OeExec,
         return oe_exec_command_status_4(host, exec,
             commands, index, pending);
     } else if oe_now(&host)
-            >= oe_int_of(oe_get(&pending, "expires_ms")) {
+            >= oe_get_int(&pending, "expires_ms") {
         return oe_exec_command_status_5(host, exec,
             commands, index, pending);
     };
@@ -8537,10 +8595,10 @@ fn oe_exec_command_status_3(host: OeHost, exec: OeExec,
         integration_id: Str, commands: Vec<OeJ>, index: i64,
         pending: OeJ) -> OeCommandStatusRes {
     let cred: OeCred = OeCred {
-        fields: oe_pack_obj_fields(oe_get(&pending, "outcome_cred")),
+        fields: oe_pack_get(&pending, "outcome_cred"),
     };
     let saved: OeUnitRes = oe_save(host, integration_id,
-        oe_opt_text(oe_get(&pending, "outcome_label")), &cred);
+        oe_get_opt_text(&pending, "outcome_label"), &cred);
     let status: i64 = 1;
     let error: Str = oe_s("");
     if !saved.ok {
@@ -8558,7 +8616,7 @@ fn oe_exec_command_status_3(host: OeHost, exec: OeExec,
 fn oe_exec_command_status_4(host: OeHost, exec: OeExec,
         commands: Vec<OeJ>, index: i64,
         pending: OeJ) -> OeCommandStatusRes {
-    let error: Str = oe_text(oe_get(&pending, "outcome_error"));
+    let error: Str = oe_get_text(&pending, "outcome_error");
     commands[index] = pending;
     let next_exec: OeExec = oe_exec_set_items(exec, "commands", commands);
     return OeCommandStatusRes {
@@ -8571,9 +8629,9 @@ fn oe_exec_command_status_5(host: OeHost, exec: OeExec,
         commands: Vec<OeJ>, index: i64,
         pending: OeJ) -> OeCommandStatusRes {
     let pending: OeJ = pending;
-    pending = oe_set(pending, "cancelled", oe_boolj(true));
-    pending = oe_set(pending, "outcome_kind", oe_num(2));
-    pending = oe_set(pending, "outcome_error",
+    oe_set(&pending, "cancelled", oe_boolj(true));
+    oe_set(&pending, "outcome_kind", oe_num(2));
+    oe_set(&pending, "outcome_error",
         oe_lit("Authentication expired"));
     commands[index] = pending;
     let next_exec: OeExec = oe_exec_set_items(exec, "commands", commands);
@@ -8586,7 +8644,7 @@ fn oe_exec_command_status_5(host: OeHost, exec: OeExec,
 fn oe_exec_command_status_6(host: OeHost, exec: OeExec,
         commands: Vec<OeJ>, index: i64,
         pending: OeJ) -> OeCommandStatusRes {
-    let message: Str = oe_text(oe_get(&pending, "message"));
+    let message: Str = oe_get_text(&pending, "message");
     let message_opt: Option<Str> = None;
     if message.len > 0 {
         message_opt = Some(message);
@@ -8607,7 +8665,7 @@ fn oe_exec_command_cancel(exec: OeExec, integration_id: Str,
     };
     let commands: Vec<OeJ> = oe_exec_items(&exec, "commands");
     let pending: OeJ = commands[index];
-    if oe_int_of(oe_get(&pending, "outcome_kind")) != 0 {
+    if oe_get_int(&pending, "outcome_kind") != 0 {
         return exec;
     };
     let kept: Vec<OeJ> = Vec::new();
@@ -8761,11 +8819,11 @@ fn oe_gitlab_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
     let key: Str = oe_cat3(instance_url, oe_chr(0),
         oe_cred_refresh(value));
     // Prune expired cache entries, then join a fresh one.
-    let cache: Vec<OeJ> = oe_items(oe_host_get(&host, "gitlab_cache"));
+    let cache: Vec<OeJ> = oe_host_items(&host, "gitlab_cache");
     let kept: Vec<OeJ> = Vec::new();
     let i: i64 = 0;
     while i < len(cache) {
-        if oe_now(&host) < oe_int_of(oe_get(&cache[i], "until")) {
+        if oe_now(&host) < oe_get_int(&cache[i], "until") {
             oe_push(&kept,cache[i]);
         };
         i = i + 1;
@@ -8776,9 +8834,9 @@ fn oe_gitlab_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
     while i < len(kept) && match cached {
         Some(_) => { false }, None => { true }
     } {
-        if str_equal(oe_text(oe_get(&kept[i], "key")), key)
-            && oe_now(&h) < oe_int_of(oe_get(&kept[i], "until")) {
-            cached = Some(OeCred { fields: oe_pack_obj_fields(oe_get(&kept[i], "cred")) });
+        if str_equal(oe_get_text(&kept[i], "key"), key)
+            && oe_now(&h) < oe_get_int(&kept[i], "until") {
+            cached = Some(OeCred { fields: oe_pack_get(&kept[i], "cred") });
         };
         i = i + 1;
     }
@@ -8799,17 +8857,17 @@ fn oe_gitlab_refresh(host: OeHost, value: &OeCred) -> OeCredRes {
         return result;
     };
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "key", oe_t(key));
-    entry = oe_set(entry, "cred", OeJ::Obj(oe_unpack_fields(&result.cred.fields)));
-    entry = oe_set(entry, "until",
+    oe_set(&entry, "key", oe_t(key));
+    oe_set(&entry, "cred", OeJ::Obj(oe_unpack_fields(&result.cred.fields)));
+    oe_set(&entry, "until",
         oe_num(oe_now(&result.host) + 60000));
     let cache2: Vec<OeJ> =
-        oe_items(oe_host_get(&result.host, "gitlab_cache"));
+        oe_host_items(&result.host, "gitlab_cache");
     let replaced: bool = false;
     let out: Vec<OeJ> = Vec::new();
     i = 0;
     while i < len(cache2) {
-        if str_equal(oe_text(oe_get(&cache2[i], "key")), key)
+        if str_equal(oe_get_text(&cache2[i], "key"), key)
             && !replaced {
             oe_push(&out,oe_oej_clone(&entry));
             replaced = true;
@@ -9733,34 +9791,37 @@ fn oe_revoke_impl(host: OeHost, integration_id: Str,
 
 fn oe_store_new() -> OeStore {
     let j: OeJ = oe_obj();
-    j = oe_set(j, "rows", oe_arr(Vec::new()));
-    j = oe_set(j, "next_seq", oe_num(0));
-    return OeStore { fields: oe_pack_obj_fields(j) };
+    oe_set(&j, "rows", oe_arr(Vec::new()));
+    oe_set(&j, "next_seq", oe_num(0));
+    return OeStore { fields: oe_pack_obj_fields(&j) };
 }
 
 fn oe_store_add(store: OeStore, id: Str, integration_id: Str,
         label: Str, active: bool, cred: &OeCred) -> OeStore {
-    let seq: i64 = oe_int_of(oe_packed_get(&store.fields, "next_seq"));
+    let seq: i64 = oe_packed_int(&store.fields, "next_seq");
     let row: OeJ = oe_obj();
-    row = oe_set(row, "id", oe_t(id));
-    row = oe_set(row, "integration_id", oe_t(integration_id));
-    row = oe_set(row, "label", oe_t(label));
-    row = oe_set(row, "active", oe_boolj(active));
-    row = oe_set(row, "cred", OeJ::Obj(oe_unpack_fields(&cred.fields)));
-    row = oe_set(row, "seq", oe_num(seq));
-    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+    oe_set(&row, "id", oe_t(id));
+    oe_set(&row, "integration_id", oe_t(integration_id));
+    oe_set(&row, "label", oe_t(label));
+    oe_set(&row, "active", oe_boolj(active));
+    oe_set(&row, "cred", OeJ::Obj(oe_unpack_fields(&cred.fields)));
+    oe_set(&row, "seq", oe_num(seq));
+    let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
     oe_push(&rows,row);
-    let j: OeJ = oe_fields_set_obj(oe_unpack_fields(&store.fields), "rows", oe_arr(rows));
-    j = oe_set(j, "next_seq", oe_num(seq + 1));
-    return OeStore { fields: oe_pack_obj_fields(j) };
+    let fields: Vec<OeJ> = oe_unpack_fields(&store.fields);
+    let rk: Str = oe_s("rows");
+    oe_fields_set_inplace(&fields, &rk, oe_arr(rows));
+    let nk: Str = oe_s("next_seq");
+    oe_fields_set_inplace(&fields, &nk, oe_num(seq + 1));
+    return OeStore { fields: oe_pack_fields(&fields) };
 }
 
 fn oe_store_find(store: &OeStore, id: Str) -> i64 {
-    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+    let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
     let i: i64 = 0;
     let found: i64 = -1;
     while i < len(rows) && found < 0 {
-        if str_equal(oe_text(oe_get(&rows[i], "id")), id) {
+        if str_equal(oe_get_text(&rows[i], "id"), id) {
             found = i;
         };
         i = i + 1;
@@ -9770,32 +9831,32 @@ fn oe_store_find(store: &OeStore, id: Str) -> i64 {
 
 fn oe_store_active_id(store: &OeStore, integration_id: Str) -> Str {
     // Credential.active_entry: active desc, seq desc, id desc.
-    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+    let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
     let best: i64 = -1;
     let i: i64 = 0;
     while i < len(rows) {
-        if str_equal(oe_text(oe_get(&rows[i], "integration_id")),
+        if str_equal(oe_get_text(&rows[i], "integration_id"),
                 integration_id) {
             if best < 0 {
                 best = i;
             } else {
                 let a_active: bool =
-                    oe_bool_of(oe_get(&rows[i], "active"));
+                    oe_get_bool(&rows[i], "active");
                 let b_active: bool =
-                    oe_bool_of(oe_get(&rows[best], "active"));
+                    oe_get_bool(&rows[best], "active");
                 let take: bool = false;
                 if a_active && !b_active {
                     take = true;
                 } else if a_active == b_active {
-                    let a_seq: i64 = oe_int_of(oe_get(&rows[i], "seq"));
+                    let a_seq: i64 = oe_get_int(&rows[i], "seq");
                     let b_seq: i64 =
-                        oe_int_of(oe_get(&rows[best], "seq"));
+                        oe_get_int(&rows[best], "seq");
                     if a_seq > b_seq {
                         take = true;
                     } else if a_seq == b_seq
                         && oe_str_compare(
-                            oe_text(oe_get(&rows[i], "id")),
-                            oe_text(oe_get(&rows[best], "id"))) > 0 {
+                            oe_get_text(&rows[i], "id"),
+                            oe_get_text(&rows[best], "id")) > 0 {
                         take = true;
                     };
                 };
@@ -9805,7 +9866,7 @@ fn oe_store_active_id(store: &OeStore, integration_id: Str) -> Str {
         i = i + 1;
     }
     if best < 0 { return oe_s(""); };
-    return oe_text(oe_get(&rows[best], "id"));
+    return oe_get_text(&rows[best], "id");
 }
 
 struct OeResolveRes {
@@ -9854,9 +9915,9 @@ fn oe_resolve_credential(host: OeHost, store: OeStore, id: Str,
             cred: oe_cred_blank(), error: oe_s(""),
         };
     };
-    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+    let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
     let entry: OeJ = rows[index];
-    let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&entry, "cred")) };
+    let cred: OeCred = OeCred { fields: oe_pack_get(&entry, "cred") };
     if oe_cred_kind(&cred) != 1 {
         return OeResolveRes {
             host: host, store: store, ok: true, has_value: true,
@@ -9864,7 +9925,7 @@ fn oe_resolve_credential(host: OeHost, store: OeStore, id: Str,
         };
     };
     let integration_id: Str =
-        oe_text(oe_get(&entry, "integration_id"));
+        oe_get_text(&entry, "integration_id");
     if !oe_refresh_registered(integration_id, oe_cred_method(&cred)) {
         return OeResolveRes {
             host: host, store: store, ok: true, has_value: true,
@@ -9916,12 +9977,13 @@ fn oe_resolve_credential_3(host: OeHost, store: OeStore, index: i64,
             error: oe_s("credential refresh timed out after 30 seconds"),
         };
     };
-    let next_rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
-    let next_entry: OeJ = oe_set(next_rows[index], "cred",
+    let next_rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
+    let next_entry: OeJ = oe_oej_clone(&next_rows[index]);
+    oe_set(&next_entry, "cred",
         OeJ::Obj(oe_unpack_fields(&refreshed_cred.fields)));
     next_rows[index] = next_entry;
     let next_store: OeStore = OeStore {
-        fields: oe_pack_obj_fields(oe_fields_set_obj(oe_unpack_fields(&store.fields), "rows", oe_arr(next_rows))),
+        fields: oe_pack_set(oe_unpack_fields(&store.fields), "rows", oe_arr(next_rows)),
     };
     return OeResolveRes {
         host: host, store: next_store, ok: true, has_value: true,
@@ -9940,12 +10002,12 @@ fn oe_remove_credential(host: OeHost, store: OeStore,
     let h: OeHost = host;
     let index: i64 = oe_store_find(&store, id);
     if index >= 0 {
-        let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+        let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
         let entry: OeJ = rows[index];
-        let cred: OeCred = OeCred { fields: oe_pack_obj_fields(oe_get(&entry, "cred")) };
+        let cred: OeCred = OeCred { fields: oe_pack_get(&entry, "cred") };
         if oe_cred_kind(&cred) == 1 {
             let revoked: OeRevokeImplRes = oe_revoke_impl(h,
-                oe_text(oe_get(&entry, "integration_id")), &cred);
+                oe_get_text(&entry, "integration_id"), &cred);
             h = revoked.host;
         };
     };
@@ -9953,10 +10015,10 @@ fn oe_remove_credential(host: OeHost, store: OeStore,
     if index < 0 {
         return OeRemoveRes { host: h, store: store, removed: false };
     };
-    let rows: Vec<OeJ> = oe_items(oe_packed_get(&store.fields, "rows"));
+    let rows: Vec<OeJ> = oe_packed_items(&store.fields, "rows");
     let entry: OeJ = rows[index];
     let integration_id: Str =
-        oe_text(oe_get(&entry, "integration_id"));
+        oe_get_text(&entry, "integration_id");
     let was_active: bool = str_equal(
         oe_store_active_id(&store, integration_id), id);
     let kept: Vec<OeJ> = Vec::new();
@@ -9972,19 +10034,19 @@ fn oe_remove_credential(host: OeHost, store: OeStore,
         let best: i64 = -1;
         i = 0;
         while i < len(kept) {
-            if str_equal(oe_text(oe_get(&kept[i], "integration_id")),
+            if str_equal(oe_get_text(&kept[i], "integration_id"),
                     integration_id) {
                 if best < 0 {
                     best = i;
                 } else {
-                    let a_seq: i64 = oe_int_of(oe_get(&kept[i], "seq"));
+                    let a_seq: i64 = oe_get_int(&kept[i], "seq");
                     let b_seq: i64 =
-                        oe_int_of(oe_get(&kept[best], "seq"));
+                        oe_get_int(&kept[best], "seq");
                     if a_seq > b_seq
                         || (a_seq == b_seq
                             && oe_str_compare(
-                                oe_text(oe_get(&kept[i], "id")),
-                                oe_text(oe_get(&kept[best], "id"))) > 0) {
+                                oe_get_text(&kept[i], "id"),
+                                oe_get_text(&kept[best], "id")) > 0) {
                         best = i;
                     };
                 };
@@ -9993,16 +10055,16 @@ fn oe_remove_credential(host: OeHost, store: OeStore,
         }
         i = 0;
         while i < len(kept) {
-            if str_equal(oe_text(oe_get(&kept[i], "integration_id")),
+            if str_equal(oe_get_text(&kept[i], "integration_id"),
                     integration_id) {
-                kept[i] = oe_set(kept[i], "active",
+                oe_set(&kept[i], "active",
                     oe_boolj(i == best));
             };
             i = i + 1;
         }
     };
     let next_store: OeStore = OeStore {
-        fields: oe_pack_obj_fields(oe_fields_set_obj(oe_unpack_fields(&store.fields), "rows", oe_arr(kept))),
+        fields: oe_pack_set(oe_unpack_fields(&store.fields), "rows", oe_arr(kept)),
     };
     return OeRemoveRes { host: h, store: next_store, removed: true };
 }
@@ -10012,17 +10074,17 @@ fn oe_remove_credential(host: OeHost, store: OeStore,
 fn oe_host_queue_curl(host: OeHost, exit_code: i64,
         raw: Str) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(true));
-    item = oe_set(item, "exit_code", oe_num(exit_code));
-    item = oe_set(item, "raw", oe_t(raw));
+    oe_set(&item, "ok", oe_boolj(true));
+    oe_set(&item, "exit_code", oe_num(exit_code));
+    oe_set(&item, "raw", oe_t(raw));
     return oe_host_push(host, "curl_queue", item);
 }
 
 fn oe_host_queue_curl_error(host: OeHost) -> OeHost {
     let item: OeJ = oe_obj();
-    item = oe_set(item, "ok", oe_boolj(false));
-    item = oe_set(item, "exit_code", oe_num(0));
-    item = oe_set(item, "raw", oe_lit(""));
+    oe_set(&item, "ok", oe_boolj(false));
+    oe_set(&item, "exit_code", oe_num(0));
+    oe_set(&item, "raw", oe_lit(""));
     return oe_host_push(host, "curl_queue", item);
 }
 
@@ -10091,21 +10153,21 @@ fn oe_curl_transport(host: OeHost, meth: Str, url: Str,
         headers: &Vec<OePair>, body: Str) -> OeHttpRes {
     let argv: Vec<Str> = oe_curl_argv(meth, url, headers, body);
     let entry: OeJ = oe_obj();
-    entry = oe_set(entry, "meth", oe_t(meth));
-    entry = oe_set(entry, "url", oe_t(url));
-    entry = oe_set(entry, "headers", oe_pairs_json(headers));
-    entry = oe_set(entry, "body", oe_t(body));
-    entry = oe_set(entry, "argv", oe_strs_json(&argv));
+    oe_set(&entry, "meth", oe_t(meth));
+    oe_set(&entry, "url", oe_t(url));
+    oe_set(&entry, "headers", oe_pairs_json(headers));
+    oe_set(&entry, "body", oe_t(body));
+    oe_set(&entry, "argv", oe_strs_json(&argv));
     let h: OeHost = oe_host_push(host, "curl_log", entry);
     let popped: OePopRes = oe_host_pop(h, "curl_queue");
     h = popped.host;
-    if !popped.has || !oe_bool_of(oe_get(&popped.item, "ok")) {
+    if !popped.has || !oe_get_bool(&popped.item, "ok") {
         return oe_http_err(h, oe_s("request failed"));
     };
-    if oe_int_of(oe_get(&popped.item, "exit_code")) != 0 {
+    if oe_get_int(&popped.item, "exit_code") != 0 {
         return oe_http_err(h, oe_s("request failed"));
     };
-    let raw: Str = oe_text(oe_get(&popped.item, "raw"));
+    let raw: Str = oe_get_text(&popped.item, "raw");
     let split: OeSplitRes = oe_curl_split_blocks(raw);
     let lines: Vec<Str> = oe_split(split.head, 10);
     let status: i64 = 0;

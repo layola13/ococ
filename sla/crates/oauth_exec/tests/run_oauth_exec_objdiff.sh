@@ -13,7 +13,12 @@
 # identically on both sides. ORACLE_ONLY=1 stops after the
 # oracle leg; SKIP_NATIVE=1 stops after oracle + dump-sa +
 # JS. Native leg written, pending bear SA rerun by xiaomao
-# (WIP, not PASS).
+# (WIP, not PASS). P2 face161 second volume
+# convergence: oe_set in place + direct readers;
+# dump-sa 381140 -> 341365 lines (-10.4%), oracle
+# 813 sha 13c16f58 x2, JS segmented union 813/813
+# 0 diff (whole jitless prefix 287/813 at runner
+# timeout, face13 caliber); GAPS P2-oauth_exec-2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/oauth_exec"
