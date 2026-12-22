@@ -6665,7 +6665,31 @@ fn cl_cmd_uninstall(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.done { return cl_flow_ok(res.code); };
     let req: ClFlow = cl_require_positionals(st, cl_help_uninstall_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("uninstall"));
+    return cl_uninstall_run(st, &res.parsed);
+}
+
+// ---- AB7-S26: uninstall dry-run / noninteractive face.
+
+fn cl_uninstall_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let paths: GlobalPaths = cl_global_paths(st);
+    cl_ensure_directories(st, &paths);
+    cl_print(st, cl_s("┌  Uninstall OpenCode\n│\n"));
+    cl_print(st, cl_s("●  Installation method: unknown\n│\n"));
+    cl_print(st, cl_s("│  The following global files will be removed (shared by OpenCode versions and channels):\n│\n"));
+    if cl_fs_is_dir(st, paths.cache) {
+        cl_println(st, cl_cat(cl_s("●    Cache: "), paths.cache));
+        cl_print(st, cl_s("│\n"));
+    };
+    cl_print(st, cl_s("▲  Could not detect the installation method. Remove the installation manually after cleanup.\n│\n"));
+    if cl_has_bool(parsed, cl_s("--dry-run")) {
+        cl_print(st, cl_s("▲  Dry run - no changes made\n│\n└  Done\n\n"));
+        return cl_flow_ok(0);
+    };
+    if cl_has_bool(parsed, cl_s("--force")) || cl_has_bool(parsed, cl_s("-f")) {
+        return cl_post_parse(st, cl_s("uninstall"));
+    };
+    cl_print(st, cl_s("■  Use --force to uninstall without an interactive terminal, or --dry-run to preview.\n│\n└  Failed\n\n"));
+    return cl_flow_ok(1);
 }
 
 fn cl_cmd_api(st: &ClState, args: &Vec<Str>) -> ClFlow {

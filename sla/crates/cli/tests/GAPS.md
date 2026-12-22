@@ -94,7 +94,9 @@
   POSTPARSE, not yet modeled). AB7-S25 ported upgrade
   invalid-method + undetectable-method clack fail
   (valid method / release network / real upgrade not
-  yet modeled). Remaining
+  yet modeled). AB7-S26 ported uninstall dry-run +
+  noninteractive refusal (force/real removal, service
+  stop, shell cleanup not yet modeled). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
