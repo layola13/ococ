@@ -313,7 +313,7 @@ fn h_info_canon(input: HInfoIn) -> Str {
         None => { s = str_cat(s, lit("-")); }
     }
     s = str_cat(s, lit("|"));
-    s = str_cat(s, esc(ref_json_to_string(ref_source_to_json(info.source))));
+    s = str_cat(s, esc(ref_source_json_string(info.source)));
     return s;
 }
 
@@ -334,14 +334,14 @@ fn list_cases() {
     str_println(str_cat(lit("listof "), infos_canon(infos)));
     let srcs2: Vec<RefNamedSource> = build_sources();
     let infos2: Vec<RefInfo> = ref_list_of(lit("/repos"), None, &srcs2);
-    str_println(str_cat(lit("infosjson "), esc(ref_json_to_string(ref_infos_to_json(infos2)))));
+    str_println(str_cat(lit("infosjson "), esc(ref_infos_json_string(infos2))));
     let srcs: Vec<RefNamedSource> = build_sources();
     let i: i64 = 0;
     while i < len(srcs) {
         let s: Str = lit("srcjson ");
         s = str_cat(s, num(i));
         s = str_cat(s, lit(" "));
-        s = str_cat(s, esc(ref_json_to_string(ref_source_to_json(srcs[i].source))));
+        s = str_cat(s, esc(ref_source_json_string(srcs[i].source)));
         str_println(s);
         i = i + 1;
     }

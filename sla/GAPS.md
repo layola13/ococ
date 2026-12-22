@@ -10542,3 +10542,31 @@ identical; JS node --jitless --stack-size=8000 at
 --fn-size-error 5000: 65/65 0 diff byte-identical to
 oracle and pre-change JS. WIP not PASS, native pending
 xiaomao/bear serial rerun after face207.
+
+## P2-reference-2. reference volume convergence round2 (P2 face209)
+
+JsonT was used only for the internal infos projection:
+ref_source/info/infos_to_json construction plus the
+ref_json_write printer, consumed solely by ref_notify's
+projection string and three harness to_string(to_json(..))
+sites; no external SLA consumers. Replaced with direct
+string writers ref_source_json_string /
+ref_infos_json_string (escape, field order and
+optional-field omission byte-identical), deleted the
+JsonT construction/printer chain and the json @import,
+harness sites renamed (public-surface change approved
+by xiaomao DM 82370). Widened: editor add/remove/get,
+apply_op/apply_transform in place on &Vec (remove =
+compaction + pop), info_of/git_info/refresh_one/
+description_of/hidden_of/branch_ok by reference with a
+single ref_clone_source clone point. Probe 167513 ->
+30187 (-82.0%), widened -> 28167 lines (5917886 ->
+946320 B, -83.2%/-84.0%), AGGCPY lines 19557 -> 3120,
+fn-size over5000 0 -> 0, peak jval_clone 3427 (import)
+-> ref_git_info 1531, no raise. Oracle 144 sha 2e4ef5b1
+double-run identical; JS node --jitless
+--stack-size=8000 at --fn-size-error 5000: 144/144
+0 diff byte-identical to oracle and pre-change JS;
+section harnesses dump-sa rc0; runner SKIP_NATIVE
+modernized. WIP not PASS, native pending xiaomao/bear
+serial rerun after face208.

@@ -25,13 +25,10 @@
 //   try/with swallow around parse_remote+ensure (a
 //   parse_remote failure records no ensure call).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "repository_surface.sla"
 
 // P2 face71: shared push helpers (volume convergence).
 fn ref_push_info(v: &Vec<RefInfo>, x: RefInfo) { v.push(x); }
-fn ref_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn ref_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
 fn ref_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn ref_push_namedsource(v: &Vec<RefNamedSource>, x: RefNamedSource) { v.push(x); }
 fn ref_push_ensurecall(v: &Vec<RefEnsureCall>, x: RefEnsureCall) { v.push(x); }
@@ -74,21 +71,28 @@ fn ref_updated_event() -> Str {
     return str_from_string("reference.updated");
 }
 
-fn ref_description_of(source: RefSource) -> Option<Str> {
+fn ref_clone_source(source: &RefSource) -> RefSource {
+    return match source {
+        RefSource::Local(local) => { RefSource::Local(RefLocalSource { path: local.path, description: local.description, hidden: local.hidden }) },
+        RefSource::Git(git) => { RefSource::Git(RefGitSource { repository: git.repository, branch: git.branch, description: git.description, hidden: git.hidden }) }
+    };
+}
+
+fn ref_description_of(source: &RefSource) -> Option<Str> {
     return match source {
         RefSource::Local(local) => { local.description },
         RefSource::Git(git) => { git.description }
     };
 }
 
-fn ref_hidden_of(source: RefSource) -> Option<bool> {
+fn ref_hidden_of(source: &RefSource) -> Option<bool> {
     return match source {
         RefSource::Local(local) => { local.hidden },
         RefSource::Git(git) => { git.hidden }
     };
 }
 
-fn ref_branch_ok(branch: Option<Str>) -> bool {
+fn ref_branch_ok(branch: &Option<Str>) -> bool {
     return match branch {
         Some(b) => {
             match repo_validate_branch(b) {
@@ -100,7 +104,7 @@ fn ref_branch_ok(branch: Option<Str>) -> bool {
     };
 }
 
-fn ref_info_of(repos: Str, github_base: Option<Str>, named: RefNamedSource) -> Option<RefInfo> {
+fn ref_info_of(repos: Str, github_base: Option<Str>, named: &RefNamedSource) -> Option<RefInfo> {
     return match named.source {
         RefSource::Local(local) => {
             Some(RefInfo {
@@ -108,21 +112,21 @@ fn ref_info_of(repos: Str, github_base: Option<Str>, named: RefNamedSource) -> O
                 path: local.path,
                 description: local.description,
                 hidden: local.hidden,
-                source: named.source,
+                source: ref_clone_source(&named.source),
             })
         },
         RefSource::Git(git) => {
-            ref_git_info(repos, github_base, named.name, git, named.source)
+            ref_git_info(repos, github_base, named.name, &git, &named.source)
         }
     };
 }
 
-fn ref_git_info(repos: Str, github_base: Option<Str>, name: Str, git: RefGitSource, source: RefSource) -> Option<RefInfo> {
+fn ref_git_info(repos: Str, github_base: Option<Str>, name: Str, git: &RefGitSource, source: &RefSource) -> Option<RefInfo> {
     return match repo_parse(git.repository, github_base) {
         Some(reference) => {
             if !repo_is_remote(reference) {
                 None
-            } else if !ref_branch_ok(git.branch) {
+            } else if !ref_branch_ok(&git.branch) {
                 None
             } else {
                 Some(RefInfo {
@@ -130,7 +134,7 @@ fn ref_git_info(repos: Str, github_base: Option<Str>, name: Str, git: RefGitSour
                     path: repo_cache_path(repos, reference, git.branch),
                     description: git.description,
                     hidden: git.hidden,
-                    source: source,
+                    source: ref_clone_source(source),
                 })
             }
         },
@@ -142,7 +146,7 @@ fn ref_list_of(repos: Str, github_base: Option<Str>, sources: &Vec<RefNamedSourc
     let out: Vec<RefInfo> = Vec::new();
     let i: i64 = 0;
     while i < len(sources) {
-        match ref_info_of(repos, github_base, sources[i]) {
+        match ref_info_of(repos, github_base, &sources[i]) {
             Some(info) => { ref_push_info(&out, info); },
             None => { out = out; }
         }
@@ -151,162 +155,133 @@ fn ref_list_of(repos: Str, github_base: Option<Str>, sources: &Vec<RefNamedSourc
     return out;
 }
 
-fn ref_field(key: string, value: JsonT) -> JsonTField {
-    return JsonTField { key: str_from_string(key), value: value };
-}
+// ---- direct JSON string projection (face209: was JsonT
+// construction + printer; byte-identical output, escape and
+// field order / optional-field omission preserved)
 
-fn ref_push_field(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
-    ref_push_jsontfield(&fields, ref_field(key, value));
-    return fields;
-}
-
-fn ref_push_opt_string(fields: Vec<JsonTField>, key: string, value: Option<Str>) -> Vec<JsonTField> {
-    return match value {
-        Some(v) => { ref_push_field(fields, key, JsonT::JString(v)) },
-        None => { fields }
-    };
-}
-
-fn ref_push_opt_bool(fields: Vec<JsonTField>, key: string, value: Option<bool>) -> Vec<JsonTField> {
-    return match value {
-        Some(v) => { ref_push_field(fields, key, JsonT::JBool(v)) },
-        None => { fields }
-    };
-}
-
-fn ref_source_to_json(source: RefSource) -> JsonT {
-    return match source {
-        RefSource::Local(local) => {
-            let fs: Vec<JsonTField> = Vec::new();
-            let f1: Vec<JsonTField> = ref_push_field(fs, "type", JsonT::JString(str_from_string("local")));
-            let f2: Vec<JsonTField> = ref_push_field(f1, "path", JsonT::JString(local.path));
-            let f3: Vec<JsonTField> = ref_push_opt_string(f2, "description", local.description);
-            JsonT::JObject(ref_push_opt_bool(f3, "hidden", local.hidden))
-        },
-        RefSource::Git(git) => {
-            let fs: Vec<JsonTField> = Vec::new();
-            let f1: Vec<JsonTField> = ref_push_field(fs, "type", JsonT::JString(str_from_string("git")));
-            let f2: Vec<JsonTField> = ref_push_field(f1, "repository", JsonT::JString(git.repository));
-            let f3: Vec<JsonTField> = ref_push_opt_string(f2, "branch", git.branch);
-            let f4: Vec<JsonTField> = ref_push_opt_string(f3, "description", git.description);
-            JsonT::JObject(ref_push_opt_bool(f4, "hidden", git.hidden))
-        }
-    };
-}
-
-fn ref_push_json(items: Vec<JsonT>, value: JsonT) -> Vec<JsonT> {
-    ref_push_jsont(&items, value);
-    return items;
-}
-
-fn ref_info_to_json(info: RefInfo) -> JsonT {
-    let fs: Vec<JsonTField> = Vec::new();
-    let f1: Vec<JsonTField> = ref_push_field(fs, "name", JsonT::JString(info.name));
-    let f2: Vec<JsonTField> = ref_push_field(f1, "path", JsonT::JString(info.path));
-    return JsonT::JObject(ref_push_field(f2, "source", ref_source_to_json(info.source)));
-}
-
-fn ref_infos_to_json(infos: Vec<RefInfo>) -> JsonT {
-    let items: Vec<JsonT> = Vec::new();
-    let i: i64 = 0;
-    while i < len(infos) {
-        items = ref_push_json(items, ref_info_to_json(infos[i]));
-        i = i + 1;
-    }
-    return JsonT::JArray(items);
-}
-
-
-// ---- JsonT printer (lib/json.ml Json.to_string + escape_into)
-
-fn ref_json_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
-    ref_push_u8(&out, 34);
+fn ref_json_escape_into(out: &Vec<u8>, s: Str) {
+    ref_push_u8(out, 34);
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c == 34 { ref_push_u8(&out, 92); ref_push_u8(&out, 34); }
-        else if c == 92 { ref_push_u8(&out, 92); ref_push_u8(&out, 92); }
-        else if c == 10 { ref_push_u8(&out, 92); ref_push_u8(&out, 110); }
-        else if c == 13 { ref_push_u8(&out, 92); ref_push_u8(&out, 114); }
-        else if c == 9 { ref_push_u8(&out, 92); ref_push_u8(&out, 116); }
-        else if c == 8 { ref_push_u8(&out, 92); ref_push_u8(&out, 98); }
-        else if c == 12 { ref_push_u8(&out, 92); ref_push_u8(&out, 102); }
+        if c == 34 { ref_push_u8(out, 92); ref_push_u8(out, 34); }
+        else if c == 92 { ref_push_u8(out, 92); ref_push_u8(out, 92); }
+        else if c == 10 { ref_push_u8(out, 92); ref_push_u8(out, 110); }
+        else if c == 13 { ref_push_u8(out, 92); ref_push_u8(out, 114); }
+        else if c == 9 { ref_push_u8(out, 92); ref_push_u8(out, 116); }
+        else if c == 8 { ref_push_u8(out, 92); ref_push_u8(out, 98); }
+        else if c == 12 { ref_push_u8(out, 92); ref_push_u8(out, 102); }
         else if c < 32 {
-            ref_push_u8(&out, 92);
-            ref_push_u8(&out, 117);
-            ref_push_u8(&out, 48);
-            ref_push_u8(&out, 48);
+            ref_push_u8(out, 92);
+            ref_push_u8(out, 117);
+            ref_push_u8(out, 48);
+            ref_push_u8(out, 48);
             let hi: i64 = c >> 4;
             let lo: i64 = c & 15;
-            if hi < 10 { ref_push_u8(&out, (48 + hi) as u8); } else { ref_push_u8(&out, (87 + hi) as u8); };
-            if lo < 10 { ref_push_u8(&out, (48 + lo) as u8); } else { ref_push_u8(&out, (87 + lo) as u8); };
+            if hi < 10 { ref_push_u8(out, (48 + hi) as u8); } else { ref_push_u8(out, (87 + hi) as u8); };
+            if lo < 10 { ref_push_u8(out, (48 + lo) as u8); } else { ref_push_u8(out, (87 + lo) as u8); };
         }
-        else { ref_push_u8(&out, c as u8); };
+        else { ref_push_u8(out, c as u8); };
         i = i + 1;
     }
-    ref_push_u8(&out, 34);
-    return out;
+    ref_push_u8(out, 34);
 }
 
-fn ref_json_push_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+fn ref_json_push_str(out: &Vec<u8>, s: Str) {
     let i: u64 = 0;
     while i < s.len {
-        ref_push_u8(&out, str_byte(s, i) as u8);
+        ref_push_u8(out, str_byte(s, i) as u8);
         i = i + 1;
     }
-    return out;
 }
 
-fn ref_json_write(out: Vec<u8>, v: JsonT) -> Vec<u8> {
-    return match v {
-        JsonT::JNull => { ref_json_push_str(out, str_from_string("null")) },
-        JsonT::JBool(b) => { ref_json_write_bool(out, b) },
-        JsonT::JNumber(raw) => { ref_json_push_str(out, raw) },
-        JsonT::JString(s) => { ref_json_escape_into(out, s) },
-        JsonT::JArray(items) => { ref_json_write_array(out, items) },
-        JsonT::JObject(fields) => { ref_json_write_object(out, fields) }
-    };
+fn ref_json_key(out: &Vec<u8>, first: bool, key: string) {
+    if !first { ref_push_u8(out, 44); };
+    ref_json_escape_into(out, str_from_string(key));
+    ref_push_u8(out, 58);
 }
 
-fn ref_json_write_bool(out: Vec<u8>, b: bool) -> Vec<u8> {
-    if b { return ref_json_push_str(out, str_from_string("true")); };
-    return ref_json_push_str(out, str_from_string("false"));
+fn ref_json_opt_string(out: &Vec<u8>, key: string, value: &Option<Str>) {
+    match value {
+        Some(v) => {
+            ref_json_key(out, false, key);
+            ref_json_escape_into(out, v);
+        },
+        None => { out = out; }
+    }
 }
 
-fn ref_json_write_array(out: Vec<u8>, items: Vec<JsonT>) -> Vec<u8> {
+fn ref_json_opt_bool(out: &Vec<u8>, key: string, value: &Option<bool>) {
+    match value {
+        Some(v) => {
+            ref_json_key(out, false, key);
+            if v { ref_json_push_str(out, str_from_string("true")); }
+            else { ref_json_push_str(out, str_from_string("false")); };
+        },
+        None => { out = out; }
+    }
+}
+
+fn ref_source_json_write(out: &Vec<u8>, source: &RefSource) {
+    match source {
+        RefSource::Local(local) => {
+            ref_push_u8(out, 123);
+            ref_json_key(out, true, "type");
+            ref_json_escape_into(out, str_from_string("local"));
+            ref_json_key(out, false, "path");
+            ref_json_escape_into(out, local.path);
+            ref_json_opt_string(out, "description", &local.description);
+            ref_json_opt_bool(out, "hidden", &local.hidden);
+            ref_push_u8(out, 125);
+        },
+        RefSource::Git(git) => {
+            ref_push_u8(out, 123);
+            ref_json_key(out, true, "type");
+            ref_json_escape_into(out, str_from_string("git"));
+            ref_json_key(out, false, "repository");
+            ref_json_escape_into(out, git.repository);
+            ref_json_opt_string(out, "branch", &git.branch);
+            ref_json_opt_string(out, "description", &git.description);
+            ref_json_opt_bool(out, "hidden", &git.hidden);
+            ref_push_u8(out, 125);
+        }
+    }
+}
+
+fn ref_source_json_string(source: RefSource) -> Str {
+    let out: Vec<u8> = Vec::new();
+    ref_source_json_write(&out, &source);
+    return str_from_vec(out);
+}
+
+fn ref_info_json_write(out: &Vec<u8>, info: &RefInfo) {
+    ref_push_u8(out, 123);
+    ref_json_key(out, true, "name");
+    ref_json_escape_into(out, info.name);
+    ref_json_key(out, false, "path");
+    ref_json_escape_into(out, info.path);
+    ref_json_key(out, false, "source");
+    ref_source_json_write(out, &info.source);
+    ref_push_u8(out, 125);
+}
+
+fn ref_infos_json_string(infos: Vec<RefInfo>) -> Str {
+    let out: Vec<u8> = Vec::new();
     ref_push_u8(&out, 91);
     let i: i64 = 0;
-    while i < len(items) {
+    while i < len(infos) {
         if i > 0 { ref_push_u8(&out, 44); };
-        out = ref_json_write(out, items[i]);
+        ref_info_json_write(&out, &infos[i]);
         i = i + 1;
     }
     ref_push_u8(&out, 93);
-    return out;
+    return str_from_vec(out);
 }
 
-fn ref_json_write_object(out: Vec<u8>, fields: Vec<JsonTField>) -> Vec<u8> {
-    ref_push_u8(&out, 123);
-    let i: i64 = 0;
-    while i < len(fields) {
-        if i > 0 { ref_push_u8(&out, 44); };
-        out = ref_json_escape_into(out, fields[i].key);
-        ref_push_u8(&out, 58);
-        out = ref_json_write(out, fields[i].value);
-        i = i + 1;
-    }
-    ref_push_u8(&out, 125);
-    return out;
-}
-
-fn ref_json_to_string(v: JsonT) -> Str {
-    let out: Vec<u8> = Vec::new();
-    return str_from_vec(ref_json_write(out, v));
-}
 
 // ---- editor (pure functions over the source list)
 
-fn ref_editor_add(sources: Vec<RefNamedSource>, name: Str, source: RefSource) -> Vec<RefNamedSource> {
+fn ref_editor_add(sources: &Vec<RefNamedSource>, name: Str, source: &RefSource) {
     let found: bool = false;
     let i: i64 = 0;
     while i < len(sources) {
@@ -314,37 +289,38 @@ fn ref_editor_add(sources: Vec<RefNamedSource>, name: Str, source: RefSource) ->
         i = i + 1;
     }
     if found {
-        let out: Vec<RefNamedSource> = Vec::new();
         let j: i64 = 0;
         while j < len(sources) {
             if str_equal(sources[j].name, name) {
-                ref_push_namedsource(&out, RefNamedSource { name: sources[j].name, source: source });
-            } else {
-                ref_push_namedsource(&out, sources[j]);
+                sources[j].source = ref_clone_source(source);
             };
             j = j + 1;
         }
-        return out;
+        return;
     };
-    ref_push_namedsource(&sources, RefNamedSource { name: name, source: source });
-    return sources;
+    ref_push_namedsource(sources, RefNamedSource { name: name, source: ref_clone_source(source) });
 }
 
-fn ref_editor_remove(sources: Vec<RefNamedSource>, name: Str) -> Vec<RefNamedSource> {
-    let out: Vec<RefNamedSource> = Vec::new();
+fn ref_editor_remove(sources: &Vec<RefNamedSource>, name: Str) {
+    let w: i64 = 0;
     let i: i64 = 0;
     while i < len(sources) {
-        if !str_equal(sources[i].name, name) { ref_push_namedsource(&out, sources[i]); };
+        if !str_equal(sources[i].name, name) {
+            if w != i { sources[w] = sources[i]; };
+            w = w + 1;
+        };
         i = i + 1;
     }
-    return out;
+    while len(sources) > w {
+        let _dropped: RefNamedSource = sources.pop().unwrap();
+    }
 }
 
-fn ref_editor_get(sources: Vec<RefNamedSource>, name: Str) -> Option<RefSource> {
+fn ref_editor_get(sources: &Vec<RefNamedSource>, name: Str) -> Option<RefSource> {
     let out: Option<RefSource> = None;
     let i: i64 = 0;
     while i < len(sources) {
-        if str_equal(sources[i].name, name) { out = Some(sources[i].source); };
+        if str_equal(sources[i].name, name) { out = Some(ref_clone_source(&sources[i].source)); };
         i = i + 1;
     }
     return out;
@@ -407,28 +383,26 @@ fn ref_make_service(repos: Str, github_base: Option<Str>) -> RefService {
     };
 }
 
-fn ref_apply_op(sources: Vec<RefNamedSource>, op: &RefEditorOp) -> Vec<RefNamedSource> {
-    return match op {
-        RefEditorOp::Add(named) => { ref_editor_add(sources, named.name, named.source) },
-        RefEditorOp::Remove(name) => { ref_editor_remove(sources, name) }
-    };
+fn ref_apply_op(sources: &Vec<RefNamedSource>, op: &RefEditorOp) {
+    match op {
+        RefEditorOp::Add(named) => { ref_editor_add(sources, named.name, &named.source); },
+        RefEditorOp::Remove(name) => { ref_editor_remove(sources, name); }
+    }
 }
 
-fn ref_apply_transform(sources: Vec<RefNamedSource>, ops: &Vec<RefEditorOp>) -> Vec<RefNamedSource> {
-    let out: Vec<RefNamedSource> = sources;
+fn ref_apply_transform(sources: &Vec<RefNamedSource>, ops: &Vec<RefEditorOp>) {
     let i: i64 = 0;
     while i < len(ops) {
-        out = ref_apply_op(out, &ops[i]);
+        ref_apply_op(sources, &ops[i]);
         i = i + 1;
     }
-    return out;
 }
 
 fn ref_rebuild(service: &RefService) {
     let sources: Vec<RefNamedSource> = Vec::new();
     let i: i64 = 0;
     while i < len(service.transforms) {
-        sources = ref_apply_transform(sources, &service.transforms[i].ops);
+        ref_apply_transform(&sources, &service.transforms[i].ops);
         i = i + 1;
     }
     service.sources = sources;
@@ -467,7 +441,7 @@ fn ref_sync_polling(service: &RefService) {
     };
 }
 
-fn ref_refresh_one(service: &RefService, info: RefInfo) {
+fn ref_refresh_one(service: &RefService, info: &RefInfo) {
     match info.source {
         RefSource::Local(_l) => { service = service; },
         RefSource::Git(git) => {
@@ -491,14 +465,14 @@ fn ref_refresh(service: &RefService) {
     let infos: Vec<RefInfo> = ref_list_of(service.repos, service.github_base, &service.sources);
     let i: i64 = 0;
     while i < len(infos) {
-        ref_refresh_one(service, infos[i]);
+        ref_refresh_one(service, &infos[i]);
         i = i + 1;
     }
 }
 
 fn ref_notify(service: &RefService) {
     ref_get(service);
-    let projection: Str = ref_json_to_string(ref_infos_to_json(ref_list_of(service.repos, service.github_base, &service.sources)));
+    let projection: Str = ref_infos_json_string(ref_list_of(service.repos, service.github_base, &service.sources));
     let changed: bool = true;
     match service.published {
         Some(prev) => { changed = !str_equal(prev, projection); },

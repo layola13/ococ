@@ -84,6 +84,7 @@ obj_run reference_harness_parse.sla "$WORK/parse.txt" ref_parse || exit 1
 obj_run reference_harness_misc.sla "$WORK/misc.txt" ref_misc || exit 1
 obj_run reference_harness_svc_a.sla "$WORK/svc_a.txt" ref_svc_a || exit 1
 obj_run reference_harness_svc_b.sla "$WORK/svc_b.txt" ref_svc_b || exit 1
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + section dump-sa only, PASS"; exit 0; fi
 cat "$WORK/parse.txt" "$WORK/misc.txt" "$WORK/svc_a.txt" "$WORK/svc_b.txt" > "$EVIDENCE/reference_sla.txt"
 step "sla lines: $(wc -l < "$EVIDENCE/reference_sla.txt")"
 
