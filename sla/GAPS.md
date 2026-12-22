@@ -8188,3 +8188,29 @@ oracle sections, every segment output
 byte-identical to the before run. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-push_crypto-1. push_crypto volume convergence (P2 face118)
+
+Next unconverged crate in the chain (14040
+dump-sa lines, main harness unit; baseline
+66f8907). Converged by shared pc_push_u8 /
+pc_push_i64 helpers in src, reused by all
+harness parts: 58 src push sites plus 20
+main-harness sites (parts p1-p4 likewise).
+Volume A/B (whole main-harness unit dump-sa,
+paired baseline 66f8907): before 14040 lines
+/ 468446 B, after 8554 lines / 281544 B
+(-39.1% lines, -39.9% bytes). Fn-size
+over-5000 0 -> 0. Oracle 68 lines sha
+5a2e3179, double-run identical via
+ORACLE_ONLY (objdiff runner paths modernized
++ ORACLE_ONLY). JS node --jitless at
+--fn-size-error 5000, four parts concatenated:
+68 lines byte-identical to the before run,
+with the same 2 pre-existing fork lines vs
+oracle (agree[valid]=none / agree_seal=-
+where oracle has validated / push-payload);
+not claimed 0 diff, native rerun decides.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.

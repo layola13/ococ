@@ -1,4 +1,14 @@
 #!/usr/bin/env bash
+# P2 face118 volume convergence: shared
+# pc_push_* helpers; dump-sa 14040 -> 8554
+# lines (468446 -> 281544 B, -39.1%/-39.9%),
+# fn-size over5000 0 -> 0. Oracle 68 lines
+# sha 5a2e3179 double-run identical
+# (ORACLE_ONLY); JS node --jitless four parts
+# 68 lines byte-identical to before, same 2
+# pre-existing fork lines vs oracle. Runner
+# paths modernized + ORACLE_ONLY; native
+# pending bear SA rerun (WIP, not PASS).
 # push_crypto object-mode differential: OCaml oracle vs SLA port
 # compiled natively (dump-sa -> bear build-asm --object + runtime
 # -> ld -> run). Seconds-level route; every step capped at 120s.
@@ -8,10 +18,10 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/push_crypto"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-i-evidence-obj}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 mkdir -p "$EVIDENCE"
@@ -33,6 +43,7 @@ FIXDIR="$FIX" CAML_LD_LIBRARY_PATH="$HOME_TC/lib/ocaml/stublibs:$HOME_TC/lib/oca
   > "$EVIDENCE/push_crypto_ocaml.txt" 2> "$EVIDENCE/push_crypto_ocaml_stderr.txt" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/push_crypto_ocaml_stderr.txt"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/push_crypto_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 : > "$EVIDENCE/push_crypto_sla.txt"
 for part in p1 p2 p3 p4; do

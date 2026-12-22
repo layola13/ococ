@@ -25,17 +25,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            pc_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            pc_push_u8(&out, 92);
+            pc_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            pc_push_u8(&out, 92);
+            pc_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { pc_push_u8(&out, (48 + hi) as u8); } else { pc_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { pc_push_u8(&out, (48 + lo) as u8); } else { pc_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -60,7 +60,7 @@ fn repeat_byte(b: u8, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(b);
+        pc_push_u8(&out, b);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -70,7 +70,7 @@ fn bytes_of(list: Vec<i64>) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < len(list) {
-        out.push(list[i] as u8);
+        pc_push_u8(&out, list[i] as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -80,7 +80,7 @@ fn test_key() -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 32 {
-        out.push(i as u8);
+        pc_push_u8(&out, i as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -90,7 +90,7 @@ fn test_nonce() -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 12 {
-        out.push((i * 7) as u8);
+        pc_push_u8(&out, (i * 7) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
