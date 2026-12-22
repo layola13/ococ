@@ -19,6 +19,14 @@
 @import "../../json/src/json.sla"
 @import "../../filename_util/src/filename_util.sla"
 
+// P2 face80: shared push helpers (volume convergence).
+fn mp_push_prefmodel(v: &Vec<PrefModel>, x: PrefModel) { v.push(x); }
+fn mp_push_variantpair(v: &Vec<VariantPair>, x: VariantPair) { v.push(x); }
+fn mp_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn mp_push_jval(v: &Vec<JVal>, x: JVal) { v.push(x); }
+fn mp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 struct PrefModel {
     provider_id: Str,
     model_id: Str,
@@ -86,7 +94,7 @@ fn decode_model_items(items: Vec<JVal>) -> Vec<PrefModel> {
     let i: i64 = 0;
     while i < len(items) {
         match decode_model_item(items[i]) {
-            Some(m) => { out.push(m); },
+            Some(m) => { mp_push_prefmodel(&out, m); },
             None => {}
         }
         i = i + 1;
@@ -119,7 +127,7 @@ fn decode_variant_fields(fields: Vec<JField>) -> Vec<VariantPair> {
         match jval_as_string(fields[i].value) {
             Some(value) => {
                 if fields[i].key.len > 0 && value.len > 0 {
-                    variant.push(VariantPair { name: fields[i].key, value: value });
+                    mp_push_variantpair(&variant, VariantPair { name: fields[i].key, value: value });
                 };
             },
             None => {}
@@ -154,8 +162,8 @@ fn model_pref_decode(json: JVal) -> ModelPref {
 
 fn encode_model_item(model: PrefModel) -> JVal {
     let fields: Vec<JField> = Vec::new();
-    fields.push(jfield("providerID", JVal::JString(model.provider_id)));
-    fields.push(jfield("modelID", JVal::JString(model.model_id)));
+    mp_push_jfield(&fields, jfield("providerID", JVal::JString(model.provider_id)));
+    mp_push_jfield(&fields, jfield("modelID", JVal::JString(model.model_id)));
     return JVal::JObject(fields);
 }
 
@@ -163,7 +171,7 @@ fn encode_models(models: Vec<PrefModel>) -> JVal {
     let items: Vec<JVal> = Vec::new();
     let i: i64 = 0;
     while i < len(models) {
-        items.push(encode_model_item(models[i]));
+        mp_push_jval(&items, encode_model_item(models[i]));
         i = i + 1;
     }
     return JVal::JArray(items);
@@ -173,7 +181,7 @@ fn encode_variant_fields(variant: Vec<VariantPair>) -> Vec<JField> {
     let variant_fields: Vec<JField> = Vec::new();
     let i: i64 = 0;
     while i < len(variant) {
-        variant_fields.push(JField { key: variant[i].name, value: JVal::JString(variant[i].value) });
+        mp_push_jfield(&variant_fields, JField { key: variant[i].name, value: JVal::JString(variant[i].value) });
         i = i + 1;
     }
     return variant_fields;
@@ -181,9 +189,9 @@ fn encode_variant_fields(variant: Vec<VariantPair>) -> Vec<JField> {
 
 fn model_pref_encode(pref: ModelPref) -> JVal {
     let fields: Vec<JField> = Vec::new();
-    fields.push(jfield("recent", encode_models(pref.recent)));
-    fields.push(jfield("favorite", encode_models(pref.favorite)));
-    fields.push(jfield("variant", JVal::JObject(encode_variant_fields(pref.variant))));
+    mp_push_jfield(&fields, jfield("recent", encode_models(pref.recent)));
+    mp_push_jfield(&fields, jfield("favorite", encode_models(pref.favorite)));
+    mp_push_jfield(&fields, jfield("variant", JVal::JObject(encode_variant_fields(pref.variant))));
     return JVal::JObject(fields);
 }
 
@@ -210,10 +218,10 @@ fn model_pref_with_variant(pref: ModelPref, model: PrefModel, value: Option<Str>
     };
     let k: Str = model_pref_key(model);
     let variant: Vec<VariantPair> = Vec::new();
-    variant.push(VariantPair { name: k, value: stored });
+    mp_push_variantpair(&variant, VariantPair { name: k, value: stored });
     let i: i64 = 0;
     while i < len(pref.variant) {
-        if !str_equal(pref.variant[i].name, k) { variant.push(pref.variant[i]); };
+        if !str_equal(pref.variant[i].name, k) { mp_push_variantpair(&variant, pref.variant[i]); };
         i = i + 1;
     }
     return ModelPref { recent: pref.recent, favorite: pref.favorite, variant: variant };
@@ -234,21 +242,21 @@ fn model_pref_recent_models(model: PrefModel, recent: Vec<PrefModel>) -> Vec<Pre
     let seen: Vec<Str> = Vec::new();
     let out: Vec<PrefModel> = Vec::new();
     let k0: Str = model_pref_key(model);
-    seen.push(k0);
-    out.push(model);
+    mp_push_str(&seen, k0);
+    mp_push_prefmodel(&out, model);
     let i: i64 = 0;
     while i < len(recent) {
         let k: Str = model_pref_key(recent[i]);
         if !key_seen(seen, k) {
-            seen.push(k);
-            out.push(recent[i]);
+            mp_push_str(&seen, k);
+            mp_push_prefmodel(&out, recent[i]);
         };
         i = i + 1;
     }
     let capped: Vec<PrefModel> = Vec::new();
     let j: i64 = 0;
     while j < len(out) && j < 10 {
-        capped.push(out[j]);
+        mp_push_prefmodel(&capped, out[j]);
         j = j + 1;
     }
     return capped;
@@ -259,15 +267,15 @@ fn model_pref_favorite_models(model: PrefModel, favorite: Vec<PrefModel>, enable
     let current: Vec<PrefModel> = Vec::new();
     let i: i64 = 0;
     while i < len(favorite) {
-        if !str_equal(model_pref_key(favorite[i]), k) { current.push(favorite[i]); };
+        if !str_equal(model_pref_key(favorite[i]), k) { mp_push_prefmodel(&current, favorite[i]); };
         i = i + 1;
     }
     if !enabled { return current; };
     let out: Vec<PrefModel> = Vec::new();
-    out.push(model);
+    mp_push_prefmodel(&out, model);
     let j: i64 = 0;
     while j < len(current) {
-        out.push(current[j]);
+        mp_push_prefmodel(&out, current[j]);
         j = j + 1;
     }
     return out;
