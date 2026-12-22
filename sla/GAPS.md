@@ -11337,3 +11337,28 @@ whole jitless prefix 236/813 0 diff plus
 seven-segment JIT union 813/813 0 diff (face161
 caliber, disclosed). Native pending xiaomao bear
 SA rerun after face232, WIP not PASS.
+
+## P2-aisdk_native-3. aisdk_native volume convergence round3 (P2 face234)
+
+Scheme A (baseline relay 83316, probe relay
+83326): local slim AnValue/AnField + local JSONC
+parser/clone/find replace JsonT/JsonTField/
+json_t_clone*/json_find/jsonm_parse, json @import
+deleted; render was already local (aisdk_jw).
+External consumer models_catalog only calls
+aisdk_native(None, context, npm); AisdkContext
+unchanged, the None settings type follows
+JsonT -> AnValue. Field order, duplicate keys
+(first-position/last-value), raw number text
+preserved. Widened aisdk_push_opt_field in
+place and bedrock_body/overlay_of/
+bedrock_apply_base+auth/merge_entry_right value
+threading to &. dump-sa 316113 -> 202829 lines
+(11448783 -> 7289507 B, -35.8%), probe 211439
+(-33.1%), AGGCPY lines 35038 -> 21970,
+over5000 0 -> 0, peak aisdk_decode_entry_a2
+4520 unchanged, no raise. Oracle 823 sha
+5be5596e double-run identical, JS jitless
+823/823 0 diff byte-identical to before.
+Native pending xiaomao bear SA rerun after
+face233, WIP not PASS.

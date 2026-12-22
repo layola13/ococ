@@ -10,8 +10,8 @@
 // Representation mappings (behavior identical):
 //   - string -> Str (str_util, GAPS.md G1); string list ->
 //     Vec<Str>; (string * string) list -> Vec<AisdkPair> /
-//     Vec<AisdkHeader>; Json.t -> JsonT (json crate), object
-//     fields Vec<JsonTField> with order and duplicates kept.
+//     Vec<AisdkHeader>; Json.t -> AnValue (json crate), object
+//     fields Vec<AnField> with order and duplicates kept.
 //   - shape: Option<i64> (0 = Responses, 1 = Completions).
 //   - option_mapping: AisdkOptionMapping { kind: 0 Rename,
 //     1 Map, 2 Wire, 3 Sdk_only; rename } with the Map/Wire
@@ -24,35 +24,495 @@
 // Tables (packages/hosts/legacy_vertex/option_table) are
 // transcribed verbatim from the original.
 // P2 face163: AisdkTarget/AisdkVariant/AisdkVariants/
-// AisdkOverlay settings/body store lossless packed-JsonT
+// AisdkOverlay settings/body store lossless packed-AnValue
 // text (Str, blank = absent; has_* flags kept), merge_overlay
 // and bedrock body/request speak packed text (blank = None).
 // Packed format matches models_catalog mc_pack_json.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 
 // P2 face34: shared push helpers (volume convergence).
 fn an_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn an_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn an_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn an_push_jsontfield(v: &Vec<AnField>, x: AnField) { v.push(x); }
 fn an_push_header(v: &Vec<AisdkHeader>, x: AisdkHeader) { v.push(x); }
 fn an_push_pair(v: &Vec<AisdkPair>, x: AisdkPair) { v.push(x); }
 fn an_push_host(v: &Vec<AisdkHost>, x: AisdkHost) { v.push(x); }
-fn an_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn an_push_jsont(v: &Vec<AnValue>, x: AnValue) { v.push(x); }
 fn an_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
 fn an_push_vecheader(v: &Vec<Vec<AisdkHeader>>, x: Vec<AisdkHeader>) { v.push(x); }
 fn an_push_optionmapping(v: &Vec<AisdkOptionMapping>, x: AisdkOptionMapping) { v.push(x); }
 
+// P2 face234: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/json_t_clone/json_find/jsonm_parse
+// surface this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. External consumer models_catalog only calls
+// aisdk_native(None, context, npm); AisdkContext unchanged,
+// the None settings type follows JsonT -> AnValue.
+enum AnValue {
+    AnNull,
+    AnBool(bool),
+    AnNum(Str),
+    AnStr(Str),
+    AnArr(Vec<AnValue>),
+    AnObj(Vec<AnField>),
+}
+
+struct AnField {
+    key: Str,
+    value: AnValue,
+}
+
+struct AnParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn anv_push_anvalue(v: &Vec<AnValue>, x: AnValue) { v.push(x); }
+fn anv_push_anfield(v: &Vec<AnField>, x: AnField) { v.push(x); }
+
+fn anv_clone_value(v: &AnValue) -> AnValue {
+    return match v {
+        AnValue::AnNull => { AnValue::AnNull },
+        AnValue::AnBool(b) => { AnValue::AnBool(b) },
+        AnValue::AnNum(n) => { AnValue::AnNum(n) },
+        AnValue::AnStr(t) => { AnValue::AnStr(t) },
+        AnValue::AnArr(items) => { AnValue::AnArr(anv_clone_items(&items)) },
+        AnValue::AnObj(fields) => { AnValue::AnObj(anv_clone_fields(&fields)) }
+    };
+}
+
+fn anv_clone_items(items: &Vec<AnValue>) -> Vec<AnValue> {
+    let out: Vec<AnValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        anv_push_anvalue(&out, anv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn anv_clone_fields(fields: &Vec<AnField>) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        anv_push_anfield(&out, AnField {
+            key: fields[i].key,
+            value: anv_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn anv_byte(p: &AnParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn anv_peek(p: &AnParser) -> i64 {
+    return anv_byte(p, p.pos);
+}
+
+fn anv_skip_block_comment(p: &AnParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn anv_skip(p: &AnParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if anv_peek(p) == 32 || anv_peek(p) == 9
+            || anv_peek(p) == 10 || anv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if anv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if anv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            anv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn anv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        an_push_u8(out, code as u8);
+    } else if code < 2048 {
+        an_push_u8(out, (192 | (code >> 6)) as u8);
+        an_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        an_push_u8(out, (224 | (code >> 12)) as u8);
+        an_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        an_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        an_push_u8(out, (240 | (code >> 18)) as u8);
+        an_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        an_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        an_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn anv_hex4(p: &AnParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn anv_string_unicode(p: &AnParser, out: &Vec<u8>) {
+    let code: i64 = anv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = anv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                anv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                anv_utf8_encode(out, 65533);
+            };
+        } else {
+            anv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        anv_utf8_encode(out, 65533);
+    } else {
+        anv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn anv_string_escape(p: &AnParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { an_push_u8(out, 34); }
+    else if esc == 92 { an_push_u8(out, 92); }
+    else if esc == 47 { an_push_u8(out, 47); }
+    else if esc == 98 { an_push_u8(out, 8); }
+    else if esc == 102 { an_push_u8(out, 12); }
+    else if esc == 110 { an_push_u8(out, 10); }
+    else if esc == 114 { an_push_u8(out, 13); }
+    else if esc == 116 { an_push_u8(out, 9); }
+    else if esc == 117 { anv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn anv_parse_string(p: &AnParser) -> Str {
+    if anv_peek(p) != 34 {
+        p.failed = true;
+        return aisdk_lit("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                anv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                an_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn anv_digit_at(p: &AnParser, at: u64) -> bool {
+    let c: i64 = anv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn anv_scan_digits(p: &AnParser) {
+    while anv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn anv_number_tail(p: &AnParser) {
+    if anv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !anv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        anv_scan_digits(p);
+    };
+    let e: i64 = anv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if anv_peek(p) == 43 || anv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !anv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        anv_scan_digits(p);
+    };
+}
+
+fn anv_parse_number(p: &AnParser) -> AnValue {
+    let start: u64 = p.pos;
+    if anv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = anv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        anv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return AnValue::AnNull;
+    };
+    anv_number_tail(p);
+    if p.failed { return AnValue::AnNull; };
+    return AnValue::AnNum(str_sub(p.input, start, p.pos - start));
+}
+
+fn anv_parse_literal(p: &AnParser, word: Str, value: AnValue) -> AnValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if anv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return AnValue::AnNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn anv_sep(p: &AnParser, close_b: i64) -> bool {
+    anv_skip(p);
+    let b: i64 = anv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        anv_skip(p);
+        if anv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn anv_parse_array(p: &AnParser, depth: i64) -> AnValue {
+    p.pos = p.pos + 1;
+    anv_skip(p);
+    let items: Vec<AnValue> = Vec::new();
+    if anv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return AnValue::AnArr(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: AnValue = anv_parse_value(p, depth + 1);
+        if !p.failed {
+            anv_push_anvalue(&items, v);
+            done = anv_sep(p, 93);
+        };
+    }
+    if p.failed { return AnValue::AnNull; };
+    return AnValue::AnArr(items);
+}
+
+// Duplicate keys: first position, last value.
+fn anv_field_insert(fields: &Vec<AnField>, field: AnField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = AnField { key: fields[found].key, value: field.value };
+    } else {
+        anv_push_anfield(fields, field);
+    };
+}
+
+fn anv_parse_object(p: &AnParser, depth: i64) -> AnValue {
+    p.pos = p.pos + 1;
+    anv_skip(p);
+    let fields: Vec<AnField> = Vec::new();
+    if anv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return AnValue::AnObj(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        anv_skip(p);
+        if anv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = anv_parse_string(p);
+            if !p.failed {
+                anv_skip(p);
+                if anv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: AnValue = anv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        anv_field_insert(&fields, AnField { key: key, value: v });
+                        done = anv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return AnValue::AnNull; };
+    return AnValue::AnObj(fields);
+}
+
+fn anv_parse_value(p: &AnParser, depth: i64) -> AnValue {
+    if depth > 512 {
+        p.failed = true;
+        return AnValue::AnNull;
+    };
+    anv_skip(p);
+    if p.failed { return AnValue::AnNull; };
+    let b: i64 = anv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return AnValue::AnNull;
+    };
+    if b == 123 { return anv_parse_object(p, depth); };
+    if b == 91 { return anv_parse_array(p, depth); };
+    if b == 34 { return AnValue::AnStr(anv_parse_string(p)); };
+    if b == 116 { return anv_parse_literal(p, aisdk_lit("true"), AnValue::AnBool(true)); };
+    if b == 102 { return anv_parse_literal(p, aisdk_lit("false"), AnValue::AnBool(false)); };
+    if b == 110 { return anv_parse_literal(p, aisdk_lit("null"), AnValue::AnNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return anv_parse_number(p); };
+    p.failed = true;
+    return AnValue::AnNull;
+}
+
+fn anv_parse(input: Str) -> Option<AnValue> {
+    let p: AnParser = AnParser { input: input, pos: 0, failed: false };
+    let v: AnValue = anv_parse_value(&p, 0);
+    if !p.failed {
+        anv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+fn anv_find_in_fields(key: Str, fields: &Vec<AnField>) -> Option<AnValue> {
+    let found: Option<AnValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(anv_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn anv_find(key: Str, value: &AnValue) -> Option<AnValue> {
+    return match value {
+        AnValue::AnObj(fields) => {
+            let fs: Vec<AnField> = fields;
+            anv_find_in_fields(key, &fs)
+        },
+        _ => { None }
+    };
+}
+
 
 fn aisdk_lit(s: string) -> Str { return str_from_string(s); }
 
-// P2 face163: lossless packed-JsonT text (same format as
+// P2 face163: lossless packed-AnValue text (same format as
 // models_catalog mc_pack_json: N | T | F | #len:raw |
 // Slen:bytes | Acount:item* | Ocount:(klen:key value)*;
 // blank = absent/None, unpacks to JNull). Wide carriers
 // (AisdkTarget/Variant/Variants/Overlay settings/body) store
-// packed Str instead of JsonT by value, so struct copies no
-// longer inline a JsonT deepcopy per field. Duplicate keys,
+// packed Str instead of AnValue by value, so struct copies no
+// longer inline a AnValue deepcopy per field. Duplicate keys,
 // raw number text and arbitrary string bytes round-trip.
 fn an_pk_byte(out: &Vec<u8>, b: u8) { an_push_u8(&out, b); }
 
@@ -86,24 +546,24 @@ fn an_pk_len(out: &Vec<u8>, n: u64) {
     an_pk_byte(out, 58 as u8);
 }
 
-fn an_pk_value(out: &Vec<u8>, v: &JsonT) {
+fn an_pk_value(out: &Vec<u8>, v: &AnValue) {
     match v {
-        JsonT::JNull => { an_pk_byte(out, 78 as u8); },
-        JsonT::JBool(b) => {
+        AnValue::AnNull => { an_pk_byte(out, 78 as u8); },
+        AnValue::AnBool(b) => {
             if b { an_pk_byte(out, 84 as u8); }
             else { an_pk_byte(out, 70 as u8); };
         },
-        JsonT::JNumber(raw) => {
+        AnValue::AnNum(raw) => {
             an_pk_byte(out, 35 as u8);
             an_pk_len(out, raw.len);
             an_pk_str(out, raw);
         },
-        JsonT::JString(s) => {
+        AnValue::AnStr(s) => {
             an_pk_byte(out, 83 as u8);
             an_pk_len(out, s.len);
             an_pk_str(out, s);
         },
-        JsonT::JArray(items) => {
+        AnValue::AnArr(items) => {
             an_pk_byte(out, 65 as u8);
             an_pk_len(out, len(items) as u64);
             let i: i64 = 0;
@@ -112,7 +572,7 @@ fn an_pk_value(out: &Vec<u8>, v: &JsonT) {
                 i = i + 1;
             }
         },
-        JsonT::JObject(fields) => {
+        AnValue::AnObj(fields) => {
             an_pk_byte(out, 79 as u8);
             an_pk_len(out, len(fields) as u64);
             let i: i64 = 0;
@@ -126,13 +586,13 @@ fn an_pk_value(out: &Vec<u8>, v: &JsonT) {
     };
 }
 
-fn an_pack_json(v: &JsonT) -> Str {
+fn an_pack_json(v: &AnValue) -> Str {
     let out: Vec<u8> = Vec::new();
     an_pk_value(&out, v);
     return str_from_vec(out);
 }
 
-fn an_pack_fields(fields: &Vec<JsonTField>) -> Str {
+fn an_pack_fields(fields: &Vec<AnField>) -> Str {
     let out: Vec<u8> = Vec::new();
     an_pk_byte(&out, 79 as u8);
     an_pk_len(&out, len(fields) as u64);
@@ -168,42 +628,42 @@ fn an_up_bytes(h: &AnUnpack, n: u64) -> Str {
     return s;
 }
 
-fn an_up_value(h: &AnUnpack) -> JsonT {
-    if h.pos >= h.text.len { return JsonT::JNull; };
+fn an_up_value(h: &AnUnpack) -> AnValue {
+    if h.pos >= h.text.len { return AnValue::AnNull; };
     let tag: i64 = str_byte(h.text, h.pos);
     h.pos = h.pos + 1;
-    if tag == 78 { return JsonT::JNull; };
-    if tag == 84 { return JsonT::JBool(true); };
-    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 78 { return AnValue::AnNull; };
+    if tag == 84 { return AnValue::AnBool(true); };
+    if tag == 70 { return AnValue::AnBool(false); };
     if tag == 35 {
-        return JsonT::JNumber(an_up_bytes(h, an_up_len(h)));
+        return AnValue::AnNum(an_up_bytes(h, an_up_len(h)));
     };
     if tag == 83 {
-        return JsonT::JString(an_up_bytes(h, an_up_len(h)));
+        return AnValue::AnStr(an_up_bytes(h, an_up_len(h)));
     };
     if tag == 65 {
         let count: u64 = an_up_len(h);
-        let items: Vec<JsonT> = Vec::new();
+        let items: Vec<AnValue> = Vec::new();
         let i: u64 = 0;
         while i < count {
             an_push_jsont(&items, an_up_value(h));
             i = i + 1;
         }
-        return JsonT::JArray(items);
+        return AnValue::AnArr(items);
     };
     let count: u64 = an_up_len(h);
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<AnField> = Vec::new();
     let i: u64 = 0;
     while i < count {
         let key: Str = an_up_bytes(h, an_up_len(h));
-        let value: JsonT = an_up_value(h);
-        an_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        let value: AnValue = an_up_value(h);
+        an_push_jsontfield(&fields, AnField { key: key, value: value });
         i = i + 1;
     }
-    return JsonT::JObject(fields);
+    return AnValue::AnObj(fields);
 }
 
-fn an_unpack_json(s: Str) -> JsonT {
+fn an_unpack_json(s: Str) -> AnValue {
     let h: AnUnpack = AnUnpack { text: s, pos: 0 };
     return an_up_value(&h);
 }
@@ -232,7 +692,7 @@ struct AisdkContext {
     shape: Option<i64>,
 }
 
-// Flat has_* representation: Option<JsonT> fields in a struct
+// Flat has_* representation: Option<AnValue> fields in a struct
 // make every by-value copy/construction inline a deep copy per
 // field and exceed the per-function instruction limit (cf.
 // G9). has_* = false is OCaml None; the value slot then holds
@@ -248,7 +708,7 @@ struct AisdkVariant {
 }
 
 // Variants as parallel Vecs (a Vec<AisdkVariant> push inlines
-// a deep copy per JsonT field; parallel stacks copy each
+// a deep copy per AnValue field; parallel stacks copy each
 // field once through its own helper).
 struct AisdkVariants {
     ids: Vec<Str>,
@@ -280,7 +740,7 @@ struct AisdkRewriteInput {
 }
 
 struct AisdkOverlay {
-    overlay_settings: Vec<JsonTField>,
+    overlay_settings: Vec<AnField>,
     overlay_headers: Vec<AisdkHeader>,
     has_overlay_headers: bool,
     overlay_body: Str,
@@ -415,11 +875,11 @@ fn aisdk_package_name(value: Option<Str>) -> Option<Str> {
 
 // --- record helpers (JS object semantics over assoc lists) ---
 
-fn aisdk_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
-    return json_t_clone_fields(fields);
+fn aisdk_clone_fields(fields: &Vec<AnField>) -> Vec<AnField> {
+    return anv_clone_fields(fields);
 }
 
-fn aisdk_field_index(fields: &Vec<JsonTField>, key: Str) -> i64 {
+fn aisdk_field_index(fields: &Vec<AnField>, key: Str) -> i64 {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, key) { return i; };
@@ -428,37 +888,37 @@ fn aisdk_field_index(fields: &Vec<JsonTField>, key: Str) -> i64 {
     return -1;
 }
 
-fn aisdk_assoc(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
+fn aisdk_assoc(fields: &Vec<AnField>, key: Str) -> Option<AnValue> {
     let i: i64 = aisdk_field_index(fields, key);
     if i < 0 { return None; };
-    return Some(json_t_clone(&fields[i].value));
+    return Some(anv_clone_value(&fields[i].value));
 }
 
-fn aisdk_mem_assoc(fields: &Vec<JsonTField>, key: Str) -> bool {
+fn aisdk_mem_assoc(fields: &Vec<AnField>, key: Str) -> bool {
     return aisdk_field_index(fields, key) >= 0;
 }
 
 // Object.fromEntries: repeated key keeps first position, last value.
-fn aisdk_dedupe(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_dedupe(fields: &Vec<AnField>) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         let idx: i64 = aisdk_field_index(&out, fields[i].key);
         if idx >= 0 {
-            out[idx] = JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) };
+            out[idx] = AnField { key: fields[i].key, value: anv_clone_value(&fields[i].value) };
         } else {
-            an_push_jsontfield(&out, JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+            an_push_jsontfield(&out, AnField { key: fields[i].key, value: anv_clone_value(&fields[i].value) });
         };
         i = i + 1;
     }
     return out;
 }
 
-fn aisdk_fields_of(value: &JsonT) -> Vec<JsonTField> {
-    let result: Vec<JsonTField> = Vec::new();
+fn aisdk_fields_of(value: &AnValue) -> Vec<AnField> {
+    let result: Vec<AnField> = Vec::new();
     match value {
-        JsonT::JObject(fields) => {
-            let fs: Vec<JsonTField> = fields;
+        AnValue::AnObj(fields) => {
+            let fs: Vec<AnField> = fields;
             result = aisdk_dedupe(&fs);
         },
         _ => { result = Vec::new(); }
@@ -466,61 +926,61 @@ fn aisdk_fields_of(value: &JsonT) -> Vec<JsonTField> {
     return result;
 }
 
-fn aisdk_set_field(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = aisdk_clone_fields(fields);
+fn aisdk_set_field(fields: &Vec<AnField>, key: Str, value: AnValue) -> Vec<AnField> {
+    let out: Vec<AnField> = aisdk_clone_fields(fields);
     let idx: i64 = aisdk_field_index(&out, key);
     if idx >= 0 {
-        out[idx] = JsonTField { key: key, value: value };
+        out[idx] = AnField { key: key, value: value };
     } else {
-        an_push_jsontfield(&out, JsonTField { key: key, value: value });
+        an_push_jsontfield(&out, AnField { key: key, value: value });
     };
     return out;
 }
 
-fn aisdk_omit_fields(fields: &Vec<JsonTField>, keys: &Vec<Str>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_omit_fields(fields: &Vec<AnField>, keys: &Vec<Str>) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         if !aisdk_mem_strs(keys, fields[i].key) {
-            an_push_jsontfield(&out, JsonTField { key: fields[i].key, value: json_t_clone(&fields[i].value) });
+            an_push_jsontfield(&out, AnField { key: fields[i].key, value: anv_clone_value(&fields[i].value) });
         };
         i = i + 1;
     }
     return out;
 }
 
-fn aisdk_assoc_packed(fields: &Vec<JsonTField>, key: Str) -> Str {
+fn aisdk_assoc_packed(fields: &Vec<AnField>, key: Str) -> Str {
     let i: i64 = aisdk_field_index(fields, key);
     if i < 0 { return an_blank(); };
     return an_pack_json(&fields[i].value);
 }
 
-fn aisdk_string_field(fields: &Vec<JsonTField>, key: Str) -> Option<Str> {
+fn aisdk_string_field(fields: &Vec<AnField>, key: Str) -> Option<Str> {
     let result: Option<Str> = None;
     let i: i64 = aisdk_field_index(fields, key);
     if i >= 0 {
         match fields[i].value {
-            JsonT::JString(s) => { result = Some(s); },
+            AnValue::AnStr(s) => { result = Some(s); },
             _ => { result = None; }
         }
     };
     return result;
 }
 
-fn aisdk_is_object(value: &JsonT) -> bool {
+fn aisdk_is_object(value: &AnValue) -> bool {
     let result: bool = false;
     match value {
-        JsonT::JObject(_) => { result = true; },
+        AnValue::AnObj(_) => { result = true; },
         _ => { result = false; }
     }
     return result;
 }
 
-fn aisdk_object_fields(value: &JsonT) -> Vec<JsonTField> {
-    let result: Vec<JsonTField> = Vec::new();
+fn aisdk_object_fields(value: &AnValue) -> Vec<AnField> {
+    let result: Vec<AnField> = Vec::new();
     match value {
-        JsonT::JObject(fields) => {
-            let fs: Vec<JsonTField> = fields;
+        AnValue::AnObj(fields) => {
+            let fs: Vec<AnField> = fields;
             result = aisdk_clone_fields(&fs);
         },
         _ => { result = Vec::new(); }
@@ -530,24 +990,24 @@ fn aisdk_object_fields(value: &JsonT) -> Vec<JsonTField> {
 
 // --- merge_overlay / merge_headers ---
 
-fn aisdk_merge_objects(left: &JsonT, right: &JsonT) -> JsonT {
-    let lf: Vec<JsonTField> = aisdk_object_fields(left);
-    let rf: Vec<JsonTField> = aisdk_object_fields(right);
-    let ld: Vec<JsonTField> = aisdk_dedupe(&lf);
-    let rd: Vec<JsonTField> = aisdk_dedupe(&rf);
-    return JsonT::JObject(aisdk_merge_record(&ld, &rd));
+fn aisdk_merge_objects(left: &AnValue, right: &AnValue) -> AnValue {
+    let lf: Vec<AnField> = aisdk_object_fields(left);
+    let rf: Vec<AnField> = aisdk_object_fields(right);
+    let ld: Vec<AnField> = aisdk_dedupe(&lf);
+    let rd: Vec<AnField> = aisdk_dedupe(&rf);
+    return AnValue::AnObj(aisdk_merge_record(&ld, &rd));
 }
 
-fn aisdk_merge_entry_right(left: Option<JsonT>, rv: JsonT,
-        key: Str) -> JsonTField {
-    let result: JsonTField = JsonTField { key: key, value: JsonT::JNull };
+fn aisdk_merge_entry_right(left: Option<AnValue>, rv: &AnValue,
+        key: Str) -> AnField {
+    let result: AnField = AnField { key: key, value: AnValue::AnNull };
     let handled: bool = false;
-    if aisdk_is_object(&rv) {
+    if aisdk_is_object(rv) {
         match left {
             Some(lv) => {
                 if aisdk_is_object(&lv) {
-                    result = JsonTField { key: key,
-                        value: aisdk_merge_objects(&lv, &rv) };
+                    result = AnField { key: key,
+                        value: aisdk_merge_objects(&lv, rv) };
                     handled = true;
                 };
             },
@@ -555,23 +1015,23 @@ fn aisdk_merge_entry_right(left: Option<JsonT>, rv: JsonT,
         }
     };
     if !handled {
-        result = JsonTField { key: key, value: rv };
+        result = AnField { key: key, value: anv_clone_value(rv) };
     };
     return result;
 }
 
-fn aisdk_merge_record_entry(base: &Vec<JsonTField>, overlay: &Vec<JsonTField>,
-        key: Str) -> Option<JsonTField> {
-    let left: Option<JsonT> = aisdk_assoc(base, key);
-    let right: Option<JsonT> = aisdk_assoc(overlay, key);
-    let result: Option<JsonTField> = None;
+fn aisdk_merge_record_entry(base: &Vec<AnField>, overlay: &Vec<AnField>,
+        key: Str) -> Option<AnField> {
+    let left: Option<AnValue> = aisdk_assoc(base, key);
+    let right: Option<AnValue> = aisdk_assoc(overlay, key);
+    let result: Option<AnField> = None;
     match right {
         Some(rv) => {
-            result = Some(aisdk_merge_entry_right(left, rv, key));
+            result = Some(aisdk_merge_entry_right(left, &rv, key));
         },
         None => {
             match left {
-                Some(lv) => { result = Some(JsonTField { key: key, value: lv }); },
+                Some(lv) => { result = Some(AnField { key: key, value: lv }); },
                 None => { }
             }
         }
@@ -579,7 +1039,7 @@ fn aisdk_merge_record_entry(base: &Vec<JsonTField>, overlay: &Vec<JsonTField>,
     return result;
 }
 
-fn aisdk_merge_record(base: &Vec<JsonTField>, overlay: &Vec<JsonTField>) -> Vec<JsonTField> {
+fn aisdk_merge_record(base: &Vec<AnField>, overlay: &Vec<AnField>) -> Vec<AnField> {
     let keys: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(base) { an_push_str(&keys, base[i].key); i = i + 1; }
@@ -588,7 +1048,7 @@ fn aisdk_merge_record(base: &Vec<JsonTField>, overlay: &Vec<JsonTField>) -> Vec<
         if !aisdk_mem_assoc(base, overlay[j].key) { an_push_str(&keys, overlay[j].key); };
         j = j + 1;
     }
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<AnField> = Vec::new();
     let k: i64 = 0;
     while k < len(keys) {
         match aisdk_merge_record_entry(base, overlay, keys[k]) {
@@ -604,10 +1064,10 @@ fn aisdk_merge_record(base: &Vec<JsonTField>, overlay: &Vec<JsonTField>) -> Vec<
 fn aisdk_merge_overlay(base: Str, overlay: Str) -> Str {
     if base.len == 0 { return overlay; };
     if overlay.len == 0 { return base; };
-    let bv: JsonT = an_unpack_json(base);
-    let ov: JsonT = an_unpack_json(overlay);
+    let bv: AnValue = an_unpack_json(base);
+    let ov: AnValue = an_unpack_json(overlay);
     if aisdk_is_object(&bv) && aisdk_is_object(&ov) {
-        let merged: JsonT = aisdk_merge_objects(&bv, &ov);
+        let merged: AnValue = aisdk_merge_objects(&bv, &ov);
         return an_pack_json(&merged);
     };
     return overlay;
@@ -827,7 +1287,7 @@ fn aisdk_host_table(provider_id: Str) -> Option<Vec<AisdkPair>> {
     return result;
 }
 
-fn aisdk_azure_chat(context: AisdkContext, settings: Option<JsonT>) -> bool {
+fn aisdk_azure_chat(context: AisdkContext, settings: Option<AnValue>) -> bool {
     let shape_chat: bool = false;
     match context.shape {
         Some(s) => { shape_chat = s == 1; },
@@ -837,10 +1297,10 @@ fn aisdk_azure_chat(context: AisdkContext, settings: Option<JsonT>) -> bool {
     let result: bool = false;
     match settings {
         Some(sv) => {
-            match json_find(aisdk_lit("useCompletionUrls"), &sv) {
+            match anv_find(aisdk_lit("useCompletionUrls"), &sv) {
                 Some(v) => {
                     match v {
-                        JsonT::JBool(b) => { result = b; },
+                        AnValue::AnBool(b) => { result = b; },
                         _ => { result = false; }
                     }
                 },
@@ -869,7 +1329,7 @@ fn aisdk_mantle(model_id: Option<Str>) -> Str {
     return result;
 }
 
-fn aisdk_native(settings: Option<JsonT>, context: AisdkContext, npm: Str) -> Option<Str> {
+fn aisdk_native(settings: Option<AnValue>, context: AisdkContext, npm: Str) -> Option<Str> {
     let host: Option<Str> = None;
     match aisdk_host_table(context.provider_id) {
         Some(table) => { host = aisdk_pair_assoc(&table, npm); },
@@ -894,7 +1354,7 @@ fn aisdk_native(settings: Option<JsonT>, context: AisdkContext, npm: Str) -> Opt
 }
 
 fn aisdk_resolve(specifier: Str, input: AisdkRewriteInput,
-        settings: Option<JsonT>) -> Option<Str> {
+        settings: Option<AnValue>) -> Option<Str> {
     let npm: Str = specifier;
     match aisdk_package_name(Some(specifier)) {
         Some(n) => { npm = n; },
@@ -941,12 +1401,12 @@ fn aisdk_resolve(specifier: Str, input: AisdkRewriteInput,
 
 // --- legacy settings decoding (lenient schema) ---
 
-fn aisdk_lenient_string(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_lenient_string(fields: &Vec<AnField>, key: Str) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     match aisdk_assoc(fields, key) {
         Some(v) => {
             match v {
-                JsonT::JString(_) => { result = Some(v); },
+                AnValue::AnStr(_) => { result = Some(v); },
                 _ => { result = None; }
             }
         },
@@ -955,12 +1415,12 @@ fn aisdk_lenient_string(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
     return result;
 }
 
-fn aisdk_lenient_bool(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_lenient_bool(fields: &Vec<AnField>, key: Str) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     match aisdk_assoc(fields, key) {
         Some(v) => {
             match v {
-                JsonT::JBool(_) => { result = Some(v); },
+                AnValue::AnBool(_) => { result = Some(v); },
                 _ => { result = None; }
             }
         },
@@ -969,12 +1429,12 @@ fn aisdk_lenient_bool(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
     return result;
 }
 
-fn aisdk_all_strings(items: &Vec<JsonT>) -> bool {
+fn aisdk_all_strings(items: &Vec<AnValue>) -> bool {
     let i: i64 = 0;
     while i < len(items) {
         let ok: bool = false;
         match items[i] {
-            JsonT::JString(_) => { ok = true; },
+            AnValue::AnStr(_) => { ok = true; },
             _ => { ok = false; }
         }
         if !ok { return false; };
@@ -983,24 +1443,24 @@ fn aisdk_all_strings(items: &Vec<JsonT>) -> bool {
     return true;
 }
 
-fn aisdk_lenient_string_record(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_lenient_string_record(fields: &Vec<AnField>, key: Str) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     match aisdk_assoc(fields, key) {
         Some(v) => {
             if aisdk_is_object(&v) {
-                let entries: Vec<JsonTField> = aisdk_object_fields(&v);
+                let entries: Vec<AnField> = aisdk_object_fields(&v);
                 let all: bool = true;
                 let i: i64 = 0;
                 while i < len(entries) {
                     let ok: bool = false;
                     match entries[i].value {
-                        JsonT::JString(_) => { ok = true; },
+                        AnValue::AnStr(_) => { ok = true; },
                         _ => { ok = false; }
                     }
                     if !ok { all = false; };
                     i = i + 1;
                 }
-                if all { result = Some(JsonT::JObject(aisdk_dedupe(&entries))); };
+                if all { result = Some(AnValue::AnObj(aisdk_dedupe(&entries))); };
             };
         },
         None => { result = None; }
@@ -1008,13 +1468,13 @@ fn aisdk_lenient_string_record(fields: &Vec<JsonTField>, key: Str) -> Option<Jso
     return result;
 }
 
-fn aisdk_lenient_record(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_lenient_record(fields: &Vec<AnField>, key: Str) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     match aisdk_assoc(fields, key) {
         Some(v) => {
             if aisdk_is_object(&v) {
-                let entries: Vec<JsonTField> = aisdk_object_fields(&v);
-                result = Some(JsonT::JObject(aisdk_dedupe(&entries)));
+                let entries: Vec<AnField> = aisdk_object_fields(&v);
+                result = Some(AnValue::AnObj(aisdk_dedupe(&entries)));
             };
         },
         None => { result = None; }
@@ -1022,15 +1482,15 @@ fn aisdk_lenient_record(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
     return result;
 }
 
-fn aisdk_lenient_string_array(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_lenient_string_array(fields: &Vec<AnField>, key: Str) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     match aisdk_assoc(fields, key) {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
-                    let its: Vec<JsonT> = items;
+                AnValue::AnArr(items) => {
+                    let its: Vec<AnValue> = items;
                     if aisdk_all_strings(&its) {
-                        result = Some(JsonT::JArray(json_t_clone_items(&its)));
+                        result = Some(AnValue::AnArr(anv_clone_items(&its)));
                     };
                 },
                 _ => { result = None; }
@@ -1041,11 +1501,11 @@ fn aisdk_lenient_string_array(fields: &Vec<JsonTField>, key: Str) -> Option<Json
     return result;
 }
 
-fn aisdk_decode_credentials(value: &JsonT) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_decode_credentials(value: &AnValue) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     if aisdk_is_object(value) {
-        let raw: Vec<JsonTField> = aisdk_object_fields(value);
-        let fields: Vec<JsonTField> = aisdk_dedupe(&raw);
+        let raw: Vec<AnField> = aisdk_object_fields(value);
+        let fields: Vec<AnField> = aisdk_dedupe(&raw);
         let has_access: bool = false;
         match aisdk_lenient_string(&fields, aisdk_lit("accessKeyId")) {
             Some(_) => { has_access = true; },
@@ -1062,39 +1522,39 @@ fn aisdk_decode_credentials(value: &JsonT) -> Option<JsonT> {
             an_push_str(&keys, aisdk_lit("secretAccessKey"));
             an_push_str(&keys, aisdk_lit("sessionToken"));
             an_push_str(&keys, aisdk_lit("region"));
-            let out: Vec<JsonTField> = Vec::new();
+            let out: Vec<AnField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
                 if aisdk_mem_strs(&keys, fields[i].key) {
                     match aisdk_lenient_string(&fields, fields[i].key) {
                         Some(v) => {
-                            an_push_jsontfield(&out, JsonTField { key: fields[i].key, value: v });
+                            an_push_jsontfield(&out, AnField { key: fields[i].key, value: v });
                         },
                         None => { }
                     }
                 };
                 i = i + 1;
             }
-            result = Some(JsonT::JObject(out));
+            result = Some(AnValue::AnObj(out));
         };
     };
     return result;
 }
 
-fn aisdk_reasoning_entry(fields: &Vec<JsonTField>, key: Str) -> Option<JsonTField> {
-    let result: Option<JsonTField> = None;
+fn aisdk_reasoning_entry(fields: &Vec<AnField>, key: Str) -> Option<AnField> {
+    let result: Option<AnField> = None;
     if str_equal(key, aisdk_lit("type")) || str_equal(key, aisdk_lit("display"))
         || str_equal(key, aisdk_lit("maxReasoningEffort")) {
         match aisdk_lenient_string(fields, key) {
-            Some(v) => { result = Some(JsonTField { key: key, value: v }); },
+            Some(v) => { result = Some(AnField { key: key, value: v }); },
             None => { }
         }
     } else if str_equal(key, aisdk_lit("budgetTokens")) {
         match aisdk_assoc(fields, key) {
             Some(v) => {
                 match v {
-                    JsonT::JNumber(_) => {
-                        result = Some(JsonTField { key: key, value: v });
+                    AnValue::AnNum(_) => {
+                        result = Some(AnField { key: key, value: v });
                     },
                     _ => { }
                 }
@@ -1105,12 +1565,12 @@ fn aisdk_reasoning_entry(fields: &Vec<JsonTField>, key: Str) -> Option<JsonTFiel
     return result;
 }
 
-fn aisdk_decode_reasoning_config(value: &JsonT) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_decode_reasoning_config(value: &AnValue) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     if aisdk_is_object(value) {
-        let raw: Vec<JsonTField> = aisdk_object_fields(value);
-        let fields: Vec<JsonTField> = aisdk_dedupe(&raw);
-        let out: Vec<JsonTField> = Vec::new();
+        let raw: Vec<AnField> = aisdk_object_fields(value);
+        let fields: Vec<AnField> = aisdk_dedupe(&raw);
+        let out: Vec<AnField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
             match aisdk_reasoning_entry(&fields, fields[i].key) {
@@ -1119,38 +1579,38 @@ fn aisdk_decode_reasoning_config(value: &JsonT) -> Option<JsonT> {
             }
             i = i + 1;
         }
-        result = Some(JsonT::JObject(out));
+        result = Some(AnValue::AnObj(out));
     };
     return result;
 }
 
-fn aisdk_additional_entry(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTField> {
+fn aisdk_additional_entry(fields: &Vec<AnField>, index: i64) -> Option<AnField> {
     let key: Str = fields[index].key;
-    let result: Option<JsonTField> = None;
+    let result: Option<AnField> = None;
     if str_equal(key, aisdk_lit("anthropic_beta")) {
         match aisdk_lenient_string_array(fields, key) {
-            Some(v) => { result = Some(JsonTField { key: key, value: v }); },
+            Some(v) => { result = Some(AnField { key: key, value: v }); },
             None => { }
         }
     } else if str_equal(key, aisdk_lit("output_config"))
         || str_equal(key, aisdk_lit("reasoning")) {
         match aisdk_lenient_record(fields, key) {
-            Some(v) => { result = Some(JsonTField { key: key, value: v }); },
+            Some(v) => { result = Some(AnField { key: key, value: v }); },
             None => { }
         }
     } else {
-        result = Some(JsonTField { key: key,
-            value: json_t_clone(&fields[index].value) });
+        result = Some(AnField { key: key,
+            value: anv_clone_value(&fields[index].value) });
     };
     return result;
 }
 
-fn aisdk_decode_additional_fields(value: &JsonT) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+fn aisdk_decode_additional_fields(value: &AnValue) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     if aisdk_is_object(value) {
-        let raw: Vec<JsonTField> = aisdk_object_fields(value);
-        let fields: Vec<JsonTField> = aisdk_dedupe(&raw);
-        let out: Vec<JsonTField> = Vec::new();
+        let raw: Vec<AnField> = aisdk_object_fields(value);
+        let fields: Vec<AnField> = aisdk_dedupe(&raw);
+        let out: Vec<AnField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
             match aisdk_additional_entry(&fields, i) {
@@ -1159,7 +1619,7 @@ fn aisdk_decode_additional_fields(value: &JsonT) -> Option<JsonT> {
             }
             i = i + 1;
         }
-        result = Some(JsonT::JObject(out));
+        result = Some(AnValue::AnObj(out));
     };
     return result;
 }
@@ -1180,16 +1640,16 @@ fn aisdk_is_string_key(key: Str) -> bool {
     return aisdk_mem_strs(&keys, key);
 }
 
-fn aisdk_entry_of(key: Str, decoded: Option<JsonT>) -> Option<JsonTField> {
-    let result: Option<JsonTField> = None;
+fn aisdk_entry_of(key: Str, decoded: Option<AnValue>) -> Option<AnField> {
+    let result: Option<AnField> = None;
     match decoded {
-        Some(v) => { result = Some(JsonTField { key: key, value: v }); },
+        Some(v) => { result = Some(AnField { key: key, value: v }); },
         None => { }
     }
     return result;
 }
 
-fn aisdk_decode_entry_a1(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTField> {
+fn aisdk_decode_entry_a1(fields: &Vec<AnField>, index: i64) -> Option<AnField> {
     let key: Str = fields[index].key;
     if aisdk_is_string_key(key) {
         return aisdk_entry_of(key, aisdk_lenient_string(fields, key));
@@ -1197,7 +1657,7 @@ fn aisdk_decode_entry_a1(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTFi
     return aisdk_entry_of(key, aisdk_lenient_string_record(fields, key));
 }
 
-fn aisdk_decode_entry_a2(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTField> {
+fn aisdk_decode_entry_a2(fields: &Vec<AnField>, index: i64) -> Option<AnField> {
     let key: Str = fields[index].key;
     if str_equal(key, aisdk_lit("extraBody")) {
         return aisdk_entry_of(key, aisdk_lenient_record(fields, key));
@@ -1206,22 +1666,22 @@ fn aisdk_decode_entry_a2(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTFi
         return aisdk_entry_of(key, aisdk_lenient_bool(fields, key));
     };
     if str_equal(key, aisdk_lit("auth")) {
-        let decoded: Option<JsonT> = None;
+        let decoded: Option<AnValue> = None;
         match fields[index].value {
-            JsonT::JString(v) => {
+            AnValue::AnStr(v) => {
                 if str_equal(v, aisdk_lit("bearer")) || str_equal(v, aisdk_lit("sigv4")) {
-                    decoded = Some(JsonT::JString(v));
+                    decoded = Some(AnValue::AnStr(v));
                 };
             },
             _ => { decoded = None; }
         }
         return aisdk_entry_of(key, decoded);
     };
-    return Some(JsonTField { key: key,
-        value: json_t_clone(&fields[index].value) });
+    return Some(AnField { key: key,
+        value: anv_clone_value(&fields[index].value) });
 }
 
-fn aisdk_decode_entry_a(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTField> {
+fn aisdk_decode_entry_a(fields: &Vec<AnField>, index: i64) -> Option<AnField> {
     let key: Str = fields[index].key;
     if aisdk_is_string_key(key) || str_equal(key, aisdk_lit("headers"))
         || str_equal(key, aisdk_lit("api_keys")) {
@@ -1230,9 +1690,9 @@ fn aisdk_decode_entry_a(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTFie
     return aisdk_decode_entry_a2(fields, index);
 }
 
-fn aisdk_decode_entry_b(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTField> {
+fn aisdk_decode_entry_b(fields: &Vec<AnField>, index: i64) -> Option<AnField> {
     let key: Str = fields[index].key;
-    let decoded: Option<JsonT> = None;
+    let decoded: Option<AnValue> = None;
     if str_equal(key, aisdk_lit("credentials")) {
         decoded = aisdk_decode_credentials(&fields[index].value);
     } else if str_equal(key, aisdk_lit("anthropicBeta")) {
@@ -1242,9 +1702,9 @@ fn aisdk_decode_entry_b(fields: &Vec<JsonTField>, index: i64) -> Option<JsonTFie
     } else if str_equal(key, aisdk_lit("additionalModelRequestFields")) {
         decoded = aisdk_decode_additional_fields(&fields[index].value);
     };
-    let result: Option<JsonTField> = None;
+    let result: Option<AnField> = None;
     match decoded {
-        Some(v) => { result = Some(JsonTField { key: key, value: v }); },
+        Some(v) => { result = Some(AnField { key: key, value: v }); },
         None => { }
     }
     return result;
@@ -1258,12 +1718,12 @@ fn aisdk_is_decode_b_key(key: Str) -> bool {
 }
 
 // Decoded settings; non-object decodes as the empty record.
-fn aisdk_decode_settings(settings: &JsonT) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = aisdk_fields_of(settings);
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_decode_settings(settings: &AnValue) -> Vec<AnField> {
+    let fields: Vec<AnField> = aisdk_fields_of(settings);
+    let out: Vec<AnField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        let entry: Option<JsonTField> = None;
+        let entry: Option<AnField> = None;
         if aisdk_is_decode_b_key(fields[i].key) {
             entry = aisdk_decode_entry_b(&fields, i);
         } else {
@@ -1278,17 +1738,17 @@ fn aisdk_decode_settings(settings: &JsonT) -> Vec<JsonTField> {
     return out;
 }
 
-fn aisdk_headers_of_settings(fields: &Vec<JsonTField>) -> Option<Vec<AisdkHeader>> {
+fn aisdk_headers_of_settings(fields: &Vec<AnField>) -> Option<Vec<AisdkHeader>> {
     let result: Option<Vec<AisdkHeader>> = None;
     match aisdk_assoc(fields, aisdk_lit("headers")) {
         Some(v) => {
             if aisdk_is_object(&v) {
-                let entries: Vec<JsonTField> = aisdk_object_fields(&v);
+                let entries: Vec<AnField> = aisdk_object_fields(&v);
                 let out: Vec<AisdkHeader> = Vec::new();
                 let i: i64 = 0;
                 while i < len(entries) {
                     match entries[i].value {
-                        JsonT::JString(s) => {
+                        AnValue::AnStr(s) => {
                             an_push_header(&out, AisdkHeader { key: entries[i].key, value: s });
                         },
                         _ => { }
@@ -1345,16 +1805,16 @@ fn aisdk_jw_escape(out: &Vec<u8>, s: Str) {
     an_push_u8(&out, 34);
 }
 
-fn aisdk_jw(value: &JsonT, out: &Vec<u8>) {
+fn aisdk_jw(value: &AnValue, out: &Vec<u8>) {
     match value {
-        JsonT::JNull => { aisdk_jw_lit(out, "null"); },
-        JsonT::JBool(b) => {
+        AnValue::AnNull => { aisdk_jw_lit(out, "null"); },
+        AnValue::AnBool(b) => {
             if b { aisdk_jw_lit(out, "true"); } else { aisdk_jw_lit(out, "false"); };
         },
-        JsonT::JNumber(raw) => { aisdk_jw_str(out, raw); },
-        JsonT::JString(s) => { aisdk_jw_escape(out, s); },
-        JsonT::JArray(items) => {
-            let its: Vec<JsonT> = items;
+        AnValue::AnNum(raw) => { aisdk_jw_str(out, raw); },
+        AnValue::AnStr(s) => { aisdk_jw_escape(out, s); },
+        AnValue::AnArr(items) => {
+            let its: Vec<AnValue> = items;
             an_push_u8(&out, 91);
             let i: i64 = 0;
             while i < len(its) {
@@ -1364,8 +1824,8 @@ fn aisdk_jw(value: &JsonT, out: &Vec<u8>) {
             }
             an_push_u8(&out, 93);
         },
-        JsonT::JObject(fields) => {
-            let fs: Vec<JsonTField> = fields;
+        AnValue::AnObj(fields) => {
+            let fs: Vec<AnField> = fields;
             an_push_u8(&out, 123);
             let i: i64 = 0;
             while i < len(fs) {
@@ -1380,7 +1840,7 @@ fn aisdk_jw(value: &JsonT, out: &Vec<u8>) {
     }
 }
 
-fn aisdk_json_to_string(value: &JsonT) -> Str {
+fn aisdk_json_to_string(value: &AnValue) -> Str {
     let out: Vec<u8> = Vec::new();
     aisdk_jw(value, &out);
     return str_from_vec(out);
@@ -1409,9 +1869,9 @@ fn aisdk_converse_keys() -> Vec<Str> {
     return out;
 }
 
-fn aisdk_bedrock_apply_base(kept: Vec<JsonTField>, base_url: Option<Str>,
-        region: Option<Str>) -> Vec<JsonTField> {
-    let result: Vec<JsonTField> = kept;
+fn aisdk_bedrock_apply_base(kept: &Vec<AnField>, base_url: Option<Str>,
+        region: Option<Str>) -> Vec<AnField> {
+    let result: Vec<AnField> = anv_clone_fields(kept);
     match base_url {
         Some(url) => {
             let resolved: Str = url;
@@ -1422,7 +1882,7 @@ fn aisdk_bedrock_apply_base(kept: Vec<JsonTField>, base_url: Option<Str>,
                 None => { }
             }
             result = aisdk_set_field(&result, aisdk_lit("baseURL"),
-                JsonT::JString(resolved));
+                AnValue::AnStr(resolved));
         },
         None => { }
     }
@@ -1430,33 +1890,33 @@ fn aisdk_bedrock_apply_base(kept: Vec<JsonTField>, base_url: Option<Str>,
 }
 
 fn aisdk_bedrock_credentials(access_id: Str, secret_key: Str,
-        region: Option<Str>, session: Option<Str>) -> JsonT {
-    let credentials: Vec<JsonTField> = Vec::new();
+        region: Option<Str>, session: Option<Str>) -> AnValue {
+    let credentials: Vec<AnField> = Vec::new();
     match region {
         Some(r) => {
             credentials = aisdk_set_field(&credentials, aisdk_lit("region"),
-                JsonT::JString(r));
+                AnValue::AnStr(r));
         },
         None => { }
     }
     credentials = aisdk_set_field(&credentials, aisdk_lit("accessKeyId"),
-        JsonT::JString(access_id));
+        AnValue::AnStr(access_id));
     credentials = aisdk_set_field(&credentials, aisdk_lit("secretAccessKey"),
-        JsonT::JString(secret_key));
+        AnValue::AnStr(secret_key));
     match session {
         Some(token) => {
             credentials = aisdk_set_field(&credentials, aisdk_lit("sessionToken"),
-                JsonT::JString(token));
+                AnValue::AnStr(token));
         },
         None => { }
     }
-    return JsonT::JObject(credentials);
+    return AnValue::AnObj(credentials);
 }
 
-fn aisdk_bedrock_apply_auth(kept: Vec<JsonTField>, settings: &Vec<JsonTField>,
-        credentials_fields: &Vec<JsonTField>,
-        region: Option<Str>) -> Vec<JsonTField> {
-    let result: Vec<JsonTField> = kept;
+fn aisdk_bedrock_apply_auth(kept: &Vec<AnField>, settings: &Vec<AnField>,
+        credentials_fields: &Vec<AnField>,
+        region: Option<Str>) -> Vec<AnField> {
+    let result: Vec<AnField> = anv_clone_fields(kept);
     let api_key: Option<Str> = aisdk_string_field(settings, aisdk_lit("apiKey"));
     let bearer: Option<Str> = aisdk_string_field(settings, aisdk_lit("bearerToken"));
     match api_key {
@@ -1465,7 +1925,7 @@ fn aisdk_bedrock_apply_auth(kept: Vec<JsonTField>, settings: &Vec<JsonTField>,
             match bearer {
                 Some(b) => {
                     result = aisdk_set_field(&result, aisdk_lit("apiKey"),
-                        JsonT::JString(b));
+                        AnValue::AnStr(b));
                 },
                 None => { }
             }
@@ -1493,8 +1953,8 @@ fn aisdk_bedrock_apply_auth(kept: Vec<JsonTField>, settings: &Vec<JsonTField>,
     return result;
 }
 
-fn aisdk_bedrock_settings(settings: &Vec<JsonTField>, converse: bool) -> Vec<JsonTField> {
-    let credentials_fields: Vec<JsonTField> = aisdk_clone_fields(settings);
+fn aisdk_bedrock_settings(settings: &Vec<AnField>, converse: bool) -> Vec<AnField> {
+    let credentials_fields: Vec<AnField> = aisdk_clone_fields(settings);
     match aisdk_assoc(settings, aisdk_lit("credentials")) {
         Some(v) => {
             if aisdk_is_object(&v) { credentials_fields = aisdk_object_fields(&v); };
@@ -1517,22 +1977,22 @@ fn aisdk_bedrock_settings(settings: &Vec<JsonTField>, converse: bool) -> Vec<Jso
         let i: i64 = 0;
         while i < len(ck) { an_push_str(&omit, ck[i]); i = i + 1; }
     };
-    let kept: Vec<JsonTField> = aisdk_omit_fields(settings, &omit);
-    kept = aisdk_bedrock_apply_base(kept, base_url, region);
-    kept = aisdk_bedrock_apply_auth(kept, settings, &credentials_fields, region);
+    let kept: Vec<AnField> = aisdk_omit_fields(settings, &omit);
+    kept = aisdk_bedrock_apply_base(&kept, base_url, region);
+    kept = aisdk_bedrock_apply_auth(&kept, settings, &credentials_fields, region);
     return kept;
 }
 
 fn aisdk_bedrock_thinking(model_id: Option<Str>,
-        settings: &Vec<JsonTField>) -> Option<JsonT> {
-    let result: Option<JsonT> = None;
+        settings: &Vec<AnField>) -> Option<AnValue> {
+    let result: Option<AnValue> = None;
     match model_id {
         Some(m) => {
             if aisdk_contains(m, aisdk_lit("anthropic")) {
                 match aisdk_assoc(settings, aisdk_lit("reasoningConfig")) {
                     Some(v) => {
                         if aisdk_is_object(&v) {
-                            let reasoning: Vec<JsonTField> = aisdk_object_fields(&v);
+                            let reasoning: Vec<AnField> = aisdk_object_fields(&v);
                             let is_enabled: bool = false;
                             match aisdk_string_field(&reasoning, aisdk_lit("type")) {
                                 Some(t) => { is_enabled = str_equal(t, aisdk_lit("enabled")); },
@@ -1541,12 +2001,12 @@ fn aisdk_bedrock_thinking(model_id: Option<Str>,
                             if is_enabled {
                                 match aisdk_assoc(&reasoning, aisdk_lit("budgetTokens")) {
                                     Some(budget) => {
-                                        let fields: Vec<JsonTField> = Vec::new();
-                                        an_push_jsontfield(&fields, JsonTField { key: aisdk_lit("type"),
-                                            value: JsonT::JString(aisdk_lit("enabled")) });
-                                        an_push_jsontfield(&fields, JsonTField { key: aisdk_lit("budgetTokens"),
+                                        let fields: Vec<AnField> = Vec::new();
+                                        an_push_jsontfield(&fields, AnField { key: aisdk_lit("type"),
+                                            value: AnValue::AnStr(aisdk_lit("enabled")) });
+                                        an_push_jsontfield(&fields, AnField { key: aisdk_lit("budgetTokens"),
                                             value: budget });
-                                        result = Some(JsonT::JObject(fields));
+                                        result = Some(AnValue::AnObj(fields));
                                     },
                                     None => { }
                                 }
@@ -1562,8 +2022,8 @@ fn aisdk_bedrock_thinking(model_id: Option<Str>,
     return result;
 }
 
-fn aisdk_record_fields(settings: &Vec<JsonTField>, key: Str) -> Vec<JsonTField> {
-    let result: Vec<JsonTField> = Vec::new();
+fn aisdk_record_fields(settings: &Vec<AnField>, key: Str) -> Vec<AnField> {
+    let result: Vec<AnField> = Vec::new();
     match aisdk_assoc(settings, key) {
         Some(v) => {
             if aisdk_is_object(&v) { result = aisdk_object_fields(&v); };
@@ -1573,26 +2033,25 @@ fn aisdk_record_fields(settings: &Vec<JsonTField>, key: Str) -> Vec<JsonTField> 
     return result;
 }
 
-fn aisdk_push_opt_field(out: Vec<JsonTField>,
-        entry: Option<JsonTField>) -> Vec<JsonTField> {
+fn aisdk_push_opt_field(out: &Vec<AnField>,
+        entry: Option<AnField>) {
     match entry {
-        Some(e) => { an_push_jsontfield(&out, e); },
+        Some(e) => { an_push_jsontfield(out, e); },
         None => { }
     }
-    return out;
 }
 
-fn aisdk_betas_of(settings: &Vec<JsonTField>) -> Vec<Str> {
+fn aisdk_betas_of(settings: &Vec<AnField>) -> Vec<Str> {
     let betas: Vec<Str> = Vec::new();
     match aisdk_assoc(settings, aisdk_lit("anthropicBeta")) {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
-                    let its: Vec<JsonT> = items;
+                AnValue::AnArr(items) => {
+                    let its: Vec<AnValue> = items;
                     let i: i64 = 0;
                     while i < len(its) {
                         match its[i] {
-                            JsonT::JString(beta) => { an_push_str(&betas, beta); },
+                            AnValue::AnStr(beta) => { an_push_str(&betas, beta); },
                             _ => { }
                         }
                         i = i + 1;
@@ -1606,18 +2065,18 @@ fn aisdk_betas_of(settings: &Vec<JsonTField>) -> Vec<Str> {
     return betas;
 }
 
-fn aisdk_beta_entry(additional: &Vec<JsonTField>,
-        betas: &Vec<Str>) -> Option<JsonTField> {
+fn aisdk_beta_entry(additional: &Vec<AnField>,
+        betas: &Vec<Str>) -> Option<AnField> {
     if len(betas) == 0 { return None; };
-    let arr: Vec<JsonT> = Vec::new();
+    let arr: Vec<AnValue> = Vec::new();
     match aisdk_assoc(additional, aisdk_lit("anthropic_beta")) {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
-                    let its: Vec<JsonT> = items;
+                AnValue::AnArr(items) => {
+                    let its: Vec<AnValue> = items;
                     let i: i64 = 0;
                     while i < len(its) {
-                        an_push_jsont(&arr, json_t_clone(&its[i]));
+                        an_push_jsont(&arr, anv_clone_value(&its[i]));
                         i = i + 1;
                     }
                 },
@@ -1628,64 +2087,64 @@ fn aisdk_beta_entry(additional: &Vec<JsonTField>,
     }
     let j: i64 = 0;
     while j < len(betas) {
-        an_push_jsont(&arr, JsonT::JString(betas[j]));
+        an_push_jsont(&arr, AnValue::AnStr(betas[j]));
         j = j + 1;
     }
-    return Some(JsonTField { key: aisdk_lit("anthropic_beta"),
-        value: JsonT::JArray(arr) });
+    return Some(AnField { key: aisdk_lit("anthropic_beta"),
+        value: AnValue::AnArr(arr) });
 }
 
 fn aisdk_adaptive_entry(anthropic: bool, reasoning_type: Option<Str>,
-        display: Option<Str>) -> Option<JsonTField> {
+        display: Option<Str>) -> Option<AnField> {
     let is_adaptive: bool = false;
     match reasoning_type {
         Some(t) => { is_adaptive = str_equal(t, aisdk_lit("adaptive")); },
         None => { }
     }
     if !anthropic || !is_adaptive { return None; };
-    let thinking: Vec<JsonTField> = Vec::new();
+    let thinking: Vec<AnField> = Vec::new();
     thinking = aisdk_set_field(&thinking, aisdk_lit("type"),
-        JsonT::JString(aisdk_lit("adaptive")));
+        AnValue::AnStr(aisdk_lit("adaptive")));
     match display {
         Some(d) => {
             thinking = aisdk_set_field(&thinking, aisdk_lit("display"),
-                JsonT::JString(d));
+                AnValue::AnStr(d));
         },
         None => { }
     }
-    return Some(JsonTField { key: aisdk_lit("thinking"),
-        value: JsonT::JObject(thinking) });
+    return Some(AnField { key: aisdk_lit("thinking"),
+        value: AnValue::AnObj(thinking) });
 }
 
-fn aisdk_effort_entry_anthropic(additional: &Vec<JsonTField>,
-        effort: Str) -> JsonTField {
-    let rec: Vec<JsonTField> = aisdk_record_fields(additional,
+fn aisdk_effort_entry_anthropic(additional: &Vec<AnField>,
+        effort: Str) -> AnField {
+    let rec: Vec<AnField> = aisdk_record_fields(additional,
         aisdk_lit("output_config"));
-    return JsonTField { key: aisdk_lit("output_config"),
-        value: JsonT::JObject(aisdk_set_field(&rec, aisdk_lit("effort"),
-            JsonT::JString(effort))) };
+    return AnField { key: aisdk_lit("output_config"),
+        value: AnValue::AnObj(aisdk_set_field(&rec, aisdk_lit("effort"),
+            AnValue::AnStr(effort))) };
 }
 
-fn aisdk_effort_entry_openai(additional: &Vec<JsonTField>, harmony: bool,
-        effort: Str) -> JsonTField {
+fn aisdk_effort_entry_openai(additional: &Vec<AnField>, harmony: bool,
+        effort: Str) -> AnField {
     if harmony {
-        return JsonTField { key: aisdk_lit("reasoning_effort"),
-            value: JsonT::JString(effort) };
+        return AnField { key: aisdk_lit("reasoning_effort"),
+            value: AnValue::AnStr(effort) };
     };
-    let rec: Vec<JsonTField> = aisdk_record_fields(additional,
+    let rec: Vec<AnField> = aisdk_record_fields(additional,
         aisdk_lit("reasoning"));
-    return JsonTField { key: aisdk_lit("reasoning"),
-        value: JsonT::JObject(aisdk_set_field(&rec, aisdk_lit("effort"),
-            JsonT::JString(effort))) };
+    return AnField { key: aisdk_lit("reasoning"),
+        value: AnValue::AnObj(aisdk_set_field(&rec, aisdk_lit("effort"),
+            AnValue::AnStr(effort))) };
 }
 
 fn aisdk_effort_entry_other(reasoning_type: Option<Str>,
-        budget: Option<JsonT>, effort: Str) -> JsonTField {
-    let rc: Vec<JsonTField> = Vec::new();
+        budget: Option<AnValue>, effort: Str) -> AnField {
+    let rc: Vec<AnField> = Vec::new();
     match reasoning_type {
         Some(t) => {
             if !str_equal(t, aisdk_lit("adaptive")) {
-                rc = aisdk_set_field(&rc, aisdk_lit("type"), JsonT::JString(t));
+                rc = aisdk_set_field(&rc, aisdk_lit("type"), AnValue::AnStr(t));
             };
         },
         None => { }
@@ -1697,15 +2156,15 @@ fn aisdk_effort_entry_other(reasoning_type: Option<Str>,
         None => { }
     }
     rc = aisdk_set_field(&rc, aisdk_lit("maxReasoningEffort"),
-        JsonT::JString(effort));
-    return JsonTField { key: aisdk_lit("reasoningConfig"),
-        value: JsonT::JObject(rc) };
+        AnValue::AnStr(effort));
+    return AnField { key: aisdk_lit("reasoningConfig"),
+        value: AnValue::AnObj(rc) };
 }
 
-fn aisdk_effort_entry(additional: &Vec<JsonTField>, anthropic: bool,
+fn aisdk_effort_entry(additional: &Vec<AnField>, anthropic: bool,
         openai: bool, harmony: bool, reasoning_type: Option<Str>,
-        budget: Option<JsonT>, effort: Option<Str>) -> Option<JsonTField> {
-    let result: Option<JsonTField> = None;
+        budget: Option<AnValue>, effort: Option<Str>) -> Option<AnField> {
+    let result: Option<AnField> = None;
     match effort {
         Some(e) => {
             if anthropic {
@@ -1721,20 +2180,20 @@ fn aisdk_effort_entry(additional: &Vec<JsonTField>, anthropic: bool,
     return result;
 }
 
-fn aisdk_bedrock_body(fields: Vec<JsonTField>,
-        settings: &Vec<JsonTField>) -> Str {
-    let body: Vec<JsonTField> = Vec::new();
+fn aisdk_bedrock_body(fields: &Vec<AnField>,
+        settings: &Vec<AnField>) -> Str {
+    let body: Vec<AnField> = Vec::new();
     if len(fields) > 0 {
         body = aisdk_set_field(&body, aisdk_lit("additionalModelRequestFields"),
-            JsonT::JObject(fields));
+            AnValue::AnObj(anv_clone_fields(fields)));
     };
     match aisdk_string_field(settings, aisdk_lit("serviceTier")) {
         Some(tier) => {
-            let tier_obj: Vec<JsonTField> = Vec::new();
+            let tier_obj: Vec<AnField> = Vec::new();
             tier_obj = aisdk_set_field(&tier_obj, aisdk_lit("type"),
-                JsonT::JString(tier));
+                AnValue::AnStr(tier));
             body = aisdk_set_field(&body, aisdk_lit("serviceTier"),
-                JsonT::JObject(tier_obj));
+                AnValue::AnObj(tier_obj));
         },
         None => { }
     }
@@ -1743,10 +2202,10 @@ fn aisdk_bedrock_body(fields: Vec<JsonTField>,
 }
 
 fn aisdk_bedrock_request(model_id: Option<Str>,
-        settings: &Vec<JsonTField>) -> Str {
-    let additional: Vec<JsonTField> =
+        settings: &Vec<AnField>) -> Str {
+    let additional: Vec<AnField> =
         aisdk_record_fields(settings, aisdk_lit("additionalModelRequestFields"));
-    let reasoning: Vec<JsonTField> =
+    let reasoning: Vec<AnField> =
         aisdk_record_fields(settings, aisdk_lit("reasoningConfig"));
     let mid: Str = aisdk_lit("");
     match model_id {
@@ -1758,24 +2217,24 @@ fn aisdk_bedrock_request(model_id: Option<Str>,
     let harmony: bool = aisdk_contains(mid, aisdk_lit("openai.gpt-oss"));
     let effort: Option<Str> = aisdk_string_field(&reasoning, aisdk_lit("maxReasoningEffort"));
     let reasoning_type: Option<Str> = aisdk_string_field(&reasoning, aisdk_lit("type"));
-    let budget: Option<JsonT> = aisdk_assoc(&reasoning, aisdk_lit("budgetTokens"));
+    let budget: Option<AnValue> = aisdk_assoc(&reasoning, aisdk_lit("budgetTokens"));
     let display: Option<Str> = aisdk_string_field(&reasoning, aisdk_lit("display"));
     let betas: Vec<Str> = aisdk_betas_of(settings);
-    let overlay: Vec<JsonTField> = Vec::new();
-    overlay = aisdk_push_opt_field(overlay, aisdk_beta_entry(&additional, &betas));
-    overlay = aisdk_push_opt_field(overlay,
+    let overlay: Vec<AnField> = Vec::new();
+    aisdk_push_opt_field(&overlay, aisdk_beta_entry(&additional, &betas));
+    aisdk_push_opt_field(&overlay,
         aisdk_adaptive_entry(anthropic, reasoning_type, display));
-    overlay = aisdk_push_opt_field(overlay,
+    aisdk_push_opt_field(&overlay,
         aisdk_effort_entry(&additional, anthropic, openai, harmony,
             reasoning_type, budget, effort));
     let merged: Str = aisdk_merge_overlay(
         an_pack_fields(&additional), an_pack_fields(&overlay));
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<AnField> = Vec::new();
     if merged.len > 0 {
-        let v: JsonT = an_unpack_json(merged);
+        let v: AnValue = an_unpack_json(merged);
         if aisdk_is_object(&v) { fields = aisdk_object_fields(&v); };
     };
-    return aisdk_bedrock_body(fields, settings);
+    return aisdk_bedrock_body(&fields, settings);
 }
 
 fn aisdk_openrouter_keys() -> Vec<Str> {
@@ -1787,14 +2246,14 @@ fn aisdk_openrouter_keys() -> Vec<Str> {
     return out;
 }
 
-fn aisdk_openrouter_request(settings: &Vec<JsonTField>) -> Option<Vec<AisdkHeader>> {
+fn aisdk_openrouter_request(settings: &Vec<AnField>) -> Option<Vec<AisdkHeader>> {
     let api_keys: Option<Str> = None;
     match aisdk_assoc(settings, aisdk_lit("api_keys")) {
         Some(v) => {
             if aisdk_is_object(&v) {
-                let entries: Vec<JsonTField> = aisdk_object_fields(&v);
+                let entries: Vec<AnField> = aisdk_object_fields(&v);
                 if len(entries) > 0 {
-                    let entries_obj: JsonT = JsonT::JObject(entries);
+                    let entries_obj: AnValue = AnValue::AnObj(entries);
                     api_keys = Some(aisdk_json_to_string(&entries_obj));
                 };
             };
@@ -1831,7 +2290,7 @@ fn aisdk_openrouter_request(settings: &Vec<JsonTField>) -> Option<Vec<AisdkHeade
 }
 
 fn aisdk_options_settings(replacement: Str, model_id: Option<Str>,
-        settings: &Vec<JsonTField>, converse: bool) -> Vec<JsonTField> {
+        settings: &Vec<AnField>, converse: bool) -> Vec<AnField> {
     let omit: Vec<Str> = Vec::new();
     an_push_str(&omit, aisdk_lit("headers"));
     an_push_str(&omit, aisdk_lit("extraBody"));
@@ -1839,10 +2298,10 @@ fn aisdk_options_settings(replacement: Str, model_id: Option<Str>,
     let ork: Vec<Str> = aisdk_openrouter_keys();
     let i: i64 = 0;
     while i < len(ork) { an_push_str(&omit, ork[i]); i = i + 1; }
-    let kept: Vec<JsonTField> = aisdk_omit_fields(settings, &omit);
-    let thinking: Option<JsonT> = None;
+    let kept: Vec<AnField> = aisdk_omit_fields(settings, &omit);
+    let thinking: Option<AnValue> = None;
     if converse { thinking = aisdk_bedrock_thinking(model_id, settings); };
-    let translated: Vec<JsonTField> = kept;
+    let translated: Vec<AnField> = kept;
     if aisdk_starts_with(replacement,
             aisdk_lit("@opencode/ai/providers/amazon-bedrock")) {
         translated = aisdk_bedrock_settings(&kept, converse);
@@ -1856,7 +2315,7 @@ fn aisdk_options_settings(replacement: Str, model_id: Option<Str>,
     return translated;
 }
 
-fn aisdk_overlay_of(settings: Vec<JsonTField>,
+fn aisdk_overlay_of(settings: &Vec<AnField>,
         headers: Option<Vec<AisdkHeader>>,
         body: Str) -> AisdkOverlay {
     let flat_headers: Vec<AisdkHeader> = Vec::new();
@@ -1866,7 +2325,7 @@ fn aisdk_overlay_of(settings: Vec<JsonTField>,
         None => { }
     }
     return AisdkOverlay {
-        overlay_settings: settings,
+        overlay_settings: anv_clone_fields(settings),
         overlay_headers: flat_headers,
         has_overlay_headers: has_headers,
         overlay_body: body,
@@ -1875,7 +2334,7 @@ fn aisdk_overlay_of(settings: Vec<JsonTField>,
 }
 
 fn aisdk_options(replacement: Str, model_id: Option<Str>,
-        settings: &Vec<JsonTField>) -> AisdkOverlay {
+        settings: &Vec<AnField>) -> AisdkOverlay {
     let has_model: bool = false;
     match model_id {
         Some(_) => { has_model = true; },
@@ -1883,7 +2342,7 @@ fn aisdk_options(replacement: Str, model_id: Option<Str>,
     }
     let converse: bool = str_equal(replacement,
         aisdk_lit("@opencode/ai/providers/amazon-bedrock")) && has_model;
-    let translated: Vec<JsonTField> =
+    let translated: Vec<AnField> =
         aisdk_options_settings(replacement, model_id, settings, converse);
     let headers: Option<Vec<AisdkHeader>> = aisdk_headers_of_settings(settings);
     let body: Str = aisdk_assoc_packed(settings, aisdk_lit("extraBody"));
@@ -1897,7 +2356,7 @@ fn aisdk_options(replacement: Str, model_id: Option<Str>,
             None => { }
         }
     };
-    return aisdk_overlay_of(translated, headers, body);
+    return aisdk_overlay_of(&translated, headers, body);
 }
 
 // --- rewrite ---
@@ -1928,7 +2387,7 @@ fn aisdk_has_opt_headers(headers: Option<Vec<AisdkHeader>>) -> bool {
     return result;
 }
 
-fn aisdk_flat_json(value: Option<JsonT>) -> Str {
+fn aisdk_flat_json(value: Option<AnValue>) -> Str {
     let result: Str = an_blank();
     match value {
         Some(v) => { result = an_pack_json(&v); },
@@ -1941,7 +2400,7 @@ fn aisdk_flat_packed(value: Str) -> Str { return value; }
 
 fn aisdk_has_packed(value: Str) -> bool { return value.len > 0; }
 
-fn aisdk_has_opt_json(value: Option<JsonT>) -> bool {
+fn aisdk_has_opt_json(value: Option<AnValue>) -> bool {
     let result: bool = false;
     match value {
         Some(_) => { result = true; },
@@ -1954,8 +2413,8 @@ fn aisdk_rewrite_variant(variant: AisdkVariant, replacement: Str,
         model_id: Option<Str>) -> AisdkVariant {
     let id: Str = variant.id;
     let has_settings: bool = variant.has_settings;
-    let settings_json: JsonT = an_unpack_json(variant.settings);
-    let v_settings: Vec<JsonTField> = aisdk_decode_settings(&settings_json);
+    let settings_json: AnValue = an_unpack_json(variant.settings);
+    let v_settings: Vec<AnField> = aisdk_decode_settings(&settings_json);
     let overlay: AisdkOverlay = aisdk_options(replacement, model_id, &v_settings);
     let new_settings: Str = aisdk_variant_settings(variant, overlay);
     let headers: Option<Vec<AisdkHeader>> = aisdk_merge_headers(
@@ -2058,14 +2517,14 @@ fn aisdk_rewrite_identity(replacement: Str, specifier: Str,
 }
 
 fn aisdk_rewrite_settings(has_settings: bool,
-        overlay_settings: Vec<JsonTField>,
+        overlay_settings: Vec<AnField>,
         identity: Option<Str>) -> Str {
     if !has_settings { return an_blank(); };
-    let fields: Vec<JsonTField> = overlay_settings;
+    let fields: Vec<AnField> = overlay_settings;
     match identity {
         Some(provider) => {
             fields = aisdk_set_field(&fields, aisdk_lit("provider"),
-                JsonT::JString(provider));
+                AnValue::AnStr(provider));
         },
         None => { }
     }
@@ -2092,7 +2551,7 @@ fn aisdk_make_target(package: Str, has_package: bool, settings: Str,
 
 fn aisdk_rewrite_apply(target: &AisdkTarget, input: AisdkRewriteInput,
         specifier: Str, replacement: Str,
-        settings: &Vec<JsonTField>) -> AisdkTarget {
+        settings: &Vec<AnField>) -> AisdkTarget {
     let translated: AisdkOverlay = aisdk_options(replacement,
         input.context.model_id, settings);
     let identity: Option<Str> = aisdk_rewrite_identity(replacement, specifier,
@@ -2120,9 +2579,9 @@ fn aisdk_rewrite_apply(target: &AisdkTarget, input: AisdkRewriteInput,
 
 fn aisdk_rewrite_replacement(target: &AisdkTarget, input: AisdkRewriteInput,
         specifier: Str) -> Option<Str> {
-    let settings_json: JsonT = an_unpack_json(target.settings);
-    let settings: Vec<JsonTField> = aisdk_decode_settings(&settings_json);
-    let resolve_settings: JsonT = JsonT::JObject(aisdk_clone_fields(&settings));
+    let settings_json: AnValue = an_unpack_json(target.settings);
+    let settings: Vec<AnField> = aisdk_decode_settings(&settings_json);
+    let resolve_settings: AnValue = AnValue::AnObj(aisdk_clone_fields(&settings));
     return aisdk_resolve(specifier, input, Some(resolve_settings));
 }
 
@@ -2141,8 +2600,8 @@ fn aisdk_rewrite_some(target: &AisdkTarget, input: AisdkRewriteInput,
     match replacement {
         None => { },
         Some(repl) => {
-            let settings_json: JsonT = an_unpack_json(target.settings);
-            let settings: Vec<JsonTField> =
+            let settings_json: AnValue = an_unpack_json(target.settings);
+            let settings: Vec<AnField> =
                 aisdk_decode_settings(&settings_json);
             result = aisdk_rewrite_apply(target, input, specifier, repl,
                 &settings);
@@ -2248,36 +2707,36 @@ fn aisdk_mapping_of(key: Str) -> Option<AisdkOptionMapping> {
 }
 
 // Map/Wire closures, dispatched by key.
-fn aisdk_map_logprobs(value: &JsonT) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_map_logprobs(value: &AnValue) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
     match value {
-        JsonT::JNumber(_) => {
-            out = aisdk_push_opt_field(out, Some(JsonTField {
-                key: aisdk_lit("topLogprobs"), value: json_t_clone(value) }));
+        AnValue::AnNum(_) => {
+            aisdk_push_opt_field(&out, Some(AnField {
+                key: aisdk_lit("topLogprobs"), value: anv_clone_value(value) }));
         },
         _ => { }
     }
     return out;
 }
 
-fn aisdk_map_disable_parallel(value: &JsonT) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_map_disable_parallel(value: &AnValue) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
     match value {
-        JsonT::JBool(b) => {
-            out = aisdk_push_opt_field(out, Some(JsonTField {
+        AnValue::AnBool(b) => {
+            aisdk_push_opt_field(&out, Some(AnField {
                 key: aisdk_lit("parallelToolCalls"),
-                value: JsonT::JBool(!b) }));
+                value: AnValue::AnBool(!b) }));
         },
         _ => { }
     }
     return out;
 }
 
-fn aisdk_map_thinking_level(fields: &Vec<JsonTField>) -> Option<JsonTField> {
-    let result: Option<JsonTField> = None;
+fn aisdk_map_thinking_level(fields: &Vec<AnField>) -> Option<AnField> {
+    let result: Option<AnField> = None;
     match aisdk_assoc(fields, aisdk_lit("thinkingLevel")) {
         Some(level) => {
-            result = Some(JsonTField { key: aisdk_lit("thinkingLevel"),
+            result = Some(AnField { key: aisdk_lit("thinkingLevel"),
                 value: level });
         },
         None => { }
@@ -2285,17 +2744,17 @@ fn aisdk_map_thinking_level(fields: &Vec<JsonTField>) -> Option<JsonTField> {
     return result;
 }
 
-fn aisdk_map_thinking_summaries(fields: &Vec<JsonTField>) -> Option<JsonTField> {
-    let result: Option<JsonTField> = None;
+fn aisdk_map_thinking_summaries(fields: &Vec<AnField>) -> Option<AnField> {
+    let result: Option<AnField> = None;
     match aisdk_assoc(fields, aisdk_lit("includeThoughts")) {
         Some(v) => {
             match v {
-                JsonT::JBool(included) => {
+                AnValue::AnBool(included) => {
                     let word: Str = aisdk_lit("none");
                     if included { word = aisdk_lit("auto"); };
-                    result = Some(JsonTField {
+                    result = Some(AnField {
                         key: aisdk_lit("thinkingSummaries"),
-                        value: JsonT::JString(word) });
+                        value: AnValue::AnStr(word) });
                 },
                 _ => { }
             }
@@ -2305,30 +2764,30 @@ fn aisdk_map_thinking_summaries(fields: &Vec<JsonTField>) -> Option<JsonTField> 
     return result;
 }
 
-fn aisdk_map_thinking_config(value: &JsonT) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    out = aisdk_push_opt_field(out, Some(JsonTField {
-        key: aisdk_lit("thinkingConfig"), value: json_t_clone(value) }));
+fn aisdk_map_thinking_config(value: &AnValue) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
+    aisdk_push_opt_field(&out, Some(AnField {
+        key: aisdk_lit("thinkingConfig"), value: anv_clone_value(value) }));
     if aisdk_is_object(value) {
-        let fields: Vec<JsonTField> = aisdk_object_fields(value);
-        out = aisdk_push_opt_field(out, aisdk_map_thinking_level(&fields));
-        out = aisdk_push_opt_field(out, aisdk_map_thinking_summaries(&fields));
+        let fields: Vec<AnField> = aisdk_object_fields(value);
+        aisdk_push_opt_field(&out, aisdk_map_thinking_level(&fields));
+        aisdk_push_opt_field(&out, aisdk_map_thinking_summaries(&fields));
     };
     return out;
 }
 
-fn aisdk_map_reasoning_format(value: &JsonT) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_map_reasoning_format(value: &AnValue) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
     match value {
-        JsonT::JString(v) => {
+        AnValue::AnStr(v) => {
             if str_equal(v, aisdk_lit("parsed")) {
-                out = aisdk_push_opt_field(out, Some(JsonTField {
+                aisdk_push_opt_field(&out, Some(AnField {
                     key: aisdk_lit("includeReasoning"),
-                    value: JsonT::JBool(true) }));
+                    value: AnValue::AnBool(true) }));
             } else if str_equal(v, aisdk_lit("hidden")) {
-                out = aisdk_push_opt_field(out, Some(JsonTField {
+                aisdk_push_opt_field(&out, Some(AnField {
                     key: aisdk_lit("includeReasoning"),
-                    value: JsonT::JBool(false) }));
+                    value: AnValue::AnBool(false) }));
             };
         },
         _ => { }
@@ -2336,7 +2795,7 @@ fn aisdk_map_reasoning_format(value: &JsonT) -> Vec<JsonTField> {
     return out;
 }
 
-fn aisdk_option_map(key: Str, value: &JsonT) -> Vec<JsonTField> {
+fn aisdk_option_map(key: Str, value: &AnValue) -> Vec<AnField> {
     if str_equal(key, aisdk_lit("logprobs")) {
         return aisdk_map_logprobs(value);
     };
@@ -2349,27 +2808,27 @@ fn aisdk_option_map(key: Str, value: &JsonT) -> Vec<JsonTField> {
     if str_equal(key, aisdk_lit("reasoningFormat")) {
         return aisdk_map_reasoning_format(value);
     };
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<AnField> = Vec::new();
     return out;
 }
 
-fn aisdk_typed_options(entry: JsonTField, typed: &Vec<Str>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aisdk_typed_options(entry: AnField, typed: &Vec<Str>) -> Vec<AnField> {
+    let out: Vec<AnField> = Vec::new();
     match aisdk_mapping_of(entry.key) {
         None => { },
         Some(mapping) => {
             if mapping.kind == 0 {
                 if aisdk_mem_strs(typed, mapping.rename) {
-                    an_push_jsontfield(&out, JsonTField { key: mapping.rename,
-                        value: json_t_clone(&entry.value) });
+                    an_push_jsontfield(&out, AnField { key: mapping.rename,
+                        value: anv_clone_value(&entry.value) });
                 };
             } else if mapping.kind == 1 || mapping.kind == 2 {
-                let mapped: Vec<JsonTField> = aisdk_option_map(entry.key, &entry.value);
+                let mapped: Vec<AnField> = aisdk_option_map(entry.key, &entry.value);
                 let i: i64 = 0;
                 while i < len(mapped) {
                     if aisdk_mem_strs(typed, mapped[i].key) {
-                        an_push_jsontfield(&out, JsonTField { key: mapped[i].key,
-                            value: json_t_clone(&mapped[i].value) });
+                        an_push_jsontfield(&out, AnField { key: mapped[i].key,
+                            value: anv_clone_value(&mapped[i].value) });
                     };
                     i = i + 1;
                 }
@@ -2379,11 +2838,11 @@ fn aisdk_typed_options(entry: JsonTField, typed: &Vec<Str>) -> Vec<JsonTField> {
     return out;
 }
 
-fn aisdk_native_options(native: &Vec<JsonTField>, typed: &Vec<Str>) -> Vec<JsonTField> {
-    let as_written: Vec<JsonTField> = Vec::new();
+fn aisdk_native_options(native: &Vec<AnField>, typed: &Vec<Str>) -> Vec<AnField> {
+    let as_written: Vec<AnField> = Vec::new();
     let i: i64 = 0;
     while i < len(native) {
-        let entry: JsonTField = native[i];
+        let entry: AnField = native[i];
         let keep: bool = false;
         match aisdk_mapping_of(entry.key) {
             None => { keep = true; },
@@ -2394,24 +2853,24 @@ fn aisdk_native_options(native: &Vec<JsonTField>, typed: &Vec<Str>) -> Vec<JsonT
             }
         }
         if keep {
-            an_push_jsontfield(&as_written, JsonTField { key: entry.key,
-                value: json_t_clone(&entry.value) });
+            an_push_jsontfield(&as_written, AnField { key: entry.key,
+                value: anv_clone_value(&entry.value) });
         };
         i = i + 1;
     }
-    let combined: Vec<JsonTField> = Vec::new();
+    let combined: Vec<AnField> = Vec::new();
     let pass: i64 = 0;
     while pass < 2 {
         let j: i64 = 0;
         while j < len(native) {
-            let entry: JsonTField = native[j];
+            let entry: AnField = native[j];
             let direct: bool = false;
             match aisdk_mapping_of(entry.key) {
                 Some(mapping) => { direct = mapping.kind == 0; },
                 None => { direct = false; }
             }
             if (pass == 0 && !direct) || (pass == 1 && direct) {
-                let mapped: Vec<JsonTField> = aisdk_typed_options(entry, typed);
+                let mapped: Vec<AnField> = aisdk_typed_options(entry, typed);
                 let k: i64 = 0;
                 while k < len(mapped) {
                     an_push_jsontfield(&combined, mapped[k]);

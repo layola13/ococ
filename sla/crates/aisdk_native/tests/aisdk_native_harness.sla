@@ -6,7 +6,7 @@
 // P2 face34: shared push helpers (volume convergence).
 fn h_push_header(v: &Vec<AisdkHeader>, x: AisdkHeader) { v.push(x); }
 fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<AnField>, x: AnField) { v.push(x); }
 
 
 fn lit(s: string) -> Str { return str_from_string(s); }
@@ -24,25 +24,25 @@ fn opt_str(o: Option<Str>) -> Str {
     }
     return result;
 }
-fn parse(text: string) -> JsonT {
-    let result: JsonT = JsonT::JNull;
-    match jsonm_parse(lit(text)) {
+fn parse(text: string) -> AnValue {
+    let result: AnValue = AnValue::AnNull;
+    match anv_parse(lit(text)) {
         Some(v) => { result = v; },
-        None => { result = JsonT::JNull; }
+        None => { result = AnValue::AnNull; }
     }
     return result;
 }
-fn json_str(v: &JsonT) -> Str { return aisdk_json_to_string(v); }
+fn json_str(v: &AnValue) -> Str { return aisdk_json_to_string(v); }
 fn opt_json_packed(packed: Str) -> Str {
     if packed.len == 0 { return lit("none"); };
-    let v: JsonT = an_unpack_json(packed);
+    let v: AnValue = an_unpack_json(packed);
     return cat(lit("some:"), json_str(&v));
 }
 fn packed_text(text: string, present: bool) -> Str {
-    if present { let v: JsonT = parse(text); return an_pack_json(&v); };
+    if present { let v: AnValue = parse(text); return an_pack_json(&v); };
     return lit("");
 }
-fn opt_json(o: Option<JsonT>) -> Str {
+fn opt_json(o: Option<AnValue>) -> Str {
     let result: Str = lit("none");
     match o {
         Some(v) => { result = cat(lit("some:"), json_str(&v)); },
@@ -70,8 +70,8 @@ fn opt_headers(o: Option<Vec<AisdkHeader>>) -> Str {
     }
     return result;
 }
-fn fields_str(fields: Vec<JsonTField>) -> Str {
-    let obj: JsonT = JsonT::JObject(aisdk_clone_fields(&fields));
+fn fields_str(fields: Vec<AnField>) -> Str {
+    let obj: AnValue = AnValue::AnObj(aisdk_clone_fields(&fields));
     return json_str(&obj);
 }
 fn strs_str(list: Vec<Str>) -> Str {
@@ -97,12 +97,12 @@ fn pairs_str(table: Vec<AisdkPair>) -> Str {
     return cat(result, lit("]"));
 }
 // spec converters: absent field = None
-fn spec_opt_str(spec: &JsonT, key: string) -> Option<Str> {
+fn spec_opt_str(spec: &AnValue, key: string) -> Option<Str> {
     let result: Option<Str> = None;
-    match json_find(lit(key), spec) {
+    match anv_find(lit(key), spec) {
         Some(v) => {
             match v {
-                JsonT::JString(s) => { result = Some(s); },
+                AnValue::AnStr(s) => { result = Some(s); },
                 _ => { result = None; }
             }
         },
@@ -110,17 +110,17 @@ fn spec_opt_str(spec: &JsonT, key: string) -> Option<Str> {
     }
     return result;
 }
-fn spec_opt_json(spec: &JsonT, key: string) -> Option<JsonT> {
-    return json_find(lit(key), spec);
+fn spec_opt_json(spec: &AnValue, key: string) -> Option<AnValue> {
+    return anv_find(lit(key), spec);
 }
-fn headers_of_json(v: &JsonT) -> Vec<AisdkHeader> {
+fn headers_of_json(v: &AnValue) -> Vec<AisdkHeader> {
     let result: Vec<AisdkHeader> = Vec::new();
     if aisdk_is_object(v) {
-        let fields: Vec<JsonTField> = aisdk_object_fields(v);
+        let fields: Vec<AnField> = aisdk_object_fields(v);
         let i: i64 = 0;
         while i < len(fields) {
             match fields[i].value {
-                JsonT::JString(s) => {
+                AnValue::AnStr(s) => {
                     h_push_header(&result, AisdkHeader { key: fields[i].key, value: s });
                 },
                 _ => { }
@@ -130,15 +130,15 @@ fn headers_of_json(v: &JsonT) -> Vec<AisdkHeader> {
     };
     return result;
 }
-fn spec_opt_headers(spec: &JsonT, key: string) -> Option<Vec<AisdkHeader>> {
+fn spec_opt_headers(spec: &AnValue, key: string) -> Option<Vec<AisdkHeader>> {
     let result: Option<Vec<AisdkHeader>> = None;
-    match json_find(lit(key), spec) {
+    match anv_find(lit(key), spec) {
         Some(v) => { result = Some(headers_of_json(&v)); },
         None => { result = None; }
     }
     return result;
 }
-fn spec_context(spec: &JsonT) -> AisdkContext {
+fn spec_context(spec: &AnValue) -> AisdkContext {
     let provider: Str = lit("");
     match spec_opt_str(spec, "provider_id") {
         Some(p) => { provider = p; },
@@ -158,15 +158,15 @@ fn spec_context(spec: &JsonT) -> AisdkContext {
         shape: shape,
     };
 }
-fn spec_variant(spec: &JsonT) -> AisdkVariant {
+fn spec_variant(spec: &AnValue) -> AisdkVariant {
     let id: Str = lit("");
     match spec_opt_str(spec, "id") {
         Some(v) => { id = v; },
         None => { }
     }
-    let settings: Option<JsonT> = spec_opt_json(spec, "settings");
+    let settings: Option<AnValue> = spec_opt_json(spec, "settings");
     let headers: Option<Vec<AisdkHeader>> = spec_opt_headers(spec, "headers");
-    let body: Option<JsonT> = spec_opt_json(spec, "body");
+    let body: Option<AnValue> = spec_opt_json(spec, "body");
     return AisdkVariant {
         id: id,
         settings: aisdk_flat_json(settings),
@@ -177,14 +177,14 @@ fn spec_variant(spec: &JsonT) -> AisdkVariant {
         has_body: aisdk_has_opt_json(body),
     };
 }
-fn spec_target(spec: &JsonT) -> AisdkTarget {
+fn spec_target(spec: &AnValue) -> AisdkTarget {
     let variants: AisdkVariants = aisdk_variants_empty();
     let has_variants: bool = false;
-    match json_find(lit("variants"), spec) {
+    match anv_find(lit("variants"), spec) {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
-                    let its: Vec<JsonT> = items;
+                AnValue::AnArr(items) => {
+                    let its: Vec<AnValue> = items;
                     let outv: AisdkVariants = aisdk_variants_empty();
                     let i: i64 = 0;
                     while i < len(its) {
@@ -200,9 +200,9 @@ fn spec_target(spec: &JsonT) -> AisdkTarget {
         None => { }
     }
     let package: Option<Str> = spec_opt_str(spec, "package");
-    let settings: Option<JsonT> = spec_opt_json(spec, "settings");
+    let settings: Option<AnValue> = spec_opt_json(spec, "settings");
     let headers: Option<Vec<AisdkHeader>> = spec_opt_headers(spec, "headers");
-    let body: Option<JsonT> = spec_opt_json(spec, "body");
+    let body: Option<AnValue> = spec_opt_json(spec, "body");
     let flat_package: Str = lit("");
     let has_package: bool = false;
     match package {
@@ -250,27 +250,27 @@ fn target_str(t: AisdkTarget) -> Str {
     };
     return result;
 }
-fn opt_json_text(text: string, present: bool) -> Option<JsonT> {
+fn opt_json_text(text: string, present: bool) -> Option<AnValue> {
     if present { return Some(parse(text)); };
     return None;
 }
 fn opt_headers_text(text: string, present: bool) -> Option<Vec<AisdkHeader>> {
     if present {
-        let v: JsonT = parse(text);
+        let v: AnValue = parse(text);
         return Some(headers_of_json(&v));
     };
     return None;
 }
 fn strs_of_json(text: string) -> Vec<Str> {
     let result: Vec<Str> = Vec::new();
-    let v: JsonT = parse(text);
+    let v: AnValue = parse(text);
     match v {
-        JsonT::JArray(items) => {
-            let its: Vec<JsonT> = items;
+        AnValue::AnArr(items) => {
+            let its: Vec<AnValue> = items;
             let i: i64 = 0;
             while i < len(its) {
                 match its[i] {
-                    JsonT::JString(s) => { h_push_str(&result, s); },
+                    AnValue::AnStr(s) => { h_push_str(&result, s); },
                     _ => { }
                 }
                 i = i + 1;
@@ -280,76 +280,76 @@ fn strs_of_json(text: string) -> Vec<Str> {
     }
     return result;
 }
-fn parse_str(text: Str) -> JsonT {
-    let result: JsonT = JsonT::JNull;
-    match jsonm_parse(text) {
+fn parse_str(text: Str) -> AnValue {
+    let result: AnValue = AnValue::AnNull;
+    match anv_parse(text) {
         Some(v) => { result = v; },
-        None => { result = JsonT::JNull; }
+        None => { result = AnValue::AnNull; }
     }
     return result;
 }
-fn dup_inner() -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("x"), value: JsonT::JNumber(lit("1")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("x"), value: JsonT::JNumber(lit("2")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("y"), value: JsonT::JNumber(lit("3")) }));
+fn dup_inner() -> Vec<AnField> {
+    let fields: Vec<AnField> = Vec::new();
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("x"), value: AnValue::AnNum(lit("1")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("x"), value: AnValue::AnNum(lit("2")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("y"), value: AnValue::AnNum(lit("3")) }));
     return fields;
 }
-fn dup_headers() -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("A"), value: JsonT::JString(lit("1")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("A"), value: JsonT::JString(lit("2")) }));
+fn dup_headers() -> Vec<AnField> {
+    let fields: Vec<AnField> = Vec::new();
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("A"), value: AnValue::AnStr(lit("1")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("A"), value: AnValue::AnStr(lit("2")) }));
     return fields;
 }
 
-fn decode_of(text: string) -> Vec<JsonTField> {
-    let v: JsonT = parse(text);
+fn decode_of(text: string) -> Vec<AnField> {
+    let v: AnValue = parse(text);
     return aisdk_decode_settings(&v);
 }
-fn decode_value(v: JsonT) -> Vec<JsonTField> { return aisdk_decode_settings(&v); }
-fn fields_of_text(text: string) -> Vec<JsonTField> {
-    let v: JsonT = parse(text);
+fn decode_value(v: AnValue) -> Vec<AnField> { return aisdk_decode_settings(&v); }
+fn fields_of_text(text: string) -> Vec<AnField> {
+    let v: AnValue = parse(text);
     return aisdk_fields_of(&v);
 }
-fn fields_of_value(v: JsonT) -> Vec<JsonTField> { return aisdk_fields_of(&v); }
+fn fields_of_value(v: AnValue) -> Vec<AnField> { return aisdk_fields_of(&v); }
 fn headers_of_settings_of(text: string) -> Option<Vec<AisdkHeader>> {
-    let fields: Vec<JsonTField> = decode_of(text);
+    let fields: Vec<AnField> = decode_of(text);
     return aisdk_headers_of_settings(&fields);
 }
 fn headers_raw_of(text: string) -> Option<Vec<AisdkHeader>> {
-    let fields: Vec<JsonTField> = fields_of_text(text);
+    let fields: Vec<AnField> = fields_of_text(text);
     return aisdk_headers_of_settings(&fields);
 }
-fn bedrock_settings_of(text: string, converse: bool) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = decode_of(text);
+fn bedrock_settings_of(text: string, converse: bool) -> Vec<AnField> {
+    let fields: Vec<AnField> = decode_of(text);
     return aisdk_bedrock_settings(&fields, converse);
 }
-fn thinking_of(model: Option<Str>, text: string) -> Option<JsonT> {
-    let fields: Vec<JsonTField> = decode_of(text);
+fn thinking_of(model: Option<Str>, text: string) -> Option<AnValue> {
+    let fields: Vec<AnField> = decode_of(text);
     return aisdk_bedrock_thinking(model, &fields);
 }
 fn bedrock_request_of(model: Option<Str>, text: string) -> Str {
-    let fields: Vec<JsonTField> = decode_of(text);
+    let fields: Vec<AnField> = decode_of(text);
     return aisdk_bedrock_request(model, &fields);
 }
 fn openrouter_of(text: string) -> Option<Vec<AisdkHeader>> {
-    let fields: Vec<JsonTField> = decode_of(text);
+    let fields: Vec<AnField> = decode_of(text);
     return aisdk_openrouter_request(&fields);
 }
 fn options_of(replacement: Str, model: Option<Str>, text: string) -> AisdkOverlay {
-    let fields: Vec<JsonTField> = decode_of(text);
+    let fields: Vec<AnField> = decode_of(text);
     return aisdk_options(replacement, model, &fields);
 }
 fn context_of(text: string) -> AisdkContext {
-    let v: JsonT = parse(text);
+    let v: AnValue = parse(text);
     return spec_context(&v);
 }
 fn context_of_str(text: Str) -> AisdkContext {
-    let v: JsonT = parse_str(text);
+    let v: AnValue = parse_str(text);
     return spec_context(&v);
 }
 fn target_of(text: string) -> AisdkTarget {
-    let v: JsonT = parse(text);
+    let v: AnValue = parse(text);
     return spec_target(&v);
 }
 fn resolve_input(context: AisdkContext, specifier: Option<Str>,
@@ -360,37 +360,37 @@ fn resolve_input(context: AisdkContext, specifier: Option<Str>,
         builtins: strs_of_json(builtins_text),
     };
 }
-fn native_options_of(text: string, typed_text: string) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = fields_of_text(text);
+fn native_options_of(text: string, typed_text: string) -> Vec<AnField> {
+    let fields: Vec<AnField> = fields_of_text(text);
     let typed: Vec<Str> = strs_of_json(typed_text);
     return aisdk_native_options(&fields, &typed);
 }
-fn native_options_dup_of(fields: &Vec<JsonTField>, typed_text: string) -> Vec<JsonTField> {
+fn native_options_dup_of(fields: &Vec<AnField>, typed_text: string) -> Vec<AnField> {
     let typed: Vec<Str> = strs_of_json(typed_text);
     return aisdk_native_options(fields, &typed);
 }
-fn omit_of(fields: &Vec<JsonTField>, keys_text: string) -> Vec<JsonTField> {
+fn omit_of(fields: &Vec<AnField>, keys_text: string) -> Vec<AnField> {
     let keys: Vec<Str> = strs_of_json(keys_text);
     return aisdk_omit_fields(fields, &keys);
 }
-fn json_str_value(v: JsonT) -> Str { return aisdk_json_to_string(&v); }
+fn json_str_value(v: AnValue) -> Str { return aisdk_json_to_string(&v); }
 fn rewrite_of(target_text: string, input: AisdkRewriteInput) -> AisdkTarget {
     let target: AisdkTarget = target_of(target_text);
     return aisdk_rewrite(&target, input);
 }
-fn dup_fields_of() -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("a"), value: JsonT::JNumber(lit("1")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("b"), value: JsonT::JObject(dup_inner()) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("a"), value: JsonT::JNumber(lit("2")) }));
+fn dup_fields_of() -> Vec<AnField> {
+    let fields: Vec<AnField> = Vec::new();
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("a"), value: AnValue::AnNum(lit("1")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("b"), value: AnValue::AnObj(dup_inner()) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("a"), value: AnValue::AnNum(lit("2")) }));
     return fields;
 }
-fn dup_native_of() -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("reasoningEffort"), value: JsonT::JString(lit("low")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("custom"), value: JsonT::JNumber(lit("1")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("reasoningEffort"), value: JsonT::JString(lit("high")) }));
-    fields = aisdk_push_opt_field(fields, Some(JsonTField { key: lit("custom"), value: JsonT::JNumber(lit("2")) }));
+fn dup_native_of() -> Vec<AnField> {
+    let fields: Vec<AnField> = Vec::new();
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("reasoningEffort"), value: AnValue::AnStr(lit("low")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("custom"), value: AnValue::AnNum(lit("1")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("reasoningEffort"), value: AnValue::AnStr(lit("high")) }));
+    aisdk_push_opt_field(&fields, Some(AnField { key: lit("custom"), value: AnValue::AnNum(lit("2")) }));
     return fields;
 }
 fn main_part_0() {
@@ -457,26 +457,26 @@ fn main_part_3() {
 fn main_part_4() {
     out(cat(lit("merge "), opt_json_packed(aisdk_merge_overlay(packed_text("{\"a\":null}", true), packed_text("{\"a\":null}", true)))));
     out(cat(lit("merge "), opt_json_packed(aisdk_merge_overlay(packed_text("{\"a\":{\"b\":1},\"z\":0}", true), packed_text("{\"a\":null}", true)))));
-    let dup_fields: Vec<JsonTField> = dup_fields_of();
+    let dup_fields: Vec<AnField> = dup_fields_of();
     out(cat(lit("dedupe "), fields_str(aisdk_dedupe(&dup_fields))));
 }
 fn main_part_4b() {
-    let dup_fields: Vec<JsonTField> = dup_fields_of();
+    let dup_fields: Vec<AnField> = dup_fields_of();
     out(cat(lit("merge_dup "), opt_json_packed(aisdk_merge_overlay(
         an_pack_fields(&dup_fields), packed_text("{\"b\":{\"y\":9},\"c\":3}", true)))));
-    out(cat(lit("fields_of_obj "), fields_str(fields_of_value(JsonT::JObject(dup_fields)))));
+    out(cat(lit("fields_of_obj "), fields_str(fields_of_value(AnValue::AnObj(dup_fields)))));
 }
 fn main_part_4c() {
-    let dup_fields: Vec<JsonTField> = dup_fields_of();
+    let dup_fields: Vec<AnField> = dup_fields_of();
     out(cat(lit("fields_of_arr "), fields_str(fields_of_text("[1]"))));
-    let sf: Vec<JsonTField> = aisdk_set_field(&dup_fields, lit("b"), JsonT::JNull);
+    let sf: Vec<AnField> = aisdk_set_field(&dup_fields, lit("b"), AnValue::AnNull);
     out(cat(lit("set_field_existing "), fields_str(sf)));
 }
 
 fn main_part_5() {
-    let dup_fields: Vec<JsonTField> = dup_fields_of();
-    let sf: Vec<JsonTField> = aisdk_set_field(&dup_fields, lit("b"), JsonT::JNull);
-    out(cat(lit("set_field_new "), fields_str(aisdk_set_field(&sf, lit("z"), JsonT::JBool(true)))));
+    let dup_fields: Vec<AnField> = dup_fields_of();
+    let sf: Vec<AnField> = aisdk_set_field(&dup_fields, lit("b"), AnValue::AnNull);
+    out(cat(lit("set_field_new "), fields_str(aisdk_set_field(&sf, lit("z"), AnValue::AnBool(true)))));
     out(cat(lit("omit "), fields_str(omit_of(&dup_fields, "[\"a\",\"nope\"]"))));
     out(cat(lit("string_field "), opt_str(aisdk_string_field(&dup_fields, lit("a")))));
     let contains_line: Str = cat(lit("contains "), bool_str(aisdk_contains(lit("anthropic.claude"), lit("anthropic."))));
@@ -526,11 +526,11 @@ fn main_part_8() {
     out(cat(lit("decode "), fields_str(decode_of("42"))));
     out(cat(lit("decode "), fields_str(decode_of("true"))));
     out(cat(lit("decode "), fields_str(decode_of("{\"headers\":{},\"extraBody\":{},\"anthropicBeta\":[],\"reasoningConfig\":{}}"))));
-    let dup_settings: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&dup_settings, JsonTField { key: lit("apiKey"), value: JsonT::JString(lit("first")) });
-    h_push_jsontfield(&dup_settings, JsonTField { key: lit("apiKey"), value: JsonT::JString(lit("last")) });
-    h_push_jsontfield(&dup_settings, JsonTField { key: lit("headers"), value: JsonT::JObject(dup_headers()) });
-    out(cat(lit("decode_dup "), fields_str(decode_value(JsonT::JObject(dup_settings)))));
+    let dup_settings: Vec<AnField> = Vec::new();
+    h_push_jsontfield(&dup_settings, AnField { key: lit("apiKey"), value: AnValue::AnStr(lit("first")) });
+    h_push_jsontfield(&dup_settings, AnField { key: lit("apiKey"), value: AnValue::AnStr(lit("last")) });
+    h_push_jsontfield(&dup_settings, AnField { key: lit("headers"), value: AnValue::AnObj(dup_headers()) });
+    out(cat(lit("decode_dup "), fields_str(decode_value(AnValue::AnObj(dup_settings)))));
     out(cat(lit("headers_of_settings "), opt_headers(headers_of_settings_of("{\"headers\":{\"A\":\"1\"}}"))));
     out(cat(lit("headers_of_settings_none "), opt_headers(headers_of_settings_of("{}"))));
 }
@@ -549,7 +549,7 @@ fn main_part_9() {
         let table: Vec<AisdkPair> = hosts[hj].table;
         let ti: i64 = 0;
         while ti < len(table) {
-            let spec: Str = cat(lit("{\"provider_id\":"), cat(json_str_value(JsonT::JString(hosts[hj].provider)), lit("}")));
+            let spec: Str = cat(lit("{\"provider_id\":"), cat(json_str_value(AnValue::AnStr(hosts[hj].provider)), lit("}")));
             let context: AisdkContext = context_of_str(spec);
             out(cat(cat(cat(lit("native_host "), hosts[hj].provider), cat(lit(" "), table[ti].key)), cat(lit(" -> "), opt_str(aisdk_native(None, context, table[ti].key)))));
             ti = ti + 1;
@@ -1016,11 +1016,11 @@ fn main_part_40() {
     out(cat(lit("native_options "), fields_str(native_options_of("{\"unknownA\":1,\"unknownB\":[2],\"reasoningEffort\":\"low\"}", "[\"reasoningEffort\"]"))));
     out(cat(lit("native_options "), fields_str(native_options_of("{}", "[\"reasoningEffort\"]"))));
     out(cat(lit("native_options "), fields_str(native_options_of("{\"topLogprobs\":2,\"logprobs\":7}", "[\"topLogprobs\"]"))));
-    let dup_native: Vec<JsonTField> = dup_native_of();
+    let dup_native: Vec<AnField> = dup_native_of();
 }
 
 fn main_part_41() {
-    let dup_native: Vec<JsonTField> = dup_native_of();
+    let dup_native: Vec<AnField> = dup_native_of();
     out(cat(lit("native_options_dup "), fields_str(native_options_dup_of(&dup_native, "[\"reasoningEffort\"]"))));
 }
 
