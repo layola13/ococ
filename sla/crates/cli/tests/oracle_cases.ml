@@ -3532,6 +3532,7 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-machine-update-https", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["machine"; "update"; "box1"; "--server"; "https://example.com"]))
+  );
   ("ab7-mcp-logout", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "somename"]))
   );
