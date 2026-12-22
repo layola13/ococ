@@ -5,6 +5,16 @@
 // labeled argument ?model maps to Option<PolicyModel>.
 @import "../../str_util/src/str_util.sla"
 
+// Shared volume-convergence helpers (face145): single expansion
+// site for literal/cat/push/eq patterns reused by the harness.
+fn pol_lit(s: string) -> Str { return str_from_string(s); }
+fn pol_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn pol_cat_lit(a: Str, b: string) -> Str { return str_cat(a, pol_lit(b)); }
+fn pol_num(i: i64) -> Str { return str_from_string(format("{}", i)); }
+fn pol_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn pol_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn pol_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+
 struct PolicyModel {
     id: Str,
     model_id: Str,
@@ -23,9 +33,9 @@ fn policy_lowercase_ascii(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 {
-            out.push((b + 32) as u8);
+            pol_push_u8(&out, (b + 32) as u8);
         } else {
-            out.push(b as u8);
+            pol_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -40,7 +50,7 @@ fn policy_contains(haystack: Str, needle: Str) -> bool {
     if nl == 0 { return true; };
     let i: u64 = 0;
     while i + nl <= hl {
-        if str_equal(str_sub(haystack, i, nl), needle) { return true; };
+        if pol_eq(str_sub(haystack, i, nl), needle) { return true; };
         i = i + 1;
     }
     return false;
@@ -49,9 +59,9 @@ fn policy_contains(haystack: Str, needle: Str) -> bool {
 fn policy_uses_patch(model: PolicyModel) -> bool {
     let id: Str = policy_lowercase_ascii(model.id);
     let model_id: Str = policy_lowercase_ascii(model.model_id);
-    let gpt: Str = str_from_string("gpt-");
-    let oss: Str = str_from_string("oss");
-    let gpt4: Str = str_from_string("gpt-4");
+    let gpt: Str = pol_lit("gpt-");
+    let oss: Str = pol_lit("oss");
+    let gpt4: Str = pol_lit("gpt-4");
     return (policy_contains(id, gpt) || policy_contains(model_id, gpt))
         && !policy_contains(id, oss)
         && !policy_contains(model_id, oss)
@@ -59,38 +69,37 @@ fn policy_uses_patch(model: PolicyModel) -> bool {
         && !policy_contains(model_id, gpt4);
 }
 
-fn policy_add(hidden: Vec<Str>, name: Str) -> Vec<Str> {
+fn policy_add(hidden: &Vec<Str>, name: Str) {
     let i: i64 = 0;
     while i < len(hidden) {
-        if str_equal(hidden[i], name) { return hidden; };
+        if pol_eq(hidden[i], name) { return; };
         i = i + 1;
     }
-    hidden.push(name);
-    return hidden;
+    pol_push_str(hidden, name);
 }
 
 // OCaml: model_tools ?model ~websearch ~full_codemode ()
 fn policy_model_tools(model: Option<PolicyModel>, websearch: bool, full_codemode: bool) -> PolicyResult {
     let hidden: Vec<Str> = Vec::new();
     if !websearch {
-        hidden = policy_add(hidden, str_from_string("websearch"));
+        policy_add(&hidden, pol_lit("websearch"));
     };
     // Code Mode programs search and fetch through shell and their
     // [fetch] global, so these tools only add noise.
     if full_codemode {
-        hidden = policy_add(hidden, str_from_string("glob"));
-        hidden = policy_add(hidden, str_from_string("grep"));
-        hidden = policy_add(hidden, str_from_string("webfetch"));
+        policy_add(&hidden, pol_lit("glob"));
+        policy_add(&hidden, pol_lit("grep"));
+        policy_add(&hidden, pol_lit("webfetch"));
     };
     // GPT-5+ edits with patch; every other model edits with edit
     // and write.
     match model {
         Some(m) => {
             if policy_uses_patch(m) {
-                hidden = policy_add(hidden, str_from_string("edit"));
-                hidden = policy_add(hidden, str_from_string("write"));
+                policy_add(&hidden, pol_lit("edit"));
+                policy_add(&hidden, pol_lit("write"));
             } else {
-                hidden = policy_add(hidden, str_from_string("patch"));
+                policy_add(&hidden, pol_lit("patch"));
             };
         },
         None => {}

@@ -3,24 +3,20 @@
 // identical format from the OCaml original.
 @import "../src/tool_model_policy.sla"
 
-fn lit(s: string) -> Str {
-    return str_from_string(s);
-}
-
 fn csv(v: Vec<Str>) -> Str {
-    if len(v) == 0 { return lit("-"); };
+    if len(v) == 0 { return pol_lit("-"); };
     let s: Str = v[0];
     let i: i64 = 1;
     while i < len(v) {
-        s = str_cat(str_cat(s, lit(",")), v[i]);
+        s = pol_cat(pol_cat_lit(s, ","), v[i]);
         i = i + 1;
     }
     return s;
 }
 
 fn bit(b: bool) -> Str {
-    if b { return lit("1"); };
-    return lit("0");
+    if b { return pol_lit("1"); };
+    return pol_lit("0");
 }
 
 struct Case {
@@ -32,11 +28,11 @@ struct Case {
 }
 
 fn case_model(id: string, model_id: string, ws: bool, full: bool) -> Case {
-    return Case { has_model: true, id: lit(id), model_id: lit(model_id), websearch: ws, full: full };
+    return Case { has_model: true, id: pol_lit(id), model_id: pol_lit(model_id), websearch: ws, full: full };
 }
 
 fn case_none(ws: bool, full: bool) -> Case {
-    return Case { has_model: false, id: lit(""), model_id: lit(""), websearch: ws, full: full };
+    return Case { has_model: false, id: pol_lit(""), model_id: pol_lit(""), websearch: ws, full: full };
 }
 
 fn case_at_0(k: i64) -> Case {
@@ -96,24 +92,24 @@ fn run_case(k: i64, c: Case) {
         model = Some(PolicyModel { id: c.id, model_id: c.model_id });
     };
     let r: PolicyResult = policy_model_tools(model, c.websearch, c.full);
-    let line: Str = lit("P");
-    line = str_cat(line, str_from_string(format("{}", k)));
-    line = str_cat(line, lit(" m="));
+    let line: Str = pol_lit("P");
+    line = pol_cat(line, pol_num(k));
+    line = pol_cat_lit(line, " m=");
     if c.has_model {
-        line = str_cat(line, c.id);
-        line = str_cat(line, lit("|"));
-        line = str_cat(line, c.model_id);
+        line = pol_cat(line, c.id);
+        line = pol_cat_lit(line, "|");
+        line = pol_cat(line, c.model_id);
     } else {
-        line = str_cat(line, lit("none"));
+        line = pol_cat_lit(line, "none");
     };
-    line = str_cat(line, lit(" ws="));
-    line = str_cat(line, bit(c.websearch));
-    line = str_cat(line, lit(" full="));
-    line = str_cat(line, bit(c.full));
-    line = str_cat(line, lit(" hidden="));
-    line = str_cat(line, csv(r.hidden));
-    line = str_cat(line, lit(" direct="));
-    line = str_cat(line, csv(r.direct));
+    line = pol_cat_lit(line, " ws=");
+    line = pol_cat(line, bit(c.websearch));
+    line = pol_cat_lit(line, " full=");
+    line = pol_cat(line, bit(c.full));
+    line = pol_cat_lit(line, " hidden=");
+    line = pol_cat(line, csv(r.hidden));
+    line = pol_cat_lit(line, " direct=");
+    line = pol_cat(line, csv(r.direct));
     str_println(line);
 }
 
