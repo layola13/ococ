@@ -7958,6 +7958,154 @@ fn cl_cmd_upgrade(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("upgrade"));
 }
 
+// AE12-S16 uninstall-shell seeded deep face (Kit S26/S35
+// covered the empty-environment uninstall/--force faces;
+// this section adds the seeded registrations/cache/keep
+// faces). Mirrors lib/cli.ml uninstall_command over the
+// scripted fs with install method unknown (host detection
+// surface): clack intro/info/message/warn/spinner/outro
+// with the deferred pending rail, service registration
+// scan of the state dir (Stats_debug.is_service_
+// registration), dead/invalid registration Service.stop,
+// and cache remove_tree. Method-detected removal (curl/
+// npm/...), tty confirm, live-pid stop and cache-remove
+// errors are unmodeled (disclosed in GAPS).
+fn cl_un_is_svc_reg(name: Str) -> bool {
+    if !cl_starts_with(name, cl_s("service")) { return false; };
+    if !cl_ends_with(name, cl_s(".json")) { return false; };
+    if cl_len(name) < 12 { return false; };
+    let middle: Str = cl_sub(name, 7, cl_len(name) - 12);
+    if cl_len(middle) == 0 { return true; };
+    return cl_starts_with(middle, cl_s("-"));
+}
+
+fn cl_un_services(st: &ClState, state_dir: Str) -> Vec<Str> {
+    let names: Vec<Str> = Vec::new();
+    let prefix: Str = cl_cat(state_dir, cl_s("/"));
+    let i: i64 = 0;
+    while i < st.fs.len() as i64 {
+        let path: Str = st.fs[i].path;
+        if cl_starts_with(path, prefix) {
+            let name: Str = cl_sub(path, cl_len(prefix),
+                cl_len(path) - cl_len(prefix));
+            if cl_index_opt(name, 0, 47) < 0 && cl_un_is_svc_reg(name) {
+                names.push(name);
+            };
+        };
+        i = i + 1;
+    }
+    return names;
+}
+
+fn cl_un_reg_valid(st: &ClState, path: Str) -> bool {
+    let text: Option<Str> = cl_fs_read(st, path);
+    match text {
+        None => { return false; },
+        Some(body) => {
+            let parsed: SvcJsonParseRes = svc_json_parse(body);
+            if !parsed.ok { return false; };
+            let url_ok: bool = match svc_json_find(cl_s("url"), &parsed.value) {
+                Some(v) => {
+                    match v {
+                        JsonT::JString(_) => { true },
+                        _ => { false }
+                    }
+                },
+                None => { false }
+            };
+            if !url_ok { return false; };
+            match svc_json_find(cl_s("pid"), &parsed.value) {
+                Some(v) => {
+                    match v {
+                        JsonT::JNumber(num) => {
+                            match svc_int_of_string_opt(num) {
+                                Some(pid) => { return pid > 0; },
+                                None => { return false; }
+                            }
+                        },
+                        _ => { return false; }
+                    }
+                },
+                None => { return false; }
+            }
+            return false;
+        },
+    }
+    return false;
+}
+
+fn cl_un_remove_tree(st: &ClState, root: Str) {
+    let prefix: Str = cl_cat(root, cl_s("/"));
+    let kept: Vec<ClFsEntry> = Vec::new();
+    let i: i64 = 0;
+    while i < st.fs.len() as i64 {
+        let path: Str = st.fs[i].path;
+        if !cl_eq(path, root) && !cl_starts_with(path, prefix) {
+            kept.push(st.fs[i]);
+        };
+        i = i + 1;
+    }
+    st.fs = kept;
+}
+
+fn cl_un_spinner_start(st: &ClState) {
+    cl_print(st, cl_cat3(cl_char_str(27), cl_s("[?25l"), cl_s("│\n")));
+}
+
+fn cl_un_spinner_stop(st: &ClState, msg: Str) {
+    cl_print(st, cl_cat4(cl_s("◇  "), msg, cl_s("\n"),
+        cl_cat3(cl_char_str(27), cl_s("[?25h"), cl_s("│\n"))));
+}
+
+fn cl_uninstall_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let paths: GlobalPaths = cl_global_paths(st);
+    cl_print(st, cl_s("┌  Uninstall OpenCode\n│\n"));
+    let services: Vec<Str> = cl_un_services(st, paths.state);
+    cl_print(st, cl_s("●  Installation method: unknown\n"));
+    cl_print(st, cl_s("│\n│  The following global files will be removed (shared by OpenCode versions and channels):\n"));
+    if cl_fs_exists(st, paths.cache) {
+        cl_print(st, cl_cat3(cl_s("│\n●    Cache: "), paths.cache, cl_s("\n")));
+    };
+    let i: i64 = 0;
+    while i < services.len() as i64 {
+        cl_print(st, cl_cat3(
+            cl_s("│\n●    Stop background service and persistent terminals: "),
+            gp_join(paths.state, services[i]), cl_s("\n")));
+        i = i + 1;
+    }
+    cl_print(st, cl_s("│\n▲  Could not detect the installation method. Remove the installation manually after cleanup.\n"));
+    if cl_has_bool(parsed, cl_s("--dry-run")) {
+        cl_print(st, cl_s("│\n▲  Dry run - no changes made\n│\n└  Done\n\n"));
+        return cl_flow_ok(0);
+    };
+    let force: bool = cl_has_bool(parsed, cl_s("--force"))
+        || cl_has_bool(parsed, cl_s("-f"));
+    if !force {
+        // Non-tty face; the tty confirm prompt is unmodeled
+        // (disclosed), so a tty stdin/stdout also settles
+        // here only when not both tty in the harness face.
+        cl_print(st, cl_s("│\n■  Use --force to uninstall without an interactive terminal, or --dry-run to preview.\n│\n└  Failed\n\n"));
+        return cl_flow_ok(1);
+    };
+    if services.len() as i64 > 0 {
+        cl_un_spinner_start(st);
+        i = 0;
+        while i < services.len() as i64 {
+            let file: Str = gp_join(paths.state, services[i]);
+            if cl_un_reg_valid(st, file) {
+                cl_fs_remove(st, file);
+            };
+            i = i + 1;
+        }
+        cl_un_spinner_stop(st, cl_s("Background services stopped"));
+    };
+    cl_un_spinner_start(st);
+    cl_un_remove_tree(st, paths.cache);
+    cl_un_spinner_stop(st, cl_s("Removed Cache"));
+    cl_print(st, cl_s("└  Done\n\n"));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_uninstall(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = cl_no_vf();
     let bf: Vec<Str> = Vec::new();
@@ -7968,7 +8116,7 @@ fn cl_cmd_uninstall(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.done { return cl_flow_ok(res.code); };
     let req: ClFlow = cl_require_positionals(st, cl_help_uninstall_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_uninstall_run(st, &res.parsed);
+    return cl_uninstall_exec(st, &res.parsed);
 }
 
 // ---- AB7-S26: uninstall dry-run / noninteractive face.

@@ -954,6 +954,20 @@ let setups : (string * setup) list = [
   ("debug-heap-bad-body", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-bad")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("debug-heap-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("debug-heap-no-server", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-seeded-dry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode/sub"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.cache/opencode/sub/deep", "y"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}"); ("home/.local/state/opencode/service.json", "{\"pid\":999999}"); ("home/.local/state/opencode/service-foo.json", "{\"pid\":999999}"); ("home/.local/state/opencode/other.json", "{}"); ("home/.local/state/opencode/servicex.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-seeded-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode/sub"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.cache/opencode/sub/deep", "y"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}"); ("home/.local/state/opencode/service-foo.json", "{\"pid\":999999}"); ("home/.local/state/opencode/other.json", "{}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-cache-only-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode/sub"]; files = [("home/.cache/opencode/blob", "x"); ("home/.cache/opencode/sub/deep", "y")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-svc-only-dry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-shellrc-dry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.bashrc", "export PATH=$HOME/.opencode/bin:$PATH\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-keep-dry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"; "home/.local/share/opencode"]; files = [("home/.config/opencode/opencode.json", "{}"); ("home/.local/share/opencode/db", "z")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-seeded-plain", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-seeded-dry-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-foo.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-svc-valid-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-local.json", "{\"url\":\"http://127.0.0.1:4096\",\"pid\":999999}"); ("home/.local/state/opencode/service-foo.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-svc-corrupt-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-foo.json", "not json"); ("home/.local/state/opencode/service.json", "{\"url\":123,\"pid\":\"x\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-shellrc-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"]; files = [("home/.bashrc", "export PATH=$HOME/.opencode/bin:$PATH\n"); ("home/.zshrc", "export PATH=$HOME/.opencode/bin:$PATH\n"); ("home/.cache/opencode/blob", "x")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-keep-force", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"; "home/.local/share/opencode"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.config/opencode/opencode.json", "{}"); ("home/.local/share/opencode/db", "z"); ("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-badflag-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.cache/opencode"; "home/.local/state/opencode"]; files = [("home/.cache/opencode/blob", "x"); ("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("uninstall-svc-dir-dry", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode/service-dir.json"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/service-local.json", "{\"pid\":999999}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4491,5 +4505,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("debug-heap-no-server", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"]))
+  );
+  ("uninstall-seeded-dry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
+  );
+  ("uninstall-seeded-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--force"]))
+  );
+  ("uninstall-cache-only-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--force"]))
+  );
+  ("uninstall-svc-only-dry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
+  );
+  ("uninstall-shellrc-dry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
+  );
+  ("uninstall-keep-dry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
+  );
+  ("uninstall-seeded-plain", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"]))
+  );
+  ("uninstall-seeded-dry-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"; "--force"]))
+  );
+  ("uninstall-svc-valid-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--force"]))
+  );
+  ("uninstall-svc-corrupt-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--force"]))
+  );
+  ("uninstall-shellrc-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--force"]))
+  );
+  ("uninstall-keep-force", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--force"]))
+  );
+  ("uninstall-badflag-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--nope"]))
+  );
+  ("uninstall-svc-dir-dry", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["uninstall"; "--dry-run"]))
   );
 ]

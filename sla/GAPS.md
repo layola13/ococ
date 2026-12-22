@@ -6913,3 +6913,53 @@ headers. Credential-shaped values are all fake.
   heap isolated-verified in the full harness run, no
   OOM). Native serial rerun after S14 decides
   PASS/score.
+
+## AE12-S16 cli uninstall-shell (seeded deep face)
+
+- uninstall execution body over the POSTPARSE stub, recon
+  first (17 oracle probe cases in ae12-evidence-s16/),
+  scoped by xiaomao 81022 to the seeded deep face Kit
+  S26 uninstall (d3a52da) / S35 uninstall --force empty
+  environment (1e5711f) did not cover; no empty-env
+  dry/force/-f/plain case is repeated here. Per-case
+  increment vs Kit S26/S35 (all seeded):
+  uninstall-seeded-dry (multi service registrations +
+  other/servicex exclusion + cache tree rows),
+  uninstall-seeded-force (dead-pid no-url registrations
+  remain, cache tree removed), uninstall-cache-only-
+  force (seeded cache tree removal), uninstall-svc-
+  only-dry, uninstall-shellrc-dry (bashrc PATH line, no
+  Shell PATH row at method unknown), uninstall-keep-dry
+  (config/data seeded, kept), uninstall-seeded-plain
+  (non-tty fail with seeded rows, nothing removed),
+  uninstall-seeded-dry-force, uninstall-svc-valid-force
+  (url+dead-pid registration stopped and file removed,
+  no-url sibling remains), uninstall-svc-corrupt-force
+  (corrupt/bad-shape registrations remain),
+  uninstall-shellrc-force (bashrc/zshrc untouched),
+  uninstall-keep-force (config/data kept, cache gone),
+  uninstall-badflag-seeded (parse error, seeded fs
+  untouched), uninstall-svc-dir-dry (service-dir.json
+  directory row). Mirrors lib/cli.ml uninstall_command
+  over the scripted fs at install method unknown: clack
+  intro/info/message/warn/spinner/outro with deferred
+  pending rail, state-dir registration scan
+  (Stats_debug.is_service_registration), Service.stop
+  dead/invalid face, cache remove_tree.
+- Canonical normalization both sides (disclosed):
+  uninstall "Stop background service" rows come from
+  Sys.readdir order (filesystem-dependent), so canonical
+  output sorts those lines among themselves
+  (cli_oracle normalize_svc_rows / harness mirror).
+- Disclosed: install-method detection is a host surface
+  (harness method unknown; curl/npm/... removal command
+  + package-manager run + shell-config clean + binary
+  manual-removal lines unmodeled), tty confirm prompt
+  unmodeled, live-pid service stop unmodeled,
+  cache-remove error face unmodeled.
+- Differential: cli harness 878 cases (14 new
+  uninstall-* seeded), 17775 canonical lines, oracle
+  double-run byte-identical, whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched), heap SA_HEAP_BYTES=1900000000. Native
+  serial rerun after S15 decides PASS/score.
