@@ -103,7 +103,7 @@ fn hs_fmt(kind: i64, text: string, has_field: bool, field: string) -> AfFormat {
 }
 
 fn hs_field(name: string, schema: JsonT, required: bool) -> AfOptionField {
-    return AfOptionField { name: af_s(name), schema: schema, required: required };
+    return AfOptionField { name: af_s(name), schema: at_pack_json(&schema), required: required };
 }
 
 
@@ -621,7 +621,7 @@ fn hs_tool(name: string, description: string, schema: JsonT, has_freeform: bool,
     return AfTool {
         name: af_s(name),
         description: af_s(description),
-        input_schema: schema,
+        input_schema: at_pack_json(&schema),
         has_freeform: has_freeform,
         freeform: format,
         native: native,
@@ -928,7 +928,8 @@ fn hs_dec() {
         if decoded.raised {
             out = str_cat(out, hs("EXC"));
         } else if decoded.has {
-            out = str_cat(out, hs_pj(&decoded.value));
+            let decoded_value: JsonT = at_unpack_json(decoded.value);
+            out = str_cat(out, hs_pj(&decoded_value));
         } else {
             out = str_cat(out, hs("none"));
         };
@@ -1179,7 +1180,7 @@ fn hs_pending(id: string, name: string, input: Str, has_native: bool, native: Js
         name: af_s(name),
         input: input,
         has_native: has_native,
-        native: native,
+        native: at_pack_json(&native),
     };
 }
 
@@ -1192,7 +1193,8 @@ fn hs_print_pending(tag: Str, pend: &AfPending) {
     out = str_cat(out, hs_esc(pend.input));
     out = str_cat(out, hs(" native="));
     if pend.has_native {
-        out = str_cat(out, hs_pj(&pend.native));
+        let pend_native: JsonT = at_unpack_json(pend.native);
+        out = str_cat(out, hs_pj(&pend_native));
     } else {
         out = str_cat(out, hs("none"));
     };

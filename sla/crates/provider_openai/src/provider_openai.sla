@@ -2291,9 +2291,10 @@ struct PoHeaderOpt {
 }
 
 fn po_af_tool(tool: &PoTool) -> AfTool {
+    let schema: JsonT = po_json_of_message(tool.input_schema);
     return AfTool {
         name: tool.name, description: tool.description,
-        input_schema: po_json_of_message(tool.input_schema),
+        input_schema: at_pack_json(&schema),
         has_freeform: tool.has_freeform, freeform: tool.freeform,
         native: tool.native.len > 0,
     };

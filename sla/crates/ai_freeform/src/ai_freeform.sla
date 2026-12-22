@@ -843,7 +843,7 @@ struct AfFormat {
 struct AfTool {
     name: Str,
     description: Str,
-    input_schema: JsonT,
+    input_schema: Str, // packed JsonT (face186)
     has_freeform: bool,
     freeform: AfFormat,
     native: bool,
@@ -851,7 +851,7 @@ struct AfTool {
 
 struct AfOptionField {
     name: Str,
-    schema: JsonT,
+    schema: Str, // packed JsonT (face186)
     required: bool,
 }
 
@@ -885,7 +885,7 @@ struct AfPending {
     name: Str,
     input: Str,
     has_native: bool,
-    native: JsonT,
+    native: Str, // packed JsonT, blank=absent (face186)
 }
 
 struct AfStateEntry {
@@ -912,7 +912,7 @@ struct AfGrammar {
 struct AfDecode {
     raised: bool,
     has: bool,
-    value: JsonT,
+    value: Str, // packed JsonT, blank=absent (face186)
 }
 
 fn af_format_empty() -> AfFormat {
@@ -948,7 +948,7 @@ fn af_format_copy(f: &AfFormat) -> AfFormat {
 fn af_option_field_copy(f: &AfOptionField) -> AfOptionField {
     return AfOptionField {
         name: f.name,
-        schema: json_t_clone(&f.schema),
+        schema: f.schema,
         required: f.required,
     };
 }
@@ -957,37 +957,13 @@ fn af_push_field_copy(out: &Vec<AfOptionField>, f: &AfOptionField) {
     af_push_optionfield(&out, af_option_field_copy(f));
 }
 
-fn af_options_copy(o: &AfOptions) -> AfOptions {
-    let fields: Vec<AfOptionField> = Vec::new();
-    let i: i64 = 0;
-    while i < len(o.fields) {
-        af_push_field_copy(&fields, &o.fields[i]);
-        i = i + 1;
-    }
-    return AfOptions {
-        fields: fields,
-        description: o.description,
-        has_grammar: o.has_grammar,
-        grammar: o.grammar,
-    };
-}
-
-fn af_custom_copy(c: &AfCustom) -> AfCustom {
-    return AfCustom {
-        field: c.field,
-        format: af_format_copy(&c.format),
-        has_options: c.has_options,
-        options: af_options_copy(&c.options),
-    };
-}
-
 fn af_pending_copy(p: &AfPending) -> AfPending {
     return AfPending {
         id: p.id,
         name: p.name,
         input: p.input,
         has_native: p.has_native,
-        native: json_t_clone(&p.native),
+        native: p.native,
     };
 }
 
@@ -1316,10 +1292,11 @@ fn af_describe_kind(schema: &JsonT) -> Str {
 fn af_describe_line(item: &AfOptionField) -> Str {
     let out: Str = str_cat(af_s("- `"), item.name);
     out = str_cat(out, af_s("` ("));
-    out = str_cat(out, af_describe_kind(&item.schema));
+    let item_schema: JsonT = at_unpack_json(item.schema);
+    out = str_cat(out, af_describe_kind(&item_schema));
     if item.required { out = str_cat(out, af_s(", required")); };
     out = str_cat(out, af_s(")"));
-    let desc: Option<Str> = af_find_string(af_s("description"), &item.schema);
+    let desc: Option<Str> = af_find_string(af_s("description"), &item_schema);
     match desc {
         Some(text) => { out = str_cat(out, af_s(": ")); out = str_cat(out, text); },
         None => { }
@@ -1343,7 +1320,8 @@ fn af_example_pick(fields: &Vec<AfOptionField>) -> AfOptionField {
     let idx: i64 = 0 - 1;
     let j: i64 = 0;
     while j < len(fields) && idx < 0 {
-        let ty: Option<Str> = af_find_string(af_s("type"), &fields[j].schema);
+        let field_schema: JsonT = at_unpack_json(fields[j].schema);
+        let ty: Option<Str> = af_find_string(af_s("type"), &field_schema);
         match ty {
             Some(t) => {
                 if str_equal(t, af_s("boolean")) { idx = j; };
@@ -1402,7 +1380,8 @@ fn af_describe(field: Str, fields: &Vec<AfOptionField>) -> AfText {
         let name_j: JsonT = JsonT::JString(example[e].name);
         out = str_cat(out, af_encode(&name_j));
         out = str_cat(out, af_s(": "));
-        let sample: JsonT = af_sample(&example[e].schema);
+        let example_schema: JsonT = at_unpack_json(example[e].schema);
+        let sample: JsonT = af_sample(&example_schema);
         out = str_cat(out, af_encode(&sample));
         e = e + 1;
     }
@@ -1608,6 +1587,11 @@ fn af_prop_schema(value: &JsonT) -> JsonT {
     return JsonT::JObject(Vec::new());
 }
 
+fn af_pack_prop_schema(value: &JsonT) -> Str {
+    let schema: JsonT = af_prop_schema(value);
+    return at_pack_json(&schema);
+}
+
 fn af_collect_fields(schema: &JsonT, field: Str, required: &Vec<Str>) -> Vec<AfOptionField> {
     let props: Vec<JsonTField> = af_properties(schema);
     let fields: Vec<AfOptionField> = Vec::new();
@@ -1616,7 +1600,7 @@ fn af_collect_fields(schema: &JsonT, field: Str, required: &Vec<Str>) -> Vec<AfO
         if str_equal(props[i].key, field) == false {
             af_push_optionfield(&fields, AfOptionField {
                 name: props[i].key,
-                schema: af_prop_schema(&props[i].value),
+                schema: af_pack_prop_schema(&props[i].value),
                 required: af_mem_str(props[i].key, required),
             });
         };
@@ -1629,7 +1613,8 @@ fn af_collect_rules(fields: &Vec<AfOptionField>) -> Vec<Str> {
     let rules: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        let rule: Option<Str> = af_value_rule(&fields[i].schema);
+        let field_schema: JsonT = at_unpack_json(fields[i].schema);
+        let rule: Option<Str> = af_value_rule(&field_schema);
         match rule {
             Some(r) => { af_push_str(&rules, r); },
             None => { }
@@ -1682,8 +1667,9 @@ fn af_resolve_field(tool: &AfTool, field: Str, formats: &Vec<Str>) -> Option<AfC
         return None;
     };
     let lark: bool = af_mem_str(af_s("lark"), formats);
-    let required: Vec<Str> = af_required_names(&tool.input_schema);
-    let fields: Vec<AfOptionField> = af_collect_fields(&tool.input_schema, field, &required);
+    let tool_schema: JsonT = at_unpack_json(tool.input_schema);
+    let required: Vec<Str> = af_required_names(&tool_schema);
+    let fields: Vec<AfOptionField> = af_collect_fields(&tool_schema, field, &required);
     if len(fields) == 0 {
         return Some(af_custom_no_options(field, &tool.freeform));
     };
@@ -1693,7 +1679,8 @@ fn af_resolve_field(tool: &AfTool, field: Str, formats: &Vec<Str>) -> Option<AfC
 fn af_resolve(tool: &AfTool, formats: &Vec<Str>) -> Option<AfCustom> {
     if tool.has_freeform == false { return None; };
     if tool.native { return None; };
-    let field_opt: Option<Str> = af_freeform_field(&tool.input_schema, true, &tool.freeform);
+    let tool_schema: JsonT = at_unpack_json(tool.input_schema);
+    let field_opt: Option<Str> = af_freeform_field(&tool_schema, true, &tool.freeform);
     return match field_opt {
         Some(field) => { af_resolve_field(tool, field, formats) },
         None => { None }
@@ -1744,26 +1731,26 @@ fn af_pick(fields: &Vec<AfOptionField>, input: &JsonT) -> JsonT {
 
 fn af_decode_line(header: Str) -> AfDecode {
     if header.len < 12 {
-        return AfDecode { raised: true, has: false, value: JsonT::JNull };
+        return AfDecode { raised: true, has: false, value: str_empty() };
     };
     let text: Str = str_sub(header, 12, header.len - 12);
     let parsed: Option<JsonT> = jsonm_parse(text);
     return match parsed {
         Some(v) => {
             if af_is_object(&v) {
-                AfDecode { raised: false, has: true, value: v }
+                AfDecode { raised: false, has: true, value: at_pack_json(&v) }
             } else {
-                AfDecode { raised: false, has: false, value: JsonT::JNull }
+                AfDecode { raised: false, has: false, value: str_empty() }
             }
         },
-        None => { AfDecode { raised: false, has: false, value: JsonT::JNull } }
+        None => { AfDecode { raised: false, has: false, value: str_empty() } }
     };
 }
 
 fn af_saved_decode(header_line: Option<Str>) -> AfDecode {
     return match header_line {
         Some(line) => { af_decode_line(line) },
-        None => { AfDecode { raised: false, has: false, value: JsonT::JNull } }
+        None => { AfDecode { raised: false, has: false, value: str_empty() } }
     };
 }
 
@@ -1779,7 +1766,8 @@ fn af_to_raw_options(fields: &Vec<AfOptionField>, input: &JsonT, text: Str, has_
     if saved.raised { return af_text_raised(); };
     let same: bool = false;
     if saved.has {
-        let repicked: JsonT = af_pick(fields, &saved.value);
+        let saved_value: JsonT = at_unpack_json(saved.value);
+        let repicked: JsonT = af_pick(fields, &saved_value);
         if str_equal(af_encode(&repicked), options) { same = true; };
     };
     let head: Str = str_empty();
@@ -1838,7 +1826,8 @@ fn af_parse_with_options(field: Str, raw: Str, stop: i64) -> AfParsed {
         return AfParsed { input: raw, has_header: false, header: str_empty() };
     };
     let entries: Vec<JsonTField> = Vec::new();
-    match decoded.value {
+    let decoded_value: JsonT = at_unpack_json(decoded.value);
+    match decoded_value {
         JsonT::JObject(fields) => {
             let i: i64 = 0;
             while i < len(fields) {
@@ -1934,7 +1923,8 @@ fn af_filter_fields(fields: &Vec<JsonTField>, drop_key: Str) -> Vec<JsonTField> 
 
 fn af_native_fields(pending: &AfPending) -> Vec<JsonTField> {
     if pending.has_native {
-        return af_object_fields(&pending.native);
+        let native_value: JsonT = at_unpack_json(pending.native);
+        return af_object_fields(&native_value);
     };
     return Vec::new();
 }
@@ -1951,7 +1941,8 @@ fn af_settle(pending: &AfPending, has_custom: bool, custom: &AfCustom, metadata_
     let next_native: Vec<JsonTField> = af_filter_fields(&native, metadata_key);
     af_push_jsontfield(&next_native, JsonTField { key: metadata_key, value: JsonT::JObject(merged) });
     out.has_native = true;
-    out.native = JsonT::JObject(next_native);
+    let next_native_value: JsonT = JsonT::JObject(next_native);
+    out.native = at_pack_json(&next_native_value);
     return out;
 }
 
@@ -2035,10 +2026,7 @@ fn af_close_step(pending: &AfPending, has_custom: bool, custom: &AfCustom, metad
     return af_close_append_step(pending, has_custom, custom, metadata_key, streamed);
 }
 
-fn af_custom_at(customs: &Vec<AfCustomEntry>, idx: i64) -> AfCustom {
-    if idx >= 0 {
-        return af_custom_copy(&customs[idx].custom);
-    };
+fn af_custom_dummy() -> AfCustom {
     return AfCustom {
         field: str_empty(),
         format: af_format_empty(),
@@ -2086,8 +2074,13 @@ fn af_close_key(out_state: &Vec<AfStateEntry>, events: &Vec<AtEvent>, customs: &
     if idx < 0 { return; };
     let pending: AfPending = af_pending_copy(&out_state[idx].pending);
     let cidx: i64 = af_find_custom(customs, pending.name);
-    let custom: AfCustom = af_custom_at(customs, cidx);
-    let step: AfCloseStep = af_close_step(&pending, cidx >= 0, &custom, metadata_key, has_final, final);
+    let dummy: AfCustom = af_custom_dummy();
+    let step: AfCloseStep = af_step_no_event(af_pending_copy(&pending));
+    if cidx >= 0 {
+        step = af_close_step(&pending, true, &customs[cidx].custom, metadata_key, has_final, final);
+    } else {
+        step = af_close_step(&pending, false, &dummy, metadata_key, has_final, final);
+    };
     af_replace_entry(out_state, key, &step.entry);
     if step.has_event {
         af_push_atevent(&events, step.event);

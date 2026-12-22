@@ -9744,3 +9744,34 @@ byte-identical. JS node --jitless
 235/235 0 diff vs oracle, byte-identical to
 before-change JS. Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-ai_freeform-2. ai_freeform second volume convergence (P2 face186)
+
+Baseline 24acce3: dump-sa 320274 lines / 11537278 B,
+590 fns, own af 81849 + harness hs 71187 (~47.8%),
+over5000 0, peak af_decode_line 4851, AGGCPY 36202,
+oracle 2271 sha e40ad3d8. Probe single cut:
+AfTool.input_schema / AfOptionField.schema /
+AfPending.native / AfDecode.value JsonT by value ->
+lossless packed JsonT text (reuses ai_tool_stream
+at_pack_json/at_unpack_json, length-prefixed,
+duplicate keys/raw number text preserved,
+blank=absent, has_native retained; unpack at read
+points, harness builders pack, external consumer
+provider_openai po_af_tool synced: its dump-sa
+447863 -> 388228, oracle 1224, JS 1224/1224 0 diff)
+-> 221663 lines (-30.8%). Widened: af_close_key
+custom carrier by reference (branch call with
+&customs[cidx].custom / &dummy; af_custom_at /
+af_custom_copy / af_options_copy deleted)
+-> 221373. Final dump-sa 221373 lines / 7887076 B
+(-30.9%/-31.6%), AGGCPY 36202 -> 21939,
+over5000 0 -> 0, peak 4851 -> jval_clone 3427
+(imported), no raise. Imported json family and
+ai_tool_stream untouched. Runner modernized
+(oracle double-run, JS leg, SKIP_NATIVE, SA path).
+Oracle 2271 double-run byte-identical. JS node
+--jitless --stack-size=8000 at --fn-size-error
+5000: 2271/2271 0 diff vs oracle, byte-identical
+to before-change JS. Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.
