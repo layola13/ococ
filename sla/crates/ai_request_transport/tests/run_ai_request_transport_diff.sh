@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
+# P2 face111 volume convergence: shared art_push_* helpers
+# at 88 push sites; dump-sa 23626 -> 10826 lines
+# (812760 -> 365119 B, -54.2%/-55.1%), fn-size over5000
+# 0 -> 0 peak 1776 -> 1172. Oracle 45 lines sha e5f2e6a0
+# double-run identical (ORACLE_ONLY); JS node --jitless
+# 45/45 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # Differential run: OCaml original (lib/ai_request_transport.ml) vs SLA port
 # (sla/crates/ai_request_transport/src/ai_request_transport.sla). Exit 0 iff canonical outputs are identical.
 # Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -19,7 +29,8 @@ sed -n '867,965p' lib/ai_core.ml > "$WORK/ai_core_face.ml"
 sed 's/Ai_core\./Ai_core_face./g' lib/ai_request_transport.ml > "$WORK/ai_request_transport.ml"
 cp sla/crates/ai_request_transport/tests/ai_request_transport_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/ai_core_face.ml" "$WORK/ai_request_transport.ml" "$WORK/ai_request_transport_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/ai_request_transport_ocaml.txt" 2> "$EVIDENCE/ai_request_transport_exn_evidence.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/ai_request_transport_ocaml.txt" 2> "$EVIDENCE/ai_request_transport_exn_evidence.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/ai_request_transport/tests/ai_request_transport_harness.sla > "$EVIDENCE/ai_request_transport_sla_raw.txt" 2> "$EVIDENCE/ai_request_transport_sla_stderr.txt"
 python3 - "$EVIDENCE/ai_request_transport_sla_raw.txt" "$EVIDENCE/ai_request_transport_sla.txt" <<'PY'

@@ -8022,3 +8022,24 @@ toolchain paths modernized and ORACLE_ONLY mode
 added. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-ai_request_transport-1. ai_request_transport volume convergence (P2 face111)
+
+Next unconverged crate in the chain (23626
+dump-sa lines; baseline aaed172). Converged by
+the face4-14 push method: shared art_push_*
+helpers at 22 src push sites and 66 harness
+reuses. Volume A/B (whole unit dump-sa, paired
+baseline aaed172): before 23626 lines / 812760
+B, after 10826 lines / 365119 B (-54.2% lines,
+-55.1% bytes). Fn-size over-5000 0 -> 0, peak
+case_api 1776 -> art_api_with 1172. Oracle 45
+lines sha e5f2e6a0, double-run identical via
+ORACLE_ONLY. JS node --jitless at
+--fn-size-error 5000: 45/45, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths modernized (ocamlrun +
+CAML_LD_LIBRARY_PATH added) and ORACLE_ONLY
+mode added. Native leg not run locally (no bear
+SA build); pending xiaomao's serial rerun. WIP,
+not PASS.

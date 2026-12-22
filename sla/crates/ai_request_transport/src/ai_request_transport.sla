@@ -52,9 +52,9 @@ fn art_lower(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 65 && b <= 90 {
-            out.push((b + 32) as u8);
+            art_push_u8(&out, (b + 32) as u8);
         } else {
-            out.push(b as u8);
+            art_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
@@ -77,13 +77,13 @@ fn art_merge_headers(base: Vec<ArtHeader>, overlay: Vec<ArtHeader>) -> Vec<ArtHe
     let i: i64 = 0;
     while i < len(base) {
         if art_overlay_has_lower(overlay, art_lower(base[i].key)) == false {
-            out.push(base[i]);
+            art_push_header(&out, base[i]);
         };
         i = i + 1;
     }
     let j: i64 = 0;
     while j < len(overlay) {
-        out.push(overlay[j]);
+        art_push_header(&out, overlay[j]);
         j = j + 1;
     }
     return out;
@@ -116,13 +116,13 @@ fn art_merge_query(base: Vec<ArtQueryPair>, overlay: Vec<ArtQueryPair>) -> Vec<A
     let i: i64 = 0;
     while i < len(base) {
         if art_query_has_key(overlay, base[i].key) == false {
-            out.push(base[i]);
+            art_push_query(&out, base[i]);
         };
         i = i + 1;
     }
     let j: i64 = 0;
     while j < len(overlay) {
-        out.push(overlay[j]);
+        art_push_query(&out, overlay[j]);
         j = j + 1;
     }
     return out;
@@ -153,11 +153,11 @@ fn art_encode_uri_component(value: Str) -> Str {
             || b == 45 || b == 95 || b == 46 || b == 33 || b == 126
             || b == 42 || b == 39 || b == 40 || b == 41;
         if keep {
-            out.push(b as u8);
+            art_push_u8(&out, b as u8);
         } else {
-            out.push(37);
-            out.push(art_hex_digit(b >> 4));
-            out.push(art_hex_digit(b & 15));
+            art_push_u8(&out, 37);
+            art_push_u8(&out, art_hex_digit(b >> 4));
+            art_push_u8(&out, art_hex_digit(b & 15));
         };
         i = i + 1;
     }
@@ -195,6 +195,15 @@ struct ArtParam {
     value: Str,
 }
 
+// P2 face111 volume convergence: shared push helpers so the
+// element-copy expansion is emitted once per element type.
+fn art_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn art_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn art_push_strs(v: &Vec<Vec<Str>>, x: Vec<Str>) { v.push(x); }
+fn art_push_header(v: &Vec<ArtHeader>, x: ArtHeader) { v.push(x); }
+fn art_push_query(v: &Vec<ArtQueryPair>, x: ArtQueryPair) { v.push(x); }
+fn art_push_param(v: &Vec<ArtParam>, x: ArtParam) { v.push(x); }
+
 fn art_parse_existing_params(s: Str, from: u64) -> Vec<ArtParam> {
     let out: Vec<ArtParam> = Vec::new();
     let part_start: u64 = from;
@@ -205,12 +214,12 @@ fn art_parse_existing_params(s: Str, from: u64) -> Vec<ArtParam> {
                 let part: Str = str_sub(s, part_start, i - part_start);
                 let eq: i64 = str_find_byte(part, 0, 61);
                 if eq >= 0 {
-                    out.push(ArtParam {
+                    art_push_param(&out, ArtParam {
                         key: str_sub(part, 0, eq as u64),
                         value: str_sub(part, (eq as u64) + 1, part.len - (eq as u64) - 1),
                     });
                 } else {
-                    out.push(ArtParam { key: part, value: str_from_string("") });
+                    art_push_param(&out, ArtParam { key: part, value: str_from_string("") });
                 };
             };
             part_start = i + 1;
@@ -234,7 +243,7 @@ fn art_params_without(params: Vec<ArtParam>, key: Str) -> Vec<ArtParam> {
     let pi: i64 = 0;
     while pi < len(params) {
         if str_equal(params[pi].key, key) == false {
-            kept.push(params[pi]);
+            art_push_param(&kept, params[pi]);
         };
         pi = pi + 1;
     }
@@ -245,9 +254,9 @@ fn art_params_insert(kept: Vec<ArtParam>, additions: Vec<ArtParam>, first_index:
     let next: Vec<ArtParam> = Vec::new();
     if first_index < 0 {
         let a: i64 = 0;
-        while a < len(kept) { next.push(kept[a]); a = a + 1; }
+        while a < len(kept) { art_push_param(&next, kept[a]); a = a + 1; }
         let b: i64 = 0;
-        while b < len(additions) { next.push(additions[b]); b = b + 1; }
+        while b < len(additions) { art_push_param(&next, additions[b]); b = b + 1; }
         return next;
     };
     let a: i64 = 0;
@@ -255,15 +264,15 @@ fn art_params_insert(kept: Vec<ArtParam>, additions: Vec<ArtParam>, first_index:
     while a < len(kept) {
         if a == first_index {
             let b: i64 = 0;
-            while b < len(additions) { next.push(additions[b]); b = b + 1; }
+            while b < len(additions) { art_push_param(&next, additions[b]); b = b + 1; }
             inserted = true;
         };
-        next.push(kept[a]);
+        art_push_param(&next, kept[a]);
         a = a + 1;
     }
     if inserted == false {
         let b: i64 = 0;
-        while b < len(additions) { next.push(additions[b]); b = b + 1; }
+        while b < len(additions) { art_push_param(&next, additions[b]); b = b + 1; }
     };
     return next;
 }
@@ -275,7 +284,7 @@ fn art_apply_one(params: Vec<ArtParam>, pair: ArtQueryPair) -> Vec<ArtParam> {
     let additions: Vec<ArtParam> = Vec::new();
     let vi: i64 = 0;
     while vi < len(pair.values) {
-        additions.push(ArtParam {
+        art_push_param(&additions, ArtParam {
             key: encoded_key,
             value: art_encode_uri_component(pair.values[vi]),
         });
@@ -422,7 +431,7 @@ fn art_embedding_chunks(cap: Option<i64>, values: Vec<Str>) -> Vec<Vec<Str>> {
     };
     let out: Vec<Vec<Str>> = Vec::new();
     if has_cap == false {
-        out.push(values);
+        art_push_strs(&out, values);
         return out;
     };
     let i: i64 = 0;
@@ -430,10 +439,10 @@ fn art_embedding_chunks(cap: Option<i64>, values: Vec<Str>) -> Vec<Vec<Str>> {
         let chunk: Vec<Str> = Vec::new();
         let j: i64 = 0;
         while j < effective && i + j < len(values) {
-            chunk.push(values[i + j]);
+            art_push_str(&chunk, values[i + j]);
             j = j + 1;
         }
-        out.push(chunk);
+        art_push_strs(&out, chunk);
         i = i + effective;
     }
     return out;
