@@ -6172,6 +6172,28 @@ convergence is wanted. Native leg not run locally
 (no bear SA build); pending xiaomao's serial rerun.
 WIP, not PASS.
 
+## P2-ai_executor-2. ai_executor second volume convergence (P2 face155)
+
+Second round on the face21 lever: AePool and
+AeExecState threaded by reference in place.
+AePoolRunOut/AeSerialOut drop their pool field,
+AeExecOut drops its state field; ae_pool_run*/
+ae_serial*/ae_execute/ae_run_chain*/ae_handler*
+take &AePool/&AeExecState (ae_execute and
+ae_build_layers also &AeExecutor), harness pool
+chains mutate the single pool holder and read it
+back directly. Volume A/B (whole unit dump-sa,
+paired baseline 2a6b40f): before 570534 lines /
+20961464 B, after 511426 lines / 18723196 B
+(-10.4% lines, -10.7% bytes); own ae+h 426873 ->
+367765 (-13.8%), imported json*/gn_* untouched.
+Fn-size over-5000 0 -> 0, peak h_exchange 4987
+unchanged, no raise. Oracle 415 lines sha
+b5e633db double-run identical. JS jitless
+415/415 0 diff, byte-identical to oracle.
+Native leg not run locally (no bear SA build);
+pending xiaomao's serial rerun. WIP, not PASS.
+
 ## P2-connect_exec-1. connect_exec volume convergence (P2 face22)
 
 Next unconverged crate in the face18 re-ranking

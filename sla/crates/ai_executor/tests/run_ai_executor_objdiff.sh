@@ -7,7 +7,8 @@
 # pinned for retry_after_ms cases; handler/middleware/
 # driver/connect are scripted identically on both
 # sides. P2 face21 volume convergence: see GAPS
-# P2-ai_executor-1.
+# P2-ai_executor-1; face155 second
+# convergence &AePool/&AeExecState: P2-ai_executor-2.
 # WIP: native build-asm not run locally (bear SA rerun
 # by xiaomao); not native PASS. ORACLE_ONLY=1 stops
 # after oracle; SKIP_NATIVE=1 stops after oracle +

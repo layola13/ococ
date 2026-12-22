@@ -421,28 +421,28 @@ fn h_show_log(log: Vec<Str>) -> Str {
     return out;
 }
 
-fn h_show_exec(out: AeExecOut) -> Str {
+fn h_show_exec(out: AeExecOut, state: &AeExecState) -> Str {
     let s: Str = ae_s("");
     if out.result.kind == 0 {
         s = str_cat(ae_s("OK status="), str_cat(h_int_to_str(out.result.response.status), str_cat(ae_s(" body="), h_esc(out.result.response.body))));
     } else {
         s = h_show_error(out.result.error);
     };
-    s = str_cat(s, str_cat(ae_s(" log=["), str_cat(h_show_log(out.state.log), ae_s("]"))));
+    s = str_cat(s, str_cat(ae_s(" log=["), str_cat(h_show_log(state.log), ae_s("]"))));
     let tls_s: Str = ae_s("none");
-    match out.state.current_tls {
+    match state.current_tls {
         Some(p) => { tls_s = str_cat(p.key, str_cat(ae_s("="), p.value)); },
         None => { },
     }
     s = str_cat(s, str_cat(ae_s(" tls="), tls_s));
-    s = str_cat(s, str_cat(ae_s(" scoped="), h_bool(out.state.in_scoped)));
+    s = str_cat(s, str_cat(ae_s(" scoped="), h_bool(state.in_scoped)));
     return s;
 }
 
 fn h_exec(label: Str, executor: AeExecutor, scoped: Vec<AeMiddleware>, per_call: AeMiddleware, has_per_call: bool, req: AeRequest, state: AeExecState) {
     h_case(label);
-    let out: AeExecOut = ae_execute(executor, scoped, per_call, has_per_call, req, state);
-    str_println(h_show_exec(out));
+    let out: AeExecOut = ae_execute(&executor, scoped, per_call, has_per_call, req, &state);
+    str_println(h_show_exec(out, &state));
 }
 
 fn h_cases_e1_0() {
@@ -852,26 +852,24 @@ fn h_ok_outcomes() -> Vec<AeConnectOutcome> {
 fn h_cases_g1_0() {
     h_case(ae_s("g01"));
     let pool: AePool = ae_make_pool(1, None, h_ok_outcomes());
-    let r1: AePoolRunOut = ae_pool_run(pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("f1"), ae_s("done"))));
+    let r1: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("f1"), ae_s("done"))));
     str_println(h_show_run(&r1));
-    str_println(h_show_pool(&r1.pool));
-    let r2: AePoolRunOut = ae_pool_run(r1.pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("extra"))));
+    str_println(h_show_pool(&pool));
+    let r2: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("extra"))));
     str_println(h_show_run(&r2));
-    str_println(h_show_pool(&r2.pool));
+    str_println(h_show_pool(&pool));
 }
 
 fn h_cases_g1_1() {
     h_case(ae_s("g02"));
     let pool2: AePool = ae_make_pool(1, Some(1000), h_ok_outcomes());
-    let q1: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let p2: AePool = q1.pool;
-    ae_advance_clock(&p2, 999);
-    let q2: AePoolRunOut = ae_pool_run(p2, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let p3: AePool = q2.pool;
-    ae_advance_clock(&p3, 1);
-    let q3: AePoolRunOut = ae_pool_run(p3, ae_s("s"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let q1: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_advance_clock(&pool2, 999);
+    let q2: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_advance_clock(&pool2, 1);
+    let q3: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&q3));
-    str_println(h_show_pool(&q3.pool));
+    str_println(h_show_pool(&pool2));
 }
 
 fn h_cases_g1_2() {
@@ -879,12 +877,11 @@ fn h_cases_g1_2() {
     let pool3: AePool = ae_make_pool(1, None, h_ok_outcomes());
     let ex3: AeExchange = h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z")));
     ex3.rotate_after_ms = Some(500);
-    let w1: AePoolRunOut = ae_pool_run(pool3, ae_s("s"), ex3);
-    let wp: AePool = w1.pool;
-    ae_advance_clock(&wp, 500);
-    let w2: AePoolRunOut = ae_pool_run(wp, ae_s("s"), ex3);
+    let w1: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), ex3);
+    ae_advance_clock(&pool3, 500);
+    let w2: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), ex3);
     str_println(h_show_run(&w2));
-    str_println(h_show_pool(&w2.pool));
+    str_println(h_show_pool(&pool3));
 }
 
 fn h_cases_g1() {
@@ -902,49 +899,47 @@ fn h_err_outcomes() -> Vec<AeConnectOutcome> {
 fn h_cases_g2_0() {
     h_case(ae_s("g04"));
     let pool: AePool = ae_make_pool(2, None, h_err_outcomes());
-    let r1: AePoolRunOut = ae_pool_run(pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r1: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r1));
-    str_println(h_show_pool(&r1.pool));
+    str_println(h_show_pool(&pool));
 }
 
 fn h_cases_g2_1() {
     h_case(ae_s("g05"));
     let pool2: AePool = ae_make_pool(1, None, h_err_outcomes());
-    let r2: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r2: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r2));
-    str_println(h_show_pool(&r2.pool));
+    str_println(h_show_pool(&pool2));
 }
 
 fn h_cases_g2_2() {
     h_case(ae_s("g06"));
     let pool3: AePool = ae_make_pool(0, None, h_err_outcomes());
-    let r3: AePoolRunOut = ae_pool_run(pool3, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r3: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r3));
-    let r4: AePoolRunOut = ae_pool_run(r3.pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r4: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r4));
-    str_println(h_show_pool(&r4.pool));
+    str_println(h_show_pool(&pool3));
 }
 
 fn h_cases_g2_3() {
     h_case(ae_s("g07"));
     let pool4: AePool = ae_make_pool(0, None, h_ok_outcomes());
-    let r5: AePoolRunOut = ae_pool_run(pool4, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let p5: AePool = r5.pool;
-    ae_pool_server_close(&p5, ae_s("s"), 1009);
-    let r6: AePoolRunOut = ae_pool_run(p5, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r5: AePoolRunOut = ae_pool_run(&pool4, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_pool_server_close(&pool4, ae_s("s"), 1009);
+    let r6: AePoolRunOut = ae_pool_run(&pool4, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r6));
-    str_println(h_show_pool(&r6.pool));
+    str_println(h_show_pool(&pool4));
 }
 
 fn h_cases_g2_4() {
     h_case(ae_s("g08"));
     let pool5: AePool = ae_make_pool(0, None, h_ok_outcomes());
-    let r7: AePoolRunOut = ae_pool_run(pool5, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let p7: AePool = r7.pool;
-    ae_pool_server_close(&p7, ae_s("s"), 1000);
-    let r8: AePoolRunOut = ae_pool_run(p7, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r7: AePoolRunOut = ae_pool_run(&pool5, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_pool_server_close(&pool5, ae_s("s"), 1000);
+    let r8: AePoolRunOut = ae_pool_run(&pool5, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r8));
-    str_println(h_show_pool(&r8.pool));
+    str_println(h_show_pool(&pool5));
 }
 
 fn h_cases_g2() {
@@ -962,9 +957,9 @@ fn h_cases_g3_0() {
     ex.idle_has = true;
     ex.idle_value = Some(500);
     ex.stall_ms = 500;
-    let r1: AePoolRunOut = ae_pool_run(pool, ae_s("s"), ex);
+    let r1: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), ex);
     str_println(h_show_run(&r1));
-    str_println(h_show_pool(&r1.pool));
+    str_println(h_show_pool(&pool));
 }
 
 fn h_cases_g3_1() {
@@ -974,9 +969,9 @@ fn h_cases_g3_1() {
     ex2.idle_has = true;
     ex2.idle_value = Some(500);
     ex2.stall_ms = 500;
-    let r2: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), ex2);
+    let r2: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), ex2);
     str_println(h_show_run(&r2));
-    str_println(h_show_pool(&r2.pool));
+    str_println(h_show_pool(&pool2));
 }
 
 fn h_cases_g3_2() {
@@ -986,9 +981,9 @@ fn h_cases_g3_2() {
     ex3.idle_has = true;
     ex3.idle_value = Some(500);
     ex3.stall_ms = 499;
-    let r3: AePoolRunOut = ae_pool_run(pool3, ae_s("s"), ex3);
+    let r3: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), ex3);
     str_println(h_show_run(&r3));
-    str_println(h_show_pool(&r3.pool));
+    str_println(h_show_pool(&pool3));
 }
 
 fn h_cases_g3_3() {
@@ -999,9 +994,9 @@ fn h_cases_g3_3() {
     ex4.idle_value = None;
     ex4.request_chunk_timeout_ms = Some(100);
     ex4.stall_ms = 99999;
-    let r4: AePoolRunOut = ae_pool_run(pool4, ae_s("s"), ex4);
+    let r4: AePoolRunOut = ae_pool_run(&pool4, ae_s("s"), ex4);
     str_println(h_show_run(&r4));
-    str_println(h_show_pool(&r4.pool));
+    str_println(h_show_pool(&pool4));
 }
 
 fn h_cases_g3_4() {
@@ -1010,9 +1005,9 @@ fn h_cases_g3_4() {
     let ex5: AeExchange = h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z")));
     ex5.request_chunk_timeout_ms = Some(300);
     ex5.stall_ms = 300;
-    let r5: AePoolRunOut = ae_pool_run(pool5, ae_s("s"), ex5);
+    let r5: AePoolRunOut = ae_pool_run(&pool5, ae_s("s"), ex5);
     str_println(h_show_run(&r5));
-    str_println(h_show_pool(&r5.pool));
+    str_println(h_show_pool(&pool5));
 }
 
 fn h_cases_g3() {
@@ -1028,11 +1023,11 @@ fn h_cases_g4_0() {
     let pool: AePool = ae_make_pool(1, None, h_ok_outcomes());
     let frames: Vec<AeWsFrame> = Vec::new();
     h_push_wsframe(&frames, AeWsFrame { is_binary: true, text: ae_s("bin") });
-    let r1: AePoolRunOut = ae_pool_run(pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), frames));
+    let r1: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), frames));
     str_println(h_show_run(&r1));
-    let r2: AePoolRunOut = ae_pool_run(r1.pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r2: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r2));
-    str_println(h_show_pool(&r2.pool));
+    str_println(h_show_pool(&pool));
 }
 
 fn h_cases_g4_1() {
@@ -1040,23 +1035,23 @@ fn h_cases_g4_1() {
     let pool2: AePool = ae_make_pool(1, None, h_ok_outcomes());
     let big_frames: Vec<AeWsFrame> = Vec::new();
     h_push_wsframe(&big_frames, AeWsFrame { is_binary: false, text: h_repeat(ae_s("a"), 16777217) });
-    let r3: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), big_frames));
+    let r3: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), big_frames));
     str_println(h_show_run(&r3));
-    str_println(h_show_pool(&r3.pool));
+    str_println(h_show_pool(&pool2));
 }
 
 fn h_cases_g4_2() {
     h_case(ae_s("g16"));
     let pool3: AePool = ae_make_pool(1, None, h_ok_outcomes());
-    let r4: AePoolRunOut = ae_pool_run(pool3, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r4: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     let d_rej: AeDriver = h_driver();
     let obs: AeObservation = AeObservation { kind: 2, frame: ae_s(""), checkpoint: None, recovery: ae_s("retry-full"), error: ae_middleware_error(ae_s("rejected cont")) };
     ae_driver_add_rule(&d_rej, ae_s("done"), obs);
-    let r5: AePoolRunOut = ae_pool_run(r4.pool, ae_s("s"), h_exchange(ae_s("x2"), d_rej, h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r5: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x2"), d_rej, h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r5));
-    let r6: AePoolRunOut = ae_pool_run(r5.pool, ae_s("s"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r6: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r6));
-    str_println(h_show_pool(&r6.pool));
+    str_println(h_show_pool(&pool3));
 }
 
 fn h_cases_g4_3() {
@@ -1065,9 +1060,9 @@ fn h_cases_g4_3() {
     let d_pf: AeDriver = h_driver();
     let obs2: AeObservation = AeObservation { kind: 3, frame: ae_s(""), checkpoint: None, recovery: ae_s(""), error: ae_middleware_error(ae_s("prov fail")) };
     ae_driver_add_rule(&d_pf, ae_s("done"), obs2);
-    let r7: AePoolRunOut = ae_pool_run(pool4, ae_s("s"), h_exchange(ae_s("x1"), d_pf, h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r7: AePoolRunOut = ae_pool_run(&pool4, ae_s("s"), h_exchange(ae_s("x1"), d_pf, h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r7));
-    str_println(h_show_pool(&r7.pool));
+    str_println(h_show_pool(&pool4));
 }
 
 fn h_cases_g4() {
@@ -1080,40 +1075,36 @@ fn h_cases_g4() {
 fn h_cases_g5_0() {
     h_case(ae_s("g18"));
     let pool: AePool = ae_make_pool(1, None, h_ok_outcomes());
-    let r1: AePoolRunOut = ae_pool_run(pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let p1: AePool = r1.pool;
-    ae_pool_close(&p1, ae_s("other"));
-    let r2: AePoolRunOut = ae_pool_run(p1, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    str_println(h_show_pool(&r2.pool));
-    let p2: AePool = r2.pool;
-    ae_pool_close(&p2, ae_s("s"));
-    let r3: AePoolRunOut = ae_pool_run(p2, ae_s("s"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r1: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_pool_close(&pool, ae_s("other"));
+    let r2: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    str_println(h_show_pool(&pool));
+    ae_pool_close(&pool, ae_s("s"));
+    let r3: AePoolRunOut = ae_pool_run(&pool, ae_s("s"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r3));
-    str_println(h_show_pool(&r3.pool));
+    str_println(h_show_pool(&pool));
 }
 
 fn h_cases_g5_1() {
     h_case(ae_s("g19"));
     let pool2: AePool = ae_make_pool(1, None, h_ok_outcomes());
-    let q1: AePoolRunOut = ae_pool_run(pool2, ae_s("s1"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let q2: AePoolRunOut = ae_pool_run(q1.pool, ae_s("s2"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let qp: AePool = q2.pool;
-    ae_pool_close_scope(&qp);
-    str_println(h_show_pool(&qp));
-    let q3: AePoolRunOut = ae_pool_run(qp, ae_s("s1"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let q1: AePoolRunOut = ae_pool_run(&pool2, ae_s("s1"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let q2: AePoolRunOut = ae_pool_run(&pool2, ae_s("s2"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_pool_close_scope(&pool2);
+    str_println(h_show_pool(&pool2));
+    let q3: AePoolRunOut = ae_pool_run(&pool2, ae_s("s1"), h_exchange(ae_s("x3"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&q3));
-    str_println(h_show_pool(&q3.pool));
+    str_println(h_show_pool(&pool2));
 }
 
 fn h_cases_g5_2() {
     h_case(ae_s("g20"));
     let pool3: AePool = ae_make_pool(1, None, h_ok_outcomes());
-    let w1: AePoolRunOut = ae_pool_run(pool3, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
-    let wp: AePool = w1.pool;
-    ae_pool_interrupt(&wp, ae_s("s"));
-    let w2: AePoolRunOut = ae_pool_run(wp, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let w1: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    ae_pool_interrupt(&pool3, ae_s("s"));
+    let w2: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&w2));
-    str_println(h_show_pool(&w2.pool));
+    str_println(h_show_pool(&pool3));
 }
 
 fn h_cases_g5_3() {
@@ -1121,10 +1112,10 @@ fn h_cases_g5_3() {
     let pool4: AePool = ae_make_pool(1, None, h_ok_outcomes());
     let ex1: AeExchange = h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z")));
     let ex2: AeExchange = h_exchange(ae_s("x2"), h_done_driver(), h_text_frames2(ae_s("f1"), ae_s("done")));
-    let ser: AeSerialOut = ae_pool_run_serial2(pool4, ae_s("s"), &ex1, &ex2);
+    let ser: AeSerialOut = ae_pool_run_serial2(&pool4, ae_s("s"), &ex1, &ex2);
     str_println(h_show_serial(&ser, 0));
     str_println(h_show_serial(&ser, 1));
-    str_println(h_show_pool(&ser.pool));
+    str_println(h_show_pool(&pool4));
 }
 
 fn h_cases_g5() {
@@ -1158,22 +1149,21 @@ fn h_outcomes_fail_ok() -> Vec<AeConnectOutcome> {
     return v;
 }
 
-fn h_run_done(pool: AePool, id: Str) -> AePoolRunOut {
+fn h_run_done(pool: &AePool, id: Str) -> AePoolRunOut {
     return ae_pool_run(pool, ae_s("s"), h_exchange(id, h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
 }
 
 fn h_cases_g6_1() {
     h_case(ae_s("g23"));
     let pool: AePool = ae_make_pool(2, None, h_outcomes_fail_ok());
-    let r1: AePoolRunOut = h_run_done(pool, ae_s("x1"));
+    let r1: AePoolRunOut = h_run_done(&pool, ae_s("x1"));
     str_println(h_show_run(&r1));
-    let r2: AePoolRunOut = h_run_done(r1.pool, ae_s("x2"));
+    let r2: AePoolRunOut = h_run_done(&pool, ae_s("x2"));
     str_println(h_show_run(&r2));
-    let p2: AePool = r2.pool;
-    ae_pool_close(&p2, ae_s("s"));
-    let r3: AePoolRunOut = h_run_done(p2, ae_s("x3"));
+    ae_pool_close(&pool, ae_s("s"));
+    let r3: AePoolRunOut = h_run_done(&pool, ae_s("x3"));
     str_println(h_show_run(&r3));
-    str_println(h_show_pool(&r3.pool));
+    str_println(h_show_pool(&pool));
 }
 
 fn h_cases_g6_2() {
@@ -1181,17 +1171,17 @@ fn h_cases_g6_2() {
     let outcomes2: Vec<AeConnectOutcome> = Vec::new();
     h_push_connectoutcome(&outcomes2, AeConnectOutcome { ok: true, checkpoint: ae_s("{\"seed\":1}"), has_checkpoint: true, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) });
     let pool2: AePool = ae_make_pool(1, None, outcomes2);
-    let r4: AePoolRunOut = ae_pool_run(pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
+    let r4: AePoolRunOut = ae_pool_run(&pool2, ae_s("s"), h_exchange(ae_s("x1"), h_done_driver(), h_text_frames2(ae_s("done"), ae_s("z"))));
     str_println(h_show_run(&r4));
-    str_println(h_show_pool(&r4.pool));
+    str_println(h_show_pool(&pool2));
 }
 
 fn h_cases_g6_3() {
     h_case(ae_s("g25"));
     let pool3: AePool = ae_make_pool(1, None, h_ok_outcomes());
-    let r5: AePoolRunOut = ae_pool_run(pool3, ae_s("s"), h_exchange(ae_s("x1"), h_driver(), h_text_frames2(ae_s("a"), ae_s("b"))));
+    let r5: AePoolRunOut = ae_pool_run(&pool3, ae_s("s"), h_exchange(ae_s("x1"), h_driver(), h_text_frames2(ae_s("a"), ae_s("b"))));
     str_println(h_show_run(&r5));
-    str_println(h_show_pool(&r5.pool));
+    str_println(h_show_pool(&pool3));
 }
 
 fn h_cases_g6() {

@@ -2410,41 +2410,40 @@ struct AeExecState {
 
 struct AeExecOut {
     result: AeExecResult,
-    state: AeExecState,
 }
 
-fn ae_handler_echo_tls(h: AeHandler, state: AeExecState) -> AeExecOut {
+fn ae_handler_echo_tls(h: AeHandler, state: &AeExecState) -> AeExecOut {
     let body: Str = ae_s("none");
     match state.current_tls {
         Some(p) => { body = str_cat(p.key, str_cat(ae_s("="), p.value)); },
         None => { },
     }
-    return AeExecOut { result: ae_result_ok(ae_respond(body)), state: state };
+    return AeExecOut { result: ae_result_ok(ae_respond(body)) };
 }
 
-fn ae_handler_respond(h: AeHandler, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_ok(h.response), state: state };
+fn ae_handler_respond(h: AeHandler, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_ok(h.response) };
 }
 
-fn ae_handler_error(h: AeHandler, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_err(h.error), state: state };
+fn ae_handler_error(h: AeHandler, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_err(h.error) };
 }
 
-fn ae_handler_raise(h: AeHandler, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_raised(h.raise_message), state: state };
+fn ae_handler_raise(h: AeHandler, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_raised(h.raise_message) };
 }
 
-fn ae_handler_echo_url(req: &AeRequest, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_ok(ae_respond(req.url)), state: state };
+fn ae_handler_echo_url(req: &AeRequest, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_ok(ae_respond(req.url)) };
 }
 
-fn ae_run_handler_b(h: AeHandler, req: &AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_run_handler_b(h: AeHandler, req: &AeRequest, state: &AeExecState) -> AeExecOut {
     if h.kind == 2 { return ae_handler_raise(h, state); };
     if h.kind == 3 { return ae_handler_echo_tls(h, state); };
     return ae_handler_echo_url(req, state);
 }
 
-fn ae_run_handler(h: AeHandler, req: &AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_run_handler(h: AeHandler, req: &AeRequest, state: &AeExecState) -> AeExecOut {
     ae_push_str(&state.log, str_cat(ae_s("h:"), h.tag));
     if h.kind == 0 { return ae_handler_respond(h, state); };
     if h.kind == 1 { return ae_handler_error(h, state); };
@@ -2515,26 +2514,26 @@ fn ae_executor_clone(e: &AeExecutor) -> AeExecutor {
     return AeExecutor { shared: ae_mw_clone_list(&e.shared), handler: ae_handler_clone(&e.handler), responses: ae_responses_clone(&e.responses), errors: ae_errors_clone(&e.errors) };
 }
 
-fn ae_chain_base(executor: &AeExecutor, req: &AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_chain_base(executor: &AeExecutor, req: &AeRequest, state: &AeExecState) -> AeExecOut {
     state.current_tls = req.tls;
     let out: AeExecOut = ae_run_handler(ae_handler_clone(&executor.handler), req, state);
-    if out.result.kind != 2 { out.state.current_tls = None; };
+    if out.result.kind != 2 { state.current_tls = None; };
     return out;
 }
 
-fn ae_chain_short_ok(mw: AeMiddleware, executor: &AeExecutor, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_ok(ae_response_clone(executor.responses[mw.response_id])), state: state };
+fn ae_chain_short_ok(mw: AeMiddleware, executor: &AeExecutor, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_ok(ae_response_clone(executor.responses[mw.response_id])) };
 }
 
-fn ae_chain_short_err(mw: AeMiddleware, executor: &AeExecutor, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_err(ae_error_clone(&executor.errors[mw.error_id])), state: state };
+fn ae_chain_short_err(mw: AeMiddleware, executor: &AeExecutor, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_err(ae_error_clone(&executor.errors[mw.error_id])) };
 }
 
-fn ae_chain_raise(mw: AeMiddleware, state: AeExecState) -> AeExecOut {
-    return AeExecOut { result: ae_result_raised(mw.raise_message), state: state };
+fn ae_chain_raise(mw: AeMiddleware, state: &AeExecState) -> AeExecOut {
+    return AeExecOut { result: ae_result_raised(mw.raise_message) };
 }
 
-fn ae_chain_mutate(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState, url: Str) -> AeExecOut {
+fn ae_chain_mutate(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState, url: Str) -> AeExecOut {
     let headers: Vec<AePair> = Vec::new();
     let i: i64 = 0;
     while i < len(req.headers) { ae_push_pair(&headers, req.headers[i]); i = i + 1; }
@@ -2542,21 +2541,21 @@ fn ae_chain_mutate(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, 
     return ae_run_chain(layers, idx + 1, executor, &req2, state);
 }
 
-fn ae_chain_twice_run(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_chain_twice_run(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState) -> AeExecOut {
     return ae_run_chain(layers, idx + 1, executor, req, state);
 }
 
-fn ae_chain_twice_second(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, first: AeExecOut) -> AeExecOut {
+fn ae_chain_twice_second(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState, first: AeExecOut) -> AeExecOut {
     if first.result.kind == 2 { return first; };
-    return ae_chain_twice_run(layers, idx, executor, req, first.state);
+    return ae_chain_twice_run(layers, idx, executor, req, state);
 }
 
-fn ae_chain_twice(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_chain_twice(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState) -> AeExecOut {
     let first: AeExecOut = ae_run_chain(layers, idx + 1, executor, req, state);
-    return ae_chain_twice_second(layers, idx, executor, req, first);
+    return ae_chain_twice_second(layers, idx, executor, req, state, first);
 }
 
-fn ae_run_chain_b(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState, mw: AeMiddleware) -> AeExecOut {
+fn ae_run_chain_b(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState, mw: AeMiddleware) -> AeExecOut {
     if mw.kind == 3 {
         return ae_chain_mutate(layers, idx, executor, req, state, mw.mutate_url);
     };
@@ -2567,12 +2566,13 @@ fn ae_run_chain_b(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, r
         let req2: AeRequest = AeRequest { method: req.method, url: req.url, headers: Vec::new(), tls: req.tls };
         let i: i64 = 0;
         while i < len(req.headers) { ae_push_pair(&req2.headers, req.headers[i]); i = i + 1; }
-        return ae_execute(ae_executor_clone(executor), mw.nested_scoped, ae_mw_pass(ae_s("")), false, req2, state);
+        let cloned: AeExecutor = ae_executor_clone(executor);
+        return ae_execute(&cloned, mw.nested_scoped, ae_mw_pass(ae_s("")), false, req2, state);
     };
     return ae_chain_twice(layers, idx, executor, req, state);
 }
 
-fn ae_run_chain_a(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState, mw: AeMiddleware) -> AeExecOut {
+fn ae_run_chain_a(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState, mw: AeMiddleware) -> AeExecOut {
     if mw.kind == 0 {
         return ae_run_chain(layers, idx + 1, executor, req, state);
     };
@@ -2585,7 +2585,7 @@ fn ae_run_chain_a(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, r
     return ae_run_chain_b(layers, idx, executor, req, state, mw);
 }
 
-fn ae_run_chain(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_run_chain(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req: &AeRequest, state: &AeExecState) -> AeExecOut {
     if idx >= len(layers) {
         return ae_chain_base(executor, req, state);
     };
@@ -2594,7 +2594,7 @@ fn ae_run_chain(layers: &Vec<AeMiddleware>, idx: i64, executor: &AeExecutor, req
     return ae_run_chain_a(layers, idx, executor, req, state, mw);
 }
 
-fn ae_build_layers(executor: AeExecutor, scoped: Vec<AeMiddleware>, per_call: AeMiddleware, has_per_call: bool, in_scoped: bool) -> Vec<AeMiddleware> {
+fn ae_build_layers(executor: &AeExecutor, scoped: Vec<AeMiddleware>, per_call: AeMiddleware, has_per_call: bool, in_scoped: bool) -> Vec<AeMiddleware> {
     let layers: Vec<AeMiddleware> = Vec::new();
     let i: i64 = 0;
     while i < len(executor.shared) { ae_push_middleware(&layers, executor.shared[i]); i = i + 1; }
@@ -2606,7 +2606,7 @@ fn ae_build_layers(executor: AeExecutor, scoped: Vec<AeMiddleware>, per_call: Ae
     return layers;
 }
 
-fn ae_execute_status_map(out: AeExecOut, req: AeRequest) -> AeExecOut {
+fn ae_execute_status_map(out: AeExecOut, req: AeRequest, state: &AeExecState) -> AeExecOut {
     let resp: AeResponse = out.result.response;
     let message: Str = ae_status_error_message(req.method, req.url, resp.status, resp.body);
     let body: Option<Str> = Some(resp.body);
@@ -2618,7 +2618,7 @@ fn ae_execute_status_map(out: AeExecOut, req: AeRequest) -> AeExecOut {
         },
         None => { },
     }
-    let e: AeError = ae_http_failure(message, Some(req.url), Some(resp.status), resp.headers, body, cause, out.state.now_ms);
+    let e: AeError = ae_http_failure(message, Some(req.url), Some(resp.status), resp.headers, body, cause, state.now_ms);
     out.result = ae_result_err(e);
     return out;
 }
@@ -2628,23 +2628,23 @@ fn ae_execute_raised(out: AeExecOut) -> AeExecOut {
     return out;
 }
 
-fn ae_execute_finish(out: AeExecOut, req: AeRequest) -> AeExecOut {
+fn ae_execute_finish(out: AeExecOut, req: AeRequest, state: &AeExecState) -> AeExecOut {
     if out.result.kind == 2 {
         return ae_execute_raised(out);
     };
     if out.result.kind == 0 && out.result.response.status >= 400 {
-        return ae_execute_status_map(out, req);
+        return ae_execute_status_map(out, req, state);
     };
     return out;
 }
 
-fn ae_execute(executor: AeExecutor, scoped: Vec<AeMiddleware>, per_call: AeMiddleware, has_per_call: bool, req: AeRequest, state: AeExecState) -> AeExecOut {
+fn ae_execute(executor: &AeExecutor, scoped: Vec<AeMiddleware>, per_call: AeMiddleware, has_per_call: bool, req: AeRequest, state: &AeExecState) -> AeExecOut {
     let layers: Vec<AeMiddleware> = ae_build_layers(executor, scoped, per_call, has_per_call, state.in_scoped);
     let was_scoped: bool = state.in_scoped;
     if len(scoped) > 0 { state.in_scoped = true; };
-    let out: AeExecOut = ae_run_chain(&layers, 0, &executor, &req, state);
-    out.state.in_scoped = was_scoped;
-    return ae_execute_finish(out, req);
+    let out: AeExecOut = ae_run_chain(&layers, 0, executor, &req, state);
+    state.in_scoped = was_scoped;
+    return ae_execute_finish(out, req, state);
 }
 
 struct AeReadBody {
@@ -3175,15 +3175,14 @@ struct AePoolRunOut {
     ok: bool,
     frames: Vec<Str>,
     error: AeError,
-    pool: AePool,
 }
 
-fn ae_pool_out_ok(pool: AePool, frames: Vec<Str>) -> AePoolRunOut {
-    return AePoolRunOut { ok: true, frames: frames, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))), pool: pool };
+fn ae_pool_out_ok(frames: Vec<Str>) -> AePoolRunOut {
+    return AePoolRunOut { ok: true, frames: frames, error: ae_make_error(ae_make_reason(ae_s(""), ae_s(""))) };
 }
 
-fn ae_pool_out_err(pool: AePool, error: AeError) -> AePoolRunOut {
-    let out: AePoolRunOut = ae_pool_out_ok(pool, Vec::new());
+fn ae_pool_out_err(error: AeError) -> AePoolRunOut {
+    let out: AePoolRunOut = ae_pool_out_ok(Vec::new());
     out.ok = false;
     out.error = error;
     return out;
@@ -3269,16 +3268,16 @@ fn ae_pool_acquire(pool: &AePool, session: Str, existing: i64) -> AeAcquire {
     return ae_pool_connect(pool, session);
 }
 
-fn ae_pool_connect_fail_fb(pool: AePool, session: Str, ex: &AeExchange) -> AePoolRunOut {
+fn ae_pool_connect_fail_fb(pool: &AePool, session: Str, ex: &AeExchange) -> AePoolRunOut {
     if pool.fallback == 0 {
-        ae_pool_prepend_sticky(&pool, session);
+        ae_pool_prepend_sticky(pool, session);
     };
-    return ae_pool_out_ok(pool, ae_pool_fallback_frames(ex));
+    return ae_pool_out_ok(ae_pool_fallback_frames(ex));
 }
 
-fn ae_pool_connect_fail(pool: AePool, session: Str, ex: &AeExchange, error: &AeError) -> AePoolRunOut {
+fn ae_pool_connect_fail(pool: &AePool, session: Str, ex: &AeExchange, error: &AeError) -> AePoolRunOut {
     if pool.fallback == 2 {
-        return ae_pool_out_err(pool, ae_error_clone(error));
+        return ae_pool_out_err(ae_error_clone(error));
     };
     return ae_pool_connect_fail_fb(pool, session, ex);
 }
@@ -3340,7 +3339,7 @@ fn ae_pool_store_checkpoint(pool: &AePool, socket_id: i64, checkpoint: Option<Js
     }
 }
 
-fn ae_pool_finish(pool: AePool, session: Str, socket_id: i64, ex: &AeExchange) -> AePoolRunOut {
+fn ae_pool_finish(pool: &AePool, session: Str, socket_id: i64, ex: &AeExchange) -> AePoolRunOut {
     let texts: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(ex.frames) {
@@ -3349,42 +3348,42 @@ fn ae_pool_finish(pool: AePool, session: Str, socket_id: i64, ex: &AeExchange) -
     }
     let chan: AeChannelResult = ae_run_channel(None, &ex.driver, texts);
     if chan.ok {
-        ae_pool_store_checkpoint(&pool, socket_id, chan.checkpoint);
-        ae_pool_event(&pool, session, ae_s("terminal"));
-        return ae_pool_out_ok(pool, chan.frames);
+        ae_pool_store_checkpoint(pool, socket_id, chan.checkpoint);
+        ae_pool_event(pool, session, ae_s("terminal"));
+        return ae_pool_out_ok(chan.frames);
     };
-    ae_pool_store_checkpoint(&pool, socket_id, None);
+    ae_pool_store_checkpoint(pool, socket_id, None);
     pool.all[socket_id].poisoned = true;
-    ae_close_socket(&pool, socket_id);
-    return ae_pool_out_err(pool, chan.error);
+    ae_close_socket(pool, socket_id);
+    return ae_pool_out_err(chan.error);
 }
 
-fn ae_pool_run_after_acquire(pool: AePool, session: Str, ex: &AeExchange, socket_id: i64) -> AePoolRunOut {
-    ae_pool_send_create(&pool, session, socket_id, ex);
-    let check: AeFrameCheck = ae_pool_check_frames(&pool, socket_id, ex);
+fn ae_pool_run_after_acquire(pool: &AePool, session: Str, ex: &AeExchange, socket_id: i64) -> AePoolRunOut {
+    ae_pool_send_create(pool, session, socket_id, ex);
+    let check: AeFrameCheck = ae_pool_check_frames(pool, socket_id, ex);
     if check.has_err {
-        return ae_pool_out_err(pool, check.error);
+        return ae_pool_out_err(check.error);
     };
     return ae_pool_finish(pool, session, socket_id, ex);
 }
 
-fn ae_pool_run(pool: AePool, session: Str, ex: AeExchange) -> AePoolRunOut {
+fn ae_pool_run(pool: &AePool, session: Str, ex: AeExchange) -> AePoolRunOut {
     return ae_pool_run_ref(pool, session, &ex);
 }
 
-fn ae_pool_run_ref2(pool: AePool, session: Str, ex: &AeExchange, existing: i64) -> AePoolRunOut {
-    let acq: AeAcquire = ae_pool_acquire(&pool, session, existing);
+fn ae_pool_run_ref2(pool: &AePool, session: Str, ex: &AeExchange, existing: i64) -> AePoolRunOut {
+    let acq: AeAcquire = ae_pool_acquire(pool, session, existing);
     if acq.failed {
         return ae_pool_connect_fail(pool, session, ex, &acq.error);
     };
     return ae_pool_run_after_acquire(pool, session, ex, acq.socket_id);
 }
 
-fn ae_pool_run_ref(pool: AePool, session: Str, ex: &AeExchange) -> AePoolRunOut {
-    if ae_pool_is_sticky(&pool, session) && pool.fallback == 0 {
-        return ae_pool_out_ok(pool, ae_pool_fallback_frames(ex));
+fn ae_pool_run_ref(pool: &AePool, session: Str, ex: &AeExchange) -> AePoolRunOut {
+    if ae_pool_is_sticky(pool, session) && pool.fallback == 0 {
+        return ae_pool_out_ok(ae_pool_fallback_frames(ex));
     };
-    let existing: i64 = ae_pool_maybe_rotate(&pool, session, ae_pool_find_existing(&pool, session), ae_pool_rotate_after(&pool, ex));
+    let existing: i64 = ae_pool_maybe_rotate(pool, session, ae_pool_find_existing(pool, session), ae_pool_rotate_after(pool, ex));
     return ae_pool_run_ref2(pool, session, ex, existing);
 }
 
@@ -3392,7 +3391,6 @@ struct AeSerialOut {
     oks: Vec<bool>,
     frames_list: Vec<Vec<Str>>,
     errors: Vec<AeError>,
-    pool: AePool,
 }
 
 fn ae_serial_push(out: &AeSerialOut, r: AePoolRunOut) -> void {
@@ -3402,23 +3400,22 @@ fn ae_serial_push(out: &AeSerialOut, r: AePoolRunOut) -> void {
 }
 
 fn ae_serial_new() -> AeSerialOut {
-    return AeSerialOut { oks: Vec::new(), frames_list: Vec::new(), errors: Vec::new(), pool: ae_pool_base() };
+    return AeSerialOut { oks: Vec::new(), frames_list: Vec::new(), errors: Vec::new() };
 }
 
-fn ae_serial_step(out: &AeSerialOut, pool: AePool, session: Str, ex: &AeExchange) -> AePool {
+fn ae_serial_step(out: &AeSerialOut, pool: &AePool, session: Str, ex: &AeExchange) -> void {
     let r: AePoolRunOut = ae_pool_run_ref(pool, session, ex);
     ae_serial_push(out, r);
-    return r.pool;
 }
 
-fn ae_serial2_b(out: &AeSerialOut, pool: AePool, session: Str, ex2: &AeExchange) -> AePool {
-    return ae_serial_step(out, pool, session, ex2);
+fn ae_serial2_b(out: &AeSerialOut, pool: &AePool, session: Str, ex2: &AeExchange) -> void {
+    ae_serial_step(out, pool, session, ex2);
 }
 
-fn ae_pool_run_serial2(pool: AePool, session: Str, ex1: &AeExchange, ex2: &AeExchange) -> AeSerialOut {
+fn ae_pool_run_serial2(pool: &AePool, session: Str, ex1: &AeExchange, ex2: &AeExchange) -> AeSerialOut {
     let out: AeSerialOut = ae_serial_new();
-    let p1: AePool = ae_serial_step(&out, pool, session, ex1);
-    out.pool = ae_serial2_b(&out, p1, session, ex2);
+    ae_serial_step(&out, pool, session, ex1);
+    ae_serial2_b(&out, pool, session, ex2);
     return out;
 }
 
