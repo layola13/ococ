@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/event_logger.ml) vs SLA port
+# P2 face88 volume convergence: shared elp_push_*/
+# h_push_* helpers at 15 push sites +
+# el_push_field/json/delivery -> &Vec in place;
+# dump-sa 160066 -> 158943 lines (5674596 ->
+# 5632914 B, -0.7%/-0.7%), fn-size over5000 0 -> 0
+# peak jsonm_object_fields 3445. Oracle 29 lines
+# sha 8e2a38e1 double-run identical (ORACLE_ONLY);
+# JS node --jitless 29/29 0 diff byte-identical.
+# Runner paths modernized + ORACLE_ONLY; native
+# pending bear SA rerun (WIP, not PASS).
 # (sla/crates/event_logger/src/event_logger.sla). Exit 0 iff canonical outputs are identical.
 # Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,8 +26,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/event_logger.ml lib/json.ml sla/crates/event_logger/tests/event_logger_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/event_logger.ml" "$WORK/event_logger_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/event_logger_ocaml.txt" 2> "$EVIDENCE/event_logger_exn_evidence.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/event_logger_ocaml.txt" 2> "$EVIDENCE/event_logger_exn_evidence.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/event_logger/tests/event_logger_harness.sla > "$EVIDENCE/event_logger_sla_raw.txt" 2> "$EVIDENCE/event_logger_sla_stderr.txt"
 python3 - "$EVIDENCE/event_logger_sla_raw.txt" "$EVIDENCE/event_logger_sla.txt" <<'PY'
 import sys

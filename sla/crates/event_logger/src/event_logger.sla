@@ -25,6 +25,13 @@
 @import "../../json/src/json.sla"
 @import "sa_std/modstate.sai"
 
+// P2 face88: shared push helpers (volume convergence).
+fn elp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn elp_push_jsonbfield(v: &Vec<JsonBField>, x: JsonBField) { v.push(x); }
+fn elp_push_jsonb(v: &Vec<JsonB>, x: JsonB) { v.push(x); }
+fn elp_push_delivery(v: &Vec<Delivery>, x: Delivery) { v.push(x); }
+
+
 struct LogEvent {
     type_: Str,
     data: JsonB,
@@ -54,11 +61,11 @@ fn el_alloc_words(nwords: i64) -> u64 {
     let v: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 8 {
-        v.push(((ctr >> ((i * 8) as u64)) & 255) as u8);
+        elp_push_u8(&v, ((ctr >> ((i * 8) as u64)) & 255) as u8);
         i = i + 1;
     }
     while i < nwords * 8 {
-        v.push(0);
+        elp_push_u8(&v, 0);
         i = i + 1;
     }
     let s: Str = str_from_vec(v);
@@ -98,29 +105,23 @@ fn event_logger_is_logged(event_type: Str) -> bool {
         || str_equal(event_type, str_from_string("config.updated"));
 }
 
-fn el_push_field(f: Vec<JsonBField>, k: string, v: JsonB) -> Vec<JsonBField> {
-    f.push(JsonBField { key: str_from_string(k), value: v });
-    return f;
-}
+fn el_push_field(f: &Vec<JsonBField>, k: string, v: JsonB) { f.push(JsonBField { key: str_from_string(k), value: v }); }
 
-fn el_push_json(v: Vec<JsonB>, j: JsonB) -> Vec<JsonB> {
-    v.push(j);
-    return v;
-}
+fn el_push_json(v: &Vec<JsonB>, j: JsonB) { v.push(j); }
 
 // OCaml: log_entry event -- the structured log entry for a
 // listed event: ["event"; {event}] like Logger.formatStructured.
 fn event_logger_log_entry(event: LogEvent) -> Option<JsonB> {
     if !event_logger_is_logged(event.type_) { return None; };
     let inner: Vec<JsonBField> = Vec::new();
-    let inner2: Vec<JsonBField> = el_push_field(inner, "type", JsonB::Text(event.type_));
-    let inner3: Vec<JsonBField> = el_push_field(inner2, "data", event.data);
+    el_push_field(&inner, "type", JsonB::Text(event.type_));
+    el_push_field(&inner, "data", event.data);
     let mid: Vec<JsonBField> = Vec::new();
-    let mid2: Vec<JsonBField> = el_push_field(mid, "event", JsonB::Obj(inner3));
+    el_push_field(&mid, "event", JsonB::Obj(inner));
     let arr: Vec<JsonB> = Vec::new();
-    let arr2: Vec<JsonB> = el_push_json(arr, JsonB::Text(str_from_string("event")));
-    let arr3: Vec<JsonB> = el_push_json(arr2, JsonB::Obj(mid2));
-    return Some(JsonB::Arr(arr3));
+    el_push_json(&arr, JsonB::Text(str_from_string("event")));
+    el_push_json(&arr, JsonB::Obj(mid));
+    return Some(JsonB::Arr(arr));
 }
 
 // OCaml: create ()
@@ -185,10 +186,7 @@ fn event_logger_unsubscribe(t: EventLogger, id: i64) {
     el_set_word(b, 0, write as u64);
 }
 
-fn el_push_delivery(out: Vec<Delivery>, d: Delivery) -> Vec<Delivery> {
-    out.push(d);
-    return out;
-}
+fn el_push_delivery(out: &Vec<Delivery>, d: Delivery) { out.push(d); }
 
 // OCaml: publish t event -- List.iter over listeners in
 // registration order. Here: returns the deliveries in the same
@@ -202,11 +200,11 @@ fn event_logger_publish(t: EventLogger, event: LogEvent) -> Vec<Delivery> {
         let kind: u64 = el_word(b, 2 + i * 2);
         let id: i64 = el_word(b, 2 + i * 2 + 1) as i64;
         if kind == 0 {
-            out = el_push_delivery(out, Delivery::Notify(id));
+            el_push_delivery(&out, Delivery::Notify(id));
         } else {
             match event_logger_log_entry(event) {
                 Some(entry) => {
-                    out = el_push_delivery(out, Delivery::Log(entry));
+                    el_push_delivery(&out, Delivery::Log(entry));
                 },
                 None => {}
             }
