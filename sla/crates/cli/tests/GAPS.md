@@ -151,7 +151,8 @@
   status/stop seeded. AB7-S61 covered machine
   list/add seeded. AB7-S62 covered wizard/mini
   seeded. AB7-S63 covered root/acp seeded.
-  AB7-S64 covered stats/models seeded2. Remaining
+  AB7-S64 covered stats/models seeded2. AB7-S65
+  covered debug paths/heap seeded. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
