@@ -39,6 +39,41 @@ struct BlockRef {
     addr: u64,
 }
 
+// Shared volume-convergence helpers (face143): single expansion
+// site for literal/cat/push/esc patterns reused by the harness.
+fn senv_lit(s: string) -> Str { return str_from_string(s); }
+fn senv_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn senv_cat_lit(a: Str, b: string) -> Str { return str_cat(a, senv_lit(b)); }
+fn senv_lit_cat(a: string, b: Str) -> Str { return str_cat(senv_lit(a), b); }
+fn senv_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn senv_push_pair(v: Vec<VarPair>, k: Str, val: Str) -> Vec<VarPair> {
+    v.push(VarPair { key: k, value: val });
+    return v;
+}
+fn senv_vec_pair() -> Vec<VarPair> { return Vec::new(); }
+fn senv_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            senv_push_u8(&out, b as u8);
+        } else if b == 92 {
+            senv_push_u8(&out, 92);
+            senv_push_u8(&out, 92);
+        } else {
+            senv_push_u8(&out, 92);
+            senv_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { senv_push_u8(&out, (48 + hi) as u8); } else { senv_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { senv_push_u8(&out, (48 + lo) as u8); } else { senv_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
 // State blocks are allocated through str_from_vec, but
 // sa_string_from_bytes interns identical byte strings (probed
 // 2026-12-19: two 160-byte zero blocks returned the same
@@ -53,11 +88,11 @@ fn se_alloc_words(nwords: i64) -> u64 {
     let v: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < 8 {
-        v.push(((ctr >> ((i * 8) as u64)) & 255) as u8);
+        senv_push_u8(&v, ((ctr >> ((i * 8) as u64)) & 255) as u8);
         i = i + 1;
     }
     while i < nwords * 8 {
-        v.push(0);
+        senv_push_u8(&v, 0);
         i = i + 1;
     }
     let s: Str = str_from_vec(v);

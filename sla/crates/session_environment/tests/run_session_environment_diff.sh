@@ -5,9 +5,11 @@
 # (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,7 +17,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/session_environment.ml sla/crates/session_environment/tests/session_environment_oracle.ml "$WORK/"
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/session_environment.ml" "$WORK/session_environment_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/session_environment_ocaml.txt" 2> "$EVIDENCE/session_environment_exn_evidence.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/session_environment_ocaml.txt" 2> "$EVIDENCE/session_environment_exn_evidence.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/session_environment/tests/session_environment_harness.sla > "$EVIDENCE/session_environment_sla_raw.txt" 2> "$EVIDENCE/session_environment_sla_stderr.txt"
 python3 - "$EVIDENCE/session_environment_sla_raw.txt" "$EVIDENCE/session_environment_sla.txt" <<'PY'
