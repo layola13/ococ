@@ -310,6 +310,20 @@
   empty-shell placeholder suggestion rotates
   ("ls -la"/"git status"/"pwd") and canonical
   normalization folds Run a command… on both sides.
+- AE12-S7 root tty @ fuzzy: @ agent rows ranked by
+  filter_options Reference mode (Fuzzy threshold 0.5,
+  target @general/@explore, description not keyed,
+  aliases empty, prefix doubles); @GEN/@eneral/@xplore/
+  @eral/@x stay matched, @gnrl/@agent/@gneral/@explroe/
+  @plore turn No matching at the probed prefix.
+  Disclosed: final row order / single-vs-double row
+  canonical-unobservable (vis dedup, both rows in the
+  empty-query frame); @file async excluded (S4).
+  Normalization: tmp/opencode dir line dropped both
+  sides (background-thread creation timing, observed
+  absent once in oracle double-run); headerless
+  Raised-by/Called-from thread-report tail stripped
+  from canonical stderr (S1a strip extended).
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON
