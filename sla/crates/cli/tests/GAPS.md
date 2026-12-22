@@ -96,7 +96,11 @@
   into an existing non-empty config not yet modeled).
   AB7-S21 ported plugin remove (not-configured path in
   empty config; seeded configured-plugin removal from
-  server/TUI config not yet modeled). Remaining
+  server/TUI config not yet modeled). AB7-S22 ported
+  plugin check (empty config no-arg + unknown package
+  handler error, ctx tick consumption modeled +6;
+  seeded installed inventory / registry outdated not
+  yet modeled). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
