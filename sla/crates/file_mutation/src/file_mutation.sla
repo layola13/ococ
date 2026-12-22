@@ -11,16 +11,45 @@
 // host with_lock stub traps loudly rather than pretending to lock.
 @import "../../str_util/src/str_util.sla"
 
+// Shared lit/cat/push helpers (also reused by harness) so
+// each literal/cat/push expansion exists once (P2 face140).
+fn fm_lit(s: string) -> Str { return str_from_string(s); }
+fn fm_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn fm_cat_lit(a: Str, b: string) -> Str { return str_cat(a, fm_lit(b)); }
+fn fm_lit_cat(a: string, b: Str) -> Str { return str_cat(fm_lit(a), b); }
+fn fm_eq_lit(a: Str, b: string) -> bool { return str_equal(a, fm_lit(b)); }
+fn fm_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn fm_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn fm_push_entry(v: &Vec<FileMutationLockEntry>, x: FileMutationLockEntry) { v.push(x); }
+fn fm_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 { fm_push_u8(&out, b as u8); }
+        else if b == 92 { fm_push_u8(&out, 92); fm_push_u8(&out, 92); }
+        else {
+            fm_push_u8(&out, 92); fm_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { fm_push_u8(&out, (48 + hi) as u8); } else { fm_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { fm_push_u8(&out, (48 + lo) as u8); } else { fm_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
 fn file_mutation_segment(path: Str, start: u64, end: u64) -> Str {
     return str_sub(path, start, end - start);
 }
 
 fn file_mutation_join_segments(segments: Vec<Str>) -> Str {
-    let out: Str = str_from_string("/");
+    let out: Str = fm_lit("/");
     let i: i64 = 0;
     while i < len(segments) {
-        if i > 0 { out = str_cat(out, str_from_string("/")); };
-        out = str_cat(out, segments[i]);
+        if i > 0 { out = fm_cat_lit(out, "/"); };
+        out = fm_cat(out, segments[i]);
         i = i + 1;
     }
     return out;
@@ -32,7 +61,7 @@ fn file_mutation_key_from(cwd: Str, path: Str) -> Str {
     let absolute: bool = path.len > 0 && str_byte(path, 0) == 47;
     let full: Str = path;
     if !absolute {
-        full = str_cat(str_cat(cwd, str_from_string("/")), path);
+        full = fm_cat(fm_cat_lit(cwd, "/"), path);
     };
     let segments: Vec<Str> = Vec::new();
     let start: u64 = 0;
@@ -40,13 +69,13 @@ fn file_mutation_key_from(cwd: Str, path: Str) -> Str {
     while i <= full.len {
         if i == full.len || str_byte(full, i) == 47 {
             let segment: Str = file_mutation_segment(full, start, i);
-            if segment.len == 0 || str_equal(segment, str_from_string(".")) {
-            } else if str_equal(segment, str_from_string("..")) {
+            if segment.len == 0 || fm_eq_lit(segment, ".") {
+            } else if fm_eq_lit(segment, "..") {
                 if len(segments) > 0 {
                     let dropped: Str = segments.pop().unwrap();
                 };
             } else {
-                segments.push(segment);
+                fm_push_str(&segments, segment);
             };
             start = i + 1;
         };
@@ -93,7 +122,7 @@ fn file_mutation_sorted_keys_from(cwd: Str, paths: Vec<Str>) -> Vec<Str> {
     let keys: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(paths) {
-        keys.push(file_mutation_key_from(cwd, paths[i]));
+        fm_push_str(&keys, file_mutation_key_from(cwd, paths[i]));
         i = i + 1;
     }
     let sorted: Vec<Str> = file_mutation_sort_keys(keys);
@@ -101,7 +130,7 @@ fn file_mutation_sorted_keys_from(cwd: Str, paths: Vec<Str>) -> Vec<Str> {
     let j: i64 = 0;
     while j < len(sorted) {
         if j == 0 || !str_equal(sorted[j], sorted[j - 1]) {
-            out.push(sorted[j]);
+            fm_push_str(&out, sorted[j]);
         };
         j = j + 1;
     }
@@ -165,7 +194,7 @@ fn file_mutation_entry_or_create(
 ) -> FileMutationLockState {
     let out: FileMutationLockState = state;
     if file_mutation_find_entry(out, key) < 0 {
-        out.entries.push(FileMutationLockEntry { key: key, owner: -1, depth: 0 });
+        fm_push_entry(&out.entries, FileMutationLockEntry { key: key, owner: -1, depth: 0 });
     };
     return out;
 }
