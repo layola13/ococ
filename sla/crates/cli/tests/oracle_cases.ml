@@ -1050,6 +1050,24 @@ let setups : (string * setup) list = [
   ("models-config-content", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG_CONTENT", "{\"providers\":{\"envp\":{\"models\":{\"e1\":{}}}}}")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("models-explicit-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG", "custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"providers\":{\"acme\":{\"models\":{\"x1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("models-slash-id-sort", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"a/b\":{},\"a-b\":{},\"A1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-anthropic", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "sk-fake-a")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-anthropic-json", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "sk-fake-a")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-multi-google", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENAI_API_KEY", "sk-fake-o"); ("GOOGLE_API_KEY", "fake-g"); ("GEMINI_API_KEY", "fake-gem")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-empty-value", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-azure-multi", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("AZURE_API_KEY", "fake-az"); ("AZURE_COGNITIVE_SERVICES_API_KEY", "fake-azc"); ("AZURE_OPENAI_API_KEY", "fake-azo")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-copilot", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("COPILOT_GITHUB_TOKEN", "fake-cop")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-unknown-provider", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("DASHSCOPE_API_KEY", "fake-ds"); ("FOO_API_KEY", "fake-foo")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-configured-custom", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ACME_KEY", "fake-acme")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-configured-override", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "sk-fake-a")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"anthropic\":{\"name\":\"Renamed Anthropic\",\"env\":[\"MY_KEY\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-configured-override-set", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("MY_KEY", "fake-my"); ("ANTHROPIC_API_KEY", "sk-fake-a")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"anthropic\":{\"name\":\"Renamed Anthropic\",\"env\":[\"MY_KEY\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-configured-rename", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENAI_API_KEY", "sk-fake-o")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"openai\":{\"name\":\"My OpenAI\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-configured-no-env-field", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ACME_KEY", "fake-acme")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"name\":\"Acme\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-global-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ACME_KEY", "fake-acme")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ACME_KEY", "fake-acme")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "// c\n{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"],},},}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-config-content", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG_CONTENT", "{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}"); ("ACME_KEY", "fake-acme")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-explicit-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG", "custom.json"); ("ACME_KEY", "fake-acme")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "sk-fake-a")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-list-env-many-pad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_API_KEY", "fake-oc"); ("ANTHROPIC_API_KEY", "sk-fake-a"); ("COPILOT_GITHUB_TOKEN", "fake-cop"); ("SNOWFLAKE_CORTEX_TOKEN", "fake-snow"); ("CLOUDFLARE_API_KEY", "fake-cf")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5073,5 +5091,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("models-slash-id-sort", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("auth-list-env-anthropic", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-anthropic-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"; "--format"; "json"]))
+  );
+  ("auth-list-env-multi-google", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-empty-value", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-azure-multi", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-copilot", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-unknown-provider", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-configured-custom", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-configured-override", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-configured-override-set", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-configured-rename", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-configured-no-env-field", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-global-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-jsonc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-config-content", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-explicit-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
+  );
+  ("auth-list-env-many-pad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "list"]))
   );
 ]

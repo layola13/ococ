@@ -3952,6 +3952,408 @@ fn cl_auth_export_context(st: &ClState) {
     };
 }
 
+// AE12-S26 auth-list-shell env-connection deep face:
+// auth_list_command (lib/cli.ml 17232) local tail +
+// integrations ctx (12378) + Auth_models.auth_list_output /
+// connections + Provider_env.env_names over load_context
+// scripted fs. ids = known_provider_ids (21) + configured
+// providers (global+cwd opencode.json(.jsonc), OPENCODE_
+// CONFIG explicit, OPENCODE_CONFIG_CONTENT last) + stored
+// ids (empty injected store), sort_uniq; name = configured
+// rename else bundled catalog name else id; connections =
+// present env names (configured providers.<id>.env replaces
+// the built-in list, empty value filtered); only rows with
+// connections listed. Stored-credential rows, --server
+// remote /api/integration, full catalog ids/env beyond
+// known+configured and merge beyond the probed documents
+// stay POSTPARSE/unmodeled. See sla/GAPS.md AE12-S26.
+struct ClAuthProv {
+    id: Str,
+    name: Str,
+    has_env: bool,
+    env: Vec<Str>,
+}
+
+struct ClAuthRow {
+    id: Str,
+    name: Str,
+    envs: Vec<Str>,
+}
+
+fn cl_auth_known_ids() -> Vec<Str> {
+    let ids: Vec<Str> = Vec::new();
+    ids.push(cl_s("opencode"));
+    ids.push(cl_s("anthropic"));
+    ids.push(cl_s("openai"));
+    ids.push(cl_s("google"));
+    ids.push(cl_s("google-vertex"));
+    ids.push(cl_s("github-copilot"));
+    ids.push(cl_s("azure"));
+    ids.push(cl_s("amazon-bedrock"));
+    ids.push(cl_s("openrouter"));
+    ids.push(cl_s("groq"));
+    ids.push(cl_s("mistral"));
+    ids.push(cl_s("xai"));
+    ids.push(cl_s("deepseek"));
+    ids.push(cl_s("bifrost"));
+    ids.push(cl_s("kong"));
+    ids.push(cl_s("litellm"));
+    ids.push(cl_s("portkey"));
+    ids.push(cl_s("databricks"));
+    ids.push(cl_s("neon"));
+    ids.push(cl_s("cloudflare-workers-ai"));
+    ids.push(cl_s("snowflake-cortex"));
+    return ids;
+}
+
+// Provider_env.known_env_names literal.
+fn cl_auth_known_env(id: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    if cl_eq(id, cl_s("opencode")) { v.push(cl_s("OPENCODE_API_KEY")); }
+    else if cl_eq(id, cl_s("anthropic")) { v.push(cl_s("ANTHROPIC_API_KEY")); }
+    else if cl_eq(id, cl_s("openai")) { v.push(cl_s("OPENAI_API_KEY")); }
+    else if cl_eq(id, cl_s("google")) {
+        v.push(cl_s("GOOGLE_API_KEY"));
+        v.push(cl_s("GOOGLE_GENERATIVE_AI_API_KEY"));
+        v.push(cl_s("GEMINI_API_KEY"));
+    }
+    else if cl_eq(id, cl_s("google-vertex")) { v.push(cl_s("GOOGLE_VERTEX_API_KEY")); }
+    else if cl_eq(id, cl_s("github-copilot")) { v.push(cl_s("COPILOT_GITHUB_TOKEN")); }
+    else if cl_eq(id, cl_s("azure")) {
+        v.push(cl_s("AZURE_API_KEY"));
+        v.push(cl_s("AZURE_COGNITIVE_SERVICES_API_KEY"));
+        v.push(cl_s("AZURE_OPENAI_API_KEY"));
+    }
+    else if cl_eq(id, cl_s("amazon-bedrock")) { v.push(cl_s("AWS_BEARER_TOKEN_BEDROCK")); }
+    else if cl_eq(id, cl_s("cloudflare-ai-gateway")) {
+        v.push(cl_s("CLOUDFLARE_API_TOKEN"));
+        v.push(cl_s("CF_AIG_TOKEN"));
+    }
+    else if cl_eq(id, cl_s("alibaba")) {
+        v.push(cl_s("DASHSCOPE_API_KEY"));
+        v.push(cl_s("ALIBABA_API_KEY"));
+    }
+    else if cl_eq(id, cl_s("openrouter")) { v.push(cl_s("OPENROUTER_API_KEY")); }
+    else if cl_eq(id, cl_s("groq")) { v.push(cl_s("GROQ_API_KEY")); }
+    else if cl_eq(id, cl_s("mistral")) { v.push(cl_s("MISTRAL_API_KEY")); }
+    else if cl_eq(id, cl_s("xai")) { v.push(cl_s("XAI_API_KEY")); }
+    else if cl_eq(id, cl_s("meta")) { v.push(cl_s("META_API_KEY")); }
+    else if cl_eq(id, cl_s("deepseek")) { v.push(cl_s("DEEPSEEK_API_KEY")); }
+    else if cl_eq(id, cl_s("bifrost")) { v.push(cl_s("BIFROST_API_KEY")); }
+    else if cl_eq(id, cl_s("kong")) { v.push(cl_s("KONG_API_KEY")); }
+    else if cl_eq(id, cl_s("litellm")) {
+        v.push(cl_s("LITELLM_API_KEY"));
+        v.push(cl_s("LITELLM_PROXY_API_KEY"));
+    }
+    else if cl_eq(id, cl_s("portkey")) { v.push(cl_s("PORTKEY_API_KEY")); }
+    else if cl_eq(id, cl_s("databricks")) { v.push(cl_s("DATABRICKS_TOKEN")); }
+    else if cl_eq(id, cl_s("neon")) { v.push(cl_s("NEON_AI_GATEWAY_TOKEN")); }
+    else if cl_eq(id, cl_s("cloudflare-workers-ai")) {
+        v.push(cl_s("CLOUDFLARE_API_KEY"));
+        v.push(cl_s("CLOUDFLARE_WORKERS_AI_TOKEN"));
+        v.push(cl_s("CLOUDFLARE_API_TOKEN"));
+    }
+    else if cl_eq(id, cl_s("snowflake-cortex")) {
+        v.push(cl_s("SNOWFLAKE_CORTEX_TOKEN"));
+        v.push(cl_s("SNOWFLAKE_CORTEX_PAT"));
+    };
+    return v;
+}
+
+fn cl_auth_catalog_name(id: Str) -> Str {
+    let table: Vec<ClStrPair> = cl_auth_table();
+    let i: i64 = 0;
+    while i < table.len() as i64 {
+        if cl_eq(table[i].name, id) { return table[i].value; };
+        i = i + 1;
+    }
+    return id;
+}
+
+fn cl_auth_prov_merge(provs: &Vec<ClAuthProv>, entry: ClAuthProv) {
+    let at: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < provs.len() as i64 {
+        if cl_eq(provs[i].id, entry.id) { at = i; };
+        i = i + 1;
+    }
+    if at < 0 {
+        provs.push(entry);
+        return;
+    };
+    if cl_len(entry.name) > 0 { provs[at].name = entry.name; };
+    if entry.has_env {
+        provs[at].has_env = true;
+        provs[at].env = entry.env;
+    };
+}
+
+fn cl_auth_prov_entry(id: Str, value: JsonT) -> ClAuthProv {
+    let entry: ClAuthProv = ClAuthProv {
+        id: id, name: cl_s(""), has_env: false, env: Vec::new() };
+    match value {
+        JsonT::JObject(fields) => {
+            match json_find_in_fields(cl_s("name"), &fields) {
+                Some(name) => {
+                    match name {
+                        JsonT::JString(text) => { entry.name = text; },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+            match json_find_in_fields(cl_s("env"), &fields) {
+                Some(env) => {
+                    match env {
+                        JsonT::JArray(items) => {
+                            entry.has_env = true;
+                            let i: i64 = 0;
+                            while i < items.len() as i64 {
+                                match json_t_clone(&items[i]) {
+                                    JsonT::JString(text) => {
+                                        entry.env.push(text);
+                                    },
+                                    _ => {}
+                                };
+                                i = i + 1;
+                            }
+                        },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+        },
+        _ => {}
+    };
+    return entry;
+}
+
+// Returns true on a parse defect (load_context whole-config
+// empty face); configured providers then drop entirely.
+fn cl_auth_doc_provs(text: Str, provs: &Vec<ClAuthProv>) -> bool {
+    match jsonm_parse(text) {
+        None => { return true; },
+        Some(doc) => {
+            match doc {
+                JsonT::JObject(fields) => {
+                    match json_find_in_fields(
+                        cl_s("providers"), &fields) {
+                        Some(providers) => {
+                            match providers {
+                                JsonT::JObject(entries) => {
+                                    let i: i64 = 0;
+                                    while i < entries.len() as i64 {
+                                        cl_auth_prov_merge(provs,
+                                            cl_auth_prov_entry(
+                                                entries[i].key,
+                                                json_t_clone(
+                                                    &entries[i].value)));
+                                        i = i + 1;
+                                    }
+                                },
+                                _ => {}
+                            };
+                        },
+                        None => {}
+                    };
+                },
+                _ => {}
+            };
+            return false;
+        }
+    };
+}
+
+fn cl_auth_configured(st: &ClState) -> Vec<ClAuthProv> {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let sources: Vec<Str> = Vec::new();
+    sources.push(cl_join2(paths.config, cl_s("opencode.json")));
+    sources.push(cl_join2(paths.config, cl_s("opencode.jsonc")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.json")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.jsonc")));
+    match cl_env_nonempty(st, cl_s("OPENCODE_CONFIG")) {
+        Some(explicit) => {
+            if cl_starts_with(explicit, cl_s("/")) {
+                sources.push(explicit);
+            } else {
+                sources.push(cl_join2(st.cwd, explicit));
+            };
+        },
+        None => {}
+    };
+    let provs: Vec<ClAuthProv> = Vec::new();
+    let bad: bool = false;
+    let i: i64 = 0;
+    while i < sources.len() as i64 {
+        match cl_fs_read(st, sources[i]) {
+            Some(text) => {
+                if cl_auth_doc_provs(text, &provs) { bad = true; };
+            },
+            None => {}
+        };
+        i = i + 1;
+    }
+    match cl_env_nonempty(st, cl_s("OPENCODE_CONFIG_CONTENT")) {
+        Some(content) => {
+            if cl_auth_doc_provs(content, &provs) { bad = true; };
+        },
+        None => {}
+    };
+    if bad { return Vec::new(); };
+    return provs;
+}
+
+fn cl_str_cmp(a: Str, b: Str) -> i64 {
+    let n: i64 = cl_len(a);
+    if cl_len(b) < n { n = cl_len(b); };
+    let i: i64 = 0;
+    while i < n {
+        if cl_byte(a, i) != cl_byte(b, i) {
+            return cl_byte(a, i) - cl_byte(b, i);
+        };
+        i = i + 1;
+    }
+    return cl_len(a) - cl_len(b);
+}
+
+fn cl_auth_rows(st: &ClState) -> Vec<ClAuthRow> {
+    let configured: Vec<ClAuthProv> = cl_auth_configured(st);
+    let ids: Vec<Str> = cl_auth_known_ids();
+    let i: i64 = 0;
+    while i < configured.len() as i64 {
+        if !cl_strs_contains(&ids, configured[i].id) {
+            ids.push(configured[i].id);
+        };
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < ids.len() as i64 {
+        let id: Str = ids[a];
+        let b: i64 = a;
+        while b > 0 && cl_str_cmp(ids[b - 1], id) > 0 {
+            ids[b] = ids[b - 1];
+            b = b - 1;
+        }
+        ids[b] = id;
+        a = a + 1;
+    }
+    let rows: Vec<ClAuthRow> = Vec::new();
+    let j: i64 = 0;
+    while j < ids.len() as i64 {
+        let name: Str = cl_auth_catalog_name(ids[j]);
+        let names: Vec<Str> = cl_auth_known_env(ids[j]);
+        let k: i64 = 0;
+        while k < configured.len() as i64 {
+            if cl_eq(configured[k].id, ids[j]) {
+                if cl_len(configured[k].name) > 0 {
+                    name = configured[k].name;
+                };
+                if configured[k].has_env {
+                    names = configured[k].env;
+                };
+            };
+            k = k + 1;
+        }
+        let present: Vec<Str> = Vec::new();
+        let m: i64 = 0;
+        while m < names.len() as i64 {
+            match cl_env_nonempty(st, names[m]) {
+                Some(value) => { present.push(names[m]); },
+                None => {}
+            };
+            m = m + 1;
+        }
+        if present.len() as i64 > 0 {
+            rows.push(ClAuthRow {
+                id: ids[j], name: name, envs: present });
+        };
+        j = j + 1;
+    }
+    return rows;
+}
+
+fn cl_pad_end(text: Str, width: i64) -> Str {
+    let out: Str = text;
+    while cl_len(out) < width {
+        out = cl_cat(out, cl_s(" "));
+    }
+    return out;
+}
+
+fn cl_auth_list_render(rows: &Vec<ClAuthRow>, json: bool) -> Str {
+    if json {
+        if rows.len() as i64 == 0 { return cl_s("[]\n"); };
+        let out: Str = cl_s("[\n");
+        let i: i64 = 0;
+        while i < rows.len() as i64 {
+            if i > 0 { out = cl_cat(out, cl_s(",\n")); };
+            out = cl_cat(out, cl_cat4(
+                cl_s("  {\n    \"id\": \""),
+                cl_json_escape(rows[i].id),
+                cl_s("\",\n    \"name\": \""),
+                cl_cat(cl_json_escape(rows[i].name),
+                    cl_s("\",\n    \"connections\": [\n"))));
+            let j: i64 = 0;
+            while j < rows[i].envs.len() as i64 {
+                if j > 0 { out = cl_cat(out, cl_s(",\n")); };
+                out = cl_cat(out, cl_cat3(
+                    cl_s("      {\n        \"type\": \"env\",\n        \"name\": \""),
+                    cl_json_escape(rows[i].envs[j]),
+                    cl_s("\"\n      }")));
+                j = j + 1;
+            }
+            out = cl_cat(out, cl_s("\n    ]\n  }"));
+            i = i + 1;
+        }
+        return cl_cat(out, cl_s("\n]\n"));
+    };
+    if rows.len() as i64 == 0 {
+        return cl_s("No authenticated integrations\n");
+    };
+    let width: i64 = 0;
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if cl_len(rows[i].name) > width {
+            width = cl_len(rows[i].name);
+        };
+        i = i + 1;
+    }
+    width = width + 2;
+    let out: Str = cl_s("");
+    let a: i64 = 0;
+    while a < rows.len() as i64 {
+        let b: i64 = 0;
+        while b < rows[a].envs.len() as i64 {
+            out = cl_cat(out, cl_cat4(
+                cl_pad_end(rows[a].name, width),
+                cl_pad_end(rows[a].envs[b], 28),
+                cl_s("environment\n"), cl_s("")));
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    return out;
+}
+
+fn cl_auth_list_exec(st: &ClState, json: bool) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    // Copilot catalog fetch on a present COPILOT_GITHUB_TOKEN:
+    // scripted recorded transport in the harness, no network.
+    match cl_env_nonempty(st, cl_s("COPILOT_GITHUB_TOKEN")) {
+        Some(token) => {
+            cl_log(st, cl_s("http GET https://api.github.com/copilot_internal/user \"\""));
+            cl_log(st, cl_s("http GET https://api.githubcopilot.com/models \"\""));
+            cl_log(st, cl_s("http GET https://api.githubcopilot.com/meta \"\""));
+        },
+        None => {}
+    };
+    let rows: Vec<ClAuthRow> = cl_auth_rows(st);
+    cl_print(st, cl_auth_list_render(&rows, json));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_auth_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_auth_list_help());
@@ -3982,14 +4384,8 @@ fn cl_cmd_auth_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, explicit.value);
         return cl_flow_ok(1);
     };
-    let ctx: ClFlow = cl_session_context(st);
-    if ctx.kind != 0 { return ctx; };
-    if format.has && cl_eq(format.value, cl_s("json")) {
-        cl_println(st, cl_s("[]"));
-    } else {
-        cl_println(st, cl_s("No authenticated integrations"));
-    };
-    return cl_flow_ok(0);
+    return cl_auth_list_exec(st,
+        format.has && cl_eq(format.value, cl_s("json")));
 }
 
 fn cl_cmd_auth_login(st: &ClState, help: Str, command: Str, args: &Vec<Str>) -> ClFlow {

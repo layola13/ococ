@@ -23235,6 +23235,389 @@ fn h_case_1035() {
     let code: i64 = cl_run(&st, &argv);
     h_run_case(cl_s("models-slash-id-sort"), code, &st, &detail);
 }
+fn h_case_1036() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s("sk-fake-a"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-anthropic"), code, &st, &detail);
+}
+fn h_case_1037() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s("sk-fake-a"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    argv.push(cl_s("--format"));
+    argv.push(cl_s("json"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-anthropic-json"), code, &st, &detail);
+}
+fn h_case_1038() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENAI_API_KEY"), cl_s("sk-fake-o"));
+    cl_env_set(&st, cl_s("GOOGLE_API_KEY"), cl_s("fake-g"));
+    cl_env_set(&st, cl_s("GEMINI_API_KEY"), cl_s("fake-gem"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-multi-google"), code, &st, &detail);
+}
+fn h_case_1039() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s(""));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-empty-value"), code, &st, &detail);
+}
+fn h_case_1040() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("AZURE_API_KEY"), cl_s("fake-az"));
+    cl_env_set(&st, cl_s("AZURE_COGNITIVE_SERVICES_API_KEY"), cl_s("fake-azc"));
+    cl_env_set(&st, cl_s("AZURE_OPENAI_API_KEY"), cl_s("fake-azo"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-azure-multi"), code, &st, &detail);
+}
+fn h_case_1041() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("COPILOT_GITHUB_TOKEN"), cl_s("fake-cop"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-copilot"), code, &st, &detail);
+}
+fn h_case_1042() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("DASHSCOPE_API_KEY"), cl_s("fake-ds"));
+    cl_env_set(&st, cl_s("FOO_API_KEY"), cl_s("fake-foo"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-unknown-provider"), code, &st, &detail);
+}
+fn h_case_1043() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ACME_KEY"), cl_s("fake-acme"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-configured-custom"), code, &st, &detail);
+}
+fn h_case_1044() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s("sk-fake-a"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"providers\":{\"anthropic\":{\"name\":\"Renamed Anthropic\",\"env\":[\"MY_KEY\"]}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-configured-override"), code, &st, &detail);
+}
+fn h_case_1045() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("MY_KEY"), cl_s("fake-my"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s("sk-fake-a"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"providers\":{\"anthropic\":{\"name\":\"Renamed Anthropic\",\"env\":[\"MY_KEY\"]}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-configured-override-set"), code, &st, &detail);
+}
+fn h_case_1046() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENAI_API_KEY"), cl_s("sk-fake-o"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"providers\":{\"openai\":{\"name\":\"My OpenAI\"}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-configured-rename"), code, &st, &detail);
+}
+fn h_case_1047() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ACME_KEY"), cl_s("fake-acme"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"providers\":{\"acme\":{\"name\":\"Acme\"}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-configured-no-env-field"), code, &st, &detail);
+}
+fn h_case_1048() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ACME_KEY"), cl_s("fake-acme"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/home/.config/opencode/opencode.json"), cl_s("{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-global-config"), code, &st, &detail);
+}
+fn h_case_1049() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ACME_KEY"), cl_s("fake-acme"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.jsonc"), cl_s("// c\n{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"],},},}\n"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-jsonc"), code, &st, &detail);
+}
+fn h_case_1050() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG_CONTENT"), cl_s("{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}"));
+    cl_env_set(&st, cl_s("ACME_KEY"), cl_s("fake-acme"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-config-content"), code, &st, &detail);
+}
+fn h_case_1051() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_CONFIG"), cl_s("custom.json"));
+    cl_env_set(&st, cl_s("ACME_KEY"), cl_s("fake-acme"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/custom.json"), cl_s("{\"providers\":{\"acme\":{\"name\":\"Acme\",\"env\":[\"ACME_KEY\"]}}}"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-explicit-config"), code, &st, &detail);
+}
+fn h_case_1052() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s("sk-fake-a"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    h_real_setup(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{bad"), false);
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-badjson"), code, &st, &detail);
+}
+fn h_case_1053() {
+    let st: ClState = h_new_state();
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
+    cl_env_set(&st, cl_s("OPENCODE_API_KEY"), cl_s("fake-oc"));
+    cl_env_set(&st, cl_s("ANTHROPIC_API_KEY"), cl_s("sk-fake-a"));
+    cl_env_set(&st, cl_s("COPILOT_GITHUB_TOKEN"), cl_s("fake-cop"));
+    cl_env_set(&st, cl_s("SNOWFLAKE_CORTEX_TOKEN"), cl_s("fake-snow"));
+    cl_env_set(&st, cl_s("CLOUDFLARE_API_KEY"), cl_s("fake-cf"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    st.stdin_data = cl_s("");
+    let detail: Vec<Str> = Vec::new();
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("auth"));
+    argv.push(cl_s("list"));
+    let code: i64 = cl_run(&st, &argv);
+    h_run_case(cl_s("auth-list-env-many-pad"), code, &st, &detail);
+}
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -24272,5 +24655,23 @@ fn main() -> i64 {
     h_case_1033();
     h_case_1034();
     h_case_1035();
+    h_case_1036();
+    h_case_1037();
+    h_case_1038();
+    h_case_1039();
+    h_case_1040();
+    h_case_1041();
+    h_case_1042();
+    h_case_1043();
+    h_case_1044();
+    h_case_1045();
+    h_case_1046();
+    h_case_1047();
+    h_case_1048();
+    h_case_1049();
+    h_case_1050();
+    h_case_1051();
+    h_case_1052();
+    h_case_1053();
     return 0;
 }

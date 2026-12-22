@@ -7495,3 +7495,51 @@ headers. Credential-shaped values are all fake.
   peak 4976 < 5000 (cw_cmd_store untouched,
   helpers split), heap SA_HEAP_BYTES=1900000000.
   Native serial rerun after S24 decides PASS/score.
+
+## AE12-S26 cli auth-list-shell env-connection
+- Confirmed xiaomao 83346 (recon 21 oracle probe
+  cases in ae12-evidence-s26/, double-run identical
+  incl. side-effect lists). Mirrors lib/cli.ml
+  auth_list_command (17232) local tail +
+  integrations ctx (12378) + Auth_models.
+  auth_list_output/connections + Provider_env.
+  env_names over load_context scripted fs (three
+  discovery clog; present COPILOT_GITHUB_TOKEN adds
+  three scripted github GET clog): ids =
+  known_provider_ids (21) + configured providers
+  (global+cwd opencode.json(.jsonc), OPENCODE_CONFIG
+  explicit file, OPENCODE_CONFIG_CONTENT last,
+  field-merge rename/env) + stored ids (empty
+  injected store), sort_uniq; name = configured
+  rename else bundled catalog name else id;
+  connections = present env names (configured
+  providers.<id>.env replaces built-in list, empty
+  value filtered); only rows with connections
+  listed, default pad name max+2 / source 28 +
+  environment, json pretty env rows. Seeded files
+  never modified/deleted.
+- 18 cases: auth-list-env-anthropic/anthropic-json/
+  multi-google/empty-value/azure-multi/copilot/
+  unknown-provider/configured-custom/
+  configured-override/configured-override-set/
+  configured-rename/configured-no-env-field/
+  global-config/jsonc/config-content/
+  explicit-config/badjson/many-pad; S12 empty-store
+  list/list-json/list-default already covered.
+- Disclosed: stored-credential rows (seeded sqlite
+  store, label/method/status/identity, shared
+  sign-in groups) unmodeled, empty injected store;
+  --server remote /api/integration stays POSTPARSE;
+  catalog ids/names/env beyond known+configured
+  (full models.dev catalog) unmodeled; config
+  discovery/merge beyond probed global+cwd+
+  explicit+content (parent dirs, .opencode
+  documents, managed policy, read-error shapes
+  beyond badjson) unmodeled; badjson empties
+  config per load_context defect face.
+- Differential: cli harness 1054 cases (18 new),
+  22463 canonical lines, oracle double-run
+  byte-identical, whole+object native
+  byte-identical 0 diff, fn peak 4976 < 5000,
+  heap SA_HEAP_BYTES=1900000000. Script 600s
+  oracle timeout exceeded, manual oracle legs.

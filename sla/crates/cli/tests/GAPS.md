@@ -498,3 +498,23 @@
   cases), manual oracle legs double-run
   byte-identical, whole+object 0 diff (22004
   lines, fn peak 4976).
+- AE12-S26 auth-list-shell env-connection: 18
+  cases (probed first, 21 oracle probe cases in
+  ae12-evidence-s26/ incl. side effects):
+  auth-list-env-anthropic/anthropic-json/
+  multi-google/empty-value/azure-multi/copilot/
+  unknown-provider/configured-custom/
+  configured-override/configured-override-set/
+  configured-rename/configured-no-env-field/
+  global-config/jsonc/config-content/
+  explicit-config/badjson/many-pad over
+  load_context scripted fs. Disclosed:
+  stored-credential rows unmodeled (empty
+  injected store), --server remote
+  /api/integration POSTPARSE, catalog beyond
+  known+configured and discovery/merge beyond
+  global+cwd+explicit+content unmodeled.
+  Script 600s oracle timeout exceeded (1054
+  cases), manual oracle legs double-run
+  byte-identical, whole+object 0 diff (22463
+  lines, fn peak 4976).
