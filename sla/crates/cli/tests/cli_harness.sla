@@ -534,7 +534,12 @@ fn h_run_case(id: Str, code: i64, st: &ClState, detail: &Vec<Str>) {
         str_print(cl_cat(detail[i], h_s("\n")));
         i = i + 1;
     }
-    str_print(cl_cat3(h_s("stdout "), h_quote_big(h_norm(st.out)), h_s("\n")));
+    let stdout_text: Str = if st.stdin_tty {
+        h_tty_norm(h_norm(st.out))
+    } else {
+        h_norm(st.out)
+    };
+    str_print(cl_cat3(h_s("stdout "), h_quote_big(stdout_text), h_s("\n")));
     str_print(cl_cat3(h_s("stderr "), h_quote_big(h_norm(st.err)), h_s("\n")));
     str_print(cl_cat3(h_s("clog "), h_quote_big(h_norm(cl_join_strs(&st.log, h_s("\n")))), h_s("\n")));
     str_print(h_s("fs-begin\n"));
