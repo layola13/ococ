@@ -392,6 +392,14 @@ the xiaomao-sla segment through the five gates, not here.
   pushes (819 -> 94, new fa_byte_str 93); harness i64s
   likewise via str_sub digit table (317 -> 69).
   Differential 637 lines 0 diff object+whole.
+- Update (AA-next volume): handoff_signal harness dump-sa
+  1918 -> 1199 lines, fn peak esc 756 -> 131
+  (str_from_vec, unchanged, now the peak; no fn raised).
+  Harness esc builds by str_cat accumulation with str_sub
+  hex table instead of 7 Vec<u8> pushes (756 -> 107);
+  src handoff_alloc_words merges its two push loops into
+  one push site (197 -> 124).
+  Differential 19 lines 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

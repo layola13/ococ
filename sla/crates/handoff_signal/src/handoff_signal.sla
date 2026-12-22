@@ -58,12 +58,12 @@ fn handoff_alloc_words(nwords: i64) -> u64 {
     let rc: i32 = sa_modstate_set_u64(key, ctr);
     let v: Vec<u8> = Vec::new();
     let i: i64 = 0;
-    while i < 8 {
-        v.push(((ctr >> ((i * 8) as u64)) & 255) as u8);
-        i = i + 1;
-    }
     while i < nwords * 8 {
-        v.push(0);
+        let b: u8 = 0;
+        if i < 8 {
+            b = ((ctr >> ((i * 8) as u64)) & 255) as u8;
+        };
+        v.push(b);
         i = i + 1;
     }
     let s: Str = str_from_vec(v);
