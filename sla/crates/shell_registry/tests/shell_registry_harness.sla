@@ -307,18 +307,18 @@ fn json_get(v: &JsonT, key: Str) -> JsonT {
 }
 
 
-fn hs_flush(hs: Hs) -> Hs {
+fn hs_flush(hs: &Hs) {
     while hs.ev_seen < len(hs.reg.events) {
         let ev: SrEvent = hs.reg.events[hs.ev_seen];
-        str_println(str_cat(str_cat(str_cat(lit("EV "), esc(ev.name)), lit(" ")), fmt_payload(&hs, ev.name, ev.payload)));
+        str_println(str_cat(str_cat(str_cat(lit("EV "), esc(ev.name)), lit(" ")), fmt_payload(hs, ev.name, ev.payload)));
         hs.ev_seen = hs.ev_seen + 1;
     }
     while hs.ac_seen < len(hs.reg.actions) {
         let a: SrAction = hs.reg.actions[hs.ac_seen];
-        str_println(fmt_action(&hs, a));
+        str_println(fmt_action(hs, a));
         hs.ac_seen = hs.ac_seen + 1;
     }
-    return hs;
+    return;
 }
 
 fn fmt_action(hs: &Hs, a: SrAction) -> Str {
@@ -365,22 +365,21 @@ fn hs_create_print(hs: &Hs, info: &SrOptInfo) {
     str_println(str_cat(lit("create => "), fmt_opt_info(hs, info)));
 }
 
-fn hs_create_record(hs: Hs, info: &SrOptInfo, id: Str, pid: i64) -> Hs {
+fn hs_create_record(hs: &Hs, info: &SrOptInfo, id: Str, pid: i64) {
     h_push_str(&hs.ids, id);
     h_push_i64(&hs.pids, pid);
-    hs_create_print(&hs, info);
-    return hs;
+    hs_create_print(hs, info);
+    return;
 }
 
-fn hs_create_spawn(reg: SrRegistry, input: SrCreateInput, id: Str, pid: i64, now: i64) -> SrCreateResult {
+fn hs_create_spawn(reg: &SrRegistry, input: SrCreateInput, id: Str, pid: i64, now: i64) -> SrCreateResult {
     return sr_create(reg, input, lit("/bin/sh"), id, SrSpawn::SrSpawnOk(pid), now, now);
 }
 
-fn hs_create_call(hs: Hs, input: SrCreateInput, id: Str, pid: i64, now: i64) -> Hs {
-    let r: SrCreateResult = hs_create_spawn(hs.reg, input, id, pid, now);
+fn hs_create_call(hs: &Hs, input: SrCreateInput, id: Str, pid: i64, now: i64) {
+    let r: SrCreateResult = hs_create_spawn(&hs.reg, input, id, pid, now);
     let info: SrOptInfo = r.info;
-    hs.reg = r.reg;
-    return hs_create_record(hs, &info, id, pid);
+    hs_create_record(hs, &info, id, pid); return;
 }
 
 
@@ -390,11 +389,11 @@ fn hs_create_input(command: Str, cwd: SrOptStr, timeout: SrOptI64) -> SrCreateIn
     return SrCreateInput { command: command, cwd: cwd, timeout_ms: timeout, metadata: meta1() };
 }
 
-fn hs_create(hs: Hs, command: Str, cwd: SrOptStr, timeout: SrOptI64, id: Str, pid: i64, now: i64) -> Hs {
+fn hs_create(hs: &Hs, command: Str, cwd: SrOptStr, timeout: SrOptI64, id: Str, pid: i64, now: i64) {
     let input: SrCreateInput = hs_create_input(command, cwd, timeout);
-    hs = hs_create_call(hs, input, id, pid, now);
-    hs = hs_flush(hs);
-    return hs;
+    hs_create_call(hs, input, id, pid, now);
+    hs_flush(hs);
+    return;
 }
 
 
@@ -403,32 +402,30 @@ fn hs_get_print(hs: &Hs, id: Str, info: &SrOptInfo) {
     str_println(str_cat(str_cat(lit("get "), fmt_id(hs, id)), str_cat(lit(" => "), fmt_opt_info(hs, info))));
 }
 
-fn hs_get_exec(reg: SrRegistry, id: Str, now: i64, waits: Vec<SrWaitEntry>) -> SrGetResult {
+fn hs_get_exec(reg: &SrRegistry, id: Str, now: i64, waits: Vec<SrWaitEntry>) -> SrGetResult {
     return sr_get(reg, id, now, waits);
 }
 
-fn hs_get_call(hs: Hs, id: Str, now: i64, waits: Vec<SrWaitEntry>) -> Hs {
-    let r: SrGetResult = hs_get_exec(hs.reg, id, now, waits);
+fn hs_get_call(hs: &Hs, id: Str, now: i64, waits: Vec<SrWaitEntry>) {
+    let r: SrGetResult = hs_get_exec(&hs.reg, id, now, waits);
     let info: SrOptInfo = r.info;
-    hs.reg = r.reg;
-    hs_get_print(&hs, id, &info);
-    return hs;
+    hs_get_print(hs, id, &info);
+    return;
 }
 
 
-fn hs_get(hs: Hs, id: Str, now: i64, waits: Vec<SrWaitEntry>) -> Hs {
-    hs = hs_get_call(hs, id, now, waits);
-    hs = hs_flush(hs);
-    return hs;
+fn hs_get(hs: &Hs, id: Str, now: i64, waits: Vec<SrWaitEntry>) {
+    hs_get_call(hs, id, now, waits);
+    hs_flush(hs);
+    return;
 }
 
 // Quiet get: executes the poll (actions/events accumulate in the
 // registry) without printing or flushing; mirrors the oracle's raw
 // Shell_registry.get calls whose output is discarded.
-fn hs_get_quiet(hs: Hs, id: Str, now: i64, waits: Vec<SrWaitEntry>) -> Hs {
-    let r: SrGetResult = hs_get_exec(hs.reg, id, now, waits);
-    hs.reg = r.reg;
-    return hs;
+fn hs_get_quiet(hs: &Hs, id: Str, now: i64, waits: Vec<SrWaitEntry>) {
+    let r: SrGetResult = hs_get_exec(&hs.reg, id, now, waits);
+    return;
 }
 
 
@@ -443,23 +440,22 @@ fn hs_list_print(hs: &Hs, infos: &Vec<SrInfo>) {
     str_println(str_cat(out, lit("]")));
 }
 
-fn hs_list_exec(reg: SrRegistry, now: i64, waits: Vec<SrWaitEntry>) -> SrListResult {
+fn hs_list_exec(reg: &SrRegistry, now: i64, waits: Vec<SrWaitEntry>) -> SrListResult {
     return sr_list(reg, now, waits);
 }
 
-fn hs_list_call(hs: Hs, now: i64, waits: Vec<SrWaitEntry>) -> Hs {
-    let r: SrListResult = hs_list_exec(hs.reg, now, waits);
+fn hs_list_call(hs: &Hs, now: i64, waits: Vec<SrWaitEntry>) {
+    let r: SrListResult = hs_list_exec(&hs.reg, now, waits);
     let infos: Vec<SrInfo> = r.infos;
-    hs.reg = r.reg;
-    hs_list_print(&hs, &infos);
-    return hs;
+    hs_list_print(hs, &infos);
+    return;
 }
 
 
-fn hs_list(hs: Hs, now: i64, waits: Vec<SrWaitEntry>) -> Hs {
-    hs = hs_list_call(hs, now, waits);
-    hs = hs_flush(hs);
-    return hs;
+fn hs_list(hs: &Hs, now: i64, waits: Vec<SrWaitEntry>) {
+    hs_list_call(hs, now, waits);
+    hs_flush(hs);
+    return;
 }
 
 
@@ -471,218 +467,210 @@ fn hs_output_print(json: &SrOptStr) {
     }
 }
 
-fn hs_output_call(hs: Hs, id: Str, cursor: SrOptI64, limit: SrOptI64, contents: Str, now: i64) -> Hs {
-    let r: SrOutputResult = sr_output(hs.reg, id, cursor, limit, contents, now, wnone());
+fn hs_output_call(hs: &Hs, id: Str, cursor: SrOptI64, limit: SrOptI64, contents: Str, now: i64) {
+    let r: SrOutputResult = sr_output(&hs.reg, id, cursor, limit, contents, now, wnone());
     let json: SrOptStr = r.json;
-    hs.reg = r.reg;
     hs_output_print(&json);
-    return hs;
+    return;
 }
 
-fn hs_output(hs: Hs, id: Str, cursor: SrOptI64, limit: SrOptI64, contents: Str, now: i64) -> Hs {
-    hs = hs_output_call(hs, id, cursor, limit, contents, now);
-    hs = hs_flush(hs);
-    return hs;
+fn hs_output(hs: &Hs, id: Str, cursor: SrOptI64, limit: SrOptI64, contents: Str, now: i64) {
+    hs_output_call(hs, id, cursor, limit, contents, now);
+    hs_flush(hs);
+    return;
 }
 
 
 fn some_i64(n: i64) -> SrOptI64 { return SrOptI64::SrSomeI64(n); }
 fn no_i64() -> SrOptI64 { return SrOptI64::SrNoI64; }
 
-fn sec_s1a1(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("printf hello"), SrOptStr::SrNone, no_i64(), lit("sh_000000000001"), 1001, 1000);
-    hs = hs_list(hs, 1000, w1(lit("sh_000000000001"), SrWait::SrWaitRunning));
-    hs = hs_get(hs, lit("sh_000000000001"), 1100, w1(lit("sh_000000000001"), SrWait::SrWaitExited(0)));
-    return hs;
+fn sec_s1a1(hs: &Hs) {
+    hs_create(hs, lit("printf hello"), SrOptStr::SrNone, no_i64(), lit("sh_000000000001"), 1001, 1000);
+    hs_list(hs, 1000, w1(lit("sh_000000000001"), SrWait::SrWaitRunning));
+    hs_get(hs, lit("sh_000000000001"), 1100, w1(lit("sh_000000000001"), SrWait::SrWaitExited(0)));
+    return;
 }
 
-fn sec_s1a(hs: Hs) -> Hs {
-    hs = sec_s1a1(hs);
-    hs = hs_output(hs, lit("sh_000000000001"), no_i64(), no_i64(), lit("hello"), 1200);
-    hs = hs_output(hs, lit("sh_000000000001"), some_i64(2), some_i64(2), lit("hello"), 1200);
-    return hs;
-}
-
-
-fn sec_s1b1(hs: Hs) -> Hs {
-    hs = hs_output(hs, lit("sh_000000000001"), some_i64(5), no_i64(), lit("hello"), 1200);
-    hs = hs_output(hs, lit("sh_000000000001"), some_i64(99), no_i64(), lit("hello"), 1200);
-    hs = hs_output(hs, lit("sh_000000000001"), no_i64(), some_i64(0), lit("hello"), 1200);
-    return hs;
-}
-
-fn sec_s1b(hs: Hs) -> Hs {
-    hs = sec_s1b1(hs);
-    hs = hs_output(hs, lit("sh_000000000001"), some_i64(-3), no_i64(), lit("hello"), 1200);
-    hs = hs_output(hs, lit("sh_000000000001"), some_i64(0), some_i64(-1), lit("hello"), 1200);
-    hs = hs_output(hs, lit("sh_missing"), no_i64(), no_i64(), lit("hello"), 1200);
-    return hs;
+fn sec_s1a(hs: &Hs) {
+    sec_s1a1(hs);
+    hs_output(hs, lit("sh_000000000001"), no_i64(), no_i64(), lit("hello"), 1200);
+    hs_output(hs, lit("sh_000000000001"), some_i64(2), some_i64(2), lit("hello"), 1200);
+    return;
 }
 
 
-fn sec_s1(hs: Hs) -> Hs {
-    hs = sec_s1a(hs);
-    hs = sec_s1b(hs);
-    return hs;
+fn sec_s1b1(hs: &Hs) {
+    hs_output(hs, lit("sh_000000000001"), some_i64(5), no_i64(), lit("hello"), 1200);
+    hs_output(hs, lit("sh_000000000001"), some_i64(99), no_i64(), lit("hello"), 1200);
+    hs_output(hs, lit("sh_000000000001"), no_i64(), some_i64(0), lit("hello"), 1200);
+    return;
+}
+
+fn sec_s1b(hs: &Hs) {
+    sec_s1b1(hs);
+    hs_output(hs, lit("sh_000000000001"), some_i64(-3), no_i64(), lit("hello"), 1200);
+    hs_output(hs, lit("sh_000000000001"), some_i64(0), some_i64(-1), lit("hello"), 1200);
+    hs_output(hs, lit("sh_missing"), no_i64(), no_i64(), lit("hello"), 1200);
+    return;
 }
 
 
-fn sec_s2(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("trap 'sleep 0.4; exit 0' TERM; sleep 30"), SrOptStr::SrNone, some_i64(50), lit("sh_000000000002"), 1002, 2000);
-    hs = hs_get(hs, lit("sh_000000000002"), 2100, w1(lit("sh_000000000002"), SrWait::SrWaitRunning));
-    hs = hs_get(hs, lit("sh_000000000002"), 2200, w1(lit("sh_000000000002"), SrWait::SrWaitExited(0)));
-    return hs;
-}
-
-fn sec_s3a(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("trap '' TERM; sleep 30"), SrOptStr::SrNone, some_i64(50), lit("sh_000000000003"), 1003, 4000);
-    hs = hs_get(hs, lit("sh_000000000003"), 4100, w1(lit("sh_000000000003"), SrWait::SrWaitRunning));
-    return hs;
-}
-
-fn sec_s3(hs: Hs) -> Hs {
-    hs = sec_s3a(hs);
-    hs = hs_get_quiet(hs, lit("sh_000000000003"), 7200, w1(lit("sh_000000000003"), SrWait::SrWaitRunning));
-    hs = hs_get(hs, lit("sh_000000000003"), 7300, w1(lit("sh_000000000003"), SrWait::SrWaitSignaled(-7)));
-    return hs;
+fn sec_s1(hs: &Hs) {
+    sec_s1a(hs);
+    sec_s1b(hs);
+    return;
 }
 
 
+fn sec_s2(hs: &Hs) {
+    hs_create(hs, lit("trap 'sleep 0.4; exit 0' TERM; sleep 30"), SrOptStr::SrNone, some_i64(50), lit("sh_000000000002"), 1002, 2000);
+    hs_get(hs, lit("sh_000000000002"), 2100, w1(lit("sh_000000000002"), SrWait::SrWaitRunning));
+    hs_get(hs, lit("sh_000000000002"), 2200, w1(lit("sh_000000000002"), SrWait::SrWaitExited(0)));
+    return;
+}
+
+fn sec_s3a(hs: &Hs) {
+    hs_create(hs, lit("trap '' TERM; sleep 30"), SrOptStr::SrNone, some_i64(50), lit("sh_000000000003"), 1003, 4000);
+    hs_get(hs, lit("sh_000000000003"), 4100, w1(lit("sh_000000000003"), SrWait::SrWaitRunning));
+    return;
+}
+
+fn sec_s3(hs: &Hs) {
+    sec_s3a(hs);
+    hs_get_quiet(hs, lit("sh_000000000003"), 7200, w1(lit("sh_000000000003"), SrWait::SrWaitRunning));
+    hs_get(hs, lit("sh_000000000003"), 7300, w1(lit("sh_000000000003"), SrWait::SrWaitSignaled(-7)));
+    return;
+}
 
 
-fn sec_s4a(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000004"), 1004, 7000);
-    let r: SrGetResult = sr_stop(hs.reg, lit("sh_000000000004"), lit("stopped"), 7100, w1(lit("sh_000000000004"), SrWait::SrWaitRunning));
-    hs.reg = r.reg;
-    str_println(str_cat(lit("stop => "), fmt_opt_info(&hs, &r.info)));
-    hs = hs_flush(hs);
+
+
+fn sec_s4a(hs: &Hs) {
+    hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000004"), 1004, 7000);
+    let r: SrGetResult = sr_stop(&hs.reg, lit("sh_000000000004"), lit("stopped"), 7100, w1(lit("sh_000000000004"), SrWait::SrWaitRunning));
+    str_println(str_cat(lit("stop => "), fmt_opt_info(hs, &r.info)));
+    hs_flush(hs);
     if hs.ev_seen == 999999 { str_println(lit("never")); };
-    return hs;
+    return;
 }
 
 
 
-fn sec_s4b1(hs: Hs) -> Hs {
-    hs = hs_get(hs, lit("sh_000000000004"), 7200, w1(lit("sh_000000000004"), SrWait::SrWaitSignaled(-11)));
-    let r2: SrGetResult = sr_stop(hs.reg, lit("sh_missing"), lit("stopped"), 7300, wnone());
-    hs.reg = r2.reg;
-    str_println(str_cat(lit("stop-missing => "), fmt_opt_info(&hs, &r2.info)));
-    return hs;
+fn sec_s4b1(hs: &Hs) {
+    hs_get(hs, lit("sh_000000000004"), 7200, w1(lit("sh_000000000004"), SrWait::SrWaitSignaled(-11)));
+    let r2: SrGetResult = sr_stop(&hs.reg, lit("sh_missing"), lit("stopped"), 7300, wnone());
+    str_println(str_cat(lit("stop-missing => "), fmt_opt_info(hs, &r2.info)));
+    return;
 }
 
-fn sec_s4b(hs: Hs) -> Hs {
-    hs = sec_s4b1(hs);
-    hs = hs_flush(hs);
-    return hs;
-}
-
-
-fn sec_s4(hs: Hs) -> Hs {
-    hs = sec_s4a(hs);
-    hs = sec_s4b(hs);
-    return hs;
+fn sec_s4b(hs: &Hs) {
+    sec_s4b1(hs);
+    hs_flush(hs);
+    return;
 }
 
 
+fn sec_s4(hs: &Hs) {
+    sec_s4a(hs);
+    sec_s4b(hs);
+    return;
+}
 
 
-fn sec_five_step(hs: Hs, k: u64, now: i64, label: Str) -> Hs {
+
+
+fn sec_five_step(hs: &Hs, k: u64, now: i64, label: Str) {
     let waits: Vec<SrWaitEntry> = if k == 0 { w1(lit("sh_000000000005"), SrWait::SrWaitRunning) } else { wnone() };
-    let r: SrBoolResult = sr_remove(hs.reg, lit("sh_000000000005"), now, waits);
-    hs.reg = r.reg;
+    let r: SrBoolResult = sr_remove(&hs.reg, lit("sh_000000000005"), now, waits);
     str_println(str_cat(label, fmt_i64(r.value)));
-    hs = hs_flush(hs);
+    hs_flush(hs);
     if k == 0 {
-        hs = hs_get(hs, lit("sh_000000000005"), 8200, wnone());
+        hs_get(hs, lit("sh_000000000005"), 8200, wnone());
     };
-    return hs;
+    return;
 }
 
-fn sec_five(hs: Hs, tag: i64) -> Hs {
-    if tag == 999999 { return sec_five(hs, tag); };
-    hs = hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000005"), 1005, 8000);
-    hs = sec_five_step(hs, 0, 8100, lit("remove => "));
-    hs = sec_five_step(hs, 1, 8300, lit("remove2 => "));
-    return hs;
-}
-
-
-
-
-fn sec_s6a1(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("trap 'sleep 0.4; exit 0' TERM; sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000006"), 1006, 9000);
-    let r: SrGetResult = sr_set_timeout(hs.reg, lit("sh_000000000006"), 50, 9100, w1(lit("sh_000000000006"), SrWait::SrWaitRunning));
-    hs.reg = r.reg;
-    str_println(str_cat(lit("set_timeout => "), fmt_opt_info(&hs, &r.info)));
-    hs = hs_flush(hs);
-    return hs;
-}
-
-fn sec_s6a2(hs: Hs) -> Hs {
-    hs = hs_get(hs, lit("sh_000000000006"), 9200, w1(lit("sh_000000000006"), SrWait::SrWaitRunning));
-    hs = hs_get(hs, lit("sh_000000000006"), 9300, w1(lit("sh_000000000006"), SrWait::SrWaitExited(0)));
-    return hs;
-}
-
-fn sec_s6a3(hs: Hs) -> Hs {
-    let r2: SrGetResult = sr_set_timeout(hs.reg, lit("sh_000000000006"), 50, 9400, wnone());
-    hs.reg = r2.reg;
-    str_println(str_cat(lit("set_timeout-exited => "), fmt_opt_info(&hs, &r2.info)));
-    hs = hs_flush(hs);
-    return hs;
-}
-
-fn sec_s6a(hs: Hs) -> Hs {
-    hs = sec_s6a1(hs);
-    hs = sec_s6a2(hs);
-    hs = sec_s6a3(hs);
-    return hs;
+fn sec_five(hs: &Hs, tag: i64) {
+    if tag == 999999 { sec_five(hs, tag); return; };
+    hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000005"), 1005, 8000);
+    sec_five_step(hs, 0, 8100, lit("remove => "));
+    sec_five_step(hs, 1, 8300, lit("remove2 => "));
+    return;
 }
 
 
-fn sec_s6b1(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, some_i64(5000), lit("sh_000000000007"), 1007, 10000);
-    let r3: SrGetResult = sr_set_timeout(hs.reg, lit("sh_000000000007"), 0, 10100, w1(lit("sh_000000000007"), SrWait::SrWaitRunning));
-    hs.reg = r3.reg;
-    str_println(str_cat(lit("set_timeout0 => "), fmt_opt_info(&hs, &r3.info)));
-    hs = hs_flush(hs);
-    return hs;
+
+
+fn sec_s6a1(hs: &Hs) {
+    hs_create(hs, lit("trap 'sleep 0.4; exit 0' TERM; sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000006"), 1006, 9000);
+    let r: SrGetResult = sr_set_timeout(&hs.reg, lit("sh_000000000006"), 50, 9100, w1(lit("sh_000000000006"), SrWait::SrWaitRunning));
+    str_println(str_cat(lit("set_timeout => "), fmt_opt_info(hs, &r.info)));
+    hs_flush(hs);
+    return;
 }
 
-fn sec_s6b2(hs: Hs) -> Hs {
-    hs = hs_get(hs, lit("sh_000000000007"), 16000, w1(lit("sh_000000000007"), SrWait::SrWaitRunning));
-    let r4: SrGetResult = sr_stop(hs.reg, lit("sh_000000000007"), lit("stopped"), 16100, w1(lit("sh_000000000007"), SrWait::SrWaitRunning));
-    hs.reg = r4.reg;
-    hs = hs_flush(hs);
-    return hs;
+fn sec_s6a2(hs: &Hs) {
+    hs_get(hs, lit("sh_000000000006"), 9200, w1(lit("sh_000000000006"), SrWait::SrWaitRunning));
+    hs_get(hs, lit("sh_000000000006"), 9300, w1(lit("sh_000000000006"), SrWait::SrWaitExited(0)));
+    return;
 }
 
-fn sec_s6b(hs: Hs) -> Hs {
-    hs = sec_s6b1(hs);
-    hs = sec_s6b2(hs);
-    hs = hs_get(hs, lit("sh_000000000007"), 16200, w1(lit("sh_000000000007"), SrWait::SrWaitSignaled(-11)));
-    return hs;
+fn sec_s6a3(hs: &Hs) {
+    let r2: SrGetResult = sr_set_timeout(&hs.reg, lit("sh_000000000006"), 50, 9400, wnone());
+    str_println(str_cat(lit("set_timeout-exited => "), fmt_opt_info(hs, &r2.info)));
+    hs_flush(hs);
+    return;
+}
+
+fn sec_s6a(hs: &Hs) {
+    sec_s6a1(hs);
+    sec_s6a2(hs);
+    sec_s6a3(hs);
+    return;
 }
 
 
-fn sec_s6(hs: Hs) -> Hs {
-    hs = sec_s6a(hs);
-    hs = sec_s6b(hs);
-    return hs;
+fn sec_s6b1(hs: &Hs) {
+    hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, some_i64(5000), lit("sh_000000000007"), 1007, 10000);
+    let r3: SrGetResult = sr_set_timeout(&hs.reg, lit("sh_000000000007"), 0, 10100, w1(lit("sh_000000000007"), SrWait::SrWaitRunning));
+    str_println(str_cat(lit("set_timeout0 => "), fmt_opt_info(hs, &r3.info)));
+    hs_flush(hs);
+    return;
+}
+
+fn sec_s6b2(hs: &Hs) {
+    hs_get(hs, lit("sh_000000000007"), 16000, w1(lit("sh_000000000007"), SrWait::SrWaitRunning));
+    let r4: SrGetResult = sr_stop(&hs.reg, lit("sh_000000000007"), lit("stopped"), 16100, w1(lit("sh_000000000007"), SrWait::SrWaitRunning));
+    hs_flush(hs);
+    return;
+}
+
+fn sec_s6b(hs: &Hs) {
+    sec_s6b1(hs);
+    sec_s6b2(hs);
+    hs_get(hs, lit("sh_000000000007"), 16200, w1(lit("sh_000000000007"), SrWait::SrWaitSignaled(-11)));
+    return;
 }
 
 
-fn sec_s7a(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000008"), 1008, 20000);
-    hs = hs_get(hs, lit("sh_000000000008"), 20100, w1(lit("sh_000000000008"), SrWait::SrWaitEchild));
-    return hs;
+fn sec_s6(hs: &Hs) {
+    sec_s6a(hs);
+    sec_s6b(hs);
+    return;
 }
 
-fn sec_s7(hs: Hs) -> Hs {
-    hs = sec_s7a(hs);
-    hs = hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, some_i64(50), lit("sh_000000000009"), 1009, 21000);
-    hs = hs_get(hs, lit("sh_000000000009"), 21100, w1(lit("sh_000000000009"), SrWait::SrWaitEchild));
-    return hs;
+
+fn sec_s7a(hs: &Hs) {
+    hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000008"), 1008, 20000);
+    hs_get(hs, lit("sh_000000000008"), 20100, w1(lit("sh_000000000008"), SrWait::SrWaitEchild));
+    return;
+}
+
+fn sec_s7(hs: &Hs) {
+    sec_s7a(hs);
+    hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, some_i64(50), lit("sh_000000000009"), 1009, 21000);
+    hs_get(hs, lit("sh_000000000009"), 21100, w1(lit("sh_000000000009"), SrWait::SrWaitEchild));
+    return;
 }
 
 
@@ -695,14 +683,14 @@ fn sec_s7(hs: Hs) -> Hs {
 
 
 
-fn sec_s8_loop(hs: Hs) -> Hs {
+fn sec_s8_loop(hs: &Hs) {
     let n: i64 = 1;
     while n <= 27 {
-        hs = hs_create(hs, lit("exit 0"), SrOptStr::SrNone, no_i64(), evict_id(n), 1009 + n, 30000 + n);
-        hs = hs_get(hs, evict_id(n), 30100 + n, w1(evict_id(n), SrWait::SrWaitExited(0)));
+        hs_create(hs, lit("exit 0"), SrOptStr::SrNone, no_i64(), evict_id(n), 1009 + n, 30000 + n);
+        hs_get(hs, evict_id(n), 30100 + n, w1(evict_id(n), SrWait::SrWaitExited(0)));
         n = n + 1;
     }
-    return hs;
+    return;
 }
 
 
@@ -710,19 +698,19 @@ fn sec_s8_loop(hs: Hs) -> Hs {
 
 
 
-fn sec_s8_tail(hs: Hs) -> Hs {
-    hs = hs_list(hs, 31000, wnone());
-    hs = hs_get(hs, evict_id(1), 31100, wnone());
-    hs = hs_get(hs, evict_id(2), 31100, wnone());
-    return hs;
+fn sec_s8_tail(hs: &Hs) {
+    hs_list(hs, 31000, wnone());
+    hs_get(hs, evict_id(1), 31100, wnone());
+    hs_get(hs, evict_id(2), 31100, wnone());
+    return;
 }
 
-fn sec_s8(hs: Hs) -> Hs {
-    hs = sec_s8_loop(hs);
-    hs = sec_s8_tail(hs);
-    hs = hs_get(hs, evict_id(3), 31100, wnone());
-    hs = hs_get(hs, evict_id(27), 31100, wnone());
-    return hs;
+fn sec_s8(hs: &Hs) {
+    sec_s8_loop(hs);
+    sec_s8_tail(hs);
+    hs_get(hs, evict_id(3), 31100, wnone());
+    hs_get(hs, evict_id(27), 31100, wnone());
+    return;
 }
 
 
@@ -737,44 +725,44 @@ fn utf8_contents() -> Str {
     return str_from_vec(out);
 }
 
-fn sec_s9a1(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("printf 'a\\303\\251bc'"), SrOptStr::SrNone, no_i64(), lit("sh_000000000010"), 1040, 40000);
-    hs = hs_get(hs, lit("sh_000000000010"), 40100, w1(lit("sh_000000000010"), SrWait::SrWaitExited(0)));
-    return hs;
+fn sec_s9a1(hs: &Hs) {
+    hs_create(hs, lit("printf 'a\\303\\251bc'"), SrOptStr::SrNone, no_i64(), lit("sh_000000000010"), 1040, 40000);
+    hs_get(hs, lit("sh_000000000010"), 40100, w1(lit("sh_000000000010"), SrWait::SrWaitExited(0)));
+    return;
 }
 
-fn sec_s9a(hs: Hs) -> Hs {
-    hs = sec_s9a1(hs);
+fn sec_s9a(hs: &Hs) {
+    sec_s9a1(hs);
     let c: Str = utf8_contents();
-    hs = hs_output(hs, lit("sh_000000000010"), no_i64(), some_i64(1), c, 40200);
-    hs = hs_output(hs, lit("sh_000000000010"), no_i64(), some_i64(2), c, 40200);
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(1), some_i64(10), c, 40200);
-    return hs;
+    hs_output(hs, lit("sh_000000000010"), no_i64(), some_i64(1), c, 40200);
+    hs_output(hs, lit("sh_000000000010"), no_i64(), some_i64(2), c, 40200);
+    hs_output(hs, lit("sh_000000000010"), some_i64(1), some_i64(10), c, 40200);
+    return;
 }
 
 
-fn sec_s9b1(hs: Hs) -> Hs {
+fn sec_s9b1(hs: &Hs) {
     let c: Str = utf8_contents();
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(2), some_i64(10), c, 40200);
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(3), some_i64(10), c, 40200);
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(0), some_i64(3), c, 40200);
-    return hs;
+    hs_output(hs, lit("sh_000000000010"), some_i64(2), some_i64(10), c, 40200);
+    hs_output(hs, lit("sh_000000000010"), some_i64(3), some_i64(10), c, 40200);
+    hs_output(hs, lit("sh_000000000010"), some_i64(0), some_i64(3), c, 40200);
+    return;
 }
 
-fn sec_s9b(hs: Hs) -> Hs {
-    hs = sec_s9b1(hs);
+fn sec_s9b(hs: &Hs) {
+    sec_s9b1(hs);
     let c: Str = utf8_contents();
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(4), some_i64(10), c, 40200);
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(5), some_i64(10), c, 40200);
-    hs = hs_output(hs, lit("sh_000000000010"), some_i64(6), some_i64(10), c, 40200);
-    return hs;
+    hs_output(hs, lit("sh_000000000010"), some_i64(4), some_i64(10), c, 40200);
+    hs_output(hs, lit("sh_000000000010"), some_i64(5), some_i64(10), c, 40200);
+    hs_output(hs, lit("sh_000000000010"), some_i64(6), some_i64(10), c, 40200);
+    return;
 }
 
 
-fn sec_s9(hs: Hs) -> Hs {
-    hs = sec_s9a(hs);
-    hs = sec_s9b(hs);
-    return hs;
+fn sec_s9(hs: &Hs) {
+    sec_s9a(hs);
+    sec_s9b(hs);
+    return;
 }
 
 
@@ -809,75 +797,73 @@ fn s10_print_removed(hs: &Hs, removed: &Vec<Str>) {
 
 
 
-fn sec_s10a(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000011"), 1041, 50000);
+fn sec_s10a(hs: &Hs) {
+    hs_create(hs, lit("sleep 30"), SrOptStr::SrNone, no_i64(), lit("sh_000000000011"), 1041, 50000);
     let entries: Vec<SrEntry> = s10_entries(50000);
-    let r: SrCleanupResult = sr_cleanup(hs.reg, entries, 50000, w1(lit("sh_000000000011"), SrWait::SrWaitRunning));
+    let r: SrCleanupResult = sr_cleanup(&hs.reg, entries, 50000, w1(lit("sh_000000000011"), SrWait::SrWaitRunning));
     let removed: Vec<Str> = r.removed;
-    hs.reg = r.reg;
-    s10_print_removed(&hs, &removed);
-    hs = hs_flush(hs);
-    return hs;
+    s10_print_removed(hs, &removed);
+    hs_flush(hs);
+    return;
 }
 
 
 
-fn sec_s10b(hs: Hs) -> Hs {
-    let r2: SrGetResult = sr_stop(hs.reg, lit("sh_000000000011"), lit("stopped"), 50100, w1(lit("sh_000000000011"), SrWait::SrWaitRunning));
-    hs.reg = r2.reg;
-    hs = hs_flush(hs);
-    hs = hs_get(hs, lit("sh_000000000011"), 50200, w1(lit("sh_000000000011"), SrWait::SrWaitSignaled(-11)));
-    return hs;
+fn sec_s10b(hs: &Hs) {
+    let r2: SrGetResult = sr_stop(&hs.reg, lit("sh_000000000011"), lit("stopped"), 50100, w1(lit("sh_000000000011"), SrWait::SrWaitRunning));
+    hs_flush(hs);
+    hs_get(hs, lit("sh_000000000011"), 50200, w1(lit("sh_000000000011"), SrWait::SrWaitSignaled(-11)));
+    return;
 }
 
-fn sec_s10(hs: Hs) -> Hs {
-    hs = sec_s10a(hs);
-    hs = sec_s10b(hs);
-    return hs;
+fn sec_s10(hs: &Hs) {
+    sec_s10a(hs);
+    sec_s10b(hs);
+    return;
 }
 
 
-fn sec_s11a1(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("pwd"), SrOptStr::SrSome(lit("sub")), no_i64(), lit("sh_000000000012"), 1042, 60000);
-    hs = hs_get(hs, lit("sh_000000000012"), 60100, w1(lit("sh_000000000012"), SrWait::SrWaitExited(0)));
-    hs = hs_output(hs, lit("sh_000000000012"), no_i64(), no_i64(), lit("/work/sub\n"), 60200);
-    return hs;
+fn sec_s11a1(hs: &Hs) {
+    hs_create(hs, lit("pwd"), SrOptStr::SrSome(lit("sub")), no_i64(), lit("sh_000000000012"), 1042, 60000);
+    hs_get(hs, lit("sh_000000000012"), 60100, w1(lit("sh_000000000012"), SrWait::SrWaitExited(0)));
+    hs_output(hs, lit("sh_000000000012"), no_i64(), no_i64(), lit("/work/sub\n"), 60200);
+    return;
 }
 
-fn sec_s11a(hs: Hs) -> Hs {
-    hs = sec_s11a1(hs);
-    hs = hs_create(hs, lit("pwd"), SrOptStr::SrSome(lit("")), no_i64(), lit("sh_000000000013"), 1043, 60300);
-    hs = hs_get(hs, lit("sh_000000000013"), 60400, w1(lit("sh_000000000013"), SrWait::SrWaitExited(0)));
-    hs = hs_output(hs, lit("sh_000000000013"), no_i64(), no_i64(), lit("/work\n"), 60500);
-    return hs;
+fn sec_s11a(hs: &Hs) {
+    sec_s11a1(hs);
+    hs_create(hs, lit("pwd"), SrOptStr::SrSome(lit("")), no_i64(), lit("sh_000000000013"), 1043, 60300);
+    hs_get(hs, lit("sh_000000000013"), 60400, w1(lit("sh_000000000013"), SrWait::SrWaitExited(0)));
+    hs_output(hs, lit("sh_000000000013"), no_i64(), no_i64(), lit("/work\n"), 60500);
+    return;
 }
 
 
 fn sec_s11_err() {
     let reg2: SrRegistry = sr_make(lit("/tmp/sr_out"), lit("/work"));
     let input: SrCreateInput = SrCreateInput { command: lit("pwd"), cwd: SrOptStr::SrNone, timeout_ms: no_i64(), metadata: meta1() };
-    let r4: SrCreateResult = sr_create(reg2, input, lit("/bin/sh"), lit("sh_000000000015"), SrSpawn::SrSpawnError(lit("Not a directory")), 60900, 60900);
+    let r4: SrCreateResult = sr_create(&reg2, input, lit("/bin/sh"), lit("sh_000000000015"), SrSpawn::SrSpawnError(lit("Not a directory")), 60900, 60900);
     str_println(str_cat(lit("create-err => ok="), str_cat(fmt_i64(r4.ok), str_cat(lit(" err="), esc(r4.error)))));
 }
 
-fn sec_s11b1(hs: Hs) -> Hs {
-    hs = hs_create(hs, lit("pwd"), SrOptStr::SrSome(lit("/abs")), no_i64(), lit("sh_000000000014"), 1044, 60600);
-    hs = hs_get(hs, lit("sh_000000000014"), 60700, w1(lit("sh_000000000014"), SrWait::SrWaitExited(127)));
-    hs = hs_output(hs, lit("sh_000000000014"), no_i64(), no_i64(), lit(""), 60800);
-    return hs;
+fn sec_s11b1(hs: &Hs) {
+    hs_create(hs, lit("pwd"), SrOptStr::SrSome(lit("/abs")), no_i64(), lit("sh_000000000014"), 1044, 60600);
+    hs_get(hs, lit("sh_000000000014"), 60700, w1(lit("sh_000000000014"), SrWait::SrWaitExited(127)));
+    hs_output(hs, lit("sh_000000000014"), no_i64(), no_i64(), lit(""), 60800);
+    return;
 }
 
-fn sec_s11b(hs: Hs) -> Hs {
-    hs = sec_s11b1(hs);
+fn sec_s11b(hs: &Hs) {
+    sec_s11b1(hs);
     sec_s11_err();
-    return hs;
+    return;
 }
 
 
-fn sec_s11(hs: Hs) -> Hs {
-    hs = sec_s11a(hs);
-    hs = sec_s11b(hs);
-    return hs;
+fn sec_s11(hs: &Hs) {
+    sec_s11a(hs);
+    sec_s11b(hs);
+    return;
 }
 
 
@@ -907,71 +893,70 @@ fn sec_s12() {
     }
 }
 
-fn sec_s13_one(hs: Hs, which: i64) -> Hs {
+fn sec_s13_one(hs: &Hs, which: i64) {
     let id: Str = lit("sh_missing");
     let label: Str = lit("release-missing => ");
     let now: i64 = 70100;
     if which == 0 { id = lit("sh_000000000001"); label = lit("release-exited => "); now = 70000; };
-    let r: SrBoolResult = sr_release(hs.reg, id, now, wnone());
-    hs.reg = r.reg;
+    let r: SrBoolResult = sr_release(&hs.reg, id, now, wnone());
     str_println(str_cat(label, fmt_i64(r.value)));
-    hs = hs_flush(hs);
-    return hs;
+    hs_flush(hs);
+    return;
 }
 
 
 
 
-fn sec_s13(hs: Hs) -> Hs {
-    hs = sec_s13_one(hs, 0);
-    hs = sec_s13_one(hs, 1);
-    return hs;
+fn sec_s13(hs: &Hs) {
+    sec_s13_one(hs, 0);
+    sec_s13_one(hs, 1);
+    return;
 }
 
 
 
 
 
-fn sec_dispatch(hs: Hs, k: i64) -> Hs {
-    if k == 9 { return sec_s9(hs); };
-    if k == 10 { return sec_s10(hs); };
-    return sec_s11(hs);
+fn sec_dispatch(hs: &Hs, k: i64) {
+    if k == 9 { sec_s9(hs); return; };
+    if k == 10 { sec_s10(hs); return; };
+    sec_s11(hs); return;
 }
 
-fn main_b1(hs: Hs) -> Hs {
+fn main_b1(hs: &Hs) {
     let hs8: Hs = Hs { reg: sr_make(lit("/tmp/sr_out"), lit("/work")), ids: hs.ids, pids: hs.pids, ev_seen: 0, ac_seen: 0 };
-    let hs8done: Hs = sec_s8(hs8);
-    hs.ids = hs8done.ids;
-    hs.pids = hs8done.pids;
-    return hs;
+    sec_s8(&hs8);
+    hs.ids = hs8.ids;
+    hs.pids = hs8.pids;
+    return;
 }
 
-fn main_b(hs: Hs) -> Hs {
-    hs = main_b1(hs);
+fn main_b(hs: &Hs) {
+    main_b1(hs);
     let k: i64 = 9;
     while k <= 11 {
-        hs = sec_dispatch(hs, k);
+        sec_dispatch(hs, k);
         k = k + 1;
     }
     sec_s12();
-    hs = sec_s13(hs);
-    return hs;
+    sec_s13(hs);
+    return;
 }
 
 
 
-fn sec_dispatch_a1(hs: Hs, k: i64) -> Hs {
-    if k == 1 { return sec_s1(hs); };
-    if k == 2 { return sec_s2(hs); };
-    if k == 3 { return sec_s3(hs); };
-    return sec_s4(hs);
+fn sec_dispatch_a1(hs: &Hs, k: i64) {
+    if k == 1 { sec_s1(hs); return; };
+    if k == 2 { sec_s2(hs); return; };
+    if k == 3 { sec_s3(hs); return; };
+    sec_s4(hs); return;
 }
 
-fn sec_dispatch_a(hs: Hs, k: i64) -> Hs {
-    if k <= 4 { return sec_dispatch_a1(hs, k); };
-    if k == 5 { return sec_five(hs, 5); };
-    if k == 6 { return sec_s6(hs); };
-    return sec_s7(hs);
+fn sec_dispatch_a(hs: &Hs, k: i64) {
+    if k <= 4 { sec_dispatch_a1(hs, k); return; };
+    if k == 5 { sec_five(hs, 5); return; };
+    if k == 6 { sec_s6(hs); return; };
+    sec_s7(hs); return;
 }
 
 
@@ -979,10 +964,10 @@ fn main() {
     let hs: Hs = Hs { reg: sr_make(lit("/tmp/sr_out"), lit("/work")), ids: Vec::new(), pids: Vec::new(), ev_seen: 0, ac_seen: 0 };
     let k: i64 = 1;
     while k <= 7 {
-        hs = sec_dispatch_a(hs, k);
+        sec_dispatch_a(&hs, k);
         k = k + 1;
     }
-    hs = main_b(hs);
+    main_b(&hs);
 }
 
 

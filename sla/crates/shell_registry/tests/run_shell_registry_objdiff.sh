@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # shell_registry object-mode differential: OCaml oracle vs SLA port compiled
+# P2 face174 second convergence: SrRegistry by
+# &SrRegistry in-place, Sr*Result carriers drop reg,
+# harness &Hs single holder, field builders &Vec
+# in place, dead sr_clone_json deleted; dump-sa
+# 383325 -> 163690 lines (14035356 -> 5793638 B,
+# -57.3%/-58.7%), AGGCPY 29810 -> 17892, fn-size
+# over5000 0 -> 0 peak jval_clone 3427 (import),
+# no raise. Oracle 245 sha 0a1c0603 double-run;
+# JS jitless 245/245 0 diff byte-identical.
 # P2 face36 volume convergence: shared sr_push_*/
 # h_push_* helpers at 78 push sites; dump-sa 416389
 # -> 395126 lines (15272893 -> 14477304 B,

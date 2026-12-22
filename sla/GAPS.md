@@ -9363,3 +9363,34 @@ node --jitless at --fn-size-error 5000: 110/110
 JS (runner SKIP_NATIVE rc0). Native leg not run
 locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-shell_registry-2. shell_registry second volume convergence (P2 face174)
+
+Stacked on ba923e6 (xiaomao DM 80896, recon relay
+80911, probe confirmed DM 80920). SrRegistry is
+threaded by &SrRegistry in-place mutation instead of
+by value through the whole state machine; the
+Sr*Result carriers (list/get/bool/output/create/
+cleanup) drop the embedded reg field, and the harness
+Hs holder is threaded by &Hs with a single holder
+(main_b1 keeps its fresh-registry hs8 holder and
+copies ids/pids back). Widening after the probe:
+the sr_ij_*/sr_fe_*/sr_oj_* field-builder helpers
+take &Vec<JsonTField> in place instead of threading
+Vec<JsonTField> by value, sr_info_json takes
+&SrInfo, and the dead sr_clone_json family plus
+sr_push_jsont are deleted. No external SLA
+consumers; imported json family untouched.
+Volume A/B (whole unit dump-sa): before 383325
+lines / 14035356 B, probe1 (&SrRegistry + carrier
+reg removal) 188841 lines / 6698016 B (-50.7%),
+final 163690 lines / 5793638 B (-57.3% lines,
+-58.7% bytes), AGGCPY 29810 -> 17892. Fn-size
+over-5000 0 -> 0, peak jval_clone 3427 (import)
+unchanged, no raise. Oracle 245 lines sha
+0a1c0603 double-run byte-identical; JS node
+--jitless at --fn-size-error 5000: 245/245 0 diff
+vs oracle, byte-identical to before-change JS
+(runner SKIP_NATIVE rc0). Native leg not run
+locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.
