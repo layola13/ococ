@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# P2 face120 volume convergence: &KeyedMutex
-# in-place + km_push_* helpers; dump-sa
-# 12816 -> 2821 lines (441256 -> 88976 B,
-# -78.0%/-79.8%), fn-size over5000 0 -> 0
-# peak 4168 -> 311. Oracle 15 lines sha
-# 1ba4163d double-run identical
-# (ORACLE_ONLY); JS node --jitless 15/15
-# 0 diff byte-identical. Runner paths
-# modernized + ORACLE_ONLY; native pending
-# bear SA rerun (WIP, not PASS).
+# P2 face150 volume convergence: shared km_lit/km_cat_lit/
+# km_print_* + km_owner_none/km_owner_is + km_dec_users,
+# harness cancel_case/acquire_release, outcome constants
+# inlined; dump-sa 2821 -> 2725 lines (88976 -> 85993 B,
+# -3.4%/-3.4%), fn-size over5000 0 -> 0 peak km_push_entry
+# 311. Oracle 15 lines sha 1ba4163d double-run identical,
+# interp diff PASS, JS node --jitless 15/15 0 diff
+# byte-identical. Parallel-array / queue-split / step-helper
+# trials reverted (see GAPS P2-keyed_mutex-1). Native
+# pending bear SA rerun (WIP, not PASS).
+# (face120: &KeyedMutex in-place + km_push_* helpers,
+# dump-sa 12816 -> 2821.)
 # Differential run: OCaml original (lib/keyed_mutex.ml) vs SLA port
 # (sla/crates/keyed_mutex/src/keyed_mutex.sla). Exit 0 iff canonical outputs are identical.
 # Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA

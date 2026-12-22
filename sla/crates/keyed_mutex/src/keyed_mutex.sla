@@ -19,7 +19,9 @@
 // preserved by linear key lookup.
 @import "../../str_util/src/str_util.sla"
 
-// ---- P2 face120 volume convergence helpers ----
+// ---- P2 face120 + face150 volume convergence helpers ----
+// Face150: km_lit/km_cat_lit/km_print_* shared with the
+// harness (local lit/p_bool/line2/lineb deleted there).
 // KeyedMutex is threaded by reference (&KeyedMutex,
 // in-place mutation) instead of by value, and push
 // expansions exist once in shared helpers. KmStep /
@@ -38,6 +40,25 @@ fn km_push_cancel(v: &Vec<KmCancel>, x: KmCancel) {
 }
 
 
+
+fn km_lit(s: string) -> Str { return str_from_string(s); }
+
+fn km_cat_lit(a: Str, b: string) -> Str {
+    return str_cat(a, km_lit(b));
+}
+
+fn km_print_i64(a: string, v: i64) {
+    str_println(str_cat(km_lit(a), km_lit(format("{}", v))));
+}
+
+fn km_print_bool(a: string, b: bool) {
+    if b {
+        str_println(km_cat_lit(km_lit(a), "true"));
+    } else {
+        str_println(km_cat_lit(km_lit(a), "false"));
+    };
+}
+
 struct KmEntry {
     key: Str,
     owner: Option<i64>,
@@ -55,10 +76,7 @@ struct KeyedMutex {
     cancelled: Vec<KmCancel>,
 }
 
-// acquire_step outcomes.
-fn km_out_acquired() -> i64 { return 0; }
-fn km_out_waiting() -> i64 { return 1; }
-fn km_out_interrupted() -> i64 { return 2; }
+// acquire_step outcomes: 0 acquired, 1 waiting, 2 interrupted.
 
 fn keyed_mutex_make() -> KeyedMutex {
     return KeyedMutex { entries: Vec::new(), cancelled: Vec::new() };
@@ -75,6 +93,20 @@ fn km_find(t: &KeyedMutex, key: Str) -> i64 {
 
 fn keyed_mutex_size(t: &KeyedMutex) -> i64 {
     return len(t.entries);
+}
+
+fn km_owner_none(t: &KeyedMutex, idx: i64) -> bool {
+    return match t.entries[idx].owner {
+        Some(o) => { false },
+        None => { true }
+    };
+}
+
+fn km_owner_is(t: &KeyedMutex, idx: i64, tid: i64) -> bool {
+    return match t.entries[idx].owner {
+        Some(o) => { o == tid },
+        None => { false }
+    };
 }
 
 fn km_queue_contains(q: &Vec<i64>, tid: i64) -> bool {
@@ -106,10 +138,7 @@ fn keyed_mutex_acquire_begin(t: &KeyedMutex, key: Str, self_tid: i64) {
         idx = len(t.entries) - 1;
     };
     t.entries[idx].users = t.entries[idx].users + 1;
-    let free: bool = match t.entries[idx].owner {
-        Some(o) => { false },
-        None => { len(t.entries[idx].queue) == 0 }
-    };
+    let free: bool = km_owner_none(t, idx) && len(t.entries[idx].queue) == 0;
     if free {
         t.entries[idx].owner = Some(self_tid);
     } else {
@@ -150,27 +179,19 @@ struct KmStep {
 fn keyed_mutex_acquire_step(t: &KeyedMutex, key: Str, self_tid: i64) -> KmStep {
     if km_is_cancelled(t, key, self_tid) {
         km_drop_cancel(t, key, self_tid);
-        return KmStep { outcome: km_out_interrupted() };
+        return KmStep { outcome: 2 };
     };
     let idx: i64 = km_find(t, key);
     if idx < 0 {
         // Entry vanished (cancel_waiter removed it at users==0
         // while this waiter was the only user is impossible: the
         // waiter itself counts in users. Treat as waiting.)
-        return KmStep { outcome: km_out_waiting() };
+        return KmStep { outcome: 1 };
     };
-    let owner_is_self: bool = match t.entries[idx].owner {
-        Some(o) => { o == self_tid },
-        None => { false }
+    if km_owner_is(t, idx, self_tid) {
+        return KmStep { outcome: 0 };
     };
-    if owner_is_self {
-        return KmStep { outcome: km_out_acquired() };
-    };
-    let owner_none: bool = match t.entries[idx].owner {
-        Some(o) => { false },
-        None => { true }
-    };
-    if owner_none && len(t.entries[idx].queue) > 0 && t.entries[idx].queue[0] == self_tid {
+    if km_owner_none(t, idx) && len(t.entries[idx].queue) > 0 && t.entries[idx].queue[0] == self_tid {
         let rest: Vec<i64> = Vec::new();
         let i: i64 = 1;
         while i < len(t.entries[idx].queue) {
@@ -179,9 +200,9 @@ fn keyed_mutex_acquire_step(t: &KeyedMutex, key: Str, self_tid: i64) -> KmStep {
         }
         t.entries[idx].queue = rest;
         t.entries[idx].owner = Some(self_tid);
-        return KmStep { outcome: km_out_acquired() };
+        return KmStep { outcome: 0 };
     };
-    return KmStep { outcome: km_out_waiting() };
+    return KmStep { outcome: 1 };
 }
 
 fn km_remove_entry(t: &KeyedMutex, idx: i64) {
@@ -194,16 +215,20 @@ fn km_remove_entry(t: &KeyedMutex, idx: i64) {
     t.entries = out;
 }
 
+fn km_dec_users(t: &KeyedMutex, idx: i64) {
+    t.entries[idx].users = t.entries[idx].users - 1;
+    if t.entries[idx].users == 0 {
+        km_remove_entry(t, idx);
+    };
+}
+
 // OCaml release: owner := None, users -= 1, remove entry at 0,
 // broadcast (the broadcast is the runtime driver's part).
 fn keyed_mutex_release(t: &KeyedMutex, key: Str) {
     let idx: i64 = km_find(t, key);
     if idx >= 0 {
         t.entries[idx].owner = None;
-        t.entries[idx].users = t.entries[idx].users - 1;
-        if t.entries[idx].users == 0 {
-            km_remove_entry(t, idx);
-        };
+        km_dec_users(t, idx);
     };
 }
 
@@ -216,10 +241,7 @@ fn keyed_mutex_cancel_waiter(t: &KeyedMutex, key: Str, thread_id: i64) -> KmCanc
     let idx: i64 = km_find(t, key);
     if idx >= 0 && km_queue_contains(&t.entries[idx].queue, thread_id) {
         t.entries[idx].queue = km_queue_remove(&t.entries[idx].queue, thread_id);
-        t.entries[idx].users = t.entries[idx].users - 1;
-        if t.entries[idx].users == 0 {
-            km_remove_entry(t, idx);
-        };
+        km_dec_users(t, idx);
         km_push_cancel(&t.cancelled, KmCancel { key: key, tid: thread_id });
         return KmCancelResult { cancelled: true };
     };
