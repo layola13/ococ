@@ -779,6 +779,21 @@ let setups : (string * setup) list = [
   ("root-tty-hist-payload-at-labels", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"@ @x\",\"pasted\":[],\"files\":[{\"uri\":\"file:///a\",\"mention\":{\"start\":0,\"end\":1,\"text\":\"@\"}},{\"uri\":\"file:///b\",\"mention\":{\"start\":2,\"end\":4,\"text\":\"@x\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
   ("root-tty-hist-payload-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{ /*c*/ \"text\": \"spaced\", \"pasted\": [], }\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
   ("root-tty-hist-payload-mention-mixed-order", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/state/opencode"]; files = [("home/.local/state/opencode/prompt-history.jsonl", "{\"text\":\"t\",\"pasted\":[],\"files\":[{\"uri\":\"file:///chip\",\"mention\":{\"start\":0,\"end\":3,\"text\":\"[I]\"}},{\"uri\":\"file:///old\",\"mention\":{\"start\":4,\"end\":8,\"text\":\"@a/b\"},\"name\":\"a/b\"}],\"agents\":[{\"name\":\"general\",\"mention\":{\"start\":9,\"end\":17,\"text\":\"@general\"}}]}\n")]; links = []; stdin = "\027[A"; cwd_sub = "cwd" });
+  ("acp-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("acp-init", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}\n"; cwd_sub = "cwd" });
+  ("acp-init-string-id", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"initialize\",\"params\":{}}\n"; cwd_sub = "cwd" });
+  ("acp-auth", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"authenticate\",\"params\":{\"methodId\":\"opencode-login\"}}\n"; cwd_sub = "cwd" });
+  ("acp-auth-bad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"authenticate\",\"params\":{\"methodId\":\"nope\"}}\n"; cwd_sub = "cwd" });
+  ("acp-auth-no-params", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"authenticate\"}\n"; cwd_sub = "cwd" });
+  ("acp-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"foo/bar\",\"params\":{}}\n"; cwd_sub = "cwd" });
+  ("acp-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "not json\n"; cwd_sub = "cwd" });
+  ("acp-cancel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\"ses_missing\"}}\n"; cwd_sub = "cwd" });
+  ("acp-list-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/list\",\"params\":{}}\n"; cwd_sub = "cwd" });
+  ("acp-new", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"session/new\",\"params\":{\"cwd\":\"/tmp/clifix/cwd\",\"mcpServers\":[]}}\n"; cwd_sub = "cwd" });
+  ("acp-init-terminal", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{\"auth\":{\"terminal\":true},\"_meta\":{\"terminal-auth\":true}}}}\n"; cwd_sub = "cwd" });
+  ("acp-prompt-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"ses_missing\",\"prompt\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n"; cwd_sub = "cwd" });
+  ("acp-load-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/load\",\"params\":{\"sessionId\":\"ses_missing\",\"cwd\":\"/tmp/clifix/cwd\",\"mcpServers\":[]}}\n"; cwd_sub = "cwd" });
+  ("acp-no-method", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":9,\"params\":{}}\n"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3989,5 +4004,50 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("root-tty-hist-payload-mention-mixed-order", fun () ->
     Cli.run (Array.of_list ("opencode" :: []))
+  );
+  ("acp-eof", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-init", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-init-string-id", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-auth", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-auth-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-auth-no-params", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-cancel", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-list-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-new", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-init-terminal", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-prompt-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-load-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("acp-no-method", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"]))
   );
 ]

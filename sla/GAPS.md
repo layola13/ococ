@@ -6734,3 +6734,41 @@ headers. Credential-shaped values are all fake.
   fn-size peak 4976 < 5000 (cw_cmd_store untouched),
   heap SA_HEAP_BYTES=1900000000. Native serial rerun
   after S7 decides PASS/score.
+
+## AE12-S9 cli acp-shell
+
+- acp_command tail over the POSTPARSE stub, recon first
+  (30 oracle probe cases, evidence ae12-evidence-s9/):
+  flush_deps_gate + load_context host-injected (scripted
+  db store, three localhost discovery probes into clog) +
+  stdin JSON-RPC line loop mirroring Acp.handle/handle_line
+  (empty lines and notifications silent incl.
+  session/cancel, parse error -32700 id null no data,
+  missing method -32600, authenticate methodId faces,
+  initialize incl. terminal-auth variants, session/new
+  bundled configOptions + available_commands_update,
+  session/list empty store, prompt/load/resume/fork
+  missing-session and cwd/additionalDirectories/mcpServers
+  shape errors, delete/close {}, _session/steering
+  validation). Generated ses_ id is a zero placeholder;
+  canonical output reduces ses_ + 26 chars to ses_ID on
+  both sides.
+- Disclosed: dispatch in the original is concurrent
+  (one thread per message), so response order across
+  requests is a race face -- probed session/new answering
+  after a following session/list; this port answers in
+  line order and the case set is single-request per
+  case (oracle double-run diff observed: initialize vs
+  session/prompt response order flipped between runs). Prompt turn execution, load/resume/fork of
+  a created session, session/list rows after session/new,
+  mcpServers connection, config model/mode selection
+  beyond the bundled free-model table, composite
+  (object/array) request ids (echoed verbatim), and
+  --login (auth login face, still POSTPARSE) are
+  unmodeled. session/new tables are bundled-catalog
+  literals.
+- Differential: cli harness 780 cases (15 new acp-*),
+  15354 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000
+  (cw_cmd_store untouched), heap SA_HEAP_BYTES=1900000000.
+  Native serial rerun after S8 decides PASS/score.

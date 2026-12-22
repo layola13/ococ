@@ -4218,6 +4218,337 @@ fn cl_cmd_session(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_parent_dispatch_flow(st, cl_help_session_help(), cl_s("opencode session"), &subs, args);
 }
 
+// AE12-S9 acp-shell: acp_command tail (flush_deps_gate +
+// load_context host-injected + Acp.serve_stdio JSON-RPC line
+// loop dispatch, lib/acp.ml handle/handle_line). Empty lines
+// and notifications are silent (session/cancel included);
+// parse errors answer -32700 with id null and no data field;
+// a missing method answers -32600. session/new configOptions
+// and the available_commands_update table are bundled
+// catalog literals (free-model list, build/plan modes,
+// commands/skills). Disclosed in sla/GAPS.md AE12-S9:
+// prompt turn execution, load/resume/fork of a created
+// session, mcpServers connection, config model selection
+// beyond the bundled table, and --login (auth login face)
+// are unmodeled.
+fn cl_acp_result(st: &ClState, id_json: Str, result_json: Str) {
+    cl_println(st, cl_cat4(cl_s("{\"jsonrpc\":\"2.0\",\"id\":"),
+        id_json, cl_s(",\"result\":"), cl_cat(result_json, cl_s("}"))));
+}
+
+fn cl_acp_error(st: &ClState, id_json: Str, code: i64,
+        message: Str, data_json: Str) {
+    let head: Str = cl_cat4(cl_s("{\"jsonrpc\":\"2.0\",\"id\":"),
+        id_json, cl_s(",\"error\":{\"code\":"),
+        cl_cat(cl_j_int_str(code), cl_s(",\"message\":")));
+    let body: Str = cl_cat(head, cl_j_quote(message));
+    if cl_len(data_json) > 0 {
+        body = cl_cat3(body, cl_s(",\"data\":"), data_json);
+    };
+    cl_println(st, cl_cat(body, cl_s("}}")));
+}
+
+fn cl_acp_invalid(st: &ClState, id_json: Str, message: Str,
+        data_json: Str) {
+    cl_acp_error(st, id_json, 0 - 32602,
+        cl_cat(cl_s("Invalid params: "), message), data_json);
+}
+
+fn cl_acp_field_str(line: Str, obj: ClJSpan, key: Str) -> ClOptStr {
+    return cl_j_str(line, cl_j_field(line, obj, key));
+}
+
+fn cl_acp_session_not_found(st: &ClState, id_json: Str,
+        session_id: Str) {
+    cl_acp_invalid(st, id_json,
+        cl_cat(cl_s("session not found: "), session_id),
+        cl_cat3(cl_s("{\"sessionId\":"), cl_j_quote(session_id),
+            cl_s("}")));
+}
+
+fn cl_acp_init_result(line: Str, params: ClJSpan) -> Str {
+    let client: ClJSpan = cl_j_field(line, params,
+        cl_s("clientCapabilities"));
+    let auth: ClJSpan = cl_j_field(line, client, cl_s("auth"));
+    let terminal: ClJSpan = cl_j_field(line, auth, cl_s("terminal"));
+    let auth_terminal: bool = false;
+    if terminal.has {
+        if terminal.kind == 1 || terminal.kind == 2 {
+            auth_terminal = true;
+        } else if terminal.kind == 3 {
+            let v: ClOptStr = cl_j_str(line, terminal);
+            auth_terminal = v.has && cl_len(v.value) > 0;
+        } else if terminal.kind == 4 {
+            let raw: Str = cl_sub(line, terminal.start,
+                terminal.stop - terminal.start);
+            auth_terminal = !cl_eq(raw, cl_s("0"))
+                && !cl_eq(raw, cl_s("0.0"));
+        } else if cl_eq(cl_sub(line, terminal.start,
+                terminal.stop - terminal.start), cl_s("true")) {
+            auth_terminal = true;
+        };
+    };
+    let meta: ClJSpan = cl_j_field(line, client, cl_s("_meta"));
+    let term_auth: ClJSpan = cl_j_field(line, meta,
+        cl_s("terminal-auth"));
+    let terminal_auth_meta: bool = term_auth.has
+        && cl_eq(cl_sub(line, term_auth.start,
+            term_auth.stop - term_auth.start), cl_s("true"));
+    let method: Str = cl_s("{\"description\":\"Run `opencode auth login` in the terminal\",\"name\":\"Login with opencode\",\"id\":\"opencode-login\"");
+    if auth_terminal {
+        method = cl_cat(method,
+            cl_s(",\"type\":\"terminal\",\"args\":[\"--login\"]"));
+    };
+    if terminal_auth_meta {
+        method = cl_cat(method, cl_s(",\"_meta\":{\"terminal-auth\":{\"command\":\"opencode\",\"args\":[\"auth\",\"login\"],\"label\":\"OpenCode Login\"}}"));
+    };
+    method = cl_cat(method, cl_s("}"));
+    return cl_cat3(
+        cl_s("{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"mcpCapabilities\":{\"http\":true,\"sse\":false},\"promptCapabilities\":{\"embeddedContext\":true,\"image\":true},\"sessionCapabilities\":{\"additionalDirectories\":{},\"close\":{},\"delete\":{},\"fork\":{},\"list\":{},\"resume\":{}},\"_meta\":{\"opencode/child-session-updates\":true}},\"authMethods\":["),
+        method,
+        cl_s("],\"_meta\":{\"steering\":{\"supported\":true}},\"agentInfo\":{\"name\":\"OpenCode\",\"version\":\"2.5.1\"}}"));
+}
+
+fn cl_acp_config_options() -> Str {
+    return cl_s("[{\"id\":\"model\",\"name\":\"Model\",\"category\":\"model\",\"type\":\"select\",\"currentValue\":\"opencode/big-pickle\",\"options\":[{\"value\":\"opencode/big-pickle\",\"name\":\"OpenCode / Big Pickle\"},{\"value\":\"opencode/deepseek-v4.1-flash-free\",\"name\":\"OpenCode / DeepSeek V4.1 Flash Free\"},{\"value\":\"opencode/flint-v1.1-free\",\"name\":\"OpenCode / Flint 1.1 Free\"},{\"value\":\"opencode/hy4-flash-free\",\"name\":\"OpenCode / Hy4 flash Free\"},{\"value\":\"opencode/iceman-free\",\"name\":\"OpenCode / Iceman Free\"},{\"value\":\"opencode/mimo-v2.6-flash-free\",\"name\":\"OpenCode / MiMo-V2.6-Flash Free\"},{\"value\":\"opencode/muse-ember-1.1-free\",\"name\":\"OpenCode / Muse Ember 1.1 Free\"},{\"value\":\"opencode/nemotron-3.5-lightning-free\",\"name\":\"OpenCode / Nemotron 3.5 Lightning Free\"},{\"value\":\"opencode/nemotron-3.5-super-vl-free\",\"name\":\"OpenCode / Nemotron 3.5 Super VL Free\"},{\"value\":\"opencode/seaglass-alpha-free\",\"name\":\"OpenCode / Seaglass Alpha Free\"},{\"value\":\"opencode/subq-savant-1.4-free\",\"name\":\"OpenCode / SubQ Savant 1.4 Free\"},{\"value\":\"opencode/tidepool-alpha-free\",\"name\":\"OpenCode / Tidepool Alpha Free\"}]},{\"id\":\"mode\",\"name\":\"Session Mode\",\"category\":\"mode\",\"type\":\"select\",\"currentValue\":\"build\",\"options\":[{\"value\":\"build\",\"name\":\"Build\",\"description\":\"The default agent. Executes tools based on configured permissions.\"},{\"value\":\"plan\",\"name\":\"Plan\",\"description\":\"Read-only agent for exploring the codebase and planning work before implementation.\"}]}]");
+}
+
+fn cl_acp_commands_update(session_id: Str) -> Str {
+    return cl_cat3(
+        cl_s("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":"),
+        cl_j_quote(session_id),
+        cl_s(",\"update\":{\"sessionUpdate\":\"available_commands_update\",\"availableCommands\":[{\"name\":\"init\",\"description\":\"guided AGENTS.md setup\"},{\"name\":\"review\",\"description\":\"review changes [commit|branch|pr], defaults to uncommitted\"},{\"name\":\"goal\",\"description\":\"keep working until an objective is met [pause|resume|clear]\"},{\"name\":\"automation\",\"description\":\"create an automation, or list, pause, resume and delete this project's automations\"},{\"name\":\"compact\",\"description\":\"Compact the session\"},{\"name\":\"opencode\",\"description\":\"Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app.\"},{\"name\":\"report\",\"description\":\"Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI.\"},{\"name\":\"browser\",\"description\":\"Use the in-app browser: open and read pages, click and fill forms, take screenshots, check console and network logs, and profile performance and memory. Load it before your first browser tool call.\"}]}}}"));
+}
+
+// parse_directories / supported_mcp_servers error faces;
+// returns false after emitting the error response.
+fn cl_acp_dirs_ok(st: &ClState, id_json: Str, line: Str,
+        params: ClJSpan, cwd: Str) -> bool {
+    if cl_len(cwd) == 0 || cl_byte(cwd, 0) != 47 {
+        cl_acp_invalid(st, id_json,
+            cl_cat(cl_s("cwd must be an absolute path: "), cwd),
+            cl_s("{\"field\":\"cwd\"}"));
+        return false;
+    };
+    let additional: ClJSpan = cl_j_field(line, params,
+        cl_s("additionalDirectories"));
+    if additional.has && additional.kind == 2 {
+        let items: ClJItems = cl_j_items(line, additional);
+        let i: i64 = 0;
+        while i < items.items.len() as i64 {
+            let v: ClOptStr = cl_j_str(line, items.items[i]);
+            if v.has && (cl_len(v.value) == 0
+                    || cl_byte(v.value, 0) != 47
+                    || cl_index_opt(v.value, 0, 42) >= 0
+                    || cl_index_opt(v.value, 0, 63) >= 0) {
+                cl_acp_invalid(st, id_json,
+                    cl_cat(cl_s("additional directory must be an absolute path without glob characters: "), v.value),
+                    cl_cat3(cl_s("{\"additionalDirectory\":"),
+                        cl_j_quote(v.value), cl_s("}")));
+                return false;
+            };
+            i = i + 1;
+        }
+    };
+    let mcp: ClJSpan = cl_j_field(line, params, cl_s("mcpServers"));
+    if mcp.has {
+        let supported: bool = mcp.kind == 2;
+        if supported {
+            let items: ClJItems = cl_j_items(line, mcp);
+            let i: i64 = 0;
+            while i < items.items.len() as i64 {
+                let item: ClJSpan = items.items[i];
+                if item.kind != 1 {
+                    supported = false;
+                } else {
+                    let ty: ClJSpan = cl_j_field(line, item,
+                        cl_s("type"));
+                    if ty.has {
+                        let tv: ClOptStr = cl_j_str(line, ty);
+                        if !tv.has || !cl_eq(tv.value, cl_s("http")) {
+                            supported = false;
+                        };
+                    };
+                };
+                i = i + 1;
+            }
+        };
+        if !supported {
+            cl_acp_invalid(st, id_json,
+                cl_s("Only stdio and HTTP MCP servers are supported"),
+                cl_s("{\"field\":\"mcpServers\"}"));
+            return false;
+        };
+    };
+    return true;
+}
+
+fn cl_acp_handle(st: &ClState, raw_line: Str) {
+    let line: Str = cl_trim(raw_line);
+    if cl_len(line) == 0 { return; };
+    let msg: ClJSpan = cl_j_span(line, 0);
+    if !msg.has || cl_j_skip(line, msg.stop) != cl_len(line) {
+        cl_acp_error(st, cl_s("null"), 0 - 32700,
+            cl_s("Parse error"), cl_s(""));
+        return;
+    };
+    if msg.kind != 1 { return; };
+    let id_span: ClJSpan = cl_j_field(line, msg, cl_s("id"));
+    let method: ClOptStr = cl_acp_field_str(line, msg, cl_s("method"));
+    if !id_span.has { return; };
+    let id_json: Str = cl_sub(line, id_span.start,
+        id_span.stop - id_span.start);
+    if id_span.kind == 3 {
+        let v: ClOptStr = cl_j_str(line, id_span);
+        if v.has { id_json = cl_j_quote(v.value); };
+    };
+    let params: ClJSpan = cl_j_field(line, msg, cl_s("params"));
+    if !method.has {
+        cl_acp_error(st, id_json, 0 - 32600,
+            cl_s("Invalid Request"), cl_s("{}"));
+        return;
+    };
+    let m: Str = method.value;
+    if cl_eq(m, cl_s("initialize")) {
+        cl_acp_result(st, id_json, cl_acp_init_result(line, params));
+        return;
+    };
+    if cl_eq(m, cl_s("authenticate")) {
+        let mid: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("methodId"));
+        if !mid.has {
+            cl_acp_invalid(st, id_json,
+                cl_s("methodId is required"),
+                cl_s("{\"field\":\"methodId\"}"));
+        } else if cl_eq(mid.value, cl_s("opencode-login")) {
+            cl_acp_result(st, id_json, cl_s("{}"));
+        } else {
+            cl_acp_invalid(st, id_json,
+                cl_cat(cl_s("unknown auth method: "), mid.value),
+                cl_cat3(cl_s("{\"methodId\":"),
+                    cl_j_quote(mid.value), cl_s("}")));
+        };
+        return;
+    };
+    if cl_eq(m, cl_s("session/new")) {
+        let cwd_opt: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("cwd"));
+        let cwd: Str = if cwd_opt.has { cwd_opt.value }
+            else { cl_s("") };
+        if !cl_acp_dirs_ok(st, id_json, line, params, cwd) {
+            return;
+        };
+        let session_id: Str = cl_s("ses_00000000000000000000000000");
+        cl_acp_result(st, id_json, cl_cat4(
+            cl_s("{\"sessionId\":"), cl_j_quote(session_id),
+            cl_s(",\"configOptions\":"),
+            cl_cat(cl_acp_config_options(), cl_s("}"))));
+        cl_println(st, cl_acp_commands_update(session_id));
+        return;
+    };
+    if cl_eq(m, cl_s("session/list")) {
+        let cwd_opt: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("cwd"));
+        if cwd_opt.has && (cl_len(cwd_opt.value) == 0
+                || cl_byte(cwd_opt.value, 0) != 47) {
+            cl_acp_invalid(st, id_json,
+                cl_cat(cl_s("cwd must be an absolute path: "),
+                    cwd_opt.value),
+                cl_s("{\"field\":\"cwd\"}"));
+            return;
+        };
+        cl_acp_result(st, id_json, cl_s("{\"sessions\":[]}"));
+        return;
+    };
+    if cl_eq(m, cl_s("session/load"))
+            || cl_eq(m, cl_s("session/resume"))
+            || cl_eq(m, cl_s("session/fork")) {
+        let cwd_opt: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("cwd"));
+        let cwd: Str = if cwd_opt.has { cwd_opt.value }
+            else { cl_s("") };
+        if !cl_acp_dirs_ok(st, id_json, line, params, cwd) {
+            return;
+        };
+        let sid_opt: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("sessionId"));
+        let sid: Str = if sid_opt.has { sid_opt.value }
+            else { cl_s("") };
+        if cl_len(sid) < 3
+                || !cl_eq(cl_sub(sid, 0, 3), cl_s("ses")) {
+            cl_acp_invalid(st, id_json,
+                cl_s("Invalid session ID"),
+                cl_s("{\"field\":\"sessionID\"}"));
+            return;
+        };
+        cl_acp_session_not_found(st, id_json, sid);
+        return;
+    };
+    if cl_eq(m, cl_s("session/prompt"))
+            || cl_eq(m, cl_s("session/set_mode"))
+            || cl_eq(m, cl_s("session/set_config_option")) {
+        let sid_opt: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("sessionId"));
+        let sid: Str = if sid_opt.has { sid_opt.value }
+            else { cl_s("") };
+        cl_acp_session_not_found(st, id_json, sid);
+        return;
+    };
+    if cl_eq(m, cl_s("session/delete"))
+            || cl_eq(m, cl_s("session/close")) {
+        cl_acp_result(st, id_json, cl_s("{}"));
+        return;
+    };
+    if cl_eq(m, cl_s("_session/steering")) {
+        let sid_opt: ClOptStr = cl_acp_field_str(line, params,
+            cl_s("sessionId"));
+        let prompt: ClJSpan = cl_j_field(line, params,
+            cl_s("prompt"));
+        if !sid_opt.has || !prompt.has || prompt.kind != 2 {
+            cl_acp_invalid(st, id_json,
+                cl_s("Invalid steering request"),
+                cl_s("{\"details\":\"sessionId and prompt are required\"}"));
+        } else {
+            cl_acp_result(st, id_json,
+                cl_s("{\"outcome\":\"promptRequired\",\"reason\":\"noRunningTurn\"}"));
+        };
+        return;
+    };
+    cl_acp_error(st, id_json, 0 - 32601,
+        cl_cat(cl_s("\"Method not found\": "), m),
+        cl_cat3(cl_s("{\"method\":"), cl_j_quote(m), cl_s("}")));
+}
+
+fn cl_acp_exec(st: &ClState) -> ClFlow {
+    let gate: ClFlow = cl_flush_deps_gate(st);
+    if gate.kind != 0 { return gate; };
+    cl_env_set(st, cl_s("OPENCODE_CLIENT"), cl_s("acp"));
+    // load_context injected surface: store open + local
+    // discovery probes (scripted answers settle, as probed).
+    let paths: GlobalPaths = cl_global_paths(st);
+    if cl_fs_is_dir(st, paths.db) {
+        cl_eprintln(st, cl_cat3(
+            cl_s("Error: unable to open database \""),
+            paths.db, cl_s("\": disk I/O error")));
+        let message: Str = cl_cat4(
+            cl_s("cannot open database "), paths.db,
+            cl_s(": cannot read database: "),
+            cl_cat(paths.db,
+                cl_s(" (sqlite3 exited with code 1)")));
+        return cl_flow_handler_error(1, message, Vec::new());
+    };
+    if !cl_fs_exists(st, paths.db) {
+        cl_fs_add_file(st, paths.db, cl_s(""));
+    };
+    cl_root_probe_round(st, false);
+    while true {
+        let raw: ClStdinLine = cl_read_stdin_line(st);
+        if !raw.has { break; };
+        cl_acp_handle(st, raw.line);
+    }
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_acp_help());
@@ -4236,7 +4567,10 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 > 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_acp_help(), cl_unexpected_positionals(&res.parsed.positionals)));
     };
-    return cl_post_parse(st, cl_s("acp"));
+    if cl_has_bool(&res.parsed, cl_s("--login")) {
+        return cl_post_parse(st, cl_s("acp"));
+    };
+    return cl_acp_exec(st);
 }
 
 fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
