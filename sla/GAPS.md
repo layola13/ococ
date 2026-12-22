@@ -10919,3 +10919,47 @@ the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face218); WIP, not PASS.
+
+## P2-ai_speech-2. ai_speech volume convergence round2 (P2 face220)
+
+Scheme A (xiaomao DM 82739, recon relay
+82750, probe relay 82758): local slim
+AspValue/AspField plus a local JSONC parser
+replace the json crate JsonT/jsonm_parse/
+json_find surface and the json @import is
+deleted (json family was ~82% of the unit;
+src used only JsonT, json_find x6 and
+jsonm_parse x4; no external SLA consumers;
+public signatures contain no JsonT).
+Parser semantics mirror lib/json.ml
+Json.parse as ported by jsonm_parse: BOM
+strip, // and /* */ comments, trailing
+commas, duplicate keys first-position/
+last-value dedup, depth cap 512, string
+escapes with surrogate-pair handling (lone
+surrogates become U+FFFD), raw number text
+preserved; asp_find first-match,
+asp_clone_value single clone point. Parse
+error message/offset are unobservable in
+this crate (callers branch on Some/None
+only), so parser state is input/pos/failed
+threaded by &. Widened
+asp_records_of_chunks to &Vec<Str>,
+alignment collect helpers iterate &items,
+harness pr takes &Vec<Str> with single
+holders.
+Volume A/B (whole unit dump-sa, paired
+baseline a9f7726): before 147522 lines /
+5225361 B, probe 42783 lines (-71.0%),
+after 42167 lines / 1454997 B (-71.4% /
+-72.2%). AGGCPY lines 16221 -> 4105.
+Fn-size over-5000 0 -> 0, peak clone 3427
+(import) -> asp_clone_value 2865, no
+raise. Oracle 488 lines sha 90f9e0c5,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+488/488, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face219); WIP, not PASS.

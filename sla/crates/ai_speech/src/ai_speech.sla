@@ -18,16 +18,16 @@
 //     u64 bits, G6).
 //   - classify_openai_frame / classify_cartesia_frame /
 //     classify_google_body: stream failure classification
-//     over Json.parse (JsonT via jsonm_parse).
+//     over Json.parse (AspValue via asp_parse).
 //   - parse_record / records_of_chunks /
 //     event_types_of_records: ElevenLabs NDJSON
 //     timestamped records over chunk-split input.
 //
-// Dependency surface: Json.t reuses JsonT from the json
-// crate (jsonm_parse mirrors lib/json.ml's Json.parse:
-// JSONC comments, trailing commas, BOM, duplicate-key
-// first-position/last-value dedup, depth cap; json_find
-// first-match). Json.as_float is float_of_string_opt on
+// Dependency surface: Json.t is the local AspValue (P2
+// face220 scheme A; asp_parse mirrors lib/json.ml's
+// Json.parse: JSONC comments, trailing commas, BOM,
+// duplicate-key first-position/last-value dedup, depth
+// cap; asp_find first-match). Json.as_float is float_of_string_opt on
 // the Number raw; this crate implements that conversion
 // exactly (asp_fos: correctly-rounded decimal and hex
 // conversion, underscore stripping, inf/nan words) rather
@@ -48,7 +48,6 @@
 //     payload (parse_usage_header rejects non-finite
 //     values, Json.as_float only sees JSON number raws).
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
 // P2 face87: shared push helpers (volume convergence).
@@ -57,6 +56,462 @@ fn asp_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
 fn asp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn asp_push_timestampitem(v: &Vec<AspTimestampItem>, x: AspTimestampItem) { v.push(x); }
 fn asp_push_record(v: &Vec<AspRecord>, x: AspRecord) { v.push(x); }
+
+// P2 face220: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/jsonm_parse/json_find surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged.
+enum AspValue {
+    ANull,
+    ABool(bool),
+    ANum(Str),
+    AStr(Str),
+    AArr(Vec<AspValue>),
+    AObj(Vec<AspField>),
+}
+
+struct AspField {
+    key: Str,
+    value: AspValue,
+}
+
+struct AspParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn asp_push_aspvalue(v: &Vec<AspValue>, x: AspValue) { v.push(x); }
+fn asp_push_aspfield(v: &Vec<AspField>, x: AspField) { v.push(x); }
+
+fn asp_clone_value(v: &AspValue) -> AspValue {
+    return match v {
+        AspValue::ANull => { AspValue::ANull },
+        AspValue::ABool(b) => { AspValue::ABool(b) },
+        AspValue::ANum(n) => { AspValue::ANum(n) },
+        AspValue::AStr(t) => { AspValue::AStr(t) },
+        AspValue::AArr(items) => { AspValue::AArr(asp_clone_items(&items)) },
+        AspValue::AObj(fields) => { AspValue::AObj(asp_clone_fields(&fields)) }
+    };
+}
+
+fn asp_clone_items(items: &Vec<AspValue>) -> Vec<AspValue> {
+    let out: Vec<AspValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        asp_push_aspvalue(&out, asp_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn asp_clone_fields(fields: &Vec<AspField>) -> Vec<AspField> {
+    let out: Vec<AspField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        asp_push_aspfield(&out, AspField {
+            key: fields[i].key,
+            value: asp_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn asp_find(key: Str, value: &AspValue) -> Option<AspValue> {
+    return match value {
+        AspValue::AObj(fields) => { asp_find_in_fields(key, &fields) },
+        _ => { None }
+    };
+}
+
+fn asp_find_in_fields(key: Str, fields: &Vec<AspField>) -> Option<AspValue> {
+    let found: Option<AspValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(asp_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn asp_byte(p: &AspParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn asp_peek(p: &AspParser) -> i64 {
+    return asp_byte(p, p.pos);
+}
+
+fn asp_skip_block_comment(p: &AspParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn asp_skip(p: &AspParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if asp_peek(p) == 32 || asp_peek(p) == 9
+            || asp_peek(p) == 10 || asp_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if asp_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if asp_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            asp_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn asp_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        asp_push_u8(out, code as u8);
+    } else if code < 2048 {
+        asp_push_u8(out, (192 | (code >> 6)) as u8);
+        asp_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        asp_push_u8(out, (224 | (code >> 12)) as u8);
+        asp_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        asp_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        asp_push_u8(out, (240 | (code >> 18)) as u8);
+        asp_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        asp_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        asp_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn asp_hex4(p: &AspParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn asp_string_unicode(p: &AspParser, out: &Vec<u8>) {
+    let code: i64 = asp_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = asp_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                asp_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                asp_utf8_encode(out, 65533);
+            };
+        } else {
+            asp_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        asp_utf8_encode(out, 65533);
+    } else {
+        asp_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn asp_string_escape(p: &AspParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { asp_push_u8(out, 34); }
+    else if esc == 92 { asp_push_u8(out, 92); }
+    else if esc == 47 { asp_push_u8(out, 47); }
+    else if esc == 98 { asp_push_u8(out, 8); }
+    else if esc == 102 { asp_push_u8(out, 12); }
+    else if esc == 110 { asp_push_u8(out, 10); }
+    else if esc == 114 { asp_push_u8(out, 13); }
+    else if esc == 116 { asp_push_u8(out, 9); }
+    else if esc == 117 { asp_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn asp_parse_string(p: &AspParser) -> Str {
+    if asp_peek(p) != 34 {
+        p.failed = true;
+        return asp_lit("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                asp_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                asp_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn asp_digit_at(p: &AspParser, at: u64) -> bool {
+    let c: i64 = asp_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn asp_scan_digits(p: &AspParser) {
+    while asp_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn asp_number_tail(p: &AspParser) {
+    if asp_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !asp_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        asp_scan_digits(p);
+    };
+    let e: i64 = asp_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if asp_peek(p) == 43 || asp_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !asp_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        asp_scan_digits(p);
+    };
+}
+
+fn asp_parse_number(p: &AspParser) -> AspValue {
+    let start: u64 = p.pos;
+    if asp_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = asp_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        asp_scan_digits(p);
+    } else {
+        p.failed = true;
+        return AspValue::ANull;
+    };
+    asp_number_tail(p);
+    if p.failed { return AspValue::ANull; };
+    return AspValue::ANum(str_sub(p.input, start, p.pos - start));
+}
+
+fn asp_parse_literal(p: &AspParser, word: Str, value: AspValue) -> AspValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if asp_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return AspValue::ANull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn asp_sep(p: &AspParser, close_b: i64) -> bool {
+    asp_skip(p);
+    let b: i64 = asp_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        asp_skip(p);
+        if asp_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn asp_parse_array(p: &AspParser, depth: i64) -> AspValue {
+    p.pos = p.pos + 1;
+    asp_skip(p);
+    let items: Vec<AspValue> = Vec::new();
+    if asp_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return AspValue::AArr(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: AspValue = asp_parse_value(p, depth + 1);
+        if !p.failed {
+            asp_push_aspvalue(&items, v);
+            done = asp_sep(p, 93);
+        };
+    }
+    if p.failed { return AspValue::ANull; };
+    return AspValue::AArr(items);
+}
+
+// Duplicate keys: first position, last value.
+fn asp_field_insert(fields: &Vec<AspField>, field: AspField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = AspField { key: fields[found].key, value: field.value };
+    } else {
+        asp_push_aspfield(fields, field);
+    };
+}
+
+fn asp_parse_object(p: &AspParser, depth: i64) -> AspValue {
+    p.pos = p.pos + 1;
+    asp_skip(p);
+    let fields: Vec<AspField> = Vec::new();
+    if asp_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return AspValue::AObj(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        asp_skip(p);
+        if asp_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = asp_parse_string(p);
+            if !p.failed {
+                asp_skip(p);
+                if asp_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: AspValue = asp_parse_value(p, depth + 1);
+                    if !p.failed {
+                        asp_field_insert(&fields, AspField { key: key, value: v });
+                        done = asp_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return AspValue::ANull; };
+    return AspValue::AObj(fields);
+}
+
+fn asp_parse_value(p: &AspParser, depth: i64) -> AspValue {
+    if depth > 512 {
+        p.failed = true;
+        return AspValue::ANull;
+    };
+    asp_skip(p);
+    if p.failed { return AspValue::ANull; };
+    let b: i64 = asp_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return AspValue::ANull;
+    };
+    if b == 123 { return asp_parse_object(p, depth); };
+    if b == 91 { return asp_parse_array(p, depth); };
+    if b == 34 { return AspValue::AStr(asp_parse_string(p)); };
+    if b == 116 { return asp_parse_literal(p, asp_lit("true"), AspValue::ABool(true)); };
+    if b == 102 { return asp_parse_literal(p, asp_lit("false"), AspValue::ABool(false)); };
+    if b == 110 { return asp_parse_literal(p, asp_lit("null"), AspValue::ANull); };
+    if b == 45 || (b >= 48 && b <= 57) { return asp_parse_number(p); };
+    p.failed = true;
+    return AspValue::ANull;
+}
+
+fn asp_parse(input: Str) -> Option<AspValue> {
+    let p: AspParser = AspParser { input: input, pos: 0, failed: false };
+    let v: AspValue = asp_parse_value(&p, 0);
+    if !p.failed {
+        asp_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
 
 
 fn asp_lit(s: string) -> Str {
@@ -1244,20 +1699,20 @@ fn asp_parse_usage_header(value: Option<Str>) -> Option<u64> {
 }
 
 // Json.as_float as bits.
-fn asp_as_float_bits(value: &JsonT) -> Option<u64> {
+fn asp_as_float_bits(value: &AspValue) -> Option<u64> {
     return match value {
-        JsonT::JNumber(raw) => { asp_fos(raw) },
+        AspValue::ANum(raw) => { asp_fos(raw) },
         _ => { None }
     };
 }
 
 // ---- stream failure classification ----
 
-fn asp_find_string(json: &JsonT, key: string) -> Option<Str> {
-    return match json_find(asp_lit(key), json) {
+fn asp_find_string(json: &AspValue, key: string) -> Option<Str> {
+    return match asp_find(asp_lit(key), json) {
         Some(v) => {
             match v {
-                JsonT::JString(s) => { Some(s) },
+                AspValue::AStr(s) => { Some(s) },
                 _ => { None }
             }
         },
@@ -1271,9 +1726,9 @@ fn asp_is_b64_char(b: i64) -> bool {
 }
 
 fn asp_classify_openai_frame(frame: Str) -> Option<AspStreamError> {
-    let json: JsonT = JsonT::JNull;
+    let json: AspValue = AspValue::ANull;
     let ok: bool = false;
-    match jsonm_parse(frame) {
+    match asp_parse(frame) {
         Some(v) => { json = v; ok = true; },
         None => {}
     };
@@ -1303,9 +1758,9 @@ fn asp_classify_openai_frame(frame: Str) -> Option<AspStreamError> {
 }
 
 fn asp_classify_cartesia_frame(frame: Str) -> Option<AspStreamError> {
-    let json: JsonT = JsonT::JNull;
+    let json: AspValue = AspValue::ANull;
     let ok: bool = false;
-    match jsonm_parse(frame) {
+    match asp_parse(frame) {
         Some(v) => { json = v; ok = true; },
         None => {}
     };
@@ -1330,21 +1785,21 @@ fn asp_classify_cartesia_frame(frame: Str) -> Option<AspStreamError> {
 }
 
 fn asp_classify_google_body(body: Str) -> Option<AspStreamError> {
-    let json: JsonT = JsonT::JNull;
+    let json: AspValue = AspValue::ANull;
     let ok: bool = false;
-    match jsonm_parse(body) {
+    match asp_parse(body) {
         Some(v) => { json = v; ok = true; },
         None => {}
     };
     if !ok { return None; };
-    let feedback: JsonT = JsonT::JNull;
+    let feedback: AspValue = AspValue::ANull;
     let have_fb: bool = false;
-    match json_find(asp_lit("promptFeedback"), &json) {
+    match asp_find(asp_lit("promptFeedback"), &json) {
         Some(v) => { feedback = v; have_fb = true; },
         None => {}
     };
     if !have_fb { return None; };
-    return match json_find(asp_lit("blockReason"), &feedback) {
+    return match asp_find(asp_lit("blockReason"), &feedback) {
         Some(_) => { Some(AspStreamError::ContentFilter(body)) },
         None => { None }
     };
@@ -1352,60 +1807,60 @@ fn asp_classify_google_body(body: Str) -> Option<AspStreamError> {
 
 // ---- ElevenLabs timestamped records ----
 
-fn asp_alignment_strings(alignment: &JsonT, name: string) -> Vec<Str> {
-    let out: Vec<Str> = Vec::new();
-    let values: Vec<JsonT> = Vec::new();
-    let have: bool = false;
-    match json_find(asp_lit(name), alignment) {
-        Some(v) => {
-            match v {
-                JsonT::JArray(items) => { values = items; have = true; },
-                _ => {}
-            };
-        },
-        None => {}
-    };
-    if !have { return out; };
+fn asp_collect_strings(items: &Vec<AspValue>, out: &Vec<Str>) {
     let i: i64 = 0;
-    while i < len(values) {
-        match values[i] {
-            JsonT::JString(s) => { asp_push_str(&out, s); },
+    while i < len(items) {
+        match items[i] {
+            AspValue::AStr(t) => { asp_push_str(out, t); },
             _ => {}
         };
         i = i + 1;
     }
-    return out;
 }
 
-fn asp_alignment_floats(alignment: &JsonT, name: string) -> Vec<u64> {
-    let out: Vec<u64> = Vec::new();
-    let values: Vec<JsonT> = Vec::new();
-    let have: bool = false;
-    match json_find(asp_lit(name), alignment) {
+fn asp_alignment_strings(alignment: &AspValue, name: string) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    match asp_find(asp_lit(name), alignment) {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => { values = items; have = true; },
+                AspValue::AArr(items) => { asp_collect_strings(&items, &out); },
                 _ => {}
             };
         },
         None => {}
     };
-    if !have { return out; };
+    return out;
+}
+
+fn asp_collect_floats(items: &Vec<AspValue>, out: &Vec<u64>) {
     let i: i64 = 0;
-    while i < len(values) {
-        match asp_as_float_bits(&values[i]) {
-            Some(b) => { asp_push_u64(&out, b); },
+    while i < len(items) {
+        match asp_as_float_bits(&items[i]) {
+            Some(b) => { asp_push_u64(out, b); },
             None => {}
         };
         i = i + 1;
     }
+}
+
+fn asp_alignment_floats(alignment: &AspValue, name: string) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    match asp_find(asp_lit(name), alignment) {
+        Some(v) => {
+            match v {
+                AspValue::AArr(items) => { asp_collect_floats(&items, &out); },
+                _ => {}
+            };
+        },
+        None => {}
+    };
     return out;
 }
 
 fn asp_parse_record(line: Str) -> Option<AspRecord> {
-    let json: JsonT = JsonT::JNull;
+    let json: AspValue = AspValue::ANull;
     let ok: bool = false;
-    match jsonm_parse(line) {
+    match asp_parse(line) {
         Some(v) => { json = v; ok = true; },
         None => {}
     };
@@ -1416,9 +1871,9 @@ fn asp_parse_record(line: Str) -> Option<AspRecord> {
         None => {}
     };
     let items: Vec<AspTimestampItem> = Vec::new();
-    let alignment: JsonT = JsonT::JNull;
+    let alignment: AspValue = AspValue::ANull;
     let have_al: bool = false;
-    match json_find(asp_lit("alignment"), &json) {
+    match asp_find(asp_lit("alignment"), &json) {
         Some(v) => { alignment = v; have_al = true; },
         None => {}
     };
@@ -1443,7 +1898,7 @@ fn asp_parse_record(line: Str) -> Option<AspRecord> {
     return Some(AspRecord { audio_base64: audio, items: items });
 }
 
-fn asp_records_of_chunks(chunks: Vec<Str>) -> Vec<AspRecord> {
+fn asp_records_of_chunks(chunks: &Vec<Str>) -> Vec<AspRecord> {
     let records: Vec<AspRecord> = Vec::new();
     let buffer: Str = asp_lit("");
     let ci: i64 = 0;

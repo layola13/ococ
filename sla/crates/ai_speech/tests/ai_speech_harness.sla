@@ -727,7 +727,7 @@ fn line_s(tag: Str, payload: Str) {
     str_println(str_cat(str_cat(tag, asp_lit(" ")), payload));
 }
 
-fn pr(tag: string, chunks: Vec<Str>) {
+fn pr(tag: string, chunks: &Vec<Str>) {
     let tag_s: Str = asp_lit(tag);
     let recs: Vec<AspRecord> = asp_records_of_chunks(chunks);
     let evs: Vec<Str> = asp_event_types_of_records(&recs);
@@ -755,49 +755,89 @@ fn pr(tag: string, chunks: Vec<Str>) {
 }
 
 fn sec_records1() {
-    pr("r01", cv1("{\"audio_base64\":\"QUJD\",\"alignment\":{\"characters\":[\"a\",\"b\",\"c\"],\"character_start_times_seconds\":[0.0,0.5,1.25],\"character_end_times_seconds\":[0.5,1.25,2.0]}}\n"));
-    pr("r02", cv1("{\"audio_base64\":\"QUJD\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.0],\"character_end_times_seconds\":[0.5]}}"));
-    pr("r03", cv1("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"UQ==\"}\n"));
-    pr("r04", cv2("{\"audio_base64\":\"QU", "JD\"}\n"));
-    pr("r05", cv3("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"x\"],\"character_start_times_seconds\":[1.", "25],\"character_end_times_seconds\":[2", ".5]}}\n"));
-    pr("r06", cv1("{\"audio_base64\":\"QQ==\"}\r\n{\"audio_base64\":\"UQ==\"}\r\n"));
-    pr("r07", cv1("{\"audio_base64\":\"QQ==\"}\nnot json\n{\"audio_base64\":\"UQ==\"}\n"));
-    pr("r08", cv1("\n   \n{\"audio_base64\":\"QQ==\"}\n\n"));
-    pr("r09", cv1("{\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n"));
-    pr("r10", cv1("{\"audio_base64\":42,\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n"));
-    pr("r11", cv1("{\"audio_base64\":\"QQ==\"}\n"));
-    pr("r12", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":null}\n"));
-    pr("r13", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",1,\"b\",null,\"c\"],\"character_start_times_seconds\":[0.1,\"x\",0.3],\"character_end_times_seconds\":[0.2,true,0.4,0.5]}}\n"));
-    pr("r14", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.1,0.2,0.3],\"character_end_times_seconds\":[0.9,1.9]}}\n"));
-    pr("r15", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[],\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n"));
-    pr("r16", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":\"abc\",\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n"));
-    pr("r17", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":[]}\n"));
-    pr("r18", cv1("42\n"));
-    pr("r19", cv1("null\n"));
-    pr("r20", cv1("\"str\"\n"));
+    let _c1: Vec<Str> = cv1("{\"audio_base64\":\"QUJD\",\"alignment\":{\"characters\":[\"a\",\"b\",\"c\"],\"character_start_times_seconds\":[0.0,0.5,1.25],\"character_end_times_seconds\":[0.5,1.25,2.0]}}\n");
+    pr("r01", &_c1);
+    let _c2: Vec<Str> = cv1("{\"audio_base64\":\"QUJD\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.0],\"character_end_times_seconds\":[0.5]}}");
+    pr("r02", &_c2);
+    let _c3: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"UQ==\"}\n");
+    pr("r03", &_c3);
+    let _c4: Vec<Str> = cv2("{\"audio_base64\":\"QU", "JD\"}\n");
+    pr("r04", &_c4);
+    let _c5: Vec<Str> = cv3("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"x\"],\"character_start_times_seconds\":[1.", "25],\"character_end_times_seconds\":[2", ".5]}}\n");
+    pr("r05", &_c5);
+    let _c6: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\"}\r\n{\"audio_base64\":\"UQ==\"}\r\n");
+    pr("r06", &_c6);
+    let _c7: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\"}\nnot json\n{\"audio_base64\":\"UQ==\"}\n");
+    pr("r07", &_c7);
+    let _c8: Vec<Str> = cv1("\n   \n{\"audio_base64\":\"QQ==\"}\n\n");
+    pr("r08", &_c8);
+    let _c9: Vec<Str> = cv1("{\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n");
+    pr("r09", &_c9);
+    let _c10: Vec<Str> = cv1("{\"audio_base64\":42,\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n");
+    pr("r10", &_c10);
+    let _c11: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\"}\n");
+    pr("r11", &_c11);
+    let _c12: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":null}\n");
+    pr("r12", &_c12);
+    let _c13: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",1,\"b\",null,\"c\"],\"character_start_times_seconds\":[0.1,\"x\",0.3],\"character_end_times_seconds\":[0.2,true,0.4,0.5]}}\n");
+    pr("r13", &_c13);
+    let _c14: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0.1,0.2,0.3],\"character_end_times_seconds\":[0.9,1.9]}}\n");
+    pr("r14", &_c14);
+    let _c15: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[],\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n");
+    pr("r15", &_c15);
+    let _c16: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":\"abc\",\"character_start_times_seconds\":[0.1],\"character_end_times_seconds\":[0.2]}}\n");
+    pr("r16", &_c16);
+    let _c17: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":[]}\n");
+    pr("r17", &_c17);
+    let _c18: Vec<Str> = cv1("42\n");
+    pr("r18", &_c18);
+    let _c19: Vec<Str> = cv1("null\n");
+    pr("r19", &_c19);
+    let _c20: Vec<Str> = cv1("\"str\"\n");
+    pr("r20", &_c20);
 }
 
 fn sec_records2() {
-    pr("r21", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\",\"c\"],\"character_start_times_seconds\":[0,1,2],\"character_end_times_seconds\":[1,2,3]}}\n"));
-    pr("r22", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\",\"c\"],\"character_start_times_seconds\":[1e2,2.5e-1,-0.5],\"character_end_times_seconds\":[1e-3,0.30000000000000004,1e23]}}\n"));
-    pr("r23", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"\\u00e9\",\"\\u4e2d\",\"\\ud83d\\ude00\"],\"character_start_times_seconds\":[0,0.1,0.2],\"character_end_times_seconds\":[0.1,0.2,0.3]}}\n"));
-    pr("r24", cv1("{\"audio_base64\":\"QQ==\",\"audio_base64\":\"UQ==\"}\n"));
-    pr("r25", cv1("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"UQ==\"}"));
-    pr("r26", cv0());
-    pr("r27", cv3("", "{\"audio_base64\":\"QQ==\"}\n", ""));
-    pr("r28", cv1("   {\"audio_base64\":\"QQ==\"}   \n"));
-    pr("r29", cv1("{\"audio_base64\":\"QQ==\",/*x*/\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0],\"character_end_times_seconds\":[1]}}\n"));
-    pr("r30", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\"],\"character_start_times_seconds\":[1e23,0.1],\"character_end_times_seconds\":[2.2250738585072011e-308,5e-324]}}\n"));
-    pr("r31", cv1("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"UQ==\"}\n{\"audio_base64\":\"WQ==\"}\n"));
-    pr("r32", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[[\"a\"],\"b\"],\"character_start_times_seconds\":[0.7],\"character_end_times_seconds\":[0.8],\"extra\":true}}\n"));
-    pr("r33", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\"],\"character_start_times_seconds\":[\"x\",null],\"character_end_times_seconds\":[{},[]]}}\n"));
-    pr("r34", cv1("{\"audio_base64\":\"Q\\nQ\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0],\"character_end_times_seconds\":[1]}}\n"));
-    pr("r35", cv2("{\"audio_base64\":\"QQ==\"}", "\n"));
-    pr("r36", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[5e-324],\"character_end_times_seconds\":[1e-323]}}\n"));
-    pr("r37", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[1e999],\"character_end_times_seconds\":[-1e999]}}\n"));
-    pr("r38", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\"],\"character_start_times_seconds\":[9007199254740993,4503599627370496.5],\"character_end_times_seconds\":[0,0]}}\n"));
-    pr("r39", cv2("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"U", "Q==\"}\n"));
-    pr("r40", cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"\\u0041\\u0042\"],\"character_start_times_seconds\":[0],\"character_end_times_seconds\":[1]}}\n"));
+    let _c21: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\",\"c\"],\"character_start_times_seconds\":[0,1,2],\"character_end_times_seconds\":[1,2,3]}}\n");
+    pr("r21", &_c21);
+    let _c22: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\",\"c\"],\"character_start_times_seconds\":[1e2,2.5e-1,-0.5],\"character_end_times_seconds\":[1e-3,0.30000000000000004,1e23]}}\n");
+    pr("r22", &_c22);
+    let _c23: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"\\u00e9\",\"\\u4e2d\",\"\\ud83d\\ude00\"],\"character_start_times_seconds\":[0,0.1,0.2],\"character_end_times_seconds\":[0.1,0.2,0.3]}}\n");
+    pr("r23", &_c23);
+    let _c24: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"audio_base64\":\"UQ==\"}\n");
+    pr("r24", &_c24);
+    let _c25: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"UQ==\"}");
+    pr("r25", &_c25);
+    let _c26: Vec<Str> = cv0();
+    pr("r26", &_c26);
+    let _c27: Vec<Str> = cv3("", "{\"audio_base64\":\"QQ==\"}\n", "");
+    pr("r27", &_c27);
+    let _c28: Vec<Str> = cv1("   {\"audio_base64\":\"QQ==\"}   \n");
+    pr("r28", &_c28);
+    let _c29: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",/*x*/\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0],\"character_end_times_seconds\":[1]}}\n");
+    pr("r29", &_c29);
+    let _c30: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\"],\"character_start_times_seconds\":[1e23,0.1],\"character_end_times_seconds\":[2.2250738585072011e-308,5e-324]}}\n");
+    pr("r30", &_c30);
+    let _c31: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"UQ==\"}\n{\"audio_base64\":\"WQ==\"}\n");
+    pr("r31", &_c31);
+    let _c32: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[[\"a\"],\"b\"],\"character_start_times_seconds\":[0.7],\"character_end_times_seconds\":[0.8],\"extra\":true}}\n");
+    pr("r32", &_c32);
+    let _c33: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\"],\"character_start_times_seconds\":[\"x\",null],\"character_end_times_seconds\":[{},[]]}}\n");
+    pr("r33", &_c33);
+    let _c34: Vec<Str> = cv1("{\"audio_base64\":\"Q\\nQ\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[0],\"character_end_times_seconds\":[1]}}\n");
+    pr("r34", &_c34);
+    let _c35: Vec<Str> = cv2("{\"audio_base64\":\"QQ==\"}", "\n");
+    pr("r35", &_c35);
+    let _c36: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[5e-324],\"character_end_times_seconds\":[1e-323]}}\n");
+    pr("r36", &_c36);
+    let _c37: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\"],\"character_start_times_seconds\":[1e999],\"character_end_times_seconds\":[-1e999]}}\n");
+    pr("r37", &_c37);
+    let _c38: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"a\",\"b\"],\"character_start_times_seconds\":[9007199254740993,4503599627370496.5],\"character_end_times_seconds\":[0,0]}}\n");
+    pr("r38", &_c38);
+    let _c39: Vec<Str> = cv2("{\"audio_base64\":\"QQ==\"}\n{\"audio_base64\":\"U", "Q==\"}\n");
+    pr("r39", &_c39);
+    let _c40: Vec<Str> = cv1("{\"audio_base64\":\"QQ==\",\"alignment\":{\"characters\":[\"\\u0041\\u0042\"],\"character_start_times_seconds\":[0],\"character_end_times_seconds\":[1]}}\n");
+    pr("r40", &_c40);
 }
 
 fn main() {
