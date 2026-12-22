@@ -2,62 +2,36 @@
 // OCOC_T1=hello, OCOC_T2= (empty), OCOC_T3 unset.
 @import "../src/env_util.sla"
 
-fn esc(s: Str) -> Str {
-    let out: Vec<u8> = Vec::new();
-    let i: u64 = 0;
-    while i < s.len {
-        let b: i64 = str_byte(s, i);
-        if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
-        } else if b == 92 {
-            out.push(92);
-            out.push(92);
-        } else {
-            out.push(92);
-            out.push(120);
-            let hi: i64 = b >> 4;
-            let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
-        };
-        i = i + 1;
-    }
-    return str_from_vec(out);
-}
-
-fn lit(s: string) -> Str { return str_from_string(s); }
-
 fn opt_esc(v: Option<Str>) -> Str {
     return match v {
-        Some(s) => { esc(s) },
-        None => { lit("-") }
+        Some(s) => { env_esc(s) },
+        None => { env_lit("-") }
     };
 }
 
-fn assoc_case(env: Vec<EnvPair>, name: string) {
-    let ns: Str = lit(name);
-    let out: Str = lit("assoc(");
-    out = str_cat(out, esc(ns));
-    out = str_cat(out, lit(")="));
-    out = str_cat(out, opt_esc(env_assoc_opt(env, ns)));
+fn print_case(tag: string, ns: Str, v: Option<Str>) {
+    let out: Str = env_lit_cat(tag, env_esc(ns));
+    out = env_cat_lit(out, ")=");
+    out = env_cat(out, opt_esc(v));
     str_println(out);
 }
 
+fn assoc_case(env: Vec<EnvPair>, name: string) {
+    let ns: Str = env_lit(name);
+    print_case("assoc(", ns, env_assoc_opt(env, ns));
+}
+
 fn sys_case(name: string) {
-    let ns: Str = lit(name);
-    let out: Str = lit("sys(");
-    out = str_cat(out, esc(ns));
-    out = str_cat(out, lit(")="));
-    out = str_cat(out, opt_esc(sys_getenv_opt(ns)));
-    str_println(out);
+    let ns: Str = env_lit(name);
+    print_case("sys(", ns, sys_getenv_opt(ns));
 }
 
 fn main() {
     let env: Vec<EnvPair> = Vec::new();
-    env.push(env_pair("A", "1"));
-    env.push(env_pair("B", ""));
-    env.push(env_pair("A", "2"));
-    env.push(env_pair("", "emptykey"));
+    env_push_pair(&env, "A", "1");
+    env_push_pair(&env, "B", "");
+    env_push_pair(&env, "A", "2");
+    env_push_pair(&env, "", "emptykey");
     assoc_case(env, "A");
     assoc_case(env, "B");
     assoc_case(env, "C");

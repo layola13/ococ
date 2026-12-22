@@ -38,3 +38,36 @@ fn sys_getenv_opt(name: Str) -> Option<Str> {
 fn env_pair(key: string, value: string) -> EnvPair {
     return EnvPair { key: str_from_string(key), value: str_from_string(value) };
 }
+
+// Shared volume-convergence helpers (face146): one expansion
+// each, reused by harness instead of per-site str_cat/lit/esc.
+fn env_lit(s: string) -> Str { return str_from_string(s); }
+fn env_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn env_cat_lit(a: Str, s: string) -> Str { return str_cat(a, str_from_string(s)); }
+fn env_lit_cat(s: string, b: Str) -> Str { return str_cat(str_from_string(s), b); }
+fn env_push_u8(out: &Vec<u8>, b: u8) { out.push(b); }
+fn env_push_pair(env: &Vec<EnvPair>, key: string, value: string) {
+    env.push(env_pair(key, value));
+}
+fn env_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            env_push_u8(&out, b as u8);
+        } else if b == 92 {
+            env_push_u8(&out, 92);
+            env_push_u8(&out, 92);
+        } else {
+            env_push_u8(&out, 92);
+            env_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { env_push_u8(&out, (48 + hi) as u8); } else { env_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { env_push_u8(&out, (48 + lo) as u8); } else { env_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
