@@ -17867,12 +17867,12 @@ fn main() -> i64 {
     h_case_667();
     h_case_668();
     h_case_669();
-    h_case_670();
     h_case_639();
     h_case_640();
     h_case_641();
     h_case_642();
     h_case_643();
+    h_case_670();
     h_case_671();
     h_case_672();
     h_case_673();
