@@ -183,7 +183,8 @@
   debug paths/heap-dump seeded3 (seeded3
   increment only). AB7-S90 covered auth
   list/export seeded4 (seeded4 increment only).
-  Remaining
+  AB7-S91 covered mcp/plugin list seeded4
+  (seeded4 increment only). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
