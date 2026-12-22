@@ -17,9 +17,13 @@
 # ffeabc46. JS 136/136 0 diff, byte-identical to the
 # pre-change JS output (node OOM-on-exit after
 # printing on this VM, both before and after).
-# Remaining volume is JsonG value copies (~4288 SA
-# lines per wrapper copy); &JsonG/out-param or
-# canonical-text slimming is the next lever.
+# P2 face198 round-2: wrapper carriers + collect/loop
+# state Vec<JsonG> -> lossless packed JsonG text
+# (tool_pack_jsong), AlToolCall.payload packed;
+# dump-sa 498985 -> 288087 lines (-42.3%), AGGCPY
+# lines 61148 -> 30633, over5000 0 peak 4923,
+# oracle 136 double-run, JS 136/136 0 diff
+# byte-identical; GAPS P2-ai_loop-2; WIP not PASS.
 # host modes mirrored on both sides; no network/clock/
 # randomness. ORACLE_ONLY=1 stops after the oracle leg;
 # SKIP_NATIVE=1 stops after oracle + dump-sa + JS. Native

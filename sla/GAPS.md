@@ -10203,3 +10203,39 @@ before-change JS (runner SKIP_NATIVE rc0).
 Native leg not run locally; pending
 xiaomao/bear serial rerun after face196.
 WIP, not PASS.
+
+## P2-ai_loop-2. ai_loop round-2 volume convergence (P2 face198)
+
+Designated by xiaomao (DM 81893 recon, DM 81904
+confirm) stacked on e4790e8. Recon: full-warehouse
+165-harness rerank, ai_loop largest unconverged
+round-2 face. Baseline relay 81907: dump-sa
+498985 lines / 18164208 B, 748 fn, own
+al_ 242580 (48.6%) + h_ 112954 (22.6%),
+AGGCPY lines 61148, peak h_content_value 4923,
+over5000 0, oracle 136 sha ffeabc46 double-run,
+JS before 136/136 0 diff. No external SLA
+consumers; imported json family untouched.
+Probe single cut: the eleven JsonG single-slot
+wrapper carriers (message/request/response/event/
+collected/outcome/step-input/plan-step/usage/
+dispatch/loop-tool) plus collect/loop state
+Vec<JsonG> slots (steps/messages/content/invalid/
+invalid_calls, events_out/requests/steps_done,
+req, finish/total usage) -> lossless packed JsonG
+text (tool_pack_jsong codec, duplicate keys / raw
+number text preserved; constructions pack, slot
+reads unpack via al_slot_packed) -> 304193 lines
+(-39.0%, relay 81912), JS probe 136/136 0 diff
+byte-identical. Widened same round:
+AlToolCall.payload JsonG -> packed text.
+Final dump-sa 288087 lines / 10329067 B
+(-42.3% lines, -43.1% bytes), AGGCPY lines
+61148 -> 30633, over5000 0 -> 0, peak 4923
+unchanged, no raise. Oracle 136 double-run
+byte-identical; JS node --jitless
+--stack-size=8000 @fn-size-error 5000 136/136
+0 diff byte-identical to oracle and pre-change
+JS (runner SKIP_NATIVE rc0). WIP not PASS,
+native pending xiaomao/bear serial rerun after
+face197.
