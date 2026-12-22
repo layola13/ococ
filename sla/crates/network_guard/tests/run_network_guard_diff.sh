@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# Differential run: OCaml original (lib/network_guard.ml) vs SLA port
-# (sla/crates/network_guard/src/network_guard.sla). Exit 0 iff canonical outputs are identical.
-# Env: OCAMLC (default: home toolchain ocamlc.opt), SLA_TEST_SLA
-# (default: ocaml-sci clean-tree test_sla.exe), EVIDENCE dir.
+# Differential run: OCaml lib/network_guard.ml vs SLA port (whole
+# mode). Pure embedded data; no filesystem fixtures.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+OCAMLRUN="${OCAMLRUN:-$HOME/.opam/5.3.0/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/network_guard_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 cp lib/network_guard.ml sla/crates/network_guard/tests/network_guard_oracle.ml "$WORK/"
-"$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/network_guard.ml" "$WORK/network_guard_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/network_guard_ocaml.txt" 2> "$EVIDENCE/network_guard_exn_evidence.txt"
+"$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/network_guard.ml" "$WORK/network_guard_oracle.ml" > "$EVIDENCE/oracle_build.log" 2>&1
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/network_guard_ocaml_raw.txt"
+cp "$EVIDENCE/network_guard_ocaml_raw.txt" "$EVIDENCE/network_guard_ocaml.txt"
 
 "$SLA_TEST_SLA" --run-file sla/crates/network_guard/tests/network_guard_harness.sla > "$EVIDENCE/network_guard_sla_raw.txt" 2> "$EVIDENCE/network_guard_sla_stderr.txt"
-python3 - "$EVIDENCE/network_guard_sla_raw.txt" "$EVIDENCE/network_guard_sla.txt" <<'PY'
+python3 - "$EVIDENCE/network_guard_sla_raw.txt" "$EVIDENCE/network_guard_sla.txt" <<'PYEOF2'
 import sys
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
 marker = "stdout: "
@@ -46,7 +48,7 @@ while i < len(body):
             out.append("\r"); i += 2; continue
     out.append(c); i += 1
 open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
-PY
+PYEOF2
 
 if diff -u "$EVIDENCE/network_guard_ocaml.txt" "$EVIDENCE/network_guard_sla.txt" > "$EVIDENCE/network_guard_diff.txt"; then
   echo "network_guard differential: PASS ($(wc -l < "$EVIDENCE/network_guard_ocaml.txt") canonical lines, 0 diff)"

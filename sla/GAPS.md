@@ -376,6 +376,14 @@ the xiaomao-sla segment through the five gates, not here.
   accumulation instead of Vec<u8> pushes (575 -> 101,
   317 -> 68; h_hex_digit gone). Differential 74 lines
   0 diff object+whole.
+- Update (AA-next volume): network_guard harness dump-sa
+  2847 -> 2115 lines, fn peak esc 756 -> 329
+  (main, unchanged, now the peak; no fn raised).
+  Harness esc builds by str_cat accumulation instead of
+  Vec<u8> pushes (756 -> 107); network_guard_refuse
+  returns through a single GuardOutcome construction
+  (359 -> 273, violation push order unchanged).
+  Differential 36 lines 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
