@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
+# P2 face122 volume convergence: shared
+# ws_push_* helpers; dump-sa 12051 -> 5727
+# lines (404989 -> 189697 B, -52.5%/-53.2%),
+# fn-size over5000 0 -> 0 peak 1283 -> 512.
+# Oracle 64 lines sha 700c4ee9 double-run
+# identical (ORACLE_ONLY); JS node --jitless
+# 64/64 0 diff byte-identical. Runner paths
+# modernized + ORACLE_ONLY; native pending
+# bear SA rerun (WIP, not PASS).
 # Differential run: OCaml lib/websocket.ml vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-j}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,6 +24,7 @@ trap 'rm -rf "$WORK"' EXIT
 cp lib/project_id.ml lib/websocket.ml sla/crates/websocket/tests/websocket_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/project_id.ml" "$WORK/websocket.ml" "$WORK/websocket_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/websocket_ocaml.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/websocket/tests/websocket_harness.sla > "$EVIDENCE/websocket_sla_raw.txt" 2> "$EVIDENCE/websocket_sla_stderr.txt"
 python3 - "$EVIDENCE/websocket_sla_raw.txt" "$EVIDENCE/websocket_sla.txt" <<'PY'

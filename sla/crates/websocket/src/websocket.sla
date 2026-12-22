@@ -16,6 +16,27 @@
 // the port panics loudly (9801/9802) instead (GAPS.md G3).
 @import "../../str_util/src/str_util.sla"
 
+// ---- P2 face122 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn ws_push_u8(v: &Vec<u8>, x: u8) {
+    v.push(x);
+}
+
+fn ws_push_u64(v: &Vec<u64>, x: u64) {
+    v.push(x);
+}
+
+fn ws_push_str(v: &Vec<Str>, x: Str) {
+    v.push(x);
+}
+
+fn ws_push_frame(v: &Vec<WsFrame>, x: WsFrame) {
+    v.push(x);
+}
+
+
 fn ws_guid() -> Str {
     return str_from_string("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
 }
@@ -29,17 +50,17 @@ fn ws_base64_encode(s: Str) -> Str {
         if i + 1 < s.len { b = str_byte(s, i + 1); };
         let c: i64 = 0;
         if i + 2 < s.len { c = str_byte(s, i + 2); };
-        out.push(ws_b64_char(a >> 2));
-        out.push(ws_b64_char(((a & 3) << 4) | (b >> 4)));
+        ws_push_u8(&out, ws_b64_char(a >> 2));
+        ws_push_u8(&out, ws_b64_char(((a & 3) << 4) | (b >> 4)));
         if i + 1 < s.len {
-            out.push(ws_b64_char(((b & 15) << 2) | (c >> 6)));
+            ws_push_u8(&out, ws_b64_char(((b & 15) << 2) | (c >> 6)));
         } else {
-            out.push(61);
+            ws_push_u8(&out, 61);
         };
         if i + 2 < s.len {
-            out.push(ws_b64_char(c & 63));
+            ws_push_u8(&out, ws_b64_char(c & 63));
         } else {
-            out.push(61);
+            ws_push_u8(&out, 61);
         };
         i = i + 3;
     }
@@ -68,7 +89,7 @@ fn ws_hex_to_bytes(hex: Str) -> Str {
     while i < n {
         let hi: i64 = ws_hex_value(str_byte(hex, 2 * i));
         let lo: i64 = ws_hex_value(str_byte(hex, 2 * i + 1));
-        out.push(((hi << 4) | lo) as u8);
+        ws_push_u8(&out, ((hi << 4) | lo) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -145,11 +166,11 @@ fn ws_sha1_schedule(text: Str, total: u64, block: u64) -> Vec<u64> {
             | ((ws_sha1_byte(text, total, o + 1) as u64) << 16)
             | ((ws_sha1_byte(text, total, o + 2) as u64) << 8)
             | (ws_sha1_byte(text, total, o + 3) as u64);
-        w.push(word);
+        ws_push_u64(&w, word);
         i = i + 1;
     }
     while i < 80 {
-        w.push(ws_rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1));
+        ws_push_u64(&w, ws_rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1));
         i = i + 1;
     }
     return w;
@@ -174,7 +195,7 @@ fn ws_hex8(x: u64) -> Str {
     let shift: i64 = 28;
     while shift >= 0 {
         let d: u64 = (x >> (shift as u64)) & 15;
-        if d < 10 { out.push((48 + d as i64) as u8); } else { out.push((87 + d as i64) as u8); };
+        if d < 10 { ws_push_u8(&out, (48 + d as i64) as u8); } else { ws_push_u8(&out, (87 + d as i64) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -239,19 +260,19 @@ fn ws_encode_frame(fin: bool, opcode: WsOpcode, payload: Str) -> Str {
     let byte0: i64 = first;
     if fin { byte0 = first | 128; };
     if byte0 < 0 || byte0 > 255 { panic(9801); };
-    out.push(byte0 as u8);
+    ws_push_u8(&out, byte0 as u8);
     let len: u64 = payload.len;
     if len < 126 {
-        out.push(len as u8);
+        ws_push_u8(&out, len as u8);
     } else if len <= 65535 {
-        out.push(126);
-        out.push((len >> 8) as u8);
-        out.push((len & 255) as u8);
+        ws_push_u8(&out, 126);
+        ws_push_u8(&out, (len >> 8) as u8);
+        ws_push_u8(&out, (len & 255) as u8);
     } else {
-        out.push(127);
+        ws_push_u8(&out, 127);
         let i: i64 = 7;
         while i >= 0 {
-            out.push(((len >> ((8 * i) as u64)) & 255) as u8);
+            ws_push_u8(&out, ((len >> ((8 * i) as u64)) & 255) as u8);
             i = i - 1;
         }
     };
@@ -276,8 +297,8 @@ fn ws_pong_frame(payload: Str) -> Str {
 fn ws_close_frame(code: i64, reason: Str) -> Str {
     if code < 0 || code > 65535 { panic(9802); };
     let out: Vec<u8> = Vec::new();
-    out.push((code >> 8) as u8);
-    out.push((code & 255) as u8);
+    ws_push_u8(&out, (code >> 8) as u8);
+    ws_push_u8(&out, (code & 255) as u8);
     let payload: Str = str_cat(str_from_vec(out), reason);
     return ws_encode_frame(true, WsOpcode::WsClose, payload);
 }
@@ -330,7 +351,7 @@ fn ws_feed(parser: WsParser, chunk: Str) -> WsFeed {
             has_error = true;
             done = true;
         } else {
-            frames.push(step.frame);
+            ws_push_frame(&frames, step.frame);
             offset = step.next_offset;
         };
     }
@@ -428,7 +449,7 @@ fn ws_feed_unmask(data: Str, mask_offset: u64, payload_offset: u64, payload_len:
     let i: u64 = 0;
     while i < payload_len {
         let b: i64 = str_byte(data, payload_offset + i) ^ str_byte(data, mask_offset + (i % 4));
-        out.push(b as u8);
+        ws_push_u8(&out, b as u8);
         i = i + 1;
     }
     return str_from_vec(out);

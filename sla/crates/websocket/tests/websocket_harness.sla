@@ -30,12 +30,12 @@ fn esc(s: Str) -> Str {
 
 fn esc_byte(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(92);
-    v.push(120);
+    ws_push_u8(&v, 92);
+    ws_push_u8(&v, 120);
     let hi: i64 = b >> 4;
     let lo: i64 = b & 15;
-    if hi < 10 { v.push((48 + hi) as u8); } else { v.push((87 + hi) as u8); };
-    if lo < 10 { v.push((48 + lo) as u8); } else { v.push((87 + lo) as u8); };
+    if hi < 10 { ws_push_u8(&v, (48 + hi) as u8); } else { ws_push_u8(&v, (87 + hi) as u8); };
+    if lo < 10 { ws_push_u8(&v, (48 + lo) as u8); } else { ws_push_u8(&v, (87 + lo) as u8); };
     return str_from_vec(v);
 }
 
@@ -53,14 +53,14 @@ fn i64_s(n: i64) -> Str {
     if neg { m = 0 - n; };
     let out: Vec<u8> = Vec::new();
     while m > 0 {
-        out.push((48 + m % 10) as u8);
+        ws_push_u8(&out, (48 + m % 10) as u8);
         m = m / 10;
     }
     let rev: Vec<u8> = Vec::new();
-    if neg { rev.push(45); };
+    if neg { ws_push_u8(&rev, 45); };
     let i: i64 = len(out) - 1;
     while i >= 0 {
-        rev.push(out[i]);
+        ws_push_u8(&rev, out[i]);
         i = i - 1;
     }
     return str_from_vec(rev);
@@ -71,13 +71,13 @@ fn u64_s(n: u64) -> Str {
     let out: Vec<u8> = Vec::new();
     let m: u64 = n;
     while m > 0 {
-        out.push((48 + (m % 10) as i64) as u8);
+        ws_push_u8(&out, (48 + (m % 10) as i64) as u8);
         m = m / 10;
     }
     let rev: Vec<u8> = Vec::new();
     let i: i64 = len(out) - 1;
     while i >= 0 {
-        rev.push(out[i]);
+        ws_push_u8(&rev, out[i]);
         i = i - 1;
     }
     return str_from_vec(rev);
@@ -98,7 +98,7 @@ fn u64_hex(n: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let d: u64 = (n >> (shift as u64)) & 15;
-        if d < 10 { out.push((48 + d as i64) as u8); } else { out.push((87 + d as i64) as u8); };
+        if d < 10 { ws_push_u8(&out, (48 + d as i64) as u8); } else { ws_push_u8(&out, (87 + d as i64) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
@@ -138,7 +138,7 @@ fn pattern_block() -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < 251 {
-        out.push(((i * 37 + 11) % 251) as u8);
+        ws_push_u8(&out, ((i * 37 + 11) % 251) as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -206,34 +206,34 @@ fn client_frame(fin: bool, opcode: i64, payload: Str, len_form: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let b0: i64 = opcode;
     if fin { b0 = opcode | 128; };
-    out.push(b0 as u8);
+    ws_push_u8(&out, b0 as u8);
     let len: u64 = payload.len;
     if len_form == 0 {
-        out.push((128 + len) as u8);
+        ws_push_u8(&out, (128 + len) as u8);
     } else if len_form == 1 {
-        out.push(254);
-        out.push((len >> 8) as u8);
-        out.push((len & 255) as u8);
+        ws_push_u8(&out, 254);
+        ws_push_u8(&out, (len >> 8) as u8);
+        ws_push_u8(&out, (len & 255) as u8);
     } else {
-        out.push(255);
+        ws_push_u8(&out, 255);
         let i: i64 = 7;
         while i >= 0 {
-            out.push(((len >> ((8 * i) as u64)) & 255) as u8);
+            ws_push_u8(&out, ((len >> ((8 * i) as u64)) & 255) as u8);
             i = i - 1;
         }
     };
-    out.push(17);
-    out.push(34);
-    out.push(51);
-    out.push(68);
+    ws_push_u8(&out, 17);
+    ws_push_u8(&out, 34);
+    ws_push_u8(&out, 51);
+    ws_push_u8(&out, 68);
     let mask: Vec<u8> = Vec::new();
-    mask.push(17);
-    mask.push(34);
-    mask.push(51);
-    mask.push(68);
+    ws_push_u8(&mask, 17);
+    ws_push_u8(&mask, 34);
+    ws_push_u8(&mask, 51);
+    ws_push_u8(&mask, 68);
     let j: u64 = 0;
     while j < payload.len {
-        out.push((str_byte(payload, j) ^ (mask[(j % 4) as i64] as i64)) as u8);
+        ws_push_u8(&out, (str_byte(payload, j) ^ (mask[(j % 4) as i64] as i64)) as u8);
         j = j + 1;
     }
     return str_from_vec(out);
@@ -241,22 +241,22 @@ fn client_frame(fin: bool, opcode: i64, payload: Str, len_form: i64) -> Str {
 
 fn chunks1(a: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
+    ws_push_str(&v, a);
     return v;
 }
 
 fn chunks2(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    ws_push_str(&v, a);
+    ws_push_str(&v, b);
     return v;
 }
 
 fn chunks3(a: Str, b: Str, c: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    ws_push_str(&v, a);
+    ws_push_str(&v, b);
+    ws_push_str(&v, c);
     return v;
 }
 
@@ -338,9 +338,9 @@ fn encode_cases_b() {
 
 fn close_payload(code: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push((code >> 8) as u8);
-    v.push((code & 255) as u8);
-    v.push(120);
+    ws_push_u8(&v, (code >> 8) as u8);
+    ws_push_u8(&v, (code & 255) as u8);
+    ws_push_u8(&v, 120);
     return str_from_vec(v);
 }
 
@@ -373,9 +373,9 @@ fn feed_cases_a() {
 
 fn unmasked_header_only() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(129);
-    v.push(5);
-    v.push(104);
+    ws_push_u8(&v, 129);
+    ws_push_u8(&v, 5);
+    ws_push_u8(&v, 104);
     return str_from_vec(v);
 }
 
@@ -390,45 +390,45 @@ fn feed_cases_b() {
 
 fn huge_len_header() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(129);
-    v.push(255);
+    ws_push_u8(&v, 129);
+    ws_push_u8(&v, 255);
     let i: i64 = 0;
     while i < 8 {
-        v.push(255);
+        ws_push_u8(&v, 255);
         i = i + 1;
     }
-    v.push(1);
-    v.push(2);
-    v.push(3);
-    v.push(4);
+    ws_push_u8(&v, 1);
+    ws_push_u8(&v, 2);
+    ws_push_u8(&v, 3);
+    ws_push_u8(&v, 4);
     return str_from_vec(v);
 }
 
 fn mib1_header() -> Str {
     // 64-bit length 67108865 (64MiB + 1), masked, no payload yet.
     let v: Vec<u8> = Vec::new();
-    v.push(129);
-    v.push(255);
-    v.push(0);
-    v.push(0);
-    v.push(0);
-    v.push(0);
-    v.push(4);
-    v.push(0);
-    v.push(0);
-    v.push(1);
-    v.push(1);
-    v.push(2);
-    v.push(3);
-    v.push(4);
+    ws_push_u8(&v, 129);
+    ws_push_u8(&v, 255);
+    ws_push_u8(&v, 0);
+    ws_push_u8(&v, 0);
+    ws_push_u8(&v, 0);
+    ws_push_u8(&v, 0);
+    ws_push_u8(&v, 4);
+    ws_push_u8(&v, 0);
+    ws_push_u8(&v, 0);
+    ws_push_u8(&v, 1);
+    ws_push_u8(&v, 1);
+    ws_push_u8(&v, 2);
+    ws_push_u8(&v, 3);
+    ws_push_u8(&v, 4);
     return str_from_vec(v);
 }
 
 fn incomplete_ext_header() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(129);
-    v.push(254);
-    v.push(0);
+    ws_push_u8(&v, 129);
+    ws_push_u8(&v, 254);
+    ws_push_u8(&v, 0);
     return str_from_vec(v);
 }
 
@@ -450,10 +450,10 @@ fn feed_cases_c() {
 fn rsv_frame() -> Str {
     let f: Str = client_frame(true, 1, lit("r"), 0);
     let v: Vec<u8> = Vec::new();
-    v.push(193);
+    ws_push_u8(&v, 193);
     let i: u64 = 1;
     while i < f.len {
-        v.push(str_byte(f, i) as u8);
+        ws_push_u8(&v, str_byte(f, i) as u8);
         i = i + 1;
     }
     return str_from_vec(v);

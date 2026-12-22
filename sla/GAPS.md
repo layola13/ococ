@@ -8288,3 +8288,25 @@ oracle, byte-identical to the before run.
 Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-websocket-1. websocket volume convergence (P2 face122)
+
+Next unconverged crate in the chain (12051
+dump-sa lines; baseline 37a593c). Converged
+by shared ws_push_u8 / ws_push_u64 /
+ws_push_str / ws_push_frame helpers in src,
+reused by the harness: 22 src push sites plus
+68 harness sites. Volume A/B (whole unit
+dump-sa, paired baseline 37a593c): before
+12051 lines / 404989 B, after 5727 lines /
+189697 B (-52.5% lines, -53.2% bytes).
+Fn-size over-5000 0 -> 0, peak client_frame
+1283 -> ws_feed 512. Oracle 64 lines sha
+700c4ee9, double-run identical via
+ORACLE_ONLY (runner paths modernized +
+ORACLE_ONLY). JS node --jitless at
+--fn-size-error 5000: 64/64, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.
