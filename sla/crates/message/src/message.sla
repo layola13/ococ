@@ -58,13 +58,17 @@ fn ms_json_deepcopy(j: &Json) -> Json {
     };
 }
 
+// P2 face201: shared wide-element push; the JsonField copy
+// expansion lives here once for src and harness call sites.
+fn ms_push_field(v: &Vec<JsonField>, key: Str, j: &Json) {
+    v.push(JsonField { key: key, value: ms_json_deepcopy(j) });
+}
+
 fn ms_fields_deepcopy(fields: &Vec<JsonField>) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
     let i: u64 = 0;
     while i < (len(fields) as u64) {
-        out.push(JsonField {
-            key: fields[i].key,
-            value: ms_json_deepcopy(&fields[i].value) });
+        ms_push_field(&out, fields[i].key, &fields[i].value);
         i = i + 1;
     }
     return out;

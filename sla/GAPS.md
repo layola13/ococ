@@ -10320,3 +10320,53 @@ JS (runner SKIP_NATIVE rc0; runner gained
 oracle double-run + JS leg, SA path fixed).
 WIP not PASS, native pending xiaomao/bear
 serial rerun after face199.
+
+## P2-message-2. message round-2 volume convergence (P2 face201)
+
+Designated by xiaomao (DM 81976; tui_pixel
+deferred) stacked on a23ec23. Baseline relay
+81980: dump-sa 206813 lines / 7408617 B, 269
+fn, own h+ms+make 199014 (96.2%), AGGCPY
+lines 17370, peak h_p2_shell 4592, over5000 0,
+oracle 873 sha ed721254 double-run, JS before
+jitless 873/873 0 diff. External consumers
+(provider_alibaba/openai/prompt_attach and
+others) import the Json/JsonField types only;
+none call the ms_ constructors, and the
+provider_alibaba harness dump-sa was
+re-verified rc0 after the change. Imported
+str_util/float_bits_util untouched.
+Probe single cut: harness shared wide-element
+push helpers (h_push_json / ms_push_field /
+h_push_content / h_push_tool_content, element
+copy expansion once in the helper) + Json
+parameters by reference (canon_line /
+canon_of / obj1 / h_arr1 / h_wrap_obj /
+h_fields1 / h_tagged_one / json_canon_arr /
+json_canon_obj) with cheap temporaries at 85
+wide push sites -> 116352 lines (-43.7%, relay
+82022), JS probe 873/873 0 diff byte-identical.
+Widened same round: shared scalar/Str push
+helpers (h_push_str/i64/u64/u8, 261 sites),
+content f-slot setters (h_set_content_f /
+h_set_content_f_empty) and Some(...) helpers
+(h_some_fields1 / h_some_md / h_some_jsons /
+h_some_fields) replacing per-site
+Option<Vec<...>> assignment copies; src
+ms_push_field shared by ms_fields_deepcopy
+and the harness; scalar Json constructor
+helpers for return sites. An into(out:&Json)
+form was measured and reverted: *out
+assignment expands the same copy as return.
+Final dump-sa 89487 lines / 3169776 B
+(-56.7% lines, -57.2% bytes), own h+ms+make
+199014 -> 85780, AGGCPY lines 17370 -> 7335,
+over5000 0 -> 0, peak 4592 -> ms_json_deepcopy
+3866, no raise. Oracle 873 double-run
+byte-identical; JS node --jitless
+--stack-size=8000 @fn-size-error 5000 873/873
+0 diff byte-identical to oracle and pre-change
+JS (runner SKIP_NATIVE rc0; runner gained
+oracle double-run + stack-size). WIP not PASS,
+native pending xiaomao/bear serial rerun after
+face200.

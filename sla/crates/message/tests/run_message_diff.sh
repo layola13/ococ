@@ -41,6 +41,12 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/message_ocaml.txt" \
   2> "$EVIDENCE/message_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/message_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/message_ocaml.txt")"
+timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/message_ocaml2.txt" \
+  2>> "$EVIDENCE/message_oracle_err.log" \
+  || { echo "ORACLE RUN2 FAILED"; exit 1; }
+cmp "$EVIDENCE/message_ocaml.txt" "$EVIDENCE/message_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
+step "oracle double-run byte-identical"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then
   echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
@@ -60,7 +66,7 @@ export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
   -o "$EVIDENCE/message_harness.mjs") \
   2> "$EVIDENCE/message_buildjs.err" \
   || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/message_buildjs.err"; exit 1; }
-timeout 180 node --jitless --max-old-space-size=4096 \
+timeout 180 node --jitless --stack-size=8000 --max-old-space-size=4096 \
   "$EVIDENCE/message_harness.mjs" \
   > "$EVIDENCE/message_js.txt" \
   2> "$EVIDENCE/message_js.err" \
