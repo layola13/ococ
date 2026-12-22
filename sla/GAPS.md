@@ -311,6 +311,16 @@ the xiaomao-sla segment through the five gates, not here.
   in this frontend (probed exit 236), so esc/bytes_input keep
   inline pushes. Differential 107 lines 0 diff object+whole;
   product src unchanged.
+- Update (AA-next volume): bun_path harness dump-sa
+  9074 -> 5906 lines. The diffuse mass was fs_util's unused
+  safe-read/resolve decision core (~2.6k lines) pulled in for
+  fs_access_x_ok alone; the stat-follow surface is split into
+  fs_util/src/fs_stat.sla, imported by both fs_util.sla (full
+  surface unchanged for existing importers) and bun_path.
+  bun_common_dirs_env/sys unified over a core taking resolved
+  HOME/BUN_INSTALL; harness env/exec/find cases share push and
+  case helpers (main 761 -> 266). Differential 20 lines 0 diff
+  object+whole; esc 756 remains the peak (Vec<u8> inline).
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

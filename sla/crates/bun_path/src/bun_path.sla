@@ -14,7 +14,7 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../filename_util/src/filename_util.sla"
 @import "../../env_util/src/env_util.sla"
-@import "../../fs_util/src/fs_util.sla"
+@import "../../fs_util/src/fs_stat.sla"
 
 fn bun_executable(candidate: Str) -> Option<Str> {
     if fs_access_x_ok(candidate) { return Some(candidate); };
@@ -66,11 +66,10 @@ fn bun_append_all(dst: Vec<Str>, src: Vec<Str>) -> Vec<Str> {
     return dst;
 }
 
-// common_dirs over an explicit assoc environment.
-fn bun_common_dirs_env(env: Vec<EnvPair>) -> Vec<Str> {
-    let home: Option<Str> = env_assoc_opt(env, str_from_string("HOME"));
+// common_dirs core over resolved HOME / BUN_INSTALL values.
+fn bun_common_dirs_core(home: Option<Str>, install: Option<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    match env_assoc_opt(env, str_from_string("BUN_INSTALL")) {
+    match install {
         Some(dir) => {
             if dir.len > 0 { out.push(filename_concat(dir, str_from_string("bin"))); };
         },
@@ -83,21 +82,20 @@ fn bun_common_dirs_env(env: Vec<EnvPair>) -> Vec<Str> {
     return bun_append_all(out3, bun_under(home, ".opencode/bin"));
 }
 
+// common_dirs over an explicit assoc environment.
+fn bun_common_dirs_env(env: Vec<EnvPair>) -> Vec<Str> {
+    return bun_common_dirs_core(
+        env_assoc_opt(env, str_from_string("HOME")),
+        env_assoc_opt(env, str_from_string("BUN_INSTALL"))
+    );
+}
+
 // common_dirs over the process environment (OCaml default).
 fn bun_common_dirs_sys() -> Vec<Str> {
-    let home: Option<Str> = sys_getenv_opt(str_from_string("HOME"));
-    let out: Vec<Str> = Vec::new();
-    match sys_getenv_opt(str_from_string("BUN_INSTALL")) {
-        Some(dir) => {
-            if dir.len > 0 { out.push(filename_concat(dir, str_from_string("bin"))); };
-        },
-        None => {}
-    }
-    let out2: Vec<Str> = bun_append_all(out, bun_under(home, ".bun/bin"));
-    let out3: Vec<Str> = bun_append_all(out2, bun_under(home, ".local/bin"));
-    out3.push(str_from_string("/usr/local/bin"));
-    out3.push(str_from_string("/opt/homebrew/bin"));
-    return bun_append_all(out3, bun_under(home, ".opencode/bin"));
+    return bun_common_dirs_core(
+        sys_getenv_opt(str_from_string("HOME")),
+        sys_getenv_opt(str_from_string("BUN_INSTALL"))
+    );
 }
 
 // find: PATH dirs first, then the well-known locations.
