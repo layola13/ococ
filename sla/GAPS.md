@@ -9885,3 +9885,39 @@ at --fn-size-error 5000: 161/161 0 diff vs oracle,
 byte-identical to before-change JS. Runner
 SKIP_NATIVE rc0. Native leg not run locally;
 pending xiaomao/bear serial rerun. WIP, not PASS.
+
+## P2-ai_llm_request-2 (face190 round 2, WIP)
+Baseline head 8891e0f: dump-sa 256601 lines /
+9142837 B, 317 fn, own llm+ai+h+rq ~89862
+(35.0%), AGGCPY lines 31706, over5000 0, peak
+rq4 3958, oracle 52 sha c7c6f3bc double-run, JS
+jitless before 52/52 0 diff. No external SLA
+consumers (provider_alibaba mentions it only in a
+comment); imported json family untouched.
+Probe single cut: wide carriers JsonT -> lossless
+packed JsonT text (length-prefixed; duplicate keys
+and raw number text preserved) -- LlmTool
+.input_schema, LlmMessage.content elements,
+LlmRequest.system elements, native/http/
+model_options/model_compatibility (blank =
+absent); public signatures unchanged (pack inside
+constructors/into-fillers, unpack at read points)
+-> 197269 lines (-23.1%), JS probe 52/52 0 diff
+byte-identical.
+Widened (xiaomao confirmed): llm_jpush/
+llm_jarr_push value threading -> &Vec in-place;
+entry/fields/tools carriers by reference
+(ai_llm_tool_entry_to_json/of_json, llm_tool/
+namespace_to_json, llm_field_str/_opt, llm_ns_tools,
+llm_tools_of/to_json, llm_text_cache_field).
+Final dump-sa 174215 lines / 6173812 B
+(-32.1%/-32.5%), AGGCPY lines 31706 -> 20151,
+over5000 0 -> 0, peak 3958 -> jval_clone 3427
+(imported), no raise. Oracle 52 double-run
+byte-identical. JS node --jitless --stack-size=8000
+at --fn-size-error 5000: 52/52 0 diff vs oracle,
+byte-identical to before-change JS. Runner
+modernized (oracle double-run, dump-sa + JS leg,
+SKIP_NATIVE/ORACLE_ONLY). Native leg not run
+locally; pending xiaomao/bear serial rerun. WIP,
+not PASS.
