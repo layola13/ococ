@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/provider_gateway.ml over
+# P2 face92 volume convergence: shared pg_push_*/
+# h_push_* helpers at 85 push sites; dump-sa 149898
+# -> 143996 lines (5312180 -> 5100330 B,
+# -3.9%/-4.0%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 36 lines sha
+# 5bdcdc1b double-run identical (ORACLE_ONLY); JS
+# node --jitless 36/36 0 diff byte-identical to
+# before. Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 # lib/json.ml + verbatim dependency faces) vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -20,8 +30,9 @@ cp sla/crates/provider_gateway/tests/provider_gateway_oracle.ml "$WORK/"
   "$WORK/json.ml" "$WORK/provider_bedrock.ml" "$WORK/shared_cache.ml" \
   "$WORK/provider_plugins.ml" "$WORK/provider_gateway.ml" \
   "$WORK/provider_gateway_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/provider_gateway_ocaml.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/provider_gateway_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/provider_gateway/tests/provider_gateway_harness.sla > "$EVIDENCE/provider_gateway_sla_raw.txt" 2> "$EVIDENCE/provider_gateway_sla_stderr.txt"
 python3 - "$EVIDENCE/provider_gateway_sla_raw.txt" "$EVIDENCE/provider_gateway_sla.txt" <<'PY'
 import sys

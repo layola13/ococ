@@ -17,6 +17,11 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face92: shared push helpers (volume convergence).
+fn pg_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn pg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+
 // --- Provider_plugins.gateway_url face ---
 
 fn pp_is_trim_byte(b: i64) -> bool {
@@ -92,98 +97,98 @@ fn sha_add(a: u64, b: u64) -> u64 {
 }
 
 fn sha_k_0(k: Vec<u64>) -> Vec<u64> {
-    k.push(1116352408);
-    k.push(1899447441);
-    k.push(3049323471);
-    k.push(3921009573);
-    k.push(961987163);
-    k.push(1508970993);
-    k.push(2453635748);
-    k.push(2870763221);
+    pg_push_u64(&k, 1116352408);
+    pg_push_u64(&k, 1899447441);
+    pg_push_u64(&k, 3049323471);
+    pg_push_u64(&k, 3921009573);
+    pg_push_u64(&k, 961987163);
+    pg_push_u64(&k, 1508970993);
+    pg_push_u64(&k, 2453635748);
+    pg_push_u64(&k, 2870763221);
     return k;
 }
 
 fn sha_k_1(k: Vec<u64>) -> Vec<u64> {
-    k.push(3624381080);
-    k.push(310598401);
-    k.push(607225278);
-    k.push(1426881987);
-    k.push(1925078388);
-    k.push(2162078206);
-    k.push(2614888103);
-    k.push(3248222580);
+    pg_push_u64(&k, 3624381080);
+    pg_push_u64(&k, 310598401);
+    pg_push_u64(&k, 607225278);
+    pg_push_u64(&k, 1426881987);
+    pg_push_u64(&k, 1925078388);
+    pg_push_u64(&k, 2162078206);
+    pg_push_u64(&k, 2614888103);
+    pg_push_u64(&k, 3248222580);
     return k;
 }
 
 fn sha_k_2(k: Vec<u64>) -> Vec<u64> {
-    k.push(3835390401);
-    k.push(4022224774);
-    k.push(264347078);
-    k.push(604807628);
-    k.push(770255983);
-    k.push(1249150122);
-    k.push(1555081692);
-    k.push(1996064986);
+    pg_push_u64(&k, 3835390401);
+    pg_push_u64(&k, 4022224774);
+    pg_push_u64(&k, 264347078);
+    pg_push_u64(&k, 604807628);
+    pg_push_u64(&k, 770255983);
+    pg_push_u64(&k, 1249150122);
+    pg_push_u64(&k, 1555081692);
+    pg_push_u64(&k, 1996064986);
     return k;
 }
 
 fn sha_k_3(k: Vec<u64>) -> Vec<u64> {
-    k.push(2554220882);
-    k.push(2821834349);
-    k.push(2952996808);
-    k.push(3210313671);
-    k.push(3336571891);
-    k.push(3584528711);
-    k.push(113926993);
-    k.push(338241895);
+    pg_push_u64(&k, 2554220882);
+    pg_push_u64(&k, 2821834349);
+    pg_push_u64(&k, 2952996808);
+    pg_push_u64(&k, 3210313671);
+    pg_push_u64(&k, 3336571891);
+    pg_push_u64(&k, 3584528711);
+    pg_push_u64(&k, 113926993);
+    pg_push_u64(&k, 338241895);
     return k;
 }
 
 fn sha_k_4(k: Vec<u64>) -> Vec<u64> {
-    k.push(666307205);
-    k.push(773529912);
-    k.push(1294757372);
-    k.push(1396182291);
-    k.push(1695183700);
-    k.push(1986661051);
-    k.push(2177026350);
-    k.push(2456956037);
+    pg_push_u64(&k, 666307205);
+    pg_push_u64(&k, 773529912);
+    pg_push_u64(&k, 1294757372);
+    pg_push_u64(&k, 1396182291);
+    pg_push_u64(&k, 1695183700);
+    pg_push_u64(&k, 1986661051);
+    pg_push_u64(&k, 2177026350);
+    pg_push_u64(&k, 2456956037);
     return k;
 }
 
 fn sha_k_5(k: Vec<u64>) -> Vec<u64> {
-    k.push(2730485921);
-    k.push(2820302411);
-    k.push(3259730800);
-    k.push(3345764771);
-    k.push(3516065817);
-    k.push(3600352804);
-    k.push(4094571909);
-    k.push(275423344);
+    pg_push_u64(&k, 2730485921);
+    pg_push_u64(&k, 2820302411);
+    pg_push_u64(&k, 3259730800);
+    pg_push_u64(&k, 3345764771);
+    pg_push_u64(&k, 3516065817);
+    pg_push_u64(&k, 3600352804);
+    pg_push_u64(&k, 4094571909);
+    pg_push_u64(&k, 275423344);
     return k;
 }
 
 fn sha_k_6(k: Vec<u64>) -> Vec<u64> {
-    k.push(430227734);
-    k.push(506948616);
-    k.push(659060556);
-    k.push(883997877);
-    k.push(958139571);
-    k.push(1322822218);
-    k.push(1537002063);
-    k.push(1747873779);
+    pg_push_u64(&k, 430227734);
+    pg_push_u64(&k, 506948616);
+    pg_push_u64(&k, 659060556);
+    pg_push_u64(&k, 883997877);
+    pg_push_u64(&k, 958139571);
+    pg_push_u64(&k, 1322822218);
+    pg_push_u64(&k, 1537002063);
+    pg_push_u64(&k, 1747873779);
     return k;
 }
 
 fn sha_k_7(k: Vec<u64>) -> Vec<u64> {
-    k.push(1955562222);
-    k.push(2024104815);
-    k.push(2227730452);
-    k.push(2361852424);
-    k.push(2428436474);
-    k.push(2756734187);
-    k.push(3204031479);
-    k.push(3329325298);
+    pg_push_u64(&k, 1955562222);
+    pg_push_u64(&k, 2024104815);
+    pg_push_u64(&k, 2227730452);
+    pg_push_u64(&k, 2361852424);
+    pg_push_u64(&k, 2428436474);
+    pg_push_u64(&k, 2756734187);
+    pg_push_u64(&k, 3204031479);
+    pg_push_u64(&k, 3329325298);
     return k;
 }
 
@@ -206,17 +211,17 @@ fn sha_padded(text: Str) -> Vec<u8> {
     let padded: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < length {
-        padded.push(str_byte(text, i) as u8);
+        pg_push_u8(&padded, str_byte(text, i) as u8);
         i = i + 1;
     }
-    padded.push(128);
+    pg_push_u8(&padded, 128);
     while (len(padded) as u64) < padded_length - 8 {
-        padded.push(0);
+        pg_push_u8(&padded, 0);
     }
     let bit_length: u64 = length * 8;
     let j: i64 = 7;
     while j >= 0 {
-        padded.push(((bit_length >> ((j * 8) as u64)) & 255) as u8);
+        pg_push_u8(&padded, ((bit_length >> ((j * 8) as u64)) & 255) as u8);
         j = j - 1;
     }
     return padded;
@@ -234,13 +239,13 @@ fn sha_schedule(padded: Vec<u8>, block: i64) -> Vec<u64> {
     let w: Vec<u64> = Vec::new();
     let i: i64 = 0;
     while i < 16 {
-        w.push(sha_word(padded, block * 64 + i * 4));
+        pg_push_u64(&w, sha_word(padded, block * 64 + i * 4));
         i = i + 1;
     }
     while i < 64 {
         let s0: u64 = sha_rotr(w[i - 15], 7) ^ sha_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
         let s1: u64 = sha_rotr(w[i - 2], 17) ^ sha_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-        w.push(sha_add(sha_add(w[i - 16], s0), sha_add(w[i - 7], s1)));
+        pg_push_u64(&w, sha_add(sha_add(w[i - 16], s0), sha_add(w[i - 7], s1)));
         i = i + 1;
     }
     return w;
@@ -309,10 +314,10 @@ fn sha_initial() -> ShaState {
 }
 
 fn sha_push_word_bytes(out: Vec<u8>, word: u64) -> Vec<u8> {
-    out.push(((word >> 24) & 255) as u8);
-    out.push(((word >> 16) & 255) as u8);
-    out.push(((word >> 8) & 255) as u8);
-    out.push((word & 255) as u8);
+    pg_push_u8(&out, ((word >> 24) & 255) as u8);
+    pg_push_u8(&out, ((word >> 16) & 255) as u8);
+    pg_push_u8(&out, ((word >> 8) & 255) as u8);
+    pg_push_u8(&out, (word & 255) as u8);
     return out;
 }
 
@@ -349,8 +354,8 @@ fn sha_hex(text: Str) -> Str {
     let i: i64 = 0;
     while i < len(raw) {
         let b: u64 = raw[i] as u64;
-        out.push(sha_hex_digit(b >> 4));
-        out.push(sha_hex_digit(b & 15));
+        pg_push_u8(&out, sha_hex_digit(b >> 4));
+        pg_push_u8(&out, sha_hex_digit(b & 15));
         i = i + 1;
     }
     return str_from_vec(out);
