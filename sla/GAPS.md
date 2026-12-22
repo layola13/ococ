@@ -9293,3 +9293,44 @@ bs_content 4265, no raise. Oracle 2046 lines sha
 JS (runner SKIP_NATIVE rc0). Native leg not run
 locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-prompt_attach-2. prompt_attach second volume convergence (P2 face172)
+
+Stacked on 61c10c3 (xiaomao DM 80745). History
+entry encoding no longer builds typed JsonT: entry
+JSON text is built directly from entry tables
+(pa_entry_to_json_text, jsonm-identical escaping
+and field order, duplicate-key behavior on decode
+unchanged). Entry decoding uses direct first-match
+field readers (pa_field_text_s/pa_nested_text/
+pa_range_of, array items visited by reference, one
+generic pa_decode_array for pasted/files/named
+mentions; no json_find clone). Message payload
+builders return JSON text Vec<Str> entry tables
+(pa_files_json/pa_agents_json/pa_skills_json/
+pa_mention_files_json; pa_msg_escape mirrors the
+harness dump escaping, printable ASCII raw, other
+bytes \xHH lowercase). Wide carriers by reference
+(PaHistoryEntry/PaFsEntry/PaAttachment in persist,
+append, budget, harness dump paths; in-place field
+writes); mime lookup is a packed table scan
+(pa_table_find, kept_extension reverse lookup);
+clipboard argv is a joined key string
+(pa_run_capture_key, argv builders 3/4/6 deleted);
+kept_chips/append_trim/append_duplicate/
+entries_copy inlined; unused JsonT push helpers
+deleted (harness entry_num builds via template
+parse + JNumber swap, raw number text preserved).
+No external SLA consumers.
+Volume A/B (whole unit dump-sa): before 235665
+lines / 8413179 B, after 211807 lines / 7549055 B
+(-10.1% lines, -10.3% bytes), own pa+h
+72806 -> 48967, AGGCPY 23112 -> 20429. Fn-size
+over-5000 0 -> 0, peak ms_json_deepcopy 3866
+(import) unchanged, no raise. Oracle 365 lines sha
+cfea4c78 double-run byte-identical; JS node
+--jitless at --fn-size-error 5000: 365/365
+0 diff vs oracle, byte-identical to before-change
+JS (runner SKIP_NATIVE rc0). Native leg not run
+locally; pending xiaomao/bear serial rerun.
+WIP, not PASS.

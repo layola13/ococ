@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # prompt_attach object-mode differential. The oracle drives the
-# P2 face44 volume convergence: shared pa_push_*/
-# h_push_* helpers at 290 push sites (11 ambiguous
-# .files sites left direct); dump-sa 331714 ->
-# 248010 lines (12024431 -> 8870973 B,
-# -25.2%/-26.2%), fn-size over5000 0 -> 0 peak
-# ms_json_deepcopy 3866. Oracle 365 lines sha
+# P2 face172 second volume convergence: history/Message
+# JSON builders as text entry tables, direct first-match
+# field readers, wide carriers by reference, packed mime
+# table, clipboard argv key strings; dump-sa 235665 ->
+# 211807 lines (8413179 -> 7549055 B,
+# -10.1%/-10.3%), own pa+h 72806 -> 48967, AGGCPY
+# 23112 -> 20429, fn-size over5000 0 -> 0 peak
+# ms_json_deepcopy 3866 (import). Oracle 365 lines sha
 # cfea4c78 double-run identical; JS node --jitless
 # 365/365 0 diff byte-identical to before.
-# ORACLE_ONLY/SKIP_NATIVE added; native pending
+# ORACLE_ONLY/SKIP_NATIVE; native pending
 # bear SA rerun (WIP, not PASS).
 # real lib/prompt_attach.ml + real lib/json.ml against a real
 # directory tree (/tmp/pa_attach_root) and real clipboard helper
