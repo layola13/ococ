@@ -7106,11 +7106,15 @@ fn cl_pl_registry_name(spec: Str) -> ClOptStr {
     return ClOptStr { has: true, value: name };
 }
 
+fn cl_pl_cache_key(spec: Str, name: Str) -> Str {
+    if cl_eq(spec, name) {
+        return cl_cat(name, cl_s("@latest"));
+    };
+    return spec;
+}
+
 fn cl_pl_install_dir(st: &ClState, paths: &GlobalPaths,
-                     spec: Str, name: Str) -> Str {
-    let key: Str = if cl_eq(spec, name) {
-        cl_cat(name, cl_s("@latest"))
-    } else { spec };
+                     key: Str) -> Str {
     let base: Str = cl_join2(cl_join2(paths.cache, cl_s("npm")), key);
     let best: i64 = 0;
     let i: i64 = 0;
@@ -7138,12 +7142,37 @@ fn cl_pl_install_dir(st: &ClState, paths: &GlobalPaths,
     return cl_join2(base, cl_i64_s(best));
 }
 
+fn cl_pl_is_git(spec: Str) -> bool {
+    if cl_starts_with(spec, cl_s("git+"))
+        || cl_starts_with(spec, cl_s("git://"))
+        || cl_starts_with(spec, cl_s("github:"))
+        || cl_starts_with(spec, cl_s("gitlab:"))
+        || cl_starts_with(spec, cl_s("bitbucket:"))
+        || cl_starts_with(spec, cl_s("gist:")) {
+        return true;
+    };
+    if cl_starts_with(spec, cl_s("http://"))
+        || cl_starts_with(spec, cl_s("https://"))
+        || cl_starts_with(spec, cl_s("ssh://")) {
+        let hash: i64 = cl_index_opt(spec, 0, 35);
+        let base: Str = if hash >= 0 {
+            cl_sub(spec, 0, hash)
+        } else { spec };
+        return cl_ends_with(base, cl_s(".git"));
+    };
+    return false;
+}
+
 fn cl_pl_failed_install(st: &ClState, paths: &GlobalPaths, spec: Str) {
-    let name: ClOptStr = cl_pl_registry_name(spec);
-    if !name.has { return; };
-    let dir: Str = cl_pl_install_dir(st, paths, spec, name.value);
+    let reg: ClOptStr = cl_pl_registry_name(spec);
+    if !reg.has && !cl_pl_is_git(spec) { return; };
+    let name: Str = if reg.has { reg.value } else { spec };
+    let key: Str = if reg.has {
+        cl_pl_cache_key(spec, name)
+    } else { spec };
+    let dir: Str = cl_pl_install_dir(st, paths, key);
     let installed: Str = cl_join2(cl_join2(dir, cl_s("node_modules")),
-        name.value);
+        name);
     if cl_fs_exists(st, installed) { return; };
     cl_fs_mkdir_p(st, dir);
     let manifest: Str = cl_join2(dir, cl_s("package.json"));
@@ -7386,7 +7415,8 @@ fn cl_pl_tui_rows(st: &ClState, paths: &GlobalPaths,
             let name: ClOptStr = cl_pl_registry_name(target);
             if name.has {
                 let dir: Str = cl_join2(cl_join2(
-                    cl_pl_install_dir(st, paths, target, name.value),
+                    cl_pl_install_dir(st, paths,
+                        cl_pl_cache_key(target, name.value)),
                     cl_s("node_modules")), name.value);
                 if cl_fs_is_dir(st, dir) && cl_pl_has_tui(st, dir) {
                     let version: ClOptStr =
@@ -7491,6 +7521,174 @@ fn cl_plugin_list_exec(st: &ClState, builtin: bool) -> ClFlow {
     // No builtin rows are produced by plugins_of_ctx in the
     // probed face; --builtin only changes filtering there.
     cl_print(st, cl_pl_render(&rows, server_len));
+    return cl_flow_ok(0);
+}
+
+// AE12-S24 plugin-check-update-shell: mirror lib/cli.ml
+// plugin_check_command (22777) + plugin_update_command
+// (22818) local tails + plugin_inventory (22648) +
+// Plugin.check_output/format_inventory (lib/plugin.ml
+// 1136) over load_context scripted fs. Server targets
+// fold global+cwd concat/remove (S22), TUI targets from
+// cli.json / OPENCODE_CLI_CONFIG_CONTENT replace;
+// local/invalid targets filter out, git targets stay.
+// Installed version reads the manifest at the highest
+// cache generation; uninstalled server package/git
+// targets model the probed no-npm failed-install fs
+// face from load_context. Registry-latest outdated
+// face (unpinned/@latest installed querying
+// registry.npmjs.org, update-available/check-failed
+// rows, update installing a fresh generation) stays
+// POSTPARSE/unmodeled; modeled rows are current.
+// See GAPS AE12-S24.
+struct ClPlItem {
+    runtime: i64,
+    target: Str,
+    has_version: bool,
+    version: Str,
+}
+
+fn cl_pl_item(st: &ClState, paths: &GlobalPaths,
+              runtime: i64, target: Str) -> ClPlItem {
+    let reg: ClOptStr = cl_pl_registry_name(target);
+    let name: Str = if reg.has { reg.value } else { target };
+    let key: Str = if reg.has {
+        cl_pl_cache_key(target, name)
+    } else { target };
+    let dir: Str = cl_join2(cl_join2(
+        cl_pl_install_dir(st, paths, key),
+        cl_s("node_modules")), name);
+    let version: ClOptStr =
+        cl_pl_package_field(st, dir, cl_s("version"));
+    return ClPlItem { runtime: runtime, target: target,
+        has_version: version.has,
+        version: if version.has {
+            cl_pl_display_version(version.value)
+        } else { cl_s("") } };
+}
+
+fn cl_pl_inventory(st: &ClState, paths: &GlobalPaths,
+                   items: &Vec<ClPlItem>) {
+    let server: Vec<Str> = cl_pl_server_targets(st, paths);
+    let i: i64 = 0;
+    while i < server.len() as i64 {
+        if cl_pl_registry_name(server[i]).has
+            || cl_pl_is_git(server[i]) {
+            cl_pl_failed_install(st, paths, server[i]);
+            items.push(cl_pl_item(st, paths, 0, server[i]));
+        };
+        i = i + 1;
+    }
+    let tui: Vec<Str> = cl_pl_tui_targets(st, paths);
+    let j: i64 = 0;
+    while j < tui.len() as i64 {
+        if cl_pl_registry_name(tui[j]).has
+            || cl_pl_is_git(tui[j]) {
+            items.push(cl_pl_item(st, paths, 1, tui[j]));
+        };
+        j = j + 1;
+    }
+}
+
+fn cl_pl_selected(items: &Vec<ClPlItem>, selected: ClOptStr,
+                  into: &Vec<ClPlItem>) {
+    let i: i64 = 0;
+    while i < items.len() as i64 {
+        if !selected.has || cl_eq(items[i].target, selected.value) {
+            into.push(ClPlItem { runtime: items[i].runtime,
+                target: items[i].target,
+                has_version: items[i].has_version,
+                version: items[i].version });
+        };
+        i = i + 1;
+    }
+}
+
+fn cl_pl_not_configured(st: &ClState, update: bool,
+                        target: Str) -> ClFlow {
+    // load_context/handler clock reads before the
+    // handler-error log line (probed +7s stamp; the
+    // session-context leg already consumed one tick).
+    let t: i64 = 0;
+    while t < 6 { cl_tick(st); t = t + 1; }
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_s("at <anonymous> (/$bunfs/root/chunk-93ndear0.js:2:1642)"));
+    if update {
+        frames.push(cl_s("at cli.plugin.inspect (/$bunfs/root/chunk-j8trqj22.js:2:1385)"));
+    } else {
+        frames.push(cl_s("at cli.plugin.inspect (/$bunfs/root/chunk-93jmm3pb.js:2:1360)"));
+    };
+    frames.push(cl_s("at cli.plugin.inspect (definition) (/$bunfs/root/chunk-93ndear0.js:2:339)"));
+    if update {
+        frames.push(cl_s("at cli.plugin.update (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+        frames.push(cl_s("at cli.plugin.update (definition) (/$bunfs/root/chunk-j8trqj22.js:2:1336)"));
+    } else {
+        frames.push(cl_s("at cli.plugin.check (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+        frames.push(cl_s("at cli.plugin.check (definition) (/$bunfs/root/chunk-93jmm3pb.js:2:1312)"));
+    };
+    return cl_flow_handler_error(0,
+        cl_cat(cl_s("Plugin is not configured: "), target), frames);
+}
+
+fn cl_plugin_check_exec(st: &ClState, selected: ClOptStr) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let paths: GlobalPaths = cl_global_paths(st);
+    let items: Vec<ClPlItem> = Vec::new();
+    cl_pl_inventory(st, &paths, &items);
+    let shown: Vec<ClPlItem> = Vec::new();
+    cl_pl_selected(&items, selected, &shown);
+    if selected.has && shown.len() as i64 == 0 {
+        return cl_pl_not_configured(st, false, selected.value);
+    };
+    if shown.len() as i64 == 0 {
+        cl_println(st, cl_s("No package plugins found"));
+        return cl_flow_ok(0);
+    };
+    let out: Str = cl_s("");
+    let runtime: i64 = 0;
+    while runtime < 2 {
+        let header: bool = false;
+        let i: i64 = 0;
+        while i < shown.len() as i64 {
+            if shown[i].runtime == runtime {
+                if !header {
+                    if cl_len(out) > 0 {
+                        out = cl_cat(out, cl_s("\n"));
+                    };
+                    out = cl_cat(out, if runtime == 0 {
+                        cl_s("Server")
+                    } else { cl_s("TUI") });
+                    header = true;
+                };
+                out = cl_cat4(out, cl_s("\n  "), shown[i].target,
+                    if shown[i].has_version {
+                        cl_cat(cl_s(" "), shown[i].version)
+                    } else { cl_s("") });
+                out = cl_cat(out, cl_s(" (current)"));
+            };
+            i = i + 1;
+        }
+        runtime = runtime + 1;
+    }
+    cl_println(st, out);
+    return cl_flow_ok(0);
+}
+
+fn cl_plugin_update_exec(st: &ClState, selected: ClOptStr) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let paths: GlobalPaths = cl_global_paths(st);
+    let items: Vec<ClPlItem> = Vec::new();
+    cl_pl_inventory(st, &paths, &items);
+    let shown: Vec<ClPlItem> = Vec::new();
+    cl_pl_selected(&items, selected, &shown);
+    if selected.has && shown.len() as i64 == 0 {
+        return cl_pl_not_configured(st, true, selected.value);
+    };
+    // Modeled face has no outdated items (registry-latest
+    // outdated stays POSTPARSE; see GAPS AE12-S24).
+    cl_println(st, cl_s("No plugin updates available"));
     return cl_flow_ok(0);
 }
 
@@ -7632,7 +7830,12 @@ fn cl_cmd_plugin_check(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_plugin_check_help(), 1, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("plugin check"));
+    if res.parsed.positionals.len() as i64 == 0 {
+        return cl_plugin_check_exec(st,
+            ClOptStr { has: false, value: cl_s("") });
+    };
+    return cl_plugin_check_exec(st,
+        ClOptStr { has: true, value: res.parsed.positionals[0] });
 }
 
 fn cl_cmd_plugin_update(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -7652,7 +7855,12 @@ fn cl_cmd_plugin_update(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_plugin_update_help(), 1, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("plugin update"));
+    if res.parsed.positionals.len() as i64 == 0 {
+        return cl_plugin_update_exec(st,
+            ClOptStr { has: false, value: cl_s("") });
+    };
+    return cl_plugin_update_exec(st,
+        ClOptStr { has: true, value: res.parsed.positionals[0] });
 }
 
 fn cl_cmd_plugin(st: &ClState, args: &Vec<Str>) -> ClFlow {

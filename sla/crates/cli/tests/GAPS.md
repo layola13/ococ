@@ -460,3 +460,21 @@
   scripted discovery failure + empty store),
   identity remote/managed-policy/discovery-merge
   beyond global+cwd unmodeled.
+- AE12-S24 plugin-check-update-shell: 18 cases
+  (probed first, 22 oracle probe cases in
+  ae12-evidence-s24/ incl. side effects):
+  plugin-check-empty/local-only/pinned-installed/
+  scoped-pinned/unpinned-uninstalled/
+  git-uninstalled/invalid-skipped-remove/
+  server-tui-dup/tui-only/selected-match/
+  selected-missing/badjson; plugin-update-empty/
+  local-only/pinned-installed/selected-match/
+  selected-missing/tui-env-replace over
+  load_context scripted fs. Script 600s oracle
+  timeout exceeded (1018 cases), manual oracle
+  legs double-run byte-identical, whole+object
+  0 diff (21540 lines, fn peak 4976). Disclosed:
+  registry-latest outdated face POSTPARSE
+  (modeled rows current only), discovery/merge
+  beyond global+cwd concat/remove + cli.json/env
+  replace and manifest anomaly shapes unmodeled.

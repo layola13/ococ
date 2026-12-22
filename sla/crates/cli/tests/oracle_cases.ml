@@ -1014,6 +1014,24 @@ let setups : (string * setup) list = [
   ("mcp-logout-native-servers", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("mcp-logout-global-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("mcp-logout-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\"mcp\":{\"alpha\":{\"type\":\"local\",\"command\":[\"x\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-local-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"./localplug\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-pinned-installed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-scoped-pinned", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"@scope/pkg@2.0.0\"]}"); ("home/.cache/opencode/npm/@scope/pkg@2.0.0/1/node_modules/@scope/pkg/package.json", "{\"name\":\"@scope/pkg\",\"version\":\"2.0.0\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/@scope/pkg@2.0.0/1/node_modules/@scope/pkg/index.js", "export default {}\n"); ("home/.cache/opencode/npm/@scope/pkg@2.0.0/1/node_modules/@scope/pkg/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-unpinned-uninstalled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("PATH", "/usr/bin:/bin")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"missing-plugin\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-git-uninstalled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("PATH", "/usr/bin:/bin")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"github:owner/repo\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-invalid-skipped-remove", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[123,{\"package\":123},\"-\",\"*\",\"opencode.foo\",\"gone-plugin@1.0.0\",\"-gone-plugin@1.0.0\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-server-tui-dup", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.config/opencode/cli.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-tui-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/cli.json", "{\"plugins\":[\"tui-pkg@2.0.0\"]}"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/package.json", "{\"name\":\"tui-pkg\",\"version\":\"2.0.0\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/index.js", "export default {}\n"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-selected-match", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\",\"zeta-plugin@3.0.0\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n"); ("home/.cache/opencode/npm/zeta-plugin@3.0.0/1/node_modules/zeta-plugin/package.json", "{\"name\":\"zeta-plugin\",\"version\":\"3.0.0\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/zeta-plugin@3.0.0/1/node_modules/zeta-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/zeta-plugin@3.0.0/1/node_modules/zeta-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-selected-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-check-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad"); ("home/.config/opencode/cli.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-update-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-update-local-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"./localplug\"]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-update-pinned-installed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-update-selected-match", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-update-selected-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("plugin-update-tui-env-replace", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_CONFIG_CONTENT", "{\"plugins\":[\"tui-pkg@2.0.0\"]}")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/cli.json", "{\"plugins\":[\"./tuiplug\"]}"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/package.json", "{\"name\":\"tui-pkg\",\"version\":\"2.0.0\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/index.js", "export default {}\n"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4929,5 +4947,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("mcp-logout-jsonc", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "alpha"]))
+  );
+  ("plugin-check-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-local-only", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-pinned-installed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-scoped-pinned", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-unpinned-uninstalled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-git-uninstalled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-invalid-skipped-remove", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-server-tui-dup", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-tui-only", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-check-selected-match", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"; "alpha-plugin@1.2.3"]))
+  );
+  ("plugin-check-selected-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"; "nosuch@1.0.0"]))
+  );
+  ("plugin-check-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "check"]))
+  );
+  ("plugin-update-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("plugin-update-local-only", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("plugin-update-pinned-installed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("plugin-update-selected-match", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "alpha-plugin@1.2.3"]))
+  );
+  ("plugin-update-selected-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "nosuch@1.0.0"]))
+  );
+  ("plugin-update-tui-env-replace", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
   );
 ]

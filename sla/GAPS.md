@@ -7386,3 +7386,63 @@ headers. Credential-shaped values are all fake.
   (cw_cmd_store untouched, helpers split), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun
   after S22 decides PASS/score.
+
+## AE12-S24 cli plugin-check-update-shell
+- Confirmed xiaomao 82863 (recon 22 oracle probe
+  cases in ae12-evidence-s24/, double-run identical
+  incl. side-effect lists). Mirrors lib/cli.ml
+  plugin_check_command (22777) +
+  plugin_update_command (22818) local tails +
+  plugin_inventory (22648) + Plugin.check_output/
+  format_inventory (lib/plugin.ml 1136) over
+  load_context scripted fs (three discovery clog),
+  reusing S22 plugin entry/operations/target-kind/
+  cache-key/TUI cli.json-env-replace helpers: server
+  targets fold global+cwd concat/remove, TUI targets
+  from cli.json / OPENCODE_CLI_CONFIG_CONTENT
+  replace, local/invalid targets filtered, git
+  targets kept, installed version from manifest at
+  highest cache generation, Server/TUI grouped
+  current rows, selected-target filter with
+  not-configured handler-error frames (check/update
+  frame sets differ), update no-outdated message.
+  Uninstalled server package/git targets model the
+  probed no-npm failed-install fs face
+  (cache/npm/<key>/1/package.json created, row still
+  listed current without version); seeded trees
+  never modified/deleted.
+- 18 cases: plugin-check-empty/local-only/
+  pinned-installed/scoped-pinned/
+  unpinned-uninstalled/git-uninstalled/
+  invalid-skipped-remove/server-tui-dup/tui-only/
+  selected-match/selected-missing/badjson;
+  plugin-update-empty/local-only/pinned-installed/
+  selected-match/selected-missing/tui-env-replace;
+  help/version/arity already parse-covered.
+- Disclosed: registry-latest outdated face
+  unmodeled (unpinned/@latest installed target
+  querying registry.npmjs.org, update-available/
+  check-failed rows, update installing a fresh
+  generation via npm stays POSTPARSE; modeled rows
+  are current only); config discovery/merge beyond
+  global+cwd opencode.json(.jsonc) concat/remove
+  and cli.json/env replace (parent/.opencode
+  documents, system/explicit/content server
+  entries, legacy plugin key, managed-policy,
+  read-error shapes beyond badjson) unmodeled;
+  manifest shapes beyond probe set (bad JSON,
+  non-string version, generation gaps) not
+  separately modeled, hex-hash display_version
+  truncation reused from S22; badjson empties
+  config per load_context defect face.
+- Differential: cli harness 1018 cases (18 new),
+  21540 canonical lines, oracle double-run
+  byte-identical, whole+object native
+  byte-identical, 0 diff vs oracle; script 600s
+  oracle timeout exceeded (1018 cases), manual
+  oracle legs (first SLA leg differed only in
+  selected-missing error-log tick stamp, fixed,
+  rerun PASS), fn-size peak 4976 < 5000
+  (cw_cmd_store untouched, helpers split), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun
+  after S23 decides PASS/score.
