@@ -548,6 +548,18 @@ let run_case id =
                  add "POST" (base ^ "/api/location/reload") 204 ""
              | "reload-500" ->
                  add "POST" (base ^ "/api/location/reload") 500 "{}"
+             | "heap-ok" ->
+                 add "POST" (base ^ "/api/debug/heap-dump") 200 "{\"path\":\"/tmp/heap.heapsnapshot\"}"
+             | "heap-dir" ->
+                 add "POST" (base ^ "/api/debug/heap-dump?directory=%2Ftmp%2Fclifix%2Fcwd%2Fsub%20dir") 200 "{\"path\":\"/tmp/clifix/cwd/sub dir/heap.heapsnapshot\"}"
+             | "heap-ignored" ->
+                 add "POST" (base ^ "/api/debug/heap-dump?directory=%2Ftmp%2Fclifix%2Fcwd%2Fsub%20dir") 200 "{\"path\":\"/elsewhere/heap.heapsnapshot\"}"
+             | "heap-404" ->
+                 add "POST" (base ^ "/api/debug/heap-dump") 404 "{}"
+             | "heap-500" ->
+                 add "POST" (base ^ "/api/debug/heap-dump") 500 "{\"message\":\"boom heap\"}"
+             | "heap-bad" ->
+                 add "POST" (base ^ "/api/debug/heap-dump") 200 "not json"
              | "machine-list-empty" ->
                  add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":[]}"
              | "machine-list-rows" ->

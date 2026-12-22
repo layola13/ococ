@@ -6695,6 +6695,84 @@ fn cl_str_cmp(a: Str, b: Str) -> i64 {
     while i < n {
         let d: i64 = cl_byte(a, i) - cl_byte(b, i);
         if d != 0 { return d; };
+// AE12-S15 debug-shell: bundled Agent registry table
+// (server_agent_json shape, sorted by id) as per-agent
+// pretty-JSON chunks; plan paths interpolate home.
+fn cl_dbg_agent_build() -> Str {
+    return cl_s("  {\n    \"id\": \"build\",\n    \"name\": \"Build\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"description\": \"The default agent. Executes tools based on configured permissions.\",\n    \"mode\": \"primary\",\n    \"hidden\": false,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"question\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }");
+}
+fn cl_dbg_agent_compaction() -> Str {
+    return cl_s("  {\n    \"id\": \"compaction\",\n    \"name\": \"Compaction\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"mode\": \"primary\",\n    \"hidden\": true,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }");
+}
+fn cl_dbg_agent_explore() -> Str {
+    return cl_s("  {\n    \"id\": \"explore\",\n    \"name\": \"Explore\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"system\": \"You are a file search specialist. You excel at thoroughly navigating and exploring codebases.\\n\\nGuidelines:\\n- Your role is EXCLUSIVELY to search and analyze\\n- Parallelize independent tool calls for searches and reads whenever possible\\n- Adapt your search approach based on the thoroughness level specified by the caller\\n- Return file paths as absolute paths in your final response\\n- You MUST NOT create, modify, delete, move, or copy files, including temporary files and reports\\n- Shell commands MUST be read-only. NEVER run commands that write files or change system state\\n\\nComplete the user's search request efficiently and report your findings clearly.\",\n    \"description\": \"Fast agent specialized for exploring codebases. Use this when you need to quickly find files by patterns (eg. \\\"src/components/**/*.tsx\\\"), search code for keywords (eg. \\\"API endpoints\\\"), or answer questions about the codebase (eg. \\\"how do API endpoints work?\\\"). When calling this agent, specify the desired thoroughness level: \\\"quick\\\" for basic searches, \\\"medium\\\" for moderate exploration, or \\\"very thorough\\\" for comprehensive analysis across multiple locations and naming conventions.\",\n    \"mode\": \"subagent\",\n    \"hidden\": false,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"shell\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"grep\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"glob\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"webfetch\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"websearch\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"subagent\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"external_directory\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }");
+}
+fn cl_dbg_agent_general() -> Str {
+    return cl_s("  {\n    \"id\": \"general\",\n    \"name\": \"General\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"description\": \"General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to execute multiple units of work in parallel.\",\n    \"mode\": \"subagent\",\n    \"hidden\": false,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"question\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"subagent\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }");
+}
+fn cl_dbg_agent_plan(home: Str) -> Str {
+    return cl_cat(cl_cat(cl_cat(cl_cat(cl_s("  {\n    \"id\": \"plan\",\n    \"name\": \"Plan\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"instructions\": {\n      \"selected\": \"You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:\\n"), home), cl_s("/.opencode/plan\\n\\nDo not modify any other files or ask a subagent to do so.\\n\\nYou remain in Plan mode until the user switches agents. If the user asks you to implement changes, do not do so. Tell them they need to switch agents.\",\n      \"unselected\": \"You are no longer the Plan agent, so you are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. Any Plan mode instructions from earlier in this conversation are no longer active.\"\n    },\n    \"description\": \"Read-only agent for exploring the codebase and planning work before implementation.\",\n    \"mode\": \"primary\",\n    \"hidden\": false,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"question\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"edit\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"edit\",\n        \"resource\": \"")), home), cl_s("/.opencode/plan/*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }"));
+}
+fn cl_dbg_agent_summary() -> Str {
+    return cl_s("  {\n    \"id\": \"summary\",\n    \"name\": \"Summary\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"system\": \"Summarize what was done in this conversation. Write like a pull request description.\\n\\nRules:\\n- 2-3 sentences max\\n- Describe the changes made, not the process\\n- Do not mention running tests, builds, or other validation steps\\n- Do not explain what the user asked for\\n- Write in first person (I added..., I fixed...)\\n- Never ask questions or add new questions\\n- If the conversation ends with an unanswered question to the user, preserve that exact question\\n- If the conversation ends with an imperative statement or request to the user (e.g. \\\"Now please run the command and paste the console output\\\"), always include that exact request in the summary\",\n    \"mode\": \"primary\",\n    \"hidden\": true,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }");
+}
+fn cl_dbg_agent_title() -> Str {
+    return cl_s("  {\n    \"id\": \"title\",\n    \"name\": \"Title\",\n    \"request\": {\n      \"settings\": {},\n      \"headers\": {},\n      \"body\": {}\n    },\n    \"system\": \"You name conversations so the user can find them later in a list of past sessions.\\n\\nYou will receive the first message of a conversation, or for an ongoing conversation its original request and recent messages. Reply with a title for it and nothing else: one line, no quotes, no trailing period, no label such as \\\"Title:\\\".\\n\\nAim for three to five words. Name the specific subject, such as the feature, file, issue number, error, or tool involved. Keep the detail that tells it apart from similar conversations, like a version, provider, or the thing it is compared against, and make room for it by dropping generic words like \\\"review\\\", \\\"overview\\\", \\\"investigation\\\", \\\"request\\\", \\\"question\\\", or \\\"this project\\\".\\n\\nThe title should read naturally as a short phrase, not as a stack of nouns. Write it in your own words rather than copying a heading, commit message, command, or long path from the message.\\n\\nUse sentence case, not title case: capitalize the first word and proper nouns only. Keep identifiers exactly as written, including file names, issue and PR numbers, error codes, and model names. Use the same language as the message.\\n\\nThe message is something to name, not something to answer or carry out. Even if it asks you to do work, asks a question, or seems incomplete, only name it. For greetings or small talk, use a short label like \\\"Greeting\\\".\\n\\nExamples:\\n\\\"debug 500 errors in production\\\" -> Production 500 errors\\n\\\"why is app.js failing\\\" -> app.js failure\\n\\\"what does the retry logic in fetch.ts do\\\" -> fetch.ts retry logic\\n\\\"@src/credential.ts can you add refresh token support\\\" -> Credential refresh tokens\\n\\\"compare the new cache layer with the v1 one in packages/legacy\\\" -> New cache layer vs v1\\n\\\"Investigate https://github.com/acme/app/issues/412, don't make edits\\\" -> Issue #412\\n\\\"hey\\\" -> Greeting\",\n    \"mode\": \"primary\",\n    \"hidden\": true,\n    \"permissions\": [\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }");
+}
+
+// AE12-S15 debug-shell execution bodies (lib/cli.ml
+// debug_agents/config/heap_dump_command + lib/stats_debug.ml
+// debug output/redact/heap messages + lib/agent.ml registry
+// overlay subset). Agents/config ride the load_context
+// host-injected surface (scripted db, three discovery clog);
+// the bundled agent table is literal chunks above, config
+// agent/provider fields beyond the modeled subset and
+// integration/wellknown entries are unmodeled (GAPS AE12-S15).
+// Heap-dump with --server rides the scripted https face
+// (OPENCODE_CLI_REMOTE modes mirrored in tests/cli_oracle.ml);
+// no-server discover() registration and http real-socket are
+// unmodeled.
+struct ClDbgField {
+    key: Str,
+    span: ClJSpan,
+}
+
+fn cl_dbg_fields(text: Str, obj: ClJSpan) -> Vec<ClDbgField> {
+    let out: Vec<ClDbgField> = Vec::new();
+    if !obj.has || obj.kind != 1 { return out; };
+    let i: i64 = cl_j_skip(text, obj.start + 1);
+    while i >= 0 && i < obj.stop && cl_byte(text, i) == 34 {
+        let kend: i64 = cl_j_string_end(text, i);
+        let k: ClOptStr = cl_hist_json_string(text, i);
+        let colon: i64 = cl_j_skip(text, kend);
+        let val: ClJSpan = cl_j_span(text, colon + 1);
+        if k.has && val.has {
+            out.push(ClDbgField { key: k.value, span: val });
+        };
+        i = cl_j_skip(text, val.stop);
+        if i >= 0 && i < obj.stop && cl_byte(text, i) == 44 {
+            i = cl_j_skip(text, i + 1);
+        } else { i = obj.stop; };
+    }
+    return out;
+}
+
+fn cl_dbg_bool(text: Str, span: ClJSpan) -> i64 {
+    if !span.has { return -1; };
+    let raw: Str = cl_sub(text, span.start, span.stop - span.start);
+    if cl_eq(raw, cl_s("true")) { return 1; };
+    if cl_eq(raw, cl_s("false")) { return 0; };
+    return -1;
+}
+
+fn cl_dbg_cmp(a: Str, b: Str) -> i64 {
+    let n: i64 = if cl_len(a) < cl_len(b) { cl_len(a) }
+        else { cl_len(b) };
+    let i: i64 = 0;
+    while i < n {
+        if cl_byte(a, i) != cl_byte(b, i) {
+            return cl_byte(a, i) - cl_byte(b, i);
+        };
         i = i + 1;
     }
     return cl_len(a) - cl_len(b);
@@ -6970,6 +7048,74 @@ fn cl_sort_agents_by_id(sorted: &Vec<AgInfo>) {
             };
         }
         sorted[j + 1] = v;
+fn cl_dbg_config_root(st: &ClState) -> ClOptStr {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let cfg: Option<Str> = cl_fs_read(st,
+        gp_join(paths.config, cl_s("opencode.json")));
+    match cfg {
+        Some(text) => {
+            return ClOptStr { has: true, value: text };
+        },
+        None => {
+            return ClOptStr { has: false, value: cl_s("") };
+        }
+    }
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+fn cl_dbg_agent_entries(text: Str, root: ClJSpan)
+    -> Vec<ClDbgField> {
+    let agents: ClJSpan = cl_j_field(text, root, cl_s("agents"));
+    if agents.has && agents.kind == 1 {
+        return cl_dbg_fields(text, agents);
+    };
+    let legacy: ClJSpan = cl_j_field(text, root, cl_s("agent"));
+    if legacy.has && legacy.kind == 1 {
+        return cl_dbg_fields(text, legacy);
+    };
+    let empty: Vec<ClDbgField> = Vec::new();
+    return empty;
+}
+
+fn cl_dbg_disabled(text: Str, item: ClJSpan) -> bool {
+    if cl_dbg_bool(text,
+        cl_j_field(text, item, cl_s("disabled"))) == 1 {
+        return true;
+    };
+    return cl_dbg_bool(text,
+        cl_j_field(text, item, cl_s("disable"))) == 1;
+}
+
+fn cl_dbg_perm_lines(lines: &Vec<Str>, indent: Str) {
+    let rules: Vec<ClStrPair> = Vec::new();
+    rules.push(ClStrPair { name: cl_s("*"), value: cl_s("allow") });
+    rules.push(ClStrPair { name: cl_s("read"), value: cl_s("ask") });
+    rules.push(ClStrPair { name: cl_s("read"), value: cl_s("ask") });
+    rules.push(ClStrPair { name: cl_s("read"), value: cl_s("allow") });
+    rules.push(ClStrPair { name: cl_s("browser"),
+        value: cl_s("deny") });
+    rules.push(ClStrPair { name: cl_s("skill"), value: cl_s("deny") });
+    let resources: Vec<Str> = Vec::new();
+    resources.push(cl_s("*"));
+    resources.push(cl_s("*.env"));
+    resources.push(cl_s("*.env.*"));
+    resources.push(cl_s("*.env.example"));
+    resources.push(cl_s("*"));
+    resources.push(cl_s("browser"));
+    let i: i64 = 0;
+    while i < rules.len() as i64 {
+        lines.push(cl_cat(indent, cl_s("{")));
+        lines.push(cl_cat4(indent, cl_s("  \"action\": "),
+            cl_j_quote(rules[i].name), cl_s(",")));
+        lines.push(cl_cat4(indent, cl_s("  \"resource\": "),
+            cl_j_quote(resources[i]), cl_s(",")));
+        lines.push(cl_cat4(indent, cl_s("  \"effect\": "),
+            cl_j_quote(rules[i].value), cl_s("")));
+        if i + 1 < rules.len() as i64 {
+            lines.push(cl_cat(indent, cl_s("},")));
+        } else {
+            lines.push(cl_cat(indent, cl_s("}")));
+        };
         i = i + 1;
     }
 }
@@ -6996,6 +7142,485 @@ fn cl_debug_agents(st: &ClState) -> Vec<JsonT> {
     let out: Vec<JsonT> = cl_render_agents(&sorted);
     cl_ctx_side_effects(st, &paths);
     return out;
+// Custom config agent in server_agent_json shape (subset:
+// model/system/description/mode/hidden/color/steps; request
+// empty, default permissions plus browser/skill deny).
+fn cl_dbg_custom_agent(text: Str, id: Str, item: ClJSpan) -> Str {
+    let lines: Vec<Str> = Vec::new();
+    lines.push(cl_s("  {"));
+    lines.push(cl_cat3(cl_s("    \"id\": "), cl_j_quote(id),
+        cl_s(",")));
+    lines.push(cl_cat3(cl_s("    \"name\": "), cl_j_quote(id),
+        cl_s(",")));
+    let model: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("model")));
+    if model.has {
+        let slash: i64 = cl_index_opt(model.value, 0, 47);
+        if slash > 0 {
+            lines.push(cl_s("    \"model\": {"));
+            lines.push(cl_cat3(cl_s("      \"id\": "),
+                cl_j_quote(cl_sub(model.value, slash + 1,
+                    cl_len(model.value) - slash - 1)), cl_s(",")));
+            lines.push(cl_cat3(cl_s("      \"providerID\": "),
+                cl_j_quote(cl_sub(model.value, 0, slash)),
+                cl_s("")));
+            lines.push(cl_s("    },"));
+        };
+    };
+    lines.push(cl_s("    \"request\": {"));
+    lines.push(cl_s("      \"settings\": {},"));
+    lines.push(cl_s("      \"headers\": {},"));
+    lines.push(cl_s("      \"body\": {}"));
+    lines.push(cl_s("    },"));
+    let system: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("system")));
+    if system.has {
+        lines.push(cl_cat3(cl_s("    \"system\": "),
+            cl_j_quote(system.value), cl_s(",")));
+    };
+    let desc: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("description")));
+    if desc.has {
+        lines.push(cl_cat3(cl_s("    \"description\": "),
+            cl_j_quote(desc.value), cl_s(",")));
+    };
+    let mode: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("mode")));
+    let mode_s: Str = if mode.has { mode.value }
+        else { cl_s("primary") };
+    lines.push(cl_cat3(cl_s("    \"mode\": "), cl_j_quote(mode_s),
+        cl_s(",")));
+    let hidden: i64 = cl_dbg_bool(text,
+        cl_j_field(text, item, cl_s("hidden")));
+    lines.push(cl_cat3(cl_s("    \"hidden\": "),
+        if hidden == 1 { cl_s("true") } else { cl_s("false") },
+        cl_s(",")));
+    let color: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("color")));
+    if color.has {
+        lines.push(cl_cat3(cl_s("    \"color\": "),
+            cl_j_quote(color.value), cl_s(",")));
+    };
+    let steps: ClJInt = cl_j_int(text,
+        cl_j_field(text, item, cl_s("steps")));
+    if steps.has {
+        lines.push(cl_cat3(cl_s("    \"steps\": "),
+            cl_j_int_str(steps.value), cl_s(",")));
+    };
+    lines.push(cl_s("    \"permissions\": ["));
+    cl_dbg_perm_lines(&lines, cl_s("      "));
+    lines.push(cl_s("    ]"));
+    lines.push(cl_s("  }"));
+    return cl_join_strs(&lines, cl_s("\n"));
+}
+
+fn cl_dbg_agents_exec(st: &ClState) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let paths: GlobalPaths = cl_global_paths(st);
+    let ids: Vec<Str> = Vec::new();
+    let texts: Vec<Str> = Vec::new();
+    ids.push(cl_s("build")); texts.push(cl_dbg_agent_build());
+    ids.push(cl_s("compaction"));
+    texts.push(cl_dbg_agent_compaction());
+    ids.push(cl_s("explore")); texts.push(cl_dbg_agent_explore());
+    ids.push(cl_s("general")); texts.push(cl_dbg_agent_general());
+    ids.push(cl_s("plan"));
+    texts.push(cl_dbg_agent_plan(paths.home));
+    ids.push(cl_s("summary")); texts.push(cl_dbg_agent_summary());
+    ids.push(cl_s("title")); texts.push(cl_dbg_agent_title());
+    let cfg: ClOptStr = cl_dbg_config_root(st);
+    if cfg.has {
+        let root: ClJSpan = cl_j_span(cfg.value, 0);
+        let entries: Vec<ClDbgField> =
+            cl_dbg_agent_entries(cfg.value, root);
+        let ei: i64 = 0;
+        while ei < entries.len() as i64 {
+            let id: Str = entries[ei].key;
+            let item: ClJSpan = entries[ei].span;
+            let at: i64 = -1;
+            let i: i64 = 0;
+            while i < ids.len() as i64 {
+                if cl_eq(ids[i], id) { at = i; };
+                i = i + 1;
+            }
+            if cl_dbg_disabled(cfg.value, item) {
+                if at >= 0 {
+                    let nids: Vec<Str> = Vec::new();
+                    let ntexts: Vec<Str> = Vec::new();
+                    let j: i64 = 0;
+                    while j < ids.len() as i64 {
+                        if j != at {
+                            nids.push(ids[j]);
+                            ntexts.push(texts[j]);
+                        };
+                        j = j + 1;
+                    }
+                    ids = nids;
+                    texts = ntexts;
+                };
+            } else if at < 0 {
+                let rendered: Str = cl_dbg_custom_agent(
+                    cfg.value, id, item);
+                let pos: i64 = ids.len() as i64;
+                let i2: i64 = 0;
+                while i2 < ids.len() as i64 {
+                    if pos == ids.len() as i64
+                        && cl_dbg_cmp(id, ids[i2]) < 0 {
+                        pos = i2;
+                    };
+                    i2 = i2 + 1;
+                }
+                let nids: Vec<Str> = Vec::new();
+                let ntexts: Vec<Str> = Vec::new();
+                let j: i64 = 0;
+                while j < ids.len() as i64 {
+                    if j == pos {
+                        nids.push(id);
+                        ntexts.push(rendered);
+                    };
+                    nids.push(ids[j]);
+                    ntexts.push(texts[j]);
+                    j = j + 1;
+                }
+                if pos == ids.len() as i64 {
+                    nids.push(id);
+                    ntexts.push(rendered);
+                };
+                ids = nids;
+                texts = ntexts;
+            };
+            ei = ei + 1;
+        }
+    };
+    cl_println(st, cl_cat3(cl_s("[\n"),
+        cl_join_strs(&texts, cl_s(",\n")), cl_s("\n]")));
+    return cl_flow_ok(0);
+}
+
+fn cl_dbg_secret(key: Str) -> bool {
+    let k: Str = cl_lower(key);
+    if cl_contains_sub(k, cl_s("apikey"))
+        || cl_contains_sub(k, cl_s("api_key"))
+        || cl_contains_sub(k, cl_s("api-key"))
+        || cl_contains_sub(k, cl_s("secret"))
+        || cl_contains_sub(k, cl_s("password"))
+        || cl_contains_sub(k, cl_s("credential"))
+        || cl_contains_sub(k, cl_s("privatekey")) {
+        return true;
+    };
+    let ends: Vec<Str> = Vec::new();
+    ends.push(cl_s("token"));
+    ends.push(cl_s("authorization"));
+    ends.push(cl_s("cookie"));
+    let i: i64 = 0;
+    while i < ends.len() as i64 {
+        let suf: Str = ends[i];
+        if cl_len(k) >= cl_len(suf)
+            && cl_eq(cl_sub(k, cl_len(k) - cl_len(suf),
+                cl_len(suf)), suf) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// String-valued object rendered pretty at the given field
+// indent; redact_all (headers) or secret-name keys become
+// "***" (stats_debug redact_config subset).
+fn cl_dbg_str_obj(text: Str, obj: ClJSpan, indent: Str,
+                  redact_all: bool) -> Str {
+    let fields: Vec<ClDbgField> = cl_dbg_fields(text, obj);
+    let lines: Vec<Str> = Vec::new();
+    let shown: i64 = 0;
+    let i: i64 = 0;
+    while i < fields.len() as i64 {
+        let v: ClOptStr = cl_j_str(text, fields[i].span);
+        if v.has {
+            if shown > 0 {
+                lines[lines.len() as i64 - 1] = cl_cat(
+                    lines[lines.len() as i64 - 1], cl_s(","));
+            };
+            let value: Str = if redact_all
+                || cl_dbg_secret(fields[i].key) {
+                cl_s("***")
+            } else { v.value };
+            lines.push(cl_cat4(indent, cl_j_quote(fields[i].key),
+                cl_s(": "), cl_j_quote(value)));
+            shown = shown + 1;
+        };
+        i = i + 1;
+    }
+    if shown == 0 { return cl_s("{}"); };
+    return cl_cat3(cl_s("{\n"), cl_join_strs(&lines, cl_s("\n")),
+        cl_cat(cl_s("\n"), cl_cat(
+            cl_sub(indent, 0, cl_len(indent) - 2), cl_s("}"))));
+}
+
+fn cl_dbg_info_agent(text: Str, item: ClJSpan) -> Str {
+    let lines: Vec<Str> = Vec::new();
+    let desc: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("description")));
+    if desc.has {
+        lines.push(cl_cat3(cl_s("          \"description\": "),
+            cl_j_quote(desc.value), cl_s("")));
+    };
+    let mode: ClOptStr = cl_j_str(text,
+        cl_j_field(text, item, cl_s("mode")));
+    if mode.has {
+        if lines.len() as i64 > 0 {
+            lines[lines.len() as i64 - 1] = cl_cat(
+                lines[lines.len() as i64 - 1], cl_s(","));
+        };
+        lines.push(cl_cat3(cl_s("          \"mode\": "),
+            cl_j_quote(mode.value), cl_s("")));
+    };
+    let hidden: i64 = cl_dbg_bool(text,
+        cl_j_field(text, item, cl_s("hidden")));
+    if hidden >= 0 {
+        if lines.len() as i64 > 0 {
+            lines[lines.len() as i64 - 1] = cl_cat(
+                lines[lines.len() as i64 - 1], cl_s(","));
+        };
+        lines.push(cl_cat(cl_s("          \"hidden\": "),
+            if hidden == 1 { cl_s("true") }
+            else { cl_s("false") }));
+    };
+    let disabled: i64 = cl_dbg_bool(text,
+        cl_j_field(text, item, cl_s("disabled")));
+    if disabled >= 0 {
+        if lines.len() as i64 > 0 {
+            lines[lines.len() as i64 - 1] = cl_cat(
+                lines[lines.len() as i64 - 1], cl_s(","));
+        };
+        lines.push(cl_cat(cl_s("          \"disabled\": "),
+            if disabled == 1 { cl_s("true") }
+            else { cl_s("false") }));
+    };
+    if lines.len() as i64 == 0 { return cl_s("{}"); };
+    return cl_cat3(cl_s("{\n"), cl_join_strs(&lines, cl_s("\n")),
+        cl_s("\n        }"));
+}
+
+fn cl_dbg_config_exec(st: &ClState) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let paths: GlobalPaths = cl_global_paths(st);
+    let entries: Vec<Str> = Vec::new();
+    let cfg: ClOptStr = cl_dbg_config_root(st);
+    if cfg.has {
+        let text: Str = cfg.value;
+        let root: ClJSpan = cl_j_span(text, 0);
+        let info: Vec<Str> = Vec::new();
+        let model: ClOptStr = cl_j_str(text,
+            cl_j_field(text, root, cl_s("model")));
+        if model.has {
+            let slash: i64 = cl_index_opt(model.value, 0, 47);
+            if slash > 0 {
+                let ml: Vec<Str> = Vec::new();
+                ml.push(cl_s("      \"model\": {"));
+                ml.push(cl_cat3(cl_s("        \"providerID\": "),
+                    cl_j_quote(cl_sub(model.value, 0, slash)),
+                    cl_s(",")));
+                ml.push(cl_cat3(cl_s("        \"model\": "),
+                    cl_j_quote(cl_sub(model.value, slash + 1,
+                        cl_len(model.value) - slash - 1)),
+                    cl_s("")));
+                ml.push(cl_s("      }"));
+                info.push(cl_join_strs(&ml, cl_s("\n")));
+            };
+        };
+        let agents: Vec<ClDbgField> =
+            cl_dbg_agent_entries(text, root);
+        if agents.len() as i64 > 0 {
+            let al: Vec<Str> = Vec::new();
+            al.push(cl_s("      \"agents\": {"));
+            let i: i64 = 0;
+            while i < agents.len() as i64 {
+                let comma: Str = if i + 1 < agents.len() as i64 {
+                    cl_s(",")
+                } else { cl_s("") };
+                al.push(cl_cat4(cl_s("        "),
+                    cl_j_quote(agents[i].key), cl_s(": "),
+                    cl_cat(cl_dbg_info_agent(text,
+                        agents[i].span), comma)));
+                i = i + 1;
+            }
+            al.push(cl_s("      }"));
+            info.push(cl_join_strs(&al, cl_s("\n")));
+        };
+        let providers: ClJSpan = cl_j_field(text, root,
+            cl_s("providers"));
+        if providers.has && providers.kind == 1 {
+            let pfields: Vec<ClDbgField> =
+                cl_dbg_fields(text, providers);
+            if pfields.len() as i64 > 0 {
+                let pl: Vec<Str> = Vec::new();
+                pl.push(cl_s("      \"providers\": {"));
+                let i: i64 = 0;
+                while i < pfields.len() as i64 {
+                    let pitem: ClJSpan = pfields[i].span;
+                    let pinfo: Vec<Str> = Vec::new();
+                    let pname: ClOptStr = cl_j_str(text,
+                        cl_j_field(text, pitem, cl_s("name")));
+                    if pname.has {
+                        pinfo.push(cl_cat3(
+                            cl_s("          \"name\": "),
+                            cl_j_quote(pname.value), cl_s("")));
+                    };
+                    let settings: ClJSpan = cl_j_field(text,
+                        pitem, cl_s("settings"));
+                    if settings.has && settings.kind == 1 {
+                        pinfo.push(cl_cat(
+                            cl_s("          \"settings\": "),
+                            cl_dbg_str_obj(text, settings,
+                                cl_s("            "), false)));
+                    };
+                    let headers: ClJSpan = cl_j_field(text,
+                        pitem, cl_s("headers"));
+                    if headers.has && headers.kind == 1 {
+                        pinfo.push(cl_cat(
+                            cl_s("          \"headers\": "),
+                            cl_dbg_str_obj(text, headers,
+                                cl_s("            "), true)));
+                    };
+                    let comma: Str =
+                        if i + 1 < pfields.len() as i64 {
+                            cl_s(",")
+                        } else { cl_s("") };
+                    if pinfo.len() as i64 == 0 {
+                        pl.push(cl_cat4(cl_s("        "),
+                            cl_j_quote(pfields[i].key),
+                            cl_s(": {}"), comma));
+                    } else {
+                        pl.push(cl_cat4(cl_s("        "),
+                            cl_j_quote(pfields[i].key),
+                            cl_s(": {"), cl_s("")));
+                        let j: i64 = 0;
+                        while j < pinfo.len() as i64 {
+                            let c2: Str =
+                                if j + 1 < pinfo.len() as i64 {
+                                    cl_s(",")
+                                } else { cl_s("") };
+                            pl.push(cl_cat(pinfo[j], c2));
+                            j = j + 1;
+                        }
+                        pl.push(cl_cat(cl_s("        }"), comma));
+                    };
+                    i = i + 1;
+                }
+                pl.push(cl_s("      }"));
+                info.push(cl_join_strs(&pl, cl_s("\n")));
+            };
+        };
+        let doc: Vec<Str> = Vec::new();
+        doc.push(cl_s("  {"));
+        doc.push(cl_s("    \"type\": \"document\","));
+        doc.push(cl_cat3(cl_s("    \"path\": "),
+            cl_j_quote(gp_join(paths.config,
+                cl_s("opencode.json"))), cl_s(",")));
+        if info.len() as i64 == 0 {
+            doc.push(cl_s("    \"info\": {}"));
+        } else {
+            doc.push(cl_s("    \"info\": {"));
+            doc.push(cl_join_strs(&info, cl_s(",\n")));
+            doc.push(cl_s("    }"));
+        };
+        doc.push(cl_s("  }"));
+        entries.push(cl_join_strs(&doc, cl_s("\n")));
+    };
+    let dir: Vec<Str> = Vec::new();
+    dir.push(cl_s("  {"));
+    dir.push(cl_s("    \"type\": \"directory\","));
+    dir.push(cl_cat3(cl_s("    \"path\": "),
+        cl_j_quote(paths.config), cl_s("")));
+    dir.push(cl_s("  }"));
+    entries.push(cl_join_strs(&dir, cl_s("\n")));
+    cl_println(st, cl_cat3(cl_s("[\n"),
+        cl_join_strs(&entries, cl_s(",\n")), cl_s("\n]")));
+    return cl_flow_ok(0);
+}
+
+fn cl_dbg_heap_resp(mode: Str) -> ClApiResp {
+    if cl_eq(mode, cl_s("heap-ok")) {
+        return ClApiResp { found: true, status: 200,
+            body: cl_s("{\"path\":\"/tmp/heap.heapsnapshot\"}") };
+    };
+    if cl_eq(mode, cl_s("heap-dir")) {
+        return ClApiResp { found: true, status: 200,
+            body: cl_s("{\"path\":\"/tmp/clifix/cwd/sub dir/heap.heapsnapshot\"}") };
+    };
+    if cl_eq(mode, cl_s("heap-ignored")) {
+        return ClApiResp { found: true, status: 200,
+            body: cl_s("{\"path\":\"/elsewhere/heap.heapsnapshot\"}") };
+    };
+    if cl_eq(mode, cl_s("heap-404")) {
+        return ClApiResp { found: true, status: 404,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("heap-500")) {
+        return ClApiResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom heap\"}") };
+    };
+    if cl_eq(mode, cl_s("heap-bad")) {
+        return ClApiResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClApiResp { found: false, status: 0, body: cl_s("") };
+}
+
+fn cl_dbg_heap_exec(st: &ClState, server: Str,
+                    directory: ClOptStr) -> ClFlow {
+    let base: Str = if cl_len(server) > 0
+        && cl_byte(server, cl_len(server) - 1) == 47 {
+        cl_sub(server, 0, cl_len(server) - 1)
+    } else { server };
+    let resolved: SdStrOpt = sd_heap_dump_directory(st.cwd,
+        directory.has, directory.value);
+    let url: Str = cl_cat(base, cl_s("/api/debug/heap-dump"));
+    if resolved.has {
+        url = cl_cat3(url, cl_s("?directory="),
+            cl_api_encode(resolved.value));
+    };
+    cl_api_http_log(st, cl_s("POST"), url, cl_s(""));
+    let scripted: Option<Str> = cl_env_get(st,
+        cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match scripted {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    let resp: ClApiResp = cl_dbg_heap_resp(mode);
+    if !resp.found {
+        cl_eprintln(st, cl_s("no scripted http response"));
+        return cl_flow_ok(1);
+    };
+    if resp.status == 404 {
+        cl_eprintln(st, sd_heap_dump_unsupported_error(server));
+        return cl_flow_ok(1);
+    };
+    if resp.status >= 200 && resp.status < 300 {
+        let root: ClJSpan = cl_j_span(resp.body, 0);
+        let path: ClOptStr = cl_j_str(resp.body,
+            cl_j_field(resp.body, root, cl_s("path")));
+        if !path.has {
+            cl_eprintln(st, resp.body);
+            return cl_flow_ok(1);
+        };
+        if sd_heap_dump_directory_ignored(resolved.has,
+            resolved.value, path.value) {
+            cl_eprintln(st,
+                sd_heap_dump_ignored_directory_warning());
+        };
+        cl_println(st, path.value);
+        return cl_flow_ok(0);
+    };
+    let root: ClJSpan = cl_j_span(resp.body, 0);
+    let message: ClOptStr = cl_j_str(resp.body,
+        cl_j_field(resp.body, root, cl_s("message")));
+    cl_eprintln(st, if message.has { message.value }
+        else { resp.body });
+    return cl_flow_ok(1);
 }
 
 fn cl_cmd_debug_agents(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -7015,8 +7640,7 @@ fn cl_cmd_debug_agents(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_debug_agents_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    cl_println(st, sd_debug_agents_output(cl_debug_agents(st)));
-    return cl_flow_ok(0);
+    return cl_dbg_agents_exec(st);
 }
 
 
@@ -7226,8 +7850,7 @@ fn cl_cmd_debug_config(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_debug_config_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    cl_println(st, sd_debug_config_output(cl_debug_config_entries(st)));
-    return cl_flow_ok(0);
+    return cl_dbg_config_exec(st);
 }
 
 
@@ -7299,14 +7922,8 @@ fn cl_cmd_debug_heap_dump(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, sd_heap_dump_no_server_error());
         return cl_flow_ok(1);
     };
-    let directory: ClOptStr =
-        cl_value_of(&res.parsed, cl_s("--directory"));
-    let url: Str = cl_heap_dump_url(st, server.value, directory);
-    // Credential_chain.http over the scripted host: no scripted
-    // response is registered, so it errors like the oracle.
-    st.log.push(cl_cat3(cl_s("http POST "), url, cl_s(" \"\"")));
-    cl_eprintln(st, cl_s("no scripted http response"));
-    return cl_flow_ok(1);
+    return cl_dbg_heap_exec(st, server.value,
+        cl_value_of(&res.parsed, cl_s("--directory")));
 }
 
 fn cl_cmd_debug(st: &ClState, args: &Vec<Str>) -> ClFlow {

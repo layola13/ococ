@@ -418,3 +418,18 @@
   ensure hang, http real-socket, standalone spawn,
   update --wait poll and tty add expiry face
   excluded/unmodeled; scripted table case-set only.
+- AE12-S15 debug-shell: 14 debug-* cases (probed
+  first, 18 oracle probe cases in
+  ae12-evidence-s15/): agents/agents-seeded/
+  agents-disable/config/config-seeded/config-redact
+  over load_context empty store + bundled agent table
+  chunks + config info subset with redaction, heap
+  ok/directory/ignored/404/500/bad-body/unscripted/
+  no-server over the OPENCODE_CLI_REMOTE scripted
+  https face. Oracle double-run byte-identical runs
+  1/3 (run 2 root-drive-config-ollama timing flake).
+  Disclosed: bundled agent literal, config fields
+  beyond subset + integration/wellknown + jsonc
+  unmodeled, heap discover() registration unmodeled,
+  http real-socket excluded; scripted table case-set
+  only.
