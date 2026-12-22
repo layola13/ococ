@@ -1,6 +1,8 @@
 @import "../src/fs_search.sla"
 @import "fs_fuzzy_rank.sla"
 
+fn h_push_node(v: &Vec<FsNode>, x: FsNode) { v.push(x); }
+
 fn line(label: Str, value: Str) {
     str_println(str_cat(str_cat(label, fs_lit("=")), value));
 }
@@ -12,15 +14,15 @@ fn i64_s(n: i64) -> Str {
     if neg { v = (0 - n) as u64; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        fs_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { fs_push_u8(&out, 45); };
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        fs_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
@@ -53,7 +55,7 @@ fn entries_s(entries: &Vec<FsEntry>) -> Str {
     let parts: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < entries.len() {
-        parts.push(str_cat(str_cat(entries[i].path, fs_lit("|")), entries[i].kind));
+        fs_push_str(&parts, str_cat(str_cat(entries[i].path, fs_lit("|")), entries[i].kind));
         i = i + 1;
     }
     return join_strs(&parts, ";");
@@ -76,30 +78,30 @@ fn sort_strs(items: Vec<Str>) -> Vec<Str> {
 
 fn lines_of(a: string, b: string, c: string, _t: i64) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(fs_lit(a));
-    out.push(fs_lit(b));
-    out.push(fs_lit(c));
+    fs_push_str(&out, fs_lit(a));
+    fs_push_str(&out, fs_lit(b));
+    fs_push_str(&out, fs_lit(c));
     return out;
 }
 
 fn build_tree() -> Vec<FsNode> {
     let nodes: Vec<FsNode> = Vec::new();
-    nodes.push(FsNode { name: fs_lit("root"), kind: 0, size: 42 });
-    nodes.push(FsNode { name: fs_lit("a.ml"), kind: 1, size: 1 });
-    nodes.push(FsNode { name: fs_lit("sub"), kind: 0, size: 2 });
-    nodes.push(FsNode { name: fs_lit("b.ml"), kind: 1, size: 1 });
-    nodes.push(FsNode { name: fs_lit(".git"), kind: 0, size: 2 });
-    nodes.push(FsNode { name: fs_lit("config"), kind: 1, size: 1 });
-    nodes.push(FsNode { name: fs_lit("link"), kind: 2, size: 1 });
+    h_push_node(&nodes, FsNode { name: fs_lit("root"), kind: 0, size: 42 });
+    h_push_node(&nodes, FsNode { name: fs_lit("a.ml"), kind: 1, size: 1 });
+    h_push_node(&nodes, FsNode { name: fs_lit("sub"), kind: 0, size: 2 });
+    h_push_node(&nodes, FsNode { name: fs_lit("b.ml"), kind: 1, size: 1 });
+    h_push_node(&nodes, FsNode { name: fs_lit(".git"), kind: 0, size: 2 });
+    h_push_node(&nodes, FsNode { name: fs_lit("config"), kind: 1, size: 1 });
+    h_push_node(&nodes, FsNode { name: fs_lit("link"), kind: 2, size: 1 });
     let d: i64 = 1;
     while d <= 31 {
-        nodes.push(FsNode { name: str_cat(fs_lit("d"), i64_s(d)), kind: 0, size: (36 - d) as u64 });
+        h_push_node(&nodes, FsNode { name: str_cat(fs_lit("d"), i64_s(d)), kind: 0, size: (36 - d) as u64 });
         d = d + 1;
     }
-    nodes.push(FsNode { name: fs_lit("d32"), kind: 0, size: 4 });
-    nodes.push(FsNode { name: fs_lit("f32.txt"), kind: 1, size: 1 });
-    nodes.push(FsNode { name: fs_lit("d33"), kind: 0, size: 2 });
-    nodes.push(FsNode { name: fs_lit("f33.txt"), kind: 1, size: 1 });
+    h_push_node(&nodes, FsNode { name: fs_lit("d32"), kind: 0, size: 4 });
+    h_push_node(&nodes, FsNode { name: fs_lit("f32.txt"), kind: 1, size: 1 });
+    h_push_node(&nodes, FsNode { name: fs_lit("d33"), kind: 0, size: 2 });
+    h_push_node(&nodes, FsNode { name: fs_lit("f33.txt"), kind: 1, size: 1 });
     return nodes;
 }
 
@@ -113,13 +115,13 @@ fn env_rg() -> FsEnv {
 
 fn rg_lines() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(fs_lit("src/main.ml"));
-    out.push(fs_lit("src/util.ml"));
-    out.push(fs_lit("README.md"));
-    out.push(fs_lit("src/foo/bar.ml"));
-    out.push(fs_lit("test/test_main.ml"));
-    out.push(fs_lit(".gitignore"));
-    out.push(fs_lit("a/b/c/deep.txt"));
+    fs_push_str(&out, fs_lit("src/main.ml"));
+    fs_push_str(&out, fs_lit("src/util.ml"));
+    fs_push_str(&out, fs_lit("README.md"));
+    fs_push_str(&out, fs_lit("src/foo/bar.ml"));
+    fs_push_str(&out, fs_lit("test/test_main.ml"));
+    fs_push_str(&out, fs_lit(".gitignore"));
+    fs_push_str(&out, fs_lit("a/b/c/deep.txt"));
     return out;
 }
 

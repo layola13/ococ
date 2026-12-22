@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
+# P2 face113 volume convergence: shared fs_push_*/h_push_node
+# helpers at 44 push sites; dump-sa 20578 -> 17058 lines
+# (713927 -> 589891 B, -17.1%/-17.4%), fn-size over5000
+# 0 -> 0 peak 2550 -> 1951. Oracle 104 lines sha 13e0a3e6
+# double-run identical (ORACLE_ONLY); JS node --jitless
+# 104/104 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # Differential run: OCaml lib/fs_search.ml vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-o}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
+EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -17,6 +25,7 @@ cp sla/crates/fs_search/tests/tool_glob.ml sla/crates/fs_search/tests/tui_util.m
 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" unix.cma "$WORK/tool_glob.ml" "$WORK/tui_util.ml" "$WORK/fuzzy_accents.ml" "$WORK/fuzzy.ml" "$WORK/fs_search.ml" "$WORK/fs_search_oracle.ml"
 env -u OPENCODE_DISABLE_FFF -u HOME "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/fs_search_ocaml_raw.txt"
 grep -v '^fuzzy|' "$EVIDENCE/fs_search_ocaml_raw.txt" > "$EVIDENCE/fs_search_ocaml.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 python3 - "$EVIDENCE/fs_search_ocaml_raw.txt" sla/crates/fs_search/tests/fs_fuzzy_rank.sla <<'PY'
 import sys

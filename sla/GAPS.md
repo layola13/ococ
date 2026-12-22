@@ -8064,3 +8064,24 @@ before run. Runner toolchain paths modernized
 and ORACLE_ONLY mode added. Native leg not run
 locally (no bear SA build); pending xiaomao's
 serial rerun. WIP, not PASS.
+
+## P2-fs_search-1. fs_search volume convergence (P2 face113)
+
+Next unconverged crate in the chain (20578
+dump-sa lines; baseline 9505e0d). Converged by
+the face4-14 push method: shared fs_push_*
+helpers at 18 src push sites (plus 14 harness
+reuses) and h_push_node at 12 harness sites.
+Volume A/B (whole unit dump-sa, paired baseline
+9505e0d): before 20578 lines / 713927 B, after
+17058 lines / 589891 B (-17.1% lines, -17.4%
+bytes). Fn-size over-5000 0 -> 0, peak fs_find
+2550 -> 1951. Oracle 104 lines sha 13e0a3e6,
+double-run identical via ORACLE_ONLY (fuzzy
+rank injection file not regenerated in that
+mode). JS node --jitless at --fn-size-error
+5000: 104/104, 0 diff vs oracle, byte-identical
+to the before run. Runner toolchain paths
+modernized and ORACLE_ONLY mode added. Native
+leg not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
