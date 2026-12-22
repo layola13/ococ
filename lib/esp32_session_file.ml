@@ -34,11 +34,14 @@ let read_lines path =
   else
     let ic = open_in_bin path in
     Fun.protect ~finally:(fun () -> close_in_noerr ic) (fun () ->
-        let rec loop acc =
-          let line = input_line ic in
-          if String.trim line = "" then loop acc else loop (line :: acc)
-        in
-        try List.rev (loop []) with End_of_file -> List.rev [])
+        let collected = ref [] in
+        (try
+           while true do
+             let line = input_line ic in
+             if String.trim line <> "" then collected := line :: !collected
+           done
+         with End_of_file -> ());
+        List.rev !collected)
 
 let parse_json_line line =
   match Json.parse line with Ok value -> Some value | Error _ -> None
@@ -51,11 +54,6 @@ let info_json_to_session (info : Json.t) : Session.t option =
   let str key =
     match Json.find key info with
     | Some (Json.String s) -> Some s
-    | _ -> None
-  in
-  let num key =
-    match Json.find key info with
-    | Some (Json.Number s) -> (try Some (Int64.of_string s) with _ -> None)
     | _ -> None
   in
   let obj key =
@@ -85,8 +83,9 @@ let info_json_to_session (info : Json.t) : Session.t option =
             | (Some (Json.String mid), Some (Json.String pid)) ->
                 let variant =
                   match List.assoc_opt "variant" fields with
-                  | Some (Json.String "default") | _ -> None
+                  | Some (Json.String "default") -> None
                   | Some (Json.String v) -> Some v
+                  | _ -> None
                 in
                 Some { Message.id = mid; providerID = pid; variant }
             | _ -> None)

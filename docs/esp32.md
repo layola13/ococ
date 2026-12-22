@@ -322,5 +322,21 @@ Session_runner.prompt runner ~session_id text
   241,003B 原始 / 15,964B gzip）已生成；
   本文件即规划基线；`Esp32_session_file` JSONL 后端第一版已写
   （桌面单测待补）。
-- 待办：direct 工具表改动（`runner_provider`/`tool_loop`）、
-  esp32 宿主 `main`、P0 `.bc` 体积与对话 RAM 实测。
+- 2026-12-22 P0 落地：
+  - `Runner_provider.esp32_tools`（7 工具 direct 表 + `hidden`
+    过滤）与 `Tool_loop.allowed_names` 执行门禁（被砍工具分发即
+    `Tool is not available on this device`）。
+  - `Esp32_host`：最小装配（JSONL store + free 模型目录 + 设备
+    记忆上限 32KB + 单会话），`ESP32_MODEL` 可指定模型。
+  - 测试：`test_esp32_backend`（JSONL 往返/列表/删除/失败软返回）、
+    `test_esp32_host`（工具表与门禁一致、记忆截断）、
+    `test_esp32_flow`（mock provider 三步：read→edit 写回
+    AGENTS.md→回答，含多步续跑与持久化），全过。
+  - 字节码实测（`esp32/e2e_main.bc`，链接整个 lib）：
+    文件 30.4 MiB，其中 **CODE 4.66 MiB + DATA 1.83 MiB =
+    6.49 MiB** 真实字节码，DBUG 调试段 23.9 MiB 可裁掉。
+  - 已知：`esp32/e2e_main` 对真实 free 模型发请求会被网关判
+    free-limit（桌面 occ 同模型同出口正常），按用户指示暂不追查；
+    网关外验收以 mock 流程测试为准。
+- 待办：`test_esp32_backend` 已入 `test/dune`；下一步是 `list`
+  过滤器补全、P1 解释器移植。

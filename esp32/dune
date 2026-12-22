@@ -1,0 +1,5 @@
+(executable
+ (name e2e_main)
+ (modules e2e_main)
+ (modes byte exe)
+ (libraries ocaml_opencode_lib))

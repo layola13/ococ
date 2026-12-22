@@ -2302,6 +2302,31 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
 
 let default_tools = lazy (model_tools ())
 
+(* esp32 direct tool table: the seven text-host tools only, no
+   codemode execute wrapper. [hidden] carries every other
+   registered name so the model never sees (and the dispatch
+   gate in [Tool_loop] never runs) shell/patch/question/
+   subagent/todo/skill/wait/cancel/media/namespace tools.
+   [execute_denied] keeps read/edit/write direct (they are
+   Full_codemode definitions, direct when not in full mode).
+   [websearch] registers only when the host provides a search
+   backend (see docs/esp32.md section 6.5): the caller passes
+   [websearch:true] only with a handler installed. *)
+let esp32_tool_names =
+  [ "read"; "glob"; "grep"; "edit"; "write"; "webfetch"; "websearch" ]
+
+let esp32_tools ?(websearch = false) () =
+  let keep name = List.mem name esp32_tool_names in
+  let hidden =
+    Tool_loop.registry
+    |> List.filter_map (fun (d : Tool_loop.definition) ->
+           if keep d.name then None else Some d.name)
+    |> List.filter (fun name -> name <> "websearch" || not websearch)
+  in
+  model_tools ~execute_denied:true ~websearch ~delegate:false
+    ~todo_enabled:false ~hidden ()
+
+
 let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     ?configured_model ?recent_model ?(tools = Lazy.force default_tools) ?timeouts
     ?(curl_path = "curl") ?(app_name = "opencode") ?(app_version = "unknown")

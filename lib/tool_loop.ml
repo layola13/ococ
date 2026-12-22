@@ -191,6 +191,21 @@ let registry =
 
 let names = List.map (fun definition -> definition.name) registry
 
+(* Device/direct allow-list (esp32 branch): when set, only these
+   tool names may execute; everything else settles as a plain
+   tool.execution failure so the model can recover. [None] (the
+   desktop default) allows the full registry. The model-visible
+   tool table is filtered separately by the host (see
+   [Runner_provider.model_tools] hidden list); this gate is the
+   execution-side belt-and-suspenders so a hallucinated call to a
+   disabled tool never reaches a real handler. *)
+let allowed_names : string list option ref = ref None
+
+let direct_allowed name =
+  match !allowed_names with
+  | None -> true
+  | Some allow -> List.mem name allow
+
 let find name = List.find_opt (fun definition -> definition.name = name) registry
 
 (* Tool descriptions are never overridden: prompt rewriting is
@@ -2032,7 +2047,10 @@ let namespace_mutex = Mutex.create ()
 
 let execute_call_inner context call =
   try
-    if call.provider_executed then
+    if not (direct_allowed call.name) then
+      failed call "tool.execution"
+        ("Tool is not available on this device: " ^ call.name)
+    else if call.provider_executed then
       (* Hosted calls settle from the provider stream, never here;
          unsettled at step end they fail result-missing. *)
       settle call (Failed result_missing)
