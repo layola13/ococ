@@ -42,7 +42,12 @@ fn h_parse(s: string) -> Json {
     };
 }
 
-fn h_err(e: PzError) -> Str {
+fn h_parse_packed(s: string) -> Str {
+    let j: Json = h_parse(s);
+    return pz_pack_json(&j);
+}
+
+fn h_err(e: &PzError) -> Str {
     let out: Str = h_c(pz_s("err msg="), e.message);
     out = h_c(out, h_c(pz_s(" problem="), e.problem));
     out = h_c(out, h_c(pz_s(" status="), h_opt_i(e.status)));
@@ -54,7 +59,7 @@ fn h_err(e: PzError) -> Str {
     return out;
 }
 
-fn h_headers(hs: Vec<PzHeader>) -> Str {
+fn h_headers(hs: &Vec<PzHeader>) -> Str {
     let out: Str = str_empty();
     let i: i64 = 0;
     while i < len(hs) {
@@ -66,10 +71,9 @@ fn h_headers(hs: Vec<PzHeader>) -> Str {
 }
 
 fn h_native(e: &Json) -> Str {
-    return match pz_field(pz_s("native"), e) {
-        Some(native) => { h_json(native) },
-        None => { pz_s("-") }
-    };
+    let packed: Str = pz_native_packed(e);
+    if packed.len == 0 { return pz_s("-"); };
+    return h_json(pz_unpack_json(packed));
 }
 
 fn h_ev_str(e: &Json, name: string) -> Str {
@@ -87,13 +91,8 @@ fn h_ev_opt_str(e: &Json, name: string) -> Str {
 }
 
 fn h_ev_opt_bool(e: &Json, name: string) -> Str {
-    return match pz_field(pz_s(name), e) {
-        Some(v) => {
-            match v {
-                Json::Bool(b) => { h_b01(b) },
-                _ => { pz_s("-") }
-            }
-        },
+    return match pz_pk_bool(pz_field_packed(pz_s(name), e)) {
+        Some(b) => { h_b01(b) },
         None => { pz_s("-") }
     };
 }
@@ -106,69 +105,68 @@ fn h_ev_text_json(e: &Json) -> Str {
 }
 
 fn h_ev_opt_json(e: &Json, name: string) -> Str {
-    return match pz_field(pz_s(name), e) {
-        Some(v) => { h_json(v) },
-        None => { pz_s("-") }
-    };
+    let packed: Str = pz_field_packed(pz_s(name), e);
+    if packed.len == 0 { return pz_s("-"); };
+    return h_json(pz_unpack_json(packed));
 }
 
-fn h_event(e: Json) -> Str {
-    let kind: Str = h_ev_str(&e, "kind");
+fn h_event(e: &Json) -> Str {
+    let kind: Str = h_ev_str(e, "kind");
     if str_equal(kind, pz_s("step-start")) {
         return h_c(pz_s("step-start index="),
-            pz_i64_str(match pz_int_field(pz_s("index"), &e) {
+            pz_i64_str(match pz_int_field(pz_s("index"), e) {
                 Some(i) => { i }, None => { 0 }
             }));
     };
     if str_equal(kind, pz_s("raw")) {
-        return h_c(pz_s("raw "), h_ev_opt_json(&e, "input"));
+        return h_c(pz_s("raw "), h_ev_opt_json(e, "input"));
     };
     if str_equal(kind, pz_s("finish")) {
-        let out: Str = h_c(pz_s("finish finish="), h_ev_str(&e, "finish"));
-        out = h_c(out, h_c(pz_s(" usage="), h_ev_opt_json(&e, "usage")));
-        return h_c(out, h_c(pz_s(" native="), h_native(&e)));
+        let out: Str = h_c(pz_s("finish finish="), h_ev_str(e, "finish"));
+        out = h_c(out, h_c(pz_s(" usage="), h_ev_opt_json(e, "usage")));
+        return h_c(out, h_c(pz_s(" native="), h_native(e)));
     };
     if str_equal(kind, pz_s("step-finish")) {
         let out: Str = h_c(pz_s("step-finish index="),
-            pz_i64_str(match pz_int_field(pz_s("index"), &e) {
+            pz_i64_str(match pz_int_field(pz_s("index"), e) {
                 Some(i) => { i }, None => { 0 }
             }));
-        out = h_c(out, h_c(pz_s(" finish="), h_ev_str(&e, "finish")));
-        out = h_c(out, h_c(pz_s(" usage="), h_ev_opt_json(&e, "usage")));
-        return h_c(out, h_c(pz_s(" native="), h_native(&e)));
+        out = h_c(out, h_c(pz_s(" finish="), h_ev_str(e, "finish")));
+        out = h_c(out, h_c(pz_s(" usage="), h_ev_opt_json(e, "usage")));
+        return h_c(out, h_c(pz_s(" native="), h_native(e)));
     };
-    let out: Str = h_c(h_c(kind, pz_s(" id=")), h_ev_str(&e, "id"));
+    let out: Str = h_c(h_c(kind, pz_s(" id=")), h_ev_str(e, "id"));
     if str_equal(kind, pz_s("tool-input-start"))
         || str_equal(kind, pz_s("tool-input-delta"))
         || str_equal(kind, pz_s("tool-input-end"))
         || str_equal(kind, pz_s("tool-input-error"))
         || str_equal(kind, pz_s("tool-call")) {
-        out = h_c(out, h_c(pz_s(" name="), h_ev_str(&e, "name")));
-        out = h_c(out, h_c(pz_s(" ns="), h_ev_opt_str(&e, "namespace")));
+        out = h_c(out, h_c(pz_s(" name="), h_ev_str(e, "name")));
+        out = h_c(out, h_c(pz_s(" ns="), h_ev_opt_str(e, "namespace")));
     };
     if str_equal(kind, pz_s("text-delta"))
         || str_equal(kind, pz_s("text-end"))
         || str_equal(kind, pz_s("reasoning-delta"))
         || str_equal(kind, pz_s("reasoning-end"))
         || str_equal(kind, pz_s("tool-input-delta")) {
-        out = h_c(out, h_c(pz_s(" text="), h_ev_text_json(&e)));
+        out = h_c(out, h_c(pz_s(" text="), h_ev_text_json(e)));
     };
     if str_equal(kind, pz_s("tool-input-error")) {
         return h_c(out, h_c(pz_s(" raw="),
-            h_json(Json::Text(h_ev_str(&e, "raw")))));
+            h_json(Json::Text(h_ev_str(e, "raw")))));
     };
     if str_equal(kind, pz_s("tool-call")) {
-        out = h_c(out, h_c(pz_s(" input="), h_ev_opt_json(&e, "input")));
+        out = h_c(out, h_c(pz_s(" input="), h_ev_opt_json(e, "input")));
     };
     if str_equal(kind, pz_s("tool-input-start"))
         || str_equal(kind, pz_s("tool-call")) {
         out = h_c(out, h_c(pz_s(" pe="),
-            h_ev_opt_bool(&e, "providerExecuted")));
+            h_ev_opt_bool(e, "providerExecuted")));
     };
     if str_equal(kind, pz_s("tool-input-delta")) {
         return out;
     };
-    return h_c(out, h_c(pz_s(" native="), h_native(&e)));
+    return h_c(out, h_c(pz_s(" native="), h_native(e)));
 }
 
 fn h_events_result(label: Str, result: PzEventsResult) {
@@ -176,18 +174,19 @@ fn h_events_result(label: Str, result: PzEventsResult) {
         h_out(h_c(h_c(label, pz_s(" ok ")), pz_i64_str(len(result.events))));
         let i: i64 = 0;
         while i < len(result.events) {
-            h_out(h_c(h_c(label, pz_s(" ev ")), h_event(result.events[i])));
+            let event: Json = pz_unpack_json(result.events[i]);
+            h_out(h_c(h_c(label, pz_s(" ev ")), h_event(&event)));
             i = i + 1;
         }
     } else {
         match result.error {
-            Some(e) => { h_out(h_c(h_c(label, pz_s(" ")), h_err(e))); },
+            Some(e) => { h_out(h_c(h_c(label, pz_s(" ")), h_err(&e))); },
             None => { h_out(h_c(label, pz_s(" err-none"))); }
         };
     };
 }
 
-fn h_zai_chat_options(o: PzZaiChatOptions) -> Str {
+fn h_zai_chat_options(o: &PzZaiChatOptions) -> Str {
     let thinking: Str = match o.thinking {
         Some(t) => {
             h_c(h_c(pz_s("("), h_opt_s(t.type_)),
@@ -205,7 +204,7 @@ fn h_zai_chat_options(o: PzZaiChatOptions) -> Str {
     return out;
 }
 
-fn h_csv(items: Vec<Str>) -> Str {
+fn h_csv(items: &Vec<Str>) -> Str {
     let out: Str = str_empty();
     let i: i64 = 0;
     while i < len(items) {
@@ -217,6 +216,12 @@ fn h_csv(items: Vec<Str>) -> Str {
 }
 
 fn h_consts() {
+    let zai_keys: Vec<Str> = pz_zai_native_keys();
+    let zai_msg_keys: Vec<Str> = pz_zai_messages_native_keys();
+    let venice_keys: Vec<Str> = pz_venice_native_keys();
+    let bearer1: Vec<PzHeader> = pz_bearer_headers(pz_s("sk-123"));
+    let bearer2: Vec<PzHeader> = pz_bearer_headers(pz_s(""));
+    let msg_headers: Vec<PzHeader> = pz_zai_messages_headers(pz_s("k2"));
     h_out(pz_s("== consts"));
     h_out(h_c(pz_s("zai_adapter="), pz_zai_adapter()));
     h_out(h_c(pz_s("zai_messages_adapter="), pz_zai_messages_adapter()));
@@ -242,14 +247,14 @@ fn h_consts() {
     h_out(h_c(pz_s("venice_path="), pz_venice_path()));
     h_out(h_c(pz_s("venice_max_tokens_field="), pz_venice_max_tokens_field()));
     h_out(h_c(pz_s("encrypted_marker="), pz_encrypted_marker()));
-    h_out(h_c(pz_s("zai_native_keys="), h_csv(pz_zai_native_keys())));
+    h_out(h_c(pz_s("zai_native_keys="), h_csv(&zai_keys)));
     h_out(h_c(pz_s("zai_messages_native_keys="),
-        h_csv(pz_zai_messages_native_keys())));
-    h_out(h_c(pz_s("venice_native_keys="), h_csv(pz_venice_native_keys())));
-    h_out(h_c(pz_s("bearer="), h_headers(pz_bearer_headers(pz_s("sk-123")))));
-    h_out(h_c(pz_s("bearer_empty="), h_headers(pz_bearer_headers(pz_s("")))));
+        h_csv(&zai_msg_keys)));
+    h_out(h_c(pz_s("venice_native_keys="), h_csv(&venice_keys)));
+    h_out(h_c(pz_s("bearer="), h_headers(&bearer1)));
+    h_out(h_c(pz_s("bearer_empty="), h_headers(&bearer2)));
     h_out(h_c(pz_s("zai_messages_headers="),
-        h_headers(pz_zai_messages_headers(pz_s("k2")))));
+        h_headers(&msg_headers)));
 }
 
 fn h_sts(model: string) {
@@ -272,57 +277,57 @@ fn h_supports() {
     h_sts("glm-4.999999999999999999");
 }
 
-fn h_decode_case(label: string, native: Option<Json>) {
+fn h_decode_case(label: string, native: Str) {
     let r: PzZaiChatOptResult = pz_decode_zai_chat_options(native);
     if r.ok {
-        h_out(h_c(h_c(pz_s(label), pz_s(" ok ")), h_zai_chat_options(r.value)));
+        h_out(h_c(h_c(pz_s(label), pz_s(" ok ")), h_zai_chat_options(&r.value)));
     } else {
-        h_out(h_c(h_c(pz_s(label), pz_s(" ")), h_err(r.error)));
+        h_out(h_c(h_c(pz_s(label), pz_s(" ")), h_err(&r.error)));
     };
 }
 
 fn h_decode() {
     h_out(pz_s("== decode_zai_chat_options"));
-    h_decode_case("none", None);
-    h_decode_case("empty", Some(h_parse("{}")));
-    h_decode_case("full", Some(h_parse(
-        "{\"reasoningEffort\":\"high\",\"thinking\":{\"type\":\"enabled\",\"clear_thinking\":false},\"toolStream\":true,\"doSample\":false,\"responseFormat\":{\"type\":\"json_object\"},\"requestID\":\"req-1\",\"userID\":\"user-1\",\"unknown\":3}")));
-    h_decode_case("thinking_empty", Some(h_parse("{\"thinking\":{}}")));
-    h_decode_case("thinking_str", Some(h_parse("{\"thinking\":\"x\"}")));
+    h_decode_case("none", str_empty());
+    h_decode_case("empty", h_parse_packed("{}"));
+    h_decode_case("full", h_parse_packed(
+        "{\"reasoningEffort\":\"high\",\"thinking\":{\"type\":\"enabled\",\"clear_thinking\":false},\"toolStream\":true,\"doSample\":false,\"responseFormat\":{\"type\":\"json_object\"},\"requestID\":\"req-1\",\"userID\":\"user-1\",\"unknown\":3}"));
+    h_decode_case("thinking_empty", h_parse_packed("{\"thinking\":{}}"));
+    h_decode_case("thinking_str", h_parse_packed("{\"thinking\":\"x\"}"));
     h_decode_case("thinking_bad_clear",
-        Some(h_parse("{\"thinking\":{\"clear_thinking\":\"yes\"}}")));
+        h_parse_packed("{\"thinking\":{\"clear_thinking\":\"yes\"}}"));
     h_decode_case("rf_no_type",
-        Some(h_parse("{\"responseFormat\":{\"x\":1}}")));
-    h_decode_case("rf_str", Some(h_parse("{\"responseFormat\":\"json\"}")));
-    h_decode_case("bad_re", Some(h_parse("{\"reasoningEffort\":1}")));
-    h_decode_case("bad_ts", Some(h_parse("{\"toolStream\":\"y\"}")));
-    h_decode_case("bad_ds", Some(h_parse("{\"doSample\":null}")));
-    h_decode_case("bad_req", Some(h_parse("{\"requestID\":true}")));
-    h_decode_case("bad_user", Some(h_parse("{\"userID\":[]}")));
+        h_parse_packed("{\"responseFormat\":{\"x\":1}}"));
+    h_decode_case("rf_str", h_parse_packed("{\"responseFormat\":\"json\"}"));
+    h_decode_case("bad_re", h_parse_packed("{\"reasoningEffort\":1}"));
+    h_decode_case("bad_ts", h_parse_packed("{\"toolStream\":\"y\"}"));
+    h_decode_case("bad_ds", h_parse_packed("{\"doSample\":null}"));
+    h_decode_case("bad_req", h_parse_packed("{\"requestID\":true}"));
+    h_decode_case("bad_user", h_parse_packed("{\"userID\":[]}"));
     h_decode_case("bad_order",
-        Some(h_parse("{\"userID\":1,\"reasoningEffort\":2}")));
-    h_decode_case("native_str", Some(h_parse("\"nope\"")));
-    h_decode_case("native_arr", Some(h_parse("[1]")));
-    h_decode_case("native_null", Some(h_parse("null")));
-    h_decode_case("dup_keys", Some(h_parse(
-        "{\"reasoningEffort\":\"first\",\"reasoningEffort\":\"second\"}")));
+        h_parse_packed("{\"userID\":1,\"reasoningEffort\":2}"));
+    h_decode_case("native_str", h_parse_packed("\"nope\""));
+    h_decode_case("native_arr", h_parse_packed("[1]"));
+    h_decode_case("native_null", h_parse_packed("null"));
+    h_decode_case("dup_keys", h_parse_packed(
+        "{\"reasoningEffort\":\"first\",\"reasoningEffort\":\"second\"}"));
     h_decode_msg();
 }
 
 fn h_decode_msg() {
     h_out(pz_s("== decode_zai_messages_options"));
-    h_decode_msg_case("none", None);
-    h_decode_msg_case("empty", Some(h_parse("{}")));
-    h_decode_msg_case("full", Some(h_parse(
-        "{\"effort\":\"max\",\"thinking\":{\"type\":\"enabled\"}}")));
-    h_decode_msg_case("thinking_str", Some(h_parse("{\"thinking\":\"x\"}")));
-    h_decode_msg_case("bad_effort", Some(h_parse("{\"effort\":1}")));
+    h_decode_msg_case("none", str_empty());
+    h_decode_msg_case("empty", h_parse_packed("{}"));
+    h_decode_msg_case("full", h_parse_packed(
+        "{\"effort\":\"max\",\"thinking\":{\"type\":\"enabled\"}}"));
+    h_decode_msg_case("thinking_str", h_parse_packed("{\"thinking\":\"x\"}"));
+    h_decode_msg_case("bad_effort", h_parse_packed("{\"effort\":1}"));
     h_decode_msg_case("bad_thinking_type",
-        Some(h_parse("{\"thinking\":{\"type\":true}}")));
-    h_decode_msg_case("native_int", Some(h_parse("4")));
+        h_parse_packed("{\"thinking\":{\"type\":true}}"));
+    h_decode_msg_case("native_int", h_parse_packed("4"));
 }
 
-fn h_decode_msg_case(label: string, native: Option<Json>) {
+fn h_decode_msg_case(label: string, native: Str) {
     let r: PzZaiMsgOptResult = pz_decode_zai_messages_options(native);
     if r.ok {
         let out: Str = h_c(h_c(pz_s(label), pz_s(" ok effort=")),
@@ -331,11 +336,16 @@ fn h_decode_msg_case(label: string, native: Option<Json>) {
             h_opt_s(r.value.thinking_type)));
         h_out(out);
     } else {
-        h_out(h_c(h_c(pz_s(label), pz_s(" ")), h_err(r.error)));
+        h_out(h_c(h_c(pz_s(label), pz_s(" ")), h_err(&r.error)));
     };
 }
 
+fn h_merge_str(merged: PzZaiChatOptions) -> Str {
+    return h_zai_chat_options(&merged);
+}
+
 fn h_merge() {
+    let empty_opts: PzZaiChatOptions = pz_empty_zai_chat_options();
     h_out(pz_s("== merge_zai_chat_options"));
     let base: PzZaiChatOptions = PzZaiChatOptions {
         reasoning_effort: Some(pz_s("low")),
@@ -355,24 +365,24 @@ fn h_merge() {
     over1.do_sample = Some(true);
     over1.request_id = Some(pz_s("r2"));
     h_out(h_c(pz_s("merge1 "),
-        h_zai_chat_options(pz_merge_zai_chat_options(base, over1))));
+        h_merge_str(pz_merge_zai_chat_options(&base, &over1))));
     h_out(h_c(pz_s("merge_empty_over "),
-        h_zai_chat_options(pz_merge_zai_chat_options(
-            base, pz_empty_zai_chat_options()))));
+        h_merge_str(pz_merge_zai_chat_options(
+            &base, &empty_opts))));
     h_out(h_c(pz_s("merge_empty_base "),
-        h_zai_chat_options(pz_merge_zai_chat_options(
-            pz_empty_zai_chat_options(), over1))));
+        h_merge_str(pz_merge_zai_chat_options(
+            &empty_opts, &over1))));
     let over2: PzZaiChatOptions = pz_empty_zai_chat_options();
     over2.reasoning_effort = Some(pz_s("high"));
     h_out(h_c(pz_s("merge2 "),
-        h_zai_chat_options(pz_merge_zai_chat_options(base, over2))));
+        h_merge_str(pz_merge_zai_chat_options(&base, &over2))));
     let base_nothink: PzZaiChatOptions = base;
     base_nothink.thinking = None;
     h_out(h_c(pz_s("merge_think_new "),
-        h_zai_chat_options(pz_merge_zai_chat_options(base_nothink, over1))));
+        h_merge_str(pz_merge_zai_chat_options(&base_nothink, &over1))));
     h_out(h_c(pz_s("merge_think_drop "),
-        h_zai_chat_options(pz_merge_zai_chat_options(
-            base, pz_empty_zai_chat_options()))));
+        h_merge_str(pz_merge_zai_chat_options(
+            &base, &empty_opts))));
 }
 
 fn h_chat_msg(role: string, content: string) -> Json {
@@ -384,15 +394,17 @@ fn h_chat_msg(role: string, content: string) -> Json {
 
 
 fn h_push_zai_chat(msgs: &Vec<Json>, role: string, content: string) {
-    msgs.push(pz_zai_chat_message(h_chat_msg(role, content)));
+    let msg: Json = h_chat_msg(role, content);
+    msgs.push(pz_zai_chat_message(&msg));
 }
 
 fn h_push_zai_file(msgs: &Vec<Json>) {
-    msgs.push(pz_zai_tool_file_message(PzToolFile {
+    let file: PzToolFile = PzToolFile {
         id: pz_s("call-1"), name: pz_s("read"),
         filename: pz_s("a.pdf"), mime: pz_s("application/pdf"),
         uri: pz_s("data:application/pdf;base64,AAA"),
-    }));
+    };
+    msgs.push(pz_zai_tool_file_message(&file));
 }
 
 fn h_zai_msgs() -> Vec<Json> {
@@ -418,27 +430,33 @@ fn h_full_zai_opts() -> PzZaiChatOptions {
 }
 
 fn h_zai_bodies() {
+    let empty_opts: PzZaiChatOptions = pz_empty_zai_chat_options();
     h_out(pz_s("== zai_chat_body"));
     let base1: Json = h_parse(
         "{\"model\":\"glm-4.6\",\"max_completion_tokens\":100,\"store\":true,\"messages\":[],\"temperature\":0.5}");
     let msgs: Vec<Json> = h_zai_msgs();
     let empty_msgs: Vec<Json> = Vec::new();
     h_out(h_c(pz_s("zcb_default "), h_json(pz_zai_chat_body(
-        pz_empty_zai_chat_options(), pz_clone(&base1), pz_s("glm-4.6"),
+        &empty_opts, &base1, pz_s("glm-4.6"),
         true, &msgs))));
     h_out(h_c(pz_s("zcb_notools "), h_json(pz_zai_chat_body(
-        pz_empty_zai_chat_options(), pz_clone(&base1), pz_s("glm-4.6"),
+        &empty_opts, &base1, pz_s("glm-4.6"),
         false, &msgs))));
     h_out(h_c(pz_s("zcb_oldmodel "), h_json(pz_zai_chat_body(
-        pz_empty_zai_chat_options(), pz_clone(&base1), pz_s("glm-4.5"),
+        &empty_opts, &base1, pz_s("glm-4.5"),
         true, &msgs))));
     let full_opts: PzZaiChatOptions = h_full_zai_opts();
     h_out(h_c(pz_s("zcb_full "), h_json(pz_zai_chat_body(
-        full_opts, pz_clone(&base1), pz_s("glm-4.6"), true, &msgs))));
+        &full_opts, &base1, pz_s("glm-4.6"), true, &msgs))));
     h_zai_bodies2();
 }
 
 fn h_zai_bodies2() {
+    let no_max_base: Json = h_parse("{\"model\":\"m\",\"max_tokens\":7}");
+    let dup_base: Json = h_parse("{\"max_completion_tokens\":1,\"max_tokens\":2,\"max_completion_tokens\":3,\"store\":false,\"store\":true,\"reasoning_effort\":\"old\"}");
+    let str_base: Json = h_parse("\"base\"");
+    let arr_base: Json = h_parse("[1]");
+    let empty_opts: PzZaiChatOptions = pz_empty_zai_chat_options();
     let base1: Json = h_parse(
         "{\"model\":\"glm-4.6\",\"max_completion_tokens\":100,\"store\":true,\"messages\":[],\"temperature\":0.5}");
     let msgs: Vec<Json> = h_zai_msgs();
@@ -448,81 +466,88 @@ fn h_zai_bodies2() {
         type_: None, clear_thinking: Some(true),
     });
     h_out(h_c(pz_s("zcb_think_partial "), h_json(pz_zai_chat_body(
-        think_partial, pz_clone(&base1), pz_s("glm-4.6"), false,
+        &think_partial, &base1, pz_s("glm-4.6"), false,
         &empty_msgs))));
     let think_empty: PzZaiChatOptions = pz_empty_zai_chat_options();
     think_empty.thinking = Some(PzZaiThinking {
         type_: None, clear_thinking: None,
     });
     h_out(h_c(pz_s("zcb_think_empty "), h_json(pz_zai_chat_body(
-        think_empty, pz_clone(&base1), pz_s("glm-4.6"), false, &empty_msgs))));
+        &think_empty, &base1, pz_s("glm-4.6"), false, &empty_msgs))));
     h_out(h_c(pz_s("zcb_no_max "), h_json(pz_zai_chat_body(
-        pz_empty_zai_chat_options(),
-        h_parse("{\"model\":\"m\",\"max_tokens\":7}"), pz_s("glm-4.6"),
+        &empty_opts,
+        &no_max_base, pz_s("glm-4.6"),
         false, &empty_msgs))));
     let dup_opts: PzZaiChatOptions = pz_empty_zai_chat_options();
     dup_opts.reasoning_effort = Some(pz_s("new"));
     h_out(h_c(pz_s("zcb_dup "), h_json(pz_zai_chat_body(
-        dup_opts,
-        h_parse("{\"max_completion_tokens\":1,\"max_tokens\":2,\"max_completion_tokens\":3,\"store\":false,\"store\":true,\"reasoning_effort\":\"old\"}"),
+        &dup_opts,
+        &dup_base,
         pz_s("glm-4.6"), false, &empty_msgs))));
     h_out(h_c(pz_s("zcb_nonobj "), h_json(pz_zai_chat_body(
-        pz_empty_zai_chat_options(), h_parse("\"base\""), pz_s("glm-4.6"),
+        &empty_opts, &str_base, pz_s("glm-4.6"),
         false, &msgs))));
     h_out(h_c(pz_s("zcb_arrbase "), h_json(pz_zai_chat_body(
-        pz_empty_zai_chat_options(), h_parse("[1]"), pz_s("glm-4.6"),
+        &empty_opts, &arr_base, pz_s("glm-4.6"),
         false, &empty_msgs))));
-    h_out(h_c(pz_s("lower_tool_file "), h_json(pz_lower_zai_message(
-        pz_zai_tool_file_message(PzToolFile {
-            id: pz_s("i"), name: pz_s("n"), filename: pz_s("f\"x.pdf"),
-            mime: pz_s("m"), uri: pz_s("u"),
-        })))));
-    h_out(h_c(pz_s("thinking_json "), h_json(pz_thinking_json(
-        PzZaiThinking { type_: Some(pz_s("disabled")), clear_thinking: None }))));
+    let lower_file: PzToolFile = PzToolFile {
+        id: pz_s("i"), name: pz_s("n"), filename: pz_s("f\"x.pdf"),
+        mime: pz_s("m"), uri: pz_s("u"),
+    };
+    let lower_msg: Json = pz_zai_tool_file_message(&lower_file);
+    h_out(h_c(pz_s("lower_tool_file "),
+        h_json(pz_lower_zai_message(&lower_msg))));
+    let think_json_arg: PzZaiThinking = PzZaiThinking {
+        type_: Some(pz_s("disabled")), clear_thinking: None };
+    h_out(h_c(pz_s("thinking_json "),
+        h_json(pz_thinking_json(&think_json_arg))));
 }
 
 fn h_zai_messages_bodies() {
+    let empty_msg_opts: PzZaiMessagesOptions =
+        pz_empty_zai_messages_options();
+    let replace_base: Json = h_parse(
+        "{\"output_config\":{\"effort\":\"old\"},\"thinking\":{\"type\":\"old\"}}");
     h_out(pz_s("== zai_messages_body"));
     let base: Json = h_parse(
         "{\"model\":\"glm-4.6\",\"max_tokens\":1024,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}");
     h_out(h_c(pz_s("zmb_default "), h_json(pz_zai_messages_body(
-        pz_empty_zai_messages_options(), pz_clone(&base)))));
+        &empty_msg_opts, &base))));
+    let zmb_full_opts: PzZaiMessagesOptions = PzZaiMessagesOptions {
+        effort: Some(pz_s("high")), thinking_type: Some(pz_s("enabled")) };
     h_out(h_c(pz_s("zmb_full "), h_json(pz_zai_messages_body(
-        PzZaiMessagesOptions {
-            effort: Some(pz_s("high")),
-            thinking_type: Some(pz_s("enabled")),
-        }, pz_clone(&base)))));
+        &zmb_full_opts, &base))));
+    let zmb_effort_opts: PzZaiMessagesOptions = PzZaiMessagesOptions {
+        effort: Some(pz_s("low")), thinking_type: None };
     h_out(h_c(pz_s("zmb_effort_only "), h_json(pz_zai_messages_body(
-        PzZaiMessagesOptions { effort: Some(pz_s("low")), thinking_type: None },
-        pz_clone(&base)))));
+        &zmb_effort_opts, &base))));
+    let zmb_think_opts: PzZaiMessagesOptions = PzZaiMessagesOptions {
+        effort: None, thinking_type: Some(pz_s("disabled")) };
     h_out(h_c(pz_s("zmb_think_only "), h_json(pz_zai_messages_body(
-        PzZaiMessagesOptions {
-            effort: None, thinking_type: Some(pz_s("disabled")),
-        }, pz_clone(&base)))));
+        &zmb_think_opts, &base))));
+    let zmb_replace_opts: PzZaiMessagesOptions = PzZaiMessagesOptions {
+        effort: Some(pz_s("max")), thinking_type: Some(pz_s("enabled")) };
     h_out(h_c(pz_s("zmb_replace "), h_json(pz_zai_messages_body(
-        PzZaiMessagesOptions {
-            effort: Some(pz_s("max")),
-            thinking_type: Some(pz_s("enabled")),
-        },
-        h_parse("{\"output_config\":{\"effort\":\"old\"},\"thinking\":{\"type\":\"old\"}}")))));
+        &zmb_replace_opts,
+        &replace_base))));
 }
 
 fn h_venice_url() {
     h_out(pz_s("== venice_url"));
     let no_query: Vec<PzQueryPair> = Vec::new();
-    h_out(h_c(pz_s("url_default "), pz_venice_url(pz_venice_base_url(), no_query)));
+    h_out(h_c(pz_s("url_default "), pz_venice_url(pz_venice_base_url(), &no_query)));
     h_out(h_c(pz_s("url_base "),
-        pz_venice_url(pz_s("https://example.test/v1"), no_query)));
+        pz_venice_url(pz_s("https://example.test/v1"), &no_query)));
     let q: Vec<PzQueryPair> = Vec::new();
     h_push_querypair(&q, PzQueryPair { key: pz_s("a"), value: pz_s("1") });
     h_push_querypair(&q, PzQueryPair { key: pz_s("b"), value: pz_s("x y") });
     h_push_querypair(&q, PzQueryPair { key: pz_s("a"), value: pz_s("2") });
-    h_out(h_c(pz_s("url_query "), pz_venice_url(pz_venice_base_url(), q)));
+    h_out(h_c(pz_s("url_query "), pz_venice_url(pz_venice_base_url(), &q)));
     h_out(h_c(pz_s("url_empty_query "),
-        pz_venice_url(pz_venice_base_url(), no_query)));
+        pz_venice_url(pz_venice_base_url(), &no_query)));
     let q2: Vec<PzQueryPair> = Vec::new();
     h_push_querypair(&q2, PzQueryPair { key: pz_s(""), value: pz_s("") });
-    h_out(h_c(pz_s("url_trail "), pz_venice_url(pz_s("https://h/"), q2)));
+    h_out(h_c(pz_s("url_trail "), pz_venice_url(pz_s("https://h/"), &q2)));
 }
 
 fn h_venice_params_full() -> PzVeniceParameters {
@@ -541,21 +566,23 @@ fn h_venice_params_full() -> PzVeniceParameters {
 }
 
 fn h_venice_params() {
+    let empty_params: PzVeniceParameters = pz_empty_venice_parameters();
+    let full_params: PzVeniceParameters = h_venice_params_full();
     h_out(pz_s("== venice_parameters_json"));
     h_out(h_c(pz_s("vp_empty "),
-        h_json(pz_venice_parameters_json(pz_empty_venice_parameters()))));
+        h_json(pz_venice_parameters_json(&empty_params))));
     h_out(h_c(pz_s("vp_full "),
-        h_json(pz_venice_parameters_json(h_venice_params_full()))));
+        h_json(pz_venice_parameters_json(&full_params))));
     let p: PzVeniceParameters = pz_empty_venice_parameters();
     p.include_venice_system_prompt = Some(false);
     h_out(h_c(pz_s("vp_prompt_false "),
-        h_json(pz_venice_parameters_json(p))));
+        h_json(pz_venice_parameters_json(&p))));
 }
 
 fn h_assistant(
     text: Str, reasoning: Option<Str>, encrypted: Option<Str>,
-    details: Option<Json>, signature: Option<Str>,
-    tool_calls: Vec<PzVeniceToolCall>) -> Json {
+    details: Str, signature: Option<Str>,
+    tool_calls: &Vec<PzVeniceToolCall>) -> Json {
     return pz_venice_assistant_message(
         text, reasoning, encrypted, details, signature, tool_calls);
 }
@@ -574,40 +601,43 @@ fn h_show_lower(label: string, m: Json) {
 }
 
 fn h_lower_venice() {
+    let chat_msg: Json = h_chat_msg("user", "hello");
+    let no_calls: Vec<PzVeniceToolCall> = h_no_calls();
     h_out(pz_s("== lower_venice_message"));
     h_show_lower("lvm_chat",
-        pz_venice_chat_message(h_chat_msg("user", "hello")));
+        pz_venice_chat_message(&chat_msg));
     h_show_lower("lvm_empty",
-        h_assistant(pz_s(""), None, None, None, None, h_no_calls()));
+        h_assistant(pz_s(""), None, None, str_empty(), None, &no_calls));
     h_show_lower("lvm_text",
-        h_assistant(pz_s("answer"), None, None, None, None, h_no_calls()));
+        h_assistant(pz_s("answer"), None, None, str_empty(), None, &no_calls));
     h_show_lower("lvm_reasoning",
-        h_assistant(pz_s("a"), Some(pz_s("think")), None, None, None,
-            h_no_calls()));
+        h_assistant(pz_s("a"), Some(pz_s("think")), None, str_empty(), None,
+            &no_calls));
     h_show_lower("lvm_encrypted",
         h_assistant(pz_s("a"), Some(pz_s("plain")), Some(pz_s("enc")),
-            None, None, h_no_calls()));
+            str_empty(), None, &no_calls));
     h_show_lower("lvm_details_only",
         h_assistant(pz_s(""), None, None,
-            Some(h_parse("[{\"type\":\"reasoning.text\"}]")), None,
-            h_no_calls()));
+            h_parse_packed("[{\"type\":\"reasoning.text\"}]"), None,
+            &no_calls));
     h_lower_venice2();
 }
 
 fn h_lower_venice2() {
+    let no_calls: Vec<PzVeniceToolCall> = h_no_calls();
     h_show_lower("lvm_signature",
-        h_assistant(pz_s("a"), None, None, None, Some(pz_s("sig-1")),
-            h_no_calls()));
+        h_assistant(pz_s("a"), None, None, str_empty(), Some(pz_s("sig-1")),
+            &no_calls));
     let calls1: Vec<PzVeniceToolCall> = Vec::new();
     h_push_toolcall(&calls1, PzVeniceToolCall {
         call: PzToolCall {
             id: pz_s("c1"), name: pz_s("search"),
-            input: h_parse("{\"q\":\"x\"}"),
+            input: h_parse_packed("{\"q\":\"x\"}"),
         },
         signature: None,
     });
     h_show_lower("lvm_tool_only",
-        h_assistant(pz_s(""), None, None, None, None, calls1));
+        h_assistant(pz_s(""), None, None, str_empty(), None, &calls1));
     h_lower_venice3();
 }
 
@@ -615,7 +645,7 @@ fn h_push_call_sig(calls: &Vec<PzVeniceToolCall>) {
     calls.push(PzVeniceToolCall {
         call: PzToolCall {
             id: pz_s("c1"), name: pz_s("search"),
-            input: h_parse(
+            input: h_parse_packed(
                 "{\"q\":\"a\\\"b\\n\",\"n\":3,\"f\":0.5,\"g\":2.0,\"arr\":[true,null]}"),
         },
         signature: Some(pz_s("tsig")),
@@ -625,7 +655,7 @@ fn h_push_call_sig(calls: &Vec<PzVeniceToolCall>) {
 fn h_push_call_plain(calls: &Vec<PzVeniceToolCall>) {
     calls.push(PzVeniceToolCall {
         call: PzToolCall {
-            id: pz_s("c2"), name: pz_s("noop"), input: h_parse("{}"),
+            id: pz_s("c2"), name: pz_s("noop"), input: h_parse_packed("{}"),
         },
         signature: None,
     });
@@ -639,21 +669,21 @@ fn h_calls2() -> Vec<PzVeniceToolCall> {
 }
 
 fn h_lower_venice3() {
+    let no_calls: Vec<PzVeniceToolCall> = h_no_calls();
     let calls2: Vec<PzVeniceToolCall> = h_calls2();
     h_show_lower("lvm_tool_sig",
-        h_assistant(pz_s("calling"), Some(pz_s("r")), None, None, None,
-            calls2));
+        h_assistant(pz_s("calling"), Some(pz_s("r")), None, str_empty(), None,
+            &calls2));
     h_show_lower("lvm_empty_text_reasoning",
-        h_assistant(pz_s(""), Some(pz_s("only")), None, None, None,
-            h_no_calls()));
-    let details: Json = Json::Obj(Vec::new());
+        h_assistant(pz_s(""), Some(pz_s("only")), None, str_empty(), None,
+            &no_calls));
     let dfields: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&dfields, pz_field1(pz_s("k"),
         Json::Float(f64_to_bits(100000000000000000000.0))));
-    details = Json::Obj(dfields);
+    let details: Json = Json::Obj(dfields);
     h_show_lower("lvm_details_sig",
-        h_assistant(pz_s("a"), None, None, Some(details),
-            Some(pz_s("s")), h_no_calls()));
+        h_assistant(pz_s("a"), None, None, pz_pack_json(&details),
+            Some(pz_s("s")), &no_calls));
 }
 
 fn h_jf(x: f64) {
@@ -707,7 +737,7 @@ fn h_venice_base() -> Json {
 }
 
 fn h_push_venice_json(msgs: &Vec<Json>, chat: Json) {
-    msgs.push(pz_venice_chat_message(chat));
+    msgs.push(pz_venice_chat_message(&chat));
 }
 
 fn h_push_venice_chat(
@@ -716,11 +746,12 @@ fn h_push_venice_chat(
 }
 
 fn h_venice_msgs() -> Vec<Json> {
+    let no_calls: Vec<PzVeniceToolCall> = h_no_calls();
     let msgs: Vec<Json> = Vec::new();
     h_push_venice_chat(&msgs, "system", "sys");
-    h_push_json(&msgs, h_assistant(pz_s(""), None, None, None, None, h_no_calls()));
-    h_push_json(&msgs, h_assistant(pz_s("prev"), Some(pz_s("r")), None, None, None,
-        h_no_calls()));
+    h_push_json(&msgs, h_assistant(pz_s(""), None, None, str_empty(), None, &no_calls));
+    h_push_json(&msgs, h_assistant(pz_s("prev"), Some(pz_s("r")), None, str_empty(), None,
+        &no_calls));
     h_push_venice_chat(&msgs, "user", "next");
     return msgs;
 }
@@ -745,74 +776,78 @@ fn h_full_venice_opts() -> PzVeniceOptions {
         top_logprobs: Some(5),
         max_temp: Some(f64_to_bits(2.0)),
         min_temp: Some(f64_to_bits(0.0)),
-        response_format: Some(h_parse("{\"type\":\"json_schema\"}")),
+        response_format: h_parse_packed("{\"type\":\"json_schema\"}"),
         user: Some(pz_s("user-7")),
     };
 }
 
 fn h_venice_bodies() {
+    let empty_vopts: PzVeniceOptions = pz_empty_venice_options();
     h_out(pz_s("== venice_body"));
     let base1: Json = h_venice_base();
     let msgs: Vec<Json> = h_venice_msgs();
     h_out(h_c(pz_s("vb_default "), h_json(pz_venice_body(
-        pz_empty_venice_options(), None, false, None, None,
-        pz_clone(&base1), None, &msgs))));
+        &empty_vopts, None, false, None, None,
+        &base1, None, &msgs))));
     h_out(h_c(pz_s("vb_req_max "), h_json(pz_venice_body(
-        pz_empty_venice_options(), None, false, None, None,
-        pz_clone(&base1), Some(777), &msgs))));
+        &empty_vopts, None, false, None, None,
+        &base1, Some(777), &msgs))));
     let full: PzVeniceOptions = h_full_venice_opts();
     h_out(h_c(pz_s("vb_full "), h_json(pz_venice_body(
-        full, Some(pz_s("aff-1")), false, Some(40), Some(true),
-        pz_clone(&base1), Some(777), &msgs))));
+        &full, Some(pz_s("aff-1")), false, Some(40), Some(true),
+        &base1, Some(777), &msgs))));
     h_venice_bodies2();
 }
 
 fn h_venice_bodies2() {
+    let empty_vopts: PzVeniceOptions = pz_empty_venice_options();
     let base1: Json = h_venice_base();
     let empty_msgs: Vec<Json> = Vec::new();
     let full: PzVeniceOptions = h_full_venice_opts();
     h_out(h_c(pz_s("vb_affinity "), h_json(pz_venice_body(
-        pz_empty_venice_options(), Some(pz_s("aff-2")), false, None, None,
-        pz_clone(&base1), None, &empty_msgs))));
+        &empty_vopts, Some(pz_s("aff-2")), false, None, None,
+        &base1, None, &empty_msgs))));
     h_out(h_c(pz_s("vb_cache_none "), h_json(pz_venice_body(
-        full, Some(pz_s("aff-1")), true, None, None,
-        pz_clone(&base1), None, &empty_msgs))));
+        &full, Some(pz_s("aff-1")), true, None, None,
+        &base1, None, &empty_msgs))));
     let max_tokens_opt: PzVeniceOptions = pz_empty_venice_options();
     max_tokens_opt.max_tokens = Some(200);
     h_out(h_c(pz_s("vb_max_tokens_opt "), h_json(pz_venice_body(
-        max_tokens_opt, None, false, None, None,
-        pz_clone(&base1), Some(777), &empty_msgs))));
+        &max_tokens_opt, None, false, None, None,
+        &base1, Some(777), &empty_msgs))));
     let re_only: PzVeniceOptions = pz_empty_venice_options();
     re_only.reasoning_effort = Some(pz_s("medium"));
     h_out(h_c(pz_s("vb_reasoning_effort_only "), h_json(pz_venice_body(
-        re_only, None, false, None, None,
-        pz_clone(&base1), None, &empty_msgs))));
+        &re_only, None, false, None, None,
+        &base1, None, &empty_msgs))));
     let reasoning_only: PzVeniceOptions = pz_empty_venice_options();
     reasoning_only.reasoning = Some(PzVeniceReasoning {
         effort: None, enabled: Some(false), summary: None,
     });
     h_out(h_c(pz_s("vb_reasoning_only "), h_json(pz_venice_body(
-        reasoning_only, None, false, None, None,
-        pz_clone(&base1), None, &empty_msgs))));
+        &reasoning_only, None, false, None, None,
+        &base1, None, &empty_msgs))));
     h_venice_bodies3();
 }
 
 fn h_venice_bodies3() {
+    let nonobj_base: Json = h_parse("3");
+    let empty_vopts: PzVeniceOptions = pz_empty_venice_options();
     let base1: Json = h_venice_base();
     let msgs: Vec<Json> = h_venice_msgs();
     let empty_msgs: Vec<Json> = Vec::new();
     h_out(h_c(pz_s("vb_parallel_from_disable "), h_json(pz_venice_body(
-        pz_empty_venice_options(), None, false, None, Some(false),
-        pz_clone(&base1), None, &empty_msgs))));
+        &empty_vopts, None, false, None, Some(false),
+        &base1, None, &empty_msgs))));
     h_out(h_c(pz_s("vb_parallel_disable_true "), h_json(pz_venice_body(
-        pz_empty_venice_options(), None, false, None, Some(true),
-        pz_clone(&base1), None, &empty_msgs))));
+        &empty_vopts, None, false, None, Some(true),
+        &base1, None, &empty_msgs))));
     h_out(h_c(pz_s("vb_topk_only "), h_json(pz_venice_body(
-        pz_empty_venice_options(), None, false, Some(0), None,
-        pz_clone(&base1), None, &empty_msgs))));
+        &empty_vopts, None, false, Some(0), None,
+        &base1, None, &empty_msgs))));
     h_out(h_c(pz_s("vb_nonobj "), h_json(pz_venice_body(
-        pz_empty_venice_options(), None, false, None, None,
-        h_parse("3"), None, &msgs))));
+        &empty_vopts, None, false, None, None,
+        &nonobj_base, None, &msgs))));
 }
 
 fn h_stop_ids() -> Vec<i64> {
@@ -827,7 +862,7 @@ fn h_script() -> PzStepScript {
     return pz_step_script(Vec::new());
 }
 
-fn h_script_events(events: Vec<Json>) -> PzStepScript {
+fn h_script_events(events: Vec<Str>) -> PzStepScript {
     return pz_step_script(events);
 }
 
@@ -901,81 +936,86 @@ fn h_payloads4(a: Str, b: Str, c: Str, d: Str) -> Vec<Str> {
     return out;
 }
 
-fn h_ev_make(kind: string, id: string, native: Option<Json>) -> Json {
+fn h_ev_make(kind: string, id: string, native: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s(kind))));
     h_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(pz_s(id))));
-    return Json::Obj(pz_opt_field(pz_s("native"), native, fields));
+    pz_opt_field(pz_s("native"), native, &fields);
+    return Json::Obj(fields);
 }
 
 fn h_ev_end(
     kind: string, id: string, text: Option<Str>,
-    native: Option<Json>) -> Json {
+    native: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s(kind))));
     h_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(pz_s(id))));
-    fields = pz_opt_field(pz_s("text"), pz_opt_str_json(text), fields);
-    return Json::Obj(pz_opt_field(pz_s("native"), native, fields));
+    pz_opt_field(pz_s("text"), pz_opt_str_packed(text), &fields);
+    pz_opt_field(pz_s("native"), native, &fields);
+    return Json::Obj(fields);
 }
 
 fn h_ev_text_end(id: string, text: Option<Str>,
-    native: Option<Json>) -> Json {
+    native: Str) -> Json {
     return h_ev_end("text-end", id, text, native);
 }
 
 fn h_ev_reasoning_end(id: string, text: Option<Str>,
-    native: Option<Json>) -> Json {
+    native: Str) -> Json {
     return h_ev_end("reasoning-end", id, text, native);
 }
 
-fn h_ev_finish(finish: string, native: Option<Json>) -> Json {
+fn h_ev_finish(finish: string, native: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s("finish"))));
     h_push_jsonfield(&fields, pz_field1(pz_s("finish"), Json::Text(pz_s(finish))));
-    return Json::Obj(pz_opt_field(pz_s("native"), native, fields));
+    pz_opt_field(pz_s("native"), native, &fields);
+    return Json::Obj(fields);
 }
 
-fn h_ev_tool_call(id: string, name: string, native: Option<Json>) -> Json {
+fn h_ev_tool_call(id: string, name: string, native: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&fields, pz_field1(pz_s("kind"), Json::Text(pz_s("tool-call"))));
     h_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(pz_s(id))));
     h_push_jsonfield(&fields, pz_field1(pz_s("name"), Json::Text(pz_s(name))));
     h_push_jsonfield(&fields, pz_field1(pz_s("input"), h_parse("{}")));
-    return Json::Obj(pz_opt_field(pz_s("native"), native, fields));
+    pz_opt_field(pz_s("native"), native, &fields);
+    return Json::Obj(fields);
 }
 
 fn h_ev_tool_input_end(
-    id: string, name: string, native: Option<Json>) -> Json {
+    id: string, name: string, native: Str) -> Json {
     let fields: Vec<JsonField> = Vec::new();
     h_push_jsonfield(&fields, pz_field1(
         pz_s("kind"), Json::Text(pz_s("tool-input-end"))));
     h_push_jsonfield(&fields, pz_field1(pz_s("id"), Json::Text(pz_s(id))));
     h_push_jsonfield(&fields, pz_field1(pz_s("name"), Json::Text(pz_s(name))));
-    return Json::Obj(pz_opt_field(pz_s("native"), native, fields));
+    pz_opt_field(pz_s("native"), native, &fields);
+    return Json::Obj(fields);
 }
 
-fn h_native_of(json_text: string) -> Option<Json> {
-    return Some(h_parse(json_text));
+fn h_native_of(json_text: string) -> Str {
+    return h_parse_packed(json_text);
 }
 
-fn h_events1(a: Json) -> Vec<Json> {
-    let out: Vec<Json> = Vec::new();
-    h_push_json(&out, a);
+fn h_events1(a: Json) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    h_push_str(&out, pz_pack_json(&a));
     return out;
 }
 
-fn h_events2(a: Json, b: Json) -> Vec<Json> {
-    let out: Vec<Json> = Vec::new();
-    h_push_json(&out, a);
-    h_push_json(&out, b);
+fn h_events2(a: Json, b: Json) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    h_push_str(&out, pz_pack_json(&a));
+    h_push_str(&out, pz_pack_json(&b));
     return out;
 }
 
-fn h_events3(a: Json, b: Json, c: Json) -> Vec<Json> {
-    let out: Vec<Json> = Vec::new();
-    h_push_json(&out, a);
-    h_push_json(&out, b);
-    h_push_json(&out, c);
+fn h_events3(a: Json, b: Json, c: Json) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    h_push_str(&out, pz_pack_json(&a));
+    h_push_str(&out, pz_pack_json(&b));
+    h_push_str(&out, pz_pack_json(&c));
     return out;
 }
 
@@ -993,7 +1033,7 @@ fn h_run_venice(
             None => {}
         };
     };
-    h_events_result(pz_s(label), pz_venice_parse_sse(&parser, payloads));
+    h_events_result(pz_s(label), pz_venice_parse_sse(&parser, &payloads));
 }
 
 fn h_delta(delta_json: string) -> Str {
@@ -1013,26 +1053,26 @@ fn h_stream_basic() {
     h_out(pz_s("== venice_stream_basic"));
     h_run_venice("vs_basic", false, h_scripts2(h_script(), h_script()),
         pz_events_ok(h_events2(
-            h_ev_text_end("text-0", Some(pz_s("hello")), None),
-            h_ev_finish("stop", None))),
+            h_ev_text_end("text-0", Some(pz_s("hello")), str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads3(
             h_delta("{\"role\":\"assistant\",\"content\":\"hel\"}"),
             h_delta("{\"content\":\"lo\"}"),
             pz_s("[DONE]")));
     h_run_venice("vs_usage", false, h_scripts1(h_script()),
         pz_events_ok(h_events2(
-            h_ev_text_end("text-0", None, None),
-            h_ev_finish("length", None))),
+            h_ev_text_end("text-0", None, str_empty()),
+            h_ev_finish("length", str_empty()))),
         h_payloads2(
             pz_s("{\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":3,\"prompt_tokens_details\":{\"cached_tokens\":4,\"cache_creation_input_tokens\":6}}}"),
             pz_s("[DONE]")));
     h_run_venice("vs_usage_has_write", false, h_scripts1(h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(
             pz_s("{\"choices\":[{\"delta\":{\"content\":\"x\"}}],\"usage\":{\"prompt_tokens_details\":{\"cache_write_tokens\":1,\"cache_creation_input_tokens\":6}}}"),
             pz_s("[DONE]")));
     h_run_venice("vs_usage_no_details", false, h_scripts1(h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(
             pz_s("{\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":5}}"),
             pz_s("[DONE]")));
@@ -1042,7 +1082,7 @@ fn h_stream_basic() {
 fn h_stream_basic2() {
     h_run_venice("vs_no_choices", false,
         h_scripts3(h_script(), h_script(), h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads4(
             pz_s("{\"id\":\"chatcmpl-1\"}"),
             pz_s("{\"choices\":[]}"),
@@ -1050,8 +1090,8 @@ fn h_stream_basic2() {
             pz_s("[DONE]")));
     h_run_venice("vs_eof_finish", false, h_scripts1(h_script()),
         pz_events_ok(h_events2(
-            h_ev_text_end("text-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_text_end("text-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads1(h_delta("{\"content\":\"tail\"}")));
     h_stream_basic3();
 }
@@ -1060,10 +1100,10 @@ fn h_stream_basic3() {
     let finished_script: PzStepScript = h_script();
     finished_script.set_finished = 1;
     h_run_venice("vs_finished_flag", false, h_scripts1(finished_script),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads1(h_delta("{\"content\":\"x\"}")));
     h_run_venice("vs_include_raw", true, h_scripts1(h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(h_delta("{\"content\":\"x\"}"), pz_s("[DONE]")));
 }
 
@@ -1072,9 +1112,9 @@ fn h_stream_reasoning() {
     h_run_venice("vs_marker_split", false,
         h_scripts3(h_script(), h_script(), h_script()),
         pz_events_ok(h_events3(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_text_end("text-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_text_end("text-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads4(
             h_delta("{\"reasoning_content\":\"abc__ENCRYPT\"}"),
             h_delta("{\"reasoning_content\":\"ED_REASONING__secret1\",\"thought_signature\":\"msig\"}"),
@@ -1082,8 +1122,8 @@ fn h_stream_reasoning() {
             pz_s("[DONE]")));
     h_run_venice("vs_marker_whole", false, h_scripts1(h_script()),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads2(
             h_delta("{\"reasoning_content\":\"__ENCRYPTED_REASONING__opaque\"}"),
             pz_s("[DONE]")));
@@ -1095,23 +1135,23 @@ fn h_stream_reasoning2() {
     open_script.set_reasoning_open = 1;
     h_run_venice("vs_marker_open", false, h_scripts1(open_script),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads2(
             h_delta("{\"reasoning_content\":\"vis__ENCRYPTED_REASONING__op\"}"),
             pz_s("[DONE]")));
     h_run_venice("vs_pending_prefix", false, h_scripts1(h_script()),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", Some(pz_s("hello")), None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", Some(pz_s("hello")), str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads2(
             h_delta("{\"reasoning_content\":\"hello__ENCR\"}"),
             pz_s("[DONE]")));
     h_run_venice("vs_pending_underscore", false,
         h_scripts2(h_script(), h_script()),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads3(
             h_delta("{\"reasoning_content\":\"a_\"}"),
             h_delta("{\"reasoning_content\":\"b_c\"}"),
@@ -1119,8 +1159,8 @@ fn h_stream_reasoning2() {
     h_run_venice("vs_pending_false_alarm", false,
         h_scripts2(h_script(), h_script()),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads3(
             h_delta("{\"reasoning_content\":\"x__ENCRYPTED_REASONIN\"}"),
             h_delta("{\"reasoning_content\":\"X!\"}"),
@@ -1132,16 +1172,16 @@ fn h_stream_reasoning3() {
     h_run_venice("vs_details", false,
         h_scripts2(h_script(), h_script()),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads3(
             h_delta("{\"reasoning_content\":\"think \",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"part1 \",\"signature\":\"dsig1\",\"format\":\"fmt1\",\"index\":0},{\"type\":\"reasoning.encrypted\",\"text\":\"ignored\"},\"junk\"]}"),
             h_delta("{\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"part2\",\"index\":2.9}]}"),
             pz_s("[DONE]")));
     h_run_venice("vs_details_encrypted", false, h_scripts1(h_script()),
         pz_events_ok(h_events2(
-            h_ev_reasoning_end("reasoning-0", None, None),
-            h_ev_finish("stop", None))),
+            h_ev_reasoning_end("reasoning-0", None, str_empty()),
+            h_ev_finish("stop", str_empty()))),
         h_payloads2(
             h_delta("{\"reasoning_content\":\"v__ENCRYPTED_REASONING__enc\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"detail\"}]}"),
             pz_s("[DONE]")));
@@ -1160,25 +1200,25 @@ fn h_tool_script() -> PzStepScript {
     return script;
 }
 
-fn h_push_event(events: &Vec<Json>, event: Json) {
-    events.push(event);
+fn h_push_event(events: &Vec<Str>, event: Json) {
+    events.push(pz_pack_json(&event));
 }
 
-fn h_tool_finish_events() -> Vec<Json> {
-    let events: Vec<Json> = Vec::new();
-    h_push_event(&events, h_ev_tool_call("call-a", "search", None));
-    h_push_event(&events, h_ev_tool_input_end("call-b", "search", None));
-    h_push_event(&events, h_ev_tool_call("call-c", "other", None));
-    h_push_event(&events, h_ev_tool_call("unknown", "search", None));
-    h_push_event(&events, h_ev_text_end("text-0", None, None));
-    h_push_event(&events, h_ev_finish("tool_calls", None));
+fn h_tool_finish_events() -> Vec<Str> {
+    let events: Vec<Str> = Vec::new();
+    h_push_event(&events, h_ev_tool_call("call-a", "search", str_empty()));
+    h_push_event(&events, h_ev_tool_input_end("call-b", "search", str_empty()));
+    h_push_event(&events, h_ev_tool_call("call-c", "other", str_empty()));
+    h_push_event(&events, h_ev_tool_call("unknown", "search", str_empty()));
+    h_push_event(&events, h_ev_text_end("text-0", None, str_empty()));
+    h_push_event(&events, h_ev_finish("tool_calls", str_empty()));
     return events;
 }
 
 fn h_stream_tools() {
     h_out(pz_s("== venice_stream_tools"));
     let tool_script: PzStepScript = h_tool_script();
-    let finish_events: Vec<Json> = h_tool_finish_events();
+    let finish_events: Vec<Str> = h_tool_finish_events();
     h_run_venice("vs_tool_sigs", false,
         h_scripts2(tool_script, h_script()),
         pz_events_ok(finish_events),
@@ -1205,13 +1245,13 @@ fn h_stream_tools2() {
 }
 
 fn h_stream_tools3() {
-    let passthrough: Vec<Json> = Vec::new();
+    let passthrough: Vec<Str> = Vec::new();
     h_push_event(&passthrough, h_parse(
         "{\"kind\":\"step-start\",\"index\":0}"));
     h_push_event(&passthrough, h_parse(
         "{\"kind\":\"text-start\",\"id\":\"text-0\"}"));
     h_push_event(&passthrough, pz_ev_reasoning_delta(
-        pz_s("reasoning-0"), pz_s("rd"), None));
+        pz_s("reasoning-0"), pz_s("rd"), str_empty()));
     h_push_event(&passthrough, h_parse(
         "{\"kind\":\"tool-input-start\",\"id\":\"c1\",\"name\":\"search\",\"namespace\":\"ns\",\"providerExecuted\":false}"));
     h_push_event(&passthrough, h_parse(
@@ -1222,7 +1262,7 @@ fn h_stream_tools3() {
         "{\"kind\":\"step-finish\",\"index\":0,\"finish\":\"stop\"}"));
     h_run_venice("vs_passthrough_events", false,
         h_scripts1(h_script_events(passthrough)),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(h_delta("{\"content\":\"x\"}"), pz_s("[DONE]")));
 }
 
@@ -1239,7 +1279,7 @@ fn h_stream_errors() {
         pz_events_ok(Vec::new()),
         h_payloads1(pz_s("{\"error\":\"boom\",\"issues\":{\"x\":1}}")));
     h_run_venice("vs_error_object", false, h_scripts1(h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(
             pz_s("{\"error\":{\"message\":\"nested\"},\"choices\":[{\"delta\":{\"content\":\"x\"}}]}"),
             pz_s("[DONE]")));
@@ -1267,16 +1307,16 @@ fn h_stream_errors2() {
 fn h_stream_errors3() {
     h_run_venice("vs_scalar_json", false,
         h_scripts3(h_script(), h_script(), h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads4(pz_s("42"), pz_s("\"text\""), pz_s("null"),
             pz_s("[DONE]")));
     h_run_venice("vs_numbers", false, h_scripts1(h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(
             pz_s("{\"choices\":[{\"delta\":{\"content\":\"x\",\"n1\":1.50,\"n2\":1e3,\"n3\":-0,\"n4\":123456789012345678901234567890,\"n5\":0.1}}]}"),
             pz_s("[DONE]")));
     h_run_venice("vs_escapes", false, h_scripts1(h_script()),
-        pz_events_ok(h_events1(h_ev_finish("stop", None))),
+        pz_events_ok(h_events1(h_ev_finish("stop", str_empty()))),
         h_payloads2(
             pz_s("{\"choices\":[{\"delta\":{\"content\":\"a\\u0041b\\u00e9\\ud83d\\ude00\\ud800x\\udc00\",\"reasoning_content\":\"r\\n\\t\"}}]}"),
             pz_s("[DONE]")));
@@ -1286,7 +1326,7 @@ fn h_direct_steps() {
     h_out(pz_s("== venice_direct_steps"));
     let parser: PzVeniceParser = pz_create_venice_parser(false);
     parser.shared.step_script = h_scripts2(h_script(), h_script());
-    parser.shared.finish_events = h_events1(h_ev_finish("stop", None));
+    parser.shared.finish_events = h_events1(h_ev_finish("stop", str_empty()));
     h_events_result(pz_s("vds_1"), pz_venice_step(&parser,
         h_delta("{\"reasoning_content\":\"abc__\"}")));
     let state: Str = h_c(pz_s("vds_state pending="),
@@ -1297,7 +1337,7 @@ fn h_direct_steps() {
     h_out(state);
     h_events_result(pz_s("vds_done"), pz_venice_step(&parser, pz_s("[DONE]")));
     let parser2: PzVeniceParser = pz_create_venice_parser(true);
-    parser2.shared.finish_events = h_events1(h_ev_finish("stop", None));
+    parser2.shared.finish_events = h_events1(h_ev_finish("stop", str_empty()));
     h_events_result(pz_s("vds_raw_error"),
         pz_venice_step(&parser2, pz_s("garbage{")));
     h_events_result(pz_s("vds_raw_done"),
@@ -1305,29 +1345,35 @@ fn h_direct_steps() {
 }
 
 fn h_zai_parse() {
+    let no_payloads: Vec<Str> = Vec::new();
     h_out(pz_s("== zai_parse_sse"));
-    h_events_result(pz_s("zps_chat"), pz_zai_chat_parse_sse(false,
-        h_payloads2(pz_s("{\"a\":1}"), pz_s("[DONE]"))));
-    h_events_result(pz_s("zps_chat_raw"), pz_zai_chat_parse_sse(true,
-        h_payloads1(pz_s("{\"a\":1}"))));
-    h_events_result(pz_s("zps_chat_multiline"), pz_zai_chat_parse_sse(false,
-        h_payloads2(pz_s("{\"a\":\n1}"), pz_s("[DONE]"))));
+    let chat_payloads: Vec<Str> =
+        h_payloads2(pz_s("{\"a\":1}"), pz_s("[DONE]"));
+    h_events_result(pz_s("zps_chat"),
+        pz_zai_chat_parse_sse(false, &chat_payloads));
+    let chat_raw_payloads: Vec<Str> = h_payloads1(pz_s("{\"a\":1}"));
+    h_events_result(pz_s("zps_chat_raw"),
+        pz_zai_chat_parse_sse(true, &chat_raw_payloads));
+    let chat_ml_payloads: Vec<Str> =
+        h_payloads2(pz_s("{\"a\":\n1}"), pz_s("[DONE]"));
+    h_events_result(pz_s("zps_chat_multiline"),
+        pz_zai_chat_parse_sse(false, &chat_ml_payloads));
     let msg_payloads: Vec<Str> = Vec::new();
     h_push_str(&msg_payloads, pz_s("{\"type\":\"message_start\"}"));
     h_push_str(&msg_payloads, pz_s("{\"type\":\"ping\"}"));
     h_push_str(&msg_payloads, pz_s("{\"y\":2}"));
     h_push_str(&msg_payloads, pz_s("{\"type\":\"error\"}"));
     h_events_result(pz_s("zps_msg"),
-        pz_zai_messages_parse_sse(false, msg_payloads));
+        pz_zai_messages_parse_sse(false, &msg_payloads));
     let raw_payloads: Vec<Str> = Vec::new();
     h_push_str(&raw_payloads, pz_s("{\"x\":1}"));
     h_push_str(&raw_payloads, pz_s("{\"y\":2}"));
     h_events_result(pz_s("zps_msg_raw"),
-        pz_zai_messages_parse_sse(true, raw_payloads));
+        pz_zai_messages_parse_sse(true, &raw_payloads));
     h_events_result(pz_s("zps_empty"),
-        pz_zai_chat_parse_sse(false, Vec::new()));
+        pz_zai_chat_parse_sse(false, &no_payloads));
     h_events_result(pz_s("zps_no_blank"),
-        pz_zai_chat_parse_sse(false, Vec::new()));
+        pz_zai_chat_parse_sse(false, &no_payloads));
 }
 
 fn main() {

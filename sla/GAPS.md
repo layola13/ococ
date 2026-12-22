@@ -8860,3 +8860,43 @@ double-run identical. JS node --jitless
 before run. Runner toolchain paths modernized.
 Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
+
+## P2-provider_zai_venice-2. provider_zai_venice second volume convergence (P2 face160)
+
+Baseline 3a09ee4: dump-sa 420908 lines /
+15330481 B, own pz+h 258659 (61.5%), peak
+pz_first_choice 4693, over5000=0, AGGCPY
+46233. Lossless packed Json text (pz_pack_json
+codec, N|T|F|I<dec>;|D<bits dec>;|S<len>:bytes|
+A<count>:|O<count>: length-prefixed, exact inverse
+pz_unpack_json; duplicate keys, i64 extremes and
+raw Float bits preserved; blank = absent at
+packed-Option sites) replaces Json by value in
+PzToolCall.input, PzVeniceParser.usage_native,
+PzVeniceOptions.response_format, PzStepPrep.delta
+and the event carriers (PzEventsResult /
+PzStepScript / finish_events now Vec<Str> packed);
+native/details/decode-option parameters are
+packed text; pz_field_packed reads fields without
+Option<Json> copies (string/int/bool readers peek
+the packed tag). pz_opt_field mutates in place;
+pz_set_field/pz_remove_field/pz_opt_set and the
+body/options/message/tool-call families take
+references; the Stream.Json parser threads
+&PzParser in place and builds packed values
+directly (no Json construction, PzParseValue /
+PzParseStr / PzParseField carriers deleted).
+No external SLA consumer crate; message/json
+imports untouched. Volume A/B (whole unit
+dump-sa, paired baseline 3a09ee4): before 420908
+lines / 15330481 B, after 279765 lines /
+10044624 B (-33.5% lines, -34.5% bytes). Fn-size
+over-5000 0 -> 0, peak pz_first_choice 4693 ->
+ms_json_deepcopy 3866 (import), no raise;
+AGGCPY 46233 -> 29345. Oracle 333 lines sha
+2fe0e892, double-run identical. JS node
+--jitless --stack-size=8000 at --fn-size-error
+5000: 333/333, 0 diff vs oracle, byte-identical
+to the before run. Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.

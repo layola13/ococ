@@ -8,14 +8,16 @@
 # provider_anthropic_stub.ml: injected body, verbatim sse_events
 # framing branch). The SLA harness injects the same base bodies,
 # payload lists and parser scripts (GAPS.md AD1-AD5).
-# P2 face25 volume convergence: shared pz_push_*/
-# h_push_* helpers at 236 push sites; dump-sa 535239
-# -> 432709 lines (19615487 -> 15771871 B,
-# -19.2%/-19.6%), fn-size over5000 0 -> 0 peak
-# pz_first_choice 4693. Oracle 333 lines sha 2fe0e892
+# P2 face160 second volume convergence: Json fields
+# packed text (pz_pack_json codec) + by-reference
+# threading + in-place parser; dump-sa 420908 ->
+# 279765 lines (15330481 -> 10044624 B,
+# -33.5%/-34.5%), fn-size over5000 0 -> 0 peak
+# pz_first_choice 4693 -> ms_json_deepcopy 3866
+# (import). Oracle 333 lines sha 2fe0e892
 # double-run identical; JS node --jitless 333/333
 # 0 diff byte-identical to before. ORACLE_ONLY/
-# SKIP_NATIVE modes added; native leg pending bear
+# SKIP_NATIVE modes; native leg pending bear
 # SA rerun (WIP, not PASS).
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
