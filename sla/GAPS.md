@@ -11362,3 +11362,30 @@ over5000 0 -> 0, peak aisdk_decode_entry_a2
 823/823 0 diff byte-identical to before.
 Native pending xiaomao bear SA rerun after
 face233, WIP not PASS.
+
+## P2-free_models-3. free_models volume convergence round3 (P2 face235)
+
+Scheme A (recon relay 83358, baseline relay
+83368, probe relay 83371): local slim
+FmValue/FmField + local find/as_string/clone
+and exact float parse (renamed json/generation
+closures) replace JsonT/JsonTField/json_find/
+json_find_index/json_as_string/json_t_clone*/
+gn_float_of_string; json + generation @imports
+deleted. Parser (fm_p_*) and render were
+already local; fm own bn_from_u64 use covered
+by the generation closure. No external SLA
+@import consumers. Field order, duplicate
+keys, raw number text and float bits
+preserved. Widening direct-scan scalar
+accessors measured worse (+548 lines) and was
+reverted; probe is final. dump-sa 581755 ->
+453827 lines (21364759 -> 16603606 B, -22.0%),
+AGGCPY lines 63715 -> 49972, over5000 0 -> 0,
+peak fm_decode_source_model 4737 unchanged,
+no raise. Oracle 812 sha 7ec1eb29 double-run
+identical; JS jitless prefix 275
+byte-identical to before + segmented union
+776/812 0 diff (fetchbad deep 36 pre-existing
+stack crash). Native pending xiaomao bear SA
+rerun after face234, WIP not PASS.

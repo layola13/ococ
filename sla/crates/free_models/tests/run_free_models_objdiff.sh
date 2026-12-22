@@ -28,6 +28,24 @@
 # over5000 0 -> 0 peak 4920 -> 4737, oracle 812 sha
 # 7ec1eb29 x2, JS prefix 275 + segmented union 776/812
 # 0 diff (fetchbad deep 36 pre-existing stack crash).
+# P2 face235 third convergence (scheme A, recon relay
+# 83358, baseline relay 83368, probe relay 83371): local
+# slim FmValue/FmField + local find/as_string/clone and
+# exact float parse replace JsonT/JsonTField/json_find/
+# json_find_index/json_as_string/json_t_clone*/
+# gn_float_of_string, json + generation @imports deleted
+# (parser/render already local; no external SLA @import
+# consumers); widening direct-scan scalar accessors
+# measured worse (+548 lines) and was reverted, probe is
+# final; dump-sa 581755 -> 453827 lines (21364759 ->
+# 16603606 B, -22.0%), AGGCPY lines 63715 -> 49972,
+# over5000 0 -> 0 peak fm_decode_source_model 4737
+# unchanged no raise, oracle 812 sha 7ec1eb29 double-run
+# identical, JS jitless prefix 275 byte-identical to
+# before + segmented union 776/812 0 diff (fetchbad deep
+# 36 pre-existing stack crash). GAPS P2-free_models-3;
+# native pending xiaomao bear SA rerun after face234,
+# WIP not PASS.
 # WIP: native build-asm not run locally (bear SA rerun
 # by xiaomao); not native PASS. ORACLE_ONLY=1 stops
 # after oracle; SKIP_NATIVE=1 stops after oracle +
@@ -35,7 +53,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/free_models"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face16-free_models}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face235-free_models}"
 if [ -z "${HOME_TC:-}" ]; then
   for cand in "$HOME/workspace/toolchain-ocaml-4.14.1/root/usr" \
               "$HOME/workspace/toolchain/root/usr"; do

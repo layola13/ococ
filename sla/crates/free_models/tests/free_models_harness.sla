@@ -6,8 +6,8 @@
 @import "../src/free_models.sla"
 
 fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn h_push_field(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn h_push_json(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_field(v: &Vec<FmField>, x: FmField) { v.push(x); }
+fn h_push_json(v: &Vec<FmValue>, x: FmValue) { v.push(x); }
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn h_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
 fn h_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
@@ -75,7 +75,7 @@ fn h_csv(items: &Vec<Str>) -> Str {
 }
 
 fn h_opt_json_idx(cat: &FmCatalog, idx: i64) -> Str {
-    let v: Option<JsonT> = fm_cat_json(cat, idx);
+    let v: Option<FmValue> = fm_cat_json(cat, idx);
     return match v {
         Some(x) => { fm_json_to_string(&x) },
         None => { fm_s("-") }
@@ -315,7 +315,7 @@ fn h_print_catalog(cat: &FmCatalog) {
 }
 
 fn h_print_catjson(cat: &FmCatalog) {
-    let j: JsonT = fm_catalog_to_json(cat);
+    let j: FmValue = fm_catalog_to_json(cat);
     h_out(str_cat(fm_s("CATJSON "), fm_json_to_string(&j)));
 }
 
@@ -345,7 +345,7 @@ fn h_print_fetch(label: Str, status: i64, body: Str, etag: Option<Str>) {
     out = str_cat(out, fm_s(" etag="));
     out = str_cat(out, h_opt_s(d.updated.etag));
     h_out(out);
-    let dcj: JsonT = fm_date_costs_to_json(&d.updated.date_costs);
+    let dcj: FmValue = fm_date_costs_to_json(&d.updated.date_costs);
     h_out(str_cat(fm_s("DCJSON "), fm_json_to_string(&dcj)));
     h_print_catalog(&d.updated.catalog);
     h_print_catjson(&d.updated.catalog);
@@ -741,7 +741,7 @@ fn h_section_digest() {
 }
 
 fn h_jsonnum_line(bits: u64) {
-    let j: JsonT = fm_json_number(bits);
+    let j: FmValue = fm_json_number(bits);
     let out: Str = fm_s("JSONNUM ");
     out = str_cat(out, fm_bits_hex(bits));
     out = str_cat(out, fm_s(" "));
@@ -1006,17 +1006,17 @@ fn h_section_keys() {
     }
 }
 
-fn h_opt_json_val(v: Option<JsonT>) -> Str {
+fn h_opt_json_val(v: Option<FmValue>) -> Str {
     return match v {
         Some(j) => {
-            let jj: JsonT = j;
+            let jj: FmValue = j;
             fm_json_to_string(&jj)
         },
         None => { fm_s("-") }
     };
 }
 
-fn h_wpk_case(label: Str, settings: Option<JsonT>) {
+fn h_wpk_case(label: Str, settings: Option<FmValue>) {
     let out: Str = fm_s("WPK ");
     out = str_cat(out, label);
     out = str_cat(out, fm_s(" "));
@@ -1025,32 +1025,32 @@ fn h_wpk_case(label: Str, settings: Option<JsonT>) {
 }
 
 fn h_wpk_dup() {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("apiKey"), value: JsonT::JNumber(fm_s("1")) });
-    h_push_field(&fields, JsonTField { key: fm_s("apiKey"), value: JsonT::JString(fm_s("y")) });
-    h_push_field(&fields, JsonTField { key: fm_s("other"), value: JsonT::JNumber(fm_s("2")) });
-    h_wpk_case(fm_s("dup"), Some(JsonT::JObject(fields)));
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("apiKey"), value: FmValue::JNumber(fm_s("1")) });
+    h_push_field(&fields, FmField { key: fm_s("apiKey"), value: FmValue::JString(fm_s("y")) });
+    h_push_field(&fields, FmField { key: fm_s("other"), value: FmValue::JNumber(fm_s("2")) });
+    h_wpk_case(fm_s("dup"), Some(FmValue::JObject(fields)));
 }
 
 fn h_wpk_nokey() {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("other"), value: JsonT::JNumber(fm_s("2")) });
-    h_wpk_case(fm_s("no_key"), Some(JsonT::JObject(fields)));
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("other"), value: FmValue::JNumber(fm_s("2")) });
+    h_wpk_case(fm_s("no_key"), Some(FmValue::JObject(fields)));
 }
 
 fn h_wpk_empty() {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_wpk_case(fm_s("empty_obj"), Some(JsonT::JObject(fields)));
+    let fields: Vec<FmField> = Vec::new();
+    h_wpk_case(fm_s("empty_obj"), Some(FmValue::JObject(fields)));
 }
 
 fn h_wpk_array() {
-    let items: Vec<JsonT> = Vec::new();
-    h_wpk_case(fm_s("array"), Some(JsonT::JArray(items)));
+    let items: Vec<FmValue> = Vec::new();
+    h_wpk_case(fm_s("array"), Some(FmValue::JArray(items)));
 }
 
 fn h_section_wpk() {
     h_wpk_case(fm_s("none"), None);
-    h_wpk_case(fm_s("string"), Some(JsonT::JString(fm_s("x"))));
+    h_wpk_case(fm_s("string"), Some(FmValue::JString(fm_s("x"))));
     h_wpk_dup();
     h_wpk_nokey();
 }
@@ -1058,7 +1058,7 @@ fn h_section_wpk() {
 fn h_section_wpk2() {
     h_wpk_empty();
     h_wpk_array();
-    h_wpk_case(fm_s("null"), Some(JsonT::JNull));
+    h_wpk_case(fm_s("null"), Some(FmValue::JNull));
 }
 
 fn h_print_refresh(label: Str, stored: Option<FmCacheEntry>, kind: i64, updated: &FmUpdatedFetch) {
@@ -1076,7 +1076,7 @@ fn h_print_refresh(label: Str, stored: Option<FmCacheEntry>, kind: i64, updated:
     match r.entry {
         Some(e) => {
             let ee: FmCacheEntry = e;
-            let ej: JsonT = fm_cache_entry_to_json(&ee);
+            let ej: FmValue = fm_cache_entry_to_json(&ee);
             h_out(str_cat(fm_s("REFRESH_ENTRY "), fm_json_to_string(&ej)));
         },
         None => { h_out(fm_s("REFRESH_ENTRY none")); }
@@ -1094,7 +1094,7 @@ fn h_updated_from(d: &FmDecodeFetch, etag: Option<Str>) -> FmUpdatedFetch {
 
 fn h_section_refresh(cat_a: &FmCatalog, dcs_a: &Vec<FmDateCost>, digest_a: Str) {
     let entry: FmCacheEntry = fm_make_cache_entry(cat_a, dcs_a, f64_to_bits(1000.0), fm_s("1.0"), Some(digest_a), Some(fm_s("e1")));
-    let ej: JsonT = fm_cache_entry_to_json(&entry);
+    let ej: FmValue = fm_cache_entry_to_json(&entry);
     h_out(str_cat(fm_s("ENTRY "), fm_json_to_string(&ej)));
     let rt: Option<FmCacheEntry> = fm_cache_entry_of_json(&ej);
     match rt {
@@ -1112,7 +1112,7 @@ fn h_section_refresh(cat_a: &FmCatalog, dcs_a: &Vec<FmDateCost>, digest_a: Str) 
             out = str_cat(out, h_opt_s(ee.meta.version));
             h_out(out);
             h_out(str_cat(fm_s("ENTRY_RT_BASE "), ee.base));
-            let dc_v: JsonT = fm_unpack_json(ee.date_costs);
+            let dc_v: FmValue = fm_unpack_json(ee.date_costs);
             h_out(str_cat(fm_s("ENTRY_RT_DC "), fm_json_to_string(&dc_v)));
         },
         None => { h_out(fm_s("ENTRY_RT none")); }
@@ -1173,63 +1173,63 @@ fn h_section_refresh_coce2(entry: &FmCacheEntry, corrupt: &FmCacheEntry) {
     };
 }
 
-fn h_dc_date_obj() -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("lt"), value: JsonT::JString(fm_s("2999-01-01")) });
-    return JsonT::JObject(fields);
+fn h_dc_date_obj() -> FmValue {
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("lt"), value: FmValue::JString(fm_s("2999-01-01")) });
+    return FmValue::JObject(fields);
 }
 
-fn h_dc_cost_arr() -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("input"), value: JsonT::JNumber(fm_s("9")) });
-    h_push_field(&fields, JsonTField { key: fm_s("output"), value: JsonT::JNumber(fm_s("9")) });
-    let items: Vec<JsonT> = Vec::new();
-    h_push_json(&items, JsonT::JObject(fields));
-    return JsonT::JArray(items);
+fn h_dc_cost_arr() -> FmValue {
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("input"), value: FmValue::JNumber(fm_s("9")) });
+    h_push_field(&fields, FmField { key: fm_s("output"), value: FmValue::JNumber(fm_s("9")) });
+    let items: Vec<FmValue> = Vec::new();
+    h_push_json(&items, FmValue::JObject(fields));
+    return FmValue::JArray(items);
 }
 
-fn h_dc_promo_obj() -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("factor"), value: JsonT::JNumber(fm_s("0.9")) });
-    h_push_field(&fields, JsonTField { key: fm_s("until"), value: JsonT::JString(fm_s("2999-01-01")) });
-    return JsonT::JObject(fields);
+fn h_dc_promo_obj() -> FmValue {
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("factor"), value: FmValue::JNumber(fm_s("0.9")) });
+    h_push_field(&fields, FmField { key: fm_s("until"), value: FmValue::JString(fm_s("2999-01-01")) });
+    return FmValue::JObject(fields);
 }
 
-fn h_dc_case_obj() -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("date"), value: h_dc_date_obj() });
-    h_push_field(&fields, JsonTField { key: fm_s("cost"), value: h_dc_cost_arr() });
-    h_push_field(&fields, JsonTField { key: fm_s("promotion"), value: h_dc_promo_obj() });
-    return JsonT::JObject(fields);
+fn h_dc_case_obj() -> FmValue {
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("date"), value: h_dc_date_obj() });
+    h_push_field(&fields, FmField { key: fm_s("cost"), value: h_dc_cost_arr() });
+    h_push_field(&fields, FmField { key: fm_s("promotion"), value: h_dc_promo_obj() });
+    return FmValue::JObject(fields);
 }
 
-fn h_dc_cases_arr() -> JsonT {
-    let cases: Vec<JsonT> = Vec::new();
+fn h_dc_cases_arr() -> FmValue {
+    let cases: Vec<FmValue> = Vec::new();
     h_push_json(&cases, h_dc_case_obj());
-    return JsonT::JArray(cases);
+    return FmValue::JArray(cases);
 }
 
-fn h_dc_obj() -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_field(&fields, JsonTField { key: fm_s("providerID"), value: JsonT::JString(fm_s("opencode")) });
-    h_push_field(&fields, JsonTField { key: fm_s("modelID"), value: JsonT::JString(fm_s("paid-pro")) });
+fn h_dc_obj() -> FmValue {
+    let fields: Vec<FmField> = Vec::new();
+    h_push_field(&fields, FmField { key: fm_s("providerID"), value: FmValue::JString(fm_s("opencode")) });
+    h_push_field(&fields, FmField { key: fm_s("modelID"), value: FmValue::JString(fm_s("paid-pro")) });
     return h_dc_obj2(fields);
 }
 
-fn h_dc_obj2(fields: Vec<JsonTField>) -> JsonT {
-    h_push_field(&fields, JsonTField { key: fm_s("cases"), value: h_dc_cases_arr() });
-    return JsonT::JObject(fields);
+fn h_dc_obj2(fields: Vec<FmField>) -> FmValue {
+    h_push_field(&fields, FmField { key: fm_s("cases"), value: h_dc_cases_arr() });
+    return FmValue::JObject(fields);
 }
 
-fn h_dc_json_value() -> JsonT {
-    let root: Vec<JsonT> = Vec::new();
+fn h_dc_json_value() -> FmValue {
+    let root: Vec<FmValue> = Vec::new();
     h_push_json(&root, h_dc_obj());
-    return JsonT::JArray(root);
+    return FmValue::JArray(root);
 }
 
 fn h_section_refresh_dc(entry: &FmCacheEntry) {
     let e2: FmCacheEntry = fm_cache_entry_clone(entry);
-    let dc_v: JsonT = h_dc_json_value();
+    let dc_v: FmValue = h_dc_json_value();
     e2.date_costs = fm_pack_json(&dc_v);
     let coce: Option<FmCatalog> = fm_catalog_of_cache_entry(&e2, h_today());
     match coce {
@@ -1292,7 +1292,7 @@ fn h_section_dc(cat_a: &FmCatalog) {
         match dcs {
             Some(list) => {
                 let ll: Vec<FmDateCost> = list;
-                let dcj: JsonT = fm_date_costs_to_json(&ll);
+                let dcj: FmValue = fm_date_costs_to_json(&ll);
                 h_out(str_cat(fm_s("DC_RT "), fm_json_to_string(&dcj)));
                 let applied: FmCatalog = fm_apply_date_costs(cat_a, &ll, h_today());
                 let i: i64 = 0;
@@ -1343,7 +1343,7 @@ fn h_section_cate() {
         h_out(fm_s("CATE"));
         h_print_catalog(&cat);
         h_print_catjson(&cat);
-        let catj: JsonT = fm_catalog_to_json(&cat);
+        let catj: FmValue = fm_catalog_to_json(&cat);
         let rt: FmCatalog = fm_catalog_of_json(&catj);
         h_out(fm_s("CATE_RT"));
         h_print_catalog(&rt);
