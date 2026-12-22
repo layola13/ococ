@@ -321,6 +321,14 @@ the xiaomao-sla segment through the five gates, not here.
   HOME/BUN_INSTALL; harness env/exec/find cases share push and
   case helpers (main 761 -> 266). Differential 20 lines 0 diff
   object+whole; esc 756 remains the peak (Vec<u8> inline).
+- Update (AA-next volume): which_util harness dump-sa
+  7558 -> 4804 lines. Same diffuse mass as bun_path: fs_util's
+  unused safe-read/resolve core pulled in for fs_stat_follow
+  alone; which_util now imports fs_util/src/fs_stat.sla
+  directly (deps imports fs_util itself, openapi uses no fs_
+  symbols, so no transitive surface loss). Harness env/case
+  helpers shared (main 1088 -> 517). Differential 23 lines
+  0 diff object+whole; esc 756 remains the peak.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 

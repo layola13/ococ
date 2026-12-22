@@ -14,7 +14,7 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../filename_util/src/filename_util.sla"
 @import "../../env_util/src/env_util.sla"
-@import "../../fs_util/src/fs_util.sla"
+@import "../../fs_util/src/fs_stat.sla"
 
 fn which_is_executable(path: Str) -> bool {
     return match fs_stat_follow(path) {
