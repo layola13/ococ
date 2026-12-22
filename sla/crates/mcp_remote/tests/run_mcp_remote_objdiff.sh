@@ -117,7 +117,8 @@ step "unit lines: $(wc -l < "$EVIDENCE/mcp_remote_unit.sa")"
 step "JS leg (dump-sa -> build-js -> node)"
 # P2 face11 volume convergence: dump-sa 1203962 -> 568210
 # lines, fn-size over5000 42 -> 0 (peak fe_requested_schema
-# 4975 imported), so build-js runs at --fn-size-error 5000
+# 4975 imported); face158 round 2 -> 448994 lines. Build-js
+# runs at --fn-size-error 5000
 # with no raise; unlimited stack still needed on this unit
 # size (plain run stack-overflows).
 export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
@@ -146,8 +147,8 @@ if [ "${SKIP_NATIVE:-0}" = "1" ]; then
 fi
 
 # ---- native leg: written, pending bear SA rerun (WIP) ----
-# The unit is 568210 SA lines / ~21MB after P2 face11
-# volume convergence (was 1203962 / ~45MB, 42 functions
+# The unit is 448994 SA lines / ~16MB after P2 face158
+# volume convergence round 2 (was 1203962 / ~45MB, 42 functions
 # over fn-size-error 5000, max mr_connect_remote_ex
 # 59810; see sla/GAPS.md P2-mcp_remote-1), so the native
 # leg also runs at --fn-size-error 5000 with no raise.

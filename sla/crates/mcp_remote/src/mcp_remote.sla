@@ -287,7 +287,7 @@ fn mr_mcp_extension_offered_packed(has_capabilities: bool,
 
 fn mr_mcp_extension_settings_packed(has_capabilities: bool,
                                     capabilities: Str,
-                                    id: Str) -> Option<JsonT> {
+                                    id: Str) -> Str {
     let v: JsonT = mr_unpack_json(capabilities);
     return mr_mcp_extension_settings(has_capabilities, &v, id);
 }
@@ -654,75 +654,54 @@ fn mr_json_equal(a: &JsonT, b: &JsonT) -> bool {
     };
 }
 
-// Option<JsonT> destructuring helpers (nested enum patterns
-// are not supported by the frontend).
-fn mr_opt_json_string(v: Option<JsonT>) -> Option<Str> {
+// Option<JsonT> destructuring helpers (P2 face158):
+// matching Some(inner) deep-copies the recursive JsonT in
+// every helper (~2.3k SA lines each), so the option is
+// packed once (mr_pack_opt, the single copy site) and the
+// accessors read the packed tag/payload directly. Blank
+// packed text is None; pack output is never blank.
+fn mr_pack_opt(v: &Option<JsonT>) -> Str {
     return match v {
-        Some(inner) => {
-            match inner {
-                JsonT::JString(text) => { Some(text) },
-                _ => { None }
-            }
-        },
-        None => { None }
+        Some(inner) => { mr_pack_json(&inner) },
+        None => { mr_s("") }
     };
 }
-fn mr_opt_json_bool(v: Option<JsonT>) -> Option<bool> {
-    return match v {
-        Some(inner) => {
-            match inner {
-                JsonT::JBool(flag) => { Some(flag) },
-                _ => { None }
-            }
-        },
-        None => { None }
-    };
+fn mr_find_packed(key: Str, fields: &Vec<JsonTField>) -> Str {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if mr_eq(fields[i].key, key) {
+            return mr_pack_json(&fields[i].value);
+        };
+        i = i + 1;
+    }
+    return mr_s("");
 }
-fn mr_opt_json_bool_true(v: Option<JsonT>) -> Option<bool> {
-    return match v {
-        Some(inner) => {
-            match inner {
-                JsonT::JBool(flag) => {
-                    if flag { Some(true) } else { None }
-                },
-                _ => { None }
-            }
-        },
-        None => { None }
-    };
+fn mr_packed_string(p: Str) -> Option<Str> {
+    if p.len == 0 || str_byte(p, 0) != 83 { return None; };
+    let h: MrUnpack = MrUnpack { text: p, pos: 1 };
+    return Some(mr_up_str(&h));
 }
-fn mr_opt_json_number(v: Option<JsonT>) -> Option<Str> {
-    return match v {
-        Some(inner) => {
-            match inner {
-                JsonT::JNumber(raw) => { Some(raw) },
-                _ => { None }
-            }
-        },
-        None => { None }
-    };
+fn mr_packed_bool(p: Str) -> Option<bool> {
+    if p.len == 1 && str_byte(p, 0) == 84 { return Some(true); };
+    if p.len == 1 && str_byte(p, 0) == 70 { return Some(false); };
+    return None;
 }
-fn mr_opt_json_array(v: Option<JsonT>) -> Option<Vec<JsonT>> {
-    return match v {
-        Some(inner) => {
-            match inner {
-                JsonT::JArray(items) => { Some(items) },
-                _ => { None }
-            }
-        },
-        None => { None }
-    };
+fn mr_packed_bool_true(p: Str) -> Option<bool> {
+    if p.len == 1 && str_byte(p, 0) == 84 { return Some(true); };
+    return None;
 }
-fn mr_opt_json_object(v: Option<JsonT>) -> Option<Vec<JsonTField>> {
-    return match v {
-        Some(inner) => {
-            match inner {
-                JsonT::JObject(fields) => { Some(fields) },
-                _ => { None }
-            }
-        },
-        None => { None }
-    };
+fn mr_packed_number(p: Str) -> Option<Str> {
+    if p.len == 0 || str_byte(p, 0) != 35 { return None; };
+    let h: MrUnpack = MrUnpack { text: p, pos: 1 };
+    return Some(mr_up_str(&h));
+}
+fn mr_packed_array(p: Str) -> Option<Vec<JsonT>> {
+    if p.len == 0 || str_byte(p, 0) != 65 { return None; };
+    return Some(mr_unpack_json_list(p));
+}
+fn mr_packed_object(p: Str) -> Option<Vec<JsonTField>> {
+    if p.len == 0 || str_byte(p, 0) != 79 { return None; };
+    return Some(mr_unpack_fields(p));
 }
 
 // ---------- Mcp mirror types (lib/mcp.ml used subset) ----------
@@ -1336,8 +1315,13 @@ fn mr_client_blank() -> MrClient {
         listen_job: mr_stream_job_blank(),
         get_job: mr_stream_job_blank() };
 }
+// P2 face158: the connected client lives in the caller's
+// holder (passed by reference), not inside the result
+// carrier -- copying the 1016-byte MrClient through every
+// connect result inflated each connect function by ~3k SA
+// lines. Callers pass a blank holder.
 struct MrConnectResult {
-    ok: bool, client: MrClient, failure: MrConnectError,
+    ok: bool, failure: MrConnectError,
 }
 struct MrConnectOptions {
     version: Str, has_provider: bool, has_elicitation: bool,
@@ -1376,14 +1360,14 @@ struct MrAuthorizeResultWrap {
 
 fn mr_mcp_string_field(fields: &Vec<JsonTField>, key: Str) -> Option<Str> {
     let found: Option<JsonT> = json_find_in_fields(key, fields);
-    return match mr_opt_json_string(found) {
+    return match mr_packed_string(mr_pack_opt(&found)) {
         Some(text) => { Some(text) },
         _ => { None }
     };
 }
 fn mr_mcp_bool_field(fields: &Vec<JsonTField>, key: Str) -> Option<bool> {
     let found: Option<JsonT> = json_find_in_fields(key, fields);
-    return match mr_opt_json_bool(found) {
+    return match mr_packed_bool(mr_pack_opt(&found)) {
         Some(flag) => { Some(flag) },
         _ => { None }
     };
@@ -1477,29 +1461,29 @@ fn mr_mcp_client_capabilities(events: bool, skills: bool, apps: bool,
     };
     return mr_json_obj(fields);
 }
+// Returns packed settings text; blank is None (face158:
+// returning Option<JsonT> inflated this 15-line function
+// to 3363 SA lines).
 fn mr_mcp_extension_settings(has_capabilities: bool,
                              capabilities: &JsonT,
-                             id: Str) -> Option<JsonT> {
-    if !has_capabilities { return None; };
-    if !mr_json_is_object(capabilities) { return None; };
+                             id: Str) -> Str {
+    if !has_capabilities { return mr_s(""); };
+    if !mr_json_is_object(capabilities) { return mr_s(""); };
     let fields: Vec<JsonTField> = mr_json_fields(capabilities);
-    let extensions: Option<JsonT> =
-        json_find_in_fields(mr_s("extensions"), &fields);
-    return match mr_opt_json_object(extensions) {
+    let extensions: Str =
+        mr_find_packed(mr_s("extensions"), &fields);
+    return match mr_packed_object(extensions) {
         Some(ext_fields) => {
-            json_find_in_fields(id, &ext_fields)
+            mr_find_packed(id, &ext_fields)
         },
-        _ => { None }
+        _ => { mr_s("") }
     };
 }
 fn mr_mcp_extension_offered(has_capabilities: bool,
                             capabilities: &JsonT, id: Str) -> bool {
-    let found: Option<JsonT> =
+    let found: Str =
         mr_mcp_extension_settings(has_capabilities, capabilities, id);
-    return match found {
-        Some(_) => { true },
-        None => { false }
-    };
+    return found.len > 0;
 }
 fn mr_b64_value(c: i64) -> i64 {
     if c >= 65 && c <= 90 { return c - 65; };
@@ -1646,7 +1630,7 @@ fn mr_mcp_header_params_visit(state: &MrHeaderParamsState, node: &JsonT,
             };
             let properties: Option<JsonT> =
                 json_find_in_fields(mr_s("properties"), &fields);
-            match mr_opt_json_object(properties) {
+            match mr_packed_object(mr_pack_opt(&properties)) {
                 Some(props) => {
                     let i: i64 = 0;
                     while i < len(props) && !state.has_fault {
@@ -1831,8 +1815,8 @@ fn mr_mcp_matcher_type_ok(fields: &Vec<JsonTField>,
                           value: &JsonT) -> bool {
     let type_value: Option<JsonT> =
         json_find_in_fields(mr_s("type"), fields);
-    let type_string: Option<Str> = mr_opt_json_string(type_value);
-    let type_array: Option<Vec<JsonT>> = mr_opt_json_array(type_value);
+    let type_string: Option<Str> = mr_packed_string(mr_pack_opt(&type_value));
+    let type_array: Option<Vec<JsonT>> = mr_packed_array(mr_pack_opt(&type_value));
     let has_type: bool = false;
     match type_value { Some(_) => { has_type = true; }, None => {} };
     if !has_type { return true; };
@@ -1902,7 +1886,7 @@ fn mr_matcher_enum_const_ok(fields: &Vec<JsonTField>,
     let enum_ok: bool = true;
     let enum_value: Option<JsonT> =
         json_find_in_fields(mr_s("enum"), fields);
-    match mr_opt_json_array(enum_value) {
+    match mr_packed_array(mr_pack_opt(&enum_value)) {
         Some(options) => {
             enum_ok = false;
             let i: i64 = 0;
@@ -1939,7 +1923,7 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                 let combinators_ok: bool = true;
                 let all_of: Option<JsonT> =
                     json_find_in_fields(mr_s("allOf"), &fields);
-                match mr_opt_json_array(all_of) {
+                match mr_packed_array(mr_pack_opt(&all_of)) {
                     Some(schemas) => {
                         let i: i64 = 0;
                         while i < len(schemas) && combinators_ok {
@@ -1955,7 +1939,7 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                 if combinators_ok {
                     let any_of: Option<JsonT> =
                         json_find_in_fields(mr_s("anyOf"), &fields);
-                    match mr_opt_json_array(any_of) {
+                    match mr_packed_array(mr_pack_opt(&any_of)) {
                         Some(schemas) => {
                             let any_ok: bool = false;
                             let i: i64 = 0;
@@ -1974,7 +1958,7 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                 if combinators_ok {
                     let one_of: Option<JsonT> =
                         json_find_in_fields(mr_s("oneOf"), &fields);
-                    match mr_opt_json_array(one_of) {
+                    match mr_packed_array(mr_pack_opt(&one_of)) {
                         Some(schemas) => {
                             let count: i64 = 0;
                             let i: i64 = 0;
@@ -2008,7 +1992,7 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                         let props_value: Option<JsonT> =
                             json_find_in_fields(mr_s("properties"),
                                                 &fields);
-                        match mr_opt_json_object(props_value) {
+                        match mr_packed_object(mr_pack_opt(&props_value)) {
                             Some(props) => {
                                 properties = props;
                             },
@@ -2018,7 +2002,7 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                         let req_value: Option<JsonT> =
                             json_find_in_fields(mr_s("required"),
                                                 &fields);
-                        match mr_opt_json_array(req_value) {
+                        match mr_packed_array(mr_pack_opt(&req_value)) {
                             Some(items) => {
                                 let i: i64 = 0;
                                 while i < len(items) {
@@ -2063,9 +2047,9 @@ fn mr_mcp_matcher_check_inner(schema: &JsonT, value: &JsonT) -> bool {
                                                 mr_s("additionalProperties"),
                                                 &fields);
                                         let extra_is_true: Option<bool> =
-                                            mr_opt_json_bool_true(extra);
+                                            mr_packed_bool_true(mr_pack_opt(&extra));
                                         let extra_is_object: Option<Vec<JsonTField>> =
-                                            mr_opt_json_object(extra);
+                                            mr_packed_object(mr_pack_opt(&extra));
                                         let extra_handled: bool = false;
                                         match extra_is_true {
                                             Some(_) => { extra_handled = true; },
@@ -2140,7 +2124,6 @@ fn mr_mcp_matcher_has(schema: &JsonT) -> bool {
 }
 
 // Mcp.decode_tool.
-struct MrToolOpt { has: bool, tool: MrTool }
 fn mr_tool_blank() -> MrTool {
     return MrTool {
         server: mr_s(""), name: mr_s(""),
@@ -2152,34 +2135,32 @@ fn mr_tool_blank() -> MrTool {
         has_meta: false, meta: mr_s(""), codemode: false };
 }
 fn mr_mcp_decode_tool(server: Str, codemode: bool,
-                      value: &JsonT) -> MrToolOpt {
-    let none_result: MrToolOpt = MrToolOpt {
-        has: false, tool: mr_tool_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+                      value: &JsonT, tool: &MrTool) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let name: Option<Str> = mr_mcp_string_field(&fields, mr_s("name"));
     let tool_name: Str = match name {
         Some(n) => { n },
-        None => { return none_result; }
+        None => { return false; }
     };
-    if mr_len(tool_name) == 0 { return none_result; };
+    if mr_len(tool_name) == 0 { return false; };
     let schema_value: Option<JsonT> =
         json_find_in_fields(mr_s("inputSchema"), &fields);
     let schema_fields: Vec<JsonTField> = Vec::new();
     let schema_ok: bool = false;
-    match mr_opt_json_object(schema_value) {
+    match mr_packed_object(mr_pack_opt(&schema_value)) {
         Some(sf) => {
             schema_fields = sf;
             schema_ok = true;
         },
         _ => {}
     };
-    if !schema_ok { return none_result; };
+    if !schema_ok { return false; };
     let type_value: Option<JsonT> =
         json_find_in_fields(mr_s("type"), &schema_fields);
     let has_type: bool = false;
     match type_value { Some(_) => { has_type = true; }, None => {} };
-    let type_string: Option<Str> = mr_opt_json_string(type_value);
+    let type_string: Option<Str> = mr_packed_string(mr_pack_opt(&type_value));
     let type_ok: bool = false;
     if !has_type { type_ok = true; }
     else {
@@ -2188,7 +2169,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
             None => {}
         };
     };
-    if !type_ok { return none_result; };
+    if !type_ok { return false; };
     let rest: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(schema_fields) {
@@ -2206,7 +2187,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
                                     mr_json_str(mr_s("object"))));
     let properties: Option<JsonT> =
         json_find_in_fields(mr_s("properties"), &schema_fields);
-    match mr_opt_json_object(properties) {
+    match mr_packed_object(mr_pack_opt(&properties)) {
         Some(_) => {
             let prop_json: JsonT = match properties {
                 Some(v) => { v },
@@ -2219,7 +2200,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
     };
     let required: Option<JsonT> =
         json_find_in_fields(mr_s("required"), &schema_fields);
-    match mr_opt_json_array(required) {
+    match mr_packed_array(mr_pack_opt(&required)) {
         Some(items) => {
             let all_strings: bool = true;
             let j: i64 = 0;
@@ -2242,7 +2223,6 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
         mr_push_jsontfield(&input_fields, rest[k]);
         k = k + 1;
     }
-    let tool: MrTool = mr_tool_blank();
     tool.server = server;
     tool.name = tool_name;
     let title: Option<Str> = mr_mcp_string_field(&fields, mr_s("title"));
@@ -2260,7 +2240,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
     tool.input_schema = mr_pack_json(&input_obj);
     let output: Option<JsonT> =
         json_find_in_fields(mr_s("outputSchema"), &fields);
-    match mr_opt_json_object(output) {
+    match mr_packed_object(mr_pack_opt(&output)) {
         Some(_) => {
             tool.has_output_schema = true;
             tool.output_schema = match output {
@@ -2272,7 +2252,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
     };
     let annotations: Option<JsonT> =
         json_find_in_fields(mr_s("annotations"), &fields);
-    match mr_opt_json_object(annotations) {
+    match mr_packed_object(mr_pack_opt(&annotations)) {
         Some(_) => {
             tool.has_annotations = true;
             tool.annotations = match annotations {
@@ -2284,7 +2264,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
     };
     let meta: Option<JsonT> =
         json_find_in_fields(mr_s("_meta"), &fields);
-    match mr_opt_json_object(meta) {
+    match mr_packed_object(mr_pack_opt(&meta)) {
         Some(_) => {
             tool.has_meta = true;
             tool.meta = match meta {
@@ -2295,7 +2275,7 @@ fn mr_mcp_decode_tool(server: Str, codemode: bool,
         _ => {}
     };
     tool.codemode = codemode;
-    return MrToolOpt { has: true, tool: tool };
+    return true;
 }
 
 // Mcp.decode_content.
@@ -2348,7 +2328,7 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
                         let resource: Option<JsonT> =
                             json_find_in_fields(mr_s("resource"),
                                                 &fields);
-                        match mr_opt_json_object(resource) {
+                        match mr_packed_object(mr_pack_opt(&resource)) {
                             Some(rfields) => {
                                 let text: Option<Str> =
                                     mr_mcp_string_field(&rfields,
@@ -2424,25 +2404,21 @@ fn mr_mcp_decode_content(blocks: &Vec<JsonT>) -> Vec<MrContent> {
 
 // Mcp.decode_prompt / decode_resource /
 // decode_resource_template / decode_resource_part.
-struct MrPromptOpt { has: bool, prompt: MrPrompt }
 fn mr_prompt_blank() -> MrPrompt {
     return MrPrompt { server: mr_s(""), name: mr_s(""),
         has_title: false, title: mr_s(""),
         has_description: false, description: mr_s(""),
         arguments: Vec::new(), raw: mr_s("") };
 }
-fn mr_mcp_decode_prompt(server: Str, value: &JsonT) -> MrPromptOpt {
-    let none_result: MrPromptOpt = MrPromptOpt {
-        has: false, prompt: mr_prompt_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+fn mr_mcp_decode_prompt(server: Str, value: &JsonT, prompt: &MrPrompt) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let name: Option<Str> = mr_mcp_string_field(&fields, mr_s("name"));
     let prompt_name: Str = match name {
         Some(n) => { n },
-        None => { return none_result; }
+        None => { return false; }
     };
-    if mr_len(prompt_name) == 0 { return none_result; };
-    let prompt: MrPrompt = mr_prompt_blank();
+    if mr_len(prompt_name) == 0 { return false; };
     prompt.server = server;
     prompt.name = prompt_name;
     let title: Option<Str> = mr_mcp_string_field(&fields, mr_s("title"));
@@ -2461,7 +2437,7 @@ fn mr_mcp_decode_prompt(server: Str, value: &JsonT) -> MrPromptOpt {
     };
     let arguments: Option<JsonT> =
         json_find_in_fields(mr_s("arguments"), &fields);
-    match mr_opt_json_array(arguments) {
+    match mr_packed_array(mr_pack_opt(&arguments)) {
         Some(items) => {
             let i: i64 = 0;
             while i < len(items) {
@@ -2521,9 +2497,8 @@ fn mr_mcp_decode_prompt(server: Str, value: &JsonT) -> MrPromptOpt {
         _ => {}
     };
     prompt.raw = mr_pack_json(value);
-    return MrPromptOpt { has: true, prompt: prompt };
+    return true;
 }
-struct MrResourceOpt { has: bool, resource: MrResource }
 fn mr_resource_blank() -> MrResource {
     return MrResource { server: mr_s(""), name: mr_s(""),
         uri: mr_s(""), has_title: false, title: mr_s(""),
@@ -2531,22 +2506,19 @@ fn mr_resource_blank() -> MrResource {
         has_mime_type: false, mime_type: mr_s(""),
         raw: mr_s("") };
 }
-fn mr_mcp_decode_resource(server: Str, value: &JsonT) -> MrResourceOpt {
-    let none_result: MrResourceOpt = MrResourceOpt {
-        has: false, resource: mr_resource_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+fn mr_mcp_decode_resource(server: Str, value: &JsonT, resource: &MrResource) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let name: Option<Str> = mr_mcp_string_field(&fields, mr_s("name"));
     let uri: Option<Str> = mr_mcp_string_field(&fields, mr_s("uri"));
     let resource_name: Str = match name {
         Some(n) => { n },
-        None => { return none_result; }
+        None => { return false; }
     };
     let resource_uri: Str = match uri {
         Some(u) => { u },
-        None => { return none_result; }
+        None => { return false; }
     };
-    let resource: MrResource = mr_resource_blank();
     resource.server = server;
     resource.name = resource_name;
     resource.uri = resource_uri;
@@ -2571,9 +2543,8 @@ fn mr_mcp_decode_resource(server: Str, value: &JsonT) -> MrResourceOpt {
         None => {}
     };
     resource.raw = mr_pack_json(value);
-    return MrResourceOpt { has: true, resource: resource };
+    return true;
 }
-struct MrTemplateOpt { has: bool, template: MrResourceTemplate }
 fn mr_template_blank() -> MrResourceTemplate {
     return MrResourceTemplate { server: mr_s(""), name: mr_s(""),
         uri_template: mr_s(""), has_title: false, title: mr_s(""),
@@ -2582,23 +2553,20 @@ fn mr_template_blank() -> MrResourceTemplate {
         raw: mr_s("") };
 }
 fn mr_mcp_decode_resource_template(server: Str,
-                                   value: &JsonT) -> MrTemplateOpt {
-    let none_result: MrTemplateOpt = MrTemplateOpt {
-        has: false, template: mr_template_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+                                   value: &JsonT, template: &MrResourceTemplate) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let name: Option<Str> = mr_mcp_string_field(&fields, mr_s("name"));
     let uri: Option<Str> =
         mr_mcp_string_field(&fields, mr_s("uriTemplate"));
     let template_name: Str = match name {
         Some(n) => { n },
-        None => { return none_result; }
+        None => { return false; }
     };
     let template_uri: Str = match uri {
         Some(u) => { u },
-        None => { return none_result; }
+        None => { return false; }
     };
-    let template: MrResourceTemplate = mr_template_blank();
     template.server = server;
     template.name = template_name;
     template.uri_template = template_uri;
@@ -2623,23 +2591,19 @@ fn mr_mcp_decode_resource_template(server: Str,
         None => {}
     };
     template.raw = mr_pack_json(value);
-    return MrTemplateOpt { has: true, template: template };
+    return true;
 }
-struct MrPartOpt { has: bool, part: MrResourcePart }
 fn mr_part_blank() -> MrResourcePart {
     return MrResourcePart { kind: 0, uri: mr_s(""), text: mr_s(""),
         blob: mr_s(""), has_mime_type: false, mime_type: mr_s(""),
         has_meta: false, meta: mr_s("") };
 }
-fn mr_mcp_decode_resource_part(value: &JsonT) -> MrPartOpt {
-    let none_result: MrPartOpt = MrPartOpt {
-        has: false, part: mr_part_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+fn mr_mcp_decode_resource_part(value: &JsonT, part: &MrResourcePart) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
-    let part: MrResourcePart = mr_part_blank();
     let meta: Option<JsonT> =
         json_find_in_fields(mr_s("_meta"), &fields);
-    match mr_opt_json_object(meta) {
+    match mr_packed_object(mr_pack_opt(&meta)) {
         Some(_) => {
             part.has_meta = true;
             part.meta = match meta {
@@ -2652,7 +2616,7 @@ fn mr_mcp_decode_resource_part(value: &JsonT) -> MrPartOpt {
     let uri: Option<Str> = mr_mcp_string_field(&fields, mr_s("uri"));
     let part_uri: Str = match uri {
         Some(u) => { u },
-        None => { return none_result; }
+        None => { return false; }
     };
     part.uri = part_uri;
     let mime: Option<Str> =
@@ -2666,7 +2630,7 @@ fn mr_mcp_decode_resource_part(value: &JsonT) -> MrPartOpt {
         Some(text) => {
             part.kind = 0;
             part.text = text;
-            return MrPartOpt { has: true, part: part };
+            return true;
         },
         None => {}
     };
@@ -2675,35 +2639,32 @@ fn mr_mcp_decode_resource_part(value: &JsonT) -> MrPartOpt {
         Some(blob) => {
             part.kind = 1;
             part.blob = blob;
-            return MrPartOpt { has: true, part: part };
+            return true;
         },
-        None => { return none_result; }
+        None => { return false; }
     };
 }
 
 // Mcp.decode_event_type / known_event_of.
-struct MrEventTypeOpt { has: bool, event_type: MrEventType }
 fn mr_event_type_blank() -> MrEventType {
     return MrEventType { name: mr_s(""),
         has_description: false, description: mr_s(""),
         delivery: Vec::new(), input_schema: mr_s(""),
         payload_schema: mr_s("") };
 }
-fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
-    let none_result: MrEventTypeOpt = MrEventTypeOpt {
-        has: false, event_type: mr_event_type_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+fn mr_mcp_decode_event_type(value: &JsonT, event_type: &MrEventType) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let name: Option<Str> = mr_mcp_string_field(&fields, mr_s("name"));
     let event_name: Str = match name {
         Some(n) => { n },
-        None => { return none_result; }
+        None => { return false; }
     };
     let delivery_value: Option<JsonT> =
         json_find_in_fields(mr_s("delivery"), &fields);
     let delivery_items: Vec<JsonT> = Vec::new();
     let delivery_ok: bool = false;
-    match mr_opt_json_array(delivery_value) {
+    match mr_packed_array(mr_pack_opt(&delivery_value)) {
         Some(items) => {
             delivery_items = items;
             delivery_ok = true;
@@ -2711,14 +2672,14 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
         _ => {}
     };
     if !delivery_ok || len(delivery_items) == 0 {
-        return none_result;
+        return false;
     };
     let delivery: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(delivery_items) {
         match delivery_items[i] {
             JsonT::JString(text) => { mr_push_str(&delivery, text); },
-            _ => { return none_result; }
+            _ => { return false; }
         };
         i = i + 1;
     }
@@ -2728,7 +2689,7 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
         json_find_in_fields(mr_s("payloadSchema"), &fields);
     let input_schema: JsonT = JsonT::JNull;
     let input_ok: bool = false;
-    match mr_opt_json_object(input) {
+    match mr_packed_object(mr_pack_opt(&input)) {
         Some(_) => {
             input_schema = match input {
                 Some(v) => { v },
@@ -2740,7 +2701,7 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
     };
     let payload_schema: JsonT = JsonT::JNull;
     let payload_ok: bool = false;
-    match mr_opt_json_object(payload) {
+    match mr_packed_object(mr_pack_opt(&payload)) {
         Some(_) => {
             payload_schema = match payload {
                 Some(v) => { v },
@@ -2750,8 +2711,7 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
         },
         _ => {}
     };
-    if !input_ok || !payload_ok { return none_result; };
-    let event_type: MrEventType = mr_event_type_blank();
+    if !input_ok || !payload_ok { return false; };
     event_type.name = event_name;
     let description: Option<Str> =
         mr_mcp_string_field(&fields, mr_s("description"));
@@ -2765,29 +2725,21 @@ fn mr_mcp_decode_event_type(value: &JsonT) -> MrEventTypeOpt {
     event_type.delivery = delivery;
     event_type.input_schema = mr_pack_json(&input_schema);
     event_type.payload_schema = mr_pack_json(&payload_schema);
-    return MrEventTypeOpt { has: true, event_type: event_type };
+    return true;
 }
-struct MrKnownOpt { has: bool, known: MrKnownEvent }
-fn mr_mcp_known_event_of(event_type: MrEventType) -> MrKnownOpt {
+fn mr_mcp_known_event_of(event_type: &MrEventType,
+                         known: &MrKnownEvent) -> bool {
+    known.event_type = mr_clone_event_type(event_type);
+    known.headers = Vec::new();
     let headers: MrHeaderParamsResult =
         mr_mcp_header_params_packed(event_type.input_schema);
-    if !headers.ok {
-        return MrKnownOpt {
-            has: false,
-            known: MrKnownEvent {
-                event_type: event_type, headers: Vec::new() } };
-    };
+    if !headers.ok { return false; };
     if !mr_mcp_matcher_has_packed(event_type.input_schema)
         || !mr_mcp_matcher_has_packed(event_type.payload_schema) {
-        return MrKnownOpt {
-            has: false,
-            known: MrKnownEvent {
-                event_type: event_type, headers: Vec::new() } };
+        return false;
     };
-    return MrKnownOpt {
-        has: true,
-        known: MrKnownEvent {
-            event_type: event_type, headers: headers.params } };
+    known.headers = headers.params;
+    return true;
 }
 
 // Mcp.decode_event_notification.
@@ -2818,7 +2770,7 @@ fn mr_mcp_cursor_of(fields: &Vec<JsonTField>) -> MrCursorOpt {
         return MrCursorOpt {
             has: true, has_cursor: false, cursor: mr_s("") };
     };
-    let cursor_string: Option<Str> = mr_opt_json_string(found);
+    let cursor_string: Option<Str> = mr_packed_string(mr_pack_opt(&found));
     match cursor_string {
         Some(cursor) => {
             return MrCursorOpt {
@@ -2846,15 +2798,15 @@ fn mr_mcp_cursor_of(fields: &Vec<JsonTField>) -> MrCursorOpt {
 fn mr_mcp_subscription_of(fields: &Vec<JsonTField>) -> Option<Str> {
     let meta: Option<JsonT> =
         json_find_in_fields(mr_s("_meta"), fields);
-    return match mr_opt_json_object(meta) {
+    return match mr_packed_object(mr_pack_opt(&meta)) {
         Some(meta_fields) => {
             let found: Option<JsonT> = json_find_in_fields(
                 mr_s("io.modelcontextprotocol/subscriptionId"),
                 &meta_fields);
             let found_string: Option<Str> =
-                mr_opt_json_string(found);
+                mr_packed_string(mr_pack_opt(&found));
             let found_number: Option<Str> =
-                mr_opt_json_number(found);
+                mr_packed_number(mr_pack_opt(&found));
             match found_string {
                 Some(id) => { Some(id) },
                 None => {
@@ -2913,7 +2865,7 @@ fn mr_mcp_event_error_of(fields: &Vec<JsonTField>) -> MrEventErrorOpt {
             has_data: false, data: mr_s("") } };
     let found: Option<JsonT> =
         json_find_in_fields(mr_s("error"), fields);
-    return match mr_opt_json_object(found) {
+    return match mr_packed_object(mr_pack_opt(&found)) {
         Some(error_fields) => {
             let code_value: Option<JsonT> =
                 json_find_in_fields(mr_s("code"), &error_fields);
@@ -2951,17 +2903,15 @@ fn mr_mcp_event_error_of(fields: &Vec<JsonTField>) -> MrEventErrorOpt {
     };
 }
 fn mr_mcp_decode_event_notification(method_name: Str,
-                                    params: &JsonT)
-    -> MrEventNotification {
-    let none_result: MrEventNotification = mr_event_notification_none();
-    if !mr_json_is_object(params) { return none_result; };
+                                    params: &JsonT,
+                                    result: &MrEventNotification) {
+    if !mr_json_is_object(params) { return; };
     let fields: Vec<JsonTField> = mr_json_fields(params);
     let subscription: Option<Str> = mr_mcp_subscription_of(&fields);
     let subscription_id: Str = match subscription {
         Some(id) => { id },
-        None => { return none_result; }
+        None => { return; }
     };
-    let result: MrEventNotification = mr_event_notification_none();
     result.subscription = subscription_id;
     if mr_is(method_name, "notifications/events/active") {
         let cursor: MrCursorOpt = mr_mcp_cursor_of(&fields);
@@ -2973,7 +2923,7 @@ fn mr_mcp_decode_event_notification(method_name: Str,
             None => {}
         };
         if !cursor.has || !heartbeat.has || heartbeat.value <= 0 {
-            return none_result;
+            return;
         };
         let truncated: Option<bool> =
             mr_mcp_bool_field(&fields, mr_s("truncated"));
@@ -2987,7 +2937,7 @@ fn mr_mcp_decode_event_notification(method_name: Str,
         };
         result.has_heartbeat = true;
         result.heartbeat = heartbeat.value;
-        return result;
+        return;
     };
     if mr_is(method_name, "notifications/events/event") {
         let event_id: Option<Str> =
@@ -3001,19 +2951,19 @@ fn mr_mcp_decode_event_notification(method_name: Str,
         let cursor: MrCursorOpt = mr_mcp_cursor_of(&fields);
         let id_text: Str = match event_id {
             Some(v) => { v },
-            None => { return none_result; }
+            None => { return; }
         };
         let name_text: Str = match name {
             Some(v) => { v },
-            None => { return none_result; }
+            None => { return; }
         };
         let timestamp_text: Str = match timestamp {
             Some(v) => { v },
-            None => { return none_result; }
+            None => { return; }
         };
         let data_json: JsonT = JsonT::JNull;
         let data_ok: bool = false;
-        match mr_opt_json_object(data) {
+        match mr_packed_object(mr_pack_opt(&data)) {
             Some(_) => {
                 data_json = match data {
                     Some(v) => { v },
@@ -3025,7 +2975,7 @@ fn mr_mcp_decode_event_notification(method_name: Str,
         };
         if !data_ok || !cursor.has
             || !mr_mcp_iso8601(timestamp_text) {
-            return none_result;
+            return;
         };
         result.kind = 1;
         result.message = mr_event_message_blank(1);
@@ -3035,58 +2985,55 @@ fn mr_mcp_decode_event_notification(method_name: Str,
         result.message.data = mr_pack_json(&data_json);
         result.message.has_cursor = cursor.has_cursor;
         result.message.cursor = cursor.cursor;
-        return result;
+        return;
     };
     if mr_is(method_name, "notifications/events/heartbeat") {
         let cursor: MrCursorOpt = mr_mcp_cursor_of(&fields);
-        if !cursor.has { return none_result; };
+        if !cursor.has { return; };
         result.kind = 1;
         result.message = mr_event_message_blank(2);
         result.message.has_cursor = cursor.has_cursor;
         result.message.cursor = cursor.cursor;
-        return result;
+        return;
     };
     if mr_is(method_name, "notifications/events/error") {
         let error: MrEventErrorOpt = mr_mcp_event_error_of(&fields);
-        if !error.has { return none_result; };
+        if !error.has { return; };
         result.kind = 1;
         result.message = mr_event_message_blank(3);
         result.message.error = error.error;
-        return result;
+        return;
     };
     if mr_is(method_name, "notifications/events/terminated") {
         let error: MrEventErrorOpt = mr_mcp_event_error_of(&fields);
-        if !error.has { return none_result; };
+        if !error.has { return; };
         result.kind = 2;
         result.error = error.error;
-        return result;
+        return;
     };
-    return none_result;
+    return;
 }
 
 // Mcp.decode_skill / decode_skills / skill_file_uri /
 // verify_skill_file.
-struct MrSkillOpt { has: bool, skill: MrSkill }
 fn mr_skill_blank() -> MrSkill {
     return MrSkill { uri: mr_s(""), frontmatter: mr_s(""),
         resources_kind: 0, files: Vec::new(), raw: mr_s("") };
 }
-fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
-    let none_result: MrSkillOpt = MrSkillOpt {
-        has: false, skill: mr_skill_blank() };
-    if !mr_json_is_object(value) { return none_result; };
+fn mr_mcp_decode_skill(value: &JsonT, skill: &MrSkill) -> bool {
+        if !mr_json_is_object(value) { return false; };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let uri: Option<Str> = mr_mcp_string_field(&fields, mr_s("uri"));
     let skill_uri: Str = match uri {
         Some(u) => { u },
-        None => { return none_result; }
+        None => { return false; }
     };
     let frontmatter: Option<JsonT> =
         json_find_in_fields(mr_s("frontmatter"), &fields);
     let frontmatter_json: JsonT = JsonT::JNull;
     let frontmatter_fields: Vec<JsonTField> = Vec::new();
     let frontmatter_ok: bool = false;
-    match mr_opt_json_object(frontmatter) {
+    match mr_packed_object(mr_pack_opt(&frontmatter)) {
         Some(ff) => {
             frontmatter_json = match frontmatter {
                 Some(v) => { v },
@@ -3097,7 +3044,7 @@ fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
         },
         _ => {}
     };
-    if !frontmatter_ok { return none_result; };
+    if !frontmatter_ok { return false; };
     let fm_name: Option<Str> =
         mr_mcp_string_field(&frontmatter_fields, mr_s("name"));
     let fm_desc: Option<Str> =
@@ -3105,23 +3052,22 @@ fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
     let fm_ok: bool = true;
     match fm_name { Some(_) => {}, None => { fm_ok = false; } };
     match fm_desc { Some(_) => {}, None => { fm_ok = false; } };
-    if !fm_ok { return none_result; };
+    if !fm_ok { return false; };
     let resources: Option<JsonT> =
         json_find_in_fields(mr_s("resources"), &fields);
-    let skill: MrSkill = mr_skill_blank();
     skill.uri = skill_uri;
     skill.frontmatter = mr_pack_json(&frontmatter_json);
     skill.raw = mr_pack_json(value);
     let resources_string: Option<Str> =
-        mr_opt_json_string(resources);
+        mr_packed_string(mr_pack_opt(&resources));
     let resources_array: Option<Vec<JsonT>> =
-        mr_opt_json_array(resources);
+        mr_packed_array(mr_pack_opt(&resources));
     return match resources_string {
         Some(kind) => {
             if mr_is(kind, "dynamic") {
                 skill.resources_kind = 0;
-                MrSkillOpt { has: true, skill: skill }
-            } else { none_result }
+                true
+            } else { false }
         },
         None => {
           match resources_array {
@@ -3165,10 +3111,10 @@ fn mr_mcp_decode_skill(value: &JsonT) -> MrSkillOpt {
             if len(files) == len(items) {
                 skill.resources_kind = 1;
                 skill.files = files;
-                MrSkillOpt { has: true, skill: skill }
-            } else { none_result }
+                true
+            } else { false }
             },
-            None => { none_result }
+            None => { false }
           }
         }
     };
@@ -3177,8 +3123,10 @@ fn mr_mcp_decode_skills(entries: &Vec<JsonT>) -> Vec<MrSkill> {
     let out: Vec<MrSkill> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        let decoded: MrSkillOpt = mr_mcp_decode_skill(&entries[i]);
-        if decoded.has { mr_push_mrskill(&out, decoded.skill); };
+        let decoded: MrSkill = mr_skill_blank();
+        if mr_mcp_decode_skill(&entries[i], &decoded) {
+            mr_push_mrskill(&out, decoded);
+        };
         i = i + 1;
     }
     return out;
@@ -3385,7 +3333,7 @@ fn mr_elicitation_field_array(field: &MrFormField,
     let items_fields: Vec<JsonTField> = Vec::new();
     let items: Option<JsonT> =
         json_find_in_fields(mr_s("items"), &fields);
-    match mr_opt_json_object(items) {
+    match mr_packed_object(mr_pack_opt(&items)) {
         Some(ff) => { items_fields = ff; },
         _ => {}
     };
@@ -3393,7 +3341,7 @@ fn mr_elicitation_field_array(field: &MrFormField,
         json_find_in_fields(mr_s("anyOf"), &items_fields);
     let options: Vec<MrPair> = Vec::new();
     let options_set: bool = false;
-    match mr_opt_json_array(any_of) {
+    match mr_packed_array(mr_pack_opt(&any_of)) {
         Some(choices) => {
             options = mr_elicitation_options_from_choices(&choices);
             options_set = true;
@@ -3403,7 +3351,7 @@ fn mr_elicitation_field_array(field: &MrFormField,
     if !options_set {
         let enum_value: Option<JsonT> =
             json_find_in_fields(mr_s("enum"), &items_fields);
-        match mr_opt_json_array(enum_value) {
+        match mr_packed_array(mr_pack_opt(&enum_value)) {
             Some(values) => {
                 let i: i64 = 0;
                 while i < len(values) {
@@ -3483,7 +3431,7 @@ let one_of: Option<JsonT> =
     json_find_in_fields(mr_s("oneOf"), &fields);
 let options: Vec<MrPair> = Vec::new();
 let options_set: bool = false;
-match mr_opt_json_array(one_of) {
+match mr_packed_array(mr_pack_opt(&one_of)) {
     Some(choices) => {
         options = mr_elicitation_options_from_choices(&choices);
         options_set = true;
@@ -3493,12 +3441,12 @@ match mr_opt_json_array(one_of) {
 if !options_set {
     let enum_value: Option<JsonT> =
         json_find_in_fields(mr_s("enum"), &fields);
-    match mr_opt_json_array(enum_value) {
+    match mr_packed_array(mr_pack_opt(&enum_value)) {
         Some(values) => {
             let names: Vec<Option<Str>> = Vec::new();
             let enum_names: Option<JsonT> =
                 json_find_in_fields(mr_s("enumNames"), &fields);
-            match mr_opt_json_array(enum_names) {
+            match mr_packed_array(mr_pack_opt(&enum_names)) {
                 Some(name_items) => {
                     let i: i64 = 0;
                     while i < len(name_items) {
@@ -3539,7 +3487,8 @@ field.options = options;
 field.custom = false;
 }
 fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
-                               required: bool) -> MrFormField {
+                               required: bool,
+                               field: &MrFormField) {
     let fields: Vec<JsonTField> = Vec::new();
     if mr_json_is_object(property) {
         fields = mr_json_fields(property);
@@ -3585,7 +3534,8 @@ fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
         Some(t) => { field_type = t; },
         None => {}
     };
-    let field: MrFormField = mr_form_field(key, field_type);
+    field.key = key;
+    field.field_type = field_type;
     field.has_title = has_title;
     field.title = title;
     field.has_description = has_description;
@@ -3598,12 +3548,12 @@ fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
         None => {}
     };
     if mr_is(field_type, "boolean") {
-        return field;
+        return;
     };
     if mr_is(field_type, "number") || mr_is(field_type, "integer") {
         let minimum: Option<JsonT> =
             json_find_in_fields(mr_s("minimum"), &fields);
-        match mr_opt_json_number(minimum) {
+        match mr_packed_number(mr_pack_opt(&minimum)) {
             Some(raw) => {
                 let parsed: MrFloatOpt = mr_float_of_string_opt(raw);
                 if parsed.has {
@@ -3615,7 +3565,7 @@ fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
         };
         let maximum: Option<JsonT> =
             json_find_in_fields(mr_s("maximum"), &fields);
-        match mr_opt_json_number(maximum) {
+        match mr_packed_number(mr_pack_opt(&maximum)) {
             Some(raw) => {
                 let parsed: MrFloatOpt = mr_float_of_string_opt(raw);
                 if parsed.has {
@@ -3625,14 +3575,14 @@ fn mr_mcp_to_elicitation_field(key: Str, property: &JsonT,
             },
             _ => {}
         };
-        return field;
+        return;
     };
     if mr_is(field_type, "array") {
         mr_elicitation_field_array(&field, &fields);
-        return field;
+        return;
     };
     mr_elicitation_field_string(&field, &fields);
-    return field;
+    return;
 }
 
 // Log rendering of a form field / request (oracle mirrors).
@@ -3826,14 +3776,14 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
     let schema_fields: Vec<JsonTField> = Vec::new();
     let schema: Option<JsonT> =
         json_find_in_fields(mr_s("requestedSchema"), &fields);
-    match mr_opt_json_object(schema) {
+    match mr_packed_object(mr_pack_opt(&schema)) {
         Some(sf) => { schema_fields = sf; },
         _ => {}
     };
     let properties: Vec<JsonTField> = Vec::new();
     let properties_value: Option<JsonT> =
         json_find_in_fields(mr_s("properties"), &schema_fields);
-    match mr_opt_json_object(properties_value) {
+    match mr_packed_object(mr_pack_opt(&properties_value)) {
         Some(pf) => { properties = pf; },
         _ => {}
     };
@@ -3848,7 +3798,7 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
     let required: Vec<Str> = Vec::new();
     let required_value: Option<JsonT> =
         json_find_in_fields(mr_s("required"), &schema_fields);
-    match mr_opt_json_array(required_value) {
+    match mr_packed_array(mr_pack_opt(&required_value)) {
         Some(items) => {
             let i: i64 = 0;
             while i < len(items) {
@@ -3871,9 +3821,13 @@ fn mr_mcp_handle_elicitation(host: &MrHost, source: Str, server: Str,
     let form_fields: Vec<MrFormField> = Vec::new();
     let i: i64 = 0;
     while i < len(properties) {
-        mr_push_mrformfield(&form_fields, mr_mcp_to_elicitation_field(
+        let form_field: MrFormField =
+            mr_form_field(mr_s(""), mr_s(""));
+        mr_mcp_to_elicitation_field(
             properties[i].key, &properties[i].value,
-            mr_mem_str(&required, properties[i].key)));
+            mr_mem_str(&required, properties[i].key),
+            &form_field);
+        mr_push_mrformfield(&form_fields, form_field);
         i = i + 1;
     }
     let request: MrFormRequest = MrFormRequest {
@@ -4826,7 +4780,7 @@ fn mr_string_list_field(fields: &Vec<JsonTField>,
                         key: Str) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let found: Option<JsonT> = json_find_in_fields(key, fields);
-    match mr_opt_json_array(found) {
+    match mr_packed_array(mr_pack_opt(&found)) {
         Some(items) => {
             let i: i64 = 0;
             while i < len(items) {
@@ -4841,16 +4795,12 @@ fn mr_string_list_field(fields: &Vec<JsonTField>,
     };
     return out;
 }
-struct MrServerMetadataOpt {
-    has: bool, metadata: MrServerMetadata,
-}
-fn mr_decode_server_metadata(value: &JsonT) -> MrServerMetadataOpt {
+fn mr_decode_server_metadata(value: &JsonT,
+                                metadata: &MrServerMetadata) -> bool {
     if !mr_json_is_object(value) {
-        return MrServerMetadataOpt {
-            has: false, metadata: mr_server_metadata_blank() };
+        return false;
     };
     let fields: Vec<JsonTField> = mr_json_fields(value);
-    let metadata: MrServerMetadata = mr_server_metadata_blank();
     let issuer: Option<Str> = mr_string_field(&fields, mr_s("issuer"));
     match issuer {
         Some(v) => { metadata.has_issuer = true; metadata.issuer = v; },
@@ -4887,7 +4837,7 @@ fn mr_decode_server_metadata(value: &JsonT) -> MrServerMetadataOpt {
         mr_string_list_field(&fields, mr_s("scopes_supported"));
     let cimd: Option<JsonT> = json_find_in_fields(
         mr_s("client_id_metadata_document_supported"), &fields);
-    match mr_opt_json_bool(cimd) {
+    match mr_packed_bool(mr_pack_opt(&cimd)) {
         Some(flag) => {
             metadata.client_id_metadata_document_supported = flag;
         },
@@ -4896,7 +4846,7 @@ fn mr_decode_server_metadata(value: &JsonT) -> MrServerMetadataOpt {
     metadata.token_endpoint_auth_methods_supported =
         mr_string_list_field(
             &fields, mr_s("token_endpoint_auth_methods_supported"));
-    return MrServerMetadataOpt { has: true, metadata: metadata };
+    return true;
 }
 fn mr_strip_one_trailing_slash(text: Str) -> Str {
     return mr_strip_trailing_slash(text);
@@ -4949,22 +4899,18 @@ fn mr_validate_metadata_issuer(expected: Str,
             mr_normalize_expected_issuer(expected),
             mr_s(", received no issuer")) };
 }
-struct MrResourceMetadataOpt {
-    has: bool, metadata: MrResourceMetadata,
-}
 fn mr_resource_metadata_blank() -> MrResourceMetadata {
     return MrResourceMetadata {
         has_resource: false, resource: mr_s(""),
         authorization_servers: Vec::new(),
         scopes_supported: Vec::new() };
 }
-fn mr_decode_resource_metadata(value: &JsonT) -> MrResourceMetadataOpt {
+fn mr_decode_resource_metadata(value: &JsonT,
+                                metadata: &MrResourceMetadata) -> bool {
     if !mr_json_is_object(value) {
-        return MrResourceMetadataOpt {
-            has: false, metadata: mr_resource_metadata_blank() };
+        return false;
     };
     let fields: Vec<JsonTField> = mr_json_fields(value);
-    let metadata: MrResourceMetadata = mr_resource_metadata_blank();
     let resource: Option<Str> =
         mr_string_field(&fields, mr_s("resource"));
     match resource {
@@ -4978,7 +4924,7 @@ fn mr_decode_resource_metadata(value: &JsonT) -> MrResourceMetadataOpt {
         mr_string_list_field(&fields, mr_s("authorization_servers"));
     metadata.scopes_supported =
         mr_string_list_field(&fields, mr_s("scopes_supported"));
-    return MrResourceMetadataOpt { has: true, metadata: metadata };
+    return true;
 }
 // registration_kind: 0 static, 1 cimd, 2 dynamic.
 fn mr_registration_kind(oauth_kind: i64, oauth: &MrOAuthConfig,
@@ -5036,11 +4982,10 @@ fn mr_client_metadata(redirect_uris: &Vec<Str>, has_scope: bool,
     };
     return mr_json_obj(fields);
 }
-struct MrClientInfoOpt { has: bool, client: MrClientInformation }
-fn mr_decode_client_information(value: &JsonT) -> MrClientInfoOpt {
+fn mr_decode_client_information(value: &JsonT,
+                                client: &MrClientInformation) -> bool {
     if !mr_json_is_object(value) {
-        return MrClientInfoOpt {
-            has: false, client: mr_client_information_blank() };
+        return false;
     };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let client_id: Option<Str> =
@@ -5048,11 +4993,9 @@ fn mr_decode_client_information(value: &JsonT) -> MrClientInfoOpt {
     let id_text: Str = match client_id {
         Some(v) => { v },
         None => {
-            return MrClientInfoOpt {
-                has: false, client: mr_client_information_blank() };
+            return false;
         }
     };
-    let client: MrClientInformation = mr_client_information_blank();
     client.client_id = id_text;
     let secret: Option<Str> =
         mr_string_field(&fields, mr_s("client_secret"));
@@ -5065,7 +5008,7 @@ fn mr_decode_client_information(value: &JsonT) -> MrClientInfoOpt {
     };
     let redirects: Option<JsonT> =
         json_find_in_fields(mr_s("redirect_uris"), &fields);
-    match mr_opt_json_array(redirects) {
+    match mr_packed_array(mr_pack_opt(&redirects)) {
         Some(_) => {
             client.has_redirect_uris = true;
             client.redirect_uris =
@@ -5074,7 +5017,7 @@ fn mr_decode_client_information(value: &JsonT) -> MrClientInfoOpt {
         _ => {}
     };
     client.raw = mr_pack_json(value);
-    return MrClientInfoOpt { has: true, client: client };
+    return true;
 }
 fn mr_covers_redirects(client: &MrClientInformation,
                        registered: &Vec<Str>) -> bool {
@@ -5237,12 +5180,9 @@ fn mr_parse_callback(state: Str, has_host: bool, host: Str,
 
 // ---------- token exchange / refresh ----------
 
-struct MrTokensResult { ok: bool, tokens: MrTokens, error: Str }
-fn mr_decode_tokens(value: &JsonT) -> MrTokensResult {
+fn mr_decode_tokens(value: &JsonT, tokens: &MrTokens) -> Str {
     if !mr_json_is_object(value) {
-        return MrTokensResult {
-            ok: false, tokens: mr_tokens_blank(),
-            error: mr_s("OAuth token response was not an object") };
+        return mr_s("OAuth token response was not an object");
     };
     let fields: Vec<JsonTField> = mr_json_fields(value);
     let access: Option<Str> =
@@ -5250,13 +5190,9 @@ fn mr_decode_tokens(value: &JsonT) -> MrTokensResult {
     let access_text: Str = match access {
         Some(v) => { v },
         None => {
-            return MrTokensResult {
-                ok: false, tokens: mr_tokens_blank(),
-                error: mr_s(
-                    "OAuth token response did not include an access_token") };
+            return mr_s("OAuth token response did not include an access_token");
         }
     };
-    let tokens: MrTokens = mr_tokens_blank();
     tokens.access_token = access_text;
     let refresh: Option<Str> =
         mr_string_field(&fields, mr_s("refresh_token"));
@@ -5298,8 +5234,7 @@ fn mr_decode_tokens(value: &JsonT) -> MrTokensResult {
         Some(v) => { tokens.has_issuer = true; tokens.issuer = v; },
         None => {}
     };
-    return MrTokensResult {
-        ok: true, tokens: tokens, error: mr_s("") };
+    return mr_s("");
 }
 // token_auth_method: 0 basic, 1 post, 2 none.
 fn mr_token_auth_method_name(method: i64) -> Str {
@@ -5428,7 +5363,7 @@ fn mr_parse_oauth_error(body: Str) -> MrOAuthError {
         code: mr_s("server_error"), message: mr_s("server_error"),
         has_uri: false, uri: mr_s("") };
     let parsed: Option<JsonT> = mr_json_parse(body);
-    return match mr_opt_json_object(parsed) {
+    return match mr_packed_object(mr_pack_opt(&parsed)) {
         Some(fields) => {
             let code: Option<Str> =
                 mr_string_field(&fields, mr_s("error"));
@@ -5522,37 +5457,30 @@ fn mr_credential_of_tokens(method_id: Str, server_url: Str,
     return cr_oauth_value(method_id, refresh, tokens.access_token,
                           expires, true, metadata);
 }
-fn mr_metadata_field(credential: &CrValue, key: Str) -> Option<JsonT> {
+fn mr_metadata_field(credential: &CrValue, key: Str) -> Str {
     if credential.kind != 1 || !credential.has_metadata {
-        return None;
+        return mr_s("");
     };
-    return json_find_in_fields(key, &credential.metadata);
+    return mr_find_packed(key, &credential.metadata);
 }
-fn mr_client_from_credential(credential: &CrValue) -> MrClientInfoOpt {
-    let raw: Option<JsonT> =
+fn mr_client_from_credential(credential: &CrValue,
+                             client: &MrClientInformation) -> bool {
+    let raw: Str =
         mr_metadata_field(credential, mr_s("client"));
-    return match raw {
-        Some(raw) => { mr_decode_client_information(&raw) },
-        None => {
-            MrClientInfoOpt {
-                has: false, client: mr_client_information_blank() }
-        }
-    };
+    if raw.len == 0 { return false; };
+    let value: JsonT = mr_unpack_json(raw);
+    return mr_decode_client_information(&value, client);
 }
-struct MrDiscoveryOpt { has: bool, discovery: MrDiscovery }
-fn mr_discovery_from_credential(credential: &CrValue)
-    -> MrDiscoveryOpt {
-    let none_result: MrDiscoveryOpt = MrDiscoveryOpt {
-        has: false, discovery: mr_discovery_blank() };
-    let raw: Option<JsonT> =
+fn mr_discovery_from_credential(credential: &CrValue,
+                                discovery: &MrDiscovery) -> bool {
+    let raw: Str =
         mr_metadata_field(credential, mr_s("discovery"));
-    return match mr_opt_json_object(raw) {
+    return match mr_packed_object(raw) {
         Some(fields) => {
             let server: Option<Str> =
                 mr_string_field(&fields, mr_s("authorizationServer"));
             match server {
                 Some(server) => {
-                    let discovery: MrDiscovery = mr_discovery_blank();
                     discovery.authorization_server = server;
                     let resource: Option<Str> =
                         mr_string_field(&fields, mr_s("resource"));
@@ -5563,13 +5491,12 @@ fn mr_discovery_from_credential(credential: &CrValue)
                         },
                         None => {}
                     };
-                    MrDiscoveryOpt {
-                        has: true, discovery: discovery }
+                    true
                 },
-                None => { none_result }
+                None => { false }
             }
         },
-        _ => { none_result }
+        _ => { false }
     };
 }
 fn mr_refresh_rejected(code: Str) -> bool {
@@ -5585,12 +5512,13 @@ fn mr_token_decision(now_ms: i64, has_spent: bool, spent: Str,
                      has_credential: bool,
                      credential: &CrValue) -> MrRefreshDecision {
     if has_credential && credential.kind == 1 {
-        let discovery: MrDiscoveryOpt =
-            mr_discovery_from_credential(credential);
+        let discovery: MrDiscovery = mr_discovery_blank();
+        let discovery_has: bool =
+            mr_discovery_from_credential(credential, &discovery);
         let spent_matches: bool = has_spent
             && mr_eq(spent, credential.refresh);
         if mr_len(credential.refresh) > 0 && !spent_matches
-            && discovery.has
+            && discovery_has
             && cr_expiring(credential, now_ms, 30000) {
             return MrRefreshDecision {
                 kind: 1, has_access: false, access: mr_s("") };
@@ -5646,23 +5574,21 @@ fn mr_run_authorize(host: &MrHost, name: Str, server_url: Str,
     if !steps.discover_ok {
         return mr_authorize_err(steps.discover_error);
     };
-    let discovery: MrDiscovery = steps.discovery;
     mr_log(host, mr_cat3(mr_s("authorize_register discovery=["),
-        mr_esc(discovery.authorization_server), mr_s("]")));
+        mr_esc(steps.discovery.authorization_server), mr_s("]")));
     if !steps.register_ok {
         return mr_authorize_err(steps.register_error);
     };
-    let client: MrClientInformation = steps.client;
-    let endpoint: Str = mr_cat(discovery.authorization_server,
+    let endpoint: Str = mr_cat(steps.discovery.authorization_server,
                                mr_s("/authorize"));
-    if discovery.has_metadata
-        && discovery.metadata.has_authorization_endpoint {
-        endpoint = discovery.metadata.authorization_endpoint;
+    if steps.discovery.has_metadata
+        && steps.discovery.metadata.has_authorization_endpoint {
+        endpoint = steps.discovery.metadata.authorization_endpoint;
     };
     let selected: MrStrResult = mr_select_resource(
-        server_url, discovery.has_resource, discovery.resource);
+        server_url, steps.discovery.has_resource, steps.discovery.resource);
     let url: Str = mr_authorization_url(
-        endpoint, client.client_id, redirect_uri, has_scope, scope,
+        endpoint, steps.client.client_id, redirect_uri, has_scope, scope,
         state, verifier, selected.ok, selected.value);
     let prepared: MrStrResult =
         mr_prepare_authorization_url(server_url, url);
@@ -5700,8 +5626,8 @@ fn mr_run_authorize(host: &MrHost, name: Str, server_url: Str,
         } else {
             mr_log(host, mr_cat3(
                 mr_s("authorize_exchange discovery=["),
-                mr_esc(discovery.authorization_server),
-                mr_cat3(mr_s("] client=["), mr_esc(client.client_id),
+                mr_esc(steps.discovery.authorization_server),
+                mr_cat3(mr_s("] client=["), mr_esc(steps.client.client_id),
                 mr_cat3(mr_s("] code=["), mr_esc(step.callback.code),
                 mr_cat3(mr_s("] redirect=["), mr_esc(redirect_uri),
                 mr_cat3(mr_s("] verifier=["), mr_esc(verifier),
@@ -5716,7 +5642,7 @@ fn mr_run_authorize(host: &MrHost, name: Str, server_url: Str,
                     instructions: mr_authorize_instructions(name),
                     credential: mr_credential_of_tokens(
                         method_id, server_url, &steps.tokens,
-                        true, &client, true, &discovery,
+                        true, &steps.client, true, &steps.discovery,
                         has_scope, scope, now_ms) };
                 done = true;
             };
@@ -6073,11 +5999,11 @@ fn mr_request_headers(host: &MrHost,
 }
 fn mr_is_method_not_found(body: Str) -> bool {
     let parsed: Option<JsonT> = mr_json_parse(body);
-    return match mr_opt_json_object(parsed) {
+    return match mr_packed_object(mr_pack_opt(&parsed)) {
         Some(fields) => {
             let error: Option<JsonT> =
                 json_find_in_fields(mr_s("error"), &fields);
-            match mr_opt_json_object(error) {
+            match mr_packed_object(mr_pack_opt(&error)) {
                 Some(error_fields) => {
                     let code: Option<JsonT> =
                         json_find_in_fields(mr_s("code"),
@@ -6275,7 +6201,7 @@ fn mr_with_envelope(client: &MrClient, params: &JsonT) -> JsonT {
     let existing: Vec<JsonTField> = Vec::new();
     let meta: Option<JsonT> =
         json_find_in_fields(mr_s("_meta"), &fields);
-    match mr_opt_json_object(meta) {
+    match mr_packed_object(mr_pack_opt(&meta)) {
         Some(meta_fields) => {
             existing = meta_fields;
         },
@@ -6443,7 +6369,7 @@ fn mr_answer_server_request(host: &MrHost, client: &MrClient,
             if client.has_elicitation {
                 let params: Option<JsonT> =
                     json_find_in_fields(mr_s("params"), &fields);
-                match mr_opt_json_object(params) {
+                match mr_packed_object(mr_pack_opt(&params)) {
                     Some(param_fields) => {
                         let elicitation_id: Option<Str> =
                             mr_string_field(&param_fields,
@@ -6480,7 +6406,9 @@ fn mr_answer_server_request(host: &MrHost, client: &MrClient,
                 None => {}
             };
             let decoded: MrEventNotification =
-                mr_mcp_decode_event_notification(method_name, &params);
+                mr_event_notification_none();
+            mr_mcp_decode_event_notification(method_name, &params,
+                                             &decoded);
             if decoded.kind == 1 {
                 let parsed: MrIntOpt =
                     mr_int_of_string_opt(decoded.subscription);
@@ -6800,7 +6728,7 @@ fn mr_rpc_error_of(fields: &Vec<JsonTField>) -> MrRpcErrorOpt {
         has: false, error: mr_error_blank(5) };
     let found: Option<JsonT> =
         json_find_in_fields(mr_s("error"), fields);
-    return match mr_opt_json_object(found) {
+    return match mr_packed_object(mr_pack_opt(&found)) {
         Some(error_fields) => {
             let message_opt: Option<Str> =
                 mr_string_field(&error_fields, mr_s("message"));
@@ -6984,7 +6912,7 @@ fn mr_request_internal(host: &MrHost, client: &MrClient,
                         } else {
                             let parsed: Option<JsonT> =
                                 mr_json_parse(event.data);
-                            match mr_opt_json_object(parsed) {
+                            match mr_packed_object(mr_pack_opt(&parsed)) {
                                 Some(msg_fields) => {
                                     let msg_id: Option<JsonT> =
                                         json_find_in_fields(
@@ -7106,7 +7034,7 @@ fn mr_request_input(host: &MrHost, client: &MrClient,
                 let requests_value: Option<JsonT> =
                     json_find_in_fields(mr_s("inputRequests"),
                                         &fields);
-                match mr_opt_json_object(requests_value) {
+                match mr_packed_object(mr_pack_opt(&requests_value)) {
                     Some(request_fields) => {
                         requests = request_fields;
                     },
@@ -7296,23 +7224,18 @@ fn mr_listen_spawn(host: &MrHost, client: &MrClient,
 }
 // outcome: 0 pending, 1 refused, 2 closed, 3 dropped.
 fn mr_listen_poll(host: &MrHost, client: &MrClient) -> i64 {
-    let job: MrStreamJob = client.listen_job;
-    if job.phase == 2 { return 3; };
-    let reader: MrReader = job.reader;
+    if client.listen_job.phase == 2 { return 3; };
     let deadline_ms: i64 = host.clock_ms + 86400000;
-    if !reader.has_headers {
+    if !client.listen_job.reader.has_headers {
         let head: MrReaderHead = mr_reader_head(
-            host, &reader, deadline_ms, true);
+            host, &client.listen_job.reader, deadline_ms, true);
         if head.kind == 3 {
-            client.listen_job.reader = reader;
             return 0;
         };
         if head.kind != 0 {
-            client.listen_job.reader = reader;
             return 3;
         };
         if head.status >= 400 {
-            client.listen_job.reader = reader;
             return 1;
         };
     };
@@ -7320,7 +7243,7 @@ fn mr_listen_poll(host: &MrHost, client: &MrClient) -> i64 {
     let outcome: i64 = 0;
     while !done {
         let event: MrReaderEvent = mr_reader_event(
-            host, &reader, deadline_ms, true);
+            host, &client.listen_job.reader, deadline_ms, true);
         if event.kind == 3 {
             outcome = 0;
             done = true;
@@ -7329,7 +7252,7 @@ fn mr_listen_poll(host: &MrHost, client: &MrClient) -> i64 {
             done = true;
         } else {
             let parsed: Option<JsonT> = mr_json_parse(event.data);
-            match mr_opt_json_object(parsed) {
+            match mr_packed_object(mr_pack_opt(&parsed)) {
                 Some(msg_fields) => {
                     let msg_id: Option<JsonT> =
                         json_find_in_fields(mr_s("id"), &msg_fields);
@@ -7349,7 +7272,7 @@ fn mr_listen_poll(host: &MrHost, client: &MrClient) -> i64 {
                         None => {}
                     };
                     if parsed_id.has
-                        && parsed_id.value == job.request_id
+                        && parsed_id.value == client.listen_job.request_id
                         && !has_method {
                         let has_error: bool = false;
                         let error_value: Option<JsonT> =
@@ -7372,7 +7295,6 @@ fn mr_listen_poll(host: &MrHost, client: &MrClient) -> i64 {
             };
         };
     }
-    client.listen_job.reader = reader;
     return outcome;
 }
 fn mr_listen_tick(host: &MrHost, client: &MrClient) {
@@ -7434,12 +7356,12 @@ fn mr_start_listen(host: &MrHost, client: &MrClient) {
         while i < len(candidates) {
             let found: Option<JsonT> =
                 json_find_in_fields(candidates[i], &capabilities);
-            match mr_opt_json_object(found) {
+            match mr_packed_object(mr_pack_opt(&found)) {
                 Some(kind_fields) => {
                     let list_changed: Option<JsonT> =
                         json_find_in_fields(mr_s("listChanged"),
                                             &kind_fields);
-                    match mr_opt_json_bool_true(list_changed) {
+                    match mr_packed_bool_true(mr_pack_opt(&list_changed)) {
                         Some(_) => {
                             mr_push_str(&kinds, candidates[i]);
                         },
@@ -7452,16 +7374,16 @@ fn mr_start_listen(host: &MrHost, client: &MrClient) {
         }
     };
     if client.declare_events && client.modern {
-        let settings: Option<JsonT> =
+        let settings: Str =
             mr_mcp_extension_settings_packed(
             client.has_capabilities, client.capabilities,
             mr_s("io.modelcontextprotocol/events"));
-        match mr_opt_json_object(settings) {
+        match mr_packed_object(settings) {
             Some(settings_fields) => {
                 let list_changed: Option<JsonT> =
                     json_find_in_fields(mr_s("listChanged"),
                                         &settings_fields);
-                match mr_opt_json_bool_true(list_changed) {
+                match mr_packed_bool_true(mr_pack_opt(&list_changed)) {
                     Some(_) => {
                         mr_push_str(&kinds, mr_s("events"));
                     },
@@ -7491,27 +7413,21 @@ fn mr_get_stream_spawn(host: &MrHost, client: &MrClient) {
     };
 }
 fn mr_get_stream_poll(host: &MrHost, client: &MrClient) -> i64 {
-    let job: MrStreamJob = client.get_job;
-    if job.phase == 2 { return 3; };
-    let reader: MrReader = job.reader;
+    if client.get_job.phase == 2 { return 3; };
     let deadline_ms: i64 = host.clock_ms + 86400000;
-    if !reader.has_headers {
+    if !client.get_job.reader.has_headers {
         let head: MrReaderHead = mr_reader_head(
-            host, &reader, deadline_ms, true);
+            host, &client.get_job.reader, deadline_ms, true);
         if head.kind == 3 {
-            client.get_job.reader = reader;
             return 0;
         };
         if head.kind != 0 {
-            client.get_job.reader = reader;
             return 3;
         };
         if head.status == 405 || head.status == 404 {
-            client.get_job.reader = reader;
             return 1;
         };
         if head.status >= 400 {
-            client.get_job.reader = reader;
             return 3;
         };
     };
@@ -7519,7 +7435,7 @@ fn mr_get_stream_poll(host: &MrHost, client: &MrClient) -> i64 {
     let outcome: i64 = 0;
     while !done {
         let event: MrReaderEvent = mr_reader_event(
-            host, &reader, deadline_ms, true);
+            host, &client.get_job.reader, deadline_ms, true);
         if event.kind == 3 {
             outcome = 0;
             done = true;
@@ -7537,7 +7453,6 @@ fn mr_get_stream_poll(host: &MrHost, client: &MrClient) -> i64 {
             };
         };
     }
-    client.get_job.reader = reader;
     return outcome;
 }
 fn mr_get_stream_tick(host: &MrHost, client: &MrClient) {
@@ -7674,7 +7589,7 @@ fn mr_discover(host: &MrHost, timeout_ms: i64,
     let supported: Vec<Str> = Vec::new();
     let supported_value: Option<JsonT> =
         json_find_in_fields(mr_s("supportedVersions"), &fields);
-    match mr_opt_json_array(supported_value) {
+    match mr_packed_array(mr_pack_opt(&supported_value)) {
         Some(items) => {
             let i: i64 = 0;
             while i < len(items) {
@@ -7732,7 +7647,7 @@ fn mr_discover(host: &MrHost, timeout_ms: i64,
     client.has_server_info = false;
     let meta: Option<JsonT> =
         json_find_in_fields(mr_s("_meta"), &fields);
-    match mr_opt_json_object(meta) {
+    match mr_packed_object(mr_pack_opt(&meta)) {
         Some(meta_fields) => {
             let server_info: Option<JsonT> = json_find_in_fields(
                 mr_s("io.modelcontextprotocol/serverInfo"),
@@ -7823,7 +7738,7 @@ fn mr_retrying_script(host: &MrHost, timeout_ms: i64,
 fn mr_connect_fail(error: MrError) -> MrConnectResult {
     let refusal: i64 = mr_refusal_of_error(&error);
     return MrConnectResult {
-        ok: false, client: mr_client_blank(),
+        ok: false,
         failure: MrConnectError {
             error: error, refusal: refusal } };
 }
@@ -7908,17 +7823,17 @@ fn mr_connect_init_client(options: &MrConnectOptions,
     if config.has_protocol { protocol = config.protocol; };
     return MrConnectInit { protocol: protocol, startup: startup };
 }
-fn mr_connect_ok_result(client: MrClient) -> MrConnectResult {
+fn mr_connect_ok_result() -> MrConnectResult {
     return MrConnectResult {
-        ok: true, client: client,
+        ok: true,
         failure: MrConnectError {
             error: mr_error_blank(5), refusal: -1 } };
 }
-fn mr_connect_fail_result(client: MrClient, error: MrError)
+fn mr_connect_fail_result(error: MrError)
     -> MrConnectResult {
     let refusal: i64 = mr_refusal_of_error(&error);
     return MrConnectResult {
-        ok: false, client: client,
+        ok: false,
         failure: MrConnectError {
             error: error, refusal: refusal } };
 }
@@ -7940,7 +7855,7 @@ fn mr_connect_attempt_once(host: &MrHost, client: &MrClient,
     };
     return dispatched;
 }
-fn mr_connect_attempt_loop(host: &MrHost, client: MrClient,
+fn mr_connect_attempt_loop(host: &MrHost, client: &MrClient,
                            protocol: i64, startup: i64)
     -> MrConnectResult {
     let deadline_ms: i64 = host.clock_ms + startup;
@@ -7953,7 +7868,7 @@ fn mr_connect_attempt_loop(host: &MrHost, client: MrClient,
     let final_error: MrError = mr_error_blank(5);
     while !done {
         let outcome: MrUnitErrorResult = mr_connect_attempt_once(
-            host, &client, protocol, startup);
+            host, client, protocol, startup);
         if outcome.ok {
             final_ok = true;
             done = true;
@@ -7973,34 +7888,35 @@ fn mr_connect_attempt_loop(host: &MrHost, client: MrClient,
             done = true;
         };
     }
-    if final_ok { return mr_connect_ok_result(client); };
-    return mr_connect_fail_result(client, final_error);
+    if final_ok { return mr_connect_ok_result(); };
+    return mr_connect_fail_result(final_error);
 }
 fn mr_connect_remote_ex(host: &MrHost, options: &MrConnectOptions,
-                        config: MrRemoteConfig) -> MrConnectResult {
+                        config: MrRemoteConfig,
+                        client: &MrClient) -> MrConnectResult {
     if config.has_disabled && config.disabled {
         return MrConnectResult {
-            ok: false, client: mr_client_blank(),
+            ok: false,
             failure: MrConnectError {
                 error: mr_error_transport(mr_s("disabled")),
                 refusal: -1 } };
     };
-    let client: MrClient = mr_client_blank();
     let init: MrConnectInit =
-        mr_connect_init_client(options, config, &client);
+        mr_connect_init_client(options, config, client);
     return mr_connect_attempt_loop(
         host, client, init.protocol, init.startup);
 }
 struct MrConnectSimpleResult {
-    ok: bool, client: MrClient, error: MrError,
+    ok: bool, error: MrError,
 }
 fn mr_connect_remote(host: &MrHost, options: &MrConnectOptions,
-                     config: MrRemoteConfig)
+                     config: MrRemoteConfig,
+                     client: &MrClient)
     -> MrConnectSimpleResult {
     let outcome: MrConnectResult =
-        mr_connect_remote_ex(host, options, config);
+        mr_connect_remote_ex(host, options, config, client);
     return MrConnectSimpleResult {
-        ok: outcome.ok, client: outcome.client,
+        ok: outcome.ok,
         error: outcome.failure.error };
 }
 fn mr_instructions(client: &MrClient) -> MrOptStr {
@@ -8049,6 +7965,19 @@ fn mr_advertised(client: &MrClient, capability: Str) -> bool {
 struct MrToolsResult {
     ok: bool, tools: Vec<MrTool>, error: MrError,
 }
+fn mr_clone_tools(tools: &Vec<MrTool>) -> Vec<MrTool> {
+    let out: Vec<MrTool> = Vec::new();
+    let i: i64 = 0;
+    while i < len(tools) {
+        mr_push_mrtool(&out, tools[i]);
+        i = i + 1;
+    }
+    return out;
+}
+fn mr_tools_blank() -> MrToolsResult {
+    return MrToolsResult {
+        ok: true, tools: Vec::new(), error: mr_error_blank(5) };
+}
 // Listed tools are retained as name -> input-schema JSON text
 // pairs: a Vec<MrTool> copy inlines deep-copy glue past the
 // fn-size limit. Only name + input_schema are read back
@@ -8066,11 +7995,10 @@ fn mr_set_listed_tools(client: &MrClient, tools: &Vec<MrTool>) {
     client.listed_tool_schemas = pairs;
 }
 fn mr_tools_list_once(host: &MrHost, client: &MrClient,
-                      codemode: bool, timeout_ms: i64)
-    -> MrToolsResult {
+                      codemode: bool, timeout_ms: i64,
+                      result: &MrToolsResult) {
     if !mr_advertised(client, mr_s("tools")) {
-        return MrToolsResult {
-            ok: true, tools: Vec::new(), error: mr_error_blank(5) };
+        return;
     };
     let acc: Vec<MrTool> = Vec::new();
     let has_cursor: bool = false;
@@ -8088,20 +8016,25 @@ fn mr_tools_list_once(host: &MrHost, client: &MrClient,
             host, client, &empty_headers, timeout_ms,
             mr_s("tools/list"), &params);
         if !outcome.ok {
-            return MrToolsResult {
-                ok: false, tools: Vec::new(), error: outcome.error };
+            result.ok = false;
+            result.tools = Vec::new();
+            result.error = outcome.error;
+            return;
         } else if mr_packed_is_object(outcome.value) {
             let fields: Vec<JsonTField> =
                 mr_packed_fields(outcome.value);
             let tools_value: Option<JsonT> =
                 json_find_in_fields(mr_s("tools"), &fields);
-            match mr_opt_json_array(tools_value) {
+            match mr_packed_array(mr_pack_opt(&tools_value)) {
                 Some(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
-                        let decoded: MrToolOpt = mr_mcp_decode_tool(
-                            client.name, codemode, &items[i]);
-                        if decoded.has { mr_push_mrtool(&acc, decoded.tool); };
+                        let decoded: MrTool = mr_tool_blank();
+                        if mr_mcp_decode_tool(
+                            client.name, codemode, &items[i],
+                            &decoded) {
+                            mr_push_mrtool(&acc, decoded);
+                        };
                         i = i + 1;
                     }
                 },
@@ -8122,44 +8055,48 @@ fn mr_tools_list_once(host: &MrHost, client: &MrClient,
             };
             if !advance {
                 mr_set_listed_tools(client, &acc);
-                return MrToolsResult {
-                    ok: true, tools: acc, error: mr_error_blank(5) };
+                result.ok = true;
+                result.tools = mr_clone_tools(&acc);
+                result.error = mr_error_blank(5);
+                return;
             };
         } else {
             mr_set_listed_tools(client, &acc);
-            return MrToolsResult {
-                ok: true, tools: acc, error: mr_error_blank(5) };
+            result.ok = true;
+            result.tools = mr_clone_tools(&acc);
+            result.error = mr_error_blank(5);
+            return;
         };
     }
-    return MrToolsResult {
-        ok: true, tools: Vec::new(), error: mr_error_blank(5) };
 }
 fn mr_tools_list(host: &MrHost, client: &MrClient, codemode: bool,
-                 timeout_ms: i64) -> MrToolsResult {
+                 timeout_ms: i64, result: &MrToolsResult) {
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
     mr_push_i64(&delays, 250);
     mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
-    let result: MrToolsResult = MrToolsResult {
-        ok: true, tools: Vec::new(), error: mr_error_blank(5) };
     while !done {
-        let outcome: MrToolsResult =
-            mr_tools_list_once(host, client, codemode, timeout_ms);
+        let outcome: MrToolsResult = mr_tools_blank();
+        mr_tools_list_once(host, client, codemode, timeout_ms,
+                           &outcome);
         if outcome.ok {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.tools = outcome.tools;
+            result.error = outcome.error;
             done = true;
         } else if mr_is_transient(&outcome.error)
             && delay_index < len(delays)
             && mr_retry_wait(host, deadline_ms, delays[delay_index]) {
             delay_index = delay_index + 1;
         } else {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.tools = outcome.tools;
+            result.error = outcome.error;
             done = true;
         };
     }
-    return result;
 }
 
 struct MrCallResultWrap {
@@ -8235,8 +8172,8 @@ fn mr_tools_call(host: &MrHost, client: &MrClient,
         timeout_ms, name, has_arguments, arguments);
     if !outcome.ok && outcome.error.kind == 6 && client.modern
         && outcome.error.code == (0 - 32020) {
-        let relisted: MrToolsResult =
-            mr_tools_list(host, client, true, timeout_ms);
+        let relisted: MrToolsResult = mr_tools_blank();
+        mr_tools_list(host, client, true, timeout_ms, &relisted);
         if relisted.ok {
             outcome = mr_tools_call_once(
                 host, client, elicitation_source, has_session_id,
@@ -8258,14 +8195,14 @@ fn mr_tools_call(host: &MrHost, client: &MrClient,
     let blocks: Vec<JsonT> = Vec::new();
     let content_value: Option<JsonT> =
         json_find_in_fields(mr_s("content"), &fields);
-    match mr_opt_json_array(content_value) {
+    match mr_packed_array(mr_pack_opt(&content_value)) {
         Some(items) => { blocks = items; },
         _ => {}
     };
     let result: MrCallResult = mr_call_result_blank();
     let is_error_value: Option<JsonT> =
         json_find_in_fields(mr_s("isError"), &fields);
-    match mr_opt_json_bool(is_error_value) {
+    match mr_packed_bool(mr_pack_opt(&is_error_value)) {
         Some(flag) => { result.is_error = flag; },
         _ => {}
     };
@@ -8282,7 +8219,7 @@ fn mr_tools_call(host: &MrHost, client: &MrClient,
     };
     let meta: Option<JsonT> =
         json_find_in_fields(mr_s("_meta"), &fields);
-    match mr_opt_json_object(meta) {
+    match mr_packed_object(mr_pack_opt(&meta)) {
         Some(_) => {
             result.has_meta = true;
             result.meta = match meta {
@@ -8331,11 +8268,11 @@ fn mr_catalog_blank() -> MrCatalogResult {
 fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
                         capability: Str, method_name: Str,
                         key: Str, decode_kind: i64,
-                        timeout_ms: i64) -> MrCatalogResult {
+                        timeout_ms: i64,
+                        result: &MrCatalogResult) {
     if !mr_advertised(client, capability) {
-        return mr_catalog_blank();
+        return;
     };
-    let result: MrCatalogResult = mr_catalog_blank();
     let has_cursor: bool = false;
     let cursor: Str = mr_s("");
     let done: bool = false;
@@ -8360,32 +8297,35 @@ fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
                 mr_packed_fields(outcome.value);
             let items_value: Option<JsonT> =
                 json_find_in_fields(key, &fields);
-            match mr_opt_json_array(items_value) {
+            match mr_packed_array(mr_pack_opt(&items_value)) {
                 Some(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
                         if decode_kind == 0 {
-                            let decoded: MrPromptOpt =
-                                mr_mcp_decode_prompt(
-                                    client.name, &items[i]);
-                            if decoded.has {
-                                mr_push_mrprompt(&result.prompts, decoded.prompt);
+                            let decoded: MrPrompt =
+                                mr_prompt_blank();
+                            if mr_mcp_decode_prompt(
+                                    client.name, &items[i],
+                                    &decoded) {
+                                mr_push_mrprompt(&result.prompts, decoded);
                             };
                         } else if decode_kind == 1 {
-                            let decoded: MrResourceOpt =
-                                mr_mcp_decode_resource(
-                                    client.name, &items[i]);
-                            if decoded.has {
-                                mr_push_mrresource(&result.resources, 
-                                    decoded.resource);
+                            let decoded: MrResource =
+                                mr_resource_blank();
+                            if mr_mcp_decode_resource(
+                                    client.name, &items[i],
+                                    &decoded) {
+                                mr_push_mrresource(&result.resources,
+                                    decoded);
                             };
                         } else {
-                            let decoded: MrTemplateOpt =
-                                mr_mcp_decode_resource_template(
-                                    client.name, &items[i]);
-                            if decoded.has {
-                                mr_push_mrresourcetemplate(&result.templates, 
-                                    decoded.template);
+                            let decoded: MrResourceTemplate =
+                                mr_template_blank();
+                            if mr_mcp_decode_resource_template(
+                                    client.name, &items[i],
+                                    &decoded) {
+                                mr_push_mrresourcetemplate(
+                                    &result.templates, decoded);
                             };
                         };
                         i = i + 1;
@@ -8411,57 +8351,68 @@ fn mr_catalog_list_once(host: &MrHost, client: &MrClient,
             done = true;
         };
     }
-    return result;
 }
 fn mr_catalog_list(host: &MrHost, client: &MrClient,
                    capability: Str, method_name: Str, key: Str,
-                   decode_kind: i64, timeout_ms: i64)
-    -> MrCatalogResult {
+                   decode_kind: i64, timeout_ms: i64,
+                   result: &MrCatalogResult) {
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
     mr_push_i64(&delays, 250);
     mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
-    let result: MrCatalogResult = mr_catalog_blank();
     while !done {
-        let outcome: MrCatalogResult = mr_catalog_list_once(
+        let outcome: MrCatalogResult = mr_catalog_blank();
+        mr_catalog_list_once(
             host, client, capability, method_name, key, decode_kind,
-            timeout_ms);
+            timeout_ms, &outcome);
         if outcome.ok {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.prompts = outcome.prompts;
+            result.resources = outcome.resources;
+            result.templates = outcome.templates;
+            result.error = outcome.error;
             done = true;
         } else if mr_is_transient(&outcome.error)
             && delay_index < len(delays)
             && mr_retry_wait(host, deadline_ms, delays[delay_index]) {
             delay_index = delay_index + 1;
         } else {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.prompts = outcome.prompts;
+            result.resources = outcome.resources;
+            result.templates = outcome.templates;
+            result.error = outcome.error;
             done = true;
         };
     }
-    return result;
 }
 fn mr_prompts_list(host: &MrHost, client: &MrClient,
-                   timeout_ms: i64) -> MrCatalogResult {
-    return mr_catalog_list(host, client, mr_s("prompts"),
+                   timeout_ms: i64, result: &MrCatalogResult) {
+    mr_catalog_list(host, client, mr_s("prompts"),
                            mr_s("prompts/list"), mr_s("prompts"), 0,
-                           timeout_ms);
+                           timeout_ms, result);
 }
 fn mr_resources_list(host: &MrHost, client: &MrClient,
-                     timeout_ms: i64) -> MrCatalogResult {
-    return mr_catalog_list(host, client, mr_s("resources"),
+                     timeout_ms: i64, result: &MrCatalogResult) {
+    mr_catalog_list(host, client, mr_s("resources"),
                            mr_s("resources/list"), mr_s("resources"),
-                           1, timeout_ms);
+                           1, timeout_ms, result);
 }
 fn mr_resource_templates_list(host: &MrHost, client: &MrClient,
-                              timeout_ms: i64) -> MrCatalogResult {
-    return mr_catalog_list(host, client, mr_s("resources"),
+                              timeout_ms: i64, result: &MrCatalogResult) {
+    mr_catalog_list(host, client, mr_s("resources"),
                            mr_s("resources/templates/list"),
-                           mr_s("resourceTemplates"), 2, timeout_ms);
+                           mr_s("resourceTemplates"), 2, timeout_ms, result);
 }
 struct MrPromptGetResult {
     ok: bool, result: MrPromptResult, error: MrError,
+}
+fn mr_prompt_get_blank() -> MrPromptGetResult {
+    return MrPromptGetResult {
+        ok: true, result: mr_prompt_result_blank(),
+        error: mr_error_blank(5) };
 }
 fn mr_prompt_result_blank() -> MrPromptResult {
     return MrPromptResult {
@@ -8470,8 +8421,8 @@ fn mr_prompt_result_blank() -> MrPromptResult {
 }
 fn mr_prompt_get(host: &MrHost, client: &MrClient,
                  elicitation_source: i64, timeout_ms: i64,
-                 name: Str, args: &Vec<MrPair>)
-    -> MrPromptGetResult {
+                 name: Str, args: &Vec<MrPair>,
+                 out: &MrPromptGetResult) {
     let argument_fields: Vec<JsonTField> = Vec::new();
     let i: i64 = 0;
     while i < len(args) {
@@ -8488,11 +8439,12 @@ fn mr_prompt_get(host: &MrHost, client: &MrClient,
         host, client, elicitation_source, timeout_ms,
         mr_s("prompts/get"), &params);
     if !outcome.ok {
-        return MrPromptGetResult {
-            ok: false, result: mr_prompt_result_blank(),
-            error: outcome.error };
+        out.ok = false;
+        out.result = mr_prompt_result_blank();
+        out.error = outcome.error;
+        return;
     };
-    let result: MrPromptResult = mr_prompt_result_blank();
+    let result: MrPromptResult = out.result;
     result.raw = outcome.value;
     if mr_packed_is_object(outcome.value) {
         let result_fields: Vec<JsonTField> =
@@ -8508,7 +8460,7 @@ fn mr_prompt_get(host: &MrHost, client: &MrClient,
         };
         let messages_value: Option<JsonT> =
             json_find_in_fields(mr_s("messages"), &result_fields);
-        match mr_opt_json_array(messages_value) {
+        match mr_packed_array(mr_pack_opt(&messages_value)) {
             Some(items) => {
                 let j: i64 = 0;
                 while j < len(items) {
@@ -8541,12 +8493,19 @@ fn mr_prompt_get(host: &MrHost, client: &MrClient,
             _ => {}
         };
     };
-    return MrPromptGetResult {
-        ok: true, result: result, error: mr_error_blank(5) };
+    out.ok = true;
+    out.result = result;
+    out.error = mr_error_blank(5);
 }
 struct MrReadResourceResult {
     ok: bool, has_content: bool, content: MrResourceContent,
     error: MrError,
+}
+fn mr_read_resource_blank() -> MrReadResourceResult {
+    return MrReadResourceResult {
+        ok: true, has_content: false,
+        content: mr_resource_content_blank(),
+        error: mr_error_blank(5) };
 }
 fn mr_resource_content_blank() -> MrResourceContent {
     return MrResourceContent {
@@ -8554,12 +8513,9 @@ fn mr_resource_content_blank() -> MrResourceContent {
 }
 fn mr_read_resource_once(host: &MrHost, client: &MrClient,
                          elicitation_source: i64, timeout_ms: i64,
-                         uri: Str) -> MrReadResourceResult {
+                         uri: Str, out: &MrReadResourceResult) {
     if !mr_advertised(client, mr_s("resources")) {
-        return MrReadResourceResult {
-            ok: true, has_content: false,
-            content: mr_resource_content_blank(),
-            error: mr_error_blank(5) };
+        return;
     };
     let fields: Vec<JsonTField> = Vec::new();
     mr_push_jsontfield(&fields, mr_json_field(mr_s("uri"), mr_json_str(uri)));
@@ -8568,12 +8524,13 @@ fn mr_read_resource_once(host: &MrHost, client: &MrClient,
         host, client, elicitation_source, timeout_ms,
         mr_s("resources/read"), &params);
     if !outcome.ok {
-        return MrReadResourceResult {
-            ok: false, has_content: false,
-            content: mr_resource_content_blank(),
-            error: outcome.error };
+        out.ok = false;
+        out.has_content = false;
+        out.content = mr_resource_content_blank();
+        out.error = outcome.error;
+        return;
     };
-    let content: MrResourceContent = mr_resource_content_blank();
+    let content: MrResourceContent = out.content;
     content.server = client.name;
     content.uri = uri;
     if mr_packed_is_object(outcome.value) {
@@ -8581,14 +8538,14 @@ fn mr_read_resource_once(host: &MrHost, client: &MrClient,
             mr_packed_fields(outcome.value);
         let contents_value: Option<JsonT> =
             json_find_in_fields(mr_s("contents"), &result_fields);
-        match mr_opt_json_array(contents_value) {
+        match mr_packed_array(mr_pack_opt(&contents_value)) {
             Some(items) => {
                 let i: i64 = 0;
                 while i < len(items) {
-                    let decoded: MrPartOpt =
-                        mr_mcp_decode_resource_part(&items[i]);
-                    if decoded.has {
-                        mr_push_mrresourcepart(&content.contents, decoded.part);
+                    let decoded: MrResourcePart = mr_part_blank();
+                    if mr_mcp_decode_resource_part(&items[i],
+                                                   &decoded) {
+                        mr_push_mrresourcepart(&content.contents, decoded);
                     };
                     i = i + 1;
                 }
@@ -8596,18 +8553,16 @@ fn mr_read_resource_once(host: &MrHost, client: &MrClient,
             _ => {}
         };
     };
-    return MrReadResourceResult {
-        ok: true, has_content: true, content: content,
-        error: mr_error_blank(5) };
+    out.ok = true;
+    out.has_content = true;
+    out.content = content;
+    out.error = mr_error_blank(5);
 }
 fn mr_read_resource(host: &MrHost, client: &MrClient,
                     elicitation_source: i64, timeout_ms: i64,
-                    uri: Str) -> MrReadResourceResult {
+                    uri: Str, result: &MrReadResourceResult) {
     if !mr_advertised(client, mr_s("resources")) {
-        return MrReadResourceResult {
-            ok: true, has_content: false,
-            content: mr_resource_content_blank(),
-            error: mr_error_blank(5) };
+        return;
     };
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
@@ -8615,26 +8570,30 @@ fn mr_read_resource(host: &MrHost, client: &MrClient,
     mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
-    let result: MrReadResourceResult = MrReadResourceResult {
-        ok: true, has_content: false,
-        content: mr_resource_content_blank(),
-        error: mr_error_blank(5) };
     while !done {
-        let outcome: MrReadResourceResult = mr_read_resource_once(
-            host, client, elicitation_source, timeout_ms, uri);
+        let outcome: MrReadResourceResult =
+            mr_read_resource_blank();
+        mr_read_resource_once(
+            host, client, elicitation_source, timeout_ms, uri,
+            &outcome);
         if outcome.ok {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.has_content = outcome.has_content;
+            result.content = outcome.content;
+            result.error = outcome.error;
             done = true;
         } else if mr_is_transient(&outcome.error)
             && delay_index < len(delays)
             && mr_retry_wait(host, deadline_ms, delays[delay_index]) {
             delay_index = delay_index + 1;
         } else {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.has_content = outcome.has_content;
+            result.content = outcome.content;
+            result.error = outcome.error;
             done = true;
         };
     }
-    return result;
 }
 
 // ---------- MCP Events / Skills ----------
@@ -8688,7 +8647,7 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
                     mr_packed_fields(outcome.value);
                 let items_value: Option<JsonT> =
                     json_find_in_fields(mr_s("events"), &fields);
-                match mr_opt_json_array(items_value) {
+                match mr_packed_array(mr_pack_opt(&items_value)) {
                     Some(items) => {
                         let i: i64 = 0;
                         while i < len(items) {
@@ -8720,13 +8679,13 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
     let known: Vec<MrKnownEventEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(raw) {
-        let decoded: MrEventTypeOpt =
-            mr_mcp_decode_event_type(&raw[i]);
-        if decoded.has {
-            let decoded_name: Str = decoded.event_type.name;
-            let known_entry: MrKnownOpt =
-                mr_mcp_known_event_of(decoded.event_type);
-            if known_entry.has {
+        let decoded: MrEventType = mr_event_type_blank();
+        if mr_mcp_decode_event_type(&raw[i], &decoded) {
+            let decoded_name: Str = decoded.name;
+            let known_entry: MrKnownEvent = MrKnownEvent {
+                event_type: mr_event_type_blank(),
+                headers: Vec::new() };
+            if mr_mcp_known_event_of(&decoded, &known_entry) {
                 let replaced: bool = false;
                 let j: i64 = 0;
                 while j < len(known) && !replaced {
@@ -8735,7 +8694,7 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
                         known[j] = MrKnownEventEntry {
                             name: decoded_name,
                             known: mr_clone_known_event(
-                                &known_entry.known) };
+                                &known_entry) };
                         replaced = true;
                     };
                     j = j + 1;
@@ -8743,7 +8702,7 @@ fn mr_events_list_once(host: &MrHost, client: &MrClient,
                 if !replaced {
                     mr_push_mrknownevententry(&known, MrKnownEventEntry {
                         name: decoded_name,
-                        known: known_entry.known });
+                        known: known_entry });
                 };
             };
         };
@@ -9147,40 +9106,49 @@ fn mr_events_stream(host: &MrHost, client: &MrClient,
 struct MrSkillsResult {
     ok: bool, skills: Vec<MrSkill>, error: MrError,
 }
+fn mr_skills_blank() -> MrSkillsResult {
+    return MrSkillsResult {
+        ok: true, skills: Vec::new(), error: mr_error_blank(5) };
+}
 fn mr_skills_list_once(host: &MrHost, client: &MrClient,
-                       timeout_ms: i64) -> MrSkillsResult {
+                       timeout_ms: i64,
+                       result: &MrSkillsResult) {
     let empty_headers: Vec<MrPair> = Vec::new();
     let params: JsonT = mr_json_obj(Vec::new());
     let outcome: MrJsonResult = mr_request(
         host, client, &empty_headers, timeout_ms,
         mr_s("skills/list"), &params);
     if !outcome.ok {
-        return MrSkillsResult {
-            ok: false, skills: Vec::new(), error: outcome.error };
+        result.ok = false;
+        result.skills = Vec::new();
+        result.error = outcome.error;
+        return;
     };
     let skills: Vec<MrSkill> = Vec::new();
     if mr_packed_is_object(outcome.value) {
         let fields: Vec<JsonTField> = mr_packed_fields(outcome.value);
         let items_value: Option<JsonT> =
             json_find_in_fields(mr_s("skills"), &fields);
-        match mr_opt_json_array(items_value) {
+        match mr_packed_array(mr_pack_opt(&items_value)) {
             Some(items) => {
                 skills = mr_mcp_decode_skills(&items);
             },
             _ => {}
         };
     };
-    return MrSkillsResult {
-        ok: true, skills: skills, error: mr_error_blank(5) };
+    result.ok = true;
+    result.skills = skills;
+    result.error = mr_error_blank(5);
 }
 fn mr_skills_list(host: &MrHost, client: &MrClient,
-                  timeout_ms: i64) -> MrSkillsResult {
+                  timeout_ms: i64, result: &MrSkillsResult) {
     if !mr_skills_offered(client) {
-        return MrSkillsResult {
-            ok: false, skills: Vec::new(),
-            error: mr_error_rpc(mr_cat3(
-                mr_s("MCP server "), client.name,
-                mr_s(" does not offer skills"))) };
+        result.ok = false;
+        result.skills = Vec::new();
+        result.error = mr_error_rpc(mr_cat3(
+            mr_s("MCP server "), client.name,
+            mr_s(" does not offer skills")));
+        return;
     };
     let deadline_ms: i64 = host.clock_ms + timeout_ms;
     let delays: Vec<i64> = Vec::new();
@@ -9188,36 +9156,44 @@ fn mr_skills_list(host: &MrHost, client: &MrClient,
     mr_push_i64(&delays, 1000);
     let delay_index: i64 = 0;
     let done: bool = false;
-    let result: MrSkillsResult = MrSkillsResult {
-        ok: true, skills: Vec::new(), error: mr_error_blank(5) };
     while !done {
-        let outcome: MrSkillsResult =
-            mr_skills_list_once(host, client, timeout_ms);
+        let outcome: MrSkillsResult = mr_skills_blank();
+        mr_skills_list_once(host, client, timeout_ms, &outcome);
         if outcome.ok {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.skills = outcome.skills;
+            result.error = outcome.error;
             done = true;
         } else if mr_is_transient(&outcome.error)
             && delay_index < len(delays)
             && mr_retry_wait(host, deadline_ms, delays[delay_index]) {
             delay_index = delay_index + 1;
         } else {
-            result = outcome;
+            result.ok = outcome.ok;
+            result.skills = outcome.skills;
+            result.error = outcome.error;
             done = true;
         };
     }
-    return result;
 }
 struct MrSkillResult {
     ok: bool, skill: MrSkill, error: MrError,
 }
+fn mr_skill_result_blank() -> MrSkillResult {
+    return MrSkillResult {
+        ok: true, skill: mr_skill_blank(),
+        error: mr_error_blank(5) };
+}
 fn mr_skills_get(host: &MrHost, client: &MrClient,
-                 timeout_ms: i64, uri: Str) -> MrSkillResult {
+                 timeout_ms: i64, uri: Str,
+                 result: &MrSkillResult) {
     if !mr_skills_offered(client) {
-        return MrSkillResult {
-            ok: false, skill: mr_skill_blank(),
-            error: mr_error_rpc(mr_cat3(
-                mr_s("MCP server "), client.name,
-                mr_s(" does not offer skills"))) };
+        result.ok = false;
+        result.skill = mr_skill_blank();
+        result.error = mr_error_rpc(mr_cat3(
+            mr_s("MCP server "), client.name,
+            mr_s(" does not offer skills")));
+        return;
     };
     let fields: Vec<JsonTField> = Vec::new();
     mr_push_jsontfield(&fields, mr_json_field(mr_s("uri"), mr_json_str(uri)));
@@ -9227,9 +9203,10 @@ fn mr_skills_get(host: &MrHost, client: &MrClient,
         host, client, &empty_headers, timeout_ms,
         mr_s("skills/get"), &params);
     if !outcome.ok {
-        return MrSkillResult {
-            ok: false, skill: mr_skill_blank(),
-            error: outcome.error };
+        result.ok = false;
+        result.skill = mr_skill_blank();
+        result.error = outcome.error;
+        return;
     };
     if mr_packed_is_object(outcome.value) {
         let result_fields: Vec<JsonTField> =
@@ -9241,17 +9218,18 @@ fn mr_skills_get(host: &MrHost, client: &MrClient,
             Some(v) => { entry = v; },
             None => {}
         };
-        let decoded: MrSkillOpt = mr_mcp_decode_skill(&entry);
-        if decoded.has {
-            return MrSkillResult {
-                ok: true, skill: decoded.skill,
-                error: mr_error_blank(5) };
+        let decoded: MrSkill = mr_skill_blank();
+        if mr_mcp_decode_skill(&entry, &decoded) {
+            result.ok = true;
+            result.skill = decoded;
+            result.error = mr_error_blank(5);
+            return;
         };
     };
-    return MrSkillResult {
-        ok: false, skill: mr_skill_blank(),
-        error: mr_error_rpc(mr_cat(
-            mr_s("Invalid MCP skill entry for "), uri)) };
+    result.ok = false;
+    result.skill = mr_skill_blank();
+    result.error = mr_error_rpc(mr_cat(
+        mr_s("Invalid MCP skill entry for "), uri));
 }
 // skills_read error kind: 0 failed, 1 mismatch.
 struct MrSkillsReadResult {
@@ -9263,8 +9241,8 @@ fn mr_skills_read(host: &MrHost, client: &MrClient,
                   has_ref: bool, ref_text: Str)
     -> MrSkillsReadResult {
     let uri: Str = mr_mcp_skill_file_uri(skill, has_ref, ref_text);
-    let outcome: MrReadResourceResult = mr_read_resource(
-        host, client, 0, timeout_ms, uri);
+    let outcome: MrReadResourceResult = mr_read_resource_blank();
+    mr_read_resource(host, client, 0, timeout_ms, uri, &outcome);
     let blank_file: MrSkillFile = MrSkillFile {
         uri: uri, has_text: false, text: mr_s(""),
         has_blob: false, blob: mr_s("") };

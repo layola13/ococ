@@ -420,11 +420,12 @@ fn main() {
 }
 
 // ---------- AD12 coverage expansion helpers ----------
-fn h_decode_client(value: JsonT) -> MrClientInfoOpt {
-    return mr_decode_client_information(&value);
+fn h_decode_client(value: JsonT,
+                   client: &MrClientInformation) -> bool {
+    return mr_decode_client_information(&value, client);
 }
-fn h_decode_tokens_v(value: JsonT) -> MrTokensResult {
-    return mr_decode_tokens(&value);
+fn h_decode_tokens_v(value: JsonT, tokens: &MrTokens) -> Str {
+    return mr_decode_tokens(&value, tokens);
 }
 fn h_covers(client: &MrClientInformation, uris: Vec<Str>) -> bool {
     return mr_covers_redirects(client, &uris);
@@ -547,12 +548,11 @@ fn h_tokens(label: Str, tokens: &MrTokens) {
 }
 fn h_server_meta(label: string, value: JsonT) {
     let base: Str = h_s(label);
-    let decoded: MrServerMetadataOpt = mr_decode_server_metadata(&value);
-    if !decoded.has {
+    let m: MrServerMetadata = mr_server_metadata_blank();
+    if !mr_decode_server_metadata(&value, &m) {
         str_println(mr_cat(base, h_s("=none")));
         return;
     };
-    let m: MrServerMetadata = decoded.metadata;
     h_opt(mr_cat(base, h_s(".issuer")), m.has_issuer, m.issuer);
     h_opt(mr_cat(base, h_s(".auth_ep")),
         m.has_authorization_endpoint, m.authorization_endpoint);
@@ -568,13 +568,11 @@ fn h_server_meta(label: string, value: JsonT) {
 }
 fn h_resource_meta(label: string, value: JsonT) {
     let base: Str = h_s(label);
-    let decoded: MrResourceMetadataOpt =
-        mr_decode_resource_metadata(&value);
-    if !decoded.has {
+    let m: MrResourceMetadata = mr_resource_metadata_blank();
+    if !mr_decode_resource_metadata(&value, &m) {
         str_println(mr_cat(base, h_s("=none")));
         return;
     };
-    let m: MrResourceMetadata = decoded.metadata;
     h_opt(mr_cat(base, h_s(".resource")), m.has_resource, m.resource);
     h_list(mr_cat(base, h_s(".servers")), &m.authorization_servers);
     h_list(mr_cat(base, h_s(".scopes")), &m.scopes_supported);
@@ -669,9 +667,10 @@ fn h_oauth_registration() {
 }
 fn h_client_opt(label: string, value: JsonT) {
     let label_str: Str = h_s(label);
-    let decoded: MrClientInfoOpt = mr_decode_client_information(&value);
-    if decoded.has {
-        h_client_info(label_str, &decoded.client);
+    let decoded: MrClientInformation =
+        mr_client_information_blank();
+    if mr_decode_client_information(&value, &decoded) {
+        h_client_info(label_str, &decoded);
     } else {
         str_println(mr_cat(label_str, h_s("=none")));
     };
@@ -696,16 +695,18 @@ fn h_oauth_client_meta() {
     h_oauth_covers();
 }
 fn h_oauth_covers() {
-    let with_redirects: MrClientInfoOpt = h_decode_client(
-        h_parse("{\"client_id\":\"cid\",\"redirect_uris\":[\"http://127.0.0.1:9/cb\",\"http://localhost:9/cb\"]}"));
-    let no_redirects: MrClientInfoOpt = h_decode_client(
-        h_parse("{\"client_id\":\"cid\"}"));
+    let with_redirects: MrClientInformation =
+        mr_client_information_blank();
+    h_decode_client(h_parse("{\"client_id\":\"cid\",\"redirect_uris\":[\"http://127.0.0.1:9/cb\",\"http://localhost:9/cb\"]}"), &with_redirects);
+    let no_redirects: MrClientInformation =
+        mr_client_information_blank();
+    h_decode_client(h_parse("{\"client_id\":\"cid\"}"), &no_redirects);
     h_bool(h_s("covers_all"), h_covers(
-        &with_redirects.client, h_strs1("http://127.0.0.1:9/cb")));
+        &with_redirects, h_strs1("http://127.0.0.1:9/cb")));
     h_bool(h_s("covers_missing"), h_covers(
-        &with_redirects.client, h_strs1("http://127.0.0.1:10/cb")));
+        &with_redirects, h_strs1("http://127.0.0.1:10/cb")));
     h_bool(h_s("covers_none_registered"), h_covers(
-        &no_redirects.client, h_strs1("http://127.0.0.1:10/cb")));
+        &no_redirects, h_strs1("http://127.0.0.1:10/cb")));
     let loopback: Vec<Str> = mr_loopback_redirects(49152, h_s("/cb"));
     h_list(h_s("loopback"), &loopback);
     h_show_lit("auth_url_full", mr_authorization_url(
@@ -776,11 +777,12 @@ fn h_oauth_callback_b() {
 }
 fn h_tokens_case(label: string, value: JsonT) {
     let label_str: Str = h_s(label);
-    let result: MrTokensResult = mr_decode_tokens(&value);
-    if result.ok {
-        h_tokens(label_str, &result.tokens);
+    let tokens: MrTokens = mr_tokens_blank();
+    let error: Str = mr_decode_tokens(&value, &tokens);
+    if error.len == 0 {
+        h_tokens(label_str, &tokens);
     } else {
-        h_show(mr_cat(label_str, h_s(".err")), result.error);
+        h_show(mr_cat(label_str, h_s(".err")), error);
     };
 }
 fn h_oauth_tokens() {
@@ -861,31 +863,35 @@ fn h_token_request_case(label: string, supported: &Vec<Str>,
     h_show(mr_cat(label_str, h_s(".body")), request.body);
 }
 fn h_oauth_token_request(basic: &Vec<Str>) {
-    let post_client: MrClientInfoOpt = h_decode_client(
-        h_parse("{\"client_id\":\"cid\",\"client_secret\":\"sec\",\"token_endpoint_auth_method\":\"client_secret_post\"}"));
-    let bare_client: MrClientInfoOpt = h_decode_client(
-        h_parse("{\"client_id\":\"cid\"}"));
+    let post_client: MrClientInformation =
+        mr_client_information_blank();
+    h_decode_client(h_parse("{\"client_id\":\"cid\",\"client_secret\":\"sec\",\"token_endpoint_auth_method\":\"client_secret_post\"}"), &post_client);
+    let bare_client: MrClientInformation =
+        mr_client_information_blank();
+    h_decode_client(h_parse("{\"client_id\":\"cid\"}"), &bare_client);
     h_opt_str(h_s("registered_method"),
-        mr_registered_token_auth_method(&post_client.client));
+        mr_registered_token_auth_method(&post_client));
     h_opt_str(h_s("registered_method_none"),
-        mr_registered_token_auth_method(&bare_client.client));
-    let secret_client: MrClientInfoOpt =
-        h_decode_client(h_parse(
-            "{\"client_id\":\"cid\",\"client_secret\":\"sec\"}"));
+        mr_registered_token_auth_method(&bare_client));
+    let secret_client: MrClientInformation =
+        mr_client_information_blank();
+    h_decode_client(h_parse(
+            "{\"client_id\":\"cid\",\"client_secret\":\"sec\"}"),
+        &secret_client);
     h_token_request_case("token_request_basic", basic,
-        &secret_client.client);
+        &secret_client);
     h_token_request_case("token_request_registered", basic,
-        &post_client.client);
+        &post_client);
     h_show_lit("token_body_code", mr_token_request_body(
-        h_s("authorization_code"), &post_client.client,
+        h_s("authorization_code"), &post_client,
         true, h_s("http://127.0.0.1:9/cb"), true, h_s("code1"),
         true, h_s("ver1"), false, h_s(""), true, h_s("read"),
         true, h_s("https://mcp.example.com/mcp")));
     h_show_lit("token_body_refresh", mr_token_request_body(
-        h_s("refresh_token"), &bare_client.client,
+        h_s("refresh_token"), &bare_client,
         false, h_s(""), false, h_s(""), false, h_s(""),
         true, h_s("rt"), false, h_s(""), false, h_s("")));
-    h_oauth_error(&post_client.client);
+    h_oauth_error(&post_client);
 }
 fn h_oauth_error_case(i: i64, body: string) {
     let label: Str = h_idx("oauth_error", i);
@@ -906,9 +912,10 @@ fn h_oauth_error(post_client: &MrClientInformation) {
     h_oauth_credential(post_client);
 }
 fn h_full_tokens() -> MrTokens {
-    let result: MrTokensResult = h_decode_tokens_v(h_parse(
-        "{\"access_token\":\"at\",\"refresh_token\":\"rt\",\"expires_in\":3600,\"token_type\":\"Bearer\",\"issuer\":\"https://auth.example.com\"}"));
-    return result.tokens;
+    let result: MrTokens = mr_tokens_blank();
+    h_decode_tokens_v(h_parse(
+        "{\"access_token\":\"at\",\"refresh_token\":\"rt\",\"expires_in\":3600,\"token_type\":\"Bearer\",\"issuer\":\"https://auth.example.com\"}"), &result);
+    return result;
 }
 fn h_oauth_credential(post_client: &MrClientInformation) {
     let tokens: MrTokens = h_full_tokens();
@@ -925,39 +932,37 @@ fn h_oauth_credential(post_client: &MrClientInformation) {
         mr_metadata_field(&credential, h_s("scope")));
     h_opt_json_show("credential_meta_missing",
         mr_metadata_field(&credential, h_s("nope")));
-    let client: MrClientInfoOpt =
-        mr_client_from_credential(&credential);
-    if client.has {
-        h_client_info(h_s("credential_client"), &client.client);
+    let client: MrClientInformation =
+        mr_client_information_blank();
+    if mr_client_from_credential(&credential, &client) {
+        h_client_info(h_s("credential_client"), &client);
     } else {
         str_println(h_s("credential_client=none"));
     };
-    let found: MrDiscoveryOpt =
-        mr_discovery_from_credential(&credential);
-    if found.has {
-        h_discovery(h_s("credential_discovery"), &found.discovery);
+    let found: MrDiscovery = mr_discovery_blank();
+    if mr_discovery_from_credential(&credential, &found) {
+        h_discovery(h_s("credential_discovery"), &found);
     } else {
         str_println(h_s("credential_discovery=none"));
     };
     h_oauth_credential_b(&tokens, &discovery);
 }
-fn h_opt_json_show(label: string, value: Option<JsonT>) {
+fn h_opt_json_show(label: string, packed: Str) {
     let label_str: Str = h_s(label);
-    match value {
-        Some(json) => { h_json(label_str, &json); },
-        None => {
-            str_println(mr_cat(label_str, h_s("=none")));
-        }
+    if packed.len == 0 {
+        str_println(mr_cat(label_str, h_s("=none")));
+    } else {
+        h_json_packed(label_str, packed);
     };
 }
 fn h_oauth_credential_b(tokens: &MrTokens, discovery: &MrDiscovery) {
-    let bare_result: MrTokensResult =
-        h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"));
+    let bare_result: MrTokens = mr_tokens_blank();
+    h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"), &bare_result);
     let blank_client: MrClientInformation =
         mr_client_information_blank();
     let bare: CrValue = mr_credential_of_tokens(
         h_s("mcp:srv"), h_s("https://mcp.example.com/mcp"),
-        &bare_result.tokens, false, &blank_client, false, discovery,
+        &bare_result, false, &blank_client, false, discovery,
         false, h_s(""), 5);
     h_credential(h_s("credential_bare"), &bare);
     let key_credential: CrValue = cr_blank_value();
@@ -969,9 +974,10 @@ fn h_oauth_credential_b(tokens: &MrTokens, discovery: &MrDiscovery) {
     key_credential.metadata = meta;
     h_opt_json_show("key_meta_scope",
         mr_metadata_field(&key_credential, h_s("scope")));
-    let key_client: MrClientInfoOpt =
-        mr_client_from_credential(&key_credential);
-    h_bool(h_s("key_client_none"), !key_client.has);
+    let key_client: MrClientInformation =
+        mr_client_information_blank();
+    h_bool(h_s("key_client_none"),
+        !mr_client_from_credential(&key_credential, &key_client));
     h_oauth_decision(tokens, discovery, &key_credential);
 }
 fn h_rejected_case(code: string) {
@@ -1039,12 +1045,13 @@ fn h_oauth_unauthorized() {
     h_oauth_authorize();
 }
 fn h_authorize_steps(discovery: &MrDiscovery) -> MrAuthorizeSteps {
-    let client: MrClientInfoOpt = h_decode_client(
-        h_parse("{\"client_id\":\"cid\"}"));
+    let client: MrClientInformation =
+        mr_client_information_blank();
+    h_decode_client(h_parse("{\"client_id\":\"cid\"}"), &client);
     return MrAuthorizeSteps {
         discover_ok: true, discovery: discovery,
         discover_error: h_s(""),
-        register_ok: true, client: client.client,
+        register_ok: true, client: client,
         register_error: h_s(""),
         open_ok: true, open_error: h_s(""),
         callbacks: Vec::new(), callback_pos: 0,
@@ -1146,9 +1153,9 @@ fn h_oauth_authorize_c(host: &MrHost, discovery: &MrDiscovery) {
     let no_metadata: MrAuthorizeSteps =
         h_authorize_steps(&bare_discovery);
     h_push_mrcallbackstep(&no_metadata.callbacks, h_callback_step(0, "code2", ""));
-    let bare_tokens: MrTokensResult =
-        h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"));
-    no_metadata.tokens = bare_tokens.tokens;
+    let bare_tokens: MrTokens = mr_tokens_blank();
+    h_decode_tokens_v(h_parse("{\"access_token\":\"at2\"}"), &bare_tokens);
+    no_metadata.tokens = bare_tokens;
     h_authorize_case(host, "authorize_no_metadata", &no_metadata);
     h_oauth_auth_texts();
 }
@@ -1430,11 +1437,12 @@ fn h_client_state(base: Str, client: &MrClient) {
     h_bool(mr_cat(base, h_s(".get_started")),
         client.get_stream_started);
 }
-fn h_connect_show(label: string, result: &MrConnectResult) {
+fn h_connect_show(label: string, result: &MrConnectResult,
+                  client: &MrClient) {
     let base: Str = h_s(label);
     if result.ok {
         h_show(mr_cat(base, h_s(".ok")), h_s("true"));
-        h_client_state(base, &result.client);
+        h_client_state(base, client);
     } else {
         h_show(mr_cat(base, h_s(".ok")), h_s("false"));
         h_error_str(mr_cat(base, h_s(".error")),
@@ -1539,8 +1547,8 @@ fn h_legacy_tools(host: &MrHost, client: &MrClient) {
         h_result_event(3,
         "{\"tools\":[{\"name\":\"ping2\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}]}")),
         false);
-    let result: MrToolsResult =
-        mr_tools_list(host, client, true, 5000);
+    let result: MrToolsResult = mr_tools_blank();
+    mr_tools_list(host, client, true, 5000, &result);
     if result.ok {
         h_int(h_s("tools.count"), len(result.tools));
         let i: i64 = 0;
@@ -1593,8 +1601,8 @@ fn h_legacy_prompts(host: &MrHost, client: &MrClient) {
         h_result_event(5,
         "{\"prompts\":[{\"name\":\"greet\",\"title\":\"Greet\",\"description\":\"say hi\",\"arguments\":[{\"name\":\"who\",\"title\":\"Who\",\"description\":\"person\",\"required\":true},{\"title\":\"noname\"}]},{\"title\":\"noname\"}]}")),
         false);
-    let result: MrCatalogResult =
-        mr_prompts_list(host, client, 5000);
+    let result: MrCatalogResult = mr_catalog_blank();
+    mr_prompts_list(host, client, 5000, &result);
     if result.ok {
         let i: i64 = 0;
         while i < len(result.prompts) {
@@ -1644,8 +1652,8 @@ fn h_legacy_resources(host: &MrHost, client: &MrClient) {
         h_result_event(6,
         "{\"resources\":[{\"name\":\"readme\",\"uri\":\"file:///readme\",\"title\":\"Readme\",\"description\":\"docs\",\"mimeType\":\"text/plain\"},{\"name\":\"nouri\"}]}")),
         false);
-    let result: MrCatalogResult =
-        mr_resources_list(host, client, 5000);
+    let result: MrCatalogResult = mr_catalog_blank();
+    mr_resources_list(host, client, 5000, &result);
     if result.ok {
         let i: i64 = 0;
         while i < len(result.resources) {
@@ -1679,8 +1687,8 @@ fn h_legacy_templates(host: &MrHost, client: &MrClient) {
         h_result_event(7,
         "{\"resourceTemplates\":[{\"name\":\"file\",\"uriTemplate\":\"file:///{path}\",\"mimeType\":\"text/plain\"}]}")),
         false);
-    let result: MrCatalogResult =
-        mr_resource_templates_list(host, client, 5000);
+    let result: MrCatalogResult = mr_catalog_blank();
+    mr_resource_templates_list(host, client, 5000, &result);
     if result.ok {
         let i: i64 = 0;
         while i < len(result.templates) {
@@ -1722,8 +1730,9 @@ fn h_legacy_prompt_get(host: &MrHost, client: &MrClient) {
         "{\"description\":\"greeting\",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"hi Ada\"}},{\"content\":{}}]}")),
         false);
     let args: Vec<MrPair> = h_pairs1("who", "Ada");
-    let outcome: MrPromptGetResult =
-        mr_prompt_get(host, client, 0, 5000, h_s("greet"), &args);
+    let outcome: MrPromptGetResult = mr_prompt_get_blank();
+    mr_prompt_get(host, client, 0, 5000, h_s("greet"), &args,
+                  &outcome);
     if outcome.ok {
         let result: MrPromptResult = outcome.result;
         h_opt(h_s("prompt_get.description"),
@@ -1748,8 +1757,9 @@ fn h_legacy_read(host: &MrHost, client: &MrClient) {
         h_result_event(10,
         "{\"contents\":[{\"uri\":\"file:///readme\",\"text\":\"hello\",\"mimeType\":\"text/plain\",\"_meta\":{\"m\":1}},{\"uri\":\"file:///bin\",\"blob\":\"aGk=\",\"mimeType\":\"application/octet-stream\"},{\"uri\":\"file:///empty\"}]}")),
         false);
-    let outcome: MrReadResourceResult = mr_read_resource(host,
-        client, 0, 5000, h_s("file:///readme"));
+    let outcome: MrReadResourceResult = mr_read_resource_blank();
+    mr_read_resource(host, client, 0, 5000, h_s("file:///readme"),
+                     &outcome);
     if outcome.ok && outcome.has_content {
         let content: MrResourceContent = outcome.content;
         h_show_lit("read.server", content.server);
@@ -1942,17 +1952,18 @@ fn h_section_legacy() {
     let host: MrHost = mr_host_new();
     h_legacy_script(&host);
     let options: MrConnectOptions = h_legacy_options();
+    let client_result: MrClient = mr_client_blank();
     let result: MrConnectResult = mr_connect_remote_ex(&host,
-        &options, h_legacy_config());
-    h_connect_show("legacy", &result);
+        &options, h_legacy_config(), &client_result);
+    h_connect_show("legacy", &result, &client_result);
     h_drain(&host);
-    h_legacy_state(&host, &result.client);
-    h_legacy_tools(&host, &result.client);
-    h_legacy_call(&host, &result.client);
-    h_legacy_prompts(&host, &result.client);
-    h_legacy_resources(&host, &result.client);
-    h_legacy_templates(&host, &result.client);
-    h_section_legacy_b(&host, &result.client);
+    h_legacy_state(&host, &client_result);
+    h_legacy_tools(&host, &client_result);
+    h_legacy_call(&host, &client_result);
+    h_legacy_prompts(&host, &client_result);
+    h_legacy_resources(&host, &client_result);
+    h_legacy_templates(&host, &client_result);
+    h_section_legacy_b(&host, &client_result);
 }
 fn h_section_legacy_b(host: &MrHost, client: &MrClient) {
     h_legacy_prompt_get(host, client);
@@ -2099,7 +2110,8 @@ fn h_modern_skills(host: &MrHost, client: &MrClient) {
     h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
         mr_cat3(h_s("{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":"),
             list_result, h_s("}"))), false);
-    let result: MrSkillsResult = mr_skills_list(host, client, 5000);
+    let result: MrSkillsResult = mr_skills_blank();
+    mr_skills_list(host, client, 5000, &result);
     if result.ok {
         let i: i64 = 0;
         while i < len(result.skills) {
@@ -2116,8 +2128,10 @@ fn h_modern_skill_get(host: &MrHost, client: &MrClient) {
     h_push_spawn_sse(host, 200, h_no_headers(), h_events1(
         mr_cat3(h_s("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"skill\":"),
             h_s(h_files_skill_text()), h_s("}}"))), false);
-    let result: MrSkillResult = mr_skills_get(host, client, 5000,
-        h_s("https://modern.example.com/skills/demo/SKILL.md"));
+    let result: MrSkillResult = mr_skill_result_blank();
+    mr_skills_get(host, client, 5000,
+        h_s("https://modern.example.com/skills/demo/SKILL.md"),
+        &result);
     if result.ok {
         h_skill_show(h_s("skill_get"), &result.skill);
         h_drain(host);
@@ -2178,15 +2192,16 @@ fn h_section_modern() {
     let host: MrHost = mr_host_new();
     h_modern_script(&host);
     let options: MrConnectOptions = h_modern_options();
+    let client_result: MrClient = mr_client_blank();
     let result: MrConnectResult = mr_connect_remote_ex(&host,
-        &options, h_remote("https://modern.example.com/mcp", 2));
-    h_connect_show("modern", &result);
-    h_modern_events(&host, &result.client);
-    h_modern_check(&host, &result.client);
-    h_modern_stream(&host, &result.client);
-    h_modern_skills(&host, &result.client);
-    mr_close(&host, &result.client);
-    h_bool(h_s("modern.closed_after"), result.client.closed);
+        &options, h_remote("https://modern.example.com/mcp", 2), &client_result);
+    h_connect_show("modern", &result, &client_result);
+    h_modern_events(&host, &client_result);
+    h_modern_check(&host, &client_result);
+    h_modern_stream(&host, &client_result);
+    h_modern_skills(&host, &client_result);
+    mr_close(&host, &client_result);
+    h_bool(h_s("modern.closed_after"), client_result.closed);
     h_drain(&host);
 }
 fn h_init_event(id: i64) -> Str {
@@ -2207,9 +2222,9 @@ fn h_section_failures() {
         h_remote("https://mcp.example.com/mcp", 0);
     disabled.has_disabled = true;
     disabled.disabled = true;
-    let disabled_result: MrConnectResult =
-        mr_connect_remote_ex(&host, &options, disabled);
-    h_connect_show("disabled", &disabled_result);
+    let client_disabled_result: MrClient = mr_client_blank();
+    let disabled_result: MrConnectResult = mr_connect_remote_ex(&host, &options, disabled, &client_disabled_result);
+    h_connect_show("disabled", &disabled_result, &client_disabled_result);
     h_drain(&host);
     h_failure_401(&host);
 }
@@ -2227,8 +2242,9 @@ host.has_provider_token = true;
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
     options.has_provider = true;
+    let client_result: MrClient = mr_client_blank();
     let result: MrConnectSimpleResult = mr_connect_remote(host,
-        &options, h_remote("https://mcp.example.com/mcp", 0));
+        &options, h_remote("https://mcp.example.com/mcp", 0), &client_result);
     if result.ok {
         h_show_lit("connect_401", h_s("ok"));
     } else {
@@ -2249,12 +2265,12 @@ fn h_failure_auto(host: &MrHost) {
         h_s("no stream")), false);
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
-    let result: MrConnectResult =
-        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 1));
-    h_connect_show("auto_fallback", &result);
+    let client_result: MrClient = mr_client_blank();
+    let result: MrConnectResult = mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 1), &client_result);
+    h_connect_show("auto_fallback", &result, &client_result);
     h_drain(host);
     if result.ok {
-        h_close_with_delete(host, &result.client);
+        h_close_with_delete(host, &client_result);
     };
     h_failure_modern_unsupported(host);
 }
@@ -2264,9 +2280,9 @@ fn h_failure_modern_unsupported(host: &MrHost) {
             "{\"supportedVersions\":[\"2025-11-25\"]}")), false);
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
-    let result: MrConnectResult =
-        mr_connect_remote_ex(host, &options, h_remote("https://modern.example.com/mcp", 2));
-    h_connect_show("modern_unsupported", &result);
+    let client_result: MrClient = mr_client_blank();
+    let result: MrConnectResult = mr_connect_remote_ex(host, &options, h_remote("https://modern.example.com/mcp", 2), &client_result);
+    h_connect_show("modern_unsupported", &result, &client_result);
     h_drain(host);
     h_failure_dial(host);
 }
@@ -2281,12 +2297,12 @@ fn h_failure_dial(host: &MrHost) {
         h_s("no stream")), false);
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
-    let result: MrConnectResult =
-        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
-    h_connect_show("dial_retry", &result);
+    let client_result: MrClient = mr_client_blank();
+    let result: MrConnectResult = mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0), &client_result);
+    h_connect_show("dial_retry", &result, &client_result);
     h_drain(host);
     if result.ok {
-        h_close_with_delete(host, &result.client);
+        h_close_with_delete(host, &client_result);
     };
     h_failure_transient(host);
 }
@@ -2301,12 +2317,12 @@ fn h_failure_transient(host: &MrHost) {
         h_s("no stream")), false);
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
-    let result: MrConnectResult =
-        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
-    h_connect_show("transient_retry", &result);
+    let client_result: MrClient = mr_client_blank();
+    let result: MrConnectResult = mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0), &client_result);
+    h_connect_show("transient_retry", &result, &client_result);
     h_drain(host);
     if result.ok {
-        h_close_with_delete(host, &result.client);
+        h_close_with_delete(host, &client_result);
     };
     h_failure_expiry(host);
 }
@@ -2322,17 +2338,17 @@ fn h_failure_expiry(host: &MrHost) {
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
     options.has_on_session_expired = true;
-    let result: MrConnectResult =
-        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
-    h_connect_show("expiry", &result);
+    let client_result: MrClient = mr_client_blank();
+    let result: MrConnectResult = mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0), &client_result);
+    h_connect_show("expiry", &result, &client_result);
     h_drain(host);
     h_push_spawn(host, h_http_raw(404, h_no_headers(),
         h_s("session gone")), false);
-    h_request(host, &result.client, h_s("expiry.request"),
+    h_request(host, &client_result, h_s("expiry.request"),
         "tools/list", mr_json_obj(Vec::new()));
-    h_request(host, &result.client, h_s("expiry.request_again"),
+    h_request(host, &client_result, h_s("expiry.request_again"),
         "tools/list", mr_json_obj(Vec::new()));
-    mr_close(host, &result.client);
+    mr_close(host, &client_result);
     h_drain(host);
     h_failure_matrix(host);
 }
@@ -2459,12 +2475,12 @@ fn h_stream_get(host: &MrHost) {
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("srv"));
     options.has_on_tools_changed = true;
-    let result: MrConnectResult =
-        mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0));
-    h_connect_show("get_stream", &result);
-    mr_get_stream_tick(host, &result.client);
+    let client_result: MrClient = mr_client_blank();
+    let result: MrConnectResult = mr_connect_remote_ex(host, &options, h_remote("https://mcp.example.com/mcp", 0), &client_result);
+    h_connect_show("get_stream", &result, &client_result);
+    mr_get_stream_tick(host, &client_result);
     h_drain(host);
-    h_close_with_delete(host, &result.client);
+    h_close_with_delete(host, &client_result);
     h_stream_listen_refused(host);
 }
 fn h_discover_event(capabilities: string) -> Str {
@@ -2480,14 +2496,15 @@ fn h_stream_listen_refused(host: &MrHost) {
         h_s("listen refused")), false);
     let options: MrConnectOptions =
         mr_connect_options(h_s("/work"), h_s("msrv"));
+    let client_result: MrClient = mr_client_blank();
     let result: MrConnectResult = mr_connect_remote_ex(host,
-        &options, h_remote("https://modern.example.com/mcp", 2));
-    mr_listen_tick(host, &result.client);
-    h_connect_show("listen_refused", &result);
+        &options, h_remote("https://modern.example.com/mcp", 2), &client_result);
+    mr_listen_tick(host, &client_result);
+    h_connect_show("listen_refused", &result, &client_result);
     h_drain(host);
     h_list(h_s("listen_refused.kinds_after"),
-        &result.client.listen_kinds);
-    mr_close(host, &result.client);
+        &client_result.listen_kinds);
+    mr_close(host, &client_result);
     h_drain(host);
     h_stream_listen_closed(host);
 }
@@ -2506,16 +2523,17 @@ fn h_stream_listen_closed(host: &MrHost) {
         mr_connect_options(h_s("/work"), h_s("msrv"));
     options.has_on_tools_changed = true;
     options.has_on_prompts_changed = true;
+    let client_result: MrClient = mr_client_blank();
     let result: MrConnectResult = mr_connect_remote_ex(host,
-        &options, h_remote("https://modern.example.com/mcp", 2));
-    mr_listen_tick(host, &result.client);
-    mr_listen_tick(host, &result.client);
-    h_connect_show("listen_closed", &result);
+        &options, h_remote("https://modern.example.com/mcp", 2), &client_result);
+    mr_listen_tick(host, &client_result);
+    mr_listen_tick(host, &client_result);
+    h_connect_show("listen_closed", &result, &client_result);
     h_drain(host);
     h_list(h_s("listen_closed.kinds_after"),
-        &result.client.listen_kinds);
+        &client_result.listen_kinds);
     h_int(h_s("listen_closed.backoff_after"),
-        result.client.listen_backoff_ms);
-    mr_close(host, &result.client);
+        client_result.listen_backoff_ms);
+    mr_close(host, &client_result);
     h_drain(host);
 }

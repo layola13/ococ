@@ -5889,6 +5889,40 @@ unchanged. JS node --jitless at --fn-size-error 5000:
 output. Native leg not run locally (no bear SA build);
 pending xiaomao's serial rerun. WIP, not PASS.
 
+## P2-mcp_remote-2. mcp_remote volume convergence round 2 (P2 face158)
+
+Baseline ba27966: dump-sa 499917 lines / 18363144 B,
+1031 fn, over-5000 0, peak fe_requested_schema 4975
+(imported), AGGCPY 41037; own mr_* 200983 + h_* 25938
+(45.4%), imports fe_*/cr_*/json family untouched.
+Converged by reference/out-parameter threading instead of
+wide value carriers: MrConnectResult/MrConnectSimpleResult
+no longer embed the 1016-byte MrClient (caller holder by
+reference); Option<JsonT> destructuring helpers replaced
+by one mr_pack_opt copy site plus packed tag/payload
+accessors (mr_packed_string/bool/bool_true/number/array/
+object, blank = None); mr_mcp_extension_settings and
+mr_metadata_field return packed Str (blank = None);
+decode_* (tool/prompt/resource/template/part/event_type/
+skill/client_information/server_metadata/resource_metadata)
+and mr_mcp_known_event_of / mr_client_from_credential /
+mr_discovery_from_credential return bool with an out
+holder; mr_mcp_to_elicitation_field and
+mr_mcp_decode_event_notification fill an out holder;
+catalog/tools/prompt_get/read_resource/skills list+get
+chains take an out result holder (retry loops copy the
+final outcome fields); listen/get-stream polls operate on
+client.*_job.reader in place; mr_run_authorize reads
+steps.discovery/steps.client by reference. No public
+semantics change; holder must start blank where noted.
+Volume A/B: 499917 -> 448994 lines (-10.2%),
+18363144 -> 16410072 B (-10.6%); over-5000 0 -> 0, peak
+fe_requested_schema 4975 unchanged, no raise. Oracle
+1029 lines byte-identical x2 sha 7e4e835b unchanged. JS
+node --jitless at --fn-size-error 5000: 1029/1029 0 diff.
+Native leg not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.
+
 ## P2-catalog_fetch-1. catalog_fetch volume convergence (P2 face12)
 
 Third in the face10 ranking (1091879 dump-sa lines at
