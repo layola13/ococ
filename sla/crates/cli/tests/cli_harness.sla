@@ -15237,7 +15237,7 @@ fn h_case_669() {
 }
 
 
-fn h_case_661() {
+fn h_case_670() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15258,7 +15258,7 @@ fn h_case_661() {
     h_run_case(cl_s("root-remote-exit"), code, &st, &detail);
 }
 
-fn h_case_662() {
+fn h_case_671() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15279,7 +15279,7 @@ fn h_case_662() {
     h_run_case(cl_s("root-remote-prompt-existing"), code, &st, &detail);
 }
 
-fn h_case_663() {
+fn h_case_672() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15300,7 +15300,7 @@ fn h_case_663() {
     h_run_case(cl_s("root-remote-prompt-create"), code, &st, &detail);
 }
 
-fn h_case_664() {
+fn h_case_673() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15321,7 +15321,7 @@ fn h_case_664() {
     h_run_case(cl_s("root-remote-two-prompts"), code, &st, &detail);
 }
 
-fn h_case_665() {
+fn h_case_674() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15344,7 +15344,7 @@ fn h_case_665() {
     h_run_case(cl_s("root-remote-session-prompt"), code, &st, &detail);
 }
 
-fn h_case_666() {
+fn h_case_675() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15366,7 +15366,7 @@ fn h_case_666() {
     h_run_case(cl_s("root-remote-nomodel-prompt"), code, &st, &detail);
 }
 
-fn h_case_667() {
+fn h_case_676() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15387,7 +15387,7 @@ fn h_case_667() {
     h_run_case(cl_s("root-remote-idle-error"), code, &st, &detail);
 }
 
-fn h_case_668() {
+fn h_case_677() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15408,7 +15408,7 @@ fn h_case_668() {
     h_run_case(cl_s("root-remote-idle-cancelled"), code, &st, &detail);
 }
 
-fn h_case_669() {
+fn h_case_678() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15429,7 +15429,7 @@ fn h_case_669() {
     h_run_case(cl_s("root-remote-prompt-500"), code, &st, &detail);
 }
 
-fn h_case_670() {
+fn h_case_679() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15450,7 +15450,7 @@ fn h_case_670() {
     h_run_case(cl_s("root-remote-ensure-create-500"), code, &st, &detail);
 }
 
-fn h_case_671() {
+fn h_case_680() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15472,7 +15472,7 @@ fn h_case_671() {
     h_run_case(cl_s("root-remote-seed-rows-continue"), code, &st, &detail);
 }
 
-fn h_case_672() {
+fn h_case_681() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15493,7 +15493,7 @@ fn h_case_672() {
     h_run_case(cl_s("root-remote-poll-retry"), code, &st, &detail);
 }
 
-fn h_case_673() {
+fn h_case_682() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15514,7 +15514,7 @@ fn h_case_673() {
     h_run_case(cl_s("root-remote-health-noversion"), code, &st, &detail);
 }
 
-fn h_case_674() {
+fn h_case_683() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15535,7 +15535,7 @@ fn h_case_674() {
     h_run_case(cl_s("root-remote-health-401"), code, &st, &detail);
 }
 
-fn h_case_675() {
+fn h_case_684() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15556,7 +15556,7 @@ fn h_case_675() {
     h_run_case(cl_s("root-remote-goal"), code, &st, &detail);
 }
 
-fn h_case_676() {
+fn h_case_685() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15578,7 +15578,7 @@ fn h_case_676() {
     h_run_case(cl_s("root-remote-auth"), code, &st, &detail);
 }
 
-fn h_case_677() {
+fn h_case_686() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15600,7 +15600,7 @@ fn h_case_677() {
     h_run_case(cl_s("root-tty-edit-del"), code, &st, &detail);
 }
 
-fn h_case_678() {
+fn h_case_687() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15622,7 +15622,7 @@ fn h_case_678() {
     h_run_case(cl_s("root-tty-edit-ctrl-a"), code, &st, &detail);
 }
 
-fn h_case_679() {
+fn h_case_688() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15644,7 +15644,7 @@ fn h_case_679() {
     h_run_case(cl_s("root-tty-edit-ctrl-e"), code, &st, &detail);
 }
 
-fn h_case_680() {
+fn h_case_689() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15666,7 +15666,7 @@ fn h_case_680() {
     h_run_case(cl_s("root-tty-edit-ctrl-k"), code, &st, &detail);
 }
 
-fn h_case_681() {
+fn h_case_690() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15688,7 +15688,7 @@ fn h_case_681() {
     h_run_case(cl_s("root-tty-edit-ctrl-u"), code, &st, &detail);
 }
 
-fn h_case_682() {
+fn h_case_691() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15710,7 +15710,7 @@ fn h_case_682() {
     h_run_case(cl_s("root-tty-edit-ctrl-w"), code, &st, &detail);
 }
 
-fn h_case_683() {
+fn h_case_692() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15732,7 +15732,7 @@ fn h_case_683() {
     h_run_case(cl_s("root-tty-edit-left-right"), code, &st, &detail);
 }
 
-fn h_case_684() {
+fn h_case_693() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15754,7 +15754,7 @@ fn h_case_684() {
     h_run_case(cl_s("root-tty-edit-home-end"), code, &st, &detail);
 }
 
-fn h_case_685() {
+fn h_case_694() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15776,7 +15776,7 @@ fn h_case_685() {
     h_run_case(cl_s("root-tty-edit-alt-b"), code, &st, &detail);
 }
 
-fn h_case_686() {
+fn h_case_695() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15798,7 +15798,7 @@ fn h_case_686() {
     h_run_case(cl_s("root-tty-edit-alt-f"), code, &st, &detail);
 }
 
-fn h_case_687() {
+fn h_case_696() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15820,7 +15820,7 @@ fn h_case_687() {
     h_run_case(cl_s("root-tty-edit-alt-d"), code, &st, &detail);
 }
 
-fn h_case_688() {
+fn h_case_697() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15842,7 +15842,7 @@ fn h_case_688() {
     h_run_case(cl_s("root-tty-edit-ctrl-d"), code, &st, &detail);
 }
 
-fn h_case_689() {
+fn h_case_698() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15864,7 +15864,7 @@ fn h_case_689() {
     h_run_case(cl_s("root-tty-edit-slash"), code, &st, &detail);
 }
 
-fn h_case_690() {
+fn h_case_699() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15886,7 +15886,7 @@ fn h_case_690() {
     h_run_case(cl_s("root-tty-edit-empty"), code, &st, &detail);
 }
 
-fn h_case_691() {
+fn h_case_700() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15911,7 +15911,7 @@ fn h_case_691() {
     h_run_case(cl_s("root-tty-hist-up"), code, &st, &detail);
 }
 
-fn h_case_692() {
+fn h_case_701() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15936,7 +15936,7 @@ fn h_case_692() {
     h_run_case(cl_s("root-tty-hist-up-up-down"), code, &st, &detail);
 }
 
-fn h_case_693() {
+fn h_case_702() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15961,7 +15961,7 @@ fn h_case_693() {
     h_run_case(cl_s("root-tty-hist-up-past"), code, &st, &detail);
 }
 
-fn h_case_694() {
+fn h_case_703() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -15986,7 +15986,7 @@ fn h_case_694() {
     h_run_case(cl_s("root-tty-hist-draft"), code, &st, &detail);
 }
 
-fn h_case_695() {
+fn h_case_704() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16011,7 +16011,7 @@ fn h_case_695() {
     h_run_case(cl_s("root-tty-hist-badline-selfheal"), code, &st, &detail);
 }
 
-fn h_case_696() {
+fn h_case_705() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16036,7 +16036,7 @@ fn h_case_696() {
     h_run_case(cl_s("root-tty-hist-empty"), code, &st, &detail);
 }
 
-fn h_case_697() {
+fn h_case_706() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16058,7 +16058,7 @@ fn h_case_697() {
     h_run_case(cl_s("root-tty-hist-noseed"), code, &st, &detail);
 }
 
-fn h_case_698() {
+fn h_case_707() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16083,7 +16083,7 @@ fn h_case_698() {
     h_run_case(cl_s("root-tty-hist-shell"), code, &st, &detail);
 }
 
-fn h_case_699() {
+fn h_case_708() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16108,7 +16108,7 @@ fn h_case_699() {
     h_run_case(cl_s("root-tty-hist-edit-recall"), code, &st, &detail);
 }
 
-fn h_case_700() {
+fn h_case_709() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16133,7 +16133,7 @@ fn h_case_700() {
     h_run_case(cl_s("root-tty-hist-submit-nowrite"), code, &st, &detail);
 }
 
-fn h_case_701() {
+fn h_case_710() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16158,7 +16158,7 @@ fn h_case_701() {
     h_run_case(cl_s("root-tty-hist-cap51-selfheal"), code, &st, &detail);
 }
 
-fn h_case_702() {
+fn h_case_711() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16180,7 +16180,7 @@ fn h_case_702() {
     h_run_case(cl_s("root-tty-hist-submit-noseed"), code, &st, &detail);
 }
 
-fn h_case_703() {
+fn h_case_712() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16202,7 +16202,7 @@ fn h_case_703() {
     h_run_case(cl_s("root-tty-complete-tab-slash"), code, &st, &detail);
 }
 
-fn h_case_704() {
+fn h_case_713() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16224,7 +16224,7 @@ fn h_case_704() {
     h_run_case(cl_s("root-tty-complete-tab-slash-enter"), code, &st, &detail);
 }
 
-fn h_case_705() {
+fn h_case_714() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16246,7 +16246,7 @@ fn h_case_705() {
     h_run_case(cl_s("root-tty-complete-tab-plain"), code, &st, &detail);
 }
 
-fn h_case_706() {
+fn h_case_715() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16269,7 +16269,7 @@ fn h_case_706() {
     h_run_case(cl_s("root-tty-complete-at-menu"), code, &st, &detail);
 }
 
-fn h_case_707() {
+fn h_case_716() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16292,7 +16292,7 @@ fn h_case_707() {
     h_run_case(cl_s("root-tty-complete-at-nomatch"), code, &st, &detail);
 }
 
-fn h_case_708() {
+fn h_case_717() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16314,7 +16314,7 @@ fn h_case_708() {
     h_run_case(cl_s("root-tty-complete-slash-menu-down"), code, &st, &detail);
 }
 
-fn h_case_709() {
+fn h_case_718() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16339,7 +16339,7 @@ fn h_case_709() {
     h_run_case(cl_s("root-tty-complete-slash-menu-up"), code, &st, &detail);
 }
 
-fn h_case_710() {
+fn h_case_719() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16357,7 +16357,7 @@ fn h_case_710() {
     h_run_case(cl_s("root-goal-scalar-quoted-empty"), code, &st, &detail);
 }
 
-fn h_case_711() {
+fn h_case_720() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16375,7 +16375,7 @@ fn h_case_711() {
     h_run_case(cl_s("root-goal-scalar-quoted-spaces"), code, &st, &detail);
 }
 
-fn h_case_712() {
+fn h_case_721() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16393,7 +16393,7 @@ fn h_case_712() {
     h_run_case(cl_s("root-goal-scalar-quoted-pause-first"), code, &st, &detail);
 }
 
-fn h_case_713() {
+fn h_case_722() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16411,7 +16411,7 @@ fn h_case_713() {
     h_run_case(cl_s("root-goal-scalar-quoted-curly-create"), code, &st, &detail);
 }
 
-fn h_case_714() {
+fn h_case_723() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16429,7 +16429,7 @@ fn h_case_714() {
     h_run_case(cl_s("root-goal-scalar-mismatch"), code, &st, &detail);
 }
 
-fn h_case_715() {
+fn h_case_724() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16447,7 +16447,7 @@ fn h_case_715() {
     h_run_case(cl_s("root-goal-scalar-nested"), code, &st, &detail);
 }
 
-fn h_case_716() {
+fn h_case_725() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16465,7 +16465,7 @@ fn h_case_716() {
     h_run_case(cl_s("root-goal-scalar-single-quote-char"), code, &st, &detail);
 }
 
-fn h_case_717() {
+fn h_case_726() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16483,7 +16483,7 @@ fn h_case_717() {
     h_run_case(cl_s("root-goal-scalar-pause-now"), code, &st, &detail);
 }
 
-fn h_case_718() {
+fn h_case_727() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16501,7 +16501,7 @@ fn h_case_718() {
     h_run_case(cl_s("root-goal-scalar-len4001"), code, &st, &detail);
 }
 
-fn h_case_719() {
+fn h_case_728() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16519,7 +16519,7 @@ fn h_case_719() {
     h_run_case(cl_s("root-goal-scalar-len4001-quoted"), code, &st, &detail);
 }
 
-fn h_case_720() {
+fn h_case_729() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16537,7 +16537,7 @@ fn h_case_720() {
     h_run_case(cl_s("root-goal-scalar-len4000-quoted"), code, &st, &detail);
 }
 
-fn h_case_721() {
+fn h_case_730() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16555,7 +16555,7 @@ fn h_case_721() {
     h_run_case(cl_s("root-goal-scalar-emoji2001"), code, &st, &detail);
 }
 
-fn h_case_722() {
+fn h_case_731() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16573,7 +16573,7 @@ fn h_case_722() {
     h_run_case(cl_s("root-goal-scalar-emoji2000"), code, &st, &detail);
 }
 
-fn h_case_723() {
+fn h_case_732() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16594,7 +16594,7 @@ fn h_case_723() {
     h_run_case(cl_s("root-goal-scalar-error-then-create"), code, &st, &detail);
 }
 
-fn h_case_724() {
+fn h_case_733() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16615,7 +16615,7 @@ fn h_case_724() {
     h_run_case(cl_s("root-goal-scalar-upper-control"), code, &st, &detail);
 }
 
-fn h_case_725() {
+fn h_case_734() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16637,7 +16637,7 @@ fn h_case_725() {
     h_run_case(cl_s("root-tty-shell-bang"), code, &st, &detail);
 }
 
-fn h_case_726() {
+fn h_case_735() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16659,7 +16659,7 @@ fn h_case_726() {
     h_run_case(cl_s("root-tty-shell-bang-type"), code, &st, &detail);
 }
 
-fn h_case_727() {
+fn h_case_736() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16681,7 +16681,7 @@ fn h_case_727() {
     h_run_case(cl_s("root-tty-shell-bang-nonempty"), code, &st, &detail);
 }
 
-fn h_case_728() {
+fn h_case_737() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16703,7 +16703,7 @@ fn h_case_728() {
     h_run_case(cl_s("root-tty-shell-bang-bang"), code, &st, &detail);
 }
 
-fn h_case_729() {
+fn h_case_738() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16725,7 +16725,7 @@ fn h_case_729() {
     h_run_case(cl_s("root-tty-shell-bang-cursor"), code, &st, &detail);
 }
 
-fn h_case_730() {
+fn h_case_739() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16747,7 +16747,7 @@ fn h_case_730() {
     h_run_case(cl_s("root-tty-shell-ctrlc-empty"), code, &st, &detail);
 }
 
-fn h_case_731() {
+fn h_case_740() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16769,7 +16769,7 @@ fn h_case_731() {
     h_run_case(cl_s("root-tty-shell-ctrlc-empty-type"), code, &st, &detail);
 }
 
-fn h_case_732() {
+fn h_case_741() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16791,7 +16791,7 @@ fn h_case_732() {
     h_run_case(cl_s("root-tty-shell-ctrlc-text"), code, &st, &detail);
 }
 
-fn h_case_733() {
+fn h_case_742() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16813,7 +16813,7 @@ fn h_case_733() {
     h_run_case(cl_s("root-tty-shell-ctrlc-text-type"), code, &st, &detail);
 }
 
-fn h_case_734() {
+fn h_case_743() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16838,7 +16838,7 @@ fn h_case_734() {
     h_run_case(cl_s("root-tty-shell-recall-ctrlc"), code, &st, &detail);
 }
 
-fn h_case_735() {
+fn h_case_744() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16860,7 +16860,7 @@ fn h_case_735() {
     h_run_case(cl_s("root-tty-shell-submit"), code, &st, &detail);
 }
 
-fn h_case_736() {
+fn h_case_745() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16882,7 +16882,7 @@ fn h_case_736() {
     h_run_case(cl_s("root-tty-shell-submit-type"), code, &st, &detail);
 }
 
-fn h_case_737() {
+fn h_case_746() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16904,7 +16904,7 @@ fn h_case_737() {
     h_run_case(cl_s("root-tty-shell-submit-bang-literal"), code, &st, &detail);
 }
 
-fn h_case_738() {
+fn h_case_747() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16926,7 +16926,7 @@ fn h_case_738() {
     h_run_case(cl_s("root-tty-at-fuzzy-gen"), code, &st, &detail);
 }
 
-fn h_case_739() {
+fn h_case_748() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16948,7 +16948,7 @@ fn h_case_739() {
     h_run_case(cl_s("root-tty-at-fuzzy-upper-gen"), code, &st, &detail);
 }
 
-fn h_case_740() {
+fn h_case_749() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16970,7 +16970,7 @@ fn h_case_740() {
     h_run_case(cl_s("root-tty-at-fuzzy-e"), code, &st, &detail);
 }
 
-fn h_case_741() {
+fn h_case_750() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -16992,7 +16992,7 @@ fn h_case_741() {
     h_run_case(cl_s("root-tty-at-fuzzy-eneral"), code, &st, &detail);
 }
 
-fn h_case_742() {
+fn h_case_751() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17014,7 +17014,7 @@ fn h_case_742() {
     h_run_case(cl_s("root-tty-at-fuzzy-xplore"), code, &st, &detail);
 }
 
-fn h_case_743() {
+fn h_case_752() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17036,7 +17036,7 @@ fn h_case_743() {
     h_run_case(cl_s("root-tty-at-fuzzy-eral"), code, &st, &detail);
 }
 
-fn h_case_744() {
+fn h_case_753() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17058,7 +17058,7 @@ fn h_case_744() {
     h_run_case(cl_s("root-tty-at-fuzzy-x"), code, &st, &detail);
 }
 
-fn h_case_745() {
+fn h_case_754() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17080,7 +17080,7 @@ fn h_case_745() {
     h_run_case(cl_s("root-tty-at-fuzzy-gnrl"), code, &st, &detail);
 }
 
-fn h_case_746() {
+fn h_case_755() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17102,7 +17102,7 @@ fn h_case_746() {
     h_run_case(cl_s("root-tty-at-fuzzy-agent"), code, &st, &detail);
 }
 
-fn h_case_747() {
+fn h_case_756() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17124,7 +17124,7 @@ fn h_case_747() {
     h_run_case(cl_s("root-tty-at-fuzzy-gneral"), code, &st, &detail);
 }
 
-fn h_case_748() {
+fn h_case_757() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17146,7 +17146,7 @@ fn h_case_748() {
     h_run_case(cl_s("root-tty-at-fuzzy-explroe"), code, &st, &detail);
 }
 
-fn h_case_749() {
+fn h_case_758() {
     let st: ClState = h_new_state();
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_MODELS_FETCH"), cl_s("1"));
     cl_env_set(&st, cl_s("OPENCODE_DISABLE_AUTOUPDATE"), cl_s("1"));
@@ -17919,5 +17919,14 @@ fn main() -> i64 {
     h_case_747();
     h_case_748();
     h_case_749();
+    h_case_750();
+    h_case_751();
+    h_case_752();
+    h_case_753();
+    h_case_754();
+    h_case_755();
+    h_case_756();
+    h_case_757();
+    h_case_758();
     return 0;
 }
