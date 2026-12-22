@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
+# P2 face112 volume convergence: shared cd_push_*/h_push_u8
+# helpers at 47 push sites; dump-sa 20692 -> 17016 lines
+# (708083 -> 579931 B, -17.8%/-18.1%), fn-size over5000
+# 0 -> 0 peak 1419. Oracle 35 lines sha 93cff4f6
+# double-run identical (ORACLE_ONLY); JS node --jitless
+# 35/35 0 diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY; native pending bear SA
+# rerun (WIP, not PASS).
 # Differential run: OCaml Config_discovery vs SLA config_discovery.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-i}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -30,6 +38,7 @@ ln -s "$FIX/proj/loop1" "$FIX/proj/loop2"
 ln -s "$FIX/proj/nowhere-claude" "$FIX/proj/a/.claude"
 
 (cd "$FIX/proj" && FIXDIR="$FIX" "$OCAMLRUN" "$WORK/oracle") > "$EVIDENCE/config_discovery_ocaml.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 : > "$EVIDENCE/config_discovery_sla.txt"
 for part in p1 p2a p2b p3a p3b; do
@@ -68,6 +77,7 @@ cat "$EVIDENCE/config_discovery_sla_${part}.txt" >> "$EVIDENCE/config_discovery_
 done
 
 sed -E 's|/tmp/tmp\.[A-Za-z0-9]+|FIXROOT|g' "$EVIDENCE/config_discovery_ocaml.txt" > "$EVIDENCE/config_discovery_ocaml_norm.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 sed -E 's|/tmp/tmp\.[A-Za-z0-9]+|FIXROOT|g' "$EVIDENCE/config_discovery_sla.txt" > "$EVIDENCE/config_discovery_sla_norm.txt"
 if diff -u "$EVIDENCE/config_discovery_ocaml_norm.txt" "$EVIDENCE/config_discovery_sla_norm.txt" > "$EVIDENCE/config_discovery_diff.txt"; then
   echo "config_discovery differential: PASS ($(wc -l < "$EVIDENCE/config_discovery_ocaml.txt") canonical lines, 0 diff)"

@@ -44,10 +44,16 @@ struct CdDiscovered {
     missing: bool,
 }
 
+// P2 face112 volume convergence: shared push helpers so the
+// element-copy expansion is emitted once per element type.
+fn cd_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn cd_push_discovered(v: &Vec<CdDiscovered>, x: CdDiscovered) { v.push(x); }
+fn cd_push_project(v: &Vec<CdProjectEntry>, x: CdProjectEntry) { v.push(x); }
+
 fn cd_names() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    out.push(str_from_string("opencode.json"));
-    out.push(str_from_string("opencode.jsonc"));
+    cd_push_str(&out, str_from_string("opencode.json"));
+    cd_push_str(&out, str_from_string("opencode.jsonc"));
     return out;
 }
 
@@ -121,7 +127,7 @@ fn cd_directories_up_from(cwd: Str, start: Str) -> Vec<Str> {
     let dir: Str = start;
     while true {
         dir = cd_normalize_from(cwd, dir);
-        acc.push(dir);
+        cd_push_str(&acc, dir);
         let up: Str = cd_parent_from(cwd, dir);
         if str_equal(up, dir) { return acc; };
         dir = up;
@@ -145,7 +151,7 @@ fn cd_dedup(list: Vec<Str>) -> Vec<Str> {
             if str_equal(out[j], item) { seen = true; };
             j = j + 1;
         }
-        if !seen { out.push(item); };
+        if !seen { cd_push_str(&out, item); };
         i = i + 1;
     }
     return out;
@@ -184,7 +190,7 @@ fn cd_rev_strs(list: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = len(list) - 1;
     while i >= 0 {
-        out.push(list[i]);
+        cd_push_str(&out, list[i]);
         i = i - 1;
     }
     return out;
@@ -194,7 +200,7 @@ fn cd_rev_discovered(list: Vec<CdDiscovered>) -> Vec<CdDiscovered> {
     let out: Vec<CdDiscovered> = Vec::new();
     let i: i64 = len(list) - 1;
     while i >= 0 {
-        out.push(list[i]);
+        cd_push_discovered(&out, list[i]);
         i = i - 1;
     }
     return out;
@@ -209,11 +215,11 @@ fn cd_global_roots_from(cwd: Str, config_directories: Vec<Str>,
     let roots: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(config_directories) {
-        roots.push(cd_resolve_from(cwd, config_directories[i]));
+        cd_push_str(&roots, cd_resolve_from(cwd, config_directories[i]));
         i = i + 1;
     }
-    roots.push(cd_resolve_from(cwd, global_claude));
-    roots.push(cd_resolve_from(cwd, global_agents));
+    cd_push_str(&roots, cd_resolve_from(cwd, global_claude));
+    cd_push_str(&roots, cd_resolve_from(cwd, global_agents));
     return roots;
 }
 
@@ -224,7 +230,7 @@ fn cd_global_files_from(cwd: Str, config_directories: Vec<Str>) -> Vec<Str> {
     while fi < len(config_directories) {
         let ni: i64 = 0;
         while ni < len(names) {
-            files.push(cd_resolve_from(cwd,
+            cd_push_str(&files, cd_resolve_from(cwd,
                 cd_join(config_directories[fi], names[ni])));
             ni = ni + 1;
         }
@@ -237,7 +243,7 @@ fn cd_resolved_dirs_from(cwd: Str, config_directories: Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(config_directories) {
-        out.push(cd_resolve_from(cwd, config_directories[i]));
+        cd_push_str(&out, cd_resolve_from(cwd, config_directories[i]));
         i = i + 1;
     }
     return out;
@@ -249,7 +255,7 @@ fn cd_directories_from(cwd: Str, project_enabled: bool,
     if project_enabled {
         let current: Str = cd_resolve_from(cwd, start);
         if cd_str_mem(&resolved_config_dirs, current) {
-            directories.push(cd_normalize_from(cwd, start));
+            cd_push_str(&directories, cd_normalize_from(cwd, start));
         } else {
             directories = cd_directories_up_from(cwd, start);
         };
@@ -261,18 +267,18 @@ fn cd_discovered_from(cwd: Str, directories: Vec<Str>) -> Vec<CdDiscovered> {
     // Candidate order per directory in the original:
     // .claude, .agents, .opencode, then names reversed.
     let candidates: Vec<Str> = Vec::new();
-    candidates.push(str_from_string(".claude"));
-    candidates.push(str_from_string(".agents"));
-    candidates.push(str_from_string(".opencode"));
-    candidates.push(str_from_string("opencode.jsonc"));
-    candidates.push(str_from_string("opencode.json"));
+    cd_push_str(&candidates, str_from_string(".claude"));
+    cd_push_str(&candidates, str_from_string(".agents"));
+    cd_push_str(&candidates, str_from_string(".opencode"));
+    cd_push_str(&candidates, str_from_string("opencode.jsonc"));
+    cd_push_str(&candidates, str_from_string("opencode.json"));
     let discovered: Vec<CdDiscovered> = Vec::new();
     let di: i64 = 0;
     while di < len(directories) {
         let ki: i64 = 0;
         while ki < len(candidates) {
             let item: Str = cd_join(directories[di], candidates[ki]);
-            discovered.push(CdDiscovered {
+            cd_push_discovered(&discovered, CdDiscovered {
                 item: item,
                 resolved: cd_resolve_from(cwd, item),
                 missing: !cd_exists(item),
@@ -315,7 +321,7 @@ fn cd_visible_entries_from(global_enabled: bool, global_roots: Vec<Str>,
     while vi < len(discovered) {
         let entry: CdDiscovered = discovered[vi];
         if cd_entry_visible(global_enabled, global_roots, global_files, entry) {
-            out.push(entry);
+            cd_push_discovered(&out, entry);
         };
         vi = vi + 1;
     }
@@ -326,7 +332,7 @@ fn cd_visible_items(visible_entries: Vec<CdDiscovered>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let wi: i64 = 0;
     while wi < len(visible_entries) {
-        out.push(visible_entries[wi].item);
+        cd_push_str(&out, visible_entries[wi].item);
         wi = wi + 1;
     }
     return out;
@@ -342,7 +348,7 @@ fn cd_direct_from(project_enabled: bool, visible: Vec<Str>) -> Vec<Str> {
             if !str_equal(base, str_from_string(".agents"))
                 && !str_equal(base, str_from_string(".claude"))
                 && !str_equal(base, str_from_string(".opencode")) {
-                kept.push(visible[xi]);
+                cd_push_str(&kept, visible[xi]);
             };
             xi = xi + 1;
         }
@@ -360,7 +366,7 @@ fn cd_project_from(project_enabled: bool,
         while xi < len(visible_entries) {
             if str_equal(cd_basename(visible_entries[xi].item),
                 str_from_string(".opencode")) {
-                kept.push(visible_entries[xi]);
+                cd_push_discovered(&kept, visible_entries[xi]);
             };
             xi = xi + 1;
         }
@@ -369,7 +375,7 @@ fn cd_project_from(project_enabled: bool,
         while yi < len(rev) {
             let present: bool = false;
             if !rev[yi].missing { present = cd_is_dir(rev[yi].item); };
-            project.push(CdProjectEntry { path: rev[yi].item, present: present });
+            cd_push_project(&project, CdProjectEntry { path: rev[yi].item, present: present });
             yi = yi + 1;
         }
     };
@@ -386,19 +392,19 @@ fn cd_claude_from(global_enabled: bool, claude_enabled: bool,
         return empty;
     };
     let all: Vec<Str> = Vec::new();
-    if global_enabled { all.push(global_claude); };
+    if global_enabled { cd_push_str(&all, global_claude); };
     let kept: Vec<Str> = Vec::new();
     let xi: i64 = 0;
     while xi < len(visible) {
         if str_equal(cd_basename(visible[xi]), str_from_string(".claude")) {
-            kept.push(visible[xi]);
+            cd_push_str(&kept, visible[xi]);
         };
         xi = xi + 1;
     }
     let rev: Vec<Str> = cd_rev_strs(kept);
     let yi: i64 = 0;
     while yi < len(rev) {
-        all.push(rev[yi]);
+        cd_push_str(&all, rev[yi]);
         yi = yi + 1;
     }
     return cd_dedup(all);
@@ -407,19 +413,19 @@ fn cd_claude_from(global_enabled: bool, claude_enabled: bool,
 fn cd_agents_from(global_enabled: bool, global_agents: Str,
     visible: Vec<Str>) -> Vec<Str> {
     let all: Vec<Str> = Vec::new();
-    if global_enabled { all.push(global_agents); };
+    if global_enabled { cd_push_str(&all, global_agents); };
     let kept: Vec<Str> = Vec::new();
     let xi: i64 = 0;
     while xi < len(visible) {
         if str_equal(cd_basename(visible[xi]), str_from_string(".agents")) {
-            kept.push(visible[xi]);
+            cd_push_str(&kept, visible[xi]);
         };
         xi = xi + 1;
     }
     let rev: Vec<Str> = cd_rev_strs(kept);
     let yi: i64 = 0;
     while yi < len(rev) {
-        all.push(rev[yi]);
+        cd_push_str(&all, rev[yi]);
         yi = yi + 1;
     }
     return cd_dedup(all);
@@ -438,8 +444,8 @@ fn cd_discover_from(
     let global_claude: Str = cd_join(paths.home, str_from_string(".claude"));
     let global_agents: Str = cd_join(paths.home, str_from_string(".agents"));
     let config_directories: Vec<Str> = Vec::new();
-    config_directories.push(cd_system_directory());
-    config_directories.push(global_directory);
+    cd_push_str(&config_directories, cd_system_directory());
+    cd_push_str(&config_directories, global_directory);
     let global_roots: Vec<Str> = cd_global_roots_from(cwd,
         config_directories, global_claude, global_agents);
     let global_files: Vec<Str> = cd_global_files_from(cwd, config_directories);
@@ -491,7 +497,7 @@ fn cd_global_files(paths: GlobalPaths) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(names) {
-        out.push(cd_join(paths.config, names[i]));
+        cd_push_str(&out, cd_join(paths.config, names[i]));
         i = i + 1;
     }
     return out;

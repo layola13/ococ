@@ -8043,3 +8043,24 @@ CAML_LD_LIBRARY_PATH added) and ORACLE_ONLY
 mode added. Native leg not run locally (no bear
 SA build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-config_discovery-1. config_discovery volume convergence (P2 face112)
+
+Next unconverged crate in the chain (20692
+dump-sa lines; baseline e544a46). Converged by
+the face4-14 push method: shared cd_push_*
+helpers at 32 src push sites (plus 6 harness
+cd_push_str reuses) and h_push_u8 at 9 harness
+sites (env single site left direct). Volume A/B
+(whole unit dump-sa, paired baseline e544a46):
+before 20692 lines / 708083 B, after 17016
+lines / 579931 B (-17.8% lines, -18.1% bytes).
+Fn-size over-5000 0 -> 0, peak gp_entries 1419
+(import) unchanged. Oracle 35 lines sha
+93cff4f6, double-run identical via ORACLE_ONLY.
+JS node --jitless at --fn-size-error 5000:
+35/35, 0 diff vs oracle, byte-identical to the
+before run. Runner toolchain paths modernized
+and ORACLE_ONLY mode added. Native leg not run
+locally (no bear SA build); pending xiaomao's
+serial rerun. WIP, not PASS.
