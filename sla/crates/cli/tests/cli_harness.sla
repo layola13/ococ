@@ -17239,6 +17239,44 @@ fn h_case_785() {
     h_run_case(cl_s("ab7-plugin-list-seeded4"), code, &st, &detail);
 }
 
+fn h_case_786() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_add_file(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"model\":\"anthropic/claude-sonnet-4-5\"}\n"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("session"));
+    argv.push(cl_s("list"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-session-list-seeded4"), code, &st, &detail);
+}
+
+fn h_case_787() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    cl_fs_add_file(&st, cl_s("/tmp/clifix/cwd/opencode.json"), cl_s("{\"model\":\"anthropic/claude-sonnet-4-5\"}\n"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("debug"));
+    argv.push(cl_s("config"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-debug-config-seeded4"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -18026,5 +18064,7 @@ fn main() -> i64 {
     h_case_783();
     h_case_784();
     h_case_785();
+    h_case_786();
+    h_case_787();
     return 0;
 }
