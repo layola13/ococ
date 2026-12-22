@@ -93,6 +93,7 @@ let stdin_bytes = ref ""
 let stdin_pos = ref 0
 let winsize = ref (80, 24)
 let is_tty = ref false
+let isatty _fd = !is_tty
 
 let read_stdin_byte () =
   if !stdin_pos >= String.length !stdin_bytes then None
