@@ -6772,3 +6772,42 @@ headers. Credential-shaped values are all fake.
   whole+object native 0 diff, fn-size peak 4976 < 5000
   (cw_cmd_store untouched), heap SA_HEAP_BYTES=1900000000.
   Native serial rerun after S8 decides PASS/score.
+
+## AE12-S10 cli session-shell
+
+- session list/delete/export/import execution bodies over
+  the POSTPARSE stubs, recon first (20 oracle probe cases,
+  evidence ae12-evidence-s10/): load_context host-injected
+  (scripted db store, three localhost discovery probes
+  into clog; no deps gate on this face) for list/delete/
+  export and for import after the file read. Empty injected
+  store: list table prints nothing, list --format json
+  prints [], delete/export of any ses id report
+  "Session not found: <id>" code 1, export without id in
+  a non-interactive terminal prints the export_no_id_error
+  before any context load. Import mirrors
+  Session_cmd.import_parse/import_into validation:
+  SchemaError faces (invalid JSON string, non-object),
+  Bad Request (info/messages shape, id ses-prefix,
+  valid_info projectID/cost/tokens+cache/time/location),
+  duplicate message ids, parentID lookup, and the
+  Imported session success line.
+- Disclosed: the injected store is empty, so seeded-store
+  faces are unmodeled -- list table/json row rendering,
+  delete/export (incl. --sanitize) of a real session,
+  import Already_exists, and message-owner collision
+  across sessions cannot occur here. Message decode is
+  the string-id surface only (full Message_json.of_json
+  validation unmodeled); duplicate JSON keys resolve
+  last-wins in the span parser vs first-wins assoc in
+  the original. Remote --server success faces and
+  import http(s) URL fetch are excluded (explicit-server
+  unreachable error already modeled); the tty export
+  picker stays POSTPARSE. --directory import override
+  only retargets the stored location, unobservable on
+  the empty store.
+- Differential: cli harness 794 cases (14 new session-*),
+  15705 canonical lines, oracle double-run byte-identical,
+  whole+object native 0 diff, fn-size peak 4976 < 5000
+  (cw_cmd_store untouched), heap SA_HEAP_BYTES=1900000000.
+  Native serial rerun after S9 decides PASS/score.

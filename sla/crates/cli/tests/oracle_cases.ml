@@ -794,6 +794,20 @@ let setups : (string * setup) list = [
   ("acp-prompt-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"ses_missing\",\"prompt\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n"; cwd_sub = "cwd" });
   ("acp-load-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/load\",\"params\":{\"sessionId\":\"ses_missing\",\"cwd\":\"/tmp/clifix/cwd\",\"mcpServers\":[]}}\n"; cwd_sub = "cwd" });
   ("acp-no-method", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "{\"jsonrpc\":\"2.0\",\"id\":9,\"params\":{}}\n"; cwd_sub = "cwd" });
+  ("session-list", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-list-json", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-list-n1", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-list-fmtbad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-noid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-nofile", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-dir", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/bad.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-notobject", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/arr.json", "[]")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-badinfo", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/badinfo.json", "{\"info\":{},\"messages\":[]}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-valid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/valid.json", "{\"info\": {\"id\": \"ses_import1\", \"projectID\": \"global\", \"cost\": 0, \"tokens\": {\"input\": 1, \"output\": 2, \"reasoning\": 3, \"cache\": {\"read\": 4, \"write\": 5}}, \"time\": {\"created\": 1700000000000, \"updated\": 1700000001000}, \"location\": {\"directory\": \"/tmp/clifix/cwd\"}, \"title\": \"Imported\"}, \"messages\": []}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-import-parent-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/parent.json", "{\"info\": {\"id\": \"ses_import1\", \"projectID\": \"global\", \"cost\": 0, \"tokens\": {\"input\": 1, \"output\": 2, \"reasoning\": 3, \"cache\": {\"read\": 4, \"write\": 5}}, \"time\": {\"created\": 1700000000000, \"updated\": 1700000001000}, \"location\": {\"directory\": \"/tmp/clifix/cwd\"}, \"title\": \"Imported\", \"parentID\": \"ses_nope\"}, \"messages\": []}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4049,5 +4063,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("acp-no-method", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["acp"]))
+  );
+  ("session-list", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"]))
+  );
+  ("session-list-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"; "--format"; "json"]))
+  );
+  ("session-list-n1", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"; "-n"; "1"]))
+  );
+  ("session-list-fmtbad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"; "--format"; "yaml"]))
+  );
+  ("session-delete-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_missing"]))
+  );
+  ("session-export-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "ses_missing"]))
+  );
+  ("session-export-noid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"]))
+  );
+  ("session-import-nofile", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "nope.json"]))
+  );
+  ("session-import-dir", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "."]))
+  );
+  ("session-import-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "bad.json"]))
+  );
+  ("session-import-notobject", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "arr.json"]))
+  );
+  ("session-import-badinfo", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "badinfo.json"]))
+  );
+  ("session-import-valid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "valid.json"]))
+  );
+  ("session-import-parent-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "import"; "parent.json"]))
   );
 ]

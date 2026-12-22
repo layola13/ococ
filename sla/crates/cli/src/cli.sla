@@ -4021,6 +4021,149 @@ fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("models"));
 }
 
+// AE12-S10 session-shell: session list/delete/export/import
+// execution bodies (lib/cli.ml session_*_command +
+// lib/session_cmd.ml) over the load_context host-injected
+// surface (scripted db store, three local discovery probes).
+// The injected store is empty: list prints the empty table /
+// "[]", delete/export of any id report Session not found,
+// import mirrors import_parse/import_into validation against
+// the empty store (already-exists and seeded-store faces are
+// unreachable here; disclosed in sla/GAPS.md AE12-S10).
+fn cl_session_context(st: &ClState) -> ClFlow {
+    let paths: GlobalPaths = cl_global_paths(st);
+    if cl_fs_is_dir(st, paths.db) {
+        cl_eprintln(st, cl_cat3(
+            cl_s("Error: unable to open database \""),
+            paths.db, cl_s("\": disk I/O error")));
+        let message: Str = cl_cat4(
+            cl_s("cannot open database "), paths.db,
+            cl_s(": cannot read database: "),
+            cl_cat(paths.db,
+                cl_s(" (sqlite3 exited with code 1)")));
+        return cl_flow_handler_error(1, message, Vec::new());
+    };
+    if !cl_fs_exists(st, paths.db) {
+        cl_fs_add_file(st, paths.db, cl_s(""));
+    };
+    cl_root_probe_round(st, false);
+    return cl_flow_ok(0);
+}
+
+fn cl_ses_num(text: Str, obj: ClJSpan, key: Str) -> bool {
+    let span: ClJSpan = cl_j_field(text, obj, key);
+    return span.has && span.kind == 4;
+}
+
+fn cl_ses_valid_info(text: Str, info: ClJSpan) -> bool {
+    let project: ClOptStr = cl_j_str(text,
+        cl_j_field(text, info, cl_s("projectID")));
+    if !project.has || !cl_ses_num(text, info, cl_s("cost")) {
+        return false;
+    };
+    let tokens: ClJSpan = cl_j_field(text, info, cl_s("tokens"));
+    if !tokens.has || tokens.kind != 1
+        || !cl_ses_num(text, tokens, cl_s("input"))
+        || !cl_ses_num(text, tokens, cl_s("output"))
+        || !cl_ses_num(text, tokens, cl_s("reasoning")) {
+        return false;
+    };
+    let cache: ClJSpan = cl_j_field(text, tokens, cl_s("cache"));
+    if !cache.has || cache.kind != 1
+        || !cl_ses_num(text, cache, cl_s("read"))
+        || !cl_ses_num(text, cache, cl_s("write")) {
+        return false;
+    };
+    let time: ClJSpan = cl_j_field(text, info, cl_s("time"));
+    if !time.has || time.kind != 1
+        || !cl_ses_num(text, time, cl_s("created"))
+        || !cl_ses_num(text, time, cl_s("updated")) {
+        return false;
+    };
+    let loc: ClJSpan = cl_j_field(text, info, cl_s("location"));
+    if !loc.has || loc.kind != 1 {
+        return false;
+    };
+    let dir: ClOptStr = cl_j_str(text,
+        cl_j_field(text, loc, cl_s("directory")));
+    return dir.has;
+}
+
+// Session_cmd.import_into over the empty injected store;
+// returns the process exit code after printing.
+fn cl_session_import_exec(st: &ClState, text: Str) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let bad: Str = cl_s("Error: Failed to import session: Bad Request");
+    let data: ClJSpan = cl_j_span(text, 0);
+    let tail: i64 = if data.has { cl_j_skip(text, data.stop) }
+        else { 0 - 1 };
+    if !data.has || tail < 0 || tail < cl_len(text) {
+        cl_eprintln(st,
+            cl_s("SchemaError: Expected a valid JSON string"));
+        return cl_flow_ok(1);
+    };
+    if data.kind != 1 {
+        cl_eprintln(st, cl_s("SchemaError: Expected object"));
+        return cl_flow_ok(1);
+    };
+    let info: ClJSpan = cl_j_field(text, data, cl_s("info"));
+    let messages: ClJSpan = cl_j_field(text, data,
+        cl_s("messages"));
+    if !info.has || info.kind != 1 || !messages.has
+        || messages.kind != 2 {
+        cl_eprintln(st, bad);
+        return cl_flow_ok(1);
+    };
+    let id: ClOptStr = cl_j_str(text,
+        cl_j_field(text, info, cl_s("id")));
+    if !id.has || cl_len(id.value) < 3
+        || !cl_eq(cl_sub(id.value, 0, 3), cl_s("ses"))
+        || !cl_ses_valid_info(text, info) {
+        cl_eprintln(st, bad);
+        return cl_flow_ok(1);
+    };
+    // Message decode surface: each raw message must carry a
+    // string id (Message_json.of_json); duplicate ids are
+    // rejected before the parent lookup, as import_into.
+    let items: ClJItems = cl_j_items(text, messages);
+    if !items.ok {
+        cl_eprintln(st, bad);
+        return cl_flow_ok(1);
+    };
+    let seen: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < items.items.len() as i64 {
+        let mid: ClOptStr = cl_j_str(text, cl_j_field(text,
+            items.items[i], cl_s("id")));
+        if !mid.has {
+            cl_eprintln(st, bad);
+            return cl_flow_ok(1);
+        };
+        let j: i64 = 0;
+        while j < seen.len() as i64 {
+            if cl_eq(seen[j], mid.value) {
+                cl_eprintln(st, cl_cat(
+                    cl_s("Session messages already exist: "),
+                    id.value));
+                return cl_flow_ok(1);
+            };
+            j = j + 1;
+        }
+        seen.push(mid.value);
+        i = i + 1;
+    }
+    let parent: ClOptStr = cl_j_str(text,
+        cl_j_field(text, info, cl_s("parentID")));
+    if parent.has {
+        cl_eprintln(st, cl_cat(cl_s("Session not found: "),
+            parent.value));
+        return cl_flow_ok(1);
+    };
+    cl_println(st, cl_cat(cl_s("Imported session: "), id.value));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_session_list_help());
@@ -4057,7 +4200,12 @@ fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, explicit.value);
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("session list"));
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    if format.has && cl_eq(format.value, cl_s("json")) {
+        cl_println(st, cl_s("[]"));
+    };
+    return cl_flow_ok(0);
 }
 
 fn cl_ses_schema_error(st: &ClState, session_id: Str) -> bool {
@@ -4102,7 +4250,11 @@ fn cl_cmd_session_delete(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprintln(st, explicit.value);
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("session delete"));
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    cl_eprintln(st, cl_cat(cl_s("Session not found: "),
+        session_id));
+    return cl_flow_ok(1);
 }
 
 fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
@@ -4132,7 +4284,11 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
             cl_eprintln(st, explicit.value);
             return cl_flow_ok(1);
         };
-        return cl_post_parse(st, cl_s("session export"));
+        let ctx: ClFlow = cl_session_context(st);
+        if ctx.kind != 0 { return ctx; };
+        cl_eprintln(st, cl_cat(cl_s("Session not found: "),
+            session_id));
+        return cl_flow_ok(1);
     };
     if !(st.stdin_tty && st.stderr_tty) {
         let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
@@ -4140,7 +4296,8 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
             cl_eprintln(st, explicit.value);
             return cl_flow_ok(1);
         };
-        return cl_post_parse(st, cl_s("session export"));
+        cl_eprintln(st, cl_s("Pass a session ID when running without an interactive terminal"));
+        return cl_flow_ok(1);
     };
     return cl_post_parse(st, cl_s("session export"));
 }
@@ -4201,7 +4358,7 @@ fn cl_cmd_session_import(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let content: Option<Str> = cl_fs_read(st, resolved);
     match content {
-        Some(_text) => { return cl_post_parse(st, cl_s("session import")); },
+        Some(text) => { return cl_session_import_exec(st, text); },
         None => {
             return cl_flow_handler_error(0, cl_cat3(cl_s("Failed to read session data: ENOENT: no such file or directory, open '"), file, cl_s("'")), frames);
         },
