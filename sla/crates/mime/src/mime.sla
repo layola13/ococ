@@ -10,6 +10,47 @@
 @import "../../str_util/src/str_util.sla"
 
 // Byte value of a hex digit character, or -1.
+
+// Shared table/push/cat helpers (also reused by harness) so
+// each branch/push expansion exists once (P2 face133).
+// Tables are "key=value;key=value" (lookup, first match) or
+// "a|b|c" (contains); keys/values contain no ';', '=' or '|'
+// beyond the separators shown.
+fn mime_table_lookup(table: string, key: Str) -> Option<Str> {
+    let text: Str = str_from_string(table);
+    let start: u64 = 0;
+    while start < text.len {
+        let semi: i64 = str_find_byte(text, start, 59);
+        let end: u64 = text.len;
+        if semi >= 0 { end = semi as u64; };
+        let eq: i64 = str_find_byte(text, start, 61);
+        if eq >= 0 && str_equal(key, str_sub(text, start, (eq as u64) - start)) {
+            return Some(str_sub(text, (eq as u64) + 1, end - ((eq as u64) + 1)));
+        };
+        if semi < 0 { return None; };
+        start = (semi as u64) + 1;
+    }
+    return None;
+}
+fn mime_table_contains(table: string, key: Str) -> bool {
+    let text: Str = str_from_string(table);
+    let start: u64 = 0;
+    while start < text.len {
+        let bar: i64 = str_find_byte(text, start, 124);
+        let end: u64 = text.len;
+        if bar >= 0 { end = bar as u64; };
+        if str_equal(key, str_sub(text, start, end - start)) { return true; };
+        if bar < 0 { return false; };
+        start = (bar as u64) + 1;
+    }
+    return false;
+}
+fn mime_eq_lit(a: Str, b: string) -> bool { return str_equal(a, str_from_string(b)); }
+fn mime_some_lit(x: string) -> Option<Str> { return Some(str_from_string(x)); }
+fn mime_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn mime_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn mime_cat_lit(a: Str, b: string) -> Str { return str_cat(a, str_from_string(b)); }
+
 fn mime_hex_digit(c: i64) -> i64 {
     if c >= 48 && c <= 57 { return c - 48; };
     if c >= 97 && c <= 102 { return c - 87; };
@@ -72,21 +113,21 @@ fn mime_contains_sub(haystack: Str, needle: Str) -> bool {
 // ai/src/utils/media-type.ts detectMediaType
 fn mime_detect_media_type(bytes: Str) -> Option<Str> {
     let len: u64 = bytes.len;
-    if mime_starts_with_hex(bytes, "89504e470d0a1a0a") { return Some(str_from_string("image/png")); };
-    if mime_starts_with_hex(bytes, "ffd8ff") { return Some(str_from_string("image/jpeg")); };
-    if mime_starts_with_hex(bytes, "47494638") { return Some(str_from_string("image/gif")); };
-    if len >= 12 && str_equal(mime_ascii(bytes, 0, 4), str_from_string("RIFF")) {
+    if mime_starts_with_hex(bytes, "89504e470d0a1a0a") { return mime_some_lit("image/png"); };
+    if mime_starts_with_hex(bytes, "ffd8ff") { return mime_some_lit("image/jpeg"); };
+    if mime_starts_with_hex(bytes, "47494638") { return mime_some_lit("image/gif"); };
+    if len >= 12 && mime_eq_lit(mime_ascii(bytes, 0, 4), "RIFF") {
         let kind: Str = mime_ascii(bytes, 8, 12);
-        if str_equal(kind, str_from_string("WEBP")) { return Some(str_from_string("image/webp")); };
-        if str_equal(kind, str_from_string("WAVE")) { return Some(str_from_string("audio/wav")); };
-        if str_equal(kind, str_from_string("AVI ")) { return Some(str_from_string("video/x-msvideo")); };
+        if mime_eq_lit(kind, "WEBP") { return mime_some_lit("image/webp"); };
+        if mime_eq_lit(kind, "WAVE") { return mime_some_lit("audio/wav"); };
+        if mime_eq_lit(kind, "AVI ") { return mime_some_lit("video/x-msvideo"); };
         return None;
     };
-    if len >= 12 && str_equal(mime_ascii(bytes, 0, 4), str_from_string("FORM")) && (str_equal(mime_ascii(bytes, 8, 12), str_from_string("AIFF")) || str_equal(mime_ascii(bytes, 8, 12), str_from_string("AIFC"))) {
-        return Some(str_from_string("audio/aiff"));
+    if len >= 12 && mime_eq_lit(mime_ascii(bytes, 0, 4), "FORM") && (mime_eq_lit(mime_ascii(bytes, 8, 12), "AIFF") || mime_eq_lit(mime_ascii(bytes, 8, 12), "AIFC")) {
+        return mime_some_lit("audio/aiff");
     };
-    if mime_starts_with_hex(bytes, "25504446") { return Some(str_from_string("application/pdf")); };
-    if len >= 12 && str_equal(mime_ascii(bytes, 4, 8), str_from_string("ftyp")) {
+    if mime_starts_with_hex(bytes, "25504446") { return mime_some_lit("application/pdf"); };
+    if len >= 12 && mime_eq_lit(mime_ascii(bytes, 4, 8), "ftyp") {
         // AVIF, HEIC, QuickTime and M4A share MP4's container; the
         // major brand tells them apart, and generic HEIF brands
         // list avif/avis among the compatible brands that follow
@@ -103,45 +144,45 @@ fn mime_detect_media_type(bytes: Str) -> Option<Str> {
         let k: i64 = 0;
         while k < count {
             let cb: Str = mime_ascii(bytes, (16 + 4 * k) as u64, (20 + 4 * k) as u64);
-            if str_equal(cb, str_from_string("avif")) { has_avif = true; };
-            if str_equal(cb, str_from_string("avis")) { has_avis = true; };
+            if mime_eq_lit(cb, "avif") { has_avif = true; };
+            if mime_eq_lit(cb, "avis") { has_avis = true; };
             k = k + 1;
         }
-        let generic: bool = str_equal(brand, str_from_string("mif1")) || str_equal(brand, str_from_string("msf1"));
-        if str_equal(brand, str_from_string("avif")) || str_equal(brand, str_from_string("avis")) || (generic && (has_avif || has_avis)) {
-            return Some(str_from_string("image/avif"));
+        let generic: bool = mime_eq_lit(brand, "mif1") || mime_eq_lit(brand, "msf1");
+        if mime_eq_lit(brand, "avif") || mime_eq_lit(brand, "avis") || (generic && (has_avif || has_avis)) {
+            return mime_some_lit("image/avif");
         };
-        if generic || str_equal(brand, str_from_string("heic")) || str_equal(brand, str_from_string("heix")) || str_equal(brand, str_from_string("hevc")) || str_equal(brand, str_from_string("hevx")) {
-            return Some(str_from_string("image/heic"));
+        if generic || mime_eq_lit(brand, "heic") || mime_eq_lit(brand, "heix") || mime_eq_lit(brand, "hevc") || mime_eq_lit(brand, "hevx") {
+            return mime_some_lit("image/heic");
         };
-        if str_equal(brand, str_from_string("qt  ")) { return Some(str_from_string("video/quicktime")); };
-        if str_equal(brand, str_from_string("M4A ")) { return Some(str_from_string("audio/mp4")); };
-        return Some(str_from_string("video/mp4"));
+        if mime_eq_lit(brand, "qt  ") { return mime_some_lit("video/quicktime"); };
+        if mime_eq_lit(brand, "M4A ") { return mime_some_lit("audio/mp4"); };
+        return mime_some_lit("video/mp4");
     };
     if mime_starts_with_hex(bytes, "1a45dfa3") {
         // EBML header; its DocType element (ID 0x4282) names WebM
         // or Matroska within the first few dozen bytes.
         let needle: Str = mime_unhex("4282886d6174726f736b61");
         if mime_contains_sub(mime_ascii(bytes, 4, 64), needle) {
-            return Some(str_from_string("video/x-matroska"));
+            return mime_some_lit("video/x-matroska");
         };
-        return Some(str_from_string("video/webm"));
+        return mime_some_lit("video/webm");
     };
     if mime_starts_with_hex(bytes, "494433") && len >= 4 && str_byte(bytes, 3) >= 2 && str_byte(bytes, 3) <= 4 {
-        return Some(str_from_string("audio/mpeg"));
+        return mime_some_lit("audio/mpeg");
     };
     if len >= 3 && str_byte(bytes, 0) == 255 {
         let b1: i64 = str_byte(bytes, 1);
         let b2: i64 = str_byte(bytes, 2);
         // AAC ADTS: a 12-bit sync and layer bits 00.
-        if (b1 & 246) == 240 { return Some(str_from_string("audio/aac")); };
+        if (b1 & 246) == 240 { return mime_some_lit("audio/aac"); };
         // MPEG audio Layer II or III frame: an 11-bit sync, a
         // defined version and a valid bitrate and sample rate.
         // Layer I is left out because its header matches a
         // UTF-16LE byte order mark.
         let layer: i64 = (b1 >> 1) & 3;
         if (b1 & 224) == 224 && ((b1 >> 3) & 3) != 1 && (layer == 1 || layer == 2) && (b2 >> 4) != 15 && ((b2 >> 2) & 3) != 3 {
-            return Some(str_from_string("audio/mpeg"));
+            return mime_some_lit("audio/mpeg");
         };
         return None;
     };
@@ -149,11 +190,11 @@ fn mime_detect_media_type(bytes: Str) -> Option<Str> {
         // An Ogg page; a Theora identification header in the first
         // packet marks video.
         if str_equal(mime_ascii(bytes, 28, 35), mime_unhex("807468656f7261")) {
-            return Some(str_from_string("video/ogg"));
+            return mime_some_lit("video/ogg");
         };
-        return Some(str_from_string("audio/ogg"));
+        return mime_some_lit("audio/ogg");
     };
-    if mime_starts_with_hex(bytes, "664c6143") { return Some(str_from_string("audio/flac")); };
+    if mime_starts_with_hex(bytes, "664c6143") { return mime_some_lit("audio/flac"); };
     return None;
 }
 
@@ -165,7 +206,7 @@ fn mime_unhex(hex: string) -> Str {
     while i + 1 < p.len {
         let hi: i64 = mime_hex_digit(str_byte(p, i));
         let lo: i64 = mime_hex_digit(str_byte(p, i + 1));
-        out.push((hi * 16 + lo) as u8);
+        mime_push_u8(&out, (hi * 16 + lo) as u8);
         i = i + 2;
     }
     return str_from_vec(out);
@@ -176,7 +217,7 @@ fn mime_lowercase_ascii(s: Str) -> Str {
     let i: u64 = 0;
     while i < s.len {
         let c: i64 = str_byte(s, i);
-        if c >= 65 && c <= 90 { out.push((c + 32) as u8); } else { out.push(c as u8); };
+        if c >= 65 && c <= 90 { mime_push_u8(&out, (c + 32) as u8); } else { mime_push_u8(&out, c as u8); };
         i = i + 1;
     }
     return str_from_vec(out);
@@ -184,32 +225,7 @@ fn mime_lowercase_ascii(s: Str) -> Str {
 
 // extensions table lookup: extension -> media type, first match.
 fn mime_extension_lookup(ext: Str) -> Option<Str> {
-    if str_equal(ext, str_from_string("png")) { return Some(str_from_string("image/png")); };
-    if str_equal(ext, str_from_string("jpg")) { return Some(str_from_string("image/jpeg")); };
-    if str_equal(ext, str_from_string("jpeg")) { return Some(str_from_string("image/jpeg")); };
-    if str_equal(ext, str_from_string("gif")) { return Some(str_from_string("image/gif")); };
-    if str_equal(ext, str_from_string("webp")) { return Some(str_from_string("image/webp")); };
-    if str_equal(ext, str_from_string("avif")) { return Some(str_from_string("image/avif")); };
-    if str_equal(ext, str_from_string("heic")) { return Some(str_from_string("image/heic")); };
-    if str_equal(ext, str_from_string("heif")) { return Some(str_from_string("image/heif")); };
-    if str_equal(ext, str_from_string("pdf")) { return Some(str_from_string("application/pdf")); };
-    if str_equal(ext, str_from_string("mp4")) { return Some(str_from_string("video/mp4")); };
-    if str_equal(ext, str_from_string("mov")) { return Some(str_from_string("video/quicktime")); };
-    if str_equal(ext, str_from_string("webm")) { return Some(str_from_string("video/webm")); };
-    if str_equal(ext, str_from_string("mkv")) { return Some(str_from_string("video/x-matroska")); };
-    if str_equal(ext, str_from_string("avi")) { return Some(str_from_string("video/x-msvideo")); };
-    if str_equal(ext, str_from_string("mp3")) { return Some(str_from_string("audio/mpeg")); };
-    if str_equal(ext, str_from_string("m4a")) { return Some(str_from_string("audio/mp4")); };
-    if str_equal(ext, str_from_string("wav")) { return Some(str_from_string("audio/wav")); };
-    if str_equal(ext, str_from_string("ogg")) { return Some(str_from_string("audio/ogg")); };
-    if str_equal(ext, str_from_string("flac")) { return Some(str_from_string("audio/flac")); };
-    if str_equal(ext, str_from_string("aac")) { return Some(str_from_string("audio/aac")); };
-    if str_equal(ext, str_from_string("aif")) { return Some(str_from_string("audio/aiff")); };
-    if str_equal(ext, str_from_string("aiff")) { return Some(str_from_string("audio/aiff")); };
-    if str_equal(ext, str_from_string("txt")) { return Some(str_from_string("text/plain")); };
-    if str_equal(ext, str_from_string("md")) { return Some(str_from_string("text/markdown")); };
-    if str_equal(ext, str_from_string("csv")) { return Some(str_from_string("text/csv")); };
-    return None;
+    return mime_table_lookup("png=image/png;jpg=image/jpeg;jpeg=image/jpeg;gif=image/gif;webp=image/webp;avif=image/avif;heic=image/heic;heif=image/heif;pdf=application/pdf;mp4=video/mp4;mov=video/quicktime;webm=video/webm;mkv=video/x-matroska;avi=video/x-msvideo;mp3=audio/mpeg;m4a=audio/mp4;wav=audio/wav;ogg=audio/ogg;flac=audio/flac;aac=audio/aac;aif=audio/aiff;aiff=audio/aiff;txt=text/plain;md=text/markdown;csv=text/csv", ext);
 }
 
 fn mime_extension_media_type(path: Str) -> Option<Str> {
@@ -252,43 +268,13 @@ fn mime_is_trim_ws(c: i64) -> bool {
 
 // extension_aliases lookup.
 fn mime_alias_lookup(type_: Str) -> Option<Str> {
-    if str_equal(type_, str_from_string("audio/mp3")) { return Some(str_from_string("mp3")); };
-    if str_equal(type_, str_from_string("audio/m4a")) { return Some(str_from_string("m4a")); };
-    if str_equal(type_, str_from_string("audio/x-m4a")) { return Some(str_from_string("m4a")); };
-    if str_equal(type_, str_from_string("audio/webm")) { return Some(str_from_string("webm")); };
-    if str_equal(type_, str_from_string("audio/wave")) { return Some(str_from_string("wav")); };
-    if str_equal(type_, str_from_string("audio/x-wav")) { return Some(str_from_string("wav")); };
-    if str_equal(type_, str_from_string("audio/x-flac")) { return Some(str_from_string("flac")); };
-    return None;
+    return mime_table_lookup("audio/mp3=mp3;audio/m4a=m4a;audio/x-m4a=m4a;audio/webm=webm;audio/wave=wav;audio/x-wav=wav;audio/x-flac=flac", type_);
 }
 
 // First extension whose media type equals type_ (List.find_opt over
 // the extensions table, in table order).
 fn mime_extension_for_type(type_: Str) -> Option<Str> {
-    if str_equal(type_, str_from_string("image/png")) { return Some(str_from_string("png")); };
-    if str_equal(type_, str_from_string("image/jpeg")) { return Some(str_from_string("jpg")); };
-    if str_equal(type_, str_from_string("image/gif")) { return Some(str_from_string("gif")); };
-    if str_equal(type_, str_from_string("image/webp")) { return Some(str_from_string("webp")); };
-    if str_equal(type_, str_from_string("image/avif")) { return Some(str_from_string("avif")); };
-    if str_equal(type_, str_from_string("image/heic")) { return Some(str_from_string("heic")); };
-    if str_equal(type_, str_from_string("image/heif")) { return Some(str_from_string("heif")); };
-    if str_equal(type_, str_from_string("application/pdf")) { return Some(str_from_string("pdf")); };
-    if str_equal(type_, str_from_string("video/mp4")) { return Some(str_from_string("mp4")); };
-    if str_equal(type_, str_from_string("video/quicktime")) { return Some(str_from_string("mov")); };
-    if str_equal(type_, str_from_string("video/webm")) { return Some(str_from_string("webm")); };
-    if str_equal(type_, str_from_string("video/x-matroska")) { return Some(str_from_string("mkv")); };
-    if str_equal(type_, str_from_string("video/x-msvideo")) { return Some(str_from_string("avi")); };
-    if str_equal(type_, str_from_string("audio/mpeg")) { return Some(str_from_string("mp3")); };
-    if str_equal(type_, str_from_string("audio/mp4")) { return Some(str_from_string("m4a")); };
-    if str_equal(type_, str_from_string("audio/wav")) { return Some(str_from_string("wav")); };
-    if str_equal(type_, str_from_string("audio/ogg")) { return Some(str_from_string("ogg")); };
-    if str_equal(type_, str_from_string("audio/flac")) { return Some(str_from_string("flac")); };
-    if str_equal(type_, str_from_string("audio/aac")) { return Some(str_from_string("aac")); };
-    if str_equal(type_, str_from_string("audio/aiff")) { return Some(str_from_string("aif")); };
-    if str_equal(type_, str_from_string("text/plain")) { return Some(str_from_string("txt")); };
-    if str_equal(type_, str_from_string("text/markdown")) { return Some(str_from_string("md")); };
-    if str_equal(type_, str_from_string("text/csv")) { return Some(str_from_string("csv")); };
-    return None;
+    return mime_table_lookup("image/png=png;image/jpeg=jpg;image/gif=gif;image/webp=webp;image/avif=avif;image/heic=heic;image/heif=heif;application/pdf=pdf;video/mp4=mp4;video/quicktime=mov;video/webm=webm;video/x-matroska=mkv;video/x-msvideo=avi;audio/mpeg=mp3;audio/mp4=m4a;audio/wav=wav;audio/ogg=ogg;audio/flac=flac;audio/aac=aac;audio/aiff=aif;text/plain=txt;text/markdown=md;text/csv=csv", type_);
 }
 
 fn mime_media_type_extension(media_type: Str) -> Option<Str> {
@@ -371,11 +357,11 @@ fn mime_get_u32_le(bytes: Str, offset: u64) -> i64 {
 
 fn mime_detect_media(bytes: Str) -> Option<Str> {
     let len: u64 = bytes.len;
-    if mime_starts_with_hex(bytes, "89504e470d0a1a0a") { return Some(str_from_string("image/png")); };
-    if mime_starts_with_hex(bytes, "ffd8ff") { return Some(str_from_string("image/jpeg")); };
+    if mime_starts_with_hex(bytes, "89504e470d0a1a0a") { return mime_some_lit("image/png"); };
+    if mime_starts_with_hex(bytes, "ffd8ff") { return mime_some_lit("image/jpeg"); };
     let signature: Str = mime_ascii(bytes, 0, 6);
-    if str_equal(signature, str_from_string("GIF87a")) || str_equal(signature, str_from_string("GIF89a")) {
-        return Some(str_from_string("image/gif"));
+    if mime_eq_lit(signature, "GIF87a") || mime_eq_lit(signature, "GIF89a") {
+        return mime_some_lit("image/gif");
     };
     if len >= 18 && mime_starts_with_hex(bytes, "424d") {
         let pixels: i64 = mime_get_u32_le(bytes, 10);
@@ -383,11 +369,11 @@ fn mime_detect_media(bytes: Str) -> Option<Str> {
         // Pixels follow the 14-byte file header and a Windows or
         // OS/2 DIB header, possibly beyond this sample.
         let dib_ok: bool = dib == 12 || dib == 16 || dib == 40 || dib == 52 || dib == 56 || dib == 64 || dib == 108 || dib == 124;
-        if dib_ok && pixels >= 14 + dib { return Some(str_from_string("image/bmp")); };
+        if dib_ok && pixels >= 14 + dib { return mime_some_lit("image/bmp"); };
     };
-    if mime_starts_with_hex(bytes, "255044462d") { return Some(str_from_string("application/pdf")); };
-    if mime_starts_with_hex(bytes, "52494646") && str_equal(mime_ascii(bytes, 8, 12), str_from_string("WEBP")) {
-        return Some(str_from_string("image/webp"));
+    if mime_starts_with_hex(bytes, "255044462d") { return mime_some_lit("application/pdf"); };
+    if mime_starts_with_hex(bytes, "52494646") && mime_eq_lit(mime_ascii(bytes, 8, 12), "WEBP") {
+        return mime_some_lit("image/webp");
     };
     // Audio, video and ISO-BMFF images share the model layer's
     // sniffer so attachments, reads and stored blobs agree.
@@ -397,9 +383,9 @@ fn mime_detect_media(bytes: Str) -> Option<Str> {
             let shared: bool = false;
             if c.len >= 6 {
                 let pfx: Str = str_sub(c, 0, 6);
-                if str_equal(pfx, str_from_string("audio/")) || str_equal(pfx, str_from_string("video/")) { shared = true; };
+                if mime_eq_lit(pfx, "audio/") || mime_eq_lit(pfx, "video/") { shared = true; };
             };
-            if str_equal(c, str_from_string("image/avif")) || str_equal(c, str_from_string("image/heic")) { shared = true; };
+            if mime_eq_lit(c, "image/avif") || mime_eq_lit(c, "image/heic") { shared = true; };
             if shared { return Some(c); };
             0
         },
@@ -410,7 +396,7 @@ fn mime_detect_media(bytes: Str) -> Option<Str> {
     let head: Str = mime_ascii(bytes, 0, 1024);
     let pdf_at: i64 = mime_pdf_search(head);
     if pdf_at > 0 && mime_is_text(str_sub(bytes, 0, pdf_at as u64)) && !mime_is_text(bytes) {
-        return Some(str_from_string("application/pdf"));
+        return mime_some_lit("application/pdf");
     };
     return None;
 }
@@ -433,7 +419,7 @@ fn mime_pdf_search(head: Str) -> i64 {
 }
 
 fn mime_pdf_header_at(head: Str, i: u64) -> bool {
-    if !str_equal(str_sub(head, i, 5), str_from_string("%PDF-")) { return false; };
+    if !mime_eq_lit(str_sub(head, i, 5), "%PDF-") { return false; };
     let d1: i64 = str_byte(head, i + 5);
     let d2: i64 = str_byte(head, i + 7);
     if d1 < 48 || d1 > 57 { return false; };
@@ -510,7 +496,7 @@ fn mime_is_valid_base64(value: Str) -> bool {
     let k: u64 = 0;
     while k < value.len {
         let c: i64 = str_byte(value, k);
-        if !mime_is_space(c) { out.push(c as u8); };
+        if !mime_is_space(c) { mime_push_u8(&out, c as u8); };
         k = k + 1;
     }
     return mime_valid_base64(str_from_vec(out));
@@ -534,12 +520,12 @@ fn mime_base64_decode(value: Str) -> Str {
         let b: i64 = mime_b64_value(str_byte(value, i + 1));
         let c: i64 = mime_b64_value(str_byte(value, i + 2));
         let d: i64 = mime_b64_value(str_byte(value, i + 3));
-        out.push(((a << 2) | (b >> 4)) as u8);
+        mime_push_u8(&out, ((a << 2) | (b >> 4)) as u8);
         if str_byte(value, i + 2) != 61 {
-            out.push((((b & 15) << 4) | (c >> 2)) as u8);
+            mime_push_u8(&out, (((b & 15) << 4) | (c >> 2)) as u8);
         };
         if str_byte(value, i + 3) != 61 {
-            out.push((((c & 3) << 6) | d) as u8);
+            mime_push_u8(&out, (((c & 3) << 6) | d) as u8);
         };
         i = i + 4;
     }
@@ -570,7 +556,7 @@ fn mime_detect_media_from_base64(value: Str) -> Option<Str> {
         let k: u64 = 0;
         while k < window.len {
             let c: i64 = str_byte(window, k);
-            if !mime_is_space(c) { out.push(c as u8); };
+            if !mime_is_space(c) { mime_push_u8(&out, c as u8); };
             k = k + 1;
         }
         sample = str_from_vec(out);
@@ -586,32 +572,14 @@ fn mime_detect_media_from_base64(value: Str) -> Option<Str> {
 // since a stored attachment the provider rejects would fail every
 // later request.
 fn mime_in_audio_video(mime: Str) -> bool {
-    if str_equal(mime, str_from_string("audio/wav")) { return true; };
-    if str_equal(mime, str_from_string("audio/mpeg")) { return true; };
-    if str_equal(mime, str_from_string("audio/aiff")) { return true; };
-    if str_equal(mime, str_from_string("audio/aac")) { return true; };
-    if str_equal(mime, str_from_string("audio/ogg")) { return true; };
-    if str_equal(mime, str_from_string("audio/flac")) { return true; };
-    if str_equal(mime, str_from_string("audio/mp4")) { return true; };
-    if str_equal(mime, str_from_string("video/mp4")) { return true; };
-    if str_equal(mime, str_from_string("video/mpeg")) { return true; };
-    if str_equal(mime, str_from_string("video/quicktime")) { return true; };
-    if str_equal(mime, str_from_string("video/x-msvideo")) { return true; };
-    if str_equal(mime, str_from_string("video/x-flv")) { return true; };
-    if str_equal(mime, str_from_string("video/webm")) { return true; };
-    if str_equal(mime, str_from_string("video/x-ms-wmv")) { return true; };
-    if str_equal(mime, str_from_string("video/3gpp")) { return true; };
-    return false;
+    return mime_table_contains("audio/wav|audio/mpeg|audio/aiff|audio/aac|audio/ogg|audio/flac|audio/mp4|video/mp4|video/mpeg|video/quicktime|video/x-msvideo|video/x-flv|video/webm|video/x-ms-wmv|video/3gpp", mime);
 }
 
 fn mime_is_textual(mime: Str) -> bool {
     if mime.len == 0 { return true; };
-    if mime.len >= 5 && str_equal(str_sub(mime, 0, 5), str_from_string("text/")) { return true; };
-    if str_equal(mime, str_from_string("application/json")) { return true; };
-    if mime.len >= 5 && str_equal(str_sub(mime, mime.len - 5, 5), str_from_string("+json")) { return true; };
-    if str_equal(mime, str_from_string("application/xml")) { return true; };
-    if mime.len >= 4 && str_equal(str_sub(mime, mime.len - 4, 4), str_from_string("+xml")) { return true; };
-    if str_equal(mime, str_from_string("application/javascript")) { return true; };
-    if str_equal(mime, str_from_string("application/x-javascript")) { return true; };
+    if mime.len >= 5 && mime_eq_lit(str_sub(mime, 0, 5), "text/") { return true; };
+    if mime_table_contains("application/json|application/xml|application/javascript|application/x-javascript", mime) { return true; };
+    if mime.len >= 5 && mime_eq_lit(str_sub(mime, mime.len - 5, 5), "+json") { return true; };
+    if mime.len >= 4 && mime_eq_lit(str_sub(mime, mime.len - 4, 4), "+xml") { return true; };
     return false;
 }

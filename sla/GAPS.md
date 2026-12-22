@@ -8569,3 +8569,36 @@ JS node --jitless at --fn-size-error 5000:
 the before run. Native leg not run locally
 (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-mime-1. mime volume convergence (P2 face133)
+
+Next largest unconverged after x25519
+(xiaomao confirmed, baseline reported relay
+79292; xiaohuoche's mime face removed to
+avoid collision). Converged by table-driven
+lookups: mime_table_lookup ("key=value;..."
+first match) replaces the branch tables in
+mime_extension_lookup (25 entries),
+mime_alias_lookup (7) and
+mime_extension_for_type (23, table order
+preserved); mime_table_contains ("a|b|c")
+replaces mime_in_audio_video (15) and the
+exact-match list in mime_is_textual (prefix/
+suffix checks unchanged). Shared mime_eq_lit
+/ mime_some_lit / mime_push_u8 / mime_cat /
+mime_cat_lit, harness reusing push/cat. Added
+tests/run_mime_diff.sh (interp differential,
+modern toolchain paths; objdiff runner
+untouched). Volume A/B (whole unit dump-sa,
+paired baseline f32b647): before 7757 lines
+/ 264531 B, after 4971 lines / 167145 B
+(-35.9% lines, -36.8% bytes). Fn-size
+over-5000 0 -> 0, peak mime_detect_media_type
+1075 -> 888. Oracle 168 lines sha a18fb17b,
+double-run identical, interp diff runner PASS
+0 diff before and after. JS node --jitless at
+--fn-size-error 5000: 168/168, 0 diff vs
+oracle, byte-identical to the before run.
+Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP,
+not PASS.
