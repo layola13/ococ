@@ -533,13 +533,13 @@ fn h_section1() {
 }
 
 fn h_convert(label: Str, j: Json) {
-    let converted: JsonT = po_json_of_message(po_pack_json(&j));
-    h_out(h_c(h_c(label, po_s(" of-message ")), jsonm_to_string(&converted)));
+    let converted: PoValue = po_json_of_message(po_pack_json(&j));
+    h_out(h_c(h_c(label, po_s(" of-message ")), pov_to_string(&converted)));
     h_out(h_c(h_c(label, po_s(" roundtrip ")), po_json_to_string_packed(po_message_of_json(&converted))));
 }
 
 fn h_message_of(label: Str, text: Str) {
-    match jsonm_parse(text) {
+    match pov_parse(text) {
         Some(j) => {
             h_out(h_c(h_c(label, po_s(" message-of ")), po_json_to_string_packed(po_message_of_json(&j))));
         },
@@ -548,7 +548,7 @@ fn h_message_of(label: Str, text: Str) {
 }
 
 fn h_header(header: PoHeaderOpt) -> Str {
-    if header.has { return jsonm_to_string(&header.value); };
+    if header.has { return pov_to_string(&header.value); };
     return po_s("-");
 }
 
@@ -1633,7 +1633,7 @@ fn h_section9b() {
     h_out(h_c(po_s("xf-int-neghuge "), h_opt_i(po_int_field(po_s("neghuge"), po_pack_json(&weird)))));
 }
 fn h_xnumber(label: string, n: string) {
-    let j: JsonT = JsonT::JNumber(po_s(n));
+    let j: PoValue = PoValue::JNumber(po_s(n));
     h_out(h_c(h_c(po_s(label), po_s(" ")), po_json_to_string_packed(po_message_of_json(&j))));
 }
 fn h_section9c() {
@@ -1674,8 +1674,8 @@ fn h_section9c() {
 }
 fn h_xconvert_float(label: string, f: f64) {
     let j: Json = Json::Float(f64_to_bits(f));
-    let converted: JsonT = po_json_of_message(po_pack_json(&j));
-    h_out(h_c(h_c(po_s(label), po_s(" of-message ")), jsonm_to_string(&converted)));
+    let converted: PoValue = po_json_of_message(po_pack_json(&j));
+    h_out(h_c(h_c(po_s(label), po_s(" of-message ")), pov_to_string(&converted)));
 }
 fn h_xnh(label: string, entries: Option<Vec<JsonField>>) {
     h_out(h_c(h_c(po_s(label), po_s(" ")), h_header(po_native_header(po_pack_opt_fields(&entries)))));

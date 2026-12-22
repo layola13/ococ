@@ -74,8 +74,8 @@ fn fmt_events(events: &Vec<AtEvent>) -> Str {
     let i: i64 = 0;
     while i < len(events) {
         if i > 0 { out = str_cat(out, lit(";")); };
-        let evj: JsonT = at_event_to_json(&events[i]);
-        out = str_cat(out, esc(jsonm_to_string(&evj)));
+        let evj: PoValue = at_event_to_json(&events[i]);
+        out = str_cat(out, esc(pov_to_string(&evj)));
         i = i + 1;
     }
     return str_cat(out, lit("]"));
@@ -235,8 +235,8 @@ fn sec_o() {
 }
 
 fn case_partial(tag: string, text: string) {
-    let v: JsonT = at_partial_input(lit(text));
-    str_println(str_cat(str_cat(lit(tag), lit(" input=")), esc(jsonm_to_string(&v))));
+    let v: PoValue = at_partial_input(lit(text));
+    str_println(str_cat(str_cat(lit(tag), lit(" input=")), esc(pov_to_string(&v))));
 }
 
 fn sec_t1() {

@@ -14,19 +14,1108 @@
 // position, number/string recovery uses rindex over the whole
 // input, and trailing content after a complete value is
 // ignored by the fallback (the strict first pass rejects it).
-@import "../../json/src/json.sla"
+@import "../../str_util/src/str_util.sla"
+@import "../../float_bits_util/src/float_bits_util.sla"
+
+// P2 face237 scheme A (expanded scope, xiaomao DM 83571):
+// local slim PoValue/PoField + JSONC parser/render/find/
+// clone/exact float bits chain shared by ai_tool_stream,
+// ai_freeform and provider_openai, replacing the json
+// crate PoValue/PoField/jsonm_parse/jsonm_to_string/
+// json_find/json_t_clone*/jsone_parse_number_bits;
+// json @import deleted in all three crates. Semantics
+// mirror lib/json.ml (duplicate keys first-position/
+// last-value, raw number text, float bits preserved).
+// P2 face237: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate PoValue/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (PoValue shared by ai_tool_stream/ai_freeform/provider_openai).
+enum PoValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<PoValue>),
+    JObject(Vec<PoField>),
+}
+
+struct PoField {
+    key: Str,
+    value: PoValue,
+}
+
+struct PoValueParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn pov_push_sqvalue(v: &Vec<PoValue>, x: PoValue) { v.push(x); }
+fn pov_push_sqfield(v: &Vec<PoField>, x: PoField) { v.push(x); }
+
+fn pov_clone_value(v: &PoValue) -> PoValue {
+    return match v {
+        PoValue::JNull => { PoValue::JNull },
+        PoValue::JBool(b) => { PoValue::JBool(b) },
+        PoValue::JNumber(n) => { PoValue::JNumber(n) },
+        PoValue::JString(t) => { PoValue::JString(t) },
+        PoValue::JArray(items) => { PoValue::JArray(pov_clone_items(&items)) },
+        PoValue::JObject(fields) => { PoValue::JObject(pov_clone_fields(&fields)) }
+    };
+}
+
+fn pov_clone_items(items: &Vec<PoValue>) -> Vec<PoValue> {
+    let out: Vec<PoValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        pov_push_sqvalue(&out, pov_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pov_clone_fields(fields: &Vec<PoField>) -> Vec<PoField> {
+    let out: Vec<PoField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        pov_push_sqfield(&out, PoField {
+            key: fields[i].key,
+            value: pov_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn pov_byte(p: &PoValueParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn pov_peek(p: &PoValueParser) -> i64 {
+    return pov_byte(p, p.pos);
+}
+
+fn pov_skip_block_comment(p: &PoValueParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn pov_skip(p: &PoValueParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if pov_peek(p) == 32 || pov_peek(p) == 9
+            || pov_peek(p) == 10 || pov_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if pov_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if pov_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            pov_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn pov_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        pov_push_u8(out, code as u8);
+    } else if code < 2048 {
+        pov_push_u8(out, (192 | (code >> 6)) as u8);
+        pov_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        pov_push_u8(out, (224 | (code >> 12)) as u8);
+        pov_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        pov_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        pov_push_u8(out, (240 | (code >> 18)) as u8);
+        pov_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        pov_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        pov_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn pov_hex4(p: &PoValueParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn pov_string_unicode(p: &PoValueParser, out: &Vec<u8>) {
+    let code: i64 = pov_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = pov_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                pov_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                pov_utf8_encode(out, 65533);
+            };
+        } else {
+            pov_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        pov_utf8_encode(out, 65533);
+    } else {
+        pov_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn pov_string_escape(p: &PoValueParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { pov_push_u8(out, 34); }
+    else if esc == 92 { pov_push_u8(out, 92); }
+    else if esc == 47 { pov_push_u8(out, 47); }
+    else if esc == 98 { pov_push_u8(out, 8); }
+    else if esc == 102 { pov_push_u8(out, 12); }
+    else if esc == 110 { pov_push_u8(out, 10); }
+    else if esc == 114 { pov_push_u8(out, 13); }
+    else if esc == 116 { pov_push_u8(out, 9); }
+    else if esc == 117 { pov_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn pov_parse_string(p: &PoValueParser) -> Str {
+    if pov_peek(p) != 34 {
+        p.failed = true;
+        return pov_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                pov_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                pov_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn pov_digit_at(p: &PoValueParser, at: u64) -> bool {
+    let c: i64 = pov_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn pov_scan_digits(p: &PoValueParser) {
+    while pov_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn pov_number_tail(p: &PoValueParser) {
+    if pov_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !pov_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        pov_scan_digits(p);
+    };
+    let e: i64 = pov_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if pov_peek(p) == 43 || pov_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !pov_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        pov_scan_digits(p);
+    };
+}
+
+fn pov_parse_number(p: &PoValueParser) -> PoValue {
+    let start: u64 = p.pos;
+    if pov_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = pov_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        pov_scan_digits(p);
+    } else {
+        p.failed = true;
+        return PoValue::JNull;
+    };
+    pov_number_tail(p);
+    if p.failed { return PoValue::JNull; };
+    return PoValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn pov_parse_literal(p: &PoValueParser, word: Str, value: PoValue) -> PoValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if pov_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return PoValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn pov_sep(p: &PoValueParser, close_b: i64) -> bool {
+    pov_skip(p);
+    let b: i64 = pov_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        pov_skip(p);
+        if pov_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn pov_parse_array(p: &PoValueParser, depth: i64) -> PoValue {
+    p.pos = p.pos + 1;
+    pov_skip(p);
+    let items: Vec<PoValue> = Vec::new();
+    if pov_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return PoValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: PoValue = pov_parse_value(p, depth + 1);
+        if !p.failed {
+            pov_push_sqvalue(&items, v);
+            done = pov_sep(p, 93);
+        };
+    }
+    if p.failed { return PoValue::JNull; };
+    return PoValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn pov_field_insert(fields: &Vec<PoField>, field: PoField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = PoField { key: fields[found].key, value: field.value };
+    } else {
+        pov_push_sqfield(fields, field);
+    };
+}
+
+fn pov_parse_object(p: &PoValueParser, depth: i64) -> PoValue {
+    p.pos = p.pos + 1;
+    pov_skip(p);
+    let fields: Vec<PoField> = Vec::new();
+    if pov_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return PoValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        pov_skip(p);
+        if pov_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = pov_parse_string(p);
+            if !p.failed {
+                pov_skip(p);
+                if pov_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: PoValue = pov_parse_value(p, depth + 1);
+                    if !p.failed {
+                        pov_field_insert(&fields, PoField { key: key, value: v });
+                        done = pov_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return PoValue::JNull; };
+    return PoValue::JObject(fields);
+}
+
+fn pov_parse_value(p: &PoValueParser, depth: i64) -> PoValue {
+    if depth > 512 {
+        p.failed = true;
+        return PoValue::JNull;
+    };
+    pov_skip(p);
+    if p.failed { return PoValue::JNull; };
+    let b: i64 = pov_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return PoValue::JNull;
+    };
+    if b == 123 { return pov_parse_object(p, depth); };
+    if b == 91 { return pov_parse_array(p, depth); };
+    if b == 34 { return PoValue::JString(pov_parse_string(p)); };
+    if b == 116 { return pov_parse_literal(p, pov_s("true"), PoValue::JBool(true)); };
+    if b == 102 { return pov_parse_literal(p, pov_s("false"), PoValue::JBool(false)); };
+    if b == 110 { return pov_parse_literal(p, pov_s("null"), PoValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return pov_parse_number(p); };
+    p.failed = true;
+    return PoValue::JNull;
+}
+
+fn pov_parse(input: Str) -> Option<PoValue> {
+    let p: PoValueParser = PoValueParser { input: input, pos: 0, failed: false };
+    let v: PoValue = pov_parse_value(&p, 0);
+    if !p.failed {
+        pov_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+fn pov_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn pov_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+fn pov_push_jsont(v: &Vec<PoValue>, x: PoValue) { v.push(x); }
+
+fn pov_push_jsontfield(v: &Vec<PoField>, x: PoField) { v.push(x); }
+
+fn pov_find_in_fields(key: Str, fields: &Vec<PoField>) -> Option<PoValue> {
+    let found: Option<PoValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(pov_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn pov_as_string(value: &PoValue) -> Option<Str> {
+    return match value {
+        PoValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn pov_pow10(k: i64) -> f64 {
+    // Exact for 0 <= k <= 22.
+    let v: f64 = 1.0;
+    let i: i64 = 0;
+    while i < k { v = v * 10.0; i = i + 1; };
+    return v;
+}
+
+fn pov_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn pov_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { pov_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn pov_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if pov_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn pov_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn pov_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { pov_push_u64(&out, a[i]); i = i + 1; }
+    return out;
+}
+
+fn pov_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        pov_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn pov_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        pov_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn pov_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn pov_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn pov_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn pov_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= pov_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn pov_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { pov_push_u64(&out, 0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        pov_push_u64(&out, cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { pov_push_u64(&out, carry); };
+    return pov_big_trim(out);
+}
+
+fn pov_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn pov_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        pov_push_u64(&out, cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return pov_big_trim(out);
+}
+
+struct PovBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn pov_big_divmod(num: Vec<u64>, den: Vec<u64>) -> PovBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = pov_big_bitlen(num) - pov_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = pov_big_shl(den, i);
+        if pov_big_cmp(rem, shifted) >= 0 {
+            rem = pov_big_sub(rem, shifted);
+            while len(q) <= i / 32 { pov_push_u64(&q, 0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return PovBigDiv { q: pov_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn pov_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = pov_fp_sign_bit(neg);
+    let bits_len: i64 = pov_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = pov_big_shl(n, 0 - shift);
+        kept = pov_big_shr_u64(shifted, 0);
+    } else {
+        kept = pov_big_shr_u64(n, shift);
+        round_bit = pov_big_bit(n, shift - 1);
+        if pov_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct PovFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn pov_fp_scan_digits(s: Str, at: u64, hex: bool) -> PovFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = pov_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { pov_push_u64(&digits, d as u64); i = i + 1; };
+    }
+    return PovFpDigits { digits: digits, next: i };
+}
+
+struct PovFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn pov_fp_scan_exp(s: Str, at: u64) -> PovFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: PovFpDigits = pov_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return PovFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return PovFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn pov_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    pov_push_u64(&a, 0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = pov_big_mul_small(a, base);
+        a = pov_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return pov_big_trim(a);
+}
+
+fn pov_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: PovFpDigits = pov_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: PovFpDigits = pov_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { pov_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && pov_fp_lower(str_byte(s, i)) == 112 {
+        let es: PovFpExp = pov_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { pov_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = pov_fp_big_of_digits(digits, 16);
+    return Some(pov_fp_round(neg, n, exp2, sticky));
+}
+
+fn pov_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { pov_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = pov_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = pov_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = pov_big_mul_small(n, small);
+        return pov_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = pov_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = pov_big_mul_small(den, small);
+    let shift: i64 = pov_big_bitlen(den) - pov_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: PovBigDiv = pov_big_divmod(pov_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return pov_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn pov_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: PovFpDigits = pov_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: PovFpDigits = pov_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { pov_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && pov_fp_lower(str_byte(s, i)) == 101 {
+        let es: PovFpExp = pov_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp10 = exp10 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(pov_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { pov_push_u64(&sig, digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(pov_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(pov_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * pov_pow10(exp10); }
+            else if exp10 < 0 { value = value / pov_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
+    };
+    return Some(pov_fp_decimal_big(neg, sig, exp10));
+}
+
+fn pov_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = pov_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && pov_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = pov_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn pov_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = pov_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if pov_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(pov_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if pov_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(pov_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if pov_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(pov_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = pov_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(pov_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && pov_fp_lower(str_byte(s, i + 1)) == 120 {
+        return pov_fp_hex(s, i + 2, neg);
+    };
+    return pov_fp_decimal(s, i, neg);
+}
+
+fn pov_find_index(key: Str, fields: &Vec<PoField>) -> i64 {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn pov_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn pov_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    pov_push_u8(&out, 92);
+    pov_push_u8(&out, 117);
+    pov_push_u8(&out, 48);
+    pov_push_u8(&out, 48);
+    pov_push_u8(&out, pov_hex_lower(c >> 4));
+    pov_push_u8(&out, pov_hex_lower(c & 15));
+    return out;
+}
+
+fn pov_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { pov_push_u8(&out, 92); pov_push_u8(&out, 34); return out; };
+    if c == 92 { pov_push_u8(&out, 92); pov_push_u8(&out, 92); return out; };
+    if c == 10 { pov_push_u8(&out, 92); pov_push_u8(&out, 110); return out; };
+    if c == 13 { pov_push_u8(&out, 92); pov_push_u8(&out, 114); return out; };
+    if c == 9 { pov_push_u8(&out, 92); pov_push_u8(&out, 116); return out; };
+    if c == 8 { pov_push_u8(&out, 92); pov_push_u8(&out, 98); return out; };
+    if c == 12 { pov_push_u8(&out, 92); pov_push_u8(&out, 102); return out; };
+    if c < 32 { return pov_escape_ctrl(out, c); };
+    pov_push_u8(&out, c as u8);
+    return out;
+}
+
+fn pov_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    pov_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = pov_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    pov_push_u8(&out, 34);
+    return out;
+}
+
+fn pov_write(j: &PoValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        PoValue::JNull => { pov_write_lit(out, "null") },
+        PoValue::JBool(b) => {
+            if b { pov_write_lit(out, "true") } else { pov_write_lit(out, "false") }
+        },
+        PoValue::JNumber(raw) => { pov_write_str(out, raw) },
+        PoValue::JString(s) => { pov_escape_into(out, s) },
+        PoValue::JArray(items) => { pov_write_array(&items, out) },
+        PoValue::JObject(fields) => { pov_write_object(&fields, out) }
+    };
+}
+
+fn pov_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return pov_write_str(out, str_from_string(lit));
+}
+
+fn pov_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        pov_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pov_write_array(items: &Vec<PoValue>, out: Vec<u8>) -> Vec<u8> {
+    pov_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { pov_push_u8(&out, 44); };
+        out = pov_write(&items[i], out);
+        i = i + 1;
+    }
+    pov_push_u8(&out, 93);
+    return out;
+}
+
+fn pov_write_object(fields: &Vec<PoField>, out: Vec<u8>) -> Vec<u8> {
+    pov_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { pov_push_u8(&out, 44); };
+        out = pov_escape_into(out, fields[i].key);
+        pov_push_u8(&out, 58);
+        out = pov_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    pov_push_u8(&out, 125);
+    return out;
+}
+
+fn pov_to_string(j: &PoValue) -> Str {
+    return str_from_vec(pov_write(j, Vec::new()));
+}
+
+
+fn pov_s(s: string) -> Str { return str_from_string(s); }
+
+// Mirrors json_find (first-match, clone).
+fn pov_find(key: Str, value: &PoValue) -> Option<PoValue> {
+    return match value {
+        PoValue::JObject(fields) => {
+            let fs: Vec<PoField> = fields;
+            pov_find_in_fields(key, &fs)
+        },
+        _ => { None }
+    };
+}
+
 
 // P2 face50: shared push helpers (volume convergence).
 fn at_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn at_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn at_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn at_push_jsontfield(v: &Vec<PoField>, x: PoField) { v.push(x); }
+fn at_push_jsont(v: &Vec<PoValue>, x: PoValue) { v.push(x); }
 fn at_push_entry(v: &Vec<AtEntry>, x: AtEntry) { v.push(x); }
 fn at_push_event(v: &Vec<AtEvent>, x: AtEvent) { v.push(x); }
 
-// P2 face181: lossless packed-text codec for JsonT fields
-// (AtEvent.input stores packed Str instead of JsonT by value;
+// P2 face181: lossless packed-text codec for PoValue fields
+// (AtEvent.input stores packed Str instead of PoValue by value;
 // exact inverse, duplicate keys and raw number text preserved,
-// so packed text equality is JsonT equality).
+// so packed text equality is PoValue equality).
 fn at_pk_str(out: &Vec<u8>, s: Str) {
     let i: u64 = 0;
     while i < s.len {
@@ -51,24 +1140,24 @@ fn at_pk_len(out: &Vec<u8>, n: u64) {
     at_push_u8(out, 58 as u8);
 }
 
-fn at_pk_value(out: &Vec<u8>, v: &JsonT) {
+fn at_pk_value(out: &Vec<u8>, v: &PoValue) {
     match v {
-        JsonT::JNull => { at_push_u8(out, 78 as u8); },
-        JsonT::JBool(b) => {
+        PoValue::JNull => { at_push_u8(out, 78 as u8); },
+        PoValue::JBool(b) => {
             if b { at_push_u8(out, 84 as u8); }
             else { at_push_u8(out, 70 as u8); };
         },
-        JsonT::JNumber(text) => {
+        PoValue::JNumber(text) => {
             at_push_u8(out, 82 as u8);
             at_pk_len(out, text.len);
             at_pk_str(out, text);
         },
-        JsonT::JString(text) => {
+        PoValue::JString(text) => {
             at_push_u8(out, 83 as u8);
             at_pk_len(out, text.len);
             at_pk_str(out, text);
         },
-        JsonT::JArray(items) => {
+        PoValue::JArray(items) => {
             at_push_u8(out, 65 as u8);
             at_pk_len(out, items.len());
             let i: u64 = 0;
@@ -77,7 +1166,7 @@ fn at_pk_value(out: &Vec<u8>, v: &JsonT) {
                 i = i + 1;
             }
         },
-        JsonT::JObject(fields) => {
+        PoValue::JObject(fields) => {
             at_push_u8(out, 79 as u8);
             at_pk_len(out, fields.len());
             let i: u64 = 0;
@@ -92,11 +1181,11 @@ fn at_pk_value(out: &Vec<u8>, v: &JsonT) {
 }
 
 fn at_pack_string(text: Str) -> Str {
-    let v: JsonT = JsonT::JString(text);
+    let v: PoValue = PoValue::JString(text);
     return at_pack_json(&v);
 }
 
-fn at_pack_json(v: &JsonT) -> Str {
+fn at_pack_json(v: &PoValue) -> Str {
     let out: Vec<u8> = Vec::new();
     at_pk_value(&out, v);
     return str_from_vec(out);
@@ -124,38 +1213,38 @@ fn at_up_bytes(h: &AtUnpack, n: u64) -> Str {
     return text;
 }
 
-fn at_up_value(h: &AtUnpack) -> JsonT {
-    if h.pos >= h.text.len { return JsonT::JNull; };
+fn at_up_value(h: &AtUnpack) -> PoValue {
+    if h.pos >= h.text.len { return PoValue::JNull; };
     let tag: i64 = str_byte(h.text, h.pos);
     h.pos = h.pos + 1;
-    if tag == 78 { return JsonT::JNull; };
-    if tag == 84 { return JsonT::JBool(true); };
-    if tag == 70 { return JsonT::JBool(false); };
-    if tag == 82 { return JsonT::JNumber(at_up_bytes(h, at_up_len(h))); };
-    if tag == 83 { return JsonT::JString(at_up_bytes(h, at_up_len(h))); };
+    if tag == 78 { return PoValue::JNull; };
+    if tag == 84 { return PoValue::JBool(true); };
+    if tag == 70 { return PoValue::JBool(false); };
+    if tag == 82 { return PoValue::JNumber(at_up_bytes(h, at_up_len(h))); };
+    if tag == 83 { return PoValue::JString(at_up_bytes(h, at_up_len(h))); };
     if tag == 65 {
         let count: u64 = at_up_len(h);
-        let items: Vec<JsonT> = Vec::new();
+        let items: Vec<PoValue> = Vec::new();
         let i: u64 = 0;
         while i < count {
             at_push_jsont(&items, at_up_value(h));
             i = i + 1;
         }
-        return JsonT::JArray(items);
+        return PoValue::JArray(items);
     };
     let count: u64 = at_up_len(h);
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<PoField> = Vec::new();
     let i: u64 = 0;
     while i < count {
         let key: Str = at_up_bytes(h, at_up_len(h));
-        let value: JsonT = at_up_value(h);
-        at_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        let value: PoValue = at_up_value(h);
+        at_push_jsontfield(&fields, PoField { key: key, value: value });
         i = i + 1;
     }
-    return JsonT::JObject(fields);
+    return PoValue::JObject(fields);
 }
 
-fn at_unpack_json(text: Str) -> JsonT {
+fn at_unpack_json(text: Str) -> PoValue {
     let h: AtUnpack = AtUnpack { text: text, pos: 0 };
     return at_up_value(&h);
 }
@@ -199,7 +1288,7 @@ fn at_pack_array_items(items: &Vec<Str>) -> Str {
 
 fn at_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 
-fn at_event_input_json(ev: &AtEvent) -> JsonT {
+fn at_event_input_json(ev: &AtEvent) -> PoValue {
     return at_unpack_json(ev.input);
 }
 
@@ -363,11 +1452,11 @@ fn atp_rindex_byte(s: Str, byte: i64) -> i64 {
 
 // decode: try_complete text must be a Json.String.
 fn atp_decode_string(st: AtpState, text: Str) -> AtpStrValue {
-    let r: Option<JsonT> = jsonm_parse(text);
+    let r: Option<PoValue> = pov_parse(text);
     return match r {
         Some(v) => {
             match v {
-                JsonT::JString(t) => { AtpStrValue { st: st, value: t } },
+                PoValue::JString(t) => { AtpStrValue { st: st, value: t } },
                 _ => { AtpStrValue { st: atp_fail(st, 2), value: str_from_string("") } }
             }
         },
@@ -422,7 +1511,7 @@ fn atp_parse_str(st0: AtpState, allow: i64) -> AtpStrValue {
     return AtpStrValue { st: atp_fail(st, 1), value: str_from_string("") };
 }
 
-fn atp_word_value(st: AtpState, wlen: u64, value: JsonT) -> AtpValue {
+fn atp_word_value(st: AtpState, wlen: u64, value: PoValue) -> AtpValue {
     return AtpValue {
         st: AtpState { s: st.s, index: st.index + wlen, status: 0 },
         value: at_pack_json(&value),
@@ -442,7 +1531,7 @@ fn atp_parse_word_a2(st: AtpState, allow: i64) -> AtpValue {
         hit = atp_rest_is_prefix_of(st, word);
     };
     if hit {
-        return atp_word_value(st, 5, JsonT::JBool(false));
+        return atp_word_value(st, 5, PoValue::JBool(false));
     };
     return atp_parse_word_b(st, allow);
 }
@@ -450,10 +1539,10 @@ fn atp_parse_word_a2(st: AtpState, allow: i64) -> AtpValue {
 
 fn atp_parse_word_a(st: AtpState, allow: i64) -> AtpValue {
     if atp_word_is(st, allow, str_from_string("null"), 16) {
-        return atp_word_value(st, 4, JsonT::JNull);
+        return atp_word_value(st, 4, PoValue::JNull);
     };
     if atp_word_is(st, allow, str_from_string("true"), 32) {
-        return atp_word_value(st, 4, JsonT::JBool(true));
+        return atp_word_value(st, 4, PoValue::JBool(true));
     };
     return atp_parse_word_a2(st, allow);
 }
@@ -461,19 +1550,19 @@ fn atp_parse_word_a(st: AtpState, allow: i64) -> AtpValue {
 
 fn atp_parse_word_b2(st: AtpState, allow: i64) -> AtpValue {
     if atp_word_is(st, allow, str_from_string("NaN"), 64) {
-        return atp_word_value(st, 3, JsonT::JNumber(str_from_string("NaN")));
+        return atp_word_value(st, 3, PoValue::JNumber(str_from_string("NaN")));
     };
     return atp_parse_num(st, allow);
 }
 
 fn atp_parse_word_b(st: AtpState, allow: i64) -> AtpValue {
     if atp_word_is(st, allow, str_from_string("Infinity"), 128) {
-        return atp_word_value(st, 8, JsonT::JNumber(str_from_string("Infinity")));
+        return atp_word_value(st, 8, PoValue::JNumber(str_from_string("Infinity")));
     };
     if atp_starts_with(st, str_from_string("-Infinity"))
         || (allow & 256 != 0 && st.s.len - st.index > 1
             && atp_rest_is_prefix_of(st, str_from_string("-Infinity"))) {
-        return atp_word_value(st, 9, JsonT::JNumber(str_from_string("-Infinity")));
+        return atp_word_value(st, 9, PoValue::JNumber(str_from_string("-Infinity")));
     };
     return atp_parse_word_b2(st, allow);
 }
@@ -819,7 +1908,7 @@ fn atp_num_whole_e(st: AtpState, allow: i64) -> AtpValue {
 
 
 fn atp_num_whole_parsed(st: AtpState, allow: i64) -> AtpValue {
-    let whole: Option<JsonT> = jsonm_parse(st.s);
+    let whole: Option<PoValue> = pov_parse(st.s);
     match whole {
         Some(v) => { return AtpValue { st: st, value: at_pack_json(&v) }; },
         None => { },
@@ -858,7 +1947,7 @@ fn atp_num_scan_end(s: Str, start: u64) -> u64 {
 fn atp_num_finish_e2(st: AtpState, st2: AtpState, start: u64) -> AtpValue {
     let e: i64 = atp_rindex_byte(st.s, 101);
     if e >= 0 && (e as u64) > start {
-        let part: Option<JsonT> = jsonm_parse(str_sub(st.s, start, (e as u64) - start));
+        let part: Option<PoValue> = pov_parse(str_sub(st.s, start, (e as u64) - start));
         match part {
             Some(v) => { return AtpValue { st: st2, value: at_pack_json(&v) }; },
             None => { },
@@ -876,7 +1965,7 @@ fn atp_num_finish_e(st: AtpState, st2: AtpState, start: u64, text: Str) -> AtpVa
 
 
 fn atp_num_finish_parsed(st: AtpState, st2: AtpState, start: u64, text: Str) -> AtpValue {
-    let parsed: Option<JsonT> = jsonm_parse(text);
+    let parsed: Option<PoValue> = pov_parse(text);
     match parsed {
         Some(v) => { return AtpValue { st: st2, value: at_pack_json(&v) }; },
         None => { },
@@ -910,7 +1999,7 @@ fn atp_parse_fallback(s: Str, allow: i64) -> AtpValue {
 }
 
 // parse_partial: status 3 = the empty-input Failure.
-fn atp_partial_ok(input: Str, v: JsonT) -> AtpValue {
+fn atp_partial_ok(input: Str, v: PoValue) -> AtpValue {
     return AtpValue {
         st: AtpState { s: input, index: input.len, status: 0 },
         value: at_pack_json(&v),
@@ -925,7 +2014,7 @@ fn atp_partial_miss(input: Str) -> AtpValue {
 }
 
 fn atp_partial_try(input: Str, text: Str) -> AtpValue {
-    match jsonm_parse(text) {
+    match pov_parse(text) {
         Some(v) => { return atp_partial_ok(input, v); },
         None => { return atp_partial_miss(input); },
     }
@@ -973,7 +2062,7 @@ fn at_partial_input_packed(text: Str) -> Str {
     return str_from_string("O0:");
 }
 
-fn at_partial_input(text: Str) -> JsonT {
+fn at_partial_input(text: Str) -> PoValue {
     return at_unpack_json(at_partial_input_packed(text));
 }
 
@@ -1004,7 +2093,7 @@ fn at_event_make_packed(kind: i64, id: Str, name: Str, text: Str, input: Str, ra
     };
 }
 
-fn at_event_make(kind: i64, id: Str, name: Str, text: Str, input: JsonT, raw: Str, provider_executed: bool) -> AtEvent {
+fn at_event_make(kind: i64, id: Str, name: Str, text: Str, input: PoValue, raw: Str, provider_executed: bool) -> AtEvent {
     return at_event_make_packed(kind, id, name, text, at_pack_json(&input), raw, provider_executed);
 }
 
@@ -1017,26 +2106,26 @@ fn at_event_call_packed(id: Str, name: Str, input: Str, provider_executed: bool)
 }
 
 fn at_event_start(id: Str, name: Str) -> AtEvent {
-    return at_event_make(0, id, name, str_from_string(""), JsonT::JNull, str_from_string(""), false);
+    return at_event_make(0, id, name, str_from_string(""), PoValue::JNull, str_from_string(""), false);
 }
 
 
-fn at_event_delta(id: Str, name: Str, text: Str, input: JsonT) -> AtEvent {
+fn at_event_delta(id: Str, name: Str, text: Str, input: PoValue) -> AtEvent {
     return at_event_make(1, id, name, text, input, str_from_string(""), false);
 }
 
 
 fn at_event_end(id: Str, name: Str) -> AtEvent {
-    return at_event_make(2, id, name, str_from_string(""), JsonT::JNull, str_from_string(""), false);
+    return at_event_make(2, id, name, str_from_string(""), PoValue::JNull, str_from_string(""), false);
 }
 
 
 fn at_event_error(id: Str, name: Str, raw: Str) -> AtEvent {
-    return at_event_make(3, id, name, str_from_string(""), JsonT::JNull, raw, false);
+    return at_event_make(3, id, name, str_from_string(""), PoValue::JNull, raw, false);
 }
 
 
-fn at_event_call(id: Str, name: Str, input: JsonT, provider_executed: bool) -> AtEvent {
+fn at_event_call(id: Str, name: Str, input: PoValue, provider_executed: bool) -> AtEvent {
     return at_event_make(4, id, name, str_from_string(""), input, str_from_string(""), provider_executed);
 }
 
@@ -1044,52 +2133,52 @@ fn at_event_call(id: Str, name: Str, input: JsonT, provider_executed: bool) -> A
 
 
 
-fn at_ev_push(fields: Vec<JsonTField>, key: string, value: JsonT) -> Vec<JsonTField> {
+fn at_ev_push(fields: Vec<PoField>, key: string, value: PoValue) -> Vec<PoField> {
     let k: Str = str_from_string(key);
-    at_push_jsontfield(&fields, JsonTField { key: k, value: value });
+    at_push_jsontfield(&fields, PoField { key: k, value: value });
     return fields;
 }
 
 
-fn at_ev_base(ev: &AtEvent, ty: string) -> Vec<JsonTField> {
-    let fields: Vec<JsonTField> = Vec::new();
-    fields = at_ev_push(fields, "type", JsonT::JString(str_from_string(ty)));
-    fields = at_ev_push(fields, "id", JsonT::JString(ev.id));
-    fields = at_ev_push(fields, "name", JsonT::JString(ev.name));
+fn at_ev_base(ev: &AtEvent, ty: string) -> Vec<PoField> {
+    let fields: Vec<PoField> = Vec::new();
+    fields = at_ev_push(fields, "type", PoValue::JString(str_from_string(ty)));
+    fields = at_ev_push(fields, "id", PoValue::JString(ev.id));
+    fields = at_ev_push(fields, "name", PoValue::JString(ev.name));
     return fields;
 }
 
-fn at_ev_delta_json(ev: &AtEvent) -> JsonT {
-    let fields: Vec<JsonTField> = at_ev_base(ev, "tool-input-delta");
-    fields = at_ev_push(fields, "text", JsonT::JString(ev.text));
+fn at_ev_delta_json(ev: &AtEvent) -> PoValue {
+    let fields: Vec<PoField> = at_ev_base(ev, "tool-input-delta");
+    fields = at_ev_push(fields, "text", PoValue::JString(ev.text));
     fields = at_ev_push(fields, "input", at_unpack_json(ev.input));
-    return JsonT::JObject(fields);
+    return PoValue::JObject(fields);
 }
 
-fn at_ev_error_json(ev: &AtEvent) -> JsonT {
-    let fields: Vec<JsonTField> = at_ev_base(ev, "tool-input-error");
-    fields = at_ev_push(fields, "raw", JsonT::JString(ev.raw));
-    return JsonT::JObject(fields);
+fn at_ev_error_json(ev: &AtEvent) -> PoValue {
+    let fields: Vec<PoField> = at_ev_base(ev, "tool-input-error");
+    fields = at_ev_push(fields, "raw", PoValue::JString(ev.raw));
+    return PoValue::JObject(fields);
 }
 
-fn at_ev_call_json(ev: &AtEvent) -> JsonT {
-    let fields: Vec<JsonTField> = at_ev_base(ev, "tool-call");
+fn at_ev_call_json(ev: &AtEvent) -> PoValue {
+    let fields: Vec<PoField> = at_ev_base(ev, "tool-call");
     fields = at_ev_push(fields, "input", at_unpack_json(ev.input));
     if ev.provider_executed {
-        fields = at_ev_push(fields, "providerExecuted", JsonT::JBool(true));
+        fields = at_ev_push(fields, "providerExecuted", PoValue::JBool(true));
     };
-    return JsonT::JObject(fields);
+    return PoValue::JObject(fields);
 }
 
-fn at_event_to_json(ev: &AtEvent) -> JsonT {
+fn at_event_to_json(ev: &AtEvent) -> PoValue {
     if ev.kind == 0 {
-        return JsonT::JObject(at_ev_base(ev, "tool-input-start"));
+        return PoValue::JObject(at_ev_base(ev, "tool-input-start"));
     };
     if ev.kind == 1 {
         return at_ev_delta_json(ev);
     };
     if ev.kind == 2 {
-        return JsonT::JObject(at_ev_base(ev, "tool-input-end"));
+        return PoValue::JObject(at_ev_base(ev, "tool-input-end"));
     };
     if ev.kind == 3 {
         return at_ev_error_json(ev);
@@ -1324,7 +2413,7 @@ fn at_finish_parse(raw: Str) -> AtParsed {
         parsed.input = str_from_string("O0:");
         return parsed;
     };
-    match jsonm_parse(raw) {
+    match pov_parse(raw) {
         Some(v) => { parsed.ok = true; parsed.input = at_pack_json(&v); },
         None => { },
     }

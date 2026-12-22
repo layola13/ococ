@@ -5,7 +5,7 @@
 // streamed-call closing).
 //
 // Representation mappings (behavior identical):
-//   - Json.t -> the json crate's JsonT face; Json.parse ->
+//   - Json.t -> the json crate's PoValue face; Json.parse ->
 //     jsonm_parse, Json.to_string -> jsonm_to_string,
 //     Json.find -> json_find.
 //   - format variants -> AfFormat { kind, text, has_field,
@@ -26,7 +26,6 @@
 //     AfText/AfDecode raised flags.
 //   - Ai_tool_stream.partial_input / Input_delta -> the
 //     ai_tool_stream crate's at_partial_input / AtEvent.
-@import "../../json/src/json.sla"
 @import "../../ai_tool_stream/src/ai_tool_stream.sla"
 
 // P2 face27: shared push helpers (volume convergence).
@@ -34,7 +33,7 @@ fn af_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn af_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
 fn af_push_optionfield(v: &Vec<AfOptionField>, x: AfOptionField) { v.push(x); }
 fn af_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
-fn af_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn af_push_jsontfield(v: &Vec<PoField>, x: PoField) { v.push(x); }
 fn af_push_stateentry(v: &Vec<AfStateEntry>, x: AfStateEntry) { v.push(x); }
 fn af_push_atevent(v: &Vec<AtEvent>, x: AtEvent) { v.push(x); }
 
@@ -73,33 +72,33 @@ fn af_prefix_str() -> Str {
     return af_s("// @options:");
 }
 
-fn af_encode(j: &JsonT) -> Str {
-    return jsonm_to_string(j);
+fn af_encode(j: &PoValue) -> Str {
+    return pov_to_string(j);
 }
 
 fn af_lark_string(text: Str) -> Str {
-    let j: JsonT = JsonT::JString(text);
-    return jsonm_to_string(&j);
+    let j: PoValue = PoValue::JString(text);
+    return pov_to_string(&j);
 }
 
-fn af_json_as_string(value: &JsonT) -> Option<Str> {
+fn af_json_as_string(value: &PoValue) -> Option<Str> {
     return match value {
-        JsonT::JString(s) => { Some(s) },
+        PoValue::JString(s) => { Some(s) },
         _ => { None }
     };
 }
 
-fn af_find_string(key: Str, value: &JsonT) -> Option<Str> {
-    let found: Option<JsonT> = json_find(key, value);
+fn af_find_string(key: Str, value: &PoValue) -> Option<Str> {
+    let found: Option<PoValue> = pov_find(key, value);
     return match found {
         Some(v) => { af_json_as_string(&v) },
         None => { None }
     };
 }
 
-fn af_is_object(value: &JsonT) -> bool {
+fn af_is_object(value: &PoValue) -> bool {
     return match value {
-        JsonT::JObject(_) => { true },
+        PoValue::JObject(_) => { true },
         _ => { false }
     };
 }
@@ -843,7 +842,7 @@ struct AfFormat {
 struct AfTool {
     name: Str,
     description: Str,
-    input_schema: Str, // packed JsonT (face186)
+    input_schema: Str, // packed PoValue (face186)
     has_freeform: bool,
     freeform: AfFormat,
     native: bool,
@@ -851,7 +850,7 @@ struct AfTool {
 
 struct AfOptionField {
     name: Str,
-    schema: Str, // packed JsonT (face186)
+    schema: Str, // packed PoValue (face186)
     required: bool,
 }
 
@@ -885,7 +884,7 @@ struct AfPending {
     name: Str,
     input: Str,
     has_native: bool,
-    native: Str, // packed JsonT, blank=absent (face186)
+    native: Str, // packed PoValue, blank=absent (face186)
 }
 
 struct AfStateEntry {
@@ -912,7 +911,7 @@ struct AfGrammar {
 struct AfDecode {
     raised: bool,
     has: bool,
-    value: Str, // packed JsonT, blank=absent (face186)
+    value: Str, // packed PoValue, blank=absent (face186)
 }
 
 fn af_format_empty() -> AfFormat {
@@ -991,7 +990,7 @@ fn af_format_with_field(kind: i64, text: Str, field: Option<Str>) -> AfFormat {
     };
 }
 
-fn af_format_of_json_typed(json: &JsonT, field: Option<Str>) -> Option<AfFormat> {
+fn af_format_of_json_typed(json: &PoValue, field: Option<Str>) -> Option<AfFormat> {
     let ty: Option<Str> = af_find_string(af_s("type"), json);
     return match ty {
         Some(t) => {
@@ -1017,7 +1016,7 @@ fn af_format_of_json_typed(json: &JsonT, field: Option<Str>) -> Option<AfFormat>
     };
 }
 
-fn af_format_of_json(json: &JsonT) -> Option<AfFormat> {
+fn af_format_of_json(json: &PoValue) -> Option<AfFormat> {
     if af_is_object(json) == false { return None; };
     let field: Option<Str> = af_find_string(af_s("field"), json);
     return af_format_of_json_typed(json, field);
@@ -1025,12 +1024,12 @@ fn af_format_of_json(json: &JsonT) -> Option<AfFormat> {
 
 // ---- schema helpers ----
 
-fn af_properties(schema: &JsonT) -> Vec<JsonTField> {
-    let found: Option<JsonT> = json_find(af_s("properties"), schema);
+fn af_properties(schema: &PoValue) -> Vec<PoField> {
+    let found: Option<PoValue> = pov_find(af_s("properties"), schema);
     return match found {
         Some(v) => {
             match v {
-                JsonT::JObject(fields) => { fields },
+                PoValue::JObject(fields) => { fields },
                 _ => { Vec::new() }
             }
         },
@@ -1038,13 +1037,13 @@ fn af_properties(schema: &JsonT) -> Vec<JsonTField> {
     };
 }
 
-fn af_required_names(schema: &JsonT) -> Vec<Str> {
+fn af_required_names(schema: &PoValue) -> Vec<Str> {
     let names: Vec<Str> = Vec::new();
-    let found: Option<JsonT> = json_find(af_s("required"), schema);
+    let found: Option<PoValue> = pov_find(af_s("required"), schema);
     match found {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
+                PoValue::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
                         let s: Option<Str> = af_json_as_string(&items[i]);
@@ -1072,7 +1071,7 @@ fn af_mem_str(name: Str, names: &Vec<Str>) -> bool {
     return false;
 }
 
-fn af_find_prop(props: &Vec<JsonTField>, named: Option<Str>) -> i64 {
+fn af_find_prop(props: &Vec<PoField>, named: Option<Str>) -> i64 {
     return match named {
         Some(name) => {
             let idx: i64 = 0 - 1;
@@ -1094,8 +1093,8 @@ fn af_named_field(has_freeform: bool, freeform: &AfFormat) -> Option<Str> {
     return None;
 }
 
-fn af_freeform_field(schema: &JsonT, has_freeform: bool, freeform: &AfFormat) -> Option<Str> {
-    let props: Vec<JsonTField> = af_properties(schema);
+fn af_freeform_field(schema: &PoValue, has_freeform: bool, freeform: &AfFormat) -> Option<Str> {
+    let props: Vec<PoField> = af_properties(schema);
     let named: Option<Str> = af_named_field(has_freeform, freeform);
     let unnamed: bool = match named {
         Some(_) => { false },
@@ -1121,12 +1120,12 @@ struct AfOptF {
     bits: u64,
 }
 
-fn af_schema_number(schema: &JsonT, key: Str) -> AfOptF {
-    let found: Option<JsonT> = json_find(key, schema);
+fn af_schema_number(schema: &PoValue, key: Str) -> AfOptF {
+    let found: Option<PoValue> = pov_find(key, schema);
     return match found {
         Some(v) => {
             match v {
-                JsonT::JNumber(raw) => {
+                PoValue::JNumber(raw) => {
                     let p: AfParse = af_float_of_string(raw);
                     AfOptF { has: p.ok, bits: p.bits }
                 },
@@ -1137,7 +1136,7 @@ fn af_schema_number(schema: &JsonT, key: Str) -> AfOptF {
     };
 }
 
-fn af_minimum(schema: &JsonT) -> f64 {
+fn af_minimum(schema: &PoValue) -> f64 {
     let plain_opt: AfOptF = af_schema_number(schema, af_s("minimum"));
     let plain: f64 = af_neg_inf();
     if plain_opt.has { plain = f64_from_bits(plain_opt.bits); };
@@ -1153,7 +1152,7 @@ fn af_string_rule() -> Str {
     return af_s("/\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*\"/");
 }
 
-fn af_enum_rule(items: &Vec<JsonT>) -> Str {
+fn af_enum_rule(items: &Vec<PoValue>) -> Str {
     let out: Str = af_s("(");
     let i: i64 = 0;
     while i < len(items) {
@@ -1164,7 +1163,7 @@ fn af_enum_rule(items: &Vec<JsonT>) -> Str {
     return str_cat(out, af_s(")"));
 }
 
-fn af_value_rule_typed(schema: &JsonT) -> Option<Str> {
+fn af_value_rule_typed(schema: &PoValue) -> Option<Str> {
     let ty: Option<Str> = af_find_string(af_s("type"), schema);
     return match ty {
         Some(t) => {
@@ -1191,12 +1190,12 @@ fn af_value_rule_typed(schema: &JsonT) -> Option<Str> {
     };
 }
 
-fn af_value_rule(schema: &JsonT) -> Option<Str> {
-    let enum_v: Option<JsonT> = json_find(af_s("enum"), schema);
+fn af_value_rule(schema: &PoValue) -> Option<Str> {
+    let enum_v: Option<PoValue> = pov_find(af_s("enum"), schema);
     return match enum_v {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => {
+                PoValue::JArray(items) => {
                     if len(items) == 0 {
                         None
                     } else {
@@ -1210,22 +1209,22 @@ fn af_value_rule(schema: &JsonT) -> Option<Str> {
     };
 }
 
-fn af_sample_number(schema: &JsonT) -> JsonT {
+fn af_sample_number(schema: &PoValue) -> PoValue {
     let value: f64 = af_fmax(1.0, af_minimum(schema));
     if af_is_integer(value) {
-        return JsonT::JNumber(af_i64_str(af_int_of_float(value)));
+        return PoValue::JNumber(af_i64_str(af_int_of_float(value)));
     };
-    return JsonT::JNumber(af_format_g(value));
+    return PoValue::JNumber(af_format_g(value));
 }
 
-fn af_sample_typed(schema: &JsonT) -> JsonT {
+fn af_sample_typed(schema: &PoValue) -> PoValue {
     let ty: Option<Str> = af_find_string(af_s("type"), schema);
     return match ty {
         Some(t) => {
             if str_equal(t, af_s("boolean")) {
-                JsonT::JBool(true)
+                PoValue::JBool(true)
             } else if str_equal(t, af_s("string")) {
-                JsonT::JString(af_s("..."))
+                PoValue::JString(af_s("..."))
             } else {
                 af_sample_number(schema)
             }
@@ -1234,19 +1233,19 @@ fn af_sample_typed(schema: &JsonT) -> JsonT {
     };
 }
 
-fn af_sample_enum(schema: &JsonT, items: &Vec<JsonT>) -> JsonT {
+fn af_sample_enum(schema: &PoValue, items: &Vec<PoValue>) -> PoValue {
     if len(items) > 0 {
-        return json_t_clone(&items[0]);
+        return pov_clone_value(&items[0]);
     };
     return af_sample_typed(schema);
 }
 
-fn af_sample(schema: &JsonT) -> JsonT {
-    let enum_v: Option<JsonT> = json_find(af_s("enum"), schema);
+fn af_sample(schema: &PoValue) -> PoValue {
+    let enum_v: Option<PoValue> = pov_find(af_s("enum"), schema);
     return match enum_v {
         Some(v) => {
             match v {
-                JsonT::JArray(items) => { af_sample_enum(schema, &items) },
+                PoValue::JArray(items) => { af_sample_enum(schema, &items) },
                 _ => { af_sample_typed(schema) }
             }
         },
@@ -1254,14 +1253,14 @@ fn af_sample(schema: &JsonT) -> JsonT {
     };
 }
 
-fn af_describe_kind(schema: &JsonT) -> Str {
-    let enum_v: Option<JsonT> = json_find(af_s("enum"), schema);
+fn af_describe_kind(schema: &PoValue) -> Str {
+    let enum_v: Option<PoValue> = pov_find(af_s("enum"), schema);
     let kind: Str = str_empty();
     let done: bool = false;
     match enum_v {
         Some(v) => {
             match v {
-                JsonT::JArray(values) => {
+                PoValue::JArray(values) => {
                     kind = af_s("one of ");
                     let i: i64 = 0;
                     while i < len(values) {
@@ -1277,11 +1276,11 @@ fn af_describe_kind(schema: &JsonT) -> Str {
         None => { }
     }
     if done { return kind; };
-    let ty: Option<JsonT> = json_find(af_s("type"), schema);
+    let ty: Option<PoValue> = pov_find(af_s("type"), schema);
     return match ty {
         Some(v) => {
             match v {
-                JsonT::JString(t) => { t },
+                PoValue::JString(t) => { t },
                 _ => { af_encode(&v) }
             }
         },
@@ -1292,7 +1291,7 @@ fn af_describe_kind(schema: &JsonT) -> Str {
 fn af_describe_line(item: &AfOptionField) -> Str {
     let out: Str = str_cat(af_s("- `"), item.name);
     out = str_cat(out, af_s("` ("));
-    let item_schema: JsonT = at_unpack_json(item.schema);
+    let item_schema: PoValue = at_unpack_json(item.schema);
     out = str_cat(out, af_describe_kind(&item_schema));
     if item.required { out = str_cat(out, af_s(", required")); };
     out = str_cat(out, af_s(")"));
@@ -1320,7 +1319,7 @@ fn af_example_pick(fields: &Vec<AfOptionField>) -> AfOptionField {
     let idx: i64 = 0 - 1;
     let j: i64 = 0;
     while j < len(fields) && idx < 0 {
-        let field_schema: JsonT = at_unpack_json(fields[j].schema);
+        let field_schema: PoValue = at_unpack_json(fields[j].schema);
         let ty: Option<Str> = af_find_string(af_s("type"), &field_schema);
         match ty {
             Some(t) => {
@@ -1377,11 +1376,11 @@ fn af_describe(field: Str, fields: &Vec<AfOptionField>) -> AfText {
     let e: i64 = 0;
     while e < len(example) {
         if e > 0 { out = str_cat(out, af_s(", ")); };
-        let name_j: JsonT = JsonT::JString(example[e].name);
+        let name_j: PoValue = PoValue::JString(example[e].name);
         out = str_cat(out, af_encode(&name_j));
         out = str_cat(out, af_s(": "));
-        let example_schema: JsonT = at_unpack_json(example[e].schema);
-        let sample: JsonT = af_sample(&example_schema);
+        let example_schema: PoValue = at_unpack_json(example[e].schema);
+        let sample: PoValue = af_sample(&example_schema);
         out = str_cat(out, af_encode(&sample));
         e = e + 1;
     }
@@ -1549,7 +1548,7 @@ fn af_line_grammar_head(fields: &Vec<AfOptionField>, rules: &Vec<Str>, format: &
     let k: i64 = 0;
     while k < len(fields) {
         if k > 0 { out = str_cat(out, af_s(" | ")); };
-        let name_j: JsonT = JsonT::JString(fields[k].name);
+        let name_j: PoValue = PoValue::JString(fields[k].name);
         out = str_cat(out, af_lark_string(af_encode(&name_j)));
         out = str_cat(out, af_s(" \" \"* \":\" \" \"* "));
         out = str_cat(out, rules[k]);
@@ -1580,20 +1579,20 @@ fn af_line_grammar(fields: &Vec<AfOptionField>, rules: &Vec<Str>, format: &AfFor
 
 // ---- resolution ----
 
-fn af_prop_schema(value: &JsonT) -> JsonT {
+fn af_prop_schema(value: &PoValue) -> PoValue {
     if af_is_object(value) {
-        return json_t_clone(value);
+        return pov_clone_value(value);
     };
-    return JsonT::JObject(Vec::new());
+    return PoValue::JObject(Vec::new());
 }
 
-fn af_pack_prop_schema(value: &JsonT) -> Str {
-    let schema: JsonT = af_prop_schema(value);
+fn af_pack_prop_schema(value: &PoValue) -> Str {
+    let schema: PoValue = af_prop_schema(value);
     return at_pack_json(&schema);
 }
 
-fn af_collect_fields(schema: &JsonT, field: Str, required: &Vec<Str>) -> Vec<AfOptionField> {
-    let props: Vec<JsonTField> = af_properties(schema);
+fn af_collect_fields(schema: &PoValue, field: Str, required: &Vec<Str>) -> Vec<AfOptionField> {
+    let props: Vec<PoField> = af_properties(schema);
     let fields: Vec<AfOptionField> = Vec::new();
     let i: i64 = 0;
     while i < len(props) {
@@ -1613,7 +1612,7 @@ fn af_collect_rules(fields: &Vec<AfOptionField>) -> Vec<Str> {
     let rules: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        let field_schema: JsonT = at_unpack_json(fields[i].schema);
+        let field_schema: PoValue = at_unpack_json(fields[i].schema);
         let rule: Option<Str> = af_value_rule(&field_schema);
         match rule {
             Some(r) => { af_push_str(&rules, r); },
@@ -1667,7 +1666,7 @@ fn af_resolve_field(tool: &AfTool, field: Str, formats: &Vec<Str>) -> Option<AfC
         return None;
     };
     let lark: bool = af_mem_str(af_s("lark"), formats);
-    let tool_schema: JsonT = at_unpack_json(tool.input_schema);
+    let tool_schema: PoValue = at_unpack_json(tool.input_schema);
     let required: Vec<Str> = af_required_names(&tool_schema);
     let fields: Vec<AfOptionField> = af_collect_fields(&tool_schema, field, &required);
     if len(fields) == 0 {
@@ -1679,7 +1678,7 @@ fn af_resolve_field(tool: &AfTool, field: Str, formats: &Vec<Str>) -> Option<AfC
 fn af_resolve(tool: &AfTool, formats: &Vec<Str>) -> Option<AfCustom> {
     if tool.has_freeform == false { return None; };
     if tool.native { return None; };
-    let tool_schema: JsonT = at_unpack_json(tool.input_schema);
+    let tool_schema: PoValue = at_unpack_json(tool.input_schema);
     let field_opt: Option<Str> = af_freeform_field(&tool_schema, true, &tool.freeform);
     return match field_opt {
         Some(field) => { af_resolve_field(tool, field, formats) },
@@ -1713,20 +1712,20 @@ fn af_description(tool: &AfTool, custom: &AfCustom) -> Str {
 
 // ---- raw encode/decode ----
 
-fn af_pick(fields: &Vec<AfOptionField>, input: &JsonT) -> JsonT {
-    let out: Vec<JsonTField> = Vec::new();
+fn af_pick(fields: &Vec<AfOptionField>, input: &PoValue) -> PoValue {
+    let out: Vec<PoField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        let found: Option<JsonT> = json_find(fields[i].name, input);
+        let found: Option<PoValue> = pov_find(fields[i].name, input);
         match found {
             Some(value) => {
-                af_push_jsontfield(&out, JsonTField { key: fields[i].name, value: value });
+                af_push_jsontfield(&out, PoField { key: fields[i].name, value: value });
             },
             None => { }
         }
         i = i + 1;
     }
-    return JsonT::JObject(out);
+    return PoValue::JObject(out);
 }
 
 fn af_decode_line(header: Str) -> AfDecode {
@@ -1734,7 +1733,7 @@ fn af_decode_line(header: Str) -> AfDecode {
         return AfDecode { raised: true, has: false, value: str_empty() };
     };
     let text: Str = str_sub(header, 12, header.len - 12);
-    let parsed: Option<JsonT> = jsonm_parse(text);
+    let parsed: Option<PoValue> = pov_parse(text);
     return match parsed {
         Some(v) => {
             if af_is_object(&v) {
@@ -1754,8 +1753,8 @@ fn af_saved_decode(header_line: Option<Str>) -> AfDecode {
     };
 }
 
-fn af_to_raw_options(fields: &Vec<AfOptionField>, input: &JsonT, text: Str, has_header: bool, header: &JsonT) -> AfText {
-    let picked: JsonT = af_pick(fields, input);
+fn af_to_raw_options(fields: &Vec<AfOptionField>, input: &PoValue, text: Str, has_header: bool, header: &PoValue) -> AfText {
+    let picked: PoValue = af_pick(fields, input);
     let options: Str = af_encode(&picked);
     if str_equal(options, af_s("{}")) { return af_text_ok(text); };
     let header_line: Option<Str> = None;
@@ -1766,8 +1765,8 @@ fn af_to_raw_options(fields: &Vec<AfOptionField>, input: &JsonT, text: Str, has_
     if saved.raised { return af_text_raised(); };
     let same: bool = false;
     if saved.has {
-        let saved_value: JsonT = at_unpack_json(saved.value);
-        let repicked: JsonT = af_pick(fields, &saved_value);
+        let saved_value: PoValue = at_unpack_json(saved.value);
+        let repicked: PoValue = af_pick(fields, &saved_value);
         if str_equal(af_encode(&repicked), options) { same = true; };
     };
     let head: Str = str_empty();
@@ -1787,15 +1786,15 @@ fn af_to_raw_options(fields: &Vec<AfOptionField>, input: &JsonT, text: Str, has_
     return af_text_ok(str_cat(out, text));
 }
 
-fn af_input_field_value(custom: &AfCustom, input: &JsonT) -> Option<JsonT> {
+fn af_input_field_value(custom: &AfCustom, input: &PoValue) -> Option<PoValue> {
     if af_is_object(input) {
-        return json_find(custom.field, input);
+        return pov_find(custom.field, input);
     };
     return None;
 }
 
-fn af_to_raw(custom: &AfCustom, input: &JsonT, has_header: bool, header: &JsonT) -> AfText {
-    let value: Option<JsonT> = af_input_field_value(custom, input);
+fn af_to_raw(custom: &AfCustom, input: &PoValue, has_header: bool, header: &PoValue) -> AfText {
+    let value: Option<PoValue> = af_input_field_value(custom, input);
     let text_opt: Option<Str> = match value {
         Some(v) => { af_json_as_string(&v) },
         None => { None }
@@ -1810,9 +1809,9 @@ fn af_to_raw(custom: &AfCustom, input: &JsonT, has_header: bool, header: &JsonT)
             }
         },
         None => {
-            let v: JsonT = match input {
-                JsonT::JNull => { JsonT::JObject(Vec::new()) },
-                _ => { json_t_clone(input) }
+            let v: PoValue = match input {
+                PoValue::JNull => { PoValue::JObject(Vec::new()) },
+                _ => { pov_clone_value(input) }
             };
             af_text_ok(af_encode(&v))
         }
@@ -1825,16 +1824,16 @@ fn af_parse_with_options(field: Str, raw: Str, stop: i64) -> AfParsed {
     if decoded.has == false {
         return AfParsed { input: raw, has_header: false, header: str_empty() };
     };
-    let entries: Vec<JsonTField> = Vec::new();
-    let decoded_value: JsonT = at_unpack_json(decoded.value);
+    let entries: Vec<PoField> = Vec::new();
+    let decoded_value: PoValue = at_unpack_json(decoded.value);
     match decoded_value {
-        JsonT::JObject(fields) => {
+        PoValue::JObject(fields) => {
             let i: i64 = 0;
             while i < len(fields) {
                 if str_equal(fields[i].key, field) == false {
-                    af_push_jsontfield(&entries, JsonTField {
+                    af_push_jsontfield(&entries, PoField {
                         key: fields[i].key,
-                        value: json_t_clone(&fields[i].value),
+                        value: pov_clone_value(&fields[i].value),
                     });
                 };
                 i = i + 1;
@@ -1843,8 +1842,8 @@ fn af_parse_with_options(field: Str, raw: Str, stop: i64) -> AfParsed {
         _ => { }
     }
     let body: Str = str_sub(raw, (stop + 1) as u64, raw.len - (stop + 1) as u64);
-    af_push_jsontfield(&entries, JsonTField { key: field, value: JsonT::JString(body) });
-    let obj: JsonT = JsonT::JObject(entries);
+    af_push_jsontfield(&entries, PoField { key: field, value: PoValue::JString(body) });
+    let obj: PoValue = PoValue::JObject(entries);
     return AfParsed { input: af_encode(&obj), has_header: true, header: header };
 }
 
@@ -1861,14 +1860,14 @@ fn af_parse(has_custom: bool, custom: &AfCustom, raw: Str) -> AfParsed {
     if stop >= 0 && has_options && starts {
         return af_parse_with_options(field, raw, stop);
     };
-    let entries: Vec<JsonTField> = Vec::new();
-    af_push_jsontfield(&entries, JsonTField { key: field, value: JsonT::JString(raw) });
-    let obj: JsonT = JsonT::JObject(entries);
+    let entries: Vec<PoField> = Vec::new();
+    af_push_jsontfield(&entries, PoField { key: field, value: PoValue::JString(raw) });
+    let obj: PoValue = PoValue::JObject(entries);
     return AfParsed { input: af_encode(&obj), has_header: false, header: str_empty() };
 }
 
 fn af_stream_delta(raw: Str) -> Str {
-    let j: JsonT = JsonT::JString(raw);
+    let j: PoValue = PoValue::JString(raw);
     let encoded: Str = af_encode(&j);
     return str_sub(encoded, 1, encoded.len - 2);
 }
@@ -1876,7 +1875,7 @@ fn af_stream_delta(raw: Str) -> Str {
 fn af_stream_start(has_custom: bool, custom: &AfCustom, raw: Str) -> Str {
     let field: Str = af_s("input");
     if has_custom { field = custom.field; };
-    let name_j: JsonT = JsonT::JString(field);
+    let name_j: PoValue = PoValue::JString(field);
     let out: Str = str_cat(af_s("{"), af_encode(&name_j));
     out = str_cat(out, af_s(":\""));
     return str_cat(out, af_stream_delta(raw));
@@ -1888,14 +1887,14 @@ fn af_stream_end() -> Str {
 
 // ---- settle / close ----
 
-fn af_object_fields(value: &JsonT) -> Vec<JsonTField> {
+fn af_object_fields(value: &PoValue) -> Vec<PoField> {
     return match value {
-        JsonT::JObject(fields) => { json_t_clone_fields(&fields) },
+        PoValue::JObject(fields) => { pov_clone_fields(&fields) },
         _ => { Vec::new() }
     };
 }
 
-fn af_assoc_object_fields(fields: &Vec<JsonTField>, key: Str) -> Vec<JsonTField> {
+fn af_assoc_object_fields(fields: &Vec<PoField>, key: Str) -> Vec<PoField> {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, key) {
@@ -1906,14 +1905,14 @@ fn af_assoc_object_fields(fields: &Vec<JsonTField>, key: Str) -> Vec<JsonTField>
     return Vec::new();
 }
 
-fn af_filter_fields(fields: &Vec<JsonTField>, drop_key: Str) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn af_filter_fields(fields: &Vec<PoField>, drop_key: Str) -> Vec<PoField> {
+    let out: Vec<PoField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, drop_key) == false {
-            af_push_jsontfield(&out, JsonTField {
+            af_push_jsontfield(&out, PoField {
                 key: fields[i].key,
-                value: json_t_clone(&fields[i].value),
+                value: pov_clone_value(&fields[i].value),
             });
         };
         i = i + 1;
@@ -1921,9 +1920,9 @@ fn af_filter_fields(fields: &Vec<JsonTField>, drop_key: Str) -> Vec<JsonTField> 
     return out;
 }
 
-fn af_native_fields(pending: &AfPending) -> Vec<JsonTField> {
+fn af_native_fields(pending: &AfPending) -> Vec<PoField> {
     if pending.has_native {
-        let native_value: JsonT = at_unpack_json(pending.native);
+        let native_value: PoValue = at_unpack_json(pending.native);
         return af_object_fields(&native_value);
     };
     return Vec::new();
@@ -1934,14 +1933,14 @@ fn af_settle(pending: &AfPending, has_custom: bool, custom: &AfCustom, metadata_
     let out: AfPending = af_pending_copy(pending);
     out.input = parsed.input;
     if parsed.has_header == false { return out; };
-    let native: Vec<JsonTField> = af_native_fields(pending);
-    let existing: Vec<JsonTField> = af_assoc_object_fields(&native, metadata_key);
-    let merged: Vec<JsonTField> = af_filter_fields(&existing, af_s("header"));
-    af_push_jsontfield(&merged, JsonTField { key: af_s("header"), value: JsonT::JString(parsed.header) });
-    let next_native: Vec<JsonTField> = af_filter_fields(&native, metadata_key);
-    af_push_jsontfield(&next_native, JsonTField { key: metadata_key, value: JsonT::JObject(merged) });
+    let native: Vec<PoField> = af_native_fields(pending);
+    let existing: Vec<PoField> = af_assoc_object_fields(&native, metadata_key);
+    let merged: Vec<PoField> = af_filter_fields(&existing, af_s("header"));
+    af_push_jsontfield(&merged, PoField { key: af_s("header"), value: PoValue::JString(parsed.header) });
+    let next_native: Vec<PoField> = af_filter_fields(&native, metadata_key);
+    af_push_jsontfield(&next_native, PoField { key: metadata_key, value: PoValue::JObject(merged) });
     out.has_native = true;
-    let next_native_value: JsonT = JsonT::JObject(next_native);
+    let next_native_value: PoValue = PoValue::JObject(next_native);
     out.native = at_pack_json(&next_native_value);
     return out;
 }
@@ -1966,10 +1965,10 @@ fn af_find_custom(customs: &Vec<AfCustomEntry>, name: Str) -> i64 {
 
 fn af_streamed_text(pending: &AfPending, field: Str) -> Option<Str> {
     let text: Str = str_cat(pending.input, af_stream_end());
-    let parsed: Option<JsonT> = jsonm_parse(text);
+    let parsed: Option<PoValue> = pov_parse(text);
     return match parsed {
         Some(v) => {
-            let found: Option<JsonT> = json_find(field, &v);
+            let found: Option<PoValue> = pov_find(field, &v);
             match found {
                 Some(fv) => { af_json_as_string(&fv) },
                 None => { None }
@@ -1989,12 +1988,12 @@ fn af_step_no_event(entry: AfPending) -> AfCloseStep {
     return AfCloseStep {
         entry: entry,
         has_event: false,
-        event: at_event_delta(str_empty(), str_empty(), str_empty(), JsonT::JNull),
+        event: at_event_delta(str_empty(), str_empty(), str_empty(), PoValue::JNull),
     };
 }
 
 fn af_step_with_event(entry: AfPending, pending: &AfPending) -> AfCloseStep {
-    let partial: JsonT = at_partial_input(entry.input);
+    let partial: PoValue = at_partial_input(entry.input);
     return AfCloseStep {
         entry: entry,
         has_event: true,
@@ -2100,26 +2099,26 @@ fn af_close(state: &Vec<AfStateEntry>, keys: &Vec<Str>, customs: &Vec<AfCustomEn
 
 // ---- provider metadata ----
 
-fn af_metadata(item_id: Str, custom: bool) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    af_push_jsontfield(&fields, JsonTField { key: af_s("itemId"), value: JsonT::JString(item_id) });
+fn af_metadata(item_id: Str, custom: bool) -> PoValue {
+    let fields: Vec<PoField> = Vec::new();
+    af_push_jsontfield(&fields, PoField { key: af_s("itemId"), value: PoValue::JString(item_id) });
     if custom {
-        af_push_jsontfield(&fields, JsonTField { key: af_s("custom"), value: JsonT::JBool(true) });
+        af_push_jsontfield(&fields, PoField { key: af_s("custom"), value: PoValue::JBool(true) });
     };
-    return JsonT::JObject(fields);
+    return PoValue::JObject(fields);
 }
 
-fn af_keeps_item_id(has_native: bool, native: &JsonT, key: Str, custom: bool) -> bool {
+fn af_keeps_item_id(has_native: bool, native: &PoValue, key: Str, custom: bool) -> bool {
     let arrived: bool = false;
     if has_native {
-        let entry: Option<JsonT> = json_find(key, native);
+        let entry: Option<PoValue> = pov_find(key, native);
         match entry {
             Some(e) => {
-                let flag: Option<JsonT> = json_find(af_s("custom"), &e);
+                let flag: Option<PoValue> = pov_find(af_s("custom"), &e);
                 match flag {
                     Some(v) => {
                         match v {
-                            JsonT::JBool(b) => { arrived = b; },
+                            PoValue::JBool(b) => { arrived = b; },
                             _ => { }
                         }
                     },

@@ -11419,3 +11419,37 @@ JIT prefix 381 byte-identical to oracle
 union 466/466 0 diff byte-identical to
 oracle. Native pending xiaomao bear SA
 rerun after face235, WIP not PASS.
+
+## P2-provider_openai-3. provider_openai volume convergence round3 (P2 face237)
+
+Scheme A expanded scope (xiaomao DM 83571,
+baseline relay 83558, probe relay 83578):
+local slim PoValue/PoField + JSONC parser/
+render/find/clone/exact float bits chain in
+the ai_tool_stream layer shared by
+ai_tool_stream, ai_freeform and
+provider_openai (harnesses synced), replacing
+JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+json_find/json_t_clone*/
+jsone_parse_number_bits; json @import deleted
+in all three crates (the json family entered
+via the ai_freeform/ai_tool_stream chain too,
+so localizing provider_openai alone could not
+cut it). ai_freeform's only SLA consumer is
+provider_openai and ai_tool_stream's only
+ai_freeform; provider_openai public surface
+unchanged. Duplicate keys first-position/
+last-value, raw number text and float bits
+preserved. Widening pov_find_string
+direct-scan measured worse (+220 lines) and
+was reverted; probe is final. dump-sa 387993
+-> 292588 lines (14108234 -> 10560906 B,
+-24.6%), AGGCPY lines 33898 -> 22239,
+over5000 0 -> 0, peak h_section4 4734
+unchanged, no raise. Oracle 1224 sha 10eabb4c
+double-run identical; JS jitless 1224/1224
+0 diff byte-identical to before.
+ai_tool_stream unit 61858 lines JS 59/59 and
+ai_freeform unit 125965 lines JS 2271/2271,
+both 0 diff. Native pending xiaomao bear SA
+rerun after face236, WIP not PASS.

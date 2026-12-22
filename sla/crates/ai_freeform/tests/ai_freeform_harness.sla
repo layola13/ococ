@@ -4,8 +4,8 @@
 
 // P2 face27: shared push helpers (volume convergence).
 fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn h_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
-fn h_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn h_push_jsontfield(v: &Vec<PoField>, x: PoField) { v.push(x); }
+fn h_push_jsont(v: &Vec<PoValue>, x: PoValue) { v.push(x); }
 fn h_push_optionfield(v: &Vec<AfOptionField>, x: AfOptionField) { v.push(x); }
 fn h_push_stateentry(v: &Vec<AfStateEntry>, x: AfStateEntry) { v.push(x); }
 fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
@@ -52,15 +52,15 @@ fn hs_hex16(v: u64) -> Str {
     return str_from_vec(out);
 }
 
-fn hs_pj(j: &JsonT) -> Str {
+fn hs_pj(j: &PoValue) -> Str {
     return hs_esc(af_encode(j));
 }
 
-fn hs_p(s: string) -> JsonT {
-    let parsed: Option<JsonT> = jsonm_parse(af_s(s));
+fn hs_p(s: string) -> PoValue {
+    let parsed: Option<PoValue> = pov_parse(af_s(s));
     return match parsed {
         Some(v) => { v },
-        None => { JsonT::JNull }
+        None => { PoValue::JNull }
     };
 }
 
@@ -80,17 +80,17 @@ fn hs_cat3(a: Str, b: Str, c: Str) -> Str {
     return str_cat(str_cat(a, b), c);
 }
 
-fn hs_obj1(k1: string, v1: JsonT) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&fields, JsonTField { key: af_s(k1), value: v1 });
-    return JsonT::JObject(fields);
+fn hs_obj1(k1: string, v1: PoValue) -> PoValue {
+    let fields: Vec<PoField> = Vec::new();
+    h_push_jsontfield(&fields, PoField { key: af_s(k1), value: v1 });
+    return PoValue::JObject(fields);
 }
 
-fn hs_obj2(k1: string, v1: JsonT, k2: string, v2: JsonT) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    h_push_jsontfield(&fields, JsonTField { key: af_s(k1), value: v1 });
-    h_push_jsontfield(&fields, JsonTField { key: af_s(k2), value: v2 });
-    return JsonT::JObject(fields);
+fn hs_obj2(k1: string, v1: PoValue, k2: string, v2: PoValue) -> PoValue {
+    let fields: Vec<PoField> = Vec::new();
+    h_push_jsontfield(&fields, PoField { key: af_s(k1), value: v1 });
+    h_push_jsontfield(&fields, PoField { key: af_s(k2), value: v2 });
+    return PoValue::JObject(fields);
 }
 
 fn hs_fmt(kind: i64, text: string, has_field: bool, field: string) -> AfFormat {
@@ -102,20 +102,20 @@ fn hs_fmt(kind: i64, text: string, has_field: bool, field: string) -> AfFormat {
     };
 }
 
-fn hs_field(name: string, schema: JsonT, required: bool) -> AfOptionField {
+fn hs_field(name: string, schema: PoValue, required: bool) -> AfOptionField {
     return AfOptionField { name: af_s(name), schema: at_pack_json(&schema), required: required };
 }
 
 
-fn hs_push_json(out: &Vec<JsonT>, v: JsonT) {
+fn hs_push_json(out: &Vec<PoValue>, v: PoValue) {
     h_push_jsont(&out, v);
 }
 
-fn hs_push_p(out: &Vec<JsonT>, s: string) {
+fn hs_push_p(out: &Vec<PoValue>, s: string) {
     hs_push_json(out, hs_p(s));
 }
 
-fn hs_push_field(out: &Vec<AfOptionField>, name: string, schema: JsonT, required: bool) {
+fn hs_push_field(out: &Vec<AfOptionField>, name: string, schema: PoValue, required: bool) {
     h_push_optionfield(&out, hs_field(name, schema, required));
 }
 
@@ -129,8 +129,8 @@ fn hs_push_entry(out: &Vec<AfStateEntry>, key: string, pend: AfPending) {
 
 // ---- format_of_json ----
 
-fn hs_foj_cases() -> Vec<JsonT> {
-    let cases: Vec<JsonT> = Vec::new();
+fn hs_foj_cases() -> Vec<PoValue> {
+    let cases: Vec<PoValue> = Vec::new();
     hs_push_p(&cases, "{\"type\":\"text\"}");
     hs_push_p(&cases, "{\"type\":\"text\",\"field\":\"cmd\"}");
     hs_push_p(&cases, "{\"type\":\"lark\",\"grammar\":\"start: x\"}");
@@ -158,7 +158,7 @@ fn hs_foj_cases() -> Vec<JsonT> {
     return cases;
 }
 
-fn hs_foj_line(i: i64, json: &JsonT) {
+fn hs_foj_line(i: i64, json: &PoValue) {
     let out: Str = hs_cat3(hs("foj "), af_i64_str(i), hs(" => "));
     let f: Option<AfFormat> = af_format_of_json(json);
     match f {
@@ -179,7 +179,7 @@ fn hs_foj_line(i: i64, json: &JsonT) {
 }
 
 fn hs_foj() {
-    let cases: Vec<JsonT> = hs_foj_cases();
+    let cases: Vec<PoValue> = hs_foj_cases();
     let i: i64 = 0;
     while i < len(cases) {
         hs_foj_line(i, &cases[i]);
@@ -189,8 +189,8 @@ fn hs_foj() {
 
 // ---- freeform_field ----
 
-fn hs_ff_schemas() -> Vec<JsonT> {
-    let cases: Vec<JsonT> = Vec::new();
+fn hs_ff_schemas() -> Vec<PoValue> {
+    let cases: Vec<PoValue> = Vec::new();
     hs_push_p(&cases, "{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\"}},\"required\":[\"cmd\"]}");
     hs_push_p(&cases, "{\"properties\":{\"cmd\":{\"type\":\"string\"},\"timeout\":{\"type\":\"integer\"}},\"required\":[\"cmd\"]}");
     hs_push_p(&cases, "{\"properties\":{\"cmd\":{\"type\":\"string\"}}}");
@@ -233,8 +233,8 @@ fn hs_join_esc(items: &Vec<Str>) -> Str {
     return out;
 }
 
-fn hs_prop_keys(schema: &JsonT) -> Vec<Str> {
-    let props: Vec<JsonTField> = af_properties(schema);
+fn hs_prop_keys(schema: &PoValue) -> Vec<Str> {
+    let props: Vec<PoField> = af_properties(schema);
     let keys: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(props) {
@@ -245,7 +245,7 @@ fn hs_prop_keys(schema: &JsonT) -> Vec<Str> {
 }
 
 fn hs_ff() {
-    let schemas: Vec<JsonT> = hs_ff_schemas();
+    let schemas: Vec<PoValue> = hs_ff_schemas();
     let si: i64 = 0;
     while si < len(schemas) {
         let keys: Vec<Str> = hs_prop_keys(&schemas[si]);
@@ -274,16 +274,16 @@ fn hs_ff() {
 
 // ---- schema_number / minimum / value_rule / sample ----
 
-fn hs_num_schema(key: string, raw: string) -> JsonT {
-    return hs_obj2("type", JsonT::JString(hs("integer")), key, JsonT::JNumber(af_s(raw)));
+fn hs_num_schema(key: string, raw: string) -> PoValue {
+    return hs_obj2("type", PoValue::JString(hs("integer")), key, PoValue::JNumber(af_s(raw)));
 }
 
-fn hs_num_schema_typed(ty: string, key: string, raw: string) -> JsonT {
-    return hs_obj2("type", JsonT::JString(af_s(ty)), key, JsonT::JNumber(af_s(raw)));
+fn hs_num_schema_typed(ty: string, key: string, raw: string) -> PoValue {
+    return hs_obj2("type", PoValue::JString(af_s(ty)), key, PoValue::JNumber(af_s(raw)));
 }
 
-fn hs_sn_cases_a() -> Vec<JsonT> {
-    let cases: Vec<JsonT> = Vec::new();
+fn hs_sn_cases_a() -> Vec<PoValue> {
+    let cases: Vec<PoValue> = Vec::new();
     hs_push_p(&cases, "{}");
     hs_push_p(&cases, "{\"type\":\"boolean\"}");
     hs_push_p(&cases, "{\"type\":\"number\"}");
@@ -322,8 +322,8 @@ fn hs_sn_cases_a() -> Vec<JsonT> {
     return cases;
 }
 
-fn hs_sn_cases_b() -> Vec<JsonT> {
-    let cases: Vec<JsonT> = Vec::new();
+fn hs_sn_cases_b() -> Vec<PoValue> {
+    let cases: Vec<PoValue> = Vec::new();
     hs_push_json(&cases, hs_num_schema("minimum", "2.5"));
     hs_push_json(&cases, hs_num_schema("minimum", "123456789.123"));
     hs_push_json(&cases, hs_num_schema("minimum", "5e-324"));
@@ -372,7 +372,7 @@ fn hs_opt_bits(o: AfOptF) -> Str {
     return hs("none");
 }
 
-fn hs_sn_line(i: i64, schema: &JsonT) {
+fn hs_sn_line(i: i64, schema: &PoValue) {
     let out: Str = hs_cat3(hs("sn "), af_i64_str(i), hs(" min="));
     out = str_cat(out, hs_opt_bits(af_schema_number(schema, hs("minimum"))));
     out = str_cat(out, hs(" excl="));
@@ -386,19 +386,19 @@ fn hs_sn_line(i: i64, schema: &JsonT) {
         None => { out = str_cat(out, hs("none")); }
     }
     out = str_cat(out, hs(" sample="));
-    let sample: JsonT = af_sample(schema);
+    let sample: PoValue = af_sample(schema);
     out = str_cat(out, hs_pj(&sample));
     str_println(out);
 }
 
 fn hs_sn() {
-    let a: Vec<JsonT> = hs_sn_cases_a();
+    let a: Vec<PoValue> = hs_sn_cases_a();
     let i: i64 = 0;
     while i < len(a) {
         hs_sn_line(i, &a[i]);
         i = i + 1;
     }
-    let b: Vec<JsonT> = hs_sn_cases_b();
+    let b: Vec<PoValue> = hs_sn_cases_b();
     let j: i64 = 0;
     while j < len(b) {
         hs_sn_line(len(a) + j, &b[j]);
@@ -609,15 +609,15 @@ fn hs_lg() {
 
 // ---- resolve / grammar / description ----
 
-fn hs_schema_cmd_timeout() -> JsonT {
+fn hs_schema_cmd_timeout() -> PoValue {
     return hs_p("{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\"},\"timeout\":{\"type\":\"integer\",\"minimum\":1}},\"required\":[\"cmd\"]}");
 }
 
-fn hs_schema_cmd_only() -> JsonT {
+fn hs_schema_cmd_only() -> PoValue {
     return hs_p("{\"properties\":{\"cmd\":{\"type\":\"string\"}},\"required\":[\"cmd\"]}");
 }
 
-fn hs_tool(name: string, description: string, schema: JsonT, has_freeform: bool, format: AfFormat, native: bool) -> AfTool {
+fn hs_tool(name: string, description: string, schema: PoValue, has_freeform: bool, format: AfFormat, native: bool) -> AfTool {
     return AfTool {
         name: af_s(name),
         description: af_s(description),
@@ -628,13 +628,13 @@ fn hs_tool(name: string, description: string, schema: JsonT, has_freeform: bool,
     };
 }
 
-fn hs_nan_schema() -> JsonT {
-    let cmd: JsonT = hs_obj1("type", JsonT::JString(hs("string")));
-    let timeout: JsonT = hs_obj2("type", JsonT::JString(hs("integer")), "minimum", JsonT::JNumber(hs("nan")));
-    let props: JsonT = hs_obj2("cmd", cmd, "timeout", timeout);
-    let req_items: Vec<JsonT> = Vec::new();
-    h_push_jsont(&req_items, JsonT::JString(hs("cmd")));
-    return hs_obj2("properties", props, "required", JsonT::JArray(req_items));
+fn hs_nan_schema() -> PoValue {
+    let cmd: PoValue = hs_obj1("type", PoValue::JString(hs("string")));
+    let timeout: PoValue = hs_obj2("type", PoValue::JString(hs("integer")), "minimum", PoValue::JNumber(hs("nan")));
+    let props: PoValue = hs_obj2("cmd", cmd, "timeout", timeout);
+    let req_items: Vec<PoValue> = Vec::new();
+    h_push_jsont(&req_items, PoValue::JString(hs("cmd")));
+    return hs_obj2("properties", props, "required", PoValue::JArray(req_items));
 }
 
 fn hs_res_tool_a(i: i64) -> AfTool {
@@ -863,7 +863,7 @@ fn hs_pick_fields() -> Vec<AfOptionField> {
 
 fn hs_pick() {
     let fields: Vec<AfOptionField> = hs_pick_fields();
-    let inputs: Vec<JsonT> = Vec::new();
+    let inputs: Vec<PoValue> = Vec::new();
     hs_push_p(&inputs, "{\"timeout\":5,\"verbose\":true,\"x\":1}");
     hs_push_p(&inputs, "{}");
     hs_push_p(&inputs, "{\"verbose\":false}");
@@ -874,7 +874,7 @@ fn hs_pick() {
     hs_push_p(&inputs, "{\"timeout\":null,\"timeout\":7}");
     let i: i64 = 0;
     while i < len(inputs) {
-        let picked: JsonT = af_pick(&fields, &inputs[i]);
+        let picked: PoValue = af_pick(&fields, &inputs[i]);
         str_println(hs_cat3(hs_cat3(hs("pick "), af_i64_str(i), hs(" => ")), hs_pj(&picked), hs("")));
         i = i + 1;
     }
@@ -928,7 +928,7 @@ fn hs_dec() {
         if decoded.raised {
             out = str_cat(out, hs("EXC"));
         } else if decoded.has {
-            let decoded_value: JsonT = at_unpack_json(decoded.value);
+            let decoded_value: PoValue = at_unpack_json(decoded.value);
             out = str_cat(out, hs_pj(&decoded_value));
         } else {
             out = str_cat(out, hs("none"));
@@ -958,8 +958,8 @@ fn hs_raw_custom(i: i64) -> AfCustom {
     return hs_hand_custom(4);
 }
 
-fn hs_raw_inputs() -> Vec<JsonT> {
-    let inputs: Vec<JsonT> = Vec::new();
+fn hs_raw_inputs() -> Vec<PoValue> {
+    let inputs: Vec<PoValue> = Vec::new();
     hs_push_p(&inputs, "{\"cmd\":\"ls -la\",\"timeout\":5000}");
     hs_push_p(&inputs, "{\"cmd\":\"ls\"}");
     hs_push_p(&inputs, "{\"cmd\":\"ls\",\"timeout\":0,\"extra\":1}");
@@ -983,22 +983,22 @@ fn hs_header_has(i: i64) -> bool {
     return i > 0;
 }
 
-fn hs_header(i: i64) -> JsonT {
-    if i == 1 { return JsonT::JString(hs("// @options: {\"timeout\":5000}")); };
-    if i == 2 { return JsonT::JString(hs("// @options: {\"timeout\": 5000}")); };
-    if i == 3 { return JsonT::JString(hs("// @options: {\"timeout\":9999}")); };
-    if i == 4 { return JsonT::JString(hs("// @options: {}")); };
-    if i == 5 { return JsonT::JString(hs("garbage header text")); };
-    if i == 6 { return JsonT::JString(hs("short")); };
-    if i == 7 { return JsonT::JNumber(hs("5")); };
-    if i == 8 { return JsonT::JString(hs("// @options: {\"timeout\":5000,\"zzz\":1}")); };
-    if i == 9 { return JsonT::JString(hs("// @options: {\"a\":1,\"b\":\"x\"}")); };
-    if i == 10 { return JsonT::JString(hs("// @options: {\"mode\":\"a\"}")); };
-    return JsonT::JNull;
+fn hs_header(i: i64) -> PoValue {
+    if i == 1 { return PoValue::JString(hs("// @options: {\"timeout\":5000}")); };
+    if i == 2 { return PoValue::JString(hs("// @options: {\"timeout\": 5000}")); };
+    if i == 3 { return PoValue::JString(hs("// @options: {\"timeout\":9999}")); };
+    if i == 4 { return PoValue::JString(hs("// @options: {}")); };
+    if i == 5 { return PoValue::JString(hs("garbage header text")); };
+    if i == 6 { return PoValue::JString(hs("short")); };
+    if i == 7 { return PoValue::JNumber(hs("5")); };
+    if i == 8 { return PoValue::JString(hs("// @options: {\"timeout\":5000,\"zzz\":1}")); };
+    if i == 9 { return PoValue::JString(hs("// @options: {\"a\":1,\"b\":\"x\"}")); };
+    if i == 10 { return PoValue::JString(hs("// @options: {\"mode\":\"a\"}")); };
+    return PoValue::JNull;
 }
 
 fn hs_raw() {
-    let inputs: Vec<JsonT> = hs_raw_inputs();
+    let inputs: Vec<PoValue> = hs_raw_inputs();
     let ci: i64 = 0;
     while ci < 5 {
         let custom: AfCustom = hs_raw_custom(ci);
@@ -1006,7 +1006,7 @@ fn hs_raw() {
         while ii < len(inputs) {
             let hi: i64 = 0;
             while hi < 12 {
-                let header: JsonT = hs_header(hi);
+                let header: PoValue = hs_header(hi);
                 let result: AfText = af_to_raw(&custom, &inputs[ii], hs_header_has(hi), &header);
                 let out: Str = hs("raw ");
                 out = str_cat(out, af_i64_str(ci));
@@ -1102,8 +1102,8 @@ fn hs_parse() {
 }
 
 fn hs_rt() {
-    let inputs: Vec<JsonT> = hs_raw_inputs();
-    let dummy: JsonT = JsonT::JNull;
+    let inputs: Vec<PoValue> = hs_raw_inputs();
+    let dummy: PoValue = PoValue::JNull;
     let i: i64 = 0;
     while i < len(inputs) {
         let custom: AfCustom = hs_raw_custom(i % 5);
@@ -1174,7 +1174,7 @@ fn hs_stream() {
 
 // ---- settle / close ----
 
-fn hs_pending(id: string, name: string, input: Str, has_native: bool, native: JsonT) -> AfPending {
+fn hs_pending(id: string, name: string, input: Str, has_native: bool, native: PoValue) -> AfPending {
     return AfPending {
         id: af_s(id),
         name: af_s(name),
@@ -1193,7 +1193,7 @@ fn hs_print_pending(tag: Str, pend: &AfPending) {
     out = str_cat(out, hs_esc(pend.input));
     out = str_cat(out, hs(" native="));
     if pend.has_native {
-        let pend_native: JsonT = at_unpack_json(pend.native);
+        let pend_native: PoValue = at_unpack_json(pend.native);
         out = str_cat(out, hs_pj(&pend_native));
     } else {
         out = str_cat(out, hs("none"));
@@ -1202,7 +1202,7 @@ fn hs_print_pending(tag: Str, pend: &AfPending) {
 }
 
 fn hs_settle_pending(i: i64) -> AfPending {
-    if i == 0 { return hs_pending("i1", "run", hs(""), false, JsonT::JNull); };
+    if i == 0 { return hs_pending("i1", "run", hs(""), false, PoValue::JNull); };
     if i == 1 { return hs_pending("i2", "run", hs("old"), true, hs_p("{\"meta\":{\"header\":\"old\",\"x\":1},\"other\":2}")); };
     if i == 2 { return hs_pending("i3", "run", hs("old"), true, hs_p("5")); };
     if i == 3 { return hs_pending("i4", "run", hs("old"), true, hs_p("{\"meta\":\"str\"}")); };
@@ -1241,23 +1241,23 @@ fn hs_settle() {
 fn hs_close_state(i: i64) -> Vec<AfStateEntry> {
     let state: Vec<AfStateEntry> = Vec::new();
     if i == 0 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"ls"), false, JsonT::JNull));
-        hs_push_entry(&state, "k2", hs_pending("i2", "other", hs("{\"input\":\"hi"), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"ls"), false, PoValue::JNull));
+        hs_push_entry(&state, "k2", hs_pending("i2", "other", hs("{\"input\":\"hi"), false, PoValue::JNull));
     } else if i == 1 || i == 2 || i == 3 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"ls"), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"ls"), false, PoValue::JNull));
     } else if i == 4 {
         let custom: AfCustom = hs_resolved(0, 5);
         let input: Str = af_stream_start(true, &custom, hs("// @options: {\"timeout\":5}\nls"));
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", input, false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", input, false, PoValue::JNull));
     } else if i == 5 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("garbage"), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("garbage"), false, PoValue::JNull));
     } else if i == 6 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":5"), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":5"), false, PoValue::JNull));
     } else if i == 7 {
-        hs_push_entry(&state, "k", hs_pending("ia", "run", hs("{\"cmd\":\"a"), false, JsonT::JNull));
-        hs_push_entry(&state, "k", hs_pending("ib", "run", hs("{\"cmd\":\"b"), false, JsonT::JNull));
+        hs_push_entry(&state, "k", hs_pending("ia", "run", hs("{\"cmd\":\"a"), false, PoValue::JNull));
+        hs_push_entry(&state, "k", hs_pending("ib", "run", hs("{\"cmd\":\"b"), false, PoValue::JNull));
     } else if i == 8 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "zzz", hs("{\"input\":\"x"), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "zzz", hs("{\"input\":\"x"), false, PoValue::JNull));
     } else if i == 9 {
         let custom: AfCustom = hs_resolved(0, 5);
         let input: Str = af_stream_start(true, &custom, hs("// @options: {\"timeout\":7}\nls"));
@@ -1266,13 +1266,13 @@ fn hs_close_state(i: i64) -> Vec<AfStateEntry> {
         hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"ls"), true, hs_p("{\"meta\":{\"header\":\"old\"}}")));
     } else if i == 11 {
     } else if i == 12 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs(""), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs(""), false, PoValue::JNull));
     } else if i == 13 {
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"a\\\"b"), false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", hs("{\"cmd\":\"a\\\"b"), false, PoValue::JNull));
     } else if i == 14 {
         let custom: AfCustom = hs_resolved(0, 5);
         let input: Str = af_stream_start(true, &custom, hs("// @options: {\"timeout\":5}\nls"));
-        hs_push_entry(&state, "k1", hs_pending("i1", "run", input, false, JsonT::JNull));
+        hs_push_entry(&state, "k1", hs_pending("i1", "run", input, false, PoValue::JNull));
     };
     return state;
 }
@@ -1341,7 +1341,7 @@ fn hs_close() {
                 out = str_cat(out, hs(" text="));
                 out = str_cat(out, hs_esc(ev.text));
                 out = str_cat(out, hs(" input="));
-                let ev_input: JsonT = at_unpack_json(ev.input);
+                let ev_input: PoValue = at_unpack_json(ev.input);
                 out = str_cat(out, hs_pj(&ev_input));
             } else {
                 out = str_cat(out, hs(" other"));
@@ -1363,15 +1363,15 @@ fn hs_close() {
 // ---- metadata / keeps_item_id ----
 
 fn hs_meta() {
-    let m0: JsonT = af_metadata(hs("item1"), true);
+    let m0: PoValue = af_metadata(hs("item1"), true);
     str_println(hs_cat3(hs("meta 0 => "), hs_pj(&m0), hs("")));
-    let m1: JsonT = af_metadata(hs("item1"), false);
+    let m1: PoValue = af_metadata(hs("item1"), false);
     str_println(hs_cat3(hs("meta 1 => "), hs_pj(&m1), hs("")));
-    let m2: JsonT = af_metadata(hs(""), true);
+    let m2: PoValue = af_metadata(hs(""), true);
     str_println(hs_cat3(hs("meta 2 => "), hs_pj(&m2), hs("")));
 }
 
-fn hs_keeps_native(i: i64) -> JsonT {
+fn hs_keeps_native(i: i64) -> PoValue {
     if i == 1 { return hs_p("{\"m\":{\"custom\":true}}"); };
     if i == 2 { return hs_p("{\"m\":{\"custom\":false}}"); };
     if i == 3 { return hs_p("{\"m\":{}}"); };
@@ -1379,13 +1379,13 @@ fn hs_keeps_native(i: i64) -> JsonT {
     if i == 5 { return hs_p("{\"x\":{\"custom\":true}}"); };
     if i == 6 { return hs_p("5"); };
     if i == 7 { return hs_p("{\"m\":{\"custom\":true,\"custom\":false}}"); };
-    return JsonT::JNull;
+    return PoValue::JNull;
 }
 
 fn hs_keeps() {
     let i: i64 = 0;
     while i < 8 {
-        let native: JsonT = hs_keeps_native(i);
+        let native: PoValue = hs_keeps_native(i);
         let c: i64 = 0;
         while c < 2 {
             let custom: bool = c == 0;

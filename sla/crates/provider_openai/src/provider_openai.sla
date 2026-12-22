@@ -3,7 +3,7 @@
 // machine, finish/usage mapping, error face). Whole-module port;
 // dependency faces:
 //   - Message.json -> message crate Json (Float = u64 bits, G6).
-//   - Json.t -> json crate JsonT (jsonm_parse/jsonm_to_string/
+//   - Json.t -> json crate PoValue (jsonm_parse/jsonm_to_string/
 //     json_find; json.sla unchanged).
 //   - Ai_freeform -> ai_freeform crate (AfTool/AfCustom/af_*);
 //     Ai_tool_stream -> ai_tool_stream crate (at_start/at_finish).
@@ -21,7 +21,6 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../message/src/message.sla"
-@import "../../json/src/json.sla"
 @import "../../ai_freeform/src/ai_freeform.sla"
 @import "../../mime/src/mime.sla"
 
@@ -32,8 +31,8 @@ fn po_push_afcustomentry(v: &Vec<AfCustomEntry>, x: AfCustomEntry) -> void { v.p
 
 // (face162: po_push_jsonfield removed)
 
-fn po_push_jsont(v: &Vec<JsonT>, x: JsonT) -> void { v.push(x); }
-fn po_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) -> void { v.push(x); }
+fn po_push_jsont(v: &Vec<PoValue>, x: PoValue) -> void { v.push(x); }
+fn po_push_jsontfield(v: &Vec<PoField>, x: PoField) -> void { v.push(x); }
 fn po_push_pocachemessage(v: &Vec<PoCacheMessage>, x: PoCacheMessage) -> void { v.push(x); }
 fn po_push_pocachepart(v: &Vec<PoCachePart>, x: PoCachePart) -> void { v.push(x); }
 fn po_push_pocachetool(v: &Vec<PoCacheTool>, x: PoCacheTool) -> void { v.push(x); }
@@ -763,38 +762,38 @@ fn po_json_to_string_packed(packed: Str) -> Str {
 // (face162: po_json_of_message_fields removed)
 
 
-fn po_json_of_message_h(h: &PoUnpack) -> JsonT {
+fn po_json_of_message_h(h: &PoUnpack) -> PoValue {
     let tag: i64 = po_up_byte(h);
-    if tag == 84 { return JsonT::JBool(true); };
-    if tag == 70 { return JsonT::JBool(false); };
-    if tag == 73 { return JsonT::JNumber(po_i64_str(po_up_i64(h))); };
-    if tag == 68 { return JsonT::JNumber(af_format_g(f64_from_bits(po_up_u64hex(h)))); };
-    if tag == 83 { return JsonT::JString(po_up_str(h)); };
+    if tag == 84 { return PoValue::JBool(true); };
+    if tag == 70 { return PoValue::JBool(false); };
+    if tag == 73 { return PoValue::JNumber(po_i64_str(po_up_i64(h))); };
+    if tag == 68 { return PoValue::JNumber(af_format_g(f64_from_bits(po_up_u64hex(h)))); };
+    if tag == 83 { return PoValue::JString(po_up_str(h)); };
     if tag == 65 {
         let count: u64 = po_up_len(h);
-        let items: Vec<JsonT> = Vec::new();
+        let items: Vec<PoValue> = Vec::new();
         let i: u64 = 0;
         while i < count {
             po_push_jsont(&items, po_json_of_message_h(h));
             i = i + 1;
         }
-        return JsonT::JArray(items);
+        return PoValue::JArray(items);
     };
     if tag == 79 {
         let count: u64 = po_up_len(h);
-        let fields: Vec<JsonTField> = Vec::new();
+        let fields: Vec<PoField> = Vec::new();
         let i: u64 = 0;
         while i < count {
             let key: Str = po_up_str(h);
-            po_push_jsontfield(&fields, JsonTField { key: key, value: po_json_of_message_h(h) });
+            po_push_jsontfield(&fields, PoField { key: key, value: po_json_of_message_h(h) });
             i = i + 1;
         }
-        return JsonT::JObject(fields);
+        return PoValue::JObject(fields);
     };
-    return JsonT::JNull;
+    return PoValue::JNull;
 }
 
-fn po_json_of_message(packed: Str) -> JsonT {
+fn po_json_of_message(packed: Str) -> PoValue {
     let h: PoUnpack = PoUnpack { text: packed, pos: 0 };
     return po_json_of_message_h(&h);
 }
@@ -814,11 +813,11 @@ fn po_float_of_string_opt(s: Str) -> Option<u64> {
 // (face162: po_message_of_json_fields removed)
 
 
-fn po_message_of_json(j: &JsonT) -> Str {
+fn po_message_of_json(j: &PoValue) -> Str {
     return match j {
-        JsonT::JNull => { po_packed_null() },
-        JsonT::JBool(b) => { po_pk_bool_val(b) },
-        JsonT::JNumber(n) => {
+        PoValue::JNull => { po_packed_null() },
+        PoValue::JBool(b) => { po_pk_bool_val(b) },
+        PoValue::JNumber(n) => {
             match po_int_of_string_opt(n) {
                 Some(i) => { po_pk_int_val(i) },
                 None => {
@@ -829,9 +828,9 @@ fn po_message_of_json(j: &JsonT) -> Str {
                 }
             }
         },
-        JsonT::JString(s) => { po_pk_text_val(s) },
-        JsonT::JArray(items) => {
-            let its: Vec<JsonT> = items;
+        PoValue::JString(s) => { po_pk_text_val(s) },
+        PoValue::JArray(items) => {
+            let its: Vec<PoValue> = items;
             let out: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(its) {
@@ -840,8 +839,8 @@ fn po_message_of_json(j: &JsonT) -> Str {
             }
             po_pk_arr(&out)
         },
-        JsonT::JObject(fields) => {
-            let fs: Vec<JsonTField> = fields;
+        PoValue::JObject(fields) => {
+            let fs: Vec<PoField> = fields;
             let out: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(fs) {
@@ -1069,7 +1068,7 @@ fn po_parse_number(p: &PoJsonParser) -> Str {
     return match po_int_of_token(text) {
         Some(i) => { po_pk_int_val(i) },
         None => {
-            match jsone_parse_number_bits(text) {
+            match pov_parse_number_bits(text) {
                 Some(bits) => { po_pk_float_val(bits) },
                 None => { po_parse_fail(p); po_packed_null() }
             }
@@ -2269,14 +2268,14 @@ fn po_with_raw(include_raw: bool, payload: Str, result: PoEventsResult) -> PoEve
 
 // native is packed Option<Vec<JsonField>> (blank = None).
 fn po_native_header(native: Str) -> PoHeaderOpt {
-    let found: PoHeaderOpt = PoHeaderOpt { has: false, value: JsonT::JNull };
+    let found: PoHeaderOpt = PoHeaderOpt { has: false, value: PoValue::JNull };
     if native.len == 0 { return found; };
     let values: Vec<Str> = po_pk_field_values(native);
     let i: i64 = 0;
     while i < len(values) && !found.has {
         match po_string_field(po_s("header"), values[i]) {
             Some(s) => {
-                found = PoHeaderOpt { has: true, value: JsonT::JString(s) };
+                found = PoHeaderOpt { has: true, value: PoValue::JString(s) };
             },
             None => { }
         }
@@ -2287,11 +2286,11 @@ fn po_native_header(native: Str) -> PoHeaderOpt {
 
 struct PoHeaderOpt {
     has: bool,
-    value: JsonT,
+    value: PoValue,
 }
 
 fn po_af_tool(tool: &PoTool) -> AfTool {
-    let schema: JsonT = po_json_of_message(tool.input_schema);
+    let schema: PoValue = po_json_of_message(tool.input_schema);
     return AfTool {
         name: tool.name, description: tool.description,
         input_schema: at_pack_json(&schema),
@@ -2467,7 +2466,7 @@ fn po_lower_tool_call(call: &PoToolCall, custom: &Vec<AfCustomEntry>) -> PoJsonR
     let idx: i64 = po_find_custom(custom, call.name);
     if idx >= 0 {
         let header: PoHeaderOpt = po_native_header(call.native);
-        let input_t: JsonT = po_json_of_message(call.input);
+        let input_t: PoValue = po_json_of_message(call.input);
         let raw: AfText = af_to_raw(&custom[idx].custom, &input_t, header.has, &header.value);
         if raw.raised { return po_json_raised(raw.text); };
         let inner: Vec<Str> = Vec::new();
@@ -3702,11 +3701,11 @@ fn po_reasoning_detail_text(delta: Str, hide_summary: bool) -> Option<Str> {
 
 // finish_tool_events' local convert (Number fallback keeps text),
 // straight to packed form.
-fn po_convert_json_t(j: &JsonT) -> Str {
+fn po_convert_json_t(j: &PoValue) -> Str {
     return match j {
-        JsonT::JNull => { po_packed_null() },
-        JsonT::JBool(b) => { po_pk_bool_val(b) },
-        JsonT::JNumber(text) => {
+        PoValue::JNull => { po_packed_null() },
+        PoValue::JBool(b) => { po_pk_bool_val(b) },
+        PoValue::JNumber(text) => {
             match po_int_of_string_opt(text) {
                 Some(i) => { po_pk_int_val(i) },
                 None => {
@@ -3717,9 +3716,9 @@ fn po_convert_json_t(j: &JsonT) -> Str {
                 }
             }
         },
-        JsonT::JString(s) => { po_pk_text_val(s) },
-        JsonT::JArray(items) => {
-            let its: Vec<JsonT> = items;
+        PoValue::JString(s) => { po_pk_text_val(s) },
+        PoValue::JArray(items) => {
+            let its: Vec<PoValue> = items;
             let out: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(its) {
@@ -3728,8 +3727,8 @@ fn po_convert_json_t(j: &JsonT) -> Str {
             }
             po_pk_arr(&out)
         },
-        JsonT::JObject(fields) => {
-            let fs: Vec<JsonTField> = fields;
+        PoValue::JObject(fields) => {
+            let fs: Vec<PoField> = fields;
             let out: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(fs) {
@@ -3752,12 +3751,12 @@ fn po_finish_custom_close(parser: &PoParser, tool: &PoToolState, id: Str, name: 
     let field: Str = po_s("input");
     if idx >= 0 { field = parser.custom_tools[idx].custom.field; };
     let streamed: Option<Str> = None;
-    match jsonm_parse(str_cat(tool.input, af_stream_end())) {
+    match pov_parse(str_cat(tool.input, af_stream_end())) {
         Some(value) => {
-            match json_find(field, &value) {
+            match pov_find(field, &value) {
                 Some(found) => {
                     match found {
-                        JsonT::JString(text) => { streamed = Some(text); },
+                        PoValue::JString(text) => { streamed = Some(text); },
                         _ => { }
                     }
                 },
@@ -3830,7 +3829,7 @@ fn po_finish_tool_events(parser: &PoParser, tool: &PoToolState) -> Vec<PoEvent> 
         } else if ev.kind == 4 {
             let e: PoEvent = po_event_empty(10);
             e.id = ev.id; e.name = ev.name;
-            let ev_input: JsonT = at_unpack_json(ev.input);
+            let ev_input: PoValue = at_unpack_json(ev.input);
             e.input = po_convert_json_t(&ev_input);
             if ev.provider_executed { e.provider_executed = Some(true); };
             e.native = native;
