@@ -5722,7 +5722,7 @@ fn cl_mcp_add_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
                             text = cl_cat4(cl_sub(body, 0, inner_end),
                                 cl_cat4(cl_s(",\n    \"servers\": {\n      \""), cl_json_escape(name),
                                     cl_cat3(cl_s("\": {\n"), server, cl_s("\n      }\n    }\n  }")), cl_s("")),
-                                cl_s("}\n"), cl_s(""));
+                                cl_cat(cl_sub(body, inner_end + 1, cl_len(body) - inner_end - 1), cl_s("}\n")), cl_s(""));
                         };
                     } else {
                         text = cl_cat4(body,

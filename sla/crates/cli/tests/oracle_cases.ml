@@ -704,6 +704,8 @@ let setups : (string * setup) list = [
   ("ab7-debug-paths", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-remove-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugin\":[\"somepkg\",\"other\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mcp-logout-configured", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-jsonc", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // my theme\n  \"theme\": \"dark\"\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-add-jsonc-mcp", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "{\n  // servers here\n  \"mcp\": { \"old\": { \"type\": \"local\", \"command\": [\"ls\"] } }\n}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3689,5 +3691,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mcp-logout-configured", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "srv"]))
+  );
+  ("ab7-mcp-add-jsonc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "web"; "--url"; "https://example.com/mcp"]))
+  );
+  ("ab7-mcp-add-jsonc-mcp", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "add"; "newone"; "--"; "echo"; "hi"]))
   );
 ]
