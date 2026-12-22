@@ -68,7 +68,11 @@
   "to" canonicalized). AB7-S14 ported mcp/plugin list
   (empty config). AB7-S14b ported machine list
   (experimental disabled). AB7-S15 ported machine add
-  (same disabled error). Remaining
+  (same disabled error). AB7-S18 ported mcp logout
+  (unknown server in empty config: ctx side effects +
+  handler error frames; load_context/registry tick
+  consumption modeled as +7 scripted ticks; configured
+  server credential removal not yet modeled). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
