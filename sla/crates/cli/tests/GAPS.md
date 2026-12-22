@@ -121,7 +121,9 @@
   failures. AB7-S37 covered serve extra positional
   + negative port (hostname/cors start a real server,
   not isolable). AB7-S38 covered run --attach
-  unrecognized + session export unknown. Remaining
+  unrecognized + session export unknown. AB7-S39
+  covered debug config --pure unrecognized + auth
+  login unknown integration. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

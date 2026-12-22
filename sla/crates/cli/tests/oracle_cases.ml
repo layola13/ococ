@@ -694,6 +694,8 @@ let setups : (string * setup) list = [
   ("ab7-serve-negport", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-run-attach", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-session-export-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-config-pure", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-auth-login-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3649,5 +3651,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-session-export-unknown", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "ses_unknown"]))
+  );
+  ("ab7-debug-config-pure", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"; "--pure"]))
+  );
+  ("ab7-auth-login-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "nosuch"]))
   );
 ]
