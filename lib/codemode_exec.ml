@@ -3322,7 +3322,7 @@ let truncate_output limits value logs =
       let text = Codemode.json_compact value in
       if String.length text <= max then (value, logs, false)
       else
-        ( Message.String (Tui_util.utf8_byte_prefix text max),
+        ( Message.String (Utf8_text.utf8_byte_prefix text max),
           logs,
           true )
 
@@ -6461,7 +6461,7 @@ let shell_durable_phases ~registry ~authorize ~cwd ?session_id
               Message.Float
                 (float_of_int
                    (Option.value info.completed
-                      ~default:(Pty.now_ms ())
+                      ~default:(int_of_float (Unix.gettimeofday () *. 1000.))
                    - info.started)
                 /. 1000.) );
             ("output", Message.String text);

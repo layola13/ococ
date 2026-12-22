@@ -101,7 +101,7 @@ let base64_encode text =
   Buffer.contents buf
 
 let base64_decode text =
-  match Http_server.base64_decode text with
+  match Http_io.base64_decode text with
   | Some bytes -> Some bytes
   | None -> None
 

@@ -2380,7 +2380,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
              if
                not
                  (match List.assoc_opt "media_blob" flags with
-                  | Some state -> state.Server_seed.enabled
+                  | Some state -> state.Flag_overrides.enabled
                   | None -> false)
              then None
              else

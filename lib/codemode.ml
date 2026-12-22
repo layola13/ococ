@@ -926,7 +926,7 @@ let agents_display name args =
     in
     let options = match args with _ :: second :: _ -> second | _ -> Message.Null in
     let prompt =
-      if Tui_util.utf8_length prompt > 200 then Tui_util.utf8_prefix prompt 199 ^ "…"
+      if Utf8_text.utf8_length prompt > 200 then Utf8_text.utf8_prefix prompt 199 ^ "…"
       else prompt
     in
     [ ("prompt", Message.String prompt) ]
@@ -963,7 +963,7 @@ let json_compact value =
 let call_line call limit =
   let input = json_compact (Option.value call.input ~default:(Message.Object [])) in
   let input =
-    if Tui_util.utf8_length input > limit then Tui_util.utf8_prefix input limit ^ "…"
+    if Utf8_text.utf8_length input > limit then Utf8_text.utf8_prefix input limit ^ "…"
     else input
   in
   call.tool ^ "(" ^ input ^ ")"
@@ -1063,12 +1063,12 @@ let cap_input shown input =
           if !shown < row_budget_chars then row_string_chars
           else row_preview_chars
         in
-        shown := !shown + min (Tui_util.utf8_length s) limit;
-        if Tui_util.utf8_length s > limit then
+        shown := !shown + min (Utf8_text.utf8_length s) limit;
+        if Utf8_text.utf8_length s > limit then
           Message.String
-            (Tui_util.utf8_prefix s limit
+            (Utf8_text.utf8_prefix s limit
             ^ Printf.sprintf "… [%d more chars]"
-                (Tui_util.utf8_length s - limit))
+                (Utf8_text.utf8_length s - limit))
         else Message.String s
     | Message.Array items -> Message.Array (List.map cap items)
     | Message.Object fields ->

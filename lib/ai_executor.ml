@@ -271,7 +271,7 @@ let receive_frame conn = function
         Error
           (ws_error ~message:"WebSocket message too large"
              ~code:"message-too-large" ~phase:"receive"
-             ~body:(Tui_util.utf8_prefix text 2000) ()))
+             ~body:(Utf8_text.utf8_prefix text 2000) ()))
       else Ok text
 
 type observation =

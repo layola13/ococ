@@ -688,35 +688,7 @@ let encode_failure_response ~kind ~endpoint ~route ~reason =
          ("ref", Json.String ref_);
        ])
 
-let base64_decode s =
-  let table =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  in
-  let value c =
-    match String.index_opt table c with Some i -> i | None -> -1
-  in
-  let clean =
-    String.to_seq s
-    |> Seq.filter (fun c -> c <> '=' && c <> '\n' && c <> '\r' && c <> ' ')
-    |> String.of_seq
-  in
-  let buf = Buffer.create (String.length clean * 3 / 4 + 3) in
-  let rec go i acc bits =
-    if i >= String.length clean then Some (Buffer.contents buf)
-    else
-      let v = value clean.[i] in
-      if v < 0 then None
-      else begin
-        let acc = (acc lsl 6) lor v and bits = bits + 6 in
-        if bits >= 8 then begin
-          let bits = bits - 8 in
-          Buffer.add_char buf (Char.chr ((acc lsr bits) land 0xff));
-          go (i + 1) (acc land ((1 lsl bits) - 1)) bits
-        end
-        else go (i + 1) acc bits
-      end
-  in
-  go 0 0 0
+let base64_decode = Http_io.base64_decode
 
 let server_port : int option ref = ref None
 let set_server_port port = server_port := Some port

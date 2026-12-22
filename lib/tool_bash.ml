@@ -806,7 +806,7 @@ let timed_out_message ~command ~timeout ~output ~full_output_path
   in
   let shown =
     if Shell_result.utf16_length line > 80 then
-      Tui_util.utf8_prefix line 80 ^ "\xe2\x80\xa6"
+      Utf8_text.utf8_prefix line 80 ^ "\xe2\x80\xa6"
     else line
   in
   String.concat "\n\n"

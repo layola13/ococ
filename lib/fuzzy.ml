@@ -12,7 +12,7 @@ let neg = Float.neg_infinity
 
 (* --- UTF-8 decode / encode, JS whitespace, lowercase --- *)
 
-let decode = Tui_util.decode
+let decode = Utf8_text.decode
 
 let codepoints s =
   let rec go i acc =
