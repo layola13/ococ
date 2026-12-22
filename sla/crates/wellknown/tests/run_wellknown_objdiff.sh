@@ -1,4 +1,18 @@
 #!/usr/bin/env bash
+# P2 face180 second volume convergence: WkService/
+# WkEnv value threading -> & in-place mutation,
+# result carriers drop env/service fields, harness
+# single holder (probe 333592 -> 246000 lines,
+# -26.3%); widened WkParser & in-place (parser
+# carriers drop p) + Vec carriers by & (parser
+# acc/out, entries/load_all/cache/configs);
+# dump-sa 333592 -> 233105 lines (12158387 ->
+# 8301738 B, -30.1%/-31.7%), fn-size over5000
+# 0 -> 0 peak wk_refresh 4921 -> wk_parse_value
+# 3734 no raise. Oracle 80 sha aa2bc26e double-
+# run; JS PREFIX 25/80 0 diff byte-identical to
+# before (pre-existing node crash, disclosed).
+# Native pending xiaomao bear SA rerun, not PASS.
 # wellknown object-mode differential (AD8): OCaml oracle (run
 # P2 face40 volume convergence: shared wkp_push_*/
 # h_push_* helpers at 76 push sites + wk_push_str

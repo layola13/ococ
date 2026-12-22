@@ -9533,3 +9533,36 @@ json family untouched. Oracle 141 lines sha
 before-change JS (runner SKIP_NATIVE rc0). Native
 leg not run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-wellknown-2. wellknown second volume convergence (P2 face180)
+
+Baseline cb45ea1 (face179): dump-sa 333592 lines /
+12158387 B, 404 fn, own wk+wkp+h 207645 (62.2%),
+AGGCPY 28526, peak wk_refresh 4921, over5000=0.
+Probe single cut: WkService/WkEnv value threading
+-> & in-place mutation, result carriers
+(WkSvc*/WkHttpCall/WkKvGet/WkFetchResult/
+WkInspectResult/WkResolveResult/WkOriginsResult/
+WkLoadResult) drop env/service fields, harness
+single holder -> 246000 lines (-26.3%, over the
+10% line). Widened: WkParser & in-place (parser
+carriers WkPValue/WkPStr/WkPHex/WkPField drop p,
+fail/skip/expect/number helpers void) and Vec
+carriers by & (parser acc/out, entries/load_all
+cache/origins/loaded, wk_cache_replace, resolve
+configs; WkEntriesStep/WkLoadAllStep deleted).
+Final dump-sa 233105 lines / 8301738 B
+(-30.1%/-31.7%), own wk+wkp+h 207645 -> 107158,
+AGGCPY 28526 -> 26100, over5000 0 -> 0, peak
+4921 -> wk_parse_value 3734, no raise. Imported
+json family untouched; no external SLA consumers.
+Oracle 80 lines sha aa2bc26e double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+PREFIX 25/80 lines 0 diff, byte-identical to
+before-change JS (pre-existing deep-nesting node
+crash after 25 lines, face40 legacy; remaining
+55 oracle lines JS-unverified, native rerun to
+judge; not claimed full JS green). Native leg
+not run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

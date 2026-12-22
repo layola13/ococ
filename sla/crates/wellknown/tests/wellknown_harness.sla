@@ -170,7 +170,7 @@ fn h_err(cause: Str) -> WkHttpResp {
     return WkHttpResp { ok: false, status: 0, body: h_lit(""), cause: cause };
 }
 
-fn h_script(env: WkEnv, url: Str, responses: Vec<WkHttpResp>) -> WkEnv {
+fn h_script(env: &WkEnv, url: Str, responses: Vec<WkHttpResp>) {
     let at: i64 = 0 - 1;
     let i: i64 = 0;
     while i < len(env.http) {
@@ -182,22 +182,26 @@ fn h_script(env: WkEnv, url: Str, responses: Vec<WkHttpResp>) -> WkEnv {
     if at >= 0 {
         env.http[at].responses = responses;
         env.http[at].idx = 0;
-        return env;
+        return;
     };
     h_push_httpscript(&env.http, WkHttpScript { url: url, responses: responses, idx: 0 });
-    return env;
 }
 
-fn h_seed_kv(env: WkEnv, key: Str, value_text: Str) -> WkEnv {
+fn h_seed_kv(env: &WkEnv, key: Str, value_text: Str) {
     let i: i64 = 0;
     while i < len(env.kv) {
         if wk_str_eq(env.kv[i].key, key) {
             env.kv[i].value_text = value_text;
-            return env;
+            return;
         };
         i = i + 1;
     }
     h_push_kv(&env.kv, WkKv { key: key, value_text: value_text });
+}
+
+fn h_scripted(url: Str, responses: Vec<WkHttpResp>) -> WkEnv {
+    let env: WkEnv = h_env();
+    h_script(&env, url, responses);
     return env;
 }
 
@@ -218,8 +222,8 @@ fn h_no_auth() -> Str {
 }
 
 fn h_inspect_step(label: Str, env: WkEnv, origin: Str) {
-    let r: WkInspectResult = wk_inspect(env, origin);
-    let service: WkService = h_service(r.env);
+    let r: WkInspectResult = wk_inspect(&env, origin);
+    let service: WkService = WkService { env: env, cache: Vec::new() };
     h_step(label, h_result_manifest(r.ok, r.err, r.manifest), &service);
 }
 
@@ -234,19 +238,19 @@ fn h_b_url() -> Str { return h_lit("https://b.example/.well-known/opencode"); }
 fn h_a_origin() -> Str { return h_lit("https://a.example"); }
 
 fn h_inspect_a() {
-    h_inspect_step(h_lit("inspect-full"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest()))), h_lit("https://a.example/"));
-    h_inspect_step(h_lit("inspect-404"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(404, h_lit("nope")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-199"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(199, h_lit("{}")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-transport"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_err(h_lit("connection refused")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-brace"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-value"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"a\":}")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-array"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("[1,2")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-string"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"abc")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-literal"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("tru")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-key"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{bad}")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-parse-trailing"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("01")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-trailing-comma"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"a\":1,}")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-comments"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("// c\n{\"a\":/*x*/1}")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-full"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest()))), h_lit("https://a.example/"));
+    h_inspect_step(h_lit("inspect-404"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(404, h_lit("nope")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-199"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(199, h_lit("{}")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-transport"), h_scripted(h_a_url(), h_one(h_a_url(), h_err(h_lit("connection refused")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-brace"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-value"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"a\":}")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-array"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("[1,2")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-string"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"abc")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-literal"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("tru")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-key"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{bad}")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-parse-trailing"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("01")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-trailing-comma"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"a\":1,}")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-comments"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("// c\n{\"a\":/*x*/1}")))), h_a_origin());
 }
 
 fn h_bom_body() -> Str {
@@ -284,32 +288,32 @@ fn h_deep_body() -> Str {
 }
 
 fn h_inspect_b() {
-    h_inspect_step(h_lit("inspect-bom"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_bom_body()))), h_a_origin());
-    h_inspect_step(h_lit("inspect-bad-escape"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"a\\q\"")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-bad-unicode"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"\\u00zz\"")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-surrogate-pair"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"\\ud83d\\ude00\"")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-lone-surrogate"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"\\ud83dx\"")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-bad-number"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("1e")))), h_a_origin());
-    h_inspect_step(h_lit("inspect-deep"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_deep_body()))), h_a_origin());
-    h_inspect_step(h_lit("inspect-control"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_control_body()))), h_a_origin());
-    h_inspect_step(h_lit("inspect-comment-unterminated"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("/* never")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-bom"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_bom_body()))), h_a_origin());
+    h_inspect_step(h_lit("inspect-bad-escape"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"a\\q\"")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-bad-unicode"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"\\u00zz\"")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-surrogate-pair"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"\\ud83d\\ude00\"")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-lone-surrogate"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("\"\\ud83dx\"")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-bad-number"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("1e")))), h_a_origin());
+    h_inspect_step(h_lit("inspect-deep"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_deep_body()))), h_a_origin());
+    h_inspect_step(h_lit("inspect-control"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_control_body()))), h_a_origin());
+    h_inspect_step(h_lit("inspect-comment-unterminated"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("/* never")))), h_a_origin());
 }
 
 fn h_shapes() {
-    h_inspect_step(h_lit("shape-auth-no-env"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[\"x\"]}}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-auth-bad-command"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[1],\"env\":\"E\"}}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-auth-nonobject"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":\"x\"}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-config-null"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":null}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-config-array"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":[1]}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-remote-no-url"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"remote_config\":{\"headers\":{}}}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-remote-bad-header"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"remote_config\":{\"url\":\"u\",\"headers\":{\"a\":1}}}")))), h_a_origin());
-    h_inspect_step(h_lit("shape-top-array"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("[1]")))), h_a_origin());
-    h_inspect_step(h_lit("shape-auth-empty"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[],\"env\":\"\"}}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-auth-no-env"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[\"x\"]}}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-auth-bad-command"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[1],\"env\":\"E\"}}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-auth-nonobject"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":\"x\"}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-config-null"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":null}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-config-array"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":[1]}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-remote-no-url"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"remote_config\":{\"headers\":{}}}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-remote-bad-header"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"remote_config\":{\"url\":\"u\",\"headers\":{\"a\":1}}}")))), h_a_origin());
+    h_inspect_step(h_lit("shape-top-array"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("[1]")))), h_a_origin());
+    h_inspect_step(h_lit("shape-auth-empty"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[],\"env\":\"\"}}")))), h_a_origin());
 }
 
 fn h_resolve_step(label: Str, env: WkEnv, variables: Vec<WkHeader>) {
-    let r: WkResolveResult = wk_resolve(env, h_a_origin(), &variables);
-    let service: WkService = h_service(r.env);
+    let r: WkResolveResult = wk_resolve(&env, h_a_origin(), &variables);
+    let service: WkService = WkService { env: env, cache: Vec::new() };
     h_step(label, h_result_configs(r.ok, r.err, &r.configs), &service);
 }
 
@@ -324,164 +328,174 @@ fn h_varhost() -> Vec<WkHeader> {
 }
 
 fn h_resolve_a() {
-    h_resolve_step(h_lit("resolve-embedded"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_no_auth()))), h_no_vars());
-    let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
-    env = h_script(env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"remote\":true},\"other\":1}"))));
+    h_resolve_step(h_lit("resolve-embedded"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(200, h_no_auth()))), h_no_vars());
+    let env: WkEnv = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    h_script(&env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"remote\":true},\"other\":1}"))));
     h_resolve_step(h_lit("resolve-remote-config-key"), env, h_no_vars());
-    env = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
-    env = h_script(env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("{\"plain\":1}"))));
+    env = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    h_script(&env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("{\"plain\":1}"))));
     h_resolve_step(h_lit("resolve-remote-whole"), env, h_varhost());
-    env = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
-    env = h_script(env, h_lit("https://cfg.example/varhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("[1]"))));
+    env = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    h_script(&env, h_lit("https://cfg.example/varhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("[1]"))));
     h_resolve_step(h_lit("resolve-remote-array"), env, h_varhost());
 }
 
 fn h_resolve_b() {
-    let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
-    env = h_script(env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(500, h_lit("boom"))));
+    let env: WkEnv = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    h_script(&env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(500, h_lit("boom"))));
     h_resolve_step(h_lit("resolve-remote-500"), env, h_no_vars());
-    env = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"remote_config\":{\"url\":\"https://h/{env:WK_NOPE}X{env:}Y{env:WK_TOKEN\"}}"))));
-    env = h_script(env, h_lit("https://h/X{env:}Y{env:WK_TOKEN"), h_one(h_a_url(), h_ok(200, h_lit("{\"k\":1}"))));
+    env = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"remote_config\":{\"url\":\"https://h/{env:WK_NOPE}X{env:}Y{env:WK_TOKEN\"}}"))));
+    h_script(&env, h_lit("https://h/X{env:}Y{env:WK_TOKEN"), h_one(h_a_url(), h_ok(200, h_lit("{\"k\":1}"))));
     h_resolve_step(h_lit("resolve-substitute-edges"), env, h_no_vars());
-    h_resolve_step(h_lit("resolve-inspect-fails"), h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(503, h_lit("x")))), h_no_vars());
+    h_resolve_step(h_lit("resolve-inspect-fails"), h_scripted(h_a_url(), h_one(h_a_url(), h_ok(503, h_lit("x")))), h_no_vars());
 }
 
-fn h_add_step(label: Str, service: WkService, value: Str) -> WkService {
+fn h_add_step(label: Str, service: &WkService, value: Str) {
     let r: WkSvcEntry = wk_add(service, value);
-    service = r.service;
-    h_step(label, h_result_entry(r.ok, r.err, r.entry), &service);
-    return service;
+    h_step(label, h_result_entry(r.ok, r.err, r.entry), service);
 }
 
-fn h_entries_step(label: Str, service: WkService) -> WkService {
+fn h_entries_step(label: Str, service: &WkService) {
     let r: WkSvcEntries = wk_entries(service);
-    service = r.service;
-    h_step(label, h_entries_canon(&r.entries), &service);
-    return service;
+    h_step(label, h_entries_canon(&r.entries), service);
 }
 
-fn h_refresh_step(label: Str, service: WkService) -> WkService {
+fn h_refresh_step(label: Str, service: &WkService) {
     let r: WkSvcBool = wk_refresh(service);
-    service = r.service;
-    h_step(label, h_bool_str(r.value), &service);
-    return service;
+    h_step(label, h_bool_str(r.value), service);
 }
 
-fn h_origins_step(label: Str, service: WkService) -> WkService {
+fn h_origins_step(label: Str, service: &WkService) {
     let r: WkSvcOrigins = wk_origins(service);
-    service = r.service;
-    h_step(label, str_cat(str_cat(h_lit("["), h_join(&r.origins, h_lit(","))), h_lit("]")), &service);
-    return service;
+    h_step(label, str_cat(str_cat(h_lit("["), h_join(&r.origins, h_lit(","))), h_lit("]")), service);
 }
 
 fn h_add_scenarios() {
-    let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    let env: WkEnv = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
     let service: WkService = h_service(env);
-    service = h_add_step(h_lit("add-ok"), service, h_lit("https://a.example/"));
-    service = h_add_step(h_lit("add-again"), service, h_a_origin());
-    service = h_origins_step(h_lit("origins-after-add"), service);
-    service = h_entries_step(h_lit("entries-cached"), service);
+    h_add_step(h_lit("add-ok"), &service, h_lit("https://a.example/"));
+    h_add_step(h_lit("add-again"), &service, h_a_origin());
+    h_origins_step(h_lit("origins-after-add"), &service);
+    h_entries_step(h_lit("entries-cached"), &service);
 }
 
 fn h_add_scenarios_b() {
-    let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_no_auth())));
-    let service: WkService = h_add_step(h_lit("add-no-auth"), h_service(env), h_a_origin());
-    env = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_err(h_lit("down"))));
-    service = h_add_step(h_lit("add-unreachable"), h_service(env), h_a_origin());
-    env = h_seed_kv(h_env(), h_lit("wellknown:manifest:https://a.example"), h_auth_only());
-    env = h_script(env, h_a_url(), h_one(h_a_url(), h_err(h_lit("down"))));
-    service = h_add_step(h_lit("add-fallback-manifest"), h_service(env), h_a_origin());
+    let env: WkEnv = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_no_auth())));
+    let service: WkService = h_service(env);
+    h_add_step(h_lit("add-no-auth"), &service, h_a_origin());
+    env = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_err(h_lit("down"))));
+    service = h_service(env);
+    h_add_step(h_lit("add-unreachable"), &service, h_a_origin());
+    env = h_env();
+    h_seed_kv(&env, h_lit("wellknown:manifest:https://a.example"), h_auth_only());
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_err(h_lit("down"))));
+    service = h_service(env);
+    h_add_step(h_lit("add-fallback-manifest"), &service, h_a_origin());
 }
 
 fn h_entries_scenarios() {
-    let env: WkEnv = h_seed_kv(h_env(), h_lit("wellknown:sources"), h_lit("[\"https://b.example\",\"https://a.example\"]"));
-    env = h_script(env, h_b_url(), h_one(h_b_url(), h_ok(200, h_auth_only())));
-    env = h_script(env, h_a_url(), h_one(h_a_url(), h_ok(200, h_no_auth())));
+    let env: WkEnv = h_env();
+    h_seed_kv(&env, h_lit("wellknown:sources"), h_lit("[\"https://b.example\",\"https://a.example\"]"));
+    h_script(&env, h_b_url(), h_one(h_b_url(), h_ok(200, h_auth_only())));
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_no_auth())));
     let service: WkService = h_service(env);
-    service = h_entries_step(h_lit("entries-two"), service);
-    service = h_entries_step(h_lit("entries-cached-again"), service);
-    service = h_refresh_step(h_lit("refresh-order-quirk"), service);
-    service = h_refresh_step(h_lit("refresh-unchanged"), service);
-    service.env = h_script(service.env, h_b_url(), h_one(h_b_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[\"new\"],\"env\":\"E2\"}}"))));
-    service = h_refresh_step(h_lit("refresh-changed"), service);
+    h_entries_step(h_lit("entries-two"), &service);
+    h_entries_step(h_lit("entries-cached-again"), &service);
+    h_refresh_step(h_lit("refresh-order-quirk"), &service);
+    h_refresh_step(h_lit("refresh-unchanged"), &service);
+    h_script(&service.env, h_b_url(), h_one(h_b_url(), h_ok(200, h_lit("{\"auth\":{\"command\":[\"new\"],\"env\":\"E2\"}}"))));
+    h_refresh_step(h_lit("refresh-changed"), &service);
 }
 
 fn h_entries_scenarios_b() {
-    let env: WkEnv = h_seed_kv(h_env(), h_lit("wellknown:sources"), h_lit("[\"https://a.example\",\"https://b.example\"]"));
-    env = h_script(env, h_a_url(), h_one(h_a_url(), h_ok(200, h_auth_only())));
-    env = h_script(env, h_b_url(), h_one(h_b_url(), h_ok(200, h_no_auth())));
+    let env: WkEnv = h_env();
+    h_seed_kv(&env, h_lit("wellknown:sources"), h_lit("[\"https://a.example\",\"https://b.example\"]"));
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_auth_only())));
+    h_script(&env, h_b_url(), h_one(h_b_url(), h_ok(200, h_no_auth())));
     let service: WkService = h_service(env);
-    service = h_entries_step(h_lit("entries-sorted"), service);
-    service = h_refresh_step(h_lit("refresh-sorted-unchanged"), service);
-    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"z\":9}}"))));
-    service = h_refresh_step(h_lit("refresh-sorted-changed"), service);
+    h_entries_step(h_lit("entries-sorted"), &service);
+    h_refresh_step(h_lit("refresh-sorted-unchanged"), &service);
+    h_script(&service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"z\":9}}"))));
+    h_refresh_step(h_lit("refresh-sorted-changed"), &service);
 }
 
 fn h_entries_scenarios_c() {
-    let service: WkService = h_refresh_step(h_lit("refresh-no-origins"), h_service(h_env()));
-    let env: WkEnv = h_seed_kv(h_env(), h_lit("wellknown:sources"), h_lit("[\"https://a.example\"]"));
-    env = h_script(env, h_a_url(), h_one(h_a_url(), h_err(h_lit("down"))));
-    service = h_entries_step(h_lit("entries-unreachable"), h_service(env));
-    env = h_seed_kv(h_env(), h_lit("wellknown:sources"), h_lit("[1]"));
-    service = h_origins_step(h_lit("origins-bad-json"), h_service(env));
+    let service: WkService = h_service(h_env());
+    h_refresh_step(h_lit("refresh-no-origins"), &service);
+    let env: WkEnv = h_env();
+    h_seed_kv(&env, h_lit("wellknown:sources"), h_lit("[\"https://a.example\"]"));
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_err(h_lit("down"))));
+    service = h_service(env);
+    h_entries_step(h_lit("entries-unreachable"), &service);
+    env = h_env();
+    h_seed_kv(&env, h_lit("wellknown:sources"), h_lit("[1]"));
+    service = h_service(env);
+    h_origins_step(h_lit("origins-bad-json"), &service);
 }
 
 
 fn h_entries_scenarios_d() {
-    let env: WkEnv = h_seed_kv(h_env(), h_lit("wellknown:sources"), h_lit("[\"https://a.example\"]"));
-    env = h_script(env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1e999}}"))));
-    let service: WkService = h_entries_step(h_lit("entries-float-inf"), h_service(env));
-    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":2e999}}"))));
-    service = h_refresh_step(h_lit("refresh-inf-equal"), service);
-    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1.0}}"))));
-    service = h_refresh_step(h_lit("refresh-to-one"), service);
-    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1}}"))));
-    service = h_refresh_step(h_lit("refresh-one-equal"), service);
-    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":9007199254740993}}"))));
-    service = h_refresh_step(h_lit("refresh-to-2p53"), service);
-    service.env = h_script(service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":9007199254740992}}"))));
-    service = h_refresh_step(h_lit("refresh-2p53-equal"), service);
+    let env: WkEnv = h_env();
+    h_seed_kv(&env, h_lit("wellknown:sources"), h_lit("[\"https://a.example\"]"));
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1e999}}"))));
+    let service: WkService = h_service(env);
+    h_entries_step(h_lit("entries-float-inf"), &service);
+    h_script(&service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":2e999}}"))));
+    h_refresh_step(h_lit("refresh-inf-equal"), &service);
+    h_script(&service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1.0}}"))));
+    h_refresh_step(h_lit("refresh-to-one"), &service);
+    h_script(&service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":1}}"))));
+    h_refresh_step(h_lit("refresh-one-equal"), &service);
+    h_script(&service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":9007199254740993}}"))));
+    h_refresh_step(h_lit("refresh-to-2p53"), &service);
+    h_script(&service.env, h_a_url(), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"n\":9007199254740992}}"))));
+    h_refresh_step(h_lit("refresh-2p53-equal"), &service);
 }
 
 fn h_remove_scenarios() {
-    let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    let env: WkEnv = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
     let service: WkService = h_service(env);
-    let added: WkSvcEntry = wk_add(service, h_a_origin());
-    service = added.service;
-    service = wk_remove(service, h_lit("https://a.example/"));
+    let added: WkSvcEntry = wk_add(&service, h_a_origin());
+    wk_remove(&service, h_lit("https://a.example/"));
     h_step(h_lit("remove"), h_lit("done"), &service);
-    service = wk_remove(service, h_lit("https://ghost.example"));
+    wk_remove(&service, h_lit("https://ghost.example"));
     h_step(h_lit("remove-ghost"), h_lit("done"), &service);
 }
 
-fn h_cached_step(label: Str, service: WkService) -> WkService {
+fn h_cached_step(label: Str, service: &WkService) {
     let r: WkSvcCached = wk_cached(service, h_a_origin());
-    service = r.service;
-    h_step(label, h_configs_canon(&r.configs), &service);
-    return service;
+    h_step(label, h_configs_canon(&r.configs), service);
 }
 
 fn h_resolve_service_scenarios() {
-    let env: WkEnv = h_script(h_env(), h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
-    env = h_script(env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"r\":1}}"))));
+    let env: WkEnv = h_env();
+    h_script(&env, h_a_url(), h_one(h_a_url(), h_ok(200, h_full_manifest())));
+    h_script(&env, h_lit("https://cfg.example/envhost/c.json"), h_one(h_a_url(), h_ok(200, h_lit("{\"config\":{\"r\":1}}"))));
     let service: WkService = h_service(env);
-    let added: WkSvcEntry = wk_add(service, h_a_origin());
-    service = added.service;
+    let added: WkSvcEntry = wk_add(&service, h_a_origin());
     let vars: Vec<WkHeader> = h_no_vars();
-    let resolved: WkSvcConfigs = wk_resolve_service(service, added.entry, &vars);
-    service = resolved.service;
+    let resolved: WkSvcConfigs = wk_resolve_service(&service, added.entry, &vars);
     h_step(h_lit("resolve-service"), h_result_configs(resolved.ok, resolved.err, &resolved.configs), &service);
-    h_cached_scenarios(service);
+    h_cached_scenarios(&service);
 }
 
-fn h_cached_scenarios(service: WkService) {
-    service = h_cached_step(h_lit("cached"), service);
-    service = wk_clear_cached(service, h_a_origin());
-    service = h_cached_step(h_lit("cached-cleared"), service);
-    service.env = h_seed_kv(service.env, h_lit("wellknown:config:https://a.example"), h_lit("[{\"a\":1},2]"));
-    service = h_cached_step(h_lit("cached-mixed"), service);
-    service.env = h_seed_kv(service.env, h_lit("wellknown:config:https://a.example"), h_lit("{\"a\":1}"));
-    service = h_cached_step(h_lit("cached-nonarray"), service);
+fn h_cached_scenarios(service: &WkService) {
+    h_cached_step(h_lit("cached"), service);
+    wk_clear_cached(service, h_a_origin());
+    h_cached_step(h_lit("cached-cleared"), service);
+    h_seed_kv(&service.env, h_lit("wellknown:config:https://a.example"), h_lit("[{\"a\":1},2]"));
+    h_cached_step(h_lit("cached-mixed"), service);
+    h_seed_kv(&service.env, h_lit("wellknown:config:https://a.example"), h_lit("{\"a\":1}"));
+    h_cached_step(h_lit("cached-nonarray"), service);
 }
 
 fn h_hostname(origin: Str) {
