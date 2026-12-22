@@ -8236,3 +8236,29 @@ diff vs oracle, byte-identical to the before
 run. Native leg not run locally (no bear SA
 build); pending xiaomao's serial rerun. WIP,
 not PASS.
+
+## P2-keyed_mutex-1. keyed_mutex volume convergence (P2 face120)
+
+Next unconverged crate in the chain (12816
+dump-sa lines; baseline 0c14c3e). Converged
+by threading KeyedMutex by reference
+(&KeyedMutex, in-place mutation) instead of
+by value through every operation, dropping
+the embedded KeyedMutex copy from KmStep /
+KmCancelResult, and shared km_push_i64 /
+km_push_entry / km_push_cancel helpers at 7
+push sites. No other crate imports
+keyed_mutex. Volume A/B (whole unit dump-sa,
+paired baseline 0c14c3e): before 12816 lines
+/ 441256 B, after 2821 lines / 88976 B
+(-78.0% lines, -79.8% bytes). Fn-size
+over-5000 0 -> 0, peak main 4168 ->
+km_push_entry 311. Oracle 15 lines sha
+1ba4163d, double-run identical via
+ORACLE_ONLY (runner paths modernized,
+stublibs/ocamlrun fixed, ORACLE_ONLY added).
+JS node --jitless at --fn-size-error 5000:
+15/15, 0 diff vs oracle, byte-identical to
+the before run. Native leg not run locally
+(no bear SA build); pending xiaomao's serial
+rerun. WIP, not PASS.
