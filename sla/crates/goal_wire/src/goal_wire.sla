@@ -59,26 +59,150 @@ fn gw_status_of(s: Str) -> i64 {
     return -1;
 }
 
-fn gw_push_field(fields: Vec<JsonTField>, key: Str, value: JsonT) -> Vec<JsonTField> {
+fn gw_push_field(fields: &Vec<JsonTField>, key: Str, value: JsonT) -> void {
     fields.push(JsonTField { key: key, value: value });
-    return fields;
 }
+// P2 face167: lossless packed JsonT text (same format as
+// models_catalog mc_pack_json: N|T|F|#<len>:<raw number>|
+// S<len>:<bytes>|A<count>:<items>|O<count>:<len>:<key><value>...;
+// duplicate keys and raw number text preserved exactly).
+fn gw_push_byte(v: &Vec<u8>, x: u8) -> void { v.push(x); }
+fn gw_push_json(v: &Vec<JsonT>, x: JsonT) -> void { v.push(x); }
+fn gw_pk_len(out: &Vec<u8>, n: u64) -> void {
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    if m == 0 { gw_push_byte(&digits, 48 as u8); };
+    while m > 0 {
+        gw_push_byte(&digits, (48 + (m % 10)) as u8);
+        m = m / 10;
+    }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        gw_push_byte(out, digits[i]);
+        i = i - 1;
+    }
+    gw_push_byte(out, 58 as u8);
+}
+fn gw_pk_str(out: &Vec<u8>, s: Str) -> void {
+    let i: u64 = 0;
+    while i < s.len {
+        gw_push_byte(out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+}
+fn gw_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+    match v {
+        JsonT::JNull => { gw_push_byte(out, 78 as u8); },
+        JsonT::JBool(b) => {
+            if b { gw_push_byte(out, 84 as u8); } else { gw_push_byte(out, 70 as u8); };
+        },
+        JsonT::JNumber(raw) => {
+            gw_push_byte(out, 35 as u8);
+            gw_pk_len(out, raw.len);
+            gw_pk_str(out, raw);
+        },
+        JsonT::JString(text) => {
+            gw_push_byte(out, 83 as u8);
+            gw_pk_len(out, text.len);
+            gw_pk_str(out, text);
+        },
+        JsonT::JArray(items) => {
+            gw_push_byte(out, 65 as u8);
+            gw_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) {
+                gw_pk_value(out, &items[i]);
+                i = i + 1;
+            }
+        },
+        JsonT::JObject(fields) => {
+            gw_push_byte(out, 79 as u8);
+            gw_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) {
+                gw_pk_len(out, fields[i].key.len);
+                gw_pk_str(out, fields[i].key);
+                gw_pk_value(out, &fields[i].value);
+                i = i + 1;
+            }
+        }
+    };
+}
+fn gw_pack_json(v: &JsonT) -> Str {
+    let out: Vec<u8> = Vec::new();
+    gw_pk_value(&out, v);
+    return str_from_vec(out);
+}
+struct GwUnpack {
+    text: Str,
+    pos: u64,
+}
+fn gw_up_len(hd: &GwUnpack) -> u64 {
+    let n: u64 = 0;
+    while hd.pos < hd.text.len {
+        let b: i64 = str_byte(hd.text, hd.pos);
+        hd.pos = hd.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn gw_up_bytes(hd: &GwUnpack, n: u64) -> Str {
+    let t: Str = str_sub(hd.text, hd.pos, n);
+    hd.pos = hd.pos + n;
+    return t;
+}
+fn gw_up_value(hd: &GwUnpack) -> JsonT {
+    if hd.pos >= hd.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 { return JsonT::JNumber(gw_up_bytes(hd, gw_up_len(hd))); };
+    if tag == 83 { return JsonT::JString(gw_up_bytes(hd, gw_up_len(hd))); };
+    if tag == 65 {
+        let count: u64 = gw_up_len(hd);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count {
+            gw_push_json(&items, gw_up_value(hd));
+            i = i + 1;
+        }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = gw_up_len(hd);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = gw_up_bytes(hd, gw_up_len(hd));
+        let value: JsonT = gw_up_value(hd);
+        gw_push_field(&fields, key, value);
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+fn gw_unpack_json(t: Str) -> JsonT {
+    let hd: GwUnpack = GwUnpack { text: t, pos: 0 };
+    return gw_up_value(&hd);
+}
+
 
 fn gw_state_to_json(s: &GwState) -> JsonT {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = gw_push_field(fields, gw_lit("id"), JsonT::JString(s.id));
-    fields = gw_push_field(fields, gw_lit("objective"), JsonT::JString(s.objective));
-    fields = gw_push_field(fields, gw_lit("status"), JsonT::JString(gw_status_s(s.status)));
+    gw_push_field(&fields, gw_lit("id"), JsonT::JString(s.id));
+    gw_push_field(&fields, gw_lit("objective"), JsonT::JString(s.objective));
+    gw_push_field(&fields, gw_lit("status"), JsonT::JString(gw_status_s(s.status)));
     if s.has_reason {
-        fields = gw_push_field(fields, gw_lit("reason"), JsonT::JString(s.reason));
+        gw_push_field(&fields, gw_lit("reason"), JsonT::JString(s.reason));
     };
-    fields = gw_push_field(fields, gw_lit("rounds"), JsonT::JNumber(fe_i64_s(s.rounds)));
-    fields = gw_push_field(fields, gw_lit("maxRounds"), JsonT::JNumber(fe_i64_s(s.max_rounds)));
+    gw_push_field(&fields, gw_lit("rounds"), JsonT::JNumber(fe_i64_s(s.rounds)));
+    gw_push_field(&fields, gw_lit("maxRounds"), JsonT::JNumber(fe_i64_s(s.max_rounds)));
     if s.has_stalls {
-        fields = gw_push_field(fields, gw_lit("stalls"), JsonT::JNumber(fe_i64_s(s.stalls)));
+        gw_push_field(&fields, gw_lit("stalls"), JsonT::JNumber(fe_i64_s(s.stalls)));
     };
-    fields = gw_push_field(fields, gw_lit("boot"), JsonT::JString(s.boot));
-    fields = gw_push_field(fields, gw_lit("updatedAt"), JsonT::JNumber(se_fmt0f(s.updated_at_bits)));
+    gw_push_field(&fields, gw_lit("boot"), JsonT::JString(s.boot));
+    gw_push_field(&fields, gw_lit("updatedAt"), JsonT::JNumber(se_fmt0f(s.updated_at_bits)));
     return JsonT::JObject(fields);
 }
 
@@ -336,7 +460,7 @@ fn gw_objective_block(objective: Str) -> Str {
 
 fn gw_values1(k1: Str, v1: Str) -> Vec<JsonTField> {
     let values: Vec<JsonTField> = Vec::new();
-    values = gw_push_field(values, k1, JsonT::JString(v1));
+    gw_push_field(&values, k1, JsonT::JString(v1));
     return values;
 }
 
@@ -363,8 +487,8 @@ fn gw_join_lines(lines: &Vec<Str>) -> Str {
 
 fn gw_continuation(goal: &GwState, feedback: &Vec<Str>) -> Str {
     let values: Vec<JsonTField> = Vec::new();
-    values = gw_push_field(values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
-    values = gw_push_field(values, gw_lit("feedback"), JsonT::JString(gw_join_lines(feedback)));
+    gw_push_field(&values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
+    gw_push_field(&values, gw_lit("feedback"), JsonT::JString(gw_join_lines(feedback)));
     return gw_render(gw_tpl_continuation(), &values);
 }
 
@@ -413,17 +537,17 @@ fn gw_judge_wait(shells: &Vec<Str>) -> Str {
 
 fn gw_judge_values_a(goal: &GwState, shells: &Vec<Str>, pause: &GwJudgePause) -> Vec<JsonTField> {
     let values: Vec<JsonTField> = Vec::new();
-    values = gw_push_field(values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
-    values = gw_push_field(values, gw_lit("background"), JsonT::JString(gw_judge_background(shells)));
-    values = gw_push_field(values, gw_lit("paused"), JsonT::JString(pause.paused));
-    values = gw_push_field(values, gw_lit("wait"), JsonT::JString(gw_judge_wait(shells)));
+    gw_push_field(&values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
+    gw_push_field(&values, gw_lit("background"), JsonT::JString(gw_judge_background(shells)));
+    gw_push_field(&values, gw_lit("paused"), JsonT::JString(pause.paused));
+    gw_push_field(&values, gw_lit("wait"), JsonT::JString(gw_judge_wait(shells)));
     return values;
 }
 
 fn gw_judge_values_b(goal: &GwState, pause: &GwJudgePause) -> Vec<JsonTField> {
     let values: Vec<JsonTField> = Vec::new();
-    values = gw_push_field(values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
-    values = gw_push_field(values, gw_lit("pauseRule"), JsonT::JString(pause.pause_rule));
+    gw_push_field(&values, gw_lit("objective"), JsonT::JString(gw_escape(goal.objective)));
+    gw_push_field(&values, gw_lit("pauseRule"), JsonT::JString(pause.pause_rule));
     return values;
 }
 
@@ -1040,7 +1164,8 @@ struct GwMsg {
 
 struct GwKv {
     key: Str,
-    value: JsonT,
+    // P2 face167: lossless packed JsonT text (gw_pack_json).
+    value: Str,
 }
 
 struct GwGenResult {
@@ -1125,7 +1250,7 @@ fn gw_storage_get(world: &GwWorld, key: Str) -> GwOptState {
     let i: i64 = 0;
     while i < len(world.storage) {
         if str_equal(world.storage[i].key, key) {
-            let v: JsonT = json_t_clone(&world.storage[i].value);
+            let v: JsonT = gw_unpack_json(world.storage[i].value);
             return gw_state_of_json(&v);
         };
         i = i + 1;
@@ -1143,21 +1268,20 @@ fn gw_storage_index(world: &GwWorld, key: Str) -> i64 {
 }
 
 fn gw_storage_replace(world: &GwWorld, idx: i64, value: JsonT) -> i64 {
-    world.storage[idx].value = json_t_clone(&value);
+    world.storage[idx].value = gw_pack_json(&value);
     return 0;
 }
 
 fn gw_kv(key: Str, value: JsonT) -> GwKv {
-    return GwKv { key: key, value: value };
+    return GwKv { key: key, value: gw_pack_json(&value) };
 }
 
-fn gw_push_kv(storage: Vec<GwKv>, kv: GwKv) -> Vec<GwKv> {
+fn gw_push_kv(storage: &Vec<GwKv>, kv: GwKv) -> void {
     storage.push(kv);
-    return storage;
 }
 
 fn gw_storage_append(world: &GwWorld, key: Str, value: JsonT) -> i64 {
-    world.storage = gw_push_kv(world.storage, gw_kv(key, value));
+    gw_push_kv(&world.storage, gw_kv(key, value));
     return 0;
 }
 
@@ -1168,7 +1292,7 @@ fn gw_storage_set(world: &GwWorld, key: Str, value: JsonT) -> i64 {
 }
 
 fn gw_kv_clone(kv: &GwKv) -> GwKv {
-    return GwKv { key: kv.key, value: json_t_clone(&kv.value) };
+    return GwKv { key: kv.key, value: kv.value };
 }
 
 fn gw_storage_filter(world: &GwWorld, key: Str) -> Vec<GwKv> {
@@ -1176,7 +1300,7 @@ fn gw_storage_filter(world: &GwWorld, key: Str) -> Vec<GwKv> {
     let i: i64 = 0;
     while i < len(world.storage) {
         if !str_equal(world.storage[i].key, key) {
-            out = gw_push_kv(out, gw_kv_clone(&world.storage[i]));
+            gw_push_kv(&out, gw_kv_clone(&world.storage[i]));
         };
         i = i + 1;
     }
@@ -1248,8 +1372,8 @@ fn gw_pause_active(world: &GwWorld, session_id: Str, reason: Str) -> i64 {
 
 fn gw_metadata_json(goal_id: Str) -> Str {
     let fields: Vec<JsonTField> = Vec::new();
-    fields = gw_push_field(fields, gw_lit("source"), JsonT::JString(gw_lit("goal")));
-    fields = gw_push_field(fields, gw_lit("goalID"), JsonT::JString(goal_id));
+    gw_push_field(&fields, gw_lit("source"), JsonT::JString(gw_lit("goal")));
+    gw_push_field(&fields, gw_lit("goalID"), JsonT::JString(goal_id));
     return json_t_to_string(JsonT::JObject(fields));
 }
 
@@ -1835,9 +1959,12 @@ fn gw_is_root_fallback(info: &GwSessionInfo) -> bool {
 
 struct GwPromptInput {
     text: Str,
-    files: Vec<JsonT>,
-    agents: Vec<JsonT>,
-    skills: Vec<JsonT>,
+    // P2 face167: attachment items are only ever counted
+    // (prompt trace + attached check), so counts replace the
+    // Vec<JsonT> carriers exactly.
+    n_files: i64,
+    n_agents: i64,
+    n_skills: i64,
     delivery: i64,
 }
 
@@ -1854,11 +1981,11 @@ fn gw_prompt(world: &GwWorld, session_id: Str, input: &GwPromptInput, text: Str,
     line = str_cat(line, gw_lit("|"));
     line = str_cat(line, del);
     line = str_cat(line, gw_lit("|"));
-    line = str_cat(line, fe_i64_s(len(input.files)));
+    line = str_cat(line, fe_i64_s(input.n_files));
     line = str_cat(line, gw_lit(","));
-    line = str_cat(line, fe_i64_s(len(input.agents)));
+    line = str_cat(line, fe_i64_s(input.n_agents));
     line = str_cat(line, gw_lit(","));
-    line = str_cat(line, fe_i64_s(len(input.skills)));
+    line = str_cat(line, fe_i64_s(input.n_skills));
     line = str_cat(line, gw_lit("|"));
     line = str_cat(line, gw_metadata_json(goal_id));
     line = str_cat(line, gw_lit("|"));
@@ -1908,7 +2035,7 @@ fn gw_exec_create_title(world: &GwWorld, session_id: Str, state: &GwState) -> i6
 
 fn gw_exec_create_send(world: &GwWorld, session_id: Str, input: &GwPromptInput, state: &GwState) -> i64 {
     let kickoff: Str = gw_kickoff(state.objective);
-    let attached: bool = len(input.files) > 0 || len(input.agents) > 0 || len(input.skills) > 0;
+    let attached: bool = input.n_files > 0 || input.n_agents > 0 || input.n_skills > 0;
     if attached {
         return gw_prompt(world, session_id, input, kickoff, state.id);
     };
@@ -1958,27 +2085,20 @@ fn gw_execute_outcome(world: &GwWorld, session_id: Str, input: &GwPromptInput) -
     return gw_exec_dispatch(world, session_id, input, &action);
 }
 
-fn gw_payload_items(payload: &JsonT, name: Str) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
+fn gw_payload_count(payload: &JsonT, name: Str) -> i64 {
     match payload {
         JsonT::JObject(fields) => {
             let i: i64 = gw_find(&fields, name);
             if i >= 0 {
                 match fields[i].value {
-                    JsonT::JArray(items) => {
-                        let j: i64 = 0;
-                        while j < len(items) {
-                            out.push(json_t_clone(&items[j]));
-                            j = j + 1;
-                        }
-                    },
+                    JsonT::JArray(items) => { return len(items); },
                     _ => {}
                 };
             };
         },
         _ => {}
     };
-    return out;
+    return 0;
 }
 
 fn gw_prompt_input_of_payload(text: Str, payload: &JsonT) -> GwPromptInput {
@@ -1987,9 +2107,9 @@ fn gw_prompt_input_of_payload(text: Str, payload: &JsonT) -> GwPromptInput {
     if d.found && str_equal(d.value, gw_lit("queue")) { delivery = 1; };
     return GwPromptInput {
         text: text,
-        files: gw_payload_items(payload, gw_lit("files")),
-        agents: gw_payload_items(payload, gw_lit("agents")),
-        skills: gw_payload_items(payload, gw_lit("skills")),
+        n_files: gw_payload_count(payload, gw_lit("files")),
+        n_agents: gw_payload_count(payload, gw_lit("agents")),
+        n_skills: gw_payload_count(payload, gw_lit("skills")),
         delivery: delivery,
     };
 }

@@ -9116,3 +9116,35 @@ at --fn-size-error 5000: 209/209 0 diff vs oracle,
 byte-identical to before-change JS. Native leg not
 run locally; pending xiaomao/bear serial rerun.
 WIP, not PASS.
+
+## P2-goal_wire-2. goal_wire second volume convergence (P2 face167)
+
+Baseline 6e19175 (face166), dump-sa 364713 lines /
+13268564 B, own gw+scen 104394 (28.6%), peak
+fe_requested_schema 4975 (imported), over5000=0,
+AGGCPY 34120. GwKv embedded a JsonT value, so every
+GwWorld copy/push/scenario construction paid the wide
+JsonT copy floor (gw_push_kv 4345 SA lines); storage
+values now lossless packed JsonT text (gw_pack_json /
+gw_unpack_json, same format as models_catalog
+mc_pack_json, duplicate keys and raw number text
+preserved), decoded on demand in gw_storage_get and
+the harness store dump. GwPromptInput files/agents/
+skills Vec<JsonT> were only ever counted (prompt trace
+counts + attached check), so they are i64 counts now
+(gw_payload_count; harness att_input takes counts).
+gw_push_field/gw_push_kv and harness push_session/
+push_gen/push_msg/push_bg are &Vec in-place instead of
+by-value Vec threading. Probe A/B: packing + counts +
+src push refs 364713 -> 319782 (-12.3%), plus harness
+push refs -> 313832. No external SLA consumers of the
+changed types; imported fe/se/json crates untouched.
+Volume A/B: dump-sa 364713 -> 313832 lines
+(13268564 -> 11369664 B, -13.9%/-14.3%), own gw+scen
+104394 -> 62427 (-40.2%), over5000 0 -> 0, peak 4975
+unchanged, AGGCPY 34120 -> 27932, no raise. Oracle
+372 lines sha eb0c5dd5 double-run identical. JS node
+--jitless at --fn-size-error 5000: 372/372 0 diff vs
+oracle, byte-identical to before-change JS. Native
+leg not run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

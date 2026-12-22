@@ -30,10 +30,10 @@ fn fbits(s: Str) -> u64 {
         None => { return 0; }
     };
 }
-fn push_session(v: Vec<GwSessionInfo>, x: GwSessionInfo) -> Vec<GwSessionInfo> { v.push(x); return v; }
-fn push_gen(v: Vec<GwGenResult>, x: GwGenResult) -> Vec<GwGenResult> { v.push(x); return v; }
-fn push_msg(v: Vec<GwMsg>, x: GwMsg) -> Vec<GwMsg> { v.push(x); return v; }
-fn push_bg(v: Vec<GwBackground>, x: GwBackground) -> Vec<GwBackground> { v.push(x); return v; }
+fn push_session(v: &Vec<GwSessionInfo>, x: GwSessionInfo) -> void { v.push(x); }
+fn push_gen(v: &Vec<GwGenResult>, x: GwGenResult) -> void { v.push(x); }
+fn push_msg(v: &Vec<GwMsg>, x: GwMsg) -> void { v.push(x); }
+fn push_bg(v: &Vec<GwBackground>, x: GwBackground) -> void { v.push(x); }
 fn hist_index(world: &GwWorld, sid: Str) -> i64 {
     let i: i64 = 0;
     while i < len(world.histories) {
@@ -52,19 +52,10 @@ fn set_history(world: &GwWorld, sid: Str, messages: Vec<GwMsg>) -> i64 {
     return 0;
 }
 fn input(text: Str) -> GwPromptInput {
-    return GwPromptInput { text: text, files: Vec::new(), agents: Vec::new(), skills: Vec::new(), delivery: 0 };
-}
-fn nulls(n: i64) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
-    let i: i64 = 0;
-    while i < n {
-        out.push(JsonT::JNull);
-        i = i + 1;
-    }
-    return out;
+    return GwPromptInput { text: text, n_files: 0, n_agents: 0, n_skills: 0, delivery: 0 };
 }
 fn att_input(text: Str, nf: i64, na: i64, ns: i64, delivery: i64) -> GwPromptInput {
-    return GwPromptInput { text: text, files: nulls(nf), agents: nulls(na), skills: nulls(ns), delivery: delivery };
+    return GwPromptInput { text: text, n_files: nf, n_agents: na, n_skills: ns, delivery: delivery };
 }
 fn exec_line(kind: i64, message: Str) -> Str {
     if kind == 0 { return lit("ok-true"); };
@@ -152,7 +143,7 @@ fn dump_store(world: &GwWorld) -> i64 {
     if len(world.storage) == 0 { line3(lit("store"), lit("-")); return 0; };
     let i: i64 = 0;
     while i < len(world.storage) {
-        line3(lit("store"), str_cat(str_cat(world.storage[i].key, lit("|")), json_t_to_string(json_t_clone(&world.storage[i].value))));
+        line3(lit("store"), str_cat(str_cat(world.storage[i].key, lit("|")), json_t_to_string(gw_unpack_json(world.storage[i].value))));
         i = i + 1;
     }
     return 0;
@@ -177,99 +168,99 @@ fn reset_world() -> GwWorld {
 }
 
 fn hist_62_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("please stop"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("please stop"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_115_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit(""), has_tool: true, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit(""), has_tool: true, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_124_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("working"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("  keep going  "), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 3, id: lit("m"), text: lit("kickoff"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("old stuff"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("working"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("  keep going  "), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 3, id: lit("m"), text: lit("kickoff"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("old stuff"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_129_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("other kickoff"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gidOTHER") });
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("mine"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("other kickoff"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gidOTHER") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("mine"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
     return v;
 }
 fn hist_134_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m0"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m1"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m2"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m3"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m4"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m5"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m0"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m1"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m2"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m3"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m4"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m5"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_134_1(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m6"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m7"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m8"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m9"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m10"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m11"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m6"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m7"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m8"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m9"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m10"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m11"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_134_2(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m12"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m13"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m14"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m15"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m16"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m17"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m12"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m13"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m14"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m15"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m16"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m17"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_134_3(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m18"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m19"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m20"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m21"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m22"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m23"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m18"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m19"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m20"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m21"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m22"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m23"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_134_4(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("m24"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("deep user"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 3, id: lit("m"), text: lit("k"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("m24"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("deep user"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 3, id: lit("m"), text: lit("k"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
     return v;
 }
 fn hist_139_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("short"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 3, id: lit("m"), text: lit("k"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("short"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 3, id: lit("m"), text: lit("k"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
     return v;
 }
 fn hist_144_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 7, id: lit("m"), text: lit(""), has_tool: false, compaction_completed: true, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 3, id: lit("m"), text: lit("k"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
+    push_msg(&v, GwMsg { kind: 7, id: lit("m"), text: lit(""), has_tool: false, compaction_completed: true, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 3, id: lit("m"), text: lit("k"), has_tool: false, compaction_completed: false, has_goal_id: true, goal_id: lit("gid1") });
     return v;
 }
 fn hist_151_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("hello"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
-    v = push_msg(v, GwMsg { kind: 1, id: lit("m"), text: lit("hi"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("hello"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 1, id: lit("m"), text: lit("hi"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_153_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 3, id: lit("m"), text: lit("kickoff with <untrusted_objective>\nCtx task\n</untrusted_objective>"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 3, id: lit("m"), text: lit("kickoff with <untrusted_objective>\nCtx task\n</untrusted_objective>"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_154_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("x"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("x"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn hist_157_0(v: Vec<GwMsg>) -> Vec<GwMsg> {
-    v = push_msg(v, GwMsg { kind: 0, id: lit("m"), text: lit("x"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
+    push_msg(&v, GwMsg { kind: 0, id: lit("m"), text: lit("x"), has_tool: false, compaction_completed: false, has_goal_id: false, goal_id: lit("") });
     return v;
 }
 fn scen_g01_0() -> GwWorld {
     let world: GwWorld = reset_world();
     line3(lit("create"), lit("g01"));
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
     return world;
 }
 fn scen_g01_1(world: &GwWorld) -> i64 {
@@ -296,7 +287,7 @@ fn scen_g01() -> i64 {
 fn scen_g02_0() -> GwWorld {
     let world: GwWorld = reset_world();
     line3(lit("create"), lit("g02"));
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: true, title: lit("My Title"), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: true, title: lit("My Title"), time_created: 1700000000000 });
     return world;
 }
 fn scen_g02_1(world: &GwWorld) -> i64 {
@@ -395,7 +386,7 @@ fn scen_g03() -> i64 {
 fn scen_g04_0() -> GwWorld {
     let world: GwWorld = reset_world();
     line3(lit("create"), lit("g04"));
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: true, title: fallback_title(1700000000123), time_created: 1700000000123 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: true, title: fallback_title(1700000000123), time_created: 1700000000123 });
     return world;
 }
 fn scen_g04_1(world: &GwWorld) -> i64 {
@@ -404,7 +395,7 @@ fn scen_g04_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_g04_2(world: &GwWorld) -> i64 {
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s2"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000123 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s2"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000123 });
     return 0;
 }
 fn scen_g04_3(world: &GwWorld) -> i64 {
@@ -413,7 +404,7 @@ fn scen_g04_3(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_g04_4(world: &GwWorld) -> i64 {
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s3"), has_parent: false, parent_id: lit(""), has_title: true, title: lit("Real title"), time_created: 1700000000123 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s3"), has_parent: false, parent_id: lit(""), has_title: true, title: lit("Real title"), time_created: 1700000000123 });
     return 0;
 }
 fn scen_g04_5(world: &GwWorld) -> i64 {
@@ -536,7 +527,7 @@ fn scen_i01_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i01_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"tests pass\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"tests pass\"}") });
     return 0;
 }
 fn scen_i01_3(world: &GwWorld) -> i64 {
@@ -570,7 +561,7 @@ fn scen_i02_0() -> GwWorld {
     return world;
 }
 fn scen_i02_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"missing tests\",\"next_step\":\"add tests\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"missing tests\",\"next_step\":\"add tests\"}") });
     return 0;
 }
 fn scen_i02_2(world: &GwWorld) -> i64 {
@@ -584,7 +575,7 @@ fn scen_i02_3(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i02_4(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"still missing\",\"next_step\":\"more\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"still missing\",\"next_step\":\"more\"}") });
     return 0;
 }
 fn scen_i02_5(world: &GwWorld) -> i64 {
@@ -615,7 +606,7 @@ fn scen_i03_0() -> GwWorld {
     return world;
 }
 fn scen_i03_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("Here is my verdict: {\"verdict\":\"blocked\",\"reason\":\"need creds\"} hope that helps") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("Here is my verdict: {\"verdict\":\"blocked\",\"reason\":\"need creds\"} hope that helps") });
     return 0;
 }
 fn scen_i03_2(world: &GwWorld) -> i64 {
@@ -643,11 +634,11 @@ fn scen_i04_0() -> GwWorld {
     return world;
 }
 fn scen_i04_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"paused\",\"reason\":\"user said stop\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"paused\",\"reason\":\"user said stop\"}") });
     return 0;
 }
 fn scen_i04_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"ok\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"ok\"}") });
     return 0;
 }
 fn scen_i04_3(world: &GwWorld) -> i64 {
@@ -682,7 +673,7 @@ fn scen_i05_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i05_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"paused\",\"reason\":\"user said stop\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"paused\",\"reason\":\"user said stop\"}") });
     return 0;
 }
 fn scen_i05_3(world: &GwWorld) -> i64 {
@@ -711,12 +702,12 @@ fn scen_i06_0() -> GwWorld {
     return world;
 }
 fn scen_i06_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"wait\",\"reason\":\"shell running\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"wait\",\"reason\":\"shell running\"}") });
     return 0;
 }
 fn scen_i06_2(world: &GwWorld) -> i64 {
     let bg68: Vec<GwBackground> = Vec::new();
-    bg68 = push_bg(bg68, GwBackground { kind: 4, session_id: lit("s1"), command: lit("make test") });
+    push_bg(&bg68, GwBackground { kind: 4, session_id: lit("s1"), command: lit("make test") });
     gw_idle(world, lit("s1"), &bg68);
     return 0;
 }
@@ -740,11 +731,11 @@ fn scen_i07_0() -> GwWorld {
     return world;
 }
 fn scen_i07_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"wait\",\"reason\":\"shell running\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"wait\",\"reason\":\"shell running\"}") });
     return 0;
 }
 fn scen_i07_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"ok\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"ok\"}") });
     return 0;
 }
 fn scen_i07_3(world: &GwWorld) -> i64 {
@@ -773,11 +764,11 @@ fn scen_i08_0() -> GwWorld {
     return world;
 }
 fn scen_i08_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: true, text: lit("ContextOverflow") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: true, text: lit("ContextOverflow") });
     return 0;
 }
 fn scen_i08_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"after compact\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"after compact\"}") });
     return 0;
 }
 fn scen_i08_3(world: &GwWorld) -> i64 {
@@ -806,11 +797,11 @@ fn scen_i09_0() -> GwWorld {
     return world;
 }
 fn scen_i09_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: true, text: lit("ContextOverflow") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: true, text: lit("ContextOverflow") });
     return 0;
 }
 fn scen_i09_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: true, text: lit("ContextOverflow") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: true, text: lit("ContextOverflow") });
     return 0;
 }
 fn scen_i09_3(world: &GwWorld) -> i64 {
@@ -839,7 +830,7 @@ fn scen_i10_0() -> GwWorld {
     return world;
 }
 fn scen_i10_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: true, text: lit("provider exploded") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: true, text: lit("provider exploded") });
     return 0;
 }
 fn scen_i10_2(world: &GwWorld) -> i64 {
@@ -867,11 +858,11 @@ fn scen_i11_0() -> GwWorld {
     return world;
 }
 fn scen_i11_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("not json at all") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("not json at all") });
     return 0;
 }
 fn scen_i11_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"bogus\",\"reason\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"bogus\",\"reason\":\"x\"}") });
     return 0;
 }
 fn scen_i11_3(world: &GwWorld) -> i64 {
@@ -901,7 +892,7 @@ fn scen_i12_0() -> GwWorld {
 }
 fn scen_i12_1(world: &GwWorld) -> i64 {
     let bg95: Vec<GwBackground> = Vec::new();
-    bg95 = push_bg(bg95, GwBackground { kind: 0, session_id: lit("s1"), command: lit("") });
+    push_bg(&bg95, GwBackground { kind: 0, session_id: lit("s1"), command: lit("") });
     gw_idle(world, lit("s1"), &bg95);
     return 0;
 }
@@ -912,7 +903,7 @@ fn scen_i12_2(world: &GwWorld) -> i64 {
 }
 fn scen_i12_3(world: &GwWorld) -> i64 {
     let bg97: Vec<GwBackground> = Vec::new();
-    bg97 = push_bg(bg97, GwBackground { kind: 0, session_id: lit("other"), command: lit("") });
+    push_bg(&bg97, GwBackground { kind: 0, session_id: lit("other"), command: lit("") });
     gw_idle(world, lit("s1"), &bg97);
     return 0;
 }
@@ -987,7 +978,7 @@ fn scen_i15_0() -> GwWorld {
     return world;
 }
 fn scen_i15_1(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"same reason\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"same reason\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_i15_2(world: &GwWorld) -> i64 {
@@ -996,7 +987,7 @@ fn scen_i15_2(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i15_3(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"Same  Reason\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"Same  Reason\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_i15_4(world: &GwWorld) -> i64 {
@@ -1005,7 +996,7 @@ fn scen_i15_4(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i15_5(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"same reason\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"same reason\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_i15_6(world: &GwWorld) -> i64 {
@@ -1043,7 +1034,7 @@ fn scen_i16_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i16_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r1\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r1\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_i16_3(world: &GwWorld) -> i64 {
@@ -1052,7 +1043,7 @@ fn scen_i16_3(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i16_4(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r2\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r2\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_i16_5(world: &GwWorld) -> i64 {
@@ -1061,7 +1052,7 @@ fn scen_i16_5(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_i16_6(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r3\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r3\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_i16_7(world: &GwWorld) -> i64 {
@@ -1100,7 +1091,7 @@ fn scen_r01_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_r01_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"go\",\"next_step\":\"n\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"go\",\"next_step\":\"n\"}") });
     return 0;
 }
 fn scen_r01_3(world: &GwWorld) -> i64 {
@@ -1135,7 +1126,7 @@ fn scen_r02_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_r02_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"ok\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"done\",\"reason\":\"ok\"}") });
     return 0;
 }
 fn scen_r02_3(world: &GwWorld) -> i64 {
@@ -1174,7 +1165,7 @@ fn scen_r03_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_r03_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"go\",\"next_step\":\"n\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"go\",\"next_step\":\"n\"}") });
     return 0;
 }
 fn scen_r03_3(world: &GwWorld) -> i64 {
@@ -1209,7 +1200,7 @@ fn scen_r04_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_r04_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"go\",\"next_step\":\"n\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"go\",\"next_step\":\"n\"}") });
     return 0;
 }
 fn scen_r04_3(world: &GwWorld) -> i64 {
@@ -1244,7 +1235,7 @@ fn scen_r05_1(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_r05_2(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r1\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r1\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_r05_3(world: &GwWorld) -> i64 {
@@ -1253,7 +1244,7 @@ fn scen_r05_3(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_r05_4(world: &GwWorld) -> i64 {
-    world.gen_queue = push_gen(world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r2\",\"next_step\":\"x\"}") });
+    push_gen(&world.gen_queue, GwGenResult { is_error: false, text: lit("{\"verdict\":\"continue\",\"reason\":\"r2\",\"next_step\":\"x\"}") });
     return 0;
 }
 fn scen_r05_5(world: &GwWorld) -> i64 {
@@ -1458,15 +1449,15 @@ fn scen_e03() -> i64 {
 fn scen_e04_0() -> GwWorld {
     let world: GwWorld = reset_world();
     line3(lit("create"), lit("e04"));
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("parent"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("parent"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
     return world;
 }
 fn scen_e04_1(world: &GwWorld) -> i64 {
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("child"), has_parent: true, parent_id: lit("parent"), has_title: false, title: lit(""), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("child"), has_parent: true, parent_id: lit("parent"), has_title: false, title: lit(""), time_created: 1700000000000 });
     return 0;
 }
 fn scen_e04_2(world: &GwWorld) -> i64 {
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("grandchild"), has_parent: true, parent_id: lit("child"), has_title: false, title: lit(""), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("grandchild"), has_parent: true, parent_id: lit("child"), has_title: false, title: lit(""), time_created: 1700000000000 });
     return 0;
 }
 fn scen_e04_3(world: &GwWorld) -> i64 {
@@ -1584,7 +1575,7 @@ fn scen_e06() -> i64 {
 fn scen_w01_0() -> GwWorld {
     let world: GwWorld = reset_world();
     line3(lit("create"), lit("w01"));
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s1"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
     return world;
 }
 fn scen_w01_1(world: &GwWorld) -> i64 {
@@ -1601,7 +1592,7 @@ fn scen_w01_3(world: &GwWorld) -> i64 {
     return 0;
 }
 fn scen_w01_4(world: &GwWorld) -> i64 {
-    world.sessions = push_session(world.sessions, GwSessionInfo { id: lit("s2"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
+    push_session(&world.sessions, GwSessionInfo { id: lit("s2"), has_parent: false, parent_id: lit(""), has_title: false, title: lit(""), time_created: 1700000000000 });
     return 0;
 }
 fn scen_w01_5(world: &GwWorld) -> i64 {

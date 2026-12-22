@@ -7,7 +7,13 @@
 # the scen_* chains; Gw*Out carrier structs no longer embed a
 # GwWorld copy; print_exec/print_server take &GwWorld; judge/
 # continuation/metadata Vec<JsonTField> pushes converged on
-# the shared gw_push_field helper. dump-sa 1401479 -> 467739
+# the shared gw_push_field helper. P2 face167 second
+# convergence: GwKv storage values lossless packed JsonT
+# text, GwPromptInput attachment Vec<JsonT> -> counts,
+# gw_push_field/gw_push_kv + harness push_* &Vec in-place;
+# dump-sa 364713 -> 313832 (-13.9%), oracle 372 sha
+# eb0c5dd5 double-run, JS 372/372 0 diff byte-identical.
+# dump-sa 1401479 -> 467739
 # lines (52791794 -> 17136671 B, -66.6%/-67.5%), fn-size
 # over5000 0 -> 0 peak 4975 (fe_requested_schema, imported),
 # no raise. Oracle 372 lines byte-identical x2 (normalized
