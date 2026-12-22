@@ -3,17 +3,473 @@
 // from the OCaml source by script; canonical sha256
 // 6bc22106a9fc23bdc23a42f0e313b2fb365d6693b021b5053fa68ccefa54175d
 // over name|default|description lines) plus binding resolution
-// and dispatch matching. Json face: the json crate JsonT face
-// (json_find / JsonT variants), matching lib/json.ml's
+// and dispatch matching. Json face: local slim KbValue
+// (P2 face223 scheme A), matching lib/json.ml's
 // Json.find/String/Bool/Object/Array used by the original.
 
-@import "../../json/src/json.sla"
+@import "../../str_util/src/str_util.sla"
 
 // P2 face69: shared push helpers (volume convergence).
 fn kb_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 fn kb_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
 fn kb_push_kbbinding(v: &Vec<KbBinding>, x: KbBinding) { v.push(x); }
 fn kb_push_kbdef(v: &Vec<KbDef>, x: KbDef) { v.push(x); }
+
+// P2 face223: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/jsonm_parse/json_find surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; kb_resolve/kb_leader_of/kb_keys_of_value signatures change JsonT -> KbValue.
+enum KbValue {
+    KNull,
+    KBool(bool),
+    KNum(Str),
+    KStr(Str),
+    KArr(Vec<KbValue>),
+    KObj(Vec<KbField>),
+}
+
+struct KbField {
+    key: Str,
+    value: KbValue,
+}
+
+struct KbParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn kbp_push_kbvalue(v: &Vec<KbValue>, x: KbValue) { v.push(x); }
+fn kbp_push_kbfield(v: &Vec<KbField>, x: KbField) { v.push(x); }
+
+fn kbp_clone_value(v: &KbValue) -> KbValue {
+    return match v {
+        KbValue::KNull => { KbValue::KNull },
+        KbValue::KBool(b) => { KbValue::KBool(b) },
+        KbValue::KNum(n) => { KbValue::KNum(n) },
+        KbValue::KStr(t) => { KbValue::KStr(t) },
+        KbValue::KArr(items) => { KbValue::KArr(kbp_clone_items(&items)) },
+        KbValue::KObj(fields) => { KbValue::KObj(kbp_clone_fields(&fields)) }
+    };
+}
+
+fn kbp_clone_items(items: &Vec<KbValue>) -> Vec<KbValue> {
+    let out: Vec<KbValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        kbp_push_kbvalue(&out, kbp_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn kbp_clone_fields(fields: &Vec<KbField>) -> Vec<KbField> {
+    let out: Vec<KbField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        kbp_push_kbfield(&out, KbField {
+            key: fields[i].key,
+            value: kbp_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn kbp_find(key: Str, value: &KbValue) -> Option<KbValue> {
+    return match value {
+        KbValue::KObj(fields) => { kbp_find_in_fields(key, &fields) },
+        _ => { None }
+    };
+}
+
+fn kbp_find_in_fields(key: Str, fields: &Vec<KbField>) -> Option<KbValue> {
+    let found: Option<KbValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(kbp_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn kbp_byte(p: &KbParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn kbp_peek(p: &KbParser) -> i64 {
+    return kbp_byte(p, p.pos);
+}
+
+fn kbp_skip_block_comment(p: &KbParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn kbp_skip(p: &KbParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if kbp_peek(p) == 32 || kbp_peek(p) == 9
+            || kbp_peek(p) == 10 || kbp_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if kbp_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if kbp_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            kbp_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn kbp_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        kb_push_u8(out, code as u8);
+    } else if code < 2048 {
+        kb_push_u8(out, (192 | (code >> 6)) as u8);
+        kb_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        kb_push_u8(out, (224 | (code >> 12)) as u8);
+        kb_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        kb_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        kb_push_u8(out, (240 | (code >> 18)) as u8);
+        kb_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        kb_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        kb_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn kbp_hex4(p: &KbParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn kbp_string_unicode(p: &KbParser, out: &Vec<u8>) {
+    let code: i64 = kbp_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = kbp_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                kbp_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                kbp_utf8_encode(out, 65533);
+            };
+        } else {
+            kbp_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        kbp_utf8_encode(out, 65533);
+    } else {
+        kbp_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn kbp_string_escape(p: &KbParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { kb_push_u8(out, 34); }
+    else if esc == 92 { kb_push_u8(out, 92); }
+    else if esc == 47 { kb_push_u8(out, 47); }
+    else if esc == 98 { kb_push_u8(out, 8); }
+    else if esc == 102 { kb_push_u8(out, 12); }
+    else if esc == 110 { kb_push_u8(out, 10); }
+    else if esc == 114 { kb_push_u8(out, 13); }
+    else if esc == 116 { kb_push_u8(out, 9); }
+    else if esc == 117 { kbp_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn kbp_parse_string(p: &KbParser) -> Str {
+    if kbp_peek(p) != 34 {
+        p.failed = true;
+        return kb_lit("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                kbp_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                kb_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn kbp_digit_at(p: &KbParser, at: u64) -> bool {
+    let c: i64 = kbp_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn kbp_scan_digits(p: &KbParser) {
+    while kbp_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn kbp_number_tail(p: &KbParser) {
+    if kbp_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !kbp_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        kbp_scan_digits(p);
+    };
+    let e: i64 = kbp_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if kbp_peek(p) == 43 || kbp_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !kbp_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        kbp_scan_digits(p);
+    };
+}
+
+fn kbp_parse_number(p: &KbParser) -> KbValue {
+    let start: u64 = p.pos;
+    if kbp_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = kbp_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        kbp_scan_digits(p);
+    } else {
+        p.failed = true;
+        return KbValue::KNull;
+    };
+    kbp_number_tail(p);
+    if p.failed { return KbValue::KNull; };
+    return KbValue::KNum(str_sub(p.input, start, p.pos - start));
+}
+
+fn kbp_parse_literal(p: &KbParser, word: Str, value: KbValue) -> KbValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if kbp_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return KbValue::KNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn kbp_sep(p: &KbParser, close_b: i64) -> bool {
+    kbp_skip(p);
+    let b: i64 = kbp_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        kbp_skip(p);
+        if kbp_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn kbp_parse_array(p: &KbParser, depth: i64) -> KbValue {
+    p.pos = p.pos + 1;
+    kbp_skip(p);
+    let items: Vec<KbValue> = Vec::new();
+    if kbp_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return KbValue::KArr(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: KbValue = kbp_parse_value(p, depth + 1);
+        if !p.failed {
+            kbp_push_kbvalue(&items, v);
+            done = kbp_sep(p, 93);
+        };
+    }
+    if p.failed { return KbValue::KNull; };
+    return KbValue::KArr(items);
+}
+
+// Duplicate keys: first position, last value.
+fn kbp_field_insert(fields: &Vec<KbField>, field: KbField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = KbField { key: fields[found].key, value: field.value };
+    } else {
+        kbp_push_kbfield(fields, field);
+    };
+}
+
+fn kbp_parse_object(p: &KbParser, depth: i64) -> KbValue {
+    p.pos = p.pos + 1;
+    kbp_skip(p);
+    let fields: Vec<KbField> = Vec::new();
+    if kbp_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return KbValue::KObj(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        kbp_skip(p);
+        if kbp_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = kbp_parse_string(p);
+            if !p.failed {
+                kbp_skip(p);
+                if kbp_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: KbValue = kbp_parse_value(p, depth + 1);
+                    if !p.failed {
+                        kbp_field_insert(&fields, KbField { key: key, value: v });
+                        done = kbp_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return KbValue::KNull; };
+    return KbValue::KObj(fields);
+}
+
+fn kbp_parse_value(p: &KbParser, depth: i64) -> KbValue {
+    if depth > 512 {
+        p.failed = true;
+        return KbValue::KNull;
+    };
+    kbp_skip(p);
+    if p.failed { return KbValue::KNull; };
+    let b: i64 = kbp_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return KbValue::KNull;
+    };
+    if b == 123 { return kbp_parse_object(p, depth); };
+    if b == 91 { return kbp_parse_array(p, depth); };
+    if b == 34 { return KbValue::KStr(kbp_parse_string(p)); };
+    if b == 116 { return kbp_parse_literal(p, kb_lit("true"), KbValue::KBool(true)); };
+    if b == 102 { return kbp_parse_literal(p, kb_lit("false"), KbValue::KBool(false)); };
+    if b == 110 { return kbp_parse_literal(p, kb_lit("null"), KbValue::KNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return kbp_parse_number(p); };
+    p.failed = true;
+    return KbValue::KNull;
+}
+
+fn kbp_parse(input: Str) -> Option<KbValue> {
+    let p: KbParser = KbParser { input: input, pos: 0, failed: false };
+    let v: KbValue = kbp_parse_value(&p, 0);
+    if !p.failed {
+        kbp_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
 
 
 fn kb_lit(s: string) -> Str { return str_from_string(s); }
@@ -105,11 +561,11 @@ fn kb_split_default(default: Str) -> Vec<Str> {
     return kb_split_char(default, 44);
 }
 
-fn kb_flag(item: &JsonT, field: Str) -> i64 {
-    match json_find(field, item) {
+fn kb_flag(item: &KbValue, field: Str) -> i64 {
+    match kbp_find(field, item) {
         Some(v) => {
             match v {
-                JsonT::JBool(b) => { if b { return 1; }; return 0; },
+                KbValue::KBool(b) => { if b { return 1; }; return 0; },
                 _ => { return 0; },
             }
         },
@@ -118,11 +574,11 @@ fn kb_flag(item: &JsonT, field: Str) -> i64 {
     return 0;
 }
 
-fn kb_keystroke_key(item: &JsonT) -> KbOptStr {
-    match json_find(kb_lit("name"), item) {
+fn kb_keystroke_key(item: &KbValue) -> KbOptStr {
+    match kbp_find(kb_lit("name"), item) {
         Some(v) => {
             match v {
-                JsonT::JString(name) => {
+                KbValue::KStr(name) => {
                     let out: Str = kb_lit("");
                     if kb_flag(item, kb_lit("ctrl")) != 0 { out = str_cat(out, kb_lit("ctrl+")); };
                     if kb_flag(item, kb_lit("meta")) != 0 { out = str_cat(out, kb_lit("alt+")); };
@@ -139,15 +595,15 @@ fn kb_keystroke_key(item: &JsonT) -> KbOptStr {
     return KbOptStr::KbNone;
 }
 
-fn kb_keys_of_item(item: &JsonT) -> Vec<Str> {
+fn kb_keys_of_item(item: &KbValue) -> Vec<Str> {
     match item {
-        JsonT::JString(key) => { return kb_split_keys(key); },
-        JsonT::JObject(fields) => {
-            match json_find(kb_lit("key"), item) {
+        KbValue::KStr(key) => { return kb_split_keys(key); },
+        KbValue::KObj(fields) => {
+            match kbp_find(kb_lit("key"), item) {
                 Some(kv) => {
                     match kv {
-                        JsonT::JString(key) => { return kb_split_keys(key); },
-                        JsonT::JObject(sf) => {
+                        KbValue::KStr(key) => { return kb_split_keys(key); },
+                        KbValue::KObj(sf) => {
                             match kb_keystroke_key(&kv) {
                                 KbOptStr::KbSome(k) => {
                                     let out: Vec<Str> = Vec::new();
@@ -168,7 +624,7 @@ fn kb_keys_of_item(item: &JsonT) -> Vec<Str> {
     return Vec::new();
 }
 
-fn kb_keys_stroke_fallback(item: &JsonT) -> Vec<Str> {
+fn kb_keys_stroke_fallback(item: &KbValue) -> Vec<Str> {
     match kb_keystroke_key(item) {
         KbOptStr::KbSome(k) => {
             let out: Vec<Str> = Vec::new();
@@ -180,17 +636,17 @@ fn kb_keys_stroke_fallback(item: &JsonT) -> Vec<Str> {
     return Vec::new();
 }
 
-fn kb_keys_of_value(v: &JsonT) -> KbOptKeys {
+fn kb_keys_of_value(v: &KbValue) -> KbOptKeys {
     match v {
-        JsonT::JBool(b) => {
+        KbValue::KBool(b) => {
             if b == false { return KbOptKeys::KbKeysSome(Vec::new()); };
             return KbOptKeys::KbKeysNone;
         },
-        JsonT::JString(s) => {
+        KbValue::KStr(s) => {
             if str_equal(s, kb_lit("none")) { return KbOptKeys::KbKeysSome(Vec::new()); };
             return KbOptKeys::KbKeysSome(kb_split_keys(s));
         },
-        JsonT::JArray(items) => {
+        KbValue::KArr(items) => {
             let out: Vec<Str> = Vec::new();
             let i: u64 = 0;
             while i < len(items) {
@@ -201,7 +657,7 @@ fn kb_keys_of_value(v: &JsonT) -> KbOptKeys {
             }
             return KbOptKeys::KbKeysSome(out);
         },
-        JsonT::JObject(fields) => { return KbOptKeys::KbKeysSome(kb_keys_of_item(v)); },
+        KbValue::KObj(fields) => { return KbOptKeys::KbKeysSome(kb_keys_of_item(v)); },
         _ => { return KbOptKeys::KbKeysNone; },
     }
     return KbOptKeys::KbKeysNone;
@@ -211,19 +667,17 @@ fn kb_find(name: Str) -> KbOptDef {
     let defs: Vec<KbDef> = kb_definitions();
     let i: u64 = 0;
     while i < len(defs) {
-        let d: KbDef = defs[i];
-        if str_equal(d.name, name) { return KbOptDef::KbDefSome(d); };
+        if str_equal(defs[i].name, name) { return KbOptDef::KbDefSome(defs[i]); };
         i = i + 1;
     }
     return KbOptDef::KbDefNone;
 }
 
-fn kb_override_keys(overrides: &Vec<JsonTField>, name: Str, default: Str) -> Vec<Str> {
+fn kb_override_keys(overrides: &Vec<KbField>, name: Str, default: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < len(overrides) {
-        let f: JsonTField = overrides[i];
-        if str_equal(f.key, name) {
-            match kb_keys_of_value(&f.value) {
+        if str_equal(overrides[i].key, name) {
+            match kb_keys_of_value(&overrides[i].value) {
                 KbOptKeys::KbKeysSome(ks) => { return ks; },
                 KbOptKeys::KbKeysNone => { return kb_split_default(default); },
             }
@@ -233,24 +687,23 @@ fn kb_override_keys(overrides: &Vec<JsonTField>, name: Str, default: Str) -> Vec
     return kb_split_default(default);
 }
 
-fn kb_resolve(config: &JsonT) -> Vec<KbBinding> {
-    let overrides: Vec<JsonTField> = kb_overrides_of(config);
+fn kb_resolve(config: &KbValue) -> Vec<KbBinding> {
+    let overrides: Vec<KbField> = kb_overrides_of(config);
     let defs: Vec<KbDef> = kb_definitions();
     let out: Vec<KbBinding> = Vec::new();
     let i: u64 = 0;
     while i < len(defs) {
-        let d: KbDef = defs[i];
-        kb_push_kbbinding(&out, KbBinding { name: d.name, keys: kb_override_keys(&overrides, d.name, d.default) });
+        kb_push_kbbinding(&out, KbBinding { name: defs[i].name, keys: kb_override_keys(&overrides, defs[i].name, defs[i].default) });
         i = i + 1;
     }
     return out;
 }
 
-fn kb_overrides_of(config: &JsonT) -> Vec<JsonTField> {
-    match json_find(kb_lit("keybinds"), config) {
+fn kb_overrides_of(config: &KbValue) -> Vec<KbField> {
+    match kbp_find(kb_lit("keybinds"), config) {
         Some(v) => {
             match v {
-                JsonT::JObject(fields) => { return fields; },
+                KbValue::KObj(fields) => { return fields; },
                 _ => { return Vec::new(); },
             }
         },
@@ -262,8 +715,7 @@ fn kb_overrides_of(config: &JsonT) -> Vec<JsonTField> {
 fn kb_keys_for(bindings: &Vec<KbBinding>, name: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < len(bindings) {
-        let b: KbBinding = bindings[i];
-        if str_equal(b.name, name) { return b.keys; };
+        if str_equal(bindings[i].name, name) { return bindings[i].keys; };
         i = i + 1;
     }
     return Vec::new();
@@ -275,7 +727,7 @@ fn kb_leader_key(bindings: &Vec<KbBinding>) -> Str {
     return kb_lit("");
 }
 
-fn kb_leader_of(config: &JsonT) -> Str {
+fn kb_leader_of(config: &KbValue) -> Str {
     let bindings: Vec<KbBinding> = kb_resolve(config);
     return kb_leader_key(&bindings);
 }
@@ -398,7 +850,7 @@ fn kb_leader_command(bindings: &Vec<KbBinding>, key: Str) -> KbOptStr {
 fn kb_is_leader_key(bindings: &Vec<KbBinding>, key: Str) -> i64 {
     return kb_key_equal(kb_leader_key(bindings), key);
 }
-fn kb_defs_0(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_0(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("leader"), default: kb_lit("ctrl+x"), description: kb_lit("Leader key for keybind combinations") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("app.exit"), default: kb_lit("ctrl+c,ctrl+d,<leader>q"), description: kb_lit("Exit the application") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("app.clear"), default: kb_lit("ctrl+l"), description: kb_lit("Clear the screen in mini") });
@@ -415,10 +867,9 @@ fn kb_defs_0(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("opencode.settings"), default: kb_lit("none"), description: kb_lit("Open settings") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("server.pair"), default: kb_lit("none"), description: kb_lit("Pair device") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("service.restart"), default: kb_lit("none"), description: kb_lit("Restart service") });
-    return v;
 }
 
-fn kb_defs_1(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_1(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("location.reload"), default: kb_lit("none"), description: kb_lit("Reload configuration") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.open"), default: kb_lit("none"), description: kb_lit("Open diff viewer") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.close"), default: kb_lit("escape,q"), description: kb_lit("Close diff viewer") });
@@ -435,10 +886,9 @@ fn kb_defs_1(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.expand_all"), default: kb_lit("none"), description: kb_lit("Deprecated: file tree is mouse-controlled") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.collapse"), default: kb_lit("none"), description: kb_lit("Deprecated: file tree is mouse-controlled") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.switch_focus"), default: kb_lit("none"), description: kb_lit("Deprecated: keyboard navigation always controls the diff") });
-    return v;
 }
 
-fn kb_defs_2(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_2(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.next_hunk"), default: kb_lit("]"), description: kb_lit("Jump to next diff hunk") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.previous_hunk"), default: kb_lit("["), description: kb_lit("Jump to previous diff hunk") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("diff.next_file"), default: kb_lit("n,alt+down"), description: kb_lit("Jump to next diff file") });
@@ -455,10 +905,9 @@ fn kb_defs_2(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("theme.switch_mode"), default: kb_lit("none"), description: kb_lit("Switch between light and dark theme mode") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("theme.mode.lock"), default: kb_lit("none"), description: kb_lit("Lock or unlock theme mode") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.sidebar.toggle"), default: kb_lit("<leader>b"), description: kb_lit("Toggle sidebar") });
-    return v;
 }
 
-fn kb_defs_3(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_3(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("pane.focus.left"), default: kb_lit("<leader>left"), description: kb_lit("Focus session pane") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("pane.focus.right"), default: kb_lit("<leader>right"), description: kb_lit("Focus right pane") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("terminal.select"), default: kb_lit("<leader>down"), description: kb_lit("Select terminal") });
@@ -475,10 +924,9 @@ fn kb_defs_3(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.list"), default: kb_lit("<leader>l"), description: kb_lit("List all sessions") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("open.menu"), default: kb_lit("ctrl+o"), description: kb_lit("Open recent sessions and projects") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.next"), default: kb_lit("ctrl+tab,alt+down"), description: kb_lit("Switch to next open session tab") });
-    return v;
 }
 
-fn kb_defs_4(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_4(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.previous"), default: kb_lit("ctrl+shift+tab,alt+up"), description: kb_lit("Switch to previous open session tab") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.history.back"), default: kb_lit("none"), description: kb_lit("Go back in session tab history") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.history.forward"), default: kb_lit("ctrl+i"), description: kb_lit("Go forward in session tab history") });
@@ -495,10 +943,9 @@ fn kb_defs_4(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.share"), default: kb_lit("none"), description: kb_lit("Deprecated: session sharing was removed") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.unshare"), default: kb_lit("none"), description: kb_lit("Deprecated: session sharing was removed") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.interrupt"), default: kb_lit("escape"), description: kb_lit("Interrupt current session") });
-    return v;
 }
 
-fn kb_defs_5(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_5(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.background"), default: kb_lit("ctrl+b"), description: kb_lit("Background blocking session tools") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.compact"), default: kb_lit("<leader>c"), description: kb_lit("Compact the session") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.aside"), default: kb_lit("none"), description: kb_lit("Ask a side question") });
@@ -515,10 +962,9 @@ fn kb_defs_5(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.pin.toggle"), default: kb_lit("ctrl+f"), description: kb_lit("Pin or unpin session in the session list") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.quick_switch.1"), default: kb_lit("<leader>1"), description: kb_lit("Switch to session in quick slot 1") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.quick_switch.2"), default: kb_lit("<leader>2"), description: kb_lit("Switch to session in quick slot 2") });
-    return v;
 }
 
-fn kb_defs_6(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_6(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.quick_switch.3"), default: kb_lit("<leader>3"), description: kb_lit("Switch to session in quick slot 3") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.quick_switch.4"), default: kb_lit("<leader>4"), description: kb_lit("Switch to session in quick slot 4") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.quick_switch.5"), default: kb_lit("<leader>5"), description: kb_lit("Switch to session in quick slot 5") });
@@ -535,10 +981,9 @@ fn kb_defs_6(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.select.7"), default: kb_lit("<leader>7,ctrl+7"), description: kb_lit("Switch to session tab 7") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.select.8"), default: kb_lit("<leader>8,ctrl+8"), description: kb_lit("Switch to session tab 8") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.select.9"), default: kb_lit("<leader>9,ctrl+9"), description: kb_lit("Switch to session tab 9") });
-    return v;
 }
 
-fn kb_defs_7(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_7(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.tab.select.10"), default: kb_lit("<leader>0,ctrl+0"), description: kb_lit("Switch to session tab 10") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("stash.delete"), default: kb_lit("ctrl+d"), description: kb_lit("Delete stash entry") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("model.dialog.provider"), default: kb_lit("ctrl+a"), description: kb_lit("Open provider list from model dialog") });
@@ -555,10 +1000,9 @@ fn kb_defs_7(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("agent.list"), default: kb_lit("<leader>a"), description: kb_lit("List agents") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("agent.cycle"), default: kb_lit("shift+tab"), description: kb_lit("Next agent") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("agent.cycle.reverse"), default: kb_lit("none"), description: kb_lit("Previous agent") });
-    return v;
 }
 
-fn kb_defs_8(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_8(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("variant.cycle"), default: kb_lit("ctrl+t"), description: kb_lit("Cycle model variants") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("variant.list"), default: kb_lit("none"), description: kb_lit("List model variants") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.page.up"), default: kb_lit("pageup,ctrl+alt+b,kppageup"), description: kb_lit("Scroll messages up by one page") });
@@ -575,10 +1019,9 @@ fn kb_defs_8(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.message.user.previous"), default: kb_lit("none"), description: kb_lit("Navigate to previous user message") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.messages_last_user"), default: kb_lit("alt+end"), description: kb_lit("Navigate to last user message") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("messages.copy"), default: kb_lit("<leader>y"), description: kb_lit("Copy message") });
-    return v;
 }
 
-fn kb_defs_9(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_9(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.undo"), default: kb_lit("<leader>u"), description: kb_lit("Undo message") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.redo"), default: kb_lit("<leader>r"), description: kb_lit("Redo message") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("session.toggle.thinking"), default: kb_lit("none"), description: kb_lit("Toggle thinking blocks visibility") });
@@ -595,10 +1038,9 @@ fn kb_defs_9(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.submit"), default: kb_lit("return"), description: kb_lit("Submit input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.newline"), default: kb_lit("shift+return,ctrl+return,alt+return,ctrl+j"), description: kb_lit("Insert newline in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.move.left"), default: kb_lit("left,ctrl+b"), description: kb_lit("Move cursor left in input") });
-    return v;
 }
 
-fn kb_defs_10(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_10(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.move.right"), default: kb_lit("right,ctrl+f"), description: kb_lit("Move cursor right in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.move.up"), default: kb_lit("up"), description: kb_lit("Move cursor up in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.move.down"), default: kb_lit("down"), description: kb_lit("Move cursor down in input") });
@@ -615,10 +1057,9 @@ fn kb_defs_10(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.select.visual.line.home"), default: kb_lit("alt+shift+a"), description: kb_lit("Select to start of visual line in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.select.visual.line.end"), default: kb_lit("alt+shift+e"), description: kb_lit("Select to end of visual line in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.buffer.home"), default: kb_lit("none"), description: kb_lit("Move to start of buffer in input") });
-    return v;
 }
 
-fn kb_defs_11(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_11(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.buffer.end"), default: kb_lit("none"), description: kb_lit("Move to end of buffer in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.select.buffer.home"), default: kb_lit("shift+home"), description: kb_lit("Select to start of buffer in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.select.buffer.end"), default: kb_lit("shift+end"), description: kb_lit("Select to end of buffer in input") });
@@ -635,10 +1076,9 @@ fn kb_defs_11(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.select.word.backward"), default: kb_lit("alt+shift+b,alt+shift+left"), description: kb_lit("Select word backward in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.delete.word.forward"), default: kb_lit("alt+d,alt+delete,ctrl+delete"), description: kb_lit("Delete word forward in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.delete.word.backward"), default: kb_lit("ctrl+w,ctrl+backspace,alt+backspace"), description: kb_lit("Delete word backward in input") });
-    return v;
 }
 
-fn kb_defs_12(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_12(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("input.select.all"), default: kb_lit("super+a"), description: kb_lit("Select all in input") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("prompt.history.previous"), default: kb_lit("up"), description: kb_lit("Previous history item") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("prompt.history.next"), default: kb_lit("down"), description: kb_lit("Next history item") });
@@ -655,10 +1095,9 @@ fn kb_defs_12(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("composer.script.cancel"), default: kb_lit("ctrl+d"), description: kb_lit("Cancel script") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("composer.terminal.up"), default: kb_lit("up,k"), description: kb_lit("Previous terminal") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("composer.terminal.down"), default: kb_lit("down,j"), description: kb_lit("Next terminal") });
-    return v;
 }
 
-fn kb_defs_13(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_13(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("composer.terminal.select"), default: kb_lit("return"), description: kb_lit("Select terminal") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("dialog.select.prev"), default: kb_lit("up,ctrl+p"), description: kb_lit("Move to previous dialog item") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("dialog.select.next"), default: kb_lit("down,ctrl+n"), description: kb_lit("Move to next dialog item") });
@@ -675,10 +1114,9 @@ fn kb_defs_13(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("dialog.move_session.new"), default: kb_lit("ctrl+a"), description: kb_lit("New worktree") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("dialog.move_session.move"), default: kb_lit("ctrl+m"), description: kb_lit("Move session to worktree") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("dialog.move_session.delete"), default: kb_lit("ctrl+d"), description: kb_lit("Delete worktree") });
-    return v;
 }
 
-fn kb_defs_14(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_14(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("dialog.move_session.refresh"), default: kb_lit("ctrl+r"), description: kb_lit("Refresh worktrees") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("prompt.autocomplete.prev"), default: kb_lit("up,ctrl+p"), description: kb_lit("Move to previous autocomplete item") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("prompt.autocomplete.next"), default: kb_lit("down,ctrl+n"), description: kb_lit("Move to next autocomplete item") });
@@ -695,10 +1133,9 @@ fn kb_defs_14(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("terminal.title.toggle"), default: kb_lit("none"), description: kb_lit("Toggle terminal title") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("plugins.list"), default: kb_lit("none"), description: kb_lit("Open plugin manager dialog") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("which-key.toggle"), default: kb_lit("ctrl+alt+k"), description: kb_lit("Toggle which-key panel") });
-    return v;
 }
 
-fn kb_defs_15(v: Vec<KbDef>) -> Vec<KbDef> {
+fn kb_defs_15(v: &Vec<KbDef>) {
     kb_push_kbdef(&v, KbDef { name: kb_lit("which-key.layout.toggle"), default: kb_lit("ctrl+alt+shift+k"), description: kb_lit("Switch which-key layout") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("which-key.pending.toggle"), default: kb_lit("ctrl+alt+shift+p"), description: kb_lit("Toggle which-key pending preview") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("which-key.group.previous"), default: kb_lit("ctrl+alt+left,ctrl+alt+["), description: kb_lit("Previous which-key group") });
@@ -712,26 +1149,25 @@ fn kb_defs_15(v: Vec<KbDef>) -> Vec<KbDef> {
     kb_push_kbdef(&v, KbDef { name: kb_lit("media.pip.toggle"), default: kb_lit("<leader>p"), description: kb_lit("Play or pause the picture-in-picture video") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("media.pip.expand"), default: kb_lit("<leader>o"), description: kb_lit("Open the picture-in-picture video in the media viewer") });
     kb_push_kbdef(&v, KbDef { name: kb_lit("media.pip.close"), default: kb_lit("none"), description: kb_lit("Close the picture-in-picture video") });
-    return v;
 }
 
 fn kb_definitions() -> Vec<KbDef> {
     let v: Vec<KbDef> = Vec::new();
-    v = kb_defs_0(v);
-    v = kb_defs_1(v);
-    v = kb_defs_2(v);
-    v = kb_defs_3(v);
-    v = kb_defs_4(v);
-    v = kb_defs_5(v);
-    v = kb_defs_6(v);
-    v = kb_defs_7(v);
-    v = kb_defs_8(v);
-    v = kb_defs_9(v);
-    v = kb_defs_10(v);
-    v = kb_defs_11(v);
-    v = kb_defs_12(v);
-    v = kb_defs_13(v);
-    v = kb_defs_14(v);
-    v = kb_defs_15(v);
+    kb_defs_0(&v);
+    kb_defs_1(&v);
+    kb_defs_2(&v);
+    kb_defs_3(&v);
+    kb_defs_4(&v);
+    kb_defs_5(&v);
+    kb_defs_6(&v);
+    kb_defs_7(&v);
+    kb_defs_8(&v);
+    kb_defs_9(&v);
+    kb_defs_10(&v);
+    kb_defs_11(&v);
+    kb_defs_12(&v);
+    kb_defs_13(&v);
+    kb_defs_14(&v);
+    kb_defs_15(&v);
     return v;
 }

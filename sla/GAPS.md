@@ -11033,3 +11033,41 @@ to the before run. Runner gained oracle
 double-run + JS leg. Native leg not run
 locally (pending xiaomao/bear SA rerun
 after face221); WIP, not PASS.
+
+## P2-tui_keybind-2. tui_keybind volume convergence round2 (P2 face223)
+
+Scheme A (xiaomao DM 82888, recon relay
+82886, probe relay 82893): local slim
+KbValue/KbField plus a local JSONC parser
+replicate the json crate JsonT/json_find/
+jsonm_parse face (BOM/comments/trailing
+commas/dup-key first-position last-value/
+depth 512/escapes+surrogates/raw number
+text; parse error text unobservable), and
+the json @import is deleted (str_util added
+for Str; json family was ~83.3% of the
+unit; src used JsonT/JsonTField types plus
+json_find x5, the harness jsonm_parse x3;
+no external SLA consumers; kb_resolve/
+kb_leader_of/kb_keys_of_value types change
+JsonT -> KbValue). kbp_find first-match,
+field order and raw number text preserved.
+Widened the kb_defs_* chain to &Vec<KbDef>
+in-place, override/keys_for/find and the
+harness defs/bindings loops index in place
+instead of wide element copies.
+Volume A/B (whole unit dump-sa, paired
+baseline 6618b21): before 145315 lines /
+5179020 B, probe 40359 lines (-72.2%),
+after 37216 lines / 1309684 B (-74.4% /
+-74.7%). AGGCPY lines 18861 -> 3945.
+Fn-size over-5000 0 -> 0, peak jval_clone
+3427 (import) -> kbp_clone_value 2865, no
+raise. Oracle 869 lines sha 2666a059,
+double-run identical. JS node --jitless
+--stack-size=8000 @fn-size-error 5000:
+869/869, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS leg. Native leg not run
+locally (pending xiaomao/bear SA rerun
+after face222); WIP, not PASS.

@@ -58,8 +58,7 @@ fn sec_defs() {
     str_println(str_cat(lit("count="), fmt_i64(len(defs) as i64)));
     let i: u64 = 0;
     while i < len(defs) {
-        let d: KbDef = defs[i];
-        str_println(str_cat(str_cat(str_cat(str_cat(lit("D "), esc(d.name)), lit("|")), esc(d.default)), str_cat(lit("|"), esc(d.description))));
+        str_println(str_cat(str_cat(str_cat(str_cat(lit("D "), esc(defs[i].name)), lit("|")), esc(defs[i].default)), str_cat(lit("|"), esc(defs[i].description))));
         i = i + 1;
     }
 }
@@ -106,7 +105,7 @@ fn sec_split() {
 }
 
 fn show_value(tag: Str, input: Str) {
-    match jsonm_parse(input) {
+    match kbp_parse(input) {
         Some(v) => {
             match kb_keys_of_value(&v) {
                 KbOptKeys::KbKeysSome(ks) => { str_println(str_cat(str_cat(str_cat(tag, lit(" ")), esc(input)), str_cat(lit(" => "), fmt_keys(&ks)))); },
@@ -136,14 +135,13 @@ fn sec_values() {
 fn show_bindings(tag: Str, bindings: &Vec<KbBinding>) {
     let i: u64 = 0;
     while i < len(bindings) {
-        let b: KbBinding = bindings[i];
-        str_println(str_cat(str_cat(str_cat(tag, lit(" ")), esc(b.name)), str_cat(lit("="), fmt_keys(&b.keys))));
+        str_println(str_cat(str_cat(str_cat(tag, lit(" ")), esc(bindings[i].name)), str_cat(lit("="), fmt_keys(&bindings[i].keys))));
         i = i + 1;
     }
 }
 
 fn resolve_of(input: Str) -> Vec<KbBinding> {
-    match jsonm_parse(input) {
+    match kbp_parse(input) {
         Some(v) => { return kb_resolve(&v); },
         None => { return Vec::new(); },
     }
@@ -159,7 +157,7 @@ fn sec_resolve() {
     str_println(str_cat(lit("leader2="), esc(kb_leader_key(&b2))));
     str_println(str_cat(lit("leader0="), esc(kb_leader_key(&b0))));
     str_println(str_cat(lit("leader1="), esc(kb_leader_key(&b1))));
-    match jsonm_parse(lit("{\"keybinds\":{\"leader\":\"ctrl+a,ctrl+b\"}}")) {
+    match kbp_parse(lit("{\"keybinds\":{\"leader\":\"ctrl+a,ctrl+b\"}}")) {
         Some(v) => { str_println(str_cat(lit("leaderof="), esc(kb_leader_of(&v)))); },
         None => { str_println(lit("leaderof=parse-err")); },
     }
