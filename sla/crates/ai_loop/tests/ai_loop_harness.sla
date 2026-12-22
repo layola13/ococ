@@ -60,8 +60,9 @@ fn h_entry(e: ToolEntry) -> Str {
     };
     let s: Str = str_cat(h_s("def("), h_q(e.name));
     s = str_cat(s, str_cat(h_s(","), h_q(e.description)));
-    s = str_cat(s, str_cat(h_s(","), jsong_canon(al_slot(&e.schema, 0))));
-    let schema_items: Vec<JsonG> = al_items(e.schema);
+    let schema_g: JsonG = tool_unpack_jsong(e.schema);
+    s = str_cat(s, str_cat(h_s(","), jsong_canon(al_slot(&schema_g, 0))));
+    let schema_items: Vec<JsonG> = al_items(schema_g);
     let output: Option<JsonG> = None;
     if len(schema_items) > 1 { output = Some(schema_items[1]); };
     s = str_cat(s, str_cat(h_s(","), h_ojson(output)));
@@ -376,11 +377,13 @@ fn h_def_out(name: string) -> ToolEntry {
 }
 
 fn h_entries1(a: ToolEntry) -> Vec<ToolEntry> {
-    return tool_push_entry(Vec::new(), a);
+    return tool_one_entry(a);
 }
 
 fn h_entries2(a: ToolEntry, b: ToolEntry) -> Vec<ToolEntry> {
-    return tool_push_entry(tool_push_entry(Vec::new(), a), b);
+    let v: Vec<ToolEntry> = tool_one_entry(a);
+    tool_push_entry(&v, b);
+    return v;
 }
 
 fn h_strs1(a: string) -> Vec<Str> { let v: Vec<Str> = Vec::new(); al_push_str(&v, h_s(a)); return v; }

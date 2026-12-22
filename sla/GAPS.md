@@ -10119,3 +10119,48 @@ RUN_JS+SKIP_NATIVE rc0; runner gained oracle
 double-run + JS leg, SA path fixed). Native
 leg not run locally; pending xiaomao/bear
 serial rerun. WIP, not PASS.
+
+## P2-tool_updates-2. tool_updates round2 (P2 face196)
+
+Baseline 3c72fd1: dump-sa 206152 lines /
+7326659 B, 282 fns, own tool_ 54220 (26.3%),
+AGGCPY lines 24450, peak tool_fold_kept_step
+4216, over5000 0, oracle 36 sha 4b577914
+double-run identical, JS before jitless 36/36
+0 diff. External consumers ai_loop/api_with
+import the crate; imported json family
+untouched, public signatures unchanged.
+Probe single cut: internal fold/flatten chain
+Vec<ToolEntry>/ToolEntry/Vec<Str> value
+threading -> &Vec/&ToolEntry/out in place
+(fold_added ping-pong buffers, fold_kept_step
+inlined) -> 184951 lines (-10.3%), over the
+10% line, JS probe 36/36 0 diff byte-identical.
+Widened: ToolEntry/ToolDefinition.schema JsonG
+-> lossless packed JsonG text (length-prefix
+codec, duplicate keys/raw number text
+preserved, "N" for namespaces; accessors
+unpack, tool_define packs); external sync
+ai_loop (entry json read / json entry
+construction / harness canon unpack) and
+api_with (entry to/from JsonT, decode blank,
+harness definition copy is Str now). Stale
+value-form tool_push_entry call sites in
+ai_loop src (6) and harness (h_entries1/2),
+broken since face61 changed it to &Vec in
+place, fixed to &Vec form.
+Final dump-sa 151289 lines / 5356679 B
+(-26.6%/-26.9%), AGGCPY lines 24450 -> 16834,
+over5000 0 -> 0, peak 4216 -> tool_up_value
+3638, no raise. Oracle 36 double-run
+byte-identical; JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+36/36 0 diff vs oracle, byte-identical to
+before-change JS (runner RUN_JS+SKIP_NATIVE
+rc0; runner gained oracle double-run + JS leg
++ SKIP_NATIVE). External verification:
+ai_loop oracle 136, JS 136/136 0 diff
+(unit 498985 lines); api_with oracle 87,
+JS 87/87 0 diff (unit 280519 lines). Native
+leg not run locally; pending xiaomao/bear
+serial rerun. WIP, not PASS.

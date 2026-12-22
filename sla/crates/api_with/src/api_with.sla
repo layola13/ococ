@@ -1052,7 +1052,8 @@ fn aw_entry_to_t(e: &ToolEntry) -> JsonT {
     aw_push_field(&fields, JsonTField { key: aw_lit("ns"), value: JsonT::JBool(e.is_ns) });
     aw_push_field(&fields, JsonTField { key: aw_lit("name"), value: JsonT::JString(e.name) });
     aw_push_field(&fields, JsonTField { key: aw_lit("desc"), value: JsonT::JString(e.description) });
-    aw_push_field(&fields, JsonTField { key: aw_lit("schema"), value: aw_jsong_to_t(&e.schema) });
+    let schema_g: JsonG = tool_unpack_jsong(e.schema);
+    aw_push_field(&fields, JsonTField { key: aw_lit("schema"), value: aw_jsong_to_t(&schema_g) });
     aw_push_field(&fields, JsonTField { key: aw_lit("tools"), value: JsonT::JArray(aw_entries_to_t(&e.tools)) });
     return JsonT::JObject(fields);
 }
@@ -1119,11 +1120,12 @@ fn aw_t_field_json(j: &JsonT, key: string) -> JsonT {
 fn aw_entry_from_t(j: &JsonT) -> ToolEntry {
     let tools_j: JsonT = aw_t_field_json(j, "tools");
     let schema_j: JsonT = aw_t_field_json(j, "schema");
+    let schema_g: JsonG = aw_t_to_jsong(&schema_j);
     return ToolEntry {
         is_ns: aw_t_field_bool(j, "ns"),
         name: aw_t_field_str(j, "name"),
         description: aw_t_field_str(j, "desc"),
-        schema: aw_t_to_jsong(&schema_j),
+        schema: tool_pack_jsong(&schema_g),
         tools: aw_entries_from_t(&tools_j),
     };
 }
@@ -1146,7 +1148,7 @@ fn aw_entries_from_t(j: &JsonT) -> Vec<ToolEntry> {
 fn aw_entry_decode(text: Str) -> ToolEntry {
     return match jsonm_parse(text) {
         Some(j) => { aw_entry_from_t(&j) },
-        None => { ToolEntry { is_ns: false, name: aw_lit(""), description: aw_lit(""), schema: JsonG::Null, tools: Vec::new() } }
+        None => { ToolEntry { is_ns: false, name: aw_lit(""), description: aw_lit(""), schema: aw_lit("N"), tools: Vec::new() } }
     };
 }
 

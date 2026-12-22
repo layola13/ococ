@@ -284,7 +284,7 @@ fn al_entry_json(entry: &ToolEntry) -> JsonG {
     al_push_json(&items, JsonG::Bool(entry.is_ns));
     al_push_json(&items, JsonG::Text(entry.name));
     al_push_json(&items, JsonG::Text(entry.description));
-    al_push_json(&items, entry.schema);
+    al_push_json(&items, tool_unpack_jsong(entry.schema));
     al_push_json(&items, JsonG::Arr(tools));
     return JsonG::Arr(items);
 }
@@ -294,18 +294,19 @@ fn al_json_entry(j: JsonG) -> ToolEntry {
     let tools: Vec<ToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(tool_items) {
-        tools = tool_push_entry(tools, al_json_entry(tool_items[i]));
+        tool_push_entry(&tools, al_json_entry(tool_items[i]));
         i = i + 1;
     }
     let is_ns: bool = match al_slot(&j, 0) {
         JsonG::Bool(b) => { b },
         _ => { false }
     };
+    let schema_g: JsonG = al_slot(&j, 3);
     return ToolEntry {
         is_ns: is_ns,
         name: al_slot_text(&j, 1),
         description: al_slot_text(&j, 2),
-        schema: al_slot(&j, 3),
+        schema: tool_pack_jsong(&schema_g),
         tools: tools,
     };
 }
@@ -325,7 +326,7 @@ fn al_json_entries(j: JsonG) -> Vec<ToolEntry> {
     let out: Vec<ToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
-        out = tool_push_entry(out, al_json_entry(items[i]));
+        tool_push_entry(&out, al_json_entry(items[i]));
         i = i + 1;
     }
     return out;
@@ -1555,7 +1556,7 @@ fn al_copy_entries(entries: &Vec<ToolEntry>) -> Vec<ToolEntry> {
     let out: Vec<ToolEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
-        out = tool_push_entry(out, entries[i]);
+        tool_push_entry(&out, entries[i]);
         i = i + 1;
     }
     return out;
@@ -1577,7 +1578,7 @@ fn al_plan_removed(tools: Vec<ToolEntry>, remove: Vec<Str>, added: Vec<Str>) -> 
     while i < len(tools) {
         let name: Str = tool_entry_name(tools[i]);
         if al_str_mem(name, &remove) && !al_str_mem(name, &added) {
-            out = tool_push_entry(out, tools[i]);
+            tool_push_entry(&out, tools[i]);
         };
         i = i + 1;
     }
@@ -1829,7 +1830,7 @@ fn al_map_adds(mode: i64, extra: &Option<ToolEntry>, add: Vec<ToolEntry>) -> Vec
         let out: Vec<ToolEntry> = Vec::new();
         let i: i64 = len(add) - 1;
         while i >= 0 {
-            out = tool_push_entry(out, add[i]);
+            tool_push_entry(&out, add[i]);
             i = i - 1;
         }
         return out;
@@ -1837,7 +1838,7 @@ fn al_map_adds(mode: i64, extra: &Option<ToolEntry>, add: Vec<ToolEntry>) -> Vec
     let out: Vec<ToolEntry> = al_copy_entries(&add);
     if mode == 3 {
         match extra {
-            Some(entry) => { out = tool_push_entry(out, entry); },
+            Some(entry) => { tool_push_entry(&out, entry); },
             None => {}
         };
     };
