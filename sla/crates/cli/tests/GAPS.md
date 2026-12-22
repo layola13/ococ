@@ -284,7 +284,7 @@
   beyond the probed queries; pasted/mentions/files entry
   payloads are not carried (self-heal rewrite emits
   pasted:[]), \uXXXX surrogate pairs not combined;
-  shell-mode exit keys (Esc/Ctrl-C on empty) unmodeled.
+  shell-mode exit keys then unmodeled (S6 below).
 - AE12-S5 root goal scalar: cl_goal_unquote mirrors
   lib/goal.ml unquote (four quote pairs, any-close
   mismatch keeps text, inner trimmed, once only);
@@ -298,6 +298,18 @@
   wording unobservable non-tty, no text claim; tty
   goal async settle keeps the S1b disclosure; invalid
   UTF-8 utf16 counting outside the case set.
+- AE12-S6 root tty shell: ! on empty normal input enters
+  shell (not inserted), second ! / ! with text literal,
+  Ctrl-C empty shell exits shell and draws, Ctrl-C with
+  text clears and stays in shell (incl. shell recall),
+  shell submit returns to normal, later ! literal.
+  Disclosed: Esc exit-shell unreachable in the scripted
+  terminal (ESC always Meta/CSI prefix), excluded as
+  harness artifact; shell command execution on submit
+  unobservable (clog/fs unchanged), state surface only;
+  empty-shell placeholder suggestion rotates
+  ("ls -la"/"git status"/"pwd") and canonical
+  normalization folds Run a command… on both sides.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON

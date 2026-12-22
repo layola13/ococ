@@ -6561,3 +6561,34 @@ headers. Credential-shaped values are all fake.
   untouched; logic in new helpers), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun after
   S4 decides PASS/score.
+
+## AE12-S6 cli root tty shell mode
+
+- Shell-mode face over the S1b/S3/S4 tty keystroke model,
+  probed first (28 oracle probe cases, evidence
+  ae12-evidence-s6/oracle_probe.txt + probe_summary.txt):
+  ! on empty normal input enters shell mode (the ! is not
+  inserted, empty shell input shows the Run-a-command
+  placeholder), a second ! inside shell and ! with text
+  present (a!, cursor-not-0) are literal insertions,
+  Ctrl-C on empty shell input exits shell mode and draws
+  (empty normal Ctrl-C still exits), Ctrl-C with text
+  clears and stays in shell (including shell history
+  recall), shell submit returns to normal and a later ! is
+  literal (submitted state does not re-enter shell).
+- Disclosed: Esc exit-shell is unreachable in the
+  scripted terminal (ESC is always a Meta/CSI prefix, a
+  lone ESC at EOF decodes no event), excluded from the
+  case set as a harness artifact, not claimed; shell
+  command execution on submit is unobservable in the
+  harness (clog empty, fs unchanged), only the state
+  surface is modeled, no execution equivalence claim;
+  the empty-shell placeholder suggestion rotates
+  ("ls -la"/"git status"/"pwd"), canonical normalization
+  folds it to Run a command… on both sides (tests/GAPS).
+- Differential: cli harness 738 cases (13 new
+  root-tty-shell-*), 14658 canonical lines, oracle
+  double-run byte-identical, whole+object native
+  0 diff, fn-size peak 4976 < 5000 (cw_cmd_store
+  untouched), heap SA_HEAP_BYTES=1900000000. Native
+  serial rerun after S5 decides PASS/score.

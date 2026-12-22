@@ -149,6 +149,137 @@ let normalize s =
   done;
   Buffer.contents buf
 
+(* AE12-S1b tty canonical normalization (both sides, disclosed in
+   tests/GAPS.md): a tty stdout frame stream is reduced to the
+   terminal enter sequence (bytes before the first hide-cursor),
+   the draw count (hide-cursor occurrences), the teardown
+   sequence (from the double kitty-pop to the end), and the
+   visible text lines (escape sequences stripped, whitespace
+   collapsed, duplicates dropped in first-appearance order; the
+   rotating placeholder suggestions (Ask anything / shell
+   Run a command), slash-menu descriptions and
+   the input-box rule length are normalized away). Layout,
+   colors, cursor positions and frame bytes are not compared. *)
+let find_sub s needle start =
+  let nl = String.length needle in
+  let rec go i =
+    if i + nl > String.length s then -1
+    else if String.sub s i nl = needle then i
+    else go (i + 1)
+  in
+  go start
+
+let count_sub s needle =
+  let rec go i acc =
+    let j = find_sub s needle i in
+    if j < 0 then acc else go (j + String.length needle) (acc + 1)
+  in
+  go 0 0
+
+let strip_escapes s =
+  let buf = Buffer.create (String.length s) in
+  let n = String.length s in
+  let i = ref 0 in
+  while !i < n do
+    let c = s.[!i] in
+    if c = '\027' && !i + 1 < n then begin
+      let d = s.[!i + 1] in
+      if d = '[' then begin
+        i := !i + 2;
+        while !i < n && not (s.[!i] >= '@' && s.[!i] <= '~') do incr i done;
+        if !i < n then incr i;
+        Buffer.add_char buf '\n'
+      end
+      else if d = ']' || d = 'P' || d = '_' then begin
+        i := !i + 2;
+        let done_ = ref false in
+        while !i < n && not !done_ do
+          if s.[!i] = '\007' then begin incr i; done_ := true end
+          else if s.[!i] = '\027' && !i + 1 < n && s.[!i + 1] = '\\' then begin
+            i := !i + 2; done_ := true
+          end
+          else incr i
+        done;
+        Buffer.add_char buf '\n'
+      end
+      else begin
+        i := !i + 2;
+        Buffer.add_char buf '\n'
+      end
+    end
+    else begin
+      Buffer.add_char buf c;
+      incr i
+    end
+  done;
+  Buffer.contents buf
+
+let collapse_ws s =
+  let buf = Buffer.create (String.length s) in
+  let pending_space = ref false in
+  String.iter
+    (fun c ->
+      if c = ' ' || c = '\t' || c = '\r' then begin
+        if Buffer.length buf > 0 then pending_space := true
+      end
+      else begin
+        if !pending_space then begin
+          Buffer.add_char buf ' ';
+          pending_space := false
+        end;
+        Buffer.add_char buf c
+      end)
+    s;
+  Buffer.contents buf
+
+let starts_with prefix s =
+  String.length s >= String.length prefix
+  && String.sub s 0 (String.length prefix) = prefix
+
+let tty_vis_lines s =
+  let raw = String.split_on_char '\n' (strip_escapes s) in
+  let seen = ref [] in
+  let out = ref [] in
+  List.iter
+    (fun line ->
+      let line = collapse_ws line in
+      let line =
+        if starts_with "Ask anything" line then "Ask anything\xe2\x80\xa6"
+        else if starts_with "Run a command" line then "Run a command\xe2\x80\xa6"
+        else if starts_with "\xe2\x95\xb9" line then "\xe2\x95\xb9"
+        else if starts_with "\xe2\x94\x83 /" line then begin
+          match String.index_opt line ' ' with
+          | None -> line
+          | Some _ ->
+              let rec find2 i =
+                if i >= String.length line then String.length line
+                else if line.[i] = ' ' && i > 4 then i
+                else find2 (i + 1)
+              in
+              String.sub line 0 (find2 0)
+        end
+        else line
+      in
+      if line <> "" && not (List.mem line !seen) then begin
+        seen := line :: !seen;
+        out := line :: !out
+      end)
+    raw;
+  List.rev !out
+
+let tty_normalize s =
+  let hide = "\027[?25l" in
+  let first = find_sub s hide 0 in
+  let enter = if first < 0 then s else String.sub s 0 first in
+  let pop = "\027[<u\027[<u" in
+  let last = find_sub s pop 0 in
+  let exit_seq =
+    if last < 0 then "" else String.sub s last (String.length s - last)
+  in
+  Printf.sprintf "tty frames=%d enter=%S exit=%S vis=%s"
+    (count_sub s hide) enter exit_seq
+    (String.concat " | " (tty_vis_lines s))
+
 let read_file path =
   try
     let ic = open_in_bin path in
