@@ -2,11 +2,11 @@
 # Differential run: OCaml lib/oauth_page.ml vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-j}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -15,6 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 cp lib/json.ml lib/oauth_page.ml sla/crates/oauth_page/tests/oauth_page_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/oauth_page.ml" "$WORK/oauth_page_oracle.ml"
 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oauth_page_ocaml.txt"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 
 "$SLA_TEST_SLA" --run-file sla/crates/oauth_page/tests/oauth_page_harness.sla > "$EVIDENCE/oauth_page_sla_raw.txt" 2> "$EVIDENCE/oauth_page_sla_stderr.txt"
 python3 - "$EVIDENCE/oauth_page_sla_raw.txt" "$EVIDENCE/oauth_page_sla.txt" <<'PY'

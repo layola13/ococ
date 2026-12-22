@@ -15,54 +15,53 @@ fn esc(s: Str) -> Str {
             i = i + 1;
         } else {
             if i > run_start {
-                out = str_cat(out, str_sub(s, run_start, i - run_start));
+                out = oa_cat(out, str_sub(s, run_start, i - run_start));
             };
             if b == 92 {
-                out = str_cat(out, lit("\\\\"));
+                out = oa_cat(out, oa_lit("\\\\"));
             } else {
-                out = str_cat(out, esc_byte(b));
+                out = oa_cat(out, esc_byte(b));
             };
             i = i + 1;
             run_start = i;
         };
     }
     if s.len > run_start {
-        out = str_cat(out, str_sub(s, run_start, s.len - run_start));
+        out = oa_cat(out, str_sub(s, run_start, s.len - run_start));
     };
     return out;
 }
 
 fn esc_byte(b: i64) -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(92);
-    v.push(120);
+    oa_push_u8(&v, 92);
+    oa_push_u8(&v, 120);
     let hi: i64 = b >> 4;
     let lo: i64 = b & 15;
-    if hi < 10 { v.push((48 + hi) as u8); } else { v.push((87 + hi) as u8); };
-    if lo < 10 { v.push((48 + lo) as u8); } else { v.push((87 + lo) as u8); };
+    if hi < 10 { oa_push_u8(&v, (48 + hi) as u8); } else { oa_push_u8(&v, (87 + hi) as u8); };
+    if lo < 10 { oa_push_u8(&v, (48 + lo) as u8); } else { oa_push_u8(&v, (87 + lo) as u8); };
     return str_from_vec(v);
 }
 
-fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn case_line(label: string, doc: Str) {
-    str_println(str_cat(str_cat(lit(label), lit("=")), esc(doc)));
+    str_println(oa_cat(oa_cat(oa_lit(label), oa_lit("=")), esc(doc)));
 }
 
 // Large documents: FNV-1a 64 hash + length + head/mid/tail
 // segments (full esc printing of 8KB docs is minutes-slow in
 // the SA referee; hash+segments pin the bytes).
 fn doc_case(label: string, doc: Str) {
-    let line: Str = str_cat(lit(label), lit("=len:"));
-    line = str_cat(line, u64_s(doc.len));
-    line = str_cat(line, lit(":h:"));
-    line = str_cat(line, u64_hex(fnv1a(doc)));
-    line = str_cat(line, lit(":head:"));
-    line = str_cat(line, esc(seg(doc, 0, 80)));
-    line = str_cat(line, lit(":mid:"));
-    line = str_cat(line, esc(seg(doc, doc.len / 2, 80)));
-    line = str_cat(line, lit(":tail:"));
-    line = str_cat(line, esc(seg(doc, tail_start(doc.len), 80)));
+    let line: Str = oa_cat(oa_lit(label), oa_lit("=len:"));
+    line = oa_cat(line, u64_s(doc.len));
+    line = oa_cat(line, oa_lit(":h:"));
+    line = oa_cat(line, u64_hex(fnv1a(doc)));
+    line = oa_cat(line, oa_lit(":head:"));
+    line = oa_cat(line, esc(seg(doc, 0, 80)));
+    line = oa_cat(line, oa_lit(":mid:"));
+    line = oa_cat(line, esc(seg(doc, doc.len / 2, 80)));
+    line = oa_cat(line, oa_lit(":tail:"));
+    line = oa_cat(line, esc(seg(doc, tail_start(doc.len), 80)));
     str_println(line);
 }
 
@@ -92,24 +91,24 @@ fn u64_hex(n: u64) -> Str {
     let shift: i64 = 60;
     while shift >= 0 {
         let d: u64 = (n >> (shift as u64)) & 15;
-        if d < 10 { out.push((48 + d as i64) as u8); } else { out.push((87 + d as i64) as u8); };
+        if d < 10 { oa_push_u8(&out, (48 + d as i64) as u8); } else { oa_push_u8(&out, (87 + d as i64) as u8); };
         shift = shift - 4;
     }
     return str_from_vec(out);
 }
 
 fn u64_s(n: u64) -> Str {
-    if n == 0 { return lit("0"); };
+    if n == 0 { return oa_lit("0"); };
     let out: Vec<u8> = Vec::new();
     let m: u64 = n;
     while m > 0 {
-        out.push((48 + (m % 10) as i64) as u8);
+        oa_push_u8(&out, (48 + (m % 10) as i64) as u8);
         m = m / 10;
     }
     let rev: Vec<u8> = Vec::new();
     let i: i64 = len(out) - 1;
     while i >= 0 {
-        rev.push(out[i]);
+        oa_push_u8(&rev, out[i]);
         i = i - 1;
     }
     return str_from_vec(rev);
@@ -117,33 +116,33 @@ fn u64_s(n: u64) -> Str {
 
 fn weird_text() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(60);
-    v.push(115);
-    v.push(99);
-    v.push(114);
-    v.push(105);
-    v.push(112);
-    v.push(116);
-    v.push(62);
-    v.push(38);
-    v.push(34);
-    v.push(39);
-    v.push(92);
-    v.push(1);
-    v.push(31);
-    v.push(195);
-    v.push(169);
+    oa_push_u8(&v, 60);
+    oa_push_u8(&v, 115);
+    oa_push_u8(&v, 99);
+    oa_push_u8(&v, 114);
+    oa_push_u8(&v, 105);
+    oa_push_u8(&v, 112);
+    oa_push_u8(&v, 116);
+    oa_push_u8(&v, 62);
+    oa_push_u8(&v, 38);
+    oa_push_u8(&v, 34);
+    oa_push_u8(&v, 39);
+    oa_push_u8(&v, 92);
+    oa_push_u8(&v, 1);
+    oa_push_u8(&v, 31);
+    oa_push_u8(&v, 195);
+    oa_push_u8(&v, 169);
     return str_from_vec(v);
 }
 
 fn main() {
     case_line("esc_html", oauth_escape_html(weird_text()));
-    case_line("esc_html_plain", oauth_escape_html(lit("plain text 123")));
+    case_line("esc_html_plain", oauth_escape_html(oa_lit("plain text 123")));
     case_line("script_string", oauth_script_string(weird_text()));
-    case_line("script_string_lt", oauth_script_string(lit("</script><b>")));
-    doc_case("success_provider", oauth_success(Some(lit("GitHub")), true));
-    doc_case("error_provider", oauth_error(Some(lit("GitHub")), lit("  padded detail \n")));
-    doc_case("bootstrap_provider", oauth_bootstrap(lit("/oauth/token?x=<1>"), Some(lit("Git\"Hub"))));
-    doc_case("card_direct", oauth_render_card(lit("pending"), lit("Head <line>"), lit("Msg & raw"), Some(lit("  d  ")), lit("foot 'note'")));
-    doc_case("doc_direct", oauth_render_document(lit("T<itle"), lit("<p>body</p>"), Some(lit("var x=1;"))));
+    case_line("script_string_lt", oauth_script_string(oa_lit("</script><b>")));
+    doc_case("success_provider", oauth_success(Some(oa_lit("GitHub")), true));
+    doc_case("error_provider", oauth_error(Some(oa_lit("GitHub")), oa_lit("  padded detail \n")));
+    doc_case("bootstrap_provider", oauth_bootstrap(oa_lit("/oauth/token?x=<1>"), Some(oa_lit("Git\"Hub"))));
+    doc_case("card_direct", oauth_render_card(oa_lit("pending"), oa_lit("Head <line>"), oa_lit("Msg & raw"), Some(oa_lit("  d  ")), oa_lit("foot 'note'")));
+    doc_case("doc_direct", oauth_render_document(oa_lit("T<itle"), oa_lit("<p>body</p>"), Some(oa_lit("var x=1;"))));
 }
