@@ -21,6 +21,13 @@
 # over5000 0 -> 0 peak h_all_chat_c 4745, no raise.
 # Oracle 324 lines byte-identical x2 sha 68734f29.
 # JS 324/324 0 diff, byte-identical to pre-change.
+# P2 face157 second convergence: wrapper structs +
+# request native store lossless packed text instead
+# of Json by value; dump-sa 559210 -> 388787 lines
+# (20543939 -> 14158673 B, -30.5%/-31.1%), fn-size
+# over5000 0 -> 0 peak pa_hosted_definition_typed
+# 4671, no raise. Oracle 324 sha 68734f29 x2.
+# JS 324/324 0 diff. GAPS P2-provider_alibaba-2.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/provider_alibaba"

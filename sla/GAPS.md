@@ -8764,3 +8764,25 @@ double-run identical. JS node --jitless
 the before run. Native leg not run locally (no
 bear SA build); pending xiaomao's serial rerun.
 WIP, not PASS.
+
+## P2-provider_alibaba-2. provider_alibaba second volume convergence (P2 face157)
+
+Wrapper structs PaContentPart/PaTool/PaToolCall/
+PoMessage/PanMessage/PaChatMessage/PaMessagesMessage
+store lossless packed text (pa_pack_json codec,
+N|T|F|I|D|S/A/O length-prefixed, exact inverse
+pa_unpack_json) in the json field instead of Json
+by value; the three request native fields likewise
+packed Str with pa_validate_*_native_packed entry.
+Read sites go through pa_msg_*_packed accessors;
+constructors pack, placeholder conversion copies the
+packed text. No external SLA consumer crate.
+Volume A/B (whole unit dump-sa, paired baseline
+8fd6aff): before 559210 lines / 20543939 B, after
+388787 lines / 14158673 B (-30.5% lines, -31.1%
+bytes). Fn-size over-5000 0 -> 0, peak h_all_chat_c
+4745 -> pa_hosted_definition_typed 4671, no raise.
+Oracle 324 lines sha 68734f29, double-run identical.
+JS runner leg 324/324, 0 diff vs oracle. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

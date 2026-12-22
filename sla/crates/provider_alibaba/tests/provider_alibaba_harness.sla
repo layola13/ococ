@@ -857,7 +857,7 @@ fn h_chat_native(label: string, native: Json, max_tokens: Option<i64>, disable_p
     messages = h_push_chat(messages, pa_chat_user(pa_s("hi")));
     let request: PaChatRequest = pa_chat_request_blank();
     pa_default_chat_request_into(&request, pa_s("m"), messages);
-    request.native = native;
+    request.native = pa_pack_json(native);
     request.max_tokens = max_tokens;
     request.disable_parallel_tool_use = disable_parallel;
     h_chat(label, &request);
@@ -877,7 +877,7 @@ fn h_chat_native_bad(label: string, native: Json) {
     messages = h_push_chat(messages, pa_chat_user(pa_s("hi")));
     let request: PaChatRequest = pa_chat_request_blank();
     pa_default_chat_request_into(&request, pa_s("m"), messages);
-    request.native = native;
+    request.native = pa_pack_json(native);
     h_out2(h_s("chat"), pa_cat(h_s("native-bad-"), pa_s(label)),
         h_result_json(pa_chat_body(&request)));
 }
@@ -1147,7 +1147,7 @@ fn h_messages_native(label: string, native: Json, max_tokens: Option<i64>) {
         pa_messages_user(pa_s("hi")));
     let request: PaMessagesRequest = pa_messages_request_blank();
     pa_default_messages_request_into(&request, pa_s("m"), messages);
-    request.native = native;
+    request.native = pa_pack_json(native);
     request.max_tokens = max_tokens;
     h_messages(label, &request);
 }
@@ -1176,7 +1176,7 @@ fn h_messages_native_bad(label: string, native: Json) {
         pa_messages_user(pa_s("hi")));
     let request: PaMessagesRequest = pa_messages_request_blank();
     pa_default_messages_request_into(&request, pa_s("m"), messages);
-    request.native = native;
+    request.native = pa_pack_json(native);
     h_out2(h_s("messages"), pa_cat(h_s("native-bad-"), pa_s(label)),
         h_result_json(pa_messages_body(&request)));
 }
@@ -1321,7 +1321,7 @@ fn h_responses_hosted_existing() {
     let items: Vec<Json> = Vec::new();
     pa_jpush(&items, h_obj2("type", h_str("web_search_call"), "id", h_str("h1")));
     request.hosted_items = items;
-    request.native = h_responses_native_obj();
+    request.native = pa_pack_json(h_responses_native_obj());
     h_responses("hosted-tools-existing", &request);
 }
 
@@ -1366,7 +1366,7 @@ fn h_responses_choices() {
 fn h_responses_native_bad(label: string, native: Json) {
     let request: PaResponsesRequest = pa_responses_request_blank();
     pa_default_responses_request_into(&request, pa_s("m"), h_po_user("hi"));
-    request.native = native;
+    request.native = pa_pack_json(native);
     h_out2(h_s("responses"), pa_cat(h_s("native-bad-"), pa_s(label)),
         h_result_json(pa_responses_body(&request)));
 }
@@ -1374,7 +1374,7 @@ fn h_responses_native_bad(label: string, native: Json) {
 fn h_responses_natives() {
     let request: PaResponsesRequest = pa_responses_request_blank();
     pa_default_responses_request_into(&request, pa_s("m"), h_po_user("hi"));
-    request.native = h_obj1("store", h_bool(false));
+    request.native = pa_pack_json(h_obj1("store", h_bool(false)));
     h_responses("native-store", &request);
     h_responses_native_bad("effort",
         h_obj1("reasoningEffort", h_bool(true)));
@@ -1851,7 +1851,7 @@ fn h_ad6_responses_bodies() {
     pa_fpush(&fields, "previousResponseId", h_str(""));
     pa_fpush(&fields, "conversation", h_str(""));
     pa_fpush(&fields, "enableThinking", h_bool(false));
-    request2.native = pa_jobj(fields);
+    request2.native = pa_pack_json(pa_jobj(fields));
     h_responses("ad6-empty-strings", &request2);
 }
 
