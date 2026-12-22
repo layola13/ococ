@@ -6595,6 +6595,14 @@ fn cl_model_selection(text: Str) -> JsonT {
     return JsonT::JObject(fields);
 }
 
+fn cl_config_field_push(out: &Vec<JsonTField>, f: JsonTField) {
+    if cl_eq(f.key, cl_s("provider")) {
+        out.push(JsonTField { key: cl_s("providers"), value: f.value });
+    } else if !cl_eq(f.key, cl_s("theme")) {
+        out.push(f);
+    };
+}
+
 fn cl_config_info_json(parsed: JsonT) -> JsonT {
     let parsed_clone: JsonT = json_t_clone(&parsed);
     return match parsed {
@@ -6611,9 +6619,7 @@ fn cl_config_info_json(parsed: JsonT) -> JsonT {
                         _ => { v_clone }
                     };
                     out.push(JsonTField { key: f.key, value: nv });
-                } else if !cl_eq(f.key, cl_s("theme")) {
-                    out.push(f);
-                };
+                } else { cl_config_field_push(&out, f); };
                 i = i + 1;
             }
             JsonT::JObject(out)
