@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# P2 face121 volume convergence: snapshot
-# chunks regrouped 100 -> 1000 chars; dump-sa
-# 12657 -> 2097 lines (475115 -> 135259 B,
-# -83.4%/-71.5%), fn-size over5000 0 -> 0
-# peak 252. Oracle 731 lines sha 873af9bc
-# double-run identical (ORACLE_ONLY); JS
-# node --jitless 731/731 0 diff
-# byte-identical. Runner ORACLE_ONLY added;
-# native pending bear SA rerun (WIP, not PASS).
+# P2 face151 volume convergence: 72 chunk fns +
+# 9 group fns + str_cat chain in the shared data
+# face (openapi/src/openapi_snapshot_face.sla)
+# collapsed into one base64 literal; dump-sa
+# 2097 -> 932 lines (135259 -> 98967 B,
+# -55.6%/-26.8%), fn-size over5000 0 -> 0
+# peak main 252. Oracle 731 lines sha 873af9bc
+# double-run identical before/after; interp
+# 731/731 0 diff byte-identical; JS node
+# --jitless 731/731 0 diff byte-identical.
+# GAPS P2-openapi_snapshot-1; native pending
+# bear SA rerun (WIP, not PASS).
+# P2 face121: chunks regrouped 100 -> 1000
+# chars; dump-sa 12657 -> 2097 lines.
 # openapi_snapshot object-mode differential. The oracle drives the
 # real lib/openapi_snapshot.ml (pure data, no dependencies, no
 # stubs): raw_length, b64 census/checksum, every 100-char slice

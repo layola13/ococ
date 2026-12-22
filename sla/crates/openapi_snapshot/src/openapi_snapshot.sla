@@ -10,8 +10,9 @@
 //   let gzip_base64 = String.concat "" [714 chunks of 100 chars,
 //                                        last chunk 40 chars]
 // That data face already landed with the openapi crate as
-// sla/crates/openapi/src/openapi_snapshot_face.sla (chunk fns +
-// str_cat groups, mechanically extracted from the same .ml;
+// sla/crates/openapi/src/openapi_snapshot_face.sla (single
+// base64 literal since P2 face151, mechanically extracted
+// from the same .ml;
 // openapi.sla consumes openapi_snapshot_raw_length() /
 // openapi_snapshot_gzip_base64()). This crate reuses that face
 // verbatim instead of duplicating 71KB of base64: importing this
