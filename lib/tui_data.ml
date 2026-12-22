@@ -1202,7 +1202,7 @@ let diff_lines_of ~directory =
   let code, _, _ = git [ "rev-parse"; "--git-dir" ] in
   if code <> 0 then []
   else
-    let trim = Http_server.trim in
+    let trim = Http_io.trim in
     let base =
       let code, stdout, _ =
         git [ "symbolic-ref"; "--short"; "refs/remotes/origin/HEAD" ]

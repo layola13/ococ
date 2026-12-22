@@ -195,16 +195,7 @@ let bad_path_segment (request : request) =
          in
          not (go 0))
 
-let trim s =
-  let len = String.length s in
-  let rec start i = if i < len && (s.[i] = ' ' || s.[i] = '\t') then start (i + 1) else i in
-  let rec stop i =
-    if i > 0 && (s.[i - 1] = ' ' || s.[i - 1] = '\t' || s.[i - 1] = '\r')
-    then stop (i - 1)
-    else i
-  in
-  let a = start 0 and b = stop len in
-  if b <= a then "" else String.sub s a (b - a)
+let trim = Http_io.trim
 
 (* Node llhttp request parsing: version must be HTTP/1.0 or 1.1,
    HTTP/1.1 requires Host, header lines need a colon and a token
@@ -2589,33 +2580,7 @@ let handle ?password ~(handler : handler) request =
            else []);
     }
 
-let reason = function
-  | 100 -> "Continue"
-  | 200 -> "OK"
-  | 201 -> "Created"
-  | 204 -> "No Content"
-  | 206 -> "Partial Content"
-  | 301 -> "Moved Permanently"
-  | 302 -> "Found"
-  | 304 -> "Not Modified"
-  | 307 -> "Temporary Redirect"
-  | 308 -> "Permanent Redirect"
-  | 400 -> "Bad Request"
-  | 401 -> "Unauthorized"
-  | 403 -> "Forbidden"
-  | 404 -> "Not Found"
-  | 405 -> "Method Not Allowed"
-  | 409 -> "Conflict"
-  | 413 -> "Payload Too Large"
-  | 415 -> "Unsupported Media Type"
-  | 416 -> "Range Not Satisfiable"
-  | 422 -> "Unprocessable Entity"
-  | 431 -> "Request Header Fields Too Large"
-  | 500 -> "Internal Server Error"
-  | 501 -> "Not Implemented"
-  | 502 -> "Bad Gateway"
-  | 503 -> "Service Unavailable"
-  | _ -> "Unknown"
+let reason = Http_reason.of_status
 
 let http_date_now () =
   let tm = Unix.gmtime (Unix.time ()) in
@@ -3059,14 +3024,7 @@ let read_request ?password fd =
   end
   else await_body ()
 
-let write_all fd s =
-  let bytes = Bytes.of_string s in
-  let rec go offset =
-    if offset < Bytes.length bytes then
-      let n = Unix.write fd bytes offset (Bytes.length bytes - offset) in
-      go (offset + n)
-  in
-  go 0
+let write_all = Http_io.write_all
 
 (* Node binds by hostname: localhost and IPv6 literals resolve. *)
 let listen ?(host = "127.0.0.1") ~port () =

@@ -2201,7 +2201,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
               `Expect (keep_alive, head))
          with
          | `Expect (keep_alive, head) ->
-             Http_server.write_all client
+             Http_io.write_all client
                (Http_server.expectation_failed_response keep_alive head);
              if keep_alive then loop ()
          | `Raw raw -> (
@@ -2210,7 +2210,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
              (* No connect handler: Node destroys the socket. *)
              ()
          | Error _ ->
-             Http_server.write_all client
+             Http_io.write_all client
                (Http_server.render_response
                   { Http_server.status = 400; headers = []; body = "" })
          | Ok request -> (
@@ -2252,7 +2252,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                  let keep_alive =
                    Http_server.keep_alive_of_request request
                  in
-                 Http_server.write_all client
+                 Http_io.write_all client
                    (Http_server.render_response ~keep_alive response);
                  if keep_alive then loop ()
              | None ->
@@ -2346,7 +2346,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                        let keep_alive =
                          Http_server.keep_alive_of_request request
                        in
-                       Http_server.write_all client
+                       Http_io.write_all client
                          (Http_server.render_response ~keep_alive
                             (Server_sse.invalid_types_response request));
                        if keep_alive then loop ()
@@ -2416,7 +2416,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
                                  ~handler:(handler ctx producer) request))
                      end
                    in
-                   Http_server.write_all client
+                   Http_io.write_all client
                      (Http_server.render_response ~keep_alive response);
                    if keep_alive then loop ()
                  end))
@@ -2425,7 +2425,7 @@ let serve_fd ?password ?(heartbeat = Server_sse.heartbeat_interval)
      with
      | Http_server.Header_too_large ->
          (try
-            Http_server.write_all client
+            Http_io.write_all client
               (Http_server.render_response
                  { Http_server.status = 431; headers = []; body = "" })
           with _ -> ())

@@ -1,0 +1,31 @@
+(* HTTP status reason phrases. Split out of Http_server so a text-only
+   device build can share them without linking the server (and the web
+   UI bundle it carries). *)
+
+let of_status = function
+  | 100 -> "Continue"
+  | 200 -> "OK"
+  | 201 -> "Created"
+  | 204 -> "No Content"
+  | 206 -> "Partial Content"
+  | 301 -> "Moved Permanently"
+  | 302 -> "Found"
+  | 304 -> "Not Modified"
+  | 307 -> "Temporary Redirect"
+  | 308 -> "Permanent Redirect"
+  | 400 -> "Bad Request"
+  | 401 -> "Unauthorized"
+  | 403 -> "Forbidden"
+  | 404 -> "Not Found"
+  | 405 -> "Method Not Allowed"
+  | 409 -> "Conflict"
+  | 413 -> "Payload Too Large"
+  | 415 -> "Unsupported Media Type"
+  | 416 -> "Range Not Satisfiable"
+  | 422 -> "Unprocessable Entity"
+  | 431 -> "Request Header Fields Too Large"
+  | 500 -> "Internal Server Error"
+  | 501 -> "Not Implemented"
+  | 502 -> "Bad Gateway"
+  | 503 -> "Service Unavailable"
+  | _ -> "Unknown"

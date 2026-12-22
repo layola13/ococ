@@ -144,7 +144,7 @@ let cache_ttl_ms = 5 * 60 * 1000
    sources append Hash.fast(source) (SHA-1 hex, util/hash.ts). *)
 let cache_key source =
   if source = default_source then "models-dev:v8:catalog"
-  else "models-dev:v8:catalog:" ^ Service.sha1_hex source
+  else "models-dev:v8:catalog:" ^ Project_id.sha1_hex source
 
 let cache_meta_key source = cache_key source ^ ":meta"
 

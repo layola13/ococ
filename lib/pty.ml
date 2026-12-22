@@ -810,7 +810,7 @@ module Persistent = struct
                   match int_of_string_opt tpgid with
                   | Some group when group > 0 -> (
                       match read (Printf.sprintf "/proc/%d/comm" group) with
-                      | Some comm -> Some (Http_server.trim comm)
+                      | Some comm -> Some (Http_io.trim comm)
                       | None -> terminal.foreground)
                   | _ -> terminal.foreground)
               | _ -> terminal.foreground)

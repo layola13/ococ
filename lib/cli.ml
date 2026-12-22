@@ -3123,7 +3123,7 @@ let wellknown_http : Wellknown.http =
                 | Unix.WEXITED 0 -> Ok (200, collected.raw)
                 | _ ->
                     Error
-                      (let message = Http_server.trim collected.stderr in
+                      (let message = Http_io.trim collected.stderr in
                        if message = "" then "request failed" else message))));
   }
 

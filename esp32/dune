@@ -3,3 +3,9 @@
  (modules e2e_main)
  (modes byte exe)
  (libraries ocaml_opencode_lib))
+
+(executable
+ (name mem_probe)
+ (modules mem_probe)
+ (modes byte exe)
+ (libraries ocaml_opencode_lib))

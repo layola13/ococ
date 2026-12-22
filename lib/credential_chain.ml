@@ -42,7 +42,7 @@ let write_temp content =
   let path = Filename.temp_file "opencode-cred-" ".tmp" in
   let fd = Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_TRUNC ] 0o600 in
   Unix.fchmod fd 0o600;
-  Http_server.write_all fd content;
+  Http_io.write_all fd content;
   Unix.close fd;
   path
 

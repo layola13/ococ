@@ -2374,7 +2374,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
        | None ->
            fun history ->
              let flags =
-               Server_seed.resolve_flags ~getenv ~channel:app_channel
+               Flag_overrides.resolve_flags ~getenv ~channel:app_channel
                  (Option.value config_entries ~default:[])
              in
              if

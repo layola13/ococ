@@ -451,7 +451,7 @@ let serve_connection ?(heartbeat = heartbeat_interval) ?should_stop bus fd
   match types with
   | Some types when invalid_types types <> [] ->
       let response = invalid_types_response request in
-      Http_server.write_all fd
+      Http_io.write_all fd
         (Http_server.render_response
            ~keep_alive:(Http_server.keep_alive_of_request request)
            response)
@@ -525,7 +525,7 @@ let dispatch ?password ?heartbeat ?should_stop ~bus ~ctx fd request =
           ~handler:(Server_handlers.handler ctx)
           request
       in
-      Http_server.write_all fd
+      Http_io.write_all fd
         (Http_server.render_response
            ~keep_alive:(Http_server.keep_alive_of_request request)
            response);
@@ -557,7 +557,7 @@ let serve_fd ?password ?(heartbeat = heartbeat_interval) ?should_stop ~bus
         let raw =
           try Http_server.read_request ?password client
           with Http_server.Expectation_failed (keep_alive, head) ->
-            Http_server.write_all client
+            Http_io.write_all client
               (Http_server.expectation_failed_response keep_alive head);
             raise End_of_file
         in
@@ -576,7 +576,7 @@ let serve_fd ?password ?(heartbeat = heartbeat_interval) ?should_stop ~bus
             if is_event && Http_server.authorized ?password request then
               match types_of_request request with
               | Some types when invalid_types types <> [] ->
-                  Http_server.write_all client
+                  Http_io.write_all client
                     (Http_server.render_response
                        ~keep_alive:
                          (Http_server.keep_alive_of_request request)
@@ -611,7 +611,7 @@ let serve_fd ?password ?(heartbeat = heartbeat_interval) ?should_stop ~bus
               Unix.close client
             end)
         | Error message ->
-            Http_server.write_all client
+            Http_io.write_all client
               (Http_server.render_response
                  (Http_server.error_response "InvalidRequestError" message));
             Unix.close client

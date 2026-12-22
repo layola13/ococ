@@ -25,7 +25,7 @@ let ends_with suffix s =
   let n = String.length suffix and m = String.length s in
   m >= n && String.sub s (m - n) n = suffix
 
-let trim = Http_server.trim
+let trim = Http_io.trim
 
 let mkdir_p dir =
   let rec go path =
@@ -61,7 +61,7 @@ let write_file_atomic path contents =
     Unix.openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
   in
   Unix.fchmod fd 0o600;
-  Http_server.write_all fd contents;
+  Http_io.write_all fd contents;
   Unix.close fd;
   Unix.rename temp path
 
@@ -640,7 +640,7 @@ let write_info file info =
     Unix.openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
   in
   Unix.fchmod fd 0o600;
-  Http_server.write_all fd (Json.to_string (info_to_json info));
+  Http_io.write_all fd (Json.to_string (info_to_json info));
   Unix.close fd;
   Unix.rename temp file
 
@@ -781,7 +781,7 @@ let http_get ~timeout_ms url headers path =
                   (fun (name, value) -> name ^ ": " ^ value ^ "\r\n")
                   headers))
         in
-        Http_server.write_all fd request;
+        Http_io.write_all fd request;
         let buf = Buffer.create 4096 in
         let chunk = Bytes.create 4096 in
         let deadline = Unix.gettimeofday () +. timeout in

@@ -259,7 +259,7 @@ let connect_pty ~registry ~tickets ~password ~directory request pty_id fd =
                 | Some value when value >= -1 -> Some value
                 | _ -> None)
           in
-          Http_server.write_all fd (Websocket.handshake_response key);
+          Http_io.write_all fd (Websocket.handshake_response key);
           let outbox = ref [] in
           let attachment_ref = ref None in
           let conn_ref = ref None in
@@ -418,7 +418,7 @@ let connect_persistent ~registry ~tickets ~password request pty_id fd =
               let takeover =
                 Http_server.query_param request "takeover" = Some "true"
               in
-              Http_server.write_all fd (Websocket.handshake_response key);
+              Http_io.write_all fd (Websocket.handshake_response key);
               let outbox = ref [] in
               let conn_ref = ref None in
               let enqueue frame =

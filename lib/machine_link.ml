@@ -208,7 +208,7 @@ let run_openssl args ~stdin =
       Unix.close in_r;
       Unix.close out_w;
       Unix.close err_w;
-      (try Http_server.write_all in_w stdin with _ -> ());
+      (try Http_io.write_all in_w stdin with _ -> ());
       Unix.close in_w;
       let read_all fd =
         let buf = Buffer.create 4096 in
@@ -4891,7 +4891,7 @@ let ws_send_frame state opcode payload =
        end
        else payload
      in
-     Http_server.write_all state.fd (Buffer.contents header ^ payload)
+     Http_io.write_all state.fd (Buffer.contents header ^ payload)
    with exn ->
      Mutex.unlock state.send_mutex;
      raise exn);
@@ -5002,7 +5002,7 @@ let ws_server_carrier fd (request : Http_server.request) =
          Connection: Upgrade\r\nSec-WebSocket-Accept: "
         ^ ws_accept_key key ^ "\r\n\r\n"
       in
-      (try Http_server.write_all fd response with _ -> raise Closed);
+      (try Http_io.write_all fd response with _ -> raise Closed);
       Some
         (ws_carrier
            {
@@ -5024,7 +5024,7 @@ let ws_client_carrier ~host ~port ~path =
        Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
       path host port key
   in
-  Http_server.write_all fd request;
+  Http_io.write_all fd request;
   let state =
     { fd; mask_outgoing = true; buffer = ""; send_mutex = Mutex.create (); closed = false }
   in

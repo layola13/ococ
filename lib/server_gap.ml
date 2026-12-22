@@ -620,7 +620,7 @@ let payload_error message =
          ("kind", Json.String "Payload") ])
 
 let parse_body (request : Http_server.request) =
-  let body = Http_server.trim request.body in
+  let body = Http_io.trim request.body in
   if body = "" then Ok (Json.Object [])
   else
     match Json.parse_strict body with
@@ -674,7 +674,7 @@ let load_home_identity () =
       let fd =
         Unix.openfile file [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
       in
-      Http_server.write_all fd seed;
+      Http_io.write_all fd seed;
       Unix.close fd;
       seed
     end
@@ -2397,7 +2397,7 @@ let heap_dump state request =
            Unix.openfile path [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
          in
          Unix.fchmod fd 0o600;
-         Http_server.write_all fd
+         Http_io.write_all fd
            (Printf.sprintf
               "{\"pid\":%d,\"rss\":%d,\"heapTotal\":%d,\"heapUsed\":%d}\n" pid
               (Option.value rss ~default:heap_total)
@@ -2928,7 +2928,7 @@ let connect_browser_tunnel state ~password request fd =
             match Http_server.header request "sec-websocket-key" with
             | None -> Error (ws_empty 400)
             | Some key ->
-                Http_server.write_all fd (Websocket.handshake_response key);
+                Http_io.write_all fd (Websocket.handshake_response key);
                 let conn_ref = ref None in
                 let pending = ref [] in
                 (* The mux sends from its own threads; the outbound
@@ -3064,7 +3064,7 @@ let connect_mcp_client state ~password request fd =
       match Http_server.header request "sec-websocket-key" with
       | None -> Error (ws_empty 400)
       | Some key ->
-          Http_server.write_all fd (Websocket.handshake_response key);
+          Http_io.write_all fd (Websocket.handshake_response key);
           let conn_ref = ref None in
           let pending_frames = ref [] in
           let buffered = ref [] in
@@ -3549,7 +3549,7 @@ let parse_http_date text =
     ]
   in
   let parts =
-    String.split_on_char ' ' (Http_server.trim text)
+    String.split_on_char ' ' (Http_io.trim text)
     |> List.filter (fun part -> part <> "")
   in
   let to_epoch day month year time =
@@ -3625,7 +3625,7 @@ let serve_file_bytes request ~path ~mime ~mtime body =
      same as skill.file in par152). *)
   let content = download_headers ~path ~mime @ [ ("x-no-compress", "") ] in
   let strip_weak tag =
-    let tag = Http_server.trim tag in
+    let tag = Http_io.trim tag in
     if
       String.length tag >= 2
       && (String.sub tag 0 2 = "W/" || String.sub tag 0 2 = "w/")
@@ -3637,7 +3637,7 @@ let serve_file_bytes request ~path ~mime ~mtime body =
     | Some value ->
         List.exists
           (fun tag ->
-            let tag = Http_server.trim tag in
+            let tag = Http_io.trim tag in
             tag = "*" || strip_weak tag = strip_weak etag)
           (String.split_on_char ',' value)
     | None -> (
@@ -3659,7 +3659,7 @@ let serve_file_bytes request ~path ~mime ~mtime body =
       match Http_server.header request "if-range" with
       | None -> true
       | Some value ->
-          let value = Http_server.trim value in
+          let value = Http_io.trim value in
           strip_weak value = strip_weak etag
           ||
           (match (parse_http_date value, mtime) with
@@ -3676,7 +3676,7 @@ let serve_file_bytes request ~path ~mime ~mtime body =
       | _, None -> `Whole
       | _, Some _header when not if_range_ok -> `Whole
       | _, Some header -> (
-          let header = Http_server.trim header in
+          let header = Http_io.trim header in
           let parse () =
             if
               String.length header < 6
@@ -3684,13 +3684,13 @@ let serve_file_bytes request ~path ~mime ~mtime body =
             then None
             else
               let rest =
-                Http_server.trim
+                Http_io.trim
                   (String.sub header 6 (String.length header - 6))
               in
               match String.split_on_char '-' rest with
               | [ start; finish ] ->
-                  let start = Http_server.trim start in
-                  let finish = Http_server.trim finish in
+                  let start = Http_io.trim start in
+                  let finish = Http_io.trim finish in
                   let digits s =
                     s = ""
                     || String.for_all
@@ -3953,8 +3953,8 @@ let fs_write state request =
   in
   let media_type =
     match String.index_opt content_type ';' with
-    | Some i -> Http_server.trim (String.sub content_type 0 i)
-    | None -> Http_server.trim content_type
+    | Some i -> Http_io.trim (String.sub content_type 0 i)
+    | None -> Http_io.trim content_type
   in
   if String.lowercase_ascii media_type <> "application/octet-stream" then
     {
@@ -5482,7 +5482,7 @@ let push_post ~url ~body =
           else
             (match List.rev (String.split_on_char '\n' collected.raw) with
              | status :: _ -> (
-                 match int_of_string_opt (Http_server.trim status) with
+                 match int_of_string_opt (Http_io.trim status) with
                  | Some status -> Ok status
                  | None -> Error "push post failed")
              | [] -> Error "push post failed")
@@ -6279,7 +6279,7 @@ let integration_handler state request operation params =
                                   | _ ->
                                       Error
                                         (let message =
-                                           Http_server.trim collected.stderr
+                                           Http_io.trim collected.stderr
                                          in
                                          if message = "" then
                                            "request failed"
@@ -7280,7 +7280,7 @@ let flag_enabled state name =
       match Sys.getenv_opt "OPENCODE_FLAGS" with
       | Some overrides ->
           String.split_on_char ',' overrides
-          |> List.exists (fun item -> Http_server.trim item = name)
+          |> List.exists (fun item -> Http_io.trim item = name)
       | None -> false)
 
 (* --- artifacts --- *)
@@ -10949,7 +10949,7 @@ let blob_handler state request operation params =
                 | Some value ->
                     List.exists
                       (fun tag ->
-                        let tag = Http_server.trim tag in
+                        let tag = Http_io.trim tag in
                         let stripped =
                           if
                             String.length tag >= 2
@@ -10968,7 +10968,7 @@ let blob_handler state request operation params =
                 let range_ok =
                   match Http_server.header request "if-range" with
                   | None -> true
-                  | Some value -> Http_server.trim value = etag
+                  | Some value -> Http_io.trim value = etag
                 in
                 let range =
                   if not range_ok then `Whole
@@ -10976,7 +10976,7 @@ let blob_handler state request operation params =
                     match Http_server.header request "range" with
                     | None -> `Whole
                     | Some header -> (
-                        let header = Http_server.trim header in
+                        let header = Http_io.trim header in
                         if
                           String.length header < 6
                           || String.lowercase_ascii (String.sub header 0 6)
@@ -10984,13 +10984,13 @@ let blob_handler state request operation params =
                         then `Whole
                         else
                           let rest =
-                            Http_server.trim
+                            Http_io.trim
                               (String.sub header 6 (String.length header - 6))
                           in
                           match String.split_on_char '-' rest with
                           | [ start; finish ] ->
-                              let start = Http_server.trim start in
-                              let finish = Http_server.trim finish in
+                              let start = Http_io.trim start in
+                              let finish = Http_io.trim finish in
                               let digits s =
                                 s = ""
                                 || String.for_all
@@ -12532,7 +12532,7 @@ let pv_delivery ?(required = false) payload =
 (* Parse the request body for validation; [None] payload means the
    body itself failed decode and the response is ready. *)
 let pv_payload (request : Http_server.request) =
-  if Http_server.trim request.body = "" then
+  if Http_io.trim request.body = "" then
     (None, Some (payload_error "Expected object"))
   else
   match parse_body request with
@@ -12930,7 +12930,7 @@ let pv_validate operation (request : Http_server.request) params =
       (* The v2.5.1 binary answers this route 404 empty. *)
       Some { Http_server.status = 404; headers = []; body = "" }
   | "experimental.config.update" -> (
-      let body = Http_server.trim request.body in
+      let body = Http_io.trim request.body in
       match if body = "" then None else Some (Json.parse_strict body) with
       | Some (Ok (Json.Object _ as payload)) -> pv_config_patch payload
       | Some (Error _) ->
@@ -13279,7 +13279,7 @@ let pv_validate operation (request : Http_server.request) params =
    the config watcher still rebuilds the domain state. *)
 let config_update state (request : Http_server.request) =
   match
-    let body = Http_server.trim request.body in
+    let body = Http_io.trim request.body in
     if body = "" then Error (payload_error "Expected Config.Patch")
     else
       match Json.parse_strict body with
@@ -13766,7 +13766,7 @@ let machine_link_upgrade state (request : Http_server.request) fd =
     || not state.machines_enabled
   then false
   else if state.handshakes >= Machine_link.max_handshakes then begin
-    Http_server.write_all fd
+    Http_io.write_all fd
       (Http_server.render_response
          { Http_server.status = 503; headers = []; body = "" });
     true

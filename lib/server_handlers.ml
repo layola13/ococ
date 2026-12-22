@@ -366,7 +366,7 @@ let base64url_decode s =
 (* --- payload helpers --- *)
 
 let parse_body (request : Http_server.request) =
-  let body = Http_server.trim request.body in
+  let body = Http_io.trim request.body in
   if body = "" then Ok (Json.Object [])
   else
     match Json.parse_strict body with
@@ -524,7 +524,7 @@ let query_int (request : Http_server.request) name =
   match Http_server.query_param request name with
   | None -> Ok None
   | Some raw -> (
-      let trimmed = Http_server.trim raw in
+      let trimmed = Http_io.trim raw in
       let parsed =
         if trimmed = "" then Some 0.0
         else if String.contains trimmed '_' then None
@@ -5910,7 +5910,7 @@ let pv_delivery ?(required = false) payload =
 (* Parse the request body for validation; [None] payload means the
    body itself failed decode and the response is ready. *)
 let pv_payload (request : Http_server.request) =
-  if Http_server.trim request.body = "" then
+  if Http_io.trim request.body = "" then
     (None, Some (payload_error "Expected object"))
   else
   match parse_body request with
