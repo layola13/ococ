@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Differential run: OCaml original (lib/session_view.ml, Session
-# stubbed with the four fields it touches) vs SLA port.
-# Exit 0 iff canonical outputs are identical.
+# Differential run: OCaml lib/session_view.ml vs SLA port (whole mode).
+# Session is stubbed with the four fields session_view.ml touches;
+# the oracle's own Session stub module is stripped since session.ml
+# now provides it.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-g}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+OCAMLRUN="${OCAMLRUN:-$HOME/.opam/5.3.0/bin/ocamlrun}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/session_view_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -21,20 +25,18 @@ type t = {
 }
 ML
 cp lib/session_view.ml sla/crates/session_view/tests/session_view_oracle.ml "$WORK/"
-# oracle defines its own Session stub module; drop it there since
-# session.ml now provides it.
-python3 - "$WORK/session_view_oracle.ml" <<'PY'
+python3 - "$WORK/session_view_oracle.ml" <<'PYEOF'
 import re, sys
 p = sys.argv[1]
 src = open(p).read()
 src = re.sub(r"module Session = struct.*?end\n", "", src, flags=re.S)
 open(p, "w").write(src)
-PY
-"$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/session.ml" "$WORK/session_view.ml" "$WORK/session_view_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/session_view_ocaml.txt"
+PYEOF
+"$OCAMLC" -I "$WORK" -o "$WORK/oracle" "$WORK/session.ml" "$WORK/session_view.ml" "$WORK/session_view_oracle.ml" > "$EVIDENCE/oracle_build.log" 2>&1
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/session_view_ocaml.txt"
 
 "$SLA_TEST_SLA" --run-file sla/crates/session_view/tests/session_view_harness.sla > "$EVIDENCE/session_view_sla_raw.txt" 2> "$EVIDENCE/session_view_sla_stderr.txt"
-python3 - "$EVIDENCE/session_view_sla_raw.txt" "$EVIDENCE/session_view_sla.txt" <<'PY'
+python3 - "$EVIDENCE/session_view_sla_raw.txt" "$EVIDENCE/session_view_sla.txt" <<'PYEOF'
 import sys
 raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
 marker = "stdout: "
@@ -62,7 +64,7 @@ while i < len(body):
             out.append("\r"); i += 2; continue
     out.append(c); i += 1
 open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
-PY
+PYEOF
 
 if diff -u "$EVIDENCE/session_view_ocaml.txt" "$EVIDENCE/session_view_sla.txt" > "$EVIDENCE/session_view_diff.txt"; then
   echo "session_view differential: PASS ($(wc -l < "$EVIDENCE/session_view_ocaml.txt") canonical lines, 0 diff)"

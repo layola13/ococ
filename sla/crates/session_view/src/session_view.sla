@@ -33,8 +33,41 @@ struct SessionViewState {
     time_updated: i64,
 }
 
+// Single construction sites: each inline Attention /
+// SessionViewState literal expands to dozens of dump-sa lines
+// (Option<Str> copies), so all constructors funnel through here.
+fn sv_att(idle: Option<i64>, viewed: Option<i64>, outcome: Option<Str>, updated: i64) -> Attention {
+    return Attention { idle: idle, viewed: viewed, outcome: outcome, updated: updated };
+}
+
+fn sv_session(time_idle: Option<i64>, time_viewed: Option<i64>, outcome: Option<Str>, time_updated: i64) -> SessionViewState {
+    return SessionViewState {
+        time_idle: time_idle,
+        time_viewed: time_viewed,
+        outcome: outcome,
+        time_updated: time_updated,
+    };
+}
+
+fn sv_is(s: Str, lit: string) -> bool {
+    return str_equal(s, str_from_string(lit));
+}
+
+fn sv_terminal(attention: Attention, now: i64, outcome: string) -> Attention {
+    return sv_att(Some(now), attention.viewed, Some(str_from_string(outcome)), attention.updated);
+}
+
+fn sv_viewed(viewed: Option<i64>, idle: i64) -> Option<i64> {
+    return match viewed {
+        Some(v) => {
+            if v >= idle { Some(v) } else { Some(idle) }
+        },
+        None => { Some(idle) }
+    };
+}
+
 fn session_view_empty(updated: i64) -> Attention {
-    return Attention { idle: None, viewed: None, outcome: None, updated: updated };
+    return sv_att(None, None, None, updated);
 }
 
 fn session_view_view(attention: Attention, idle: i64) -> Attention {
@@ -44,51 +77,26 @@ fn session_view_view(attention: Attention, idle: i64) -> Attention {
             if idle > current {
                 attention
             } else {
-                let viewed: Option<i64> = match attention.viewed {
-                    Some(v) => {
-                        if v >= idle { Some(v) } else { Some(idle) }
-                    },
-                    None => { Some(idle) }
-                };
-                Attention {
-                    idle: attention.idle,
-                    viewed: viewed,
-                    outcome: attention.outcome,
-                    updated: attention.updated,
-                }
+                let viewed: Option<i64> = sv_viewed(attention.viewed, idle);
+                sv_att(attention.idle, viewed, attention.outcome, attention.updated)
             }
         }
     };
 }
 
 fn session_view_execution_succeeded(attention: Attention, now: i64) -> Attention {
-    return Attention {
-        idle: Some(now),
-        viewed: attention.viewed,
-        outcome: Some(str_from_string("succeeded")),
-        updated: attention.updated,
-    };
+    return sv_terminal(attention, now, "succeeded");
 }
 
 fn session_view_execution_failed(attention: Attention, now: i64) -> Attention {
-    return Attention {
-        idle: Some(now),
-        viewed: attention.viewed,
-        outcome: Some(str_from_string("failed")),
-        updated: attention.updated,
-    };
+    return sv_terminal(attention, now, "failed");
 }
 
 fn session_view_execution_interrupted(attention: Attention, now: i64, reason: Str) -> Attention {
-    if str_equal(reason, str_from_string("shutdown")) {
+    if sv_is(reason, "shutdown") {
         return attention;
     };
-    return Attention {
-        idle: Some(now),
-        viewed: attention.viewed,
-        outcome: Some(str_from_string("interrupted")),
-        updated: attention.updated,
-    };
+    return sv_terminal(attention, now, "interrupted");
 }
 
 fn session_view_unread(attention: Attention) -> bool {
@@ -104,12 +112,7 @@ fn session_view_unread(attention: Attention) -> bool {
 }
 
 fn session_view_attention_of(session: SessionViewState) -> Attention {
-    return Attention {
-        idle: session.time_idle,
-        viewed: session.time_viewed,
-        outcome: session.outcome,
-        updated: session.time_updated,
-    };
+    return sv_att(session.time_idle, session.time_viewed, session.outcome, session.time_updated);
 }
 
 // OCaml: session.time_viewed <- (view attention ~idle).viewed
@@ -125,27 +128,21 @@ fn session_view_apply_execution(session: SessionViewState, now: i64, outcome: St
     let attention: Attention = session_view_attention_of(session);
     let next: Attention = session_view_next(attention, now, outcome, reason);
     let new_idle: Option<i64> = session_view_advance_idle(next, session, outcome, reason);
-    return SessionViewState {
-        time_idle: new_idle,
-        time_viewed: session.time_viewed,
-        outcome: next.outcome,
-        time_updated: session.time_updated,
-    };
+    return sv_session(new_idle, session.time_viewed, next.outcome, session.time_updated);
 }
 
 fn session_view_next(attention: Attention, now: i64, outcome: Str, reason: Str) -> Attention {
-    if str_equal(outcome, str_from_string("succeeded")) {
+    if sv_is(outcome, "succeeded") {
         return session_view_execution_succeeded(attention, now);
     };
-    if str_equal(outcome, str_from_string("failed")) {
+    if sv_is(outcome, "failed") {
         return session_view_execution_failed(attention, now);
     };
     return session_view_execution_interrupted(attention, now, reason);
 }
 
 fn session_view_advance_idle(next: Attention, session: SessionViewState, outcome: Str, reason: Str) -> Option<i64> {
-    let shutdown_interrupt: bool = str_equal(outcome, str_from_string("interrupted"))
-        && str_equal(reason, str_from_string("shutdown"));
+    let shutdown_interrupt: bool = sv_is(outcome, "interrupted") && sv_is(reason, "shutdown");
     return match next.idle {
         Some(idle) => {
             match session.time_idle {

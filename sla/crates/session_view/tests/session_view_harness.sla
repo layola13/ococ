@@ -1,5 +1,11 @@
 // Differential harness for session_view. Prints the canonical
 // lines of session_view_oracle.ml for the identical case table.
+//
+// Volume: no Vec<Str> line assembly (each push expands ~85
+// dump-sa lines); emit3/emit4/emit6 print fields directly.
+// Case values are built through scalar constructors so each
+// Attention/SessionViewState literal exists exactly once
+// (sv_att/sv_session in src).
 @import "../src/session_view.sla"
 
 fn lit(s: string) -> Str {
@@ -24,54 +30,83 @@ fn opt_str(v: Option<Str>) -> Str {
     };
 }
 
-fn canon_attention(a: Attention) -> Str {
+fn canon(idle: Option<i64>, viewed: Option<i64>, outcome: Option<Str>, updated: i64) -> Str {
     let s: Str = lit("(");
-    s = str_cat(s, opt_i64(a.idle));
+    s = str_cat(s, opt_i64(idle));
     s = str_cat(s, lit(","));
-    s = str_cat(s, opt_i64(a.viewed));
+    s = str_cat(s, opt_i64(viewed));
     s = str_cat(s, lit(","));
-    s = str_cat(s, opt_str(a.outcome));
+    s = str_cat(s, opt_str(outcome));
     s = str_cat(s, lit(","));
-    s = str_cat(s, num(a.updated));
+    s = str_cat(s, num(updated));
     s = str_cat(s, lit(")"));
     return s;
 }
 
+fn canon_attention(a: Attention) -> Str {
+    return canon(a.idle, a.viewed, a.outcome, a.updated);
+}
+
 fn canon_session(s: SessionViewState) -> Str {
-    let out: Str = lit("(");
-    out = str_cat(out, opt_i64(s.time_idle));
-    out = str_cat(out, lit(","));
-    out = str_cat(out, opt_i64(s.time_viewed));
-    out = str_cat(out, lit(","));
-    out = str_cat(out, opt_str(s.outcome));
-    out = str_cat(out, lit(","));
-    out = str_cat(out, num(s.time_updated));
-    out = str_cat(out, lit(")"));
-    return out;
+    return canon(s.time_idle, s.time_viewed, s.outcome, s.time_updated);
 }
 
-fn line(parts: Vec<Str>) {
-    let s: Str = lit("");
-    let i: i64 = 0;
-    while i < len(parts) {
-        if i > 0 { s = str_cat(s, lit(" ")); };
-        s = str_cat(s, parts[i]);
-        i = i + 1;
-    }
-    str_println(s);
+fn sp() {
+    str_print(lit(" "));
 }
 
-fn att(idle: Option<i64>, viewed: Option<i64>, outcome: Option<Str>, updated: i64) -> Attention {
-    return Attention { idle: idle, viewed: viewed, outcome: outcome, updated: updated };
+fn emit3(a: Str, b: Str, c: Str) {
+    str_print(a);
+    sp();
+    str_print(b);
+    sp();
+    str_println(c);
+}
+
+fn emit4(a: Str, b: Str, c: Str, d: Str) {
+    str_print(a);
+    sp();
+    str_print(b);
+    sp();
+    str_print(c);
+    sp();
+    str_println(d);
+}
+
+fn emit6(a: Str, b: Str, c: Str, d: Str, e: Str, f: Str) {
+    str_print(a);
+    sp();
+    str_print(b);
+    sp();
+    str_print(c);
+    sp();
+    str_print(d);
+    sp();
+    str_print(e);
+    sp();
+    str_println(f);
+}
+
+fn opt_i64_of(has: bool, v: i64) -> Option<i64> {
+    if has { return Some(v); };
+    return None;
+}
+
+fn opt_str_of(has: bool, v: string) -> Option<Str> {
+    if has { return Some(lit(v)); };
+    return None;
+}
+
+fn att_of(ih: bool, idle: i64, vh: bool, viewed: i64, oh: bool, outcome: string, updated: i64) -> Attention {
+    return sv_att(opt_i64_of(ih, idle), opt_i64_of(vh, viewed), opt_str_of(oh, outcome), updated);
 }
 
 fn case_at(i: i64) -> Attention {
-    if i == 0 { return att(None, None, None, 100); };
-    if i == 1 { return att(Some(50), None, None, 100); };
-    if i == 2 { return att(Some(50), Some(40), Some(lit("succeeded")), 100); };
-    if i == 3 { return att(Some(50), Some(50), None, 100); };
-    if i == 4 { return att(Some(50), Some(60), Some(lit("failed")), 100); };
-    return att(Some(0), Some(0), None, 0);
+    let idle: i64 = if i == 5 { 0 } else { 50 };
+    let viewed: i64 = if i == 2 { 40 } else if i == 3 { 50 } else if i == 4 { 60 } else { 0 };
+    let outcome: string = if i == 2 { "succeeded" } else { "failed" };
+    let updated: i64 = if i == 5 { 0 } else { 100 };
+    return att_of(i != 0, idle, i >= 2, viewed, i == 2 || i == 4, outcome, updated);
 }
 
 fn idle_at(j: i64) -> i64 {
@@ -82,102 +117,61 @@ fn idle_at(j: i64) -> i64 {
     return 60;
 }
 
+fn att_case(label: string, i: i64, a: Attention) {
+    emit3(lit(label), num(i), canon_attention(a));
+}
+
 fn run_attention_cases() {
     let i: i64 = 0;
     while i < 6 {
         let a: Attention = case_at(i);
-        let p: Vec<Str> = Vec::new();
-        p.push(lit("empty"));
-        p.push(num(i));
-        p.push(canon_attention(session_view_empty(777)));
-        line(p);
+        att_case("empty", i, session_view_empty(777));
         let j: i64 = 0;
         while j < 5 {
             let idle: i64 = idle_at(j);
-            let q: Vec<Str> = Vec::new();
-            q.push(lit("view"));
-            q.push(num(i));
-            q.push(num(idle));
-            q.push(canon_attention(session_view_view(a, idle)));
-            line(q);
+            emit4(lit("view"), num(i), num(idle), canon_attention(session_view_view(a, idle)));
             j = j + 1;
         }
-        let p2: Vec<Str> = Vec::new();
-        p2.push(lit("succ"));
-        p2.push(num(i));
-        p2.push(canon_attention(session_view_execution_succeeded(a, 200)));
-        line(p2);
-        let p3: Vec<Str> = Vec::new();
-        p3.push(lit("fail"));
-        p3.push(num(i));
-        p3.push(canon_attention(session_view_execution_failed(a, 200)));
-        line(p3);
-        let p4: Vec<Str> = Vec::new();
-        p4.push(lit("int-user"));
-        p4.push(num(i));
-        p4.push(canon_attention(session_view_execution_interrupted(a, 200, lit("user"))));
-        line(p4);
-        let p5: Vec<Str> = Vec::new();
-        p5.push(lit("int-shutdown"));
-        p5.push(num(i));
-        p5.push(canon_attention(session_view_execution_interrupted(a, 200, lit("shutdown"))));
-        line(p5);
-        let p6: Vec<Str> = Vec::new();
-        p6.push(lit("unread"));
-        p6.push(num(i));
-        if session_view_unread(a) { p6.push(lit("true")); } else { p6.push(lit("false")); };
-        line(p6);
+        att_case("succ", i, session_view_execution_succeeded(a, 200));
+        att_case("fail", i, session_view_execution_failed(a, 200));
+        att_case("int-user", i, session_view_execution_interrupted(a, 200, lit("user")));
+        att_case("int-shutdown", i, session_view_execution_interrupted(a, 200, lit("shutdown")));
+        let u: Str = if session_view_unread(a) { lit("true") } else { lit("false") };
+        emit3(lit("unread"), num(i), u);
         i = i + 1;
     }
 }
 
+fn sess_of(ih: bool, idle: i64, vh: bool, viewed: i64, oh: bool, outcome: string, updated: i64) -> SessionViewState {
+    return sv_session(opt_i64_of(ih, idle), opt_i64_of(vh, viewed), opt_str_of(oh, outcome), updated);
+}
+
 fn session_at(i: i64) -> SessionViewState {
-    if i == 0 {
-        return SessionViewState { time_idle: None, time_viewed: None, outcome: None, time_updated: 100 };
-    };
-    if i == 1 {
-        return SessionViewState { time_idle: Some(50), time_viewed: Some(40), outcome: Some(lit("failed")), time_updated: 100 };
-    };
-    return SessionViewState { time_idle: Some(200), time_viewed: Some(200), outcome: Some(lit("succeeded")), time_updated: 100 };
+    let idle: i64 = if i == 1 { 50 } else { 200 };
+    let viewed: i64 = if i == 1 { 40 } else { 200 };
+    let outcome: string = if i == 1 { "failed" } else { "succeeded" };
+    return sess_of(i != 0, idle, i != 0, viewed, i != 0, outcome, 100);
 }
 
 fn with_viewed(s: SessionViewState, v: Option<i64>) -> SessionViewState {
-    return SessionViewState {
-        time_idle: s.time_idle,
-        time_viewed: v,
-        outcome: s.outcome,
-        time_updated: s.time_updated,
-    };
+    return sv_session(s.time_idle, v, s.outcome, s.time_updated);
 }
 
 fn exec_case(s: SessionViewState, i: i64, now: i64, outcome: Str, reason: Str) {
     let next: SessionViewState = session_view_apply_execution(s, now, outcome, reason);
-    let p: Vec<Str> = Vec::new();
-    p.push(lit("apply_exec"));
-    p.push(num(i));
-    p.push(num(now));
-    p.push(outcome);
-    p.push(reason);
-    p.push(canon_session(next));
-    line(p);
+    emit6(lit("apply_exec"), num(i), num(now), outcome, reason, canon_session(next));
+}
+
+fn view_case(s: SessionViewState, i: i64, idle: i64) {
+    emit4(lit("apply_view"), num(i), num(idle), canon_session(with_viewed(s, session_view_apply_view(s, idle))));
 }
 
 fn run_session_cases() {
     let i: i64 = 0;
     while i < 3 {
         let s: SessionViewState = session_at(i);
-        let p: Vec<Str> = Vec::new();
-        p.push(lit("apply_view"));
-        p.push(num(i));
-        p.push(num(45));
-        p.push(canon_session(with_viewed(s, session_view_apply_view(s, 45))));
-        line(p);
-        let p2: Vec<Str> = Vec::new();
-        p2.push(lit("apply_view"));
-        p2.push(num(i));
-        p2.push(num(999));
-        p2.push(canon_session(with_viewed(s, session_view_apply_view(s, 999))));
-        line(p2);
+        view_case(s, i, 45);
+        view_case(s, i, 999);
         exec_case(s, i, 200, lit("succeeded"), lit(""));
         exec_case(s, i, 50, lit("succeeded"), lit(""));
         exec_case(s, i, 49, lit("failed"), lit(""));
