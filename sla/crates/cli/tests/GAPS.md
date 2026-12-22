@@ -478,3 +478,23 @@
   (modeled rows current only), discovery/merge
   beyond global+cwd concat/remove + cli.json/env
   replace and manifest anomaly shapes unmodeled.
+- AE12-S25 models-shell: 18 cases (probed first,
+  21 oracle probe cases in ae12-evidence-s25/
+  incl. side effects): models-empty/
+  disable-free-1/disable-free-TRUE/
+  disable-free-0/configured-single/
+  configured-multi-sort/configured-global/
+  global-cwd-merge/configured-dedupe-free/
+  provider-no-models/models-empty-object/
+  models-invalid/badjson/jsonc/
+  disable-free-configured/config-content/
+  explicit-config/slash-id-sort over
+  load_context scripted fs. Disclosed: --server
+  remote /api/model POSTPARSE, paid/connected
+  catalog and catalog fetch/refresh unmodeled,
+  discovery/merge beyond global+cwd+explicit+
+  content unmodeled.
+  Script 600s oracle timeout exceeded (1036
+  cases), manual oracle legs double-run
+  byte-identical, whole+object 0 diff (22004
+  lines, fn peak 4976).

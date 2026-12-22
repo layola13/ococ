@@ -7446,3 +7446,52 @@ headers. Credential-shaped values are all fake.
   (cw_cmd_store untouched, helpers split), heap
   SA_HEAP_BYTES=1900000000. Native serial rerun
   after S23 decides PASS/score.
+
+## AE12-S25 cli models-shell
+- Confirmed xiaomao 83134 (recon 21 oracle probe
+  cases in ae12-evidence-s25/, double-run identical
+  incl. side-effect lists). Mirrors lib/cli.ml
+  models_command (17336) local tail over
+  load_context scripted fs (three discovery clog):
+  bundled free catalog literal 12 opencode/* rows
+  (Free_models.available_catalog signed-out,
+  OPENCODE_DISABLE_FREE_MODELS truthy suppresses)
+  + configured provider models (configured_models
+  over global+cwd opencode.json(.jsonc),
+  OPENCODE_CONFIG explicit file,
+  OPENCODE_CONFIG_CONTENT last; provider without
+  models / models={} / invalid models type yield
+  no configured rows), sort_uniq (provider,id),
+  Auth_models.models_output locale sort
+  (fz_locale_compare), empty result prints nothing.
+  Seeded files never modified/deleted.
+- 18 cases: models-empty/disable-free-1/
+  disable-free-TRUE/disable-free-0/
+  configured-single/configured-multi-sort/
+  configured-global/global-cwd-merge/
+  configured-dedupe-free/provider-no-models/
+  models-empty-object/models-invalid/badjson/
+  jsonc/disable-free-configured/config-content/
+  explicit-config/slash-id-sort; help/positional/
+  --server http already parse-covered.
+- Disclosed: --server remote /api/model stays
+  POSTPARSE; paid/connected catalog (API key /
+  stored credentials, connected providers)
+  unmodeled, empty injected store; models fetch/
+  catalog refresh network unmodeled (harness
+  disables fetch/autoupdate); config discovery/
+  merge beyond probed global+cwd+explicit+content
+  (parent dirs, .opencode documents, managed
+  policy, read-error shapes beyond badjson)
+  unmodeled; badjson empties config per
+  load_context defect face.
+- Differential: cli harness 1036 cases (18 new),
+  22004 canonical lines, oracle double-run
+  byte-identical, whole+object native
+  byte-identical, 0 diff vs oracle; script 600s
+  oracle timeout exceeded (1036 cases), manual
+  oracle legs (first leg interrupted by runtime
+  restart at 17074 lines, rerun complete), fn-size
+  peak 4976 < 5000 (cw_cmd_store untouched,
+  helpers split), heap SA_HEAP_BYTES=1900000000.
+  Native serial rerun after S24 decides PASS/score.

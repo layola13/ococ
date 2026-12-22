@@ -4462,6 +4462,169 @@ fn cl_cmd_auth(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_parent_dispatch_flow(st, cl_help_auth_help(), cl_s("opencode auth"), &subs, args);
 }
 
+// AE12-S25 models-shell: models_command (lib/cli.ml 17336)
+// local tail over load_context scripted fs: bundled free
+// catalog (Free_models.available_catalog, signed-out empty
+// injected store) + configured provider models
+// (configured_models over global+cwd opencode.json(.jsonc),
+// OPENCODE_CONFIG explicit file, OPENCODE_CONFIG_CONTENT
+// last), sort_uniq (provider,id) then Auth_models.
+// models_output locale sort. --server remote /api/model,
+// paid/connected catalog and catalog fetch/refresh stay
+// POSTPARSE/unmodeled; discovery/merge beyond the probed
+// documents unmodeled. See sla/GAPS.md AE12-S25.
+fn cl_models_free_rows(rows: &Vec<Str>) {
+    rows.push(cl_s("opencode/big-pickle"));
+    rows.push(cl_s("opencode/deepseek-v4.1-flash-free"));
+    rows.push(cl_s("opencode/flint-v1.1-free"));
+    rows.push(cl_s("opencode/hy4-flash-free"));
+    rows.push(cl_s("opencode/iceman-free"));
+    rows.push(cl_s("opencode/mimo-v2.6-flash-free"));
+    rows.push(cl_s("opencode/muse-ember-1.1-free"));
+    rows.push(cl_s("opencode/nemotron-3.5-lightning-free"));
+    rows.push(cl_s("opencode/nemotron-3.5-super-vl-free"));
+    rows.push(cl_s("opencode/seaglass-alpha-free"));
+    rows.push(cl_s("opencode/subq-savant-1.4-free"));
+    rows.push(cl_s("opencode/tidepool-alpha-free"));
+}
+
+fn cl_models_provider_rows(provider: Str, value: JsonT,
+                           rows: &Vec<Str>) {
+    match value {
+        JsonT::JObject(fields) => {
+            match json_find_in_fields(cl_s("models"), &fields) {
+                Some(models) => {
+                    match models {
+                        JsonT::JObject(entries) => {
+                            let i: i64 = 0;
+                            while i < entries.len() as i64 {
+                                rows.push(cl_cat3(provider,
+                                    cl_s("/"), entries[i].key));
+                                i = i + 1;
+                            }
+                        },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+        },
+        _ => {}
+    };
+}
+
+// Returns true on a parse defect (load_context whole-config
+// empty face); configured rows then drop entirely.
+fn cl_models_doc_rows(text: Str, rows: &Vec<Str>) -> bool {
+    match jsonm_parse(text) {
+        None => { return true; },
+        Some(doc) => {
+            match doc {
+                JsonT::JObject(fields) => {
+                    match json_find_in_fields(
+                        cl_s("providers"), &fields) {
+                        Some(providers) => {
+                            match providers {
+                                JsonT::JObject(entries) => {
+                                    let i: i64 = 0;
+                                    while i < entries.len() as i64 {
+                                        cl_models_provider_rows(
+                                            entries[i].key,
+                                            json_t_clone(
+                                                &entries[i].value),
+                                            rows);
+                                        i = i + 1;
+                                    }
+                                },
+                                _ => {}
+                            };
+                        },
+                        None => {}
+                    };
+                },
+                _ => {}
+            };
+            return false;
+        }
+    };
+}
+
+fn cl_models_configured_rows(st: &ClState) -> Vec<Str> {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let sources: Vec<Str> = Vec::new();
+    sources.push(cl_join2(paths.config, cl_s("opencode.json")));
+    sources.push(cl_join2(paths.config, cl_s("opencode.jsonc")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.json")));
+    sources.push(cl_join2(st.cwd, cl_s("opencode.jsonc")));
+    match cl_env_nonempty(st, cl_s("OPENCODE_CONFIG")) {
+        Some(explicit) => {
+            if cl_starts_with(explicit, cl_s("/")) {
+                sources.push(explicit);
+            } else {
+                sources.push(cl_join2(st.cwd, explicit));
+            };
+        },
+        None => {}
+    };
+    let rows: Vec<Str> = Vec::new();
+    let bad: bool = false;
+    let i: i64 = 0;
+    while i < sources.len() as i64 {
+        match cl_fs_read(st, sources[i]) {
+            Some(text) => {
+                if cl_models_doc_rows(text, &rows) { bad = true; };
+            },
+            None => {}
+        };
+        i = i + 1;
+    }
+    match cl_env_nonempty(st, cl_s("OPENCODE_CONFIG_CONTENT")) {
+        Some(content) => {
+            if cl_models_doc_rows(content, &rows) { bad = true; };
+        },
+        None => {}
+    };
+    if bad { return Vec::new(); };
+    return rows;
+}
+
+fn cl_models_exec(st: &ClState) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let all: Vec<Str> = Vec::new();
+    if !cl_truthy_env(st, cl_s("OPENCODE_DISABLE_FREE_MODELS")) {
+        cl_models_free_rows(&all);
+    };
+    let configured: Vec<Str> = cl_models_configured_rows(st);
+    let i: i64 = 0;
+    while i < configured.len() as i64 {
+        all.push(configured[i]);
+        i = i + 1;
+    }
+    let rows: Vec<Str> = Vec::new();
+    let j: i64 = 0;
+    while j < all.len() as i64 {
+        if !cl_strs_contains(&rows, all[j]) { rows.push(all[j]); };
+        j = j + 1;
+    }
+    let a: i64 = 1;
+    while a < rows.len() as i64 {
+        let row: Str = rows[a];
+        let b: i64 = a;
+        while b > 0 && fz_locale_compare(rows[b - 1], row) > 0 {
+            rows[b] = rows[b - 1];
+            b = b - 1;
+        }
+        rows[b] = row;
+        a = a + 1;
+    }
+    if rows.len() as i64 > 0 {
+        cl_print(st, cl_cat(cl_join_strs(&rows, cl_s("\n")),
+            cl_s("\n")));
+    };
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_models_help());
@@ -4484,7 +4647,7 @@ fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if explicit.has {
         return cl_server_connection_error(true, cl_s("models"), cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"), explicit.value);
     };
-    return cl_post_parse(st, cl_s("models"));
+    return cl_models_exec(st);
 }
 
 // AE12-S10 session-shell: session list/delete/export/import

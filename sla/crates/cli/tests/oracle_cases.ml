@@ -1032,6 +1032,24 @@ let setups : (string * setup) list = [
   ("plugin-update-selected-match", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-update-selected-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugins\":[\"alpha-plugin@1.2.3\"]}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.2.3\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@1.2.3/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-update-tui-env-replace", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_CONFIG_CONTENT", "{\"plugins\":[\"tui-pkg@2.0.0\"]}")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/cli.json", "{\"plugins\":[\"./tuiplug\"]}"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/package.json", "{\"name\":\"tui-pkg\",\"version\":\"2.0.0\",\"exports\":{\"./server\":\"./index.js\",\"./tui\":\"./tui.js\"}}"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/index.js", "export default {}\n"); ("home/.cache/opencode/npm/tui-pkg@2.0.0/1/node_modules/tui-pkg/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-disable-free-1", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-disable-free-TRUE", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "TRUE")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-disable-free-0", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "0")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-configured-single", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"zeta-1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-configured-multi-sort", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"zeta\":{\"models\":{\"b-model\":{},\"a-model\":{}}},\"acme\":{\"models\":{\"m2\":{},\"m1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-configured-global", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"g1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-global-cwd-merge", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"g1\":{},\"shared\":{}}}}}"); ("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"c1\":{},\"shared\":{\"name\":\"C\"}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-configured-dedupe-free", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"opencode\":{\"models\":{\"big-pickle\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-provider-no-models", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"name\":\"Acme\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-models-empty-object", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":{}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-models-invalid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":[\"x\"]},\"beta\":{\"models\":{\"b1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-jsonc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.jsonc", "// c\n{\"providers\":{\"acme\":{\"models\":{\"j1\":{},}},},}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-disable-free-configured", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "true")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"only-1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-config-content", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG_CONTENT", "{\"providers\":{\"envp\":{\"models\":{\"e1\":{}}}}}")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-explicit-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG", "custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/custom.json", "{\"providers\":{\"acme\":{\"models\":{\"x1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("models-slash-id-sort", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"acme\":{\"models\":{\"a/b\":{},\"a-b\":{},\"A1\":{}}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5001,5 +5019,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("plugin-update-tui-env-replace", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"]))
+  );
+  ("models-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-disable-free-1", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-disable-free-TRUE", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-disable-free-0", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-configured-single", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-configured-multi-sort", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-configured-global", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-global-cwd-merge", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-configured-dedupe-free", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-provider-no-models", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-models-empty-object", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-models-invalid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-jsonc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-disable-free-configured", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-config-content", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-explicit-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
+  );
+  ("models-slash-id-sort", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["models"]))
   );
 ]
