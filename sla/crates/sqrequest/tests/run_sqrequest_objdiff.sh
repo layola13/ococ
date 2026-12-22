@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # sqrequest object-mode differential. The OCaml oracle runs
-# P2 face42 volume convergence: shared sqp_push_*/
-# h_push_* helpers at 164 push sites; dump-sa 345710
-# -> 332707 lines (12770899 -> 12276016 B,
-# -3.8%/-3.9%), fn-size over5000 0 -> 0 peak
-# h_scen_c13_a 4704. Oracle 528 lines sha 826d3a9c
-# double-run identical; JS node --jitless 528/528
-# 0 diff byte-identical to before. Runner paths
-# modernized + ORACLE_ONLY/SKIP_NATIVE; native
-# pending bear SA rerun (WIP, not PASS).
+# P2 face165 second volume convergence: SqState
+# value-threading -> &SqState in-place, carriers
+# deleted; dump-sa 320906 -> 152399 lines
+# (11833566 -> 5407762 B, -52.5%/-54.3%), fn-size
+# over5000 0 -> 0 peak h_scen_c13_a 4704 ->
+# jval_clone 3427 (import). Oracle 528 lines sha
+# 826d3a9c double-run identical; JS node --jitless
+# 528/528 0 diff vs oracle. ORACLE_ONLY/SKIP_NATIVE;
+# native pending bear SA rerun (WIP, not PASS).
 # the real lib/sqrequest.ml on a fixture tree under $WORK
 # (sqrequest candidates next to the oracle binary, PATH
 # dirs, env overrides, real chmod, real Debug_log file);

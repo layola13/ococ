@@ -9060,3 +9060,29 @@ numbers oracle A2/A10/A8, JS A0; face7 legacy, native
 rerun decides JS-only or not). Native leg not run
 locally (no bear SA build); pending xiaomao's serial
 rerun. WIP, not PASS.
+
+## P2-sqrequest-2. sqrequest second volume convergence (P2 face165)
+
+Baseline 996fa8e (face164), dump-sa 320906 lines /
+11833566 B, own sq+h 194350 (60.6%), peak
+h_scen_c13_a 4704, over5000=0, AGGCPY 17139.
+SqState was value-threaded through discovery/resolve
+and embedded in SqStateBool/SqStateOpt/SqStateEngine
+carriers; harness builders/scenarios threaded it the
+same way. Converted to &SqState in-place mutation
+throughout src + harness: carriers deleted
+(sq_try_make_executable returns bool, find family
+returns SqOptStr, resolve family returns SqEngine),
+builder/scenario chains single holder by reference.
+No external SLA consumers; imported json family
+untouched. Volume A/B: dump-sa 320906 -> 152399
+lines (11833566 -> 5407762 B, -52.5%/-54.3%),
+over5000 0 -> 0, peak 4704 -> jval_clone 3427
+(import), AGGCPY 17139 -> 15394, no raise.
+Oracle 528 lines sha 826d3a9c double-run identical.
+JS node --jitless --stack-size=8000: 528/528 0 diff
+vs oracle, sha identical to oracle (before-unit
+build-js stack-overflows locally, so no before-JS
+byte comparison; oracle is the reference). Native
+leg not run locally; pending xiaomao/bear serial
+rerun. WIP, not PASS.

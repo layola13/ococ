@@ -129,22 +129,6 @@ struct SqState {
     last_engine: SqEngine,
 }
 
-struct SqStateBool {
-    state: SqState,
-    value: bool,
-}
-
-struct SqStateOpt {
-    state: SqState,
-    has: bool,
-    path: Str,
-}
-
-struct SqStateEngine {
-    state: SqState,
-    engine: SqEngine,
-}
-
 fn sq_s(s: string) -> Str {
     return str_from_string(s);
 }
@@ -436,27 +420,26 @@ fn sq_executable(st: &SqState, path: Str) -> bool {
     return (st.files[idx].perm & 73) != 0;
 }
 
-fn sq_chmod_entry(st: SqState, idx: i64) -> SqState {
+fn sq_chmod_entry(st: &SqState, idx: i64) {
     let e: SqFsEntry = st.files[idx];
     e.perm = e.perm | 73;
     st.files[idx] = e;
-    return st;
 }
 
-fn sq_try_make_executable(st: SqState, path: Str) -> SqStateBool {
-    if sq_executable(&st, path) {
-        return SqStateBool { state: st, value: true };
+fn sq_try_make_executable(st: &SqState, path: Str) -> bool {
+    if sq_executable(st, path) {
+        return true;
     };
-    let idx: i64 = sq_entry_index(&st, path);
+    let idx: i64 = sq_entry_index(st, path);
     if idx < 0 || st.files[idx].kind != 1 {
-        return SqStateBool { state: st, value: false };
+        return false;
     };
     if st.files[idx].chmod_fails {
-        return SqStateBool { state: st, value: false };
+        return false;
     };
-    st = sq_chmod_entry(st, idx);
-    let ok: bool = sq_executable(&st, path);
-    return SqStateBool { state: st, value: ok };
+    sq_chmod_entry(st, idx);
+    let ok: bool = sq_executable(st, path);
+    return ok;
 }
 
 fn sq_dir_index(st: &SqState, dir: Str) -> i64 {
@@ -644,18 +627,16 @@ fn sq_missing_message(st: &SqState) -> Str {
 
 // ---- discovery ----
 
-fn sq_log(st: SqState, line: Str) -> SqState {
+fn sq_log(st: &SqState, line: Str) {
     if st.debug {
         sq_push_str(&st.log_lines, line);
     };
-    return st;
 }
 
-fn sq_note_nonexec(st: SqState, path: Str) -> SqState {
+fn sq_note_nonexec(st: &SqState, path: Str) {
     if !sq_str_vec_mem(&st.last_nonexecutable, path) {
         sq_push_str(&st.last_nonexecutable, path);
     };
-    return st;
 }
 
 fn sq_env_log_line(st: &SqState) -> Str {
@@ -668,93 +649,89 @@ fn sq_env_log_line(st: &SqState) -> Str {
     return sq_s("sqrequest discovery: OPENCODE_SQREQUEST unset");
 }
 
-fn sq_env_attempt(st: SqState, path: Str) -> SqStateOpt {
-    if sq_executable(&st, path) {
-        return SqStateOpt { state: st, has: true, path: path };
+fn sq_env_attempt(st: &SqState, path: Str) -> SqOptStr {
+    if sq_executable(st, path) {
+        return sq_opt_some(path);
     };
-    let r: SqStateBool = sq_try_make_executable(st, path);
-    st = r.state;
-    if r.value {
-        return SqStateOpt { state: st, has: true, path: path };
+    let r: bool = sq_try_make_executable(st, path);
+    if r {
+        return sq_opt_some(path);
     };
-    if sq_is_regular_file(&st, path) {
-        st = sq_note_nonexec(st, path);
+    if sq_is_regular_file(st, path) {
+        sq_note_nonexec(st, path);
     };
-    return SqStateOpt { state: st, has: false, path: str_empty() };
+    return sq_opt_none();
 }
 
-fn sq_find_uncached_env(st: SqState) -> SqStateOpt {
+fn sq_find_uncached_env(st: &SqState) -> SqOptStr {
     if st.debug {
-        st = sq_log(st, sq_env_log_line(&st));
+        sq_log(st, sq_env_log_line(st));
     };
     if st.env_sqrequest_has && st.env_sqrequest.len > 0 {
         return sq_env_attempt(st, st.env_sqrequest);
     };
-    return SqStateOpt { state: st, has: false, path: str_empty() };
+    return sq_opt_none();
 }
 
-fn sq_find_uncached_log_candidates(st: SqState) -> SqState {
+fn sq_find_uncached_log_candidates(st: &SqState) {
     let i: i64 = 0;
     while i < len(st.last_searched) {
         let candidate: Str = st.last_searched[i];
         let line: Str = str_cat(sq_s("sqrequest candidate "), candidate);
         line = str_cat(line, sq_s(" exists="));
-        line = str_cat(line, sq_bool_str(sq_file_exists(&st, candidate)));
+        line = str_cat(line, sq_bool_str(sq_file_exists(st, candidate)));
         line = str_cat(line, sq_s(" executable="));
-        line = str_cat(line, sq_bool_str(sq_executable(&st, candidate)));
-        st = sq_log(st, line);
+        line = str_cat(line, sq_bool_str(sq_executable(st, candidate)));
+        sq_log(st, line);
         i = i + 1;
     }
-    return st;
 }
 
-fn sq_find_uncached_chmod_pass(st: SqState, dirs: &Vec<Str>, path_dirs: &Vec<Str>) -> SqStateOpt {
+fn sq_find_uncached_chmod_pass(st: &SqState, dirs: &Vec<Str>, path_dirs: &Vec<Str>) -> SqOptStr {
     let nonexec_candidates: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(dirs) {
-        let r: SqOptStr = sq_find_nonexec_in_dir(&st, dirs[i]);
+        let r: SqOptStr = sq_find_nonexec_in_dir(st, dirs[i]);
         if r.has { sq_push_str(&nonexec_candidates, r.value); };
         i = i + 1;
     }
     let j: i64 = 0;
     while j < len(path_dirs) {
-        let r: SqOptStr = sq_find_nonexec_in_dir(&st, path_dirs[j]);
+        let r: SqOptStr = sq_find_nonexec_in_dir(st, path_dirs[j]);
         if r.has { sq_push_str(&nonexec_candidates, r.value); };
         j = j + 1;
     }
     let k: i64 = 0;
     while k < len(nonexec_candidates) {
-        st = sq_note_nonexec(st, nonexec_candidates[k]);
+        sq_note_nonexec(st, nonexec_candidates[k]);
         k = k + 1;
     }
     return sq_chmod_try_all(st, &nonexec_candidates);
 }
 
-fn sq_chmod_try_all(st: SqState, candidates: &Vec<Str>) -> SqStateOpt {
+fn sq_chmod_try_all(st: &SqState, candidates: &Vec<Str>) -> SqOptStr {
     let m: i64 = 0;
     while m < len(candidates) {
-        let r: SqStateBool = sq_try_make_executable(st, candidates[m]);
-        st = r.state;
-        if r.value {
+        let r: bool = sq_try_make_executable(st, candidates[m]);
+        if r {
             if st.debug {
-                st = sq_log(st, str_cat(str_cat(sq_s("sqrequest discovery: selected "), candidates[m]), sq_s(" (chmod +x)")));
+                sq_log(st, str_cat(str_cat(sq_s("sqrequest discovery: selected "), candidates[m]), sq_s(" (chmod +x)")));
             };
-            return SqStateOpt { state: st, has: true, path: candidates[m] };
+            return sq_opt_some(candidates[m]);
         };
         m = m + 1;
     }
     if st.debug {
-        st = sq_log(st, sq_s("sqrequest discovery: not found (env, exe dir candidates, PATH all missed)"));
+        sq_log(st, sq_s("sqrequest discovery: not found (env, exe dir candidates, PATH all missed)"));
     };
-    return SqStateOpt { state: st, has: false, path: str_empty() };
+    return sq_opt_none();
 }
 
-fn sq_find_setup(st: SqState, dirs: &Vec<Str>, path_dirs: Vec<Str>) -> SqState {
+fn sq_find_setup(st: &SqState, dirs: &Vec<Str>, path_dirs: Vec<Str>) {
     st.last_searched = sq_candidates_of(dirs);
     st.last_path_dirs = path_dirs;
     let empty: Vec<Str> = Vec::new();
     st.last_nonexecutable = empty;
-    return st;
 }
 
 fn sq_find_first_pass(st: &SqState, dirs: &Vec<Str>) -> SqOptStr {
@@ -767,33 +744,32 @@ fn sq_find_first_pass(st: &SqState, dirs: &Vec<Str>) -> SqOptStr {
     return sq_find_in_path(st);
 }
 
-fn sq_found_env(st: SqState, path: Str) -> SqStateOpt {
+fn sq_found_env(st: &SqState, path: Str) -> SqOptStr {
     if st.debug {
-        st = sq_log(st, str_cat(str_cat(sq_s("sqrequest discovery: selected "), path), sq_s(" (env)")));
+        sq_log(st, str_cat(str_cat(sq_s("sqrequest discovery: selected "), path), sq_s(" (env)")));
     };
-    return SqStateOpt { state: st, has: true, path: path };
+    return sq_opt_some(path);
 }
 
-fn sq_found_plain(st: SqState, path: Str) -> SqStateOpt {
+fn sq_found_plain(st: &SqState, path: Str) -> SqOptStr {
     if st.debug {
-        st = sq_log(st, str_cat(sq_s("sqrequest discovery: selected "), path));
+        sq_log(st, str_cat(sq_s("sqrequest discovery: selected "), path));
     };
-    return SqStateOpt { state: st, has: true, path: path };
+    return sq_opt_some(path);
 }
 
-fn sq_find_uncached(st: SqState) -> SqStateOpt {
-    let dirs: Vec<Str> = sq_search_dirs(&st);
+fn sq_find_uncached(st: &SqState) -> SqOptStr {
+    let dirs: Vec<Str> = sq_search_dirs(st);
     let path_dirs: Vec<Str> = sq_path_dirs_of(st.env_path_has, st.env_path);
-    st = sq_find_setup(st, &dirs, path_dirs);
-    let env_r: SqStateOpt = sq_find_uncached_env(st);
-    st = env_r.state;
+    sq_find_setup(st, &dirs, path_dirs);
+    let env_r: SqOptStr = sq_find_uncached_env(st);
     if env_r.has {
-        return sq_found_env(st, env_r.path);
+        return sq_found_env(st, env_r.value);
     };
     if st.debug {
-        st = sq_find_uncached_log_candidates(st);
+        sq_find_uncached_log_candidates(st);
     };
-    let found: SqOptStr = sq_find_first_pass(&st, &dirs);
+    let found: SqOptStr = sq_find_first_pass(st, &dirs);
     if found.has {
         return sq_found_plain(st, found.value);
     };
@@ -818,20 +794,19 @@ fn sq_find_key(st: &SqState) -> Str {
     return key;
 }
 
-fn sq_find(st: SqState) -> SqStateOpt {
-    let key: Str = sq_find_key(&st);
+fn sq_find(st: &SqState) -> SqOptStr {
+    let key: Str = sq_find_key(st);
     if st.has_cache && st.cache_has_path && str_equal(st.cache_key, key)
-        && sq_executable(&st, st.cache_path) {
+        && sq_executable(st, st.cache_path) {
         let cached_path: Str = st.cache_path;
-        return SqStateOpt { state: st, has: true, path: cached_path };
+        return sq_opt_some(cached_path);
     };
-    let r: SqStateOpt = sq_find_uncached(st);
-    st = r.state;
+    let r: SqOptStr = sq_find_uncached(st);
     st.has_cache = true;
     st.cache_key = key;
     st.cache_has_path = r.has;
-    st.cache_path = r.path;
-    return SqStateOpt { state: st, has: r.has, path: r.path };
+    st.cache_path = r.value;
+    return r;
 }
 
 fn sq_engine_name(e: SqEngine) -> Str {
@@ -841,31 +816,30 @@ fn sq_engine_name(e: SqEngine) -> Str {
     };
 }
 
-fn sq_engine_curl(st: SqState) -> SqStateEngine {
-    return SqStateEngine { state: st, engine: SqEngine::SqEngineCurl };
+fn sq_engine_curl() -> SqEngine {
+    return SqEngine::SqEngineCurl;
 }
 
-fn sq_engine_sq(st: SqState, path: Str) -> SqStateEngine {
-    return SqStateEngine { state: st, engine: SqEngine::SqEngineSqrequest(path) };
+fn sq_engine_sq(path: Str) -> SqEngine {
+    return SqEngine::SqEngineSqrequest(path);
 }
 
-fn sq_resolve_pick(st: SqState, curl_path: Str) -> SqStateEngine {
+fn sq_resolve_pick(st: &SqState, curl_path: Str) -> SqEngine {
     if !str_equal(curl_path, sq_s("curl")) {
-        return sq_engine_curl(st);
+        return sq_engine_curl();
     };
-    let m: SqMode = sq_mode(&st);
+    let m: SqMode = sq_mode(st);
     if sq_mode_is(m, 2) {
-        return sq_engine_curl(st);
+        return sq_engine_curl();
     };
-    let r: SqStateOpt = sq_find(st);
-    st = r.state;
+    let r: SqOptStr = sq_find(st);
     if r.has {
-        return sq_engine_sq(st, r.path);
+        return sq_engine_sq(r.value);
     };
     if sq_mode_is(m, 1) {
-        return sq_engine_sq(st, sq_s("sqrequest"));
+        return sq_engine_sq(sq_s("sqrequest"));
     };
-    return sq_engine_curl(st);
+    return sq_engine_curl();
 }
 
 fn sq_resolve_log_suffix(st: &SqState, curl_path: Str, engine: SqEngine) -> Str {
@@ -883,21 +857,20 @@ fn sq_resolve_log_suffix(st: &SqState, curl_path: Str, engine: SqEngine) -> Str 
     };
 }
 
-fn sq_resolve(st: SqState, curl_path: Str) -> SqStateEngine {
-    let r: SqStateEngine = sq_resolve_pick(st, curl_path);
-    st = r.state;
+fn sq_resolve(st: &SqState, curl_path: Str) -> SqEngine {
+    let r: SqEngine = sq_resolve_pick(st, curl_path);
     st.has_last_engine = true;
-    st.last_engine = r.engine;
+    st.last_engine = r;
     if st.debug {
-        let line: Str = str_cat(sq_s("transport selected="), sq_engine_name(r.engine));
+        let line: Str = str_cat(sq_s("transport selected="), sq_engine_name(r));
         line = str_cat(line, sq_s(" mode="));
-        line = str_cat(line, sq_mode_name(sq_mode(&st)));
+        line = str_cat(line, sq_mode_name(sq_mode(st)));
         line = str_cat(line, sq_s(" curl_path="));
         line = str_cat(line, curl_path);
-        line = str_cat(line, sq_resolve_log_suffix(&st, curl_path, r.engine));
-        st = sq_log(st, line);
+        line = str_cat(line, sq_resolve_log_suffix(st, curl_path, r));
+        sq_log(st, line);
     };
-    return SqStateEngine { state: st, engine: r.engine };
+    return r;
 }
 
 // ---- host-mode frame codec (pure) ----
