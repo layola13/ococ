@@ -127,8 +127,22 @@ let create ~root ~cwd ?(on_event = fun _ -> ()) ?(ask = fun _ ->
      x-opencode-client is the client name, and x-opencode-project is the
      git-remote/directory hash of the working directory. Leaving these at
      their defaults (unknown/unknown/opencode, "global") changed the
-     headers the free gateway sees. *)
-  let channel, version = Cli_wire.release_identity () in
+     headers the free gateway sees. The identity comes from Release
+     directly rather than Cli_wire.release_identity so the device image
+     does not pull the whole CLI/TUI wiring (Connect, Tui, Goal) in. *)
+  let channel =
+    Release.channel_of ~env_channel:(Sys.getenv_opt "OPENCODE_CHANNEL")
+      ~env_version:(Sys.getenv_opt "OPENCODE_VERSION") ~branch:"latest"
+  in
+  let version =
+    match
+      Release.version_of
+        ~env_version:(Sys.getenv_opt "OPENCODE_VERSION")
+        ~channel ~build_number:"0"
+    with
+    | Ok version -> version
+    | Error _ -> "2.6.6"
+  in
   let app_name = Option.value app_name ~default:"cli" in
   let app_version = Option.value app_version ~default:version in
   let app_channel = Option.value app_channel ~default:channel in

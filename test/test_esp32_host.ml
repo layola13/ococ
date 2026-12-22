@@ -39,7 +39,19 @@ let () =
      body). Cli_wire.release_identity is the same source the desktop
      uses; app_name defaults to "cli"; the project id is the
      git-remote/directory hash. *)
-  let channel, version = Cli_wire.release_identity () in
+  let channel =
+    Release.channel_of ~env_channel:(Sys.getenv_opt "OPENCODE_CHANNEL")
+      ~env_version:(Sys.getenv_opt "OPENCODE_VERSION") ~branch:"latest"
+  in
+  let version =
+    match
+      Release.version_of
+        ~env_version:(Sys.getenv_opt "OPENCODE_VERSION")
+        ~channel ~build_number:"0"
+    with
+    | Ok version -> version
+    | Error _ -> "2.6.6"
+  in
   hit "ua channel like desktop"
     (channel = "latest" || channel = "preview" || channel <> "unknown");
   hit "ua version non-empty" (version <> "");
