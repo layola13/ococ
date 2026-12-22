@@ -8,17 +8,22 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/worktree_wire"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-port-r-evidence}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
-OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
-OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
-export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
-export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
+SIBLING="$(dirname "$REPO_ROOT")"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/worktree_wire_vol}"
+pick() {
+  if [ -n "$1" ]; then echo "$1"; return; fi
+  shift
+  for c in "$@"; do if [ -e "$c" ]; then echo "$c"; return; fi; done
+}
+TEST_SLA="$(pick "${TEST_SLA:-}" "$SIBLING/sla-frontend/_build/default/test/test_sla.exe" "test_sla")"
+SA="$(pick "${SA:-}" "$SIBLING/bear-sa/_build/default/bin/main.exe" "sa")"
+OCAMLC="$(pick "${OCAMLC:-}" "$HOME/.opam/5.3.0/bin/ocamlc" "ocamlc")"
+OCAMLRUN="$(pick "${OCAMLRUN:-}" "$HOME/.opam/5.3.0/bin/ocamlrun" "ocamlrun")"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_STD_PATH="${SA_STD_PATH:-}"
+export SA_MAX_SOURCE_BYTES=400000000
 mkdir -p "$EVIDENCE"
-WORK="$(mktemp -d "$EVIDENCE/work.XXXXXX")"
+WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 t0=$(date +%s)
 step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }

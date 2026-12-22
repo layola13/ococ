@@ -2350,6 +2350,19 @@ tolerant) against lib Json.parse; scenario bodies are strict JSON
 or malformed, where the two agree. The libm externs (exp/log/pow)
 are declared with extern "C" fn in the crate because sa_std/math.sai
 is a shim whose nested import the frontend does not chase.
+- Update (AA-next volume): worktree_wire harness
+  dump-sa 855995 -> 224283 lines (-73.8%), fn peak
+  ww_remove_recursive 4998 -> jval_clone 3427 (imported
+  json.sla fn, unchanged; largest crate fn h_step_new 2470).
+  Env/service/wiring/store/settings/accent-table state is
+  threaded as &WwEnv/&WwService/&WwWiring/&WwStore/
+  &WwSettings/&WwAccentTable and mutated in place instead
+  of by-value deep copies at every call/return site; the
+  accent fold table builds through the shared ww_accent_add
+  builder (family 104871 -> ~1286 lines), strategy/Json
+  pushes through ww_push_strategy / ww_json_str_field, and
+  dialog key handling probes a ww_dialog_clone copy.
+  Differential 209 lines 0 diff object+whole.
 ## G149. Cd.authorize callback scripted (batch V, tool_cd_classify)
 
 Cd.authorize is a pure callback type with no use inside the
