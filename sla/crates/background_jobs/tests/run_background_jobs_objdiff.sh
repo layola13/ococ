@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # background_jobs object-mode differential (two-part harness):
+# P2 face95 volume convergence: shared bj_push_*/
+# h_push_* helpers at 72 push sites; dump-sa 134542
+# -> 126700 lines (4906092 -> 4616564 B,
+# -5.8%/-5.9%), fn-size over5000 0 -> 0 peak
+# bj_cancel_any 2691. Oracle 75 lines sha 9d666597
+# double-run identical; JS node --jitless 75/75 0
+# diff byte-identical to before. Runner paths
+# modernized + ORACLE_ONLY/SKIP_NATIVE; native
+# pending bear SA rerun (WIP, not PASS).
 # oracle vs SLA port compiled natively. Part A runs s01-s18 and
 # dumps state; bj_codegen.py builds part B's state constructor;
 # part B runs s19-s36. Native output needs no stdout: decode.
@@ -7,15 +16,17 @@ set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/background_jobs"
 EVIDENCE="${EVIDENCE:-$HOME/workspace/goals/goal/hidden_files/ococ-merge-evidence/background_jobs}"
-HOME_TC="$HOME/workspace/toolchain-ocaml-4.14.1/root/usr"
+HOME_TC="${HOME_TC:-$HOME/workspace/toolchain/root/usr}"
 OCAMLC="$HOME_TC/bin/ocamlc.opt"; OCAMLRUN="$HOME_TC/bin/ocamlrun"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
+TEST_SLA="${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-6cc121b/_build/default/bin/main.exe}"
 export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
 mkdir -p "$EVIDENCE"; WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 t0=$(date +%s); step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 cd "$REPO_ROOT"
 
+export OCAMLLIB="${OCAMLLIB:-$HOME_TC/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
 step "oracle"
 cp lib/json.ml lib/background_jobs.ml "$WORK/"
 cp "$CRATE/tests/background_jobs_oracle.ml" "$WORK/oracle.ml"
@@ -25,9 +36,11 @@ timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle.txt" 2> "$EVIDENCE/or
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle.txt")"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 build_native() { # $1 harness sla, $2 out bin, $3 tag
   timeout 120 "$TEST_SLA" --dump-sa "$1" > "$WORK/$3.sa" 2> "$EVIDENCE/$3_dump.err" || return 1
-  python3 - "$WORK/$3.sa" "$WORK/$3_runtime.sa" <<'PY'
+  if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE $3: dump-sa only"; return 0; fi
+  python3 - "$WORK/$3.sa" "$WORK/$3_runtime.sa" <<'PY' 
 import re, sys
 src = open(sys.argv[1]).read()
 externs, seen = [], set()

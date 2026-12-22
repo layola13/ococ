@@ -3,24 +3,32 @@
 
 @import "../src/background_jobs.sla"
 
+// P2 face95: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_poll(v: &Vec<BjPoll>, x: BjPoll) { v.push(x); }
+fn h_push_meta(v: &Vec<BjMeta>, x: BjMeta) { v.push(x); }
+fn h_push_pair(v: &Vec<BjPair>, x: BjPair) { v.push(x); }
+
+
 fn bj_esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let c: u8 = str_byte(s, i);
         if c == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
             if c >= 32 && c <= 126 {
-                out.push(c);
+                h_push_u8(&out, c);
             } else {
-                out.push(92);
-                out.push(120);
+                h_push_u8(&out, 92);
+                h_push_u8(&out, 120);
                 let hi: u64 = (c as u64) / 16;
                 let lo: u64 = (c as u64) % 16;
-                out.push(bj_hex_digit(hi));
-                out.push(bj_hex_digit(lo));
+                h_push_u8(&out, bj_hex_digit(hi));
+                h_push_u8(&out, bj_hex_digit(lo));
             };
         };
         i = i + 1;
@@ -81,19 +89,19 @@ fn bj_job_s(reg: &BjRegistry, id: Str) -> Str {
 fn bj_job_s_head(reg: &BjRegistry, id: Str) -> Str {
     let j: BjJob = bj_peek(reg, id);
     let parts: Vec<Str> = Vec::new();
-    parts.push(j.id);
-    parts.push(bj_lit("|"));
-    parts.push(j.session_id);
-    parts.push(bj_lit("|"));
-    parts.push(bj_kind_to_string(j.kind));
-    parts.push(bj_lit("|"));
-    parts.push(bj_status_to_string(j.status));
-    parts.push(bj_lit("|"));
-    parts.push(j.body);
-    parts.push(bj_lit("|q="));
-    parts.push(bj_bool_s(j.quiet_cancelled));
-    parts.push(bj_lit("|c="));
-    parts.push(bj_bool_s(j.claimed));
+    h_push_str(&parts, j.id);
+    h_push_str(&parts, bj_lit("|"));
+    h_push_str(&parts, j.session_id);
+    h_push_str(&parts, bj_lit("|"));
+    h_push_str(&parts, bj_kind_to_string(j.kind));
+    h_push_str(&parts, bj_lit("|"));
+    h_push_str(&parts, bj_status_to_string(j.status));
+    h_push_str(&parts, bj_lit("|"));
+    h_push_str(&parts, j.body);
+    h_push_str(&parts, bj_lit("|q="));
+    h_push_str(&parts, bj_bool_s(j.quiet_cancelled));
+    h_push_str(&parts, bj_lit("|c="));
+    h_push_str(&parts, bj_bool_s(j.claimed));
     return bj_cat(parts);
 }
 
@@ -106,18 +114,18 @@ fn bj_job_s_tail(reg: &BjRegistry, id: Str) -> Str {
         None => {},
     };
     let parts: Vec<Str> = Vec::new();
-    parts.push(bj_lit("|cmd="));
-    parts.push(bj_opt_s(extra.command));
-    parts.push(bj_lit("|path="));
-    parts.push(bj_opt_s(extra.path));
-    parts.push(bj_lit("|model="));
-    parts.push(bj_opt_s(extra.model));
-    parts.push(bj_lit("|comp="));
-    parts.push(comp);
-    parts.push(bj_lit("|polls="));
-    parts.push(bj_i64_s(j.poll_calls));
-    parts.push(bj_lit("|cancels="));
-    parts.push(bj_i64_s(j.cancel_calls));
+    h_push_str(&parts, bj_lit("|cmd="));
+    h_push_str(&parts, bj_opt_s(extra.command));
+    h_push_str(&parts, bj_lit("|path="));
+    h_push_str(&parts, bj_opt_s(extra.path));
+    h_push_str(&parts, bj_lit("|model="));
+    h_push_str(&parts, bj_opt_s(extra.model));
+    h_push_str(&parts, bj_lit("|comp="));
+    h_push_str(&parts, comp);
+    h_push_str(&parts, bj_lit("|polls="));
+    h_push_str(&parts, bj_i64_s(j.poll_calls));
+    h_push_str(&parts, bj_lit("|cancels="));
+    h_push_str(&parts, bj_i64_s(j.cancel_calls));
     return bj_cat(parts);
 }
 
@@ -211,8 +219,8 @@ fn main() {
 
 fn s01(reg: BjRegistry) -> BjRegistry {
     let script1: Vec<BjPoll> = Vec::new();
-    script1.push(BjPoll::None);
-    script1.push(BjPoll::Settle(bj_status_completed(0), bj_lit("done")));
+    h_push_poll(&script1, BjPoll::None);
+    h_push_poll(&script1, BjPoll::Settle(bj_status_completed(0), bj_lit("done")));
     let r1: BjRegisterOutcome = bj_register(reg, bj_lit("s1"), bj_kind_shell(), Some(bj_lit("ls")), None, None, None, false, script1, bj_no_meta());
     reg = r1.registry;
     bj_line("j1", r1.job_id);
@@ -315,8 +323,8 @@ fn s10(reg: BjRegistry, _s: Str, _b: bool) -> BjRegistry {
 
 fn s11(reg: BjRegistry, _t: i64) -> BjRegistry {
     let script6: Vec<BjPoll> = Vec::new();
-    script6.push(BjPoll::Raise);
-    script6.push(BjPoll::Settle(bj_status_cancelled(0, 0, 0), bj_lit("ext")));
+    h_push_poll(&script6, BjPoll::Raise);
+    h_push_poll(&script6, BjPoll::Settle(bj_status_cancelled(0, 0, 0), bj_lit("ext")));
     let r6: BjRegisterOutcome = bj_register(reg, bj_lit("s2"), bj_kind_video(0, 0), None, None, None, None, false, script6, bj_no_meta());
     reg = r6.registry;
     bj_line("j6", r6.job_id);
@@ -340,8 +348,8 @@ fn s12(reg: BjRegistry, _t: i64, _u: i64) -> BjRegistry {
 
 fn s13(reg: BjRegistry, _t: i64, _u: i64, _v: i64) -> BjRegistry {
     let script7: Vec<BjPoll> = Vec::new();
-    script7.push(BjPoll::None);
-    script7.push(BjPoll::Settle(bj_status_completed(0), bj_lit("w")));
+    h_push_poll(&script7, BjPoll::None);
+    h_push_poll(&script7, BjPoll::Settle(bj_status_completed(0), bj_lit("w")));
     let r7: BjRegisterOutcome = bj_register(reg, bj_lit("s3"), bj_kind_shell(), None, None, None, None, false, script7, bj_no_meta());
     reg = r7.registry;
     bj_line("j7", r7.job_id);
@@ -436,7 +444,7 @@ fn s23(reg: BjRegistry, _b: bool) -> BjRegistry {
     bj_line("cancelany3", bj_outcome_s(&xa3));
     reg = xa3.registry;
     let script13: Vec<BjPoll> = Vec::new();
-    script13.push(BjPoll::Settle(bj_status_completed(0), bj_lit("auto")));
+    h_push_poll(&script13, BjPoll::Settle(bj_status_completed(0), bj_lit("auto")));
     let r13: BjRegisterOutcome = bj_register(reg, bj_lit("s5"), bj_kind_shell(), None, None, None, None, false, script13, bj_no_meta());
     reg = r13.registry;
     bj_line("j13", r13.job_id);
@@ -504,8 +512,8 @@ fn s30(reg: BjRegistry, _t: i64, _u: i64) -> BjRegistry {
     reg = r16.registry;
     bj_line("j16", r16.job_id);
     let meta: Vec<BjMeta> = Vec::new();
-    meta.push(BjMeta { key: bj_lit("exit"), value_text: bj_lit("0") });
-    meta.push(BjMeta { key: bj_lit("truncated"), value_text: bj_lit("false") });
+    h_push_meta(&meta, BjMeta { key: bj_lit("exit"), value_text: bj_lit("0") });
+    h_push_meta(&meta, BjMeta { key: bj_lit("truncated"), value_text: bj_lit("false") });
     let r17: BjRegisterOutcome = bj_register(reg, bj_lit("s7"), bj_kind_shell(), None, None, None, None, false, Vec::new(), meta);
     reg = r17.registry;
     let peeked17: BjJobExtra = bj_peek_extra(&reg, bj_lit("job_shell_15"));
@@ -570,8 +578,8 @@ fn s36(reg: BjRegistry, _b: bool, _u: i64) -> BjRegistry {
     reg = bg4.registry;
     bj_line("bg4", bj_pairs_s(bg4.backgrounded));
     let synth: Vec<BjPair> = Vec::new();
-    synth.push(BjPair { first: bj_lit("shell"), second: bj_lit("Build") });
-    synth.push(BjPair { first: bj_lit("codemode"), second: bj_lit("b2") });
+    h_push_pair(&synth, BjPair { first: bj_lit("shell"), second: bj_lit("Build") });
+    h_push_pair(&synth, BjPair { first: bj_lit("codemode"), second: bj_lit("b2") });
     bj_line("synthetic", bj_background_synthetic_text(synth));
     return reg;
 }

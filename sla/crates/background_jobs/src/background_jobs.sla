@@ -25,6 +25,15 @@
 
 @import "../../str_util/src/str_util.sla"
 
+// P2 face95: shared push helpers (volume convergence).
+fn bj_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn bj_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn bj_push_job(v: &Vec<BjJob>, x: BjJob) { v.push(x); }
+fn bj_push_jobextra(v: &Vec<BjJobExtra>, x: BjJobExtra) { v.push(x); }
+fn bj_push_blocking(v: &Vec<BjBlocking>, x: BjBlocking) { v.push(x); }
+fn bj_push_pair(v: &Vec<BjPair>, x: BjPair) { v.push(x); }
+
+
 fn bj_lit(s: string) -> Str {
     return str_from_string(s);
 }
@@ -139,21 +148,21 @@ fn bj_i64_s(n: i64) -> Str {
     if neg { v = (0 - n) as u64; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        bj_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45); };
+    if neg { bj_push_u8(&out, 45); };
     let i: u64 = digits.len();
     while i > 0 {
         i = i - 1;
-        out.push(digits[i]);
+        bj_push_u8(&out, digits[i]);
     }
     return str_from_vec(out);
 }
 
 fn bj_notify_updated(reg: BjRegistry, job_id: Str) -> BjRegistry {
-    reg.updated_trace.push(job_id);
+    bj_push_str(&reg.updated_trace, job_id);
     return reg;
 }
 
@@ -202,7 +211,7 @@ fn bj_make_extra(command: Option<Str>, path: Option<Str>, model: Option<Str>, po
 fn bj_copy_jobs_except(reg: &BjRegistry, skip: i64, jobs: Vec<BjJob>) -> Vec<BjJob> {
     let i: u64 = 0;
     while i < reg.jobs.len() {
-        if (i as i64) != skip { jobs.push(reg.jobs[i]); };
+        if (i as i64) != skip { bj_push_job(&jobs, reg.jobs[i]); };
         i = i + 1;
     }
     return jobs;
@@ -211,7 +220,7 @@ fn bj_copy_jobs_except(reg: &BjRegistry, skip: i64, jobs: Vec<BjJob>) -> Vec<BjJ
 fn bj_copy_extras_except(reg: &BjRegistry, skip: i64, extras: Vec<BjJobExtra>) -> Vec<BjJobExtra> {
     let i: u64 = 0;
     while i < reg.extras.len() {
-        if (i as i64) != skip { extras.push(reg.extras[i]); };
+        if (i as i64) != skip { bj_push_jobextra(&extras, reg.extras[i]); };
         i = i + 1;
     }
     return extras;
@@ -219,7 +228,7 @@ fn bj_copy_extras_except(reg: &BjRegistry, skip: i64, extras: Vec<BjJobExtra>) -
 
 fn bj_prepend_extra(reg: BjRegistry, extra: BjJobExtra, skip: i64) -> BjRegistry {
     let extras: Vec<BjJobExtra> = Vec::new();
-    extras.push(extra);
+    bj_push_jobextra(&extras, extra);
     reg.extras = bj_copy_extras_except(&reg, skip, extras);
     return reg;
 }
@@ -227,7 +236,7 @@ fn bj_prepend_extra(reg: BjRegistry, extra: BjJobExtra, skip: i64) -> BjRegistry
 fn bj_prepend_job(reg: BjRegistry, job: BjJob, extra: BjJobExtra) -> BjRegistry {
     let skip: i64 = bj_job_index(&reg, job.id);
     let jobs: Vec<BjJob> = Vec::new();
-    jobs.push(job);
+    bj_push_job(&jobs, job);
     reg.jobs = bj_copy_jobs_except(&reg, skip, jobs);
     return bj_prepend_extra(reg, extra, skip);
 }
@@ -246,7 +255,7 @@ fn bj_register(reg: BjRegistry, session_id: Str, kind: i64, command: Option<Str>
     let job: BjJob = bj_make_job(&reg, job_id, session_id, kind, cancel_raises);
     let extra: BjJobExtra = bj_make_extra(command, path, model, poll_script, notice_metadata);
     reg = bj_prepend_job(reg, job, extra);
-    reg.updated_trace.push(job_id);
+    bj_push_str(&reg.updated_trace, job_id);
     return BjRegisterOutcome { registry: reg, job_id: job_id };
 }
 
@@ -273,7 +282,7 @@ fn bj_refresh(reg: BjRegistry, job_id: Str) -> BjRegistry {
                 reg.jobs[index as u64].status = status;
                 reg.jobs[index as u64].body = body;
                 reg.jobs[index as u64].completed_at_ms = Some(reg.now_ms);
-                reg.updated_trace.push(job_id);
+                bj_push_str(&reg.updated_trace, job_id);
             },
             BjPoll::None => {},
             BjPoll::Raise => {},
@@ -288,7 +297,7 @@ fn bj_settle(reg: BjRegistry, job_id: Str, status: i64, body: Str) -> BjRegistry
         reg.jobs[index as u64].status = status;
         reg.jobs[index as u64].body = body;
         reg.jobs[index as u64].completed_at_ms = Some(reg.now_ms);
-        reg.updated_trace.push(job_id);
+        bj_push_str(&reg.updated_trace, job_id);
     };
     return reg;
 }
@@ -302,7 +311,7 @@ fn bj_session_ids(reg: &BjRegistry, session_id: Str) -> Vec<Str> {
     let ids: Vec<Str> = Vec::new();
     let i: u64 = 0;
     while i < reg.jobs.len() {
-        if str_equal(reg.jobs[i].session_id, session_id) { ids.push(reg.jobs[i].id); };
+        if str_equal(reg.jobs[i].session_id, session_id) { bj_push_str(&ids, reg.jobs[i].id); };
         i = i + 1;
     }
     return ids;
@@ -322,7 +331,7 @@ fn bj_collect_session(reg: &BjRegistry, session_id: Str) -> Vec<BjJob> {
     let i: u64 = reg.jobs.len();
     while i > 0 {
         i = i - 1;
-        if str_equal(reg.jobs[i].session_id, session_id) { out.push(reg.jobs[i]); };
+        if str_equal(reg.jobs[i].session_id, session_id) { bj_push_job(&out, reg.jobs[i]); };
     }
     return out;
 }
@@ -371,7 +380,7 @@ fn bj_cancel(reg: BjRegistry, session_id: Str, id: Str) -> BjFindOutcome {
         reg.jobs[index as u64].status = bj_status_cancelled(0, 0, 0);
         reg.jobs[index as u64].completed_at_ms = Some(reg.now_ms);
         reg.jobs[index as u64].quiet_cancelled = true;
-        reg.updated_trace.push(id);
+        bj_push_str(&reg.updated_trace, id);
         result = Some(reg.jobs[index as u64]);
     };
     return BjFindOutcome { registry: reg, job: result };
@@ -383,7 +392,7 @@ fn bj_collect_claimable(reg: &BjRegistry, session_id: Str) -> Vec<BjJob> {
     while i > 0 {
         i = i - 1;
         if str_equal(reg.jobs[i].session_id, session_id) && reg.jobs[i].status != bj_status_running() && !reg.jobs[i].quiet_cancelled && !reg.jobs[i].claimed {
-            out.push(reg.jobs[i]);
+            bj_push_job(&out, reg.jobs[i]);
         };
     }
     return out;
@@ -419,7 +428,7 @@ fn bj_watch_step(reg: BjRegistry, job_id: Str) -> BjWatchOutcome {
     if index >= 0 {
         if reg.jobs[index as u64].status != bj_status_running() && !reg.jobs[index as u64].claimed && !reg.jobs[index as u64].quiet_cancelled {
             reg.jobs[index as u64].claimed = true;
-            reg.notify_trace.push(job_id);
+            bj_push_str(&reg.notify_trace, job_id);
         } else {
             if reg.jobs[index as u64].status == bj_status_running() {
                 cont = true;
@@ -444,7 +453,7 @@ fn bj_all_ids(reg: &BjRegistry) -> Vec<Str> {
     let i: u64 = reg.jobs.len();
     while i > 0 {
         i = i - 1;
-        ids.push(reg.jobs[i].id);
+        bj_push_str(&ids, reg.jobs[i].id);
     }
     return ids;
 }
@@ -454,7 +463,7 @@ fn bj_collect_all(reg: &BjRegistry) -> Vec<BjJob> {
     let i: u64 = reg.jobs.len();
     while i > 0 {
         i = i - 1;
-        out.push(reg.jobs[i]);
+        bj_push_job(&out, reg.jobs[i]);
     }
     return out;
 }
@@ -471,7 +480,7 @@ fn bj_collect_running(reg: &BjRegistry) -> Vec<BjJob> {
     let i: u64 = reg.jobs.len();
     while i > 0 {
         i = i - 1;
-        if reg.jobs[i].status == bj_status_running() { out.push(reg.jobs[i]); };
+        if reg.jobs[i].status == bj_status_running() { bj_push_job(&out, reg.jobs[i]); };
     }
     return out;
 }
@@ -490,7 +499,7 @@ fn bj_cancel_apply(reg: BjRegistry, id: Str) -> BjRegistry {
         reg.jobs[index as u64].status = bj_status_cancelled(0, 0, 0);
         reg.jobs[index as u64].completed_at_ms = Some(reg.now_ms);
         reg.jobs[index as u64].quiet_cancelled = true;
-        reg.updated_trace.push(id);
+        bj_push_str(&reg.updated_trace, id);
     };
     return reg;
 }
@@ -515,7 +524,7 @@ fn bj_running_ids(reg: &BjRegistry, session_id: Str) -> Vec<Str> {
     let i: u64 = 0;
     while i < reg.jobs.len() {
         if str_equal(reg.jobs[i].session_id, session_id) && reg.jobs[i].status == bj_status_running() {
-            ids.push(reg.jobs[i].id);
+            bj_push_str(&ids, reg.jobs[i].id);
         };
         i = i + 1;
     }
@@ -544,7 +553,7 @@ fn bj_cancel_any(reg: BjRegistry, id: Str) -> BjFindOutcome {
 
 fn bj_register_blocking(reg: BjRegistry, session_id: Str, id: Str, type_: Str, title: Str) -> BjRegistry {
     let entries: Vec<BjBlocking> = Vec::new();
-    entries.push(BjBlocking {
+    bj_push_blocking(&entries, BjBlocking {
         session_id: session_id,
         id: id,
         type_: type_,
@@ -554,7 +563,7 @@ fn bj_register_blocking(reg: BjRegistry, session_id: Str, id: Str, type_: Str, t
     });
     let i: u64 = 0;
     while i < reg.blocking.len() {
-        if !str_equal(reg.blocking[i].id, id) { entries.push(reg.blocking[i]); };
+        if !str_equal(reg.blocking[i].id, id) { bj_push_blocking(&entries, reg.blocking[i]); };
         i = i + 1;
     }
     reg.blocking = entries;
@@ -565,7 +574,7 @@ fn bj_unregister_blocking(reg: BjRegistry, id: Str) -> BjRegistry {
     let entries: Vec<BjBlocking> = Vec::new();
     let i: u64 = 0;
     while i < reg.blocking.len() {
-        if !str_equal(reg.blocking[i].id, id) { entries.push(reg.blocking[i]); };
+        if !str_equal(reg.blocking[i].id, id) { bj_push_blocking(&entries, reg.blocking[i]); };
         i = i + 1;
     }
     reg.blocking = entries;
@@ -604,9 +613,9 @@ fn bj_partition_blocking(reg: &BjRegistry, session_id: Str) -> BjPartition {
         if str_equal(reg.blocking[i].session_id, session_id) && !reg.blocking[i].flag {
             let entry: BjBlocking = reg.blocking[i];
             entry.flag = true;
-            mine.push(entry);
+            bj_push_blocking(&mine, entry);
         } else {
-            rest.push(reg.blocking[i]);
+            bj_push_blocking(&rest, reg.blocking[i]);
         };
         i = i + 1;
     }
@@ -616,9 +625,9 @@ fn bj_partition_blocking(reg: &BjRegistry, session_id: Str) -> BjPartition {
 fn bj_join_blocking(rest: Vec<BjBlocking>, mine: Vec<BjBlocking>) -> Vec<BjBlocking> {
     let entries: Vec<BjBlocking> = Vec::new();
     let i: u64 = 0;
-    while i < rest.len() { entries.push(rest[i]); i = i + 1; }
+    while i < rest.len() { bj_push_blocking(&entries, rest[i]); i = i + 1; }
     let j: u64 = 0;
-    while j < mine.len() { entries.push(mine[j]); j = j + 1; }
+    while j < mine.len() { bj_push_blocking(&entries, mine[j]); j = j + 1; }
     return entries;
 }
 
@@ -629,7 +638,7 @@ fn bj_pairs_of(mine: &Vec<BjBlocking>) -> Vec<BjPair> {
         i = i - 1;
         let title: Str = mine[i].title;
         if title.len == 0 { title = mine[i].id; };
-        backgrounded.push(BjPair { first: mine[i].type_, second: title });
+        bj_push_pair(&backgrounded, BjPair { first: mine[i].type_, second: title });
     }
     return backgrounded;
 }
