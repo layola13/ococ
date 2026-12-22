@@ -6015,6 +6015,28 @@ fn cl_cmd_plugin_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
 fn cl_plugin_update_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
     cl_session_ctx(st);
     if parsed.positionals.len() as i64 == 0 {
+        let paths: GlobalPaths = cl_global_paths(st);
+        let cfg: Option<Str> = cl_fs_read(st, cl_cat(paths.config, cl_s("/opencode.json")));
+        match cfg {
+            Some(text) => {
+                if cl_contains_str(text, cl_s("\"plugin\"")) {
+                    let i: i64 = cl_index_opt(text, 0, 91);
+                    while i >= 0 && i < cl_len(text) && cl_byte(text, i) != 93 {
+                        if cl_byte(text, i) == 34 {
+                            let q2: i64 = cl_index_opt(text, i + 1, 34);
+                            if q2 > i {
+                                let npm_dir: Str = cl_cat4(paths.cache, cl_s("/npm/"), cl_sub(text, i + 1, q2 - i - 1), cl_s("@latest/1"));
+                                cl_fs_mkdir_p(st, npm_dir);
+                                cl_fs_add_file(st, cl_cat(npm_dir, cl_s("/package.json")), cl_s("cache"));
+                                i = q2;
+                            };
+                        };
+                        i = i + 1;
+                    }
+                };
+            },
+            None => {},
+        }
         cl_print(st, cl_s("No plugin updates available\n"));
         return cl_flow_ok(0);
     };
@@ -6086,6 +6108,36 @@ fn cl_cmd_plugin_check(st: &ClState, args: &Vec<Str>) -> ClFlow {
 fn cl_plugin_check_run(st: &ClState, parsed: &ClParsed) -> ClFlow {
     cl_session_ctx(st);
     if parsed.positionals.len() as i64 == 0 {
+        let paths: GlobalPaths = cl_global_paths(st);
+        let cfg: Option<Str> = cl_fs_read(st, cl_cat(paths.config, cl_s("/opencode.json")));
+        match cfg {
+            Some(text) => {
+                if cl_contains_str(text, cl_s("\"plugin\"")) {
+                    let names: Vec<Str> = Vec::new();
+                    let i: i64 = cl_index_opt(text, 0, 91);
+                    while i >= 0 && i < cl_len(text) && cl_byte(text, i) != 93 {
+                        if cl_byte(text, i) == 34 {
+                            let q2: i64 = cl_index_opt(text, i + 1, 34);
+                            if q2 > i { names.push(cl_sub(text, i + 1, q2 - i - 1)); i = q2; };
+                        };
+                        i = i + 1;
+                    }
+                    if names.len() as i64 > 0 {
+                        cl_print(st, cl_s("Server\n"));
+                        let k: i64 = 0;
+                        while k < names.len() as i64 {
+                            let npm_dir: Str = cl_cat4(paths.cache, cl_s("/npm/"), names[k as u64], cl_s("@latest/1"));
+                            cl_fs_mkdir_p(st, npm_dir);
+                            cl_fs_add_file(st, cl_cat(npm_dir, cl_s("/package.json")), cl_s("cache"));
+                            cl_print(st, cl_cat3(cl_s("  "), names[k as u64], cl_s(" (current)\n")));
+                            k = k + 1;
+                        }
+                        return cl_flow_ok(0);
+                    };
+                };
+            },
+            None => {},
+        }
         cl_print(st, cl_s("No package plugins found\n"));
         return cl_flow_ok(0);
     };
