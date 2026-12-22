@@ -4,23 +4,28 @@
 // the identical scenario script against the OCaml original.
 @import "../src/location_watcher_policy.sla"
 
+// P2 face99: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -52,14 +57,14 @@ fn pats_equal(a: Vec<Str>, b: Vec<Str>) -> bool {
 
 fn one_pat(s: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(s);
+    h_push_str(&v, s);
     return v;
 }
 
 fn two_pats(a: Str, b: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_str(&v, a);
+    h_push_str(&v, b);
     return v;
 }
 
@@ -179,11 +184,11 @@ fn listener_record(w: World, cur: Vec<Str>) -> World {
     let chk: CurOut = get_current(w);
     w = chk.world;
     if pats_equal(chk.patterns, cur) {
-        w.notes.push(lit("assert-ok"));
+        h_push_str(&w.notes, lit("assert-ok"));
     } else {
-        w.notes.push(lit("assert-FAIL"));
+        h_push_str(&w.notes, lit("assert-FAIL"));
     };
-    w.observed.push(pats_canon(cur));
+    h_push_str(&w.observed, pats_canon(cur));
     return w;
 }
 
@@ -191,9 +196,9 @@ fn reenter_check(w: World) -> World {
     let chk: CurOut = get_current(w);
     w = chk.world;
     if pats_equal(chk.patterns, two_pats(lit("node_modules"), lit(".git"))) {
-        w.notes.push(lit("reenter-ok"));
+        h_push_str(&w.notes, lit("reenter-ok"));
     } else {
-        w.notes.push(lit("reenter-FAIL"));
+        h_push_str(&w.notes, lit("reenter-FAIL"));
     };
     return w;
 }

@@ -37,6 +37,12 @@
 // preserved at that boundary.
 @import "../../str_util/src/str_util.sla"
 
+// P2 face99: shared push helpers (volume convergence).
+fn lwp_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn lwp_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn lwp_push_bool(v: &Vec<bool>, x: bool) { v.push(x); }
+
+
 struct LwpPolicy {
     patterns: Vec<Str>,
     transforms: Vec<i64>,
@@ -148,7 +154,7 @@ struct LwpEditor {
 fn lwp_editor_add(editor: LwpEditor, patterns: Vec<Str>) -> LwpEditor {
     let i: i64 = 0;
     while i < len(patterns) {
-        editor.patterns.push(patterns[i]);
+        lwp_push_str(&editor.patterns, patterns[i]);
         i = i + 1;
     }
     return editor;
@@ -204,7 +210,7 @@ fn lwp_changed(policy: LwpPolicy) -> LwpChanged {
 }
 
 fn lwp_transform(policy: LwpPolicy, transform_id: i64) -> LwpChanged {
-    policy.transforms.push(transform_id);
+    lwp_push_i64(&policy.transforms, transform_id);
     return lwp_changed(policy);
 }
 
@@ -212,7 +218,7 @@ fn lwp_remove_transform_at(policy: LwpPolicy, idx: i64) -> LwpPolicy {
     let out: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(policy.transforms) {
-        if i != idx { out.push(policy.transforms[i]); };
+        if i != idx { lwp_push_i64(&out, policy.transforms[i]); };
         i = i + 1;
     }
     policy.transforms = out;
@@ -244,7 +250,7 @@ fn lwp_reload(policy: LwpPolicy) -> LwpChanged {
 }
 
 fn lwp_observe(policy: LwpPolicy, listener_id: i64) -> LwpPolicy {
-    policy.listeners.push(listener_id);
+    lwp_push_i64(&policy.listeners, listener_id);
     return policy;
 }
 
@@ -255,7 +261,7 @@ fn lwp_remove_listener(policy: LwpPolicy, listener_id: i64) -> LwpPolicy {
     let out: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < len(policy.listeners) {
-        if policy.listeners[i] != listener_id { out.push(policy.listeners[i]); };
+        if policy.listeners[i] != listener_id { lwp_push_i64(&out, policy.listeners[i]); };
         i = i + 1;
     }
     policy.listeners = out;
@@ -276,16 +282,16 @@ fn lwp_batch_begin(policy: LwpPolicy, shutdown: bool) -> LwpPolicy {
     let top: i64 = lwp_batch_top(policy);
     if !shutdown && top == 0 {
         // Nested normal batch runs inline in the outer batch.
-        policy.batch_kinds.push(2);
-        policy.batch_queued.push(false);
+        lwp_push_i64(&policy.batch_kinds, 2);
+        lwp_push_bool(&policy.batch_queued, false);
         return policy;
     };
     if shutdown {
-        policy.batch_kinds.push(1);
+        lwp_push_i64(&policy.batch_kinds, 1);
     } else {
-        policy.batch_kinds.push(0);
+        lwp_push_i64(&policy.batch_kinds, 0);
     };
-    policy.batch_queued.push(false);
+    lwp_push_bool(&policy.batch_queued, false);
     return policy;
 }
 
@@ -294,8 +300,8 @@ fn lwp_batch_pop(policy: LwpPolicy) -> LwpPolicy {
     let queued: Vec<bool> = Vec::new();
     let i: i64 = 0;
     while i + 1 < len(policy.batch_kinds) {
-        kinds.push(policy.batch_kinds[i]);
-        queued.push(policy.batch_queued[i]);
+        lwp_push_i64(&kinds, policy.batch_kinds[i]);
+        lwp_push_bool(&queued, policy.batch_queued[i]);
         i = i + 1;
     }
     policy.batch_kinds = kinds;

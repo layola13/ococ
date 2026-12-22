@@ -7769,3 +7769,24 @@ run. Runner toolchain paths modernized and
 ORACLE_ONLY/SKIP_NATIVE modes added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-location_watcher_policy-1. location_watcher_policy volume convergence (P2 face99)
+
+Next unconverged crate in the face18 re-ranking
+(80980 dump-sa lines; baseline d96decc).
+Converged by the face4-14 push method: shared
+lwp_push_*/h_push_* helpers at 29 push sites (12
+src + 17 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+d96decc): before 80980 lines / 2936929 B, after
+79085 lines / 2868299 B (-2.3% lines, -2.3%
+bytes). Fn-size over-5000 0 -> 0, peak
+step_recompute 3873 unchanged. Oracle 14 lines
+sha 3797287c, double-run identical via
+ORACLE_ONLY. JS node --jitless at --fn-size-error
+5000: 14/14, 0 diff vs oracle, byte-identical to
+the before run. Runner toolchain paths
+modernized (CAML_LD_LIBRARY_PATH + ocamlrun
+added) and ORACLE_ONLY mode added. Native leg
+not run locally (no bear SA build); pending
+xiaomao's serial rerun. WIP, not PASS.

@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
 # Differential run: OCaml original (lib/location_watcher_policy.ml
+# P2 face99 volume convergence: shared lwp_push_*/
+# h_push_* helpers at 29 push sites; dump-sa 80980
+# -> 79085 lines (2936929 -> 2868299 B,
+# -2.3%/-2.3%), fn-size over5000 0 -> 0 peak
+# step_recompute 3873. Oracle 14 lines sha
+# 3797287c double-run identical (ORACLE_ONLY); JS
+# node --jitless 14/14 0 diff byte-identical to
+# before. Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 # over Plugin_transform.State face + lib/json.ml) vs SLA port.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
+OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain/root/usr/bin/ocamlrun}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -17,8 +28,9 @@ cp sla/crates/location_watcher_policy/tests/location_watcher_policy_oracle.ml "$
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma \
   "$WORK/json.ml" "$WORK/plugin_transform.ml" \
   "$WORK/location_watcher_policy.ml" "$WORK/location_watcher_policy_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/location_watcher_policy_ocaml.txt"
+"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/location_watcher_policy_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/location_watcher_policy/tests/location_watcher_policy_harness.sla > "$EVIDENCE/location_watcher_policy_sla_raw.txt" 2> "$EVIDENCE/location_watcher_policy_sla_stderr.txt"
 python3 - "$EVIDENCE/location_watcher_policy_sla_raw.txt" "$EVIDENCE/location_watcher_policy_sla.txt" <<'PY'
 import sys
