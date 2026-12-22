@@ -7,7 +7,8 @@
   deterministic clock/rand patches in tests/build_oracle.py;
   driver forks+execs per case with exact env; oracle double-run
   byte-identical; fn-size peak 4976 < 5000). Runner:
-  tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases; AE12-S2a added the 15 root-drive-* cases. The Kit-era stub oracle (~170 *_stub.ml
+  tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases; AE12-S2a added the 15 root-drive-* cases;
+  AE12-S3 added the 14 root-tty-edit-* cases. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
@@ -134,6 +135,21 @@
   settle (S1b disclosure stands), poll 600s timeout real
   wait, seed-row tty rendering, assistant text emit
   (non-tty state only, not claimed equivalent).
+- AE12-S3 tty editing keys: probed first (22 oracle probe
+  cases). True edit path modeled (input+cursor state
+  machine, draw iff text/cursor changed): DEL Backspace,
+  Ctrl-A/E/K/U/W/B/F, Left/Right, Alt-B/F/D, Ctrl-D
+  Delete on nonempty input, slash-menu refresh on edit,
+  empty-input edit keys draw nothing. Home/End are
+  claimed by session.first/last bindings before input
+  dispatch (home-screen no-op, probed). Artifacts
+  excluded from the case set: BS byte 8 (Ctrl-H Other),
+  Alt-Backspace ESC+DEL (Meta ASCII Other), Delete
+  ESC[3~ (stub swallows ESC[3, '~' inserts). Up/Down
+  history recall and Tab autocomplete probed but outside
+  the confirmed key set, unmodeled. Word movement
+  mirrors Tui_input classes (space/word/punct); grapheme
+  steps approximate by UTF-8 continuation bytes.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
   mirroring under the case FIX root; NO_PROXY merge and
   Pty.unsetenv in Cli.run are unobservable and skipped. Run JSON
