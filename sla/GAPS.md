@@ -6765,3 +6765,32 @@ headers. Credential-shaped values are all fake.
   whole+object native 0 diff, fn-size peak 4976 < 5000
   (cw_cmd_store untouched), heap SA_HEAP_BYTES=1900000000.
   Native serial rerun after S10 decides PASS/score.
+
+## AE12-S12 cli auth-shell
+
+- auth list/export/logout/switch execution bodies over the
+  POSTPARSE stubs, recon first (22+8 oracle probe cases,
+  double-run byte-identical, evidence ae12-evidence-s12/):
+  list/logout/switch mirror load_context host-injected
+  empty credential store (three discovery clog); export
+  mirrors load_config_only + direct store open (clog
+  empty, db file created, tty secrets warning). Resolve
+  mirrors Auth_login.resolve_integration (trailing-slash
+  strip, exact id, unique case-insensitive name,
+  ambiguous error) over the bundled known-provider
+  id/name table plus google-ai-plan.
+- Disclosed: stored-credential rows (list/export
+  populated, logout/switch success) and env-connection
+  rows (incl. the logout env-authenticated error) are
+  unreachable on the empty injected store and unmodeled;
+  full catalog integration ids beyond the bundled
+  known-provider table and config-renamed providers are
+  unmodeled; login/import excluded; tty interactive
+  pickers stay POSTPARSE; export db-is-directory store
+  error face unmodeled.
+- Differential: cli harness 822 cases (14 new auth-*),
+  16402 canonical lines, oracle double-run
+  byte-identical, whole+object native 0 diff, fn-size
+  peak 4976 < 5000 (cw_cmd_store untouched), heap
+  SA_HEAP_BYTES=1900000000. Native serial rerun after
+  S11 decides PASS/score.
