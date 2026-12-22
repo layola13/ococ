@@ -148,7 +148,8 @@
   seeded. AB7-S57 covered upgrade/uninstall seeded.
   AB7-S58 covered pair/reload seeded. AB7-S59
   covered serve/api seeded. AB7-S60 covered service
-  status/stop seeded. Remaining
+  status/stop seeded. AB7-S61 covered machine
+  list/add seeded. Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs
