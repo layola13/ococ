@@ -6942,3 +6942,48 @@ headers. Credential-shaped values are all fake.
   fixed by copying urls/script elements, SLA legs
   rerun against the same oracle output PASS. Native
   serial rerun after S13 decides PASS/score.
+
+## AE12-S15 cli debug-shell
+
+- debug agents/config/heap-dump execution bodies over
+  the POSTPARSE stubs, recon first (18 oracle probe
+  cases, double-run byte-identical, evidence
+  ae12-evidence-s15/): agents/config ride the
+  load_context host-injected surface (scripted db,
+  three discovery clog); agents prints the bundled
+  Agent registry (server_agent_json shape, sorted by
+  id) as per-agent pretty-JSON literal chunks (plan
+  paths interpolate home), config agent overlay subset
+  (custom agent insert sorted, disabled/disable
+  removes, description/mode/hidden/system/color/
+  steps/model fields, default permissions plus
+  browser/skill deny); config prints config entries
+  (document info subset: model selection, agents
+  description/mode/hidden/disabled, providers
+  name/settings/headers with redact_config secret-name
+  and headers redaction to "***", then the directory
+  entry). Heap-dump with --server rides the scripted
+  https face (OPENCODE_CLI_REMOTE heap-ok/dir/
+  ignored/404/500/bad; exit = unscripted): POST
+  /api/debug/heap-dump with url-encoded directory
+  query, 2xx path print, directory-ignored warning,
+  404 unsupported error, non-2xx message/body error,
+  bad-body error, unscripted plain "no scripted http
+  response"; no --server keeps the no-server error.
+- Disclosed: agent table bundled literal; config
+  agent/provider/info fields beyond the modeled
+  subset, integration/wellknown entries and
+  opencode.jsonc discovery unmodeled; heap no-server
+  discover() registration path unmodeled (no-server
+  error modeled); http real-socket excluded; scripted
+  response table covers the case set only.
+- Differential: cli harness 864 cases (14 new
+  debug-*), 17420 canonical lines, oracle double-run
+  byte-identical (runs 1 and 3; run 2 hit the known
+  root-drive-config-ollama extra-probe timing flake,
+  disclosed), whole+object native 0 diff, fn-size
+  peak 4976 < 5000 (cw_cmd_store untouched), heap
+  SA_HEAP_BYTES=1900000000 (agents bundled/seeded
+  heap isolated-verified in the full harness run, no
+  OOM). Native serial rerun after S14 decides
+  PASS/score.

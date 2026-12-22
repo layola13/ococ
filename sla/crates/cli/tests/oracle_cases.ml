@@ -864,6 +864,20 @@ let setups : (string * setup) list = [
   ("machine-forbidden", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "machine-forbidden")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("machine-unexpected", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "machine-unexpected")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("machine-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-agents", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-agents-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"agent\":{\"myagent\":{\"description\":\"hi there\",\"mode\":\"subagent\"}},\"model\":\"acme/widget\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-agents-disable", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"agents\":{\"build\":{\"disabled\":true}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-config-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"agent\":{\"myagent\":{\"description\":\"hi there\",\"mode\":\"subagent\"}},\"model\":\"acme/widget\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-config-redact", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.config/opencode"]; files = [("home/.config/opencode/opencode.json", "{\"providers\":{\"acme\":{\"name\":\"Acme\",\"settings\":{\"apiKey\":\"sekret\",\"region\":\"eu\"},\"headers\":{\"Authorization\":\"Bearer x\",\"X-Trace\":\"t1\"}}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-directory", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-dir")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-ignored", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-ignored")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-404", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-404")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-bad-body", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "heap-bad")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("debug-heap-no-server", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4329,5 +4343,47 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("machine-unscripted", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["machine"; "list"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-agents", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"]))
+  );
+  ("debug-agents-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"]))
+  );
+  ("debug-agents-disable", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "agents"]))
+  );
+  ("debug-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("debug-config-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("debug-config-redact", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("debug-heap-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-directory", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--directory"; "sub dir"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-ignored", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--directory"; "sub dir"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-404", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-bad-body", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-unscripted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"; "--server"; "https://remote.test:4096"]))
+  );
+  ("debug-heap-no-server", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "heap-dump"]))
   );
 ]
