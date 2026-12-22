@@ -7646,3 +7646,25 @@ the before run. Runner toolchain paths
 modernized and ORACLE_ONLY mode added. Native leg
 not run locally (no bear SA build); pending
 xiaomao's serial rerun. WIP, not PASS.
+
+## P2-live_overlay-1. live_overlay volume convergence (P2 face93)
+
+Next unconverged crate in the face18 re-ranking
+(143461 dump-sa lines; baseline dccccc2; tui and
+json skipped as AD-next/AD7 delivered).
+Converged by the face4-14 push method: shared
+lo_push_*/h_push_* helpers at 53 push sites (19
+src + 34 harness, no unresolved sites). Volume
+A/B (whole unit dump-sa, paired baseline
+dccccc2): before 143461 lines / 5134465 B, after
+131612 lines / 4698653 B (-8.3% lines, -8.5%
+bytes). Fn-size over-5000 0 -> 0, peak
+lo_push_running 4436 (was push_running 4683).
+Oracle 38 lines sha 895cea3c, double-run
+identical via ORACLE_ONLY. JS node --jitless at
+--fn-size-error 5000: 38/38, 0 diff vs oracle,
+byte-identical to the before run. Runner
+toolchain paths modernized and ORACLE_ONLY mode
+added. Native leg not run locally (no bear SA
+build); pending xiaomao's serial rerun. WIP, not
+PASS.

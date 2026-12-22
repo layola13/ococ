@@ -13,6 +13,23 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../message/src/message.sla"
 
+// P2 face93: shared push helpers (volume convergence).
+fn lo_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+fn lo_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn lo_push_toolcontent(v: &Vec<MsgToolContent>, x: MsgToolContent) { v.push(x); }
+fn lo_push_running(v: &Vec<MsgRunning>, x: MsgRunning) { v.push(x); }
+fn lo_push_completed(v: &Vec<MsgCompleted>, x: MsgCompleted) { v.push(x); }
+fn lo_push_toolerror(v: &Vec<MsgToolError>, x: MsgToolError) { v.push(x); }
+fn lo_push_contentref(v: &Vec<ContentRef>, x: ContentRef) { v.push(x); }
+fn lo_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn lo_push_assistant(v: &Vec<MsgAssistant>, x: MsgAssistant) { v.push(x); }
+fn lo_push_ltentry(v: &Vec<LtEntry>, x: LtEntry) { v.push(x); }
+fn lo_push_ltmentry(v: &Vec<LtmEntry>, x: LtmEntry) { v.push(x); }
+fn lo_push_ltmcall(v: &Vec<LtmCall>, x: LtmCall) { v.push(x); }
+fn lo_push_textpart(v: &Vec<MsgTextPart>, x: MsgTextPart) { v.push(x); }
+fn lo_push_toolpart(v: &Vec<MsgToolPart>, x: MsgToolPart) { v.push(x); }
+
+
 // ---- Message model (lib/message.ml shapes) ----
 
 struct MsgModelRef {
@@ -305,7 +322,7 @@ fn copy_json(j: &Json) -> Json {
             let out: Vec<Json> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
-                out.push(copy_json(&items[i]));
+                lo_push_json(&out, copy_json(&items[i]));
                 i = i + 1;
             }
             Json::Arr(out)
@@ -318,7 +335,7 @@ fn copy_fields(fields: &Vec<JsonField>) -> Vec<JsonField> {
     let out: Vec<JsonField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        out.push(JsonField { key: fields[i].key, value: copy_json(&fields[i].value) });
+        lo_push_jsonfield(&out, JsonField { key: fields[i].key, value: copy_json(&fields[i].value) });
         i = i + 1;
     }
     return out;
@@ -425,7 +442,7 @@ fn copy_tool_contents(v: &Vec<MsgToolContent>) -> Vec<MsgToolContent> {
     let out: Vec<MsgToolContent> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(copy_tool_content(&v[i]));
+        lo_push_toolcontent(&out, copy_tool_content(&v[i]));
         i = i + 1;
     }
     return out;
@@ -456,7 +473,7 @@ fn empty_tool_error() -> MsgToolError {
 }
 
 fn clone_running_input(runnings: &Vec<MsgRunning>, index: i64) -> i64 {
-    runnings.push(empty_running());
+    lo_push_running(&runnings, empty_running());
     let dst: i64 = len(runnings) - 1;
     runnings[dst].input = copy_fields(&runnings[index].input);
     return dst;
@@ -481,7 +498,7 @@ fn clone_running(runnings: &Vec<MsgRunning>, index: i64) -> i64 {
 }
 
 fn clone_completed_input(completeds: &Vec<MsgCompleted>, index: i64) -> i64 {
-    completeds.push(empty_completed());
+    lo_push_completed(&completeds, empty_completed());
     let dst: i64 = len(completeds) - 1;
     completeds[dst].input = copy_fields(&completeds[index].input);
     return dst;
@@ -503,7 +520,7 @@ fn clone_completed(completeds: &Vec<MsgCompleted>, index: i64) -> i64 {
 }
 
 fn clone_tool_error_input(errors: &Vec<MsgToolError>, index: i64) -> i64 {
-    errors.push(empty_tool_error());
+    lo_push_toolerror(&errors, empty_tool_error());
     let dst: i64 = len(errors) - 1;
     errors[dst].input = copy_fields(&errors[index].input);
     return dst;
@@ -533,7 +550,7 @@ fn copy_content(v: &Vec<ContentRef>) -> Vec<ContentRef> {
     let out: Vec<ContentRef> = Vec::new();
     let i: i64 = 0;
     while i < len(v) {
-        out.push(ContentRef { kind: v[i].kind, index: v[i].index });
+        lo_push_contentref(&out, ContentRef { kind: v[i].kind, index: v[i].index });
         i = i + 1;
     }
     return out;
@@ -550,7 +567,7 @@ fn copy_snapshot(v: &Option<MsgSnapshot>) -> Option<MsgSnapshot> {
                         let out: Vec<Str> = Vec::new();
                         let i: i64 = 0;
                         while i < len(fs) {
-                            out.push(fs[i]);
+                            lo_push_str(&out, fs[i]);
                             i = i + 1;
                         }
                         Some(out)
@@ -603,7 +620,7 @@ fn copy_assistant_tail(dst: &MsgAssistant, src: &MsgAssistant) {
 // source entry is untouched, matching the original's new
 // message value.
 fn msg_clone_assistant(assistants: &Vec<MsgAssistant>, index: i64) -> i64 {
-    assistants.push(msg_empty_assistant());
+    lo_push_assistant(&assistants, msg_empty_assistant());
     let dst: i64 = len(assistants) - 1;
     copy_assistant_head(&assistants[dst], &assistants[index]);
     copy_assistant_tail(&assistants[dst], &assistants[index]);
@@ -640,7 +657,7 @@ fn lt_set(state: &LtState, message_id: Str, text: Str) {
     if idx >= 0 {
         state.live[idx] = LtEntry { message_id: message_id, text: text };
     } else {
-        state.live.push(LtEntry { message_id: message_id, text: text });
+        lo_push_ltentry(&state.live, LtEntry { message_id: message_id, text: text });
     };
 }
 
@@ -660,7 +677,7 @@ fn lt_clear(state: &LtState, message_id: Str) {
     let kept: Vec<LtEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(state.live) {
-        if i != idx { kept.push(state.live[i]); };
+        if i != idx { lo_push_ltentry(&kept, state.live[i]); };
         i = i + 1;
     }
     state.live = kept;
@@ -708,14 +725,14 @@ fn ltm_call_index(calls: &Vec<LtmCall>, call_id: Str) -> i64 {
 fn ltm_set(state: &LtmState, message_id: Str, call_id: Str, metadata: Vec<JsonField>) {
     let idx: i64 = ltm_index(state, message_id);
     if idx < 0 {
-        state.live.push(LtmEntry { message_id: message_id, calls: Vec::new() });
+        lo_push_ltmentry(&state.live, LtmEntry { message_id: message_id, calls: Vec::new() });
         idx = len(state.live) - 1;
     };
     let cidx: i64 = ltm_call_index(&state.live[idx].calls, call_id);
     if cidx >= 0 {
         state.live[idx].calls[cidx] = LtmCall { call_id: call_id, metadata: metadata };
     } else {
-        state.live[idx].calls.push(LtmCall { call_id: call_id, metadata: metadata });
+        lo_push_ltmcall(&state.live[idx].calls, LtmCall { call_id: call_id, metadata: metadata });
     };
 }
 
@@ -725,7 +742,7 @@ fn ltm_remove_entry(state: &LtmState, idx: i64) {
     let kept: Vec<LtmEntry> = Vec::new();
     let i: i64 = 0;
     while i < len(state.live) {
-        if i != idx { kept.push(state.live[i]); };
+        if i != idx { lo_push_ltmentry(&kept, state.live[i]); };
         i = i + 1;
     }
     state.live = kept;
@@ -736,7 +753,7 @@ fn ltm_clear_call(state: &LtmState, idx: i64, cid: Str) {
     let i: i64 = 0;
     while i < len(state.live[idx].calls) {
         if !str_equal(state.live[idx].calls[i].call_id, cid) {
-            kept_calls.push(state.live[idx].calls[i]);
+            lo_push_ltmcall(&kept_calls, state.live[idx].calls[i]);
         };
         i = i + 1;
     }
@@ -790,13 +807,13 @@ fn ltm_merge(base: Vec<JsonField>, overlay: Vec<JsonField>) -> Vec<JsonField> {
             Some(v) => { v },
             None => { copy_json(&base[i].value) }
         };
-        merged.push(JsonField { key: base[i].key, value: value });
+        lo_push_jsonfield(&merged, JsonField { key: base[i].key, value: value });
         i = i + 1;
     }
     i = 0;
     while i < len(overlay) {
         if !ltm_mem_assoc(&base, overlay[i].key) {
-            merged.push(JsonField {
+            lo_push_jsonfield(&merged, JsonField {
                 key: overlay[i].key,
                 value: copy_json(&overlay[i].value),
             });
@@ -827,7 +844,7 @@ fn lt_overlay(assistants: &Vec<MsgAssistant>, texts: &Vec<MsgTextPart>, state: &
     if pos < 0 { return message; };
     let dst: i64 = msg_clone_assistant(assistants, src);
     let old: i64 = assistants[dst].content[pos].index;
-    texts.push(MsgTextPart {
+    lo_push_textpart(&texts, MsgTextPart {
         text: state.live[idx].text,
         native: copy_opt_fields(&texts[old].native),
     });
@@ -849,7 +866,7 @@ fn empty_tool_part() -> MsgToolPart {
 }
 
 fn clone_tool_part_head(tools: &Vec<MsgToolPart>, tidx: i64) -> i64 {
-    tools.push(empty_tool_part());
+    lo_push_toolpart(&tools, empty_tool_part());
     let dst: i64 = len(tools) - 1;
     tools[dst].id = tools[tidx].id;
     tools[dst].name = tools[tidx].name;

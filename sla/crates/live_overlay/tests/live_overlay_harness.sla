@@ -3,6 +3,22 @@
 // mirrors live_overlay_oracle.ml line for line.
 @import "../src/live_overlay.sla"
 
+// P2 face93: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
+fn h_push_textpart(v: &Vec<MsgTextPart>, x: MsgTextPart) { v.push(x); }
+fn h_push_contentref(v: &Vec<ContentRef>, x: ContentRef) { v.push(x); }
+fn h_push_reasoningpart(v: &Vec<MsgReasoningPart>, x: MsgReasoningPart) { v.push(x); }
+fn h_push_compactionpart(v: &Vec<MsgCompactionPart>, x: MsgCompactionPart) { v.push(x); }
+fn h_push_running(v: &Vec<MsgRunning>, x: MsgRunning) { v.push(x); }
+fn h_push_toolpart(v: &Vec<MsgToolPart>, x: MsgToolPart) { v.push(x); }
+fn h_push_toolcontent(v: &Vec<MsgToolContent>, x: MsgToolContent) { v.push(x); }
+fn h_push_completed(v: &Vec<MsgCompleted>, x: MsgCompleted) { v.push(x); }
+fn h_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn h_push_assistant(v: &Vec<MsgAssistant>, x: MsgAssistant) { v.push(x); }
+fn h_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
+
+
 fn lit(s: string) -> Str { return str_from_string(s); }
 
 fn esc(s: Str) -> Str {
@@ -11,17 +27,17 @@ fn esc(s: Str) -> Str {
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 && b != 34 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92); out.push(92);
+            h_push_u8(&out, 92); h_push_u8(&out, 92);
         } else if b == 34 {
-            out.push(92); out.push(34);
+            h_push_u8(&out, 92); h_push_u8(&out, 34);
         } else {
-            out.push(92); out.push(120);
+            h_push_u8(&out, 92); h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -609,16 +625,16 @@ fn jf(k: string, v: Json) -> JsonField {
 
 fn fields2(a: JsonField, b: JsonField) -> Vec<JsonField> {
     let v: Vec<JsonField> = Vec::new();
-    v.push(a);
-    v.push(b);
+    h_push_jsonfield(&v, a);
+    h_push_jsonfield(&v, b);
     return v;
 }
 
 fn fields3(a: JsonField, b: JsonField, c: JsonField) -> Vec<JsonField> {
     let v: Vec<JsonField> = Vec::new();
-    v.push(a);
-    v.push(b);
-    v.push(c);
+    h_push_jsonfield(&v, a);
+    h_push_jsonfield(&v, b);
+    h_push_jsonfield(&v, c);
     return v;
 }
 
@@ -627,26 +643,26 @@ fn base1(id: string) -> MsgBase {
 }
 
 fn add_text(assistants: &Vec<MsgAssistant>, texts: &Vec<MsgTextPart>, aidx: i64, t: string) {
-    texts.push(MsgTextPart { text: lit(t), native: None });
-    assistants[aidx].content.push(ContentRef { kind: 0, index: len(texts) - 1 });
+    h_push_textpart(&texts, MsgTextPart { text: lit(t), native: None });
+    h_push_contentref(&assistants[aidx].content, ContentRef { kind: 0, index: len(texts) - 1 });
 }
 
 fn add_reasoning(assistants: &Vec<MsgAssistant>, reasonings: &Vec<MsgReasoningPart>, aidx: i64) {
-    reasonings.push(MsgReasoningPart {
+    h_push_reasoningpart(&reasonings, MsgReasoningPart {
         text: lit("think"), native: None, time_created: Some(1500), time_completed: Some(1600),
     });
-    assistants[aidx].content.push(ContentRef { kind: 1, index: len(reasonings) - 1 });
+    h_push_contentref(&assistants[aidx].content, ContentRef { kind: 1, index: len(reasonings) - 1 });
 }
 
 fn add_cpart(assistants: &Vec<MsgAssistant>, cparts: &Vec<MsgCompactionPart>, aidx: i64) {
-    cparts.push(MsgCompactionPart {
+    h_push_compactionpart(&cparts, MsgCompactionPart {
         provider: lit("anthropic"), id: Some(lit("cp1")), encrypted: None, text: Some(lit("sum")),
     });
-    assistants[aidx].content.push(ContentRef { kind: 2, index: len(cparts) - 1 });
+    h_push_contentref(&assistants[aidx].content, ContentRef { kind: 2, index: len(cparts) - 1 });
 }
 
 fn push_tool_ref(assistants: &Vec<MsgAssistant>, tools: &Vec<MsgToolPart>, aidx: i64) {
-    assistants[aidx].content.push(ContentRef { kind: 3, index: len(tools) - 1 });
+    h_push_contentref(&assistants[aidx].content, ContentRef { kind: 3, index: len(tools) - 1 });
 }
 
 fn running_input() -> Vec<JsonField> {
@@ -654,7 +670,7 @@ fn running_input() -> Vec<JsonField> {
 }
 
 fn push_running(runnings: &Vec<MsgRunning>, meta: Vec<JsonField>) {
-    runnings.push(MsgRunning { input: running_input(), metadata: meta, data: None });
+    h_push_running(&runnings, MsgRunning { input: running_input(), metadata: meta, data: None });
 }
 
 fn fill_tool_running(tools: &Vec<MsgToolPart>, tidx: i64, id: string, ridx: i64) {
@@ -667,7 +683,7 @@ fn fill_tool_running(tools: &Vec<MsgToolPart>, tidx: i64, id: string, ridx: i64)
 
 fn add_tool_running(assistants: &Vec<MsgAssistant>, tools: &Vec<MsgToolPart>, runnings: &Vec<MsgRunning>, aidx: i64, id: string, meta: Vec<JsonField>) {
     push_running(runnings, meta);
-    tools.push(empty_tool_part());
+    h_push_toolpart(&tools, empty_tool_part());
     fill_tool_running(tools, len(tools) - 1, id, len(runnings) - 1);
     push_tool_ref(assistants, tools, aidx);
 }
@@ -678,18 +694,18 @@ fn tool_file1() -> MsgToolFile {
 
 fn completed_content() -> Vec<MsgToolContent> {
     let content: Vec<MsgToolContent> = Vec::new();
-    content.push(MsgToolContent::ToolText(lit("done")));
+    h_push_toolcontent(&content, MsgToolContent::ToolText(lit("done")));
     return content;
 }
 
 fn completed_content2() -> Vec<MsgToolContent> {
     let content: Vec<MsgToolContent> = completed_content();
-    content.push(MsgToolContent::ToolFile(tool_file1()));
+    h_push_toolcontent(&content, MsgToolContent::ToolFile(tool_file1()));
     return content;
 }
 
 fn push_completed(completeds: &Vec<MsgCompleted>) {
-    completeds.push(MsgCompleted {
+    h_push_completed(&completeds, MsgCompleted {
         input: fields2(jf("path", Json::Text(lit("/x"))), jf("k", Json::Bool(true))),
         content: completed_content2(),
         metadata: Some(fields2(jf("m", Json::Int(1)), jf("z", Json::Null))),
@@ -698,7 +714,7 @@ fn push_completed(completeds: &Vec<MsgCompleted>) {
 
 fn add_tool_completed(assistants: &Vec<MsgAssistant>, tools: &Vec<MsgToolPart>, completeds: &Vec<MsgCompleted>, aidx: i64, id: string) {
     push_completed(completeds);
-    tools.push(MsgToolPart {
+    h_push_toolpart(&tools, MsgToolPart {
         id: lit(id),
         name: lit("read"),
         executed: Some(true),
@@ -716,8 +732,8 @@ fn streaming_native() -> Vec<JsonField> {
 }
 
 fn add_tool_streaming(assistants: &Vec<MsgAssistant>, tools: &Vec<MsgToolPart>, streamings: &Vec<Str>, aidx: i64, id: string) {
-    streamings.push(lit("{\"par"));
-    tools.push(MsgToolPart {
+    h_push_str(&streamings, lit("{\"par"));
+    h_push_toolpart(&tools, MsgToolPart {
         id: lit(id),
         name: lit("edit"),
         executed: Some(false),
@@ -743,8 +759,8 @@ fn fill_assistant_head(assistants: &Vec<MsgAssistant>, aidx: i64, id: string) {
 
 fn fill_assistant_tail(assistants: &Vec<MsgAssistant>, aidx: i64) {
     let files: Vec<Str> = Vec::new();
-    files.push(lit("a.txt"));
-    files.push(lit("b.txt"));
+    h_push_str(&files, lit("a.txt"));
+    h_push_str(&files, lit("b.txt"));
     assistants[aidx].snapshot = Some(MsgSnapshot { start: Some(lit("s0")), end_: None, files: Some(files) });
     assistants[aidx].finish = Some(lit("stop"));
     assistants[aidx].raw_finish = Some(lit("end_turn"));
@@ -763,7 +779,7 @@ fn fill_assistant_tail(assistants: &Vec<MsgAssistant>, aidx: i64) {
 }
 
 fn build_assistant_a(assistants: &Vec<MsgAssistant>, texts: &Vec<MsgTextPart>, reasonings: &Vec<MsgReasoningPart>, tools: &Vec<MsgToolPart>, runnings: &Vec<MsgRunning>, id: string) -> MsgMessage {
-    assistants.push(msg_empty_assistant());
+    h_push_assistant(&assistants, msg_empty_assistant());
     let aidx: i64 = len(assistants) - 1;
     fill_assistant_head(assistants, aidx, id);
     fill_assistant_tail(assistants, aidx);
@@ -776,7 +792,7 @@ fn build_assistant_a(assistants: &Vec<MsgAssistant>, texts: &Vec<MsgTextPart>, r
 }
 
 fn build_assistant_b(assistants: &Vec<MsgAssistant>, cparts: &Vec<MsgCompactionPart>, tools: &Vec<MsgToolPart>, streamings: &Vec<Str>, runnings: &Vec<MsgRunning>, completeds: &Vec<MsgCompleted>, id: string) -> MsgMessage {
-    assistants.push(msg_empty_assistant());
+    h_push_assistant(&assistants, msg_empty_assistant());
     let aidx: i64 = len(assistants) - 1;
     fill_assistant_head(assistants, aidx, id);
     fill_assistant_tail(assistants, aidx);
@@ -788,7 +804,7 @@ fn build_assistant_b(assistants: &Vec<MsgAssistant>, cparts: &Vec<MsgCompactionP
 }
 
 fn build_assistant_empty(assistants: &Vec<MsgAssistant>, id: string) -> MsgMessage {
-    assistants.push(msg_empty_assistant());
+    h_push_assistant(&assistants, msg_empty_assistant());
     let aidx: i64 = len(assistants) - 1;
     fill_assistant_head(assistants, aidx, id);
     fill_assistant_tail(assistants, aidx);
@@ -797,14 +813,14 @@ fn build_assistant_empty(assistants: &Vec<MsgAssistant>, id: string) -> MsgMessa
 
 fn vec_json1() -> Vec<Json> {
     let v: Vec<Json> = Vec::new();
-    v.push(Json::Text(lit("f1")));
+    h_push_json(&v, Json::Text(lit("f1")));
     return v;
 }
 
 fn vec_json2() -> Vec<Json> {
     let v: Vec<Json> = Vec::new();
-    v.push(Json::Int(5));
-    v.push(Json::Bool(false));
+    h_push_json(&v, Json::Int(5));
+    h_push_json(&v, Json::Bool(false));
     return v;
 }
 
