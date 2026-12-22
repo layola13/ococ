@@ -103,7 +103,10 @@
   yet modeled). AB7-S23 ported plugin update (empty
   config no-arg + unknown target handler error;
   outdated/registry + real update install not yet
-  modeled). Remaining
+  modeled). AB7-S24 covered plugin add invalid-target
+  validation (local path + tarball URL handler error;
+  valid registry/git install network path remains
+  POSTPARSE, not yet modeled). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

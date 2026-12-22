@@ -669,6 +669,8 @@ let setups : (string * setup) list = [
   ("ab7-plugin-check-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-update", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-update-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-add-invalid", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-add-url", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3548,5 +3550,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-plugin-update-unknown", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "update"; "somepkg"]))
+  );
+  ("ab7-plugin-add-invalid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "add"; "./local"]))
+  );
+  ("ab7-plugin-add-url", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "add"; "https://example.com/pkg.tgz"]))
   );
 ]
