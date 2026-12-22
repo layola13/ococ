@@ -1,23 +1,29 @@
 // Differential harness for ai_job_outcomes (pure surface).
 @import "../src/ai_job_outcomes.sla"
 
+// P2 face90: shared push helpers (volume convergence).
+fn h_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn h_push_jfield(v: &Vec<JField>, x: JField) { v.push(x); }
+fn h_push_jobpair(v: &Vec<JobPair>, x: JobPair) { v.push(x); }
+
+
 fn esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b >= 32 && b <= 126 && b != 92 {
-            out.push(b as u8);
+            h_push_u8(&out, b as u8);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 92);
         } else {
-            out.push(92);
-            out.push(120);
+            h_push_u8(&out, 92);
+            h_push_u8(&out, 120);
             let hi: i64 = b >> 4;
             let lo: i64 = b & 15;
-            if hi < 10 { out.push((48 + hi) as u8); } else { out.push((87 + hi) as u8); };
-            if lo < 10 { out.push((48 + lo) as u8); } else { out.push((87 + lo) as u8); };
+            if hi < 10 { h_push_u8(&out, (48 + hi) as u8); } else { h_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { h_push_u8(&out, (48 + lo) as u8); } else { h_push_u8(&out, (87 + lo) as u8); };
         };
         i = i + 1;
     }
@@ -51,7 +57,7 @@ fn fields0() -> Vec<JField> {
 }
 
 fn push_f(f: Vec<JField>, k: string, v: JVal) -> Vec<JField> {
-    f.push(jfield(k, v));
+    h_push_jfield(&f, jfield(k, v));
     return f;
 }
 
@@ -74,16 +80,16 @@ fn xai_err_body(raw: string, code: JVal) -> JVal {
 
 fn weird_raw() -> Str {
     let v: Vec<u8> = Vec::new();
-    v.push(97);
-    v.push(34);
-    v.push(92);
-    v.push(1);
-    v.push(9);
-    v.push(127);
-    v.push(195);
-    v.push(169);
-    v.push(10);
-    v.push(8);
+    h_push_u8(&v, 97);
+    h_push_u8(&v, 34);
+    h_push_u8(&v, 92);
+    h_push_u8(&v, 1);
+    h_push_u8(&v, 9);
+    h_push_u8(&v, 127);
+    h_push_u8(&v, 195);
+    h_push_u8(&v, 169);
+    h_push_u8(&v, 10);
+    h_push_u8(&v, 8);
     return str_from_vec(v);
 }
 
@@ -167,7 +173,7 @@ fn mm_task_body(raw: string, code: JVal, with_code: bool) -> JVal {
 
 fn weird_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("paused", "suspended"));
-    t.push(job_pair("dead", "failed"));
+    h_push_jobpair(&t, job_pair("paused", "suspended"));
+    h_push_jobpair(&t, job_pair("dead", "failed"));
     return t;
 }

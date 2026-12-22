@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 # Differential run: OCaml lib/ai_job_outcomes.ml vs SLA port.
+# P2 face90 volume convergence: shared aj_push_*/
+# h_push_* helpers at 76 push sites; dump-sa 158590
+# -> 151877 lines (5627264 -> 5383917 B,
+# -4.2%/-4.3%), fn-size over5000 0 -> 0 peak
+# jsonm_object_fields 3445. Oracle 45 lines sha
+# a658cad1 double-run identical (ORACLE_ONLY); JS
+# node --jitless 45/45 0 diff byte-identical to
+# before. Runner paths modernized + ORACLE_ONLY;
+# native pending bear SA rerun (WIP, not PASS).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
+OCAMLC="${OCAMLC:-$HOME/workspace/toolchain/root/usr/bin/ocamlc.opt}"
+export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain/root/usr/lib/ocaml}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-j}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -12,8 +22,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 cp lib/json.ml lib/ai_job_outcomes.ml sla/crates/ai_job_outcomes/tests/ai_job_outcomes_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/ai_job_outcomes.ml" "$WORK/ai_job_outcomes_oracle.ml"
-"$WORK/oracle" > "$EVIDENCE/ai_job_outcomes_ocaml.txt"
+"$HOME/workspace/toolchain/root/usr/bin/ocamlrun" "$WORK/oracle" > "$EVIDENCE/ai_job_outcomes_ocaml.txt"
 
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 "$SLA_TEST_SLA" --run-file sla/crates/ai_job_outcomes/tests/ai_job_outcomes_harness.sla > "$EVIDENCE/ai_job_outcomes_sla_raw.txt" 2> "$EVIDENCE/ai_job_outcomes_sla_stderr.txt"
 python3 - "$EVIDENCE/ai_job_outcomes_sla_raw.txt" "$EVIDENCE/ai_job_outcomes_sla.txt" <<'PY'
 import sys

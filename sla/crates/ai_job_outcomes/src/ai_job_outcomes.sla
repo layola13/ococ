@@ -14,6 +14,11 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../json/src/json.sla"
 
+// P2 face90: shared push helpers (volume convergence).
+fn aj_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn aj_push_jobpair(v: &Vec<JobPair>, x: JobPair) { v.push(x); }
+
+
 enum JobOutcome {
     JobRunning,
     JobCompleted,
@@ -74,39 +79,39 @@ fn job_failure_of(table: Vec<JobPair>, code: Option<Str>) -> Str {
 // printable ASCII literal.
 fn ocaml_quote_s(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(34);
+    aj_push_u8(&out, 34);
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
         if b == 34 {
-            out.push(92);
-            out.push(34);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, 34);
         } else if b == 92 {
-            out.push(92);
-            out.push(92);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, 92);
         } else if b == 10 {
-            out.push(92);
-            out.push(110);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, 110);
         } else if b == 13 {
-            out.push(92);
-            out.push(114);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, 114);
         } else if b == 9 {
-            out.push(92);
-            out.push(116);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, 116);
         } else if b == 8 {
-            out.push(92);
-            out.push(98);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, 98);
         } else if b < 32 || b >= 127 {
-            out.push(92);
-            out.push((48 + b / 100) as u8);
-            out.push((48 + (b / 10) % 10) as u8);
-            out.push((48 + b % 10) as u8);
+            aj_push_u8(&out, 92);
+            aj_push_u8(&out, (48 + b / 100) as u8);
+            aj_push_u8(&out, (48 + (b / 10) % 10) as u8);
+            aj_push_u8(&out, (48 + b % 10) as u8);
         } else {
-            out.push(b as u8);
+            aj_push_u8(&out, b as u8);
         };
         i = i + 1;
     }
-    out.push(34);
+    aj_push_u8(&out, 34);
     return str_from_vec(out);
 }
 
@@ -172,26 +177,26 @@ fn job_unfinished_message(name: Str, id: Str, outcome: JobOutcome) -> Str {
 
 fn xai_video_status_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("pending", "running"));
-    t.push(job_pair("queued", "running"));
-    t.push(job_pair("running", "running"));
-    t.push(job_pair("processing", "running"));
-    t.push(job_pair("in_progress", "running"));
-    t.push(job_pair("done", "completed"));
-    t.push(job_pair("completed", "completed"));
-    t.push(job_pair("cancelled", "cancelled"));
-    t.push(job_pair("canceled", "cancelled"));
-    t.push(job_pair("failed", "failed"));
-    t.push(job_pair("expired", "expired"));
+    aj_push_jobpair(&t, job_pair("pending", "running"));
+    aj_push_jobpair(&t, job_pair("queued", "running"));
+    aj_push_jobpair(&t, job_pair("running", "running"));
+    aj_push_jobpair(&t, job_pair("processing", "running"));
+    aj_push_jobpair(&t, job_pair("in_progress", "running"));
+    aj_push_jobpair(&t, job_pair("done", "completed"));
+    aj_push_jobpair(&t, job_pair("completed", "completed"));
+    aj_push_jobpair(&t, job_pair("cancelled", "cancelled"));
+    aj_push_jobpair(&t, job_pair("canceled", "cancelled"));
+    aj_push_jobpair(&t, job_pair("failed", "failed"));
+    aj_push_jobpair(&t, job_pair("expired", "expired"));
     return t;
 }
 
 fn xai_video_failure_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("invalid_argument", "InvalidRequest"));
-    t.push(job_pair("failed_precondition", "InvalidRequest"));
-    t.push(job_pair("permission_denied", "Authentication"));
-    t.push(job_pair("imagine:content-moderated", "ContentFilter"));
+    aj_push_jobpair(&t, job_pair("invalid_argument", "InvalidRequest"));
+    aj_push_jobpair(&t, job_pair("failed_precondition", "InvalidRequest"));
+    aj_push_jobpair(&t, job_pair("permission_denied", "Authentication"));
+    aj_push_jobpair(&t, job_pair("imagine:content-moderated", "ContentFilter"));
     return t;
 }
 
@@ -230,24 +235,24 @@ fn xai_video_status(body: JVal) -> JobOutcome {
 
 fn minimax_video_status_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("queued", "running"));
-    t.push(job_pair("running", "running"));
-    t.push(job_pair("succeeded", "completed"));
-    t.push(job_pair("failed", "failed"));
-    t.push(job_pair("cancelled", "cancelled"));
-    t.push(job_pair("expired", "expired"));
+    aj_push_jobpair(&t, job_pair("queued", "running"));
+    aj_push_jobpair(&t, job_pair("running", "running"));
+    aj_push_jobpair(&t, job_pair("succeeded", "completed"));
+    aj_push_jobpair(&t, job_pair("failed", "failed"));
+    aj_push_jobpair(&t, job_pair("cancelled", "cancelled"));
+    aj_push_jobpair(&t, job_pair("expired", "expired"));
     return t;
 }
 
 fn minimax_video_failure_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("1002", "RateLimit"));
-    t.push(job_pair("1004", "Authentication"));
-    t.push(job_pair("1026", "ContentFilter"));
-    t.push(job_pair("1027", "ContentFilter"));
-    t.push(job_pair("1039", "RateLimit"));
-    t.push(job_pair("2013", "InvalidRequest"));
-    t.push(job_pair("2049", "Authentication"));
+    aj_push_jobpair(&t, job_pair("1002", "RateLimit"));
+    aj_push_jobpair(&t, job_pair("1004", "Authentication"));
+    aj_push_jobpair(&t, job_pair("1026", "ContentFilter"));
+    aj_push_jobpair(&t, job_pair("1027", "ContentFilter"));
+    aj_push_jobpair(&t, job_pair("1039", "RateLimit"));
+    aj_push_jobpair(&t, job_pair("2013", "InvalidRequest"));
+    aj_push_jobpair(&t, job_pair("2049", "Authentication"));
     return t;
 }
 
@@ -294,9 +299,9 @@ fn minimax_error_code(error: JVal) -> Option<Str> {
 
 fn queued_image_status_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("pending", "running"));
-    t.push(job_pair("done", "completed"));
-    t.push(job_pair("failed", "failed"));
+    aj_push_jobpair(&t, job_pair("pending", "running"));
+    aj_push_jobpair(&t, job_pair("done", "completed"));
+    aj_push_jobpair(&t, job_pair("failed", "failed"));
     return t;
 }
 
@@ -320,10 +325,10 @@ fn queued_image_status(body: JVal) -> JobOutcome {
 
 fn assemblyai_status_table() -> Vec<JobPair> {
     let t: Vec<JobPair> = Vec::new();
-    t.push(job_pair("queued", "running"));
-    t.push(job_pair("processing", "running"));
-    t.push(job_pair("completed", "completed"));
-    t.push(job_pair("error", "failed"));
+    aj_push_jobpair(&t, job_pair("queued", "running"));
+    aj_push_jobpair(&t, job_pair("processing", "running"));
+    aj_push_jobpair(&t, job_pair("completed", "completed"));
+    aj_push_jobpair(&t, job_pair("error", "failed"));
     return t;
 }
 
