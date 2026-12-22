@@ -6,9 +6,8 @@
 // Representation / host-injection mapping (behavior identical
 // for the modeled surface; see sla/GAPS.md ADnext-blob_store-*):
 //   - OCaml string -> Str (str_util). Lists -> Vec, order kept.
-//     Optional arguments -> Option parameters. Json.t -> JsonT
-//     (json crate json_find/jsonm_parse/jsonm_to_string;
-//     json.sla unchanged). Mime.detect_media_type ->
+//     Optional arguments -> Option parameters. Json.t -> BlValue (local slim value + JSONC parser
+//     + render, face230 scheme A; json @import deleted). Mime.detect_media_type ->
 //     mime_detect_media_type (mime crate).
 //     Provider_bedrock.sha256_hex -> sha256_hex (shared_cache
 //     sha256_util face, same algorithm/output).
@@ -38,9 +37,451 @@
 //     re-added and later hashes are not processed).
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../mime/src/mime.sla"
 @import "../../shared_cache/src/sha256_util.sla"
+
+// P2 face230: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (BlValue only in internal bs_info_of_row/
+// bs_anchor_of_cursor).
+enum BlValue {
+    BlNull,
+    BlBool(bool),
+    BlNum(Str),
+    BlStr(Str),
+    BlArr(Vec<BlValue>),
+    BlObj(Vec<BlField>),
+}
+
+struct BlField {
+    key: Str,
+    value: BlValue,
+}
+
+struct BlParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn blv_push_sqvalue(v: &Vec<BlValue>, x: BlValue) { v.push(x); }
+fn blv_push_sqfield(v: &Vec<BlField>, x: BlField) { v.push(x); }
+
+// First field with a byte-equal key, or None.
+fn blv_byte(p: &BlParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn blv_peek(p: &BlParser) -> i64 {
+    return blv_byte(p, p.pos);
+}
+
+fn blv_skip_block_comment(p: &BlParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn blv_skip(p: &BlParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if blv_peek(p) == 32 || blv_peek(p) == 9
+            || blv_peek(p) == 10 || blv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if blv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if blv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            blv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn blv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        bsp_push_u8(out, code as u8);
+    } else if code < 2048 {
+        bsp_push_u8(out, (192 | (code >> 6)) as u8);
+        bsp_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        bsp_push_u8(out, (224 | (code >> 12)) as u8);
+        bsp_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        bsp_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        bsp_push_u8(out, (240 | (code >> 18)) as u8);
+        bsp_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        bsp_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        bsp_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn blv_hex4(p: &BlParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn blv_string_unicode(p: &BlParser, out: &Vec<u8>) {
+    let code: i64 = blv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = blv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                blv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                blv_utf8_encode(out, 65533);
+            };
+        } else {
+            blv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        blv_utf8_encode(out, 65533);
+    } else {
+        blv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn blv_string_escape(p: &BlParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { bsp_push_u8(out, 34); }
+    else if esc == 92 { bsp_push_u8(out, 92); }
+    else if esc == 47 { bsp_push_u8(out, 47); }
+    else if esc == 98 { bsp_push_u8(out, 8); }
+    else if esc == 102 { bsp_push_u8(out, 12); }
+    else if esc == 110 { bsp_push_u8(out, 10); }
+    else if esc == 114 { bsp_push_u8(out, 13); }
+    else if esc == 116 { bsp_push_u8(out, 9); }
+    else if esc == 117 { blv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn blv_parse_string(p: &BlParser) -> Str {
+    if blv_peek(p) != 34 {
+        p.failed = true;
+        return bs_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                blv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                bsp_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn blv_digit_at(p: &BlParser, at: u64) -> bool {
+    let c: i64 = blv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn blv_scan_digits(p: &BlParser) {
+    while blv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn blv_number_tail(p: &BlParser) {
+    if blv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !blv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        blv_scan_digits(p);
+    };
+    let e: i64 = blv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if blv_peek(p) == 43 || blv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !blv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        blv_scan_digits(p);
+    };
+}
+
+fn blv_parse_number(p: &BlParser) -> BlValue {
+    let start: u64 = p.pos;
+    if blv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = blv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        blv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return BlValue::BlNull;
+    };
+    blv_number_tail(p);
+    if p.failed { return BlValue::BlNull; };
+    return BlValue::BlNum(str_sub(p.input, start, p.pos - start));
+}
+
+fn blv_parse_literal(p: &BlParser, word: Str, value: BlValue) -> BlValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if blv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return BlValue::BlNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn blv_sep(p: &BlParser, close_b: i64) -> bool {
+    blv_skip(p);
+    let b: i64 = blv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        blv_skip(p);
+        if blv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn blv_parse_array(p: &BlParser, depth: i64) -> BlValue {
+    p.pos = p.pos + 1;
+    blv_skip(p);
+    let items: Vec<BlValue> = Vec::new();
+    if blv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return BlValue::BlArr(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: BlValue = blv_parse_value(p, depth + 1);
+        if !p.failed {
+            blv_push_sqvalue(&items, v);
+            done = blv_sep(p, 93);
+        };
+    }
+    if p.failed { return BlValue::BlNull; };
+    return BlValue::BlArr(items);
+}
+
+// Duplicate keys: first position, last value.
+fn blv_field_insert(fields: &Vec<BlField>, field: BlField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = BlField { key: fields[found].key, value: field.value };
+    } else {
+        blv_push_sqfield(fields, field);
+    };
+}
+
+fn blv_parse_object(p: &BlParser, depth: i64) -> BlValue {
+    p.pos = p.pos + 1;
+    blv_skip(p);
+    let fields: Vec<BlField> = Vec::new();
+    if blv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return BlValue::BlObj(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        blv_skip(p);
+        if blv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = blv_parse_string(p);
+            if !p.failed {
+                blv_skip(p);
+                if blv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: BlValue = blv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        blv_field_insert(&fields, BlField { key: key, value: v });
+                        done = blv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return BlValue::BlNull; };
+    return BlValue::BlObj(fields);
+}
+
+fn blv_parse_value(p: &BlParser, depth: i64) -> BlValue {
+    if depth > 512 {
+        p.failed = true;
+        return BlValue::BlNull;
+    };
+    blv_skip(p);
+    if p.failed { return BlValue::BlNull; };
+    let b: i64 = blv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return BlValue::BlNull;
+    };
+    if b == 123 { return blv_parse_object(p, depth); };
+    if b == 91 { return blv_parse_array(p, depth); };
+    if b == 34 { return BlValue::BlStr(blv_parse_string(p)); };
+    if b == 116 { return blv_parse_literal(p, bs_s("true"), BlValue::BlBool(true)); };
+    if b == 102 { return blv_parse_literal(p, bs_s("false"), BlValue::BlBool(false)); };
+    if b == 110 { return blv_parse_literal(p, bs_s("null"), BlValue::BlNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return blv_parse_number(p); };
+    p.failed = true;
+    return BlValue::BlNull;
+}
+
+fn blv_parse(input: Str) -> Option<BlValue> {
+    let p: BlParser = BlParser { input: input, pos: 0, failed: false };
+    let v: BlValue = blv_parse_value(&p, 0);
+    if !p.failed {
+        blv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+
+// Render mirrors jsonm_to_string byte for byte (compact,
+// bs_json_escape escaping, raw number text, field order).
+fn bl_render(v: &BlValue) -> Str {
+    return match v {
+        BlValue::BlNull => { bs_s("null") },
+        BlValue::BlBool(b) => {
+            if b { bs_s("true") } else { bs_s("false") }
+        },
+        BlValue::BlNum(raw) => { raw },
+        BlValue::BlStr(t) => { bs_json_escape(t) },
+        BlValue::BlArr(items) => { bl_render_items(&items) },
+        BlValue::BlObj(fields) => { bl_render_fields(&fields) }
+    };
+}
+
+fn bl_render_items(items: &Vec<BlValue>) -> Str {
+    let out: Str = bs_s("[");
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { out = bs_cat(out, bs_s(",")); };
+        out = bs_cat(out, bl_render(&items[i]));
+        i = i + 1;
+    }
+    return bs_cat(out, bs_s("]"));
+}
+
+fn bl_render_fields(fields: &Vec<BlField>) -> Str {
+    let out: Str = bs_s("{");
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { out = bs_cat(out, bs_s(",")); };
+        out = bs_cat(out, bs_json_escape(fields[i].key));
+        out = bs_cat(out, bs_s(":"));
+        out = bs_cat(out, bl_render(&fields[i].value));
+        i = i + 1;
+    }
+    return bs_cat(out, bs_s("}"));
+}
 
 // P2 face48: shared push helpers (volume convergence).
 fn bsp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
@@ -1383,9 +1824,9 @@ fn bs_kind_of_mime(mime: Str) -> Str {
 
 
 // P2 face171: info/cursor JSON built as text entry tables
-// (bs_entry/bs_object_json) instead of typed JsonT carriers;
+// (bs_entry/bs_object_json) instead of typed BlValue carriers;
 // metadata parameters carry JSON text. Escaping mirrors
-// jsonm_to_string byte for byte.
+// bl_render byte for byte.
 fn bs_json_escape(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     bsp_push_u8(&out, 34);
@@ -1455,10 +1896,10 @@ fn bs_info_of_row(row: &BsRow) -> Str {
     };
     match row.metadata {
         Some(raw) => {
-            match jsonm_parse(raw) {
+            match blv_parse(raw) {
                 Some(value) => {
                     bsp_push_str(&entries,
-                        bs_entry("metadata", jsonm_to_string(&value)));
+                        bs_entry("metadata", bl_render(&value)));
                 },
                 None => {}
             };
@@ -1721,16 +2162,60 @@ fn bs_cursor_of_anchor(anchor: BsAnchor) -> Str {
     return bs_base64url_encode(bs_object_json(&entries));
 }
 
-fn bs_json_string_field(json: &JsonT, name: string) -> Option<Str> {
-    match json_find(bs_s(name), json) {
-        Some(value) => {
-            match value {
-                JsonT::JString(text) => { return Some(text); },
-                _ => { return None; }
-            };
+// First-match field scan in place (no clone); mirrors
+// json_find + JString/JNumber extraction.
+fn bs_json_string_field(json: &BlValue, name: string) -> Option<Str> {
+    return match json {
+        BlValue::BlObj(fields) => {
+            bs_string_field_in(&fields, bs_s(name))
         },
-        None => { return None; }
+        _ => { None }
     };
+}
+
+fn bs_string_field_in(fields: &Vec<BlField>, key: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) {
+            return bs_str_of(&fields[i].value);
+        };
+        i = i + 1;
+    }
+    return None;
+}
+
+fn bs_str_of(v: &BlValue) -> Option<Str> {
+    return match v {
+        BlValue::BlStr(text) => { Some(text) },
+        _ => { None }
+    };
+}
+
+fn bs_num_of(v: &BlValue) -> Option<Str> {
+    return match v {
+        BlValue::BlNum(raw) => { Some(raw) },
+        _ => { None }
+    };
+}
+
+fn bs_json_number_field(json: &BlValue, name: string) -> Option<Str> {
+    return match json {
+        BlValue::BlObj(fields) => {
+            bs_number_field_in(&fields, bs_s(name))
+        },
+        _ => { None }
+    };
+}
+
+fn bs_number_field_in(fields: &Vec<BlField>, key: Str) -> Option<Str> {
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, key) {
+            return bs_num_of(&fields[i].value);
+        };
+        i = i + 1;
+    }
+    return None;
 }
 
 fn bs_anchor_of_cursor(cursor: Str) -> BsAnchorResult {
@@ -1739,21 +2224,12 @@ fn bs_anchor_of_cursor(cursor: Str) -> BsAnchorResult {
         Some(decoded) => { text = decoded; },
         None => { return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor); }
     };
-    let json: JsonT = JsonT::JNull;
-    match jsonm_parse(text) {
+    let json: BlValue = BlValue::BlNull;
+    match blv_parse(text) {
         Some(value) => { json = value; },
         None => { return BsAnchorResult::BsErrAnchor(BsError::BsInvalidCursor); }
     };
-    let time: Option<Str> = None;
-    match json_find(bs_s("time"), &json) {
-        Some(value) => {
-            match value {
-                JsonT::JNumber(raw) => { time = Some(raw); },
-                _ => {}
-            };
-        },
-        None => {}
-    };
+    let time: Option<Str> = bs_json_number_field(&json, "time");
     let id: Option<Str> = bs_json_string_field(&json, "id");
     let direction: Option<Str> = bs_json_string_field(&json, "direction");
     let time_text: Str = bs_s("");

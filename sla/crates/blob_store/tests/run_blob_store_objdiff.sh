@@ -1,5 +1,20 @@
 #!/usr/bin/env bash
 # blob_store object-mode differential. The oracle drives the
+# P2 face230 third convergence (scheme A, baseline relay
+# 83099, probe relay 83109): local slim BlValue/BlField +
+# local JSONC parser + bl_render replace JsonT/jsonm_parse/
+# jsonm_to_string/json_find, json @import deleted (no
+# external SLA consumers, public signatures unchanged);
+# widened bs_json_string_field/time to in-place first-match
+# field scans, blv_find/blv_clone chain deleted; dump-sa
+# 186371 -> 75269 lines (6625215 -> 2646179 B, -59.6%),
+# probe 82505 (-55.7%), AGGCPY lines 20278 -> 7364,
+# over5000 0 -> 0 peak bs_content 4265 -> 4265 no raise,
+# oracle 2046 sha 37317049 double-run identical, JS
+# jitless 2046/2046 0 diff byte-identical to before,
+# runner gained oracle double-run + JS stack-size; GAPS
+# P2-blob_store-3; native pending xiaomao bear SA rerun
+# after face229, WIP not PASS.
 # P2 face171 second convergence (stacked 6b1e56c):
 # BsOkInfo/BsListOk infos and bs_update metadata carry
 # JSON text entry tables instead of typed JsonT
@@ -37,7 +52,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/blob_store"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-adnext/blob_store}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face230-blob_store}"
 HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -67,6 +82,11 @@ timeout 120 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma 
 timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/blob_store_ocaml.txt" \
   2> "$EVIDENCE/blob_store_oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/blob_store_oracle_err.log"; exit 1; }
+timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/blob_store_ocaml2.txt" \
+  2> "$EVIDENCE/blob_store_oracle_err2.log" \
+  || { echo "ORACLE RUN2 FAILED"; tail -5 "$EVIDENCE/blob_store_oracle_err2.log"; exit 1; }
+cmp "$EVIDENCE/blob_store_ocaml.txt" "$EVIDENCE/blob_store_ocaml2.txt" \
+  || { echo "ORACLE DOUBLE-RUN MISMATCH"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/blob_store_ocaml.txt")"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then
@@ -87,7 +107,7 @@ export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
   -o "$EVIDENCE/blob_store_harness.mjs") \
   2> "$EVIDENCE/blob_store_buildjs.err" \
   || { echo "BUILD-JS FAILED"; tail -5 "$EVIDENCE/blob_store_buildjs.err"; exit 1; }
-timeout 180 node --jitless --max-old-space-size=4096 \
+timeout 180 node --jitless --stack-size=8000 --max-old-space-size=4096 \
   "$EVIDENCE/blob_store_harness.mjs" \
   > "$EVIDENCE/blob_store_js.txt" \
   2> "$EVIDENCE/blob_store_js.err" \

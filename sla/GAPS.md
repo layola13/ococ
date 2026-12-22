@@ -11237,3 +11237,28 @@ the before run. Runner gained oracle
 double-run. Native leg not run locally
 (pending xiaomao/bear SA rerun after
 face228); WIP, not PASS.
+
+## P2-blob_store-3. blob_store volume convergence round3 (P2 face230)
+
+Scheme A (baseline relay 83099, probe relay
+83109): local slim BlValue/BlField + local
+JSONC parser (face225 parser renamed; BOM/
+comments/trailing commas/duplicate keys
+first-position/last-value/depth 512/surrogate
+pairs/raw number text) + bl_render replace
+JsonT/jsonm_parse/jsonm_to_string/json_find,
+json @import deleted (no external SLA
+consumers; public signatures unchanged).
+Widened bs_json_string_field/time to in-place
+first-match field scans, blv_find/blv_clone
+chain deleted. dump-sa 186371 -> 75269 lines
+(6625215 -> 2646179 B, -59.6%), probe 82505
+(-55.7%), AGGCPY lines 20278 -> 7364,
+over5000 0 -> 0, peak bs_content 4265 ->
+4265, no raise. Oracle 2046 sha 37317049
+double-run identical; JS node --jitless
+2046/2046, 0 diff vs oracle, byte-identical
+to the before run. Runner gained oracle
+double-run + JS stack-size. Native leg not
+run locally (pending xiaomao/bear SA rerun
+after face229); WIP, not PASS.
