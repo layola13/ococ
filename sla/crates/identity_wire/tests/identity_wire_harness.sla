@@ -206,7 +206,8 @@ fn info_cases_b() {
 }
 
 fn named_json(id: string, text: string) -> IwNamedJson {
-    return IwNamedJson { id: str_from_string(id), raw: parse(text) };
+    let v: JsonT = parse(text);
+    return IwNamedJson { id: str_from_string(id), raw: iw_pack_json(&v) };
 }
 
 fn push_named_json(v: &Vec<IwNamedJson>, item: IwNamedJson) {
@@ -307,13 +308,14 @@ fn headers_canon(result: Result<Vec<IwHeader>, Str>) -> Str {
 fn mk_service(token_result: Result<Str, Str>, headers_result: Result<Option<Vec<IwHeader>>, Str>) -> IwService {
     let script: Vec<IwTokenScript> = Vec::new();
     h_push_tokenscript(&script, IwTokenScript { identity: lit("corp"), result: token_result });
-    return iw_service(build_entries(), script, headers_result);
+    let entries_h: Vec<IwConfigEntry> = build_entries();
+    return iw_service(&entries_h, script, headers_result);
 }
 
 fn ph_case(label: string, service: IwService, headers: Option<Vec<IwHeader>>) {
     let s: Str = str_from_string(label);
     s = str_cat(s, lit(" "));
-    s = str_cat(s, headers_canon(iw_provider_headers(service, lit("corp"), headers)));
+    s = str_cat(s, headers_canon(iw_provider_headers(&service, lit("corp"), &headers)));
     str_println(s);
 }
 
@@ -383,7 +385,7 @@ fn oauth_cred(method_id: string, issuer: string, client_id: string, id_token: Op
         refresh: lit("r"),
         access: lit("a"),
         expires: 0,
-        metadata: Some(fields),
+        metadata: iw_pack_fields(&fields),
     });
 }
 
@@ -409,7 +411,7 @@ struct CredCaseIn {
 }
 
 fn cred_case(input: CredCaseIn) -> Str {
-    return status_canon(iw_status_of(input.identity, &input.credential));
+    return status_canon(iw_status_of(&input.identity, &input.credential));
 }
 
 fn shared_creds_a(identity: IwOidc) -> Str {
@@ -426,9 +428,9 @@ fn shared_creds_a(identity: IwOidc) -> Str {
 fn shared_creds_b(identity: IwOidc) -> Str {
     let s: Str = cred_case(CredCaseIn { identity: identity, credential: oauth_cred("other", "https://other.example", "client-2", None, false) });
     s = str_cat(s, lit(","));
-    s = str_cat(s, cred_case(CredCaseIn { identity: identity, credential: IwCredential::Key(IwCredKey { key: lit("k"), metadata: None }) }));
+    s = str_cat(s, cred_case(CredCaseIn { identity: identity, credential: IwCredential::Key(IwCredKey { key: lit("k"), metadata: lit("") }) }));
     s = str_cat(s, lit(","));
-    s = str_cat(s, cred_case(CredCaseIn { identity: identity, credential: IwCredential::External(IwCredExternal { method_id: lit("ext"), metadata: None }) }));
+    s = str_cat(s, cred_case(CredCaseIn { identity: identity, credential: IwCredential::External(IwCredExternal { method_id: lit("ext"), metadata: lit("") }) }));
     return s;
 }
 
@@ -451,7 +453,8 @@ fn shared_group_canon(input: SharedGroupIn) -> Str {
 
 fn shared_case(pid: string) {
     let pid_str: Str = str_from_string(format("{}", pid));
-    let groups: Vec<IwSharedGroup> = iw_shared_groups(build_entries(), pid_str);
+    let entries_h: Vec<IwConfigEntry> = build_entries();
+    let groups: Vec<IwSharedGroup> = iw_shared_groups(&entries_h, pid_str);
     let s: Str = lit("shared ");
     s = str_cat(s, esc(pid_str));
     s = str_cat(s, lit(" ["));
@@ -603,7 +606,9 @@ fn build_integrations() -> Vec<IwIntegration> {
 }
 
 fn reg_case(label: string, required: bool, credentials: Vec<IwCredLookup>, credential_entries: Vec<IwCredEntriesLookup>) {
-    let out: Vec<IwIntegration> = iw_register_connect(build_entries(), required, credentials, credential_entries, build_integrations());
+    let entries_h: Vec<IwConfigEntry> = build_entries();
+    let integrations_h: Vec<IwIntegration> = build_integrations();
+    let out: Vec<IwIntegration> = iw_register_connect(&entries_h, required, &credentials, &credential_entries, &integrations_h);
     let s: Str = str_from_string(label);
     s = str_cat(s, lit(" "));
     let i: i64 = 0;
@@ -654,7 +659,7 @@ fn reg_cases_a() {
 
 fn reg_fill_entries4(entries4: &Vec<IwCredentialEntry>) {
     push_cred_entry(entries4, cred_entry("c1", oauth_cred("oidc", "https://extra.example", "client-3", Some(jwt_bob()), false)));
-    push_cred_entry(entries4, cred_entry("c2", IwCredential::Key(IwCredKey { key: lit("k"), metadata: None })));
+    push_cred_entry(entries4, cred_entry("c2", IwCredential::Key(IwCredKey { key: lit("k"), metadata: lit("") })));
     push_cred_entry(entries4, cred_entry("c3", oauth_cred("oidc", "https://extra.example", "client-3", Some(jwt_cid()), false)));
 }
 
@@ -688,10 +693,11 @@ fn mcp_case(i: i64, name: Str, server: IwMcpServer) {
     let s: Str = lit("mcpcred ");
     s = str_cat(s, num(i));
     s = str_cat(s, lit(" "));
-    s = str_cat(s, opt_esc(iw_mcp_credentials_integration(name, server)));
+    s = str_cat(s, opt_esc(iw_mcp_credentials_integration(name, &server)));
     str_println(s);
     let reg: Str = lit("NONE");
-    match iw_mcp_registration(build_entries(), name, server) {
+    let entries_h: Vec<IwConfigEntry> = build_entries();
+    match iw_mcp_registration(&entries_h, name, &server) {
         Some(r) => {
             reg = esc(r.integration_id);
             reg = str_cat(reg, lit("|"));

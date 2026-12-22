@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
+# P2 face184 second volume convergence: credential
+# metadata + IwNamedJson.raw -> lossless packed JsonT
+# text (probe 309217 -> 251586 lines, -18.6%);
+# widened IwOidc/IwService/IwIntegration/IwMcpServer
+# and Vec carriers by & reference, configured/
+# providers accumulators &Vec in-place; dump-sa
+# 309217 -> 244532 lines (11101845 -> 8692068 B,
+# -20.9%/-21.7%), AGGCPY 37667 -> 28697, fn-size
+# over5000 0 -> 0 peak 4688 -> jp_value_scalar 4218 (import) no raise,
+# oracle 73 sha 59da71ed double-run, JS jitless
+# 73/73 0 diff byte-identical to before; GAPS
+# P2-identity_wire-2; native pending xiaomao bear
+# SA rerun, not PASS.
 # identity_wire object-mode differential (AD8): OCaml oracle (run
 # P2 face43 volume convergence: shared iw_push_*/
 # h_push_* helpers at 43 push sites +

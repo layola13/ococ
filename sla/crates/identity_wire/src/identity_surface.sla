@@ -20,11 +20,110 @@
 @import "../../kv/src/json_val.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+
+// P2 face184: lossless packed JsonT text codec (length-
+// prefixed; duplicate keys/raw number text preserved).
+// Credential metadata + named raw JSON ride as packed text
+// (blank = absent) instead of Vec<JsonTField>/JsonT by
+// value in every carrier copy.
+fn iw_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn iw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn iw_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
+fn iw_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn iw_pk_len(out: &Vec<u8>, n: u64) -> void {
+    let digits: Vec<u8> = Vec::new();
+    let m: u64 = n;
+    if m == 0 { iw_push_u8(&digits, 48 as u8); };
+    while m > 0 { iw_push_u8(&digits, (48 + (m % 10)) as u8); m = m / 10; }
+    let i: i64 = len(digits) - 1;
+    while i >= 0 { iw_push_u8(out, digits[i]); i = i - 1; }
+    iw_push_u8(out, 58 as u8);
+}
+fn iw_pk_str(out: &Vec<u8>, t: Str) -> void {
+    let i: u64 = 0;
+    while i < t.len { iw_push_u8(out, str_byte(t, i) as u8); i = i + 1; }
+}
+fn iw_pk_value(out: &Vec<u8>, v: &JsonT) -> void {
+    match v {
+        JsonT::JNull => { iw_push_u8(out, 78 as u8); },
+        JsonT::JBool(b) => { if b { iw_push_u8(out, 84 as u8); } else { iw_push_u8(out, 70 as u8); }; },
+        JsonT::JNumber(raw) => { iw_push_u8(out, 35 as u8); iw_pk_len(out, raw.len); iw_pk_str(out, raw); },
+        JsonT::JString(text) => { iw_push_u8(out, 83 as u8); iw_pk_len(out, text.len); iw_pk_str(out, text); },
+        JsonT::JArray(items) => {
+            iw_push_u8(out, 65 as u8); iw_pk_len(out, len(items) as u64);
+            let i: i64 = 0;
+            while i < len(items) { iw_pk_value(out, &items[i]); i = i + 1; }
+        },
+        JsonT::JObject(fields) => {
+            iw_push_u8(out, 79 as u8); iw_pk_len(out, len(fields) as u64);
+            let i: i64 = 0;
+            while i < len(fields) { iw_pk_len(out, fields[i].key.len); iw_pk_str(out, fields[i].key); iw_pk_value(out, &fields[i].value); i = i + 1; }
+        }
+    };
+}
+fn iw_pack_json(v: &JsonT) -> Str { let out: Vec<u8> = Vec::new(); iw_pk_value(&out, v); return str_from_vec(out); }
+fn iw_pack_fields(fields: &Vec<JsonTField>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    iw_push_u8(&out, 79 as u8); iw_pk_len(&out, len(fields) as u64);
+    let i: i64 = 0;
+    while i < len(fields) { iw_pk_len(&out, fields[i].key.len); iw_pk_str(&out, fields[i].key); iw_pk_value(&out, &fields[i].value); i = i + 1; }
+    return str_from_vec(out);
+}
+struct IwUnpack { text: Str, pos: u64 }
+fn iw_up_len(hd: &IwUnpack) -> u64 {
+    let n: u64 = 0;
+    while hd.pos < hd.text.len {
+        let b: i64 = str_byte(hd.text, hd.pos);
+        hd.pos = hd.pos + 1;
+        if b == 58 { return n; };
+        n = n * 10 + (b - 48) as u64;
+    }
+    return n;
+}
+fn iw_up_bytes(hd: &IwUnpack, n: u64) -> Str {
+    let t: Str = str_sub(hd.text, hd.pos, n);
+    hd.pos = hd.pos + n;
+    return t;
+}
+fn iw_up_value(hd: &IwUnpack) -> JsonT {
+    if hd.pos >= hd.text.len { return JsonT::JNull; };
+    let tag: i64 = str_byte(hd.text, hd.pos);
+    hd.pos = hd.pos + 1;
+    if tag == 78 { return JsonT::JNull; };
+    if tag == 84 { return JsonT::JBool(true); };
+    if tag == 70 { return JsonT::JBool(false); };
+    if tag == 35 { return JsonT::JNumber(iw_up_bytes(hd, iw_up_len(hd))); };
+    if tag == 83 { return JsonT::JString(iw_up_bytes(hd, iw_up_len(hd))); };
+    if tag == 65 {
+        let count: u64 = iw_up_len(hd);
+        let items: Vec<JsonT> = Vec::new();
+        let i: u64 = 0;
+        while i < count { iw_push_jsont(&items, iw_up_value(hd)); i = i + 1; }
+        return JsonT::JArray(items);
+    };
+    let count: u64 = iw_up_len(hd);
+    let fields: Vec<JsonTField> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let key: Str = iw_up_bytes(hd, iw_up_len(hd));
+        let value: JsonT = iw_up_value(hd);
+        iw_push_jsontfield(&fields, JsonTField { key: key, value: value });
+        i = i + 1;
+    }
+    return JsonT::JObject(fields);
+}
+fn iw_unpack_json(t: Str) -> JsonT { let hd: IwUnpack = IwUnpack { text: t, pos: 0 }; return iw_up_value(&hd); }
+fn iw_unpack_fields(t: Str) -> Vec<JsonTField> {
+    let empty: Vec<JsonTField> = Vec::new();
+    if t.len == 0 { return empty; };
+    return match iw_unpack_json(t) { JsonT::JObject(fields) => { fields }, _ => { empty } };
+}
+
 // ---- Credential surface (lib/credential.ml)
 
 struct IwCredKey {
     key: Str,
-    metadata: Option<Vec<JsonTField>>,
+    metadata: Str,
 }
 
 struct IwCredOAuth {
@@ -32,12 +131,12 @@ struct IwCredOAuth {
     refresh: Str,
     access: Str,
     expires: i64,
-    metadata: Option<Vec<JsonTField>>,
+    metadata: Str,
 }
 
 struct IwCredExternal {
     method_id: Str,
-    metadata: Option<Vec<JsonTField>>,
+    metadata: Str,
 }
 
 enum IwCredential {
@@ -62,11 +161,10 @@ fn iw_method_name(credential: &IwCredential) -> Str {
     };
 }
 
-fn iw_metadata_string(metadata: &Option<Vec<JsonTField>>, key: Str) -> Option<Str> {
-    return match metadata {
-        Some(fields) => {
-            let fs: Vec<JsonTField> = fields;
-            match json_find_in_fields(key, &fs) {
+fn iw_metadata_string(metadata: Str, key: Str) -> Option<Str> {
+    if metadata.len == 0 { return None; };
+    let fs: Vec<JsonTField> = iw_unpack_fields(metadata);
+    return match json_find_in_fields(key, &fs) {
                 Some(v) => {
                     match v {
                         JsonT::JString(text) => { Some(text) },
@@ -74,10 +172,7 @@ fn iw_metadata_string(metadata: &Option<Vec<JsonTField>>, key: Str) -> Option<St
                     }
                 },
                 None => { None }
-            }
-        },
-        None => { None }
-    };
+            };
 }
 
 // ---- Json.as_int over Number text
@@ -215,7 +310,7 @@ fn iw_info_oidc(fields: &Vec<JsonTField>) -> Option<IwInfo> {
     };
 }
 
-fn iw_command_argv(items: Vec<JsonT>) -> Option<Vec<Str>> {
+fn iw_command_argv(items: &Vec<JsonT>) -> Option<Vec<Str>> {
     let argv: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
@@ -237,7 +332,7 @@ fn iw_info_command(fields: &Vec<JsonTField>) -> Option<IwInfo> {
                 Some(v) => {
                     match v {
                         JsonT::JArray(items) => {
-                            match iw_command_argv(items) {
+                            match iw_command_argv(&items) {
                                 Some(argv) => { Some(IwInfo::Command(IwCommand { command_name: n, argv: argv })) },
                                 None => { None }
                             }
@@ -274,7 +369,7 @@ struct IwHeader {
     value: Str,
 }
 
-fn iw_scan_identity_refs(value: Str, found: Vec<Str>) -> Vec<Str> {
+fn iw_scan_identity_refs(value: Str, found: &Vec<Str>) {
     let n: u64 = value.len;
     let i: u64 = 0;
     while i < n {
@@ -289,21 +384,20 @@ fn iw_scan_identity_refs(value: Str, found: Vec<Str>) -> Vec<Str> {
                     if str_equal(found[j], id) { seen = true; };
                     j = j + 1;
                 }
-                if !seen { found.push(id); };
+                if !seen { iw_push_str(found, id); };
                 i = (close as u64) + 1;
                 advanced = true;
             };
         };
         if !advanced { i = i + 1; };
     }
-    return found;
 }
 
-fn iw_referenced(headers: Vec<IwHeader>) -> Vec<Str> {
+fn iw_referenced(headers: &Vec<IwHeader>) -> Vec<Str> {
     let found: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
-        found = iw_scan_identity_refs(headers[i].value, found);
+        iw_scan_identity_refs(headers[i].value, &found);
         i = i + 1;
     }
     let out: Vec<Str> = Vec::new();
@@ -315,7 +409,7 @@ fn iw_referenced(headers: Vec<IwHeader>) -> Vec<Str> {
     return out;
 }
 
-fn iw_token_of(tokens: Vec<IwHeader>, id: Str) -> Str {
+fn iw_token_of(tokens: &Vec<IwHeader>, id: Str) -> Str {
     let i: i64 = 0;
     while i < len(tokens) {
         if str_equal(tokens[i].key, id) { return tokens[i].value; };
@@ -324,7 +418,7 @@ fn iw_token_of(tokens: Vec<IwHeader>, id: Str) -> Str {
     return str_empty();
 }
 
-fn iw_fill_value(tokens: Vec<IwHeader>, value: Str) -> Str {
+fn iw_fill_value(tokens: &Vec<IwHeader>, value: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let n: u64 = value.len;
     let i: u64 = 0;
@@ -363,7 +457,7 @@ fn iw_lowercase(text: Str) -> Str {
     return str_from_vec(out);
 }
 
-fn iw_bearer(headers: Vec<IwHeader>, token: Str) -> Vec<IwHeader> {
+fn iw_bearer(headers: &Vec<IwHeader>, token: Str) -> Vec<IwHeader> {
     let out: Vec<IwHeader> = Vec::new();
     let i: i64 = 0;
     while i < len(headers) {
@@ -376,11 +470,11 @@ fn iw_bearer(headers: Vec<IwHeader>, token: Str) -> Vec<IwHeader> {
     return out;
 }
 
-fn iw_request_headers(identity: Str, token: Str, headers: Vec<IwHeader>, filled: Vec<IwHeader>) -> Vec<IwHeader> {
+fn iw_request_headers(identity: Str, token: Str, headers: &Vec<IwHeader>, filled: &Vec<IwHeader>) -> Vec<IwHeader> {
     let refs: Vec<Str> = iw_referenced(headers);
     let i: i64 = 0;
     while i < len(refs) {
-        if str_equal(refs[i], identity) { return filled; };
+        if str_equal(refs[i], identity) { let filled_copy: Vec<IwHeader> = filled; return filled_copy; };
         i = i + 1;
     }
     return iw_bearer(filled, token);
@@ -394,15 +488,15 @@ fn iw_strip_trailing_slashes(text: Str) -> Str {
     return str_sub(text, 0, n);
 }
 
-fn iw_owns(identity: IwOidc, credential: &IwCredential) -> bool {
+fn iw_owns(identity: &IwOidc, credential: &IwCredential) -> bool {
     return match credential {
         IwCredential::OAuth(oauth) => {
             if !str_equal(oauth.method_id, iw_method_id()) { false }
             else {
-                match iw_metadata_string(&oauth.metadata, str_from_string("issuer")) {
+                match iw_metadata_string(oauth.metadata, str_from_string("issuer")) {
                     Some(issuer) => {
                         let client_ok: bool = false;
-                        match iw_metadata_string(&oauth.metadata, str_from_string("client_id")) {
+                        match iw_metadata_string(oauth.metadata, str_from_string("client_id")) {
                             Some(cid) => { client_ok = str_equal(cid, identity.client_id); },
                             None => { client_ok = false; }
                         }
@@ -419,8 +513,8 @@ fn iw_owns(identity: IwOidc, credential: &IwCredential) -> bool {
 fn iw_rejected(credential: &IwCredential) -> bool {
     return match credential {
         IwCredential::OAuth(oauth) => {
-            match oauth.metadata {
-                Some(fields) => {
+            if oauth.metadata.len > 0 {
+                    let fields: Vec<JsonTField> = iw_unpack_fields(oauth.metadata);
                     match json_find_in_fields(str_from_string("rejected"), &fields) {
                         Some(v) => {
                             match v {
@@ -430,9 +524,7 @@ fn iw_rejected(credential: &IwCredential) -> bool {
                         },
                         None => { false }
                     }
-                },
-                None => { false }
-            }
+            } else { false }
         },
         _ => { false }
     };
@@ -474,7 +566,7 @@ struct IwClaims {
     claim_name: Option<Str>,
 }
 
-fn iw_claims_string(fields: Vec<JsonField>, key: Str) -> Option<Str> {
+fn iw_claims_string(fields: &Vec<JsonField>, key: Str) -> Option<Str> {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, key) {
@@ -488,7 +580,7 @@ fn iw_claims_string(fields: Vec<JsonField>, key: Str) -> Option<Str> {
     return None;
 }
 
-fn iw_claims_exp(fields: Vec<JsonField>) -> Option<Str> {
+fn iw_claims_exp(fields: &Vec<JsonField>) -> Option<Str> {
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, str_from_string("exp")) {
@@ -508,10 +600,10 @@ fn iw_claims_of_payload(payload: Str) -> Option<IwClaims> {
             match v {
                 JsonVal::Object(fields) => {
                     Some(IwClaims {
-                        exp_raw: iw_claims_exp(fields),
-                        email: iw_claims_string(fields, str_from_string("email")),
-                        preferred_username: iw_claims_string(fields, str_from_string("preferred_username")),
-                        claim_name: iw_claims_string(fields, str_from_string("name")),
+                        exp_raw: iw_claims_exp(&fields),
+                        email: iw_claims_string(&fields, str_from_string("email")),
+                        preferred_username: iw_claims_string(&fields, str_from_string("preferred_username")),
+                        claim_name: iw_claims_string(&fields, str_from_string("name")),
                     })
                 },
                 _ => { None }
@@ -542,7 +634,7 @@ struct IwSignInStatus {
     message: Str,
 }
 
-fn iw_sign_in_status(identity: IwOidc, credential: &IwCredential) -> Option<IwSignInStatus> {
+fn iw_sign_in_status(identity: &IwOidc, credential: &IwCredential) -> Option<IwSignInStatus> {
     let owned_oauth: bool = false;
     match credential {
         IwCredential::OAuth(_o) => { owned_oauth = iw_owns(identity, credential); },
@@ -566,7 +658,7 @@ fn iw_sign_in_status(identity: IwOidc, credential: &IwCredential) -> Option<IwSi
             let has_id_token: bool = false;
             match credential {
                 IwCredential::OAuth(oauth) => {
-                    match iw_metadata_string(&oauth.metadata, str_from_string("idToken")) {
+                    match iw_metadata_string(oauth.metadata, str_from_string("idToken")) {
                         Some(_t) => { has_id_token = true; },
                         None => { has_id_token = false; }
                     }
@@ -591,11 +683,11 @@ fn iw_label_separator() -> Str {
     return str_from_vec(bytes);
 }
 
-fn iw_sign_in_label(identity: IwOidc, credential: &IwCredential) -> Str {
+fn iw_sign_in_label(identity: &IwOidc, credential: &IwCredential) -> Str {
     let who: Option<Str> = None;
     match credential {
         IwCredential::OAuth(oauth) => {
-            match iw_metadata_string(&oauth.metadata, str_from_string("idToken")) {
+            match iw_metadata_string(oauth.metadata, str_from_string("idToken")) {
                 Some(id_token) => {
                     match iw_claims(id_token) {
                         Some(person) => {

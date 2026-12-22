@@ -9678,3 +9678,32 @@ node --jitless --stack-size=8000 at
 byte-identical to before-change JS. Native leg
 not run locally; pending xiaomao/bear serial
 rerun. WIP, not PASS.
+
+## P2-identity_wire-2. identity_wire second volume convergence (P2 face184)
+
+Stacked on e53e4ac (face183). Baseline dump-sa
+309217 lines / 11101845 B, 409 fn, own about
+128k (41%), peak iw_empty_input 4688,
+over5000=0, AGGCPY 37667, oracle 73 sha
+59da71ed, JS before 73/73 0 diff. No external
+SLA consumers; imported json family untouched.
+Probe single cut: credential metadata
+(Option<Vec<JsonTField>> in IwCredKey/OAuth/
+External) and IwNamedJson.raw (JsonT) -> lossless
+packed JsonT text (length-prefixed, duplicate
+keys/raw number text preserved, blank = absent):
+251586 lines (-18.6%, over the 10% line),
+AGGCPY 37667 -> 29577. Widened: IwOidc/IwService/
+IwIntegration/IwMcpServer and Vec carriers
+(entries/headers/tokens/integrations/credentials/
+connections/claims fields) by & reference;
+configured/providers accumulators &Vec in-place.
+Final dump-sa 244532 lines / 8692068 B
+(-20.9%/-21.7%), AGGCPY 37667 -> 28697,
+over5000 0 -> 0, peak 4688 -> jp_value_scalar 4218 (import), no raise.
+Oracle 73 lines sha 59da71ed double-run
+byte-identical. JS node --jitless
+--stack-size=8000 at --fn-size-error 5000:
+73/73 0 diff vs oracle, byte-identical to
+before-change JS. Native leg not run locally;
+pending xiaomao/bear serial rerun. WIP, not PASS.
