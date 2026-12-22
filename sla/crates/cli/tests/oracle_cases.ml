@@ -702,6 +702,8 @@ let setups : (string * setup) list = [
   ("ab7-auth-export-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-session-import-missing", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-debug-paths", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-plugin-remove-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"plugin\":[\"somepkg\",\"other\"]}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mcp-logout-configured", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"mcp\":{\"servers\":{\"srv\":{\"type\":\"remote\",\"url\":\"https://example.com/mcp\"}}}}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -3681,5 +3683,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-debug-paths", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"]))
+  );
+  ("ab7-plugin-remove-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["plugin"; "remove"; "somepkg"]))
+  );
+  ("ab7-mcp-logout-configured", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mcp"; "logout"; "srv"]))
   );
 ]

@@ -128,6 +128,8 @@
   comments/pretty shapes unmodeled). AB7-S41 ported
   plugin add npm-install failure + auth export empty.
   AB7-S42 covered session import missing + debug paths.
+  AB7-S43 covered plugin remove seeded (cwd config not
+  global) + mcp logout configured no-credentials.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.

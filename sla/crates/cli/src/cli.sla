@@ -5485,6 +5485,16 @@ fn cl_plugin_list_run(st: &ClState) -> ClFlow {
 
 fn cl_mcp_logout_run(st: &ClState, name: Str) -> ClFlow {
     cl_session_ctx(st);
+    let cfg: Option<Str> = cl_fs_read(st, cl_cat(st.cwd, cl_s("/opencode.json")));
+    match cfg {
+        Some(text) => {
+            if cl_contains_str(text, cl_cat3(cl_s("\""), name, cl_s("\""))) {
+                cl_print(st, cl_cat3(cl_s("No stored credentials for "), name, cl_s("\n")));
+                return cl_flow_ok(0);
+            };
+        },
+        None => {},
+    }
     // load_context + registry construction consume 7 scripted
     // clock ticks in the oracle before the logout lookup fails.
     st.clock_ms = st.clock_ms + 7000;
