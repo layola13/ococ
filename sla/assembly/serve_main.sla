@@ -1,0 +1,518 @@
+// serve first slice (serve-attack, 2026-12-22): real-host serve
+// entry for the whole-program assembly. Real socket listen/accept
+// via sa_std net externs (declared directly; the frontend modelled
+// sai surface does not include net.sai yet), deterministic routes:
+//   GET /api/info        -> server.info shape (server_handlers.ml)
+//   known route, no handler yet -> 500 UnknownError defect shape
+//   unknown /api/*       -> plain 404
+// Auth gate mirrors Http_server.authorized/unauthorized: basic
+// opencode:<password>, password from OPENCODE_PASSWORD /
+// OPENCODE_SERVER_PASSWORD env, else random (printed in Default
+// mode like serve_with_events). Response framing mirrors
+// Http_server.render_response + handle vary/cors rules for the
+// no-Origin case. NOT yet wired: load_context, session/model
+// routes, SSE, web shell, service/stdio modes, config watcher.
+// Those stay POSTPARSE in the cli model; this slice proves the
+// real listen/auth/info path only.
+@import "../crates/str_util/src/str_util.sla";
+
+extern fn sa_std_net_tcp_listen(host: ptr, host_len: u64, port: u32, out_handle: ptr, out_bound_port: ptr) -> i32;
+extern fn sa_std_net_tcp_accept(listener: u64, out_handle: ptr) -> i32;
+extern fn sa_std_net_tcp_stream_read(stream: u64, buf: ptr, cap: u64, out_read: ptr) -> i32;
+extern fn sa_std_net_tcp_stream_write(stream: u64, buf: ptr, len: u64, out_written: ptr) -> i32;
+extern fn sa_net_tcp_stream_shutdown(stream: u64, how: u32) -> i32;
+extern fn sa_env_get(key: ptr, key_len: u64) -> u64;
+extern fn sa_env_args_json() -> u64;
+extern fn sa_time_unix_s() -> i64;
+extern fn sa_std_fs_open_read(path: ptr, path_len: u64, out_handle: ptr) -> i32;
+extern fn sa_std_fs_file_read(file: u64, buf: ptr, cap: u64, out_read: ptr) -> i32;
+extern fn sa_fs_file_close(file: u64) -> i32;
+
+fn sv_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn sv_cat(a: Str, b: Str) -> Str {
+    return str_cat(a, b);
+}
+
+fn sv_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+fn sv_int(n: i64) -> Str {
+    if n == 0 { return sv_s("0"); };
+    let neg: bool = n < 0;
+    let v: i64 = if neg { 0 - n } else { n };
+    let digits: Vec<u8> = Vec::new();
+    while v > 0 {
+        digits.push((48 + (v % 10)) as u8);
+        v = v / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = digits.len() as i64 - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_env(name: Str) -> Str {
+    let h: u64 = sa_env_get(name.ptr as ptr, name.len);
+    if h == 0 { return sv_s(""); };
+    return Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+}
+
+fn sv_starts(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    let i: u64 = 0;
+    while i < prefix.len {
+        if str_byte(s, i) != str_byte(prefix, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn sv_find(s: Str, needle: Str, from: u64) -> i64 {
+    if needle.len == 0 { return from as i64; };
+    let i: u64 = from;
+    while i + needle.len <= s.len {
+        let ok: bool = true;
+        let j: u64 = 0;
+        while j < needle.len {
+            if str_byte(s, i + j) != str_byte(needle, j) { ok = false; };
+            j = j + 1;
+        }
+        if ok { return i as i64; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn sv_lower(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 65 && c <= 90 { out.push((c + 32) as u8); }
+        else { out.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_trim(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b && (str_byte(s, a) == 32 || str_byte(s, a) == 9) { a = a + 1; }
+    while b > a && (str_byte(s, b - 1) == 32 || str_byte(s, b - 1) == 9) { b = b - 1; }
+    return str_sub(s, a, b - a);
+}
+
+// header value (lowercase name) from raw request head, "" if absent
+fn sv_header(raw: Str, name: Str) -> Str {
+    let lower: Str = sv_lower(raw);
+    let needle: Str = sv_cat3(sv_s("\r\n"), name, sv_s(":"));
+    let at: i64 = sv_find(lower, needle, 0);
+    if at < 0 { return sv_s(""); };
+    let start: u64 = (at as u64) + needle.len;
+    let end: i64 = sv_find(raw, sv_s("\r\n"), start);
+    if end < 0 { return sv_s(""); };
+    return sv_trim(str_sub(raw, start, (end as u64) - start));
+}
+
+fn sv_b64_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let acc: i64 = 0;
+    let nbits: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = -1;
+        if c >= 65 && c <= 90 { v = c - 65; };
+        if c >= 97 && c <= 122 { v = c - 71; };
+        if c >= 48 && c <= 57 { v = c + 4; };
+        if c == 43 { v = 62; };
+        if c == 47 { v = 63; };
+        if v >= 0 {
+            acc = (acc << 6) | v;
+            nbits = nbits + 6;
+            if nbits >= 8 {
+                nbits = nbits - 8;
+                out.push(((acc >> nbits) & 255) as u8);
+            };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_read_file(path: Str, cap: u64) -> Str {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_open_read(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return sv_s(""); };
+    let buf = RAW_ALLOC((cap + 8) as i64);
+    let nread: u64 = 0;
+    let rc2: i32 = sa_std_fs_file_read(handle, buf, cap, &nread);
+    let rc3: i32 = sa_fs_file_close(handle);
+    if rc2 != 0 { return sv_s(""); };
+    let h: u64 = sa_string_from_bytes(buf, nread);
+    return Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+}
+
+fn sv_pid() -> i64 {
+    let stat: Str = sv_read_file(sv_s("/proc/self/stat"), 256);
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < stat.len {
+        let c: i64 = str_byte(stat, i);
+        if c < 48 || c > 57 { return n; };
+        n = n * 10 + (c - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+fn sv_hostname() -> Str {
+    // sa_std_net_hostname segfaults in bce7ff5 runtime (probed
+    // 2026-12-22); /proc/sys/kernel/hostname is the same source gethostname
+    // reports on this class of box. L2: proper extern or uname.
+    let raw: Str = sv_read_file(sv_s("/proc/sys/kernel/hostname"), 256);
+    let end: u64 = raw.len;
+    while end > 0 && (str_byte(raw, end - 1) == 10 || str_byte(raw, end - 1) == 13) {
+        end = end - 1;
+    }
+    return str_sub(raw, 0, end);
+}
+
+fn sv_random_password() -> Str {
+    // Service.random_password: base64url(32 urandom bytes)
+    let raw: Str = sv_read_file(sv_s("/dev/urandom"), 32);
+    let alpha: Str = sv_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let a: i64 = str_byte(raw, i);
+        let b: i64 = if i + 1 < raw.len { str_byte(raw, i + 1) } else { 0 };
+        let c: i64 = if i + 2 < raw.len { str_byte(raw, i + 2) } else { 0 };
+        out.push(str_byte(alpha, (a >> 2) as u64) as u8);
+        out.push(str_byte(alpha, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < raw.len {
+            out.push(str_byte(alpha, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        };
+        if i + 2 < raw.len {
+            out.push(str_byte(alpha, (c & 63) as u64) as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_defect_ref() -> Str {
+    let raw: Str = sv_read_file(sv_s("/dev/urandom"), 4);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Str = sv_s("err_");
+    let i: u64 = 0;
+    while i < raw.len && i < 4 {
+        let c: i64 = str_byte(raw, i);
+        let pair: Vec<u8> = Vec::new();
+        pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+        pair.push(str_byte(hex, (c & 15) as u64) as u8);
+        out = sv_cat(out, str_from_vec(pair));
+        i = i + 1;
+    }
+    return out;
+}
+
+// civil-from-days (Howard Hinnant) for the date header
+fn sv_http_date() -> Str {
+    let secs: i64 = sa_time_unix_s();
+    let days: i64 = secs / 86400;
+    let tod: i64 = secs % 86400;
+    let hh: i64 = tod / 3600;
+    let mm: i64 = (tod % 3600) / 60;
+    let ss: i64 = tod % 60;
+    let wday: i64 = (days + 4) % 7;
+    let z: i64 = days + 719468;
+    let era: i64 = z / 146097;
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year: i64 = if m <= 2 { y + 1 } else { y };
+    let day_names: Vec<Str> = Vec::new();
+    day_names.push(sv_s("Sun")); day_names.push(sv_s("Mon"));
+    day_names.push(sv_s("Tue")); day_names.push(sv_s("Wed"));
+    day_names.push(sv_s("Thu")); day_names.push(sv_s("Fri"));
+    day_names.push(sv_s("Sat"));
+    let mon_names: Vec<Str> = Vec::new();
+    mon_names.push(sv_s("Jan")); mon_names.push(sv_s("Feb"));
+    mon_names.push(sv_s("Mar")); mon_names.push(sv_s("Apr"));
+    mon_names.push(sv_s("May")); mon_names.push(sv_s("Jun"));
+    mon_names.push(sv_s("Jul")); mon_names.push(sv_s("Aug"));
+    mon_names.push(sv_s("Sep")); mon_names.push(sv_s("Oct"));
+    mon_names.push(sv_s("Nov")); mon_names.push(sv_s("Dec"));
+    let dd: Str = if d < 10 { sv_cat(sv_s("0"), sv_int(d)) } else { sv_int(d) };
+    let hhs: Str = if hh < 10 { sv_cat(sv_s("0"), sv_int(hh)) } else { sv_int(hh) };
+    let mms: Str = if mm < 10 { sv_cat(sv_s("0"), sv_int(mm)) } else { sv_int(mm) };
+    let sss: Str = if ss < 10 { sv_cat(sv_s("0"), sv_int(ss)) } else { sv_int(ss) };
+    let out: Str = sv_cat3(day_names[wday], sv_s(", "), dd);
+    out = sv_cat3(out, sv_s(" "), mon_names[m - 1]);
+    out = sv_cat3(out, sv_s(" "), sv_int(year));
+    out = sv_cat3(out, sv_s(" "), hhs);
+    out = sv_cat3(out, sv_s(":"), mms);
+    out = sv_cat3(out, sv_s(":"), sss);
+    out = sv_cat(out, sv_s(" GMT"));
+    return out;
+}
+
+fn sv_reason(status: i64) -> Str {
+    if status == 200 { return sv_s("OK"); };
+    if status == 400 { return sv_s("Bad Request"); };
+    if status == 401 { return sv_s("Unauthorized"); };
+    if status == 404 { return sv_s("Not Found"); };
+    if status == 405 { return sv_s("Method Not Allowed"); };
+    if status == 500 { return sv_s("Internal Server Error"); };
+    return sv_s("Unknown");
+}
+
+// render_response mirror: status line, headers in order, date,
+// content-length, connection close, body. keep_alive=false slice.
+fn sv_render(status: i64, headers: Str, body: Str, head: bool) -> Str {
+    let out: Str = sv_cat3(sv_s("HTTP/1.1 "), sv_int(status), sv_s(" "));
+    out = sv_cat3(out, sv_reason(status), sv_s("\r\n"));
+    if head {
+        out = sv_cat3(out, sv_s("content-length: "), sv_int(body.len as i64));
+        out = sv_cat(out, sv_s("\r\n"));
+    };
+    out = sv_cat(out, headers);
+    out = sv_cat3(out, sv_s("date: "), sv_http_date());
+    out = sv_cat(out, sv_s("\r\n"));
+    if !head {
+        out = sv_cat3(out, sv_s("content-length: "), sv_int(body.len as i64));
+        out = sv_cat(out, sv_s("\r\n"));
+    };
+    out = sv_cat(out, sv_s("connection: close\r\n\r\n"));
+    if !head { out = sv_cat(out, body); };
+    return out;
+}
+
+fn sv_json_escape(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 || c == 92 { out.push(92 as u8); };
+        out.push(c as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+struct SvCtx {
+    password: Str,
+    version: Str,
+    tmp: Str,
+    url: Str,
+}
+
+fn sv_info_body(ctx: &SvCtx) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"version\":\""), sv_json_escape(ctx.version), sv_s("\",\"pid\":"));
+    out = sv_cat(out, sv_int(sv_pid()));
+    let host: Str = sv_hostname();
+    if host.len > 0 {
+        out = sv_cat3(out, sv_s(",\"hostname\":\""), sv_json_escape(host));
+        out = sv_cat(out, sv_s("\""));
+    };
+    out = sv_cat3(out, sv_s(",\"urls\":[\""), sv_json_escape(ctx.url));
+    out = sv_cat3(out, sv_s("\"],\"paths\":{\"tmp\":\""), sv_json_escape(ctx.tmp));
+    out = sv_cat(out, sv_s("\"},\"capabilities\":{\"persistentPty\":true}}"));
+    return out;
+}
+
+fn sv_authorized(ctx: &SvCtx, raw: Str) -> bool {
+    let auth: Str = sv_header(raw, sv_s("authorization"));
+    if !sv_starts(sv_lower(auth), sv_s("basic ")) { return false; };
+    let decoded: Str = sv_b64_decode(sv_trim(str_sub(auth, 6, auth.len - 6)));
+    let expect: Str = sv_cat3(sv_s("opencode:"), ctx.password, sv_s(""));
+    return str_equal(decoded, expect);
+}
+
+fn sv_unauthorized(raw: Str) -> Str {
+    let mode: Str = sv_header(raw, sv_s("sec-fetch-mode"));
+    let challenge: bool = mode.len == 0 || str_equal(mode, sv_s("navigate"));
+    let headers: Str = sv_s("");
+    if challenge {
+        headers = sv_s("www-authenticate: Basic realm=\"Secure Area\"\r\n");
+    };
+    headers = sv_cat(headers, sv_s("content-type: application/json\r\nvary: Origin, Accept-Encoding\r\n"));
+    let body: Str = sv_s("{\"_tag\":\"UnauthorizedError\",\"message\":\"Authentication required\"}");
+    return sv_render(401, headers, body, false);
+}
+
+// known-route check for the slice: /api/info plus the protocol
+// route prefixes that must defect (handler not wired yet) rather
+// than 404. Full route table wiring is L2/L3.
+fn sv_known_api_route(path: Str) -> bool {
+    if str_equal(path, sv_s("/api/info")) { return true; };
+    let prefixes: Vec<Str> = Vec::new();
+    prefixes.push(sv_s("/api/session")); prefixes.push(sv_s("/api/model"));
+    prefixes.push(sv_s("/api/provider")); prefixes.push(sv_s("/api/agent"));
+    prefixes.push(sv_s("/api/config")); prefixes.push(sv_s("/api/project"));
+    prefixes.push(sv_s("/api/plugin")); prefixes.push(sv_s("/api/pty"));
+    prefixes.push(sv_s("/api/mcp")); prefixes.push(sv_s("/api/skill"));
+    prefixes.push(sv_s("/api/shell")); prefixes.push(sv_s("/api/event"));
+    prefixes.push(sv_s("/api/permission")); prefixes.push(sv_s("/api/question"));
+    prefixes.push(sv_s("/api/command")); prefixes.push(sv_s("/api/reference"));
+    prefixes.push(sv_s("/api/rpc")); prefixes.push(sv_s("/api/pair"));
+    prefixes.push(sv_s("/api/vcs")); prefixes.push(sv_s("/api/fs"));
+    prefixes.push(sv_s("/api/experimental"));
+    let i: i64 = 0;
+    while i < prefixes.len() as i64 {
+        if sv_starts(path, prefixes[i]) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
+    // request line: METHOD SP PATH SP VERSION
+    let sp1: i64 = sv_find(raw, sv_s(" "), 0);
+    if sp1 < 0 { return sv_render(400, sv_s(""), sv_s(""), false); };
+    let method: Str = str_sub(raw, 0, sp1 as u64);
+    let sp2: i64 = sv_find(raw, sv_s(" "), (sp1 as u64) + 1);
+    if sp2 < 0 { return sv_render(400, sv_s(""), sv_s(""), false); };
+    let target: Str = str_sub(raw, (sp1 as u64) + 1, (sp2 as u64) - (sp1 as u64) - 1);
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    let path: Str = if q >= 0 { str_sub(target, 0, q as u64) } else { target };
+    let head: bool = str_equal(method, sv_s("HEAD"));
+    let eff_method: Str = if head { sv_s("GET") } else { method };
+    if !sv_authorized(ctx, raw) { return sv_unauthorized(raw); };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/info")) {
+        let headers: Str = sv_s("content-type: application/json\r\nvary: Origin, Accept-Encoding\r\n");
+        return sv_render(200, headers, sv_info_body(ctx), head);
+    };
+    if sv_known_api_route(path) && sv_starts(path, sv_s("/api/")) {
+        // route known but handler not wired: defect shape, except
+        // unmatched method on an /api route is plain 404 in the
+        // original; the slice only defects GET/POST on known paths
+        // it cannot serve yet.
+        if str_equal(path, sv_s("/api/info")) {
+            return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+        };
+        let headers: Str = sv_s("content-type: application/json\r\nvary: Origin, Accept-Encoding\r\n");
+        let body: Str = sv_cat3(
+            sv_s("{\"_tag\":\"UnknownError\",\"message\":\"Server failed to handle the request. Check server logs for details.\",\"ref\":\""),
+            sv_defect_ref(), sv_s("\"}"));
+        return sv_render(500, headers, body, head);
+    };
+    return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+}
+
+fn sv_write_all(stream: u64, data: Str) {
+    let off: u64 = 0;
+    while off < data.len {
+        let written: u64 = 0;
+        let rc: i32 = sa_std_net_tcp_stream_write(
+            stream, PTR_BYTE_ADD(data.ptr as ptr, off as i64), data.len - off, &written);
+        if rc != 0 || written == 0 { return; };
+        off = off + written;
+    }
+}
+
+fn sv_serve_conn(ctx: &SvCtx, stream: u64) {
+    let buf = RAW_ALLOC(65536);
+    let total: u64 = 0;
+    let done: bool = false;
+    while !done && total < 60000 {
+        let nread: u64 = 0;
+        let rc: i32 = sa_std_net_tcp_stream_read(
+            stream, PTR_BYTE_ADD(buf, total as i64), 60000 - total, &nread);
+        if rc != 0 || nread == 0 { done = true; }
+        else {
+            total = total + nread;
+            let h: u64 = sa_string_from_bytes(buf, total);
+            let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+            if sv_find(raw, sv_s("\r\n\r\n"), 0) >= 0 { done = true; };
+        };
+    }
+    if total > 0 {
+        let h: u64 = sa_string_from_bytes(buf, total);
+        let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+        sv_write_all(stream, sv_handle(ctx, raw));
+    };
+    // sa_net_tcp_stream_close segfaults in bce7ff5 runtime (probed
+    // 2026-12-22); shutdown write side so clients see EOF.
+    let rc: i32 = sa_net_tcp_stream_shutdown(stream, 1);
+}
+
+fn sv_parse_port(s: Str) -> i64 {
+    let n: i64 = 0;
+    let i: u64 = 0;
+    if s.len == 0 { return -1; };
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c < 48 || c > 57 { return -1; };
+        n = n * 10 + (c - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+fn main() -> i64 {
+    // argv via env args json is L2 wiring; slice takes
+    // SERVE_HOST / SERVE_PORT env (oracle mini-serve contract)
+    // plus the real password/version/tmp env names.
+    let host: Str = sv_env(sv_s("SERVE_HOST"));
+    if host.len == 0 { host = sv_s("127.0.0.1"); };
+    let port_env: Str = sv_env(sv_s("SERVE_PORT"));
+    let want_port: i64 = if port_env.len == 0 { -1 } else { sv_parse_port(port_env) };
+    let password: Str = sv_env(sv_s("OPENCODE_PASSWORD"));
+    let env_password: bool = password.len > 0;
+    if !env_password {
+        password = sv_env(sv_s("OPENCODE_SERVER_PASSWORD"));
+        env_password = password.len > 0;
+    };
+    if !env_password { password = sv_random_password(); };
+    let version: Str = sv_env(sv_s("OPENCODE_SERVE_VERSION"));
+    if version.len == 0 { version = sv_s("0.0.0-serve-attack"); };
+    let tmp: Str = sv_env(sv_s("TMPDIR"));
+    if tmp.len == 0 { tmp = sv_s("/tmp"); };
+    // listen: explicit port once; no port tries 4096 upward
+    let listener: u64 = 0;
+    let bound: u64 = 0;
+    let rc: i32 = -1;
+    if want_port >= 0 {
+        rc = sa_std_net_tcp_listen(host.ptr as ptr, host.len, want_port as u32, &listener, &bound);
+    } else {
+        let p: i64 = 4096;
+        while p <= 65535 && rc != 0 {
+            rc = sa_std_net_tcp_listen(host.ptr as ptr, host.len, p as u32, &listener, &bound);
+            p = p + 1;
+        }
+    }
+    if rc != 0 {
+        str_println(sv_cat3(sv_s("Failed to start server. Is port "), sv_int(want_port), sv_s(" in use?")));
+        return 1;
+    };
+    let url: Str = sv_cat3(sv_s("http://"), host, sv_s(":"));
+    url = sv_cat(url, sv_int(bound as i64));
+    str_println(sv_cat(sv_s("server listening on "), url));
+    if !env_password {
+        str_println(sv_cat(sv_s("server password "), password));
+    };
+    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url };
+    while true {
+        let stream: u64 = 0;
+        let arc: i32 = sa_std_net_tcp_accept(listener, &stream);
+        if arc == 0 {
+            sv_serve_conn(&ctx, stream);
+        };
+    }
+    return 0;
+}
