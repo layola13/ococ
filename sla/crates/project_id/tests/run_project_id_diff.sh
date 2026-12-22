@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Differential run: OCaml lib/project_id.ml vs SLA port.
+# Differential run: OCaml lib/project_id.ml vs SLA port (whole mode).
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
-OCAMLC="${OCAMLC:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlc.opt}"
-export OCAMLLIB="${OCAMLLIB:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
-export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml/stublibs:$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
-SLA_TEST_SLA="${SLA_TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/ocaml-sci-sla-59527-s4b3clean/_build/default/test/test_sla.exe}"
-EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence-n}"
+SIBLING="$(cd .. && pwd)"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+SLA_TEST_SLA="${SLA_TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
+export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-400000000}"
+EVIDENCE="${EVIDENCE:-$SIBLING/evidence/project_id_vol}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 cp lib/project_id.ml sla/crates/project_id/tests/project_id_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/project_id.ml" "$WORK/project_id_oracle.ml"
-"$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/project_id_ocaml.txt"
+"$WORK/oracle" > "$EVIDENCE/project_id_ocaml.txt"
 
 "$SLA_TEST_SLA" --run-file sla/crates/project_id/tests/project_id_harness.sla > "$EVIDENCE/project_id_sla_raw.txt" 2> "$EVIDENCE/project_id_sla_stderr.txt"
 python3 - "$EVIDENCE/project_id_sla_raw.txt" "$EVIDENCE/project_id_sla.txt" <<'PY'

@@ -39,16 +39,30 @@ fn pi_msg_byte(text: Str, total: u64, i: u64) -> u64 {
 
 fn pi_w_at(w: Vec<u64>, i: i64) -> u64 { return w[i]; }
 
+fn pi_hex_word(x: u64) -> Str {
+    let hex: Str = pi_lit("0123456789abcdef");
+    let out: Str = pi_lit("");
+    let k: i64 = 0;
+    while k < 8 {
+        let d: u64 = (x >> ((7 - k) * 4 as u64)) & 15;
+        out = str_cat(out, str_sub(hex, d, 1));
+        k = k + 1;
+    }
+    return out;
+}
+
+// h state as scalars, not Vec<u64>: each push-helper call site
+// still expands the aggregate copy (~60 dump-sa lines), so ten
+// h/nh pushes dominated this function (1498 lines originally).
 fn pi_sha1_hex(text: Str) -> Str {
     let len: u64 = text.len;
     let pad_len: u64 = (56 + 64 - ((len + 1) % 64)) % 64;
     let total: u64 = len + 1 + pad_len + 8;
-    let h: Vec<u64> = Vec::new();
-    h.push(1732584193);
-    h.push(4023233417);
-    h.push(2562383102);
-    h.push(271733878);
-    h.push(3285377520);
+    let h0: u64 = 1732584193;
+    let h1: u64 = 4023233417;
+    let h2: u64 = 2562383102;
+    let h3: u64 = 271733878;
+    let h4: u64 = 3285377520;
     let block: u64 = 0;
     while block * 64 < total {
         let w: Vec<u64> = Vec::new();
@@ -68,11 +82,11 @@ fn pi_sha1_hex(text: Str) -> Str {
             w.push(pi_rol(x, 1));
             i = i + 1;
         }
-        let a: u64 = h[0];
-        let b: u64 = h[1];
-        let c: u64 = h[2];
-        let d: u64 = h[3];
-        let e: u64 = h[4];
+        let a: u64 = h0;
+        let b: u64 = h1;
+        let c: u64 = h2;
+        let d: u64 = h3;
+        let e: u64 = h4;
         let j: i64 = 0;
         while j < 80 {
             let f: u64 = 0;
@@ -98,27 +112,15 @@ fn pi_sha1_hex(text: Str) -> Str {
             a = tmp;
             j = j + 1;
         }
-        let nh: Vec<u64> = Vec::new();
-        nh.push(pi_add(h[0], a));
-        nh.push(pi_add(h[1], b));
-        nh.push(pi_add(h[2], c));
-        nh.push(pi_add(h[3], d));
-        nh.push(pi_add(h[4], e));
-        h = nh;
+        h0 = pi_add(h0, a);
+        h1 = pi_add(h1, b);
+        h2 = pi_add(h2, c);
+        h3 = pi_add(h3, d);
+        h4 = pi_add(h4, e);
         block = block + 1;
     }
-    let out: Vec<u8> = Vec::new();
-    let i: i64 = 0;
-    while i < 5 {
-        let k: i64 = 0;
-        while k < 8 {
-            let d: u64 = (h[i] >> ((7 - k) * 4 as u64)) & 15;
-            if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
-            k = k + 1;
-        }
-        i = i + 1;
-    }
-    return str_from_vec(out);
+    return str_cat(str_cat(str_cat(str_cat(pi_hex_word(h0), pi_hex_word(h1)),
+        pi_hex_word(h2)), pi_hex_word(h3)), pi_hex_word(h4));
 }
 
 // --- string helpers (OCaml String.trim / lowercase_ascii) ---
@@ -136,14 +138,19 @@ fn pi_trim(s: Str) -> Str {
 }
 
 fn pi_lowercase(s: Str) -> Str {
-    let out: Vec<u8> = Vec::new();
+    let lower: Str = pi_lit("abcdefghijklmnopqrstuvwxyz");
+    let out: Str = pi_lit("");
     let i: u64 = 0;
     while i < s.len {
         let b: i64 = str_byte(s, i);
-        if b >= 65 && b <= 90 { out.push((b + 32) as u8); } else { out.push(b as u8); };
+        if b >= 65 && b <= 90 {
+            out = str_cat(out, str_sub(lower, (b - 65) as u64, 1));
+        } else {
+            out = str_cat(out, str_sub(s, i, 1));
+        };
         i = i + 1;
     }
-    return str_from_vec(out);
+    return out;
 }
 
 fn pi_sub_eq(s: Str, start: u64, lit: string) -> bool {
@@ -314,39 +321,36 @@ struct PiMarker {
 // probes from the (realpath-resolved) directory upward; the first
 // existing .git wins. realpath failure falls back to the raw
 // directory in the original, so callers pass the resolved value.
+fn pi_gd(root: Str, git_dir: Str) -> Option<PiGitDir> {
+    return Some(PiGitDir { root: root, git_dir: git_dir });
+}
+
 fn pi_git_dir_of(markers: Vec<PiMarker>) -> Option<PiGitDir> {
     if len(markers) == 0 { return None; };
     let m: PiMarker = markers[0];
-    let git: Str = pi_concat(m.root, pi_lit(".git"));
-    if m.git_is_dir {
-        return Some(PiGitDir { root: m.root, git_dir: git });
-    };
-    return match m.git_file_text {
+    let git_dir: Str = pi_concat(m.root, pi_lit(".git"));
+    if m.git_is_dir { return pi_gd(m.root, git_dir); };
+    match m.git_file_text {
         Some(text) => {
             let t: Str = pi_trim(text);
             if t.len > 8 && pi_sub_eq(t, 0, "gitdir: ") {
                 let path: Str = pi_trim(str_sub(t, 8, t.len - 8));
                 if pi_is_relative(path) {
-                    Some(PiGitDir { root: m.root, git_dir: pi_concat(m.root, path) })
+                    git_dir = pi_concat(m.root, path);
                 } else {
-                    Some(PiGitDir { root: m.root, git_dir: path })
-                }
-            } else {
-                Some(PiGitDir { root: m.root, git_dir: git })
-            }
-        },
-        None => { Some(PiGitDir { root: m.root, git_dir: git }) }
-    };
-}
-
-fn pi_origin_normalized(git: Option<PiGitDir>, config_text: Option<Str>) -> Option<Str> {
-    return match git {
-        Some(g) => {
-            return match pi_origin_url(config_text) {
-                Some(url) => { pi_normalize_remote(url) },
-                None => { None }
+                    git_dir = path;
+                };
             };
         },
+        None => { }
+    };
+    return pi_gd(m.root, git_dir);
+}
+
+// Caller (pi_resolve) has already matched the git dir Some.
+fn pi_origin_normalized(config_text: Option<Str>) -> Option<Str> {
+    return match pi_origin_url(config_text) {
+        Some(url) => { pi_normalize_remote(url) },
         None => { None }
     };
 }
@@ -357,7 +361,7 @@ fn pi_origin_normalized(git: Option<PiGitDir>, config_text: Option<Str>) -> Opti
 fn pi_resolve(directory: Str, git: Option<PiGitDir>, config_text: Option<Str>, cached_text: Option<Str>, root_commit_line: Str) -> Str {
     return match git {
         Some(g) => {
-            return match pi_origin_normalized(Some(g), config_text) {
+            return match pi_origin_normalized(config_text) {
                 Some(normalized) => { pi_sha1_hex(str_cat(pi_lit("git-remote:"), normalized)) },
                 None => {
                     return match pi_cached_id(cached_text) {

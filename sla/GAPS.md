@@ -329,6 +329,19 @@ the xiaomao-sla segment through the five gates, not here.
   symbols, so no transitive surface loss). Harness env/case
   helpers shared (main 1088 -> 517). Differential 23 lines
   0 diff object+whole; esc 756 remains the peak.
+- Update (AA-next volume): project_id harness dump-sa
+  7019 -> 4110 lines, fn peak pi_sha1_hex 1498 -> 384
+  (pi_sha1_hex now the peak). The diffuse mass was Vec push
+  expansion (~90 lines/site): sha1 h state is five scalars
+  instead of Vec<u64> pushes, hex/lowercase/esc build by
+  str_cat accumulation instead of Vec<u8> pushes (esc
+  756 -> 107), pi_git_dir_of computes one git_dir Str and
+  returns through a single pi_gd construction, and harness
+  origin/cached/gd/resolve cases share case helpers
+  (main 1190 -> 91). Push-return helpers measured worse
+  than inline pushes at two sites (aggregate copy at each
+  call), so the remaining w/split-line pushes stay inline.
+  Differential 51 lines 0 diff object+whole.
 
 ## G15. No module-level mutable state; no shared Vec growth through borrows
 
