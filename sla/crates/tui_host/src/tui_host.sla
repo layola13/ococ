@@ -30557,3 +30557,2049 @@ fn th_tc_const(which: i64) -> Str {
     if which == 11 { return th_s("No decision model is available."); };
     return th_s("Unable to classify");
 }
+
+// ---------- fuzzy + debug log (TUI47) ----------
+// lib/fuzzy.ml (+ lib/fuzzy_accents.ml fold table packed fixed
+// width, Tui_util.decode semantics): UTF-16 unit scoring,
+// accents/lowercase, prepare/next-beginnings, single/spaces
+// algorithm, normalize/denormalize (exp via pow, log via
+// sqrt-reduction atanh series), fastpriorityqueue heap, go with
+// injected score_fn kind, single_score, locale compare/base.
+// lib/debug_log.ml over injected env/args/clock/pid/log-dir/open
+// outcome: env/args enable, redact, truncate, contains_ci,
+// os_description formula, timestamp/clock, mkdir_p plan, init
+// state machine render, write_line render. Fs/clock/env effects
+// stay injected; os_description /proc reads are host face.
+
+struct ThFzDec { cp: i64, step: i64 }
+fn th_fz_decode_at(s: Str, i: i64) -> ThFzDec {
+    let n: i64 = s.len as i64;
+    let c: i64 = str_byte(s, i as u64);
+    if c < 128 { return ThFzDec { cp: c, step: 1 }; };
+    let c1: i64 = 0;
+    if i + 1 < n { c1 = str_byte(s, (i + 1) as u64); };
+    let cont1: bool = i + 1 < n && c1 >= 128 && c1 < 192;
+    if c >= 194 && c < 224 && cont1 {
+        return ThFzDec { cp: ((c & 31) << 6) | (c1 & 63), step: 2 };
+    };
+    let c2: i64 = 0;
+    if i + 2 < n { c2 = str_byte(s, (i + 2) as u64); };
+    let cont2: bool = i + 2 < n && c2 >= 128 && c2 < 192;
+    let ok3: bool = true;
+    if c == 224 && c1 < 160 { ok3 = false; };
+    if c == 237 && c1 >= 160 { ok3 = false; };
+    if c >= 224 && c < 240 && i + 2 < n && cont1 && cont2 && ok3 {
+        return ThFzDec {
+            cp: ((c & 15) << 12) | ((c1 & 63) << 6) | (c2 & 63),
+            step: 3 };
+    };
+    let c3: i64 = 0;
+    if i + 3 < n { c3 = str_byte(s, (i + 3) as u64); };
+    let cont3: bool = i + 3 < n && c3 >= 128 && c3 < 192;
+    let ok4: bool = true;
+    if c == 240 && c1 < 144 { ok4 = false; };
+    if c == 244 && c1 >= 144 { ok4 = false; };
+    if c >= 240 && c <= 244 && i + 3 < n && cont1 && cont2
+        && cont3 && ok4 {
+        return ThFzDec {
+            cp: ((c & 7) << 18) | ((c1 & 63) << 12)
+                | ((c2 & 63) << 6) | (c3 & 63),
+            step: 4 };
+    };
+    return ThFzDec { cp: 65533, step: 1 };
+}
+fn th_fz_cps(s: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < s.len as i64 {
+        let d: ThFzDec = th_fz_decode_at(s, i);
+        th_push_i64(&out, d.cp);
+        i = i + d.step;
+    }
+    return out;
+}
+fn th_fz_encode_cp(out: &Vec<u8>, cp: i64) {
+    if cp < 128 {
+        th_push_u8(out, cp as u8);
+    } else if cp < 2048 {
+        th_push_u8(out, (192 | (cp >> 6)) as u8);
+        th_push_u8(out, (128 | (cp & 63)) as u8);
+    } else if cp < 65536 {
+        th_push_u8(out, (224 | (cp >> 12)) as u8);
+        th_push_u8(out, (128 | ((cp >> 6) & 63)) as u8);
+        th_push_u8(out, (128 | (cp & 63)) as u8);
+    } else {
+        th_push_u8(out, (240 | (cp >> 18)) as u8);
+        th_push_u8(out, (128 | ((cp >> 12) & 63)) as u8);
+        th_push_u8(out, (128 | ((cp >> 6) & 63)) as u8);
+        th_push_u8(out, (128 | (cp & 63)) as u8);
+    };
+}
+fn th_fz_cps_str(cps: &Vec<i64>, lo: i64, hi: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = lo;
+    while i < hi {
+        th_fz_encode_cp(&out, cps[i as u64]);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_fz_is_ws(cp: i64) -> bool {
+    if cp >= 9 && cp <= 13 { return true; };
+    if cp == 32 || cp == 160 || cp == 5760 { return true; };
+    if cp >= 8192 && cp <= 8202 { return true; };
+    if cp == 8232 || cp == 8233 || cp == 8239 || cp == 8287 {
+        return true;
+    };
+    if cp == 12288 || cp == 65279 { return true; };
+    return false;
+}
+fn th_fz_lower_cp(cp: i64, out: &Vec<i64>) {
+    if cp >= 65 && cp <= 90 { th_push_i64(out, cp + 32); return; };
+    if cp == 304 {
+        th_push_i64(out, 105);
+        th_push_i64(out, 775);
+        return;
+    };
+    if cp >= 192 && cp <= 222 && cp != 215 {
+        th_push_i64(out, cp + 32); return;
+    };
+    if cp >= 256 && cp <= 303 && cp % 2 == 0 {
+        th_push_i64(out, cp + 1); return;
+    };
+    if cp >= 306 && cp <= 311 && cp % 2 == 0 {
+        th_push_i64(out, cp + 1); return;
+    };
+    if cp >= 313 && cp <= 328 && cp % 2 == 1 {
+        th_push_i64(out, cp + 1); return;
+    };
+    if cp >= 330 && cp <= 375 && cp % 2 == 0 {
+        th_push_i64(out, cp + 1); return;
+    };
+    if cp == 376 { th_push_i64(out, 255); return; };
+    if cp >= 377 && cp <= 382 && cp % 2 == 1 {
+        th_push_i64(out, cp + 1); return;
+    };
+    if cp >= 913 && cp <= 929 { th_push_i64(out, cp + 32); return; };
+    if cp >= 931 && cp <= 939 { th_push_i64(out, cp + 32); return; };
+    if cp >= 1024 && cp <= 1039 { th_push_i64(out, cp + 80); return; };
+    if cp >= 1040 && cp <= 1071 { th_push_i64(out, cp + 32); return; };
+    if cp >= 65313 && cp <= 65338 { th_push_i64(out, cp + 32); return; };
+    if cp == 8490 { th_push_i64(out, 107); return; };
+    if cp == 8491 { th_push_i64(out, 229); return; };
+    th_push_i64(out, cp);
+}
+fn th_fz_hex5(s: Str, off: i64) -> i64 {
+    let v: i64 = 0;
+    let i: i64 = 0;
+    while i < 5 {
+        let b: i64 = str_byte(s, (off + i) as u64);
+        let d: i64 = b - 48;
+        if b >= 97 { d = b - 87; };
+        v = v * 16 + d;
+        i = i + 1;
+    }
+    return v;
+}
+fn th_fz_fold_table() -> Str {
+    return th_cat(th_s("000c000041000c100041000c200041000c300041000c400041000c500041000c700043000c800045000c900045000ca00045000cb00045000cc00049000cd00049000ce00049000cf00049000d10004e000d20004f000d30004f000d40004f000d50004f000d60004f000d900055000da00055000db00055000dc00055000dd00059000e000061000e100061000e200061000e300061000e400061000e500061000e700063000e800065000e900065000ea00065000eb00065000ec00069000ed00069000ee00069000ef00069000f10006e000f20006f000f30006f000f40006f000f50006f000f60006f000f900075000fa00075000fb00075000fc00075000fd00079000ff0007900100000410010100061001020004100103000610010400041001050006100106000430010700063001080004300109000630010a000430010b000630010c000430010d000630010e000440010f00064001120004500113000650011400045001150006500116000450011700065001180004500119000650011a000450011b000650011c000470011d000670011e000470011f00067001200004700121000670012200047001230006700124000480012500068001280004900129000690012a000490012b000690012c000490012d000690012e000490012f000690013000049001340004a001350006a001360004b001370006b"), th_cat(th_s("001390004c0013a0006c0013b0004c0013c0006c0013d0004c0013e0006c001430004e001440006e001450004e001460006e001470004e001480006e0014c0004f0014d0006f0014e0004f0014f0006f001500004f001510006f0015400052001550007200156000520015700072001580005200159000720015a000530015b000730015c000530015d000730015e000530015f00073001600005300161000730016200054001630007400164000540016500074001680005500169000750016a000550016b000750016c000550016d000750016e000550016f00075001700005500171000750017200055001730007500174000570017500077001760005900177000790017800059001790005a0017a0007a0017b0005a0017c0007a0017d0005a0017e0007a001a00004f001a10006f001af00055001b000075001cd00041001ce00061001cf00049001d000069001d10004f001d20006f001d300055001d400075001d500055001d600075001d700055001d800075001d900055001da00075001db00055001dc00075001de00041001df00061001e000041001e100061001e2000c6001e3000e6001e600047001e700067001e80004b001e90006b001ea0004f001eb0006f001ec0004f001ed0006f001ee001b7001ef00292001f00006a001f400047001f500067001f80004e001f90006e001fa00041001fb00061"), th_cat(th_s("001fc000c6001fd000e6001fe000d8001ff000f800200000410020100061002020004100203000610020400045002050006500206000450020700065002080004900209000690020a000490020b000690020c0004f0020d0006f0020e0004f0020f0006f00210000520021100072002120005200213000720021400055002150007500216000550021700075002180005300219000730021a000540021b000740021e000480021f0006800226000410022700061002280004500229000650022a0004f0022b0006f0022c0004f0022d0006f0022e0004f0022f0006f002300004f002310006f0023200059002330007900300000000030100000003020000000303000000030400000003050000000306000000030700000003080000000309000000030a000000030b000000030c000000030d000000030e000000030f0000000310000000031100000003120000000313000000031400000003150000000316000000031700000003180000000319000000031a000000031b000000031c000000031d000000031e000000031f0000000320000000032100000003220000000323000000032400000003250000000326000000032700000003280000000329000000032a000000032b000000032c000000032d000000032e000000032f00000003300000000331000000033200000003330000000334000000033500000"), th_cat(th_s("00336000000033700000003380000000339000000033a000000033b000000033c000000033d000000033e000000033f0000000340000000034100000003420000000343000000034400000003450000000346000000034700000003480000000349000000034a000000034b000000034c000000034d000000034e000000034f0000000350000000035100000003520000000353000000035400000003550000000356000000035700000003580000000359000000035a000000035b000000035c000000035d000000035e000000035f0000000360000000036100000003620000000363000000036400000003650000000366000000036700000003680000000369000000036a000000036b000000036c000000036d000000036e000000036f0000001e000004101e010006101e020004201e030006201e040004201e050006201e060004201e070006201e080004301e090006301e0a0004401e0b0006401e0c0004401e0d0006401e0e0004401e0f0006401e100004401e110006401e120004401e130006401e140004501e150006501e160004501e170006501e180004501e190006501e1a0004501e1b0006501e1c0004501e1d0006501e1e0004601e1f0006601e200004701e210006701e220004801e230006801e240004801e250006801e260004801e270006801e280004801e290006801e2a0004801e2b00068"), th_cat(th_s("01e2c0004901e2d0006901e2e0004901e2f0006901e300004b01e310006b01e320004b01e330006b01e340004b01e350006b01e360004c01e370006c01e380004c01e390006c01e3a0004c01e3b0006c01e3c0004c01e3d0006c01e3e0004d01e3f0006d01e400004d01e410006d01e420004d01e430006d01e440004e01e450006e01e460004e01e470006e01e480004e01e490006e01e4a0004e01e4b0006e01e4c0004f01e4d0006f01e4e0004f01e4f0006f01e500004f01e510006f01e520004f01e530006f01e540005001e550007001e560005001e570007001e580005201e590007201e5a0005201e5b0007201e5c0005201e5d0007201e5e0005201e5f0007201e600005301e610007301e620005301e630007301e640005301e650007301e660005301e670007301e680005301e690007301e6a0005401e6b0007401e6c0005401e6d0007401e6e0005401e6f0007401e700005401e710007401e720005501e730007501e740005501e750007501e760005501e770007501e780005501e790007501e7a0005501e7b0007501e7c0005601e7d0007601e7e0005601e7f0007601e800005701e810007701e820005701e830007701e840005701e850007701e860005701e870007701e880005701e890007701e8a0005801e8b0007801e8c0005801e8d0007801e8e0005901e8f0007901e900005a01e910007a"), th_s("01e920005a01e930007a01e940005a01e950007a01e960006801e970007401e980007701e990007901e9b0017f01ea00004101ea10006101ea20004101ea30006101ea40004101ea50006101ea60004101ea70006101ea80004101ea90006101eaa0004101eab0006101eac0004101ead0006101eae0004101eaf0006101eb00004101eb10006101eb20004101eb30006101eb40004101eb50006101eb60004101eb70006101eb80004501eb90006501eba0004501ebb0006501ebc0004501ebd0006501ebe0004501ebf0006501ec00004501ec10006501ec20004501ec30006501ec40004501ec50006501ec60004501ec70006501ec80004901ec90006901eca0004901ecb0006901ecc0004f01ecd0006f01ece0004f01ecf0006f01ed00004f01ed10006f01ed20004f01ed30006f01ed40004f01ed50006f01ed60004f01ed70006f01ed80004f01ed90006f01eda0004f01edb0006f01edc0004f01edd0006f01ede0004f01edf0006f01ee00004f01ee10006f01ee20004f01ee30006f01ee40005501ee50007501ee60005501ee70007501ee80005501ee90007501eea0005501eeb0007501eec0005501eed0007501eee0005501eef0007501ef00005501ef10007501ef20005901ef30007901ef40005901ef50007901ef60005901ef70007901ef80005901ef9000790212a0004b0212b00041"))))));
+}
+fn th_fz_fold_lookup(cp: i64) -> i64 {
+    let table: Str = th_fz_fold_table();
+    let lo: i64 = 0;
+    let hi: i64 = 610;
+    while lo <= hi {
+        let mid: i64 = (lo + hi) / 2;
+        let key: i64 = th_fz_hex5(table, mid * 10);
+        if cp == key {
+            return th_fz_hex5(table, mid * 10 + 5);
+        };
+        if cp < key { hi = mid - 1; } else { lo = mid + 1; };
+    }
+    return 0 - 1;
+}
+fn th_fz_remove_accents(s: Str) -> Str {
+    let ascii: bool = true;
+    let i: i64 = 0;
+    while i < s.len as i64 {
+        if str_byte(s, i as u64) >= 128 { ascii = false; };
+        i = i + 1;
+    }
+    if ascii { return s; };
+    let cps: Vec<i64> = th_fz_cps(s);
+    let out: Vec<u8> = Vec::new();
+    let j: i64 = 0;
+    while j < len(cps) as i64 {
+        let cp: i64 = cps[j as u64];
+        let folded: i64 = th_fz_fold_lookup(cp);
+        if folded > 0 {
+            th_fz_encode_cp(&out, folded);
+        } else if folded == 0 - 1 {
+            th_fz_encode_cp(&out, cp);
+        };
+        j = j + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_fz_utf16(cps: &Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(cps) as i64 {
+        let cp: i64 = cps[i as u64];
+        if cp < 65536 {
+            th_push_i64(&out, cp);
+        } else {
+            let v: i64 = cp - 65536;
+            th_push_i64(&out, 55296 | (v >> 10));
+            th_push_i64(&out, 56320 | (v & 1023));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fz_lower_units(s: Str) -> Vec<i64> {
+    let cps: Vec<i64> = th_fz_cps(th_fz_remove_accents(s));
+    let lowered: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(cps) as i64 {
+        th_fz_lower_cp(cps[i as u64], &lowered);
+        i = i + 1;
+    }
+    return th_fz_utf16(&lowered);
+}
+struct ThFzInfo { lower: Vec<i64>, bitflags: i64, space: bool }
+fn th_fz_lower_info(s: Str) -> ThFzInfo {
+    let lower: Vec<i64> = th_fz_lower_units(s);
+    let bitflags: i64 = 0;
+    let space: bool = false;
+    let i: i64 = 0;
+    while i < len(lower) as i64 {
+        let code: i64 = lower[i as u64];
+        if code == 32 {
+            space = true;
+        } else {
+            let bit: i64 = 31;
+            if code >= 97 && code <= 122 { bit = code - 97; };
+            if code >= 48 && code <= 57 { bit = 26; };
+            if code < 97 && code > 57 && code <= 127 { bit = 30; };
+            if code < 48 && code <= 127 { bit = 30; };
+            bitflags = bitflags | (1 << bit);
+        };
+        i = i + 1;
+    }
+    return ThFzInfo { lower: lower, bitflags: bitflags, space: space };
+}
+fn th_fz_trim(s: Str) -> Str {
+    let cps: Vec<i64> = th_fz_cps(s);
+    let lo: i64 = 0;
+    while lo < len(cps) as i64 && th_fz_is_ws(cps[lo as u64]) {
+        lo = lo + 1;
+    }
+    let hi: i64 = len(cps) as i64;
+    while hi > lo && th_fz_is_ws(cps[(hi - 1) as u64]) {
+        hi = hi - 1;
+    }
+    return th_fz_cps_str(&cps, lo, hi);
+}
+fn th_fz_split_ws(s: Str) -> Vec<Str> {
+    let cps: Vec<i64> = th_fz_cps(s);
+    let words: Vec<Str> = Vec::new();
+    let start: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i <= len(cps) as i64 {
+        let boundary: bool = i == len(cps) as i64;
+        if boundary == false && th_fz_is_ws(cps[i as u64]) {
+            boundary = true;
+        };
+        if boundary {
+            if start >= 0 {
+                th_push_str(&words, th_fz_cps_str(&cps, start, i));
+                start = 0 - 1;
+            };
+        } else if start < 0 {
+            start = i;
+        };
+        i = i + 1;
+    }
+    return words;
+}
+struct ThFzSearch {
+    lower: Vec<i64>, bitflags: i64, space: bool, words: Vec<Str>
+}
+fn th_fz_prepare_search(text: Str) -> ThFzSearch {
+    let trimmed: Str = th_fz_trim(text);
+    let info: ThFzInfo = th_fz_lower_info(trimmed);
+    let words: Vec<Str> = Vec::new();
+    if info.space {
+        let split: Vec<Str> = th_fz_split_ws(trimmed);
+        let i: i64 = 0;
+        while i < len(split) as i64 {
+            let w: Str = split[i as u64];
+            let seen: bool = false;
+            let j: i64 = 0;
+            while j < len(words) as i64 {
+                if th_eq(words[j as u64], w) { seen = true; };
+                j = j + 1;
+            }
+            if w.len > 0 && seen == false {
+                th_push_str(&words, w);
+            };
+            i = i + 1;
+        }
+    };
+    return ThFzSearch {
+        lower: info.lower, bitflags: info.bitflags,
+        space: info.space, words: words };
+}
+fn th_fz_next_beginnings(target: Str) -> Vec<i64> {
+    let cps: Vec<i64> = th_fz_cps(th_fz_remove_accents(target));
+    let codes: Vec<i64> = th_fz_utf16(&cps);
+    let beginnings: Vec<i64> = Vec::new();
+    let was_upper: bool = false;
+    let was_alnum: bool = false;
+    let i: i64 = 0;
+    while i < len(codes) as i64 {
+        let code: i64 = codes[i as u64];
+        let upper: bool = code >= 65 && code <= 90;
+        let alnum: bool = upper
+            || (code >= 97 && code <= 122)
+            || (code >= 48 && code <= 57);
+        if (upper && was_upper == false) || was_alnum == false
+            || alnum == false {
+            th_push_i64(&beginnings, i);
+        };
+        was_upper = upper;
+        was_alnum = alnum;
+        i = i + 1;
+    }
+    let next: Vec<i64> = Vec::new();
+    let last_i: i64 = 0;
+    let cur_has: bool = len(beginnings) as i64 > 0;
+    let cur: i64 = 0;
+    if cur_has { cur = beginnings[0]; };
+    let k: i64 = 0;
+    while k < len(codes) as i64 {
+        if cur_has && cur > k {
+            th_push_i64(&next, cur);
+        } else {
+            last_i = last_i + 1;
+            if last_i < len(beginnings) as i64 {
+                cur_has = true;
+                cur = beginnings[last_i as u64];
+                th_push_i64(&next, cur);
+            } else {
+                cur_has = false;
+                th_push_i64(&next, len(codes) as i64);
+            };
+        };
+        k = k + 1;
+    }
+    return next;
+}
+struct ThFzPrep { lower: Vec<i64>, bitflags: i64, next: Vec<i64> }
+fn th_fz_prepare(target: Str) -> ThFzPrep {
+    let info: ThFzInfo = th_fz_lower_info(target);
+    return ThFzPrep {
+        lower: info.lower, bitflags: info.bitflags,
+        next: th_fz_next_beginnings(target) };
+}
+fn th_fz_find_sub(h: &Vec<i64>, n: &Vec<i64>, from: i64) -> i64 {
+    let hl: i64 = len(h) as i64;
+    let nl: i64 = len(n) as i64;
+    if nl == 0 {
+        if from < hl { return from; };
+        return hl;
+    };
+    let i: i64 = from;
+    while i <= hl - nl {
+        let eq: bool = true;
+        let j: i64 = 0;
+        while j < nl {
+            if h[(i + j) as u64] != n[j as u64] { eq = false; };
+            j = j + 1;
+        }
+        if eq { return i; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+struct ThFzF { has: bool, m: i64, e: i64 }
+fn th_fz_neg() -> f64 { return th_su_val(th_s("-inf")); }
+fn th_fz_fenc(f: f64) -> ThFzF {
+    if f != f { return ThFzF { has: true, m: 0, e: 8888 }; };
+    if f - f != 0.0 {
+        if f > 0.0 { return ThFzF { has: true, m: 1, e: 9999 }; };
+        return ThFzF { has: true, m: 0 - 1, e: 9999 };
+    };
+    if f == 0.0 { return ThFzF { has: true, m: 0, e: 0 }; };
+    let a: f64 = f;
+    let e: i64 = 0;
+    while a >= 2.0 || a <= 0.0 - 2.0 {
+        a = a / 2.0;
+        e = e + 1;
+    }
+    while a < 1.0 && a > 0.0 - 1.0 {
+        a = a * 2.0;
+        e = e - 1;
+    }
+    let m: i64 = (a * 4503599627370496.0) as i64;
+    return ThFzF { has: true, m: m, e: e };
+}
+fn th_fz_fdec(x: ThFzF) -> f64 {
+    if x.e == 8888 {
+        let big: f64 = th_su_val(th_s("inf"));
+        return big - big;
+    };
+    if x.e == 9999 {
+        if x.m > 0 { return th_su_val(th_s("inf")); };
+        return th_fz_neg();
+    };
+    if x.m == 0 { return 0.0; };
+    return x.m as f64 * sa_math_pow(2.0, (x.e - 52) as f64);
+}
+struct ThFzFloats { m: Vec<i64>, e: Vec<i64> }
+fn th_fz_floats_new(n: i64) -> ThFzFloats {
+    let out: ThFzFloats = ThFzFloats {
+        m: Vec::new(), e: Vec::new() };
+    let i: i64 = 0;
+    while i < n {
+        th_push_i64(&out.m, 0 - 1);
+        th_push_i64(&out.e, 9999);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fz_floats_get(v: &ThFzFloats, i: i64) -> f64 {
+    return th_fz_fdec(ThFzF {
+        has: true, m: v.m[i as u64], e: v.e[i as u64] });
+}
+fn th_fz_floats_set(v: &ThFzFloats, i: i64, f: f64) {
+    let enc: ThFzF = th_fz_fenc(f);
+    v.m[i as u64] = enc.m;
+    v.e[i as u64] = enc.e;
+}
+
+fn th_fz_single(search: &Vec<i64>, codes: &Vec<i64>,
+                next: &Vec<i64>, idx_out: &Vec<i64>) -> ThFzF {
+    let sl: i64 = len(search) as i64;
+    let tl: i64 = len(codes) as i64;
+    if sl == 0 || tl == 0 {
+        return ThFzF { has: false, m: 0, e: 0 };
+    };
+    let simple: Vec<i64> = Vec::new();
+    let z: i64 = 0;
+    while z < sl { th_push_i64(&simple, 0); z = z + 1; }
+    let si: i64 = 0;
+    let ti: i64 = 0;
+    let found: bool = false;
+    while ti < tl && found == false {
+        if search[si as u64] == codes[ti as u64] {
+            simple[si as u64] = ti;
+            if si + 1 == sl { found = true; };
+            si = si + 1;
+        };
+        ti = ti + 1;
+    }
+    if found == false {
+        return ThFzF { has: false, m: 0, e: 0 };
+    };
+    let strict: Vec<i64> = Vec::new();
+    z = 0;
+    while z < sl { th_push_i64(&strict, 0); z = z + 1; }
+    let success: bool = false;
+    let s_i: i64 = 0;
+    let t_i: i64 = 0;
+    if simple[0] != 0 { t_i = next[(simple[0] - 1) as u64]; };
+    let backtracks: i64 = 0;
+    if t_i != tl {
+        let stop: bool = false;
+        while stop == false {
+            if t_i >= tl {
+                if s_i == 0 {
+                    stop = true;
+                } else {
+                    backtracks = backtracks + 1;
+                    if backtracks > 200 {
+                        stop = true;
+                    } else {
+                        s_i = s_i - 1;
+                        t_i = next[strict[s_i as u64] as u64];
+                    };
+                };
+            } else if search[s_i as u64] == codes[t_i as u64] {
+                strict[s_i as u64] = t_i;
+                s_i = s_i + 1;
+                if s_i == sl {
+                    success = true;
+                    stop = true;
+                } else {
+                    t_i = t_i + 1;
+                };
+            } else {
+                t_i = next[t_i as u64];
+            };
+        }
+    };
+    let substring: i64 = 0 - 1;
+    if sl > 1 {
+        substring = th_fz_find_sub(codes, search, simple[0]);
+    };
+    let sub_begin: bool = false;
+    if substring >= 0 {
+        if substring == 0 { sub_begin = true; };
+        if substring > 0
+            && next[(substring - 1) as u64] == substring {
+            sub_begin = true;
+        };
+    };
+    if substring >= 0 && sub_begin == false {
+        let i: i64 = 0;
+        let searching: bool = true;
+        while searching && i < len(next) as i64 {
+            let eq: bool = i > substring;
+            let s: i64 = 0;
+            while s < sl {
+                if i + s >= tl
+                    || codes[(i + s) as u64] != search[s as u64] {
+                    eq = false;
+                };
+                s = s + 1;
+            }
+            if eq {
+                substring = i;
+                sub_begin = true;
+                searching = false;
+            } else {
+                i = next[i as u64];
+            };
+        }
+    };
+    let best: Vec<i64> = Vec::new();
+    if success == false && substring >= 0 {
+        z = 0;
+        while z < sl {
+            th_push_i64(&best, substring + z);
+            z = z + 1;
+        }
+    } else if success == false {
+        z = 0;
+        while z < sl {
+            th_push_i64(&best, simple[z as u64]);
+            z = z + 1;
+        }
+    } else if substring >= 0 && sub_begin {
+        z = 0;
+        while z < sl {
+            th_push_i64(&best, substring + z);
+            z = z + 1;
+        }
+    } else {
+        z = 0;
+        while z < sl {
+            th_push_i64(&best, strict[z as u64]);
+            z = z + 1;
+        }
+    };
+    let score: f64 = 0.0;
+    let groups: f64 = 0.0;
+    let i2: i64 = 1;
+    while i2 < sl {
+        if best[i2 as u64] - best[(i2 - 1) as u64] != 1 {
+            score = score - best[i2 as u64] as f64;
+            groups = groups + 1.0;
+        };
+        i2 = i2 + 1;
+    }
+    let unmatched: f64 =
+        (best[(sl - 1) as u64] - best[0] - (sl - 1)) as f64;
+    score = score - (12.0 + unmatched) * groups;
+    if best[0] != 0 {
+        score = score - (best[0] * best[0]) as f64 * 0.2;
+    };
+    if success == false {
+        score = score * 1000.0;
+    } else {
+        let unique: i64 = 1;
+        let u: i64 = next[0];
+        while u < tl {
+            unique = unique + 1;
+            u = next[u as u64];
+        }
+        if unique > 24 {
+            score = score * ((unique - 24) as f64 * 10.0);
+        };
+    };
+    let longer: f64 = (tl - sl) as f64 / 2.0;
+    score = score - longer;
+    let bonus: f64 = 1.0 + (sl * sl) as f64;
+    if substring >= 0 { score = score / bonus; };
+    if sub_begin { score = score / bonus; };
+    score = score - longer;
+    z = 0;
+    while z < sl {
+        th_push_i64(idx_out, best[z as u64]);
+        z = z + 1;
+    }
+    return th_fz_fenc(score);
+}
+fn th_fz_spaces(search: ThFzSearch, target: ThFzPrep,
+                partial_match: bool,
+                partial: &ThFzFloats) -> ThFzF {
+    let count: i64 = len(search.words) as i64;
+    let moved: Vec<i64> = Vec::new();
+    let has_moved: bool = false;
+    let score: f64 = 0.0;
+    let first_seen: i64 = 0;
+    let any: bool = false;
+    let failed: bool = false;
+    let i: i64 = 0;
+    while i < count && failed == false {
+        th_fz_floats_set(partial, i, th_fz_neg());
+        let word_lower: Vec<i64> =
+            th_fz_lower_units(search.words[i as u64]);
+        let idx: Vec<i64> = Vec::new();
+        let result: ThFzF = th_fz_fenc(0.0);
+        if has_moved {
+            result = th_fz_single(&word_lower, &target.lower,
+                                  &moved, &idx);
+        } else {
+            result = th_fz_single(&word_lower, &target.lower,
+                                  &target.next, &idx);
+        };
+        if result.has == false {
+            if partial_match == false { failed = true; };
+        } else {
+            any = true;
+            let rv: f64 = th_fz_fdec(result);
+            let consecutive: bool = true;
+            let j: i64 = 1;
+            while j < len(idx) as i64 {
+                if idx[j as u64] - idx[(j - 1) as u64] != 1 {
+                    consecutive = false;
+                };
+                j = j + 1;
+            }
+            if i != count - 1 && consecutive {
+                let beginning: i64 = idx[(len(idx) as i64 - 1) as u64] + 1;
+                if has_moved == false {
+                    let k: i64 = 0;
+                    while k < len(target.next) as i64 {
+                        th_push_i64(&moved, target.next[k as u64]);
+                        k = k + 1;
+                    }
+                    has_moved = true;
+                };
+                let replace: i64 = moved[(beginning - 1) as u64];
+                let at: i64 = beginning - 1;
+                while at >= 0 && moved[at as u64] == replace {
+                    moved[at as u64] = beginning;
+                    at = at - 1;
+                }
+            };
+            score = score + rv / count as f64;
+            th_fz_floats_set(partial, i, rv / count as f64);
+            if idx[0] < first_seen {
+                score = score - (first_seen - idx[0]) as f64 * 2.0;
+            };
+            first_seen = idx[0];
+        };
+        i = i + 1;
+    }
+    if failed { return ThFzF { has: false, m: 0, e: 0 }; };
+    if partial_match && any == false {
+        return ThFzF { has: false, m: 0, e: 0 };
+    };
+    let idx2: Vec<i64> = Vec::new();
+    let whole: ThFzF = th_fz_single(&search.lower, &target.lower,
+                                    &target.next, &idx2);
+    if whole.has && th_fz_fdec(whole) > score {
+        if partial_match {
+            let k: i64 = 0;
+            while k < len(partial.m) as i64 {
+                th_fz_floats_set(partial, k,
+                    th_fz_fdec(whole) / count as f64);
+                k = k + 1;
+            }
+        };
+        return whole;
+    };
+    return th_fz_fenc(score);
+}
+fn th_fz_algorithm(search: ThFzSearch, target: ThFzPrep,
+                   allow_spaces: bool, partial_match: bool,
+                   partial: &ThFzFloats) -> ThFzF {
+    if allow_spaces == false && search.space {
+        return th_fz_spaces(search, target, partial_match, partial);
+    };
+    let idx: Vec<i64> = Vec::new();
+    return th_fz_single(&search.lower, &target.lower,
+                        &target.next, &idx);
+}
+fn th_fz_log(x: f64) -> f64 {
+    let y: f64 = sa_math_pow(x, 1.0 / 1024.0);
+    let t: f64 = (y - 1.0) / (y + 1.0);
+    let t2: f64 = t * t;
+    let term: f64 = t;
+    let sum: f64 = t;
+    let n: i64 = 1;
+    while n <= 8 {
+        term = term * t2;
+        sum = sum + term / (2 * n + 1) as f64;
+        n = n + 1;
+    }
+    let approx: f64 = 2048.0 * sum;
+    let ratio: f64 = x / sa_math_pow(2.718281828459045, approx);
+    return approx + (ratio - 1.0) - (ratio - 1.0) * (ratio - 1.0) / 2.0;
+}
+fn th_fz_normalize(score: f64) -> f64 {
+    if score == th_fz_neg() { return 0.0; };
+    if score > 1.0 { return score; };
+    let inner: f64 = sa_math_pow(0.0 - score + 1.0, 0.04307) - 1.0;
+    return sa_math_pow(2.718281828459045, inner * (0.0 - 2.0));
+}
+fn th_fz_denormalize(score: f64) -> f64 {
+    if score == 0.0 { return th_fz_neg(); };
+    if score > 1.0 { return score; };
+    let inner: f64 = th_fz_log(score) / (0.0 - 2.0) + 1.0;
+    return 1.0 - sa_math_pow(inner, 1.0 / 0.04307);
+}
+struct ThFzHeap {
+    m: Vec<i64>, e: Vec<i64>, idx: Vec<i64>, len: i64
+}
+fn th_fz_heap_new() -> ThFzHeap {
+    let h: ThFzHeap = ThFzHeap {
+        m: Vec::new(), e: Vec::new(), idx: Vec::new(), len: 0 };
+    let i: i64 = 0;
+    while i < 16 {
+        th_push_i64(&h.m, 0);
+        th_push_i64(&h.e, 0);
+        th_push_i64(&h.idx, 0);
+        i = i + 1;
+    }
+    return h;
+}
+fn th_fz_heap_score(h: &ThFzHeap, i: i64) -> f64 {
+    return th_fz_fdec(ThFzF {
+        has: true, m: h.m[i as u64], e: h.e[i as u64] });
+}
+fn th_fz_heap_set(h: &ThFzHeap, i: i64, score: f64, idx: i64) {
+    let enc: ThFzF = th_fz_fenc(score);
+    h.m[i as u64] = enc.m;
+    h.e[i as u64] = enc.e;
+    h.idx[i as u64] = idx;
+}
+fn th_fz_heap_copy(h: &ThFzHeap, dst: i64, src: i64) {
+    h.m[dst as u64] = h.m[src as u64];
+    h.e[dst as u64] = h.e[src as u64];
+    h.idx[dst as u64] = h.idx[src as u64];
+}
+fn th_fz_heap_sift(h: &ThFzHeap) {
+    let o: i64 = h.len;
+    let a: i64 = 0;
+    let vm: i64 = h.m[0];
+    let ve: i64 = h.e[0];
+    let vidx: i64 = h.idx[0];
+    let v: f64 = th_fz_heap_score(h, 0);
+    let c: i64 = 1;
+    while c < o {
+        let s: i64 = c + 1;
+        a = c;
+        if s < o && th_fz_heap_score(h, s)
+            < th_fz_heap_score(h, c) {
+            a = s;
+        };
+        th_fz_heap_copy(h, (a - 1) >> 1, a);
+        c = 1 + (a << 1);
+    }
+    let done: bool = false;
+    while a > 0 && done == false {
+        let f: i64 = (a - 1) >> 1;
+        if v < th_fz_heap_score(h, f) {
+            th_fz_heap_copy(h, a, f);
+            a = f;
+        } else {
+            done = true;
+        };
+    }
+    h.m[a as u64] = vm;
+    h.e[a as u64] = ve;
+    h.idx[a as u64] = vidx;
+}
+fn th_fz_heap_add(h: &ThFzHeap, score: f64, idx: i64) {
+    if len(h.m) as i64 <= h.len {
+        let cap: i64 = len(h.m) as i64 * 2;
+        if cap < 16 { cap = 16; };
+        while len(h.m) as i64 < cap {
+            th_push_i64(&h.m, 0);
+            th_push_i64(&h.e, 0);
+            th_push_i64(&h.idx, 0);
+        }
+    };
+    let a: i64 = h.len;
+    h.len = h.len + 1;
+    let done: bool = false;
+    while a > 0 && done == false {
+        let parent: i64 = (a - 1) >> 1;
+        if score < th_fz_heap_score(h, parent) {
+            th_fz_heap_copy(h, a, parent);
+            a = parent;
+        } else {
+            done = true;
+        };
+    }
+    th_fz_heap_set(h, a, score, idx);
+}
+fn th_fz_heap_poll(h: &ThFzHeap) -> i64 {
+    if h.len == 0 { return 0 - 1; };
+    let top: i64 = h.idx[0];
+    h.len = h.len - 1;
+    th_fz_heap_copy(h, 0, h.len);
+    th_fz_heap_sift(h);
+    return top;
+}
+
+fn th_fz_csv(v: &Vec<i64>) -> Str {
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < len(v) as i64 {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_s(format("{}", v[i as u64])));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fz_join(v: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < len(v) as i64 {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, v[i as u64]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fz_split_char(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i <= s.len as i64 {
+        if i == s.len as i64 || str_byte(s, i as u64) == sep {
+            th_push_str(&out,
+                str_sub(s, start as u64, (i - start) as u64));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fz_score_fn(kind: i64, keys: &ThFzFloats,
+                  total: f64, index: i64) -> f64 {
+    if kind == 1 {
+        let sum: f64 = 0.0;
+        let i: i64 = 0;
+        while i < len(keys.m) as i64 {
+            sum = sum + th_fz_floats_get(keys, i);
+            i = i + 1;
+        }
+        return sum;
+    };
+    if kind == 2 {
+        if len(keys.m) as i64 > 0 {
+            return th_fz_floats_get(keys, 0);
+        };
+        return 0.0;
+    };
+    if kind == 3 { return 0.0; };
+    if kind == 4 {
+        let big: f64 = th_su_val(th_s("inf"));
+        return big - big;
+    };
+    if kind == 5 { return total * 2.0; };
+    if kind == 6 { return index as f64; };
+    if kind == 7 { return 0.5; };
+    return total;
+}
+fn th_fz_go(search_text: Str, packed: Str, threshold_raw: Str,
+            limit: i64, kind: i64) -> Str {
+    if search_text.len == 0 { return th_s("|"); };
+    let search: ThFzSearch = th_fz_prepare_search(search_text);
+    let threshold: f64 = th_fz_denormalize(
+        th_su_parse_f64(threshold_raw));
+    let heap: ThFzHeap = th_fz_heap_new();
+    let nspaces: i64 = len(search.words) as i64;
+    let partial: ThFzFloats = th_fz_floats_new(nspaces);
+    let best: ThFzFloats = th_fz_floats_new(nspaces);
+    let targets: Vec<Str> = th_fz_split_char(packed, 10);
+    let calls: Str = th_s("");
+    let index: i64 = 0;
+    while index < len(targets) as i64 {
+        let key_texts: Vec<Str> =
+            th_fz_split_char(targets[index as u64], 9);
+        let nkeys: i64 = len(key_texts) as i64;
+        let bitflags: i64 = 0;
+        let ki: i64 = 0;
+        while ki < nkeys {
+            if key_texts[ki as u64].len > 0 {
+                let p: ThFzPrep =
+                    th_fz_prepare(key_texts[ki as u64]);
+                bitflags = bitflags | p.bitflags;
+            };
+            ki = ki + 1;
+        }
+        if search.bitflags & bitflags == search.bitflags {
+            let bi: i64 = 0;
+            while bi < nspaces {
+                th_fz_floats_set(&best, bi, th_fz_neg());
+                bi = bi + 1;
+            }
+            let results: ThFzFloats = th_fz_floats_new(nkeys);
+            ki = 0;
+            while ki < nkeys {
+                th_fz_floats_set(&results, ki, th_fz_neg());
+                ki = ki + 1;
+            }
+            ki = 0;
+            while ki < nkeys {
+                if key_texts[ki as u64].len > 0 {
+                    let target: ThFzPrep =
+                        th_fz_prepare(key_texts[ki as u64]);
+                    let result: ThFzF = th_fz_algorithm(
+                        search, target, false, search.space,
+                        &partial);
+                    if result.has {
+                        let rv: f64 = th_fz_fdec(result);
+                        th_fz_floats_set(&results, ki, rv);
+                        if search.space {
+                            bi = 0;
+                            while bi < nspaces {
+                                let pv: f64 =
+                                    th_fz_floats_get(&partial, bi);
+                                let bv: f64 =
+                                    th_fz_floats_get(&best, bi);
+                                if pv > 0.0 - 1000.0
+                                    && bv > th_fz_neg() {
+                                    let tmp: f64 = (bv + pv) / 4.0;
+                                    if tmp > bv {
+                                        th_fz_floats_set(
+                                            &best, bi, tmp);
+                                        bv = tmp;
+                                    };
+                                };
+                                if pv > bv {
+                                    th_fz_floats_set(&best, bi, pv);
+                                };
+                                bi = bi + 1;
+                            }
+                        };
+                    };
+                };
+                ki = ki + 1;
+            }
+            let matched: bool = false;
+            if search.space {
+                matched = true;
+                bi = 0;
+                while bi < nspaces {
+                    if th_fz_floats_get(&best, bi) == th_fz_neg() {
+                        matched = false;
+                    };
+                    bi = bi + 1;
+                }
+            } else {
+                ki = 0;
+                while ki < nkeys {
+                    if th_fz_floats_get(&results, ki)
+                        != th_fz_neg() {
+                        matched = true;
+                    };
+                    ki = ki + 1;
+                }
+            };
+            if matched {
+                let combined: f64 = th_fz_neg();
+                if search.space {
+                    combined = 0.0;
+                    bi = 0;
+                    while bi < nspaces {
+                        combined = combined
+                            + th_fz_floats_get(&best, bi);
+                        bi = bi + 1;
+                    }
+                } else {
+                    ki = 0;
+                    while ki < nkeys {
+                        let result: f64 =
+                            th_fz_floats_get(&results, ki);
+                        let bonus: f64 = combined;
+                        if result > 0.0 - 1000.0
+                            && combined > th_fz_neg() {
+                            let cand: f64 =
+                                (combined + result) / 4.0;
+                            if cand > bonus { bonus = cand; };
+                        };
+                        if bonus > combined { combined = bonus; };
+                        if result > combined { combined = result; };
+                        ki = ki + 1;
+                    }
+                };
+                let normalized: ThFzFloats =
+                    th_fz_floats_new(nkeys);
+                ki = 0;
+                while ki < nkeys {
+                    th_fz_floats_set(&normalized, ki,
+                        th_fz_normalize(
+                            th_fz_floats_get(&results, ki)));
+                    ki = ki + 1;
+                }
+                let total_norm: f64 = th_fz_normalize(combined);
+                let total: f64 = th_fz_score_fn(
+                    kind, &normalized, total_norm, index);
+                if calls.len > 0 {
+                    calls = th_cat(calls, th_s(";"));
+                };
+                calls = th_cat(calls, th_cat(
+                    th_s(format("{}", index)),
+                    th_cat(th_s(":"),
+                        th_cat(th_su_fmt(total_norm),
+                            th_s(":[")))));
+                ki = 0;
+                while ki < nkeys {
+                    if ki > 0 {
+                        calls = th_cat(calls, th_s(","));
+                    };
+                    calls = th_cat(calls, th_su_fmt(
+                        th_fz_floats_get(&normalized, ki)));
+                    ki = ki + 1;
+                }
+                calls = th_cat(calls, th_s("]"));
+                if total != 0.0 && total == total {
+                    let denorm: f64 = th_fz_denormalize(total);
+                    if denorm >= threshold {
+                        if heap.len < limit {
+                            th_fz_heap_add(&heap, denorm, index);
+                        } else if limit > 0
+                            && denorm > th_fz_heap_score(&heap, 0) {
+                            th_fz_heap_set(&heap, 0, denorm, index);
+                            th_fz_heap_sift(&heap);
+                        };
+                    };
+                };
+            };
+        };
+        index = index + 1;
+    }
+    let out_idx: Vec<i64> = Vec::new();
+    let slot: i64 = 0;
+    while slot < heap.len {
+        th_push_i64(&out_idx, 0);
+        slot = slot + 1;
+    }
+    slot = len(out_idx) as i64 - 1;
+    while slot >= 0 {
+        let polled: i64 = th_fz_heap_poll(&heap);
+        if polled >= 0 { out_idx[slot as u64] = polled; };
+        slot = slot - 1;
+    }
+    return th_cat(th_fz_csv(&out_idx),
+                  th_cat(th_s("|"), calls));
+}
+fn th_fz_single_score(search_text: Str, target: Str) -> Str {
+    if search_text.len == 0 || target.len == 0 {
+        return th_s("none");
+    };
+    let search: ThFzSearch = th_fz_prepare_search(search_text);
+    let partial: ThFzFloats =
+        th_fz_floats_new(len(search.words) as i64);
+    let result: ThFzF = th_fz_algorithm(
+        search, th_fz_prepare(target), false, false, &partial);
+    if result.has == false { return th_s("none"); };
+    return th_su_fmt(th_fz_normalize(th_fz_fdec(result)));
+}
+fn th_fz_locale_primary(cp: i64, out: &Vec<i64>) {
+    let symbols: Str = th_s(" _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$");
+    let i: i64 = 0;
+    let found: i64 = 0 - 1;
+    while i < symbols.len as i64 {
+        if str_byte(symbols, i as u64) == cp { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        th_push_i64(out, 0);
+        th_push_i64(out, found);
+        return;
+    };
+    if cp >= 48 && cp <= 57 {
+        th_push_i64(out, 1);
+        th_push_i64(out, cp);
+        return;
+    };
+    if cp >= 65 && cp <= 90 {
+        th_push_i64(out, 2);
+        th_push_i64(out, cp + 32);
+        return;
+    };
+    if cp >= 97 && cp <= 122 {
+        th_push_i64(out, 2);
+        th_push_i64(out, cp);
+        return;
+    };
+    th_push_i64(out, 3);
+    th_push_i64(out, cp);
+}
+fn th_fz_primaries(cps: &Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(cps) as i64 {
+        th_fz_locale_primary(cps[i as u64], &out);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fz_cmp_pairs(a: &Vec<i64>, b: &Vec<i64>) -> i64 {
+    let i: i64 = 0;
+    while i < len(a) as i64 && i < len(b) as i64 {
+        if a[i as u64] != b[i as u64] {
+            if a[i as u64] < b[i as u64] { return 0 - 1; };
+            return 1;
+        };
+        i = i + 1;
+    }
+    if len(a) as i64 == len(b) as i64 { return 0; };
+    if len(a) as i64 < len(b) as i64 { return 0 - 1; };
+    return 1;
+}
+fn th_fz_is_upper(cp: i64) -> bool {
+    if cp >= 65 && cp <= 90 { return true; };
+    if cp >= 192 && cp <= 222 && cp != 215 { return true; };
+    if cp >= 913 && cp <= 939 && cp != 930 { return true; };
+    if cp >= 1040 && cp <= 1071 { return true; };
+    return false;
+}
+fn th_fz_locale_compare(a: Str, b: Str) -> i64 {
+    let a_cps: Vec<i64> = th_fz_cps(a);
+    let b_cps: Vec<i64> = th_fz_cps(b);
+    let a_prim: Vec<i64> = th_fz_primaries(&a_cps);
+    let b_prim: Vec<i64> = th_fz_primaries(&b_cps);
+    let primary: i64 = th_fz_cmp_pairs(&a_prim, &b_prim);
+    if primary != 0 { return primary; };
+    let a_case: Vec<i64> = Vec::new();
+    let b_case: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(a_cps) as i64 {
+        if th_fz_is_upper(a_cps[i as u64]) {
+            th_push_i64(&a_case, 1);
+        } else {
+            th_push_i64(&a_case, 0);
+        };
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(b_cps) as i64 {
+        if th_fz_is_upper(b_cps[i as u64]) {
+            th_push_i64(&b_case, 1);
+        } else {
+            th_push_i64(&b_case, 0);
+        };
+        i = i + 1;
+    }
+    let case_cmp: i64 = th_fz_cmp_pairs(&a_case, &b_case);
+    if case_cmp != 0 { return case_cmp; };
+    return th_str_cmp(a, b);
+}
+fn th_fz_locale_base(a: Str, b: Str) -> i64 {
+    let a_cps: Vec<i64> = th_fz_cps(th_fz_remove_accents(a));
+    let b_cps: Vec<i64> = th_fz_cps(th_fz_remove_accents(b));
+    let a_low: Vec<i64> = Vec::new();
+    let b_low: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < len(a_cps) as i64 {
+        th_fz_lower_cp(a_cps[i as u64], &a_low);
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(b_cps) as i64 {
+        th_fz_lower_cp(b_cps[i as u64], &b_low);
+        i = i + 1;
+    }
+    let a_prim: Vec<i64> = th_fz_primaries(&a_low);
+    let b_prim: Vec<i64> = th_fz_primaries(&b_low);
+    return th_fz_cmp_pairs(&a_prim, &b_prim);
+}
+fn th_fz_split_render(text: Str) -> Str {
+    let words: Vec<Str> = th_fz_split_ws(text);
+    return th_fz_join(&words, th_s(","));
+}
+fn th_fz_search_render(text: Str) -> Str {
+    let s: ThFzSearch = th_fz_prepare_search(text);
+    let out: Str = th_cat(th_fz_csv(&s.lower),
+        th_cat(th_s("|"), th_s(format("{}", s.bitflags))));
+    if s.space {
+        out = th_cat(out, th_s("|space|"));
+    } else {
+        out = th_cat(out, th_s("|nospace|"));
+    };
+    let wi: i64 = 0;
+    while wi < len(s.words) as i64 {
+        if wi > 0 { out = th_cat(out, th_s(";")); };
+        let w_units: Vec<i64> =
+            th_fz_lower_units(s.words[wi as u64]);
+        out = th_cat(out, th_fz_csv(&w_units));
+        wi = wi + 1;
+    }
+    return out;
+}
+fn th_fz_prepare_render(text: Str) -> Str {
+    let p: ThFzPrep = th_fz_prepare(text);
+    return th_cat(th_fz_csv(&p.lower),
+        th_cat(th_s("|"),
+            th_cat(th_s(format("{}", p.bitflags)),
+                th_cat(th_s("|"), th_fz_csv(&p.next)))));
+}
+fn th_fz_heap_render(packed: Str) -> Str {
+    let heap: ThFzHeap = th_fz_heap_new();
+    let items: Vec<Str> = th_fz_split_char(packed, 44);
+    let i: i64 = 0;
+    while i < len(items) as i64 {
+        if items[i as u64].len > 0 {
+            th_fz_heap_add(&heap,
+                th_su_parse_f64(items[i as u64]), i);
+        };
+        i = i + 1;
+    }
+    let out: Vec<i64> = Vec::new();
+    while heap.len > 0 {
+        th_push_i64(&out, th_fz_heap_poll(&heap));
+    }
+    return th_fz_csv(&out);
+}
+
+// ---- debug_log ----
+fn th_dbg_env_enabled(has: bool, val: Str) -> bool {
+    if has == false { return false; };
+    if th_eq(val, th_s("1")) { return true; };
+    if th_eq(val, th_s("true")) { return true; };
+    if th_eq(val, th_s("TRUE")) { return true; };
+    if th_eq(val, th_s("yes")) { return true; };
+    return false;
+}
+fn th_dbg_args_enabled(packed: Str) -> bool {
+    if packed.len == 0 { return false; };
+    let args: Vec<Str> = th_fz_split_char(packed, 10);
+    let i: i64 = 0;
+    while i < len(args) as i64 {
+        let arg: Str = args[i as u64];
+        if th_eq(arg, th_s("--log-level")) {
+            if i + 1 < len(args) as i64 {
+                let v: Str = th_lower_ascii(args[(i + 1) as u64]);
+                if th_eq(v, th_s("debug")) { return true; };
+                if th_eq(v, th_s("all")) { return true; };
+                if th_eq(v, th_s("trace")) { return true; };
+                return false;
+            };
+            return false;
+        };
+        let prefix: Str = th_s("--log-level=");
+        if arg.len > prefix.len
+            && th_eq(str_sub(arg, 0, prefix.len), prefix) {
+            let v: Str = th_lower_ascii(str_sub(
+                arg, prefix.len, arg.len - prefix.len));
+            if th_eq(v, th_s("debug")) { return true; };
+            if th_eq(v, th_s("all")) { return true; };
+            if th_eq(v, th_s("trace")) { return true; };
+            return false;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dbg_contains_ci(haystack: Str, needle: Str) -> bool {
+    if needle.len == 0 { return false; };
+    let h: Str = th_lower_ascii(haystack);
+    let n: Str = th_lower_ascii(needle);
+    let i: i64 = 0;
+    while i + n.len as i64 <= h.len as i64 {
+        if th_eq(str_sub(h, i as u64, n.len), n) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dbg_os_desc(os_type: Str, ostype: Str, osrelease: Str,
+                  distro_has: bool, distro: Str,
+                  interop: bool) -> Str {
+    let wsl: bool = th_dbg_contains_ci(osrelease, th_s("microsoft"))
+        || th_dbg_contains_ci(osrelease, th_s("wsl"))
+        || distro_has || interop;
+    let out: Str = th_cat(th_s("os_type="),
+        th_cat(os_type, th_s(" ostype=")));
+    if ostype.len == 0 {
+        out = th_cat(out, th_s("?"));
+    } else {
+        out = th_cat(out, ostype);
+    };
+    out = th_cat(out, th_s(" osrelease="));
+    if osrelease.len == 0 {
+        out = th_cat(out, th_s("?"));
+    } else {
+        out = th_cat(out, osrelease);
+    };
+    if wsl {
+        out = th_cat(out, th_s(" wsl=true"));
+    } else {
+        out = th_cat(out, th_s(" wsl=false"));
+    };
+    if distro_has {
+        out = th_cat(out,
+            th_cat(th_s(" wsl_distro="), distro));
+    };
+    return out;
+}
+fn th_dbg_is_token_char(b: i64) -> bool {
+    if b >= 97 && b <= 122 { return true; };
+    if b >= 65 && b <= 90 { return true; };
+    if b >= 48 && b <= 57 { return true; };
+    if b == 45 || b == 95 || b == 46 || b == 126 { return true; };
+    if b == 43 || b == 47 || b == 61 { return true; };
+    return false;
+}
+fn th_dbg_match_at(lower: Str, i: i64, table: Str) -> Str {
+    let items: Vec<Str> = th_fz_split_char(table, 10);
+    let k: i64 = 0;
+    while k < len(items) as i64 {
+        let item: Str = items[k as u64];
+        if i + item.len as i64 <= lower.len as i64
+            && th_eq(str_sub(lower, i as u64, item.len), item) {
+            return item;
+        };
+        k = k + 1;
+    }
+    return th_s("");
+}
+fn th_dbg_skip_token(text: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j < text.len as i64
+        && th_dbg_is_token_char(str_byte(text, j as u64)) {
+        j = j + 1;
+    }
+    return j;
+}
+fn th_dbg_redact(text: Str) -> Str {
+    let lower: Str = th_lower_ascii(text);
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < text.len as i64 {
+        let prefix: Str = th_dbg_match_at(lower, i,
+            th_s("bearer \nsk-\nsk_\nghp_\ngho_\ngithub_pat_\nxoxb-\nxoxp-\nakia"));
+        if prefix.len > 0 {
+            let k: i64 = 0;
+            while k < prefix.len as i64 {
+                th_push_u8(&out,
+                    str_byte(text, (i + k) as u64) as u8);
+                k = k + 1;
+            }
+            let red: Str = th_s("[redacted]");
+            k = 0;
+            while k < red.len as i64 {
+                th_push_u8(&out, str_byte(red, k as u64) as u8);
+                k = k + 1;
+            }
+            i = th_dbg_skip_token(text, i + prefix.len as i64);
+        } else {
+            let key: Str = th_dbg_match_at(lower, i,
+                th_s("authorization\napi_key\napi-key\napikey\naccess_token\nrefresh_token\ntoken\nsecret\npassword\nx-api-key"));
+            if key.len > 0 {
+                let k: i64 = 0;
+                while k < key.len as i64 {
+                    th_push_u8(&out,
+                        str_byte(text, (i + k) as u64) as u8);
+                    k = k + 1;
+                }
+                let j: i64 = i + key.len as i64;
+                let sep_done: bool = false;
+                while j < text.len as i64 && sep_done == false {
+                    let b: i64 = str_byte(text, j as u64);
+                    if b == 32 || b == 9 || b == 58 || b == 61
+                        || b == 34 || b == 39 {
+                        th_push_u8(&out, b as u8);
+                        j = j + 1;
+                    } else {
+                        sep_done = true;
+                    };
+                }
+                if j < text.len as i64
+                    && th_dbg_is_token_char(
+                        str_byte(text, j as u64)) {
+                    let red: Str = th_s("[redacted]");
+                    k = 0;
+                    while k < red.len as i64 {
+                        th_push_u8(&out,
+                            str_byte(red, k as u64) as u8);
+                        k = k + 1;
+                    }
+                    i = th_dbg_skip_token(text, j);
+                } else {
+                    i = j;
+                };
+            } else {
+                th_push_u8(&out, str_byte(text, i as u64) as u8);
+                i = i + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+fn th_dbg_truncate(max: i64, text: Str) -> Str {
+    if text.len as i64 <= max { return text; };
+    return th_cat(str_sub(text, 0, max as u64),
+                  th_s("...[truncated]"));
+}
+fn th_dbg_pad(v: i64, width: i64) -> Str {
+    let out: Str = th_s(format("{}", v));
+    while out.len < width as u64 {
+        out = th_cat(th_s("0"), out);
+    }
+    return out;
+}
+fn th_dbg_timestamp(y: i64, mo: i64, d: i64,
+                    h: i64, mi: i64, s: i64) -> Str {
+    return th_cat(th_dbg_pad(y, 4),
+        th_cat(th_dbg_pad(mo, 2),
+            th_cat(th_dbg_pad(d, 2),
+                th_cat(th_s("-"),
+                    th_cat(th_dbg_pad(h, 2),
+                        th_cat(th_dbg_pad(mi, 2),
+                            th_dbg_pad(s, 2)))))));
+}
+fn th_dbg_clock(h: i64, mi: i64, s: i64, ms: i64) -> Str {
+    return th_cat(th_dbg_pad(h, 2),
+        th_cat(th_s(":"),
+            th_cat(th_dbg_pad(mi, 2),
+                th_cat(th_s(":"),
+                    th_cat(th_dbg_pad(s, 2),
+                        th_cat(th_s("."),
+                            th_dbg_pad(ms, 3)))))));
+}
+fn th_dbg_dirname(path: Str) -> Str {
+    if path.len == 0 { return th_s("."); };
+    let end: i64 = path.len as i64;
+    while end > 1 && str_byte(path, (end - 1) as u64) == 47 {
+        end = end - 1;
+    }
+    let i: i64 = end - 1;
+    while i >= 0 && str_byte(path, i as u64) != 47 {
+        i = i - 1;
+    }
+    if i < 0 { return th_s("."); };
+    if i == 0 { return th_s("/"); };
+    let j: i64 = i;
+    while j > 1 && str_byte(path, (j - 1) as u64) == 47 {
+        j = j - 1;
+    }
+    return str_sub(path, 0, j as u64);
+}
+fn th_dbg_existing_has(packed: Str, cur: Str) -> bool {
+    // Byte-wise scan of newline-packed existing dirs. Avoids Vec
+    // reassignment + split-derived Str equality: bear TUI47 native
+    // rerun (relay 85899) showed existing stop not taking effect
+    // there (2-line diff) while local segmented run passed.
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i <= packed.len as i64 {
+        if i == packed.len as i64 || str_byte(packed, i as u64) == 10 {
+            if i - start == cur.len as i64 && cur.len > 0 {
+                let same: bool = true;
+                let j: i64 = 0;
+                while j < cur.len as i64 {
+                    if str_byte(packed, (start + j) as u64)
+                        != str_byte(cur, j as u64) {
+                        same = false;
+                    };
+                    j = j + 1;
+                }
+                if same { return true; };
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dbg_mkdir_plan(dir: Str, existing_packed: Str) -> Str {
+    let chain: Vec<Str> = Vec::new();
+    let cur: Str = dir;
+    let stop: bool = false;
+    while stop == false {
+        if cur.len == 0 || th_eq(cur, th_s("/")) {
+            stop = true;
+        } else {
+            if th_dbg_existing_has(existing_packed, cur) {
+                stop = true;
+            } else {
+                th_push_str(&chain, cur);
+                let parent: Str = th_dbg_dirname(cur);
+                if th_eq(parent, cur) {
+                    stop = true;
+                } else {
+                    cur = parent;
+                };
+            };
+        };
+    }
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = len(chain) as i64 - 1;
+    while i >= 0 {
+        th_push_str(&out, chain[i as u64]);
+        i = i - 1;
+    }
+    return th_fz_join(&out, th_s(","));
+}
+fn th_dbg_init_render(state: i64, existing_path: Str,
+                      env_has: bool, env_val: Str,
+                      args_packed: Str, log_dir: Str,
+                      ts: Str, pid: i64, open_ok: bool,
+                      open_err: Str, version: Str, exe: Str,
+                      clock: Str, os_line: Str,
+                      transport_has: bool, transport: Str,
+                      sq_has: bool, sq: Str) -> Str {
+    if state == 2 {
+        return th_cat(th_s("on|"),
+            th_cat(existing_path, th_s("|false||")));
+    };
+    if state == 1 { return th_s("off||false||"); };
+    let env_on: bool = th_dbg_env_enabled(env_has, env_val);
+    if env_on == false
+        && th_dbg_args_enabled(args_packed) == false {
+        return th_s("off||false||");
+    };
+    let file: Str = th_cat(log_dir,
+        th_cat(th_s("/opencode-debug-"),
+            th_cat(ts,
+                th_cat(th_s("-"),
+                    th_cat(th_s(format("{}", pid)),
+                        th_s(".log"))))));
+    if open_ok == false {
+        return th_cat(th_s("off||false|opencode: debug log disabled, cannot open "),
+            th_cat(file,
+                th_cat(th_s(": "),
+                    th_cat(open_err, th_s("|")))));
+    };
+    let announce: bool = env_on;
+    let stderr: Str = th_s("");
+    if announce {
+        stderr = th_cat(th_s("opencode: debug log: "), file);
+    };
+    let line1: Str = th_cat(clock,
+        th_cat(th_s(" debug log started version="),
+            th_cat(version,
+                th_cat(th_s(" exe="),
+                    th_cat(exe,
+                        th_cat(th_s(" pid="),
+                            th_s(format("{}", pid))))))));
+    let line2: Str = th_cat(clock,
+        th_cat(th_s(" "), os_line));
+    let transport_val: Str = th_s("(unset)");
+    if transport_has { transport_val = transport; };
+    let sq_val: Str = th_s("(unset)");
+    if sq_has { sq_val = sq; };
+    let line3: Str = th_cat(clock,
+        th_cat(th_s(" transport_env="),
+            th_cat(transport_val,
+                th_cat(th_s(" sqrequest_env="), sq_val))));
+    let ann: Str = th_s("false");
+    if announce { ann = th_s("true"); };
+    return th_cat(th_s("on|"),
+        th_cat(file,
+            th_cat(th_s("|"),
+                th_cat(ann,
+                    th_cat(th_s("|"),
+                        th_cat(stderr,
+                            th_cat(th_s("|"),
+                                th_cat(line1,
+                                    th_cat(th_s(";"),
+                                        th_cat(line2,
+                                            th_cat(th_s(";"),
+                                                line3)))))))))));
+}
+fn th_dbg_write_render(on: bool, clock: Str, line: Str) -> Str {
+    if on == false { return th_s(""); };
+    return th_cat(clock,
+        th_cat(th_s(" "), th_dbg_redact(line)));
+}
+fn th_dbg_enabled_render(state: i64, env_has: bool,
+                         env_val: Str) -> bool {
+    if state == 2 { return true; };
+    if state == 1 { return false; };
+    return th_dbg_env_enabled(env_has, env_val);
+}
+
+// ---------- event/config/gateway/policy (TUI48) ----------
+// lib/event_logger.ml: listed updated events only, log entry
+// render over injected canonical data JSON text, listener bus
+// (append order, unsubscribe by identity id removing every
+// registration of that closure, attach log sink). Bus/listen
+// effects stay injected as packed ops.
+// lib/config_model.ml + lib/model_ref.ml: selection decode
+// (short provider/model#variant and object form, id validity),
+// ref parse/to_string/equal/parse_model.
+// lib/provider_gateway.ml: unknown-input gateway_url boundary
+// over Provider_plugins.gateway_url shaping, fingerprint
+// (sha256 hex prefix 16, empty/missing -> "").
+// lib/tool_model_policy.ml: uses_patch + model_tools hidden set.
+
+fn th_ev_is_logged(t: Str) -> bool {
+    return th_eq(t, th_s("agent.updated"))
+        || th_eq(t, th_s("provider.updated"))
+        || th_eq(t, th_s("model.updated"))
+        || th_eq(t, th_s("command.updated"))
+        || th_eq(t, th_s("config.updated"));
+}
+fn th_ev_log_entry(t: Str, data: Str) -> Str {
+    if th_ev_is_logged(t) == false { return th_s("none"); };
+    return th_cat(th_s("[\"event\",{\"event\":{\"type\":\""),
+        th_cat(th_qr_json_escape(t),
+            th_cat(th_s("\",\"data\":"),
+                th_cat(data, th_s("}}]")))));
+}
+fn th_ev_scenario(ops: Str) -> Str {
+    let names: Vec<Str> = Vec::new();
+    let ids: Vec<i64> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    let parts: Vec<Str> = th_fz_split_char(ops, 59);
+    let pi: i64 = 0;
+    while pi < len(parts) as i64 {
+        let op: Str = parts[pi as u64];
+        if op.len > 0 {
+            let f: Vec<Str> = th_fz_split_char(op, 58);
+            let code: Str = f[0];
+            if th_eq(code, th_s("L")) {
+                th_push_str(&names, f[1]);
+                ids.push(th_ev_atoi(f[2]));
+            } else if th_eq(code, th_s("A")) {
+                th_push_str(&names, th_s("@log"));
+                ids.push(999);
+            } else if th_eq(code, th_s("U")) {
+                let want: i64 = th_ev_atoi(f[1]);
+                let nn: Vec<Str> = Vec::new();
+                let ni: Vec<i64> = Vec::new();
+                let i: i64 = 0;
+                while i < len(names) as i64 {
+                    if ids[i as u64] != want {
+                        th_push_str(&nn, names[i as u64]);
+                        ni.push(ids[i as u64]);
+                    };
+                    i = i + 1;
+                }
+                names = nn;
+                ids = ni;
+            } else if th_eq(code, th_s("P")) {
+                let i: i64 = 0;
+                while i < len(names) as i64 {
+                    if ids[i as u64] == 999 {
+                        if th_ev_is_logged(f[1]) {
+                            th_push_str(&out, th_cat(th_s("log:"),
+                                th_ev_log_entry(f[1], th_s("null"))));
+                        };
+                    } else {
+                        th_push_str(&out, th_cat(names[i as u64],
+                            th_cat(th_s(":"), f[1])));
+                    };
+                    i = i + 1;
+                }
+            };
+        };
+        pi = pi + 1;
+    }
+    return th_fz_join(&out, th_s(";"));
+}
+fn th_ev_atoi(s: Str) -> i64 {
+    let v: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        v = v * 10 + (str_byte(s, i) - 48);
+        i = i + 1;
+    }
+    return v;
+}
+fn th_cm_has(s: Str, c: i64) -> bool {
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == c { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_cm_valid_provider(s: Str) -> bool {
+    return s.len > 0 && th_cm_has(s, 47) == false
+        && th_cm_has(s, 35) == false;
+}
+fn th_cm_valid_model(s: Str) -> bool {
+    return s.len > 0 && th_cm_has(s, 35) == false;
+}
+fn th_cm_index(s: Str, c: i64, from: i64) -> i64 {
+    let i: i64 = from;
+    while i < s.len as i64 {
+        if str_byte(s, i as u64) == c { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+fn th_mr_parse_render(input: Str) -> Str {
+    let slash: i64 = th_cm_index(input, 47, 0);
+    if slash <= 0 {
+        return th_cat(th_s("err|Invalid model reference: "), input);
+    };
+    let provider: Str = str_sub(input, 0, slash as u64);
+    let hash: i64 = th_cm_index(input, 35, slash + 1);
+    let model: Str = th_s("");
+    let variant: Str = th_s("");
+    let has_variant: bool = hash >= 0;
+    if has_variant {
+        model = str_sub(input, (slash + 1) as u64,
+                        (hash - slash - 1) as u64);
+        variant = str_sub(input, (hash + 1) as u64,
+                          (input.len as i64 - hash - 1) as u64);
+    } else {
+        model = str_sub(input, (slash + 1) as u64,
+                        (input.len as i64 - slash - 1) as u64);
+    };
+    if model.len == 0 || th_cm_has(provider, 35)
+        || (has_variant
+            && (variant.len == 0 || th_cm_has(variant, 35))) {
+        return th_cat(th_s("err|Invalid model reference: "), input);
+    };
+    let v: Str = th_s("-");
+    if has_variant { v = variant; };
+    return th_cat(th_s("ok|"),
+        th_cat(provider,
+            th_cat(th_s("|"),
+                th_cat(model, th_cat(th_s("|"), v)))));
+}
+fn th_mr_to_string(provider: Str, model: Str,
+                   has_variant: bool, variant: Str) -> Str {
+    let out: Str = th_cat(provider, th_cat(th_s("/"), model));
+    if has_variant {
+        out = th_cat(out, th_cat(th_s("#"), variant));
+    };
+    return out;
+}
+fn th_mr_equal(p1: Str, m1: Str, hv1: bool, v1: Str,
+               p2: Str, m2: Str, hv2: bool, v2: Str) -> bool {
+    if th_eq(p1, p2) == false || th_eq(m1, m2) == false {
+        return false;
+    };
+    if hv1 != hv2 { return false; };
+    if hv1 && th_eq(v1, v2) == false { return false; };
+    return true;
+}
+fn th_mr_parse_model(input: Str) -> Str {
+    let slash: i64 = th_cm_index(input, 47, 0);
+    if slash < 0 { return th_cat(input, th_s("|")); };
+    return th_cat(str_sub(input, 0, slash as u64),
+        th_cat(th_s("|"),
+            str_sub(input, (slash + 1) as u64,
+                    (input.len as i64 - slash - 1) as u64)));
+}
+fn th_cm_decode_short(input: Str) -> Str {
+    let parsed: Str = th_mr_parse_render(input);
+    if th_starts(parsed, th_s("err|")) {
+        return th_cat(th_s("err|Invalid model selection: "), input);
+    };
+    let f: Vec<Str> = th_fz_split_char(parsed, 124);
+    let variant_ok: bool = th_eq(f[3], th_s("-"))
+        || th_cm_valid_model(f[3]);
+    if th_cm_valid_provider(f[1]) && th_cm_valid_model(f[2])
+        && variant_ok {
+        return parsed;
+    };
+    return th_cat(th_s("err|Invalid model selection: "), input);
+}
+fn th_cm_decode_obj(has_p: bool, p_str: bool, p: Str,
+                    has_m: bool, m_str: bool, m: Str,
+                    var_kind: i64, variant: Str) -> Str {
+    if has_p && p_str && has_m && m_str
+        && th_cm_valid_provider(p) && th_cm_valid_model(m) {
+        if var_kind == 0 {
+            return th_cat(th_s("ok|"),
+                th_cat(p, th_cat(th_s("|"),
+                    th_cat(m, th_s("|-")))));
+        };
+        if var_kind == 1 && th_cm_valid_model(variant) {
+            return th_cat(th_s("ok|"),
+                th_cat(p, th_cat(th_s("|"),
+                    th_cat(m, th_cat(th_s("|"), variant)))));
+        };
+    };
+    return th_s("err|Invalid model selection");
+}
+fn th_cm_decode_other(kind: i64) -> Str {
+    return th_s("err|Invalid model selection");
+}
+fn th_gw_is_ws(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 12;
+}
+fn th_gw_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    let hi: i64 = s.len as i64;
+    while lo < hi && th_gw_is_ws(str_byte(s, lo as u64)) {
+        lo = lo + 1;
+    }
+    while hi > lo && th_gw_is_ws(str_byte(s, (hi - 1) as u64)) {
+        hi = hi - 1;
+    }
+    return str_sub(s, lo as u64, (hi - lo) as u64);
+}
+fn th_gw_url(kind: i64, input: Str, suffix: Str) -> Str {
+    if kind != 1 { return th_s("none"); };
+    let trimmed: Str = th_gw_trim(input);
+    if th_starts(trimmed, th_s("http://")) == false
+        && th_starts(trimmed, th_s("https://")) == false {
+        return th_s("none");
+    };
+    let cut: i64 = trimmed.len as i64;
+    let i: i64 = 0;
+    while i < trimmed.len as i64 {
+        let b: i64 = str_byte(trimmed, i as u64);
+        if (b == 63 || b == 35) && cut == trimmed.len as i64 {
+            cut = i;
+        };
+        i = i + 1;
+    }
+    let path: Str = str_sub(trimmed, 0, cut as u64);
+    while path.len > 0
+        && str_byte(path, path.len - 1) == 47 {
+        path = str_sub(path, 0, path.len - 1);
+    }
+    let scheme_end: i64 = 7;
+    if th_starts(path, th_s("https://")) { scheme_end = 8; };
+    if path.len as i64 <= scheme_end { return th_s("none"); };
+    if suffix.len > 0 && path.len >= suffix.len
+        && th_eq(str_sub(path, path.len - suffix.len,
+                         suffix.len), suffix) {
+        return str_sub(path, 0, path.len - suffix.len);
+    };
+    return path;
+}
+fn th_gw_fingerprint(has: bool, secret: Str) -> Str {
+    if has == false || secret.len == 0 { return th_s(""); };
+    return str_sub(th_sha256(secret), 0, 16);
+}
+fn th_tmp_uses_patch(id: Str, model_id: Str) -> bool {
+    let i: Str = th_lower_ascii(id);
+    let m: Str = th_lower_ascii(model_id);
+    return (th_contains(i, th_s("gpt-"))
+            || th_contains(m, th_s("gpt-")))
+        && th_contains(i, th_s("oss")) == false
+        && th_contains(m, th_s("oss")) == false
+        && th_contains(i, th_s("gpt-4")) == false
+        && th_contains(m, th_s("gpt-4")) == false;
+}
+fn th_tmp_model_tools(has_model: bool, id: Str, model_id: Str,
+                      websearch: bool, full: bool) -> Str {
+    let hidden: Vec<Str> = Vec::new();
+    if websearch == false { th_push_str(&hidden, th_s("websearch")); };
+    if full {
+        th_push_str(&hidden, th_s("glob"));
+        th_push_str(&hidden, th_s("grep"));
+        th_push_str(&hidden, th_s("webfetch"));
+    };
+    if has_model {
+        if th_tmp_uses_patch(id, model_id) {
+            th_push_str(&hidden, th_s("edit"));
+            th_push_str(&hidden, th_s("write"));
+        } else {
+            th_push_str(&hidden, th_s("patch"));
+        };
+    };
+    return th_cat(th_fz_join(&hidden, th_s(",")),
+                  th_s("|direct="));
+}
+
+// ---------- location/codemode-inventory/command (TUI49) ----------
+// lib/location.ml: bind local/persist gates (workspace_id,
+// host_available, is_dir injected) over injected resolve;
+// resolve_remote global project, no vcs.
+// lib/codemode_inventory.ml: codemode overrides object form
+// only, idempotent exactly true (first dup key wins),
+// execute_idempotent wrap, durable wins, execute_tag,
+// inventory_tools order.
+// lib/command_service.ml: transform add replace-in-place /
+// append, get/list info, execute not-found vs execution
+// error tag+message over injected behavior kinds.
+
+fn th_loc_b(b: bool) -> Str {
+    if b { return th_s("1"); };
+    return th_s("0");
+}
+fn th_loc_bind(dir: Str, has_ws: bool, ws: Str, host: bool,
+               is_dir: bool) -> Str {
+    let local: bool = has_ws == false && host;
+    let persist: bool = has_ws || (local && is_dir);
+    // injected resolve formula (oracle mirrors): project id
+    // observes persist/local, vcs present iff local.
+    let pid: Str = th_cat(th_s("p:"), th_cat(th_loc_b(persist),
+        th_cat(th_s(":"), th_loc_b(local))));
+    let pdir: Str = th_cat(dir, th_s("/proj"));
+    let vcs: Str = th_s("-");
+    if local { vcs = th_s("git:/store"); };
+    let wsr: Str = th_s("-");
+    if has_ws { wsr = ws; };
+    return th_cat(dir, th_cat(th_s("|"), th_cat(wsr,
+        th_cat(th_s("|"), th_cat(pid, th_cat(th_s("|"),
+            th_cat(pdir, th_cat(th_s("|"), th_cat(dir,
+                th_cat(th_s("|"), vcs))))))))));
+}
+fn th_loc_remote(dir: Str) -> Str {
+    return th_cat(th_s("global|"), th_cat(dir,
+        th_cat(th_s("|"), th_cat(dir, th_s("|-")))));
+}
+fn th_ci_overrides(spec: Str) -> bool {
+    // object form only: "obj:..." (bare "obj" = empty object)
+    if spec.len < 3 { return false; };
+    return th_eq(str_sub(spec, 0, 3), th_s("obj"))
+        && (spec.len == 3 || str_byte(spec, 3) == 58);
+}
+fn th_ci_idem_value(spec: Str) -> bool {
+    // first idempotent field wins; exactly true wraps
+    if th_ci_overrides(spec) == false { return false; };
+    if spec.len == 3 { return false; };
+    let fields: Vec<Str> = th_fz_split_char(
+        str_sub(spec, 4, spec.len - 4), 44);
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        let kv: Vec<Str> = th_fz_split_char(fields[i as u64], 61);
+        if len(kv) as i64 >= 2 && th_eq(kv[0], th_s("idempotent")) {
+            return th_eq(kv[1], th_s("true"));
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_ci_render(spec: Str, exec_idem: bool,
+                exec_durable: bool) -> Str {
+    let idem: bool = exec_idem || th_ci_idem_value(spec);
+    let shape: Str = th_s("plain");
+    let tag: Str = th_s("-");
+    if exec_durable {
+        shape = th_s("durable");
+    } else if idem {
+        shape = th_s("idempotent");
+        tag = th_s("CodeModeIdempotent");
+    };
+    return th_cat(th_loc_b(th_ci_overrides(spec)),
+        th_cat(th_s("|"), th_cat(th_loc_b(idem),
+            th_cat(th_s("|"), th_cat(shape,
+                th_cat(th_s("|"), tag))))));
+}
+fn th_ci_inventory(spec: Str) -> Str {
+    // entries ';' fields '|' name|spec|ei|ed ; spec may hold
+    // ',' and '=' but no '|' or ';'
+    let out: Vec<Str> = Vec::new();
+    if spec.len == 0 { return th_s(""); };
+    let entries: Vec<Str> = th_fz_split_char(spec, 59);
+    let i: i64 = 0;
+    while i < len(entries) as i64 {
+        let f: Vec<Str> = th_fz_split_char(entries[i as u64], 124);
+        let r: Str = th_ci_render(f[1], th_eq(f[2], th_s("1")),
+                                  th_eq(f[3], th_s("1")));
+        let parts: Vec<Str> = th_fz_split_char(r, 124);
+        th_push_str(&out, th_cat(f[0],
+            th_cat(th_s("="), parts[2])));
+        i = i + 1;
+    }
+    return th_fz_join(&out, th_s(","));
+}
+fn th_cs_find(names: &Vec<Str>, name: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(names) as i64 {
+        if th_eq(names[i as u64], name) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+fn th_cs_add(names: &Vec<Str>, descs: &Vec<Str>,
+             kinds: &Vec<i64>, msgs: &Vec<Str>,
+             name: Str, desc: Str, kind: i64, msg: Str) {
+    let at: i64 = th_cs_find(names, name);
+    if at >= 0 {
+        names[at as u64] = name;
+        descs[at as u64] = desc;
+        kinds[at as u64] = kind;
+        msgs[at as u64] = msg;
+    } else {
+        th_push_str(names, name);
+        th_push_str(descs, desc);
+        kinds.push(kind);
+        th_push_str(msgs, msg);
+    };
+}
+fn th_cs_info(names: &Vec<Str>, descs: &Vec<Str>,
+              at: i64) -> Str {
+    return th_cat(names[at as u64],
+        th_cat(th_s(":"), descs[at as u64]));
+}
+fn th_cs_scenario(ops: Str) -> Str {
+    let names: Vec<Str> = Vec::new();
+    let descs: Vec<Str> = Vec::new();
+    let kinds: Vec<i64> = Vec::new();
+    let msgs: Vec<Str> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    let parts: Vec<Str> = th_fz_split_char(ops, 59);
+    let pi: i64 = 0;
+    while pi < len(parts) as i64 {
+        let op: Str = parts[pi as u64];
+        if op.len > 0 {
+            let f: Vec<Str> = th_fz_split_char(op, 58);
+            let code: Str = f[0];
+            if th_eq(code, th_s("A")) {
+                th_cs_add(&names, &descs, &kinds, &msgs,
+                          f[1], f[2], th_ev_atoi(f[3]), f[4]);
+            } else if th_eq(code, th_s("D")) {
+                th_cs_add(&names, &descs, &kinds, &msgs,
+                          f[1], f[2], th_ev_atoi(f[3]), f[4]);
+                th_cs_add(&names, &descs, &kinds, &msgs,
+                          f[5], f[6], th_ev_atoi(f[7]), f[8]);
+            } else if th_eq(code, th_s("G")) {
+                let at: i64 = th_cs_find(&names, f[1]);
+                if at < 0 {
+                    th_push_str(&out, th_s("none"));
+                } else {
+                    th_push_str(&out,
+                        th_cs_info(&names, &descs, at));
+                };
+            } else if th_eq(code, th_s("L")) {
+                let items: Vec<Str> = Vec::new();
+                let i: i64 = 0;
+                while i < len(names) as i64 {
+                    th_push_str(&items,
+                        th_cs_info(&names, &descs, i));
+                    i = i + 1;
+                }
+                th_push_str(&out, th_cat(th_s("["),
+                    th_cat(th_fz_join(&items, th_s(",")),
+                           th_s("]"))));
+            } else if th_eq(code, th_s("E")) {
+                let at: i64 = th_cs_find(&names, f[1]);
+                if at < 0 {
+                    th_push_str(&out, th_cat(
+                        th_s("Command.NotFoundError|"),
+                        th_cat(th_s("Command not found: "),
+                               f[1])));
+                } else if kinds[at as u64] == 0 {
+                    th_push_str(&out, th_s("ok"));
+                } else if kinds[at as u64] == 1 {
+                    th_push_str(&out, th_cat(
+                        th_s("Command.ExecutionError|"),
+                        msgs[at as u64]));
+                } else {
+                    th_push_str(&out, th_cat(
+                        th_s("Command.ExecutionError|"),
+                        th_cat(f[2], th_cat(th_s("|"),
+                            th_cat(f[3], th_cat(th_s("|"),
+                                th_cat(f[4], th_cat(th_s("|"),
+                                    f[5]))))))));
+                };
+            };
+        };
+        pi = pi + 1;
+    }
+    return th_fz_join(&out, th_s(";"));
+}

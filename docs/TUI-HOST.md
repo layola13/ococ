@@ -1166,3 +1166,96 @@ runner executes base + pxcache segments (TH_SEGMENT) and
 concatenates in oracle order. Pty --script pxcache preset
 added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Fuzzy + debug log assembly landed (TUI47): lib/fuzzy.ml (with
+lib/fuzzy_accents.ml fold table packed fixed-width and
+Tui_util.decode semantics) and lib/debug_log.ml deterministic
+semantics. Fuzzy is UTF-16 unit scoring: accents fold,
+lowercase ranges, JS trim/split, prepare_search spaces dedup,
+next-beginnings, single/spaces algorithm with backtracking and
+substring bonus, normalize/denormalize (exp via pow, log via
+sqrt-reduction atanh series), fastpriorityqueue heap tie order,
+go with injected score_fn kind/threshold/limit and per-key
+normalized scores, single_score, locale compare and base
+sensitivity. Debug log runs over injected env/args/clock/pid/
+log-dir/open outcome: env/args enable gates, redact token
+shapes, truncate, contains_ci, os_description formula,
+timestamp/clock formatting, mkdir_p plan, init state machine
+(announce only on env opt-in, open-failure disable, transport
+env lines) and write_line clock+redact rendering; the oracle
+embeds the real module over Sys/Unix/Mutex/Global_paths stubs
+with a real log file under /tmp, normalizing the host-dependent
+osrelease line and open-error message. Validation is native
+per user order (relay 85384): oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS
+full compare disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes base +
+pxcache + fuzzydbg segments (TH_SEGMENT) and concatenates in
+oracle order. Pty --script fuzzydbg preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
+
+Event logger + config model + provider gateway + tool model
+policy assembly landed (TUI48): lib/event_logger.ml,
+lib/config_model.ml with lib/model_ref.ml,
+lib/provider_gateway.ml and lib/tool_model_policy.ml
+deterministic semantics. Event logger is the listed updated
+events only, log entry rendering over injected canonical data
+JSON text, and the listener bus over packed ops (append order,
+unsubscribe by closure identity removing every registration of
+that closure, attach log sink). Config model decodes the short
+provider/model#variant selection and the object form with id
+validity gates (duplicate object keys resolve first-match);
+model ref parse/to_string/equal/parse_model included. Provider
+gateway is the unknown-input boundary over
+Provider_plugins.gateway_url shaping (trim, http(s) only,
+query/hash and trailing slashes dropped, suffix strip) plus
+fingerprint as sha256 hex prefix 16 with empty/missing secret
+mapping to empty. Tool model policy is uses_patch (gpt- minus
+oss/gpt-4, case-insensitive) and the model_tools hidden set
+(websearch, full-codemode glob/grep/webfetch, edit+write vs
+patch). Validation is native per user order (relay 85384):
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1) +
+as/ld run 0 diff; run-file/JS full compare disabled. The
+whole-harness native run exhausts the static 256 MiB heap
+arena, so the runner executes base + pxcache + fuzzydbg + evmp
+segments (TH_SEGMENT) and concatenates in oracle order. Pty
+--script evmp preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.
+
+Location + codemode inventory + command service assembly
+landed (TUI49): lib/location.ml, lib/codemode_inventory.ml
+and lib/command_service.ml deterministic semantics. Location
+bind is the local/persist gates (workspace_id presence,
+host_available, is_dir injected on the SLA side; the oracle
+uses real /tmp dir/file paths) over an injected resolve whose
+project id observes the persist/local flags, plus
+resolve_remote (global project, no vcs). Codemode inventory
+is the overrides object-form-only gate, idempotent exactly
+true with first duplicate key winning, execute_idempotent
+wrap, durable winning over the wrap, execute_tag and
+inventory_tools order. Command service is transform add
+replace-in-place/append (including multi-add in one
+transform), get/list info and execute not-found vs execution
+error tag+message over injected behavior kinds (ok, fixed
+error, invocation-echo error). Validation is native per user
+order (relay 85384): oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS
+full compare disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes base +
+pxcache + fuzzydbg + evmp + loccmd segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script loccmd preset
+added. Mini Kit untouched; AJ2 not executed; nothing added
+to 25027.
+
+TUI47 mkdir-plan fix: bear serial native rerun of e3ede6a
+(relay 85899) found a 2-line diff not reproduced locally --
+dbg.mkdir_partial / dbg.mkdir_exists included ancestor prefixes,
+i.e. the existing-dir stop in th_dbg_mkdir_plan did not take
+effect in bear's environment. The plan now scans the
+newline-packed existing list byte-wise (th_dbg_existing_has),
+avoiding Vec reassignment + split-derived Str equality, and
+three harness cases lock multi-entry / prefix-no-match /
+exists-among-many behavior. Oracle 4874 double-run identical,
+dump-sa 335835, native segmented base + pxcache + fuzzydbg +
+evmp + loccmd 4874/4874 0 diff rc0 (whole-harness heap arena
+still exhausts, disclosed), pty fuzzydbg self-test rc0.

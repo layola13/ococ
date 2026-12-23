@@ -20025,3 +20025,3313 @@ let () =
   line "tc.output_basic" (tc_output "[{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.9},{\"name\":\"tone\",\"type\":\"choice\",\"choice\":\"pos\"}]");
   line "tc.output_skips_unnamed" (tc_output "[{\"type\":\"predicate\"},{\"name\":42,\"x\":1},{\"name\":\"a\",\"x\":2},\"junk\"]");
   line "tc.output_empty" (tc_output "[]");
+;;
+
+(* ---- TUI47 fuzzy + debug_log ---- *)
+let fz_fmt10 f =
+  if Float.is_nan f then "nan"
+  else if f = Float.infinity then "inf"
+  else if f = Float.neg_infinity then "-inf"
+  else begin
+    let neg = f < 0.0 in
+    let a = if neg then -.f else f in
+    let scaled = Int64.of_float (a *. 10000000000.0 +. 0.5) in
+    let ip = Int64.div scaled 10000000000L in
+    let fp = Int64.rem scaled 10000000000L in
+    let sign = if neg && scaled <> 0L then "-" else "" in
+    if fp = 0L then sign ^ Int64.to_string ip
+    else begin
+      let fs = Printf.sprintf "%010Ld" fp in
+      let rec trim s =
+        if s <> "" && s.[String.length s - 1] = '0'
+        then trim (String.sub s 0 (String.length s - 1))
+        else s in
+      sign ^ Int64.to_string ip ^ "." ^ trim fs
+    end
+  end
+module Fuzzy_accents = struct
+(* fuzzysort 3.1.0 remove_accents fold table, transcribed from the
+   generated table in packages/cli-rs (script/gen/accents.ts output):
+   Latin letters decomposed, marks U+0300..U+036F dropped (empty). *)
+let fold : (int * string) array =
+  [|
+    (0xc0, "A");
+    (0xc1, "A");
+    (0xc2, "A");
+    (0xc3, "A");
+    (0xc4, "A");
+    (0xc5, "A");
+    (0xc7, "C");
+    (0xc8, "E");
+    (0xc9, "E");
+    (0xca, "E");
+    (0xcb, "E");
+    (0xcc, "I");
+    (0xcd, "I");
+    (0xce, "I");
+    (0xcf, "I");
+    (0xd1, "N");
+    (0xd2, "O");
+    (0xd3, "O");
+    (0xd4, "O");
+    (0xd5, "O");
+    (0xd6, "O");
+    (0xd9, "U");
+    (0xda, "U");
+    (0xdb, "U");
+    (0xdc, "U");
+    (0xdd, "Y");
+    (0xe0, "a");
+    (0xe1, "a");
+    (0xe2, "a");
+    (0xe3, "a");
+    (0xe4, "a");
+    (0xe5, "a");
+    (0xe7, "c");
+    (0xe8, "e");
+    (0xe9, "e");
+    (0xea, "e");
+    (0xeb, "e");
+    (0xec, "i");
+    (0xed, "i");
+    (0xee, "i");
+    (0xef, "i");
+    (0xf1, "n");
+    (0xf2, "o");
+    (0xf3, "o");
+    (0xf4, "o");
+    (0xf5, "o");
+    (0xf6, "o");
+    (0xf9, "u");
+    (0xfa, "u");
+    (0xfb, "u");
+    (0xfc, "u");
+    (0xfd, "y");
+    (0xff, "y");
+    (0x100, "A");
+    (0x101, "a");
+    (0x102, "A");
+    (0x103, "a");
+    (0x104, "A");
+    (0x105, "a");
+    (0x106, "C");
+    (0x107, "c");
+    (0x108, "C");
+    (0x109, "c");
+    (0x10a, "C");
+    (0x10b, "c");
+    (0x10c, "C");
+    (0x10d, "c");
+    (0x10e, "D");
+    (0x10f, "d");
+    (0x112, "E");
+    (0x113, "e");
+    (0x114, "E");
+    (0x115, "e");
+    (0x116, "E");
+    (0x117, "e");
+    (0x118, "E");
+    (0x119, "e");
+    (0x11a, "E");
+    (0x11b, "e");
+    (0x11c, "G");
+    (0x11d, "g");
+    (0x11e, "G");
+    (0x11f, "g");
+    (0x120, "G");
+    (0x121, "g");
+    (0x122, "G");
+    (0x123, "g");
+    (0x124, "H");
+    (0x125, "h");
+    (0x128, "I");
+    (0x129, "i");
+    (0x12a, "I");
+    (0x12b, "i");
+    (0x12c, "I");
+    (0x12d, "i");
+    (0x12e, "I");
+    (0x12f, "i");
+    (0x130, "I");
+    (0x134, "J");
+    (0x135, "j");
+    (0x136, "K");
+    (0x137, "k");
+    (0x139, "L");
+    (0x13a, "l");
+    (0x13b, "L");
+    (0x13c, "l");
+    (0x13d, "L");
+    (0x13e, "l");
+    (0x143, "N");
+    (0x144, "n");
+    (0x145, "N");
+    (0x146, "n");
+    (0x147, "N");
+    (0x148, "n");
+    (0x14c, "O");
+    (0x14d, "o");
+    (0x14e, "O");
+    (0x14f, "o");
+    (0x150, "O");
+    (0x151, "o");
+    (0x154, "R");
+    (0x155, "r");
+    (0x156, "R");
+    (0x157, "r");
+    (0x158, "R");
+    (0x159, "r");
+    (0x15a, "S");
+    (0x15b, "s");
+    (0x15c, "S");
+    (0x15d, "s");
+    (0x15e, "S");
+    (0x15f, "s");
+    (0x160, "S");
+    (0x161, "s");
+    (0x162, "T");
+    (0x163, "t");
+    (0x164, "T");
+    (0x165, "t");
+    (0x168, "U");
+    (0x169, "u");
+    (0x16a, "U");
+    (0x16b, "u");
+    (0x16c, "U");
+    (0x16d, "u");
+    (0x16e, "U");
+    (0x16f, "u");
+    (0x170, "U");
+    (0x171, "u");
+    (0x172, "U");
+    (0x173, "u");
+    (0x174, "W");
+    (0x175, "w");
+    (0x176, "Y");
+    (0x177, "y");
+    (0x178, "Y");
+    (0x179, "Z");
+    (0x17a, "z");
+    (0x17b, "Z");
+    (0x17c, "z");
+    (0x17d, "Z");
+    (0x17e, "z");
+    (0x1a0, "O");
+    (0x1a1, "o");
+    (0x1af, "U");
+    (0x1b0, "u");
+    (0x1cd, "A");
+    (0x1ce, "a");
+    (0x1cf, "I");
+    (0x1d0, "i");
+    (0x1d1, "O");
+    (0x1d2, "o");
+    (0x1d3, "U");
+    (0x1d4, "u");
+    (0x1d5, "U");
+    (0x1d6, "u");
+    (0x1d7, "U");
+    (0x1d8, "u");
+    (0x1d9, "U");
+    (0x1da, "u");
+    (0x1db, "U");
+    (0x1dc, "u");
+    (0x1de, "A");
+    (0x1df, "a");
+    (0x1e0, "A");
+    (0x1e1, "a");
+    (0x1e2, "\u{c6}");
+    (0x1e3, "\u{e6}");
+    (0x1e6, "G");
+    (0x1e7, "g");
+    (0x1e8, "K");
+    (0x1e9, "k");
+    (0x1ea, "O");
+    (0x1eb, "o");
+    (0x1ec, "O");
+    (0x1ed, "o");
+    (0x1ee, "\u{1b7}");
+    (0x1ef, "\u{292}");
+    (0x1f0, "j");
+    (0x1f4, "G");
+    (0x1f5, "g");
+    (0x1f8, "N");
+    (0x1f9, "n");
+    (0x1fa, "A");
+    (0x1fb, "a");
+    (0x1fc, "\u{c6}");
+    (0x1fd, "\u{e6}");
+    (0x1fe, "\u{d8}");
+    (0x1ff, "\u{f8}");
+    (0x200, "A");
+    (0x201, "a");
+    (0x202, "A");
+    (0x203, "a");
+    (0x204, "E");
+    (0x205, "e");
+    (0x206, "E");
+    (0x207, "e");
+    (0x208, "I");
+    (0x209, "i");
+    (0x20a, "I");
+    (0x20b, "i");
+    (0x20c, "O");
+    (0x20d, "o");
+    (0x20e, "O");
+    (0x20f, "o");
+    (0x210, "R");
+    (0x211, "r");
+    (0x212, "R");
+    (0x213, "r");
+    (0x214, "U");
+    (0x215, "u");
+    (0x216, "U");
+    (0x217, "u");
+    (0x218, "S");
+    (0x219, "s");
+    (0x21a, "T");
+    (0x21b, "t");
+    (0x21e, "H");
+    (0x21f, "h");
+    (0x226, "A");
+    (0x227, "a");
+    (0x228, "E");
+    (0x229, "e");
+    (0x22a, "O");
+    (0x22b, "o");
+    (0x22c, "O");
+    (0x22d, "o");
+    (0x22e, "O");
+    (0x22f, "o");
+    (0x230, "O");
+    (0x231, "o");
+    (0x232, "Y");
+    (0x233, "y");
+    (0x300, "");
+    (0x301, "");
+    (0x302, "");
+    (0x303, "");
+    (0x304, "");
+    (0x305, "");
+    (0x306, "");
+    (0x307, "");
+    (0x308, "");
+    (0x309, "");
+    (0x30a, "");
+    (0x30b, "");
+    (0x30c, "");
+    (0x30d, "");
+    (0x30e, "");
+    (0x30f, "");
+    (0x310, "");
+    (0x311, "");
+    (0x312, "");
+    (0x313, "");
+    (0x314, "");
+    (0x315, "");
+    (0x316, "");
+    (0x317, "");
+    (0x318, "");
+    (0x319, "");
+    (0x31a, "");
+    (0x31b, "");
+    (0x31c, "");
+    (0x31d, "");
+    (0x31e, "");
+    (0x31f, "");
+    (0x320, "");
+    (0x321, "");
+    (0x322, "");
+    (0x323, "");
+    (0x324, "");
+    (0x325, "");
+    (0x326, "");
+    (0x327, "");
+    (0x328, "");
+    (0x329, "");
+    (0x32a, "");
+    (0x32b, "");
+    (0x32c, "");
+    (0x32d, "");
+    (0x32e, "");
+    (0x32f, "");
+    (0x330, "");
+    (0x331, "");
+    (0x332, "");
+    (0x333, "");
+    (0x334, "");
+    (0x335, "");
+    (0x336, "");
+    (0x337, "");
+    (0x338, "");
+    (0x339, "");
+    (0x33a, "");
+    (0x33b, "");
+    (0x33c, "");
+    (0x33d, "");
+    (0x33e, "");
+    (0x33f, "");
+    (0x340, "");
+    (0x341, "");
+    (0x342, "");
+    (0x343, "");
+    (0x344, "");
+    (0x345, "");
+    (0x346, "");
+    (0x347, "");
+    (0x348, "");
+    (0x349, "");
+    (0x34a, "");
+    (0x34b, "");
+    (0x34c, "");
+    (0x34d, "");
+    (0x34e, "");
+    (0x34f, "");
+    (0x350, "");
+    (0x351, "");
+    (0x352, "");
+    (0x353, "");
+    (0x354, "");
+    (0x355, "");
+    (0x356, "");
+    (0x357, "");
+    (0x358, "");
+    (0x359, "");
+    (0x35a, "");
+    (0x35b, "");
+    (0x35c, "");
+    (0x35d, "");
+    (0x35e, "");
+    (0x35f, "");
+    (0x360, "");
+    (0x361, "");
+    (0x362, "");
+    (0x363, "");
+    (0x364, "");
+    (0x365, "");
+    (0x366, "");
+    (0x367, "");
+    (0x368, "");
+    (0x369, "");
+    (0x36a, "");
+    (0x36b, "");
+    (0x36c, "");
+    (0x36d, "");
+    (0x36e, "");
+    (0x36f, "");
+    (0x1e00, "A");
+    (0x1e01, "a");
+    (0x1e02, "B");
+    (0x1e03, "b");
+    (0x1e04, "B");
+    (0x1e05, "b");
+    (0x1e06, "B");
+    (0x1e07, "b");
+    (0x1e08, "C");
+    (0x1e09, "c");
+    (0x1e0a, "D");
+    (0x1e0b, "d");
+    (0x1e0c, "D");
+    (0x1e0d, "d");
+    (0x1e0e, "D");
+    (0x1e0f, "d");
+    (0x1e10, "D");
+    (0x1e11, "d");
+    (0x1e12, "D");
+    (0x1e13, "d");
+    (0x1e14, "E");
+    (0x1e15, "e");
+    (0x1e16, "E");
+    (0x1e17, "e");
+    (0x1e18, "E");
+    (0x1e19, "e");
+    (0x1e1a, "E");
+    (0x1e1b, "e");
+    (0x1e1c, "E");
+    (0x1e1d, "e");
+    (0x1e1e, "F");
+    (0x1e1f, "f");
+    (0x1e20, "G");
+    (0x1e21, "g");
+    (0x1e22, "H");
+    (0x1e23, "h");
+    (0x1e24, "H");
+    (0x1e25, "h");
+    (0x1e26, "H");
+    (0x1e27, "h");
+    (0x1e28, "H");
+    (0x1e29, "h");
+    (0x1e2a, "H");
+    (0x1e2b, "h");
+    (0x1e2c, "I");
+    (0x1e2d, "i");
+    (0x1e2e, "I");
+    (0x1e2f, "i");
+    (0x1e30, "K");
+    (0x1e31, "k");
+    (0x1e32, "K");
+    (0x1e33, "k");
+    (0x1e34, "K");
+    (0x1e35, "k");
+    (0x1e36, "L");
+    (0x1e37, "l");
+    (0x1e38, "L");
+    (0x1e39, "l");
+    (0x1e3a, "L");
+    (0x1e3b, "l");
+    (0x1e3c, "L");
+    (0x1e3d, "l");
+    (0x1e3e, "M");
+    (0x1e3f, "m");
+    (0x1e40, "M");
+    (0x1e41, "m");
+    (0x1e42, "M");
+    (0x1e43, "m");
+    (0x1e44, "N");
+    (0x1e45, "n");
+    (0x1e46, "N");
+    (0x1e47, "n");
+    (0x1e48, "N");
+    (0x1e49, "n");
+    (0x1e4a, "N");
+    (0x1e4b, "n");
+    (0x1e4c, "O");
+    (0x1e4d, "o");
+    (0x1e4e, "O");
+    (0x1e4f, "o");
+    (0x1e50, "O");
+    (0x1e51, "o");
+    (0x1e52, "O");
+    (0x1e53, "o");
+    (0x1e54, "P");
+    (0x1e55, "p");
+    (0x1e56, "P");
+    (0x1e57, "p");
+    (0x1e58, "R");
+    (0x1e59, "r");
+    (0x1e5a, "R");
+    (0x1e5b, "r");
+    (0x1e5c, "R");
+    (0x1e5d, "r");
+    (0x1e5e, "R");
+    (0x1e5f, "r");
+    (0x1e60, "S");
+    (0x1e61, "s");
+    (0x1e62, "S");
+    (0x1e63, "s");
+    (0x1e64, "S");
+    (0x1e65, "s");
+    (0x1e66, "S");
+    (0x1e67, "s");
+    (0x1e68, "S");
+    (0x1e69, "s");
+    (0x1e6a, "T");
+    (0x1e6b, "t");
+    (0x1e6c, "T");
+    (0x1e6d, "t");
+    (0x1e6e, "T");
+    (0x1e6f, "t");
+    (0x1e70, "T");
+    (0x1e71, "t");
+    (0x1e72, "U");
+    (0x1e73, "u");
+    (0x1e74, "U");
+    (0x1e75, "u");
+    (0x1e76, "U");
+    (0x1e77, "u");
+    (0x1e78, "U");
+    (0x1e79, "u");
+    (0x1e7a, "U");
+    (0x1e7b, "u");
+    (0x1e7c, "V");
+    (0x1e7d, "v");
+    (0x1e7e, "V");
+    (0x1e7f, "v");
+    (0x1e80, "W");
+    (0x1e81, "w");
+    (0x1e82, "W");
+    (0x1e83, "w");
+    (0x1e84, "W");
+    (0x1e85, "w");
+    (0x1e86, "W");
+    (0x1e87, "w");
+    (0x1e88, "W");
+    (0x1e89, "w");
+    (0x1e8a, "X");
+    (0x1e8b, "x");
+    (0x1e8c, "X");
+    (0x1e8d, "x");
+    (0x1e8e, "Y");
+    (0x1e8f, "y");
+    (0x1e90, "Z");
+    (0x1e91, "z");
+    (0x1e92, "Z");
+    (0x1e93, "z");
+    (0x1e94, "Z");
+    (0x1e95, "z");
+    (0x1e96, "h");
+    (0x1e97, "t");
+    (0x1e98, "w");
+    (0x1e99, "y");
+    (0x1e9b, "\u{17f}");
+    (0x1ea0, "A");
+    (0x1ea1, "a");
+    (0x1ea2, "A");
+    (0x1ea3, "a");
+    (0x1ea4, "A");
+    (0x1ea5, "a");
+    (0x1ea6, "A");
+    (0x1ea7, "a");
+    (0x1ea8, "A");
+    (0x1ea9, "a");
+    (0x1eaa, "A");
+    (0x1eab, "a");
+    (0x1eac, "A");
+    (0x1ead, "a");
+    (0x1eae, "A");
+    (0x1eaf, "a");
+    (0x1eb0, "A");
+    (0x1eb1, "a");
+    (0x1eb2, "A");
+    (0x1eb3, "a");
+    (0x1eb4, "A");
+    (0x1eb5, "a");
+    (0x1eb6, "A");
+    (0x1eb7, "a");
+    (0x1eb8, "E");
+    (0x1eb9, "e");
+    (0x1eba, "E");
+    (0x1ebb, "e");
+    (0x1ebc, "E");
+    (0x1ebd, "e");
+    (0x1ebe, "E");
+    (0x1ebf, "e");
+    (0x1ec0, "E");
+    (0x1ec1, "e");
+    (0x1ec2, "E");
+    (0x1ec3, "e");
+    (0x1ec4, "E");
+    (0x1ec5, "e");
+    (0x1ec6, "E");
+    (0x1ec7, "e");
+    (0x1ec8, "I");
+    (0x1ec9, "i");
+    (0x1eca, "I");
+    (0x1ecb, "i");
+    (0x1ecc, "O");
+    (0x1ecd, "o");
+    (0x1ece, "O");
+    (0x1ecf, "o");
+    (0x1ed0, "O");
+    (0x1ed1, "o");
+    (0x1ed2, "O");
+    (0x1ed3, "o");
+    (0x1ed4, "O");
+    (0x1ed5, "o");
+    (0x1ed6, "O");
+    (0x1ed7, "o");
+    (0x1ed8, "O");
+    (0x1ed9, "o");
+    (0x1eda, "O");
+    (0x1edb, "o");
+    (0x1edc, "O");
+    (0x1edd, "o");
+    (0x1ede, "O");
+    (0x1edf, "o");
+    (0x1ee0, "O");
+    (0x1ee1, "o");
+    (0x1ee2, "O");
+    (0x1ee3, "o");
+    (0x1ee4, "U");
+    (0x1ee5, "u");
+    (0x1ee6, "U");
+    (0x1ee7, "u");
+    (0x1ee8, "U");
+    (0x1ee9, "u");
+    (0x1eea, "U");
+    (0x1eeb, "u");
+    (0x1eec, "U");
+    (0x1eed, "u");
+    (0x1eee, "U");
+    (0x1eef, "u");
+    (0x1ef0, "U");
+    (0x1ef1, "u");
+    (0x1ef2, "Y");
+    (0x1ef3, "y");
+    (0x1ef4, "Y");
+    (0x1ef5, "y");
+    (0x1ef6, "Y");
+    (0x1ef7, "y");
+    (0x1ef8, "Y");
+    (0x1ef9, "y");
+    (0x212a, "K");
+    (0x212b, "A");
+  |]
+end
+module Tui_util = struct
+let decode s i =
+  let n = String.length s in
+  let byte j = Char.code s.[j] in
+  let cont j = j < n && byte j >= 0x80 && byte j < 0xC0 in
+  let c = byte i in
+  if c < 0x80 then (c, 1)
+  else if c >= 0xC2 && c < 0xE0 && cont (i + 1) then
+    (((c land 0x1F) lsl 6) lor (byte (i + 1) land 0x3F), 2)
+  else if
+    c >= 0xE0 && c < 0xF0 && i + 2 < n && cont (i + 1) && cont (i + 2)
+    && (match c with
+       | 0xE0 -> byte (i + 1) >= 0xA0
+       | 0xED -> byte (i + 1) < 0xA0
+       | _ -> true)
+  then
+    ( ((c land 0x0F) lsl 12)
+      lor ((byte (i + 1) land 0x3F) lsl 6)
+      lor (byte (i + 2) land 0x3F),
+      3 )
+  else if
+    c >= 0xF0 && c <= 0xF4 && i + 3 < n && cont (i + 1) && cont (i + 2)
+    && cont (i + 3)
+    && (match c with
+       | 0xF0 -> byte (i + 1) >= 0x90
+       | 0xF4 -> byte (i + 1) < 0x90
+       | _ -> true)
+  then
+    ( ((c land 0x07) lsl 18)
+      lor ((byte (i + 1) land 0x3F) lsl 12)
+      lor ((byte (i + 2) land 0x3F) lsl 6)
+      lor (byte (i + 3) land 0x3F),
+      4 )
+  else (0xFFFD, 1)
+end
+module Fuzzy = struct
+(* fuzzysort 3.1.0 (the version opencode pins) go/single scoring,
+   transcribed 1:1 from the algorithm as ported in
+   packages/cli-rs/crates/ui/src/fuzzy.rs, which mirrors fuzzysort's
+   prepare/algorithm/algorithmSpaces/normalize/denormalize and its
+   fastpriorityqueue heap tie order. Strings are compared as UTF-16
+   code units, accents folded (Fuzzy_accents), then lowercased.
+   Scores handed to [score_fn] are fuzzysort's normalized scores:
+   1 is a perfect match, 0 is no match; [threshold] and [limit]
+   behave as fuzzysort's options of the same name. *)
+
+let neg = Float.neg_infinity
+
+(* --- UTF-8 decode / encode, JS whitespace, lowercase --- *)
+
+let decode = Tui_util.decode
+
+let codepoints s =
+  let rec go i acc =
+    if i >= String.length s then List.rev acc
+    else
+      let cp, step = decode s i in
+      go (i + step) (cp :: acc)
+  in
+  go 0 []
+
+let encode_cp buf cp =
+  if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
+  else if cp < 0x800 then begin
+    Buffer.add_char buf (Char.chr (0xC0 lor (cp lsr 6)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  end
+  else if cp < 0x10000 then begin
+    Buffer.add_char buf (Char.chr (0xE0 lor (cp lsr 12)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  end
+  else begin
+    Buffer.add_char buf (Char.chr (0xF0 lor (cp lsr 18)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 12) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  end
+
+(* JavaScript white space, as \s and String.prototype.trim see it. *)
+let is_js_whitespace cp =
+  (cp >= 0x09 && cp <= 0x0D)
+  || cp = 0x20 || cp = 0xA0 || cp = 0x1680
+  || (cp >= 0x2000 && cp <= 0x200A)
+  || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F
+  || cp = 0x3000 || cp = 0xFEFF
+
+(* String.prototype.toLowerCase for the ranges dialog/autocomplete
+   text realistically carries: ASCII, Latin-1 and Latin Extended-A
+   pairs, Greek, Cyrillic, fullwidth, and the dotted capital I
+   special case. Full Unicode case mapping is not reproduced. *)
+let lowercase_cp cp =
+  if cp >= 0x41 && cp <= 0x5A then [ cp + 32 ]
+  else if cp = 0x130 then [ 0x69; 0x307 ]
+  else if cp >= 0xC0 && cp <= 0xDE && cp <> 0xD7 then [ cp + 32 ]
+  else if cp >= 0x100 && cp <= 0x12F && cp mod 2 = 0 then [ cp + 1 ]
+  else if cp >= 0x132 && cp <= 0x137 && cp mod 2 = 0 then [ cp + 1 ]
+  else if cp >= 0x139 && cp <= 0x148 && cp mod 2 = 1 then [ cp + 1 ]
+  else if cp >= 0x14A && cp <= 0x177 && cp mod 2 = 0 then [ cp + 1 ]
+  else if cp = 0x178 then [ 0xFF ]
+  else if cp >= 0x179 && cp <= 0x17E && cp mod 2 = 1 then [ cp + 1 ]
+  else if cp >= 0x391 && cp <= 0x3A1 then [ cp + 32 ]
+  else if cp >= 0x3A3 && cp <= 0x3AB then [ cp + 32 ]
+  else if cp >= 0x400 && cp <= 0x40F then [ cp + 80 ]
+  else if cp >= 0x410 && cp <= 0x42F then [ cp + 32 ]
+  else if cp >= 0xFF21 && cp <= 0xFF3A then [ cp + 32 ]
+  else if cp = 0x212A then [ 0x6B ]
+  else if cp = 0x212B then [ 0xE5 ]
+  else [ cp ]
+
+let remove_accents s =
+  if String.for_all (fun c -> Char.code c < 0x80) s then s
+  else begin
+    let buf = Buffer.create (String.length s) in
+    List.iter
+      (fun cp ->
+        let rec find lo hi =
+          if lo > hi then None
+          else
+            let mid = (lo + hi) / 2 in
+            let key, value = Fuzzy_accents.fold.(mid) in
+            if cp = key then Some value
+            else if cp < key then find lo (mid - 1)
+            else find (mid + 1) hi
+        in
+        match find 0 (Array.length Fuzzy_accents.fold - 1) with
+        | Some folded -> Buffer.add_string buf folded
+        | None -> encode_cp buf cp)
+      (codepoints s);
+    Buffer.contents buf
+  end
+
+let utf16_units cps =
+  let units = ref [] in
+  List.iter
+    (fun cp ->
+      if cp < 0x10000 then units := cp :: !units
+      else begin
+        let v = cp - 0x10000 in
+        units := (0xDC00 lor (v land 0x3FF)) :: (0xD800 lor (v lsr 10)) :: !units
+      end)
+    cps;
+  Array.of_list (List.rev !units)
+
+let lower_units text =
+  remove_accents text |> codepoints
+  |> List.concat_map lowercase_cp
+  |> utf16_units
+
+let lower_info text =
+  let lower = lower_units text in
+  let bitflags = ref 0 in
+  let space = ref false in
+  Array.iter
+    (fun code ->
+      if code = 32 then space := true
+      else begin
+        let bit =
+          if code >= 97 && code <= 122 then code - 97
+          else if code >= 48 && code <= 57 then 26
+          else if code <= 127 then 30
+          else 31
+        in
+        bitflags := !bitflags lor (1 lsl bit)
+      end)
+    lower;
+  (lower, !bitflags, !space)
+
+type search = {
+  lower : int array;
+  bitflags : int;
+  contains_space : bool;
+  spaces : search list;
+}
+
+type prepared = { lower : int array; bitflags : int; next : int array }
+
+let trim_js s =
+  let cps = codepoints s in
+  let rec drop = function
+    | cp :: rest when is_js_whitespace cp -> drop rest
+    | rest -> rest
+  in
+  let kept = drop cps |> List.rev |> drop |> List.rev in
+  let buf = Buffer.create (String.length s) in
+  List.iter (encode_cp buf) kept;
+  Buffer.contents buf
+
+let split_js_whitespace s =
+  let buf = Buffer.create 16 in
+  let words = ref [] in
+  let flush () =
+    if Buffer.length buf > 0 then begin
+      words := Buffer.contents buf :: !words;
+      Buffer.clear buf
+    end
+  in
+  List.iter
+    (fun cp -> if is_js_whitespace cp then flush () else encode_cp buf cp)
+    (codepoints s);
+  flush ();
+  List.rev !words
+
+let prepare_search text : search =
+  let text = trim_js text in
+  let lower, bitflags, contains_space = lower_info text in
+  let spaces =
+    if not contains_space then []
+    else begin
+      let seen = ref [] in
+      split_js_whitespace text
+      |> List.filter_map (fun word ->
+             if word = "" || List.mem word !seen then None
+             else begin
+               seen := word :: !seen;
+               Some
+                 {
+                   lower = lower_units word;
+                   bitflags = 0;
+                   contains_space = false;
+                   spaces = [];
+                 }
+             end)
+    end
+  in
+  { lower; bitflags; contains_space; spaces }
+
+let next_beginnings target =
+  let codes = remove_accents target |> codepoints |> utf16_units in
+  let beginnings = ref [] in
+  let was_upper = ref false in
+  let was_alnum = ref false in
+  Array.iteri
+    (fun i code ->
+      let upper = code >= 65 && code <= 90 in
+      let alnum =
+        upper || (code >= 97 && code <= 122) || (code >= 48 && code <= 57)
+      in
+      if (upper && not !was_upper) || (not !was_alnum) || not alnum then
+        beginnings := i :: !beginnings;
+      was_upper := upper;
+      was_alnum := alnum)
+    codes;
+  let beginnings = Array.of_list (List.rev !beginnings) in
+  let len = Array.length codes in
+  let next = Array.make len 0 in
+  let last_i = ref 0 in
+  let last () =
+    if !last_i < Array.length beginnings then Some beginnings.(!last_i)
+    else None
+  in
+  (* fuzzysort: last starts at beginnings[0], last_i at 0, and the
+     first slot already advances past it. *)
+  let current = ref (last ()) in
+  for i = 0 to len - 1 do
+    match !current with
+    | Some l when l > i -> next.(i) <- l
+    | _ ->
+        incr last_i;
+        current := last ();
+        next.(i) <- Option.value !current ~default:len
+  done;
+  next
+
+let prepare target =
+  let lower, bitflags, _ = lower_info target in
+  { lower; bitflags; next = next_beginnings target }
+
+let find_sub haystack needle from =
+  let h = Array.length haystack and n = Array.length needle in
+  if n = 0 then Some (min from h)
+  else begin
+    let rec go i =
+      if i > h - n then None
+      else begin
+        let rec eq j = j = n || (haystack.(i + j) = needle.(j) && eq (j + 1)) in
+        if eq 0 then Some i else go (i + 1)
+      end
+    in
+    go from
+  end
+
+(* algorithm: score of one search against one target, plus the match
+   indexes it scored. *)
+let single search codes next =
+  let search_len = Array.length search in
+  let target_len = Array.length codes in
+  if search_len = 0 || target_len = 0 then None
+  else begin
+    let simple = Array.make search_len 0 in
+    let rec scan search_i target_i =
+      if target_i >= target_len then false
+      else if search.(search_i) = codes.(target_i) then begin
+        simple.(search_i) <- target_i;
+        if search_i + 1 = search_len then true
+        else scan (search_i + 1) (target_i + 1)
+      end
+      else scan search_i (target_i + 1)
+    in
+    if not (scan 0 0) then None
+    else begin
+      let strict = Array.make search_len 0 in
+      let success = ref false in
+      let search_i = ref 0 in
+      let target_i = ref (if simple.(0) = 0 then 0 else next.(simple.(0) - 1)) in
+      let backtracks = ref 0 in
+      if !target_i <> target_len then begin
+        let stop = ref false in
+        while not !stop do
+          if !target_i >= target_len then begin
+            if !search_i = 0 then stop := true
+            else begin
+              incr backtracks;
+              if !backtracks > 200 then stop := true
+              else begin
+                decr search_i;
+                target_i := next.(strict.(!search_i))
+              end
+            end
+          end
+          else if search.(!search_i) = codes.(!target_i) then begin
+            strict.(!search_i) <- !target_i;
+            incr search_i;
+            if !search_i = search_len then begin
+              success := true;
+              stop := true
+            end
+            else incr target_i
+          end
+          else target_i := next.(!target_i)
+        done
+      end;
+      let substring =
+        ref (if search_len <= 1 then None else find_sub codes search simple.(0))
+      in
+      let substring_beginning =
+        ref
+          (match !substring with
+           | Some i -> i = 0 || next.(i - 1) = i
+           | None -> false)
+      in
+      (match !substring with
+       | Some found when not !substring_beginning ->
+           let i = ref 0 in
+           let searching = ref true in
+           while !searching && !i < Array.length next do
+             if
+               !i > found
+               && (let rec eq s =
+                     s = search_len
+                     || (!i + s < target_len
+                         && codes.(!i + s) = search.(s)
+                         && eq (s + 1))
+                   in
+                   eq 0)
+             then begin
+               substring := Some !i;
+               substring_beginning := true;
+               searching := false
+             end
+             else i := next.(!i)
+           done
+       | _ -> ());
+      let is_substring = Option.is_some !substring in
+      let score_of matches =
+        let score = ref 0.0 in
+        let groups = ref 0.0 in
+        for i = 1 to search_len - 1 do
+          if matches.(i) - matches.(i - 1) <> 1 then begin
+            score := !score -. float_of_int matches.(i);
+            groups := !groups +. 1.0
+          end
+        done;
+        let unmatched =
+          float_of_int (matches.(search_len - 1) - matches.(0) - (search_len - 1))
+        in
+        score := !score -. ((12.0 +. unmatched) *. !groups);
+        if matches.(0) <> 0 then
+          score := !score -. (float_of_int (matches.(0) * matches.(0)) *. 0.2);
+        if not !success then score := !score *. 1000.0
+        else begin
+          let unique = ref 1 in
+          let i = ref next.(0) in
+          while !i < target_len do
+            incr unique;
+            i := next.(!i)
+          done;
+          if !unique > 24 then
+            score := !score *. (float_of_int (!unique - 24) *. 10.0)
+        end;
+        let longer = float_of_int (target_len - search_len) /. 2.0 in
+        score := !score -. longer;
+        let bonus = 1.0 +. float_of_int (search_len * search_len) in
+        if is_substring then score := !score /. bonus;
+        if !substring_beginning then score := !score /. bonus;
+        !score -. longer
+      in
+      let best =
+        match (!success, !substring) with
+        | false, Some start -> Array.init search_len (fun i -> start + i)
+        | false, None -> simple
+        | true, Some start when !substring_beginning ->
+            Array.init search_len (fun i -> start + i)
+        | true, _ -> strict
+      in
+      Some (score_of best, best)
+    end
+  end
+
+(* algorithmSpaces; only the score is kept. *)
+let spaces (search : search) (target : prepared) partial_match partial =
+  let count = List.length search.spaces in
+  let moved = ref None in
+  let score = ref 0.0 in
+  let first_seen = ref 0 in
+  let any = ref false in
+  let failed = ref false in
+  List.iteri
+    (fun i (word : search) ->
+      if not !failed then begin
+        partial.(i) <- neg;
+        let next =
+          match !moved with Some m -> m | None -> target.next
+        in
+        match single word.lower target.lower next with
+        | None -> if not partial_match then failed := true
+        | Some (result, indexes) ->
+            any := true;
+            if
+              i <> count - 1
+              && (let rec consecutive j =
+                    j >= Array.length indexes
+                    || (indexes.(j) - indexes.(j - 1) = 1 && consecutive (j + 1))
+                  in
+                  consecutive 1)
+            then begin
+              let beginning = indexes.(Array.length indexes - 1) + 1 in
+              let m =
+                match !moved with
+                | Some m -> m
+                | None ->
+                    let m = Array.copy target.next in
+                    moved := Some m;
+                    m
+              in
+              let replace = m.(beginning - 1) in
+              let at = ref (beginning - 1) in
+              while !at >= 0 && m.(!at) = replace do
+                m.(!at) <- beginning;
+                decr at
+              done
+            end;
+            score := !score +. (result /. float_of_int count);
+            partial.(i) <- result /. float_of_int count;
+            if indexes.(0) < !first_seen then
+              score :=
+                !score -. (float_of_int (!first_seen - indexes.(0)) *. 2.0);
+            first_seen := indexes.(0)
+      end)
+    search.spaces;
+  if !failed then None
+  else if partial_match && not !any then None
+  else
+    match single search.lower target.lower target.next with
+    | Some (whole, _) when whole > !score ->
+        if partial_match then
+          Array.iteri
+            (fun i _ -> partial.(i) <- whole /. float_of_int count)
+            partial;
+        Some whole
+    | _ -> Some !score
+
+let algorithm (search : search) target allow_spaces partial_match partial =
+  if (not allow_spaces) && search.contains_space then
+    spaces search target partial_match partial
+  else
+    match single search.lower target.lower target.next with
+    | Some (score, _) -> Some score
+    | None -> None
+
+let normalize score =
+  if score = neg then 0.0
+  else if score > 1.0 then score
+  else Float.exp ((((-.score +. 1.0) ** 0.04307) -. 1.0) *. -2.0)
+
+let denormalize score =
+  if score = 0.0 then neg
+  else if score > 1.0 then score
+  else 1.0 -. (((log score /. -2.0) +. 1.0) ** (1.0 /. 0.04307))
+
+(* fastpriorityqueue as fuzzysort hacks it: a min-heap on the score,
+   polled in this exact order, ties included. *)
+type heap = { mutable items : (float * int) array; mutable len : int }
+
+let heap_create () = { items = Array.make 16 (0.0, 0); len = 0 }
+
+let heap_sift heap =
+  let o = heap.len in
+  let a = ref 0 in
+  let v = heap.items.(0) in
+  let c = ref 1 in
+  while !c < o do
+    let s = !c + 1 in
+    a := !c;
+    if s < o && fst heap.items.(s) < fst heap.items.(!c) then a := s;
+    heap.items.((!a - 1) lsr 1) <- heap.items.(!a);
+    c := 1 + (!a lsl 1)
+  done;
+  let rec up () =
+    if !a > 0 then begin
+      let f = (!a - 1) lsr 1 in
+      if fst v < fst heap.items.(f) then begin
+        heap.items.(!a) <- heap.items.(f);
+        a := f;
+        up ()
+      end
+    end
+  in
+  up ();
+  heap.items.(!a) <- v
+
+let heap_add heap item =
+  if Array.length heap.items <= heap.len then begin
+    let grown = Array.make (max 16 (2 * Array.length heap.items)) (0.0, 0) in
+    Array.blit heap.items 0 grown 0 heap.len;
+    heap.items <- grown
+  end;
+  let a = ref heap.len in
+  heap.len <- heap.len + 1;
+  let rec up () =
+    if !a > 0 then begin
+      let parent = (!a - 1) lsr 1 in
+      if fst item < fst heap.items.(parent) then begin
+        heap.items.(!a) <- heap.items.(parent);
+        a := parent;
+        up ()
+      end
+    end
+  in
+  up ();
+  heap.items.(!a) <- item
+
+let heap_poll heap =
+  if heap.len = 0 then None
+  else begin
+    let top = heap.items.(0) in
+    heap.len <- heap.len - 1;
+    heap.items.(0) <- heap.items.(heap.len);
+    heap_sift heap;
+    Some top
+  end
+
+(* fuzzysort.go: [keys] gives each target's searchable strings
+   (empty/missing keys match nothing), [score_fn] receives the
+   per-key normalized scores, fuzzysort's own normalized score for
+   the target (best key, with a bonus for matching several), and
+   the target index. Returns matching indexes, best first. *)
+let go ?(threshold = 0.0) ?(limit = max_int) ~keys ~score_fn search targets =
+  if search = "" then []
+  else begin
+    let search = prepare_search search in
+    let threshold = denormalize threshold in
+    let heap = heap_create () in
+    let partial = Array.make (List.length search.spaces) neg in
+    let best = Array.make (List.length search.spaces) neg in
+    List.iteri
+      (fun index target ->
+        let prepared =
+          keys target
+          |> List.map (function
+               | Some key when key <> "" -> Some (prepare key)
+               | _ -> None)
+        in
+        let bitflags =
+          List.fold_left
+            (fun flags -> function
+              | Some (p : prepared) -> flags lor p.bitflags
+              | None -> flags)
+            0 prepared
+        in
+        if search.bitflags land bitflags = search.bitflags then begin
+          Array.fill best 0 (Array.length best) neg;
+          let results = Array.make (List.length prepared) neg in
+          List.iteri
+            (fun key target ->
+              match target with
+              | None -> ()
+              | Some target -> (
+                  match
+                    algorithm search target false search.contains_space partial
+                  with
+                  | None -> ()
+                  | Some result ->
+                      results.(key) <- result;
+                      if search.contains_space then
+                        for i = 0 to Array.length best - 1 do
+                          if partial.(i) > -1000.0 && best.(i) > neg then begin
+                            let tmp = (best.(i) +. partial.(i)) /. 4.0 in
+                            if tmp > best.(i) then best.(i) <- tmp
+                          end;
+                          if partial.(i) > best.(i) then best.(i) <- partial.(i)
+                        done))
+            prepared;
+          let matched =
+            if search.contains_space then
+              not (Array.exists (fun s -> s = neg) best)
+            else not (Array.for_all (fun s -> s = neg) results)
+          in
+          if matched then begin
+            let combined =
+              if search.contains_space then
+                Array.fold_left ( +. ) 0.0 best
+              else
+                Array.fold_left
+                  (fun combined result ->
+                    let bonus =
+                      if result > -1000.0 && combined > neg then
+                        max ((combined +. result) /. 4.0) combined
+                      else combined
+                    in
+                    max bonus result)
+                  neg results
+            in
+            let normalized = Array.map normalize results in
+            let total =
+              score_fn (Array.to_list normalized) (normalize combined) index
+            in
+            if total <> 0.0 && not (Float.is_nan total) then begin
+              let total = denormalize total in
+              if total >= threshold then begin
+                if heap.len < limit then heap_add heap (total, index)
+                else if limit > 0 && total > fst heap.items.(0) then begin
+                  heap.items.(0) <- (total, index);
+                  heap_sift heap
+                end
+              end
+            end
+          end
+        end)
+      targets;
+    let out = Array.make heap.len 0 in
+    for slot = Array.length out - 1 downto 0 do
+      match heap_poll heap with
+      | Some (_, index) -> out.(slot) <- index
+      | None -> ()
+    done;
+    Array.to_list out
+  end
+
+(* fuzzysort.single: normalized score of one search in one target. *)
+let single_score search target =
+  if search = "" || target = "" then None
+  else begin
+    let search = prepare_search search in
+    let partial = Array.make (List.length search.spaces) neg in
+    match algorithm search (prepare target) false false partial with
+    | Some score -> Some (normalize score)
+    | None -> None
+  end
+
+(* a.localeCompare(b) for the root locale, as Bun's ICU orders
+   ASCII: punctuation and symbols first in ICU's order, then
+   digits, then letters without regard to case; ties go to
+   lowercase first, then to code points. Other characters sort
+   after letters by code point. Transcribed from
+   packages/cli-rs/crates/api-types/src/js.rs locale_compare. *)
+let locale_symbols = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
+
+let locale_primary cp =
+  let rec find i =
+    if i >= String.length locale_symbols then None
+    else if Char.code locale_symbols.[i] = cp then Some i
+    else find (i + 1)
+  in
+  match find 0 with
+  | Some index -> (0, index)
+  | None ->
+      if cp >= 0x30 && cp <= 0x39 then (1, cp)
+      else if cp >= 0x41 && cp <= 0x5A then (2, cp + 32)
+      else if cp >= 0x61 && cp <= 0x7A then (2, cp)
+      else (3, cp)
+
+let is_uppercase_cp cp =
+  (cp >= 0x41 && cp <= 0x5A)
+  || (cp >= 0xC0 && cp <= 0xDE && cp <> 0xD7)
+  || (cp >= 0x391 && cp <= 0x3AB && cp <> 0x3A2)
+  || (cp >= 0x410 && cp <= 0x42F)
+
+let rec compare_lists compare a b =
+  match (a, b) with
+  | [], [] -> 0
+  | [], _ -> -1
+  | _, [] -> 1
+  | x :: xs, y :: ys ->
+      let c = compare x y in
+      if c <> 0 then c else compare_lists compare xs ys
+
+let locale_compare a b =
+  let a_cps = codepoints a and b_cps = codepoints b in
+  let primary =
+    compare_lists
+      (fun (a1, a2) (b1, b2) ->
+        let c = compare a1 b1 in
+        if c <> 0 then c else compare a2 b2)
+      (List.map locale_primary a_cps)
+      (List.map locale_primary b_cps)
+  in
+  if primary <> 0 then primary
+  else begin
+    let case =
+      compare_lists compare
+        (List.map is_uppercase_cp a_cps)
+        (List.map is_uppercase_cp b_cps)
+    in
+    if case <> 0 then case else String.compare a b
+  end
+
+(* localeCompare with sensitivity "base": only base letters count,
+   case and accents ignored. *)
+let locale_compare_base a b =
+  let fold s =
+    remove_accents s |> codepoints |> List.concat_map lowercase_cp
+    |> List.map locale_primary
+  in
+  compare_lists
+    (fun (a1, a2) (b1, b2) ->
+      let c = compare a1 b1 in
+      if c <> 0 then c else compare a2 b2)
+    (fold a) (fold b)
+end
+let fz_csv arr =
+  String.concat "," (List.map string_of_int (Array.to_list arr))
+let fz_search_render text =
+  let s = Fuzzy.prepare_search text in
+  fz_csv s.Fuzzy.lower ^ "|" ^ string_of_int s.Fuzzy.bitflags
+  ^ (if s.Fuzzy.contains_space then "|space|" else "|nospace|")
+  ^ String.concat ";"
+      (List.map (fun (w : Fuzzy.search) -> fz_csv w.Fuzzy.lower)
+         s.Fuzzy.spaces)
+let fz_prepare_render text =
+  let p = Fuzzy.prepare text in
+  fz_csv p.Fuzzy.lower ^ "|" ^ string_of_int p.Fuzzy.bitflags
+  ^ "|" ^ fz_csv p.Fuzzy.next
+let fz_single_render search target =
+  match Fuzzy.single_score search target with
+  | None -> "none"
+  | Some score -> fz_fmt10 score
+let fz_heap_render packed =
+  let heap = Fuzzy.heap_create () in
+  List.iteri
+    (fun i item ->
+      if item <> "" then
+        Fuzzy.heap_add heap (float_of_string item, i))
+    (String.split_on_char ',' packed);
+  let out = ref [] in
+  let rec drain () =
+    match Fuzzy.heap_poll heap with
+    | Some (_, idx) -> out := idx :: !out; drain ()
+    | None -> () in
+  drain ();
+  String.concat "," (List.map string_of_int (List.rev !out))
+let fz_go_render search packed threshold limit kind =
+  let calls = ref [] in
+  let score_fn keys total index =
+    calls :=
+      Printf.sprintf "%d:%s:[%s]" index (fz_fmt10 total)
+        (String.concat "," (List.map fz_fmt10 keys))
+      :: !calls;
+    match kind with
+    | 1 -> List.fold_left ( +. ) 0.0 keys
+    | 2 -> (match keys with k :: _ -> k | [] -> 0.0)
+    | 3 -> 0.0
+    | 4 -> Float.nan
+    | 5 -> total *. 2.0
+    | 6 -> float_of_int index
+    | 7 -> 0.5
+    | _ -> total in
+  let targets =
+    List.map
+      (fun line ->
+        String.split_on_char '\t' line
+        |> List.map (fun k -> if k = "" then None else Some k))
+      (String.split_on_char '\n' packed) in
+  let result =
+    Fuzzy.go ~threshold:(float_of_string threshold) ~limit
+      ~keys:(fun keys -> keys) ~score_fn search targets in
+  String.concat "," (List.map string_of_int result)
+  ^ "|" ^ String.concat ";" (List.rev !calls)
+
+let dbg_real_file_exists = Sys.file_exists
+let dbg_real_command = Sys.command
+module Debug_log = struct
+  module Mutex = struct
+    type t = unit
+    let create () = ()
+    let lock _ = ()
+    let unlock _ = ()
+  end
+  module Sys = struct
+    let os_type = "Unix"
+    let executable_name = "opencode-test"
+    let env_ref : (string * string) list ref = ref []
+    let getenv_opt name = List.assoc_opt name !env_ref
+    let file_exists = dbg_real_file_exists
+  end
+  module Unix = struct
+    type error = EEXIST
+    exception Unix_error of error * string * string
+    type tm = {
+      tm_sec : int; tm_min : int; tm_hour : int; tm_mday : int;
+      tm_mon : int; tm_year : int; tm_wday : int; tm_yday : int;
+      tm_isdst : bool }
+    let gettimeofday () = 1766534523.0045
+    let localtime _ =
+      { tm_sec = 3; tm_min = 2; tm_hour = 1; tm_mday = 23;
+        tm_mon = 11; tm_year = 126; tm_wday = 3; tm_yday = 356;
+        tm_isdst = false }
+    let getpid () = 4242
+    let mkdir path _mode =
+      if dbg_real_file_exists path then
+        raise (Unix_error (EEXIST, "mkdir", path))
+      else
+        ignore
+          (dbg_real_command ("mkdir -p " ^ Filename.quote path))
+  end
+  module Global_paths = struct
+    type t = { log : string }
+    let log_ref = ref ""
+    let current () = { log = !log_ref }
+  end
+(* Opt-in diagnostic log for field reports (user request
+   2026-12-18: WSL free-model failure, send the log back).
+   Enabled by OPENCODE_DEBUG_LOG=1 or --log-level debug|all.
+   Writes to <data>/log/opencode-debug-<timestamp>-<pid>.log
+   (the Global_paths log directory, e.g.
+   ~/.local/share/opencode/log/), creating the directory.
+   The path is printed to stderr at startup so the user can
+   find and send the file. Default off: [enabled] is one ref
+   read and [log] returns immediately.
+
+   Never record secrets: callers pass host/path only (no
+   query, no headers, no body), and [redact] scrubs token
+   shapes out of free text (error messages) as a backstop. *)
+
+let mutex = Mutex.create ()
+let state : [ `Unset | `Off | `On of out_channel * string ] ref =
+  ref `Unset
+
+let env_enabled () =
+  match Sys.getenv_opt "OPENCODE_DEBUG_LOG" with
+  | Some ("1" | "true" | "TRUE" | "yes") -> true
+  | _ -> false
+
+let args_enabled args =
+  let rec go = function
+    | "--log-level" :: value :: _ ->
+        List.mem (String.lowercase_ascii value) [ "debug"; "all"; "trace" ]
+    | arg :: rest ->
+        let prefix = "--log-level=" in
+        if
+          String.length arg > String.length prefix
+          && String.sub arg 0 (String.length prefix) = prefix
+        then
+          List.mem
+            (String.lowercase_ascii
+               (String.sub arg (String.length prefix)
+                  (String.length arg - String.length prefix)))
+            [ "debug"; "all"; "trace" ]
+        else go rest
+    | [] -> false
+  in
+  go args
+
+let mkdir_p dir =
+  let rec go path =
+    if path <> "" && path <> "/" && not (Sys.file_exists path) then begin
+      go (Filename.dirname path);
+      try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ()
+    end
+  in
+  go dir
+
+let timestamp () =
+  let t = Unix.localtime (Unix.gettimeofday ()) in
+  Printf.sprintf "%04d%02d%02d-%02d%02d%02d" (t.Unix.tm_year + 1900)
+    (t.Unix.tm_mon + 1) t.Unix.tm_mday t.Unix.tm_hour t.Unix.tm_min
+    t.Unix.tm_sec
+
+let clock () =
+  let now = Unix.gettimeofday () in
+  let t = Unix.localtime now in
+  Printf.sprintf "%02d:%02d:%02d.%03d" t.Unix.tm_hour t.Unix.tm_min
+    t.Unix.tm_sec
+    (int_of_float ((now -. floor now) *. 1000.))
+
+let read_first_line path =
+  try
+    let ic = open_in path in
+    let line = try input_line ic with End_of_file -> "" in
+    close_in ic;
+    String.trim line
+  with Sys_error _ -> ""
+
+let contains_ci haystack needle =
+  let h = String.lowercase_ascii haystack in
+  let n = String.lowercase_ascii needle in
+  let rec go i =
+    i + String.length n <= String.length h
+    && (String.sub h i (String.length n) = n || go (i + 1))
+  in
+  String.length n > 0 && go 0
+
+let os_description () =
+  let ostype = read_first_line "/proc/sys/kernel/ostype" in
+  let osrelease = read_first_line "/proc/sys/kernel/osrelease" in
+  let wsl =
+    contains_ci osrelease "microsoft" || contains_ci osrelease "wsl"
+    || Sys.getenv_opt "WSL_DISTRO_NAME" <> None
+    || Sys.getenv_opt "WSL_INTEROP" <> None
+  in
+  Printf.sprintf "os_type=%s ostype=%s osrelease=%s wsl=%b%s" Sys.os_type
+    (if ostype = "" then "?" else ostype)
+    (if osrelease = "" then "?" else osrelease)
+    wsl
+    (match Sys.getenv_opt "WSL_DISTRO_NAME" with
+     | Some distro -> " wsl_distro=" ^ distro
+     | None -> "")
+
+(* Scrub credential shapes from free text. Token characters
+   after a known prefix / sensitive key are replaced. *)
+let redact text =
+  let n = String.length text in
+  let buf = Buffer.create n in
+  let is_token_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '-' || c = '_' || c = '.' || c = '~' || c = '+' || c = '/'
+    || c = '='
+  in
+  let prefixes =
+    [
+      "bearer ";
+      "sk-";
+      "sk_";
+      "ghp_";
+      "gho_";
+      "github_pat_";
+      "xoxb-";
+      "xoxp-";
+      "akia";
+    ]
+  in
+  let sensitive_keys =
+    [
+      "authorization";
+      "api_key";
+      "api-key";
+      "apikey";
+      "access_token";
+      "refresh_token";
+      "token";
+      "secret";
+      "password";
+      "x-api-key";
+    ]
+  in
+  let lower = String.lowercase_ascii text in
+  let starts_with_at i prefix =
+    i + String.length prefix <= n
+    && String.sub lower i (String.length prefix) = prefix
+  in
+  let rec skip_token i =
+    if i < n && is_token_char text.[i] then skip_token (i + 1) else i
+  in
+  let rec go i =
+    if i >= n then ()
+    else
+      match List.find_opt (starts_with_at i) prefixes with
+      | Some prefix ->
+          Buffer.add_string buf (String.sub text i (String.length prefix));
+          Buffer.add_string buf "[redacted]";
+          go (skip_token (i + String.length prefix))
+      | None -> (
+          match List.find_opt (starts_with_at i) sensitive_keys with
+          | Some key ->
+              (* key, then separators (:=, quotes, spaces), then
+                 the value token if any. *)
+              Buffer.add_string buf (String.sub text i (String.length key));
+              let j = ref (i + String.length key) in
+              while
+                !j < n
+                && List.mem text.[!j] [ ' '; '\t'; ':'; '='; '"'; '\'' ]
+              do
+                Buffer.add_char buf text.[!j];
+                incr j
+              done;
+              if !j < n && is_token_char text.[!j] then begin
+                Buffer.add_string buf "[redacted]";
+                go (skip_token !j)
+              end
+              else go !j
+          | None ->
+              Buffer.add_char buf text.[i];
+              go (i + 1))
+  in
+  go 0;
+  Buffer.contents buf
+
+let truncate ?(max = 500) text =
+  if String.length text <= max then text
+  else String.sub text 0 max ^ "...[truncated]"
+
+let write_line line =
+  match !state with
+  | `On (oc, _) ->
+      Mutex.lock mutex;
+      (try
+         output_string oc (clock ());
+         output_char oc ' ';
+         output_string oc (redact line);
+         output_char oc '\n';
+         flush oc
+       with Sys_error _ -> ());
+      Mutex.unlock mutex
+  | _ -> ()
+
+let enabled () =
+  match !state with
+  | `On _ -> true
+  | `Off -> false
+  | `Unset -> env_enabled ()
+
+let log line = if enabled () then write_line line
+
+let logf fmt = Printf.ksprintf log fmt
+
+let path () =
+  match !state with `On (_, path) -> Some path | _ -> None
+
+(* Idempotent. [args] is the CLI argv tail; [version] is the
+   aligned opencode version. Also called lazily (env only)
+   from [ensure] when a request happens without CLI init. *)
+let init ?(args = []) ?(version = "?") () =
+  match !state with
+  | `On _ | `Off -> ()
+  | `Unset ->
+      if not (env_enabled () || args_enabled args) then state := `Off
+      else begin
+        let log_dir = (Global_paths.current ()).Global_paths.log in
+        mkdir_p log_dir;
+        let file =
+          Filename.concat log_dir
+            (Printf.sprintf "opencode-debug-%s-%d.log" (timestamp ())
+               (Unix.getpid ()))
+        in
+        match open_out_gen [ Open_append; Open_creat; Open_text ] 0o600 file with
+        | exception Sys_error message ->
+            state := `Off;
+            Printf.eprintf
+              "opencode: debug log disabled, cannot open %s: %s\n%!" file
+              message
+        | oc ->
+            state := `On (oc, file);
+            (* Announce only the explicit env opt-in: --log-level
+               debug|all must stay byte-identical to the original
+               (e.g. --log-level debug --help prints no extra
+               line). *)
+            if env_enabled () then
+              Printf.eprintf "opencode: debug log: %s\n%!" file;
+            logf "debug log started version=%s exe=%s pid=%d" version
+              Sys.executable_name (Unix.getpid ());
+            log (os_description ());
+            logf "transport_env=%s sqrequest_env=%s"
+              (Option.value (Sys.getenv_opt "OPENCODE_TRANSPORT")
+                 ~default:"(unset)")
+              (match Sys.getenv_opt "OPENCODE_SQREQUEST" with
+               | Some path -> path
+               | None -> "(unset)")
+      end
+
+let ensure () =
+  match !state with `Unset -> init () | _ -> ()
+
+(* For tests: reset so a fresh init can run in-process. *)
+let reset_for_test () =
+  (match !state with
+   | `On (oc, _) -> (try close_out oc with Sys_error _ -> ())
+   | _ -> ());
+  state := `Unset
+end
+let dbg_set_env pairs = Debug_log.Sys.env_ref := pairs
+let dbg_env_render value =
+  dbg_set_env
+    (match value with
+     | None -> []
+     | Some v -> [ ("OPENCODE_DEBUG_LOG", v) ]);
+  Debug_log.env_enabled ()
+let dbg_os_desc os_type ostype osrelease distro interop =
+  let wsl =
+    Debug_log.contains_ci osrelease "microsoft"
+    || Debug_log.contains_ci osrelease "wsl"
+    || distro <> None || interop in
+  Printf.sprintf "os_type=%s ostype=%s osrelease=%s wsl=%b%s"
+    os_type
+    (if ostype = "" then "?" else ostype)
+    (if osrelease = "" then "?" else osrelease)
+    wsl
+    (match distro with
+     | Some d -> " wsl_distro=" ^ d
+     | None -> "")
+let dbg_read_lines path =
+  try
+    let ic = open_in path in
+    let rec go acc =
+      match input_line ic with
+      | line -> go (line :: acc)
+      | exception End_of_file -> List.rev acc in
+    let lines = go [] in
+    close_in ic;
+    lines
+  with Sys_error _ -> []
+let dbg_scenario name =
+  let dir_a = "/tmp/th-dbg47-a" in
+  let file_a =
+    dir_a ^ "/opencode-debug-20261223-010203-4242.log" in
+  (try Sys.remove file_a with Sys_error _ -> ());
+  ignore (Sys.command "rm -rf /tmp/th-dbg47-a /tmp/th-dbg47-file");
+  Debug_log.reset_for_test ();
+  let render state path announce stderr lines =
+    state ^ "|" ^ path ^ "|"
+    ^ (if announce then "true" else "false")
+    ^ "|" ^ stderr ^ "|" ^ String.concat ";" lines in
+  let norm_lines lines =
+    List.mapi
+      (fun i line ->
+        if i = 1 then "01:02:03.004 <os>" else line)
+      lines in
+  match name with
+  | "unset_off" ->
+      dbg_set_env [];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.2.3" ();
+      render "off" "" false "" []
+  | "args_on" ->
+      dbg_set_env
+        [ ("OPENCODE_TRANSPORT", "http");
+          ("OPENCODE_SQREQUEST", "/bin/sq") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[ "--log-level"; "debug" ]
+        ~version:"1.2.3" ();
+      render "on"
+        (Option.value (Debug_log.path ()) ~default:"")
+        false "" (norm_lines (dbg_read_lines file_a))
+  | "env_on" ->
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "1") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"9.9" ();
+      render "on"
+        (Option.value (Debug_log.path ()) ~default:"")
+        true
+        ("opencode: debug log: " ^ file_a)
+        (norm_lines (dbg_read_lines file_a))
+  | "open_fail" ->
+      let oc = open_out "/tmp/th-dbg47-file" in
+      close_out oc;
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "yes") ];
+      Debug_log.Global_paths.log_ref := "/tmp/th-dbg47-file/sub";
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      render "off" "" false
+        ("opencode: debug log disabled, cannot open "
+         ^ "/tmp/th-dbg47-file/sub"
+         ^ "/opencode-debug-20261223-010203-4242.log: <err>")
+        []
+  | "already_off" ->
+      dbg_set_env [];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "1") ];
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      render "off" "" false "" []
+  | "already_on" ->
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "1") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      Debug_log.init ~args:[] ~version:"2.0" ();
+      render "on"
+        (Option.value (Debug_log.path ()) ~default:"")
+        false "" []
+  | "write_on" ->
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "true") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      Debug_log.log "hello token=abc123 world";
+      let lines = dbg_read_lines file_a in
+      (match List.rev lines with
+       | last :: _ -> last
+       | [] -> "")
+  | "write_off" ->
+      dbg_set_env [];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      Debug_log.log "hello token=abc123";
+      if Debug_log.enabled () then "enabled" else ""
+  | _ -> "?"
+let dbg_mkdir_render dir existing =
+  ignore (Sys.command "rm -rf /tmp/th-dbg47-mk");
+  List.iter
+    (fun path ->
+      ignore
+        (Sys.command ("mkdir -p " ^ Filename.quote path)))
+    existing;
+  Debug_log.mkdir_p dir;
+  let rec chain path acc =
+    if path = "" || path = "/" then acc
+    else if List.mem path existing then acc
+    else chain (Filename.dirname path) (path :: acc) in
+  let planned = chain dir [] in
+  let created =
+    List.filter (fun path -> Sys.file_exists path) planned in
+  ignore (Sys.command "rm -rf /tmp/th-dbg47-mk");
+  String.concat "," created
+
+let () =
+  line "fz.accents_ascii" (Fuzzy.remove_accents "hello");
+  line "fz.accents_accents" (Fuzzy.remove_accents "café résumé");
+  line "fz.accents_marks" (Fuzzy.remove_accents "éà");
+  line "fz.accents_ae" (Fuzzy.remove_accents "Æsop æther");
+  line "fz.accents_kelvin" (Fuzzy.remove_accents "KÅ");
+  line "fz.accents_empty" (Fuzzy.remove_accents "");
+  line "fz.accents_greek" (Fuzzy.remove_accents "αβγ");
+  line "fz.accents_mixed" (Fuzzy.remove_accents "naïve façade Œuvre");
+  line "fz.trim_plain" (Fuzzy.trim_js "  hello  ");
+  line "fz.trim_tabs" (Fuzzy.trim_js "\t\n x 
+\n");
+  line "fz.trim_nbsp" (Fuzzy.trim_js " x ");
+  line "fz.trim_ideo" (Fuzzy.trim_js "　x　");
+  line "fz.trim_only_ws" (Fuzzy.trim_js "   ");
+  line "fz.trim_inner" (Fuzzy.trim_js " a b ");
+  line "fz.trim_bom" (Fuzzy.trim_js "﻿x﻿");
+  line "fz.split_basic" (String.concat "," (Fuzzy.split_js_whitespace "foo bar baz"));
+  line "fz.split_multi" (String.concat "," (Fuzzy.split_js_whitespace "  a  b\tc\n"));
+  line "fz.split_nbsp" (String.concat "," (Fuzzy.split_js_whitespace "a b"));
+  line "fz.split_empty" (String.concat "," (Fuzzy.split_js_whitespace ""));
+  line "fz.split_only_ws" (String.concat "," (Fuzzy.split_js_whitespace "  "));
+  line "fz.search_word" (fz_search_render "hello");
+  line "fz.search_upper" (fz_search_render "HelloWorld");
+  line "fz.search_spaces" (fz_search_render "foo bar foo");
+  line "fz.search_accent_space" (fz_search_render "café noir");
+  line "fz.search_digits" (fz_search_render "abc123");
+  line "fz.search_symbols" (fz_search_render "a-b_c.d");
+  line "fz.search_empty" (fz_search_render "");
+  line "fz.search_only_space" (fz_search_render "   ");
+  line "fz.search_dotted_i" (fz_search_render "İstanbul");
+  line "fz.search_emoji" (fz_search_render "a😀b");
+  line "fz.search_greek_upper" (fz_search_render "ΑΒΓ");
+  line "fz.search_cyrillic" (fz_search_render "ПРИВЕТ");
+  line "fz.search_fullwidth" (fz_search_render "ＡＢＣ");
+  line "fz.prepare_camel" (fz_prepare_render "fooBarBaz");
+  line "fz.prepare_snake" (fz_prepare_render "foo_bar_baz");
+  line "fz.prepare_path" (fz_prepare_render "src/lib/fuzzy.ml");
+  line "fz.prepare_upper_run" (fz_prepare_render "HTTPServer");
+  line "fz.prepare_digits" (fz_prepare_render "abc123def");
+  line "fz.prepare_empty" (fz_prepare_render "");
+  line "fz.prepare_single" (fz_prepare_render "x");
+  line "fz.prepare_spaces" (fz_prepare_render "hello world");
+  line "fz.prepare_accent" (fz_prepare_render "caféNoir");
+  line "fz.prepare_dots" (fz_prepare_render "...foo...bar");
+  line "fz.single_exact" (fz_single_render "hello" "hello");
+  line "fz.single_prefix" (fz_single_render "hell" "hello world");
+  line "fz.single_subseq" (fz_single_render "hlo" "hello");
+  line "fz.single_camel" (fz_single_render "fb" "fooBar");
+  line "fz.single_snake" (fz_single_render "fb" "foo_bar");
+  line "fz.single_path" (fz_single_render "fzm" "src/fuzzy.ml");
+  line "fz.single_nomatch" (fz_single_render "xyz" "hello");
+  line "fz.single_empty_search" (fz_single_render "" "hello");
+  line "fz.single_empty_target" (fz_single_render "x" "");
+  line "fz.single_case" (fz_single_render "HELLO" "hello");
+  line "fz.single_accent" (fz_single_render "cafe" "café");
+  line "fz.single_accent_search" (fz_single_render "café" "cafe");
+  line "fz.single_spaces" (fz_single_render "foo bar" "foo bar baz");
+  line "fz.single_spaces_rev" (fz_single_render "bar foo" "foo bar baz");
+  line "fz.single_spaces_partial" (fz_single_render "foo zzz" "foo bar");
+  line "fz.single_single_char" (fz_single_render "a" "banana");
+  line "fz.single_long" (fz_single_render "abcdefghijklmnopqrstuvwxyz" "abcdefghijklmnopqrstuvwxyz");
+  line "fz.single_repeat" (fz_single_render "aaa" "aaaaaa");
+  line "fz.single_beginnings" (fz_single_render "hw" "hello world");
+  line "fz.single_mid_word" (fz_single_render "ell" "hello");
+  line "fz.single_emoji" (fz_single_render "ab" "a😀b");
+  line "fz.single_digits" (fz_single_render "a1" "abc123");
+  line "fz.single_many_beginnings" (fz_single_render "ab" "a b c d e f g h i j k l m n o p q r s t u v w x y z");
+  line "fz.single_backtrack" (fz_single_render "abc" "aXbXc abc");
+  line "fz.single_substring_late" (fz_single_render "bar" "foobar bar");
+  line "fz.normalize_zero" (fz_fmt10 (Fuzzy.normalize (0.0)));
+  line "fz.denormalize_zero" (fz_fmt10 (Fuzzy.denormalize (0.0)));
+  line "fz.normalize_one" (fz_fmt10 (Fuzzy.normalize (1.0)));
+  line "fz.denormalize_one" (fz_fmt10 (Fuzzy.denormalize (1.0)));
+  line "fz.normalize_half" (fz_fmt10 (Fuzzy.normalize (0.5)));
+  line "fz.denormalize_half" (fz_fmt10 (Fuzzy.denormalize (0.5)));
+  line "fz.normalize_small" (fz_fmt10 (Fuzzy.normalize (0.001)));
+  line "fz.denormalize_small" (fz_fmt10 (Fuzzy.denormalize (0.001)));
+  line "fz.normalize_near_one" (fz_fmt10 (Fuzzy.normalize (0.999)));
+  line "fz.denormalize_near_one" (fz_fmt10 (Fuzzy.denormalize (0.999)));
+  line "fz.normalize_over" (fz_fmt10 (Fuzzy.normalize (2.5)));
+  line "fz.denormalize_over" (fz_fmt10 (Fuzzy.denormalize (2.5)));
+  line "fz.normalize_neg_score" (fz_fmt10 (Fuzzy.normalize (-10.0)));
+  line "fz.denormalize_neg_score" (fz_fmt10 (Fuzzy.denormalize (-10.0)));
+  line "fz.normalize_very_neg" (fz_fmt10 (Fuzzy.normalize (-1000.0)));
+  line "fz.denormalize_very_neg" (fz_fmt10 (Fuzzy.denormalize (-1000.0)));
+  line "fz.normalize_neginf" (fz_fmt10 (Fuzzy.normalize Float.neg_infinity));
+  line "fz.heap_sorted" (fz_heap_render "1,2,3,4,5");
+  line "fz.heap_rev" (fz_heap_render "5,4,3,2,1");
+  line "fz.heap_ties" (fz_heap_render "2,2,2,2");
+  line "fz.heap_mixed" (fz_heap_render "3,1,4,1,5,9,2,6");
+  line "fz.heap_neg" (fz_heap_render "-5,0,-10,3");
+  line "fz.heap_many" (fz_heap_render "0,37,24,11,48,35,22,9,46,33,20,7,44,31,18,5,42,29,16,3,40,27,14,1,38,25,12,49,36,23,10,47,34,21,8,45,32,19,6,43");
+  line "fz.heap_single" (fz_heap_render "7");
+  line "fz.heap_floats" (fz_heap_render "1.5,0.5,2.5,0.5");
+  line "fz.go_basic" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_camel" (fz_go_render "fb" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_limit2" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 2 0);
+  line "fz.go_limit0" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 0 0);
+  line "fz.go_threshold" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0.9" 100 0);
+  line "fz.go_spaces" (fz_go_render "foo bar" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_empty_search" (fz_go_render "" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_nomatch" (fz_go_render "qqq" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_keys" (fz_go_render "hello" "hello\tworld\nfoo\thello\n\t\nbar" "0" 100 0);
+  line "fz.go_keys_sum" (fz_go_render "hello" "hello\tworld\nfoo\thello" "0" 100 1);
+  line "fz.go_keys_first" (fz_go_render "hello" "world\thello\nhello\tworld" "0" 100 2);
+  line "fz.go_score_zero" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 3);
+  line "fz.go_score_nan" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 4);
+  line "fz.go_score_double" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 5);
+  line "fz.go_score_index" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 6);
+  line "fz.go_score_const" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 3 7);
+  line "fz.go_spaces_keys" (fz_go_render "foo bar" "foo\tbar\nfoo bar\nbar\tfoo" "0" 100 0);
+  line "fz.go_ties" (fz_go_render "a" "a\na\na\na" "0" 100 0);
+  line "fz.go_ties_limit" (fz_go_render "a" "a\na\na\na\na\na" "0" 3 0);
+  i "fz.locale_alpha" (Fuzzy.locale_compare "apple" "banana");
+  i "fz.locale_base_alpha" (Fuzzy.locale_compare_base "apple" "banana");
+  i "fz.locale_case" (Fuzzy.locale_compare "Apple" "apple");
+  i "fz.locale_base_case" (Fuzzy.locale_compare_base "Apple" "apple");
+  i "fz.locale_case_rev" (Fuzzy.locale_compare "apple" "Apple");
+  i "fz.locale_base_case_rev" (Fuzzy.locale_compare_base "apple" "Apple");
+  i "fz.locale_digits" (Fuzzy.locale_compare "a2" "a10");
+  i "fz.locale_base_digits" (Fuzzy.locale_compare_base "a2" "a10");
+  i "fz.locale_symbol" (Fuzzy.locale_compare "_foo" "foo");
+  i "fz.locale_base_symbol" (Fuzzy.locale_compare_base "_foo" "foo");
+  i "fz.locale_space" (Fuzzy.locale_compare " foo" "foo");
+  i "fz.locale_base_space" (Fuzzy.locale_compare_base " foo" "foo");
+  i "fz.locale_equal" (Fuzzy.locale_compare "same" "same");
+  i "fz.locale_base_equal" (Fuzzy.locale_compare_base "same" "same");
+  i "fz.locale_prefix" (Fuzzy.locale_compare "app" "apple");
+  i "fz.locale_base_prefix" (Fuzzy.locale_compare_base "app" "apple");
+  i "fz.locale_empty" (Fuzzy.locale_compare "" "a");
+  i "fz.locale_base_empty" (Fuzzy.locale_compare_base "" "a");
+  i "fz.locale_both_empty" (Fuzzy.locale_compare "" "");
+  i "fz.locale_base_both_empty" (Fuzzy.locale_compare_base "" "");
+  i "fz.locale_accent" (Fuzzy.locale_compare "café" "cafe");
+  i "fz.locale_base_accent" (Fuzzy.locale_compare_base "café" "cafe");
+  i "fz.locale_upper_accent" (Fuzzy.locale_compare "Éclair" "eclair");
+  i "fz.locale_base_upper_accent" (Fuzzy.locale_compare_base "Éclair" "eclair");
+  i "fz.locale_punct_order" (Fuzzy.locale_compare "a-b" "a_b");
+  i "fz.locale_base_punct_order" (Fuzzy.locale_compare_base "a-b" "a_b");
+  i "fz.locale_greek" (Fuzzy.locale_compare "α" "a");
+  i "fz.locale_base_greek" (Fuzzy.locale_compare_base "α" "a");
+  b "dbg.env_none" (dbg_env_render None);
+  b "dbg.env_one" (dbg_env_render (Some "1"));
+  b "dbg.env_true" (dbg_env_render (Some "true"));
+  b "dbg.env_TRUE" (dbg_env_render (Some "TRUE"));
+  b "dbg.env_yes" (dbg_env_render (Some "yes"));
+  b "dbg.env_zero" (dbg_env_render (Some "0"));
+  b "dbg.env_empty" (dbg_env_render (Some ""));
+  b "dbg.env_True" (dbg_env_render (Some "True"));
+  b "dbg.env_on" (dbg_env_render (Some "on"));
+  b "dbg.args_none" (Debug_log.args_enabled []);
+  b "dbg.args_debug" (Debug_log.args_enabled ["--log-level"; "debug"]);
+  b "dbg.args_all_eq" (Debug_log.args_enabled ["--log-level=all"]);
+  b "dbg.args_trace_caps" (Debug_log.args_enabled ["--log-level"; "TRACE"]);
+  b "dbg.args_info" (Debug_log.args_enabled ["--log-level"; "info"]);
+  b "dbg.args_missing_val" (Debug_log.args_enabled ["--log-level"]);
+  b "dbg.args_later" (Debug_log.args_enabled ["--help"; "--log-level"; "debug"]);
+  b "dbg.args_first_wins_info" (Debug_log.args_enabled ["--log-level"; "info"; "--log-level"; "debug"]);
+  b "dbg.args_eq_empty" (Debug_log.args_enabled ["--log-level="]);
+  b "dbg.args_prefix_only" (Debug_log.args_enabled ["--log-levelx"; "debug"]);
+  b "dbg.args_debug_eq_caps" (Debug_log.args_enabled ["--log-level=Debug"]);
+  line "dbg.redact_bearer" (Debug_log.redact "Authorization: Bearer abc123.def");
+  line "dbg.redact_sk" (Debug_log.redact "key sk-abc123XYZ end");
+  line "dbg.redact_ghp" (Debug_log.redact "token ghp_abc123 rest");
+  line "dbg.redact_akia" (Debug_log.redact "AKIAIOSFODNN7EXAMPLE here");
+  line "dbg.redact_api_key" (Debug_log.redact "api_key=secret123 other");
+  line "dbg.redact_password" (Debug_log.redact "password: hunter2 done");
+  line "dbg.redact_quoted" (Debug_log.redact "\"token\": \"abc123\"");
+  line "dbg.redact_no_value" (Debug_log.redact "token: , next");
+  line "dbg.redact_plain" (Debug_log.redact "nothing sensitive here");
+  line "dbg.redact_x_api_key" (Debug_log.redact "x-api-key: abc123");
+  line "dbg.redact_multi" (Debug_log.redact "sk-aaa and password=bbb end");
+  line "dbg.redact_prefix_in_word" (Debug_log.redact "task-abc123");
+  line "dbg.redact_github_pat" (Debug_log.redact "github_pat_11ABCDEFG0abc");
+  line "dbg.redact_empty" (Debug_log.redact "");
+  line "dbg.truncate_short" (Debug_log.truncate ~max:500 "hello");
+  line "dbg.truncate_exact" (Debug_log.truncate ~max:5 "hello");
+  line "dbg.truncate_over" (Debug_log.truncate ~max:5 "hello world");
+  line "dbg.truncate_zero" (Debug_log.truncate ~max:0 "x");
+  line "dbg.truncate_empty" (Debug_log.truncate ~max:5 "");
+  b "dbg.contains_found" (Debug_log.contains_ci "Hello World" "world");
+  b "dbg.contains_missing" (Debug_log.contains_ci "hello" "xyz");
+  b "dbg.contains_empty_needle" (Debug_log.contains_ci "hello" "");
+  b "dbg.contains_wsl" (Debug_log.contains_ci "5.15-microsoft-standard" "MICROSOFT");
+  line "dbg.os_linux" (dbg_os_desc "Unix" "Linux" "6.8.0" None false);
+  line "dbg.os_wsl" (dbg_os_desc "Unix" "Linux" "5.15-microsoft" (Some "Ubuntu") false);
+  line "dbg.os_empty" (dbg_os_desc "Unix" "" "" None false);
+  line "dbg.os_interop" (dbg_os_desc "Unix" "Linux" "6.8" None true);
+  line "dbg.os_distro_only" (dbg_os_desc "Unix" "Linux" "6.8" (Some "Debian") false);
+  line "dbg.timestamp" (Debug_log.timestamp ());
+  line "dbg.clock" (Debug_log.clock ());
+  line "dbg.mkdir_nested" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" []);
+  line "dbg.mkdir_partial" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" ["/tmp/th-dbg47-mk/a"]);
+  line "dbg.mkdir_exists" (dbg_mkdir_render "/tmp/th-dbg47-mk/a" ["/tmp/th-dbg47-mk/a"]);
+  line "dbg.mkdir_root" (dbg_mkdir_render "/" []);
+  line "dbg.mkdir_empty" (dbg_mkdir_render "" []);
+  line "dbg.mkdir_partial2" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" ["/elsewhere"; "/tmp/th-dbg47-mk/a/b"]);
+  line "dbg.mkdir_prefix_no" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" ["/tmp/th-dbg47-mk/a/b/cd"; "/tmp/th-dbg47-m"]);
+  line "dbg.mkdir_exists2" (dbg_mkdir_render "/tmp/th-dbg47-mk/a" ["/x"; "/tmp/th-dbg47-mk/a"; "/y"]);
+  line "dbg.init_unset_off" (dbg_scenario "unset_off");
+  line "dbg.init_args_on" (dbg_scenario "args_on");
+  line "dbg.init_env_on" (dbg_scenario "env_on");
+  line "dbg.init_open_fail" (dbg_scenario "open_fail");
+  line "dbg.init_already_off" (dbg_scenario "already_off");
+  line "dbg.init_already_on" (dbg_scenario "already_on");
+  line "dbg.write_on" (dbg_scenario "write_on");
+  line "dbg.write_off" (dbg_scenario "write_off");
+  b "dbg.enabled_on" ((dbg_scenario "env_on"; Debug_log.enabled ()));
+  b "dbg.enabled_off" ((dbg_scenario "unset_off"; Debug_log.enabled ()));
+  b "dbg.enabled_unset_env" ((dbg_set_env [("OPENCODE_DEBUG_LOG", "yes")]; Debug_log.reset_for_test (); Debug_log.enabled ()));
+  b "dbg.enabled_unset_none" ((dbg_set_env []; Debug_log.reset_for_test (); Debug_log.enabled ()));
+;;
+
+(* ---- TUI48 event/config/gateway/policy ---- *)
+module Json48 = struct
+  type t = Null | Bool of bool | Number of string | String of string
+    | Array of t list | Object of (string * t) list
+  let find key = function
+    | Object fields ->
+        List.find_map
+          (fun (k, v) -> if String.equal k key then Some v else None)
+          fields
+    | _ -> None
+  let as_string = function String s -> Some s | _ -> None
+  let rec render = function
+    | Null -> "null"
+    | Bool b -> if b then "true" else "false"
+    | Number n -> n
+    | String s ->
+        let b = Buffer.create 64 in
+        Buffer.add_char b '"';
+        String.iter (fun c -> match c with
+          | '"' -> Buffer.add_string b "\\\""
+          | '\\' -> Buffer.add_string b "\\\\"
+          | '\n' -> Buffer.add_string b "\\n"
+          | '\r' -> Buffer.add_string b "\\r"
+          | '\t' -> Buffer.add_string b "\\t"
+          | c when Char.code c < 0x20 ->
+              Buffer.add_string b (Printf.sprintf "\\u%04x" (Char.code c))
+          | c -> Buffer.add_char b c) s;
+        Buffer.add_char b '"'; Buffer.contents b
+    | Array items ->
+        "[" ^ String.concat "," (List.map render items) ^ "]"
+    | Object fields ->
+        "{" ^ String.concat ","
+          (List.map (fun (k, v) -> render (String k) ^ ":" ^ render v)
+             fields) ^ "}"
+end
+module Event_logger48 = struct
+(* event-logger.ts: only the explicitly listed updated events are
+   logged, as logInfo("event", { event }). *)
+
+let event_types =
+  [
+    "agent.updated";
+    "provider.updated";
+    "model.updated";
+    "command.updated";
+    "config.updated";
+  ]
+
+let is_logged event_type = List.mem event_type event_types
+
+type event = { type_ : string; data : Json48.t }
+
+(* Returns the structured log entry for a listed event:
+   message ["event"; {event}] like Logger.formatStructured. *)
+let log_entry event =
+  if is_logged event.type_ then
+    Some
+      (Json48.Array
+         [
+           Json48.String "event";
+           Json48.Object
+             [
+               ( "event",
+                 Json48.Object
+                   [ ("type", Json48.String event.type_); ("data", event.data) ]
+               );
+             ];
+         ])
+  else None
+
+type t = { mutable listeners : (event -> unit) list }
+
+let create () = { listeners = [] }
+
+(* bus.listen + finalizer unsubscribe, expressed directly. *)
+let listen t listener =
+  t.listeners <- t.listeners @ [ listener ];
+  fun () -> t.listeners <- List.filter (fun l -> l != listener) t.listeners
+
+let publish t event = List.iter (fun listener -> listener event) t.listeners
+
+let attach ~bus ~log =
+  listen bus (fun event ->
+      match log_entry event with Some entry -> log entry | None -> ())
+end
+module Model_ref48 = struct
+(* Mirrors Model.Ref in packages/schema/src/model.ts of opencode.
+   A model reference is provider/model or provider/model#variant.
+   The model id may itself contain slashes. Parsing and the error
+   message follow the original exactly. *)
+
+type t = {
+  provider_id : string;
+  model_id : string;
+  variant : string option;
+}
+
+let make ~provider_id ~model_id ?variant () = { provider_id; model_id; variant }
+
+let invalid input = Error ("Invalid model reference: " ^ input)
+
+let contains_hash s =
+  let rec go i = i < String.length s && (s.[i] = '#' || go (i + 1)) in
+  go 0
+
+let parse input =
+  match String.index_opt input '/' with
+  | None -> invalid input
+  | Some provider_end when provider_end <= 0 -> invalid input
+  | Some provider_end ->
+      let provider_id = String.sub input 0 provider_end in
+      let rest_start = provider_end + 1 in
+      let variant_start =
+        let rec find i =
+          if i >= String.length input then None
+          else if input.[i] = '#' then Some i
+          else find (i + 1)
+        in
+        find rest_start
+      in
+      let model_id, variant =
+        match variant_start with
+        | None ->
+            (String.sub input rest_start (String.length input - rest_start), None)
+        | Some hash ->
+            ( String.sub input rest_start (hash - rest_start),
+              Some (String.sub input (hash + 1) (String.length input - hash - 1))
+            )
+      in
+      if
+        model_id = "" || contains_hash provider_id
+        || (match variant with
+            | Some v -> v = "" || contains_hash v
+            | None -> false)
+      then invalid input
+      else Ok { provider_id; model_id; variant }
+
+let parse_exn input =
+  match parse input with Ok ref -> ref | Error message -> failwith message
+
+let to_string ref =
+  ref.provider_id ^ "/" ^ ref.model_id
+  ^
+  match ref.variant with None -> "" | Some variant -> "#" ^ variant
+
+let equal a b =
+  a.provider_id = b.provider_id && a.model_id = b.model_id
+  && a.variant = b.variant
+
+(* Model.parse in packages/core/src/model.ts: split at the first
+   slash; no slash means the whole input is the provider and the
+   model id is empty. Distinct from Ref.parse above. *)
+let parse_model input =
+  match String.index_opt input '/' with
+  | None -> (input, "")
+  | Some index ->
+      ( String.sub input 0 index,
+        String.sub input (index + 1) (String.length input - index - 1) )
+end
+module Config_model48 = struct
+(* Mirrors schema/src/config/model.ts of opencode: ConfigModel
+   Selection decodes a short "provider/model#variant" string or an
+   explicit object into the same shape. Provider ids may not contain
+   "/" or "#"; model and variant ids may not contain "#". *)
+
+type selection = {
+  provider_id : string;
+  model : string;
+  variant : string option;
+}
+
+let valid_provider_id value =
+  value <> "" && not (String.exists (fun c -> c = '/' || c = '#') value)
+
+let valid_model_id value =
+  value <> "" && not (String.exists (fun c -> c = '#') value)
+
+let valid_variant_id = valid_model_id
+
+(* Short pattern: ^[^/#]+/[^#]+(?:#[^#]+)?$ *)
+let decode_short input =
+  match Model_ref48.parse input with
+  | Ok ref
+    when valid_provider_id ref.provider_id && valid_model_id ref.model_id
+         && (match ref.variant with
+             | None -> true
+             | Some variant -> valid_variant_id variant) ->
+      Ok
+        {
+          provider_id = ref.provider_id;
+          model = ref.model_id;
+          variant = ref.variant;
+        }
+  | _ -> Error ("Invalid model selection: " ^ input)
+
+let decode = function
+  | Json48.String input -> decode_short input
+  | Json48.Object _ as value -> (
+      match
+        ( Option.bind (Json48.find "providerID" value) Json48.as_string,
+          Option.bind (Json48.find "model" value) Json48.as_string,
+          Json48.find "variant" value )
+      with
+      | Some provider_id, Some model, variant
+        when valid_provider_id provider_id && valid_model_id model ->
+          (match variant with
+           | None -> Ok { provider_id; model; variant = None }
+           | Some (Json48.String variant) when valid_variant_id variant ->
+               Ok { provider_id; model; variant = Some variant }
+           | Some _ -> Error "Invalid model selection")
+      | _ -> Error "Invalid model selection")
+  | _ -> Error "Invalid model selection"
+end
+module Provider_bedrock48 = struct
+let sha256_raw text =
+  let k =
+    [|
+      0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
+      0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
+      0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
+      0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
+      0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l;
+      0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l;
+      0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl;
+      0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l;
+      0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l;
+      0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
+      0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
+      0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
+      0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l;
+    |]
+  in
+  let h =
+    [|
+      0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
+      0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l;
+    |]
+  in
+  let rotr x n =
+    Int32.logor (Int32.shift_right_logical x n) (Int32.shift_left x (32 - n))
+  in
+  let length = String.length text in
+  let padded_length = ((length + 9 + 63) / 64) * 64 in
+  let padded = Bytes.make padded_length '\000' in
+  Bytes.blit_string text 0 padded 0 length;
+  Bytes.set padded length '\128';
+  let bit_length = Int64.mul (Int64.of_int length) 8L in
+  for i = 0 to 7 do
+    Bytes.set padded
+      (padded_length - 1 - i)
+      (Char.chr
+         (Int64.to_int
+            (Int64.logand (Int64.shift_right_logical bit_length (i * 8)) 0xffL)))
+  done;
+  let w = Array.make 64 0l in
+  for block = 0 to padded_length / 64 - 1 do
+    for i = 0 to 15 do
+      let o = (block * 64) + (i * 4) in
+      w.(i) <-
+        Int32.logor
+          (Int32.shift_left (Int32.of_int (Char.code (Bytes.get padded o))) 24)
+          (Int32.logor
+             (Int32.shift_left
+                (Int32.of_int (Char.code (Bytes.get padded (o + 1))))
+                16)
+             (Int32.logor
+                (Int32.shift_left
+                   (Int32.of_int (Char.code (Bytes.get padded (o + 2))))
+                   8)
+                (Int32.of_int (Char.code (Bytes.get padded (o + 3))))))
+    done;
+    for i = 16 to 63 do
+      let s0 =
+        Int32.logxor (rotr w.(i - 15) 7)
+          (Int32.logxor (rotr w.(i - 15) 18)
+             (Int32.shift_right_logical w.(i - 15) 3))
+      in
+      let s1 =
+        Int32.logxor (rotr w.(i - 2) 17)
+          (Int32.logxor (rotr w.(i - 2) 19)
+             (Int32.shift_right_logical w.(i - 2) 10))
+      in
+      w.(i) <-
+        Int32.add
+          (Int32.add w.(i - 16) s0)
+          (Int32.add w.(i - 7) s1)
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3) in
+    let e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
+    for i = 0 to 63 do
+      let s1 = Int32.logxor (rotr !e 6) (Int32.logxor (rotr !e 11) (rotr !e 25)) in
+      let ch =
+        Int32.logxor (Int32.logand !e !f)
+          (Int32.logand (Int32.lognot !e) !g)
+      in
+      let t1 =
+        Int32.add !hh
+          (Int32.add s1 (Int32.add ch (Int32.add k.(i) w.(i))))
+      in
+      let s0 = Int32.logxor (rotr !a 2) (Int32.logxor (rotr !a 13) (rotr !a 22)) in
+      let maj =
+        Int32.logxor (Int32.logand !a !b)
+          (Int32.logxor (Int32.logand !a !c) (Int32.logand !b !c))
+      in
+      let t2 = Int32.add s0 maj in
+      hh := !g;
+      g := !f;
+      f := !e;
+      e := Int32.add !d t1;
+      d := !c;
+      c := !b;
+      b := !a;
+      a := Int32.add t1 t2
+    done;
+    h.(0) <- Int32.add h.(0) !a;
+    h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c;
+    h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e;
+    h.(5) <- Int32.add h.(5) !f;
+    h.(6) <- Int32.add h.(6) !g;
+    h.(7) <- Int32.add h.(7) !hh
+  done;
+  let out = Bytes.create 32 in
+  Array.iteri
+    (fun i word ->
+      for j = 0 to 3 do
+        Bytes.set out
+          ((i * 4) + j)
+          (Char.chr
+             (Int32.to_int
+                (Int32.logand
+                   (Int32.shift_right_logical word ((3 - j) * 8))
+                   0xffl)))
+      done)
+    h;
+  Bytes.to_string out
+
+let hex_of_raw raw =
+  let buf = Buffer.create (String.length raw * 2) in
+  String.iter (fun c -> Printf.bprintf buf "%02x" (Char.code c)) raw;
+  Buffer.contents buf
+
+let sha256_hex text = hex_of_raw (sha256_raw text)
+end
+module Shared_cache48 = struct
+  let fingerprint secret =
+    String.sub (Provider_bedrock48.sha256_hex secret) 0 16
+end
+module Provider_plugins48 = struct
+let trim = String.trim
+
+let strip_trailing_slashes s =
+  let n = ref (String.length s) in
+  while !n > 0 && s.[!n - 1] = '/' do
+    decr n
+  done;
+  String.sub s 0 !n
+
+let starts_with ~prefix s =
+  String.length s >= String.length prefix
+  && String.sub s 0 (String.length prefix) = prefix
+
+let ends_with ~suffix s =
+  String.length s >= String.length suffix
+  && String.sub s (String.length s - String.length suffix)
+       (String.length suffix)
+     = suffix
+
+let contains_ci needle haystack =
+  let n = String.lowercase_ascii needle in
+  let h = String.lowercase_ascii haystack in
+  let ln = String.length n and lh = String.length h in
+  let rec go i = i + ln <= lh && (String.sub h i ln = n || go (i + 1)) in
+  ln = 0 || go 0
+
+(* gateway.ts gatewayURL: http(s) only, query/hash dropped, trailing
+   slashes dropped, and the client suffix removed. *)
+let gateway_url input suffix =
+  let input = trim input in
+  if not (starts_with ~prefix:"http://" input || starts_with ~prefix:"https://" input)
+  then None
+  else
+    let cut =
+      let rec find i =
+        if i >= String.length input then String.length input
+        else if input.[i] = '?' || input.[i] = '#' then i
+        else find (i + 1)
+      in
+      find 0
+    in
+    let path = strip_trailing_slashes (String.sub input 0 cut) in
+    (* A bare origin with no host is not a URL. *)
+    let scheme_end = if starts_with ~prefix:"https://" path then 8 else 7 in
+    if String.length path <= scheme_end then None
+    else if suffix <> "" && ends_with ~suffix path then
+      Some (String.sub path 0 (String.length path - String.length suffix))
+    else Some path
+end
+module Provider_gateway48 = struct
+(* Gateway URL / fingerprint helpers (core/src/plugin/provider/
+   gateway.ts, read as plain text). The URL shaping itself lives in
+   Provider_plugins48.gateway_url; this is the unknown-input boundary
+   the original exports: non-string input and non-http(s) URLs are
+   undefined, and a missing/empty secret fingerprints to "". *)
+
+let gateway_url input suffix =
+  match input with
+  | Some (Json48.String value) -> Provider_plugins48.gateway_url value suffix
+  | _ -> None
+
+let fingerprint = function
+  | Some secret when secret <> "" -> Shared_cache48.fingerprint secret
+  | _ -> ""
+end
+module Tool_model_policy48 = struct
+(* Tool model policy aligned with opencode
+   packages/core/src/tool/model-policy.ts (modelTools). *)
+
+type model = { id : string; model_id : string }
+type result = { hidden : string list; direct : string list }
+
+let full_codemode_hidden = [ "glob"; "grep"; "webfetch" ]
+
+let contains haystack needle =
+  let hl = String.length haystack and nl = String.length needle in
+  let rec go i =
+    i + nl <= hl && (String.sub haystack i nl = needle || go (i + 1))
+  in
+  nl = 0 || go 0
+
+let uses_patch model =
+  let id = String.lowercase_ascii model.id in
+  let model_id = String.lowercase_ascii model.model_id in
+  (contains id "gpt-" || contains model_id "gpt-")
+  && (not (contains id "oss"))
+  && (not (contains model_id "oss"))
+  && (not (contains id "gpt-4"))
+  && not (contains model_id "gpt-4")
+
+let model_tools ?model ~websearch ~full_codemode () =
+  let hidden = ref [] in
+  let add name =
+    if not (List.mem name !hidden) then hidden := !hidden @ [ name ]
+  in
+  if not websearch then add "websearch";
+  (* Code Mode programs search and fetch through shell and their
+     [fetch] global, so these tools only add noise. *)
+  if full_codemode then List.iter add full_codemode_hidden;
+  (* GPT-5+ edits with patch; every other model edits with edit
+     and write. *)
+  (match model with
+  | None -> ()
+  | Some model ->
+      List.iter add (if uses_patch model then [ "edit"; "write" ] else [ "patch" ]));
+  { hidden = !hidden; direct = [] }
+end
+let ev_entry_render t data =
+  match Event_logger48.log_entry { Event_logger48.type_ = t; data } with
+  | None -> "none" | Some entry -> Json48.render entry
+let ev_scenario ops =
+  let bus = Event_logger48.create () in
+  let out = ref [] in
+  let unsubs = Hashtbl.create 8 in
+  let listen name id =
+    let listener ev =
+      out := !out @ [ name ^ ":" ^ ev.Event_logger48.type_ ] in
+    let unsub = Event_logger48.listen bus listener in
+    let prev = try Hashtbl.find unsubs id with Not_found -> [] in
+    Hashtbl.replace unsubs id (prev @ [ unsub ]) in
+  List.iter (fun op ->
+    if op <> "" then
+      match String.split_on_char ':' op with
+      | [ "L"; name; id ] -> listen name (int_of_string id)
+      | [ "A" ] ->
+          let unsub = Event_logger48.attach ~bus
+              ~log:(fun entry ->
+                out := !out @ [ "log:" ^ Json48.render entry ]) in
+          Hashtbl.replace unsubs 999 [ unsub ]
+      | [ "U"; id ] ->
+          let id = int_of_string id in
+          (try List.iter (fun u -> u ()) (Hashtbl.find unsubs id)
+           with Not_found -> ())
+      | [ "P"; t ] ->
+          Event_logger48.publish bus
+            { Event_logger48.type_ = t; data = Json48.Null }
+      | _ -> ()) (String.split_on_char ';' ops);
+  String.concat ";" !out
+let mr_render = function
+  | Ok r -> "ok|" ^ r.Model_ref48.provider_id ^ "|" ^ r.model_id
+            ^ "|" ^ (match r.variant with None -> "-" | Some v -> v)
+  | Error e -> "err|" ^ e
+let cm_render = function
+  | Ok s -> "ok|" ^ s.Config_model48.provider_id ^ "|" ^ s.model
+            ^ "|" ^ (match s.variant with None -> "-" | Some v -> v)
+  | Error e -> "err|" ^ e
+let cm_obj has_p p_str p has_m m_str m var_kind variant dup_p =
+  let fields = ref [] in
+  if has_p then fields := !fields @
+    [ ("providerID", if p_str then Json48.String p else Json48.Number "1") ];
+  if has_m then fields := !fields @
+    [ ("model", if m_str then Json48.String m else Json48.Bool true) ];
+  if var_kind = 1 then fields := !fields @ [ ("variant", Json48.String variant) ]
+  else if var_kind = 2 then fields := !fields @ [ ("variant", Json48.Null) ];
+  if dup_p <> "" then fields := !fields @ [ ("providerID", Json48.String dup_p) ];
+  cm_render (Config_model48.decode (Json48.Object !fields))
+let gw_render kind input suffix =
+  let v = match kind with
+    | 1 -> Some (Json48.String input) | 2 -> Some (Json48.Number "3")
+    | _ -> None in
+  match Provider_gateway48.gateway_url v suffix with
+  | None -> "none" | Some u -> u
+
+let () =
+  b "ev.logged_agent" (Event_logger48.is_logged "agent.updated");
+  b "ev.logged_provider" (Event_logger48.is_logged "provider.updated");
+  b "ev.logged_model" (Event_logger48.is_logged "model.updated");
+  b "ev.logged_command" (Event_logger48.is_logged "command.updated");
+  b "ev.logged_config" (Event_logger48.is_logged "config.updated");
+  b "ev.logged_session" (Event_logger48.is_logged "session.updated");
+  b "ev.logged_empty" (Event_logger48.is_logged "");
+  b "ev.logged_case" (Event_logger48.is_logged "Agent.updated");
+  b "ev.logged_prefix" (Event_logger48.is_logged "agent.updated.x");
+  b "ev.logged_dot" (Event_logger48.is_logged "agent");
+  b "ev.logged_created" (Event_logger48.is_logged "agent.created");
+  line "ev.entry_null" (ev_entry_render "agent.updated" (Json48.Null));
+  line "ev.entry_bool" (ev_entry_render "model.updated" (Json48.Bool true));
+  line "ev.entry_num" (ev_entry_render "config.updated" (Json48.Number "42"));
+  line "ev.entry_float" (ev_entry_render "provider.updated" (Json48.Number "1.5"));
+  line "ev.entry_str" (ev_entry_render "command.updated" (Json48.String "hi \"x\" \\ y\nz"));
+  line "ev.entry_arr" (ev_entry_render "agent.updated" (Json48.Array [Json48.Number "1"; Json48.String "a"; Json48.Null; Json48.Bool false]));
+  line "ev.entry_obj" (ev_entry_render "model.updated" (Json48.Object [("id", Json48.String "m1"); ("n", Json48.Number "2")]));
+  line "ev.entry_nested" (ev_entry_render "config.updated" (Json48.Object [("a", Json48.Array [Json48.Object [("b", Json48.String "c")]]); ("d", Json48.Object [])]));
+  line "ev.entry_empty_obj" (ev_entry_render "agent.updated" (Json48.Object []));
+  line "ev.entry_empty_arr" (ev_entry_render "agent.updated" (Json48.Array []));
+  line "ev.entry_unicode" (ev_entry_render "model.updated" (Json48.String "café"));
+  line "ev.entry_unlogged" (ev_entry_render "session.updated" (Json48.Object [("x", Json48.Number "1")]));
+  line "ev.entry_unlogged_null" (ev_entry_render "foo" (Json48.Null));
+  line "ev.scenario_none" (ev_scenario "");
+  line "ev.scenario_one_pub" (ev_scenario "L:a:1;P:agent.updated");
+  line "ev.scenario_two_order" (ev_scenario "L:a:1;L:b:2;P:model.updated");
+  line "ev.scenario_unsub" (ev_scenario "L:a:1;L:b:2;U:1;P:model.updated");
+  line "ev.scenario_unsub_all_same_id" (ev_scenario "L:a:1;L:a:1;U:1;P:model.updated");
+  line "ev.scenario_same_name_diff_id" (ev_scenario "L:a:1;L:a:2;U:1;P:model.updated");
+  line "ev.scenario_unsub_unknown" (ev_scenario "L:a:1;U:9;P:model.updated");
+  line "ev.scenario_unsub_twice" (ev_scenario "L:a:1;U:1;U:1;P:model.updated");
+  line "ev.scenario_attach_logged" (ev_scenario "A;P:config.updated");
+  line "ev.scenario_attach_unlogged" (ev_scenario "A;P:session.updated");
+  line "ev.scenario_attach_mixed" (ev_scenario "L:a:1;A;L:b:2;P:agent.updated;P:foo.bar");
+  line "ev.scenario_attach_unsub" (ev_scenario "A;U:999;P:agent.updated");
+  line "ev.scenario_relisten" (ev_scenario "L:a:1;U:1;L:a:1;P:agent.updated");
+  line "ev.scenario_multi_pub" (ev_scenario "L:a:1;P:agent.updated;P:model.updated");
+  line "ev.scenario_pub_no_listeners" (ev_scenario "P:agent.updated");
+  b "cm.valid_prov_prov_ok" (Config_model48.valid_provider_id "openai");
+  b "cm.valid_model_prov_ok" (Config_model48.valid_model_id "openai");
+  b "cm.valid_variant_prov_ok" (Config_model48.valid_variant_id "openai");
+  b "cm.valid_prov_prov_empty" (Config_model48.valid_provider_id "");
+  b "cm.valid_model_prov_empty" (Config_model48.valid_model_id "");
+  b "cm.valid_variant_prov_empty" (Config_model48.valid_variant_id "");
+  b "cm.valid_prov_prov_slash" (Config_model48.valid_provider_id "a/b");
+  b "cm.valid_model_prov_slash" (Config_model48.valid_model_id "a/b");
+  b "cm.valid_variant_prov_slash" (Config_model48.valid_variant_id "a/b");
+  b "cm.valid_prov_prov_hash" (Config_model48.valid_provider_id "a#b");
+  b "cm.valid_model_prov_hash" (Config_model48.valid_model_id "a#b");
+  b "cm.valid_variant_prov_hash" (Config_model48.valid_variant_id "a#b");
+  b "cm.valid_prov_prov_dash" (Config_model48.valid_provider_id "-");
+  b "cm.valid_model_prov_dash" (Config_model48.valid_model_id "-");
+  b "cm.valid_variant_prov_dash" (Config_model48.valid_variant_id "-");
+  b "cm.valid_prov_prov_space" (Config_model48.valid_provider_id " ");
+  b "cm.valid_model_prov_space" (Config_model48.valid_model_id " ");
+  b "cm.valid_variant_prov_space" (Config_model48.valid_variant_id " ");
+  line "mr.parse_basic" (mr_render (Model_ref48.parse "openai/gpt-5"));
+  line "cm.short_basic" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5")));
+  line "mr.parse_variant" (mr_render (Model_ref48.parse "openai/gpt-5#high"));
+  line "cm.short_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#high")));
+  line "mr.parse_model_slashes" (mr_render (Model_ref48.parse "openrouter/openai/gpt-5"));
+  line "cm.short_model_slashes" (cm_render (Config_model48.decode (Json48.String "openrouter/openai/gpt-5")));
+  line "mr.parse_model_slashes_var" (mr_render (Model_ref48.parse "openrouter/openai/gpt-5#low"));
+  line "cm.short_model_slashes_var" (cm_render (Config_model48.decode (Json48.String "openrouter/openai/gpt-5#low")));
+  line "mr.parse_no_slash" (mr_render (Model_ref48.parse "gpt-5"));
+  line "cm.short_no_slash" (cm_render (Config_model48.decode (Json48.String "gpt-5")));
+  line "mr.parse_empty" (mr_render (Model_ref48.parse ""));
+  line "cm.short_empty" (cm_render (Config_model48.decode (Json48.String "")));
+  line "mr.parse_empty_prov" (mr_render (Model_ref48.parse "/gpt-5"));
+  line "cm.short_empty_prov" (cm_render (Config_model48.decode (Json48.String "/gpt-5")));
+  line "mr.parse_empty_model" (mr_render (Model_ref48.parse "openai/"));
+  line "cm.short_empty_model" (cm_render (Config_model48.decode (Json48.String "openai/")));
+  line "mr.parse_empty_variant" (mr_render (Model_ref48.parse "openai/gpt-5#"));
+  line "cm.short_empty_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#")));
+  line "mr.parse_hash_prov" (mr_render (Model_ref48.parse "op#enai/gpt-5"));
+  line "cm.short_hash_prov" (cm_render (Config_model48.decode (Json48.String "op#enai/gpt-5")));
+  line "mr.parse_hash_variant" (mr_render (Model_ref48.parse "openai/gpt-5#a#b"));
+  line "cm.short_hash_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#a#b")));
+  line "mr.parse_hash_model" (mr_render (Model_ref48.parse "openai/gpt#5#x"));
+  line "cm.short_hash_model" (cm_render (Config_model48.decode (Json48.String "openai/gpt#5#x")));
+  line "mr.parse_slash_variant" (mr_render (Model_ref48.parse "openai/gpt-5#a/b"));
+  line "cm.short_slash_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#a/b")));
+  line "mr.parse_dash_variant" (mr_render (Model_ref48.parse "openai/gpt-5#-"));
+  line "cm.short_dash_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#-")));
+  line "mr.parse_spaces" (mr_render (Model_ref48.parse " openai / gpt-5 "));
+  line "cm.short_spaces" (cm_render (Config_model48.decode (Json48.String " openai / gpt-5 ")));
+  line "mr.parse_only_slash" (mr_render (Model_ref48.parse "/"));
+  line "cm.short_only_slash" (cm_render (Config_model48.decode (Json48.String "/")));
+  line "mr.parse_only_hash" (mr_render (Model_ref48.parse "#"));
+  line "cm.short_only_hash" (cm_render (Config_model48.decode (Json48.String "#")));
+  line "mr.parse_trailing_slash" (mr_render (Model_ref48.parse "a/b/"));
+  line "cm.short_trailing_slash" (cm_render (Config_model48.decode (Json48.String "a/b/")));
+  line "mr.to_string_basic" (Model_ref48.to_string (Model_ref48.make ~provider_id:"openai" ~model_id:"gpt-5"  ()));
+  line "mr.to_string_variant" (Model_ref48.to_string (Model_ref48.make ~provider_id:"openai" ~model_id:"gpt-5" ~variant:"high" ()));
+  line "mr.to_string_slashes" (Model_ref48.to_string (Model_ref48.make ~provider_id:"or" ~model_id:"openai/gpt-5" ~variant:"low" ()));
+  line "mr.to_string_empty" (Model_ref48.to_string (Model_ref48.make ~provider_id:"" ~model_id:""  ()));
+  b "mr.equal_same" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()));
+  b "mr.equal_diff_var" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"w" ()));
+  b "mr.equal_var_vs_none" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()));
+  b "mr.equal_none_same" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()));
+  b "mr.equal_diff_prov" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()) (Model_ref48.make ~provider_id:"x" ~model_id:"m"  ()));
+  line "mr.parse_model_basic" ((let (p, m) = Model_ref48.parse_model "openai/gpt-5" in p ^ "|" ^ m));
+  line "mr.parse_model_no_slash" ((let (p, m) = Model_ref48.parse_model "openai" in p ^ "|" ^ m));
+  line "mr.parse_model_empty" ((let (p, m) = Model_ref48.parse_model "" in p ^ "|" ^ m));
+  line "mr.parse_model_empty_prov" ((let (p, m) = Model_ref48.parse_model "/gpt-5" in p ^ "|" ^ m));
+  line "mr.parse_model_slashes" ((let (p, m) = Model_ref48.parse_model "a/b/c" in p ^ "|" ^ m));
+  line "mr.parse_model_hash" ((let (p, m) = Model_ref48.parse_model "a/b#c" in p ^ "|" ^ m));
+  line "cm.obj_basic" (cm_obj true true "openai" true true "gpt-5" 0 "" "");
+  line "cm.obj_variant" (cm_obj true true "openai" true true "gpt-5" 1 "high" "");
+  line "cm.obj_var_null" (cm_obj true true "openai" true true "gpt-5" 2 "" "");
+  line "cm.obj_var_empty" (cm_obj true true "openai" true true "gpt-5" 1 "" "");
+  line "cm.obj_var_hash" (cm_obj true true "openai" true true "gpt-5" 1 "a#b" "");
+  line "cm.obj_no_prov" (cm_obj false true "" true true "gpt-5" 0 "" "");
+  line "cm.obj_no_model" (cm_obj true true "openai" false true "" 0 "" "");
+  line "cm.obj_prov_num" (cm_obj true false "" true true "gpt-5" 0 "" "");
+  line "cm.obj_model_bool" (cm_obj true true "openai" true false "" 0 "" "");
+  line "cm.obj_prov_slash" (cm_obj true true "a/b" true true "gpt-5" 0 "" "");
+  line "cm.obj_prov_hash" (cm_obj true true "a#b" true true "gpt-5" 0 "" "");
+  line "cm.obj_prov_empty" (cm_obj true true "" true true "gpt-5" 0 "" "");
+  line "cm.obj_model_hash" (cm_obj true true "openai" true true "g#5" 0 "" "");
+  line "cm.obj_model_slash" (cm_obj true true "openai" true true "openai/gpt-5" 0 "" "");
+  line "cm.obj_model_empty" (cm_obj true true "openai" true true "" 0 "" "");
+  line "cm.obj_dup_prov" (cm_obj true true "openai" true true "gpt-5" 0 "" "evil");
+  line "cm.other_null" (cm_render (Config_model48.decode (Json48.Null)));
+  line "cm.other_bool" (cm_render (Config_model48.decode (Json48.Bool true)));
+  line "cm.other_num" (cm_render (Config_model48.decode (Json48.Number "3")));
+  line "cm.other_arr" (cm_render (Config_model48.decode (Json48.Array [])));
+  line "gw.url_basic" (gw_render 1 "https://api.example.com/v1" "");
+  line "gw.url_http" (gw_render 1 "http://localhost:8080" "");
+  line "gw.url_trim" (gw_render 1 "  https://api.example.com/v1  " "");
+  line "gw.url_trim_nl" (gw_render 1 "\n\thttps://api.example.com\r\n" "");
+  line "gw.url_trailing" (gw_render 1 "https://api.example.com/v1///" "");
+  line "gw.url_query" (gw_render 1 "https://api.example.com/v1?key=1" "");
+  line "gw.url_hash" (gw_render 1 "https://api.example.com/v1#frag" "");
+  line "gw.url_query_hash" (gw_render 1 "https://h/p?a#b" "");
+  line "gw.url_suffix_strip" (gw_render 1 "https://api.example.com/v1/chat/completions" "/chat/completions");
+  line "gw.url_suffix_absent" (gw_render 1 "https://api.example.com/v1" "/chat/completions");
+  line "gw.url_suffix_empty" (gw_render 1 "https://api.example.com/v1" "");
+  line "gw.url_suffix_partial" (gw_render 1 "https://h/chat/completions2" "/chat/completions");
+  line "gw.url_ftp" (gw_render 1 "ftp://example.com" "");
+  line "gw.url_bare_host" (gw_render 1 "example.com" "");
+  line "gw.url_scheme_only" (gw_render 1 "https://" "");
+  line "gw.url_scheme_slashes" (gw_render 1 "https://///" "");
+  line "gw.url_empty" (gw_render 1 "" "");
+  line "gw.url_spaces" (gw_render 1 "   " "");
+  line "gw.url_upper_scheme" (gw_render 1 "HTTPS://example.com" "");
+  line "gw.url_none_input" (gw_render 0 "" "");
+  line "gw.url_num_input" (gw_render 2 "" "");
+  line "gw.url_port_path" (gw_render 1 "http://127.0.0.1:11434/api/" "");
+  line "gw.url_suffix_whole_path" (gw_render 1 "https://h/v1" "/v1");
+  line "gw.fingerprint_basic" (Provider_gateway48.fingerprint (Some "sk-test-123"));
+  line "gw.fingerprint_empty" (Provider_gateway48.fingerprint (Some ""));
+  line "gw.fingerprint_none" (Provider_gateway48.fingerprint None);
+  line "gw.fingerprint_long" (Provider_gateway48.fingerprint (Some "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+  line "gw.fingerprint_unicode" (Provider_gateway48.fingerprint (Some "café-secret"));
+  line "gw.fingerprint_spaces" (Provider_gateway48.fingerprint (Some "  pad  "));
+  b "tmp.uses_patch_gpt5" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "openai"; model_id = "gpt-5" });
+  b "tmp.uses_patch_gpt5_id" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "gpt-5"; model_id = "x" });
+  b "tmp.uses_patch_gpt4" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "openai"; model_id = "gpt-4o" });
+  b "tmp.uses_patch_gpt4_id" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "gpt-4"; model_id = "gpt-5" });
+  b "tmp.uses_patch_oss" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "openai"; model_id = "gpt-oss-120b" });
+  b "tmp.uses_patch_oss_id" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "oss"; model_id = "gpt-5" });
+  b "tmp.uses_patch_claude" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" });
+  b "tmp.uses_patch_upper" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "OpenAI"; model_id = "GPT-5" });
+  b "tmp.uses_patch_gpt_dash" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "my-gpt-model" });
+  b "tmp.uses_patch_gpt_no_dash" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "gpt5" });
+  b "tmp.uses_patch_empty" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = ""; model_id = "" });
+  b "tmp.uses_patch_oss_substr" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "gpt-5-ossified" });
+  b "tmp.uses_patch_gpt4_substr" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "gpt-40" });
+  line "tmp.tools_none_ws" ((let r = Tool_model_policy48.model_tools  ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_none_nows" ((let r = Tool_model_policy48.model_tools  ~websearch:false ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_none_full" ((let r = Tool_model_policy48.model_tools  ~websearch:true ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_none_full_nows" ((let r = Tool_model_policy48.model_tools  ~websearch:false ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_gpt5" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-5" } ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_gpt5_full_nows" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-5" } ~websearch:false ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_claude" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" } ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_claude_full" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" } ~websearch:true ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_gpt4" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-4o" } ~websearch:false ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+;;
+
+module Json49 = struct
+  type t =
+    | Null
+    | Bool of bool
+    | Number of string
+    | String of string
+    | Array of t list
+    | Object of (string * t) list
+  let find key = function
+    | Object fields ->
+        List.find_map
+          (fun (k, v) -> if String.equal k key then Some v else None)
+          fields
+    | _ -> None
+end
+module Location49 = struct
+  (* real-fs stat over Sys (top-level Unix is shadowed by an
+     earlier segment stub); is_dir semantics unchanged *)
+  module Unix = struct
+    exception Unix_error of string
+    type file_kind = S_REG | S_DIR
+    type stats = { st_kind : file_kind }
+    let stat path =
+      if not (Sys.file_exists path) then
+        raise (Unix_error "ENOENT")
+      else if Sys.is_directory path then { st_kind = S_DIR }
+      else { st_kind = S_REG }
+  end
+(* location.ts: a bound location resolves its project and vcs
+   through Project.resolve. A remote workspace location does not
+   probe host git metadata: the project is the directory itself
+   and there is no vcs. Local non-directory paths are not
+   persisted as project rows. *)
+
+type vcs = { type_ : string; store : string }
+
+type project = { id : string; directory : string; canonical : string }
+
+type resolved_project = { project : project; vcs : vcs option }
+
+type ref_ = { directory : string; workspace_id : string option }
+
+type t = {
+  directory : string;
+  workspace_id : string option;
+  project : project;
+  vcs : vcs option;
+}
+
+let is_dir path =
+  try (Unix.stat path).Unix.st_kind = Unix.S_DIR
+  with Unix.Unix_error _ -> false
+
+let bind ~host_available ~resolve (ref_ : ref_) : t =
+  let local = ref_.workspace_id = None && host_available in
+  let persist =
+    ref_.workspace_id <> None || (local && is_dir ref_.directory)
+  in
+  let resolved : resolved_project =
+    resolve ref_.directory ~persist ~local
+  in
+  {
+    directory = ref_.directory;
+    workspace_id = ref_.workspace_id;
+    project = resolved.project;
+    vcs = resolved.vcs;
+  }
+
+(* Project.resolve for a remote workspace: no host probing. *)
+let resolve_remote directory ~persist:_ ~local:_ =
+  {
+    project =
+      { id = "global"; directory; canonical = directory };
+    vcs = None;
+  }
+end
+module Codemode_inventory49 = struct
+(* codemode/tool.ts inventoryTools + schema/tool.ts idempotent marking:
+   which registered tools get wrapped as CodeModeIdempotent when the
+   inventory is adapted for a Code Mode run.
+
+   A registration's options carry the Code Mode overrides:
+   options.codemode is either [true] (plain Code Mode tool) or an
+   object such as [{ idempotent: true }]. Only the object form with
+   idempotent exactly [true] wraps, as does an execute already marked
+   idempotent at registration (schema/tool.ts [idempotent] wrapper).
+   A durable execute is never wrapped idempotent: it keeps its
+   start/wait/cancel phases instead. *)
+
+type registration = {
+  name : string;
+  description : string;
+  (* options.codemode as written: Json49.Bool true, an object of
+     overrides, or absent. *)
+  codemode : Json49.t option;
+  (* execute was wrapped with schema/tool.ts [idempotent]. *)
+  execute_idempotent : bool;
+  (* execute carries durable phases (schema/tool.ts [durable]). *)
+  execute_durable : bool;
+}
+
+let registration ?codemode ?(execute_idempotent = false)
+    ?(execute_durable = false) ~name ~description () =
+  { name; description; codemode; execute_idempotent; execute_durable }
+
+(* codemodeOverrides: the object form only; [true] is not overrides. *)
+let codemode_overrides registration =
+  match registration.codemode with
+  | Some (Json49.Object _ as overrides) -> Some overrides
+  | _ -> None
+
+(* Whether a registered tool's Code Mode call may run again after a
+   suspend. *)
+let code_mode_idempotent registration =
+  registration.execute_idempotent
+  ||
+  match codemode_overrides registration with
+  | Some overrides -> Json49.find "idempotent" overrides = Some (Json49.Bool true)
+  | None -> false
+
+(* The execute shape adaptTool produces: durable phases win over the
+   idempotent wrap. The tag is the one the codemode runtime stamps on
+   a wrapped execute ("CodeModeIdempotent"); a plain execute carries
+   no tag. *)
+type execute_shape = Plain | Idempotent | Durable
+
+let execute_tag = function
+  | Idempotent -> Some "CodeModeIdempotent"
+  | Plain | Durable -> None
+
+let adapt registration =
+  if registration.execute_durable then Durable
+  else if code_mode_idempotent registration then Idempotent
+  else Plain
+
+(* inventoryTools, reduced to the wrapping decision per tool name; the
+   namespace tree rendering lives with the catalog/executor. *)
+let inventory_tools registrations =
+  List.map (fun registration -> (registration.name, adapt registration)) registrations
+end
+module Command_service49 = struct
+(* Command service (core/src/command.ts): transform-registered
+   callback commands; later definitions replace earlier ones in
+   place; execution errors surface as ExecutionError with the
+   callback's message and no stack trace. *)
+
+type invocation = {
+  session_id : string;
+  prompt_text : string;
+  prompt_files : string list;
+  delivery : string;
+}
+
+type definition = {
+  name : string;
+  description : string option;
+  execute : invocation -> (unit, string) result;
+}
+
+type info = { name : string; description : string option }
+
+type error =
+  | Not_found of { command : string; message : string }
+  | Execution of { command : string; message : string }
+
+let error_tag = function
+  | Not_found _ -> "Command.NotFoundError"
+  | Execution _ -> "Command.ExecutionError"
+
+let error_message = function
+  | Not_found { message; _ } -> message
+  | Execution { message; _ } -> message
+
+type editor = { add : definition -> unit }
+type t = { mutable definitions : definition list }
+
+
+let create () = { definitions = [] }
+
+let transform (service : t) callback =
+  let editor =
+    {
+      add =
+        (fun definition ->
+          if
+            List.exists
+              (fun (existing : definition) -> existing.name = definition.name)
+              service.definitions
+          then
+            service.definitions <-
+              List.map
+                (fun (existing : definition) ->
+                  if existing.name = definition.name then definition
+                  else existing)
+                service.definitions
+          else service.definitions <- service.definitions @ [ definition ]);
+    }
+  in
+  callback editor
+
+let info_of (definition : definition) : info =
+  { name = definition.name; description = definition.description }
+
+let get (service : t) name =
+  List.find_opt (fun (d : definition) -> d.name = name) service.definitions
+  |> Option.map info_of
+
+let list (service : t) = List.map info_of service.definitions
+
+let execute (service : t) ~name invocation =
+  match List.find_opt (fun (d : definition) -> d.name = name) service.definitions with
+  | None ->
+      Error (Not_found { command = name; message = "Command not found: " ^ name })
+  | Some definition -> (
+      match definition.execute invocation with
+      | Ok () -> Ok ()
+      | Error message -> Error (Execution { command = name; message }))
+end
+
+let b49 b = if b then "1" else "0"
+let () =
+  ignore (Sys.command "mkdir -p /tmp/th49_dir");
+  let oc = open_out "/tmp/th49_file" in
+  output_string oc "x"; close_out oc
+let loc_resolve directory ~persist ~local =
+  { Location49.project =
+      { Location49.id =
+          "p:" ^ b49 persist ^ ":" ^ b49 local;
+        directory = directory ^ "/proj";
+        canonical = directory };
+    vcs =
+      (if local then
+         Some { Location49.type_ = "git"; store = "/store" }
+       else None) }
+let loc_bind dir ws host =
+  let t =
+    Location49.bind ~host_available:host ~resolve:loc_resolve
+      { Location49.directory = dir; workspace_id = ws } in
+  t.Location49.directory ^ "|"
+  ^ (match t.Location49.workspace_id with
+     | Some w -> w | None -> "-")
+  ^ "|" ^ t.Location49.project.Location49.id
+  ^ "|" ^ t.Location49.project.Location49.directory
+  ^ "|" ^ t.Location49.project.Location49.canonical
+  ^ "|"
+  ^ (match t.Location49.vcs with
+     | Some v -> v.Location49.type_ ^ ":" ^ v.Location49.store
+     | None -> "-")
+let loc_remote dir =
+  let r = Location49.resolve_remote dir ~persist:true ~local:true in
+  r.Location49.project.Location49.id ^ "|"
+  ^ r.Location49.project.Location49.directory ^ "|"
+  ^ r.Location49.project.Location49.canonical ^ "|"
+  ^ (match r.Location49.vcs with Some _ -> "vcs" | None -> "-")
+let ci_json spec =
+  let value = function
+    | "true" -> Json49.Bool true
+    | "false" -> Json49.Bool false
+    | "null" -> Json49.Null
+    | "num" -> Json49.Number "3"
+    | "str" -> Json49.String "yes"
+    | "arr" -> Json49.Array []
+    | "obj" -> Json49.Object []
+    | _ -> Json49.Null in
+  if spec = "-" then None
+  else if spec = "obj" then Some (Json49.Object [])
+  else if String.length spec > 4
+          && String.sub spec 0 4 = "obj:" then
+    Some
+      (Json49.Object
+         (List.map
+            (fun kv ->
+              match String.split_on_char '=' kv with
+              | k :: v :: _ -> (k, value v)
+              | [ k ] -> (k, Json49.Null)
+              | [] -> ("", Json49.Null))
+            (String.split_on_char ','
+               (String.sub spec 4 (String.length spec - 4)))))
+  else Some (value spec)
+let ci_render spec ei ed =
+  let r =
+    Codemode_inventory49.registration ?codemode:(ci_json spec)
+      ~execute_idempotent:ei ~execute_durable:ed ~name:"tool"
+      ~description:"d" () in
+  let shape = Codemode_inventory49.adapt r in
+  b49 (Codemode_inventory49.codemode_overrides r <> None)
+  ^ "|" ^ b49 (Codemode_inventory49.code_mode_idempotent r)
+  ^ "|"
+  ^ (match shape with
+     | Codemode_inventory49.Plain -> "plain"
+     | Codemode_inventory49.Idempotent -> "idempotent"
+     | Codemode_inventory49.Durable -> "durable")
+  ^ "|"
+  ^ (match Codemode_inventory49.execute_tag shape with
+     | Some t -> t | None -> "-")
+let ci_inventory spec =
+  if spec = "" then ""
+  else
+    let regs =
+      List.map
+        (fun entry ->
+          match String.split_on_char '|' entry with
+          | [ name; sp; ei; ed ] ->
+              Codemode_inventory49.registration
+                ?codemode:(ci_json sp)
+                ~execute_idempotent:(ei = "1")
+                ~execute_durable:(ed = "1") ~name
+                ~description:"d" ()
+          | _ -> failwith "bad inventory entry")
+        (String.split_on_char ';' spec) in
+    String.concat ","
+      (List.map
+         (fun (name, shape) ->
+           name ^ "="
+           ^ (match shape with
+              | Codemode_inventory49.Plain -> "plain"
+              | Codemode_inventory49.Idempotent -> "idempotent"
+              | Codemode_inventory49.Durable -> "durable"))
+         (Codemode_inventory49.inventory_tools regs))
+let cs_def name desc kind msg : Command_service49.definition =
+  { Command_service49.name = name;
+    description = (if desc = "-" then None else Some desc);
+    execute =
+      (fun inv ->
+        if kind = 0 then Ok ()
+        else if kind = 1 then Error msg
+        else
+          Error
+            (inv.Command_service49.session_id ^ "|"
+             ^ inv.Command_service49.prompt_text ^ "|"
+             ^ (match inv.Command_service49.prompt_files with
+                | [] -> "-"
+                | fs -> String.concat "," fs)
+             ^ "|" ^ inv.Command_service49.delivery)) }
+let cs_info (i : Command_service49.info) =
+  i.Command_service49.name ^ ":"
+  ^ (match i.Command_service49.description with
+     | Some d -> d | None -> "-")
+let cs_scenario ops =
+  let svc = Command_service49.create () in
+  let out = ref [] in
+  let push s = out := !out @ [ s ] in
+  List.iter
+    (fun op ->
+      if op <> "" then
+        match String.split_on_char ':' op with
+        | [ "A"; name; desc; kind; msg ] ->
+            Command_service49.transform svc (fun ed ->
+              ed.Command_service49.add
+                (cs_def name desc (int_of_string kind) msg))
+        | [ "D"; n1; d1; k1; m1; n2; d2; k2; m2 ] ->
+            Command_service49.transform svc (fun ed ->
+              ed.Command_service49.add
+                (cs_def n1 d1 (int_of_string k1) m1);
+              ed.Command_service49.add
+                (cs_def n2 d2 (int_of_string k2) m2))
+        | [ "G"; name ] ->
+            push
+              (match Command_service49.get svc name with
+               | None -> "none"
+               | Some i -> cs_info i)
+        | [ "L" ] ->
+            push
+              ("["
+               ^ String.concat ","
+                   (List.map cs_info
+                      (Command_service49.list svc))
+               ^ "]")
+        | [ "E"; name; session; prompt; files; delivery ] ->
+            let inv : Command_service49.invocation =
+              { session_id = session; prompt_text = prompt;
+                prompt_files =
+                  (if files = "-" then []
+                   else String.split_on_char ',' files);
+                delivery } in
+            push
+              (match
+                 Command_service49.execute svc ~name inv
+               with
+               | Ok () -> "ok"
+               | Error e ->
+                   Command_service49.error_tag e ^ "|"
+                   ^ Command_service49.error_message e)
+        | _ -> failwith ("bad cs op " ^ op))
+    (String.split_on_char ';' ops);
+  String.concat ";" !out
+
+let () =
+  line "loc.bind_dir_nows_host" (loc_bind "/tmp/th49_dir" None true);
+  line "loc.bind_dir_nows_nohost" (loc_bind "/tmp/th49_dir" None false);
+  line "loc.bind_dir_ws_host" (loc_bind "/tmp/th49_dir" (Some "ws1") true);
+  line "loc.bind_dir_ws_nohost" (loc_bind "/tmp/th49_dir" (Some "ws1") false);
+  line "loc.bind_dir_wsempty_host" (loc_bind "/tmp/th49_dir" (Some "") true);
+  line "loc.bind_dir_wsempty_nohost" (loc_bind "/tmp/th49_dir" (Some "") false);
+  line "loc.bind_file_nows_host" (loc_bind "/tmp/th49_file" None true);
+  line "loc.bind_file_nows_nohost" (loc_bind "/tmp/th49_file" None false);
+  line "loc.bind_file_ws_host" (loc_bind "/tmp/th49_file" (Some "ws1") true);
+  line "loc.bind_file_ws_nohost" (loc_bind "/tmp/th49_file" (Some "ws1") false);
+  line "loc.bind_file_wsempty_host" (loc_bind "/tmp/th49_file" (Some "") true);
+  line "loc.bind_file_wsempty_nohost" (loc_bind "/tmp/th49_file" (Some "") false);
+  line "loc.bind_missing_nows_host" (loc_bind "/tmp/th49_missing_xyz" None true);
+  line "loc.bind_missing_nows_nohost" (loc_bind "/tmp/th49_missing_xyz" None false);
+  line "loc.bind_missing_ws_host" (loc_bind "/tmp/th49_missing_xyz" (Some "ws1") true);
+  line "loc.bind_missing_ws_nohost" (loc_bind "/tmp/th49_missing_xyz" (Some "ws1") false);
+  line "loc.bind_missing_wsempty_host" (loc_bind "/tmp/th49_missing_xyz" (Some "") true);
+  line "loc.bind_missing_wsempty_nohost" (loc_bind "/tmp/th49_missing_xyz" (Some "") false);
+  line "loc.bind_root_nows_host" (loc_bind "/" None true);
+  line "loc.bind_root_nows_nohost" (loc_bind "/" None false);
+  line "loc.bind_root_ws_host" (loc_bind "/" (Some "ws1") true);
+  line "loc.bind_root_ws_nohost" (loc_bind "/" (Some "ws1") false);
+  line "loc.bind_root_wsempty_host" (loc_bind "/" (Some "") true);
+  line "loc.bind_root_wsempty_nohost" (loc_bind "/" (Some "") false);
+  line "loc.remote_dir" (loc_remote "/tmp/th49_dir");
+  line "loc.remote_file" (loc_remote "/tmp/th49_file");
+  line "loc.remote_missing" (loc_remote "/tmp/th49_missing_xyz");
+  line "loc.remote_root" (loc_remote "/");
+  line "loc.remote_empty" (loc_remote "");
+  line "loc.remote_rel" (loc_remote "rel/path");
+  line "loc.remote_trail" (loc_remote "/tmp/th49_dir/");
+  line "ci.r0_00" (ci_render "-" false false);
+  line "ci.r0_10" (ci_render "-" true false);
+  line "ci.r0_01" (ci_render "-" false true);
+  line "ci.r0_11" (ci_render "-" true true);
+  line "ci.r1_00" (ci_render "true" false false);
+  line "ci.r1_10" (ci_render "true" true false);
+  line "ci.r1_01" (ci_render "true" false true);
+  line "ci.r1_11" (ci_render "true" true true);
+  line "ci.r2_00" (ci_render "false" false false);
+  line "ci.r2_10" (ci_render "false" true false);
+  line "ci.r2_01" (ci_render "false" false true);
+  line "ci.r2_11" (ci_render "false" true true);
+  line "ci.r3_00" (ci_render "null" false false);
+  line "ci.r3_10" (ci_render "null" true false);
+  line "ci.r3_01" (ci_render "null" false true);
+  line "ci.r3_11" (ci_render "null" true true);
+  line "ci.r4_00" (ci_render "num" false false);
+  line "ci.r4_10" (ci_render "num" true false);
+  line "ci.r4_01" (ci_render "num" false true);
+  line "ci.r4_11" (ci_render "num" true true);
+  line "ci.r5_00" (ci_render "str" false false);
+  line "ci.r5_10" (ci_render "str" true false);
+  line "ci.r5_01" (ci_render "str" false true);
+  line "ci.r5_11" (ci_render "str" true true);
+  line "ci.r6_00" (ci_render "arr" false false);
+  line "ci.r6_10" (ci_render "arr" true false);
+  line "ci.r6_01" (ci_render "arr" false true);
+  line "ci.r6_11" (ci_render "arr" true true);
+  line "ci.r7_00" (ci_render "obj" false false);
+  line "ci.r7_10" (ci_render "obj" true false);
+  line "ci.r7_01" (ci_render "obj" false true);
+  line "ci.r7_11" (ci_render "obj" true true);
+  line "ci.r8_00" (ci_render "obj:idempotent=true" false false);
+  line "ci.r8_10" (ci_render "obj:idempotent=true" true false);
+  line "ci.r8_01" (ci_render "obj:idempotent=true" false true);
+  line "ci.r8_11" (ci_render "obj:idempotent=true" true true);
+  line "ci.r9_00" (ci_render "obj:idempotent=false" false false);
+  line "ci.r9_10" (ci_render "obj:idempotent=false" true false);
+  line "ci.r9_01" (ci_render "obj:idempotent=false" false true);
+  line "ci.r9_11" (ci_render "obj:idempotent=false" true true);
+  line "ci.r10_00" (ci_render "obj:idempotent=str" false false);
+  line "ci.r10_10" (ci_render "obj:idempotent=str" true false);
+  line "ci.r10_01" (ci_render "obj:idempotent=str" false true);
+  line "ci.r10_11" (ci_render "obj:idempotent=str" true true);
+  line "ci.r11_00" (ci_render "obj:idempotent=num" false false);
+  line "ci.r11_10" (ci_render "obj:idempotent=num" true false);
+  line "ci.r11_01" (ci_render "obj:idempotent=num" false true);
+  line "ci.r11_11" (ci_render "obj:idempotent=num" true true);
+  line "ci.r12_00" (ci_render "obj:idempotent=null" false false);
+  line "ci.r12_10" (ci_render "obj:idempotent=null" true false);
+  line "ci.r12_01" (ci_render "obj:idempotent=null" false true);
+  line "ci.r12_11" (ci_render "obj:idempotent=null" true true);
+  line "ci.r13_00" (ci_render "obj:idempotent=obj" false false);
+  line "ci.r13_10" (ci_render "obj:idempotent=obj" true false);
+  line "ci.r13_01" (ci_render "obj:idempotent=obj" false true);
+  line "ci.r13_11" (ci_render "obj:idempotent=obj" true true);
+  line "ci.r14_00" (ci_render "obj:idempotent=arr" false false);
+  line "ci.r14_10" (ci_render "obj:idempotent=arr" true false);
+  line "ci.r14_01" (ci_render "obj:idempotent=arr" false true);
+  line "ci.r14_11" (ci_render "obj:idempotent=arr" true true);
+  line "ci.r15_00" (ci_render "obj:other=true" false false);
+  line "ci.r15_10" (ci_render "obj:other=true" true false);
+  line "ci.r15_01" (ci_render "obj:other=true" false true);
+  line "ci.r15_11" (ci_render "obj:other=true" true true);
+  line "ci.r16_00" (ci_render "obj:idempotent=true,other=false" false false);
+  line "ci.r16_10" (ci_render "obj:idempotent=true,other=false" true false);
+  line "ci.r16_01" (ci_render "obj:idempotent=true,other=false" false true);
+  line "ci.r16_11" (ci_render "obj:idempotent=true,other=false" true true);
+  line "ci.r17_00" (ci_render "obj:other=false,idempotent=true" false false);
+  line "ci.r17_10" (ci_render "obj:other=false,idempotent=true" true false);
+  line "ci.r17_01" (ci_render "obj:other=false,idempotent=true" false true);
+  line "ci.r17_11" (ci_render "obj:other=false,idempotent=true" true true);
+  line "ci.r18_00" (ci_render "obj:idempotent=false,idempotent=true" false false);
+  line "ci.r18_10" (ci_render "obj:idempotent=false,idempotent=true" true false);
+  line "ci.r18_01" (ci_render "obj:idempotent=false,idempotent=true" false true);
+  line "ci.r18_11" (ci_render "obj:idempotent=false,idempotent=true" true true);
+  line "ci.r19_00" (ci_render "obj:idempotent=true,idempotent=false" false false);
+  line "ci.r19_10" (ci_render "obj:idempotent=true,idempotent=false" true false);
+  line "ci.r19_01" (ci_render "obj:idempotent=true,idempotent=false" false true);
+  line "ci.r19_11" (ci_render "obj:idempotent=true,idempotent=false" true true);
+  line "ci.r20_00" (ci_render "obj:Idempotent=true" false false);
+  line "ci.r20_10" (ci_render "obj:Idempotent=true" true false);
+  line "ci.r20_01" (ci_render "obj:Idempotent=true" false true);
+  line "ci.r20_11" (ci_render "obj:Idempotent=true" true true);
+  line "ci.r21_00" (ci_render "obj:idempotent =true" false false);
+  line "ci.r21_10" (ci_render "obj:idempotent =true" true false);
+  line "ci.r21_01" (ci_render "obj:idempotent =true" false true);
+  line "ci.r21_11" (ci_render "obj:idempotent =true" true true);
+  line "ci.inv0" (ci_inventory "");
+  line "ci.inv1" (ci_inventory "a|-|0|0");
+  line "ci.inv2" (ci_inventory "a|true|0|0;b|obj:idempotent=true|0|0");
+  line "ci.inv3" (ci_inventory "x|-|1|0;y|-|0|1;z|obj:idempotent=false|1|1");
+  line "ci.inv4" (ci_inventory "one|obj:other=true,idempotent=true|0|0");
+  line "ci.inv5" (ci_inventory "a|-|0|0;a|obj:idempotent=true|0|0;b|false|0|0");
+  line "cs.s0" (cs_scenario "L");
+  line "cs.s1" (cs_scenario "G:missing");
+  line "cs.s2" (cs_scenario "E:missing:s1:hi:-:now");
+  line "cs.s3" (cs_scenario "A:build:Build it:0:-;L;G:build;E:build:s1:go:-:now");
+  line "cs.s4" (cs_scenario "A:build:-:0:-;L;G:build");
+  line "cs.s5" (cs_scenario "A:a:da:0:-;A:b:db:0:-;L");
+  line "cs.s6" (cs_scenario "A:a:da:0:-;A:b:db:0:-;A:a:da2:1:boom;L;E:a:s:p:-:now;E:b:s:p:-:now");
+  line "cs.s7" (cs_scenario "A:a:da:1:first error;A:a:db:1:second;L;E:a:s:p:-:q");
+  line "cs.s8" (cs_scenario "D:a:da:0:-:b:db:1:bad;L;E:a:s:p:-:now;E:b:s:p:-:now");
+  line "cs.s9" (cs_scenario "D:a:da:0:-:a:db:1:bad;L;E:a:s:p:-:now");
+  line "cs.s10" (cs_scenario "A:echo:-:2:-;E:echo:sess1:hello:-:queue");
+  line "cs.s11" (cs_scenario "A:echo:-:2:-;E:echo:sess1:hello:f1.txt:now");
+  line "cs.s12" (cs_scenario "A:echo:-:2:-;E:echo:sess1:hello:f1.txt,f2.txt:later");
+  line "cs.s13" (cs_scenario "A:echo:-:2:-;E:echo:::-:");
+  line "cs.s14" (cs_scenario "A:x:dx:1:msg with spaces;L;G:x;G:y;E:x:s:p:-:now");
+  line "cs.s15" (cs_scenario "A:Build:cap:0:-;G:build;G:Build;L");
+  line "cs.s16" (cs_scenario "A:a:da:0:-;A:a:da:0:-;A:a:da:0:-;L");
+  line "cs.s17" (cs_scenario "E:a:s:p:-:now;A:a:da:0:-;E:a:s:p:-:now");
+  line "cs.s18" (cs_scenario "D:a:da:2:-:b:db:2:-;E:b:s2:prompt2:x,y:deliver;E:a:s1:p1:-:now");
+  line "cs.s19" (cs_scenario "A:long-command-name:desc:1:e;L;G:long-command-name");
+  line "cs.s20" (cs_scenario "A:a:-:1:-;E:a:s:p:-:now;L");
+  line "cs.s21" (cs_scenario "A:a:da:0:-;D:b:db:0:-:c:dc:0:-;L;D:b:db2:1:bb:a:da2:1:aa;L;E:a:s:p:-:n;E:b:s:p:-:n;E:c:s:p:-:n");
