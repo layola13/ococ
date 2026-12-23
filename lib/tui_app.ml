@@ -4579,7 +4579,10 @@ let subagent_running_of state =
    history list + query (Session.history is physically stable
    until a message lands, so a frame never rescans). *)
 let find_matches_cache :
-    (Message.t list * string * bool * Tui_find.match_ list) option ref =
+    (Message.t list * string option * string list * string * bool
+     * Tui_find.match_ list)
+    option
+    ref =
   ref None
 
 let find_matches_of state =
@@ -4587,12 +4590,35 @@ let find_matches_of state =
   else
     let tui = tui state in
     let history = Session.history tui.Tui.session in
+    (* index.tsx findList searches findParts(rows): the rows
+       hide a staged revert's tail and queued prompts, so
+       neither is searchable even though both sit in the
+       loaded history. *)
+    let revert_id =
+      Option.map
+        (fun revert -> revert.Session.messageID)
+        tui.Tui.session.Session.revert
+    in
+    let queued_ids =
+      state.queued
+      |> List.filter (fun entry ->
+             entry.pending_session_id = Session.id tui.Tui.session
+             && entry.pending_delivery = Queue)
+      |> List.map (fun entry -> entry.pending_id)
+    in
     match !find_matches_cache with
-    | Some (cached_history, query, source, matches)
-      when cached_history == history && query = state.find_query
+    | Some
+        (cached_history, cached_revert, cached_queued, query, source, matches)
+      when cached_history == history && cached_revert = revert_id
+           && cached_queued = queued_ids && query = state.find_query
            && source = tui.Tui.session_markdown_source ->
         matches
     | _ ->
+        let visible =
+          fst (Tui_live.visible_history tui)
+          |> List.filter (fun message ->
+                 not (List.mem (Message.id message) queued_ids))
+        in
         (* shown counting: markdown parts count what the render
            shows, not their source (find-view.tsx) *)
         let needle = Tui_find.pattern state.find_query in
@@ -4606,10 +4632,12 @@ let find_matches_of state =
                  else Tui_message.Rendered)
               part.text needle
         in
-        let matches = Tui_find.matches ~shown history state.find_query in
+        let matches = Tui_find.matches ~shown visible state.find_query in
         find_matches_cache :=
           Some
             ( history,
+              revert_id,
+              queued_ids,
               state.find_query,
               tui.Tui.session_markdown_source,
               matches );
