@@ -17912,6 +17912,41 @@ fn h_case_821() {
     h_run_case(cl_s("ab7-pair-url-empty"), code, &st, &detail);
 }
 
+fn h_case_822() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("--wizard"));
+    argv.push(cl_s("--wizard"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-wizard-dup"), code, &st, &detail);
+}
+
+fn h_case_823() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("--no-wizard=true"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-wizard-no-val"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -18735,5 +18770,7 @@ fn main() -> i64 {
     h_case_819();
     h_case_820();
     h_case_821();
+    h_case_822();
+    h_case_823();
     return 0;
 }

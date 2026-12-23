@@ -836,6 +836,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-session-bad", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-pair-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-pair-url-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-wizard-dup", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-wizard-no-val", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4217,5 +4219,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-pair-url-empty", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["pair"; "--url"; ""]))
+  );
+  ("ab7-wizard-dup", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--wizard"; "--wizard"]))
+  );
+  ("ab7-wizard-no-val", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["--no-wizard=true"]))
   );
 ]
