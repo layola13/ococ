@@ -2152,4 +2152,94 @@ let () =
   check "D14-code idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D15 mixed-arm retry schedule (muse 86871) =====
+     Face: general and unreachable retry arms interleaved in
+     one drain (Session_runner.call_provider ->
+     retry_policy_decision). D11/D13/D14 pin each arm alone;
+     this pins that the counters are independent and that the
+     timeout gate crosses arms, no product change:
+     (D15) provider, provider, ENOTFOUND, ENOTFOUND, success:
+     sleeps jittered [2000;4000;2000;4000] -- the unreachable
+     count starts at zero despite two general retries.
+     (D15-rev) ENOTFOUND, provider, success: sleeps jittered
+     [2000;2000] -- the unreachable failure does not advance
+     the general retry index.
+     (D15-timeout) timeout x3, ENOTFOUND, timeout: the
+     unreachable retry is allowed at timeouts=3, then the
+     fourth timeout is refused (timeouts>3): 5 calls, sleeps
+     jittered [2000;4000;8000;2000], Failed timeout. *)
+  let d15_leg errors =
+    let queue = ref errors in
+    let store, runner, requests, sleeps, _, _ =
+      make_wait_runner ~interrupt_in_wait:false (fun _ ->
+          match !queue with
+          | error :: rest ->
+              queue := rest;
+              Error error
+          | [] -> Ok (text_turn "mixed arms done"))
+    in
+    let session = new_session store in
+    (session, runner, requests, sleeps)
+  in
+  let provider_error_d15 = failing_error "provider" "boom" in
+  let unreachable_d15 = unreachable_error ~retryable:true "ENOTFOUND" in
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        provider_error_d15;
+        provider_error_d15;
+        unreachable_d15;
+        unreachable_d15;
+      ]
+  in
+  check "D15 outcome"
+    (prompt runner session "d15" = Session_runner.Succeeded);
+  check "D15 five calls" (List.length !requests = 5);
+  check "D15 attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4; 5 ]);
+  check "D15 independent counters"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 2000 s3 && in_jitter 4000 s4
+     | _ -> false);
+  check "D15 idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg [ unreachable_d15; provider_error_d15 ]
+  in
+  check "D15-rev outcome"
+    (prompt runner session "d15-rev" = Session_runner.Succeeded);
+  check "D15-rev three calls" (List.length !requests = 3);
+  check "D15-rev general index untouched"
+    (match List.rev !sleeps with
+     | [ s1; s2 ] -> in_jitter 2000 s1 && in_jitter 2000 s2
+     | _ -> false);
+  check "D15-rev idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let timeout_d15 = failing_error "timeout" "timed out" in
+  let session, runner, requests, sleeps =
+    d15_leg
+      [ timeout_d15; timeout_d15; timeout_d15; unreachable_d15; timeout_d15 ]
+  in
+  (match prompt runner session "d15-timeout" with
+   | Session_runner.Failed error ->
+       check "D15-timeout type" (error.Message.type_ = "timeout")
+   | _ -> failwith "test_serve_slice_a: D15-timeout outcome");
+  check "D15-timeout five calls" (List.length !requests = 5);
+  check "D15-timeout gate crosses arms"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3 && in_jitter 2000 s4
+     | _ -> false);
+  check "D15-timeout no assistant" (assistants session = []);
+  check "D15-timeout idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "timeout"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
