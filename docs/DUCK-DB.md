@@ -3106,3 +3106,124 @@ Array.sort 辅助数组+比较器闭包。结果全量驻留使
   驻留 promotion）与取行 syscall/校验。领域层
   调用点改走键控/元数据/批量/prefetch API 仍是
   主增量项；断电耐久、真实定义图形态未验。
+
+## 第四十二阶段（2026-12-23，sync 未变快路径 + 领域层键控 + 尾垃圾语义）
+
+优先项按 bear 真实图亲测调整：sync 未变 duck 0.0079s
+vs sqlite 0.0019s（约 4.2 倍差）先压；领域层键控为
+次选同批落地；装载 save 再压未做（见下）。
+
+### sync 定位
+
+合成复现（defs 形 packed 32000 行全量 sync 未变）：
+phase41 冷进程 0.0745s、热重复 0.0452s。拆解：
+既有侧 packed 每行取行+解析+哈希（phase38 起
+packed entry 无行校验和、entry_hash 逐行 fetch
+parse）是主项，候选哈希走 growing Buffer+contents
+拷贝，另有候选/既有两张哈希表与既有 (key,hash)
+列表全量物化；冷进程还有逐 256B chunk 的
+lseek+read（约 7168 次）。sections 形（'U' entry
+校验和、3KB data）冷 0.1899s、热 0.1101s，主项是
+候选哈希的 Buffer 拷贝。
+
+### sync 机制
+
+- merge-join：候选 validate 一遍（宽/格界/key）入
+  数组，已排序（编译器形态）免排序、未排序才排序；
+  与既有侧按 key 流式归并（干净排序段逐块逐 entry
+  解码、overlay/缓存/活表走排序既有列表、小子集
+  逐 key 探针、大子集流式）。无哈希表、干净路径无
+  既有列表。重复候选/既有 key 仍写前报错，
+  added/modified 按候选序、deleted 按 key 序、
+  未变不写，语义不变。
+- packed 未变判定：候选格与已验证段字节原地逐格
+  比对（compact 编码规范、字节等价即行等价），免
+  双侧 lane64 与候选序列化拷贝；流式 sync 整段
+  一次读入并逐 sub-chunk 整验（替代逐 chunk
+  syscall）。'U' 行用 entry 校验和比候选哈希。
+- 候选哈希：小行 scratch 精确序列化原地哈希、大行
+  流式 lane64（免 Buffer 增长与 contents 拷贝）；
+  索引块解码迭代式且免走 covering meta（entry
+  偏移表界定、块校验和已整验）。
+
+### sync 实测（defgraph REPORT phase42 节）
+
+defs 32000 全量未变：冷 0.0745 -> 0.0121s（约
+6.2 倍）、热 0.0452 -> 0.0088s（约 5.1 倍）；
+sections 32000：冷 0.1899 -> 0.0342s、热
+0.1101 -> 0.0305s。按 bear 4.2 倍差比例推算已
+打平至反超（bear 真实图未在本机复测，明记）。
+upsert 100 冷 0.0004 -> 0.0008s（小子集探针
+chunk 读，绝对值小）、热同为 0.0001s。
+
+### 尾追加垃圾结论
+
+不自动丢弃完整但无效的尾。区分：不完整尾帧
+（短帧头、或长度合理但 payload/trailer 未落盘）
+是 torn append——从未 fsync 确认，load 丢弃、
+下次 save 截断（既有语义保留）；完整但无效的尾
+（长度越界、校验和坏、坏 op）明确报错并带
+journal offset 与文件大小、文件不动——已提交帧
+的位腐与外来追加垃圾不可区分，自动丢弃会静默
+丢已提交行，违损坏明拒不降级。snapshot_end
+之后字节即 journal 尾，同上规则；目录帧校验和
+保护 snapshot_end 本身。运维需恢复时按 offset
+显式截断。单测覆盖五种尾形态。
+
+### 领域层键控（次选，同批）
+
+定位：生产 init 此前从未声明索引（create_index
+只在测试/bench 调用），typed getter/list-by-key
+全部物化全表过滤。现 Duck_backend.init_tables
+声明 42 个 domain 索引（主键/外键热表），typed
+getter 走门控 keyed rows/meta 钩子：有持久段
+（探针+overlay 合并）或已建缓存才走快路，否则
+保持原扫描——活表缓存刚失效时不为一次 get 付
+O(表) 哈希重建。session_message_append 的重 id/
+max seq 与 session_v2_exists 走 covering 元数据；
+list_sessions 按 parent/project 键控子集、
+credential get/list/active 按 id/integration 键控。
+旧文件首 load 获得声明、下次写 journal 记账、
+下次快照/压实落段。代价如实记：合成 ococ 形态
+（2000 会话/60000 消息/60000 part/5000 kv）文件
+44,182,108 -> 52,479,551B（+18.8%，索引段）、
+seed save 0.286 -> 0.625s、open 0.0002 ->
+0.0036s；换冷查数量级：msglist100 1.3164 ->
+0.0272s、partlist1000 14.5258 -> 0.0112s、
+kv1000 0.0544 -> 0.0094s、sesget200 0.0488 ->
+0.0017s、exists200 0.0420 -> 0.0007s，校验和
+两侧一致、42 侧四表均不物化。
+
+### 未做
+
+- 装载 save 再压（原二选一 B）：优先项变更后未
+  做；phase34 save 拆分（段 0.29/索引 0.27-0.31/
+  写帧 0.07-0.17s）仍是现状，且本阶段 domain
+  索引使快照 save 变贵（见上），save 优化应与
+  索引构建一并排。
+- save_session 全量重写改 sync、stats/search 全扫：
+  真全扫或语义面大，未动。
+
+### 测试与读数
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase42 55/55 ok：domain 索引
+  声明/持久、冷 getter 不物化、append 元数据
+  seq/重 id/overlay、畸形行形状口径、活表扫描
+  回退、旧文件声明->压实后探针、损坏行 get
+  None 不造行、sync packed/'U' 未变/改集序/
+  重复候选与既有/子集流式重复口径、尾垃圾五形态。
+- phase19-41 基线 1136 ok 全过，加 phase42 共
+  1191 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite 逐个
+  rc=0）。
+- defgraph large/DAG 文件与 phase41 逐字相同
+  （cmp），批量/单查/meta/闭包同场交错中位与
+  phase41 基本持平（REPORT phase42 节）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- bear 真实图 sync 复测、断电耐久未验；save 压
+  与 save_session sync 化为后续增量项。

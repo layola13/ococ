@@ -4464,7 +4464,32 @@ let list_sessions store ?(order = Session_store.Desc)
     let rows =
       duck_with_v2 store (fun state ->
           if state.broken <> None then []
-          else Duck_db.session_v2_all state.duck)
+          else
+            (* phase 42: a parent/project-scoped list probes
+               that key's rows instead of materializing every
+               session; [keep] below re-checks every filter
+               on the subset, so semantics are unchanged.
+               Unscoped/search lists are genuine full scans. *)
+            let keyed column value =
+              match
+                Duck_db.keyed_rows_opt state.duck "session_v2" column
+                  (Duck_db.Text value)
+              with
+              | Some (Ok rows) ->
+                  Some (List.filter (fun r -> List.length r = 37) rows)
+              | Some (Error _) -> Some []
+              | None -> None
+            in
+            match
+              (match parent with
+               | Session_store.Parent pid -> keyed "parent_id" pid
+               | _ -> (
+                   match project_id with
+                   | Some pid -> keyed "project_id" pid
+                   | None -> None))
+            with
+            | Some rows -> rows
+            | None -> Duck_db.session_v2_all state.duck)
     in
     let cell row i = List.nth row i in
     let text row i =
@@ -5076,6 +5101,14 @@ let credential_duck_read store f =
         Error (Sqlite_error "credential duck backend broken")
       else f (Duck_db.credential_all state.duck))
 
+(* phase 42: keyed credential reads (by id / integration)
+   instead of materializing the whole table per lookup *)
+let credential_duck_read_rows store rows_of f =
+  credential_with_duck store (fun state ->
+      if state.broken <> None then
+        Error (Sqlite_error "credential duck backend broken")
+      else f (rows_of state.duck))
+
 let credential_duck_write store f =
   credential_with_duck store (fun state ->
       if state.broken <> None then
@@ -5102,29 +5135,25 @@ let credential_all store =
 
 let credential_list store integration_id =
   if Duck_backend.enabled () then
-    credential_duck_read store (fun rows ->
-        credential_rows_duck
-          (List.filter
-             (fun (r : Duck_db.credential_row) ->
-               r.cr_integration_id = Some integration_id)
-             rows))
+    credential_duck_read_rows store
+      (fun duck -> Duck_db.credential_list_integration duck integration_id)
+      credential_rows_duck
   else credential_list_sqlite store integration_id
 
 let credential_get store id =
   if Duck_backend.enabled () then
-    credential_duck_read store (fun rows ->
-        match
-          List.find_opt
-            (fun (r : Duck_db.credential_row) -> r.cr_id = id)
-            rows
-        with
+    credential_duck_read_rows store
+      (fun duck -> Duck_db.credential_get duck id)
+      (function
         | None -> Ok None
         | Some row -> credential_entry_of_duck row)
   else credential_get_sqlite store id
 
 let credential_active store integration_id =
   if Duck_backend.enabled () then
-    credential_duck_read store (fun rows ->
+    credential_duck_read_rows store
+      (fun duck -> Duck_db.credential_list_integration duck integration_id)
+      (fun rows ->
         match credential_active_duck_row rows integration_id with
         | None -> Ok None
         | Some row -> credential_entry_of_duck row)

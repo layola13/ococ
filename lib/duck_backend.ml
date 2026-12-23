@@ -183,6 +183,11 @@ let init_tables duck =
   let* () = Duck_db.session_part_init duck in
   let* () = Duck_db.credential_init duck in
   let* () = Duck_db.env_secret_init duck in
+  (* phase 42: declare the domain key indexes so typed
+     getters/list-by-key probe persisted segments instead
+     of materializing whole tables; duplicate declaration
+     on reload is a no-op *)
+  let* () = Duck_db.init_domain_indexes duck in
   Ok duck
 
 (* Path-based (phase 6): this module must not reference

@@ -324,6 +324,41 @@
    the single fetch exactly.  See docs/DUCK-DB.md
    phase 40.
 
+   Phase 42: domain layer eats the fast paths.  Until now
+   no production index was ever declared ([create_index]
+   was called only from tests and the defgraph bench), so
+   every typed getter/list-by-key materialized its whole
+   table and filtered in memory, and a cold
+   [session_message_append] built the full message index.
+   [Duck_backend.init_tables] now declares the domain
+   indexes ([init_domain_indexes]: primary/foreign keys of
+   the hot tables), and the typed getters route through
+   gated keyed rows/meta hooks: they probe the persisted
+   segment (overlay-merged) or an already-built cache
+   when one exists, and otherwise keep the exact old scan
+   -- never an O(table) hash rebuild for one get on a
+   live table.  [session_message_append] answers the
+   duplicate-id and max-seq questions from covering
+   metadata when the segment is there; [session_v2_exists]
+   likewise.  No format change (DUCKDB7); files written
+   before this phase gain the declarations on first load
+   and the segments at the next snapshot/compaction.
+   Sync change detection is a merge-join now: candidates
+   sort by key (only if not already sorted) and merge
+   against the existing side streamed in key order --
+   packed rows compare cell-wise against verified
+   segment bytes (whole segment read+verified once on a
+   streamed sync), 'U' rows against the entry checksum,
+   candidate hashes stream/scratch instead of a growing
+   buffer -- instead of two hash tables plus a fetched
+   and parsed copy of every packed row.  Tail garbage:
+   an incomplete final frame is a torn append and
+   drops (next save truncates); a complete but invalid
+   tail errors with its journal offset and is never
+   auto-dropped, since bit rot in a committed frame is
+   indistinguishable from appended garbage.
+   See docs/DUCK-DB.md phase 42.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -667,6 +702,10 @@ type db = {
   mutable chunk_arena : Bytes.t list;
   mutable chunk_arena_used : int;
   mutable last_chunk : (int * (string * int * int)) option;
+  (* phase 42: last resolved packed segment (sync scans
+     resolve the same segment per row); cleared whenever
+     the snapshot file is replaced *)
+  mutable last_packed_seg : snap_segment option;
   (* phase 31: reused cold-read buffer (index blocks, row
      spans, single rows).  Contents are transient: every
      caller consumes the bytes before the next read, and
@@ -711,7 +750,7 @@ let open_db () =
     snap_fd = None; chunk_cache = Hashtbl.create 64;
     packed_segments = [||];
     chunk_arena = []; chunk_arena_used = 0;
-    last_chunk = None;
+    last_chunk = None; last_packed_seg = None;
     read_buf = Bytes.empty }
 
 let cells_bytes cells =
@@ -837,6 +876,56 @@ let keyed_lookup_hook :
     (db -> string -> string -> cell -> (cell list list, string) result option)
     ref =
   ref (fun _ _ _ _ -> None)
+
+(* Phase 42: gated keyed rows/meta for the typed domain
+   getters.  Unlike the FK hook above, these answer only
+   when the fast path is actually fast: a persisted index
+   segment that still describes the table (probe + overlay
+   merge, no materialization), or an already-built hash
+   cache.  [None] means "no fast path right now" and the
+   caller keeps its exact pre-phase-42 scan, so a live
+   table whose cache was just invalidated never pays an
+   O(table) hash rebuild for one get, and a table with no
+   declared index behaves exactly as before.  Installed at
+   the bottom of the file. *)
+let keyed_rows_hook :
+    (db -> string -> string -> cell -> (cell list list, string) result option)
+    ref =
+  ref (fun _ _ _ _ -> None)
+
+let keyed_meta_hook :
+    (db -> string -> string -> cell -> (row_meta list, string) result option)
+    ref =
+  ref (fun _ _ _ _ -> None)
+
+let keyed_rows_opt db table column key =
+  !keyed_rows_hook db table column key
+
+let keyed_meta_opt db table column key =
+  !keyed_meta_hook db table column key
+
+(* First parseable row for [key] through the gated keyed
+   path, else [scan] (the pre-phase-42 full-table filter,
+   which also defines the answer when no fast path is
+   available).  Keyed rows arrive in insertion order, so
+   first-parseable matches the scan's [List.find_opt] over
+   parsed rows, malformed rows included.  A keyed error
+   (corrupt segment/row) answers [None], exactly what the
+   scan answered when [select_all] failed. *)
+let keyed_first db table column key of_cells scan =
+  match keyed_rows_opt db table column key with
+  | Some (Ok rows) -> List.find_map of_cells rows
+  | Some (Error _) -> None
+  | None -> scan ()
+
+(* All parseable rows for [key], insertion order; same
+   gating and error rule as [keyed_first].  Callers keep
+   their secondary filter/sort on the result. *)
+let keyed_list db table column key of_cells scan =
+  match keyed_rows_opt db table column key with
+  | Some (Ok rows) -> List.filter_map of_cells rows
+  | Some (Error _) -> []
+  | None -> scan ()
 
 (* Drop persisted/in-memory index state for [table] after a
    delete/update: snapshot entries would point at stale rows.
@@ -1233,14 +1322,13 @@ let create_table db name columns =
   end
 
 let check_cells cells =
-  List.fold_left
-    (fun acc cell ->
-      match (acc, cell) with
-      | Error _, _ -> acc
-      | Ok (), Text s when String.length s > max_cell_bytes ->
-          Error ("cell over " ^ string_of_int max_cell_bytes ^ " bytes")
-      | Ok (), _ -> Ok ())
-    (Ok ()) cells
+  let rec go = function
+    | [] -> Ok ()
+    | Text s :: _ when String.length s > max_cell_bytes ->
+        Error ("cell over " ^ string_of_int max_cell_bytes ^ " bytes")
+    | _ :: rest -> go rest
+  in
+  go cells
 
 (* Insert one row.  Phase 27: on a still-lazy table the row
    goes to the overlay's inserted list -- no materialization
@@ -1323,13 +1411,19 @@ let kv_init db =
   | Error _ as e -> e
 
 let kv_get db key =
-  match select_all db kv_table with
-  | Error _ -> None
-  | Ok rows ->
-      List.find_map
-        (function
-          | [ Text k; Text v; _; _ ] when k = key -> Some v | _ -> None)
-        rows
+  let find rows =
+    List.find_map
+      (function
+        | [ Text k; Text v; _; _ ] when k = key -> Some v | _ -> None)
+      rows
+  in
+  match keyed_rows_opt db kv_table "key" (Text key) with
+  | Some (Ok rows) -> find rows
+  | Some (Error _) -> None
+  | None -> (
+      match select_all db kv_table with
+      | Error _ -> None
+      | Ok rows -> find rows)
 
 let kv_set db ~now_ms key value =
   (* validate first: a rejected replace must not lose the old row *)
@@ -1531,10 +1625,16 @@ type permission_row = {
 }
 
 let permission_list db project_id =
-  match select_all db permission_table with
-  | Error _ -> []
-  | Ok rows ->
-      rows
+  let rows =
+    match keyed_rows_opt db permission_table "project_id" (Text project_id) with
+    | Some (Ok rows) -> rows
+    | Some (Error _) -> []
+    | None -> (
+        match select_all db permission_table with
+        | Error _ -> []
+        | Ok rows -> rows)
+  in
+  rows
       |> List.filter_map (function
            | [ Text id; Text project; Text action; Text resource;
                Int created; Int updated ]
@@ -1594,17 +1694,25 @@ let event_sequence_init db =
   | Error _ as e -> e
 
 let event_sequence_get db aggregate_id =
-  match select_all db event_sequence_table with
-  | Error _ -> None
-  | Ok rows ->
-      List.find_map
-        (function
-          | [ Text k; Int seq; owner ] when k = aggregate_id ->
-              Some
-                ( Int64.to_int seq,
-                  match owner with Text s -> Some s | _ -> None )
-          | _ -> None)
-        rows
+  let find rows =
+    List.find_map
+      (function
+        | [ Text k; Int seq; owner ] when k = aggregate_id ->
+            Some
+              ( Int64.to_int seq,
+                match owner with Text s -> Some s | _ -> None )
+        | _ -> None)
+      rows
+  in
+  match
+    keyed_rows_opt db event_sequence_table "aggregate_id" (Text aggregate_id)
+  with
+  | Some (Ok rows) -> find rows
+  | Some (Error _) -> None
+  | None -> (
+      match select_all db event_sequence_table with
+      | Error _ -> None
+      | Ok rows -> find rows)
 
 let event_sequence_put db aggregate_id seq owner =
   match find_table db event_sequence_table with
@@ -1772,10 +1880,29 @@ let session_message_index_add db row =
         Hashtbl.replace max_seq row.sm_session_id row.sm_seq
 
 let session_message_get db id =
-  let by_id, _ = session_message_index db in
-  match Hashtbl.find_opt by_id id with
-  | Some cells -> session_message_row_of_cells cells
-  | None -> None
+  match db.sm_index with
+  | Some (by_id, _) -> (
+      match Hashtbl.find_opt by_id id with
+      | Some cells -> session_message_row_of_cells cells
+      | None -> None)
+  | None -> (
+      (* phase 42: probe by id instead of building the
+         full-table index; last parseable row wins, as the
+         index's [Hashtbl.replace] build defined *)
+      match keyed_rows_opt db session_message_table "id" (Text id) with
+      | Some (Ok rows) ->
+          List.fold_left
+            (fun acc cells ->
+              match session_message_row_of_cells cells with
+              | Some _ as r -> r
+              | None -> acc)
+            None rows
+      | Some (Error _) -> None
+      | None ->
+          let by_id, _ = session_message_index db in
+          match Hashtbl.find_opt by_id id with
+          | Some cells -> session_message_row_of_cells cells
+          | None -> None)
 
 let session_message_seq_of db session_id id =
   match session_message_get db id with
@@ -1786,7 +1913,9 @@ let session_message_seq_of db session_id id =
    filters, [limit] truncates after ordering (sqlite semantics). *)
 let session_message_list db session_id ?(desc = false) ?limit ?type_ () =
   let rows =
-    session_message_all db
+    keyed_list db session_message_table "session_id" (Text session_id)
+      session_message_row_of_cells
+      (fun () -> session_message_all db)
     |> List.filter (fun r ->
            r.sm_session_id = session_id
            && (match type_ with None -> true | Some t -> r.sm_type = t))
@@ -1809,14 +1938,55 @@ let session_message_append db ~id ~session_id ~type_ ~created ~data =
   match check_cells [ Text id; Text session_id; Text type_; Text data ] with
   | Error _ as e -> e
   | Ok () -> (
-      let by_id, max_seq = session_message_index db in
-      if Hashtbl.mem by_id id then
-        Error ("session_message id exists: " ^ id)
+      (* phase 42: when the covering segments are there and
+         the full-table index is not built, answer the
+         duplicate-id and max-seq questions from metadata
+         (shape-checked, so malformed rows count exactly as
+         the index build counted them: not at all) instead
+         of materializing every message on a cold append *)
+      let meta_shape = function
+        | [ Meta_text_len _; Meta_text_len _; Meta_text_len _;
+            Meta_int seq; Meta_int _; Meta_int _; Meta_text_len _ ] ->
+            Some seq
+        | _ -> None
+      in
+      let via_meta =
+        if db.sm_index <> None then None
+        else
+          match
+            ( keyed_meta_opt db session_message_table "id" (Text id),
+              keyed_meta_opt db session_message_table "session_id"
+                (Text session_id) )
+          with
+          | Some (Ok dup), Some (Ok mine) ->
+              let exists =
+                List.exists
+                  (fun m -> meta_shape m.meta_cells <> None)
+                  dup
+              in
+              let max_seq =
+                List.fold_left
+                  (fun acc m ->
+                    match meta_shape m.meta_cells with
+                    | Some seq -> max acc (Int64.to_int seq)
+                    | None -> acc)
+                  (-1) mine
+              in
+              Some (exists, max_seq)
+          | _ -> None
+      in
+      let exists, max_seq =
+        match via_meta with
+        | Some pair -> pair
+        | None ->
+            let by_id, max_seq = session_message_index db in
+            ( Hashtbl.mem by_id id,
+              Option.value (Hashtbl.find_opt max_seq session_id)
+                ~default:(-1) )
+      in
+      if exists then Error ("session_message id exists: " ^ id)
       else
-        let seq =
-          Option.value (Hashtbl.find_opt max_seq session_id) ~default:(-1)
-          + 1
-        in
+        let seq = max_seq + 1 in
         let row =
           { sm_id = id; sm_session_id = session_id; sm_type = type_;
             sm_seq = seq; sm_created = created; sm_updated = created;
@@ -1944,9 +2114,23 @@ let session_v2_all db =
   | Error _ -> []
 
 let session_v2_get db id =
-  List.find_opt (fun r -> session_v2_id_of r = Some id) (session_v2_all db)
+  keyed_first db session_v2_table "id" (Text id)
+    (fun r ->
+      if List.length r = 37 && session_v2_id_of r = Some id then Some r
+      else None)
+    (fun () ->
+      List.find_opt (fun r -> session_v2_id_of r = Some id)
+        (session_v2_all db))
 
-let session_v2_exists db id = session_v2_get db id <> None
+(* phase 42: existence from covering metadata when the
+   segment is there (37-cell shape, as [session_v2_all]
+   defines it), without fetching the 37-column row *)
+let session_v2_exists db id =
+  match keyed_meta_opt db session_v2_table "id" (Text id) with
+  | Some (Ok metas) ->
+      List.exists (fun m -> List.length m.meta_cells = 37) metas
+  | Some (Error _) -> false
+  | None -> session_v2_get db id <> None
 
 (* Insert or replace by id, preserving row position on replace. *)
 let session_v2_upsert db cells =
@@ -2056,7 +2240,13 @@ let project_all db =
   | Ok rows -> List.filter_map project_row_of_cells rows
 
 let project_get db id =
-  List.find_opt (fun r -> r.pr_id = id) (project_all db)
+  keyed_first db project_table "id" (Text id)
+    (fun cells ->
+      match project_row_of_cells cells with
+      | Some r when r.pr_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.pr_id = id) (project_all db))
 
 (* INSERT OR IGNORE by id: existing row is a no-op. *)
 let project_insert_ignore db row =
@@ -2156,7 +2346,13 @@ let workspace_all db =
   | Ok rows -> List.filter_map workspace_row_of_cells rows
 
 let workspace_get db id =
-  List.find_opt (fun r -> r.ws_id = id) (workspace_all db)
+  keyed_first db workspace_table "id" (Text id)
+    (fun cells ->
+      match workspace_row_of_cells cells with
+      | Some r when r.ws_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.ws_id = id) (workspace_all db))
 
 (* Insert or replace by id, preserving row position; created_at
    of an existing row is kept (only provider/binding/last_used
@@ -2242,7 +2438,8 @@ let project_directory_all db =
 
 (* time_created DESC, directory ASC (same order as worktree list) *)
 let project_directory_list db project_id =
-  project_directory_all db
+  keyed_list db project_directory_table "project_id" (Text project_id) project_directory_row_of_cells
+    (fun () -> project_directory_all db)
   |> List.filter (fun r -> r.pd_project_id = project_id)
   |> List.sort (fun a b ->
          match Int64.compare b.pd_created a.pd_created with
@@ -2250,10 +2447,13 @@ let project_directory_list db project_id =
          | n -> n)
 
 let project_directory_get db project_id directory =
-  List.find_opt
-    (fun r ->
-      r.pd_project_id = project_id && r.pd_directory = directory)
-    (project_directory_all db)
+  keyed_first db project_directory_table "project_id" (Text project_id)
+    (fun cells ->
+      match project_directory_row_of_cells cells with
+      | Some r when r.pd_project_id = project_id && r.pd_directory = directory -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.pd_project_id = project_id && r.pd_directory = directory) (project_directory_all db))
 
 (* Insert, or on PK conflict update type+strategy only
    (time_created keeps the first write). *)
@@ -2342,7 +2542,8 @@ let worktree_all db =
 
 (* ops.list order: time_created DESC, directory ASC *)
 let worktree_list db project_id =
-  worktree_all db
+  keyed_list db worktree_table "project_id" (Text project_id) worktree_row_of_cells
+    (fun () -> worktree_all db)
   |> List.filter (fun r -> r.wt_project_id = project_id)
   |> List.sort (fun a b ->
          match Int64.compare b.wt_created a.wt_created with
@@ -2350,10 +2551,13 @@ let worktree_list db project_id =
          | n -> n)
 
 let worktree_find db project_id directory =
-  List.find_opt
-    (fun r ->
-      r.wt_project_id = project_id && r.wt_directory = directory)
-    (worktree_all db)
+  keyed_first db worktree_table "project_id" (Text project_id)
+    (fun cells ->
+      match worktree_row_of_cells cells with
+      | Some r when r.wt_project_id = project_id && r.wt_directory = directory -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.wt_project_id = project_id && r.wt_directory = directory) (worktree_all db))
 
 (* ops.create: insert; on conflict update strategy only
    (time_created kept).  Without [replace] the update lands
@@ -2439,13 +2643,18 @@ let space_all db =
   | Ok rows -> List.filter_map space_row_of_cells rows
 
 let space_get db space key =
-  List.find_opt
-    (fun r -> r.sp_space = space && r.sp_key = key)
-    (space_all db)
+  keyed_first db space_table "key" (Text key)
+    (fun cells ->
+      match space_row_of_cells cells with
+      | Some r when r.sp_space = space && r.sp_key = key -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.sp_space = space && r.sp_key = key) (space_all db))
 
 (* Meta rows (space = ""), insertion order. *)
 let space_meta_rows db =
-  List.filter (fun r -> r.sp_space = "") (space_all db)
+  keyed_list db space_table "space" (Text "") space_row_of_cells
+    (fun () -> List.filter (fun r -> r.sp_space = "") (space_all db))
 
 (* Data rows (space <> ""), ORDER BY space, revision. *)
 let space_data_rows db =
@@ -2615,14 +2824,21 @@ let instruction_entry_all db =
   | Ok rows -> List.filter_map instruction_entry_row_of_cells rows
 
 let instruction_entry_list db session_id =
-  List.filter
-    (fun r -> r.ie_session_id = session_id)
-    (instruction_entry_all db)
+  keyed_list db instruction_entry_table "session_id" (Text session_id)
+    instruction_entry_row_of_cells
+    (fun () ->
+      List.filter
+        (fun r -> r.ie_session_id = session_id)
+        (instruction_entry_all db))
 
 let instruction_entry_get db session_id key =
-  List.find_opt
-    (fun r -> r.ie_session_id = session_id && r.ie_key = key)
-    (instruction_entry_all db)
+  keyed_first db instruction_entry_table "session_id" (Text session_id)
+    (fun cells ->
+      match instruction_entry_row_of_cells cells with
+      | Some r when r.ie_session_id = session_id && r.ie_key = key -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.ie_session_id = session_id && r.ie_key = key) (instruction_entry_all db))
 
 (* ON CONFLICT(session_id, key) DO UPDATE SET value, removed,
    time_updated (time_created keeps the first write). *)
@@ -2739,9 +2955,13 @@ let instruction_state_all db =
   | Ok rows -> List.filter_map instruction_state_row_of_cells rows
 
 let instruction_state_get db session_id =
-  List.find_opt
-    (fun r -> r.is_session_id = session_id)
-    (instruction_state_all db)
+  keyed_first db instruction_state_table "session_id" (Text session_id)
+    (fun cells ->
+      match instruction_state_row_of_cells cells with
+      | Some r when r.is_session_id = session_id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.is_session_id = session_id) (instruction_state_all db))
 
 (* instruction_values_save upsert: first insert seeds epoch 0 and
    initial = current; conflict updates current_values only. *)
@@ -2854,7 +3074,13 @@ let session_inbox_list db =
     (session_inbox_all db)
 
 let session_inbox_get db id =
-  List.find_opt (fun r -> r.si_id = id) (session_inbox_all db)
+  keyed_first db session_inbox_table "id" (Text id)
+    (fun cells ->
+      match session_inbox_row_of_cells cells with
+      | Some r when r.si_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.si_id = id) (session_inbox_all db))
 
 (* INSERT OR IGNORE: the PK and the unique
    (session_id, enqueued_seq) index both ignore on conflict. *)
@@ -2947,7 +3173,13 @@ let instruction_blob_all db =
   | Ok rows -> List.filter_map instruction_blob_row_of_cells rows
 
 let instruction_blob_get db hash =
-  List.find_opt (fun r -> r.ib_hash = hash) (instruction_blob_all db)
+  keyed_first db instruction_blob_table "hash" (Text hash)
+    (fun cells ->
+      match instruction_blob_row_of_cells cells with
+      | Some r when r.ib_hash = hash -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.ib_hash = hash) (instruction_blob_all db))
 
 (* INSERT OR REPLACE INTO instruction_blob (hash, value): the
    whole row is replaced (value may become NULL).  Row position
@@ -3039,15 +3271,20 @@ let job_all db =
   | Ok rows -> List.filter_map job_row_of_cells rows
 
 let job_get db notification_id =
-  List.find_opt
-    (fun r -> r.jb_notification_id = notification_id)
-    (job_all db)
+  keyed_first db job_table "notification_id" (Text notification_id)
+    (fun cells ->
+      match job_row_of_cells cells with
+      | Some r when r.jb_notification_id = notification_id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.jb_notification_id = notification_id) (job_all db))
 
 (* No existing caller defines a list order (background jobs are
    in-memory only); the wiring point defines time_created ASC,
    notification_id ASC, same ORDER BY on the sqlite path. *)
 let job_list_session db session_id =
-  job_all db
+  keyed_list db job_table "session_id" (Text session_id) job_row_of_cells
+    (fun () -> job_all db)
   |> List.filter (fun r -> r.jb_session_id = session_id)
   |> List.sort (fun a b ->
          match Int64.compare a.jb_created b.jb_created with
@@ -3210,7 +3447,13 @@ let account_all db =
   | Ok rows -> List.filter_map account_row_of_cells rows
 
 let account_get db id =
-  List.find_opt (fun r -> r.ac_id = id) (account_all db)
+  keyed_first db account_table "id" (Text id)
+    (fun cells ->
+      match account_row_of_cells cells with
+      | Some r when r.ac_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.ac_id = id) (account_all db))
 
 let account_list db =
   account_all db
@@ -3304,9 +3547,13 @@ let control_account_all db =
   | Ok rows -> List.filter_map control_account_row_of_cells rows
 
 let control_account_get db email url =
-  List.find_opt
-    (fun r -> r.ca_email = email && r.ca_url = url)
-    (control_account_all db)
+  keyed_first db control_account_table "email" (Text email)
+    (fun cells ->
+      match control_account_row_of_cells cells with
+      | Some r when r.ca_email = email && r.ca_url = url -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.ca_email = email && r.ca_url = url) (control_account_all db))
 
 let control_account_list db =
   control_account_all db
@@ -3417,10 +3664,17 @@ let event_all db =
   | Ok rows -> List.filter_map event_row_of_cells rows
 
 let event_get db id =
-  List.find_opt (fun r -> r.ev_id = id) (event_all db)
+  keyed_first db event_table "id" (Text id)
+    (fun cells ->
+      match event_row_of_cells cells with
+      | Some r when r.ev_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.ev_id = id) (event_all db))
 
 let event_list_aggregate db aggregate_id =
-  event_all db
+  keyed_list db event_table "aggregate_id" (Text aggregate_id) event_row_of_cells
+    (fun () -> event_all db)
   |> List.filter (fun r -> r.ev_aggregate_id = aggregate_id)
   |> List.sort (fun a b ->
          match Int64.compare a.ev_seq b.ev_seq with
@@ -3529,10 +3783,17 @@ let session_asset_all db =
   | Ok rows -> List.filter_map session_asset_row_of_cells rows
 
 let session_asset_get db id =
-  List.find_opt (fun r -> r.sa_id = id) (session_asset_all db)
+  keyed_first db session_asset_table "id" (Text id)
+    (fun cells ->
+      match session_asset_row_of_cells cells with
+      | Some r when r.sa_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.sa_id = id) (session_asset_all db))
 
 let session_asset_list_session db session_id =
-  session_asset_all db
+  keyed_list db session_asset_table "session_id" (Text session_id) session_asset_row_of_cells
+    (fun () -> session_asset_all db)
   |> List.filter (fun r -> r.sa_session_id = session_id)
   |> List.sort (fun a b ->
          match Int64.compare a.sa_seq b.sa_seq with
@@ -3733,7 +3994,13 @@ let artifact_all db =
   p15_all db artifact_table artifact_row_of_cells
 
 let artifact_get db id =
-  List.find_opt (fun r -> r.art_id = id) (artifact_all db)
+  keyed_first db artifact_table "id" (Text id)
+    (fun cells ->
+      match artifact_row_of_cells cells with
+      | Some r when r.art_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.art_id = id) (artifact_all db))
 
 (* server_gap load order: time_updated DESC, id ASC *)
 let artifact_list db =
@@ -3836,7 +4103,13 @@ let automation_all db =
   p15_all db automation_table automation_row_of_cells
 
 let automation_get db id =
-  List.find_opt (fun r -> r.aut_id = id) (automation_all db)
+  keyed_first db automation_table "id" (Text id)
+    (fun cells ->
+      match automation_row_of_cells cells with
+      | Some r when r.aut_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.aut_id = id) (automation_all db))
 
 (* server_gap load order: time_created ASC, id ASC *)
 let automation_list db =
@@ -3894,7 +4167,13 @@ let blob_row_of_cells = function
 let blob_all db = p15_all db blob_table blob_row_of_cells
 
 let blob_get db hash =
-  List.find_opt (fun r -> r.blo_hash = hash) (blob_all db)
+  keyed_first db blob_table "hash" (Text hash)
+    (fun cells ->
+      match blob_row_of_cells cells with
+      | Some r when r.blo_hash = hash -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.blo_hash = hash) (blob_all db))
 
 let blob_list db =
   blob_all db
@@ -3945,7 +4224,8 @@ let blob_ref_all db =
   p15_all db blob_ref_table blob_ref_row_of_cells
 
 let blob_ref_list_session db session_id =
-  blob_ref_all db
+  keyed_list db blob_ref_table "session_id" (Text session_id) blob_ref_row_of_cells
+    (fun () -> blob_ref_all db)
   |> List.filter (fun r -> r.bref_session_id = session_id)
   |> List.sort (fun a b ->
          match Int64.compare a.bref_seq b.bref_seq with
@@ -4030,7 +4310,13 @@ let blob_v2_row_of_cells = function
 let blob_v2_all db = p15_all db blob_v2_table blob_v2_row_of_cells
 
 let blob_v2_get db id =
-  List.find_opt (fun r -> r.bv2_id = id) (blob_v2_all db)
+  keyed_first db blob_v2_table "id" (Text id)
+    (fun cells ->
+      match blob_v2_row_of_cells cells with
+      | Some r when r.bv2_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.bv2_id = id) (blob_v2_all db))
 
 (* blob_store list order: time_created DESC, id ASC *)
 let blob_v2_list db =
@@ -4074,7 +4360,19 @@ let blob_v2_delete db id =
     | _ -> false)
 
 let blob_v2_hash_exists db hash =
-  List.exists (fun r -> r.bv2_hash = hash) (blob_v2_all db)
+  match keyed_meta_opt db blob_v2_table "hash" (Text hash) with
+  | Some (Ok metas) ->
+      (* shape-checked, as the parsed scan defines it *)
+      List.exists
+        (fun m ->
+          match m.meta_cells with
+          | [ Meta_text_len _; _; Meta_text_len _; Meta_text_len _;
+              Meta_int _; _; _; _; _; _; Meta_int _; Meta_int _ ] ->
+              true
+          | _ -> false)
+        metas
+  | Some (Error _) -> false
+  | None -> List.exists (fun r -> r.bv2_hash = hash) (blob_v2_all db)
 
 (* ---- blob_ref_v2 ---- *)
 
@@ -4108,7 +4406,8 @@ let blob_ref_v2_all db =
   p15_all db blob_ref_v2_table blob_ref_v2_row_of_cells
 
 let blob_ref_v2_list_session db session_id =
-  blob_ref_v2_all db
+  keyed_list db blob_ref_v2_table "session_id" (Text session_id) blob_ref_v2_row_of_cells
+    (fun () -> blob_ref_v2_all db)
   |> List.filter (fun r -> r.br2_session_id = session_id)
   |> List.sort (fun a b ->
          match Int64.compare a.br2_seq b.br2_seq with
@@ -4119,7 +4418,19 @@ let blob_ref_v2_list_session db session_id =
          | n -> n)
 
 let blob_ref_v2_exists_blob db blob_id =
-  List.exists (fun r -> r.br2_blob_id = blob_id) (blob_ref_v2_all db)
+  match keyed_meta_opt db blob_ref_v2_table "blob_id" (Text blob_id) with
+  | Some (Ok metas) ->
+      List.exists
+        (fun m ->
+          match m.meta_cells with
+          | [ Meta_text_len _; Meta_text_len _; Meta_text_len _;
+              Meta_int _ ] ->
+              true
+          | _ -> false)
+        metas
+  | Some (Error _) -> false
+  | None ->
+      List.exists (fun r -> r.br2_blob_id = blob_id) (blob_ref_v2_all db)
 
 let blob_ref_v2_put db row =
   p15_put db blob_ref_v2_table (blob_ref_v2_cells row) (function
@@ -4169,8 +4480,13 @@ let codemode_repl_blob_all db =
     codemode_repl_blob_row_of_cells
 
 let codemode_repl_blob_get db hash =
-  List.find_opt (fun r -> r.crb_hash = hash)
-    (codemode_repl_blob_all db)
+  keyed_first db codemode_repl_blob_table "hash" (Text hash)
+    (fun cells ->
+      match codemode_repl_blob_row_of_cells cells with
+      | Some r when r.crb_hash = hash -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.crb_hash = hash) (codemode_repl_blob_all db))
 
 let codemode_repl_blob_list db =
   codemode_repl_blob_all db
@@ -4210,7 +4526,8 @@ let codemode_repl_blob_ref_all db =
     codemode_repl_blob_ref_row_of_cells
 
 let codemode_repl_blob_ref_list_session db session_id =
-  codemode_repl_blob_ref_all db
+  keyed_list db codemode_repl_blob_ref_table "session_id" (Text session_id) codemode_repl_blob_ref_row_of_cells
+    (fun () -> codemode_repl_blob_ref_all db)
   |> List.filter (fun r -> r.crr_session_id = session_id)
   |> List.sort (fun a b -> String.compare a.crr_hash b.crr_hash)
 
@@ -4289,8 +4606,13 @@ let codemode_repl_session_all db =
     codemode_repl_session_row_of_cells
 
 let codemode_repl_session_get db session_id =
-  List.find_opt (fun r -> r.crs_session_id = session_id)
-    (codemode_repl_session_all db)
+  keyed_first db codemode_repl_session_table "session_id" (Text session_id)
+    (fun cells ->
+      match codemode_repl_session_row_of_cells cells with
+      | Some r when r.crs_session_id = session_id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.crs_session_id = session_id) (codemode_repl_session_all db))
 
 let codemode_repl_session_list db =
   codemode_repl_session_all db
@@ -4384,7 +4706,10 @@ let session_part_row_of_cells = function
 let session_part_all db =
   p15_all db session_part_table session_part_row_of_cells
 
-let session_part_count db = List.length (session_part_all db)
+let session_part_count db =
+  match find_table db session_part_table with
+  | None -> 0
+  | Some t -> t.row_count
 
 let session_part_same_pk row = function
   | Text message_id :: _ :: Int ordinal :: _ ->
@@ -4393,19 +4718,25 @@ let session_part_same_pk row = function
   | _ -> false
 
 let session_part_get db message_id ordinal =
-  List.find_opt
-    (fun r -> r.sp_message_id = message_id && r.sp_ordinal = ordinal)
-    (session_part_all db)
+  keyed_first db session_part_table "message_id" (Text message_id)
+    (fun cells ->
+      match session_part_row_of_cells cells with
+      | Some r when r.sp_message_id = message_id && r.sp_ordinal = ordinal -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.sp_message_id = message_id && r.sp_ordinal = ordinal) (session_part_all db))
 
 (* decode order: ordinal ASC for one message *)
 let session_part_list_message db message_id =
-  session_part_all db
+  keyed_list db session_part_table "message_id" (Text message_id) session_part_row_of_cells
+    (fun () -> session_part_all db)
   |> List.filter (fun r -> r.sp_message_id = message_id)
   |> List.sort (fun a b -> compare a.sp_ordinal b.sp_ordinal)
 
 (* index order (session_id, message_id, ordinal) *)
 let session_part_list_session db session_id =
-  session_part_all db
+  keyed_list db session_part_table "session_id" (Text session_id) session_part_row_of_cells
+    (fun () -> session_part_all db)
   |> List.filter (fun r -> r.sp_session_id = session_id)
   |> List.sort (fun a b ->
          match String.compare a.sp_message_id b.sp_message_id with
@@ -4559,9 +4890,26 @@ let credential_all db =
   p15_all db credential_table credential_row_of_cells
 
 let credential_get db id =
-  List.find_opt (fun r -> r.cr_id = id) (credential_all db)
+  keyed_first db credential_table "id" (Text id)
+    (fun cells ->
+      match credential_row_of_cells cells with
+      | Some r when r.cr_id = id -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.cr_id = id) (credential_all db))
 
 (* INSERT OR REPLACE by id, preserving row position. *)
+(* phase 42: rows of one integration through the gated
+   keyed path (domain credential list/active), insertion
+   order; scan fallback as the other getters *)
+let credential_list_integration db integration_id =
+  keyed_list db credential_table "integration_id" (Text integration_id)
+    credential_row_of_cells
+    (fun () ->
+      List.filter
+        (fun r -> r.cr_integration_id = Some integration_id)
+        (credential_all db))
+
 let credential_put db row =
   p15_put db credential_table (credential_cells row)
     (fun cells ->
@@ -4613,9 +4961,13 @@ let env_secret_all db =
   p15_all db env_secret_table env_secret_row_of_cells
 
 let env_secret_get_key db scope_key name =
-  List.find_opt
-    (fun r -> r.es_scope_key = scope_key && r.es_name = name)
-    (env_secret_all db)
+  keyed_first db env_secret_table "scope_key" (Text scope_key)
+    (fun cells ->
+      match env_secret_row_of_cells cells with
+      | Some r when r.es_scope_key = scope_key && r.es_name = name -> Some r
+      | _ -> None)
+    (fun () ->
+      List.find_opt (fun r -> r.es_scope_key = scope_key && r.es_name = name) (env_secret_all db))
 
 (* Replace by the unique (scope_key, name) key, preserving row
    position; a row with the same id under another key is also
@@ -6438,13 +6790,29 @@ let deserialize_v2 data path =
     else begin
       let n = u32_at !pos in
       if n < 1 || n > max_record_bytes then
-        raise (Corrupt "log record length out of range");
+        raise
+          (Corrupt
+             (if !first then "log record length out of range"
+              else
+                Printf.sprintf
+                  "log record length out of range at journal \
+                   offset %d (file size %d); tail garbage is \
+                   not auto-dropped, file left untouched"
+                  !pos len));
       if len - !pos < 4 + n + 16 then torn := true
       else begin
         let payload = String.sub data (!pos + 4) n in
         let checksum = String.sub data (!pos + 4 + n) 16 in
         if Digest.string payload <> checksum then
-          raise (Corrupt "log record checksum mismatch");
+          raise
+            (Corrupt
+               (if !first then "log record checksum mismatch"
+                else
+                  Printf.sprintf
+                    "log record checksum mismatch at journal \
+                     offset %d (file size %d); tail garbage \
+                     is not auto-dropped, file left untouched"
+                    !pos len));
         if !first && payload.[0] = 'H' && not !seen_header then begin
           let cur = { data = payload; pos = 1 } in
           let version = get_u32 cur in
@@ -6764,7 +7132,21 @@ let deserialize_v34 format fd path file_size =
      index caches from the persisted index segments *)
   db.base_path <- Some path;
   db.base_format <- format;
-  (* journal tail: same framing and torn-tail rule as v2 *)
+  (* Journal tail (phase 42 conclusion): an *incomplete*
+     frame at the tail -- short header, or a plausible
+     length whose payload/trailer never landed -- is a
+     torn append: it was never fsync-acknowledged, so it
+     drops here and the next save truncates it.  A
+     *complete* but invalid tail (length out of range,
+     checksum mismatch, bad op) is not auto-dropped:
+     bit rot in a committed frame looks exactly like
+     appended garbage, and silently dropping it would
+     lose committed rows without a trace.  It errors
+     with the journal offset so an operator can truncate
+     explicitly; the file is left untouched.  Bytes
+     after [snapshot_end] are journal by definition;
+     the directory frame checksum protects
+     [snapshot_end] itself. *)
   let pos = ref snapshot_end in
   let torn = ref false in
   while (not !torn) && !pos < file_size do
@@ -6772,10 +7154,26 @@ let deserialize_v34 format fd path file_size =
     else begin
       let len = u32_of_string (read_exact_at fd !pos 4) 0 in
       if len < 1 || len > max_record_bytes then
-        raise (Corrupt "log record length out of range");
+        raise
+          (Corrupt
+             (Printf.sprintf
+                "log record length out of range at journal \
+                 offset %d (file size %d); tail garbage is \
+                 not auto-dropped, file left untouched"
+                !pos file_size));
       if file_size - !pos < 4 + len + trailer then torn := true
       else begin
-        let payload = read_frame_at format fd !pos len in
+        let payload =
+          try read_frame_at format fd !pos len
+          with Corrupt msg ->
+            raise
+              (Corrupt
+                 (Printf.sprintf
+                    "%s at journal offset %d (file size %d); \
+                     tail garbage is not auto-dropped, file \
+                     left untouched"
+                    msg !pos file_size))
+        in
         db.journal_base_frames <-
           db.journal_base_frames + apply_op db payload;
         pos := !pos + 4 + len + trailer
@@ -6818,6 +7216,49 @@ let find_index db table column =
   List.find_opt
     (fun ki -> ki.ki_table = table && ki.ki_column = column)
     db.indexes
+
+(* Phase 42 domain indexes: the primary/foreign keys the
+   typed getters and domain list-by-key call sites probe
+   by.  Declared by [Duck_backend.init_tables] on every
+   load (duplicate declaration is a no-op, nothing
+   journaled); a file written before this phase gains the
+   declarations in memory, journals them with its next
+   write, and persists the segments at its next
+   snapshot/compaction.  Covering metadata is lengths/ints
+   only, so even the 37-column session_v2 index carries no
+   text content.  Tables whose only reads are genuine
+   full lists (machine, account_state, session_inbox
+   list, stats/search corpora) get no index. *)
+let domain_indexes =
+  [ ("kv", "key"); ("permission", "project_id");
+    ("event_sequence", "aggregate_id");
+    ("session_message", "id"); ("session_message", "session_id");
+    ("session_v2", "id"); ("session_v2", "project_id");
+    ("session_v2", "parent_id"); ("project", "id");
+    ("workspace", "id"); ("project_directory", "project_id");
+    ("worktree", "project_id"); ("space", "space");
+    ("space", "key"); ("instruction_entry", "session_id");
+    ("instruction_state", "session_id"); ("session_inbox", "id");
+    ("instruction_blob", "hash"); ("job", "notification_id");
+    ("job", "session_id"); ("account", "id");
+    ("control_account", "email"); ("event", "id");
+    ("event", "aggregate_id"); ("session_asset", "id");
+    ("session_asset", "session_id"); ("artifact", "id");
+    ("automation", "id"); ("blob", "hash");
+    ("blob_ref", "session_id"); ("blob_v2", "id");
+    ("blob_v2", "hash"); ("blob_ref_v2", "session_id");
+    ("blob_ref_v2", "blob_id"); ("codemode_repl_blob", "hash");
+    ("codemode_repl_blob_ref", "session_id");
+    ("codemode_repl_session", "session_id");
+    ("session_part", "message_id"); ("session_part", "session_id");
+    ("credential", "id"); ("credential", "integration_id");
+    ("env_secret", "scope_key") ]
+
+let init_domain_indexes db =
+  List.fold_left
+    (fun acc (table, column) ->
+      Result.bind acc (fun () -> create_index db table column))
+    (Ok ()) domain_indexes
 
 let base_fd db path =
   match db.snap_fd with
@@ -9139,6 +9580,9 @@ let packed_segment_of db t offset len =
     offset >= seg.seg_offset + 4
     && offset + len <= seg.seg_offset + 4 + seg.seg_len
   in
+  match db.last_packed_seg with
+  | Some seg when contains seg && seg.seg_chunks <> "" -> seg
+  | _ ->
   let from_table =
     match t.snap with
     | None -> None
@@ -9165,16 +9609,20 @@ let packed_segment_of db t offset len =
       let seg = segs.(!lo - 1) in
       if contains seg then Some seg else None
   in
-  match
-    match from_table with
-    | Some seg -> Some seg
-    | None -> from_registry ()
-  with
-  | Some seg ->
-      if seg.seg_chunks = "" then
-        raise (Corrupt "packed row without chunk table");
-      seg
-  | None -> raise (Corrupt "packed row outside segments")
+  let seg =
+    match
+      match from_table with
+      | Some seg -> Some seg
+      | None -> from_registry ()
+    with
+    | Some seg ->
+        if seg.seg_chunks = "" then
+          raise (Corrupt "packed row without chunk table");
+        seg
+    | None -> raise (Corrupt "packed row outside segments")
+  in
+  db.last_packed_seg <- Some seg;
+  seg
 
 (* Phase 40: cache key / resident-view lookup shared by
    the single fetch and the batch path.  [None] key means
@@ -10694,13 +11142,211 @@ type keyed_change_set = {
    Phase 37: the serialization follows the base file's
    row encoding (compact on DUCKDB5), so candidate hashes
    compare equal to entry checksums on either format. *)
-let row_hash_for db row =
-  let buf = Buffer.create 256 in
+(* Phase 42 streaming lane64: same value as [lane64_sub]
+   over the concatenated bytes, fed in pieces so a row
+   hash never materializes the row serialization (the
+   sync unchanged path hashed every candidate through a
+   growing [Buffer] plus a [Buffer.contents] copy).
+   Full 32-byte groups feed the four lanes exactly as
+   [lane64_sub]; the <32-byte tail is buffered and fed
+   to lane 0 at finalize, as there. *)
+type lane_hasher = {
+  mutable lh_h0 : int64;
+  mutable lh_h1 : int64;
+  mutable lh_h2 : int64;
+  mutable lh_h3 : int64;
+  lh_tail : Bytes.t;
+  mutable lh_fill : int;
+  mutable lh_len : int;
+  (* reusable serialization scratch for small rows *)
+  lh_scratch : Bytes.t ref;
+}
+
+let lane_hasher_create () =
+  { lh_h0 = 0xcbf29ce484222325L; lh_h1 = 0x9e3779b97f4a7c15L;
+    lh_h2 = 0xc2b2ae3d27d4eb4fL; lh_h3 = 0x165667b19e3779f9L;
+    lh_tail = Bytes.create 32; lh_fill = 0; lh_len = 0;
+    lh_scratch = ref (Bytes.create 1024) }
+
+let lane_feed_group h s pos =
+  let prime = 0x100000001b3L in
+  h.lh_h0 <-
+    Int64.mul (Int64.logxor h.lh_h0 (String.get_int64_le s pos)) prime;
+  h.lh_h1 <-
+    Int64.mul
+      (Int64.logxor h.lh_h1 (String.get_int64_le s (pos + 8)))
+      prime;
+  h.lh_h2 <-
+    Int64.mul
+      (Int64.logxor h.lh_h2 (String.get_int64_le s (pos + 16)))
+      prime;
+  h.lh_h3 <-
+    Int64.mul
+      (Int64.logxor h.lh_h3 (String.get_int64_le s (pos + 24)))
+      prime
+
+let lane_feed h s pos len =
+  h.lh_len <- h.lh_len + len;
+  let prime = 0x100000001b3L in
+  let h0 = ref h.lh_h0 and h1 = ref h.lh_h1 in
+  let h2 = ref h.lh_h2 and h3 = ref h.lh_h3 in
+  let pos = ref pos and len = ref len in
+  if h.lh_fill > 0 && !len > 0 then begin
+    let take = min (32 - h.lh_fill) !len in
+    Bytes.blit_string s !pos h.lh_tail h.lh_fill take;
+    h.lh_fill <- h.lh_fill + take;
+    pos := !pos + take;
+    len := !len - take;
+    if h.lh_fill = 32 then begin
+      let tail = Bytes.unsafe_to_string h.lh_tail in
+      h0 := Int64.mul (Int64.logxor !h0 (String.get_int64_le tail 0)) prime;
+      h1 := Int64.mul (Int64.logxor !h1 (String.get_int64_le tail 8)) prime;
+      h2 := Int64.mul (Int64.logxor !h2 (String.get_int64_le tail 16)) prime;
+      h3 := Int64.mul (Int64.logxor !h3 (String.get_int64_le tail 24)) prime;
+      h.lh_fill <- 0
+    end
+  end;
+  while !len >= 32 do
+    let j = !pos in
+    h0 := Int64.mul (Int64.logxor !h0 (String.get_int64_le s j)) prime;
+    h1 :=
+      Int64.mul (Int64.logxor !h1 (String.get_int64_le s (j + 8))) prime;
+    h2 :=
+      Int64.mul (Int64.logxor !h2 (String.get_int64_le s (j + 16))) prime;
+    h3 :=
+      Int64.mul (Int64.logxor !h3 (String.get_int64_le s (j + 24))) prime;
+    pos := j + 32;
+    len := !len - 32
+  done;
+  if !len > 0 then begin
+    Bytes.blit_string s !pos h.lh_tail 0 !len;
+    h.lh_fill <- !len
+  end;
+  h.lh_h0 <- !h0;
+  h.lh_h1 <- !h1;
+  h.lh_h2 <- !h2;
+  h.lh_h3 <- !h3
+
+let lane_feed_byte h b =
+  h.lh_len <- h.lh_len + 1;
+  Bytes.set h.lh_tail h.lh_fill (Char.chr b);
+  h.lh_fill <- h.lh_fill + 1;
+  if h.lh_fill = 32 then begin
+    lane_feed_group h (Bytes.unsafe_to_string h.lh_tail) 0;
+    h.lh_fill <- 0
+  end
+
+let lane_hasher_final h =
+  let prime = 0x100000001b3L in
+  let tail = Bytes.unsafe_to_string h.lh_tail in
+  let i = ref 0 in
+  while !i + 8 <= h.lh_fill do
+    h.lh_h0 <-
+      Int64.mul
+        (Int64.logxor h.lh_h0 (String.get_int64_le tail !i))
+        prime;
+    i := !i + 8
+  done;
+  while !i < h.lh_fill do
+    h.lh_h0 <-
+      Int64.mul
+        (Int64.logxor h.lh_h0 (Int64.of_int (Char.code tail.[!i])))
+        prime;
+    incr i
+  done;
+  let v = Int64.mul (Int64.logxor h.lh_h0 h.lh_h1) prime in
+  let v = Int64.mul (Int64.logxor v h.lh_h2) prime in
+  let v = Int64.mul (Int64.logxor v h.lh_h3) prime in
+  Int64.logxor v (Int64.of_int h.lh_len)
+
+let lane_hasher_reset h =
+  h.lh_h0 <- 0xcbf29ce484222325L;
+  h.lh_h1 <- 0x9e3779b97f4a7c15L;
+  h.lh_h2 <- 0xc2b2ae3d27d4eb4fL;
+  h.lh_h3 <- 0x165667b19e3779f9L;
+  h.lh_fill <- 0;
+  h.lh_len <- 0
+
+(* Serialize [row] into the hasher scratch when small;
+   [Some size] or [None] for a large row (stream instead
+   of copying a multi-MB cell). *)
+let serialize_row_scratch h db row =
+  let compact = db.base_format >= 5 in
+  let size =
+    List.fold_left
+      (fun acc c ->
+        acc + if compact then cell_compact_size c else cell_size c)
+      0 row
+  in
+  if size > 8192 then None
+  else begin
+    if Bytes.length !(h.lh_scratch) < size then
+      h.lh_scratch := Bytes.create (max 1024 (2 * size));
+    let buf = !(h.lh_scratch) in
+    let pos = ref 0 in
+    List.iter
+      (fun c ->
+        pos :=
+          if compact then write_cell_compact_bytes buf !pos c
+          else write_cell_bytes buf !pos c)
+      row;
+    Some size
+  end
+
+let row_hash_for_with h db row =
+  match serialize_row_scratch h db row with
+  | Some size -> lane64_sub_bytes !(h.lh_scratch) 0 size
+  | None -> begin
+  lane_hasher_reset h;
   if db.base_format >= 5 then
-    List.iter (put_cell_compact buf) row
-  else put_row buf row;
-  let bytes = Buffer.contents buf in
-  lane64_sub bytes 0 (String.length bytes)
+    List.iter
+      (function
+        | Null -> lane_feed_byte h 0
+        | Int i ->
+            let n = int_byte_count i in
+            lane_feed_byte h n;
+            for k = n - 1 downto 0 do
+              lane_feed_byte h
+                (Int64.to_int
+                   (Int64.logand (Int64.shift_right i (8 * k)) 0xffL))
+            done
+        | Text s ->
+            let n = String.length s in
+            if n <= 239 then lane_feed_byte h (16 + n)
+            else begin
+              lane_feed_byte h 9;
+              let v = ref n in
+              while !v >= 128 do
+                lane_feed_byte h ((!v land 0x7f) lor 0x80);
+                v := !v lsr 7
+              done;
+              lane_feed_byte h !v
+            end;
+            lane_feed h s 0 n)
+      row
+  else
+    List.iter
+      (function
+        | Null -> lane_feed_byte h 0
+        | Int i ->
+            lane_feed_byte h 1;
+            for k = 7 downto 0 do
+              lane_feed_byte h
+                (Int64.to_int
+                   (Int64.logand (Int64.shift_right i (8 * k)) 0xffL))
+            done
+        | Text s ->
+            lane_feed_byte h 2;
+            let n = String.length s in
+            for k = 3 downto 0 do
+              lane_feed_byte h ((n lsr (8 * k)) land 0xff)
+            done;
+            lane_feed h s 0 n)
+      row;
+  lane_hasher_final h
+  end
+
+let row_hash_for db row = row_hash_for_with (lane_hasher_create ()) db row
 
 (* Public row hash over the legacy fixed-width
    serialization (phase 35 API, unchanged): equal rows
@@ -10715,7 +11361,13 @@ let row_hash row =
 
 (* Decode every entry of one verified index block
    (change-detection scan twin of [probe_block]). *)
-let decode_block_all_entries si blk view =
+(* Phase 42: iterate entries in block order without
+   building the entry list (sync merge-join consumes them
+   streaming).  Covering metadata is not walked: the
+   entry-offset table bounds each entry, and the block
+   checksum already verified every byte; metadata shape
+   is validated by the paths that read metadata. *)
+let decode_block_entries_iter si blk view f =
   let bytes = view.bv_data in
   let base = view.bv_start in
   let limit = base + view.bv_len in
@@ -10745,13 +11397,17 @@ let decode_block_all_entries si blk view =
     else [||]
   in
   let prev_offset = ref 0 in
-  List.init count (fun i ->
-      let rel =
-        if si.si_packed then packed_offsets.(i)
-        else if si.si_slim then
-          (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
-          lor Char.code bytes.[base + 5 + (2 * i)]
-        else u32_of_string bytes (base + 4 + (4 * i))
+  let rel_of i =
+    if si.si_packed then packed_offsets.(i)
+    else if si.si_slim then
+      (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
+      lor Char.code bytes.[base + 5 + (2 * i)]
+    else u32_of_string bytes (base + 4 + (4 * i))
+  in
+  for i = 0 to count - 1 do
+      let rel = rel_of i in
+      let entry_end =
+        base + if i + 1 < count then rel_of (i + 1) else view.bv_len
       in
       let pos = base + rel in
       if pos < base || pos >= limit then
@@ -10828,25 +11484,280 @@ let decode_block_all_entries si blk view =
           (row_offset, row_len, checksum, seq, p + 4)
         end
       in
-      let p =
-        if si.si_covering then
-          if si.si_packed then
-            skip_meta_cells_packed bytes p limit si.si_meta_cols
-          else if si.si_compact then
-            skip_meta_cells_compact bytes p limit si.si_meta_cols
-          else skip_meta_cells bytes p limit si.si_meta_cols
-        else p
-      in
       if row_len < 1 || row_len > max_record_bytes then
         raise (Corrupt "index row length out of range");
       if (not si.si_slim) && (not si.si_packed) && seq >= si.si_n
       then raise (Corrupt "index entry seq out of range");
-      if p > limit then raise (Corrupt "index entry out of range");
-      (key, Snap_row (row_offset, row_len, checksum)))
+      if p > entry_end || entry_end > limit then
+        raise (Corrupt "index entry out of range");
+      f key (Snap_row (row_offset, row_len, checksum))
+  done
+
+let decode_block_all_entries si blk view =
+  let acc = ref [] in
+  decode_block_entries_iter si blk view (fun key entry ->
+      acc := (key, entry) :: !acc);
+  List.rev !acc
+
+(* Phase 42: hash a packed row in place.  The row bytes
+   in the segment are exactly the compact serialization
+   [row_hash_for] hashes, so after the sub-chunk(s) verify
+   in full (same rule as a fetch) the hash is lane64 over
+   those bytes -- no row parse, no cell allocation.  The
+   phase-38 form fetched and parsed every packed row for
+   change detection, which dominated sync on packed
+   tables.  A row spanning sub-chunks feeds the verified
+   pieces through the streaming hasher. *)
+type packed_hash_state = {
+  mutable ph_seg : snap_segment option;
+  mutable ph_idx : int;
+  mutable ph_data : string;
+  mutable ph_start : int;
+  (* absolute file range of the cached chunk view:
+     [ph_data] at [ph_start] describes file bytes
+     [ph_lo, ph_hi) *)
+  mutable ph_lo : int;
+  mutable ph_hi : int;
+  (* phase 42 bulk segment buffer for streamed sync:
+     the whole segment payload read once and every
+     sub-chunk verified, instead of one lseek+read per
+     256-byte chunk on a cold sync *)
+  mutable ph_bulk : bool;
+  mutable ph_seg_data : string;
+  mutable ph_seg_lo : int;
+  mutable ph_seg_hi : int;
+}
+
+let packed_hash_state_create () =
+  { ph_seg = None; ph_idx = -1; ph_data = ""; ph_start = 0;
+    ph_lo = 0; ph_hi = 0; ph_bulk = false; ph_seg_data = "";
+    ph_seg_lo = 0; ph_seg_hi = 0 }
+
+(* Load [seg]'s payload into the bulk buffer, verifying
+   every sub-chunk against the directory chunk table. *)
+let packed_bulk_load db fd st seg =
+  ignore db;
+  let data = read_exact_at fd (seg.seg_offset + 4) seg.seg_len in
+  let cb = seg.seg_chunk_bytes in
+  let n_chunks = (seg.seg_len + cb - 1) / cb in
+  for idx = 0 to n_chunks - 1 do
+    let start = idx * cb in
+    let len = min cb (seg.seg_len - start) in
+    if
+      idx * 8 >= String.length seg.seg_chunks
+      || lane64_sub data start len
+         <> String.get_int64_be seg.seg_chunks (idx * 8)
+    then raise (Corrupt "segment chunk checksum mismatch")
+  done;
+  st.ph_seg <- Some seg;
+  st.ph_idx <- -1;
+  st.ph_seg_data <- data;
+  st.ph_seg_lo <- seg.seg_offset + 4;
+  st.ph_seg_hi <- seg.seg_offset + 4 + seg.seg_len
+
+let packed_row_hash_state db fd t st offset len =
+  (* sequential rows usually share the verified chunk *)
+  match st.ph_seg with
+  | Some seg
+    when offset >= seg.seg_offset + 4
+         && offset + len <= seg.seg_offset + 4 + seg.seg_len ->
+      let cb = seg.seg_chunk_bytes in
+      let rel = offset - (seg.seg_offset + 4) in
+      let first = rel / cb in
+      if first = st.ph_idx && rel + len <= (first + 1) * cb then
+        lane64_sub st.ph_data (st.ph_start + rel - (first * cb)) len
+      else begin
+        let last = (rel + len - 1) / cb in
+        if first = last then begin
+          let data, start, _len = verified_chunk db fd seg first in
+          st.ph_idx <- first;
+          st.ph_data <- data;
+          st.ph_start <- start;
+          lane64_sub data (start + rel - (first * cb)) len
+        end
+        else begin
+          let h = lane_hasher_create () in
+          for idx = first to last do
+            let data, start, chunk_len =
+              verified_chunk db fd seg idx
+            in
+            let chunk_rel = idx * cb in
+            let from = max rel chunk_rel in
+            let upto = min (rel + len) (chunk_rel + chunk_len) in
+            lane_feed h data (start + from - chunk_rel) (upto - from)
+          done;
+          lane_hasher_final h
+        end
+      end
+  | _ ->
+      let seg = packed_segment_of db t offset len in
+      st.ph_seg <- Some seg;
+      st.ph_idx <- -1;
+      (* retry with the segment resolved *)
+      let cb = seg.seg_chunk_bytes in
+      let rel = offset - (seg.seg_offset + 4) in
+      let first = rel / cb in
+      let last = (rel + len - 1) / cb in
+      if first = last then begin
+        let data, start, _len = verified_chunk db fd seg first in
+        st.ph_idx <- first;
+        st.ph_data <- data;
+        st.ph_start <- start;
+        lane64_sub data (start + rel - (first * cb)) len
+      end
+      else begin
+        let h = lane_hasher_create () in
+        for idx = first to last do
+          let data, start, chunk_len = verified_chunk db fd seg idx in
+          let chunk_rel = idx * cb in
+          let from = max rel chunk_rel in
+          let upto = min (rel + len) (chunk_rel + chunk_len) in
+          lane_feed h data (start + from - chunk_rel) (upto - from)
+        done;
+        lane_hasher_final h
+      end
+
+let packed_row_hash_fd db fd t offset len =
+  packed_row_hash_state db fd t (packed_hash_state_create ()) offset len
 
 let entry_hash db t col key = function
   | Snap_row (_, _, Lane64 v) -> v
+  | Snap_row (offset, len, Chunk64) ->
+      packed_row_hash_fd db (snap_fd_for db t) t offset len
   | entry -> row_hash_for db (entry_row db t col key entry)
+
+(* entry hash with the snapshot fd resolved once by the
+   caller (sync streams hash every packed row; resolving
+   the fd per row string-compared the base path) *)
+let entry_hash_fd db fd t col key = function
+  | Snap_row (_, _, Lane64 v) -> v
+  | Snap_row (offset, len, Chunk64) ->
+      packed_row_hash_fd db fd t offset len
+  | entry -> row_hash_for db (entry_row db t col key entry)
+
+let entry_hash_state db fd t st col key = function
+  | Snap_row (_, _, Lane64 v) -> v
+  | Snap_row (offset, len, Chunk64) ->
+      packed_row_hash_state db fd t st offset len
+  | entry -> row_hash_for db (entry_row db t col key entry)
+
+(* Top-level cell-wise compare helpers (closures per
+   cell cost more than the compare on small rows). *)
+let rec packed_text_equal data start txt n i =
+  if i + 8 <= n then
+    String.get_int64_le txt i = String.get_int64_le data (start + i)
+    && packed_text_equal data start txt n (i + 8)
+  else if i < n then
+    String.unsafe_get txt i = String.unsafe_get data (start + i)
+    && packed_text_equal data start txt n (i + 1)
+  else true
+
+let rec packed_int_equal data pos i n k =
+  k >= n
+  || (Char.code data.[pos + 1 + k]
+      = Int64.to_int
+          (Int64.logand
+             (Int64.shift_right i (8 * (n - 1 - k)))
+             0xffL)
+      && packed_int_equal data pos i n (k + 1))
+
+let rec packed_cells_equal data pos limit = function
+  | [] -> pos = limit
+  | Null :: rest ->
+      pos < limit && data.[pos] = '\000'
+      && packed_cells_equal data (pos + 1) limit rest
+  | Int i :: rest ->
+      let n = int_byte_count i in
+      pos + 1 + n <= limit
+      && Char.code data.[pos] = n
+      && packed_int_equal data pos i n 0
+      && packed_cells_equal data (pos + 1 + n) limit rest
+  | Text txt :: rest ->
+      let n = String.length txt in
+      if n <= 239 then
+        pos + 1 + n <= limit
+        && Char.code data.[pos] = 16 + n
+        && packed_text_equal data (pos + 1) txt n 0
+        && packed_cells_equal data (pos + 1 + n) limit rest
+      else if pos < limit && data.[pos] = '\009' then begin
+        let rec uv p shift acc =
+          if p >= limit || shift > 28 then (acc, p, false)
+          else
+            let b = Char.code data.[p] in
+            let acc = acc lor ((b land 0x7f) lsl shift) in
+            if b land 0x80 = 0 then (acc, p + 1, true)
+            else uv (p + 1) (shift + 7) acc
+        in
+        let v, p, ok = uv (pos + 1) 0 0 in
+        ok && v = n && p + n <= limit
+        && packed_text_equal data p txt n 0
+        && packed_cells_equal data (p + n) limit rest
+      end
+      else false
+
+(* Phase 42: is the packed row at [offset]/[len] exactly
+   [row]?  Walk the candidate cells against the verified
+   segment bytes in place (compact encoding is
+   canonical, so this is row equality) -- no candidate
+   serialization copy and no lane64 on either side,
+   which together dominated the unchanged sync path.
+   Sub-chunks still verify in full before any byte is
+   compared, exactly as a fetch.  A row spanning
+   sub-chunks falls back to hash compare. *)
+let packed_row_equals_state db fd t st hasher offset len row =
+  if
+    st.ph_bulk && offset >= st.ph_seg_lo
+    && offset + len <= st.ph_seg_hi
+  then
+    packed_cells_equal st.ph_seg_data (offset - st.ph_seg_lo)
+      (offset - st.ph_seg_lo + len) row
+  else if st.ph_bulk then begin
+    let seg = packed_segment_of db t offset len in
+    packed_bulk_load db fd st seg;
+    packed_cells_equal st.ph_seg_data (offset - st.ph_seg_lo)
+      (offset - st.ph_seg_lo + len) row
+  end
+  else if offset >= st.ph_lo && offset + len <= st.ph_hi then
+    packed_cells_equal st.ph_data
+      (st.ph_start + offset - st.ph_lo)
+      (st.ph_start + offset - st.ph_lo + len)
+      row
+  else
+  let seg =
+    match st.ph_seg with
+    | Some seg
+      when offset >= seg.seg_offset + 4
+           && offset + len <= seg.seg_offset + 4 + seg.seg_len ->
+        seg
+    | _ ->
+        let seg = packed_segment_of db t offset len in
+        st.ph_seg <- Some seg;
+        st.ph_idx <- -1;
+        seg
+  in
+  let cb = seg.seg_chunk_bytes in
+  let rel = offset - (seg.seg_offset + 4) in
+  let first = rel / cb in
+  let last = (rel + len - 1) / cb in
+  if first <> last then
+    packed_row_hash_state db fd t st offset len
+    = row_hash_for_with hasher db row
+  else begin
+    let data, start =
+      if first = st.ph_idx then (st.ph_data, st.ph_start)
+      else begin
+        let data, start, chunk_len = verified_chunk db fd seg first in
+        st.ph_idx <- first;
+        st.ph_data <- data;
+        st.ph_start <- start;
+        st.ph_lo <- seg.seg_offset + 4 + (first * cb);
+        st.ph_hi <- st.ph_lo + chunk_len;
+        (data, start)
+      end
+    in
+    let base = start + rel - (first * cb) in
+    packed_cells_equal data base (base + len) row
+  end
 
 (* Logical (key, row hash) for every existing row.
    Raises [Corrupt] / [Unix_error]. *)
@@ -10920,6 +11831,26 @@ let existing_key_hashes db ki t col =
                 cache []
           | Error msg -> raise (Corrupt msg)))
 
+(* Phase 42 merge-join change detection.  The phase-35
+   form built two hash tables (candidates + existing),
+   materialized the existing (key, hash) list, and --
+   on packed indexes -- fetched and parsed every
+   existing row to hash it; on a 32k-row packed table
+   that was ~45ms for an all-unchanged sync.  Now
+   candidates validate into an array (key extracted
+   once), sort by key only if not already sorted, and
+   merge against the existing side streamed in key
+   order: index blocks decoded entry-by-entry on a
+   clean sorted segment (packed rows hashed in place
+   from verified chunk bytes, 'U' rows from the entry
+   checksum), the sorted existing list on
+   overlay/cache/live tables, or per-candidate probes
+   for a small subset.  No hash tables, no existing
+   list on the clean path.  Semantics unchanged:
+   duplicate candidate/existing keys error before any
+   write, added/modified keys report in candidate
+   order, deleted keys in key order, unchanged rows
+   are never written. *)
 let sync_rows_gen db table key_column candidates ~full =
   match find_table db table with
   | None -> Error ("no such table: " ^ table)
@@ -10935,93 +11866,236 @@ let sync_rows_gen db table key_column candidates ~full =
                     scans rows)")
           | Some ki -> (
               (* validate candidates before any write *)
-              let cand_tbl =
-                Hashtbl.create (max 16 (List.length candidates * 2))
+              let n_cols = List.length t.columns in
+              let cand = Array.of_list candidates in
+              let n_cand = Array.length cand in
+              let keys = Array.make n_cand Null in
+              (* one walk per row: width, cell bound, key *)
+              let rec validate i =
+                if i >= n_cand then Ok ()
+                else
+                  let rec walk j = function
+                    | [] -> if j = n_cols then Ok () else Error "sync_rows: column count mismatch"
+                    | cell :: rest ->
+                        if j = col then keys.(i) <- cell;
+                        match cell with
+                        | Text s
+                          when String.length s > max_cell_bytes ->
+                            Error
+                              ("cell over "
+                               ^ string_of_int max_cell_bytes
+                               ^ " bytes")
+                        | _ -> walk (j + 1) rest
+                  in
+                  match walk 0 cand.(i) with
+                  | Error _ as e -> e
+                  | Ok () -> validate (i + 1)
               in
-              let rec validate = function
-                | [] -> Ok ()
-                | row :: rest ->
-                    if List.length row <> List.length t.columns then
-                      Error "sync_rows: column count mismatch"
-                    else
-                      match check_cells row with
-                      | Error _ as e -> e
-                      | Ok () -> (
-                          match List.nth_opt row col with
-                          | None -> Error "sync_rows: row too short"
-                          | Some key ->
-                              if Hashtbl.mem cand_tbl key then
-                                Error
-                                  ("sync_rows: duplicate candidate \
-                                    key on " ^ table)
-                              else begin
-                                Hashtbl.replace cand_tbl key row;
-                                validate rest
-                              end)
-              in
-              match validate candidates with
+              match validate 0 with
               | Error _ as e -> e
               | Ok () -> (
                   try
-                    (* full set scans the index once; a subset
-                       probes only its candidate keys *)
-                    let existing =
-                      if full then existing_key_hashes db ki t col
-                      else
-                        List.concat_map
-                          (fun row ->
-                            let key =
-                              Option.get (List.nth_opt row col)
-                            in
-                            match
-                              index_entries_for_key db ki t col key
-                            with
-                            | Ok entries ->
-                                List.map
-                                  (fun entry ->
-                                    ( key,
-                                      entry_hash db t col key entry ))
-                                  entries
-                            | Error msg -> raise (Corrupt msg))
-                          candidates
-                    in
-                    let exist_tbl =
-                      Hashtbl.create (max 16 (List.length existing * 2))
-                    in
-                    List.iter
-                      (fun (key, hash) ->
-                        if Hashtbl.mem exist_tbl key then
+                    (* candidate order by key; already-sorted
+                       candidates (the compiler shape) skip
+                       the sort *)
+                    let order = Array.init n_cand (fun i -> i) in
+                    let sorted = ref true in
+                    for i = 1 to n_cand - 1 do
+                      let c = compare_cell keys.(i - 1) keys.(i) in
+                      if c > 0 then sorted := false
+                      else if c = 0 then
+                        raise
+                          (Failure
+                             ("sync_rows: duplicate candidate \
+                               key on " ^ table))
+                    done;
+                    if not !sorted then begin
+                      Array.sort
+                        (fun a b ->
+                          match compare_cell keys.(a) keys.(b) with
+                          | 0 -> compare a b
+                          | n -> n)
+                        order;
+                      for i = 1 to n_cand - 1 do
+                        if
+                          compare_cell keys.(order.(i - 1))
+                            keys.(order.(i))
+                          = 0
+                        then
                           raise
                             (Failure
-                               ("sync_rows: existing key is not \
-                                 unique on " ^ table));
-                        Hashtbl.replace exist_tbl key hash)
-                      existing;
+                               ("sync_rows: duplicate candidate \
+                                 key on " ^ table))
+                      done
+                    end;
+                    let hasher = lane_hasher_create () in
+                    let ph_state = packed_hash_state_create () in
+                    let fd_ref = ref None in
+                    let get_fd () =
+                      match !fd_ref with
+                      | Some fd -> fd
+                      | None ->
+                          let fd = snap_fd_for db t in
+                          fd_ref := Some fd;
+                          fd
+                    in
                     let added = ref [] in
                     let modified = ref [] in
+                    let deleted = ref [] in
                     let unchanged = ref 0 in
-                    List.iter
-                      (fun row ->
-                        let key =
-                          Option.get (List.nth_opt row col)
-                        in
-                        match Hashtbl.find_opt exist_tbl key with
-                        | None -> added := (key, row) :: !added
-                        | Some hash ->
-                            if hash = row_hash_for db row then incr unchanged
-                            else modified := (key, row) :: !modified)
-                      candidates;
-                    let added = List.rev !added in
-                    let modified = List.rev !modified in
-                    let deleted =
-                      if not full then []
-                      else
-                        existing
-                        |> List.filter_map (fun (key, _) ->
-                               if Hashtbl.mem cand_tbl key then None
-                               else Some key)
-                        |> List.sort compare_cell
+                    let ci = ref 0 in
+                    let prev_key = ref None in
+                    let prev_matched = ref false in
+                    (* one existing (key, hash) in key order;
+                       [count_existing] is false for existing
+                       rows outside a subset sync, whose
+                       duplicates the probe form never saw *)
+                    (* [entry] is [Some] on the streamed/probed
+                       paths (packed rows compare cell-wise),
+                       [None] with a precomputed [hash] on the
+                       existing-list path *)
+                    let on_existing key entry hash count_existing =
+                      (* duplicate existing key: always an
+                         error on a full sync; on a subset
+                         sync only when it matches a
+                         candidate (the probe form never saw
+                         duplicates outside the subset) *)
+                      (match !prev_key with
+                       | Some prev
+                         when compare_cell prev key = 0
+                              && (count_existing || !prev_matched) ->
+                           raise
+                             (Failure
+                                ("sync_rows: existing key is not \
+                                  unique on " ^ table))
+                       | _ -> ());
+                      let rec advance () =
+                        if !ci < n_cand then begin
+                          let oi = order.(!ci) in
+                          let c = compare_cell keys.(oi) key in
+                          if c < 0 then begin
+                            added := (oi, keys.(oi), cand.(oi)) :: !added;
+                            incr ci;
+                            advance ()
+                          end
+                          else if c = 0 then begin
+                            let same =
+                              match entry with
+                              | Some (Snap_row (off, len, Chunk64)) ->
+                                  packed_row_equals_state db
+                                    (get_fd ()) t ph_state hasher
+                                    off len cand.(oi)
+                              | Some entry ->
+                                  entry_hash_state db (get_fd ()) t
+                                    ph_state col key entry
+                                  = row_hash_for_with hasher db
+                                      cand.(oi)
+                              | None ->
+                                  hash
+                                  = row_hash_for_with hasher db
+                                      cand.(oi)
+                            in
+                            if same then incr unchanged
+                            else
+                              modified :=
+                                (oi, keys.(oi), cand.(oi)) :: !modified;
+                            incr ci;
+                            true
+                          end
+                          else begin
+                            if full then deleted := key :: !deleted;
+                            false
+                          end
+                        end
+                        else begin
+                          if full then deleted := key :: !deleted;
+                          false
+                        end
+                      in
+                      let matched = advance () in
+                      prev_key := Some key;
+                      prev_matched := matched
                     in
+                    let clean_segment =
+                      match (ki.ki_snap, db.base_path) with
+                      | Some (offset, len), Some path
+                        when (not t.snap_stale)
+                             && ki.ki_cache = None
+                             && not (overlay_nonempty t) -> (
+                          match sorted_descriptor db ki path offset len with
+                          | Some si -> Some (path, offset, si)
+                          | None -> None)
+                      | _ -> None
+                    in
+                    (match clean_segment with
+                     | Some (path, offset, si)
+                       when full || n_cand * 8 >= t.row_count ->
+                         fd_ref := Some (base_fd db path);
+                         ph_state.ph_bulk <- true;
+                         Array.iteri
+                           (fun bi blk ->
+                             let view =
+                               block_view_for_probe db path offset si bi
+                             in
+                             decode_block_entries_iter si blk view
+                               (fun key entry ->
+                                 on_existing key (Some entry) 0L full))
+                           si.si_blocks
+                     | _ ->
+                         if full then begin
+                           let existing =
+                             Array.of_list
+                               (existing_key_hashes db ki t col)
+                           in
+                           Array.sort
+                             (fun (a, _) (b, _) -> compare_cell a b)
+                             existing;
+                           Array.iter
+                             (fun (key, hash) ->
+                               on_existing key None hash true)
+                             existing
+                         end
+                         else
+                           (* small subset: probe candidate keys
+                              in key order *)
+                           for i = 0 to n_cand - 1 do
+                             let oi = order.(i) in
+                             let key = keys.(oi) in
+                             match
+                               index_entries_for_key db ki t col key
+                             with
+                             | Ok entries ->
+                                 if entries = [] then begin
+                                   (* no existing row: the merge
+                                      pointer is exactly here *)
+                                   added :=
+                                     (oi, key, cand.(oi)) :: !added;
+                                   incr ci;
+                                   prev_key := Some key;
+                                   prev_matched := true
+                                 end
+                                 else
+                                   List.iter
+                                     (fun entry ->
+                                       on_existing key (Some entry) 0L
+                                         true)
+                                     entries
+                             | Error msg -> raise (Corrupt msg)
+                           done);
+                    while !ci < n_cand do
+                      let oi = order.(!ci) in
+                      added := (oi, keys.(oi), cand.(oi)) :: !added;
+                      incr ci
+                    done;
+                    let by_candidate_order lst =
+                      lst
+                      |> List.sort (fun (a, _, _) (b, _, _) ->
+                             compare a b)
+                      |> List.map (fun (_, key, row) -> (key, row))
+                    in
+                    let added = by_candidate_order !added in
+                    let modified = by_candidate_order !modified in
+                    let deleted = List.rev !deleted in
                     (* apply: deletes, updates, inserts *)
                     let apply () =
                       let step_delete =
@@ -11101,6 +12175,36 @@ let () =
       match find_index db table column with
       | None -> None
       | Some _ -> Some (lookup_by db table column key)
+
+(* Phase 42 gate: the typed getters probe only when a
+   persisted segment still describes the table (clean or
+   overlay-merged) or a hash cache is already built and
+   maintained.  Otherwise [None] and the caller scans,
+   exactly as before indexes were declared -- in
+   particular a live table whose cache a delete/update
+   just invalidated does not pay a hash rebuild per get,
+   and a freshly declared index on an old file does not
+   force a segment scan before its first snapshot. *)
+let keyed_fast_ready db table column =
+  match (find_table db table, find_index db table column) with
+  | Some t, Some ki ->
+      ki.ki_cache <> None
+      || (ki.ki_snap <> None && not t.snap_stale)
+  | _ -> false
+
+let () =
+  keyed_rows_hook :=
+    fun db table column key ->
+      if keyed_fast_ready db table column then
+        Some (lookup_by db table column key)
+      else None
+
+let () =
+  keyed_meta_hook :=
+    fun db table column key ->
+      if keyed_fast_ready db table column then
+        Some (lookup_meta_by db table column key)
+      else None
 
 let write_all fd data =
   let written = ref 0 in
@@ -11190,6 +12294,7 @@ let save_snapshot db path =
     db.base_torn <- false;
     db.base_format <- 7;
     Hashtbl.clear db.chunk_cache;
+    db.last_packed_seg <- None;
     db.chunk_arena <- [];
     db.chunk_arena_used <- 0;
     db.last_chunk <- None;
