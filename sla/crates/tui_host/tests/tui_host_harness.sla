@@ -2208,6 +2208,7 @@ fn h_visual_screens() {
     h_providererror();
     h_goal();
     h_decision();
+    h_managedpolicy();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -7389,4 +7390,313 @@ fn h_dec_case_38(j: &ThJson) -> Str {
     h_dec_push_text(&p, th_s("hello"));
     h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
     return h_dec_gen(j, th_dec_generate(j, th_s("openrouter"), th_s("system-one"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s("root"), true, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
+}
+
+fn h_managedpolicy() {
+    let j: ThJson = th_json_new();
+    h_line("mp.stmts", h_mp_stmts_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"deny\"},{\"action\":\"read\",\"resource\":\"/etc/*\",\"effect\":\"allow\",\"message\":\"custom\"},{\"action\":\"x\",\"resource\":\"y\",\"effect\":\"maybe\"},{\"action\":\"x\",\"resource\":\"y\"},{\"action\":1,\"resource\":\"y\",\"effect\":\"deny\"},\"junk\",{\"action\":\"mcp.use\",\"resource\":\"*\",\"effect\":\"deny\",\"message\":42}]"), false, th_s("")));
+    h_line("mp.stmts_msg", h_mp_stmts_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"deny\"},{\"action\":\"read\",\"resource\":\"/etc/*\",\"effect\":\"allow\",\"message\":\"custom\"},{\"action\":\"x\",\"resource\":\"y\",\"effect\":\"maybe\"},{\"action\":\"x\",\"resource\":\"y\"},{\"action\":1,\"resource\":\"y\",\"effect\":\"deny\"},\"junk\",{\"action\":\"mcp.use\",\"resource\":\"*\",\"effect\":\"deny\",\"message\":42}]"), true, th_s("org says no")));
+    h_line("mp.stmts_empty", h_mp_stmts_line(&j, th_s("[]"), false, th_s("")));
+    h_line("mp.stmts_dup_keys", h_mp_stmts_line(&j, th_s("[{\"action\":\"a\",\"action\":\"b\",\"resource\":\"r\",\"effect\":\"deny\"}]"), false, th_s("")));
+    h_line("mp.entries_doc_rev", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("0")), h_mp_i64s(th_s("0")), h_mp_strs(th_s("")), h_mp_nodes(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_two_docs", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("0,0")), h_mp_i64s(th_s("0,0")), h_mp_strs(th_s("")), h_mp_nodes(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}][{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_dir_skip", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("1,0")), h_mp_i64s(th_s("0,0")), h_mp_strs(th_s("")), h_mp_nodes(&j, th_s("-[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_integration_org", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("2")), h_mp_i64s(th_s("1")), h_mp_strs(th_s("Acme")), h_mp_nodes(&j, th_s("[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_integration_noorg", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("2")), h_mp_i64s(th_s("0")), h_mp_strs(th_s("")), h_mp_nodes(&j, th_s("[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_integration_empty_org", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("2")), h_mp_i64s(th_s("1")), h_mp_strs(th_s("")), h_mp_nodes(&j, th_s("[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_wellknown", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("3")), h_mp_i64s(th_s("0")), h_mp_strs(th_s("")), h_mp_nodes(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}]")))));
+    h_line("mp.entries_none_policies", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("0,2")), h_mp_i64s(th_s("0,1")), h_mp_strs(th_s("Acme")), h_mp_nodes(&j, th_s("--")))));
+    h_line("mp.entries_mixed", th_mp_render(th_mp_of_entries(&j, h_mp_i64s(th_s("0,2,3,1")), h_mp_i64s(th_s("0,1,0,0")), h_mp_strs(th_s("Acme")), h_mp_nodes(&j, th_s("[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}][{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}][{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]-")))));
+    h_line("mp.blocked_none", th_mp_blocked_message(false, th_s("")));
+    h_line("mp.blocked_empty", th_mp_blocked_message(true, th_s("")));
+    h_line("mp.blocked_acme", th_mp_blocked_message(true, th_s("Acme")));
+    h_b("mp.wc_exact", th_mp_wildcard(false, th_s("abc"), th_s("abc")));
+    h_b("mp.wc_exact_no", th_mp_wildcard(false, th_s("abc"), th_s("abd")));
+    h_b("mp.wc_star_mid", th_mp_wildcard(false, th_s("aXYZc"), th_s("a*c")));
+    h_b("mp.wc_star_empty", th_mp_wildcard(false, th_s("ac"), th_s("a*c")));
+    h_b("mp.wc_star_all", th_mp_wildcard(false, th_s("anything"), th_s("*")));
+    h_b("mp.wc_star_empty_input", th_mp_wildcard(false, th_s(""), th_s("*")));
+    h_b("mp.wc_quest", th_mp_wildcard(false, th_s("abc"), th_s("a?c")));
+    h_b("mp.wc_quest_no", th_mp_wildcard(false, th_s("ac"), th_s("a?c")));
+    h_b("mp.wc_quest_two", th_mp_wildcard(false, th_s("abcd"), th_s("a??d")));
+    h_b("mp.wc_trailing_star_bare", th_mp_wildcard(false, th_s("foo"), th_s("foo *")));
+    h_b("mp.wc_trailing_star_args", th_mp_wildcard(false, th_s("foo bar baz"), th_s("foo *")));
+    h_b("mp.wc_trailing_star_no", th_mp_wildcard(false, th_s("foobar"), th_s("foo *")));
+    h_b("mp.wc_trailing_star_only", th_mp_wildcard(false, th_s(""), th_s(" *")));
+    h_b("mp.wc_trailing_star_only_args", th_mp_wildcard(false, th_s(" x"), th_s(" *")));
+    h_managedpolicy_1(&j);
+    h_managedpolicy_2(&j);
+    h_managedpolicy_3(&j);
+    h_managedpolicy_4(&j);
+}
+fn h_managedpolicy_1(j: &ThJson) {
+    h_b("mp.wc_slashes", th_mp_wildcard(false, th_s("a\\b\\c"), th_s("a/b/*")));
+    h_b("mp.wc_slashes_pat", th_mp_wildcard(false, th_s("a/b/c"), th_s("a\\b\\*")));
+    h_b("mp.wc_case_sensitive", th_mp_wildcard(false, th_s("ABC"), th_s("abc")));
+    h_b("mp.wc_dot_literal", th_mp_wildcard(false, th_s("a.c"), th_s("a.c")));
+    h_b("mp.wc_dot_no", th_mp_wildcard(false, th_s("abc"), th_s("a.c")));
+    h_b("mp.wc_plus_literal", th_mp_wildcard(false, th_s("a+b"), th_s("a+b")));
+    h_b("mp.wc_star_backtrack", th_mp_wildcard(false, th_s("aaab"), th_s("*a*a*a*b")));
+    h_b("mp.wc_star_backtrack_no", th_mp_wildcard(false, th_s("aaac"), th_s("*a*a*a*b")));
+    h_b("mp.wc_utf8_bmp", th_mp_wildcard(false, th_s("café"), th_s("caf?")));
+    h_b("mp.wc_utf8_astral", th_mp_wildcard(false, th_s("a😀b"), th_s("a??b")));
+    h_b("mp.wc_utf8_astral_one_q", th_mp_wildcard(false, th_s("a😀b"), th_s("a?b")));
+    h_b("mp.wc_invalid_utf8", th_mp_wildcard(false, th_s("aÿb"), th_s("a?b")));
+    h_b("mp.wc_empty_both", th_mp_wildcard(false, th_s(""), th_s("")));
+    h_b("mp.wc_empty_pat", th_mp_wildcard(false, th_s("a"), th_s("")));
+    h_b("mp.wc_greek", th_mp_wildcard(false, th_s("ΑΒ"), th_s("αβ")));
+    h_b("mp.wci_ascii", th_mp_wildcard(true, th_s("AbC"), th_s("aBc")));
+    h_b("mp.wci_latin1", th_mp_wildcard(true, th_s("Été"), th_s("éTÉ")));
+    h_b("mp.wci_greek", th_mp_wildcard(true, th_s("ΑΣ"), th_s("ασ")));
+    h_b("mp.wci_cyrillic", th_mp_wildcard(true, th_s("ЖЯ"), th_s("жя")));
+    h_b("mp.wci_kelvin", th_mp_wildcard(true, th_s("K"), th_s("k")));
+    h_b("mp.wci_long_s", th_mp_wildcard(true, th_s("ſ"), th_s("s")));
+    h_b("mp.wci_y_diaeresis", th_mp_wildcard(true, th_s("Ÿ"), th_s("ÿ")));
+    h_b("mp.wci_times_no_fold", th_mp_wildcard(true, th_s("×"), th_s("÷")));
+    h_b("mp.universal_star", th_mp_is_universal(th_s("*")));
+    h_b("mp.universal_stars", th_mp_is_universal(th_s("***")));
+    h_b("mp.universal_star_space_star", th_mp_is_universal(th_s("* *")));
+    h_b("mp.universal_stars_space", th_mp_is_universal(th_s("** *")));
+    h_b("mp.universal_plain", th_mp_is_universal(th_s("abc")));
+    h_b("mp.universal_empty", th_mp_is_universal(th_s("")));
+    h_b("mp.universal_a_star", th_mp_is_universal(th_s("a*")));
+}
+fn h_managedpolicy_2(j: &ThJson) {
+    h_b("mp.universal_space_star", th_mp_is_universal(th_s(" *")));
+    h_b("mp.winrest_drive", th_mp_is_windows_rest(th_s("C:/x")));
+    h_b("mp.winrest_drive_bs", th_mp_is_windows_rest(th_s("c:\\x")));
+    h_b("mp.winrest_unc", th_mp_is_windows_rest(th_s("//server/x")));
+    h_b("mp.winrest_unc_bs", th_mp_is_windows_rest(th_s("\\\\server\\x")));
+    h_b("mp.winrest_posix", th_mp_is_windows_rest(th_s("/x")));
+    h_b("mp.winrest_rel", th_mp_is_windows_rest(th_s("x/y")));
+    h_b("mp.winrest_drive_rel", th_mp_is_windows_rest(th_s("C:x")));
+    h_b("mp.wsid_ok", th_mp_is_workspace_id(th_s("wrk_abc-1_X")));
+    h_b("mp.wsid_short", th_mp_is_workspace_id(th_s("wrk_")));
+    h_b("mp.wsid_bad_char", th_mp_is_workspace_id(th_s("wrk_a.b")));
+    h_b("mp.wsid_no_prefix", th_mp_is_workspace_id(th_s("abc")));
+    h_b("mp.mname_ok", th_mp_is_machine_name(th_s("box-1")));
+    h_b("mp.mname_local", th_mp_is_machine_name(th_s("local")));
+    h_b("mp.mname_one", th_mp_is_machine_name(th_s("a")));
+    h_b("mp.mname_upper", th_mp_is_machine_name(th_s("Box")));
+    h_b("mp.mname_digit_start", th_mp_is_machine_name(th_s("1box")));
+    h_b("mp.mname_long", th_mp_is_machine_name(th_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")));
+    h_b("mp.mname_too_long", th_mp_is_machine_name(th_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")));
+    h_b("mp.mrest_star", th_mp_is_machine_rest(th_s("*")));
+    h_b("mp.mrest_tilde", th_mp_is_machine_rest(th_s("~/x")));
+    h_b("mp.mrest_bs", th_mp_is_machine_rest(th_s("\\x")));
+    h_b("mp.mrest_slash", th_mp_is_machine_rest(th_s("/x")));
+    h_b("mp.mrest_root", th_mp_is_machine_rest(th_s("/")));
+    h_b("mp.mrest_dbl_slash", th_mp_is_machine_rest(th_s("//x")));
+    h_b("mp.mrest_drive", th_mp_is_machine_rest(th_s("C:\\x")));
+    h_b("mp.mrest_rel", th_mp_is_machine_rest(th_s("x")));
+    h_b("mp.ic_nonpath", th_mp_ignores_case(0, false, false, false, false, false, th_s("tool.use"), true, th_s("x")));
+    h_b("mp.ic_path_plain", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("x")));
+    h_b("mp.ic_path_win", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("C:/x")));
+}
+fn h_managedpolicy_3(j: &ThJson) {
+    h_b("mp.ic_path_none", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), false, th_s("")));
+    h_b("mp.ic_path_opt_true", th_mp_ignores_case(0, false, true, true, false, false, th_s("read"), true, th_s("x")));
+    h_b("mp.ic_path_opt_false_win", th_mp_ignores_case(0, false, true, false, false, false, th_s("edit"), true, th_s("C:/x")));
+    h_b("mp.ic_machine_win_rest", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("box:C:/x")));
+    h_b("mp.ic_local_win_rest", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("local:C:/x")));
+    h_b("mp.ic_wsid_win_rest", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("wrk_a:C:/x")));
+    h_b("mp.ic_wsid_plain", th_mp_ignores_case(0, false, true, true, false, false, th_s("read"), true, th_s("wrk_a:/x")));
+    h_b("mp.ic_machine_rest", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("box:/x")));
+    h_b("mp.ic_machine_rest_opt", th_mp_ignores_case(0, false, true, true, false, false, th_s("read"), true, th_s("box:/x")));
+    h_b("mp.ic_unknown_prefix", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("ab:/x")));
+    h_b("mp.ic_colon_early", th_mp_ignores_case(0, false, false, false, false, false, th_s("read"), true, th_s("a:/x")));
+    h_b("mp.ic_machine_opt", th_mp_ignores_case(0, false, false, false, true, true, th_s("read"), true, th_s("box:/x")));
+    h_line("mp.decide_shell_deny", h_mp_decide_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use"), th_s("shell:rm -rf")));
+    h_b("mp.denied_shell_deny", h_mp_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use"), th_s("shell:rm -rf")));
+    h_line("mp.decide_shell_allow", h_mp_decide_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use"), th_s("shell:ls")));
+    h_b("mp.denied_shell_allow", h_mp_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use"), th_s("shell:ls")));
+    h_line("mp.decide_no_match", h_mp_decide_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use"), th_s("edit:x")));
+    h_b("mp.denied_no_match", h_mp_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use"), th_s("edit:x")));
+    h_line("mp.decide_read_win_case", h_mp_decide_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("read"), th_s("c:/secret/file")));
+    h_b("mp.denied_read_win_case", h_mp_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("read"), th_s("c:/secret/file")));
+    h_line("mp.decide_read_posix_case", h_mp_decide_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("read"), th_s("/etc/passwd")));
+    h_b("mp.denied_read_posix_case", h_mp_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("read"), th_s("/etc/passwd")));
+    h_b("mp.opaque_allow_star", h_mp_opaque_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"}]"), th_s("tool.use")));
+    h_b("mp.opaque_allow_shell_star", h_mp_opaque_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("tool.use")));
+    h_b("mp.opaque_deny_shell", h_mp_opaque_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:ls\",\"effect\":\"deny\"}]"), th_s("tool.use")));
+    h_b("mp.opaque_deny_other", h_mp_opaque_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"edit:x\",\"effect\":\"deny\"}]"), th_s("tool.use")));
+    h_b("mp.opaque_none", h_mp_opaque_line(&j, th_s("[]"), th_s("tool.use")));
+    h_b("mp.plugin_deny_spec", h_mp_plugin_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("npm:evil-pkg"), th_s("npm:evil-pkg@1")));
+    h_b("mp.plugin_allow_wildcard_scheme", h_mp_plugin_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("git+https://example.com/x"), th_s("git+https://example.com/x")));
+    h_b("mp.plugin_no_match", h_mp_plugin_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), th_s("npm:good"), th_s("npm:good")));
+}
+fn h_managedpolicy_4(j: &ThJson) {
+    h_b("mp.plugin_allow_bare_star", h_mp_plugin_line(&j, th_s("[{\"action\":\"plugin.use\",\"resource\":\"*\",\"effect\":\"allow\"}]"), th_s("git+https://x"), th_s("git+https://x")));
+    h_b("mp.plugin_allow_abs_path", h_mp_plugin_line(&j, th_s("[{\"action\":\"plugin.use\",\"resource\":\"/abs/*\",\"effect\":\"allow\"}]"), th_s("/abs/path:x"), th_s("/abs/path:x")));
+    h_line("mp.acct_org", h_mp_account_line(h_mp_strs(th_s("orgIDaccountID")), h_mp_i64s(th_s("0,0")), h_mp_strs(th_s("org1acct1"))));
+    h_line("mp.acct_fallback", h_mp_account_line(h_mp_strs(th_s("accountID")), h_mp_i64s(th_s("0")), h_mp_strs(th_s("acct1"))));
+    h_line("mp.acct_empty_org", h_mp_account_line(h_mp_strs(th_s("orgIDaccountID")), h_mp_i64s(th_s("0,0")), h_mp_strs(th_s("acct1"))));
+    h_line("mp.acct_nonstring_org", h_mp_account_line(h_mp_strs(th_s("orgIDaccountID")), h_mp_i64s(th_s("1,0")), h_mp_strs(th_s("acct1"))));
+    h_line("mp.acct_none", h_mp_account_line(h_mp_strs(th_s("other")), h_mp_i64s(th_s("0")), h_mp_strs(th_s("x"))));
+    h_line("mp.acct_dup_first", h_mp_account_line(h_mp_strs(th_s("orgIDorgID")), h_mp_i64s(th_s("0,0")), h_mp_strs(th_s("firstsecond"))));
+    h_line("mp.acct_no_metadata", h_mp_account_line(h_mp_strs(th_s("")), h_mp_i64s(th_s("")), h_mp_strs(th_s(""))));
+    h_line("mp.int_resource_with", th_mp_integration_resource(th_s("gh"), true, th_s("acct1")));
+    h_b("mp.int_denied_with", h_mp_int_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), true, th_s("acct1"), th_s("gh")));
+    h_line("mp.int_resource_without", th_mp_integration_resource(th_s("gh"), false, th_s("")));
+    h_b("mp.int_denied_without", h_mp_int_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), false, th_s(""), th_s("gh")));
+    h_line("mp.int_resource_other", th_mp_integration_resource(th_s("gh"), true, th_s("acct2")));
+    h_b("mp.int_denied_other", h_mp_int_denied_line(&j, th_s("[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]"), true, th_s("acct2"), th_s("gh")));
+    h_line("es.none", h_es_line(th_s(""), 0 - 1));
+    h_line("es.simple", h_es_line(th_s("1TypeError01boom00-11"), 0));
+    h_line("es.tag_wins", h_es_line(th_s("1TypeError1CustomTag1boom00-11"), 0));
+    h_line("es.unknown", h_es_line(th_s("001boom00-11"), 0));
+    h_line("es.empty_message", h_es_line(th_s("1E0100-11"), 0));
+    h_line("es.no_message", h_es_line(th_s("1E0000-11"), 0));
+    h_line("es.code_string", h_es_line(th_s("1E01m1ENOENT1-2-11"), 0));
+    h_line("es.code_number", h_es_line(th_s("1E00240412.5-11"), 0));
+    h_line("es.chain", h_es_line(th_s("1Outer01outer001101Inner1inner1E_IN021001root0113-11"), 0));
+    h_line("es.cycle", h_es_line(th_s("1Loop01again0001"), 0));
+    h_line("es.cap8", h_es_line(th_s("1E001m000111E101m100211E201m200311E301m300411E401m400511E501m500611E601m600711E701m700811E801m800911E901m9001011E1001m10001111E1101m1100-11"), 0));
+    h_line("es.not_error", h_es_line(th_s("1Plain01x00-10"), 0));
+    h_line("es.escape", h_es_line(th_s("1E\"\\01a
+b	c00-11"), 0));
+}
+
+fn h_mp_stmts_line(j: &ThJson, text: Str, has_msg: bool,
+                   msg: Str) -> Str {
+    let node: i64 = th_json_parse(j, text);
+    return th_mp_render(th_mp_of_json(j, node, has_msg, msg));
+}
+fn h_mp_decide_line(j: &ThJson, text: Str, action: Str,
+                    resource: Str) -> Str {
+    let node: i64 = th_json_parse(j, text);
+    let m: ThMp = th_mp_of_json(j, node, false, th_s(""));
+    return th_mp_decision(0, false, &m, action, resource);
+}
+fn h_mp_denied_line(j: &ThJson, text: Str, action: Str,
+                    resource: Str) -> bool {
+    let node: i64 = th_json_parse(j, text);
+    let m: ThMp = th_mp_of_json(j, node, false, th_s(""));
+    return th_mp_denied(0, false, &m, action, resource);
+}
+fn h_mp_plugin_line(j: &ThJson, text: Str, target: Str,
+                    spec: Str) -> bool {
+    let node: i64 = th_json_parse(j, text);
+    let m: ThMp = th_mp_of_json(j, node, false, th_s(""));
+    return th_mp_plugin_denied(&m, target, spec);
+}
+fn h_mp_opaque_line(j: &ThJson, text: Str,
+                    action: Str) -> bool {
+    let node: i64 = th_json_parse(j, text);
+    let m: ThMp = th_mp_of_json(j, node, false, th_s(""));
+    return th_mp_opaque_shell_denied(&m, action);
+}
+fn h_mp_int_denied_line(j: &ThJson, text: Str,
+                        has_account: bool, account: Str,
+                        id: Str) -> bool {
+    let node: i64 = th_json_parse(j, text);
+    let m: ThMp = th_mp_of_json(j, node, false, th_s(""));
+    return th_mp_integration_denied(0, false, &m,
+        has_account, account, id);
+}
+fn h_mp_account_line(keys: Vec<Str>, kinds: Vec<i64>,
+                     vals: Vec<Str>) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_mp_account(keys, kinds, vals, &out) {
+        return out[0];
+    };
+    return th_s("-");
+}
+
+fn h_mp_strs(packed: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    if packed.len == 1 && str_byte(packed, 0) == 2 {
+        return v;
+    };
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= packed.len {
+        if i == packed.len || str_byte(packed, i) == 1 {
+            th_push_str(&v, str_sub(packed, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return v;
+}
+fn h_mp_i64s(packed: Str) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    if packed.len == 0 { return v; };
+    let cur: i64 = 0;
+    let neg: bool = false;
+    let i: u64 = 0;
+    while i <= packed.len {
+        if i == packed.len || str_byte(packed, i) == 44 {
+            if neg { th_push_i64(&v, 0 - cur); }
+            else { th_push_i64(&v, cur); };
+            cur = 0; neg = false;
+        } else if str_byte(packed, i) == 45 {
+            neg = true;
+        } else {
+            cur = cur * 10 + (str_byte(packed, i) - 48);
+        };
+        i = i + 1;
+    }
+    return v;
+}
+fn h_mp_nodes(j: &ThJson, packed: Str) -> Vec<i64> {
+    let parts: Vec<Str> = h_mp_strs(packed);
+    let v: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(parts) {
+        if th_eq(parts[i], th_s("-")) {
+            th_push_i64(&v, 0 - 1);
+        } else {
+            th_push_i64(&v, th_json_parse(j, parts[i]));
+        };
+        i = i + 1;
+    }
+    return v;
+}
+fn h_mp_atoi(s: Str) -> i64 {
+    let v: Vec<i64> = h_mp_i64s(s);
+    if len(v) == 0 { return 0; };
+    return v[0];
+}
+fn h_es_line(spec: Str, start: i64) -> Str {
+    let e: ThEs = h_es_new();
+    if spec.len > 0 {
+        let nodes: Vec<Str> = Vec::new();
+        let st: u64 = 0;
+        let i: u64 = 0;
+        while i <= spec.len {
+            if i == spec.len || str_byte(spec, i) == 2 {
+                th_push_str(&nodes,
+                    str_sub(spec, st, i - st));
+                st = i + 1;
+            };
+            i = i + 1;
+        }
+        let n: u64 = 0;
+        while n < len(nodes) {
+            let f: Vec<Str> = h_mp_strs(nodes[n]);
+            th_push_i64(&e.has_name, h_mp_atoi(f[0]));
+            th_push_str(&e.names, f[1]);
+            th_push_i64(&e.has_tag, h_mp_atoi(f[2]));
+            th_push_str(&e.tags, f[3]);
+            th_push_i64(&e.has_message, h_mp_atoi(f[4]));
+            th_push_str(&e.messages, f[5]);
+            th_push_i64(&e.code_kind, h_mp_atoi(f[6]));
+            th_push_str(&e.codes, f[7]);
+            th_push_i64(&e.has_errno, h_mp_atoi(f[8]));
+            th_push_str(&e.errnos, f[9]);
+            th_push_i64(&e.cause, h_mp_atoi(f[10]));
+            th_push_i64(&e.is_error, h_mp_atoi(f[11]));
+            n = n + 1;
+        }
+    };
+    return th_es_render(&e, start);
+}
+fn h_es_new() -> ThEs {
+    return ThEs { has_name: Vec::new(), names: Vec::new(),
+        has_tag: Vec::new(), tags: Vec::new(),
+        has_message: Vec::new(), messages: Vec::new(),
+        code_kind: Vec::new(), codes: Vec::new(),
+        has_errno: Vec::new(), errnos: Vec::new(),
+        cause: Vec::new(), is_error: Vec::new() };
 }

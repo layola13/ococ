@@ -998,3 +998,26 @@ provider defaults, query application, answers-match gate).
 Transport execution stays an effect face. Pty --script
 decision preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Managed policy + error summary assembly landed (TUI40):
+lib/managed_policy.ml with the Permission wildcard/managed
+subset and lib/error_summary.ml deterministic semantics.
+Statements ride parallel vecs, policies input rides the ThJson
+arena; statements_of_json filter/message default,
+statements_of_entries per-entry reversal (directory skip,
+integration organization blocked message, wellknown/document
+default), policy_blocked_message, wildcard_match (UTF-16 code
+units, invalid UTF-8 sentinel, fold ranges, trailing " *"
+optional group, slash normalization), is_universal_pattern,
+is_windows_rest, is_workspace_id, is_machine_name,
+is_machine_rest, ignores_case with platform injected
+(os_kind/platform_ignores, Linux oracle), managed
+match/decision/denied earliest-match, opaque_shell_denied,
+integration_resource, account_of_value orgID/accountID field
+pick, integration_denied and plugin_denied scheme-target
+allow gate. Error summary chain over flat nodes (cause index
+identity, cap 8, tag>name>unknown, empty message drop,
+code/errno raw text) rendering entry JSON in field order.
+Config/credential loading stays an effect face. Pty --script
+managedpolicy preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.

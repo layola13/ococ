@@ -12407,3 +12407,1254 @@ let () =
   line "dec.total_input_only" ((match Decision.total_tokens (Some (10.5)) None None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
   line "dec.total_frac" ((match Decision.total_tokens (Some (0.1)) (Some (0.2)) None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
   line "dec.total_neg" ((match Decision.total_tokens (Some (-3.)) (Some (10.)) None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
+;;
+
+let line name value = Printf.printf "%s=%s\n" name value
+let b name value = line name (if value then "true" else "false")
+module JsonMp = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Permission = struct
+let normalize_slashes s = String.map (fun c -> if c = '\\' then '/' else c) s
+
+(* Tokens after the original's regex compilation: '*' -> any run,
+   '?' -> any single char, everything else literal. A trailing " *"
+   becomes an optional group: "foo *" matches "foo" and "foo ...".
+   The original compiles to a JS RegExp without the u flag, so '.'
+   is one UTF-16 code unit: a BMP character is one unit, an astral
+   character two. Decode UTF-8 into code units to match. Matching
+   is the classic two-row DP, O(tokens * units), no backtracking
+   blowup on patterns like "*a*a*a*b". *)
+type token = Lit of int | Star | Quest
+
+let code_units s =
+  let len = String.length s in
+  let units = ref [] in
+  let push cp =
+    if cp < 0x10000 then units := cp :: !units
+    else begin
+      let v = cp - 0x10000 in
+      units := (0xDC00 + (v land 0x3FF)) :: (0xD800 + (v lsr 10)) :: !units
+    end
+  in
+  let cont i =
+    if i < len then
+      let c = Char.code s.[i] in
+      if c >= 0x80 && c < 0xC0 then Some (c land 0x3F) else None
+    else None
+  in
+  let rec go i =
+    if i < len then begin
+      let c = Char.code s.[i] in
+      if c < 0x80 then begin push c; go (i + 1) end
+      else if c >= 0xC2 && c < 0xE0 then
+        match cont (i + 1) with
+        | Some a -> push (((c land 0x1F) lsl 6) lor a); go (i + 2)
+        | None -> push (0x110000 + c); go (i + 1)
+      else if c >= 0xE0 && c < 0xF0 then
+        match (cont (i + 1), cont (i + 2)) with
+        | Some a, Some b ->
+            push (((c land 0x0F) lsl 12) lor (a lsl 6) lor b); go (i + 3)
+        | _ -> push (0x110000 + c); go (i + 1)
+      else if c >= 0xF0 && c < 0xF5 then
+        match (cont (i + 1), cont (i + 2), cont (i + 3)) with
+        | Some a, Some b, Some d ->
+            push
+              (((c land 0x07) lsl 18) lor (a lsl 12) lor (b lsl 6) lor d);
+            go (i + 4)
+        | _ -> push (0x110000 + c); go (i + 1)
+      else begin push (0x110000 + c); go (i + 1) end
+    end
+  in
+  go 0;
+  Array.of_list (List.rev !units)
+
+(* JS RegExp i flag: Unicode simple case folding. Cover ASCII,
+   Latin-1, Greek and Cyrillic capitals; other units fold to
+   themselves. *)
+let fold_unit u =
+  if u >= 0x41 && u <= 0x5A then u + 0x20
+  else if u >= 0xC0 && u <= 0xDE && u <> 0xD7 then u + 0x20
+  else if u >= 0x391 && u <= 0x3A1 then u + 0x20
+  else if u >= 0x3A3 && u <= 0x3AB then u + 0x20
+  else if u >= 0x410 && u <= 0x42F then u + 0x20
+  else if u = 0x212A then Char.code 'k'
+  else if u = 0x178 then 0xFF
+  else if u = 0x17F then Char.code 's'
+  else u
+
+let tokens_of_pattern pattern =
+  Array.map
+    (fun u ->
+      if u = Char.code '*' then Star
+      else if u = Char.code '?' then Quest
+      else Lit u)
+    (code_units pattern)
+
+let match_tokens ~ignore_case tokens input =
+  let n = Array.length input in
+  let prev = Array.make (n + 1) false in
+  prev.(0) <- true;
+  Array.iter
+    (fun token ->
+      let cur = Array.make (n + 1) false in
+      (match token with
+       | Star ->
+           cur.(0) <- prev.(0);
+           for j = 1 to n do
+             cur.(j) <- prev.(j) || cur.(j - 1)
+           done
+       | Quest ->
+           for j = 1 to n do
+             cur.(j) <- prev.(j - 1)
+           done
+       | Lit c ->
+           let c = if ignore_case then fold_unit c else c in
+           for j = 1 to n do
+             let d = input.(j - 1) in
+             let d = if ignore_case then fold_unit d else d in
+             cur.(j) <- prev.(j - 1) && c = d
+           done);
+      Array.blit cur 0 prev 0 (n + 1))
+    tokens;
+  prev.(n)
+
+let wildcard_match ?(ignore_case = false) input pattern =
+  let input = code_units (normalize_slashes input) in
+  let pattern = normalize_slashes pattern in
+  let len = String.length pattern in
+  if len >= 2 && pattern.[len - 2] = ' ' && pattern.[len - 1] = '*' then
+    (* escaped.endsWith(" .*") -> "( .*)?" *)
+    let prefix = String.sub pattern 0 (len - 2) in
+    match_tokens ~ignore_case (tokens_of_pattern prefix) input
+    || match_tokens ~ignore_case
+         (Array.append (tokens_of_pattern prefix) [| Lit (Char.code ' '); Star |])
+         input
+  else match_tokens ~ignore_case (tokens_of_pattern pattern) input
+
+let path_actions = [ "external_directory"; "read"; "edit" ]
+let explicit_actions = [ "artifact_publish" ]
+
+let is_universal_pattern pattern =
+  let len = String.length pattern in
+  let stars_end =
+    let rec go i = if i < len && pattern.[i] = '*' then go (i + 1) else i in
+    go 0
+  in
+  stars_end > 0
+  && (stars_end = len
+     || (stars_end + 2 = len && pattern.[stars_end] = ' '
+        && pattern.[stars_end + 1] = '*'))
+
+let is_windows_rest s =
+  let len = String.length s in
+  (len >= 3
+  && ((s.[0] >= 'A' && s.[0] <= 'Z') || (s.[0] >= 'a' && s.[0] <= 'z'))
+  && s.[1] = ':' && (s.[2] = '/' || s.[2] = '\\'))
+  || (len >= 2 && s.[0] = '/' && s.[1] = '/')
+  || (len >= 2 && s.[0] = '\\' && s.[1] = '\\')
+
+let is_workspace_id s =
+  String.length s > 4 && String.sub s 0 4 = "wrk_"
+  && String.for_all
+       (fun c ->
+         (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+         || (c >= '0' && c <= '9') || c = '_' || c = '-')
+       (String.sub s 4 (String.length s - 4))
+
+type evaluate_options = {
+  case_insensitive : bool option;
+  machine_case_insensitive : (string -> bool option) option;
+}
+
+let default_options =
+  { case_insensitive = None; machine_case_insensitive = None }
+
+(* Machine.Name: ^[a-z][a-z0-9-]{1,62}$ and not "local". *)
+let is_machine_name s =
+  let len = String.length s in
+  len >= 2 && len <= 63 && s <> "local" && s.[0] >= 'a' && s.[0] <= 'z'
+  && String.for_all
+       (fun c ->
+         (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-')
+       s
+
+(* MACHINE_REST: ^(?:/(?!/)|~|[A-Za-z]:[\\/]|\\|\*$) *)
+let is_machine_rest s =
+  s = "*"
+  || (String.length s >= 1 && s.[0] = '~')
+  || (String.length s >= 1 && s.[0] = '\\')
+  || (String.length s >= 1 && s.[0] = '/'
+      && (String.length s = 1 || s.[1] <> '/'))
+  || (String.length s >= 3
+      && ((s.[0] >= 'A' && s.[0] <= 'Z') || (s.[0] >= 'a' && s.[0] <= 'z'))
+      && s.[1] = ':' && (s.[2] = '/' || s.[2] = '\\'))
+
+(* policy.ts: path actions ignore case by default on darwin and
+   win32; only Windows-shaped path resources ignore case on Linux,
+   plus an explicit case_insensitive option. *)
+let platform_ignores_case =
+  lazy
+    (Sys.os_type = "Win32" || Sys.os_type = "Cygwin"
+     || Sys.file_exists "/System/Library/CoreServices")
+
+let ignores_case ?(options = default_options) action resource =
+  if not (List.mem action path_actions) then
+    Sys.os_type = "Win32" || Sys.os_type = "Cygwin"
+  else
+    match resource with
+    | Some resource when is_windows_rest resource -> true
+    | Some resource -> (
+        match String.index_opt resource ':' with
+        | Some colon when colon > 1 ->
+            let prefix = String.sub resource 0 colon in
+            let rest =
+              String.sub resource (colon + 1)
+                (String.length resource - colon - 1)
+            in
+            if
+              (prefix = "local" || is_machine_name prefix
+              || is_workspace_id prefix)
+              && is_windows_rest rest
+            then true
+            else if is_workspace_id prefix then false
+            else if is_machine_name prefix && is_machine_rest rest then
+              match
+                Option.bind options.machine_case_insensitive (fun f ->
+                    f prefix)
+              with
+              | Some value -> value
+              | None ->
+                  Option.value options.case_insensitive
+                    ~default:(Lazy.force platform_ignores_case)
+            else
+              Option.value options.case_insensitive
+                ~default:(Lazy.force platform_ignores_case)
+        | _ ->
+            Option.value options.case_insensitive
+              ~default:(Lazy.force platform_ignores_case))
+    | None ->
+        Option.value options.case_insensitive ~default:(Lazy.force platform_ignores_case)
+
+(* Config policy statements in entry order (earliest-loaded first);
+   the earliest match wins, so a managed deny cannot be lifted by a
+   later user/project allow. *)
+type managed_statement = {
+  m_action : string;
+  m_resource : string;
+  m_effect : string; (* allow | deny *)
+  m_message : string;
+}
+
+let policy_blocked_message organization =
+  match organization with
+  | Some name when name <> "" -> "Blocked by " ^ name ^ "'s policy"
+  | Some _ -> "Blocked by your organization's policy"
+  | None -> "Blocked by configuration policy"
+
+let managed_match ?options ?tool_action ?tool_resource statements action
+    resource =
+  List.find_opt
+    (fun statement ->
+      statement.m_action = action
+      && wildcard_match
+           ~ignore_case:
+             (ignores_case ?options
+                (Option.value tool_action ~default:action)
+                tool_resource)
+           resource statement.m_resource)
+    statements
+
+let managed_decision statements action resource =
+  match managed_match statements action resource with
+  | Some statement -> statement.m_effect
+  | None -> "allow"
+
+type managed_tool_decision = Managed_deny of string | Managed_ask
+
+let opaque_shell_denied statements action =
+  let relevant =
+    List.find_opt
+      (fun statement ->
+        statement.m_action = action
+        &&
+        if statement.m_effect = "allow" then
+          statement.m_resource = "*" || statement.m_resource = "shell:*"
+        else
+          statement.m_resource = "*"
+          || (String.length statement.m_resource >= 6
+             && String.sub statement.m_resource 0 6 = "shell:"))
+      statements
+  in
+  match relevant with
+  | Some statement -> statement.m_effect = "deny"
+  | None -> false
+
+
+end
+module Config = struct
+  type t = { policies : JsonMp.t list option }
+end
+module Config_load = struct
+  type entry =
+    | Document of { path : string option; info : Config.t }
+    | Directory of string
+    | Integration of { integration_id : string;
+                       organization : string option;
+                       info : Config.t }
+    | Wellknown of { integration_id : string; info : Config.t }
+end
+module Credential = struct
+  type value =
+    | Key of { metadata : (string * JsonMp.t) list option }
+    | OAuth of { metadata : (string * JsonMp.t) list option }
+    | External of { metadata : (string * JsonMp.t) list option }
+  type entry = { value : value }
+  type t = (string * entry) list
+  let active_entry (creds : t) id = List.assoc_opt id creds
+end
+module Managed_policy = struct
+  module Json = JsonMp
+(* Managed policy statements from config entries, mirroring
+   packages/core/src/managed-policy.ts statements()/decision() and
+   config/plugin/policy.ts: provider.use / integration.use /
+   websearch.use / mcp.use / skill.use deny removes the entry;
+   tool.use / experimental.tool.auto / experimental.permission.save
+   are evaluated in Permission.decide. Statements keep config entry
+   order (earliest-loaded first) and the earliest match wins. *)
+
+let statements_of_json ?message policies =
+  let message =
+    Option.value message ~default:"Blocked by configuration policy"
+  in
+  List.filter_map
+    (fun policy ->
+      match
+        ( Option.bind (Json.find "action" policy) Json.as_string,
+          Option.bind (Json.find "resource" policy) Json.as_string,
+          Option.bind (Json.find "effect" policy) Json.as_string )
+      with
+      | Some action, Some resource, Some effect
+        when effect = "allow" || effect = "deny" ->
+          Some
+            {
+              Permission.m_action = action;
+              m_resource = resource;
+              m_effect = effect;
+              m_message =
+                Option.value
+                  (Option.bind (Json.find "message" policy) Json.as_string)
+                  ~default:message;
+            }
+      | _ -> None)
+    policies
+
+(* Same normalization as Server_seed.policies, without depending on
+   it (server_seed depends on mcp_wiring, which filters by policy). *)
+let statements_of_entries entries =
+  List.concat_map
+    (fun entry ->
+      match entry with
+      | Config_load.Directory _ -> []
+      | Config_load.Integration { organization; info; _ } ->
+          List.rev
+            (statements_of_json
+               ~message:
+                 (Permission.policy_blocked_message
+                    (match organization with
+                     | Some _ as org -> org
+                     | None -> Some ""))
+               (Option.value info.Config.policies ~default:[]))
+      | Config_load.Wellknown { info; _ } ->
+          List.rev
+            (statements_of_json
+               (Option.value info.Config.policies ~default:[]))
+      | Config_load.Document { info; _ } ->
+          (* Earliest-loaded document wins; within a document the
+             last statement wins (managed-policy.ts findLast over
+             reversed entries), so reverse each document here and
+             take the first match. *)
+          List.rev
+            (statements_of_json
+               (Option.value info.Config.policies ~default:[])))
+    entries
+
+let decision statements action resource =
+  Permission.managed_decision statements action resource
+
+let denied statements action resource =
+  decision statements action resource = "deny"
+
+(* integration.use resource: <integration>#<account> when a
+   connection with a known account backs it, else the bare ID. *)
+let integration_resource integration_id account =
+  match account with
+  | Some account -> integration_id ^ "#" ^ account
+  | None -> integration_id
+
+let account_of_value (value : Credential.value) =
+  let metadata =
+    match value with
+    | Credential.Key { metadata; _ } -> metadata
+    | Credential.OAuth { metadata; _ } -> metadata
+    | Credential.External { metadata; _ } -> metadata
+  in
+  match metadata with
+  | None -> None
+  | Some fields -> (
+      let field name =
+        match List.assoc_opt name fields with
+        | Some (Json.String value) when value <> "" -> Some value
+        | _ -> None
+      in
+      match field "orgID" with Some _ as found -> found | None -> field "accountID")
+
+let integration_denied statements credentials integration_id =
+  let account =
+    match Credential.active_entry credentials integration_id with
+    | Some entry -> account_of_value entry.Credential.value
+    | None -> None
+  in
+  denied statements "integration.use"
+    (integration_resource integration_id account)
+
+(* plugin/module.ts matches(): a deny also matches the spec as
+   written; an allow with a wildcard never matches a scheme target
+   (git/URL) unless the resource is a bare *. Earliest match wins. *)
+let plugin_denied statements ~target ~spec =
+  let matches statement =
+    if statement.Permission.m_effect = "deny" then
+      Permission.wildcard_match target statement.m_resource
+      || Permission.wildcard_match spec statement.m_resource
+    else if
+      statement.m_resource <> "*"
+      && (String.contains statement.m_resource '*'
+         || String.contains statement.m_resource '?')
+      && Filename.is_relative target
+      && String.contains target ':'
+    then false
+    else Permission.wildcard_match target statement.m_resource
+  in
+  match
+    List.find_opt
+      (fun statement ->
+        statement.Permission.m_action = "plugin.use" && matches statement)
+      statements
+  with
+  | Some statement -> statement.m_effect = "deny"
+  | None -> false
+
+end
+module MessageMp = struct
+  type json =
+    | Null | Bool of bool | Int of int | Float of float
+    | String of string | Array of json list
+    | Object of (string * json) list
+end
+module Error_summary = struct
+  module Message = MessageMp
+(* ErrorSummary, mirroring core/src/util/error-summary.ts (read as
+   plain text). Stacks are omitted; each entry keeps the
+   classification and message of one error in the cause chain. *)
+
+type error = {
+  name : string option;
+  tag : string option;
+  message : string option;
+  code : [ `String of string | `Number of float ] option;
+  errno : float option;
+  cause : error option;
+  is_error : bool;
+}
+
+type entry = {
+  type_ : string;
+  message : string option;
+  code : [ `String of string | `Number of float ] option;
+  errno : float option;
+}
+
+let make ?name ?tag ?message ?code ?errno ?cause ?(is_error = true) () =
+  { name; tag; message; code; errno; cause; is_error }
+
+let from error =
+  let rec loop seen acc count = function
+    | None -> List.rev acc
+    | Some error ->
+        if count >= 8 || List.memq error seen then List.rev acc
+        else
+          let type_ =
+            match error.tag with
+            | Some tag -> tag
+            | None -> (
+                match error.name with
+                | Some name -> name
+                | None -> "unknown")
+          in
+          let entry =
+            {
+              type_;
+              message =
+                (match error.message with
+                | Some "" | None -> None
+                | some -> some);
+              code = error.code;
+              errno = error.errno;
+            }
+          in
+          loop (error :: seen) (entry :: acc) (count + 1) error.cause
+  in
+  loop [] [] 0 error
+
+let entry_json entry =
+  let fields = [ ("type", Message.String entry.type_) ] in
+  let fields =
+    match entry.message with
+    | Some message -> fields @ [ ("message", Message.String message) ]
+    | None -> fields
+  in
+  let fields =
+    match entry.code with
+    | Some (`String code) -> fields @ [ ("code", Message.String code) ]
+    | Some (`Number code) ->
+        fields @ [ ("code", Message.Float code) ]
+    | None -> fields
+  in
+  let fields =
+    match entry.errno with
+    | Some errno -> fields @ [ ("errno", Message.Float errno) ]
+    | None -> fields
+  in
+  Message.Object fields
+
+let to_json error = Message.Array (List.map entry_json (from error))
+
+end
+let render_stmts stmts =
+  String.concat ";"
+    (List.map
+       (fun (s : Permission.managed_statement) ->
+         s.m_action ^ "|" ^ s.m_resource ^ "|" ^ s.m_effect
+         ^ "|" ^ s.m_message)
+       stmts)
+let policies_of text =
+  match JsonMp.parse text with
+  | Ok (JsonMp.Array items) -> items
+  | _ -> []
+let stmts_of ?message text =
+  Managed_policy.statements_of_json ?message (policies_of text)
+let info_of text =
+  { Config.policies =
+      (match text with
+       | None -> None
+       | Some t -> Some (policies_of t)) }
+let fmt_float f =
+  if f = Float.floor f && Float.abs f < 1e15 then
+    string_of_int (int_of_float f)
+  else Printf.sprintf "%g" f
+let rec render_msg = function
+  | MessageMp.Null -> "null"
+  | MessageMp.Bool v -> if v then "true" else "false"
+  | MessageMp.Int v -> string_of_int v
+  | MessageMp.Float v -> fmt_float v
+  | MessageMp.String s -> JsonMp.to_string (JsonMp.String s)
+  | MessageMp.Array items ->
+      "[" ^ String.concat "," (List.map render_msg items) ^ "]"
+  | MessageMp.Object fields ->
+      "{" ^ String.concat ","
+        (List.map
+           (fun (k, v) ->
+             JsonMp.to_string (JsonMp.String k) ^ ":"
+             ^ render_msg v)
+           fields) ^ "}"
+let es_line e = render_msg (Error_summary.to_json e)
+let acct_line = function
+  | Some s -> s | None -> "-"
+
+let () =
+  line "mp.stmts" (render_stmts (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"deny\"},{\"action\":\"read\",\"resource\":\"/etc/*\",\"effect\":\"allow\",\"message\":\"custom\"},{\"action\":\"x\",\"resource\":\"y\",\"effect\":\"maybe\"},{\"action\":\"x\",\"resource\":\"y\"},{\"action\":1,\"resource\":\"y\",\"effect\":\"deny\"},\"junk\",{\"action\":\"mcp.use\",\"resource\":\"*\",\"effect\":\"deny\",\"message\":42}]"));
+  line "mp.stmts_msg" (render_stmts (stmts_of ~message:"org says no" "[{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"deny\"},{\"action\":\"read\",\"resource\":\"/etc/*\",\"effect\":\"allow\",\"message\":\"custom\"},{\"action\":\"x\",\"resource\":\"y\",\"effect\":\"maybe\"},{\"action\":\"x\",\"resource\":\"y\"},{\"action\":1,\"resource\":\"y\",\"effect\":\"deny\"},\"junk\",{\"action\":\"mcp.use\",\"resource\":\"*\",\"effect\":\"deny\",\"message\":42}]"));
+  line "mp.stmts_empty" (render_stmts (stmts_of "[]"));
+  line "mp.stmts_dup_keys" (render_stmts (stmts_of "[{\"action\":\"a\",\"action\":\"b\",\"resource\":\"r\",\"effect\":\"deny\"}]"));
+  line "mp.entries_doc_rev" (render_stmts (Managed_policy.statements_of_entries [Config_load.Document { path = None; info = info_of (Some "[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_two_docs" (render_stmts (Managed_policy.statements_of_entries [Config_load.Document { path = None; info = info_of (Some "[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}]") }; Config_load.Document { path = None; info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_dir_skip" (render_stmts (Managed_policy.statements_of_entries [Config_load.Directory "/x"; Config_load.Document { path = None; info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_integration_org" (render_stmts (Managed_policy.statements_of_entries [Config_load.Integration { integration_id = "i"; organization = (Some "Acme"); info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_integration_noorg" (render_stmts (Managed_policy.statements_of_entries [Config_load.Integration { integration_id = "i"; organization = None; info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_integration_empty_org" (render_stmts (Managed_policy.statements_of_entries [Config_load.Integration { integration_id = "i"; organization = (Some ""); info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_wellknown" (render_stmts (Managed_policy.statements_of_entries [Config_load.Wellknown { integration_id = "w"; info = info_of (Some "[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}]") }]));
+  line "mp.entries_none_policies" (render_stmts (Managed_policy.statements_of_entries [Config_load.Document { path = None; info = info_of None }; Config_load.Integration { integration_id = "i"; organization = (Some "Acme"); info = info_of None }]));
+  line "mp.entries_mixed" (render_stmts (Managed_policy.statements_of_entries [Config_load.Document { path = None; info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }; Config_load.Integration { integration_id = "i"; organization = (Some "Acme"); info = info_of (Some "[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"deny\"}]") }; Config_load.Wellknown { integration_id = "w"; info = info_of (Some "[{\"action\":\"read\",\"resource\":\"/a\",\"effect\":\"deny\"}]") }; Config_load.Directory "/x"]));
+  line "mp.blocked_none" (Permission.policy_blocked_message None);
+  line "mp.blocked_empty" (Permission.policy_blocked_message (Some ""));
+  line "mp.blocked_acme" (Permission.policy_blocked_message (Some "Acme"));
+  b "mp.wc_exact" (Permission.wildcard_match "abc" "abc");
+  b "mp.wc_exact_no" (Permission.wildcard_match "abc" "abd");
+  b "mp.wc_star_mid" (Permission.wildcard_match "aXYZc" "a*c");
+  b "mp.wc_star_empty" (Permission.wildcard_match "ac" "a*c");
+  b "mp.wc_star_all" (Permission.wildcard_match "anything" "*");
+  b "mp.wc_star_empty_input" (Permission.wildcard_match "" "*");
+  b "mp.wc_quest" (Permission.wildcard_match "abc" "a?c");
+  b "mp.wc_quest_no" (Permission.wildcard_match "ac" "a?c");
+  b "mp.wc_quest_two" (Permission.wildcard_match "abcd" "a??d");
+  b "mp.wc_trailing_star_bare" (Permission.wildcard_match "foo" "foo *");
+  b "mp.wc_trailing_star_args" (Permission.wildcard_match "foo bar baz" "foo *");
+  b "mp.wc_trailing_star_no" (Permission.wildcard_match "foobar" "foo *");
+  b "mp.wc_trailing_star_only" (Permission.wildcard_match "" " *");
+  b "mp.wc_trailing_star_only_args" (Permission.wildcard_match " x" " *");
+  b "mp.wc_slashes" (Permission.wildcard_match "a\\b\\c" "a/b/*");
+  b "mp.wc_slashes_pat" (Permission.wildcard_match "a/b/c" "a\\b\\*");
+  b "mp.wc_case_sensitive" (Permission.wildcard_match "ABC" "abc");
+  b "mp.wc_dot_literal" (Permission.wildcard_match "a.c" "a.c");
+  b "mp.wc_dot_no" (Permission.wildcard_match "abc" "a.c");
+  b "mp.wc_plus_literal" (Permission.wildcard_match "a+b" "a+b");
+  b "mp.wc_star_backtrack" (Permission.wildcard_match "aaab" "*a*a*a*b");
+  b "mp.wc_star_backtrack_no" (Permission.wildcard_match "aaac" "*a*a*a*b");
+  b "mp.wc_utf8_bmp" (Permission.wildcard_match "café" "caf?");
+  b "mp.wc_utf8_astral" (Permission.wildcard_match "a😀b" "a??b");
+  b "mp.wc_utf8_astral_one_q" (Permission.wildcard_match "a😀b" "a?b");
+  b "mp.wc_invalid_utf8" (Permission.wildcard_match "aÿb" "a?b");
+  b "mp.wc_empty_both" (Permission.wildcard_match "" "");
+  b "mp.wc_empty_pat" (Permission.wildcard_match "a" "");
+  b "mp.wc_greek" (Permission.wildcard_match "ΑΒ" "αβ");
+  b "mp.wci_ascii" (Permission.wildcard_match ~ignore_case:true "AbC" "aBc");
+  b "mp.wci_latin1" (Permission.wildcard_match ~ignore_case:true "Été" "éTÉ");
+  b "mp.wci_greek" (Permission.wildcard_match ~ignore_case:true "ΑΣ" "ασ");
+  b "mp.wci_cyrillic" (Permission.wildcard_match ~ignore_case:true "ЖЯ" "жя");
+  b "mp.wci_kelvin" (Permission.wildcard_match ~ignore_case:true "K" "k");
+  b "mp.wci_long_s" (Permission.wildcard_match ~ignore_case:true "ſ" "s");
+  b "mp.wci_y_diaeresis" (Permission.wildcard_match ~ignore_case:true "Ÿ" "ÿ");
+  b "mp.wci_times_no_fold" (Permission.wildcard_match ~ignore_case:true "×" "÷");
+  b "mp.universal_star" (Permission.is_universal_pattern "*");
+  b "mp.universal_stars" (Permission.is_universal_pattern "***");
+  b "mp.universal_star_space_star" (Permission.is_universal_pattern "* *");
+  b "mp.universal_stars_space" (Permission.is_universal_pattern "** *");
+  b "mp.universal_plain" (Permission.is_universal_pattern "abc");
+  b "mp.universal_empty" (Permission.is_universal_pattern "");
+  b "mp.universal_a_star" (Permission.is_universal_pattern "a*");
+  b "mp.universal_space_star" (Permission.is_universal_pattern " *");
+  b "mp.winrest_drive" (Permission.is_windows_rest "C:/x");
+  b "mp.winrest_drive_bs" (Permission.is_windows_rest "c:\\x");
+  b "mp.winrest_unc" (Permission.is_windows_rest "//server/x");
+  b "mp.winrest_unc_bs" (Permission.is_windows_rest "\\\\server\\x");
+  b "mp.winrest_posix" (Permission.is_windows_rest "/x");
+  b "mp.winrest_rel" (Permission.is_windows_rest "x/y");
+  b "mp.winrest_drive_rel" (Permission.is_windows_rest "C:x");
+  b "mp.wsid_ok" (Permission.is_workspace_id "wrk_abc-1_X");
+  b "mp.wsid_short" (Permission.is_workspace_id "wrk_");
+  b "mp.wsid_bad_char" (Permission.is_workspace_id "wrk_a.b");
+  b "mp.wsid_no_prefix" (Permission.is_workspace_id "abc");
+  b "mp.mname_ok" (Permission.is_machine_name "box-1");
+  b "mp.mname_local" (Permission.is_machine_name "local");
+  b "mp.mname_one" (Permission.is_machine_name "a");
+  b "mp.mname_upper" (Permission.is_machine_name "Box");
+  b "mp.mname_digit_start" (Permission.is_machine_name "1box");
+  b "mp.mname_long" (Permission.is_machine_name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  b "mp.mname_too_long" (Permission.is_machine_name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  b "mp.mrest_star" (Permission.is_machine_rest "*");
+  b "mp.mrest_tilde" (Permission.is_machine_rest "~/x");
+  b "mp.mrest_bs" (Permission.is_machine_rest "\\x");
+  b "mp.mrest_slash" (Permission.is_machine_rest "/x");
+  b "mp.mrest_root" (Permission.is_machine_rest "/");
+  b "mp.mrest_dbl_slash" (Permission.is_machine_rest "//x");
+  b "mp.mrest_drive" (Permission.is_machine_rest "C:\\x");
+  b "mp.mrest_rel" (Permission.is_machine_rest "x");
+  b "mp.ic_nonpath" (Permission.ignores_case "tool.use" (Some "x"));
+  b "mp.ic_path_plain" (Permission.ignores_case "read" (Some "x"));
+  b "mp.ic_path_win" (Permission.ignores_case "read" (Some "C:/x"));
+  b "mp.ic_path_none" (Permission.ignores_case "read" None);
+  b "mp.ic_path_opt_true" (Permission.ignores_case ~options:{ Permission.default_options with case_insensitive = Some true } "read" (Some "x"));
+  b "mp.ic_path_opt_false_win" (Permission.ignores_case ~options:{ Permission.default_options with case_insensitive = Some false } "edit" (Some "C:/x"));
+  b "mp.ic_machine_win_rest" (Permission.ignores_case "read" (Some "box:C:/x"));
+  b "mp.ic_local_win_rest" (Permission.ignores_case "read" (Some "local:C:/x"));
+  b "mp.ic_wsid_win_rest" (Permission.ignores_case "read" (Some "wrk_a:C:/x"));
+  b "mp.ic_wsid_plain" (Permission.ignores_case ~options:{ Permission.default_options with case_insensitive = Some true } "read" (Some "wrk_a:/x"));
+  b "mp.ic_machine_rest" (Permission.ignores_case "read" (Some "box:/x"));
+  b "mp.ic_machine_rest_opt" (Permission.ignores_case ~options:{ Permission.default_options with case_insensitive = Some true } "read" (Some "box:/x"));
+  b "mp.ic_unknown_prefix" (Permission.ignores_case "read" (Some "ab:/x"));
+  b "mp.ic_colon_early" (Permission.ignores_case "read" (Some "a:/x"));
+  b "mp.ic_machine_opt" (Permission.ignores_case ~options:{ Permission.default_options with machine_case_insensitive = Some (fun _ -> Some true) } "read" (Some "box:/x"));
+  line "mp.decide_shell_deny" (Managed_policy.decision (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use" "shell:rm -rf");
+  b "mp.denied_shell_deny" (Managed_policy.denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use" "shell:rm -rf");
+  line "mp.decide_shell_allow" (Managed_policy.decision (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use" "shell:ls");
+  b "mp.denied_shell_allow" (Managed_policy.denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use" "shell:ls");
+  line "mp.decide_no_match" (Managed_policy.decision (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use" "edit:x");
+  b "mp.denied_no_match" (Managed_policy.denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use" "edit:x");
+  line "mp.decide_read_win_case" (Managed_policy.decision (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "read" "c:/secret/file");
+  b "mp.denied_read_win_case" (Managed_policy.denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "read" "c:/secret/file");
+  line "mp.decide_read_posix_case" (Managed_policy.decision (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "read" "/etc/passwd");
+  b "mp.denied_read_posix_case" (Managed_policy.denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "read" "/etc/passwd");
+  b "mp.opaque_allow_star" (Permission.opaque_shell_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"*\",\"effect\":\"allow\"}]") "tool.use");
+  b "mp.opaque_allow_shell_star" (Permission.opaque_shell_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") "tool.use");
+  b "mp.opaque_deny_shell" (Permission.opaque_shell_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:ls\",\"effect\":\"deny\"}]") "tool.use");
+  b "mp.opaque_deny_other" (Permission.opaque_shell_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"edit:x\",\"effect\":\"deny\"}]") "tool.use");
+  b "mp.opaque_none" (Permission.opaque_shell_denied (stmts_of "[]") "tool.use");
+  b "mp.plugin_deny_spec" (Managed_policy.plugin_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") ~target:"npm:evil-pkg" ~spec:"npm:evil-pkg@1");
+  b "mp.plugin_allow_wildcard_scheme" (Managed_policy.plugin_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") ~target:"git+https://example.com/x" ~spec:"git+https://example.com/x");
+  b "mp.plugin_no_match" (Managed_policy.plugin_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") ~target:"npm:good" ~spec:"npm:good");
+  b "mp.plugin_allow_bare_star" (Managed_policy.plugin_denied (stmts_of "[{\"action\":\"plugin.use\",\"resource\":\"*\",\"effect\":\"allow\"}]") ~target:"git+https://x" ~spec:"git+https://x");
+  b "mp.plugin_allow_abs_path" (Managed_policy.plugin_denied (stmts_of "[{\"action\":\"plugin.use\",\"resource\":\"/abs/*\",\"effect\":\"allow\"}]") ~target:"/abs/path:x" ~spec:"/abs/path:x");
+  line "mp.acct_org" (acct_line (Managed_policy.account_of_value (Credential.Key { metadata = Some [("orgID", JsonMp.String "org1"); ("accountID", JsonMp.String "acct1")] })));
+  line "mp.acct_fallback" (acct_line (Managed_policy.account_of_value (Credential.Key { metadata = Some [("accountID", JsonMp.String "acct1")] })));
+  line "mp.acct_empty_org" (acct_line (Managed_policy.account_of_value (Credential.Key { metadata = Some [("orgID", JsonMp.String ""); ("accountID", JsonMp.String "acct1")] })));
+  line "mp.acct_nonstring_org" (acct_line (Managed_policy.account_of_value (Credential.Key { metadata = Some [("orgID", JsonMp.Number "1"); ("accountID", JsonMp.String "acct1")] })));
+  line "mp.acct_none" (acct_line (Managed_policy.account_of_value (Credential.Key { metadata = Some [("other", JsonMp.String "x")] })));
+  line "mp.acct_dup_first" (acct_line (Managed_policy.account_of_value (Credential.Key { metadata = Some [("orgID", JsonMp.String "first"); ("orgID", JsonMp.String "second")] })));
+  line "mp.acct_no_metadata" (acct_line (Managed_policy.account_of_value (Credential.OAuth { metadata = None })));
+  line "mp.int_resource_with" (Managed_policy.integration_resource "gh" (Some "acct1"));
+  b "mp.int_denied_with" (Managed_policy.integration_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") [("gh", { Credential.value = Credential.Key { metadata = Some [("accountID", JsonMp.String "acct1")] }})] "gh");
+  line "mp.int_resource_without" (Managed_policy.integration_resource "gh" None);
+  b "mp.int_denied_without" (Managed_policy.integration_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") [] "gh");
+  line "mp.int_resource_other" (Managed_policy.integration_resource "gh" (Some "acct2"));
+  b "mp.int_denied_other" (Managed_policy.integration_denied (stmts_of "[{\"action\":\"tool.use\",\"resource\":\"shell:rm *\",\"effect\":\"deny\"},{\"action\":\"tool.use\",\"resource\":\"shell:*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"C:/Secret/*\",\"effect\":\"deny\"},{\"action\":\"plugin.use\",\"resource\":\"git+https://*\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"npm:evil*\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh#acct1\",\"effect\":\"deny\"},{\"action\":\"integration.use\",\"resource\":\"gh\",\"effect\":\"allow\"}]") [("gh", { Credential.value = Credential.Key { metadata = Some [("accountID", JsonMp.String "acct2")] }})] "gh");
+  line "es.none" ((es_line None));
+  line "es.simple" ((let e0 = Error_summary.make ~name:"TypeError" ~message:"boom" ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.tag_wins" ((let e0 = Error_summary.make ~name:"TypeError" ~tag:"CustomTag" ~message:"boom" ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.unknown" ((let e0 = Error_summary.make ~message:"boom" ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.empty_message" ((let e0 = Error_summary.make ~name:"E" ~message:"" ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.no_message" ((let e0 = Error_summary.make ~name:"E" ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.code_string" ((let e0 = Error_summary.make ~name:"E" ~message:"m" ~code:(`String "ENOENT") ~errno:(-2.) ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.code_number" ((let e0 = Error_summary.make ~name:"E" ~code:(`Number (404.)) ~errno:(2.5) ~is_error:true ?cause:None () in es_line (Some e0)));
+  line "es.chain" ((let e2 = Error_summary.make ~message:"root" ~errno:(13.) ~is_error:true ?cause:None () in let e1 = Error_summary.make ~tag:"Inner" ~message:"inner" ~code:(`String "E_IN") ~is_error:true ?cause:(Some e2) () in let e0 = Error_summary.make ~name:"Outer" ~message:"outer" ~is_error:true ?cause:(Some e1) () in es_line (Some e0)));
+  line "es.cycle" ((let rec e : Error_summary.error = { name = (Some "Loop"); tag = None; message = (Some "again"); code = None; errno = None; cause = Some e; is_error = true } in es_line (Some e)));
+  line "es.cap8" ((let e11 = Error_summary.make ~name:"E11" ~message:"m11" ~is_error:true ?cause:None () in let e10 = Error_summary.make ~name:"E10" ~message:"m10" ~is_error:true ?cause:(Some e11) () in let e9 = Error_summary.make ~name:"E9" ~message:"m9" ~is_error:true ?cause:(Some e10) () in let e8 = Error_summary.make ~name:"E8" ~message:"m8" ~is_error:true ?cause:(Some e9) () in let e7 = Error_summary.make ~name:"E7" ~message:"m7" ~is_error:true ?cause:(Some e8) () in let e6 = Error_summary.make ~name:"E6" ~message:"m6" ~is_error:true ?cause:(Some e7) () in let e5 = Error_summary.make ~name:"E5" ~message:"m5" ~is_error:true ?cause:(Some e6) () in let e4 = Error_summary.make ~name:"E4" ~message:"m4" ~is_error:true ?cause:(Some e5) () in let e3 = Error_summary.make ~name:"E3" ~message:"m3" ~is_error:true ?cause:(Some e4) () in let e2 = Error_summary.make ~name:"E2" ~message:"m2" ~is_error:true ?cause:(Some e3) () in let e1 = Error_summary.make ~name:"E1" ~message:"m1" ~is_error:true ?cause:(Some e2) () in let e0 = Error_summary.make ~name:"E0" ~message:"m0" ~is_error:true ?cause:(Some e1) () in es_line (Some e0)));
+  line "es.not_error" ((let e0 = Error_summary.make ~name:"Plain" ~message:"x" ~is_error:false ?cause:None () in es_line (Some e0)));
+  line "es.escape" ((let e0 = Error_summary.make ~name:"E\"\\" ~message:"a
+b	c" ~is_error:true ?cause:None () in es_line (Some e0)));
