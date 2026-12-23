@@ -29,6 +29,26 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 
+// ---- P2 face128 volume convergence helpers ----
+// Shared push helpers (also reused by harness)
+// so each push expansion exists once.
+
+fn tu_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+fn tu_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+fn tu_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+fn tu_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn tu_push_color(v: &Vec<TuColor>, x: TuColor) { v.push(x); }
+fn tu_push_huestep(v: &Vec<TuHueStep>, x: TuHueStep) { v.push(x); }
+fn tu_push_huescale(v: &Vec<Vec<TuHueStep>>, x: Vec<TuHueStep>) { v.push(x); }
+fn tu_push_cp(v: &Vec<TuCp>, x: TuCp) { v.push(x); }
+fn tu_push_row(v: &Vec<TuRow>, x: TuRow) { v.push(x); }
+fn tu_push_posgrapheme(v: &Vec<TuPosGrapheme>, x: TuPosGrapheme) { v.push(x); }
+fn tu_push_fsentry(v: &Vec<TuFsEntry>, x: TuFsEntry) { v.push(x); }
+fn tu_push_state(v: &Vec<TuState>, x: TuState) { v.push(x); }
+fn tu_push_msg(v: &Vec<TuMsg>, x: TuMsg) { v.push(x); }
+fn tu_push_key(v: &Vec<TuKey>, x: TuKey) { v.push(x); }
+
+
 // ---------- small helpers ----------
 
 fn tu_s(s: string) -> Str { return str_from_string(s); }
@@ -58,14 +78,14 @@ fn tu_i64_str(n: i64) -> Str {
     if neg { v = 0 - n; };
     let digits: Vec<u8> = Vec::new();
     while v > 0 {
-        digits.push((48 + (v % 10)) as u8);
+        tu_push_u8(&digits, (48 + (v % 10)) as u8);
         v = v / 10;
     }
     let out: Vec<u8> = Vec::new();
-    if neg { out.push(45 as u8); };
+    if neg { tu_push_u8(&out, 45 as u8); };
     let i: i64 = len(digits) - 1;
     while i >= 0 {
-        out.push(digits[i]);
+        tu_push_u8(&out, digits[i]);
         i = i - 1;
     }
     return str_from_vec(out);
@@ -78,31 +98,31 @@ fn tu_str_list0() -> Vec<Str> {
 
 fn tu_str_list1(a: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tu_s(a));
+    tu_push_str(&v, tu_s(a));
     return v;
 }
 
 fn tu_str_list2(a: string, b: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tu_s(a));
-    v.push(tu_s(b));
+    tu_push_str(&v, tu_s(a));
+    tu_push_str(&v, tu_s(b));
     return v;
 }
 
 fn tu_str_list3(a: string, b: string, c: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tu_s(a));
-    v.push(tu_s(b));
-    v.push(tu_s(c));
+    tu_push_str(&v, tu_s(a));
+    tu_push_str(&v, tu_s(b));
+    tu_push_str(&v, tu_s(c));
     return v;
 }
 
 fn tu_str_list4(a: string, b: string, c: string, d: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tu_s(a));
-    v.push(tu_s(b));
-    v.push(tu_s(c));
-    v.push(tu_s(d));
+    tu_push_str(&v, tu_s(a));
+    tu_push_str(&v, tu_s(b));
+    tu_push_str(&v, tu_s(c));
+    tu_push_str(&v, tu_s(d));
     return v;
 }
 
@@ -110,7 +130,7 @@ fn tu_repeat(ch: i64, n: i64) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < n {
-        out.push(ch as u8);
+        tu_push_u8(&out, ch as u8);
         i = i + 1;
     }
     return str_from_vec(out);
@@ -452,7 +472,7 @@ fn tu_of_hex(s: Str) -> Option<TuColor> {
     while i < nd {
         let d: i64 = tu_hex_digit(tu_byte_at(digits, i));
         if d < 0 { bad = true; };
-        vals.push(d);
+        tu_push_i64(&vals, d);
         i = i + 1;
     }
     if bad { return Option::None; };
@@ -501,9 +521,9 @@ fn tu_hue_get(scale: &Vec<TuHueStep>, step: i64) -> TuColorResult {
 
 fn tu_scale(hexes: Vec<Str>) -> Vec<TuHueStep> {
     let steps: Vec<i64> = Vec::new();
-    steps.push(100); steps.push(200); steps.push(300);
-    steps.push(400); steps.push(500); steps.push(600);
-    steps.push(700); steps.push(800); steps.push(900);
+    tu_push_i64(&steps, 100); tu_push_i64(&steps, 200); tu_push_i64(&steps, 300);
+    tu_push_i64(&steps, 400); tu_push_i64(&steps, 500); tu_push_i64(&steps, 600);
+    tu_push_i64(&steps, 700); tu_push_i64(&steps, 800); tu_push_i64(&steps, 900);
     let out: Vec<TuHueStep> = Vec::new();
     let i: i64 = 0;
     while i < len(hexes) {
@@ -512,7 +532,7 @@ fn tu_scale(hexes: Vec<Str>) -> Vec<TuHueStep> {
             Option::Some(v) => { c = v; },
             Option::None => {},
         };
-        out.push(TuHueStep { step: steps[i], color: c });
+        tu_push_huestep(&out, TuHueStep { step: steps[i], color: c });
         i = i + 1;
     }
     return out;
@@ -522,9 +542,9 @@ fn tu_hex_list9(
     a: string, b: string, c: string, d: string, e: string,
     f: string, g: string, h: string, i: string) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(tu_s(a)); v.push(tu_s(b)); v.push(tu_s(c));
-    v.push(tu_s(d)); v.push(tu_s(e)); v.push(tu_s(f));
-    v.push(tu_s(g)); v.push(tu_s(h)); v.push(tu_s(i));
+    tu_push_str(&v, tu_s(a)); tu_push_str(&v, tu_s(b)); tu_push_str(&v, tu_s(c));
+    tu_push_str(&v, tu_s(d)); tu_push_str(&v, tu_s(e)); tu_push_str(&v, tu_s(f));
+    tu_push_str(&v, tu_s(g)); tu_push_str(&v, tu_s(h)); tu_push_str(&v, tu_s(i));
     return v;
 }
 
@@ -570,11 +590,11 @@ fn tu_theme_default() -> TuTheme {
         "#f1f1f1", "#c5cfc5", "#8f9c8f", "#9ee77a", "#499049",
         "#2c422c", "#1f2e1f", "#131a13", "#090d09"));
     let categorical: Vec<Vec<TuHueStep>> = Vec::new();
-    categorical.push(blue);
-    categorical.push(purple);
-    categorical.push(green);
-    categorical.push(orange);
-    categorical.push(red);
+    tu_push_huescale(&categorical, blue);
+    tu_push_huescale(&categorical, purple);
+    tu_push_huescale(&categorical, green);
+    tu_push_huescale(&categorical, orange);
+    tu_push_huescale(&categorical, red);
     let warning: TuColor = tu_transparent();
     match tu_of_hex(tu_s("#f5a742")) {
         Option::Some(v) => { warning = v; },
@@ -623,11 +643,11 @@ fn tu_theme_light() -> TuTheme {
         "#1b2e1b", "#6d7e6d", "#99b099", "#62ec62", "#b8eab8",
         "#dafbda", "#eafdea", "#f6fff6", "#fbfffb"));
     let categorical: Vec<Vec<TuHueStep>> = Vec::new();
-    categorical.push(blue);
-    categorical.push(purple);
-    categorical.push(green);
-    categorical.push(orange);
-    categorical.push(red);
+    tu_push_huescale(&categorical, blue);
+    tu_push_huescale(&categorical, purple);
+    tu_push_huescale(&categorical, green);
+    tu_push_huescale(&categorical, orange);
+    tu_push_huescale(&categorical, red);
     let warning: TuColor = tu_transparent();
     match tu_of_hex(tu_s("#d68c27")) {
         Option::Some(v) => { warning = v; },
@@ -657,7 +677,7 @@ fn tu_theme_light() -> TuTheme {
 
 fn tu_esc_char() -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(27 as u8);
+    tu_push_u8(&out, 27 as u8);
     return str_from_vec(out);
 }
 
@@ -671,12 +691,12 @@ fn tu_style(
     };
     let params: Vec<Str> = Vec::new();
     if bold {
-        params.push(tu_s("1"));
+        tu_push_str(&params, tu_s("1"));
     };
     match fg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(tu_cat3(
+                tu_push_str(&params, tu_cat3(
                     tu_s("38;2;"), tu_i64_str(tu_clamp_channel(c.r)),
                     tu_cat3(tu_s(";"), tu_i64_str(tu_clamp_channel(c.g)),
                         tu_cat3(tu_s(";"),
@@ -689,7 +709,7 @@ fn tu_style(
     match bg {
         Option::Some(c) => {
             if c.a != 0 {
-                params.push(tu_cat3(
+                tu_push_str(&params, tu_cat3(
                     tu_s("48;2;"), tu_i64_str(tu_clamp_channel(c.r)),
                     tu_cat3(tu_s(";"), tu_i64_str(tu_clamp_channel(c.g)),
                         tu_cat3(tu_s(";"),
@@ -737,16 +757,16 @@ fn tu_tint_mix(x: i64, y: i64, alpha: f64) -> i64 {
 // scales searched are gray/blue/orange/purple/red/green.
 fn tu_shift(theme: &TuTheme, color: TuColor, amount: i64) -> TuColor {
     let scales: Vec<Vec<TuHueStep>> = Vec::new();
-    scales.push(theme.hue_gray);
-    scales.push(theme.hue_blue);
-    scales.push(theme.hue_orange);
-    scales.push(theme.hue_purple);
-    scales.push(theme.hue_red);
-    scales.push(theme.hue_green);
+    tu_push_huescale(&scales, theme.hue_gray);
+    tu_push_huescale(&scales, theme.hue_blue);
+    tu_push_huescale(&scales, theme.hue_orange);
+    tu_push_huescale(&scales, theme.hue_purple);
+    tu_push_huescale(&scales, theme.hue_red);
+    tu_push_huescale(&scales, theme.hue_green);
     let steps: Vec<i64> = Vec::new();
-    steps.push(100); steps.push(200); steps.push(300);
-    steps.push(400); steps.push(500); steps.push(600);
-    steps.push(700); steps.push(800); steps.push(900);
+    tu_push_i64(&steps, 100); tu_push_i64(&steps, 200); tu_push_i64(&steps, 300);
+    tu_push_i64(&steps, 400); tu_push_i64(&steps, 500); tu_push_i64(&steps, 600);
+    tu_push_i64(&steps, 700); tu_push_i64(&steps, 800); tu_push_i64(&steps, 900);
     let si: i64 = 0;
     while si < len(scales) {
         let scale: Vec<TuHueStep> = scales[si];
@@ -859,9 +879,9 @@ fn tu_is_control(cp: i64) -> bool {
 
 fn tu_is_virama(cp: i64) -> bool {
     let v: Vec<i64> = Vec::new();
-    v.push(2381); v.push(2509); v.push(2637); v.push(2765); v.push(2881); v.push(3009); v.push(3149); v.push(3277); v.push(3381);
-    v.push(3405); v.push(4153); v.push(5953); v.push(5955); v.push(6981); v.push(43211); v.push(43395); v.push(43766); v.push(43777);
-    v.push(3769); v.push(3770); v.push(69817); v.push(70000); v.push(70003); v.push(70377); v.push(70512); v.push(70850); v.push(71103);
+    tu_push_i64(&v, 2381); tu_push_i64(&v, 2509); tu_push_i64(&v, 2637); tu_push_i64(&v, 2765); tu_push_i64(&v, 2881); tu_push_i64(&v, 3009); tu_push_i64(&v, 3149); tu_push_i64(&v, 3277); tu_push_i64(&v, 3381);
+    tu_push_i64(&v, 3405); tu_push_i64(&v, 4153); tu_push_i64(&v, 5953); tu_push_i64(&v, 5955); tu_push_i64(&v, 6981); tu_push_i64(&v, 43211); tu_push_i64(&v, 43395); tu_push_i64(&v, 43766); tu_push_i64(&v, 43777);
+    tu_push_i64(&v, 3769); tu_push_i64(&v, 3770); tu_push_i64(&v, 69817); tu_push_i64(&v, 70000); tu_push_i64(&v, 70003); tu_push_i64(&v, 70377); tu_push_i64(&v, 70512); tu_push_i64(&v, 70850); tu_push_i64(&v, 71103);
     let i: i64 = 0;
     while i < len(v) {
         if v[i] == cp {
@@ -934,12 +954,12 @@ fn tu_codepoints(s: Str) -> Vec<TuCp> {
         let text: Str = str_sub(s, i as u64, d.step as u64);
         if d.cp == 65533 && d.step == 1 && tu_byte(s, i) >= 128 {
             let buf: Vec<u8> = Vec::new();
-            buf.push(239 as u8);
-            buf.push(191 as u8);
-            buf.push(189 as u8);
+            tu_push_u8(&buf, 239 as u8);
+            tu_push_u8(&buf, 191 as u8);
+            tu_push_u8(&buf, 189 as u8);
             text = str_from_vec(buf);
         };
-        out.push(TuCp { cp: d.cp, text: text });
+        tu_push_cp(&out, TuCp { cp: d.cp, text: text });
         i = i + d.step;
     }
     return out;
@@ -1030,7 +1050,7 @@ fn tu_strip_ansi(s: Str) -> Str {
                 i = n;
             };
         } else {
-            buf.push(tu_byte(s, i) as u8);
+            tu_push_u8(&buf, tu_byte(s, i) as u8);
             i = i + 1;
         };
     }
@@ -1125,14 +1145,14 @@ fn tu_graphemes(s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < len(cps) {
         if tu_break_before(&cps, i) && current.len > 0 {
-            clusters.push(current);
+            tu_push_str(&clusters, current);
             current = str_empty();
         };
         current = str_cat(current, cps[i].text);
         i = i + 1;
     }
     if current.len > 0 {
-        clusters.push(current);
+        tu_push_str(&clusters, current);
     };
     return clusters;
 }
@@ -1275,14 +1295,14 @@ fn tu_parse_ranges(s: Str) -> Vec<i64> {
     while i < (s.len as i64) {
         let c: i64 = tu_byte(s, i);
         if c == 44 {
-            v.push(cur);
+            tu_push_i64(&v, cur);
             cur = 0;
         } else {
             cur = cur * 10 + (c - 48);
         };
         i = i + 1;
     }
-    v.push(cur);
+    tu_push_i64(&v, cur);
     return v;
 }
 
@@ -1395,7 +1415,7 @@ fn tu_wrap_line(
     let pos: i64 = ls;
     let gi: i64 = 0;
     while gi < len(gs_raw) {
-        gs.push(TuPosGrapheme { pos: pos, g: gs_raw[gi] });
+        tu_push_posgrapheme(&gs, TuPosGrapheme { pos: pos, g: gs_raw[gi] });
         pos = pos + tu_len(gs_raw[gi]);
         gi = gi + 1;
     }
@@ -1406,7 +1426,7 @@ fn tu_wrap_line(
     let finished: bool = false;
     while !finished {
         if idx >= len(gs) {
-            rows.push(TuRow { start: row_start, stop: le });
+            tu_push_row(&rows, TuRow { start: row_start, stop: le });
             finished = true;
         } else {
             let p: i64 = gs[idx].pos;
@@ -1414,12 +1434,12 @@ fn tu_wrap_line(
             let w: i64 = tu_grapheme_width(g);
             if row_w + w > width && p > row_start {
                 if last_break > row_start && last_break <= p {
-                    rows.push(TuRow { start: row_start, stop: last_break });
+                    tu_push_row(&rows, TuRow { start: row_start, stop: last_break });
                     row_start = last_break;
                     row_w = tu_text_width(tu_slice(text, row_start, p));
                     last_break = row_start;
                 } else {
-                    rows.push(TuRow { start: row_start, stop: p });
+                    tu_push_row(&rows, TuRow { start: row_start, stop: p });
                     row_start = p;
                     row_w = 0;
                     last_break = p;
@@ -1483,7 +1503,7 @@ fn tu_normalize_segments(segments: &Vec<Str>) -> Vec<Str> {
                 acc = tu_vec_drop_last_str(&acc);
             };
         } else {
-            acc.push(seg);
+            tu_push_str(&acc, seg);
         };
         i = i + 1;
     }
@@ -1494,7 +1514,7 @@ fn tu_vec_drop_last_str(v: &Vec<Str>) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i + 1 < len(v) {
-        out.push(v[i]);
+        tu_push_str(&out, v[i]);
         i = i + 1;
     }
     return out;
@@ -1506,12 +1526,12 @@ fn tu_split_on_char(sep: i64, s: Str) -> Vec<Str> {
     let i: i64 = 0;
     while i < tu_len(s) {
         if tu_byte_at(s, i) == sep {
-            out.push(tu_slice(s, start, i));
+            tu_push_str(&out, tu_slice(s, start, i));
             start = i + 1;
         };
         i = i + 1;
     }
-    out.push(tu_slice(s, start, tu_len(s)));
+    tu_push_str(&out, tu_slice(s, start, tu_len(s)));
     return out;
 }
 
@@ -1569,12 +1589,12 @@ fn tu_relative_segments(
     let out: Vec<Str> = Vec::new();
     let j: i64 = i;
     while j < len(from_segments) {
-        out.push(tu_s(".."));
+        tu_push_str(&out, tu_s(".."));
         j = j + 1;
     }
     let k: i64 = i;
     while k < len(to_segments) {
-        out.push(to_segments[k]);
+        tu_push_str(&out, to_segments[k]);
         k = k + 1;
     }
     return out;
@@ -1731,7 +1751,7 @@ fn tu_session_count(session: &TuSession) -> i64 {
 
 // Session.add_user: appends a user message with the text.
 fn tu_session_add_user(session: &TuSession, text: Str) {
-    session.messages.push(tu_msg(0, text));
+    tu_push_msg(&session.messages, tu_msg(0, text));
 }
 
 // ---------- Tui state ----------
@@ -1850,7 +1870,7 @@ fn tu_titlecase(s: Str) -> Str {
         if boundary && word && c >= 97 && c <= 122 {
             ch = c - 32;
         };
-        out.push(ch as u8);
+        tu_push_u8(&out, ch as u8);
         boundary = !word;
         i = i + 1;
     }
@@ -2063,7 +2083,7 @@ fn tu_logo_lines() -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(left) {
-        out.push(tu_cat3(left[i], tu_s(" "), right[i]));
+        tu_push_str(&out, tu_cat3(left[i], tu_s(" "), right[i]));
         i = i + 1;
     }
     return out;
@@ -2176,7 +2196,7 @@ fn tu_logo_block(
         let segments: Vec<Str> = tu_go_right();
         let i: i64 = 1;
         while i < len(segments) {
-            out.push(tu_logo_stacked(
+            tu_push_str(&out, tu_logo_stacked(
                 color, width, state, segments[i],
                 state.theme.text_base, true));
             i = i + 1;
@@ -2187,7 +2207,7 @@ fn tu_logo_block(
         let left: Vec<Str> = tu_logo_left();
         let i: i64 = 1;
         while i < len(left) {
-            out.push(tu_logo_stacked(
+            tu_push_str(&out, tu_logo_stacked(
                 color, width, state, left[i],
                 state.theme.text_muted, false));
             i = i + 1;
@@ -2195,7 +2215,7 @@ fn tu_logo_block(
         let right: Vec<Str> = tu_logo_right();
         let j: i64 = 0;
         while j < len(right) {
-            out.push(tu_logo_stacked(
+            tu_push_str(&out, tu_logo_stacked(
                 color, width, state, right[j],
                 state.theme.text_base, true));
             j = j + 1;
@@ -2205,7 +2225,7 @@ fn tu_logo_block(
     let left: Vec<Str> = tu_logo_left();
     let i: i64 = 0;
     while i < len(left) {
-        out.push(tu_logo_line(color, width, state, i).value);
+        tu_push_str(&out, tu_logo_line(color, width, state, i).value);
         i = i + 1;
     }
     return out;
@@ -2295,13 +2315,13 @@ fn tu_prompt_lines(
         border_color = tu_hue_at(&theme.hue_purple, 400);
     };
     let out: Vec<Str> = Vec::new();
-    out.push(tu_prompt_line(
+    tu_push_str(&out, tu_prompt_line(
         color, state, border_color, bg, padding, inner,
         str_empty(), str_empty()));
     if state.input.len == 0 {
         let shown: Str = tu_truncate(
             inner, tu_placeholder_text(state).value);
-        out.push(tu_prompt_line(
+        tu_push_str(&out, tu_prompt_line(
             color, state, border_color, bg, padding, inner, shown,
             tu_styled(
                 color, state, Option::Some(theme.text_muted),
@@ -2313,7 +2333,7 @@ fn tu_prompt_lines(
         while i < len(rows) {
             let visible: Str = tu_slice(
                 state.input, rows[i].start, rows[i].stop);
-            out.push(tu_prompt_line(
+            tu_push_str(&out, tu_prompt_line(
                 color, state, border_color, bg, padding, inner,
                 visible,
                 tu_styled(
@@ -2322,7 +2342,7 @@ fn tu_prompt_lines(
             i = i + 1;
         }
     };
-    out.push(tu_prompt_line(
+    tu_push_str(&out, tu_prompt_line(
         color, state, border_color, bg, padding, inner,
         str_empty(), str_empty()));
     let metadata_visible: Str = tu_truncate(
@@ -2333,7 +2353,7 @@ fn tu_prompt_lines(
     if str_equal(metadata_visible, tu_metadata_line(state)) {
         metadata_rendered = tu_metadata_segments(color, state);
     };
-    out.push(tu_prompt_line(
+    tu_push_str(&out, tu_prompt_line(
         color, state, border_color, bg, padding, inner,
         metadata_visible, metadata_rendered));
     let bottom: Str = tu_s("╹");
@@ -2342,7 +2362,7 @@ fn tu_prompt_lines(
         bottom = tu_cat(bottom, tu_s("▀"));
         i = i + 1;
     }
-    out.push(tu_styled(
+    tu_push_str(&out, tu_styled(
         color, state, Option::Some(bg), Option::None, false, bottom));
     return out;
 }
@@ -2590,7 +2610,7 @@ fn tu_message_lines(
         let li: i64 = 0;
         while li < len(lines) {
             let visible: Str = tu_truncate(width - 2, lines[li]);
-            out.push(tu_cat3(
+            tu_push_str(&out, tu_cat3(
                 prefix,
                 tu_styled(
                     color, state, Option::Some(state.theme.text_base),
@@ -2621,19 +2641,19 @@ fn tu_render_lines(
         let top: i64 = tu_max_i64(0, (body_height - len(logo)) / 2);
         let i: i64 = 0;
         while i < top {
-            body.push(tu_pad(width, str_empty()));
+            tu_push_str(&body, tu_pad(width, str_empty()));
             i = i + 1;
         }
         let j: i64 = 0;
         while j < len(logo) {
-            body.push(logo[j]);
+            tu_push_str(&body, logo[j]);
             j = j + 1;
         }
     } else {
         let msgs: Vec<Str> = tu_message_lines(color, width, state);
         let j: i64 = 0;
         while j < len(msgs) {
-            body.push(msgs[j]);
+            tu_push_str(&body, msgs[j]);
             j = j + 1;
         }
     };
@@ -2642,27 +2662,27 @@ fn tu_render_lines(
     if body_len > body_height {
         let i: i64 = body_len - body_height;
         while i < body_len {
-            out.push(body[i]);
+            tu_push_str(&out, body[i]);
             i = i + 1;
         }
     } else {
         let i: i64 = 0;
         while i < body_len {
-            out.push(body[i]);
+            tu_push_str(&out, body[i]);
             i = i + 1;
         }
         let j: i64 = 0;
         while j < body_height - body_len {
-            out.push(tu_pad(width, str_empty()));
+            tu_push_str(&out, tu_pad(width, str_empty()));
             j = j + 1;
         }
     };
     let i: i64 = 0;
     while i < len(prompt) {
-        out.push(prompt[i]);
+        tu_push_str(&out, prompt[i]);
         i = i + 1;
     }
-    out.push(footer);
+    tu_push_str(&out, footer);
     return out;
 }
 
@@ -2710,72 +2730,65 @@ fn tu_drop_last_char(s: Str) -> Str {
     return tu_sub(s, 0, tu_len(s) - tu_len(last));
 }
 
+
+fn tu_step_result(state: TuState, kind: i64, text: Str) -> TuStepResult {
+    return TuStepResult {
+        state: state,
+        action: TuAction { kind: kind, text: text },
+    };
+}
+
+fn tu_step_clone_result(state: &TuState, kind: i64) -> TuStepResult {
+    return tu_step_result(tu_clone_state(state), kind, str_empty());
+}
+
+fn tu_step_esc(state: &TuState) -> TuStepResult {
+    let next: TuState = tu_clone_state(state);
+    if state.mode == 1 {
+        next.mode = 0;
+        next.input = str_empty();
+    };
+    return tu_step_result(next, 0, str_empty());
+}
+
+fn tu_step_enter(state: &TuState) -> TuStepResult {
+    let text: Str = tu_trim(state.input);
+    if text.len == 0 {
+        return tu_step_result(tu_clone_state(state), 0, str_empty());
+    };
+    let next: TuState = tu_clone_state(state);
+    tu_session_add_user(&next.session, text);
+    next.input = str_empty();
+    next.placeholder_index = state.placeholder_index + 1;
+    return tu_step_result(next, 2, text);
+}
+
+fn tu_step_char(state: &TuState, key: TuKey) -> TuStepResult {
+    let next: TuState = tu_clone_state(state);
+    if str_equal(key.text, tu_s("!"))
+        && state.input.len == 0 && state.mode == 0 {
+        next.mode = 1;
+    } else {
+        next.input = tu_cat(state.input, key.text);
+    };
+    return tu_step_result(next, 0, str_empty());
+}
+
+fn tu_step_backspace(state: &TuState) -> TuStepResult {
+    let next: TuState = tu_clone_state(state);
+    next.input = tu_drop_last_char(state.input);
+    return tu_step_result(next, 0, str_empty());
+}
+
 fn tu_step(state: &TuState, key: TuKey) -> TuStepResult {
     if key.kind == 3 || key.kind == 4 {
-        return TuStepResult {
-            state: tu_clone_state(state),
-            action: TuAction { kind: 1, text: str_empty() },
-        };
+        return tu_step_clone_result(state, 1);
     };
-    if key.kind == 6 {
-        let next: TuState = tu_clone_state(state);
-        if state.mode == 1 {
-            next.mode = 0;
-            next.input = str_empty();
-        };
-        return TuStepResult {
-            state: next,
-            action: TuAction { kind: 0, text: str_empty() },
-        };
-    };
-    if key.kind == 1 {
-        let text: Str = tu_trim(state.input);
-        if text.len == 0 {
-            return TuStepResult {
-                state: tu_clone_state(state),
-                action: TuAction { kind: 0, text: str_empty() },
-            };
-        };
-        let next: TuState = tu_clone_state(state);
-        tu_session_add_user(&next.session, text);
-        next.input = str_empty();
-        next.placeholder_index = state.placeholder_index + 1;
-        return TuStepResult {
-            state: next,
-            action: TuAction { kind: 2, text: text },
-        };
-    };
-    if key.kind == 2 {
-        let next: TuState = tu_clone_state(state);
-        next.input = tu_drop_last_char(state.input);
-        return TuStepResult {
-            state: next,
-            action: TuAction { kind: 0, text: str_empty() },
-        };
-    };
-    if key.kind == 5 {
-        return TuStepResult {
-            state: tu_clone_state(state),
-            action: TuAction { kind: 0, text: str_empty() },
-        };
-    };
-    if key.kind == 0 {
-        let next: TuState = tu_clone_state(state);
-        if str_equal(key.text, tu_s("!"))
-            && state.input.len == 0 && state.mode == 0 {
-            next.mode = 1;
-        } else {
-            next.input = tu_cat(state.input, key.text);
-        };
-        return TuStepResult {
-            state: next,
-            action: TuAction { kind: 0, text: str_empty() },
-        };
-    };
-    return TuStepResult {
-        state: tu_clone_state(state),
-        action: TuAction { kind: 0, text: str_empty() },
-    };
+    if key.kind == 6 { return tu_step_esc(state); };
+    if key.kind == 1 { return tu_step_enter(state); };
+    if key.kind == 2 { return tu_step_backspace(state); };
+    if key.kind == 0 { return tu_step_char(state, key); };
+    return tu_step_clone_result(state, 0);
 }
 
 // ---------- raw terminal loop (host injected) ----------
@@ -2842,7 +2855,7 @@ fn tu_read_key(bytes: &Vec<u8>, pos: i64) -> TuReadKey {
     if c == 27 { return TuReadKey { key: tu_key(6), pos: next }; };
     if c < 128 {
         let out: Vec<u8> = Vec::new();
-        out.push(c as u8);
+        tu_push_u8(&out, c as u8);
         return TuReadKey {
             key: tu_key_char(str_from_vec(out)), pos: next };
     };
@@ -2854,10 +2867,10 @@ fn tu_read_key(bytes: &Vec<u8>, pos: i64) -> TuReadKey {
     };
     let got: i64 = tu_min_i64(need, len(bytes) - next);
     let out: Vec<u8> = Vec::new();
-    out.push(c as u8);
+    tu_push_u8(&out, c as u8);
     let i: i64 = 0;
     while i < got {
-        out.push(bytes[next + i]);
+        tu_push_u8(&out, bytes[next + i]);
         i = i + 1;
     }
     return TuReadKey {

@@ -19,12 +19,12 @@ fn h_esc(s: Str) -> Str {
     while i < tu_len(s) {
         let c: i64 = tu_byte_at(s, i);
         if c >= 32 && c < 127 && c != 92 && c != 124 {
-            out.push(c as u8);
+            tu_push_u8(&out, c as u8);
         } else {
-            out.push(92 as u8);
-            out.push(120 as u8);
-            out.push(h_hex_digit(c / 16));
-            out.push(h_hex_digit(c % 16));
+            tu_push_u8(&out, 92 as u8);
+            tu_push_u8(&out, 120 as u8);
+            tu_push_u8(&out, h_hex_digit(c / 16));
+            tu_push_u8(&out, h_hex_digit(c % 16));
         };
         i = i + 1;
     }
@@ -110,49 +110,49 @@ fn h_fs_entry(path: Str, is_dir: bool, content: Option<Str>) -> TuFsEntry {
 fn h_fs() -> Vec<TuFsEntry> {
     let fs: Vec<TuFsEntry> = Vec::new();
     let r: Str = h_root();
-    fs.push(h_fs_entry(tu_cat(r, h_s("/repo/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/repo/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/repo/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/repo/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/main\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/detached/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/detached/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/detached/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/detached/.git/HEAD")), false,
         Option::Some(h_s("0123456789abcdef0123456789abcdef01234567\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/emptyhead/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/emptyhead/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/emptyhead/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/emptyhead/.git/HEAD")), false,
         Option::Some(h_s(""))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/nonl/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/nonl/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/nonl/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/nonl/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/feature/x"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/crlf/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/crlf/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/crlf/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/crlf/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/crlf-branch\r\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/bare/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/bare/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/bare/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/bare/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/tag/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/tag/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/tag/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/tag/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/tags/v1\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wt-gitdir/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wt-gitdir/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/wt-branch\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wt/.git")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wt/.git")), false,
         Option::Some(tu_cat3(h_s("gitdir: "), r, h_s("/wt-gitdir\n")))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wtrel/realgit/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wtrel/realgit/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/rel-branch\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wtrel/.git")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wtrel/.git")), false,
         Option::Some(h_s("gitdir: realgit\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wtbad/.git")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wtbad/.git")), false,
         Option::Some(h_s("gitdir:relative-no-space\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wtempty/.git")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wtempty/.git")), false,
         Option::Some(h_s(""))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/wtmissing/.git")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/wtmissing/.git")), false,
         Option::Some(tu_cat3(h_s("gitdir: "), r, h_s("/no-such-gitdir\n")))));
-    fs.push(h_fs_entry(h_s("rel/.git"), true, Option::None));
-    fs.push(h_fs_entry(h_s("rel/.git/HEAD"), false,
+    tu_push_fsentry(&fs, h_fs_entry(h_s("rel/.git"), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(h_s("rel/.git/HEAD"), false,
         Option::Some(h_s("ref: refs/heads/relcwd\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/deep/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/deep/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/deep/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/deep/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/deep-branch\n"))));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/deep33/.git")), true, Option::None));
-    fs.push(h_fs_entry(tu_cat(r, h_s("/deep33/.git/HEAD")), false,
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/deep33/.git")), true, Option::None));
+    tu_push_fsentry(&fs, h_fs_entry(tu_cat(r, h_s("/deep33/.git/HEAD")), false,
         Option::Some(h_s("ref: refs/heads/deep33\n"))));
     return fs;
 }
@@ -194,14 +194,14 @@ fn h_msgs0() -> Vec<TuMsg> {
 
 fn h_msgs1(a: TuMsg) -> Vec<TuMsg> {
     let v: Vec<TuMsg> = Vec::new();
-    v.push(a);
+    tu_push_msg(&v, a);
     return v;
 }
 
 fn h_msgs2(a: TuMsg, b: TuMsg) -> Vec<TuMsg> {
     let v: Vec<TuMsg> = Vec::new();
-    v.push(a);
-    v.push(b);
+    tu_push_msg(&v, a);
+    tu_push_msg(&v, b);
     return v;
 }
 
@@ -233,9 +233,9 @@ fn h_main_section() {
     h_outl(h_s("shell_placeholders"), tu_shell_placeholders());
     h_outs(h_s("footer_hints"), tu_footer_hints());
     let widths: Vec<i64> = Vec::new();
-    widths.push(-5); widths.push(0); widths.push(1);
-    widths.push(43); widths.push(44); widths.push(45);
-    widths.push(200);
+    tu_push_i64(&widths, -5); tu_push_i64(&widths, 0); tu_push_i64(&widths, 1);
+    tu_push_i64(&widths, 43); tu_push_i64(&widths, 44); tu_push_i64(&widths, 45);
+    tu_push_i64(&widths, 200);
     let wi: i64 = 0;
     while wi < len(widths) {
         h_outs(h_tag2("shell_hints", widths[wi]),
@@ -244,9 +244,9 @@ fn h_main_section() {
     }
     // placeholder_text
     let idxs: Vec<i64> = Vec::new();
-    idxs.push(0); idxs.push(1); idxs.push(2); idxs.push(3);
-    idxs.push(4); idxs.push(99); idxs.push(1000); idxs.push(-1);
-    idxs.push(-3); idxs.push(-1000);
+    tu_push_i64(&idxs, 0); tu_push_i64(&idxs, 1); tu_push_i64(&idxs, 2); tu_push_i64(&idxs, 3);
+    tu_push_i64(&idxs, 4); tu_push_i64(&idxs, 99); tu_push_i64(&idxs, 1000); tu_push_i64(&idxs, -1);
+    tu_push_i64(&idxs, -3); tu_push_i64(&idxs, -1000);
     let mode: i64 = 0;
     while mode <= 1 {
         let ii: i64 = 0;
@@ -264,67 +264,73 @@ fn h_main_section() {
     }
     // titlecase
     let tc: Vec<Str> = Vec::new();
-    tc.push(h_s("")); tc.push(h_s("build")); tc.push(h_s("my agent"));
-    tc.push(h_s("a_b c-d")); tc.push(h_s("2fast 4u"));
-    tc.push(h_hex("68c3a96c6c6f2077c3b6726c64")); tc.push(h_s("ALL CAPS"));
-    tc.push(h_s("a.b_c")); tc.push(h_s(" x")); tc.push(h_s("_x"));
-    tc.push(h_s("9lives")); tc.push(h_s("a\tb\nc"));
-    tc.push(h_s("foo-bar_baz qux")); tc.push(h_s("...dots"));
-    tc.push(h_s("a1b2"));
+    tu_push_str(&tc, h_s("")); tu_push_str(&tc, h_s("build")); tu_push_str(&tc, h_s("my agent"));
+    tu_push_str(&tc, h_s("a_b c-d")); tu_push_str(&tc, h_s("2fast 4u"));
+    tu_push_str(&tc, h_hex("68c3a96c6c6f2077c3b6726c64")); tu_push_str(&tc, h_s("ALL CAPS"));
+    tu_push_str(&tc, h_s("a.b_c")); tu_push_str(&tc, h_s(" x")); tu_push_str(&tc, h_s("_x"));
+    tu_push_str(&tc, h_s("9lives")); tu_push_str(&tc, h_s("a\tb\nc"));
+    tu_push_str(&tc, h_s("foo-bar_baz qux")); tu_push_str(&tc, h_s("...dots"));
+    tu_push_str(&tc, h_s("a1b2"));
     let ti: i64 = 0;
     while ti < len(tc) {
         h_outs(h_tag2("titlecase", ti), tu_titlecase(tc[ti]));
         ti = ti + 1;
     }
+    h_main_section_a2();
+    h_main_section_b();
+    h_main_section_c();
+}
+
+fn h_main_section_a2() {
     // labels + metadata matrix
     let cases: Vec<TuState> = Vec::new();
-    cases.push(h_state(h_msgs0()));
+    tu_push_state(&cases, h_state(h_msgs0()));
     let c1: TuState = h_state(h_msgs0());
     c1.mode = 1;
-    cases.push(c1);
+    tu_push_state(&cases, c1);
     let c2: TuState = h_state(h_msgs0());
     c2.agent = h_s("plan");
     c2.model = h_s("big-pickle");
     c2.provider = h_s("opencode");
-    cases.push(c2);
+    tu_push_state(&cases, c2);
     let c3: TuState = h_state(h_msgs0());
     c3.agent = h_s("my agent");
     c3.model = h_s("m");
-    cases.push(c3);
+    tu_push_state(&cases, c3);
     let c4: TuState = h_state(h_msgs0());
     c4.model = h_s("m");
     c4.provider = h_s("p");
     c4.model_label = h_s("Big Pickle");
     c4.provider_label = h_s("OpenCode");
-    cases.push(c4);
+    tu_push_state(&cases, c4);
     let c5: TuState = h_state(h_msgs0());
     c5.model = h_s("m");
     c5.provider = h_s("p");
     c5.variant = Option::Some(h_s("high"));
-    cases.push(c5);
+    tu_push_state(&cases, c5);
     let c6: TuState = h_state(h_msgs0());
     c6.variant = Option::Some(h_s("low"));
-    cases.push(c6);
+    tu_push_state(&cases, c6);
     let c7: TuState = h_state(h_msgs0());
     c7.auto = true;
     c7.model = h_s("m");
     c7.provider = h_s("p");
     c7.variant = Option::Some(h_s("max"));
-    cases.push(c7);
+    tu_push_state(&cases, c7);
     let c8: TuState = h_state(h_msgs0());
     c8.auto = true;
-    cases.push(c8);
+    tu_push_state(&cases, c8);
     let c9: TuState = h_state(h_msgs0());
     c9.agent = h_s("");
     c9.model = h_s("m");
-    cases.push(c9);
+    tu_push_state(&cases, c9);
     let c10: TuState = h_state(h_msgs0());
     c10.model_label = h_s("Only Label");
-    cases.push(c10);
+    tu_push_state(&cases, c10);
     let c11: TuState = h_state(h_msgs0());
     c11.provider = h_s("p");
     c11.provider_label = h_s("Prov");
-    cases.push(c11);
+    tu_push_state(&cases, c11);
     let ci: i64 = 0;
     while ci < len(cases) {
         let s: TuState = cases[ci];
@@ -409,29 +415,33 @@ fn h_main_section() {
         Option::None => {},
     };
     let full_parts: Vec<Str> = Vec::new();
-    full_parts.push(h_esc(full.agent));
-    full_parts.push(h_esc(full.model_label));
-    full_parts.push(h_esc(full.provider_label));
-    full_parts.push(h_opt_s(full.variant));
-    full_parts.push(h_esc(full.directory));
-    full_parts.push(h_b01(full.color_enabled));
-    full_parts.push(h_b01(full.thinking_show));
-    full_parts.push(h_b01(full.session_grouping_auto));
-    full_parts.push(h_esc(full.session_verbosity));
-    full_parts.push(h_b01(full.session_markdown_source));
-    full_parts.push(tu_i64_str(full.agent_index));
-    full_parts.push(h_b01(full.tps_show));
-    full_parts.push(h_opt_s(full.agent_color_override));
-    full_parts.push(h_b01(full.auto));
-    full_parts.push(full_ctx);
-    full_parts.push(tu_i64_str(tu_session_count(&full.session)));
-    full_parts.push(tu_i64_str(8));
+    tu_push_str(&full_parts, h_esc(full.agent));
+    tu_push_str(&full_parts, h_esc(full.model_label));
+    tu_push_str(&full_parts, h_esc(full.provider_label));
+    tu_push_str(&full_parts, h_opt_s(full.variant));
+    tu_push_str(&full_parts, h_esc(full.directory));
+    tu_push_str(&full_parts, h_b01(full.color_enabled));
+    tu_push_str(&full_parts, h_b01(full.thinking_show));
+    tu_push_str(&full_parts, h_b01(full.session_grouping_auto));
+    tu_push_str(&full_parts, h_esc(full.session_verbosity));
+    tu_push_str(&full_parts, h_b01(full.session_markdown_source));
+    tu_push_str(&full_parts, tu_i64_str(full.agent_index));
+    tu_push_str(&full_parts, h_b01(full.tps_show));
+    tu_push_str(&full_parts, h_opt_s(full.agent_color_override));
+    tu_push_str(&full_parts, h_b01(full.auto));
+    tu_push_str(&full_parts, full_ctx);
+    tu_push_str(&full_parts, tu_i64_str(tu_session_count(&full.session)));
+    tu_push_str(&full_parts, tu_i64_str(8));
     h_out(h_s("create.full"), tu_join(&full_parts, h_s("|")));
+}
+
+
+fn h_main_section_b() {
     // agent_color
     let aidx: Vec<i64> = Vec::new();
-    aidx.push(0); aidx.push(1); aidx.push(2); aidx.push(3);
-    aidx.push(4); aidx.push(5); aidx.push(7); aidx.push(100);
-    aidx.push(-1); aidx.push(-6);
+    tu_push_i64(&aidx, 0); tu_push_i64(&aidx, 1); tu_push_i64(&aidx, 2); tu_push_i64(&aidx, 3);
+    tu_push_i64(&aidx, 4); tu_push_i64(&aidx, 5); tu_push_i64(&aidx, 7); tu_push_i64(&aidx, 100);
+    tu_push_i64(&aidx, -1); tu_push_i64(&aidx, -6);
     let ai: i64 = 0;
     while ai < len(aidx) {
         let s: TuState = h_state(h_msgs0());
@@ -441,14 +451,14 @@ fn h_main_section() {
         ai = ai + 1;
     }
     let hexes: Vec<Str> = Vec::new();
-    hexes.push(h_s("#abc")); hexes.push(h_s("#abcd"));
-    hexes.push(h_s("#a1b2c3")); hexes.push(h_s("#a1b2c3d4"));
-    hexes.push(h_s("transparent")); hexes.push(h_s("#ABCDEF"));
-    hexes.push(h_s("red")); hexes.push(h_s("#12"));
-    hexes.push(h_s("#gggggg")); hexes.push(h_s(""));
-    hexes.push(h_s("#12345")); hexes.push(h_s("#1234567"));
-    hexes.push(h_s(" #aabbcc")); hexes.push(h_s("#aabbcc "));
-    hexes.push(h_s("##aabbcc"));
+    tu_push_str(&hexes, h_s("#abc")); tu_push_str(&hexes, h_s("#abcd"));
+    tu_push_str(&hexes, h_s("#a1b2c3")); tu_push_str(&hexes, h_s("#a1b2c3d4"));
+    tu_push_str(&hexes, h_s("transparent")); tu_push_str(&hexes, h_s("#ABCDEF"));
+    tu_push_str(&hexes, h_s("red")); tu_push_str(&hexes, h_s("#12"));
+    tu_push_str(&hexes, h_s("#gggggg")); tu_push_str(&hexes, h_s(""));
+    tu_push_str(&hexes, h_s("#12345")); tu_push_str(&hexes, h_s("#1234567"));
+    tu_push_str(&hexes, h_s(" #aabbcc")); tu_push_str(&hexes, h_s("#aabbcc "));
+    tu_push_str(&hexes, h_s("##aabbcc"));
     let hi: i64 = 0;
     while hi < len(hexes) {
         let s: TuState = h_state(h_msgs0());
@@ -470,10 +480,10 @@ fn h_main_section() {
         h_raised_color(tu_agent_color(&empty_cat)));
     let no400: TuState = h_state(h_msgs0());
     let no400_scale: Vec<TuHueStep> = Vec::new();
-    no400_scale.push(TuHueStep { step: 100, color: tu_rgb(1, 2, 3) });
-    no400_scale.push(TuHueStep { step: 200, color: tu_rgb(4, 5, 6) });
+    tu_push_huestep(&no400_scale, TuHueStep { step: 100, color: tu_rgb(1, 2, 3) });
+    tu_push_huestep(&no400_scale, TuHueStep { step: 200, color: tu_rgb(4, 5, 6) });
     let no400_cat: Vec<Vec<TuHueStep>> = Vec::new();
-    no400_cat.push(no400_scale);
+    tu_push_huescale(&no400_cat, no400_scale);
     no400.theme.categorical = no400_cat;
     h_out(h_s("agent_color.no400"),
         h_raised_color(tu_agent_color(&no400)));
@@ -515,14 +525,14 @@ fn h_main_section() {
         Option::None, false, h_s("x")));
     // theme helpers direct
     let alphas: Vec<u64> = Vec::new();
-    alphas.push(f64_to_bits(0.0));
-    alphas.push(f64_to_bits(0.25));
-    alphas.push(f64_to_bits(0.5));
-    alphas.push(f64_to_bits(1.0));
-    alphas.push(f64_to_bits(-1.0));
-    alphas.push(f64_to_bits(2.0));
-    alphas.push(f64_to_bits(0.0 / 0.0));
-    alphas.push(f64_to_bits(0.1));
+    tu_push_u64(&alphas, f64_to_bits(0.0));
+    tu_push_u64(&alphas, f64_to_bits(0.25));
+    tu_push_u64(&alphas, f64_to_bits(0.5));
+    tu_push_u64(&alphas, f64_to_bits(1.0));
+    tu_push_u64(&alphas, f64_to_bits(-1.0));
+    tu_push_u64(&alphas, f64_to_bits(2.0));
+    tu_push_u64(&alphas, f64_to_bits(0.0 / 0.0));
+    tu_push_u64(&alphas, f64_to_bits(0.1));
     let ali: i64 = 0;
     while ali < len(alphas) {
         h_outs(h_tag2("tint", ali), h_color_s(tu_tint(
@@ -531,8 +541,8 @@ fn h_main_section() {
         ali = ali + 1;
     }
     let amounts: Vec<i64> = Vec::new();
-    amounts.push(0); amounts.push(1); amounts.push(2);
-    amounts.push(9); amounts.push(-1); amounts.push(-9);
+    tu_push_i64(&amounts, 0); tu_push_i64(&amounts, 1); tu_push_i64(&amounts, 2);
+    tu_push_i64(&amounts, 9); tu_push_i64(&amounts, -1); tu_push_i64(&amounts, -9);
     let dark: TuTheme = tu_theme_default();
     let light: TuTheme = tu_theme_light();
     let ami: i64 = 0;
@@ -546,31 +556,34 @@ fn h_main_section() {
             tu_decrease(&light, light.background_raised_base, amount)));
         ami = ami + 1;
     }
+}
+
+fn h_main_section_c() {
     // text_width / truncate / pad / center
     let width_cases: Vec<Str> = Vec::new();
-    width_cases.push(h_s(""));
-    width_cases.push(h_s("abc"));
-    width_cases.push(h_hex("e4b8ade69687"));
-    width_cases.push(h_hex("61e4b8ad62"));
-    width_cases.push(h_hex("65cc81"));
-    width_cases.push(h_hex("f09f9880"));
-    width_cases.push(h_hex("f09f91a8e2808df09f91a9"));
-    width_cases.push(tu_cat3(tu_esc_char(), h_s("[31mred"),
+    tu_push_str(&width_cases, h_s(""));
+    tu_push_str(&width_cases, h_s("abc"));
+    tu_push_str(&width_cases, h_hex("e4b8ade69687"));
+    tu_push_str(&width_cases, h_hex("61e4b8ad62"));
+    tu_push_str(&width_cases, h_hex("65cc81"));
+    tu_push_str(&width_cases, h_hex("f09f9880"));
+    tu_push_str(&width_cases, h_hex("f09f91a8e2808df09f91a9"));
+    tu_push_str(&width_cases, tu_cat3(tu_esc_char(), h_s("[31mred"),
         tu_cat3(tu_esc_char(), h_s("[0m"), h_s(""))));
-    width_cases.push(tu_cat3(tu_esc_char(), h_s("]8;;http://x"),
+    tu_push_str(&width_cases, tu_cat3(tu_esc_char(), h_s("]8;;http://x"),
         tu_cat3(h_byte_str(7), h_s("link"),
             tu_cat3(tu_esc_char(), h_s("]8;;"),
                 tu_cat3(h_byte_str(7), h_s(""), h_s(""))))));
-    width_cases.push(h_bytes2(255, 254, "bad"));
-    width_cases.push(h_s("a\tb"));
-    width_cases.push(h_hex("e29688e29680"));
-    width_cases.push(h_hex("f09f87baf09f87b8"));
-    width_cases.push(h_hex("31efb88fe283a3"));
-    width_cases.push(h_hex("e280a6"));
+    tu_push_str(&width_cases, h_bytes2(255, 254, "bad"));
+    tu_push_str(&width_cases, h_s("a\tb"));
+    tu_push_str(&width_cases, h_hex("e29688e29680"));
+    tu_push_str(&width_cases, h_hex("f09f87baf09f87b8"));
+    tu_push_str(&width_cases, h_hex("31efb88fe283a3"));
+    tu_push_str(&width_cases, h_hex("e280a6"));
     let trunc_widths: Vec<i64> = Vec::new();
-    trunc_widths.push(-1); trunc_widths.push(0); trunc_widths.push(1);
-    trunc_widths.push(2); trunc_widths.push(3); trunc_widths.push(5);
-    trunc_widths.push(100);
+    tu_push_i64(&trunc_widths, -1); tu_push_i64(&trunc_widths, 0); tu_push_i64(&trunc_widths, 1);
+    tu_push_i64(&trunc_widths, 2); tu_push_i64(&trunc_widths, 3); tu_push_i64(&trunc_widths, 5);
+    tu_push_i64(&trunc_widths, 100);
     let wci: i64 = 0;
     while wci < len(width_cases) {
         h_outi(h_tag2("text_width", wci),
@@ -591,14 +604,14 @@ fn h_main_section() {
 
 fn h_byte_str(b: i64) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(b as u8);
+    tu_push_u8(&out, b as u8);
     return str_from_vec(out);
 }
 
 fn h_bytes2(a: i64, b: i64, rest: string) -> Str {
     let out: Vec<u8> = Vec::new();
-    out.push(a as u8);
-    out.push(b as u8);
+    tu_push_u8(&out, a as u8);
+    tu_push_u8(&out, b as u8);
     return tu_cat(str_from_vec(out), h_s(rest));
 }
 
@@ -607,10 +620,10 @@ fn h_join16(
     h: Str, i: Str, j: Str, k: Str, l: Str, m: Str, n: Str,
     o: Str, p: Str) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
-    v.push(a); v.push(b); v.push(c); v.push(d);
-    v.push(e); v.push(f); v.push(g); v.push(h);
-    v.push(i); v.push(j); v.push(k); v.push(l);
-    v.push(m); v.push(n); v.push(o); v.push(p);
+    tu_push_str(&v, a); tu_push_str(&v, b); tu_push_str(&v, c); tu_push_str(&v, d);
+    tu_push_str(&v, e); tu_push_str(&v, f); tu_push_str(&v, g); tu_push_str(&v, h);
+    tu_push_str(&v, i); tu_push_str(&v, j); tu_push_str(&v, k); tu_push_str(&v, l);
+    tu_push_str(&v, m); tu_push_str(&v, n); tu_push_str(&v, o); tu_push_str(&v, p);
     return v;
 }
 
@@ -636,7 +649,7 @@ fn h_hex(hex: string) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i + 1 < tu_len(s) {
-        out.push((tu_digit_value(tu_byte_at(s, i)) * 16
+        tu_push_u8(&out, (tu_digit_value(tu_byte_at(s, i)) * 16
             + tu_digit_value(tu_byte_at(s, i + 1))) as u8);
         i = i + 2;
     }
@@ -650,11 +663,11 @@ fn h_logo_section() {
     h_outl(h_s("go_right"), tu_go_right());
     let s: TuState = h_state(h_msgs0());
     let segs: Vec<Str> = Vec::new();
-    segs.push(h_s("_^~,x"));
-    segs.push(h_s("abc"));
-    segs.push(h_hex("e296885f5e"));
-    segs.push(h_s(""));
-    segs.push(h_s("a,b_c^d~e"));
+    tu_push_str(&segs, h_s("_^~,x"));
+    tu_push_str(&segs, h_s("abc"));
+    tu_push_str(&segs, h_hex("e296885f5e"));
+    tu_push_str(&segs, h_s(""));
+    tu_push_str(&segs, h_s("a,b_c^d~e"));
     let i: i64 = 0;
     while i < len(segs) {
         h_outs(h_tag2("logo_segment", i), tu_logo_segment(
@@ -665,12 +678,12 @@ fn h_logo_section() {
         i = i + 1;
     }
     let widths: Vec<i64> = Vec::new();
-    widths.push(10); widths.push(21); widths.push(22);
-    widths.push(43); widths.push(44); widths.push(80);
-    widths.push(120);
+    tu_push_i64(&widths, 10); tu_push_i64(&widths, 21); tu_push_i64(&widths, 22);
+    tu_push_i64(&widths, 43); tu_push_i64(&widths, 44); tu_push_i64(&widths, 80);
+    tu_push_i64(&widths, 120);
     let idxs: Vec<i64> = Vec::new();
-    idxs.push(0); idxs.push(1); idxs.push(2); idxs.push(3);
-    idxs.push(4); idxs.push(-1);
+    tu_push_i64(&idxs, 0); tu_push_i64(&idxs, 1); tu_push_i64(&idxs, 2); tu_push_i64(&idxs, 3);
+    tu_push_i64(&idxs, 4); tu_push_i64(&idxs, -1);
     let wi: i64 = 0;
     while wi < len(widths) {
         let ii: i64 = 0;
@@ -683,12 +696,12 @@ fn h_logo_section() {
         wi = wi + 1;
     }
     let bwidths: Vec<i64> = Vec::new();
-    bwidths.push(0); bwidths.push(10); bwidths.push(21);
-    bwidths.push(22); bwidths.push(30); bwidths.push(43);
-    bwidths.push(44); bwidths.push(80);
+    tu_push_i64(&bwidths, 0); tu_push_i64(&bwidths, 10); tu_push_i64(&bwidths, 21);
+    tu_push_i64(&bwidths, 22); tu_push_i64(&bwidths, 30); tu_push_i64(&bwidths, 43);
+    tu_push_i64(&bwidths, 44); tu_push_i64(&bwidths, 80);
     let heights: Vec<i64> = Vec::new();
-    heights.push(0); heights.push(11); heights.push(12);
-    heights.push(24);
+    tu_push_i64(&heights, 0); tu_push_i64(&heights, 11); tu_push_i64(&heights, 12);
+    tu_push_i64(&heights, 24);
     let bi: i64 = 0;
     while bi < len(bwidths) {
         let hi: i64 = 0;
@@ -712,9 +725,9 @@ fn h_logo_section() {
 fn h_prompt_case(name: string, s: TuState) {
     let name_s: Str = h_s(name);
     let widths: Vec<i64> = Vec::new();
-    widths.push(1); widths.push(2); widths.push(3);
-    widths.push(10); widths.push(21); widths.push(43);
-    widths.push(44); widths.push(45); widths.push(80);
+    tu_push_i64(&widths, 1); tu_push_i64(&widths, 2); tu_push_i64(&widths, 3);
+    tu_push_i64(&widths, 10); tu_push_i64(&widths, 21); tu_push_i64(&widths, 43);
+    tu_push_i64(&widths, 44); tu_push_i64(&widths, 45); tu_push_i64(&widths, 80);
     let wi: i64 = 0;
     while wi < len(widths) {
         h_outl(
@@ -778,32 +791,32 @@ fn h_prompt_section() {
 fn h_git_section(fs: &Vec<TuFsEntry>) {
     let r: Str = h_root();
     let dirs: Vec<Str> = Vec::new();
-    dirs.push(tu_cat(r, h_s("/repo")));
-    dirs.push(tu_cat(r, h_s("/repo/sub/deep")));
-    dirs.push(tu_cat(r, h_s("/repo/sub")));
-    dirs.push(tu_cat(r, h_s("/detached")));
-    dirs.push(tu_cat(r, h_s("/emptyhead")));
-    dirs.push(tu_cat(r, h_s("/nonl")));
-    dirs.push(tu_cat(r, h_s("/crlf")));
-    dirs.push(tu_cat(r, h_s("/bare")));
-    dirs.push(tu_cat(r, h_s("/tag")));
-    dirs.push(tu_cat(r, h_s("/wt")));
-    dirs.push(tu_cat(r, h_s("/wtrel")));
-    dirs.push(tu_cat(r, h_s("/wtbad")));
-    dirs.push(tu_cat(r, h_s("/wtempty")));
-    dirs.push(tu_cat(r, h_s("/wtmissing")));
-    dirs.push(tu_cat(r, h_s("/no-such-dir")));
-    dirs.push(r);
-    dirs.push(h_s("/"));
-    dirs.push(h_s(""));
-    dirs.push(h_s("rel"));
-    dirs.push(h_s("rel/sub"));
-    dirs.push(h_s("."));
-    dirs.push(h_deep_path("deep", 40));
-    dirs.push(h_deep_path("deep", 32));
-    dirs.push(h_deep_path("deep", 31));
-    dirs.push(h_deep_path("deep33", 33));
-    dirs.push(h_deep_path("deep33", 32));
+    tu_push_str(&dirs, tu_cat(r, h_s("/repo")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/repo/sub/deep")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/repo/sub")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/detached")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/emptyhead")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/nonl")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/crlf")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/bare")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/tag")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/wt")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/wtrel")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/wtbad")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/wtempty")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/wtmissing")));
+    tu_push_str(&dirs, tu_cat(r, h_s("/no-such-dir")));
+    tu_push_str(&dirs, r);
+    tu_push_str(&dirs, h_s("/"));
+    tu_push_str(&dirs, h_s(""));
+    tu_push_str(&dirs, h_s("rel"));
+    tu_push_str(&dirs, h_s("rel/sub"));
+    tu_push_str(&dirs, h_s("."));
+    tu_push_str(&dirs, h_deep_path("deep", 40));
+    tu_push_str(&dirs, h_deep_path("deep", 32));
+    tu_push_str(&dirs, h_deep_path("deep", 31));
+    tu_push_str(&dirs, h_deep_path("deep33", 33));
+    tu_push_str(&dirs, h_deep_path("deep33", 32));
     let i: i64 = 0;
     while i < len(dirs) {
         h_out(
@@ -816,8 +829,8 @@ fn h_git_section(fs: &Vec<TuFsEntry>) {
 fn h_footer_case(name: string, s: TuState, fs: &Vec<TuFsEntry>) {
     let name_s: Str = h_s(name);
     let widths: Vec<i64> = Vec::new();
-    widths.push(10); widths.push(43); widths.push(44);
-    widths.push(80); widths.push(200);
+    tu_push_i64(&widths, 10); tu_push_i64(&widths, 43); tu_push_i64(&widths, 44);
+    tu_push_i64(&widths, 80); tu_push_i64(&widths, 200);
     let wi: i64 = 0;
     while wi < len(widths) {
         h_outs(
@@ -892,14 +905,14 @@ fn h_footer_section(fs: &Vec<TuFsEntry>) {
     usage_limit_neg.context_limit = Option::Some(-100);
     h_footer_case("usage_limit_neg", usage_limit_neg, fs);
     let last_wins: Vec<TuMsg> = Vec::new();
-    last_wins.push(h_asst("old", true, 111.0, 0.0, 0.0, 0.0, 0.0));
-    last_wins.push(h_user("q"));
-    last_wins.push(h_asst("new", true, 222.0, 0.0, 0.0, 0.0, 0.0));
-    last_wins.push(h_user("later"));
+    tu_push_msg(&last_wins, h_asst("old", true, 111.0, 0.0, 0.0, 0.0, 0.0));
+    tu_push_msg(&last_wins, h_user("q"));
+    tu_push_msg(&last_wins, h_asst("new", true, 222.0, 0.0, 0.0, 0.0, 0.0));
+    tu_push_msg(&last_wins, h_user("later"));
     h_footer_case("usage_last_wins", h_state(last_wins), fs);
     let skip: Vec<TuMsg> = Vec::new();
-    skip.push(h_asst("old", true, 333.0, 0.0, 0.0, 0.0, 0.0));
-    skip.push(h_asst("new", false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    tu_push_msg(&skip, h_asst("old", true, 333.0, 0.0, 0.0, 0.0, 0.0));
+    tu_push_msg(&skip, h_asst("new", false, 0.0, 0.0, 0.0, 0.0, 0.0));
     h_footer_case("usage_skip_notokens", h_state(skip), fs);
     let usage_shell: TuState = h_usage_state(true, 500.0);
     usage_shell.mode = 1;
@@ -979,7 +992,7 @@ fn h_wrap(i: i64, w: i64, text: Str) {
     let parts: Vec<Str> = Vec::new();
     let j: i64 = 0;
     while j < len(rows) {
-        parts.push(tu_cat3(
+        tu_push_str(&parts, tu_cat3(
             tu_i64_str(rows[j].start), h_s("-"),
             tu_i64_str(rows[j].stop)));
         j = j + 1;
@@ -989,27 +1002,27 @@ fn h_wrap(i: i64, w: i64, text: Str) {
 
 fn h_message_section() {
     let msgs: Vec<TuMsg> = Vec::new();
-    msgs.push(h_user("hello"));
-    msgs.push(h_asst("hi there", false, 0.0, 0.0, 0.0, 0.0, 0.0));
-    msgs.push(tu_msg(2, h_s("sys")));
-    msgs.push(tu_msg(3, h_s("syn")));
-    msgs.push(tu_msg(4, h_s("")));
-    msgs.push(tu_msg(5, h_s("")));
-    msgs.push(tu_msg(6, h_s("")));
-    msgs.push(tu_msg(7, h_s("")));
-    msgs.push(tu_msg(8, h_s("")));
-    msgs.push(tu_msg(9, h_s("skill text")));
-    msgs.push(tu_msg(10, h_s("")));
-    msgs.push(h_user("multi\nline\n\nend\n"));
-    msgs.push(h_user(""));
-    msgs.push(h_asst("", false, 0.0, 0.0, 0.0, 0.0, 0.0));
-    msgs.push(h_user(
+    tu_push_msg(&msgs, h_user("hello"));
+    tu_push_msg(&msgs, h_asst("hi there", false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    tu_push_msg(&msgs, tu_msg(2, h_s("sys")));
+    tu_push_msg(&msgs, tu_msg(3, h_s("syn")));
+    tu_push_msg(&msgs, tu_msg(4, h_s("")));
+    tu_push_msg(&msgs, tu_msg(5, h_s("")));
+    tu_push_msg(&msgs, tu_msg(6, h_s("")));
+    tu_push_msg(&msgs, tu_msg(7, h_s("")));
+    tu_push_msg(&msgs, tu_msg(8, h_s("")));
+    tu_push_msg(&msgs, tu_msg(9, h_s("skill text")));
+    tu_push_msg(&msgs, tu_msg(10, h_s("")));
+    tu_push_msg(&msgs, h_user("multi\nline\n\nend\n"));
+    tu_push_msg(&msgs, h_user(""));
+    tu_push_msg(&msgs, h_asst("", false, 0.0, 0.0, 0.0, 0.0, 0.0));
+    tu_push_msg(&msgs, h_user(
         "a very long message that will be truncated at small widths"));
-    msgs.push(tu_msg(0, h_hex("e4b8ade69687f09f9880")));
+    tu_push_msg(&msgs, tu_msg(0, h_hex("e4b8ade69687f09f9880")));
     let s: TuState = h_state(msgs);
     let widths: Vec<i64> = Vec::new();
-    widths.push(1); widths.push(2); widths.push(3);
-    widths.push(10); widths.push(40); widths.push(80);
+    tu_push_i64(&widths, 1); tu_push_i64(&widths, 2); tu_push_i64(&widths, 3);
+    tu_push_i64(&widths, 10); tu_push_i64(&widths, 40); tu_push_i64(&widths, 80);
     let wi: i64 = 0;
     while wi < len(widths) {
         h_outl(h_tag2("messages", widths[wi]),
@@ -1024,17 +1037,17 @@ fn h_render_case(name: string, s: TuState, fs: &Vec<TuFsEntry>) {
     let name_s: Str = h_s(name);
     let sizes_w: Vec<i64> = Vec::new();
     let sizes_h: Vec<i64> = Vec::new();
-    sizes_w.push(80); sizes_h.push(24);
-    sizes_w.push(44); sizes_h.push(12);
-    sizes_w.push(43); sizes_h.push(12);
-    sizes_w.push(22); sizes_h.push(12);
-    sizes_w.push(21); sizes_h.push(12);
-    sizes_w.push(10); sizes_h.push(5);
-    sizes_w.push(1); sizes_h.push(1);
-    sizes_w.push(200); sizes_h.push(40);
-    sizes_w.push(80); sizes_h.push(11);
-    sizes_w.push(80); sizes_h.push(2);
-    sizes_w.push(0); sizes_h.push(0);
+    tu_push_i64(&sizes_w, 80); tu_push_i64(&sizes_h, 24);
+    tu_push_i64(&sizes_w, 44); tu_push_i64(&sizes_h, 12);
+    tu_push_i64(&sizes_w, 43); tu_push_i64(&sizes_h, 12);
+    tu_push_i64(&sizes_w, 22); tu_push_i64(&sizes_h, 12);
+    tu_push_i64(&sizes_w, 21); tu_push_i64(&sizes_h, 12);
+    tu_push_i64(&sizes_w, 10); tu_push_i64(&sizes_h, 5);
+    tu_push_i64(&sizes_w, 1); tu_push_i64(&sizes_h, 1);
+    tu_push_i64(&sizes_w, 200); tu_push_i64(&sizes_h, 40);
+    tu_push_i64(&sizes_w, 80); tu_push_i64(&sizes_h, 11);
+    tu_push_i64(&sizes_w, 80); tu_push_i64(&sizes_h, 2);
+    tu_push_i64(&sizes_w, 0); tu_push_i64(&sizes_h, 0);
     let i: i64 = 0;
     while i < len(sizes_w) {
         h_outl(
@@ -1077,10 +1090,10 @@ fn h_render_section(fs: &Vec<TuFsEntry>) {
     let i: i64 = 0;
     while i < 30 {
         if i % 2 == 0 {
-            many.push(tu_msg(0,
+            tu_push_msg(&many, tu_msg(0,
                 tu_cat(h_s("msg "), tu_i64_str(i))));
         } else {
-            many.push(tu_msg(1,
+            tu_push_msg(&many, tu_msg(1,
                 tu_cat(h_s("reply "), tu_i64_str(i))));
         };
         i = i + 1;
@@ -1099,30 +1112,30 @@ fn h_action_s(action: TuAction) -> Str {
 
 fn h_step_section() {
     let keys: Vec<TuKey> = Vec::new();
-    keys.push(tu_key_char(h_s("h")));
-    keys.push(tu_key_char(h_s("i")));
-    keys.push(tu_key(2));
-    keys.push(tu_key_char(h_s("!")));
-    keys.push(tu_key_char(h_s("x")));
-    keys.push(tu_key(1));
-    keys.push(tu_key_char(h_s("!")));
-    keys.push(tu_key_char(h_s("l")));
-    keys.push(tu_key_char(h_s("s")));
-    keys.push(tu_key(6));
-    keys.push(tu_key_char(h_s("a")));
-    keys.push(tu_key(1));
-    keys.push(tu_key(1));
-    keys.push(tu_key_char(h_s(" ")));
-    keys.push(tu_key(1));
-    keys.push(tu_key(5));
-    keys.push(tu_key(7));
-    keys.push(tu_key(6));
-    keys.push(tu_key_char(h_hex("f09f9880")));
-    keys.push(tu_key(2));
-    keys.push(tu_key_char(h_hex("65cc81")));
-    keys.push(tu_key(2));
-    keys.push(tu_key(2));
-    keys.push(tu_key(3));
+    tu_push_key(&keys, tu_key_char(h_s("h")));
+    tu_push_key(&keys, tu_key_char(h_s("i")));
+    tu_push_key(&keys, tu_key(2));
+    tu_push_key(&keys, tu_key_char(h_s("!")));
+    tu_push_key(&keys, tu_key_char(h_s("x")));
+    tu_push_key(&keys, tu_key(1));
+    tu_push_key(&keys, tu_key_char(h_s("!")));
+    tu_push_key(&keys, tu_key_char(h_s("l")));
+    tu_push_key(&keys, tu_key_char(h_s("s")));
+    tu_push_key(&keys, tu_key(6));
+    tu_push_key(&keys, tu_key_char(h_s("a")));
+    tu_push_key(&keys, tu_key(1));
+    tu_push_key(&keys, tu_key(1));
+    tu_push_key(&keys, tu_key_char(h_s(" ")));
+    tu_push_key(&keys, tu_key(1));
+    tu_push_key(&keys, tu_key(5));
+    tu_push_key(&keys, tu_key(7));
+    tu_push_key(&keys, tu_key(6));
+    tu_push_key(&keys, tu_key_char(h_hex("f09f9880")));
+    tu_push_key(&keys, tu_key(2));
+    tu_push_key(&keys, tu_key_char(h_hex("65cc81")));
+    tu_push_key(&keys, tu_key(2));
+    tu_push_key(&keys, tu_key(2));
+    tu_push_key(&keys, tu_key(3));
     let state: TuState = h_state(h_msgs0());
     state.placeholder_index = 5;
     let i: i64 = 0;
@@ -1153,14 +1166,14 @@ fn h_step_section() {
     h_out(h_s("step.bang_nonempty"), tu_cat3(
         h_state_s(&stepped2.state), h_s("|"), a2));
     let drops: Vec<Str> = Vec::new();
-    drops.push(h_s(""));
-    drops.push(h_s("a"));
-    drops.push(h_s("ab"));
-    drops.push(h_hex("f09f9880"));
-    drops.push(h_hex("61f09f9880"));
-    drops.push(h_hex("65cc81"));
-    drops.push(h_hex("e4b8ade69687"));
-    drops.push(h_hex("f09f91a8e2808df09f91a9"));
+    tu_push_str(&drops, h_s(""));
+    tu_push_str(&drops, h_s("a"));
+    tu_push_str(&drops, h_s("ab"));
+    tu_push_str(&drops, h_hex("f09f9880"));
+    tu_push_str(&drops, h_hex("61f09f9880"));
+    tu_push_str(&drops, h_hex("65cc81"));
+    tu_push_str(&drops, h_hex("e4b8ade69687"));
+    tu_push_str(&drops, h_hex("f09f91a8e2808df09f91a9"));
     let di: i64 = 0;
     while di < len(drops) {
         h_outs(h_tag2("drop_last", di), tu_drop_last_char(drops[di]));
@@ -1189,7 +1202,7 @@ fn h_read_key_case(i: i64, bytes: Vec<u8>) {
     while k < n {
         let read: TuReadKey = tu_read_key(&bytes, pos);
         pos = read.pos;
-        names.push(h_key_name(read.key));
+        tu_push_str(&names, h_key_name(read.key));
         k = k + 1;
     }
     h_out(h_tag2("read_key", i), tu_join(&names, h_s(";")));
@@ -1199,7 +1212,7 @@ fn h_bytes_of(s: Str) -> Vec<u8> {
     let out: Vec<u8> = Vec::new();
     let i: i64 = 0;
     while i < tu_len(s) {
-        out.push(tu_byte_at(s, i) as u8);
+        tu_push_u8(&out, tu_byte_at(s, i) as u8);
         i = i + 1;
     }
     return out;

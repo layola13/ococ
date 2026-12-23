@@ -11616,3 +11616,30 @@ identical; JS jitless 136/136 0 diff
 byte-identical to before. Native pending
 xiaomao bear SA rerun after face242, WIP not
 PASS.
+
+## P2-tui-1. tui volume convergence (face128, resumed)
+
+Shared tu_push_* helpers in src reused by harness
+(push expansions exist once); stacked on face243
+4e24b49 (tui unchanged in chain since face127, patch
+applied clean from ococ-oauth_exec tree). dump-sa
+147413 -> 69477 lines (5376817 -> 2512546 B,
+-52.9%), AGGCPY 1830 -> 860, over5000 3 -> 0,
+peak h_main_section 54032 -> h_main_section_a2
+4661, no raise. Oracle 5198 sha f7c3ca3c double-run
+identical (ORACLE_ONLY leg). JS: before/after
+jitless prefixes byte-identical (560/561 lines, then
+pre-existing node Map maximum size exceeded in
+alloc-size map, both sides); alloc-size-map-stripped
+JIT run 4977/5198 prefix with 2 diffs, render segment
+1307/1307 0 diff, step/read_key 43/43, terminal/
+runtty segment 39 lines 1 diff. Disclosed JS forks
+(all pre-existing, before == after): line68
+metadata_seg.2 agent color 118,153,254 vs oracle
+163,131,226; line3200 git_branch crlf; line5198
+runtty placeholder text. Native pending xiaomao
+bear SA serial rerun after face243, WIP not PASS.
+TUI interactive real-run into main binary: no
+tui_app/main assembly on this branch (AJ2 separate);
+harness runtty pty section is the interactive
+evidence here.

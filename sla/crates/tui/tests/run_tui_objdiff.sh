@@ -125,6 +125,10 @@ def esc(b):
 print("runtty|" + esc(out))
 PYEOF
 step "oracle lines: $(wc -l < "$EVIDENCE/tui_ocaml.txt")"
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then
+  echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
+  exit 0
+fi
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_harness.sla" \
