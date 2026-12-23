@@ -1989,6 +1989,11 @@ let autocomplete_select state =
                    (Option.value opt.command_id ~default:opt.value))))
 
 (* prompt.autocomplete.complete (tab): directories expand in place. *)
+let strip_at value =
+  if starts_with "@" value then
+    String.sub value 1 (String.length value - 1)
+  else value
+
 let autocomplete_complete state =
   match state.autocomplete with
   | Some ac -> (
@@ -1999,12 +2004,15 @@ let autocomplete_complete state =
       | Some opt when opt.is_directory && ac.mode = Directory ->
           (* expandDirectory: displayText is (value ?? display)
              .trimEnd() first -- a recent directory whose name
-             ends in whitespace expands without it -- then the
-             directory branch adds a trailing path.sep (a
-             backslash on Windows, unlike the reference branch's
-             fixed "/"), selection reset; the caller's refresh
-             recomputes the listing for the new query *)
-          let value = trim_end_unicode opt.value in
+             ends in whitespace expands without it -- and one
+             leading "@" is stripped from it (selectedPath), so
+             a directory whose name starts with "@" expands
+             without it in both modes; then the directory branch
+             adds a trailing path.sep (a backslash on Windows,
+             unlike the reference branch's fixed "/"), selection
+             reset; the caller's refresh recomputes the listing
+             for the new query *)
+          let value = strip_at (trim_end_unicode opt.value) in
           let sep = String.make 1 Platform.path_sep in
           let path =
             if String.ends_with ~suffix:sep value then value
@@ -2013,7 +2021,7 @@ let autocomplete_complete state =
           let state = replace state ac.index state.cursor path in
           ({ state with autocomplete = Some { ac with selected = 0; confirming = None } }, Continue)
       | Some opt when opt.is_directory && ac.mode = Reference ->
-          let value = trim_end_unicode opt.value in
+          let value = strip_at (trim_end_unicode opt.value) in
           let path =
             if String.ends_with ~suffix:"/" value then value
             else if String.ends_with ~suffix:"\\" value then
