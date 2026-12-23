@@ -5030,6 +5030,7 @@ let group_summary_rows_of state =
     ~subagent_running:(subagent_running_of state)
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
+    ~copy_icons:true
     ~frame:state.live.frame
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
@@ -5063,6 +5064,7 @@ let group_summary_spans_of state =
     ~subagent_running:(subagent_running_of state)
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
+    ~copy_icons:true
     ~frame:state.live.frame
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
@@ -5117,6 +5119,7 @@ let timeline_anchors_of state =
     ~subagent_running:(subagent_running_of state)
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
+    ~copy_icons:true
     ~frame:state.live.frame
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
