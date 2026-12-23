@@ -2029,9 +2029,21 @@ let render_tabs ?color ?hovered ?dragging ?(frame = 0)
         (String.make (max 0 (width - visible)) ' ')
   in
   let blank = line bg [ ("", theme.text_base, false) ] in
-  let half_row glyph =
-    line bg [ (String.concat "" (List.init width (fun _ -> glyph)),
-                theme.background_raised_high, false) ]
+  (* session-tabs.tsx highlightColor / rail.rs highlight: the
+     raised.high hover fill blended over the rail background by
+     its own alpha; the compact half rows paint in it, not in
+     the raw raised.high (whose alpha the SGR style drops) *)
+  let highlight =
+    Tui_theme.tint bg theme.background_raised_high
+      (float_of_int theme.background_raised_high.a /. 255.)
+  in
+  let half_row ?(row_bg = bg) glyph =
+    line row_bg
+      [
+        ( String.concat "" (List.init width (fun _ -> glyph)),
+          highlight,
+          false );
+      ]
   in
   let item_lines index tab =
     let selected = tab.session_id = state.active in
@@ -2221,7 +2233,16 @@ let render_tabs ?color ?hovered ?dragging ?(frame = 0)
                    | Some tab -> highlighted tab
                    | None -> false
                  in
-                 if below then half_row "\u{2584}"
+                 (* rail.rs compact paint: a highlighted item
+                    paints ▄ above and ▀ below itself, each
+                    over a highlight background when the
+                    neighbour on that side is highlighted too,
+                    so the separator between two highlighted
+                    neighbours is solid highlight (the lower
+                    item's ▄, painted last), not a half row *)
+                 if below && above then
+                   half_row ~row_bg:highlight "\u{2584}"
+                 else if below then half_row "\u{2584}"
                  else if above then half_row "\u{2580}"
                  else blank
                else blank
@@ -2229,21 +2250,28 @@ let render_tabs ?color ?hovered ?dragging ?(frame = 0)
              separator :: group)
          groups)
   in
+  let scroll = vertical_scroll_top ~width ~height state in
   let head =
     if compact then
+      (* session-tabs.tsx belowHighlighted: the tab at
+         floor(scrollTop / stride), or the add slot past the
+         last tab; the compact stride is 2 content rows *)
       let below_highlighted =
-        match state.tabs with
-        | tab :: _ -> highlighted tab
-        | [] -> false
+        match List.nth_opt state.tabs (scroll / 2) with
+        | Some tab -> highlighted tab
+        | None -> add_hovered
       in
-      (* session-tabs-rail.tsx SessionTabsRailControls hover:
-         raised.high row, the half rows above/below take the
-         hover tint (▀ under the control while hovered) *)
+      (* session-tabs-rail.tsx SessionTabsRailControls: the
+         half row above the search control paints in the
+         hover tint only while hovered (raised.base on
+         raised.base, invisible, otherwise); the row below
+         is ▀ while hovered, ▄ over a highlighted tab below,
+         solid highlight when both hold *)
       let search_bg =
         if search_hovered then theme.background_raised_high else bg
       in
       [
-        half_row "\u{2584}";
+        (if search_hovered then half_row "\u{2584}" else blank);
         line search_bg
           [
             ( String.make (max 0 ((width - 1) / 2)) ' ',
@@ -2251,14 +2279,15 @@ let render_tabs ?color ?hovered ?dragging ?(frame = 0)
               false );
             ("\u{2315}", theme.text_action_secondary.base, false);
           ];
-        (if search_hovered then half_row "\u{2580}"
+        (if search_hovered && below_highlighted then
+           half_row ~row_bg:highlight "\u{2580}"
+         else if search_hovered then half_row "\u{2580}"
          else if below_highlighted then half_row "\u{2584}"
          else blank);
       ]
     else [ blank ]
   in
   let view = max 1 (height - List.length head) in
-  let scroll = vertical_scroll_top ~width ~height state in
   let content =
     content
     |> List.filteri (fun i _ -> i >= scroll && i < scroll + view)
