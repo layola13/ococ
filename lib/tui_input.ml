@@ -2741,6 +2741,83 @@ let move_to state cursor select =
   in
   { state with cursor; anchor; goal_col = None }
 
+(* Chips are virtual extmarks (restoreExtmarksFromPrompt marks
+   every part whose mention text is non-empty; pasteAttachment /
+   pasteText / insertPart create the same marks), and the
+   textarea steps over a virtual extmark as one unit: Left from
+   its end lands on its start, Right from its start on its end,
+   Backspace at its end and Delete at its start remove the
+   whole label (cli-rs parity extmark-chips: joined labels step
+   and delete one at a time; extmark-step: Left crosses the
+   paste label). A mentionless or empty-text part has no mark
+   and steps as plain text. Word movement/deletion is not
+   atomic (ctrl+w leaves a label fragment, prompt-paste.test),
+   so only the single-step keys consult the marks. *)
+let chip_ranges state =
+  List.filter_map
+    (fun (p : pasted) ->
+      if p.label <> "" && p.start < p.stop then Some (p.start, p.stop)
+      else None)
+    state.pasted
+  @ List.filter_map
+      (fun (m : mention) ->
+        if m.text <> "" && m.start < m.stop then Some (m.start, m.stop)
+        else None)
+      state.mentions
+  @ List.filter_map
+      (fun (f : file_chip) ->
+        if f.label <> "" && f.start < f.stop then Some (f.start, f.stop)
+        else None)
+      state.files
+
+let step_left_target state =
+  match
+    List.filter
+      (fun (start, stop) -> start < state.cursor && state.cursor <= stop)
+      (chip_ranges state)
+  with
+  | [] ->
+      if state.cursor > 0 then prev_grapheme state.text state.cursor else 0
+  | ranges ->
+      List.fold_left (fun acc (start, _) -> min acc start) state.cursor ranges
+
+let step_right_target state =
+  match
+    List.filter
+      (fun (start, stop) -> start <= state.cursor && state.cursor < stop)
+      (chip_ranges state)
+  with
+  | [] ->
+      if state.cursor < String.length state.text then
+        next_grapheme state.text state.cursor
+      else state.cursor
+  | ranges ->
+      List.fold_left (fun acc (_, stop) -> max acc stop) state.cursor ranges
+
+(* The chip a Backspace at its end / Delete at its start removes
+   whole; the outermost when marks share the edge. *)
+let chip_ending_at state =
+  match
+    List.filter (fun (_, stop) -> stop = state.cursor) (chip_ranges state)
+  with
+  | [] -> None
+  | ranges ->
+      Some
+        (List.fold_left
+           (fun acc (start, _) -> min acc start)
+           state.cursor ranges)
+
+let chip_starting_at state =
+  match
+    List.filter (fun (start, _) -> start = state.cursor) (chip_ranges state)
+  with
+  | [] -> None
+  | ranges ->
+      Some
+        (List.fold_left
+           (fun acc (_, stop) -> max acc stop)
+           state.cursor ranges)
+
 let step state key =
   (* Autocomplete layer claims its keys first. *)
   match (state.autocomplete, key) with
@@ -2771,25 +2848,15 @@ let step state key =
       | Left -> (
           match selection_range state with
           | Some (a, _) -> (move_to state a false, Continue)
-          | None ->
-              (move_to state (if state.cursor > 0 then prev_grapheme state.text state.cursor else 0) false, Continue))
+          | None -> (move_to state (step_left_target state) false, Continue))
       | Right -> (
           match selection_range state with
           | Some (_, b) -> (move_to state b false, Continue)
-          | None ->
-              (move_to state
-                 (if state.cursor < String.length state.text then
-                    next_grapheme state.text state.cursor
-                  else state.cursor)
-                 false, Continue))
+          | None -> (move_to state (step_right_target state) false, Continue))
       | Select_left ->
-          (move_to state (if state.cursor > 0 then prev_grapheme state.text state.cursor else 0) true, Continue)
+          (move_to state (step_left_target state) true, Continue)
       | Select_right ->
-          (move_to state
-             (if state.cursor < String.length state.text then
-                next_grapheme state.text state.cursor
-              else state.cursor)
-             true, Continue)
+          (move_to state (step_right_target state) true, Continue)
       | Up -> (history_previous state, Continue)
       | Down -> (history_next state, Continue)
       | Move_up -> (move_up_cursor state, Continue)
@@ -2864,20 +2931,29 @@ let step state key =
             let state =
               match selection_range state with
               | Some (a, b) -> delete_range state a b
-              | None ->
-                  if state.cursor > 0 then
-                    delete_range state (prev_grapheme state.text state.cursor) state.cursor
-                  else state
+              | None -> (
+                  match chip_ending_at state with
+                  | Some start -> delete_range state start state.cursor
+                  | None ->
+                      if state.cursor > 0 then
+                        delete_range state
+                          (prev_grapheme state.text state.cursor)
+                          state.cursor
+                      else state)
             in
             (state, Continue)
       | Delete ->
           let state =
             match selection_range state with
             | Some (a, b) -> delete_range state a b
-            | None ->
-                if state.cursor < String.length state.text then
-                  delete_range state state.cursor (next_grapheme state.text state.cursor)
-                else state
+            | None -> (
+                match chip_starting_at state with
+                | Some stop -> delete_range state state.cursor stop
+                | None ->
+                    if state.cursor < String.length state.text then
+                      delete_range state state.cursor
+                        (next_grapheme state.text state.cursor)
+                    else state)
           in
           (state, Continue)
       | Delete_line -> (
@@ -2968,11 +3044,14 @@ let step state key =
           let state =
             match selection_range state with
             | Some (a, b) -> delete_range state a b
-            | None ->
-                if state.cursor < String.length state.text then
-                  delete_range state state.cursor
-                    (next_grapheme state.text state.cursor)
-                else state
+            | None -> (
+                match chip_starting_at state with
+                | Some stop -> delete_range state state.cursor stop
+                | None ->
+                    if state.cursor < String.length state.text then
+                      delete_range state state.cursor
+                        (next_grapheme state.text state.cursor)
+                    else state)
           in
           (state, Continue)
       | Tab | Ctrl_p | Ctrl_n | Other -> (state, Continue))
