@@ -679,3 +679,26 @@ remote/local (th_stats_classify). Parse/int/endpoint results
 injected; catalog/store/stats payload stays assigned faces.
 Pty --script modelsstats preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Serve/upgrade dispatch bodies landed: serve/upgrade help
+texts verbatim (th_serve_help_text/th_upgrade_help_text,
+global flags spliced as in lib/cli.ml; oracle
+length+checksum), validate_serve_options verbatim
+(service+stdio combination, port 0..65535 schema wording,
+empty cors origin; th_serve_validate), serve_command order
+help > version > parse > port int > validate handler-raise
+> positional require max 0 > execute (th_serve_classify).
+Upgrade: method choice set + invalid-method wording
+verbatim (th_upgrade_method_valid/th_upgrade_method_error),
+normalize_version trim + leading-v strip
+(th_upgrade_normalize), parse_release_version validity
+(core digits/no leading zeros/oversize cap, prerelease and
+build ident lists; th_upgrade_version_valid), target
+decision already-installed skip before invalid-version
+(th_upgrade_target), upgrade order help > version > parse
+> method > positional require max 1 extras >
+execute (th_upgrade_classify). Parse/int/release/install
+payloads injected; server start and installer execution
+stay assigned faces. Pty --script serveupgrade preset
+added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.

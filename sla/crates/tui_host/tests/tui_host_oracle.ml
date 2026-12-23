@@ -2043,4 +2043,132 @@ let () =
   line "ms.stats_pos" (esc (stats_classify [] true "" true "" "" [ "x" ] 0 ""));
   line "ms.stats_endpoint" (stats_classify [] true "" true "" "" [] 2 "no server");
   line "ms.stats_remote" (stats_classify [] true "" true "" "" [] 1 "");
-  line "ms.stats_local" (stats_classify [] true "" true "" "" [] 0 "")
+  line "ms.stats_local" (stats_classify [] true "" true "" "" [] 0 "");
+  let serve_help_text = "\n\nDESCRIPTION\n  Start the v2 API and web server\n\nUSAGE\n  opencode serve [flags]\n\nFLAGS\n  --hostname string    \n  --port integer       \n  --cors string        Additional allowed CORS origin (repeat for multiple origins)\n  --service            \n  --stdio              \n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let upgrade_help_text = "\n\nDESCRIPTION\n  Upgrade OpenCode to the latest or a specific version\n\nUSAGE\n  opencode upgrade [flags] [<target>]\n\nARGUMENTS\n  target string    Version to upgrade to (with or without a leading v) (optional)\n\nFLAGS\n  --method, -m choice    Installation method to use (choices: curl, npm, pnpm, bun, yarn, vp, brew, winget)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let serve_validate service stdio port cors =
+    if service && stdio then "--service and --stdio cannot be combined"
+    else match port with
+      | Some p when p < 0 || p > 65535 ->
+          Printf.sprintf "Invalid value for flag --port: \"%d\". Expected: Schema validation failed: Expected a value between 0 and 65535" p
+      | _ -> if List.exists (fun o -> o = "") cors
+             then "cors origin must not be empty" else "ok" in
+  let serve_classify args parse_ok parse_msg port_ok port_msg validate_msg positionals =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if not port_ok then "port-error:" ^ port_msg
+    else if validate_msg <> "" && validate_msg <> "ok"
+    then "validate-raise:" ^ validate_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else "execute" in
+  let method_valid m =
+    List.mem m [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew"; "winget" ] in
+  let method_error v =
+    Printf.sprintf "Invalid value for flag --method: \"%s\". Expected: \"curl\" | \"npm\" | \"pnpm\" | \"bun\" | \"yarn\" | \"vp\" | \"brew\" | \"winget\"" v in
+  let upg_trim s =
+    let n = String.length s in
+    let i = ref 0 and j = ref (n - 1) in
+    while !i < n && (s.[!i] = ' ' || s.[!i] = '\t' || s.[!i] = '\n' || s.[!i] = '\r') do incr i done;
+    while !j >= !i && (s.[!j] = ' ' || s.[!j] = '\t' || s.[!j] = '\n' || s.[!j] = '\r') do decr j done;
+    if !j < !i then "" else String.sub s !i (!j - !i + 1) in
+  let normalize target =
+    let s = upg_trim target in
+    if String.length s > 0 && s.[0] = 'v'
+    then String.sub s 1 (String.length s - 1) else s in
+  let is_digits s = s <> "" && String.for_all (fun c -> c >= '0' && c <= '9') s in
+  let is_ident s =
+    s <> "" && String.for_all (fun c ->
+      (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+      || (c >= 'A' && c <= 'Z') || c = '-') s in
+  let version_valid input =
+    if String.length input > 256 then false
+    else
+      let s = normalize input in
+      let core_part, rest =
+        match String.index_opt s '-' with
+        | Some i -> (String.sub s 0 i, Some (String.sub s (i + 1) (String.length s - i - 1)))
+        | None -> (match String.index_opt s '+' with
+          | Some i -> (String.sub s 0 i, Some ("+" ^ String.sub s (i + 1) (String.length s - i - 1)))
+          | None -> (s, None)) in
+      let prerelease_part, build_part =
+        match rest with
+        | None -> (None, None)
+        | Some r when String.length r > 0 && r.[0] = '+' ->
+            (None, Some (String.sub r 1 (String.length r - 1)))
+        | Some r -> (match String.index_opt r '+' with
+          | Some i -> (Some (String.sub r 0 i), Some (String.sub r (i + 1) (String.length r - i - 1)))
+          | None -> (Some r, None)) in
+      let invalid_component v =
+        (String.length v > 1 && v.[0] = '0') || String.length v > 16
+        || (String.length v = 16 && v > "9007199254740991") in
+      match String.split_on_char '.' core_part with
+      | [ major; minor; patch ]
+        when is_digits major && is_digits minor && is_digits patch
+             && not (invalid_component major)
+             && not (invalid_component minor)
+             && not (invalid_component patch) ->
+          let pre_ok = match prerelease_part with
+            | None -> true
+            | Some p -> List.for_all (fun id ->
+                is_ident id
+                && not (String.length id > 1 && id.[0] = '0' && is_digits id))
+                (String.split_on_char '.' p) in
+          let build_ok = match build_part with
+            | None -> true
+            | Some b -> List.for_all is_ident (String.split_on_char '.' b) in
+          pre_ok && build_ok
+      | _ -> false in
+  let upgrade_target current target =
+    let norm = normalize target in
+    if norm = current then "skip:" ^ norm
+    else if not (version_valid target) then "invalid:" ^ target
+    else "upgrade:" ^ norm in
+  let upgrade_classify args parse_ok parse_msg meth positionals =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else (match meth with
+      | Some m when not (method_valid m) -> "method-error:" ^ method_error m
+      | _ -> (match positionals with
+        | _ :: (_ :: _ as extras) ->
+            "positional-error:" ^ unexpected_positionals extras
+        | _ -> "execute")) in
+  i "su.serve_help_len" (String.length serve_help_text);
+  i "su.serve_help_cksum" (cks serve_help_text);
+  i "su.upgrade_help_len" (String.length upgrade_help_text);
+  i "su.upgrade_help_cksum" (cks upgrade_help_text);
+  line "su.serve_validate_ok" (serve_validate false false (Some 4096) [ "https://x" ]);
+  line "su.serve_validate_both" (serve_validate true true None []);
+  line "su.serve_validate_port_hi" (esc (serve_validate false false (Some 65536) []));
+  line "su.serve_validate_port_lo" (esc (serve_validate false false (Some (-1)) [ "" ]));
+  line "su.serve_validate_cors" (serve_validate false true (Some 0) [ "a"; "" ]);
+  line "su.serve_help" (serve_classify [ "--help" ] false "p" false "i" "v" [ "x" ]);
+  line "su.serve_version" (serve_classify [ "-v" ] false "p" false "i" "v" []);
+  line "su.serve_parse" (serve_classify [] false "bad" false "i" "v" []);
+  line "su.serve_port" (serve_classify [] true "" false "bad int" "v" []);
+  line "su.serve_validate" (serve_classify [] true "" true "" "--service and --stdio cannot be combined" [ "x" ]);
+  line "su.serve_pos" (esc (serve_classify [] true "" true "" "ok" [ "x"; "y" ]));
+  line "su.serve_execute" (serve_classify [] true "" true "" "ok" []);
+  line "su.method_ok" (if method_valid "brew" then "yes" else "no");
+  line "su.method_bad" (if method_valid "apt" then "yes" else "no");
+  line "su.method_err" (esc (method_error "apt"));
+  line "su.normalize_v" (normalize " v2.6.0 ");
+  line "su.normalize_plain" (normalize "2.6.0");
+  line "su.ver_ok" (if version_valid "v2.6.0" then "yes" else "no");
+  line "su.ver_pre" (if version_valid "2.6.0-beta.1+build.5" then "yes" else "no");
+  line "su.ver_leading_zero" (if version_valid "02.6.0" then "yes" else "no");
+  line "su.ver_short" (if version_valid "2.6" then "yes" else "no");
+  line "su.ver_pre_zero" (if version_valid "2.6.0-01" then "yes" else "no");
+  line "su.ver_build_empty" (if version_valid "2.6.0+" then "yes" else "no");
+  line "su.target_skip" (upgrade_target "2.5.1" "v2.5.1");
+  line "su.target_invalid" (upgrade_target "2.5.1" "banana");
+  line "su.target_upgrade" (upgrade_target "2.5.1" " v2.6.0 ");
+  line "su.upgrade_help" (upgrade_classify [ "--help" ] false "p" (Some "apt") [ "a"; "b" ]);
+  line "su.upgrade_version" (upgrade_classify [ "-v" ] false "p" None []);
+  line "su.upgrade_parse" (upgrade_classify [] false "bad" (Some "apt") []);
+  line "su.upgrade_method" (esc (upgrade_classify [] true "" (Some "apt") [ "a"; "b" ]));
+  line "su.upgrade_pos" (esc (upgrade_classify [] true "" (Some "npm") [ "a"; "b"; "c" ]));
+  line "su.upgrade_execute" (upgrade_classify [] true "" None [ "v2.6.0" ]);
+  line "su.upgrade_execute_none" (upgrade_classify [] true "" (Some "curl") [])

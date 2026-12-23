@@ -10407,3 +10407,365 @@ fn th_stats_help_text() -> Str {
     out = th_cat(out, th_s(""));
     return out;
 }
+
+// serve/upgrade dispatch bodies (lib/cli.ml serve_command /
+// upgrade_command; lib/service.ml validate_serve_options;
+// lib/stats_debug.ml method/version helpers). Parse/int/
+// release/install payloads injected; server start and
+// installer execution stay assigned faces.
+
+fn th_serve_validate(service: bool, stdio: bool,
+                     port_present: bool, port: i64,
+                     cors: Vec<Str>) -> Str {
+    if service && stdio {
+        return th_s("--service and --stdio cannot be combined");
+    };
+    if port_present && (port < 0 || port > 65535) {
+        return th_cat(th_s("Invalid value for flag --port: \""),
+            th_cat(str_from_string(format("{}", port)),
+            th_s("\". Expected: Schema validation failed: Expected a value between 0 and 65535")));
+    };
+    let i: u64 = 0;
+    while i < len(cors) {
+        if cors[i].len == 0 {
+            return th_s("cors origin must not be empty");
+        };
+        i = i + 1;
+    }
+    return th_s("ok");
+}
+
+// serve order: help > version > parse > port int > validate
+// (handler_fail raise) > positional require max 0 > execute.
+fn th_serve_classify(args: Vec<Str>, parse_ok: bool,
+                     parse_msg: Str, port_ok: bool,
+                     port_msg: Str, validate_msg: Str,
+                     positionals: Vec<Str>) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if port_ok == false {
+        return th_cat(th_s("port-error:"), port_msg);
+    };
+    if validate_msg.len > 0 && th_eq(validate_msg, th_s("ok")) == false {
+        return th_cat(th_s("validate-raise:"), validate_msg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    return th_s("execute");
+}
+
+fn th_yes_no(b: bool) -> Str {
+    if b { return th_s("yes"); };
+    return th_s("no");
+}
+
+fn th_upgrade_method_valid(name: Str) -> bool {
+    if th_eq(name, th_s("curl")) { return true; };
+    if th_eq(name, th_s("npm")) { return true; };
+    if th_eq(name, th_s("pnpm")) { return true; };
+    if th_eq(name, th_s("bun")) { return true; };
+    if th_eq(name, th_s("yarn")) { return true; };
+    if th_eq(name, th_s("vp")) { return true; };
+    if th_eq(name, th_s("brew")) { return true; };
+    if th_eq(name, th_s("winget")) { return true; };
+    return false;
+}
+
+fn th_upgrade_method_error(value: Str) -> Str {
+    return th_cat(th_s("Invalid value for flag --method: \""),
+        th_cat(value,
+        th_s("\". Expected: \"curl\" | \"npm\" | \"pnpm\" | \"bun\" | \"yarn\" | \"vp\" | \"brew\" | \"winget\"")));
+}
+
+fn th_upgrade_trim(s: Str) -> Str {
+    let lo: u64 = 0;
+    let hi: u64 = s.len;
+    while lo < hi && (str_byte(s, lo) == 32 || str_byte(s, lo) == 9
+                      || str_byte(s, lo) == 10
+                      || str_byte(s, lo) == 13) {
+        lo = lo + 1;
+    }
+    while hi > lo && (str_byte(s, hi - 1) == 32
+                      || str_byte(s, hi - 1) == 9
+                      || str_byte(s, hi - 1) == 10
+                      || str_byte(s, hi - 1) == 13) {
+        hi = hi - 1;
+    }
+    return str_sub(s, lo, hi - lo);
+}
+
+fn th_upgrade_normalize(target: Str) -> Str {
+    let s: Str = th_upgrade_trim(target);
+    if s.len > 0 && str_byte(s, 0) == 118 {
+        return str_sub(s, 1, s.len - 1);
+    };
+    return s;
+}
+
+fn th_upg_is_digits(s: Str) -> bool {
+    if s.len == 0 { return false; };
+    let i: u64 = 0;
+    while i < s.len {
+        let c: u8 = str_byte(s, i);
+        if c < 48 || c > 57 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn th_upg_is_ident(s: Str) -> bool {
+    if s.len == 0 { return false; };
+    let i: u64 = 0;
+    while i < s.len {
+        let c: u8 = str_byte(s, i);
+        let ok: bool = (c >= 48 && c <= 57) || (c >= 97 && c <= 122)
+            || (c >= 65 && c <= 90) || c == 45;
+        if ok == false { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn th_upg_split(s: Str, sep: u8) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == sep {
+            th_push_str(&out, str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    th_push_str(&out, str_sub(s, start, s.len - start));
+    return out;
+}
+
+fn th_upg_invalid_component(v: Str) -> bool {
+    if v.len > 1 && str_byte(v, 0) == 48 { return true; };
+    if v.len > 16 { return true; };
+    if v.len == 16 && th_str_cmp(v, th_s("9007199254740991")) > 0 {
+        return true;
+    };
+    return false;
+}
+
+// parse_release_version validity (stats_debug.ml): trim,
+// strip leading v, core major.minor.patch digits without
+// leading zeros / oversize, prerelease + build ident lists.
+fn th_upgrade_version_valid(input: Str) -> bool {
+    if input.len > 256 { return false; };
+    let s: Str = th_upgrade_normalize(input);
+    let dash: i64 = 0 - 1;
+    let plus: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < s.len {
+        if dash < 0 && str_byte(s, i) == 45 { dash = i as i64; };
+        if plus < 0 && str_byte(s, i) == 43 { plus = i as i64; };
+        i = i + 1;
+    }
+    let core_end: u64 = s.len;
+    if dash >= 0 { core_end = dash as u64; };
+    if dash < 0 && plus >= 0 { core_end = plus as u64; };
+    let core: Vec<Str> = th_upg_split(str_sub(s, 0, core_end), 46);
+    if len(core) != 3 { return false; };
+    let k: u64 = 0;
+    while k < 3 {
+        if th_upg_is_digits(core[k]) == false { return false; };
+        if th_upg_invalid_component(core[k]) { return false; };
+        k = k + 1;
+    }
+    if dash >= 0 {
+        let rest: Str = str_sub(s, (dash as u64) + 1,
+                                s.len - (dash as u64) - 1);
+        let pre: Str = rest;
+        let j: u64 = 0;
+        let bp: i64 = 0 - 1;
+        while j < rest.len {
+            if bp < 0 && str_byte(rest, j) == 43 { bp = j as i64; };
+            j = j + 1;
+        }
+        if bp >= 0 {
+            pre = str_sub(rest, 0, bp as u64);
+            let build: Vec<Str> = th_upg_split(
+                str_sub(rest, (bp as u64) + 1,
+                        rest.len - (bp as u64) - 1), 46);
+            let b: u64 = 0;
+            while b < len(build) {
+                if th_upg_is_ident(build[b]) == false {
+                    return false;
+                };
+                b = b + 1;
+            }
+        };
+        let parts: Vec<Str> = th_upg_split(pre, 46);
+        let p: u64 = 0;
+        while p < len(parts) {
+            if th_upg_is_ident(parts[p]) == false {
+                return false;
+            };
+            if parts[p].len > 1 && str_byte(parts[p], 0) == 48
+                && th_upg_is_digits(parts[p]) {
+                return false;
+            };
+            p = p + 1;
+        }
+    };
+    if dash < 0 && plus >= 0 {
+        let build: Vec<Str> = th_upg_split(
+            str_sub(s, (plus as u64) + 1,
+                    s.len - (plus as u64) - 1), 46);
+        let b: u64 = 0;
+        while b < len(build) {
+            if th_upg_is_ident(build[b]) == false { return false; };
+            b = b + 1;
+        }
+    };
+    return true;
+}
+
+// Target decision after method+latest resolve: already
+// installed skip wins over invalid-version failure.
+fn th_upgrade_target(current: Str, target: Str) -> Str {
+    let norm: Str = th_upgrade_normalize(target);
+    if th_eq(norm, current) {
+        return th_cat(th_s("skip:"), norm);
+    };
+    if th_upgrade_version_valid(target) == false {
+        return th_cat(th_s("invalid:"), target);
+    };
+    return th_cat(th_s("upgrade:"), norm);
+}
+
+// upgrade order: help > version > parse > method choice >
+// positional require max 1 (extras reported) > execute.
+fn th_upgrade_classify(args: Vec<Str>, parse_ok: bool,
+                       parse_msg: Str, method_present: bool,
+                       method: Str,
+                       positionals: Vec<Str>) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if method_present && th_upgrade_method_valid(method) == false {
+        return th_cat(th_s("method-error:"),
+                      th_upgrade_method_error(method));
+    };
+    if len(positionals) > 1 {
+        let extras: Vec<Str> = Vec::new();
+        let i: u64 = 1;
+        while i < len(positionals) {
+            th_push_str(&extras, positionals[i]);
+            i = i + 1;
+        }
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(extras));
+    };
+    return th_s("execute");
+}
+
+fn th_serve_help_text() -> Str {
+    let out: Str = th_s("\n");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Start the v2 API and web server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode serve [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --hostname string    "));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --port integer       "));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --cors string        Additional allowed CORS origin (repeat for multiple origins)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --service            "));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --stdio              "));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_upgrade_help_text() -> Str {
+    let out: Str = th_s("\n");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Upgrade OpenCode to the latest or a specific version"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode upgrade [flags] [<target>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string    Version to upgrade to (with or without a leading v) (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --method, -m choice    Installation method to use (choices: curl, npm, pnpm, bun, yarn, vp, brew, winget)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
