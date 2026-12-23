@@ -60,7 +60,7 @@ let idx name table columns unique =
 
 let wor table pk =
   { Sqlite_file.no_write_options with
-    wo_without_rowid = [ (table, pk) ] }
+    wo_without_rowid = [ (table, pk) ]; wo_constraints = [] }
 
 let () =
   let dir = temp_dir "duck56" in
@@ -85,7 +85,7 @@ let () =
         [ idx "w_c" "w" [ "c" ] false;
           idx "w_bc" "w" [ "b"; "c" ] false;
           idx "w_ca" "w" [ "c"; "a" ] true ];
-      wo_without_rowid = [ ("w", [ "b"; "a" ]) ] }
+      wo_without_rowid = [ ("w", [ "b"; "a" ]) ]; wo_constraints = [] }
   in
   let path = Filename.concat dir "w.db" in
   let report =
@@ -281,7 +281,7 @@ let () =
                 ("ov", [ ("id", "INTEGER") ]) ];
             wo_indexes = [ idx "big_body" "big" [ "body" ] true ];
             wo_without_rowid =
-              [ ("big", [ "id" ]); ("ov", [ "id" ]) ] }
+              [ ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [] }
           pb));
   let _, big_rows = scan pb "big" in
   check "20000-row without-rowid scan in key order"
@@ -366,7 +366,7 @@ let () =
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "INTEGER") ]) ];
       wo_indexes = [];
-      wo_without_rowid = [ ("t", [ "a" ]) ] }
+      wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [] }
     "r9.db";
   refuse "duplicate key int/real equality refused"
     (simple_db
@@ -375,7 +375,7 @@ let () =
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "NUMERIC") ]) ];
       wo_indexes = [];
-      wo_without_rowid = [ ("t", [ "a" ]) ] }
+      wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [] }
     "r10.db";
   (* ---- differential export for Python sqlite3 ---- *)
   (match Sys.getenv_opt "DUCK56_DIFF_OUT" with
@@ -437,7 +437,7 @@ let () =
                  wo_without_rowid =
                    [ ("w", [ "b"; "a" ]); ("w2", [ "id" ]);
                      ("empty_w", [ "id" ]);
-                     ("big", [ "id" ]); ("ov", [ "id" ]) ] }
+                     ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [] }
                out)));
   Printf.printf "%d ok, %d fail\n" (!total - !failures)
     !failures;

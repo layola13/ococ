@@ -1534,6 +1534,41 @@ let dump_sql db =
    it; uniqueness still judges the indexed columns
    alone.
 
+   Phase 57: [wo_constraints] adds rowid-table
+   constraints -- PRIMARY KEY, NOT NULL, DEFAULT,
+   CHECK, FOREIGN KEY -- produced in the CREATE TABLE
+   text and validated against the snapshot rows before
+   any file is created, with sqlite's own semantics:
+   a single INTEGER primary key aliases the rowid
+   (record slot NULL, NULL values auto-assign
+   max(rowid)+1 in row order, non-integer values are a
+   datatype mismatch, duplicates refuse; no autoindex);
+   any other rowid primary key gets a real
+   sqlite_autoindex_<table>_1 btree (schema sql NULL,
+   record = key columns + rowid) and -- sqlite's
+   historical quirk -- NULL key components are allowed
+   and never conflict unless the columns are also
+   declared NOT NULL.  CHECK takes a bounded expression
+   AST (columns, literals, NOT/AND/OR, comparisons
+   with sqlite affinity rules, IS [NOT] NULL, BETWEEN,
+   IN, LIKE, arithmetic, abs/length/lower/upper/
+   typeof/coalesce/ifnull/nullif) rendered fully
+   parenthesized and evaluated per row under sqlite
+   three-valued logic (only a false result refuses;
+   NULL passes).  DEFAULT takes literal forms only
+   (NULL/integer/real/text/blob/TRUE/FALSE/
+   CURRENT_TIME/DATE/TIMESTAMP); it shapes future
+   inserts, existing rows are complete, so it never
+   rewrites a snapshot value.  FOREIGN KEY (MATCH
+   SIMPLE only, ON DELETE/UPDATE actions) is checked
+   like foreign_key_check: a NULL component passes,
+   otherwise the tuple -- after the parent column's
+   affinity is applied to the child values, as sqlite
+   compares -- must exist in the parent key, which
+   must be the parent primary key or a declared unique
+   index (an omitted reference column list means the
+   parent primary key).
+
    Honest bounds, refused by name before any file is
    created: target path (or a -wal/-journal sidecar)
    already exists -- export never clobbers; table name
@@ -1549,18 +1584,35 @@ let dump_sql db =
    type name (letters/digits/space/underscore words with
    an optional (n) or (n,m) tail; constraint keywords
    such as PRIMARY KEY / NOT NULL / DEFAULT are refused
-   in a declared type), or a WITHOUT ROWID declaration
+   in a declared type), a WITHOUT ROWID declaration
    with no key columns, a duplicate table or key column,
-   a NULL key component, or a duplicate primary key.
+   a NULL key component, or a duplicate primary key, or
+   a constraint declaration that is malformed (unknown
+   or duplicate table/column, primary key also declared
+   WITHOUT ROWID, non-finite or NUL-bearing literal,
+   CHECK naming an unknown column or evaluating false
+   or in error on a row, NOT NULL over a NULL, a
+   duplicate or datatype-mismatched primary key, a
+   foreign key whose parent table/columns are unknown,
+   whose column counts differ, whose parent columns
+   are not a primary key or declared unique index, or
+   whose child tuple has no parent row).  Constraint
+   text that would trip this file's own reader
+   heuristics (a literal containing "without rowid" or
+   "create virtual table", a non-alias column
+   definition containing both "integer" and
+   "primary key") is likewise refused, so an exported
+   file always reads back through the native reader.
    The file is
    written to a temp file in the same directory, fsynced,
    and renamed into place (mode 0600); a failure leaves
    no partial target.  This is a one-shot export of a
-   duck snapshot, not same-file mutual write: constraints
-   beyond unique indexes and the WITHOUT ROWID primary
-   key (FK / CHECK / NOT NULL / DEFAULT on rowid tables,
-   DESC / COLLATE key parts) and virtual
-   tables are not produced, and nothing here updates an
+   duck snapshot, not same-file mutual write: DESC /
+   COLLATE key parts, AUTOINCREMENT, column UNIQUE
+   (use a unique index), MATCH FULL/PARTIAL and
+   DEFERRABLE foreign keys, expression defaults and
+   generated columns are not produced, virtual tables
+   are not produced, and nothing here updates an
    existing sqlite file. *)
 
 type write_index = {
@@ -1570,6 +1622,108 @@ type write_index = {
   wi_unique : bool;
 }
 
+(* ---- constraints (phase 57) ---- *)
+
+(* literal DEFAULT forms; expression defaults are not
+   produced *)
+type write_default =
+  | Wd_null
+  | Wd_int of int64
+  | Wd_real of float
+  | Wd_text of string
+  | Wd_blob of string
+  | Wd_true
+  | Wd_false
+  | Wd_current_time
+  | Wd_current_date
+  | Wd_current_timestamp
+
+type write_check_op =
+  | Wc_eq
+  | Wc_ne
+  | Wc_lt
+  | Wc_le
+  | Wc_gt
+  | Wc_ge
+  | Wc_is
+  | Wc_is_not
+
+(* bounded CHECK expression AST; rendered fully
+   parenthesized and evaluated with sqlite semantics *)
+type write_check_expr =
+  | Wc_column of string
+  | Wc_null
+  | Wc_int of int64
+  | Wc_real of float
+  | Wc_text of string
+  | Wc_blob of string
+  | Wc_true
+  | Wc_false
+  | Wc_not of write_check_expr
+  | Wc_and of write_check_expr * write_check_expr
+  | Wc_or of write_check_expr * write_check_expr
+  | Wc_compare of
+      write_check_op * write_check_expr * write_check_expr
+  | Wc_is_null of write_check_expr
+  | Wc_is_not_null of write_check_expr
+  (* negated flag first: NOT BETWEEN / NOT IN / NOT LIKE *)
+  | Wc_between of
+      bool * write_check_expr * write_check_expr
+      * write_check_expr
+  | Wc_in of bool * write_check_expr * write_check_expr list
+  | Wc_like of bool * write_check_expr * write_check_expr
+  | Wc_add of write_check_expr * write_check_expr
+  | Wc_sub of write_check_expr * write_check_expr
+  | Wc_mul of write_check_expr * write_check_expr
+  | Wc_div of write_check_expr * write_check_expr
+  | Wc_mod of write_check_expr * write_check_expr
+  | Wc_neg of write_check_expr
+  | Wc_abs of write_check_expr
+  | Wc_length of write_check_expr
+  | Wc_lower of write_check_expr
+  | Wc_upper of write_check_expr
+  | Wc_typeof of write_check_expr
+  | Wc_coalesce of write_check_expr list
+  | Wc_ifnull of write_check_expr * write_check_expr
+  | Wc_nullif of write_check_expr * write_check_expr
+
+type write_check = {
+  wc_name : string option;
+  wc_expr : write_check_expr;
+}
+
+type write_fk_action =
+  | Wfk_no_action
+  | Wfk_restrict
+  | Wfk_set_null
+  | Wfk_set_default
+  | Wfk_cascade
+
+type write_foreign_key = {
+  wfk_columns : string list;
+  wfk_ref_table : string;
+  (* [] means the referenced table's primary key *)
+  wfk_ref_columns : string list;
+  wfk_on_delete : write_fk_action;
+  wfk_on_update : write_fk_action;
+}
+
+type write_table_constraints = {
+  (* primary-key columns in key order; [] = no key.
+     A single column declared exactly INTEGER aliases
+     the rowid; any other key gets an autoindex. *)
+  wtc_primary_key : string list;
+  wtc_not_null : string list;
+  wtc_defaults : (string * write_default) list;
+  wtc_checks : write_check list;
+  wtc_foreign_keys : write_foreign_key list;
+}
+
+let no_write_table_constraints =
+  { wtc_primary_key = []; wtc_not_null = [];
+    wtc_defaults = []; wtc_checks = [];
+    wtc_foreign_keys = [] }
+
 type write_options = {
   (* table -> (column, declared type) list *)
   wo_column_types : (string * (string * string) list) list;
@@ -1577,11 +1731,13 @@ type write_options = {
   (* table -> primary-key columns in key order; the
      table is written WITHOUT ROWID (phase 56) *)
   wo_without_rowid : (string * string list) list;
+  (* table -> constraints (phase 57) *)
+  wo_constraints : (string * write_table_constraints) list;
 }
 
 let no_write_options =
   { wo_column_types = []; wo_indexes = [];
-    wo_without_rowid = [] }
+    wo_without_rowid = []; wo_constraints = [] }
 
 type write_report = {
   wr_tables : int;
@@ -1595,6 +1751,10 @@ type write_report = {
   wr_affinity_conversions : int;
   (* tables written WITHOUT ROWID (phase 56) *)
   wr_without_rowid : int;
+  (* constraint clauses produced (phase 57): one per
+     primary key, NOT NULL column, DEFAULT column,
+     CHECK and FOREIGN KEY *)
+  wr_constraints : int;
 }
 
 let write_page_size = 4096
@@ -1622,6 +1782,31 @@ let varint_encode v =
   end
 
 let varint_len v = String.length (varint_encode v)
+
+(* rowid varint: signed 64-bit; values outside
+   [0, 2^56) take the 9-byte form (eight 7-bit groups
+   plus a full final byte), as sqlite writes them --
+   an INTEGER PRIMARY KEY may be negative or huge
+   (phase 57) *)
+let varint_encode_rowid v =
+  if v >= 0L && v < 72057594037927936L then varint_encode v
+  else begin
+    let buf = Buffer.create 9 in
+    for i = 0 to 7 do
+      let shift = 64 - (7 * (i + 1)) in
+      let b =
+        Int64.to_int
+          (Int64.logand (Int64.shift_right_logical v shift)
+             0x7fL)
+      in
+      Buffer.add_char buf (Char.chr (b lor 0x80))
+    done;
+    Buffer.add_char buf
+      (Char.chr (Int64.to_int (Int64.logand v 0xffL)));
+    Buffer.contents buf
+  end
+
+let varint_len_rowid v = String.length (varint_encode_rowid v)
 
 (* one value as it will be stored in the sqlite file;
    WFloat only arises from affinity conversion of numeric
@@ -2025,7 +2210,7 @@ let write_overflow ps payload local =
 let leaf_cell_size rowid payload_len =
   let local = write_local_len payload_len in
   varint_len (Int64.of_int payload_len)
-  + varint_len rowid + local
+  + varint_len_rowid rowid + local
   + if local < payload_len then 4 else 0
 
 (* pack (rowid, payload) rows into leaf groups that fit
@@ -2064,7 +2249,7 @@ let write_leaf_page ps ~hdr_off pgno rows =
       in
       let cell =
         varint_encode (Int64.of_int plen)
-        ^ varint_encode rowid
+        ^ varint_encode_rowid rowid
         ^ String.sub payload 0 local
         ^ (match overflow with
            | None -> ""
@@ -2108,7 +2293,7 @@ let write_interior_page ps ~hdr_off pgno children =
       let cell =
         let b = Bytes.make 4 '\000' in
         put_u32 b 0 child;
-        Bytes.to_string b ^ varint_encode key
+        Bytes.to_string b ^ varint_encode_rowid key
       in
       content_start := !content_start - String.length cell;
       if !content_start < hdr_off + 12 + (2 * n) then
@@ -2135,7 +2320,7 @@ let pack_interior ~hdr_off children =
   let rec go acc cur cur_size = function
     | [] -> List.rev (if cur = [] then acc else List.rev cur :: acc)
     | ((_, key) as child) :: rest ->
-        let size = 4 + varint_len key in
+        let size = 4 + varint_len_rowid key in
         if List.length cur >= 2
            && cur_size + size > capacity (List.length cur)
         then go (List.rev cur :: acc) [ child ] 0 rest
@@ -2471,6 +2656,717 @@ let build_index_btree ps payloads =
       in
       level (leaf_nodes [] groups)
 
+(* ---- constraint rendering + CHECK evaluation
+   (phase 57) ---- *)
+
+let sql_text_literal s =
+  "'"
+  ^ String.concat "''" (String.split_on_char '\'' s)
+  ^ "'"
+
+let sql_blob_literal s = "X'" ^ hex_of_string s ^ "'"
+
+(* real literal that parses back to the same double *)
+let sql_real_literal f =
+  let s = Printf.sprintf "%.17g" f in
+  if contains_sub s "." || contains_sub s "e" then s
+  else s ^ ".0"
+
+let sql_default_literal = function
+  | Wd_null -> "NULL"
+  | Wd_int i -> Int64.to_string i
+  | Wd_real f -> sql_real_literal f
+  | Wd_text s -> sql_text_literal s
+  | Wd_blob s -> sql_blob_literal s
+  | Wd_true -> "TRUE"
+  | Wd_false -> "FALSE"
+  | Wd_current_time -> "CURRENT_TIME"
+  | Wd_current_date -> "CURRENT_DATE"
+  | Wd_current_timestamp -> "CURRENT_TIMESTAMP"
+
+let validate_write_literal table what = function
+  | `Real f ->
+      if not (Float.is_finite f) then
+        bad
+          (Printf.sprintf
+             "sqlite export refuses non-finite %s literal \
+              for table %s"
+             what table)
+  | `Text s ->
+      if String.contains s '\000' || not (valid_utf8 s)
+      then
+        bad
+          (Printf.sprintf
+             "sqlite export refuses %s text literal with \
+              NUL or invalid UTF-8 for table %s"
+             what table)
+  | `Other -> ()
+
+let validate_write_default table = function
+  | Wd_real f -> validate_write_literal table "DEFAULT" (`Real f)
+  | Wd_text s -> validate_write_literal table "DEFAULT" (`Text s)
+  | _ -> ()
+
+(* constraint text must not trip this file's own reader
+   heuristics, or the export would not read back *)
+let guard_constraint_text table text =
+  let low = lowercase text in
+  if
+    contains_sub low "without rowid"
+    || contains_sub low "create virtual table"
+  then
+    bad
+      (Printf.sprintf
+         "sqlite export refuses constraint text for %s \
+          containing a reader-reserved phrase"
+         table)
+
+let rec check_expr_columns acc = function
+  | Wc_column c -> c :: acc
+  | Wc_null | Wc_int _ | Wc_real _ | Wc_text _ | Wc_blob _
+  | Wc_true | Wc_false ->
+      acc
+  | Wc_not e | Wc_is_null e | Wc_is_not_null e | Wc_neg e
+  | Wc_abs e | Wc_length e | Wc_lower e | Wc_upper e
+  | Wc_typeof e ->
+      check_expr_columns acc e
+  | Wc_and (a, b) | Wc_or (a, b) | Wc_like (_, a, b)
+  | Wc_add (a, b) | Wc_sub (a, b) | Wc_mul (a, b)
+  | Wc_div (a, b) | Wc_mod (a, b) | Wc_ifnull (a, b)
+  | Wc_nullif (a, b) ->
+      check_expr_columns (check_expr_columns acc a) b
+  | Wc_compare (_, a, b) ->
+      check_expr_columns (check_expr_columns acc a) b
+  | Wc_between (_, x, lo, hi) ->
+      check_expr_columns
+        (check_expr_columns (check_expr_columns acc x) lo)
+        hi
+  | Wc_in (_, x, items) ->
+      List.fold_left check_expr_columns
+        (check_expr_columns acc x) items
+  | Wc_coalesce items ->
+      List.fold_left check_expr_columns acc items
+
+let rec validate_check_expr table = function
+  | Wc_real f ->
+      validate_write_literal table "CHECK" (`Real f)
+  | Wc_text s ->
+      validate_write_literal table "CHECK" (`Text s)
+  | Wc_column _ | Wc_null | Wc_int _ | Wc_blob _ | Wc_true
+  | Wc_false ->
+      ()
+  | Wc_not e | Wc_is_null e | Wc_is_not_null e | Wc_neg e
+  | Wc_abs e | Wc_length e | Wc_lower e | Wc_upper e
+  | Wc_typeof e ->
+      validate_check_expr table e
+  | Wc_and (a, b) | Wc_or (a, b) | Wc_like (_, a, b)
+  | Wc_add (a, b) | Wc_sub (a, b) | Wc_mul (a, b)
+  | Wc_div (a, b) | Wc_mod (a, b) | Wc_ifnull (a, b)
+  | Wc_nullif (a, b) ->
+      validate_check_expr table a;
+      validate_check_expr table b
+  | Wc_compare (_, a, b) ->
+      validate_check_expr table a;
+      validate_check_expr table b
+  | Wc_between (_, x, lo, hi) ->
+      validate_check_expr table x;
+      validate_check_expr table lo;
+      validate_check_expr table hi
+  | Wc_in (_, x, items) ->
+      validate_check_expr table x;
+      List.iter (validate_check_expr table) items
+  | Wc_coalesce [] ->
+      bad
+        ("sqlite export refuses empty coalesce in CHECK \
+          for table " ^ table)
+  | Wc_coalesce items ->
+      List.iter (validate_check_expr table) items
+
+let rec render_check_expr = function
+  | Wc_column c -> quote_ident c
+  | Wc_null -> "NULL"
+  | Wc_int i -> Int64.to_string i
+  | Wc_real f -> sql_real_literal f
+  | Wc_text s -> sql_text_literal s
+  | Wc_blob s -> sql_blob_literal s
+  | Wc_true -> "TRUE"
+  | Wc_false -> "FALSE"
+  | Wc_not e -> "(NOT " ^ render_check_expr e ^ ")"
+  | Wc_and (a, b) ->
+      "(" ^ render_check_expr a ^ " AND "
+      ^ render_check_expr b ^ ")"
+  | Wc_or (a, b) ->
+      "(" ^ render_check_expr a ^ " OR "
+      ^ render_check_expr b ^ ")"
+  | Wc_compare (op, a, b) ->
+      let op =
+        match op with
+        | Wc_eq -> "=" | Wc_ne -> "<>" | Wc_lt -> "<"
+        | Wc_le -> "<=" | Wc_gt -> ">" | Wc_ge -> ">="
+        | Wc_is -> "IS" | Wc_is_not -> "IS NOT"
+      in
+      "(" ^ render_check_expr a ^ " " ^ op ^ " "
+      ^ render_check_expr b ^ ")"
+  | Wc_is_null e -> "(" ^ render_check_expr e ^ " IS NULL)"
+  | Wc_is_not_null e ->
+      "(" ^ render_check_expr e ^ " IS NOT NULL)"
+  | Wc_between (neg, x, lo, hi) ->
+      "(" ^ render_check_expr x
+      ^ (if neg then " NOT BETWEEN " else " BETWEEN ")
+      ^ render_check_expr lo ^ " AND "
+      ^ render_check_expr hi ^ ")"
+  | Wc_in (neg, x, items) ->
+      "(" ^ render_check_expr x
+      ^ (if neg then " NOT IN (" else " IN (")
+      ^ String.concat ", " (List.map render_check_expr items)
+      ^ "))"
+  | Wc_like (neg, x, pat) ->
+      "(" ^ render_check_expr x
+      ^ (if neg then " NOT LIKE " else " LIKE ")
+      ^ render_check_expr pat ^ ")"
+  | Wc_add (a, b) -> render_binop "+" a b
+  | Wc_sub (a, b) -> render_binop "-" a b
+  | Wc_mul (a, b) -> render_binop "*" a b
+  | Wc_div (a, b) -> render_binop "/" a b
+  | Wc_mod (a, b) -> render_binop "%" a b
+  | Wc_neg e -> "(- " ^ render_check_expr e ^ ")"
+  | Wc_abs e -> "abs(" ^ render_check_expr e ^ ")"
+  | Wc_length e -> "length(" ^ render_check_expr e ^ ")"
+  | Wc_lower e -> "lower(" ^ render_check_expr e ^ ")"
+  | Wc_upper e -> "upper(" ^ render_check_expr e ^ ")"
+  | Wc_typeof e -> "typeof(" ^ render_check_expr e ^ ")"
+  | Wc_coalesce items ->
+      "coalesce("
+      ^ String.concat ", " (List.map render_check_expr items)
+      ^ ")"
+  | Wc_ifnull (a, b) ->
+      "ifnull(" ^ render_check_expr a ^ ", "
+      ^ render_check_expr b ^ ")"
+  | Wc_nullif (a, b) ->
+      "nullif(" ^ render_check_expr a ^ ", "
+      ^ render_check_expr b ^ ")"
+
+and render_binop op a b =
+  "(" ^ render_check_expr a ^ " " ^ op ^ " "
+  ^ render_check_expr b ^ ")"
+
+let render_fk_action = function
+  | Wfk_no_action -> None
+  | Wfk_restrict -> Some "RESTRICT"
+  | Wfk_set_null -> Some "SET NULL"
+  | Wfk_set_default -> Some "SET DEFAULT"
+  | Wfk_cascade -> Some "CASCADE"
+
+(* sqlite float-to-text shape (%!.15g): 15 significant
+   digits, always a decimal point.  Digit ties at the
+   15th place may differ from sqlite's exact renderer;
+   this only feeds length/lower/upper/LIKE and text
+   affinity inside CHECK evaluation. *)
+let sqlite_float_text f =
+  if Float.is_nan f then "NaN"
+  else if f = Float.infinity then "Inf"
+  else if f = Float.neg_infinity then "-Inf"
+  else if f = 0.0 then
+    if Int64.bits_of_float f < 0L then "-0.0" else "0.0"
+  else begin
+    let s = Printf.sprintf "%.15g" f in
+    match String.index_opt s 'e' with
+    | Some i ->
+        let mantissa = String.sub s 0 i in
+        let rest = String.sub s i (String.length s - i) in
+        if contains_sub mantissa "." then s
+        else mantissa ^ ".0" ^ rest
+    | None -> if contains_sub s "." then s else s ^ ".0"
+  end
+
+(* numeric prefix parse, sqlite's arithmetic cast:
+   leading whitespace, sign, digits/fraction/exponent
+   prefix; no digits at all is integer 0 ('abc'+0 = 0,
+   '1abc'+0 = 1, '1.5x'*2 = 3.0, '0x10'+0 = 0) *)
+let parse_numeric_prefix s =
+  let n = String.length s in
+  let is_space c =
+    c = ' ' || c = '\t' || c = '\n' || c = '\r'
+    || c = '\x0b' || c = '\x0c'
+  in
+  let is_digit c = c >= '0' && c <= '9' in
+  let i = ref 0 in
+  while !i < n && is_space s.[!i] do incr i done;
+  let start = !i in
+  if !i < n && (s.[!i] = '+' || s.[!i] = '-') then incr i;
+  let int_digits = ref 0 in
+  while !i < n && is_digit s.[!i] do
+    incr i;
+    incr int_digits
+  done;
+  let real_form = ref false in
+  let frac_digits = ref 0 in
+  if !i < n && s.[!i] = '.' then begin
+    real_form := true;
+    incr i;
+    while !i < n && is_digit s.[!i] do
+      incr i;
+      incr frac_digits
+    done
+  end;
+  if !int_digits = 0 && !frac_digits = 0 then `Int 0L
+  else begin
+    if !i < n && (s.[!i] = 'e' || s.[!i] = 'E') then begin
+      let j = ref (!i + 1) in
+      if !j < n && (s.[!j] = '+' || s.[!j] = '-') then
+        incr j;
+      let exp_digits = ref 0 in
+      while !j < n && is_digit s.[!j] do
+        incr j;
+        incr exp_digits
+      done;
+      if !exp_digits > 0 then begin
+        real_form := true;
+        i := !j
+      end
+    end;
+    let text = String.sub s start (!i - start) in
+    if !real_form then `Float (float_of_string text)
+    else
+      match Int64.of_string_opt text with
+      | Some v -> `Int v
+      | None -> `Float (float_of_string text)
+  end
+
+(* operand of arithmetic / boolean conversion *)
+let numeric_operand = function
+  | WNull -> None
+  | WInt i -> Some (`Int i)
+  | WFloat f -> Some (`Float f)
+  | WText s | WBlob s -> Some (parse_numeric_prefix s)
+
+let value_truth = function
+  | WNull -> None
+  | WInt i -> Some (i <> 0L)
+  | WFloat f -> Some (f <> 0.0)
+  | WText s | WBlob s -> (
+      match parse_numeric_prefix s with
+      | `Int i -> Some (i <> 0L)
+      | `Float f -> Some (f <> 0.0))
+
+let bool_value = function
+  | None -> WNull
+  | Some b -> WInt (if b then 1L else 0L)
+
+(* affinity conversions inside comparisons: numeric
+   affinity parses text, text affinity renders numbers *)
+let convert_numeric_affinity v =
+  fst (apply_affinity Aff_numeric v)
+
+let convert_text_affinity = function
+  | WInt i -> WText (Int64.to_string i)
+  | WFloat f -> WText (sqlite_float_text f)
+  | v -> v
+
+let is_numeric_affinity = function
+  | Some (Aff_integer | Aff_real | Aff_numeric) -> true
+  | _ -> false
+
+(* sqlite comparison affinity rules: a numeric-affinity
+   operand forces numeric affinity on the other unless
+   it too is numeric; else a TEXT-affinity operand
+   forces text affinity on an affinity-less other *)
+let apply_comparison_affinity (a, aff_a) (b, aff_b) =
+  if is_numeric_affinity aff_a && not (is_numeric_affinity aff_b)
+  then (a, convert_numeric_affinity b)
+  else if
+    is_numeric_affinity aff_b && not (is_numeric_affinity aff_a)
+  then (convert_numeric_affinity a, b)
+  else if aff_a = Some Aff_text && aff_b = None then
+    (a, convert_text_affinity b)
+  else if aff_b = Some Aff_text && aff_a = None then
+    (convert_text_affinity a, b)
+  else (a, b)
+
+(* affinity of the left operand applied to a BETWEEN
+   bound / IN item / foreign-key child value *)
+let apply_left_affinity aff v =
+  if is_numeric_affinity aff then convert_numeric_affinity v
+  else if aff = Some Aff_text then convert_text_affinity v
+  else v
+
+let utf8_codepoints s =
+  let n = String.length s in
+  let rec go i acc =
+    if i >= n then List.rev acc
+    else
+      let c = Char.code s.[i] in
+      if c < 0x80 then go (i + 1) (c :: acc)
+      else if c >= 0xc2 && c < 0xe0 && i + 1 < n then
+        go (i + 2)
+          ((((c land 0x1f) lsl 6)
+            lor (Char.code s.[i + 1] land 0x3f))
+           :: acc)
+      else if c >= 0xe0 && c < 0xf0 && i + 2 < n then
+        go (i + 3)
+          ((((c land 0x0f) lsl 12)
+            lor ((Char.code s.[i + 1] land 0x3f) lsl 6)
+            lor (Char.code s.[i + 2] land 0x3f))
+           :: acc)
+      else if c >= 0xf0 && c < 0xf5 && i + 3 < n then
+        go (i + 4)
+          ((((c land 0x07) lsl 18)
+            lor ((Char.code s.[i + 1] land 0x3f) lsl 12)
+            lor ((Char.code s.[i + 2] land 0x3f) lsl 6)
+            lor (Char.code s.[i + 3] land 0x3f))
+           :: acc)
+      else go (i + 1) (c :: acc)
+  in
+  Array.of_list (go 0 [])
+
+(* sqlite LIKE: % any run, _ one character, ASCII
+   case-insensitive, no escape character *)
+let like_match value pattern =
+  let v = utf8_codepoints value in
+  let p = utf8_codepoints pattern in
+  let lower_ascii c =
+    if c >= 65 && c <= 90 then c + 32 else c
+  in
+  let nv = Array.length v and np = Array.length p in
+  (* greedy wildcard match with % backtracking *)
+  let rec go vi pi star_v star_p =
+    if pi < np && p.(pi) = 37 (* % *) then
+      go vi (pi + 1) vi pi
+    else if
+      vi < nv && pi < np
+      && (p.(pi) = 95 (* _ *)
+          || lower_ascii p.(pi) = lower_ascii v.(vi))
+    then go (vi + 1) (pi + 1) star_v star_p
+    else if pi = np && vi = nv then true
+    else if star_p >= 0 && star_v < nv then
+      go (star_v + 1) (star_p + 1) (star_v + 1) star_p
+    else false
+  in
+  go 0 0 (-1) (-1)
+
+let textify_value = function
+  | WText s -> Some s
+  | WInt i -> Some (Int64.to_string i)
+  | WFloat f -> Some (sqlite_float_text f)
+  | WNull | WBlob _ -> None
+
+let ascii_case_map upper s =
+  String.map
+    (fun c ->
+      if upper && c >= 'a' && c <= 'z' then
+        Char.chr (Char.code c - 32)
+      else if (not upper) && c >= 'A' && c <= 'Z' then
+        Char.chr (Char.code c + 32)
+      else c)
+    s
+
+(* CHECK evaluation.  [env] maps column name to
+   (declared affinity, effective stored value).  The
+   result carries the expression's affinity for
+   comparison rules: only a bare column reference has
+   one.  Evaluation errors sqlite would raise on
+   insert (abs of the minimum integer) refuse the
+   export by name. *)
+let rec eval_check_expr table env expr =
+  let ev e = eval_check_expr table env e in
+  let plain v = (v, None) in
+  match expr with
+  | Wc_column c -> (
+      match List.assoc_opt c env with
+      | Some (aff, v) -> (v, Some aff)
+      | None ->
+          bad
+            (Printf.sprintf
+               "sqlite export CHECK on unknown column %s.%s"
+               table c))
+  | Wc_null -> plain WNull
+  | Wc_int i -> plain (WInt i)
+  | Wc_real f -> plain (WFloat f)
+  | Wc_text s -> plain (WText s)
+  | Wc_blob s -> plain (WBlob s)
+  | Wc_true -> plain (WInt 1L)
+  | Wc_false -> plain (WInt 0L)
+  | Wc_not e ->
+      plain
+        (bool_value
+           (Option.map not (value_truth (fst (ev e)))))
+  | Wc_and (a, b) ->
+      let ta = value_truth (fst (ev a)) in
+      let tb = value_truth (fst (ev b)) in
+      plain
+        (bool_value
+           (match (ta, tb) with
+            | Some false, _ | _, Some false -> Some false
+            | Some true, Some true -> Some true
+            | _ -> None))
+  | Wc_or (a, b) ->
+      let ta = value_truth (fst (ev a)) in
+      let tb = value_truth (fst (ev b)) in
+      plain
+        (bool_value
+           (match (ta, tb) with
+            | Some true, _ | _, Some true -> Some true
+            | Some false, Some false -> Some false
+            | _ -> None))
+  | Wc_compare (op, a, b) ->
+      let va, vb = apply_comparison_affinity (ev a) (ev b) in
+      plain
+        (match (va, vb) with
+         | WNull, WNull ->
+             bool_value
+               (match op with
+                | Wc_is -> Some true
+                | Wc_is_not -> Some false
+                | _ -> None)
+         | WNull, _ | _, WNull ->
+             bool_value
+               (match op with
+                | Wc_is -> Some false
+                | Wc_is_not -> Some true
+                | _ -> None)
+         | _ ->
+             let c = compare_write_value va vb in
+             bool_value
+               (Some
+                  (match op with
+                   | Wc_eq | Wc_is -> c = 0
+                   | Wc_ne | Wc_is_not -> c <> 0
+                   | Wc_lt -> c < 0
+                   | Wc_le -> c <= 0
+                   | Wc_gt -> c > 0
+                   | Wc_ge -> c >= 0)))
+  | Wc_is_null e ->
+      plain (bool_value (Some (fst (ev e) = WNull)))
+  | Wc_is_not_null e ->
+      plain (bool_value (Some (fst (ev e) <> WNull)))
+  | Wc_between (neg, x, lo, hi) ->
+      let vx, aff_x = ev x in
+      let vlo = apply_left_affinity aff_x (fst (ev lo)) in
+      let vhi = apply_left_affinity aff_x (fst (ev hi)) in
+      let cmp a b =
+        match (a, b) with
+        | WNull, _ | _, WNull -> None
+        | _ -> Some (compare_write_value a b)
+      in
+      let ge = Option.map (fun c -> c >= 0) (cmp vx vlo) in
+      let le = Option.map (fun c -> c <= 0) (cmp vx vhi) in
+      let result =
+        match (ge, le) with
+        | Some false, _ | _, Some false -> Some false
+        | Some true, Some true -> Some true
+        | _ -> None
+      in
+      plain
+        (bool_value
+           (if neg then Option.map not result else result))
+  | Wc_in (neg, x, items) ->
+      if items = [] then
+        plain (WInt (if neg then 1L else 0L))
+      else begin
+        let vx, aff_x = ev x in
+        let values =
+          List.map
+            (fun item ->
+              apply_left_affinity aff_x (fst (ev item)))
+            items
+        in
+        let found =
+          vx <> WNull
+          && List.exists
+               (fun v ->
+                 v <> WNull && compare_write_value vx v = 0)
+               values
+        in
+        let result =
+          if found then Some true
+          else if
+            vx = WNull || List.exists (fun v -> v = WNull) values
+          then None
+          else Some false
+        in
+        plain
+          (bool_value
+             (if neg then Option.map not result else result))
+      end
+  | Wc_like (neg, x, pat) ->
+      let vx = fst (ev x) and vp = fst (ev pat) in
+      plain
+        (match (vx, vp) with
+         | WNull, _ | _, WNull -> WNull
+         | WBlob _, _ | _, WBlob _ ->
+             WInt (if neg then 1L else 0L)
+         | _ -> (
+             match (textify_value vx, textify_value vp) with
+             | Some s, Some p ->
+                 let m = like_match s p in
+                 WInt (if m <> neg then 1L else 0L)
+             | _ -> WNull))
+  | Wc_add (a, b) -> plain (eval_arith table `Add (fst (ev a)) (fst (ev b)))
+  | Wc_sub (a, b) -> plain (eval_arith table `Sub (fst (ev a)) (fst (ev b)))
+  | Wc_mul (a, b) -> plain (eval_arith table `Mul (fst (ev a)) (fst (ev b)))
+  | Wc_div (a, b) -> plain (eval_arith table `Div (fst (ev a)) (fst (ev b)))
+  | Wc_mod (a, b) -> plain (eval_arith table `Mod (fst (ev a)) (fst (ev b)))
+  | Wc_neg e -> (
+      plain
+        (match numeric_operand (fst (ev e)) with
+         | None -> WNull
+         | Some (`Int i) ->
+             if i = Int64.min_int then
+               WFloat (-. Int64.to_float i)
+             else WInt (Int64.neg i)
+         | Some (`Float f) -> float_result (-.f)))
+  | Wc_abs e -> (
+      plain
+        (match fst (ev e) with
+         | WNull -> WNull
+         | WInt i ->
+             if i = Int64.min_int then
+               bad
+                 ("sqlite export CHECK evaluation error \
+                   (integer overflow in abs) for table "
+                  ^ table)
+             else WInt (Int64.abs i)
+         | WFloat f -> WFloat (Float.abs f)
+         | WText s | WBlob s ->
+             (* text/blob abs converts to real *)
+             let f =
+               match parse_numeric_prefix s with
+               | `Int i -> Int64.to_float i
+               | `Float f -> f
+             in
+             WFloat (Float.abs f)))
+  | Wc_length e -> (
+      plain
+        (match fst (ev e) with
+         | WNull -> WNull
+         | WBlob s -> WInt (Int64.of_int (String.length s))
+         | WText s ->
+             WInt
+               (Int64.of_int
+                  (Array.length (utf8_codepoints s)))
+         | WInt i ->
+             WInt
+               (Int64.of_int
+                  (String.length (Int64.to_string i)))
+         | WFloat f ->
+             WInt
+               (Int64.of_int
+                  (String.length (sqlite_float_text f)))))
+  | Wc_lower e -> plain (eval_case_map false (fst (ev e)))
+  | Wc_upper e -> plain (eval_case_map true (fst (ev e)))
+  | Wc_typeof e ->
+      plain
+        (WText
+           (match fst (ev e) with
+            | WNull -> "null"
+            | WInt _ -> "integer"
+            | WFloat _ -> "real"
+            | WText _ -> "text"
+            | WBlob _ -> "blob"))
+  | Wc_coalesce items ->
+      let rec go = function
+        | [] -> WNull
+        | item :: rest ->
+            let v = fst (ev item) in
+            if v = WNull then go rest else v
+      in
+      plain (go items)
+  | Wc_ifnull (a, b) ->
+      let va = fst (ev a) in
+      plain (if va = WNull then fst (ev b) else va)
+  | Wc_nullif (a, b) ->
+      (* no affinity in nullif, as sqlite evaluates it *)
+      let va = fst (ev a) and vb = fst (ev b) in
+      plain
+        (if
+           va <> WNull && vb <> WNull
+           && compare_write_value va vb = 0
+         then WNull
+         else va)
+
+and float_result f = if Float.is_nan f then WNull else WFloat f
+
+and eval_case_map upper = function
+  | WNull -> WNull
+  | WBlob s -> WText (ascii_case_map upper s)
+  | v -> (
+      match textify_value v with
+      | Some s -> WText (ascii_case_map upper s)
+      | None -> WNull)
+
+and eval_arith _table op a b =
+  match (numeric_operand a, numeric_operand b) with
+  | None, _ | _, None -> WNull
+  | Some x, Some y -> (
+      let to_float = function
+        | `Int i -> Int64.to_float i
+        | `Float f -> f
+      in
+      match (op, x, y) with
+      | `Mod, _, _ ->
+          let cast_int = function
+            | `Int i -> i
+            | `Float f ->
+                if Float.is_nan f then 0L
+                else if f >= 9223372036854775808.0 then
+                  Int64.max_int
+                else if f < -9223372036854775808.0 then
+                  Int64.min_int
+                else Int64.of_float f
+          in
+          let xi = cast_int x and yi = cast_int y in
+          if yi = 0L then WNull
+          else
+            let r =
+              if xi = Int64.min_int && yi = -1L then 0L
+              else Int64.rem xi yi
+            in
+            (match (x, y) with
+             | `Int _, `Int _ -> WInt r
+             | _ -> WFloat (Int64.to_float r))
+      | `Div, _, `Int 0L -> WNull
+      | `Div, _, `Float f when f = 0.0 -> WNull
+      | `Div, `Int xi, `Int yi ->
+          if xi = Int64.min_int && yi = -1L then
+            WFloat (-. Int64.to_float xi)
+          else WInt (Int64.div xi yi)
+      | (`Add | `Sub | `Mul), `Int xi, `Int yi ->
+          (* integer overflow promotes to real, as sqlite *)
+          let overflow, result =
+            match op with
+            | `Add ->
+                ( (yi > 0L && xi > Int64.sub Int64.max_int yi)
+                  || (yi < 0L
+                      && xi < Int64.sub Int64.min_int yi),
+                  Int64.add xi yi )
+            | `Sub ->
+                ( (yi < 0L && xi > Int64.add Int64.max_int yi)
+                  || (yi > 0L
+                      && xi < Int64.add Int64.min_int yi),
+                  Int64.sub xi yi )
+            | _ ->
+                let r = Int64.mul xi yi in
+                ( xi <> 0L && Int64.div r xi <> yi
+                  || xi = -1L && yi = Int64.min_int
+                  || yi = -1L && xi = Int64.min_int,
+                  r )
+          in
+          if overflow then
+            float_result
+              (match op with
+               | `Add -> to_float x +. to_float y
+               | `Sub -> to_float x -. to_float y
+               | _ -> to_float x *. to_float y)
+          else WInt result
+      | _ ->
+          float_result
+            (match op with
+             | `Add -> to_float x +. to_float y
+             | `Sub -> to_float x -. to_float y
+             | `Mul -> to_float x *. to_float y
+             | `Div -> to_float x /. to_float y
+             | `Mod -> 0.0))
+
 let write_sqlite_file_with_options db options path =
   let check_name kind name =
     if name = "" then bad ("empty " ^ kind ^ " name in sqlite export");
@@ -2606,16 +3502,180 @@ let write_sqlite_file_with_options db options path =
             seen := lowercase cname :: !seen)
           pk_columns)
       options.wo_without_rowid;
+    (* constraints (phase 57): validate declarations up
+       front; row-level checks run in the table loop,
+       foreign-key row checks after it *)
+    let constraints_of tname =
+      Option.value
+        (List.assoc_opt tname options.wo_constraints)
+        ~default:no_write_table_constraints
+    in
+    let primary_key_of tname =
+      match (constraints_of tname).wtc_primary_key with
+      | [] -> List.assoc_opt tname options.wo_without_rowid
+      | pk -> Some pk
+    in
+    let resolved_ref_columns fk =
+      if fk.wfk_ref_columns <> [] then fk.wfk_ref_columns
+      else
+        Option.value (primary_key_of fk.wfk_ref_table)
+          ~default:[]
+    in
+    let check_constraint_columns tname what cols known =
+      let seen = ref [] in
+      List.iter
+        (fun cname ->
+          if not (List.mem cname known) then
+            bad
+              (Printf.sprintf
+                 "sqlite export %s on unknown column %s.%s"
+                 what tname cname);
+          if List.mem (lowercase cname) !seen then
+            bad
+              (Printf.sprintf
+                 "sqlite export duplicate %s column %s.%s"
+                 what tname cname);
+          seen := lowercase cname :: !seen)
+        cols
+    in
+    let seen_constraint_tables = ref [] in
+    List.iter
+      (fun (tname, tc) ->
+        if not (List.mem tname table_names) then
+          bad
+            ("sqlite export constraints for unknown table: "
+             ^ tname);
+        if List.mem tname !seen_constraint_tables then
+          bad
+            ("sqlite export duplicate constraints for table: "
+             ^ tname);
+        seen_constraint_tables :=
+          tname :: !seen_constraint_tables;
+        let cols = columns_of tname in
+        if
+          tc.wtc_primary_key <> []
+          && List.mem_assoc tname options.wo_without_rowid
+        then
+          bad
+            ("sqlite export primary key declared both as \
+              constraint and WITHOUT ROWID for table: "
+             ^ tname);
+        check_constraint_columns tname "primary key"
+          tc.wtc_primary_key cols;
+        check_constraint_columns tname "NOT NULL"
+          tc.wtc_not_null cols;
+        check_constraint_columns tname "DEFAULT"
+          (List.map fst tc.wtc_defaults) cols;
+        List.iter
+          (fun (_, d) -> validate_write_default tname d)
+          tc.wtc_defaults;
+        List.iter
+          (fun ck ->
+            (match ck.wc_name with
+             | Some n -> check_name "constraint" n
+             | None -> ());
+            validate_check_expr tname ck.wc_expr;
+            List.iter
+              (fun cname ->
+                if not (List.mem cname cols) then
+                  bad
+                    (Printf.sprintf
+                       "sqlite export CHECK on unknown \
+                        column %s.%s"
+                       tname cname))
+              (check_expr_columns [] ck.wc_expr);
+            guard_constraint_text tname
+              (render_check_expr ck.wc_expr))
+          tc.wtc_checks;
+        List.iter
+          (fun fk ->
+            if fk.wfk_columns = [] then
+              bad
+                ("sqlite export foreign key with no \
+                  columns on table: " ^ tname);
+            check_constraint_columns tname "foreign key"
+              fk.wfk_columns cols;
+            if not (List.mem fk.wfk_ref_table table_names)
+            then
+              bad
+                (Printf.sprintf
+                   "sqlite export foreign key on %s \
+                    references unknown table: %s"
+                   tname fk.wfk_ref_table);
+            let ref_cols = resolved_ref_columns fk in
+            if ref_cols = [] then
+              bad
+                (Printf.sprintf
+                   "sqlite export foreign key on %s \
+                    references %s, which has no primary key"
+                   tname fk.wfk_ref_table);
+            if List.length ref_cols <> List.length fk.wfk_columns
+            then
+              bad
+                (Printf.sprintf
+                   "sqlite export foreign key on %s has %d \
+                    columns referencing %d columns of %s"
+                   tname
+                   (List.length fk.wfk_columns)
+                   (List.length ref_cols) fk.wfk_ref_table);
+            check_constraint_columns fk.wfk_ref_table
+              "foreign key reference" ref_cols
+              (columns_of fk.wfk_ref_table);
+            (* parent columns must be the parent primary
+               key or a declared unique index, else sqlite
+               would fail every write with a foreign key
+               mismatch *)
+            let same_set a b =
+              List.sort compare (List.map lowercase a)
+              = List.sort compare (List.map lowercase b)
+            in
+            let is_parent_key =
+              (match primary_key_of fk.wfk_ref_table with
+               | Some pk -> same_set pk ref_cols
+               | None -> false)
+              || List.exists
+                   (fun ix ->
+                     ix.wi_unique
+                     && ix.wi_table = fk.wfk_ref_table
+                     && same_set ix.wi_columns ref_cols)
+                   options.wo_indexes
+            in
+            if not is_parent_key then
+              bad
+                (Printf.sprintf
+                   "sqlite export foreign key on %s \
+                    references %s (%s), not a primary key \
+                    or declared unique index"
+                   tname fk.wfk_ref_table
+                   (String.concat ", " ref_cols)))
+          tc.wtc_foreign_keys)
+      options.wo_constraints;
+    (* effective rows of tables taking part in a foreign
+       key, retained for the row-level check after the
+       table loop *)
+    let fk_tables =
+      List.concat_map
+        (fun (tname, tc) ->
+          List.concat_map
+            (fun fk -> [ tname; fk.wfk_ref_table ])
+            tc.wtc_foreign_keys)
+        options.wo_constraints
+    in
+    let retained_rows = Hashtbl.create 8 in
     let schema_rowid = ref 0 in
     let add_schema_row ty name tbl rootpage sql =
       incr schema_rowid;
       schema_rows :=
         ( Int64.of_int !schema_rowid,
-          record_of_cells blob_cells
-            [ Duck_db.Text ty; Duck_db.Text name;
-              Duck_db.Text tbl;
-              Duck_db.Int (Int64.of_int rootpage);
-              Duck_db.Text sql ] )
+          record_of_values
+            [ value_of_cell blob_cells (Duck_db.Text ty);
+              value_of_cell blob_cells (Duck_db.Text name);
+              value_of_cell blob_cells (Duck_db.Text tbl);
+              WInt (Int64.of_int rootpage);
+              (match sql with
+               | Some s ->
+                   value_of_cell blob_cells (Duck_db.Text s)
+               | None -> WNull) ] )
         :: !schema_rows
     in
     List.iter
@@ -2684,15 +3744,179 @@ let write_sqlite_file_with_options db options path =
         let wor_pk =
           List.assoc_opt name options.wo_without_rowid
         in
+        let tc = constraints_of name in
+        (* a single INTEGER primary key aliases the rowid
+           (phase 57); every other rowid key is an
+           autoindex, a WITHOUT ROWID key is the table
+           btree itself *)
+        let alias_column =
+          match (wor_pk, tc.wtc_primary_key) with
+          | None, [ c ] -> (
+              match
+                List.assoc_opt c
+                  (List.combine columns col_decls)
+              with
+              | Some (Some decl)
+                when String.uppercase_ascii decl = "INTEGER" ->
+                  Some c
+              | _ -> None)
+          | _ -> None
+        in
+        (* rowids, effective rows (logical values, alias
+           column resolved) and stored rows (record
+           values, alias slot NULL) *)
+        let rowids, effective_rows, stored_rows =
+          match alias_column with
+          | None ->
+              ( List.mapi
+                  (fun i _ -> Int64.of_int (i + 1))
+                  value_rows,
+                value_rows, value_rows )
+          | Some alias ->
+              let alias_index = col_index_of alias in
+              let seen = Hashtbl.create 64 in
+              let max_rowid = ref None in
+              let assign values =
+                let rowid =
+                  match List.nth values alias_index with
+                  | WInt i -> i
+                  | WNull -> (
+                      match !max_rowid with
+                      | None -> 1L
+                      | Some m ->
+                          if m = Int64.max_int then
+                            bad
+                              (Printf.sprintf
+                                 "sqlite export refuses \
+                                  NULL primary key %s.%s: \
+                                  no rowid left to assign"
+                                 name alias)
+                          else Int64.succ m)
+                  | _ ->
+                      bad
+                        (Printf.sprintf
+                           "sqlite export refuses primary \
+                            key %s.%s: datatype mismatch \
+                            (INTEGER PRIMARY KEY holds \
+                            integers only)"
+                           name alias)
+                in
+                if Hashtbl.mem seen rowid then
+                  bad
+                    (Printf.sprintf
+                       "sqlite export refuses duplicate \
+                        primary key in table %s (%s)"
+                       name alias);
+                Hashtbl.replace seen rowid ();
+                (match !max_rowid with
+                 | Some m when m >= rowid -> ()
+                 | _ -> max_rowid := Some rowid);
+                rowid
+              in
+              let replace_at i v values =
+                List.mapi
+                  (fun j old -> if j = i then v else old)
+                  values
+              in
+              let triples =
+                List.map
+                  (fun values ->
+                    let rowid = assign values in
+                    ( rowid,
+                      replace_at alias_index (WInt rowid)
+                        values,
+                      replace_at alias_index WNull values ))
+                  value_rows
+              in
+              ( List.map (fun (r, _, _) -> r) triples,
+                List.map (fun (_, e, _) -> e) triples,
+                List.map (fun (_, _, s) -> s) triples )
+        in
+        (* NOT NULL and CHECK over effective rows *)
+        List.iter
+          (fun cname ->
+            let idx = col_index_of cname in
+            if
+              List.exists
+                (fun values -> List.nth values idx = WNull)
+                effective_rows
+            then
+              bad
+                (Printf.sprintf
+                   "sqlite export refuses NULL in NOT NULL \
+                    column %s.%s"
+                   name cname))
+          tc.wtc_not_null;
+        List.iter
+          (fun ck ->
+            List.iter
+              (fun values ->
+                let env =
+                  List.map2
+                    (fun c (aff, v) -> (c, (aff, v)))
+                    columns
+                    (List.combine affinities values)
+                in
+                let result =
+                  fst (eval_check_expr name env ck.wc_expr)
+                in
+                if value_truth result = Some false then
+                  bad
+                    (Printf.sprintf
+                       "sqlite export refuses row violating \
+                        CHECK constraint %s on table %s"
+                       (Option.value ck.wc_name
+                          ~default:"(unnamed)")
+                       name))
+              effective_rows)
+          tc.wtc_checks;
+        (* rowid primary key uniqueness; NULL components
+           never conflict (sqlite's historical quirk),
+           the alias key was checked while assigning *)
+        (match (wor_pk, alias_column, tc.wtc_primary_key) with
+         | None, None, (_ :: _ as pk_columns) ->
+             let pk_indexes = List.map col_index_of pk_columns in
+             let keys =
+               List.sort compare_write_values
+                 (List.map
+                    (fun values ->
+                      List.map (List.nth values) pk_indexes)
+                    effective_rows)
+             in
+             let rec check_unique = function
+               | k1 :: (k2 :: _ as rest) ->
+                   if
+                     compare_write_values k1 k2 = 0
+                     && not
+                          (List.exists
+                             (function
+                               | WNull -> true | _ -> false)
+                             k1)
+                   then
+                     bad
+                       (Printf.sprintf
+                          "sqlite export refuses duplicate \
+                           primary key in table %s (%s)"
+                          name
+                          (String.concat ", " pk_columns));
+                   check_unique rest
+               | _ -> ()
+             in
+             check_unique keys
+         | _ -> ());
+        if List.mem name fk_tables then
+          Hashtbl.replace retained_rows name
+            (columns, affinities, effective_rows);
         let rootpage =
           match wor_pk with
           | None ->
               let payloads =
-                List.mapi
-                  (fun i values ->
-                    ( Int64.of_int (i + 1),
-                      record_of_values values ))
-                  value_rows
+                List.sort
+                  (fun (r1, _) (r2, _) -> Int64.compare r1 r2)
+                  (List.map2
+                     (fun rowid values ->
+                       (rowid, record_of_values values))
+                     rowids stored_rows)
               in
               build_btree ps ~root:None payloads
           | Some pk_columns ->
@@ -2759,29 +3983,137 @@ let write_sqlite_file_with_options db options path =
         in
         let sql =
           let col_defs =
-            String.concat ", "
-              (List.map2
-                 (fun c decl ->
-                   quote_ident c
-                   ^
-                   match decl with
-                   | None -> ""
-                   | Some decl -> " " ^ decl)
-                 columns col_decls)
+            List.map2
+              (fun c decl ->
+                let def =
+                  quote_ident c
+                  ^
+                  match decl with
+                  | None -> ""
+                  | Some decl -> " " ^ decl
+                in
+                let def =
+                  if alias_column = Some c then
+                    def ^ " PRIMARY KEY"
+                  else def
+                in
+                let def =
+                  if List.mem c tc.wtc_not_null then
+                    def ^ " NOT NULL"
+                  else def
+                in
+                let def =
+                  match List.assoc_opt c tc.wtc_defaults with
+                  | None -> def
+                  | Some d ->
+                      def ^ " DEFAULT " ^ sql_default_literal d
+                in
+                (* a non-alias definition must not read as
+                   an INTEGER PRIMARY KEY to the reader *)
+                if alias_column <> Some c then begin
+                  let low = lowercase def in
+                  if
+                    contains_sub low "integer"
+                    && contains_sub low "primary key"
+                  then
+                    bad
+                      (Printf.sprintf
+                         "sqlite export refuses column \
+                          definition for %s.%s containing \
+                          a reader-reserved phrase"
+                         name c)
+                end;
+                guard_constraint_text name def;
+                def)
+              columns col_decls
+          in
+          let table_clauses =
+            (match (wor_pk, alias_column, tc.wtc_primary_key)
+             with
+             | None, None, (_ :: _ as pk_columns) ->
+                 [ Printf.sprintf "PRIMARY KEY (%s)"
+                     (String.concat ", "
+                        (List.map quote_ident pk_columns)) ]
+             | _ -> [])
+            @ List.map
+                (fun ck ->
+                  (match ck.wc_name with
+                   | Some n ->
+                       "CONSTRAINT " ^ quote_ident n ^ " "
+                   | None -> "")
+                  ^ "CHECK ("
+                  ^ render_check_expr ck.wc_expr ^ ")")
+                tc.wtc_checks
+            @ List.map
+                (fun fk ->
+                  let clause =
+                    Printf.sprintf
+                      "FOREIGN KEY (%s) REFERENCES %s (%s)"
+                      (String.concat ", "
+                         (List.map quote_ident fk.wfk_columns))
+                      (quote_ident fk.wfk_ref_table)
+                      (String.concat ", "
+                         (List.map quote_ident
+                            (resolved_ref_columns fk)))
+                  in
+                  let clause =
+                    match render_fk_action fk.wfk_on_delete with
+                    | None -> clause
+                    | Some a -> clause ^ " ON DELETE " ^ a
+                  in
+                  let clause =
+                    match render_fk_action fk.wfk_on_update with
+                    | None -> clause
+                    | Some a -> clause ^ " ON UPDATE " ^ a
+                  in
+                  guard_constraint_text name clause;
+                  clause)
+                tc.wtc_foreign_keys
+          in
+          let body =
+            String.concat ", " (col_defs @ table_clauses)
           in
           match wor_pk with
           | None ->
               Printf.sprintf "CREATE TABLE %s (%s)"
-                (quote_ident name) col_defs
+                (quote_ident name) body
           | Some pk_columns ->
               Printf.sprintf
                 "CREATE TABLE %s (%s, PRIMARY KEY (%s)) \
                  WITHOUT ROWID"
-                (quote_ident name) col_defs
+                (quote_ident name) body
                 (String.concat ", "
                    (List.map quote_ident pk_columns))
         in
-        add_schema_row "table" name name rootpage sql;
+        add_schema_row "table" name name rootpage (Some sql);
+        (* rowid primary key autoindex (phase 57): real
+           index btree, schema sql NULL, as sqlite stores
+           it; the INTEGER alias key has none *)
+        (match (wor_pk, alias_column, tc.wtc_primary_key) with
+         | None, None, (_ :: _ as pk_columns) ->
+             let pk_indexes = List.map col_index_of pk_columns in
+             let entries =
+               List.sort
+                 (fun (k1, r1) (k2, r2) ->
+                   let c = compare_write_values k1 k2 in
+                   if c <> 0 then c else Int64.compare r1 r2)
+                 (List.map2
+                    (fun rowid values ->
+                      ( List.map (List.nth values) pk_indexes,
+                        rowid ))
+                    rowids effective_rows)
+             in
+             let autoindex_root =
+               build_index_btree ps
+                 (List.map
+                    (fun (key, rowid) ->
+                      record_of_values (key @ [ WInt rowid ]))
+                    entries)
+             in
+             add_schema_row "index"
+               ("sqlite_autoindex_" ^ name ^ "_1")
+               name autoindex_root None
+         | _ -> ());
         (* indexes on this table, in declaration order *)
         List.iter
           (fun ix ->
@@ -2817,14 +4149,14 @@ let write_sqlite_file_with_options db options path =
                          pk_columns)
               in
               let entries =
-                List.mapi
-                  (fun i values ->
+                List.map2
+                  (fun rowid values ->
                     ( List.map (List.nth values) key_indexes,
                       match suffix_indexes with
-                      | None -> [ WInt (Int64.of_int (i + 1)) ]
+                      | None -> [ WInt rowid ]
                       | Some idxs ->
                           List.map (List.nth values) idxs ))
-                  value_rows
+                  rowids effective_rows
               in
               let sorted =
                 List.sort
@@ -2872,10 +4204,116 @@ let write_sqlite_file_with_options db options path =
                      (List.map quote_ident ix.wi_columns))
               in
               add_schema_row "index" ix.wi_name name index_root
-                index_sql
+                (Some index_sql)
             end)
           options.wo_indexes)
       table_names;
+    (* foreign-key row check (phase 57), like
+       foreign_key_check: a NULL child component passes
+       (MATCH SIMPLE); otherwise the tuple, after the
+       parent column's affinity is applied to each child
+       value as sqlite compares, must exist among the
+       parent key tuples *)
+    let fk_value_key = function
+      | WNull -> "n"
+      | WInt i -> "i" ^ Int64.to_string i
+      | WFloat f ->
+          if
+            f = Float.trunc f
+            && f > -9223372036854775808.0
+            && f < 9223372036854775808.0
+          then "i" ^ Int64.to_string (Int64.of_float f)
+          else
+            "f"
+            ^ Int64.to_string
+                (Int64.bits_of_float
+                   (if f = 0.0 then 0.0 else f))
+      | WText s -> "t" ^ string_of_int (String.length s) ^ ":" ^ s
+      | WBlob s -> "b" ^ string_of_int (String.length s) ^ ":" ^ s
+    in
+    List.iter
+      (fun (tname, tc) ->
+        List.iter
+          (fun fk ->
+            let child_cols, _, child_rows =
+              Hashtbl.find retained_rows tname
+            in
+            let parent_cols, parent_affs, parent_rows =
+              Hashtbl.find retained_rows fk.wfk_ref_table
+            in
+            let index_of cols cname =
+              let rec go i = function
+                | [] ->
+                    bad
+                      ("sqlite export foreign key column \
+                        vanished: " ^ cname)
+                | c :: _ when c = cname -> i
+                | _ :: rest -> go (i + 1) rest
+              in
+              go 0 cols
+            in
+            let child_indexes =
+              List.map (index_of child_cols) fk.wfk_columns
+            in
+            let ref_columns = resolved_ref_columns fk in
+            let parent_indexes =
+              List.map (index_of parent_cols) ref_columns
+            in
+            let parent_affinities =
+              List.map (List.nth parent_affs) parent_indexes
+            in
+            let parent_keys = Hashtbl.create 64 in
+            List.iter
+              (fun values ->
+                let tuple =
+                  List.map (List.nth values) parent_indexes
+                in
+                if
+                  not
+                    (List.exists
+                       (function WNull -> true | _ -> false)
+                       tuple)
+                then
+                  Hashtbl.replace parent_keys
+                    (String.concat "\000"
+                       (List.map fk_value_key tuple))
+                    ())
+              parent_rows;
+            List.iter
+              (fun values ->
+                let tuple =
+                  List.map (List.nth values) child_indexes
+                in
+                if
+                  not
+                    (List.exists
+                       (function WNull -> true | _ -> false)
+                       tuple)
+                then begin
+                  let converted =
+                    List.map2
+                      (fun aff v ->
+                        apply_left_affinity (Some aff) v)
+                      parent_affinities tuple
+                  in
+                  let key =
+                    String.concat "\000"
+                      (List.map fk_value_key converted)
+                  in
+                  if not (Hashtbl.mem parent_keys key) then
+                    bad
+                      (Printf.sprintf
+                         "sqlite export refuses foreign key \
+                          violation on %s (%s) referencing \
+                          %s (%s): no parent row"
+                         tname
+                         (String.concat ", " fk.wfk_columns)
+                         fk.wfk_ref_table
+                         (String.concat ", " ref_columns))
+                end)
+              child_rows)
+          tc.wtc_foreign_keys)
+      options.wo_constraints;
     let _schema_root =
       build_btree ps ~root:(Some 1) (List.rev !schema_rows)
     in
@@ -2946,7 +4384,17 @@ let write_sqlite_file_with_options db options path =
         wr_indexes = List.length options.wo_indexes;
         wr_affinity_conversions = !affinity_conversions;
         wr_without_rowid =
-          List.length options.wo_without_rowid }
+          List.length options.wo_without_rowid;
+        wr_constraints =
+          List.fold_left
+            (fun acc (_, tc) ->
+              acc
+              + (if tc.wtc_primary_key = [] then 0 else 1)
+              + List.length tc.wtc_not_null
+              + List.length tc.wtc_defaults
+              + List.length tc.wtc_checks
+              + List.length tc.wtc_foreign_keys)
+            0 options.wo_constraints }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg

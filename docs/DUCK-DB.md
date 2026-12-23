@@ -4615,3 +4615,155 @@ phase55 0.0072/0.0159/0.0139，差异在噪声），
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十七阶段（2026-12-24，写者约束 PK/FK/CHECK/NOT NULL/DEFAULT）
+
+自选二选一：A) 写者约束 PK/FK/CHECK/NOT NULL/
+DEFAULT；B) FTS 同序合成扩。选 A：phase56 文档
+明记写者约束是同库互读方向剩余缺口，FTS 合成
+同序已在 phase20/22 覆盖、边际收益低。只合成
+数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml（与 defgraph bench 副本逐字相同 cmp
+核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- write_options 新增 wo_constraints（表 ->
+  write_table_constraints：wtc_primary_key /
+  wtc_not_null / wtc_defaults / wtc_checks /
+  wtc_foreign_keys）；write_report 新增
+  wr_constraints（约束子句计数：PK 一、NOT NULL/
+  DEFAULT 每列一、CHECK/FK 每条一）。无此选项时
+  输出不变（phase55 逐字相同测试仍过；phase55/56
+  全记录字面量补了新字段，计数不变）。
+- rowid 表 PK：单列且声明类型恰为 INTEGER 时
+  别名 rowid（列定义带 PRIMARY KEY、记录槽
+  NULL、无 autoindex）：NULL 值按行序自动赋值
+  max(rowid)+1（空表首行 1），非整数值（亲和后
+  仍 real/text/blob）按 datatype mismatch 拒绝，
+  重复拒绝；次级索引与 CHECK/NOT NULL/FK 一律
+  用有效值（别名列 = rowid），索引后缀为真实
+  rowid。rowid 键改有符号 varint（负值与
+  >=2^56 走 9 字节形，叶/内页分隔键同式）。
+  其余 PK（复合或非 INTEGER 单列）产真
+  sqlite_autoindex_<表>_1 btree（schema sql
+  NULL，记录 = 键列 + rowid）；照 sqlite 历史
+  怪癖，NULL 键分量允许且永不冲突，除非该列
+  另声明 NOT NULL。唯一性按亲和后存储值判。
+- NOT NULL 进列定义、逐行校验有效值。DEFAULT
+  只产字面量形（NULL/整数/real/text/blob/
+  TRUE/FALSE/CURRENT_TIME/DATE/TIMESTAMP），
+  只塑形未来插入、不改快照行；非有限 real、
+  含 NUL 或非法 UTF-8 的 text 字面量拒绝。
+- CHECK：有界表达式 AST（列/字面量、NOT/AND/
+  OR、比较含 IS/IS NOT、IS [NOT] NULL、BETWEEN/
+  IN/LIKE 及否定形、算术 + - * / % 与一元负、
+  abs/length/lower/upper/typeof/coalesce/
+  ifnull/nullif），全括号渲染进 CREATE TABLE
+  （可带 CONSTRAINT 名），逐行按 sqlite 语义
+  求值校验：三值逻辑只拒 false、NULL 放行；
+  比较亲和规则（数值亲和压过文本、文本亲和只
+  对无亲和操作数）、BETWEEN/IN 左亲和、nullif
+  无亲和、文本/Blob 前缀数值解析（'1abc'+0=1、
+  'abc' 布尔为假）、整数溢出升 real、除零与
+  模零为 NULL、LIKE %/_ ASCII 不分大小写且
+  Blob 操作数恒假、abs(最小整数) 求值错误
+  拒绝。浮点转文本按 %!.15g 形（length/lower/
+  LIKE/文本亲和用，15 位末位 tie 可能与
+  sqlite 精确渲染差一位，明记为界）。
+- FK：表级 FOREIGN KEY 子句，MATCH SIMPLE
+  only，ON DELETE/UPDATE 五种动作（NO ACTION
+  省略渲染）；引用列省略 = 父表 PK。行校验同
+  foreign_key_check：子行任一分量 NULL 放行，
+  否则元组经父列亲和转换（INTEGER 父 '007'
+  命中 7、TEXT 父整数 7 命中 '7'）后须存在于
+  父键。父列必须是父 PK（rowid/WOR/别名）或
+  已声明唯一索引（集合相等、序可不同），否则
+  拒绝（sqlite 本体建表放行、写入才报 foreign
+  key mismatch，导出拒绝更诚实）；引用未知
+  表/列、列数不符同样拒绝（sqlite 本体允许
+  悬空引用，本界不产）。自引用、引用 WOR
+  父表、复合 FK 均可。DEFERRABLE、MATCH
+  FULL/PARTIAL、AUTOINCREMENT、列 UNIQUE
+  （用唯一索引）、表达式 DEFAULT、生成列
+  不产。约束文本含读者保留短语（without
+  rowid / create virtual table 字面量、非别名
+  列定义同时含 integer 与 primary key）拒绝，
+  保证导出文件能被原生读者读回。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：别名自动赋值序（10/NULL/'007'/
+  -5/NULL -> rowid -5/7/10/11/12）+ 索引有效
+  值 + import 往返；复合 PK autoindex 序
+  （NULL 先行、NULL 重复放行）；单列 TEXT
+  PK+NOT NULL；DEFAULT 八形渲染逐字核；
+  CHECK 十五形语义（亲和/NULL 放行/算术/
+  IN 空表/除零/LIKE/函数）全过；FK 五形
+  （别名父/唯一索引父/复合父/自引用/WOR
+  父，含父亲和命中与部分 NULL 放行）；极端
+  rowid（Int64 极值/2^56）与 5000 负 id 内页
+  序；20000 行别名全序 + 20000 行 autoindex
+  全序；29 类拒绝面（声明 13 + 行级 10 +
+  FK 6），均不留残文件。
+- Python 侧（同形合成文件 8 表 20019 行）：
+  integrity_check ok、foreign_key_check 空；
+  autoindex sql NULL、极端 rowid 逐行对、big
+  count/sum/min/max 对；点查计划 SEARCH USING
+  INDEX sqlite_autoindex_p_1 与 SEARCH USING
+  INTEGER PRIMARY KEY；foreign_key_list 动作
+  对。副本活体：别名 datatype mismatch/重复、
+  NOT NULL、命名 CHECK、复合 PK 重复、CHECK
+  亲和拒绝均被真 sqlite 拒（错误文案点名）；
+  NULL PK 分量再插入放行、整数入 TEXT 列
+  typeof text 且 CHECK 放行；省略列插入
+  自动赋值 12 + DEFAULT 5、DEFAULT VALUES
+  八列值/typeof 对、big 自动赋值 20000；
+  FK 开启后违规插入被拒、'008' 亲和命中、
+  删父 CASCADE 连带删 int 7 与 text '007'
+  两子行、改父 code SET NULL 生效，事后
+  integrity/foreign_key_check 仍干净。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体、
+  真实 opencode.db 全表导入/导出差分、FTS
+  真实语料同序；本阶段只是写者补齐约束这一
+  文件形。
+
+defgraph 复测（REPORT phase57 节）：large/DAG
+文件逐字不变，meta 0.0073 / 全行批量
+0.0143 / 单查 0.0145s（6 轮首轮不计中位，
+phase56 0.0075/0.0153/0.0148，差异在噪声，
+批量首轮 0.0674 慢轮明记），校验和不变；
+DAG 闭包 full 冷约 0.0007、热约 0.00020s，
+meta 冷约 0.0006、热约 0.00017s。无回归
+（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase57 50/50 ok。
+- phase19-56 基线 1507 ok 全过，加 phase57
+  共 1557 ok/0 fail（逐个亲跑计数；首跑
+  /tmp tmpfs 被历轮测试残留塞满，清本线残留
+  后重跑全过，非代码问题）。显式 sqlite
+  子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型、索引、WITHOUT
+  ROWID 表与 PK/FK/CHECK/NOT NULL/DEFAULT
+  约束的 sqlite 文件。仍缺虚拟表本体、真实
+  opencode.db 全表导入/导出差分、FTS 真实
+  语料同序、部分/表达式索引、DESC/COLLATE
+  索引与 key 序、AUTOINCREMENT/DEFERRABLE/
+  MATCH FULL 等约束长尾。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。
