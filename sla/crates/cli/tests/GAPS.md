@@ -255,6 +255,7 @@
   AB7-S145 segment covered mini replay-maybe/no-replay-maybe dispatch.
   AB7-S146 segment covered mini fork-yes/continue-yes dispatch.
   AB7-S147 segment covered mini replay-yes/no-replay-yes dispatch.
+  AB7-S148 segment covered mini fork-no/continue-no dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
