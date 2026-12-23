@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -188,6 +188,7 @@ def main():
         "uninstallapi": b"uninstall --help\rapi --help\rreload --help\rpair --help\r\x03",
         "removalhttp": b"uninstall --dry-run\rapi get /api/info\rpair\r\x03",
         "authsession": b"auth list\rsession list\rauth --help\rsession --help\r\x03",
+        "parents": b"service status\rmcp list\rplugin list\rdebug paths\rmachine list\r\x03",
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

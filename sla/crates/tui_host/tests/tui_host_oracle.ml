@@ -3507,3 +3507,455 @@ let () =
   line "as.si_file" (session_import_classify [] true "" [ "s.json" ] false 0 "");
   line "as.si_short_http" (session_import_classify [] true "" [ "http://" ] true 0 "");
   line "as.si_read_error" (esc "Failed to read session data: ENOENT: no such file or directory, open 's.json'");
+  let service_help_text = "\n\nDESCRIPTION\n  Manage the background server\n\nUSAGE\n  opencode service <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  start      Start the background server\n  restart    Restart the background server\n  status     Show background server status\n  stop       Stop the background server\n  get        Get service configuration\n  set        Set service configuration\n  unset      Unset service configuration\n" in
+  let service_get_help_text = "\n\nDESCRIPTION\n  Get service configuration\n\nUSAGE\n  opencode service get [flags] [<key>] [<name>]\n\nARGUMENTS\n  key string     Service setting or env (optional)\n  name string    Environment variable name (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_set_help_text = "\n\nDESCRIPTION\n  Set service configuration\n\nUSAGE\n  opencode service set [flags] <key> <value> [<env-value>]\n\nARGUMENTS\n  key string          Service setting or env\n  value string        Setting value or environment variable name\n  env-value string    Environment variable value (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_unset_help_text = "\n\nDESCRIPTION\n  Unset service configuration\n\nUSAGE\n  opencode service unset [flags] <key> [<name>]\n\nARGUMENTS\n  key string     Service setting or env\n  name string    Environment variable name (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let mcp_help_text = "\n\nDESCRIPTION\n  Manage MCP (Model Context Protocol) servers\n\nUSAGE\n  opencode mcp <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  list      List configured MCP servers and their status\n  add       Add an MCP server to your configuration\n  auth      Authenticate with an OAuth-capable remote MCP server\n  logout    Remove stored OAuth credentials for an MCP server\n" in
+  let mcp_list_help_text = "\n\nDESCRIPTION\n  List configured MCP servers and their status\n\nUSAGE\n  opencode mcp list [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let mcp_add_help_text = "\n\nDESCRIPTION\n  Add an MCP server to your configuration\n\nUSAGE\n  opencode mcp add [flags] <name> [<command...>]\n\nARGUMENTS\n  name string          Name of the MCP server\n  command... string    Command and arguments for a local server, passed after -- (optional)\n\nFLAGS\n  --url string          URL for a remote MCP server\n  --header key=value    HTTP header for a remote server, as name=value\n  --env key=value       Environment variable for a local server, as name=value\n  --global              Write to the global config instead of the project config\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let mcp_auth_help_text = "\n\nDESCRIPTION\n  Authenticate with an OAuth-capable remote MCP server\n\nUSAGE\n  opencode mcp auth [flags] [<name>]\n\nARGUMENTS\n  name string    Name of the MCP server (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let mcp_logout_help_text = "\n\nDESCRIPTION\n  Remove stored OAuth credentials for an MCP server\n\nUSAGE\n  opencode mcp logout [flags] <name>\n\nARGUMENTS\n  name string    Name of the MCP server\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_help_text = "\n\nDESCRIPTION\n  Manage plugins\n\nUSAGE\n  opencode plugin <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  list      List plugins\n  add       Install a plugin and add it to the global configuration\n  check     Check package plugins for updates\n  update    Update package plugins\n  remove    Remove a plugin from global configuration\n" in
+  let plugin_list_help_text = "\n\nDESCRIPTION\n  List plugins\n\nUSAGE\n  opencode plugin list [flags]\n\nFLAGS\n  --builtin    Include built-in server plugins\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_add_help_text = "\n\nDESCRIPTION\n  Install a plugin and add it to the global configuration\n\nUSAGE\n  opencode plugin add [flags] <package>\n\nARGUMENTS\n  package string    npm registry or Git package specifier\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let plugin_check_help_text = "\n\nDESCRIPTION\n  Check package plugins for updates\n\nUSAGE\n  opencode plugin check [flags] [<target>]\n\nARGUMENTS\n  target string    Configured package target (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_update_help_text = "\n\nDESCRIPTION\n  Update package plugins\n\nUSAGE\n  opencode plugin update [flags] [<target>]\n\nARGUMENTS\n  target string    Configured package target; omit to update all outdated plugins (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_remove_help_text = "\n\nDESCRIPTION\n  Remove a plugin from global configuration\n\nUSAGE\n  opencode plugin remove [flags] <package>\n\nARGUMENTS\n  package string    configured package specifier\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let debug_help_text = "\n\nDESCRIPTION\n  Debugging and troubleshooting tools\n\nUSAGE\n  opencode debug <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  agents       List all agents\n  config       List configuration sources\n  heap-dump    Write a heap snapshot of the running server and print its path\n  paths        Show global paths (data, config, cache, state)\n" in
+  let debug_paths_help_text = "\n\nDESCRIPTION\n  Show global paths (data, config, cache, state)\n\nUSAGE\n  opencode debug paths [flags] [<name>]\n\nARGUMENTS\n  name choice    Print only one path: db, home, data, config, cache, state, tmp, bin, log, repos (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let debug_agents_help_text = "\n\nDESCRIPTION\n  List all agents\n\nUSAGE\n  opencode debug agents [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let debug_config_help_text = "\n\nDESCRIPTION\n  List configuration sources\n\nUSAGE\n  opencode debug config [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let debug_heap_dump_help_text = "\n\nDESCRIPTION\n  Write a heap snapshot of the running server and print its path\n\nUSAGE\n  opencode debug heap-dump [flags]\n\nFLAGS\n  --directory string    Directory to write the snapshot into instead of the server's log directory\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_help_text = "\n\nDESCRIPTION\n  Manage remote machines\n\nUSAGE\n  opencode machine <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n\nSUBCOMMANDS\n  add       Add a machine and print a one-time join string\n  list      List machines\n  remove    Remove a machine\n  update    Update a machine's worker\n" in
+  let machine_add_help_text = "\n\nDESCRIPTION\n  Add a machine and print a one-time join string\n\nUSAGE\n  opencode machine add [flags] <name>\n\nARGUMENTS\n  name string    Name of the machine\n\nFLAGS\n  --url string    Use an external HTTP(S) server URL in the join string\n  --replace       Replace the key of an already-paired machine\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_list_help_text = "\n\nDESCRIPTION\n  List machines\n\nUSAGE\n  opencode machine list [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_remove_help_text = "\n\nDESCRIPTION\n  Remove a machine\n\nUSAGE\n  opencode machine remove [flags] <name>\n\nARGUMENTS\n  name string    Name of the machine\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_update_help_text = "\n\nDESCRIPTION\n  Update a machine's worker\n\nUSAGE\n  opencode machine update [flags] [<name>]\n\nARGUMENTS\n  name string    Name of the machine (optional)\n\nFLAGS\n  --all          Update every online machine\n  --to string    Worker version to update to, such as 0.2.0 (default: the one this server recommends)\n  --force        Stop running commands and port forwards instead of waiting for them\n  --wait         Wait until each machine reconnects on the new version\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let service_start_help_text = "DESCRIPTION\n  Start the background server\n\nUSAGE\n  opencode service start [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_restart_help_text = "DESCRIPTION\n  Restart the background server\n\nUSAGE\n  opencode service restart [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_status_help_text = "DESCRIPTION\n  Show background server status\n\nUSAGE\n  opencode service status [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_stop_help_text = "DESCRIPTION\n  Stop the background server\n\nUSAGE\n  opencode service stop [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+
+  let pm_extras pos from =
+    List.filteri (fun i _ -> i >= from) pos in
+  let pm_unexpected extras =
+    match extras with
+    | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+    | _ -> "Unexpected positional arguments: "
+           ^ String.concat ", " (List.map (Printf.sprintf "%S") extras) in
+  let pm_hv args =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version" else "" in
+  let pm_head args parse_ok parse_msg =
+    let hv = pm_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else "" in
+  let pm_max pos max =
+    if List.length pos > max then
+      "positional-error:" ^ pm_unexpected (pm_extras pos max)
+    else "" in
+  let service_simple_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over else "execute" in
+  let service_result ok text =
+    if ok then "url:" ^ text else "bare-error:" ^ text in
+  let service_error_tag operation =
+    if operation = "get" then "get:6:cli.service-config.get"
+    else if operation = "set" then "set:6:cli.service-config.set"
+    else "unset:6:cli.service-config.unset" in
+  let service_get_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 2 in
+      if over <> "" then over
+      else
+        let key = match positionals with k :: _ -> k | [] -> "-" in
+        let name =
+          match positionals with _ :: n :: _ -> n | _ -> "-" in
+        "execute:key=" ^ key ^ ":name=" ^ name in
+  let service_set_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 3 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "positional-error:Missing required argument: key"
+        | [ _ ] -> "positional-error:Missing required argument: value"
+        | key :: value :: rest ->
+            let nested =
+              match rest with v :: _ -> v | [] -> "-" in
+            "execute:key=" ^ key ^ ":value=" ^ value
+            ^ ":nested=" ^ nested in
+  let service_unset_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 2 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "positional-error:Missing required argument: key"
+        | key :: rest ->
+            let name =
+              match rest with n :: _ -> n | [] -> "-" in
+            "execute:key=" ^ key ^ ":name=" ^ name in
+  let mcp_list_classify args parse_ok parse_msg positionals
+      endpoint_kind endpoint_msg =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over
+      else if endpoint_kind = 2 then
+        "endpoint-bare:mcp.list:" ^ endpoint_msg
+      else if endpoint_kind = 1 then "remote:GET /api/mcp"
+      else "local" in
+  let mcp_status_name status bare_string =
+    if status = "connected" then "connected"
+    else if status = "disabled" then "disabled"
+    else if bare_string then "pending"
+    else if status = "failed" then "failed"
+    else if status = "needs_auth" then "needs_auth"
+    else "pending" in
+  let mcp_remote_outcome kind msg =
+    if kind = 1 then "render"
+    else if kind = 2 then "bare-error:" ^ msg
+    else "bare-error:Invalid response from server" in
+  let mcp_split_kv text =
+    match String.index_opt text '=' with
+    | Some i ->
+        "kv:" ^ String.sub text 0 i ^ "="
+        ^ String.sub text (i + 1) (String.length text - i - 1)
+    | None -> "none" in
+  let mcp_collect values =
+    if values = [] then "absent"
+    else
+      "some:"
+      ^ string_of_int
+          (List.length
+             (List.filter
+                (fun v -> mcp_split_kv v <> "none") values)) in
+  let mcp_add_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      match positionals with
+      | [] -> "positional-error:Missing required argument: name"
+      | name :: command ->
+          "execute:name=" ^ name ^ ":cmd="
+          ^ string_of_int (List.length command) in
+  let mcp_add_error_site message =
+    if String.length message >= 11
+       && String.sub message 0 11 = "Invalid URL" then "2:733"
+    else if message
+            = "Provide either --url <url> or a command after --, not both"
+    then "2:542"
+    else if message = "--env is only valid for local MCP servers"
+    then "2:784"
+    else if message = "--header is only valid for remote MCP servers"
+    then "2:859"
+    else "2:636" in
+  let mcp_auth_classify args parse_ok parse_msg positionals
+      interactive =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else if positionals = [] && not interactive then
+        "fail:Pass an MCP server name when running without an interactive terminal"
+      else if positionals = [] then "execute:pick"
+      else "execute:name=" ^ List.hd positionals in
+  let mcp_logout_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "positional-error:Missing required argument: name"
+        | name :: _ -> "execute:name=" ^ name in
+  let mcp_logout_outcome result_ok message sync_ok sync_msg =
+    if result_ok && not sync_ok then
+      "bare-error:failed to save credential changes: " ^ sync_msg
+    else if result_ok then "ok:" ^ message
+    else "handler-fail:" ^ message in
+  let plugin_list_classify args parse_ok parse_msg positionals
+      builtin endpoint_kind endpoint_msg =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over
+      else
+        let tag = if builtin then ":builtin=1" else ":builtin=0" in
+        if endpoint_kind = 2 then
+          "endpoint-bare:plugin.list:" ^ endpoint_msg
+        else if endpoint_kind = 1 then
+          "remote:GET /api/plugin" ^ tag
+        else "local" ^ tag in
+  let plugin_package_classify args parse_ok parse_msg positionals
+      target_kind =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] ->
+            "positional-error:Missing required argument: package"
+        | package :: _ ->
+            if target_kind = 1 then "handler-fail:add-target"
+            else "execute:package=" ^ package in
+  let plugin_target_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "execute:target=-"
+        | target :: _ -> "execute:target=" ^ target in
+  let debug_path_name_valid name =
+    List.mem name
+      [ "db"; "home"; "data"; "config"; "cache"; "state"; "tmp";
+        "bin"; "log"; "repos" ] in
+  let debug_paths_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      match positionals with
+      | [] -> "execute:all"
+      | name :: _ ->
+          if not (debug_path_name_valid name) then
+            Printf.sprintf
+              "positional-error:Invalid value for argument <name>: %S. Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
+              name
+          else
+            let over = pm_max positionals 1 in
+            if over <> "" then over
+            else "execute:name=" ^ name in
+  let debug_simple_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over else "execute" in
+  let heap_dump_url base directory has_directory =
+    let root =
+      if String.length base > 0
+         && base.[String.length base - 1] = '/' then
+        String.sub base 0 (String.length base - 1)
+      else base in
+    root ^ "/api/debug/heap-dump"
+    ^ (if has_directory then "?directory=" ^ directory else "") in
+  let debug_heap_classify args parse_ok parse_msg positionals
+      has_endpoint status path body ignored =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over
+      else if not has_endpoint then
+        "bare-error:No background server is running. Pass --server <url> to capture a server started another way."
+      else if status = 404 then "bare-error:unsupported"
+      else if status >= 200 && status < 300 then
+        if path = "" then "bare-error:" ^ body
+        else if ignored then "warn-ignored:ok:" ^ path
+        else "ok:" ^ path
+      else "bare-error:" ^ body in
+  let machine_parse_classify args parse_ok parse_msg
+      server_present server_ok server_val url_present url_val
+      url_ok required max_pos positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else if server_present && not server_ok then
+      Printf.sprintf
+        "positional-error:Invalid value for flag --server: %S. Expected an http(s) server URL or a host such as example.com"
+        server_val
+    else if url_present && url_val = "" then
+      "positional-error:Missing value for flag --url. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment"
+    else if url_present && not url_ok then
+      Printf.sprintf
+        "positional-error:Invalid value for flag --url: %S. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment"
+        url_val
+    else if required <> "" && positionals = [] then
+      "positional-error:Missing required argument: " ^ required
+    else
+      let over = pm_max positionals max_pos in
+      if over <> "" then over else "execute" in
+  let machine_client_classify standalone server_present disabled
+      flag_enabled resolve_ok resolve_msg =
+    if standalone then
+      "bare-error:--standalone starts a server for this command only; a machine needs one that keeps running."
+    else if not server_present && disabled then
+      "bare-error:Managing machines requires the background service; run `opencode service unset disabled` first."
+    else if not server_present && not flag_enabled then
+      "bare-error:ForbiddenError"
+    else if not resolve_ok then "bare-error:" ^ resolve_msg
+    else "client" in
+  let machine_update_classify standalone name_present all =
+    if standalone then
+      "bare-error:--standalone starts a server for this command only; a machine needs one that keeps running."
+    else if name_present && all then
+      "bare-error:Pass a machine name or --all, not both."
+    else if not name_present && not all then
+      "bare-error:Pass a machine name, or --all to update every online machine."
+    else "execute" in
+  line "pm.help_service_len" (string_of_int (String.length service_help_text));
+  line "pm.help_service_cksum" (string_of_int (cks service_help_text));
+  line "pm.help_service_get_len" (string_of_int (String.length service_get_help_text));
+  line "pm.help_service_get_cksum" (string_of_int (cks service_get_help_text));
+  line "pm.help_service_set_len" (string_of_int (String.length service_set_help_text));
+  line "pm.help_service_set_cksum" (string_of_int (cks service_set_help_text));
+  line "pm.help_service_unset_len" (string_of_int (String.length service_unset_help_text));
+  line "pm.help_service_unset_cksum" (string_of_int (cks service_unset_help_text));
+  line "pm.help_mcp_len" (string_of_int (String.length mcp_help_text));
+  line "pm.help_mcp_cksum" (string_of_int (cks mcp_help_text));
+  line "pm.help_mcp_list_len" (string_of_int (String.length mcp_list_help_text));
+  line "pm.help_mcp_list_cksum" (string_of_int (cks mcp_list_help_text));
+  line "pm.help_mcp_add_len" (string_of_int (String.length mcp_add_help_text));
+  line "pm.help_mcp_add_cksum" (string_of_int (cks mcp_add_help_text));
+  line "pm.help_mcp_auth_len" (string_of_int (String.length mcp_auth_help_text));
+  line "pm.help_mcp_auth_cksum" (string_of_int (cks mcp_auth_help_text));
+  line "pm.help_mcp_logout_len" (string_of_int (String.length mcp_logout_help_text));
+  line "pm.help_mcp_logout_cksum" (string_of_int (cks mcp_logout_help_text));
+  line "pm.help_plugin_len" (string_of_int (String.length plugin_help_text));
+  line "pm.help_plugin_cksum" (string_of_int (cks plugin_help_text));
+  line "pm.help_plugin_list_len" (string_of_int (String.length plugin_list_help_text));
+  line "pm.help_plugin_list_cksum" (string_of_int (cks plugin_list_help_text));
+  line "pm.help_plugin_add_len" (string_of_int (String.length plugin_add_help_text));
+  line "pm.help_plugin_add_cksum" (string_of_int (cks plugin_add_help_text));
+  line "pm.help_plugin_check_len" (string_of_int (String.length plugin_check_help_text));
+  line "pm.help_plugin_check_cksum" (string_of_int (cks plugin_check_help_text));
+  line "pm.help_plugin_update_len" (string_of_int (String.length plugin_update_help_text));
+  line "pm.help_plugin_update_cksum" (string_of_int (cks plugin_update_help_text));
+  line "pm.help_plugin_remove_len" (string_of_int (String.length plugin_remove_help_text));
+  line "pm.help_plugin_remove_cksum" (string_of_int (cks plugin_remove_help_text));
+  line "pm.help_debug_len" (string_of_int (String.length debug_help_text));
+  line "pm.help_debug_cksum" (string_of_int (cks debug_help_text));
+  line "pm.help_debug_paths_len" (string_of_int (String.length debug_paths_help_text));
+  line "pm.help_debug_paths_cksum" (string_of_int (cks debug_paths_help_text));
+  line "pm.help_debug_agents_len" (string_of_int (String.length debug_agents_help_text));
+  line "pm.help_debug_agents_cksum" (string_of_int (cks debug_agents_help_text));
+  line "pm.help_debug_config_len" (string_of_int (String.length debug_config_help_text));
+  line "pm.help_debug_config_cksum" (string_of_int (cks debug_config_help_text));
+  line "pm.help_debug_heap_dump_len" (string_of_int (String.length debug_heap_dump_help_text));
+  line "pm.help_debug_heap_dump_cksum" (string_of_int (cks debug_heap_dump_help_text));
+  line "pm.help_machine_len" (string_of_int (String.length machine_help_text));
+  line "pm.help_machine_cksum" (string_of_int (cks machine_help_text));
+  line "pm.help_machine_add_len" (string_of_int (String.length machine_add_help_text));
+  line "pm.help_machine_add_cksum" (string_of_int (cks machine_add_help_text));
+  line "pm.help_machine_list_len" (string_of_int (String.length machine_list_help_text));
+  line "pm.help_machine_list_cksum" (string_of_int (cks machine_list_help_text));
+  line "pm.help_machine_remove_len" (string_of_int (String.length machine_remove_help_text));
+  line "pm.help_machine_remove_cksum" (string_of_int (cks machine_remove_help_text));
+  line "pm.help_machine_update_len" (string_of_int (String.length machine_update_help_text));
+  line "pm.help_machine_update_cksum" (string_of_int (cks machine_update_help_text));
+  line "pm.help_service_start_len" (string_of_int (String.length service_start_help_text));
+  line "pm.help_service_start_cksum" (string_of_int (cks service_start_help_text));
+  line "pm.help_service_restart_len" (string_of_int (String.length service_restart_help_text));
+  line "pm.help_service_restart_cksum" (string_of_int (cks service_restart_help_text));
+  line "pm.help_service_status_len" (string_of_int (String.length service_status_help_text));
+  line "pm.help_service_status_cksum" (string_of_int (cks service_status_help_text));
+  line "pm.help_service_stop_len" (string_of_int (String.length service_stop_help_text));
+  line "pm.help_service_stop_cksum" (string_of_int (cks service_stop_help_text));
+  line "pm.svc_simple_help" (service_simple_classify [ "--help" ] false "p" [ "x" ]);
+  line "pm.svc_simple_pos" (service_simple_classify [] true "" [ "x" ]);
+  line "pm.svc_simple_ok" (service_simple_classify [] true "" []);
+  line "pm.svc_result_ok" (service_result true "http://127.0.0.1:4096");
+  line "pm.svc_result_err" (service_result false "not running");
+  line "pm.svc_frames_get" (service_error_tag "get");
+  line "pm.svc_frames_set" (service_error_tag "set");
+  line "pm.svc_frames_unset" (service_error_tag "bogus");
+  line "pm.svc_get_none" (service_get_classify [] true "" []);
+  line "pm.svc_get_key" (service_get_classify [] true "" [ "port" ]);
+  line "pm.svc_get_env" (service_get_classify [] true "" [ "env"; "FOO" ]);
+  line "pm.svc_get_extra" (service_get_classify [] true "" [ "a"; "b"; "c" ]);
+  line "pm.svc_set_missing_key" (service_set_classify [] true "" []);
+  line "pm.svc_set_missing_value" (service_set_classify [] true "" [ "port" ]);
+  line "pm.svc_set_ok" (service_set_classify [] true "" [ "port"; "4096" ]);
+  line "pm.svc_set_nested" (service_set_classify [] true "" [ "env"; "FOO"; "bar" ]);
+  line "pm.svc_set_extra" (service_set_classify [] true "" [ "a"; "b"; "c"; "d" ]);
+  line "pm.svc_unset_missing" (service_unset_classify [] true "" []);
+  line "pm.svc_unset_ok" (service_unset_classify [] true "" [ "disabled" ]);
+  line "pm.mcp_list_remote" (mcp_list_classify [] true "" [] 1 "");
+  line "pm.mcp_list_local" (mcp_list_classify [] true "" [] 0 "");
+  line "pm.mcp_list_bare" (mcp_list_classify [] true "" [] 2 "bad url");
+  line "pm.mcp_list_pos_first" (mcp_list_classify [] true "" [ "x" ] 2 "bad");
+  line "pm.mcp_status_failed" (mcp_status_name "failed" false);
+  line "pm.mcp_status_bare_failed" (mcp_status_name "failed" true);
+  line "pm.mcp_status_auth" (mcp_status_name "needs_auth" false);
+  line "pm.mcp_status_other" (mcp_status_name "starting" false);
+  line "pm.mcp_remote_invalid" (mcp_remote_outcome 0 "");
+  line "pm.mcp_remote_err" (mcp_remote_outcome 2 "down");
+  line "pm.mcp_kv" (mcp_split_kv "A=b=c");
+  line "pm.mcp_kv_none" (mcp_split_kv "ABC");
+  line "pm.mcp_kv_empty_key" (mcp_split_kv "=v");
+  line "pm.mcp_collect_absent" (mcp_collect []);
+  line "pm.mcp_collect_mixed" (mcp_collect [ "A=1"; "bad"; "B=2" ]);
+  line "pm.mcp_collect_all_bad" (mcp_collect [ "bad" ]);
+  line "pm.mcp_add_missing" (mcp_add_classify [] true "" []);
+  line "pm.mcp_add_local" (mcp_add_classify [] true "" [ "srv"; "npx"; "-y"; "pkg" ]);
+  line "pm.mcp_add_site_url" (mcp_add_error_site "Invalid URL: nope");
+  line "pm.mcp_add_site_both" (mcp_add_error_site "Provide either --url <url> or a command after --, not both");
+  line "pm.mcp_add_site_env" (mcp_add_error_site "--env is only valid for local MCP servers");
+  line "pm.mcp_add_site_other" (mcp_add_error_site "whatever");
+  line "pm.mcp_auth_pipe" (mcp_auth_classify [] true "" [] false);
+  line "pm.mcp_auth_pick" (mcp_auth_classify [] true "" [] true);
+  line "pm.mcp_auth_name" (mcp_auth_classify [] true "" [ "srv" ] false);
+  line "pm.mcp_logout_missing" (mcp_logout_classify [] true "" []);
+  line "pm.mcp_logout_ok" (mcp_logout_classify [] true "" [ "srv" ]);
+  line "pm.mcp_logout_sync_err" (mcp_logout_outcome true "done" false "disk");
+  line "pm.mcp_logout_fail_sync_err" (mcp_logout_outcome false "nope" false "disk");
+  line "pm.plugin_list_remote" (plugin_list_classify [] true "" [] true 1 "");
+  line "pm.plugin_list_local" (plugin_list_classify [] true "" [] false 0 "");
+  line "pm.plugin_list_bare" (plugin_list_classify [] true "" [] false 2 "bad");
+  line "pm.plugin_add_missing" (plugin_package_classify [] true "" [] 0);
+  line "pm.plugin_add_invalid" (plugin_package_classify [] true "" [ "??" ] 1);
+  line "pm.plugin_add_ok" (plugin_package_classify [] true "" [ "pkg@1" ] 0);
+  line "pm.plugin_remove_extra" (plugin_package_classify [] true "" [ "a"; "b" ] 0);
+  line "pm.plugin_check_none" (plugin_target_classify [] true "" []);
+  line "pm.plugin_update_target" (plugin_target_classify [] true "" [ "pkg" ]);
+  line "pm.debug_paths_all" (debug_paths_classify [] true "" []);
+  line "pm.debug_paths_name" (debug_paths_classify [] true "" [ "db" ]);
+  line "pm.debug_paths_bad" (debug_paths_classify [] true "" [ "bogus" ]);
+  line "pm.debug_paths_bad_extra" (debug_paths_classify [] true "" [ "bogus"; "x" ]);
+  line "pm.debug_paths_extra" (debug_paths_classify [] true "" [ "db"; "x" ]);
+  line "pm.debug_agents_pos" (debug_simple_classify [] true "" [ "x" ]);
+  line "pm.debug_config_ok" (debug_simple_classify [ "-v" ] true "" []);
+  line "pm.heap_url_slash" (heap_dump_url "http://h:1/" "" false);
+  line "pm.heap_url_dir" (heap_dump_url "http://h:1" "%2Ftmp" true);
+  line "pm.heap_none" (debug_heap_classify [] true "" [] false 0 "" "" false);
+  line "pm.heap_404" (debug_heap_classify [] true "" [] true 404 "" "nf" false);
+  line "pm.heap_ok" (debug_heap_classify [] true "" [] true 200 "/tmp/h.heapsnapshot" "" false);
+  line "pm.heap_ignored" (debug_heap_classify [] true "" [] true 200 "/tmp/h" "" true);
+  line "pm.heap_no_path" (debug_heap_classify [] true "" [] true 200 "" "raw" false);
+  line "pm.heap_500" (debug_heap_classify [] true "" [] true 500 "" "boom" false);
+  line "pm.machine_parse_server_bad" (machine_parse_classify [] true "" true false "ht tp" false "" true "name" 1 []);
+  line "pm.machine_parse_url_empty" (machine_parse_classify [] true "" false true "" true "" true "name" 1 []);
+  line "pm.machine_parse_url_bad" (machine_parse_classify [] true "" false true "" true "ftp://x" false "name" 1 []);
+  line "pm.machine_parse_required" (machine_parse_classify [] true "" false true "" false "" true "name" 1 []);
+  line "pm.machine_parse_max" (machine_parse_classify [] true "" false true "" false "" true "" 0 [ "x" ]);
+  line "pm.machine_parse_ok" (machine_parse_classify [] true "" true true "example.com" false "" true "name" 1 [ "box" ]);
+  line "pm.machine_client_standalone" (machine_client_classify true false true false false "x");
+  line "pm.machine_client_disabled" (machine_client_classify false false true false false "x");
+  line "pm.machine_client_forbidden" (machine_client_classify false false false false false "x");
+  line "pm.machine_client_server_bypasses" (machine_client_classify false true true false true "");
+  line "pm.machine_client_resolve_err" (machine_client_classify false false false true false "refused");
+  line "pm.machine_update_standalone_first" (machine_update_classify true true true);
+  line "pm.machine_update_both" (machine_update_classify false true true);
+  line "pm.machine_update_neither" (machine_update_classify false false false);
+  line "pm.machine_update_all" (machine_update_classify false false true);
+  line "pm.machine_remove_ok" (esc ("Removed machine box.\n"));

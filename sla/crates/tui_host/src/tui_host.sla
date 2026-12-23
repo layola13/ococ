@@ -13168,3 +13168,1835 @@ fn th_session_import_read_error(path: Str) -> Str {
         th_s("Failed to read session data: ENOENT: no such file or directory, open '"),
         th_cat(path, th_s("'")));
 }
+// service/mcp/plugin/debug/machine dispatch bodies
+// (lib/cli.ml parent subcommands). Parse, endpoint,
+// store and HTTP payloads injected; help texts
+// verbatim with flag blocks spliced as in source.
+
+fn th_service_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Manage the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  start      Start the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  restart    Restart the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  status     Show background server status"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  stop       Stop the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  get        Get service configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  set        Set service configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  unset      Unset service configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_get_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Get service configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service get [flags] [<key>] [<name>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  key string     Service setting or env (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Environment variable name (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_set_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Set service configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service set [flags] <key> <value> [<env-value>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  key string          Service setting or env"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  value string        Setting value or environment variable name"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  env-value string    Environment variable value (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_unset_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Unset service configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service unset [flags] <key> [<name>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  key string     Service setting or env"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Environment variable name (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_mcp_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Manage MCP (Model Context Protocol) servers"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode mcp <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  list      List configured MCP servers and their status"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  add       Add an MCP server to your configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  auth      Authenticate with an OAuth-capable remote MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  logout    Remove stored OAuth credentials for an MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_mcp_list_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List configured MCP servers and their status"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode mcp list [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_mcp_add_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Add an MCP server to your configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode mcp add [flags] <name> [<command...>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string          Name of the MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  command... string    Command and arguments for a local server, passed after -- (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --url string          URL for a remote MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --header key=value    HTTP header for a remote server, as name=value"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --env key=value       Environment variable for a local server, as name=value"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --global              Write to the global config instead of the project config"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_mcp_auth_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Authenticate with an OAuth-capable remote MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode mcp auth [flags] [<name>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Name of the MCP server (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_mcp_logout_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Remove stored OAuth credentials for an MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode mcp logout [flags] <name>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Name of the MCP server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_plugin_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Manage plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode plugin <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  list      List plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  add       Install a plugin and add it to the global configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  check     Check package plugins for updates"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  update    Update package plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  remove    Remove a plugin from global configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_plugin_list_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode plugin list [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --builtin    Include built-in server plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_plugin_add_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Install a plugin and add it to the global configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode plugin add [flags] <package>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  package string    npm registry or Git package specifier"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_plugin_check_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Check package plugins for updates"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode plugin check [flags] [<target>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string    Configured package target (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_plugin_update_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Update package plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode plugin update [flags] [<target>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string    Configured package target; omit to update all outdated plugins (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_plugin_remove_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Remove a plugin from global configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode plugin remove [flags] <package>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  package string    configured package specifier"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_debug_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Debugging and troubleshooting tools"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode debug <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  agents       List all agents"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  config       List configuration sources"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  heap-dump    Write a heap snapshot of the running server and print its path"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  paths        Show global paths (data, config, cache, state)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_debug_paths_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Show global paths (data, config, cache, state)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode debug paths [flags] [<name>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name choice    Print only one path: db, home, data, config, cache, state, tmp, bin, log, repos (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_debug_agents_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List all agents"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode debug agents [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_debug_config_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List configuration sources"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode debug config [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_debug_heap_dump_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Write a heap snapshot of the running server and print its path"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode debug heap-dump [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --directory string    Directory to write the snapshot into instead of the server's log directory"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_machine_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Manage remote machines"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode machine <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  add       Add a machine and print a one-time join string"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  list      List machines"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  remove    Remove a machine"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  update    Update a machine's worker"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_machine_add_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Add a machine and print a one-time join string"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode machine add [flags] <name>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Name of the machine"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --url string    Use an external HTTP(S) server URL in the join string"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --replace       Replace the key of an already-paired machine"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_machine_list_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List machines"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode machine list [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_machine_remove_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Remove a machine"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode machine remove [flags] <name>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Name of the machine"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_machine_update_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Update a machine's worker"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode machine update [flags] [<name>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  name string    Name of the machine (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --all          Update every online machine"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --to string    Worker version to update to, such as 0.2.0 (default: the one this server recommends)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --force        Stop running commands and port forwards instead of waiting for them"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wait         Wait until each machine reconnects on the new version"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_start_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Start the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service start [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_restart_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Restart the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service restart [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_status_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Show background server status"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service status [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_service_stop_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Stop the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode service stop [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_pm_extras(pos: Vec<Str>, from: u64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = from;
+    while i < len(pos) {
+        th_push_str(&out, pos[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// shared head: help > version > parse-error; "" means proceed.
+fn th_pm_head(args: Vec<Str>, parse_ok: bool, parse_msg: Str) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    return th_s("");
+}
+
+fn th_pm_max(pos: Vec<Str>, max: u64) -> Str {
+    if len(pos) > max {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_pm_extras(pos, max)));
+    };
+    return th_s("");
+}
+
+fn th_service_simple_classify(args: Vec<Str>, parse_ok: bool,
+                              parse_msg: Str,
+                              positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 0);
+    if over.len > 0 { return over; };
+    return th_s("execute");
+}
+
+fn th_service_result(ok: bool, text: Str) -> Str {
+    if ok { return th_cat(th_s("url:"), text); };
+    return th_cat(th_s("bare-error:"), text);
+}
+
+// handler_die frames: six per operation in source.
+fn th_service_error_tag(operation: Str) -> Str {
+    if th_eq(operation, th_s("get")) {
+        return th_s("get:6:cli.service-config.get");
+    };
+    if th_eq(operation, th_s("set")) {
+        return th_s("set:6:cli.service-config.set");
+    };
+    return th_s("unset:6:cli.service-config.unset");
+}
+
+fn th_service_get_classify(args: Vec<Str>, parse_ok: bool,
+                           parse_msg: Str,
+                           positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 2);
+    if over.len > 0 { return over; };
+    let key: Str = th_s("-");
+    let name: Str = th_s("-");
+    if len(positionals) >= 1 { key = positionals[0]; };
+    if len(positionals) >= 2 { name = positionals[1]; };
+    return th_cat(th_s("execute:key="),
+        th_cat(key, th_cat(th_s(":name="), name)));
+}
+
+fn th_service_set_classify(args: Vec<Str>, parse_ok: bool,
+                           parse_msg: Str,
+                           positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 3);
+    if over.len > 0 { return over; };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: key");
+    };
+    if len(positionals) == 1 {
+        return th_s("positional-error:Missing required argument: value");
+    };
+    let nested: Str = th_s("-");
+    if len(positionals) >= 3 { nested = positionals[2]; };
+    return th_cat(th_s("execute:key="),
+        th_cat(positionals[0],
+        th_cat(th_s(":value="),
+        th_cat(positionals[1],
+        th_cat(th_s(":nested="), nested)))));
+}
+
+fn th_service_unset_classify(args: Vec<Str>, parse_ok: bool,
+                             parse_msg: Str,
+                             positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 2);
+    if over.len > 0 { return over; };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: key");
+    };
+    let name: Str = th_s("-");
+    if len(positionals) >= 2 { name = positionals[1]; };
+    return th_cat(th_s("execute:key="),
+        th_cat(positionals[0], th_cat(th_s(":name="), name)));
+}
+
+// endpoint_kind: 0 local, 1 remote, 2 bare server-connection error.
+fn th_mcp_list_classify(args: Vec<Str>, parse_ok: bool,
+                        parse_msg: Str, positionals: Vec<Str>,
+                        endpoint_kind: i64,
+                        endpoint_msg: Str) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 0);
+    if over.len > 0 { return over; };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:mcp.list:"), endpoint_msg);
+    };
+    if endpoint_kind == 1 { return th_s("remote:GET /api/mcp"); };
+    return th_s("local");
+}
+
+// remote row status: object status string or bare string form.
+fn th_mcp_status_name(status: Str, bare_string: bool) -> Str {
+    if th_eq(status, th_s("connected")) { return th_s("connected"); };
+    if th_eq(status, th_s("disabled")) { return th_s("disabled"); };
+    if bare_string { return th_s("pending"); };
+    if th_eq(status, th_s("failed")) { return th_s("failed"); };
+    if th_eq(status, th_s("needs_auth")) { return th_s("needs_auth"); };
+    return th_s("pending");
+}
+
+fn th_mcp_remote_outcome(kind: i64, msg: Str) -> Str {
+    if kind == 1 { return th_s("render"); };
+    if kind == 2 { return th_cat(th_s("bare-error:"), msg); };
+    return th_s("bare-error:Invalid response from server");
+}
+
+fn th_mcp_split_kv(text: Str) -> Str {
+    let i: u64 = 0;
+    while i < text.len {
+        if str_sub(text, i, 1).len == 1
+            && th_eq(str_sub(text, i, 1), th_s("=")) {
+            return th_cat(th_s("kv:"),
+                th_cat(str_sub(text, 0, i),
+                th_cat(th_s("="),
+                       str_sub(text, i + 1, text.len - i - 1))));
+        };
+        i = i + 1;
+    }
+    return th_s("none");
+}
+
+// collect: no values -> absent; values -> Some, invalid dropped.
+fn th_mcp_collect(values: Vec<Str>) -> Str {
+    if len(values) == 0 { return th_s("absent"); };
+    let kept: i64 = 0;
+    let i: u64 = 0;
+    while i < len(values) {
+        if th_eq(th_mcp_split_kv(values[i]), th_s("none")) == false {
+            kept = kept + 1;
+        };
+        i = i + 1;
+    }
+    return th_cat(th_s("some:"),
+                  str_from_string(format("{}", kept)));
+}
+
+fn th_mcp_add_classify(args: Vec<Str>, parse_ok: bool,
+                       parse_msg: Str,
+                       positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: name");
+    };
+    return th_cat(th_s("execute:name="),
+        th_cat(positionals[0],
+        th_cat(th_s(":cmd="),
+            str_from_string(format("{}", len(positionals) - 1)))));
+}
+
+// handler_fail site by add_server error wording.
+fn th_mcp_add_error_site(message: Str) -> Str {
+    if message.len >= 11
+        && th_eq(str_sub(message, 0, 11), th_s("Invalid URL")) {
+        return th_s("2:733");
+    };
+    if th_eq(message,
+        th_s("Provide either --url <url> or a command after --, not both")) {
+        return th_s("2:542");
+    };
+    if th_eq(message, th_s("--env is only valid for local MCP servers")) {
+        return th_s("2:784");
+    };
+    if th_eq(message,
+        th_s("--header is only valid for remote MCP servers")) {
+        return th_s("2:859");
+    };
+    return th_s("2:636");
+}
+
+fn th_mcp_auth_classify(args: Vec<Str>, parse_ok: bool,
+                        parse_msg: Str, positionals: Vec<Str>,
+                        interactive: bool) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 1);
+    if over.len > 0 { return over; };
+    if len(positionals) == 0 && interactive == false {
+        return th_s("fail:Pass an MCP server name when running without an interactive terminal");
+    };
+    if len(positionals) == 0 { return th_s("execute:pick"); };
+    return th_cat(th_s("execute:name="), positionals[0]);
+}
+
+fn th_mcp_logout_classify(args: Vec<Str>, parse_ok: bool,
+                          parse_msg: Str,
+                          positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 1);
+    if over.len > 0 { return over; };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: name");
+    };
+    return th_cat(th_s("execute:name="), positionals[0]);
+}
+
+// logout result x credential sync outcome.
+fn th_mcp_logout_outcome(result_ok: bool, message: Str,
+                         sync_ok: bool, sync_msg: Str) -> Str {
+    if result_ok && sync_ok == false {
+        return th_cat(
+            th_s("bare-error:failed to save credential changes: "),
+            sync_msg);
+    };
+    if result_ok { return th_cat(th_s("ok:"), message); };
+    return th_cat(th_s("handler-fail:"), message);
+}
+
+fn th_plugin_list_classify(args: Vec<Str>, parse_ok: bool,
+                           parse_msg: Str, positionals: Vec<Str>,
+                           builtin: bool, endpoint_kind: i64,
+                           endpoint_msg: Str) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 0);
+    if over.len > 0 { return over; };
+    let tag: Str = th_s(":builtin=0");
+    if builtin { tag = th_s(":builtin=1"); };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:plugin.list:"),
+                      endpoint_msg);
+    };
+    if endpoint_kind == 1 {
+        return th_cat(th_s("remote:GET /api/plugin"), tag);
+    };
+    return th_cat(th_s("local"), tag);
+}
+
+// add/remove: max 1 then missing package; target kind injected
+// for add (0 valid, 1 invalid -> handler-fail).
+fn th_plugin_package_classify(args: Vec<Str>, parse_ok: bool,
+                              parse_msg: Str,
+                              positionals: Vec<Str>,
+                              target_kind: i64) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 1);
+    if over.len > 0 { return over; };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: package");
+    };
+    if target_kind == 1 { return th_s("handler-fail:add-target"); };
+    return th_cat(th_s("execute:package="), positionals[0]);
+}
+
+fn th_plugin_target_classify(args: Vec<Str>, parse_ok: bool,
+                             parse_msg: Str,
+                             positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 1);
+    if over.len > 0 { return over; };
+    if len(positionals) == 0 { return th_s("execute:target=-"); };
+    return th_cat(th_s("execute:target="), positionals[0]);
+}
+
+fn th_debug_path_name_valid(name: Str) -> bool {
+    if th_eq(name, th_s("db")) { return true; };
+    if th_eq(name, th_s("home")) { return true; };
+    if th_eq(name, th_s("data")) { return true; };
+    if th_eq(name, th_s("config")) { return true; };
+    if th_eq(name, th_s("cache")) { return true; };
+    if th_eq(name, th_s("state")) { return true; };
+    if th_eq(name, th_s("tmp")) { return true; };
+    if th_eq(name, th_s("bin")) { return true; };
+    if th_eq(name, th_s("log")) { return true; };
+    if th_eq(name, th_s("repos")) { return true; };
+    return false;
+}
+
+// name validity is checked before extras in source.
+fn th_debug_paths_classify(args: Vec<Str>, parse_ok: bool,
+                           parse_msg: Str,
+                           positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    if len(positionals) == 0 { return th_s("execute:all"); };
+    if th_debug_path_name_valid(positionals[0]) == false {
+        return th_cat(
+            th_s("positional-error:Invalid value for argument <name>: \""),
+            th_cat(positionals[0],
+            th_s("\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\"")));
+    };
+    let over: Str = th_pm_max(positionals, 1);
+    if over.len > 0 { return over; };
+    return th_cat(th_s("execute:name="), positionals[0]);
+}
+
+fn th_debug_simple_classify(args: Vec<Str>, parse_ok: bool,
+                            parse_msg: Str,
+                            positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 0);
+    if over.len > 0 { return over; };
+    return th_s("execute");
+}
+
+fn th_heap_dump_url(base: Str, directory: Str,
+                    has_directory: bool) -> Str {
+    let root: Str = base;
+    if root.len > 0
+        && th_eq(str_sub(root, root.len - 1, 1), th_s("/")) {
+        root = str_sub(root, 0, root.len - 1);
+    };
+    let url: Str = th_cat(root, th_s("/api/debug/heap-dump"));
+    if has_directory {
+        url = th_cat(url, th_cat(th_s("?directory="), directory));
+    };
+    return url;
+}
+
+// kind: 0 no endpoint, 1 http outcome with status/body/path.
+fn th_debug_heap_classify(args: Vec<Str>, parse_ok: bool,
+                          parse_msg: Str, positionals: Vec<Str>,
+                          has_endpoint: bool, status: i64,
+                          path: Str, body: Str,
+                          ignored: bool) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    let over: Str = th_pm_max(positionals, 0);
+    if over.len > 0 { return over; };
+    if has_endpoint == false {
+        return th_s("bare-error:No background server is running. Pass --server <url> to capture a server started another way.");
+    };
+    if status == 404 {
+        return th_s("bare-error:unsupported");
+    };
+    if status >= 200 && status < 300 {
+        if path.len == 0 {
+            return th_cat(th_s("bare-error:"), body);
+        };
+        if ignored {
+            return th_cat(th_s("warn-ignored:ok:"), path);
+        };
+        return th_cat(th_s("ok:"), path);
+    };
+    return th_cat(th_s("bare-error:"), body);
+}
+
+// machine_parse order: hv > parse > --server shape > --url
+// shape (empty is missing-value) > required > max positionals.
+fn th_machine_parse_classify(args: Vec<Str>, parse_ok: bool,
+                             parse_msg: Str,
+                             server_present: bool,
+                             server_ok: bool, server_val: Str,
+                             url_present: bool, url_val: Str,
+                             url_ok: bool, required: Str,
+                             max_pos: u64,
+                             positionals: Vec<Str>) -> Str {
+    let head: Str = th_pm_head(args, parse_ok, parse_msg);
+    if head.len > 0 { return head; };
+    if server_present && server_ok == false {
+        return th_cat(
+            th_s("positional-error:Invalid value for flag --server: \""),
+            th_cat(server_val,
+            th_s("\". Expected an http(s) server URL or a host such as example.com")));
+    };
+    if url_present && url_val.len == 0 {
+        return th_s("positional-error:Missing value for flag --url. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment");
+    };
+    if url_present && url_ok == false {
+        return th_cat(
+            th_s("positional-error:Invalid value for flag --url: \""),
+            th_cat(url_val,
+            th_s("\". Expected an HTTP(S) server URL without credentials, query parameters, or a fragment")));
+    };
+    if required.len > 0 && len(positionals) == 0 {
+        return th_cat(
+            th_s("positional-error:Missing required argument: "),
+            required);
+    };
+    let over: Str = th_pm_max(positionals, max_pos);
+    if over.len > 0 { return over; };
+    return th_s("execute");
+}
+
+// machine_client gates before connection resolve.
+fn th_machine_client_classify(standalone: bool,
+                              server_present: bool,
+                              disabled: bool, flag_enabled: bool,
+                              resolve_ok: bool,
+                              resolve_msg: Str) -> Str {
+    if standalone {
+        return th_s("bare-error:--standalone starts a server for this command only; a machine needs one that keeps running.");
+    };
+    if server_present == false && disabled {
+        return th_s("bare-error:Managing machines requires the background service; run `opencode service unset disabled` first.");
+    };
+    if server_present == false && flag_enabled == false {
+        return th_s("bare-error:ForbiddenError");
+    };
+    if resolve_ok == false {
+        return th_cat(th_s("bare-error:"), resolve_msg);
+    };
+    return th_s("client");
+}
+
+// update: standalone refusal before name/--all validation.
+fn th_machine_update_classify(standalone: bool,
+                              name_present: bool,
+                              all: bool) -> Str {
+    if standalone {
+        return th_s("bare-error:--standalone starts a server for this command only; a machine needs one that keeps running.");
+    };
+    if name_present && all {
+        return th_s("bare-error:Pass a machine name or --all, not both.");
+    };
+    if name_present == false && all == false {
+        return th_s("bare-error:Pass a machine name, or --all to update every online machine.");
+    };
+    return th_s("execute");
+}
+
+fn th_machine_remove_ok(name: Str) -> Str {
+    return th_cat(th_s("Removed machine "),
+                  th_cat(name, th_s(".\n")));
+}

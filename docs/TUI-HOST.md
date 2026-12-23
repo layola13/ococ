@@ -782,3 +782,27 @@ handler-fail wording and ENOENT read error. Parse, endpoint,
 store, HTTP and credential payloads stay injected/assigned
 faces. Pty --script authsession preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Service/mcp/plugin/debug/machine dispatch bodies landed
+(TUI31): all five parents plus every subcommand help text
+verbatim (service simple helps built from description/name,
+flag blocks spliced as in lib/cli.ml, oracle len+checksum),
+and classify order/wording -- service simple/get/set/unset
+positional maxima and missing key/value, service result and
+handler frame tags; mcp list endpoint bare/remote/local,
+remote status mapping and outcome, key=value split/collect,
+add missing name and handler-fail site by wording, auth
+non-interactive pass-name fail, logout missing name and
+result/sync outcome; plugin list endpoint/builtin, add/remove
+missing package and invalid target, check/update optional
+target; debug paths choice validity before extras, agents/
+config positional gate, heap-dump URL build and outcome
+(no-server/404 unsupported/path/ignored-directory warning);
+machine parse order (server shape, url empty-is-missing and
+shape, required before max), machine client gates
+(standalone, disabled service, machines flag ForbiddenError,
+resolve), update standalone-before-name/all validation and
+remove ok line. Parse, endpoint, store, HTTP and service
+payloads stay injected/assigned faces. Pty --script parents
+preset added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.
