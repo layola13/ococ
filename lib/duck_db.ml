@@ -359,6 +359,24 @@
    indistinguishable from appended garbage.
    See docs/DUCK-DB.md phase 42.
 
+   Phase 43: save / sync cost.  Snapshot save streams
+   (plan measures, then one segment or index payload is
+   built, written and dropped at a time; the directory
+   frame is seek-filled last; bytes identical to phase
+   42, no format change), spans are parallel arrays,
+   packed-guaranteed tables skip per-row checksums, and
+   'P'/'U' index payloads are exact-size single-Bytes
+   builds.  A verified-segment cache (32MiB cap) keeps
+   sync from re-reading/re-verifying immutable snapshot
+   segments; a full sync whose sorted candidates are
+   byte-identical to the packed segments returns
+   unchanged by whole-segment memcmp without decoding
+   index entries.  [sync_hashes] / [list_key_hashes]
+   add the hash-only change-detection path: candidate
+   (key, [sync_row_hash]) pairs against cached existing
+   key/hash arrays, no row content touched, nothing
+   written.  See docs/DUCK-DB.md phase 43.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -706,6 +724,24 @@ type db = {
      resolve the same segment per row); cleared whenever
      the snapshot file is replaced *)
   mutable last_packed_seg : snap_segment option;
+  (* phase 43: verified segment payloads by frame offset
+     (sync bulk reads / whole-segment compare), capped at
+     [seg_cache_cap] bytes and cleared wholesale past it
+     and whenever the snapshot file is replaced.  Same
+     trust model as the index-block arena: snapshot bytes
+     are immutable in-process (journal appends land past
+     [snapshot_len]); an external rewrite of the base
+     file is not detected until [save]'s stat check, as
+     with the arena. *)
+  seg_cache : (int, string) Hashtbl.t;
+  mutable seg_cache_bytes : int;
+  (* phase 43: existing (key, row hash) arrays per
+     (table, key column) for [sync_hashes], tagged with
+     the snapshot length they describe; cleared whenever
+     the snapshot file is replaced.  Only clean-segment
+     builds are cached (overlay/live builds are not). *)
+  sync_hash_cache :
+    (string * string, int * cell array * int64 array) Hashtbl.t;
   (* phase 31: reused cold-read buffer (index blocks, row
      spans, single rows).  Contents are transient: every
      caller consumes the bytes before the next read, and
@@ -751,6 +787,8 @@ let open_db () =
     packed_segments = [||];
     chunk_arena = []; chunk_arena_used = 0;
     last_chunk = None; last_packed_seg = None;
+    seg_cache = Hashtbl.create 64; seg_cache_bytes = 0;
+    sync_hash_cache = Hashtbl.create 16;
     read_buf = Bytes.empty }
 
 let cells_bytes cells =
@@ -5593,24 +5631,96 @@ let write_uvarint_bytes buf pos v =
   Bytes.set buf !p (Char.chr !v);
   !p + 1
 
-type seg_build = {
-  sb_payload : string;
-  sb_rows : int;
-  (* (payload-relative row offset, row length, FNV-1a 64
-     checksum of the row bytes -- computed only for
-     indexed tables and shared by every index on the
-     table, phase 28/29; the row bytes themselves are
-     not retained) in insertion order *)
-  sb_spans : (int * int * string) list;
-}
+(* Phase 43: streaming snapshot save.  The plan measures
+   every table (row sizes, segment grouping, packed /
+   checksum decisions, directory length, segment offsets)
+   without building any payload; [save_snapshot] then
+   builds, writes and drops one segment payload at a
+   time, then one index payload at a time, and writes
+   the directory frame last into its reserved slot
+   (seek back in the temp file -- a crash leaves only
+   the temp, the original is untouched until rename).
+   The bytes are identical to the phase-42 plan-then-
+   write form: same segment/index/directory payloads in
+   the same order.  Peak retained payload drops from
+   the whole snapshot (~110MB on defgraph large, held
+   alongside the live rows) to one segment (<= ~4MiB)
+   or one index; spans are parallel arrays, and row
+   checksums are one [Bytes] of 8 bytes per row instead
+   of a tuple + 8-byte string per row.  Packed tables
+   whose every index entry provably fits the u8 length
+   table skip the per-row checksum entirely (the 'P'
+   entries never carry it; the bound is conservative,
+   so a table that might fall back to 'U' still computes
+   checksums).  Index payloads for the 'P'/'U' modes are
+   built exact-size in one [Bytes] (entry lengths first,
+   then entries, block checksums and directory written
+   in place) instead of per-block [Buffer]s copied into
+   the payload; 'V'/'W' keep the buffer path. *)
 
-(* Phase 34: one-pass exact-size segment building.  Row
-   sizes are measured once, rows are grouped under the
-   same caps as before, then each segment payload is
-   allocated at its exact size and cells are written in
-   place (text blitted once, no per-row buffer and no
-   payload re-copy); row checksums run over the finished
-   bytes in place. *)
+let cell_meta_compact_size = function
+  | Null -> 1
+  | Int i -> 1 + int_byte_count i
+  | Text s ->
+      let n = String.length s in
+      if n <= 239 then 1 else 1 + uvarint_len n
+
+(* unsigned: a full-width zigzag delta can set the sign
+   bit (packed block spanning Int64.min_int..max_int) *)
+let uvarint_len64 v =
+  let rec go v n =
+    if Int64.unsigned_compare v 128L < 0 then n
+    else go (Int64.shift_right_logical v 7) (n + 1)
+  in
+  go v 1
+
+let zigzag_len64 v =
+  uvarint_len64
+    (Int64.logxor (Int64.shift_left v 1) (Int64.shift_right v 63))
+
+let write_uvarint64_bytes buf pos v =
+  let p = ref pos in
+  let v = ref v in
+  while Int64.unsigned_compare !v 128L >= 0 do
+    Bytes.set buf !p
+      (Char.chr (Int64.to_int (Int64.logand !v 0x7fL) lor 0x80));
+    v := Int64.shift_right_logical !v 7;
+    incr p
+  done;
+  Bytes.set buf !p (Char.chr (Int64.to_int !v));
+  !p + 1
+
+let write_zigzag_bytes buf pos v =
+  write_uvarint64_bytes buf pos
+    (Int64.logxor (Int64.shift_left v 1) (Int64.shift_right v 63))
+
+let write_cell_meta_compact_bytes buf pos = function
+  | Null ->
+      Bytes.set buf pos '\000';
+      pos + 1
+  | Int i ->
+      let n = int_byte_count i in
+      Bytes.set buf pos (Char.chr n);
+      for k = 0 to n - 1 do
+        Bytes.set buf (pos + 1 + k)
+          (Char.chr
+             (Int64.to_int
+                (Int64.logand
+                   (Int64.shift_right i (8 * (n - 1 - k)))
+                   0xffL)))
+      done;
+      pos + 1 + n
+  | Text s ->
+      let n = String.length s in
+      if n <= 239 then begin
+        Bytes.set buf pos (Char.chr (16 + n));
+        pos + 1
+      end
+      else begin
+        Bytes.set buf pos '\009';
+        write_uvarint_bytes buf (pos + 1) n
+      end
+
 let write_cell_bytes buf pos = function
   | Null ->
       Bytes.set buf pos '\000';
@@ -5626,96 +5736,297 @@ let write_cell_bytes buf pos = function
       Bytes.blit_string str 0 buf (pos + 5) (String.length str);
       pos + 5 + String.length str
 
-let build_segments ~need_checksum t =
-  (* phase 37: 'S' compact segments (see
-     [put_cell_compact]); row length is a uvarint prefix.
-     rev_map+rev: List.map is not tail-recursive and the
-     row bound is 262144 *)
-  let sized =
-    List.rev
-      (List.rev_map
-         (fun row ->
-           ( row,
-             List.fold_left
-               (fun acc c -> acc + cell_compact_size c)
-               0 row ))
-         (List.rev t.rows))
-  in
-  (* group into segments: (rows with sizes, payload length) *)
-  let rec group acc cur cur_count cur_len = function
-    | [] ->
-        List.rev
-          (if cur_count = 0 then acc
-           else (List.rev cur, cur_len) :: acc)
-    | ((_, size) as item) :: rest ->
-        let add = uvarint_len size + size in
-        if
-          cur_count > 0
-          && (cur_count >= segment_max_rows
-              || cur_len + add > segment_max_bytes)
-        then
-          group
-            ((List.rev cur, cur_len) :: acc)
-            [ item ] 1 (5 + add) rest
-        else
-          group acc (item :: cur) (cur_count + 1) (cur_len + add)
-            rest
-  in
-  List.map
-    (fun (rows, payload_len) ->
-      let buf = Bytes.create payload_len in
-      Bytes.set buf 0 'S';
-      Bytes.set_int32_be buf 1 (Int32.of_int (List.length rows));
-      let pos = ref 5 in
-      let spans = ref [] in
-      List.iter
-        (fun (row, size) ->
-          let start = write_uvarint_bytes buf !pos size in
-          let p = ref start in
-          List.iter
-            (fun cell -> p := write_cell_compact_bytes buf !p cell)
-            row;
-          assert (!p = start + size);
-          spans :=
-            ( start,
-              size,
-              if need_checksum then
-                let v = lane64_sub_bytes buf start size in
-                String.init 8 (fun i ->
-                    Char.chr
-                      (Int64.to_int
-                         (Int64.logand
-                            (Int64.shift_right_logical v
-                               (56 - (8 * i)))
-                            0xffL)))
-              else "" )
-            :: !spans;
-          pos := start + size)
-        rows;
-      assert (!pos = payload_len);
-      { sb_payload = Bytes.unsafe_to_string buf;
-        sb_rows = List.length rows;
-        sb_spans = List.rev !spans })
-    (group [] [] 0 5 sized)
+type table_plan = {
+  tp_table : table;
+  tp_rows : cell list array; (* insertion order *)
+  tp_sizes : int array; (* compact row sizes *)
+  tp_meta_totals : int array; (* compact metadata size, all cols *)
+  (* (first row, row count, payload length) per segment *)
+  tp_segments : (int * int * int) array;
+  tp_seg_offsets : int array; (* absolute frame offsets *)
+  tp_packed : bool;
+  tp_need_checksum : bool;
+  tp_indexed : bool;
+  mutable tp_chunk_tables : string array;
+  (* absolute row offsets / lengths / lane64 checksums
+     (8 bytes per row, empty when not computed), filled
+     as segments are written; indexed tables only *)
+  tp_span_offsets : int array;
+  tp_span_lens : int array;
+  tp_span_checksums : Bytes.t;
+}
 
-(* Build one covering sorted index payload: phase 37
-   'U' compact entries when every block fits u16 entry
-   offsets, else phase 33 'V' slim entries when every
-   row offset fits u32 and blocks fit u16, else phase 32
-   'W' ('Z' layout, lane checksums).  [spans] is the table's
-   flat (absolute row offset, row length, lane row
-   checksum) array in insertion order, parallel to
-   [rows]; each entry also carries metadata for every
-   non-key column. *)
-let build_index_payload ~packed_allowed ki col n_cols rows spans =
+type snapshot_plan = {
+  pl_tables : table_plan list;
+  pl_indexes : (key_index * table_plan * int) list;
+  pl_header_frame : string;
+  pl_dir_len : int;
+  pl_dir_offset : int; (* frame offset of the directory *)
+  pl_segments_end : int; (* offset where index frames begin *)
+}
+
+let snapshot_plan db =
+  List.iter
+    (fun t ->
+      match materialize t with
+      | Ok () -> ()
+      | Error msg -> failwith msg)
+    db.tables;
+  let indexes =
+    List.filter_map
+      (fun ki ->
+        match find_table db ki.ki_table with
+        | Some t -> (
+            match column_index t.columns ki.ki_column with
+            | Some col -> Some (ki, t, col)
+            | None -> None)
+        | None -> None)
+      db.indexes
+  in
+  let index_cols_of t =
+    List.filter_map
+      (fun (_, tt, col) -> if tt == t then Some col else None)
+      indexes
+  in
+  let plans =
+    List.map
+      (fun t ->
+        let n = List.length t.rows in
+        let rows = Array.make n [] in
+        let fill = ref (n - 1) in
+        List.iter
+          (fun row ->
+            rows.(!fill) <- row;
+            decr fill)
+          t.rows;
+        let sizes = Array.make n 0 in
+        let meta_totals = Array.make n 0 in
+        let total_len = ref 0 in
+        Array.iteri
+          (fun i row ->
+            let size = ref 0 in
+            let meta = ref 0 in
+            List.iter
+              (fun c ->
+                size := !size + cell_compact_size c;
+                meta := !meta + cell_meta_compact_size c)
+              row;
+            sizes.(i) <- !size;
+            meta_totals.(i) <- !meta;
+            total_len := !total_len + !size)
+          rows;
+        let cols = index_cols_of t in
+        let indexed = cols <> [] in
+        let packed =
+          indexed
+          && (n = 0 || !total_len / n <= packed_max_avg_row)
+        in
+        (* 'P' entry bound: key part at most max(11, compact
+           key) (tag + 10-byte zigzag delta), offset + row
+           length varints at most 15, metadata exact.  When
+           every bound fits u8 the packed build cannot fall
+           back, so per-row checksums are never read. *)
+        let packed_guaranteed =
+          packed
+          && Array.for_all
+               (fun i ->
+                 List.for_all
+                   (fun col ->
+                     let key = List.nth rows.(i) col in
+                     meta_totals.(i) - cell_meta_compact_size key
+                     + max 11 (cell_compact_size key)
+                     + 15
+                     <= 255)
+                   cols)
+               (Array.init n (fun i -> i))
+        in
+        (* segment grouping, same caps as phase 25/37 *)
+        let segments = ref [] in
+        let start = ref 0 in
+        let count = ref 0 in
+        let len = ref 5 in
+        for i = 0 to n - 1 do
+          let add = uvarint_len sizes.(i) + sizes.(i) in
+          if
+            !count > 0
+            && (!count >= segment_max_rows
+                || !len + add > segment_max_bytes)
+          then begin
+            segments := (!start, !count, !len) :: !segments;
+            start := i;
+            count := 1;
+            len := 5 + add
+          end
+          else begin
+            incr count;
+            len := !len + add
+          end
+        done;
+        if !count > 0 then
+          segments := (!start, !count, !len) :: !segments;
+        let segments = Array.of_list (List.rev !segments) in
+        { tp_table = t;
+          tp_rows = rows;
+          tp_sizes = sizes;
+          tp_meta_totals = meta_totals;
+          tp_segments = segments;
+          tp_seg_offsets = Array.make (Array.length segments) 0;
+          tp_packed = packed;
+          tp_need_checksum = indexed && not packed_guaranteed;
+          tp_indexed = indexed;
+          tp_chunk_tables =
+            Array.make (Array.length segments) "";
+          tp_span_offsets = if indexed then Array.make n 0 else [||];
+          tp_span_lens = if indexed then Array.copy sizes else [||];
+          tp_span_checksums =
+            if indexed && not packed_guaranteed then
+              Bytes.create (8 * n)
+            else Bytes.empty })
+      db.tables
+  in
+  let chunk_table_len tp payload_len =
+    if tp.tp_packed then
+      ((payload_len + seg_chunk_bytes - 1) / seg_chunk_bytes) * 8
+    else 0
+  in
+  let dir_len =
+    let acc = ref (1 + 8 + 4) in
+    List.iter
+      (fun tp ->
+        let t = tp.tp_table in
+        acc := !acc + 4 + String.length t.name + 4;
+        List.iter
+          (fun c -> acc := !acc + 4 + String.length c)
+          t.columns;
+        acc := !acc + 4 + 4;
+        Array.iter
+          (fun (_, _, payload_len) ->
+            acc := !acc + 8 + 4 + 4 + 4 + chunk_table_len tp payload_len)
+          tp.tp_segments)
+      plans;
+    acc := !acc + 4;
+    List.iter
+      (fun (ki, _, _) ->
+        acc :=
+          !acc + 4 + String.length ki.ki_table + 4
+          + String.length ki.ki_column + 8 + 4)
+      indexes;
+    !acc
+  in
+  let header_frame = frame (header_payload db) in
+  let dir_offset = String.length magic_v7 + String.length header_frame in
+  let pos = ref (dir_offset + 4 + dir_len + 8) in
+  List.iter
+    (fun tp ->
+      Array.iteri
+        (fun si (_, _, payload_len) ->
+          tp.tp_seg_offsets.(si) <- !pos;
+          pos := !pos + 4 + payload_len + 8)
+        tp.tp_segments)
+    plans;
+  let plan_of t =
+    List.find (fun tp -> tp.tp_table == t) plans
+  in
+  { pl_tables = plans;
+    pl_indexes =
+      List.map (fun (ki, t, col) -> (ki, plan_of t, col)) indexes;
+    pl_header_frame = header_frame;
+    pl_dir_len = dir_len;
+    pl_dir_offset = dir_offset;
+    pl_segments_end = !pos }
+
+(* Build one segment payload exact-size in place (phase
+   34 form), recording absolute row spans and checksums
+   into the plan arrays.  Returns the payload; the caller
+   writes and drops it. *)
+let build_segment_payload tp seg_idx =
+  let first, count, payload_len = tp.tp_segments.(seg_idx) in
+  let seg_offset = tp.tp_seg_offsets.(seg_idx) in
+  let buf = Bytes.create payload_len in
+  Bytes.set buf 0 'S';
+  Bytes.set_int32_be buf 1 (Int32.of_int count);
+  let pos = ref 5 in
+  for k = 0 to count - 1 do
+    let i = first + k in
+    let size = tp.tp_sizes.(i) in
+    let start = write_uvarint_bytes buf !pos size in
+    let p = ref start in
+    List.iter
+      (fun cell -> p := write_cell_compact_bytes buf !p cell)
+      tp.tp_rows.(i);
+    assert (!p = start + size);
+    if tp.tp_indexed then begin
+      tp.tp_span_offsets.(i) <- seg_offset + 4 + start;
+      if tp.tp_need_checksum then
+        Bytes.set_int64_be tp.tp_span_checksums (8 * i)
+          (lane64_sub_bytes buf start size)
+    end;
+    pos := start + size
+  done;
+  assert (!pos = payload_len);
+  if tp.tp_packed then begin
+    let n_chunks =
+      (payload_len + seg_chunk_bytes - 1) / seg_chunk_bytes
+    in
+    let table = Bytes.create (n_chunks * 8) in
+    for i = 0 to n_chunks - 1 do
+      let start = i * seg_chunk_bytes in
+      Bytes.set_int64_be table (8 * i)
+        (lane64_sub_bytes buf start
+           (min seg_chunk_bytes (payload_len - start)))
+    done;
+    tp.tp_chunk_tables.(seg_idx) <- Bytes.unsafe_to_string table
+  end;
+  Bytes.unsafe_to_string buf
+
+let directory_payload plan snapshot_end index_offsets =
+  let buf = Buffer.create plan.pl_dir_len in
+  Buffer.add_char buf 'G';
+  put_u64 buf snapshot_end;
+  put_u32 buf (List.length plan.pl_tables);
+  List.iter
+    (fun tp ->
+      let t = tp.tp_table in
+      put_str buf t.name;
+      put_u32 buf (List.length t.columns);
+      List.iter (put_str buf) t.columns;
+      put_u32 buf t.row_count;
+      put_u32 buf (Array.length tp.tp_segments);
+      Array.iteri
+        (fun si (_, seg_rows, payload_len) ->
+          put_u64 buf tp.tp_seg_offsets.(si);
+          put_u32 buf payload_len;
+          put_u32 buf seg_rows;
+          let chunk_table = tp.tp_chunk_tables.(si) in
+          put_u32 buf (String.length chunk_table / 8);
+          Buffer.add_string buf chunk_table)
+        tp.tp_segments)
+    plan.pl_tables;
+  put_u32 buf (List.length plan.pl_indexes);
+  List.iter2
+    (fun (ki, _, _) (offset, len) ->
+      put_str buf ki.ki_table;
+      put_str buf ki.ki_column;
+      put_u64 buf offset;
+      put_u32 buf len)
+    plan.pl_indexes index_offsets;
+  let payload = Buffer.contents buf in
+  assert (String.length payload = plan.pl_dir_len);
+  payload
+
+(* Build one covering sorted index payload: phase 38 'P'
+   packed (small-row tables), else phase 37 'U' compact
+   when every block fits u16 entry offsets, else phase 33
+   'V' slim when row offsets fit u32 and blocks fit u16,
+   else phase 32 'W'.  [rows] are cell arrays in insertion
+   order; spans are the plan's parallel arrays.  'P'/'U'
+   are exact-size single-[Bytes] builds (phase 43). *)
+let build_index_payload ~packed_allowed ki col n_cols rows tp =
   let n = Array.length rows in
-  (* phase 34: parallel arrays + an index permutation
-     instead of a tuple per entry; [rows] are cell arrays
-     shared across the table's indexes *)
+  let span_offsets = tp.tp_span_offsets in
+  let span_lens = tp.tp_span_lens in
   let keys = Array.map (fun row -> row.(col)) rows in
   let order = Array.init n (fun i -> i) in
-  (* primary-key-shaped indexes are usually inserted in
-     key order already; only pay the sort when needed *)
   let already_sorted = ref true in
   for i = 1 to n - 1 do
     if compare_cell keys.(i - 1) keys.(i) > 0 then
@@ -5731,7 +6042,58 @@ let build_index_payload ~packed_allowed ki col n_cols rows spans =
     if n = 0 then 0
     else (n + index_block_entries - 1) / index_block_entries
   in
-  let build_blocks slim =
+  let meta_size seq =
+    tp.tp_meta_totals.(seq) - cell_meta_compact_size keys.(seq)
+  in
+  let offset_part_len i seq prev_offset =
+    if i mod 16 = 0 then uvarint_len span_offsets.(seq)
+    else
+      zigzag_len64 (Int64.of_int (span_offsets.(seq) - prev_offset))
+  in
+  (* exact entry lengths for a compact mode; [None] when
+     packed entries exceed the u8 table *)
+  let entry_lengths mode =
+    let lengths = Array.make n 0 in
+    let fits = ref true in
+    for b = 0 to n_blocks - 1 do
+      let start = b * index_block_entries in
+      let count = min index_block_entries (n - start) in
+      let base_key = keys.(order.(start)) in
+      let prev_offset = ref 0 in
+      for i = 0 to count - 1 do
+        let seq = order.(start + i) in
+        let key_len =
+          if mode = 'P' then
+            match (base_key, keys.(seq)) with
+            | Int base, Int cur ->
+                1 + zigzag_len64 (Int64.sub cur base)
+            | _ -> cell_compact_size keys.(seq)
+          else cell_compact_size keys.(seq)
+        in
+        let len =
+          key_len + offset_part_len i seq !prev_offset
+          + uvarint_len span_lens.(seq)
+          + (if mode = 'U' then 8 else 0)
+          + meta_size seq
+        in
+        if mode = 'P' && len > 255 then fits := false;
+        lengths.(start + i) <- len;
+        prev_offset := span_offsets.(seq)
+      done
+    done;
+    if !fits then Some lengths else None
+  in
+  let block_len mode lengths b =
+    let start = b * index_block_entries in
+    let count = min index_block_entries (n - start) in
+    let entries = ref 0 in
+    for i = 0 to count - 1 do
+      entries := !entries + lengths.(start + i)
+    done;
+    4 + ((if mode = 'P' then 1 else 2) * count) + !entries
+  in
+  (* 'V'/'W' buffer path (fallback widths only) *)
+  let build_blocks_wide slim =
     Array.init n_blocks (fun b ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
@@ -5739,18 +6101,19 @@ let build_index_payload ~packed_allowed ki col n_cols rows spans =
         let offsets = Array.make count 0 in
         for i = 0 to count - 1 do
           let seq = order.(start + i) in
-          let offset, len, checksum = spans.(seq) in
           offsets.(i) <- Buffer.length entries_buf;
           put_cell entries_buf keys.(seq);
           if slim then begin
-            put_u32 entries_buf offset;
-            put_uvarint entries_buf (Int64.of_int len);
-            Buffer.add_string entries_buf checksum
+            put_u32 entries_buf span_offsets.(seq);
+            put_uvarint entries_buf (Int64.of_int span_lens.(seq));
+            Buffer.add_subbytes entries_buf tp.tp_span_checksums
+              (8 * seq) 8
           end
           else begin
-            put_u64 entries_buf offset;
-            put_u32 entries_buf len;
-            Buffer.add_string entries_buf checksum;
+            put_u64 entries_buf span_offsets.(seq);
+            put_u32 entries_buf span_lens.(seq);
+            Buffer.add_subbytes entries_buf tp.tp_span_checksums
+              (8 * seq) 8;
             put_u32 entries_buf seq
           end;
           Array.iteri
@@ -5758,9 +6121,7 @@ let build_index_payload ~packed_allowed ki col n_cols rows spans =
               if j <> col then put_cell_meta entries_buf cell)
             rows.(seq)
         done;
-        let header_len =
-          4 + ((if slim then 2 else 4) * count)
-        in
+        let header_len = 4 + ((if slim then 2 else 4) * count) in
         let buf =
           Buffer.create (header_len + Buffer.length entries_buf)
         in
@@ -5773,448 +6134,198 @@ let build_index_payload ~packed_allowed ki col n_cols rows spans =
         Buffer.add_buffer buf entries_buf;
         Buffer.contents buf)
   in
-  (* phase 37 'U' blocks: compact key, row offset uvarint
-     at every 16th entry (restart) and zigzag delta from
-     the previous entry between restarts, uvarint row
-     length, lane checksum, compact metadata; u16
-     entry-offset table as 'V' *)
-  let build_blocks_u () =
-    Array.init n_blocks (fun b ->
-        let start = b * index_block_entries in
-        let count = min index_block_entries (n - start) in
-        let entries_buf = Buffer.create (count * 32) in
-        let offsets = Array.make count 0 in
-        let prev_offset = ref 0 in
-        for i = 0 to count - 1 do
-          let seq = order.(start + i) in
-          let offset, len, checksum = spans.(seq) in
-          offsets.(i) <- Buffer.length entries_buf;
-          put_cell_compact entries_buf keys.(seq);
-          if i mod 16 = 0 then
-            put_uvarint entries_buf (Int64.of_int offset)
-          else
-            put_zigzag entries_buf
-              (Int64.of_int (offset - !prev_offset));
-          prev_offset := offset;
-          put_uvarint entries_buf (Int64.of_int len);
-          Buffer.add_string entries_buf checksum;
-          Array.iteri
-            (fun j cell ->
-              if j <> col then put_cell_meta_compact entries_buf cell)
-            rows.(seq)
-        done;
-        let header_len = 4 + (2 * count) in
-        let buf =
-          Buffer.create (header_len + Buffer.length entries_buf)
-        in
-        put_u32 buf count;
-        Array.iter
-          (fun rel -> put_u16 buf (header_len + rel))
-          offsets;
-        Buffer.add_buffer buf entries_buf;
-        Buffer.contents buf)
-  in
-  (* phase 38 'P' packed blocks: u8 entry-length table,
-     Int key delta (tag 10 + zigzag) between 16-entry
-     restarts when the previous key is also Int, row
-     offset restart/delta as 'U', uvarint row length, NO
-     per-entry row checksum (segment chunk checksums in
-     the directory verify fetched rows), Int metadata
-     delta (tag 10 + zigzag) between restarts when the
-     previous entry's same column is Int, other metadata
-     compact as 'U'.  [None] when any entry exceeds the
-     u8 length table. *)
-  let build_blocks_p () =
-    let fits = ref true in
-    let blocks =
-      Array.init n_blocks (fun b ->
+  let assemble_wide mode blocks =
+    let dir_len =
+      Array.fold_left
+        (fun acc b ->
           let start = b * index_block_entries in
           let count = min index_block_entries (n - start) in
-          let entries_buf = Buffer.create (count * 24) in
-          let lengths = Array.make count 0 in
-          let prev_offset = ref 0 in
-          let prev_meta = Array.make (max 0 (n_cols - 1)) None in
-          (* Int keys delta-code against the block's first
-             key (the directory carries it): O(1) compare,
-             no restart-chain walk per binary-search step *)
-          let base_key = keys.(order.(start)) in
-          for i = 0 to count - 1 do
-            let seq = order.(start + i) in
-            let offset, len, _checksum = spans.(seq) in
-            let entry_start = Buffer.length entries_buf in
-            (match (base_key, keys.(seq)) with
-             | Int base, Int cur ->
-                 Buffer.add_char entries_buf '\010';
-                 put_zigzag entries_buf (Int64.sub cur base)
-             | _ -> put_cell_compact entries_buf keys.(seq));
-            if i mod 16 = 0 then
-              put_uvarint entries_buf (Int64.of_int offset)
-            else
-              put_zigzag entries_buf
-                (Int64.of_int (offset - !prev_offset));
-            prev_offset := offset;
-            put_uvarint entries_buf (Int64.of_int len);
-            (* metadata stays absolute compact: delta-coding
-               it saved ~1B/entry on adjacency rows but the
-               restart-chain walk on every metadata probe
-               cost more than the bytes (phase 38 measured);
-               the reader still accepts tag-10 meta deltas *)
-            ignore prev_meta;
-            Array.iteri
-              (fun j cell ->
-                if j <> col then
-                  put_cell_meta_compact entries_buf cell)
-              rows.(seq);
-            let entry_len = Buffer.length entries_buf - entry_start in
-            if entry_len > 255 then fits := false;
-            lengths.(i) <- min 255 entry_len
-          done;
-          let buf =
-            Buffer.create
-              (4 + count + Buffer.length entries_buf)
-          in
-          put_u32 buf count;
-          Array.iter
-            (fun l -> Buffer.add_char buf (Char.chr l))
-            lengths;
-          Buffer.add_buffer buf entries_buf;
-          Buffer.contents buf)
+          acc + cell_size keys.(order.(start))
+          + cell_size keys.(order.(start + count - 1))
+          + 16)
+        0
+        (Array.init n_blocks (fun b -> b))
     in
-    if !fits then Some blocks else None
-  in
-  (* 'V' only when the slim widths provably hold: row
-     offsets u32, block-relative entry offsets u16 (block
-     length itself < 65536 is sufficient and checked on
-     the built blocks) *)
-  let offsets_fit =
-    Array.for_all
-      (fun (offset, _, _) -> offset < 0x1_0000_0000)
-      spans
-  in
-  let blocks_fit_u16 blocks =
-    Array.for_all
-      (fun payload -> String.length payload < 65536)
-      blocks
-  in
-  (* mode: 'P' packed (phase 38, small-row tables),
-     'U' compact, 'V' slim, 'W' wide *)
-  let mode, blocks =
-    match if packed_allowed then build_blocks_p () else None with
-    | Some p_blocks -> ('P', p_blocks)
-    | None ->
-        let u_blocks = build_blocks_u () in
-        if blocks_fit_u16 u_blocks then ('U', u_blocks)
-        else if offsets_fit then begin
-          let blocks = build_blocks true in
-          if blocks_fit_u16 blocks then ('V', blocks)
-          else ('W', build_blocks false)
-        end
-        else ('W', build_blocks false)
-  in
-  let key_size =
-    if mode = 'U' || mode = 'P' then cell_compact_size
-    else cell_size
-  in
-  let dir_len =
-    Array.fold_left
-      (fun acc b ->
+    let header = Buffer.create 128 in
+    Buffer.add_char header mode;
+    put_str header ki.ki_table;
+    put_str header ki.ki_column;
+    put_u32 header n;
+    put_u32 header index_block_entries;
+    put_u32 header n_blocks;
+    put_u32 header dir_len;
+    put_u32 header (n_cols - 1);
+    let header_prefix = Buffer.contents header in
+    let blocks_start = String.length header_prefix + 16 + dir_len in
+    let dir = Buffer.create dir_len in
+    let block_pos = ref blocks_start in
+    Array.iteri
+      (fun b payload ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
-        let first_key = keys.(order.(start)) in
-        let last_key = keys.(order.(start + count - 1)) in
-        acc + key_size first_key + key_size last_key + 16)
-      0
-      (Array.init n_blocks (fun b -> b))
-  in
-  let header = Buffer.create 128 in
-  Buffer.add_char header mode;
-  put_str header ki.ki_table;
-  put_str header ki.ki_column;
-  put_u32 header n;
-  put_u32 header index_block_entries;
-  put_u32 header n_blocks;
-  put_u32 header dir_len;
-  put_u32 header (n_cols - 1);
-  let header_prefix = Buffer.contents header in
-  let blocks_start = String.length header_prefix + 16 + dir_len in
-  let dir = Buffer.create dir_len in
-  let block_pos = ref blocks_start in
-  Array.iteri
-    (fun b payload ->
-      let start = b * index_block_entries in
-      let count = min index_block_entries (n - start) in
-      let first_key = keys.(order.(start)) in
-      let last_key = keys.(order.(start + count - 1)) in
-      if mode = 'U' || mode = 'P' then begin
-        put_cell_compact dir first_key;
-        put_cell_compact dir last_key
-      end
-      else begin
-        put_cell dir first_key;
-        put_cell dir last_key
-      end;
-      put_u32 dir !block_pos;
-      put_u32 dir (String.length payload);
-      Buffer.add_string dir (lane64_bytes payload);
-      block_pos := !block_pos + String.length payload)
-    blocks;
-  let dir_bytes = Buffer.contents dir in
-  assert (String.length dir_bytes = dir_len);
-  let buf = Buffer.create !block_pos in
-  Buffer.add_string buf header_prefix;
-  Buffer.add_string buf (Digest.string (header_prefix ^ dir_bytes));
-  Buffer.add_string buf dir_bytes;
-  Array.iter (Buffer.add_string buf) blocks;
-  Buffer.contents buf
-
-type snapshot_plan = {
-  pl_header_frame : string;
-  pl_dir_frame : string;
-  pl_segment_payloads : string list;
-  pl_index_payloads : string list;
-  pl_len : int;
-  pl_index_segments : (key_index * (int * int)) list;
-  pl_packed_segments : snap_segment list;
-}
-
-(* Plan a whole-db DUCKDB3 snapshot.  Forces every table
-   (compaction/migration path); raises [Failure] with the
-   materialize message, caught in [save_snapshot]. *)
-let snapshot_plan db =
-  List.iter
-    (fun t ->
-      match materialize t with
-      | Ok () -> ()
-      | Error msg -> failwith msg)
-    db.tables;
-  (* declared indexes whose table/column still exist *)
-  let indexes =
-    List.filter_map
-      (fun ki ->
-        match find_table db ki.ki_table with
-        | Some t -> (
-            match column_index t.columns ki.ki_column with
-            | Some col -> Some (ki, t, col)
-            | None -> None)
-        | None -> None)
-      db.indexes
-  in
-  let indexed_tables =
-    List.fold_left
-      (fun acc (_, t, _) ->
-        if List.exists (fun u -> u == t) acc then acc else t :: acc)
-      [] indexes
-  in
-  let tables =
-    List.map
-      (fun t ->
-        ( t,
-          build_segments
-            ~need_checksum:
-              (List.exists (fun u -> u == t) indexed_tables)
-            t ))
-      db.tables
-  in
-  (* phase 38: packed ('P') indexes + segment chunk
-     checksums for indexed tables whose average row is
-     small; the checksum bytes per entry were the DAG
-     file-size gap, and chunk verification is cheap
-     exactly when rows are small *)
-  let table_packed =
-    List.map
-      (fun (t, segs) ->
-        List.exists (fun u -> u == t) indexed_tables
-        &&
-        let total_len, total_rows =
-          List.fold_left
-            (fun (al, ar) seg ->
-              List.fold_left
-                (fun (al, ar) (_, len, _) -> (al + len, ar + 1))
-                (al, ar) seg.sb_spans)
-            (0, 0) segs
-        in
-        total_rows = 0
-        || total_len / total_rows <= packed_max_avg_row)
-      tables
-  in
-  (* raw sub-chunk checksum table per segment ("" when
-     the table is not packed), computed once and shared
-     by the directory payload and the plan's packed
-     segment registry *)
-  let table_chunk_tables =
-    List.map2
-      (fun (_, segs) packed ->
-        List.map
-          (fun seg ->
-            if not packed then ""
-            else begin
-              let payload = seg.sb_payload in
-              let n = String.length payload in
-              let count =
-                (n + seg_chunk_bytes - 1) / seg_chunk_bytes
-              in
-              let buf = Buffer.create (count * 8) in
-              for i = 0 to count - 1 do
-                let start = i * seg_chunk_bytes in
-                Buffer.add_int64_be buf
-                  (lane64_sub payload start
-                     (min seg_chunk_bytes (n - start)))
-              done;
-              Buffer.contents buf
-            end)
-          segs)
-      tables table_packed
-  in
-  let directory_payload snapshot_end seg_offsets index_offsets =
-    let buf = Buffer.create 1024 in
-    Buffer.add_char buf 'G';
-    put_u64 buf snapshot_end;
-    put_u32 buf (List.length tables);
-    List.iter2
-      (fun ((t, segs), chunk_tables) offsets ->
-        put_str buf t.name;
-        put_u32 buf (List.length t.columns);
-        List.iter (put_str buf) t.columns;
-        put_u32 buf t.row_count;
-        put_u32 buf (List.length segs);
-        List.iter2
-          (fun (seg, chunk_table) offset ->
-            put_u64 buf offset;
-            put_u32 buf (String.length seg.sb_payload);
-            put_u32 buf seg.sb_rows;
-            (* DUCKDB7: sub-chunk checksum table, empty
-               unless this table carries packed indexes *)
-            put_u32 buf (String.length chunk_table / 8);
-            Buffer.add_string buf chunk_table)
-          (List.combine segs chunk_tables) offsets)
-      (List.combine tables table_chunk_tables) seg_offsets;
-    put_u32 buf (List.length indexes);
-    List.iter2
-      (fun (ki, _, _) (offset, len) ->
-        put_str buf ki.ki_table;
-        put_str buf ki.ki_column;
-        put_u64 buf offset;
-        put_u32 buf len)
-      indexes index_offsets;
+        put_cell dir keys.(order.(start));
+        put_cell dir keys.(order.(start + count - 1));
+        put_u32 dir !block_pos;
+        put_u32 dir (String.length payload);
+        Buffer.add_string dir (lane64_bytes payload);
+        block_pos := !block_pos + String.length payload)
+      blocks;
+    let dir_bytes = Buffer.contents dir in
+    assert (String.length dir_bytes = dir_len);
+    let buf = Buffer.create !block_pos in
+    Buffer.add_string buf header_prefix;
+    Buffer.add_string buf (Digest.string (header_prefix ^ dir_bytes));
+    Buffer.add_string buf dir_bytes;
+    Array.iter (Buffer.add_string buf) blocks;
     Buffer.contents buf
   in
-  let dummy_seg_offsets =
-    List.map (fun (_, segs) -> List.map (fun _ -> 0) segs) tables
+  (* exact-size 'P'/'U' assembly *)
+  let assemble_compact mode lengths =
+    let block_lens =
+      Array.init n_blocks (fun b -> block_len mode lengths b)
+    in
+    let dir_len =
+      Array.fold_left
+        (fun acc b ->
+          let start = b * index_block_entries in
+          let count = min index_block_entries (n - start) in
+          acc + cell_compact_size keys.(order.(start))
+          + cell_compact_size keys.(order.(start + count - 1))
+          + 16)
+        0
+        (Array.init n_blocks (fun b -> b))
+    in
+    let header = Buffer.create 128 in
+    Buffer.add_char header mode;
+    put_str header ki.ki_table;
+    put_str header ki.ki_column;
+    put_u32 header n;
+    put_u32 header index_block_entries;
+    put_u32 header n_blocks;
+    put_u32 header dir_len;
+    put_u32 header (n_cols - 1);
+    let header_prefix = Buffer.contents header in
+    let header_len = String.length header_prefix in
+    let blocks_start = header_len + 16 + dir_len in
+    let total =
+      blocks_start + Array.fold_left ( + ) 0 block_lens
+    in
+    let buf = Bytes.create total in
+    Bytes.blit_string header_prefix 0 buf 0 header_len;
+    (* blocks first; the directory (with block checksums)
+       and header MD5 are written into their slots after *)
+    let block_pos = ref blocks_start in
+    let block_offsets = Array.make n_blocks 0 in
+    for b = 0 to n_blocks - 1 do
+      let start = b * index_block_entries in
+      let count = min index_block_entries (n - start) in
+      let base = !block_pos in
+      block_offsets.(b) <- base;
+      Bytes.set_int32_be buf base (Int32.of_int count);
+      let header_bytes = 4 + ((if mode = 'P' then 1 else 2) * count) in
+      (* entry offset / length table *)
+      let rel = ref header_bytes in
+      for i = 0 to count - 1 do
+        let len = lengths.(start + i) in
+        if mode = 'P' then
+          Bytes.set buf (base + 4 + i) (Char.chr len)
+        else
+          Bytes.set_uint16_be buf (base + 4 + (2 * i)) !rel;
+        rel := !rel + len
+      done;
+      assert (!rel = block_lens.(b));
+      let base_key = keys.(order.(start)) in
+      let prev_offset = ref 0 in
+      let pos = ref (base + header_bytes) in
+      for i = 0 to count - 1 do
+        let seq = order.(start + i) in
+        let entry_start = !pos in
+        (if mode = 'P' then
+           match (base_key, keys.(seq)) with
+           | Int base_v, Int cur ->
+               Bytes.set buf !pos '\010';
+               pos :=
+                 write_zigzag_bytes buf (!pos + 1)
+                   (Int64.sub cur base_v)
+           | _ ->
+               pos := write_cell_compact_bytes buf !pos keys.(seq)
+         else
+           pos := write_cell_compact_bytes buf !pos keys.(seq));
+        if i mod 16 = 0 then
+          pos := write_uvarint_bytes buf !pos span_offsets.(seq)
+        else
+          pos :=
+            write_zigzag_bytes buf !pos
+              (Int64.of_int (span_offsets.(seq) - !prev_offset));
+        prev_offset := span_offsets.(seq);
+        pos := write_uvarint_bytes buf !pos span_lens.(seq);
+        if mode = 'U' then begin
+          Bytes.blit tp.tp_span_checksums (8 * seq) buf !pos 8;
+          pos := !pos + 8
+        end;
+        Array.iteri
+          (fun j cell ->
+            if j <> col then
+              pos := write_cell_meta_compact_bytes buf !pos cell)
+          rows.(seq);
+        assert (!pos - entry_start = lengths.(start + i))
+      done;
+      assert (!pos = base + block_lens.(b));
+      block_pos := base + block_lens.(b)
+    done;
+    assert (!block_pos = total);
+    (* block directory *)
+    let pos = ref (header_len + 16) in
+    for b = 0 to n_blocks - 1 do
+      let start = b * index_block_entries in
+      let count = min index_block_entries (n - start) in
+      pos :=
+        write_cell_compact_bytes buf !pos keys.(order.(start));
+      pos :=
+        write_cell_compact_bytes buf !pos
+          keys.(order.(start + count - 1));
+      Bytes.set_int32_be buf !pos (Int32.of_int block_offsets.(b));
+      Bytes.set_int32_be buf (!pos + 4)
+        (Int32.of_int block_lens.(b));
+      Bytes.set_int64_be buf (!pos + 8)
+        (lane64_sub_bytes buf block_offsets.(b) block_lens.(b));
+      pos := !pos + 16
+    done;
+    assert (!pos = blocks_start);
+    let dir_bytes =
+      Bytes.sub_string buf (header_len + 16) dir_len
+    in
+    Bytes.blit_string
+      (Digest.string (header_prefix ^ dir_bytes))
+      0 buf header_len 16;
+    Bytes.unsafe_to_string buf
   in
-  let dummy_index_offsets = List.map (fun _ -> (0, 0)) indexes in
-  let dir_len =
-    String.length
-      (directory_payload 0 dummy_seg_offsets dummy_index_offsets)
-  in
-  let header_frame = frame (header_payload db) in
-  let pos =
-    ref (String.length magic_v7 + String.length header_frame + 4
-         + dir_len + 8)
-  in
-  let seg_offsets =
-    List.map
-      (fun (_, segs) ->
-        List.map
-          (fun seg ->
-            let offset = !pos in
-            pos := !pos + 4 + String.length seg.sb_payload + 8;
-            offset)
-          segs)
-      tables
-  in
-  (* index payloads need absolute row offsets; rows/spans
-     arrays are built once per indexed table and shared by
-     its indexes *)
-  let table_arrays =
-    List.map
-      (fun (t, segs) ->
-        if List.exists (fun u -> u == t) indexed_tables then
-          let table_idx =
-            let rec find i = function
-              | [] -> raise Not_found
-              | (tt, _) :: _ when tt == t -> i
-              | _ :: rest -> find (i + 1) rest
-            in
-            find 0 tables
+  match if packed_allowed then entry_lengths 'P' else None with
+  | Some lengths -> assemble_compact 'P' lengths
+  | None -> (
+      match entry_lengths 'U' with
+      | Some lengths
+        when Array.for_all
+               (fun b -> block_len 'U' lengths b < 65536)
+               (Array.init n_blocks (fun b -> b)) ->
+          assert (Bytes.length tp.tp_span_checksums = 8 * n);
+          assemble_compact 'U' lengths
+      | _ ->
+          let offsets_fit =
+            Array.for_all
+              (fun offset -> offset < 0x1_0000_0000)
+              span_offsets
           in
-          let offsets = List.nth seg_offsets table_idx in
-          let spans =
-            Array.of_list
-              (List.concat
-                 (List.map2
-                    (fun seg offset ->
-                      List.map
-                        (fun (rel, len, checksum) ->
-                          (offset + 4 + rel, len, checksum))
-                        seg.sb_spans)
-                    segs offsets))
-          in
-          Some (Array.of_list (List.rev_map Array.of_list t.rows), spans)
-        else None)
-      tables
-  in
-  let index_payloads =
-    List.map
-      (fun (ki, t, col) ->
-        let table_idx =
-          let rec find i = function
-            | [] -> raise Not_found
-            | (tt, _) :: _ when tt == t -> i
-            | _ :: rest -> find (i + 1) rest
-          in
-          find 0 tables
-        in
-        match List.nth table_arrays table_idx with
-        | Some (rows, spans) ->
-            build_index_payload
-              ~packed_allowed:(List.nth table_packed table_idx)
-              ki col (List.length t.columns) rows spans
-        | None -> raise Not_found)
-      indexes
-  in
-  let index_offsets =
-    List.map
-      (fun payload ->
-        let offset = !pos in
-        pos := !pos + 4 + String.length payload + 8;
-        (offset, String.length payload))
-      index_payloads
-  in
-  let snapshot_end = !pos in
-  let dir_payload =
-    directory_payload snapshot_end seg_offsets index_offsets
-  in
-  assert (String.length dir_payload = dir_len);
-  { pl_header_frame = header_frame;
-    pl_dir_frame = frame dir_payload;
-    pl_segment_payloads =
-      List.concat
-        (List.map
-           (fun (_, segs) -> List.map (fun seg -> seg.sb_payload) segs)
-           tables);
-    pl_index_payloads = index_payloads;
-    pl_len = snapshot_end;
-    pl_index_segments =
-      List.map2 (fun (ki, _, _) offset -> (ki, offset)) indexes
-        index_offsets;
-    pl_packed_segments =
-      List.concat
-        (List.map2
-           (fun ((_, segs), chunk_tables) offsets ->
-             List.filter_map
-               (fun ((seg, chunk_table), offset) ->
-                 if chunk_table = "" then None
-                 else
-                   Some
-                     { seg_offset = offset;
-                       seg_len = String.length seg.sb_payload;
-                       seg_rows = seg.sb_rows;
-                       seg_chunks = chunk_table;
-                       seg_chunk_bytes })
-               (List.combine (List.combine segs chunk_tables)
-                  offsets))
-           (List.combine tables table_chunk_tables)
-           seg_offsets) }
+          if offsets_fit then begin
+            let blocks = build_blocks_wide true in
+            if
+              Array.for_all
+                (fun payload -> String.length payload < 65536)
+                blocks
+            then assemble_wide 'V' blocks
+            else assemble_wide 'W' (build_blocks_wide false)
+          end
+          else assemble_wide 'W' (build_blocks_wide false))
 
 
 let op_payload = function
@@ -11533,22 +11644,67 @@ let packed_hash_state_create () =
     ph_lo = 0; ph_hi = 0; ph_bulk = false; ph_seg_data = "";
     ph_seg_lo = 0; ph_seg_hi = 0 }
 
+(* Phase 43 verified-segment cache: a segment payload is
+   read and verified in full on first touch (sub-chunk
+   table for packed segments, frame trailer otherwise),
+   then retained under a byte cap so a repeated sync /
+   hash build in the same process does not re-read and
+   re-verify the same immutable snapshot bytes.  Cleared
+   wholesale past the cap and on snapshot replacement;
+   trust model as the index-block arena (see the [db]
+   field comment). *)
+let seg_cache_cap = 32 * 1024 * 1024
+
+let verified_segment_payload db fd seg =
+  match Hashtbl.find_opt db.seg_cache seg.seg_offset with
+  | Some data when String.length data = seg.seg_len -> data
+  | _ ->
+      let data =
+        if seg.seg_chunks <> "" then begin
+          let data =
+            read_exact_at fd (seg.seg_offset + 4) seg.seg_len
+          in
+          let cb = seg.seg_chunk_bytes in
+          let n_chunks = (seg.seg_len + cb - 1) / cb in
+          for idx = 0 to n_chunks - 1 do
+            let start = idx * cb in
+            let len = min cb (seg.seg_len - start) in
+            if
+              idx * 8 >= String.length seg.seg_chunks
+              || lane64_sub data start len
+                 <> String.get_int64_be seg.seg_chunks (idx * 8)
+            then raise (Corrupt "segment chunk checksum mismatch")
+          done;
+          data
+        end
+        else begin
+          (* non-packed segment: verify the frame trailer
+             over the whole payload before any byte is used *)
+          let raw =
+            read_exact_at fd (seg.seg_offset + 4) (seg.seg_len + 8)
+          in
+          if
+            lane64_sub raw 0 seg.seg_len
+            <> String.get_int64_be raw seg.seg_len
+          then raise (Corrupt "segment frame checksum mismatch");
+          String.sub raw 0 seg.seg_len
+        end
+      in
+      if seg.seg_len <= seg_cache_cap then begin
+        if db.seg_cache_bytes + seg.seg_len > seg_cache_cap then begin
+          Hashtbl.clear db.seg_cache;
+          db.seg_cache_bytes <- 0
+        end;
+        Hashtbl.replace db.seg_cache seg.seg_offset data;
+        db.seg_cache_bytes <- db.seg_cache_bytes + seg.seg_len
+      end;
+      data
+
 (* Load [seg]'s payload into the bulk buffer, verifying
-   every sub-chunk against the directory chunk table. *)
+   every sub-chunk against the directory chunk table
+   (phase 43: through the verified-segment cache). *)
 let packed_bulk_load db fd st seg =
-  ignore db;
-  let data = read_exact_at fd (seg.seg_offset + 4) seg.seg_len in
-  let cb = seg.seg_chunk_bytes in
-  let n_chunks = (seg.seg_len + cb - 1) / cb in
-  for idx = 0 to n_chunks - 1 do
-    let start = idx * cb in
-    let len = min cb (seg.seg_len - start) in
-    if
-      idx * 8 >= String.length seg.seg_chunks
-      || lane64_sub data start len
-         <> String.get_int64_be seg.seg_chunks (idx * 8)
-    then raise (Corrupt "segment chunk checksum mismatch")
-  done;
+  let data = verified_segment_payload db fd seg in
   st.ph_seg <- Some seg;
   st.ph_idx <- -1;
   st.ph_seg_data <- data;
@@ -11556,6 +11712,18 @@ let packed_bulk_load db fd st seg =
   st.ph_seg_hi <- seg.seg_offset + 4 + seg.seg_len
 
 let packed_row_hash_state db fd t st offset len =
+  (* phase 43: bulk mode hashes in place from the verified
+     segment payload (the hash-cache build walks every
+     packed row; the per-chunk path below re-verified a
+     256-byte chunk per row) *)
+  if st.ph_bulk then begin
+    if offset < st.ph_seg_lo || offset + len > st.ph_seg_hi then begin
+      let seg = packed_segment_of db t offset len in
+      packed_bulk_load db fd st seg
+    end;
+    lane64_sub st.ph_seg_data (offset - st.ph_seg_lo) len
+  end
+  else
   (* sequential rows usually share the verified chunk *)
   match st.ph_seg with
   | Some seg
@@ -11870,6 +12038,9 @@ let sync_rows_gen db table key_column candidates ~full =
               let cand = Array.of_list candidates in
               let n_cand = Array.length cand in
               let keys = Array.make n_cand Null in
+              (* compact row sizes, filled during validation
+                 for the whole-segment compare below *)
+              let cand_sizes = Array.make n_cand 0 in
               (* one walk per row: width, cell bound, key *)
               let rec validate i =
                 if i >= n_cand then Ok ()
@@ -11878,6 +12049,9 @@ let sync_rows_gen db table key_column candidates ~full =
                     | [] -> if j = n_cols then Ok () else Error "sync_rows: column count mismatch"
                     | cell :: rest ->
                         if j = col then keys.(i) <- cell;
+                        if full && db.base_format >= 5 then
+                          cand_sizes.(i) <-
+                            cand_sizes.(i) + cell_compact_size cell;
                         match cell with
                         | Text s
                           when String.length s > max_cell_bytes ->
@@ -11897,8 +12071,8 @@ let sync_rows_gen db table key_column candidates ~full =
                   try
                     (* candidate order by key; already-sorted
                        candidates (the compiler shape) skip
-                       the sort *)
-                    let order = Array.init n_cand (fun i -> i) in
+                       the sort and the order array until the
+                       merge path actually needs it *)
                     let sorted = ref true in
                     for i = 1 to n_cand - 1 do
                       let c = compare_cell keys.(i - 1) keys.(i) in
@@ -11909,25 +12083,139 @@ let sync_rows_gen db table key_column candidates ~full =
                              ("sync_rows: duplicate candidate \
                                key on " ^ table))
                     done;
-                    if not !sorted then begin
-                      Array.sort
-                        (fun a b ->
-                          match compare_cell keys.(a) keys.(b) with
-                          | 0 -> compare a b
-                          | n -> n)
-                        order;
-                      for i = 1 to n_cand - 1 do
-                        if
-                          compare_cell keys.(order.(i - 1))
-                            keys.(order.(i))
-                          = 0
-                        then
-                          raise
-                            (Failure
-                               ("sync_rows: duplicate candidate \
-                                 key on " ^ table))
-                      done
-                    end;
+                    let order =
+                      if !sorted then [||]
+                      else begin
+                        let order =
+                          Array.init n_cand (fun i -> i)
+                        in
+                        Array.sort
+                          (fun a b ->
+                            match compare_cell keys.(a) keys.(b) with
+                            | 0 -> compare a b
+                            | n -> n)
+                          order;
+                        for i = 1 to n_cand - 1 do
+                          if
+                            compare_cell keys.(order.(i - 1))
+                              keys.(order.(i))
+                            = 0
+                          then
+                            raise
+                              (Failure
+                                 ("sync_rows: duplicate candidate \
+                                   key on " ^ table))
+                        done;
+                        order
+                      end
+                    in
+                    (* Phase 43 whole-segment unchanged fast
+                       path: a full sync whose candidates are
+                       strictly key-sorted, count-equal and
+                       byte-identical to the table's packed
+                       segments (candidates serialized per
+                       segment and memcmped against the
+                       verified segment payloads) is unchanged
+                       without decoding a single index entry.
+                       Candidate keys strictly increasing also
+                       proves existing keys unique (the rows
+                       are the same).  Any mismatch falls
+                       through to the merge-join below, with
+                       the segment cache already warm.  Gated
+                       to packed tables whose segments fit
+                       the verified-segment cache: for large-
+                       row ('U') tables serializing the
+                       candidate stream costs more than the
+                       entry-checksum merge (measured). *)
+                    let fast_unchanged =
+                      if
+                        full && !sorted && n_cand = t.row_count
+                        && ki.ki_cache = None
+                        && not t.snap_stale
+                        && not (overlay_nonempty t)
+                      then
+                        match (t.snap, db.base_path, ki.ki_snap) with
+                        | Some snap, Some path, Some _
+                          when snap.st_format >= 5 ->
+                            let total_rows =
+                              Array.fold_left
+                                (fun a seg -> a + seg.seg_rows)
+                                0 snap.st_segments
+                            in
+                            let total_bytes =
+                              Array.fold_left
+                                (fun a seg -> a + seg.seg_len)
+                                0 snap.st_segments
+                            in
+                            if
+                              total_rows <> n_cand
+                              || total_bytes > seg_cache_cap
+                              || Array.exists
+                                   (fun seg -> seg.seg_chunks = "")
+                                   snap.st_segments
+                            then None
+                            else begin
+                              let fd = base_fd db path in
+                              let ci = ref 0 in
+                              let ok = ref true in
+                              Array.iter
+                                (fun seg ->
+                                  if !ok then begin
+                                    let payload =
+                                      verified_segment_payload db
+                                        fd seg
+                                    in
+                                    let buf =
+                                      Bytes.create seg.seg_len
+                                    in
+                                    Bytes.set buf 0 'S';
+                                    Bytes.set_int32_be buf 1
+                                      (Int32.of_int seg.seg_rows);
+                                    let pos = ref 5 in
+                                    for _ = 1 to seg.seg_rows do
+                                      let row = cand.(!ci) in
+                                      let size =
+                                        cand_sizes.(!ci)
+                                      in
+                                      incr ci;
+                                      pos :=
+                                        write_uvarint_bytes buf
+                                          !pos size;
+                                      List.iter
+                                        (fun c ->
+                                          pos :=
+                                            write_cell_compact_bytes
+                                              buf !pos c)
+                                        row
+                                    done;
+                                    if
+                                      !pos <> seg.seg_len
+                                      || not
+                                           (String.equal
+                                              (Bytes.unsafe_to_string
+                                                 buf)
+                                              payload)
+                                    then ok := false
+                                  end)
+                                snap.st_segments;
+                              if !ok then Some n_cand else None
+                            end
+                        | _ -> None
+                      else None
+                    in
+                    match fast_unchanged with
+                    | Some unchanged_count ->
+                        Ok
+                          { added_keys = [];
+                            modified_keys = [];
+                            deleted_keys = [];
+                            unchanged_count }
+                    | None -> begin
+                    let order =
+                      if !sorted then
+                        Array.init n_cand (fun i -> i)
+                      else order
+                    in
                     let hasher = lane_hasher_create () in
                     let ph_state = packed_hash_state_create () in
                     let fd_ref = ref None in
@@ -12133,6 +12421,7 @@ let sync_rows_gen db table key_column candidates ~full =
                           deleted_keys = deleted;
                           unchanged_count = !unchanged })
                       (apply ())
+                    end
                   with
                   | Failure msg -> Error msg
                   | Corrupt msg -> Error ("corrupt db file: " ^ msg)
@@ -12148,6 +12437,337 @@ let sync_rows db table key_column candidates =
    left alone (never deleted). *)
 let upsert_changed_rows db table key_column candidates =
   sync_rows_gen db table key_column candidates ~full:false
+
+(* ---- phase 43 hash-only change detection ----
+
+   [sync_hashes] is the hash-only twin of [sync_rows]:
+   the caller supplies the full desired set as
+   (key, row hash) pairs -- no row content is touched on
+   the candidate side -- and gets back the same
+   [keyed_change_set] classification (added / modified /
+   deleted keys, unchanged count) without anything being
+   written; the caller then writes the changed rows
+   through [upsert_changed_rows] / [delete_many_by_key].
+   This matches the sqlite hash-column comparison shape
+   (SELECT key, hash ... compared against candidate
+   hashes) that a compiler with precomputed definition
+   hashes naturally has.
+
+   The hash is [sync_row_hash]: lane64 over the row's
+   serialized bytes in the base file's encoding (compact
+   on DUCKDB5+, legacy fixed-width before), the same
+   value [sync_rows] compares and 'U'/'V'/'W' index
+   entries store.  A caller maintaining hashes across
+   runs must recompute them if the base format upgrades
+   (the encoding, hence the hash, changes).  Hash
+   equality is treated as row equality, exactly as in
+   [sync_rows]: lane64 is a corruption check, not a MAC
+   (2^-64 accidental-collision bound, no adversarial
+   resistance).
+
+   Existing-side hashes come from the persisted index
+   segment on a clean table (packed rows hashed in place
+   from verified segment bytes, 'U' rows from the entry
+   checksum) and are cached as parallel key/hash arrays
+   in the db value, tagged by snapshot length, so a
+   repeated unchanged check in a resident process is a
+   key-array walk with no segment or index reads at all.
+   The first check on a table pays the index decode +
+   row hashing once.  Overlay / live / cache tables
+   build the arrays uncached from the logical rows.
+   Duplicate keys on either side error, as [sync_rows].
+   [list_key_hashes] exposes the existing side as a list
+   for callers that want to drive the comparison
+   themselves. *)
+
+let sync_row_hash db row = row_hash_for db row
+
+(* Existing (keys, hashes) in key order.  Raises
+   [Corrupt] / [Unix_error] / [Failure] (duplicate
+   existing key). *)
+let existing_key_hash_arrays db ki t col =
+  let clean_segment =
+    match (ki.ki_snap, db.base_path) with
+    | Some (offset, len), Some path
+      when (not t.snap_stale) && ki.ki_cache = None
+           && not (overlay_nonempty t) -> (
+        match sorted_descriptor db ki path offset len with
+        | Some si -> Some (path, offset, si)
+        | None -> None)
+    | _ -> None
+  in
+  match clean_segment with
+  | Some (path, offset, si) -> (
+      let cache_key = (t.name, List.nth t.columns col) in
+      match Hashtbl.find_opt db.sync_hash_cache cache_key with
+      | Some (snapshot_len, keys, hashes)
+        when snapshot_len = db.snapshot_len ->
+          (keys, hashes)
+      | _ -> (
+          (* Phase 43 segment-walk build for packed tables:
+             hash each row in place from the verified
+             segment payloads and extract only the key
+             cell, skipping the index-entry decode (which
+             dominated the first hash check).  Only when
+             segment order is already strictly key-sorted
+             (the compiler shape); otherwise fall through
+             to the index stream below. *)
+          let walked =
+            match t.snap with
+            | Some snap when snap.st_format >= 5 ->
+                let total_bytes =
+                  Array.fold_left
+                    (fun a seg -> a + seg.seg_len)
+                    0 snap.st_segments
+                in
+                if
+                  total_bytes > seg_cache_cap
+                  || Array.exists
+                       (fun seg -> seg.seg_chunks = "")
+                       snap.st_segments
+                then None
+                else begin
+                  let fd = base_fd db path in
+                  let total_rows =
+                    Array.fold_left
+                      (fun a seg -> a + seg.seg_rows)
+                      0 snap.st_segments
+                  in
+                  let keys = Array.make total_rows Null in
+                  let hashes = Array.make total_rows 0L in
+                  let idx = ref 0 in
+                  let sorted = ref true in
+                  let prev = ref None in
+                  Array.iter
+                    (fun seg ->
+                      let payload =
+                        verified_segment_payload db fd seg
+                      in
+                      if
+                        seg.seg_len < 5 || payload.[0] <> 'S'
+                        || u32_of_string payload 1 <> seg.seg_rows
+                      then raise (Corrupt "segment header mismatch");
+                      let pos = ref 5 in
+                      for _ = 1 to seg.seg_rows do
+                        let row_len, row_start =
+                          uvarint_at payload !pos seg.seg_len
+                        in
+                        let row_end = row_start + row_len in
+                        if row_end > seg.seg_len then
+                          raise (Corrupt "segment row out of range");
+                        let cur =
+                          { data = payload; pos = row_start }
+                        in
+                        let key = ref Null in
+                        for j = 0 to t.n_columns - 1 do
+                          if j = col then
+                            key := get_cell_compact cur
+                          else skip_cell_compact cur
+                        done;
+                        if cur.pos <> row_end then
+                          raise
+                            (Corrupt "segment row shape mismatch");
+                        (match !prev with
+                         | Some prev_key
+                           when compare_cell prev_key !key >= 0 ->
+                             sorted := false
+                         | _ -> ());
+                        prev := Some !key;
+                        keys.(!idx) <- !key;
+                        hashes.(!idx) <-
+                          lane64_sub payload row_start row_len;
+                        incr idx;
+                        pos := row_end
+                      done;
+                      if !pos <> seg.seg_len then
+                        raise
+                          (Corrupt "segment payload length mismatch"))
+                    snap.st_segments;
+                  if !sorted then Some (keys, hashes) else None
+                end
+            | _ -> None
+          in
+          match walked with
+          | Some (keys, hashes) ->
+              Hashtbl.replace db.sync_hash_cache cache_key
+                (db.snapshot_len, keys, hashes);
+              (keys, hashes)
+          | None ->
+          let fd = base_fd db path in
+          let ph_state = packed_hash_state_create () in
+          ph_state.ph_bulk <- true;
+          let keys = ref [] in
+          let hashes = ref [] in
+          Array.iteri
+            (fun bi blk ->
+              let view =
+                block_view_for_probe db path offset si bi
+              in
+              decode_block_entries_iter si blk view
+                (fun key entry ->
+                  keys := key :: !keys;
+                  hashes :=
+                    entry_hash_state db fd t ph_state col key entry
+                    :: !hashes))
+            si.si_blocks;
+          let keys = Array.of_list (List.rev !keys) in
+          let hashes = Array.of_list (List.rev !hashes) in
+          Hashtbl.replace db.sync_hash_cache cache_key
+            (db.snapshot_len, keys, hashes);
+          (keys, hashes)))
+  | None ->
+      let pairs =
+        Array.of_list (existing_key_hashes db ki t col)
+      in
+      Array.sort (fun (a, _) (b, _) -> compare_cell a b) pairs;
+      (Array.map fst pairs, Array.map snd pairs)
+
+let list_key_hashes db table key_column =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns key_column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | Some col -> (
+          match find_index db table key_column with
+          | None ->
+              Error
+                ("no declared index on " ^ table ^ "." ^ key_column
+                 ^ " (create_index first; change detection never \
+                    scans rows)")
+          | Some ki -> (
+              try
+                let keys, hashes =
+                  existing_key_hash_arrays db ki t col
+                in
+                Ok
+                  (Array.to_list
+                     (Array.map2
+                        (fun k h -> (k, h))
+                        keys hashes))
+              with
+              | Failure msg -> Error msg
+              | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+              | Unix.Unix_error (e, _, _) ->
+                  Error ("load: " ^ Unix.error_message e))))
+
+let sync_hashes db table key_column pairs =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns key_column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | Some col -> (
+          match find_index db table key_column with
+          | None ->
+              Error
+                ("no declared index on " ^ table ^ "." ^ key_column
+                 ^ " (create_index first; change detection never \
+                    scans rows)")
+          | Some ki -> (
+              try
+                let cand = Array.of_list pairs in
+                let n_cand = Array.length cand in
+                let sorted = ref true in
+                for i = 1 to n_cand - 1 do
+                  let c =
+                    compare_cell (fst cand.(i - 1)) (fst cand.(i))
+                  in
+                  if c > 0 then sorted := false
+                  else if c = 0 then
+                    raise
+                      (Failure
+                         ("sync_hashes: duplicate candidate key on "
+                          ^ table))
+                done;
+                let order =
+                  if !sorted then Array.init n_cand (fun i -> i)
+                  else begin
+                    let order = Array.init n_cand (fun i -> i) in
+                    Array.sort
+                      (fun a b ->
+                        match
+                          compare_cell (fst cand.(a)) (fst cand.(b))
+                        with
+                        | 0 -> compare a b
+                        | n -> n)
+                      order;
+                    for i = 1 to n_cand - 1 do
+                      if
+                        compare_cell
+                          (fst cand.(order.(i - 1)))
+                          (fst cand.(order.(i)))
+                        = 0
+                      then
+                        raise
+                          (Failure
+                             ("sync_hashes: duplicate candidate \
+                               key on " ^ table))
+                    done;
+                    order
+                  end
+                in
+                let ekeys, ehashes =
+                  existing_key_hash_arrays db ki t col
+                in
+                let n_exist = Array.length ekeys in
+                (* duplicate existing keys error, as sync_rows *)
+                for i = 1 to n_exist - 1 do
+                  if compare_cell ekeys.(i - 1) ekeys.(i) = 0 then
+                    raise
+                      (Failure
+                         ("sync_hashes: existing key is not unique \
+                           on " ^ table))
+                done;
+                let added = ref [] in
+                let modified = ref [] in
+                let deleted = ref [] in
+                let unchanged = ref 0 in
+                let ci = ref 0 in
+                let ei = ref 0 in
+                while !ci < n_cand && !ei < n_exist do
+                  let oi = order.(!ci) in
+                  let ckey, chash = cand.(oi) in
+                  let c = compare_cell ckey ekeys.(!ei) in
+                  if c < 0 then begin
+                    added := (oi, ckey) :: !added;
+                    incr ci
+                  end
+                  else if c > 0 then begin
+                    deleted := ekeys.(!ei) :: !deleted;
+                    incr ei
+                  end
+                  else begin
+                    if chash = ehashes.(!ei) then incr unchanged
+                    else modified := (oi, ckey) :: !modified;
+                    incr ci;
+                    incr ei
+                  end
+                done;
+                while !ci < n_cand do
+                  let oi = order.(!ci) in
+                  added := (oi, fst cand.(oi)) :: !added;
+                  incr ci
+                done;
+                while !ei < n_exist do
+                  deleted := ekeys.(!ei) :: !deleted;
+                  incr ei
+                done;
+                let by_candidate_order lst =
+                  lst
+                  |> List.sort (fun (a, _) (b, _) -> compare a b)
+                  |> List.map snd
+                in
+                Ok
+                  { added_keys = by_candidate_order !added;
+                    modified_keys = by_candidate_order !modified;
+                    deleted_keys = List.rev !deleted;
+                    unchanged_count = !unchanged }
+              with
+              | Failure msg -> Error msg
+              | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+              | Unix.Unix_error (e, _, _) ->
+                  Error ("load: " ^ Unix.error_message e))))
 
 (* Phase 27 introspection: overlay entries (replaced /
    tombstoned snapshot rows + cold-inserted rows) currently
@@ -12252,28 +12872,81 @@ let save_snapshot db path =
   let tmp = path ^ ".tmp" in
   try
     let plan = snapshot_plan db in
-    let index_segments = plan.pl_index_segments in
     let fd =
       Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
     in
+    let snapshot_end = ref 0 in
+    let index_segments = ref [] in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
-        (* phase 28: stream frames; segment/index payloads
-           are written in place, never copied into framed or
-           whole-file strings *)
+        (* phase 43: build/write/drop one payload at a
+           time; the directory frame slot is reserved and
+           filled last by seeking back (its length is known
+           from the plan, its contents need the index
+           offsets).  A failure anywhere leaves only the
+           temp file, removed by the handler below. *)
+        let pos = ref 0 in
+        let len_buf = Bytes.create 4 in
         let write_frame payload =
-          let len_buf = Buffer.create 4 in
-          put_u32 len_buf (String.length payload);
-          write_all fd (Buffer.contents len_buf);
+          Bytes.set_int32_be len_buf 0
+            (Int32.of_int (String.length payload));
+          write_all fd (Bytes.unsafe_to_string len_buf);
           write_all fd payload;
-          write_all fd (lane64_bytes payload)
+          write_all fd (lane64_bytes payload);
+          pos := !pos + 4 + String.length payload + 8
         in
         write_all fd magic_v7;
         write_all fd plan.pl_header_frame;
-        write_all fd plan.pl_dir_frame;
-        List.iter write_frame plan.pl_segment_payloads;
-        List.iter write_frame plan.pl_index_payloads;
+        pos := plan.pl_dir_offset;
+        ignore
+          (Unix.lseek fd
+             (plan.pl_dir_offset + 4 + plan.pl_dir_len + 8)
+             Unix.SEEK_SET);
+        pos := plan.pl_dir_offset + 4 + plan.pl_dir_len + 8;
+        List.iter
+          (fun tp ->
+            Array.iteri
+              (fun si _ ->
+                assert (!pos = tp.tp_seg_offsets.(si));
+                write_frame (build_segment_payload tp si))
+              tp.tp_segments)
+          plan.pl_tables;
+        assert (!pos = plan.pl_segments_end);
+        (* index payloads in declaration order; the cell-
+           array rows of one table are shared by its
+           consecutive indexes and dropped after *)
+        let rows_cache = ref None in
+        let index_offsets =
+          List.map
+            (fun (ki, tp, col) ->
+              let rows =
+                match !rows_cache with
+                | Some (cached_tp, rows) when cached_tp == tp ->
+                    rows
+                | _ ->
+                    let rows =
+                      Array.map Array.of_list tp.tp_rows
+                    in
+                    rows_cache := Some (tp, rows);
+                    rows
+              in
+              let payload =
+                build_index_payload ~packed_allowed:tp.tp_packed
+                  ki col (List.length tp.tp_table.columns) rows tp
+              in
+              let offset = !pos in
+              write_frame payload;
+              index_segments :=
+                (ki, (offset, String.length payload))
+                :: !index_segments;
+              (offset, String.length payload))
+            plan.pl_indexes
+        in
+        snapshot_end := !pos;
+        ignore (Unix.lseek fd plan.pl_dir_offset Unix.SEEK_SET);
+        write_frame
+          (directory_payload plan !snapshot_end index_offsets);
         Unix.fsync fd);
     Unix.rename tmp path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
@@ -12289,8 +12962,8 @@ let save_snapshot db path =
     (* the new snapshot segments describe every table again *)
     List.iter (fun t -> t.snap_stale <- false) db.tables;
     db.base_path <- Some path;
-    db.base_len <- plan.pl_len;
-    db.snapshot_len <- plan.pl_len;
+    db.base_len <- !snapshot_end;
+    db.snapshot_len <- !snapshot_end;
     db.base_torn <- false;
     db.base_format <- 7;
     Hashtbl.clear db.chunk_cache;
@@ -12298,11 +12971,27 @@ let save_snapshot db path =
     db.chunk_arena <- [];
     db.chunk_arena_used <- 0;
     db.last_chunk <- None;
+    Hashtbl.clear db.seg_cache;
+    db.seg_cache_bytes <- 0;
+    Hashtbl.clear db.sync_hash_cache;
     db.packed_segments <-
       Array.of_list
         (List.sort
            (fun a b -> compare a.seg_offset b.seg_offset)
-           plan.pl_packed_segments);
+           (List.concat_map
+              (fun tp ->
+                if not tp.tp_packed then []
+                else
+                  Array.to_list
+                    (Array.mapi
+                       (fun si (_, seg_rows, payload_len) ->
+                         { seg_offset = tp.tp_seg_offsets.(si);
+                           seg_len = payload_len;
+                           seg_rows;
+                           seg_chunks = tp.tp_chunk_tables.(si);
+                           seg_chunk_bytes })
+                       tp.tp_segments))
+              plan.pl_tables));
     (* index caches may hold row offsets into the replaced
        file; drop them, the persisted segments are current *)
     List.iter
@@ -12311,7 +13000,7 @@ let save_snapshot db path =
         ki.ki_sorted <- None;
         ki.ki_snap <-
           (match
-             List.find_opt (fun (k, _) -> k == ki) index_segments
+             List.find_opt (fun (k, _) -> k == ki) !index_segments
            with
            | Some (_, offset) -> Some offset
            | None -> None))

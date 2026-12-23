@@ -3227,3 +3227,125 @@ kv1000 0.0544 -> 0.0094s、sesget200 0.0488 ->
   同 phase30，未动。
 - bear 真实图 sync 复测、断电耐久未验；save 压
   与 save_session sync 化为后续增量项。
+
+## 第四十三阶段（2026-12-23，装载 save 流式 + sync 整段/hash-only）
+
+自选阶段（phase42 明记装载 save 与索引构建一并排），
+另顺带 bear 两件：sync 未变再压、hash-only 列表路径
+评估落地。无格式变更（DUCKDB7），large/domain 文件
+与 phase42 逐字相同（cmp 核实）。
+
+### save 定位与机制
+
+定位（phase42 代码，defgraph large，/tmp 拆分）：
+save 约 0.70-0.87s = 段构建 0.25-0.33 + 索引构建
+0.28-0.30 + rows/spans 数组 0.04 + 写帧 0.10-0.22s；
+workspace 上 save 约 3.2-3.9s 主项是 110MB 写回
+fsync，CPU 拆分被掩盖。原形态先把全部段+索引
+payload 建在内存（约 110MB 与活行并存）再流式写帧。
+
+- 流式快照写：plan 只测量（行长、段分组、packed/
+  校验和判定、目录长、段偏移），随后段 payload
+  逐个构建-写入-丢弃、索引 payload 逐个同法，目录
+  帧预留槽位 seek 回填（长度 plan 已知、内容等索引
+  偏移）。失败只留 temp 并删除，原文件 rename 前
+  不动。输出字节与 phase42 逐字相同。
+- spans 平行数组（偏移/长度 int 数组 + 校验和单
+  Bytes 8B/行），替代每行 tuple+8B 字符串；packed
+  保证表（每条目长上界可证 <=255：key 部
+  max(11,compact)+偏移/行长 varint <=15+元数据
+  精确）跳过逐行校验和（'P' 条目不带校验和；
+  可能回退 'U' 的表仍算，宽条目单测覆盖）。
+- 'P'/'U' 索引 exact-size 单 Bytes 构建：先算条目
+  长，再原地写块/目录/MD5，免 per-block Buffer 与
+  多份拷贝；'V'/'W' 保留 Buffer 路。满宽 zigzag
+  delta（min_int..max_int 同块）无符号 varint 编码
+  修复并加回归单测（phase41 极端键曾在此崩）。
+- 实测（REPORT phase43 节）：/tmp 交错 save 中位
+  0.604 vs phase42 0.670s（配对胜 3/5），domain
+  seed save 中位 0.572 vs 0.635s，peak RSS 348.0
+  vs 352.6MB（保留 payload 设计上降至单段/单
+  索引，RSS 实测只降约 5MB 明记）。workspace
+  large 装载交错 5 轮中位 duck43 4.070 vs
+  phase42 3.781 vs sqlite 4.366s——fsync 主导、
+  中位未胜 phase42，明记未达标；文件
+  109,996,075B vs sqlite 138,194,944B 不变。
+
+### sync 未变再压
+
+- 已验证段缓存：段 payload 首次触整验（packed
+  子块表 / 非 packed 帧尾）后留存，32MiB 上限整清、
+  快照替换时清。信任模型同索引 arena（快照字节
+  进程内不可变，外部改文件靠 save stat 检查）。
+  此前 streamed sync 每轮重读+重验全部子块
+  （defs 段 bulk 占 stream 2-5ms）。
+- 整段未变快路：full sync、候选严格键序、行数
+  相等、packed 段总长 <= 缓存上限时，候选按段
+  序列化与已验证段 payload memcmp，相等即全
+  未变、不解码索引条目（候选键严格递增同时证明
+  既有键唯一）；不等落回 merge-join（段缓存已
+  热）。大行 'U' 表门控外（序列化候选流比 entry
+  校验和 merge 贵，实测 sections 反伤）。
+- 实测：defs 32000 全量未变 0.0086-0.0089 ->
+  0.0045-0.0047s（约 1.9 倍，首轮新进程约
+  0.0068s）；sections 持平约 0.029s。bear 真实图
+  （0.0040 vs sqlite hash 0.0019s）未在本机复测。
+
+### hash-only 路径（新 API）
+
+现有覆盖索引元数据只带 Text 长度、不带内容哈希，
+packed 条目无行校验和，故 hash-only 需新 API 落地：
+
+- `Duck_db.sync_row_hash db row`：lane64 于 base
+  格式行序列化（DUCKDB5+ compact、旧格式定宽），
+  与 sync_rows 比较值、'U' 条目校验和同值。格式
+  升级后哈希变化，调用方跨升级须重算，明记。
+- `Duck_db.sync_hashes db table key_column pairs`：
+  候选全量期望集只给 (key, hash)，返回同
+  keyed_change_set 分类（added/modified/deleted/
+  unchanged），不取全行、不写任何东西；改行由
+  调用方走 upsert_changed_rows/delete_many_by_key。
+  键列须有声明索引；两侧重复键报错同 sync_rows。
+- `Duck_db.list_key_hashes db table key_column`：
+  既有侧 (key, hash) 列表（键序），供调用方自驱
+  比对。
+- 既有侧哈希数组进程内缓存（按表+键列、snapshot
+  长度标记、快照替换清）：packed 表段直扫（逐行
+  lane + 只抽 key 格，键序不单调回退索引流），
+  'U' 表走 entry 校验和；overlay/live 不缓存。
+  热检查是键数组 walk，零段/索引读。
+- 诚实界：哈希相等视为行相等（lane64 损坏校验
+  非 MAC，2^-64 偶然碰撞界，无对抗强度），同
+  sync_rows 既有口径。
+- 实测（32k 行合成）：defs hash 热 0.0010-0.0012s、
+  冷建数组首轮 0.0081-0.0087s；sections 热约
+  0.0010s、冷约 0.0066s；list 热约 0.0009s。
+  同形态 sqlite hash 口径（SELECT key,hash +
+  Python 比对）best 约 0.0173s。bear 0.0019s
+  口径按比例推算约 0.001s 量级，为推算非实测。
+
+### 测试与读数
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase43 40/40 ok：无格式变更、
+  流式 save 往返、整段 sync 未变/改/增删/乱序/
+  重复、段缓存与改后失效、hash 冷/热/分类/不写/
+  乱序/重复/未知表列、list 一致性、大行与空表、
+  宽条目回退、损坏段 sync 与 sync_hashes 报错、
+  极端键 packed 保存/查/sync/hash。
+- phase19-42 基线 1191 ok 全过，加 phase43 共
+  1231 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite 逐个
+  rc=0）。
+- defgraph large 查询抽查不退步：meta key1000
+  0.0076 vs sqlite 0.0184s、全行批量 0.0145 vs
+  0.0189s、单查 0.0143s（交错 11 轮中位，
+  REPORT phase43 节）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；
+  workspace 装载 fsync 主导为剩余项（写回带宽
+  非 CPU）；save_session sync 化仍后续。
