@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -224,6 +224,7 @@ def main():
         "optwire": b"/qu\t\x1b@\x1b/mo\t\x03",
         "visualrow": b"hello world this wraps around the terminal width for sure\x1b[A\x1b[B\x03",
         "settlewire": b"hi\r\x1bsecond\r\x03",
+        "paintwire": b"hello\x1b[D\x1b[IZ\r\x1b[O\x1b[Isecond\r\x03",
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

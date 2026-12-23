@@ -57169,3 +57169,461 @@ fn th_sw_script(spec: Str) -> Str {
     out = th_cat(out, th_dl_i(len(ops) as i64));
     return out;
 }
+
+// ---------- paintwire (TUI66) ----------
+// The bin main loop never painted. ThPw assembles frame
+// rows from existing state only (edit buffer/mode/cursor,
+// ac visible/query/selected, ThSw drive phase/footer,
+// loop phase, history count; payload/root rendering is
+// not re-ported), runs th_diff_frame_output, and the bin
+// writes a non-empty result to stdout via th_write_all
+// (th_pw_paint_stdout); an unchanged frame diffs to ""
+// and writes nothing (noop). Resize and focus-in
+// invalidate for a full repaint; line mode never paints
+// (diff state untouched). Sync/truecolor caps injected:
+// script caps| op, bin th_pw_caps over a disclosed env
+// subset (caps-reply reported flags false until the caps
+// face wires). Theme colors injected: script theme| op,
+// bin defaults dark; literal-hex tokens primary (8) /
+// border (6) / warning (11) via th_theme_token+th_style,
+// truecolor SGR quantized by the diff when tc is off.
+// Rows are ASCII pad/truncate to cols (non-ASCII content
+// is left untruncated and the diff span falls back to
+// full rows); cursor on the input row, style 5.
+
+struct ThPw {
+    diff: ThFrameDiff,
+    focus: ThFocusRepaint,
+    cols: i64,
+    rows_n: i64,
+    sync: i64,
+    tc: i64,
+    theme: i64,
+    line: i64,
+    paints: i64,
+    noops: i64,
+    line_noops: i64,
+    invalidations: i64,
+    writes: i64,
+    write_bytes: i64,
+    last_len: i64,
+    last_hash: i64,
+    last_kind: Str,
+    cursor_x: i64,
+    cursor_y: i64,
+}
+
+fn th_pw_clamp_cols(cols: i64) -> i64 {
+    if cols < 4 { return 4; };
+    if cols > 200 { return 200; };
+    return cols;
+}
+
+fn th_pw_clamp_rows(rows: i64) -> i64 {
+    if rows < 2 { return 2; };
+    if rows > 60 { return 60; };
+    return rows;
+}
+
+fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
+             theme: i64, line: i64) -> ThPw {
+    return ThPw {
+        diff: th_frame_diff_new(),
+        focus: th_focus_repaint_new(),
+        cols: th_pw_clamp_cols(cols),
+        rows_n: th_pw_clamp_rows(rows),
+        sync: sync, tc: tc, theme: theme, line: line,
+        paints: 0, noops: 0, line_noops: 0,
+        invalidations: 0, writes: 0, write_bytes: 0,
+        last_len: 0, last_hash: 0, last_kind: th_s("none"),
+        cursor_x: 0 - 1, cursor_y: 0 - 1,
+    };
+}
+
+// Env caps for the bin: bit1 sync (th_sync_output:
+// override -1, multiplexer TMUX/STY present, reported
+// -1, caps unanswered, TERM + KITTY_WINDOW_ID/
+// WEZTERM_PANE/GHOSTTY_RESOURCES_DIR/WT_SESSION/
+// TERM_PROGRAM), bit2 truecolor (th_truecolor: force
+// false, STY, TERM, TMUX, reported false, COLORTERM,
+// remote SSH_TTY/SSH_CONNECTION, kitty/wezterm/ghostty/
+// wt/alacritty window+socket, TERM_PROGRAM).
+fn th_pw_env_present(name: Str) -> bool {
+    return th_env_or(th_getenv(name), th_s("")).len > 0;
+}
+
+fn th_pw_caps() -> i64 {
+    let term: Str = th_env_or(th_getenv(th_s("TERM")),
+        th_s(""));
+    let prog: Str = th_env_or(
+        th_getenv(th_s("TERM_PROGRAM")), th_s(""));
+    let sync: bool = th_sync_output(0 - 1,
+        th_pw_env_present(th_s("TMUX"))
+            || th_pw_env_present(th_s("STY")),
+        0 - 1, false, term,
+        th_pw_env_present(th_s("KITTY_WINDOW_ID")),
+        th_pw_env_present(th_s("WEZTERM_PANE")),
+        th_pw_env_present(th_s("GHOSTTY_RESOURCES_DIR")),
+        th_pw_env_present(th_s("WT_SESSION")), prog);
+    let tc: bool = th_truecolor(false,
+        th_pw_env_present(th_s("STY")), term,
+        th_pw_env_present(th_s("TMUX")), false,
+        th_env_or(th_getenv(th_s("COLORTERM")), th_s("")),
+        th_pw_env_present(th_s("SSH_TTY"))
+            || th_pw_env_present(th_s("SSH_CONNECTION")),
+        th_pw_env_present(th_s("KITTY_WINDOW_ID")),
+        th_pw_env_present(th_s("WEZTERM_PANE")),
+        th_pw_env_present(th_s("GHOSTTY_RESOURCES_DIR")),
+        th_pw_env_present(th_s("WT_SESSION")),
+        th_pw_env_present(th_s("ALACRITTY_WINDOW_ID")),
+        th_pw_env_present(th_s("ALACRITTY_SOCKET")), prog);
+    let out: i64 = 0;
+    if sync { out = out + 1; };
+    if tc { out = out + 2; };
+    return out;
+}
+
+fn th_pw_pad(text: Str, cols: i64) -> Str {
+    let ascii: bool = true;
+    let i: u64 = 0;
+    while i < text.len {
+        if str_byte(text, i) >= 128 { ascii = false; };
+        i = i + 1;
+    }
+    if ascii == false { return text; };
+    let out: Str = text;
+    if out.len as i64 > cols {
+        out = str_sub(out, 0, cols as u64);
+    };
+    while out.len as i64 < cols {
+        out = th_cat(out, th_s(" "));
+    }
+    return out;
+}
+
+fn th_pw_row(pw: &ThPw, text: Str, token: i64,
+             flags: i64) -> Str {
+    let padded: Str = th_pw_pad(text, pw.cols);
+    if token < 0 { return padded; };
+    return th_style(true, true,
+        th_theme_token(pw.theme, token), false,
+        th_color_transparent(), flags, padded);
+}
+
+// Frame rows from existing state: header (primary bold,
+// shell marker), status (border; warning while asking),
+// ac line at row 2 when visible, footer above input
+// (permission/working/ready), input row last (prompt by
+// edit mode + buffer, primary). Blank rows plain spaces.
+fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
+              loop: &ThLoop) -> Vec<Str> {
+    let rows: Vec<Str> = Vec::new();
+    let y: i64 = 0;
+    while y < pw.rows_n {
+        th_push_str(&rows, th_pw_pad(th_s(""), pw.cols));
+        y = y + 1;
+    }
+    let header: Str = th_s("opencode");
+    if h.ke.edit.mode == 1 {
+        header = th_cat(header, th_s(" shell"));
+    };
+    rows[0] = th_pw_row(pw, header, 8, 1);
+    if pw.rows_n > 1 {
+        let status: Str = th_cat(th_s("phase="),
+            th_dl_i(loop.phase));
+        status = th_cat(status, th_s(" drive="));
+        status = th_cat(status, th_dl_i(sw.drive.phase));
+        status = th_cat(status, th_s(" hist="));
+        status = th_cat(status, th_dl_i(h.hist.count));
+        let token: i64 = 6;
+        if sw.footer != 0 {
+            status = th_cat(status, th_s(" permission?"));
+            token = 11;
+        };
+        rows[1] = th_pw_row(pw, status, token, 0);
+    };
+    if pw.rows_n > 4 && h.ac.visible {
+        let ac: Str = th_cat(th_s("ac:"), h.ac.query);
+        ac = th_cat(ac, th_s(":"));
+        ac = th_cat(ac, th_dl_i(h.ac.selected));
+        rows[2] = th_pw_row(pw, ac, 6, 0);
+    };
+    if pw.rows_n > 2 {
+        let footer: Str = th_s("ready");
+        let ftoken: i64 = 6;
+        if sw.footer != 0 {
+            footer = th_s("permission");
+            ftoken = 11;
+        } else if th_sw_running(sw) {
+            footer = th_s("working");
+        };
+        rows[(pw.rows_n - 2) as usize] =
+            th_pw_row(pw, footer, ftoken, 0);
+    };
+    let prompt: Str = th_s("> ");
+    if h.ke.edit.mode == 1 { prompt = th_s("! "); };
+    rows[(pw.rows_n - 1) as usize] = th_pw_row(pw,
+        th_cat(prompt, h.ke.edit.text), 8, 0);
+    return rows;
+}
+
+fn th_pw_invalidate(pw: &ThPw) {
+    th_invalidate_frame(&pw.diff);
+    pw.invalidations = pw.invalidations + 1;
+}
+
+fn th_pw_resize(pw: &ThPw, cols: i64, rows: i64) -> bool {
+    let c: i64 = th_pw_clamp_cols(cols);
+    let r: i64 = th_pw_clamp_rows(rows);
+    if c == pw.cols && r == pw.rows_n { return false; };
+    pw.cols = c;
+    pw.rows_n = r;
+    th_pw_invalidate(pw);
+    return true;
+}
+
+fn th_pw_focus_in(pw: &ThPw) {
+    th_note_focus_in(&pw.focus);
+}
+
+// Core paint: returns the diff output ("" on noop/line).
+// The script records len/hash only; the bin wrapper is
+// the sole stdout writer.
+fn th_pw_paint(pw: &ThPw, h: &ThHw, sw: &ThSw,
+               loop: &ThLoop) -> Str {
+    if pw.line != 0 {
+        pw.line_noops = pw.line_noops + 1;
+        pw.last_len = 0;
+        pw.last_hash = 0;
+        pw.last_kind = th_s("line");
+        pw.cursor_x = 0 - 1;
+        pw.cursor_y = 0 - 1;
+        return th_s("");
+    };
+    if th_take_focus_repaint(&pw.focus) {
+        th_pw_invalidate(pw);
+    };
+    let rows: Vec<Str> = th_pw_rows(pw, h, sw, loop);
+    let cx: i64 = 2 + h.ke.edit.cursor;
+    if cx < 0 { cx = 0; };
+    if cx > pw.cols - 1 { cx = pw.cols - 1; };
+    let cy: i64 = pw.rows_n - 1;
+    let was_full: bool = pw.diff.force_full
+        || pw.diff.prev_w != pw.cols
+        || pw.diff.prev_h != pw.rows_n
+        || pw.diff.prev_n != pw.rows_n;
+    let out: Str = th_diff_frame_output(&pw.diff, pw.cols,
+        pw.rows_n, rows, cx, cy, 5, pw.sync != 0,
+        pw.tc != 0);
+    pw.cursor_x = cx;
+    pw.cursor_y = cy;
+    pw.last_len = out.len as i64;
+    pw.last_hash = th_text_checksum(out);
+    if out.len == 0 {
+        pw.noops = pw.noops + 1;
+        pw.last_kind = th_s("noop");
+    } else {
+        pw.paints = pw.paints + 1;
+        if was_full {
+            pw.last_kind = th_s("full");
+        } else {
+            pw.last_kind = th_s("diff");
+        };
+    };
+    return out;
+}
+
+// Bin entry: paint + th_write_all(1) iff non-empty.
+fn th_pw_paint_stdout(pw: &ThPw, h: &ThHw, sw: &ThSw,
+                      loop: &ThLoop) -> i64 {
+    let out: Str = th_pw_paint(pw, h, sw, loop);
+    if out.len == 0 { return 0; };
+    let w: i64 = th_write_all(1, out);
+    pw.writes = pw.writes + 1;
+    if w > 0 { pw.write_bytes = pw.write_bytes + w; };
+    return w;
+}
+
+fn th_pw_trace(pw: &ThPw, h: &ThHw, sw: &ThSw,
+               loop: &ThLoop, idx: i64, label: Str) -> Str {
+    let out: Str = th_dl_i(idx);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, pw.last_kind);
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.last_len));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.last_hash));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.paints));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.noops));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.line_noops));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.invalidations));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(pw.cols));
+    out = th_cat(out, th_s("x"));
+    out = th_cat(out, th_dl_i(pw.rows_n));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.sync));
+    out = th_cat(out, th_dl_i(pw.tc));
+    out = th_cat(out, th_dl_i(pw.theme));
+    out = th_cat(out, th_dl_i(pw.line));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.cursor_x));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.cursor_y));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.ke.edit.text.len as i64));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(h.ke.edit.mode));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(h.hist.count));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.drive.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.footer));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.phase));
+    return out;
+}
+
+// Script ops (; separated), paint after every op exactly
+// like the bin: paint, type|<text>, submit|<text>,
+// tp|<kind>, esc, resize|<cols>x<rows>, focus|in/out,
+// caps|<sync>,<tc>, theme|dark/light, line|on/off,
+// ac|<query>/ac|off, cursor|<n>. Initial paint is op 0.
+fn th_pw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 24;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let pw: ThPw = th_pw_new(24, 6, 1, 1, 1, 0);
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_pw_trace(&pw, &h, &sw, &loop, 0,
+        th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+        } else if th_eq(raw, th_s("focus|in")) {
+            th_pw_focus_in(&pw);
+            label = th_s("focus-in");
+        } else if th_eq(raw, th_s("focus|out")) {
+            label = th_s("focus-out");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("caps|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            pw.sync = th_dl_int(th_dl_f(&f, 0));
+            pw.tc = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("caps");
+        } else if th_eq(raw, th_s("theme|dark")) {
+            pw.theme = 1;
+            label = th_s("theme-dark");
+        } else if th_eq(raw, th_s("theme|light")) {
+            pw.theme = 0;
+            label = th_s("theme-light");
+        } else if th_eq(raw, th_s("line|on")) {
+            pw.line = 1;
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            pw.line = 0;
+            label = th_s("line-off");
+        } else if th_eq(raw, th_s("ac|off")) {
+            h.ac.visible = false;
+            label = th_s("ac-off");
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("ac|")) {
+            h.ac.visible = true;
+            h.ac.query = str_sub(raw, 3, raw.len - 3);
+            h.ac.selected = 0;
+            label = th_s("ac-show");
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("cursor|")) {
+            h.ke.edit.cursor = th_dl_int(
+                str_sub(raw, 7, raw.len - 7));
+            label = th_s("cursor");
+        } else {
+            label = th_s("bogus-op");
+        };
+        th_pw_paint(&pw, &h, &sw, &loop);
+        th_push_str(&trace, th_pw_trace(&pw, &h, &sw, &loop,
+            oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}

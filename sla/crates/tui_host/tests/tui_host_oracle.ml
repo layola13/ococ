@@ -55697,3 +55697,543 @@ let () =
   line "settlewire.second_ask_cycle_err" (sw65_script "submit|hi;tp|ask;tp|reply;tp|ask;tp|err");
   line "settlewire.stream_ask_esc_stream_ok" (sw65_script "submit|hi;tp|stream;tp|ask;esc;tp|stream;tp|ok");
   line "settlewire.ok_immediate_renders" (sw65_script "submit|hi;tp|ok;type|x;submit|;tp|ok");
+
+(* paintwire (TUI66): byte mirror of th_pw_script.
+   Frame rows from existing state, th_diff_frame_output
+   semantics (full/diff span gap<=4, sync 2026 wrap,
+   cursor hide/show/style, dedup+quantize SGR), resize/
+   focus-in invalidate, line mode never paints, caps and
+   theme colors injected via script ops. Trace records
+   kind + output len + checksum (h*31+b mod 1e9+7). *)
+module Pw66 = struct
+  type st = {
+    mutable cols : int; mutable rows_n : int;
+    mutable sync : int; mutable tc : int;
+    mutable theme : int; mutable line : int;
+    mutable prev_rows : string list;
+    mutable prev_w : int; mutable prev_h : int;
+    mutable prev_cx : int; mutable prev_cy : int;
+    mutable prev_style : int; mutable force_full : bool;
+    mutable focus_pending : bool;
+    mutable paints : int; mutable noops : int;
+    mutable line_noops : int; mutable invalidations : int;
+    mutable last_len : int; mutable last_hash : int;
+    mutable last_kind : string;
+    mutable cursor_x : int; mutable cursor_y : int;
+    mutable edit : string; mutable edit_cursor : int;
+    mutable mode : int;
+    mutable hist : (string * int) list;
+    mutable ac_visible : bool; mutable ac_query : string;
+    mutable ac_selected : int;
+    mutable phase : int; mutable footer : int;
+    mutable asking : bool; mutable loop_phase : int;
+  }
+  let esc = "\027"
+  let clamp_cols c = max 4 (min 200 c)
+  let clamp_rows r = max 2 (min 60 r)
+  let token_rgb theme id =
+    match (theme, id) with
+    | (1, 8) -> (250, 178, 131)
+    | (_, 8) -> (59, 125, 216)
+    | (1, 6) -> (72, 72, 72)
+    | (_, 6) -> (184, 184, 184)
+    | (1, 11) -> (245, 167, 66)
+    | _ -> (214, 140, 39)
+  let pad text cols =
+    let t =
+      if String.length text > cols then
+        String.sub text 0 cols
+      else text in
+    t ^ String.make (cols - String.length t) ' '
+  let row st text token flags =
+    let padded = pad text st.cols in
+    if token < 0 then padded
+    else begin
+      let (r, g, b) = token_rgb st.theme token in
+      let params =
+        (if flags land 1 <> 0 then "1;" else "")
+        ^ Printf.sprintf "38;2;%d;%d;%d" r g b in
+      esc ^ "[" ^ params ^ "m" ^ padded ^ esc ^ "[0m"
+    end
+  let frame_rows st =
+    let rows = Array.make st.rows_n (pad "" st.cols) in
+    let header =
+      "opencode" ^ (if st.mode = 1 then " shell" else "") in
+    rows.(0) <- row st header 8 1;
+    if st.rows_n > 1 then begin
+      let status =
+        Printf.sprintf "phase=%d drive=%d hist=%d"
+          st.loop_phase st.phase (List.length st.hist)
+        ^ (if st.footer <> 0 then " permission?" else "") in
+      rows.(1) <- row st status
+        (if st.footer <> 0 then 11 else 6) 0
+    end;
+    if st.rows_n > 4 && st.ac_visible then
+      rows.(2) <- row st
+        (Printf.sprintf "ac:%s:%d" st.ac_query
+           st.ac_selected) 6 0;
+    if st.rows_n > 2 then begin
+      let (footer, ftoken) =
+        if st.footer <> 0 then ("permission", 11)
+        else if st.phase = 1 || st.phase = 2 then
+          ("working", 6)
+        else ("ready", 6) in
+      rows.(st.rows_n - 2) <- row st footer ftoken 0
+    end;
+    let prompt = if st.mode = 1 then "! " else "> " in
+    rows.(st.rows_n - 1) <-
+      row st (prompt ^ st.edit) 8 0;
+    Array.to_list rows
+  (* cells: (text, style) per column; our rows are an
+     optional whole-row SGR prefix + ASCII + reset *)
+  let cells_of width row =
+    let style = ref "" in
+    let body = ref row in
+    if String.length row >= 2 && row.[0] = '\027'
+        && row.[1] = '[' then begin
+      match String.index_opt row 'm' with
+      | Some i ->
+          style := String.sub row 0 (i + 1);
+          body := String.sub row (i + 1)
+            (String.length row - i - 1)
+      | None -> ()
+    end;
+    if String.length !body >= 4
+        && String.sub !body (String.length !body - 4) 4
+           = esc ^ "[0m" then
+      body := String.sub !body 0 (String.length !body - 4);
+    if String.length !body <> width then None
+    else
+      Some (Array.init width (fun x ->
+        (String.make 1 (!body).[x], !style)))
+  let cursor_to y x = Printf.sprintf "%s[%d;%dH" esc (y + 1) (x + 1)
+  let span_output width y prev row =
+    let full = cursor_to y 0 ^ row in
+    match (cells_of width prev, cells_of width row) with
+    | (Some pc, Some cc) ->
+        let out = Buffer.create 64 in
+        let x = ref 0 in
+        while !x < width do
+          let changed i = pc.(i) <> cc.(i) in
+          if changed !x then begin
+            let start = ref !x in
+            let stop = ref (!x + 1) in
+            let gap = ref 0 in
+            while !stop < width && !gap <= 4 do
+              if changed !stop then gap := 0
+              else incr gap;
+              incr stop
+            done;
+            stop := !stop - !gap;
+            if !start > 0 && fst cc.(!start) = "" then
+              decr start;
+            if !stop < width && fst cc.(!stop) = "" then
+              incr stop;
+            Buffer.add_string out (cursor_to y !start);
+            let style = ref "" in
+            for k = !start to !stop - 1 do
+              if fst cc.(k) <> "" then begin
+                if snd cc.(k) <> !style then begin
+                  Buffer.add_string out (snd cc.(k));
+                  style := snd cc.(k)
+                end;
+                Buffer.add_string out (fst cc.(k))
+              end
+            done;
+            if !stop < width
+                && snd cc.(!stop) <> !style then
+              Buffer.add_string out (snd cc.(!stop));
+            x := !stop
+          end else incr x
+        done;
+        let s = Buffer.contents out in
+        if s = "" then s
+        else if String.length s < String.length row then s
+        else full
+    | _ -> full
+  let quantize_component v =
+    if v < 48 then 0 else if v < 115 then 1
+    else (v - 35) / 40
+  let quantize_rgb r g b =
+    if r = g && g = b && r > 8 && r < 248 then
+      232 + ((r - 8) / 10)
+    else 16 + 36 * quantize_component r
+      + 6 * quantize_component g + quantize_component b
+  let quantize_sgr seq truecolor =
+    if truecolor || String.length seq < 3 then seq
+    else begin
+      let body = String.sub seq 2 (String.length seq - 3) in
+      let parts = String.split_on_char ';' body in
+      let rec go acc = function
+        | [] -> List.rev acc
+        | kind :: "2" :: r :: g :: b :: rest
+          when kind = "38" || kind = "48" ->
+            (match (int_of_string_opt r,
+                    int_of_string_opt g,
+                    int_of_string_opt b) with
+             | (Some rv, Some gv, Some bv) ->
+                 go (string_of_int
+                       (quantize_rgb rv gv bv)
+                     :: "5" :: kind :: acc) rest
+             | _ -> raise Exit)
+        | kind :: rest -> go (kind :: acc) rest in
+      try esc ^ "[" ^ String.concat ";" (go [] parts) ^ "m"
+      with Exit -> seq
+    end
+  let dedup_sgr text truecolor =
+    let out = Buffer.create (String.length text) in
+    let last = ref "" in
+    let i = ref 0 in
+    let n = String.length text in
+    while !i < n do
+      if text.[!i] = '\027' && !i + 1 < n
+          && text.[!i + 1] = '[' then begin
+        let stop = ref (!i + 2) in
+        while !stop < n
+            && not (text.[!stop] >= '@'
+                    && text.[!stop] <= '~') do
+          incr stop
+        done;
+        if !stop < n then incr stop;
+        let seq = String.sub text !i (!stop - !i) in
+        let is_sgr = !stop > !i + 2
+          && text.[!stop - 1] = 'm' in
+        if is_sgr then begin
+          let q = quantize_sgr seq truecolor in
+          if q <> !last then begin
+            Buffer.add_string out q; last := q
+          end
+        end else Buffer.add_string out seq;
+        i := !stop
+      end else begin
+        Buffer.add_char out text.[!i]; incr i
+      end
+    done;
+    Buffer.contents out
+  let diff_output st rows cx cy =
+    let width = st.cols and height = st.rows_n in
+    let full = st.force_full || st.prev_w <> width
+      || st.prev_h <> height
+      || List.length st.prev_rows <> height in
+    let prev = Array.of_list st.prev_rows in
+    let cur = Array.of_list rows in
+    let any_changed = ref false in
+    for y = 0 to height - 1 do
+      if full || prev.(y) <> cur.(y) then
+        any_changed := true
+    done;
+    if not !any_changed && cx = st.prev_cx
+        && cy = st.prev_cy && 5 = st.prev_style
+        && not full then ""
+    else begin
+      let out = Buffer.create 256 in
+      if st.sync <> 0 then
+        Buffer.add_string out (esc ^ "[?2026h");
+      Buffer.add_string out (esc ^ "[?25l");
+      for y = 0 to height - 1 do
+        if full then
+          Buffer.add_string out (cursor_to y 0 ^ cur.(y))
+        else if prev.(y) <> cur.(y) then
+          Buffer.add_string out
+            (span_output width y prev.(y) cur.(y))
+      done;
+      Buffer.add_string out (esc ^ "[5 q");
+      Buffer.add_string out (cursor_to cy cx);
+      Buffer.add_string out (esc ^ "[?25h");
+      if st.sync <> 0 then
+        Buffer.add_string out (esc ^ "[?2026l");
+      st.prev_rows <- rows; st.prev_w <- width;
+      st.prev_h <- height; st.prev_cx <- cx;
+      st.prev_cy <- cy; st.prev_style <- 5;
+      st.force_full <- false;
+      dedup_sgr (Buffer.contents out) (st.tc <> 0)
+    end
+  let checksum s =
+    let h = ref 0 in
+    String.iter (fun c ->
+      h := (!h * 31 + Char.code c) mod 1000000007) s;
+    !h
+  let invalidate st =
+    st.force_full <- true;
+    st.invalidations <- st.invalidations + 1
+  let paint st =
+    if st.line <> 0 then begin
+      st.line_noops <- st.line_noops + 1;
+      st.last_len <- 0; st.last_hash <- 0;
+      st.last_kind <- "line";
+      st.cursor_x <- -1; st.cursor_y <- -1
+    end else begin
+      if st.focus_pending then begin
+        st.focus_pending <- false; invalidate st
+      end;
+      let rows = frame_rows st in
+      let cx = max 0 (min (st.cols - 1)
+        (2 + st.edit_cursor)) in
+      let cy = st.rows_n - 1 in
+      let was_full = st.force_full
+        || st.prev_w <> st.cols || st.prev_h <> st.rows_n
+        || List.length st.prev_rows <> st.rows_n in
+      let out = diff_output st rows cx cy in
+      st.cursor_x <- cx; st.cursor_y <- cy;
+      st.last_len <- String.length out;
+      st.last_hash <- checksum out;
+      if out = "" then begin
+        st.noops <- st.noops + 1; st.last_kind <- "noop"
+      end else begin
+        st.paints <- st.paints + 1;
+        st.last_kind <- if was_full then "full" else "diff"
+      end
+    end
+  let trace st idx label =
+    Printf.sprintf
+      "%d:%s:%s,%d,%d,%d,%d,%d,%d:%dx%d,%d%d%d%d,%d,%d:%d,%d,%d,%d,%d,%d"
+      idx label st.last_kind st.last_len st.last_hash
+      st.paints st.noops st.line_noops st.invalidations
+      st.cols st.rows_n st.sync st.tc st.theme st.line
+      st.cursor_x st.cursor_y (String.length st.edit)
+      st.mode (List.length st.hist) st.phase st.footer
+      st.loop_phase
+  let running st = st.phase = 1 || st.phase = 2
+  let settle st =
+    st.phase <- 3; st.asking <- false; st.footer <- 0;
+    st.loop_phase <- 2
+  let tp st kind =
+    if not (running st) then "tp-late"
+    else match kind with
+    | "stream" -> "tp-stream"
+    | "ask" ->
+        if st.phase <> 1 || st.asking then "tp-ask"
+        else begin
+          st.asking <- true; st.footer <- 1; "tp-ask"
+        end
+    | "reply" ->
+        if not st.asking then "tp-reply"
+        else begin
+          st.asking <- false; st.footer <- 0; "tp-reply"
+        end
+    | "ok" | "okerr" | "err" | "errkeep" | "intstream"
+    | "eof" ->
+        settle st; "tp-" ^ kind
+    | _ -> "tp-bogus"
+  let esc_op st =
+    if st.phase = 1 then begin
+      st.phase <- 2; "esc-abort"
+    end else if st.phase = 2 then "esc-again"
+    else "esc-idle"
+  let submit st text =
+    if running st then "drive-consume"
+    else begin
+      if text <> "" then begin
+        if text.[0] = '!' then begin
+          st.edit <- String.sub text 1
+            (String.length text - 1);
+          st.mode <- 1
+        end else begin st.edit <- text; st.mode <- 0 end;
+        st.edit_cursor <- String.length st.edit;
+        st.ac_visible <- false
+      end;
+      if st.edit = "" then "continue"
+      else begin
+        let shell = st.mode = 1 in
+        let body = st.edit in
+        let dup = match List.rev st.hist with
+          | (t, m) :: _ -> t = body && m = st.mode
+          | [] -> false in
+        if not dup then begin
+          st.hist <- st.hist @ [(body, st.mode)];
+          if List.length st.hist > 50 then
+            st.hist <- (match st.hist with
+              | _ :: rest -> rest | [] -> [])
+        end;
+        st.edit <- ""; st.edit_cursor <- 0; st.mode <- 0;
+        st.loop_phase <- 3; st.phase <- 1;
+        st.asking <- false; st.footer <- 0;
+        "submit:" ^ (if shell then "shell:" else "normal:")
+        ^ body
+      end
+    end
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  let script spec =
+    let st = {
+      cols = 24; rows_n = 6; sync = 1; tc = 1;
+      theme = 1; line = 0; prev_rows = [];
+      prev_w = 0; prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2 } in
+    paint st;
+    let traces = ref [trace st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let label =
+        if raw = "paint" then "paint"
+        else if starts raw "submit|" then
+          submit st (rest raw 7)
+        else if starts raw "type|" then
+          if running st then "drive-consume"
+          else begin
+            st.edit <- st.edit ^ rest raw 5;
+            st.edit_cursor <- String.length st.edit;
+            (* slash typing refreshes ac (th_hw_refresh):
+               query is the text after '/', selected 0 *)
+            if String.length st.edit > 0
+                && st.edit.[0] = '/' then begin
+              st.ac_visible <- true;
+              st.ac_query <- String.sub st.edit 1
+                (String.length st.edit - 1);
+              st.ac_selected <- 0
+            end;
+            "continue"
+          end
+        else if starts raw "tp|" then tp st (rest raw 3)
+        else if raw = "esc" then esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = clamp_cols (int_of_string c) in
+              let r = clamp_rows (int_of_string r) in
+              if c = st.cols && r = st.rows_n then
+                "resize-same"
+              else begin
+                st.cols <- c; st.rows_n <- r;
+                invalidate st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else if raw = "focus|in" then begin
+          st.focus_pending <- true; "focus-in"
+        end
+        else if raw = "focus|out" then "focus-out"
+        else if starts raw "caps|" then begin
+          match String.split_on_char ',' (rest raw 5) with
+          | [s; t] ->
+              st.sync <- int_of_string s;
+              st.tc <- int_of_string t; "caps"
+          | _ -> "bogus-op"
+        end
+        else if raw = "theme|dark" then begin
+          st.theme <- 1; "theme-dark"
+        end
+        else if raw = "theme|light" then begin
+          st.theme <- 0; "theme-light"
+        end
+        else if raw = "line|on" then begin
+          st.line <- 1; "line-on"
+        end
+        else if raw = "line|off" then begin
+          st.line <- 0; "line-off"
+        end
+        else if raw = "ac|off" then begin
+          st.ac_visible <- false; "ac-off"
+        end
+        else if starts raw "ac|" then begin
+          st.ac_visible <- true; st.ac_query <- rest raw 3;
+          st.ac_selected <- 0; "ac-show"
+        end
+        else if starts raw "cursor|" then begin
+          st.edit_cursor <- int_of_string (rest raw 7);
+          "cursor"
+        end
+        else "bogus-op" in
+      paint st;
+      traces := trace st (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let pw66_script = Pw66.script
+
+let () =
+  line "paintwire.initial_paint" (pw66_script "paint");
+  line "paintwire.paint_twice_noop" (pw66_script "paint;paint");
+  line "paintwire.paint_thrice_noop" (pw66_script "paint;paint;paint");
+  line "paintwire.type_one" (pw66_script "type|h");
+  line "paintwire.type_word" (pw66_script "type|hello");
+  line "paintwire.type_each" (pw66_script "type|h;type|e;type|l;type|l;type|o");
+  line "paintwire.type_then_noop" (pw66_script "type|hi;paint");
+  line "paintwire.type_spaces" (pw66_script "type|hello world");
+  line "paintwire.type_slash" (pw66_script "type|/model");
+  line "paintwire.type_at" (pw66_script "type|see docs");
+  line "paintwire.cursor_left" (pw66_script "type|hello;cursor|2");
+  line "paintwire.cursor_zero" (pw66_script "type|hello;cursor|0");
+  line "paintwire.cursor_same_noop" (pw66_script "type|hello;cursor|5");
+  line "paintwire.cursor_beyond_clamp" (pw66_script "type|hi;cursor|99");
+  line "paintwire.submit_working" (pw66_script "submit|hi");
+  line "paintwire.submit_stream" (pw66_script "submit|hi;tp|stream");
+  line "paintwire.submit_ok_ready" (pw66_script "submit|hi;tp|ok");
+  line "paintwire.submit_err" (pw66_script "submit|hi;tp|err");
+  line "paintwire.submit_ask_footer" (pw66_script "submit|hi;tp|ask");
+  line "paintwire.submit_ask_reply" (pw66_script "submit|hi;tp|ask;tp|reply");
+  line "paintwire.submit_ask_ok" (pw66_script "submit|hi;tp|ask;tp|ok");
+  line "paintwire.submit_esc_int" (pw66_script "submit|hi;esc;tp|ok");
+  line "paintwire.shell_submit" (pw66_script "submit|!ls;tp|ok");
+  line "paintwire.second_submit" (pw66_script "submit|hi;tp|ok;submit|yo;tp|ok");
+  line "paintwire.type_after_settle" (pw66_script "submit|hi;tp|ok;type|next");
+  line "paintwire.resize_wider" (pw66_script "resize|40x8");
+  line "paintwire.resize_narrower" (pw66_script "resize|16x5");
+  line "paintwire.resize_same_noop" (pw66_script "resize|24x6");
+  line "paintwire.resize_then_type" (pw66_script "resize|40x8;type|hi");
+  line "paintwire.resize_back" (pw66_script "resize|40x8;resize|24x6");
+  line "paintwire.resize_small" (pw66_script "resize|8x3");
+  line "paintwire.resize_tiny_clamp" (pw66_script "resize|2x1");
+  line "paintwire.resize_huge_clamp" (pw66_script "resize|999x999");
+  line "paintwire.resize_after_type" (pw66_script "type|hello;resize|32x7");
+  line "paintwire.focus_in_full" (pw66_script "focus|in");
+  line "paintwire.focus_out_noop" (pw66_script "focus|out");
+  line "paintwire.focus_in_after_type" (pw66_script "type|hi;focus|in");
+  line "paintwire.focus_in_twice" (pw66_script "focus|in;focus|in");
+  line "paintwire.focus_out_then_in" (pw66_script "focus|out;focus|in");
+  line "paintwire.caps_sync_off" (pw66_script "caps|0,1;type|hi");
+  line "paintwire.caps_tc_off" (pw66_script "caps|1,0;type|hi");
+  line "paintwire.caps_both_off" (pw66_script "caps|0,0;type|hi");
+  line "paintwire.caps_change_noop_then_type" (pw66_script "caps|0,0;type|x");
+  line "paintwire.caps_restore" (pw66_script "caps|0,0;type|x;caps|1,1;type|y");
+  line "paintwire.theme_light" (pw66_script "theme|light");
+  line "paintwire.theme_light_type" (pw66_script "theme|light;type|hi");
+  line "paintwire.theme_dark_back" (pw66_script "theme|light;theme|dark");
+  line "paintwire.theme_same_noop" (pw66_script "theme|dark");
+  line "paintwire.theme_bogus" (pw66_script "theme|bogus;type|hi");
+  line "paintwire.line_on_no_paint" (pw66_script "line|on;type|hi");
+  line "paintwire.line_on_off" (pw66_script "line|on;type|hi;line|off");
+  line "paintwire.line_off_noop" (pw66_script "line|off");
+  line "paintwire.line_resize_focus" (pw66_script "line|on;resize|40x8;focus|in;line|off");
+  line "paintwire.ac_show" (pw66_script "ac|mo");
+  line "paintwire.ac_change" (pw66_script "ac|mo;ac|mod");
+  line "paintwire.ac_off" (pw66_script "ac|mo;ac|off");
+  line "paintwire.ac_off_noop" (pw66_script "ac|off");
+  line "paintwire.ac_type" (pw66_script "type|/mo;ac|mo");
+  line "paintwire.bogus_op" (pw66_script "bogus;type|hi");
+  line "paintwire.bogus_tp" (pw66_script "submit|hi;tp|bogus;tp|ok");
+  line "paintwire.long_type_truncate" (pw66_script "type|abcdefghijklmnopqrstuvwxyz0123456789");
+  line "paintwire.long_submit" (pw66_script "submit|abcdefghijklmnopqrstuvwxyz;tp|ok");
+  line "paintwire.hist_grows" (pw66_script "submit|a;tp|ok;submit|b;tp|ok;submit|c;tp|ok");
+  line "paintwire.ask_warning_theme_light" (pw66_script "theme|light;submit|hi;tp|ask");
+  line "paintwire.ask_caps_tc_off" (pw66_script "caps|1,0;submit|hi;tp|ask");
+  line "paintwire.resize_during_drive" (pw66_script "submit|hi;resize|40x8;tp|ok");
+  line "paintwire.focus_during_drive" (pw66_script "submit|hi;focus|in;tp|ok");
+  line "paintwire.focus_while_asking" (pw66_script "submit|hi;tp|ask;focus|in;tp|reply;tp|ok");
+  line "paintwire.type_during_drive" (pw66_script "submit|hi;type|xyz;tp|ok");
+  line "paintwire.esc_idle" (pw66_script "esc");
+  line "paintwire.empty_submit" (pw66_script "submit|");
+  line "paintwire.paint_after_settle_noop" (pw66_script "submit|hi;tp|ok;paint;paint");
+  line "paintwire.cursor_move_only" (pw66_script "type|hello;cursor|3;cursor|4;cursor|4");
+  line "paintwire.resize_height_only" (pw66_script "resize|24x10");
+  line "paintwire.resize_width_only" (pw66_script "resize|30x6");
+  line "paintwire.theme_caps_resize_mix" (pw66_script "theme|light;caps|0,0;resize|32x8;type|hi;focus|in");
+  line "paintwire.line_theme_mix" (pw66_script "line|on;theme|light;line|off;type|hi");
+  line "paintwire.ac_resize_mix" (pw66_script "ac|build;resize|16x5;ac|off");
+  line "paintwire.shell_type_paint" (pw66_script "submit|!ls;tp|stream;tp|ok;type|next");
+  line "paintwire.many_paints" (pw66_script "paint;paint;type|a;paint;type|b;paint;focus|in;paint");
+  line "paintwire.submit_okerr" (pw66_script "submit|hi;tp|okerr");
+  line "paintwire.submit_intstream" (pw66_script "submit|hi;tp|intstream");
+  line "paintwire.submit_eof" (pw66_script "submit|hi;tp|eof");
+  line "paintwire.width_exact_input" (pw66_script "type|abcdefghijklmnopqrstuv");
+  line "paintwire.width_over_input" (pw66_script "type|abcdefghijklmnopqrstuvw");

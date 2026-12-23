@@ -2291,6 +2291,7 @@ fn h_visual_screens() {
             h_optwire();
             h_visualrow();
             h_settlewire();
+            h_paintwire();
         },
     }
 }
@@ -14398,6 +14399,10 @@ fn h_segment(seg: Str) -> bool {
                 h_settlewire();
                 return true;
             };
+            if th_eq(seg, th_s("paintwire")) {
+                h_paintwire();
+                return true;
+            };
     return false;
 }
 
@@ -14758,4 +14763,110 @@ fn h_settlewire_4() {
     h_line("settlewire.second_ask_cycle_err", th_sw_script(th_s("submit|hi;tp|ask;tp|reply;tp|ask;tp|err")));
     h_line("settlewire.stream_ask_esc_stream_ok", th_sw_script(th_s("submit|hi;tp|stream;tp|ask;esc;tp|stream;tp|ok")));
     h_line("settlewire.ok_immediate_renders", th_sw_script(th_s("submit|hi;tp|ok;type|x;submit|;tp|ok")));
+}
+
+fn h_paintwire() {
+    h_paintwire_0();
+    h_paintwire_1();
+    h_paintwire_2();
+    h_paintwire_3();
+    h_paintwire_4();
+    h_paintwire_5();
+}
+fn h_paintwire_0() {
+    h_line("paintwire.initial_paint", th_pw_script(th_s("paint")));
+    h_line("paintwire.paint_twice_noop", th_pw_script(th_s("paint;paint")));
+    h_line("paintwire.paint_thrice_noop", th_pw_script(th_s("paint;paint;paint")));
+    h_line("paintwire.type_one", th_pw_script(th_s("type|h")));
+    h_line("paintwire.type_word", th_pw_script(th_s("type|hello")));
+    h_line("paintwire.type_each", th_pw_script(th_s("type|h;type|e;type|l;type|l;type|o")));
+    h_line("paintwire.type_then_noop", th_pw_script(th_s("type|hi;paint")));
+    h_line("paintwire.type_spaces", th_pw_script(th_s("type|hello world")));
+    h_line("paintwire.type_slash", th_pw_script(th_s("type|/model")));
+    h_line("paintwire.type_at", th_pw_script(th_s("type|see docs")));
+    h_line("paintwire.cursor_left", th_pw_script(th_s("type|hello;cursor|2")));
+    h_line("paintwire.cursor_zero", th_pw_script(th_s("type|hello;cursor|0")));
+    h_line("paintwire.cursor_same_noop", th_pw_script(th_s("type|hello;cursor|5")));
+    h_line("paintwire.cursor_beyond_clamp", th_pw_script(th_s("type|hi;cursor|99")));
+    h_line("paintwire.submit_working", th_pw_script(th_s("submit|hi")));
+    h_line("paintwire.submit_stream", th_pw_script(th_s("submit|hi;tp|stream")));
+}
+fn h_paintwire_1() {
+    h_line("paintwire.submit_ok_ready", th_pw_script(th_s("submit|hi;tp|ok")));
+    h_line("paintwire.submit_err", th_pw_script(th_s("submit|hi;tp|err")));
+    h_line("paintwire.submit_ask_footer", th_pw_script(th_s("submit|hi;tp|ask")));
+    h_line("paintwire.submit_ask_reply", th_pw_script(th_s("submit|hi;tp|ask;tp|reply")));
+    h_line("paintwire.submit_ask_ok", th_pw_script(th_s("submit|hi;tp|ask;tp|ok")));
+    h_line("paintwire.submit_esc_int", th_pw_script(th_s("submit|hi;esc;tp|ok")));
+    h_line("paintwire.shell_submit", th_pw_script(th_s("submit|!ls;tp|ok")));
+    h_line("paintwire.second_submit", th_pw_script(th_s("submit|hi;tp|ok;submit|yo;tp|ok")));
+    h_line("paintwire.type_after_settle", th_pw_script(th_s("submit|hi;tp|ok;type|next")));
+    h_line("paintwire.resize_wider", th_pw_script(th_s("resize|40x8")));
+    h_line("paintwire.resize_narrower", th_pw_script(th_s("resize|16x5")));
+    h_line("paintwire.resize_same_noop", th_pw_script(th_s("resize|24x6")));
+    h_line("paintwire.resize_then_type", th_pw_script(th_s("resize|40x8;type|hi")));
+    h_line("paintwire.resize_back", th_pw_script(th_s("resize|40x8;resize|24x6")));
+    h_line("paintwire.resize_small", th_pw_script(th_s("resize|8x3")));
+    h_line("paintwire.resize_tiny_clamp", th_pw_script(th_s("resize|2x1")));
+}
+fn h_paintwire_2() {
+    h_line("paintwire.resize_huge_clamp", th_pw_script(th_s("resize|999x999")));
+    h_line("paintwire.resize_after_type", th_pw_script(th_s("type|hello;resize|32x7")));
+    h_line("paintwire.focus_in_full", th_pw_script(th_s("focus|in")));
+    h_line("paintwire.focus_out_noop", th_pw_script(th_s("focus|out")));
+    h_line("paintwire.focus_in_after_type", th_pw_script(th_s("type|hi;focus|in")));
+    h_line("paintwire.focus_in_twice", th_pw_script(th_s("focus|in;focus|in")));
+    h_line("paintwire.focus_out_then_in", th_pw_script(th_s("focus|out;focus|in")));
+    h_line("paintwire.caps_sync_off", th_pw_script(th_s("caps|0,1;type|hi")));
+    h_line("paintwire.caps_tc_off", th_pw_script(th_s("caps|1,0;type|hi")));
+    h_line("paintwire.caps_both_off", th_pw_script(th_s("caps|0,0;type|hi")));
+    h_line("paintwire.caps_change_noop_then_type", th_pw_script(th_s("caps|0,0;type|x")));
+    h_line("paintwire.caps_restore", th_pw_script(th_s("caps|0,0;type|x;caps|1,1;type|y")));
+    h_line("paintwire.theme_light", th_pw_script(th_s("theme|light")));
+    h_line("paintwire.theme_light_type", th_pw_script(th_s("theme|light;type|hi")));
+    h_line("paintwire.theme_dark_back", th_pw_script(th_s("theme|light;theme|dark")));
+    h_line("paintwire.theme_same_noop", th_pw_script(th_s("theme|dark")));
+}
+fn h_paintwire_3() {
+    h_line("paintwire.theme_bogus", th_pw_script(th_s("theme|bogus;type|hi")));
+    h_line("paintwire.line_on_no_paint", th_pw_script(th_s("line|on;type|hi")));
+    h_line("paintwire.line_on_off", th_pw_script(th_s("line|on;type|hi;line|off")));
+    h_line("paintwire.line_off_noop", th_pw_script(th_s("line|off")));
+    h_line("paintwire.line_resize_focus", th_pw_script(th_s("line|on;resize|40x8;focus|in;line|off")));
+    h_line("paintwire.ac_show", th_pw_script(th_s("ac|mo")));
+    h_line("paintwire.ac_change", th_pw_script(th_s("ac|mo;ac|mod")));
+    h_line("paintwire.ac_off", th_pw_script(th_s("ac|mo;ac|off")));
+    h_line("paintwire.ac_off_noop", th_pw_script(th_s("ac|off")));
+    h_line("paintwire.ac_type", th_pw_script(th_s("type|/mo;ac|mo")));
+    h_line("paintwire.bogus_op", th_pw_script(th_s("bogus;type|hi")));
+    h_line("paintwire.bogus_tp", th_pw_script(th_s("submit|hi;tp|bogus;tp|ok")));
+    h_line("paintwire.long_type_truncate", th_pw_script(th_s("type|abcdefghijklmnopqrstuvwxyz0123456789")));
+    h_line("paintwire.long_submit", th_pw_script(th_s("submit|abcdefghijklmnopqrstuvwxyz;tp|ok")));
+    h_line("paintwire.hist_grows", th_pw_script(th_s("submit|a;tp|ok;submit|b;tp|ok;submit|c;tp|ok")));
+    h_line("paintwire.ask_warning_theme_light", th_pw_script(th_s("theme|light;submit|hi;tp|ask")));
+}
+fn h_paintwire_4() {
+    h_line("paintwire.ask_caps_tc_off", th_pw_script(th_s("caps|1,0;submit|hi;tp|ask")));
+    h_line("paintwire.resize_during_drive", th_pw_script(th_s("submit|hi;resize|40x8;tp|ok")));
+    h_line("paintwire.focus_during_drive", th_pw_script(th_s("submit|hi;focus|in;tp|ok")));
+    h_line("paintwire.focus_while_asking", th_pw_script(th_s("submit|hi;tp|ask;focus|in;tp|reply;tp|ok")));
+    h_line("paintwire.type_during_drive", th_pw_script(th_s("submit|hi;type|xyz;tp|ok")));
+    h_line("paintwire.esc_idle", th_pw_script(th_s("esc")));
+    h_line("paintwire.empty_submit", th_pw_script(th_s("submit|")));
+    h_line("paintwire.paint_after_settle_noop", th_pw_script(th_s("submit|hi;tp|ok;paint;paint")));
+    h_line("paintwire.cursor_move_only", th_pw_script(th_s("type|hello;cursor|3;cursor|4;cursor|4")));
+    h_line("paintwire.resize_height_only", th_pw_script(th_s("resize|24x10")));
+    h_line("paintwire.resize_width_only", th_pw_script(th_s("resize|30x6")));
+    h_line("paintwire.theme_caps_resize_mix", th_pw_script(th_s("theme|light;caps|0,0;resize|32x8;type|hi;focus|in")));
+    h_line("paintwire.line_theme_mix", th_pw_script(th_s("line|on;theme|light;line|off;type|hi")));
+    h_line("paintwire.ac_resize_mix", th_pw_script(th_s("ac|build;resize|16x5;ac|off")));
+    h_line("paintwire.shell_type_paint", th_pw_script(th_s("submit|!ls;tp|stream;tp|ok;type|next")));
+    h_line("paintwire.many_paints", th_pw_script(th_s("paint;paint;type|a;paint;type|b;paint;focus|in;paint")));
+}
+fn h_paintwire_5() {
+    h_line("paintwire.submit_okerr", th_pw_script(th_s("submit|hi;tp|okerr")));
+    h_line("paintwire.submit_intstream", th_pw_script(th_s("submit|hi;tp|intstream")));
+    h_line("paintwire.submit_eof", th_pw_script(th_s("submit|hi;tp|eof")));
+    h_line("paintwire.width_exact_input", th_pw_script(th_s("type|abcdefghijklmnopqrstuv")));
+    h_line("paintwire.width_over_input", th_pw_script(th_s("type|abcdefghijklmnopqrstuvw")));
 }

@@ -16,7 +16,8 @@
 // TUI60 keyedit edit buffer, TUI61 histwire
 // history/autocomplete, TUI62 fuzzywire
 // ranked tables, argvwire real argv, TUI65 settlewire
-// submit drive poll/settle).
+// submit drive poll/settle, TUI66 paintwire frame
+// paint).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -45,7 +46,19 @@ fn main() -> i64 {
     };
     let loop: ThLoop = th_loop_new();
     th_loop_start(&loop, face);
+    let hw: ThHw = th_hw_new();
+    let sw: ThSw = th_sw_new();
+    // Paintwire (TUI66): frame rows from existing state,
+    // diff, th_write_all stdout iff non-empty; caps from
+    // env (th_pw_caps disclosed subset), theme dark
+    // default, line mode never paints.
+    let caps: i64 = th_pw_caps();
+    let line_flag: i64 = 0;
+    if th_line_mode(face) { line_flag = 1; };
+    let pw: ThPw = th_pw_new(face.cols, face.rows,
+        caps & 1, (caps >> 1) & 1, 1, line_flag);
     if th_line_mode(face) {
+        th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         th_loop_line(&loop, 0 - 1);
         return th_main_finish(&m, 0, loop.exit_code);
     };
@@ -55,7 +68,6 @@ fn main() -> i64 {
     th_fx_exec(&fx, enter_mask, sa_io_stdin());
     let inp: ThInput = th_input_open();
     let dec: ThDecoder = th_decoder_new();
-    let hw: ThHw = th_hw_new();
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
@@ -68,7 +80,6 @@ fn main() -> i64 {
     // settles via injected interrupted-stream, EOF
     // settles interrupted before loop finish).
     hw.ke.defer_settle = 1;
-    let sw: ThSw = th_sw_new();
     // Optwire (TUI63): real option lists (slash registry
     // + builtin server commands, real $PWD file walk);
     // skills/refs/agents/server/plugin inputs empty until
@@ -76,6 +87,7 @@ fn main() -> i64 {
     th_hw_opts_real(&hw, th_env_or(
         th_getenv(th_s("PWD")), th_s(".")));
     let resize: ThResize = th_resize_new(face.cols, face.rows);
+    th_pw_paint_stdout(&pw, &hw, &sw, &loop);
     let exit_event: i64 = 4;
     let exit_arg: i64 = 0;
     while loop.phase != 4 {
@@ -98,6 +110,25 @@ fn main() -> i64 {
             exit_event = 5;
         } else if wait_rc == 11 {
             th_loop_signal(&loop, 28);
+            hw.width = resize.last_cols;
+            th_pw_resize(&pw, resize.last_cols,
+                resize.last_rows);
+            th_pw_paint_stdout(&pw, &hw, &sw, &loop);
+        } else if wait_rc == 0 {
+            // Timeout tick: missed-SIGWINCH winsize poll,
+            // then paint (unchanged frame writes nothing).
+            let pcols: i64 = 0;
+            let prows: i64 = 0;
+            if th_winsize_live(&pcols, &prows) {
+                th_resize_notify(&resize, pcols, prows);
+                if th_resize_take(&resize) == 1 {
+                    th_loop_signal(&loop, 28);
+                    hw.width = resize.last_cols;
+                    th_pw_resize(&pw, resize.last_cols,
+                        resize.last_rows);
+                };
+            };
+            th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         } else if wait_rc == 1 {
             hw.width = resize.last_cols;
             while len(dec.queue) as i64 > 0
@@ -121,6 +152,10 @@ fn main() -> i64 {
                     th_sw_tp(&sw, &loop,
                         th_s("intstream"));
                 };
+                if th_eq(sw_label, th_s("focus-in")) {
+                    th_pw_focus_in(&pw);
+                };
+                th_pw_paint_stdout(&pw, &hw, &sw, &loop);
                 if hw.ke.mask1 != 0 {
                     th_fx_exec(&fx, hw.ke.mask1,
                         sa_io_stdin());

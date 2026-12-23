@@ -2000,3 +2000,41 @@ runner executes the prior segments plus settlewire
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script settlewire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Paintwire wiring landed (TUI66, parent bb653464 TUI65
+settlewire, cumulative 460): segment paintwire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported, payload/root untouched. The bin main loop
+never painted; the new ThPw layer assembles frame rows
+from existing state only (header/status/ac/footer/input
+from edit buffer+mode+cursor, ac visible/query/selected,
+ThSw drive phase/footer, loop phase, history count),
+runs th_diff_frame_output, and the bin writes a
+non-empty result to stdout via th_write_all
+(th_pw_paint_stdout) after enter, per decoder event,
+on resize and on timeout ticks; an unchanged frame
+diffs to empty and writes nothing (noop). Resize
+(SIGWINCH take plus missed-SIGWINCH winsize poll on
+timeout) and focus-in invalidate for a full repaint;
+line mode never paints (diff state untouched).
+Sync/truecolor caps are injected per item: script
+caps| op; the bin derives them via th_pw_caps
+(th_sync_output/th_truecolor over TERM/COLORTERM/
+TERM_PROGRAM/TMUX/STY/SSH_TTY/SSH_CONNECTION and
+kitty/wezterm/ghostty/wt/alacritty env presence;
+caps-reply reported flags stay false until the caps
+face wires). Theme colors are injected: script theme|
+op, bin defaults dark, literal-hex tokens primary/
+border/warning via th_theme_token+th_style, truecolor
+SGR quantized by the diff when truecolor is off. Rows
+are ASCII pad/truncate to cols (non-ASCII left
+untruncated, diff span falls back to full rows);
+cursor on the input row style 5. Validation is native
+only: oracle double-run (byte mirror, kind+len+checksum
+per paint) + dump-sa + build-asm (SA_NO_INLINE=1) +
+as/ld segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes the prior segments
+plus paintwire (TH_SEGMENT) and concatenates in oracle
+order. Pty --script paintwire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
