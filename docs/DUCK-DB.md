@@ -3349,3 +3349,95 @@ packed 条目无行校验和，故 hash-only 需新 API 落地：
 - bear 真实图 sync/hash 复测、断电耐久未验；
   workspace 装载 fsync 主导为剩余项（写回带宽
   非 CPU）；save_session sync 化仍后续。
+
+## 第四十四阶段（2026-12-23，save_session sync 化）
+
+自选阶段（muse 87859 二选一）：先实测定位 A/B
+收益。A（装载 fsync 剩余项）：110MB 写分段 fsync
+实测更差（workspace，3 轮中位：单 fsync 2.597s、
+每 8MB fsync 4.491s、每 32MB 4.426s，写回节流；
+且现行 rename 后无目录 fsync，补上只增成本），
+语义不降级前提下无头空间。B（save_session
+sync 化）：duck 路径此前每 save 全历史删+重插
+（message/part，再 asset/blob-ref）并 persist
+两次，journal 超快照触发每轮 snapshot 压实，
+实测约 1.05ms/历史消息/save（500 条 2KB 消息
+0.55s、2000 条 2.14s，无变化也付），sqlite 路径
+自 0.1.57 已增量。选 B。无格式变更（DUCKDB7），
+lib/duck_db.ml 未动（与 phase43 逐字相同）。
+
+### 机制（lib/sqlite_store.ml save_session duck 分支）
+
+- 分类对 duck 实际行（本 session 键控 list），
+  终态保持全量替换语义：历史外行删除（cache
+  miss 也删）、cache 物理同一+seq 同为未变、
+  物理同一 seq 变为 seq-only、cache miss 编码行
+  与 part 行全等降级未变/seq-only（重启 resume
+  不重写）、其余 changed/added。
+- changed/added/seq-only message 行走
+  `Duck_db.upsert_changed_rows` 一个键控批；
+  只有触及消息重建 part/asset/blob-ref
+  （asset/blob-ref 刷新只对 changed，与 sqlite
+  增量 save 同口径）；seq-only 同步 asset/ref
+  的 seq 戳；末尾一次 persist，无变化零 persist
+  （文件 inode/大小不变，单测钉住）。
+- 分类快照在 duck 锁内读，准备（externalize、
+  asset 文件检查）在锁外，变异锁内重读比对：
+  并发改动、候选 id 属他 session、键控批拒绝
+  均回退 legacy 全量重写
+  （save_session_duck_full，旧代码原样保留），
+  终态仍为期望历史。重复 id、cell/行界、foreign
+  part 行预校验在变异前，错误口径同旧。
+- 诚实界：未变行保留原 sm_updated（旧全量重写
+  每轮重置为 created，sqlite 增量同为保留）；
+  cache 命中信任物理同一（同 sqlite），但额外
+  核对 duck 行存在与 seq；part 内容在分类窗口
+  内被并发改而行数不变不检出（message/asset/
+  ref 行与两表行数全比对）；首次全量写入
+  （initial save）仍约 1ms/消息（asset_prepare
+  逐消息锁与文件检查为主项嫌疑，未拆分定位），
+  本阶段未动。
+
+### 读数（合成 session，workspace，同场交错）
+
+phase43 二进制（worktree c458a62）vs phase44，
+3 轮交错、每轮 append 3 次，中位：
+
+| 形态 | n=500 基线 | n=500 p44 | n=2000 基线 | n=2000 p44 |
+|---|---|---|---|---|
+| initial save | 0.575s | 0.576s | 2.110s | 2.094s |
+| unchanged | 0.537s | 0.007s | 2.150s | 0.036s |
+| append 1 | 0.567s | 0.056s | 2.148s | 0.079s |
+
+cache-miss identical（n=2000）2.142 -> 0.137s、
+change-one 2.118 -> 0.100s、delete-half
+0.142 vs 0.167s（压实快照主导，两侧同付，
+明记未改善）。append 剩余约 55-80ms 主项为
+workspace journal fsync（/tmp 同形态约 7ms），
+耐久语义不降级不消。defgraph 复测见 REPORT
+phase44 节：large/DAG 文件逐字不变，批量/单查/
+meta/闭包同量级无回归，装载中位 duck 3.702 vs
+sqlite 4.413s（fsync 噪声，轮序趋势明记）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase44 29/29 ok：unchanged/
+  append-one/cache-miss identical 的 inode 与
+  大小不变、change-one 与 assistant part 替换、
+  删头与 part 级联、seq 交换与 asset/ref seq
+  戳、重复 id 与超界改行预校验拒绝且旧行
+  intact、foreign id 回退、损坏文件拒绝且
+  字节不动。
+- phase19-43 基线 1231 ok 全过，加 phase44 共
+  1260 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；
+  装载 fsync 为写回带宽项（分段 fsync 实测
+  更差）；initial save 逐消息 asset_prepare
+  成本、append fsync 剩余为后续候选。
