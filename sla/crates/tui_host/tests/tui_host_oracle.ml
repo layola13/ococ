@@ -183,4 +183,88 @@ let () =
   i "step.eof" 4;
   i "step.after_done" 0;
   i "step.renders" 8;
-  i "step.exit_code" 0
+  i "step.exit_code" 0;
+  (* external editor mirror: lib/tui_input.ml open_editor *)
+  let editor_command visual editor =
+    if visual <> "" then visual else editor
+  in
+  line "editor.cmd_visual" (editor_command "code -w" "vi");
+  line "editor.cmd_editor" (editor_command "" "vi");
+  line "editor.cmd_none" (editor_command "" "");
+  let normalize content =
+    let strip suffix =
+      if String.ends_with ~suffix content then
+        let body =
+          String.sub content 0 (String.length content - String.length suffix)
+        in
+        if String.contains body '\n' || String.contains body '\r' then content
+        else body
+      else content
+    in
+    if String.ends_with ~suffix:"\r\n" content then strip "\r\n"
+    else if String.ends_with ~suffix:"\n" content then strip "\n"
+    else content
+  in
+  line "editor.norm_lf" (normalize "hello\n");
+  line "editor.norm_crlf" (normalize "hello\r\n");
+  line "editor.norm_multi" (esc (normalize "a\nb\n"));
+  line "editor.norm_only_lf" (normalize "\n");
+  line "editor.norm_none" (normalize "hello");
+  let parts editor =
+    String.split_on_char ' ' editor |> List.filter (fun p -> p <> "")
+  in
+  i "editor.parts" (List.length (parts " code  -w --wait "));
+  line "editor.program" (List.hd (parts "  code -w"));
+  line "editor.temp" (Printf.sprintf "%d.md" 1766534400123);
+  (* editor flow masks: write1 suspend2 spawn4 remove8 resume16
+     apply32; write failure raises before suspend *)
+  i "editor.begin" 1;
+  i "editor.write_ok" (2 + 4);
+  i "editor.exit_content" (8 + 16 + 32);
+  i "editor.outcome" 4;
+  i "editor.resumes" 1;
+  i "editor.removes" 1;
+  i "editor2.begin_none" 0;
+  i "editor2.outcome" 1;
+  line "editor2.error" "Set $VISUAL or $EDITOR to open an external editor";
+  i "editor3.begin" 1;
+  i "editor3.write_fail" 0;
+  i "editor3.resumes" 0;
+  i "editor4.exit_empty" (8 + 16);
+  i "editor4.outcome" 3;
+  i "editor5.exit_code_mask" (8 + 16);
+  line "editor5.error" (Printf.sprintf "Editor exited with code %d" 3);
+  i "editor6.signal_mask" (8 + 16);
+  line "editor6.error" (Printf.sprintf "Editor exited with signal %d" 9);
+  i "editor7.spawn_err_mask" (8 + 16);
+  line "editor7.error" "No such file or directory";
+  i "editor.suspend_mask" (1 + 2);
+  i "editor.resume_mask" (1 + 2 + 4 + 8);
+  i "term.suspend_mask" (1 + 2 + 4 + 8);
+  i "term.suspend_windows" 0;
+  (* transport drive mirror: lib/tui_live.ml drive *)
+  let keep p = List.mem p [ "quota"; "rate-limit"; "internal" ] in
+  b "drive.keep_quota" (keep "quota");
+  b "drive.keep_rate" (keep "rate-limit");
+  b "drive.keep_other" (keep "auth");
+  i "drive.provider_ok" 0;
+  i "drive.provider_quota" (1 + 2);
+  i "drive.provider_auth" 1;
+  i "drive.begin" 1;
+  i "drive.event" 1;
+  i "drive.ask_begin" (1 + 16);
+  i "drive.ask_reply" (1 + 32);
+  i "drive.ok" (1 + 2);
+  i "drive.outcome" 1;
+  i "drive.renders" 5;
+  i "drive.settles" 1;
+  i "drive.after_done" 0;
+  i "drive2.interrupt_event" (1 + 4);
+  i "drive2.result_after_abort" (1 + 2);
+  i "drive2.outcome" 3;
+  i "drive3.error_quota" (1 + 2 + 8);
+  i "drive3.outcome" 2;
+  i "drive4.interrupted_stream" (1 + 2);
+  i "drive4.outcome" 3;
+  i "drive5.finish_error" (1 + 2);
+  i "drive5.outcome" 2

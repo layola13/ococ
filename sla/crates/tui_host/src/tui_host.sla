@@ -636,3 +636,277 @@ fn th_step_event(s: &ThStep, event: i64, arg: i64) -> i64 {
     if event == 8 { s.renders = s.renders + 1; s.dirty = false; return 16 + 1; };
     return 0;
 }
+
+// ---------- external editor + terminal suspend ----------
+// lib/tui_input.ml open_editor + lib/tui_wiring.ml suspend_term/
+// resume_term + terminal.suspend (ctrl+z). Editor flow order is
+// load-bearing: temp file is written BEFORE suspend (a write
+// failure raises Failure with the term still active, no resume,
+// no remove), then suspend, spawn with inherited stdio, wait,
+// read back only on exit 0, remove temp, resume -- remove and
+// resume run on every spawn/wait outcome. Wiring applies only
+// Ok (Some content); every Error leaves the prompt unchanged.
+// suspend_term releases reader then term only: never the pty
+// registry, never full cleanup (logging sink / form presenter
+// stay). resume_term recreates term (mouse from state) and
+// reader, recomputes prev_input_empty, invalidates the frame
+// diff and clears last_drawn -- it is not tui_notty resume_term
+// (refresh of the same term).
+fn th_editor_command(visual: Str, editor: Str) -> Str {
+    if visual.len > 0 { return visual; };
+    return editor;
+}
+
+fn th_contains_newline(s: Str, upto: u64) -> bool {
+    let i: u64 = 0;
+    while i < upto {
+        let b: i64 = str_byte(s, i);
+        if b == 10 || b == 13 { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+// normalizePromptContent: strip one trailing newline (CRLF
+// first) only when the remaining body is single-line.
+fn th_editor_normalize(content: Str) -> Str {
+    if content.len >= 2 && str_byte(content, content.len - 2) == 13 && str_byte(content, content.len - 1) == 10 {
+        let body: u64 = content.len - 2;
+        if th_contains_newline(content, body) { return content; };
+        return str_sub(content, 0, body);
+    };
+    if content.len >= 1 && str_byte(content, content.len - 1) == 10 {
+        let body: u64 = content.len - 1;
+        if th_contains_newline(content, body) { return content; };
+        return str_sub(content, 0, body);
+    };
+    return content;
+}
+
+// Editor command split: spaces only, empty parts dropped,
+// temp file appended as the final argv entry by the caller.
+fn th_editor_parts_count(editor: Str) -> i64 {
+    let n: i64 = 0;
+    let in_part: bool = false;
+    let i: u64 = 0;
+    while i < editor.len {
+        if str_byte(editor, i) == 32 {
+            in_part = false;
+        } else if in_part == false {
+            in_part = true;
+            n = n + 1;
+        };
+        i = i + 1;
+    }
+    return n;
+}
+
+fn th_editor_program(editor: Str) -> Str {
+    let i: u64 = 0;
+    while i < editor.len && str_byte(editor, i) == 32 { i = i + 1; }
+    let start: u64 = i;
+    while i < editor.len && str_byte(editor, i) != 32 { i = i + 1; }
+    return str_sub(editor, start, i - start);
+}
+
+// Temp file basename: "<millis>.md" in the temp dir.
+fn th_editor_temp_name(millis: i64) -> Str {
+    return th_cat(th_s(format("{}", millis)), th_s(".md"));
+}
+
+// Phases: 0 idle, 1 writing temp, 2 editor running, 3 done.
+// Events: 0 begin (arg=1 has editor), 1 write-ok, 2 write-fail,
+// 3 spawn unix-error, 4 exit (arg=code, flag=content empty),
+// 5 signal/stopped (arg=signal; same wording for both).
+// Mask: 1 write temp, 2 suspend term, 4 spawn inherit stdio,
+// 8 remove temp, 16 resume term, 32 apply result to prompt.
+// Outcomes: 0 none, 1 no editor, 2 write failure raised,
+// 3 ok empty (keep prompt), 4 ok content (apply normalized),
+// 5 exit code, 6 signal, 7 spawn unix error.
+struct ThEditor {
+    phase: i64,
+    outcome: i64,
+    outcome_arg: i64,
+    resumes: i64,
+    removes: i64,
+}
+
+fn th_editor_new() -> ThEditor {
+    return ThEditor { phase: 0, outcome: 0, outcome_arg: 0, resumes: 0, removes: 0 };
+}
+
+fn th_editor_finish(e: &ThEditor, outcome: i64, arg: i64, apply: bool) -> i64 {
+    e.phase = 3;
+    e.outcome = outcome;
+    e.outcome_arg = arg;
+    e.removes = e.removes + 1;
+    e.resumes = e.resumes + 1;
+    if apply { return 8 + 16 + 32; };
+    return 8 + 16;
+}
+
+fn th_editor_event(e: &ThEditor, event: i64, arg: i64, flag: bool) -> i64 {
+    if event == 0 {
+        if e.phase != 0 { return 0; };
+        if arg == 0 {
+            e.phase = 3;
+            e.outcome = 1;
+            return 0;
+        };
+        e.phase = 1;
+        return 1;
+    };
+    if event == 1 {
+        if e.phase != 1 { return 0; };
+        e.phase = 2;
+        return 2 + 4;
+    };
+    if event == 2 {
+        if e.phase != 1 { return 0; };
+        e.phase = 3;
+        e.outcome = 2;
+        return 0;
+    };
+    if e.phase != 2 { return 0; };
+    if event == 3 { return th_editor_finish(e, 7, 0, false); };
+    if event == 5 { return th_editor_finish(e, 6, arg, false); };
+    if event == 4 {
+        if arg != 0 { return th_editor_finish(e, 5, arg, false); };
+        if flag { return th_editor_finish(e, 3, 0, false); };
+        return th_editor_finish(e, 4, 0, true);
+    };
+    return 0;
+}
+
+// Exact editor error wording; spawn unix-error passes the OS
+// message through unchanged.
+fn th_editor_error_text(outcome: i64, arg: i64, unix_msg: Str) -> Str {
+    if outcome == 1 { return th_s("Set $VISUAL or $EDITOR to open an external editor"); };
+    if outcome == 5 {
+        return th_cat(th_s("Editor exited with code "), th_s(format("{}", arg)));
+    };
+    if outcome == 6 {
+        return th_cat(th_s("Editor exited with signal "), th_s(format("{}", arg)));
+    };
+    if outcome == 7 { return unix_msg; };
+    return th_s("");
+}
+
+// suspend_term mask: 1 release reader, 2 release term.
+// Bits 4 (pty shutdown) and 8 (full cleanup) must never appear.
+fn th_suspend_term_mask() -> i64 { return 1 + 2; }
+
+// resume_term mask: 1 create term (mouse from state),
+// 2 create reader, 4 invalidate frame diff,
+// 8 recompute prev_input_empty + clear last_drawn/draw clock.
+fn th_resume_term_mask() -> i64 { return 1 + 2 + 4 + 8; }
+
+// terminal.suspend (ctrl+z, non-Windows): suspend term, SIGTSTP
+// the process group (kill error ignored), resume on SIGCONT,
+// force draw. Mask: 1 suspend, 2 kill(0,SIGTSTP), 4 resume,
+// 8 force draw. Windows: no-op.
+fn th_terminal_suspend_mask(windows: bool) -> i64 {
+    if windows { return 0; };
+    return 1 + 2 + 4 + 8;
+}
+
+// ---------- transport drive wiring ----------
+// lib/tui_live.ml drive + transport_of_provider. Render fires
+// after begin, after every event, around ask (footer up/clear)
+// and before on_settle on every terminal path (finish, failure,
+// interrupt) so a slow persist never freezes the final frame.
+// poll_interrupt is consulted after every event; arming it
+// aborts the transport and settles "interrupted" regardless of
+// the transport's own result. Interrupted_stream from the
+// provider settles the same way. on_settle runs exactly once.
+// transport_of_provider ignores ask (provider transports never
+// consult it) and parks the structured error only for
+// quota/rate-limit/internal; credentials never pass through.
+fn th_structured_keep(problem: Str) -> bool {
+    if th_eq(problem, th_s("quota")) { return true; };
+    if th_eq(problem, th_s("rate-limit")) { return true; };
+    if th_eq(problem, th_s("internal")) { return true; };
+    return false;
+}
+
+// Provider outcome mask: 0 ok; error = 1 return Error(message)
+// plus 2 park structured error when th_structured_keep.
+fn th_provider_outcome_mask(ok: bool, problem: Str) -> i64 {
+    if ok { return 0; };
+    if th_structured_keep(problem) { return 1 + 2; };
+    return 1;
+}
+
+// Phases: 0 idle, 1 running, 2 aborting (interrupt armed),
+// 3 done. Events: 0 begin, 1 stream event (flag=poll_interrupt
+// armed), 2 ask begin, 3 ask reply, 4 transport ok
+// (flag=finish_turn error), 5 transport error (flag=structured
+// keep), 6 interrupted stream.
+// Mask: 1 render, 2 settle (on_settle), 4 abort transport,
+// 8 park structured error, 16 footer up, 32 footer clear.
+// Outcomes: 0 running, 1 ok, 2 error, 3 interrupted.
+struct ThDrive {
+    phase: i64,
+    outcome: i64,
+    renders: i64,
+    settles: i64,
+    asking: bool,
+}
+
+fn th_drive_new() -> ThDrive {
+    return ThDrive { phase: 0, outcome: 0, renders: 0, settles: 0, asking: false };
+}
+
+fn th_drive_settle(d: &ThDrive, outcome: i64, extra: i64) -> i64 {
+    d.phase = 3;
+    d.outcome = outcome;
+    d.asking = false;
+    d.renders = d.renders + 1;
+    d.settles = d.settles + 1;
+    return 1 + 2 + extra;
+}
+
+fn th_drive_event(d: &ThDrive, event: i64, flag: bool) -> i64 {
+    if event == 0 {
+        if d.phase != 0 { return 0; };
+        d.phase = 1;
+        d.renders = d.renders + 1;
+        return 1;
+    };
+    if d.phase == 0 || d.phase == 3 { return 0; };
+    if event == 1 {
+        d.renders = d.renders + 1;
+        if flag && d.phase == 1 {
+            d.phase = 2;
+            return 1 + 4;
+        };
+        return 1;
+    };
+    if event == 2 {
+        if d.phase != 1 || d.asking { return 0; };
+        d.asking = true;
+        d.renders = d.renders + 1;
+        return 1 + 16;
+    };
+    if event == 3 {
+        if d.asking == false { return 0; };
+        d.asking = false;
+        d.renders = d.renders + 1;
+        return 1 + 32;
+    };
+    if d.phase == 2 {
+        // Interrupt armed: any transport result settles
+        // interrupted, structured error is not parked.
+        return th_drive_settle(d, 3, 0);
+    };
+    if event == 6 { return th_drive_settle(d, 3, 0); };
+    if event == 5 {
+        if flag { return th_drive_settle(d, 2, 8); };
+        return th_drive_settle(d, 2, 0);
+    };
+    if event == 4 {
+        if flag { return th_drive_settle(d, 2, 0); };
+        return th_drive_settle(d, 1, 0);
+    };
+    return 0;
+}

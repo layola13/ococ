@@ -92,13 +92,30 @@ once they exist, harness fills it deterministically.
    Remaining effectful: filling ThHostProbe from real externs,
    executing action masks (write/read/select), transport_of_
    provider, ensure_dirs/debug log.
+   Editor/transport wiring landed meanwhile (pure): external
+   editor flow (VISUAL>EDITOR, normalize single trailing
+   newline, space-split argv, `<millis>.md` temp written before
+   suspend, remove+resume on every outcome, apply only Ok
+   content, exact error wording), suspend_term/resume_term
+   masks (release reader+term only, never pty/cleanup; resume
+   recreates term+reader, invalidates frame), terminal.suspend
+   ctrl+z (suspend, SIGTSTP process group, resume, force draw;
+   Windows no-op), transport drive (render before settle on
+   every path, poll_interrupt abort settles interrupted,
+   ask footer up/clear, settle exactly once, structured error
+   parked only quota/rate-limit/internal, provider ask ignored).
 3. pty smoke vs original 1:1 (pty_smoke.py): same winsize/env/
    fixture/keys, mid-run resize, placeholder-only normalization,
-   byte compare + exit code compare. `--self-test` runs a raw
+   byte compare + exit code compare. Winsize is set on the pty
+   slave before fork (no ioctl-after-exec race); keys go out
+   after the alt-screen wait marker. `--self-test` runs a raw
    fixture on both sides (rc0, byte-identical) proving the
-   harness; `--save-prefix` captures normalized transcripts so
-   the original baseline can be recorded before the assembled
-   entry exists and compared later. Real orig-vs-assembled run
-   waits on entry wiring.
+   harness; `--capture-orig PREFIX` records the original
+   baseline alone (PREFIX.orig + PREFIX.meta.json provenance:
+   argv/winsize/keys/env/rc/sha256; refuses overwrite without
+   `--force`) and `--compare-prefix PREFIX` replays the recorded
+   parameters against the assembled binary. Real
+   orig-vs-assembled run waits on entry wiring; no baseline
+   has been captured from the AJ2 tree (not executed).
    Report to xiaomao for independent rerun; WIP until native
    serial rerun 0-diff.
