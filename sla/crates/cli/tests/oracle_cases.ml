@@ -902,6 +902,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-short-dup-session", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-short-dup-continue", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-short-dup-prompt", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-mixed-dup-model", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-mixed-dup-session", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4481,5 +4483,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-short-dup-prompt", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "-p"; "x"; "-p"; "y"]))
+  );
+  ("ab7-mini-mixed-dup-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "-m"; "x"; "--model=y"]))
+  );
+  ("ab7-mini-mixed-dup-session", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "-s"; "ses_x"; "--session=ses_y"]))
   );
 ]
