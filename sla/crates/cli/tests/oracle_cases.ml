@@ -826,6 +826,8 @@ let setups : (string * setup) list = [
   ("ab7-mcp-list-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-plugin-list-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-session-list-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-config-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-service-status-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4177,5 +4179,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-session-list-seeded5", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "list"]))
+  );
+  ("ab7-debug-config-seeded5", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "config"]))
+  );
+  ("ab7-service-status-seeded5", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["service"; "status"]))
   );
 ]

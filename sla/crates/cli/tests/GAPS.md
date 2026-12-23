@@ -205,6 +205,8 @@
   only). AB7-S103 covered auth export/mcp list
   seeded5 (seeded5 increment only). AB7-S104
   covered plugin/session list seeded5 (seeded5
+  increment only). AB7-S105 covered debug
+  config/service status seeded5 (seeded5
   increment only). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
