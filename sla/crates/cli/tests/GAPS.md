@@ -253,6 +253,7 @@
   AB7-S144 segment covered mini fork-maybe/continue-maybe dispatch
   (independent segment harness cli_harness_seg144.sla, not whole).
   AB7-S145 segment covered mini replay-maybe/no-replay-maybe dispatch.
+  AB7-S146 segment covered mini fork-yes/continue-yes dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
