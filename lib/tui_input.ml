@@ -1898,18 +1898,122 @@ let select_reference state ac opt =
        stays mentionless, and a mentioned chip's range moves.
        Here the chip list is separate from mentions, so match it
        by name (and the reference root, when there is one)
-       before adding a second part for the same file. *)
+       before adding a second part for the same file. The URI
+       itself is the identity, whatever name or mention text the
+       part was restored with (a history part whose name differs
+       from its mention stays a chip, codec.ts/par602): a chip
+       whose file: uri names this option's path -- the reference
+       server path, or the local value resolved like
+       mention_uri -- with the same line-range query dedups too,
+       and its mention text becomes the newly inserted one. A
+       different range query is a different URI and does not. *)
+    let parsed_value = Tui_util.parse_file_line_range opt.value in
+    let expected_paths =
+      match opt.server_path with
+      | Some root ->
+          let trimmed =
+            if
+              String.length root > 1
+              && root.[String.length root - 1] = '/'
+            then String.sub root 0 (String.length root - 1)
+            else root
+          in
+          [ root; trimmed ]
+      | None ->
+          [
+            normalize_posix_path
+              (if Filename.is_relative parsed_value.base then
+                 Filename.concat (Sys.getcwd ()) parsed_value.base
+               else parsed_value.base);
+          ]
+    in
+    let percent_decode text =
+      let buf = Buffer.create (String.length text) in
+      let rec go i =
+        if i < String.length text then begin
+          if
+            text.[i] = '%' && i + 2 < String.length text
+            && (match
+                  int_of_string_opt ("0x" ^ String.sub text (i + 1) 2)
+                with
+                | Some code ->
+                    Buffer.add_char buf (Char.chr code);
+                    true
+                | None -> false)
+          then go (i + 3)
+          else begin
+            Buffer.add_char buf text.[i];
+            go (i + 1)
+          end
+        end
+      in
+      go 0;
+      Buffer.contents buf
+    in
+    let uri_matches uri =
+      if not (starts_with "file://" uri) then false
+      else
+        let rest = String.sub uri 7 (String.length uri - 7) in
+        let path, query =
+          match String.index_opt rest '?' with
+          | Some at ->
+              ( String.sub rest 0 at,
+                Some
+                  (String.sub rest (at + 1)
+                     (String.length rest - at - 1)) )
+          | None -> (rest, None)
+        in
+        let path =
+          if starts_with "/" path then path
+          else
+            match String.index_opt path '/' with
+            | Some at ->
+                let host = String.sub path 0 at in
+                if host = "" || host = "localhost" then
+                  String.sub path at (String.length path - at)
+                else "//" ^ path
+            | None -> "//" ^ path
+        in
+        let range_matches =
+          match (parsed_value.line_range, query) with
+          | None, (None | Some "") -> true
+          | Some (start_line, end_line), Some query ->
+              let params =
+                String.split_on_char '&' query
+                |> List.map (fun pair ->
+                       match String.index_opt pair '=' with
+                       | Some at ->
+                           ( String.sub pair 0 at,
+                             percent_decode
+                               (String.sub pair (at + 1)
+                                  (String.length pair - at - 1)) )
+                       | None -> (pair, ""))
+              in
+              params
+              = ([ ("start", Json.js_number_text start_line) ]
+                @
+                match end_line with
+                | Some end_line ->
+                    [ ("end", Json.js_number_text end_line) ]
+                | None -> [])
+          | _ -> false
+        in
+        range_matches
+        && List.mem (percent_decode path) expected_paths
+    in
     let same_file_chip (f : file_chip) =
       (opt.kind = OFile || opt.kind = OReference)
-      && (f.label = "" || f.label = shown)
-      && (f.name = Some opt.value || (f.name = None && f.label = shown))
-      &&
-      match opt.server_path with
-      | None -> true
-      | Some root ->
-          f.path = Some root || f.uri = "file://" ^ root
-          || f.uri = "file://" ^ root ^ "/"
-          || starts_with ("file://" ^ root ^ "/") f.uri
+      && (uri_matches f.uri
+          || ((f.label = "" || f.label = shown)
+              && (f.name = Some opt.value
+                  || (f.name = None && f.label = shown))
+              &&
+              match opt.server_path with
+              | None -> true
+              | Some root ->
+                  f.path = Some root || f.uri = "file://" ^ root
+                  || f.uri = "file://" ^ root ^ "/"
+                  || starts_with ("file://" ^ root ^ "/") f.uri))
     in
     let chip_matched = List.exists same_file_chip state.files in
     let files =
@@ -1920,7 +2024,14 @@ let select_reference state ac opt =
           (fun (f : file_chip) ->
             if (not !moved) && same_file_chip f && f.label <> "" then begin
               moved := true;
-              { f with start = mention.start; stop = mention.stop }
+              (* insertPart rewrites the kept part's mention text
+                 to the newly inserted one *)
+              {
+                f with
+                label = shown;
+                start = mention.start;
+                stop = mention.stop;
+              }
             end
             else f)
           state.files
@@ -1935,7 +2046,29 @@ let select_reference state ac opt =
               if
                 (not !moved)
                 && (m.kind = File || m.kind = Reference)
-                && m.name = opt.value && m.path = opt.server_path
+                && ((m.name = opt.value && m.path = opt.server_path)
+                    (* the same URI under another display name:
+                       the kept part's mention is rewritten, not
+                       duplicated (insertPart) *)
+                    || (let parsed_name =
+                          Tui_util.parse_file_line_range m.name
+                        in
+                        parsed_name.line_range
+                        = parsed_value.line_range
+                        &&
+                        match m.path with
+                        | Some path -> List.mem path expected_paths
+                        | None ->
+                            List.mem
+                              (normalize_posix_path
+                                 (if
+                                    Filename.is_relative
+                                      parsed_name.base
+                                  then
+                                    Filename.concat (Sys.getcwd ())
+                                      parsed_name.base
+                                  else parsed_name.base))
+                              expected_paths))
               then begin
                 moved := true;
                 mention
