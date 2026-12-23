@@ -2091,23 +2091,24 @@ let entry_to_json (entry : Tui_input.history_entry) =
       (fun (m : Tui_input.mention) ->
         if m.kind = Tui_input.File || m.kind = Tui_input.Reference then
           Some
-            (Json.Object
-               [
-                 ("uri", Json.String (mention_uri m));
-                 ("name", Json.String m.name);
-                 ("mention", mention_json m.start m.stop m.text);
-               ])
+            ( m.start,
+              Json.Object
+                [
+                  ("uri", Json.String (mention_uri m));
+                  ("name", Json.String m.name);
+                  ("mention", mention_json m.start m.stop m.text);
+                ] )
         else None)
       entry.mentions
   in
-  let files =
-    mention_files
-    @ List.map
+  let chip_files =
+    List.map
       (fun (f : Tui_input.file_chip) ->
         (* pasteAttachment/codec.ts file part order: uri, name,
            description, path, mention; persistablePrompt appends
            server last for a server's own file *)
-        Json.Object
+        ( f.start,
+          Json.Object
           ([ ("uri", Json.String f.uri) ]
           @ (match f.name with
              | Some name -> [ ("name", Json.String name) ]
@@ -2131,8 +2132,31 @@ let entry_to_json (entry : Tui_input.history_entry) =
                ])
           @ match f.server with
             | Some server -> [ ("server", Json.String server) ]
-            | None -> []))
+            | None -> []) ))
         entry.files
+  in
+  (* The original keeps one files list (insertPart/pasteAttachment
+     push in composer order, and syncExtmarksWithPromptParts
+     refills the mentioned slots in document order on every edit,
+     preserveMentionlessPromptAttachments keeping a mentionless
+     part's slot). This replica splits file mentions from chips,
+     so writing every mention before every chip reordered a prompt
+     like "[Image 1] @a.ts" on its way into history/the stash --
+     and a history entry the original wrote came back reordered.
+     Merge the two lists by mention start instead, each list's
+     own order kept; a mentionless chip's recorded start (0 for
+     an absent mention) is its merge key, and a tie goes to the
+     mention, as an @ part at the same offset was the one the
+     sync placed there. *)
+  let files =
+    let rec merge mentions chips =
+      match (mentions, chips) with
+      | [], rest | rest, [] -> List.map snd rest
+      | (m_start, m_json) :: mentions', (c_start, c_json) :: chips' ->
+          if m_start <= c_start then m_json :: merge mentions' chips
+          else c_json :: merge mentions chips'
+    in
+    merge mention_files chip_files
   in
   (* history.tsx/stash.tsx entry shape: the composer prompt
      (emptyPrompt field order text/files/agents/skills/pasted,
