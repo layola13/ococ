@@ -15,8 +15,9 @@
    index present, ALTER ADD COLUMN literal default, int
    extremes, blob/null/utf8 text), overflow pages,
    freelist/deleted rows, VIRTUAL vs STORED generated
-   columns, WITHOUT ROWID / virtual (FTS5) / FLOAT
-   honest skip report, UTF-16 (phase 52: now read;
+   columns, WITHOUT ROWID / virtual (FTS5) honest skip
+   report (FLOAT: phase 53 imports as "%.17g" Text),
+   UTF-16 (phase 52: now read;
    assertions below follow), WAL sidecar
    replay (data only in -wal), import into duck + save/
    reload, SQL dump export shape, and corruption
@@ -1240,17 +1241,18 @@ let () =
           (find_table utables "ft")));
   let _udb, ureport = die (Sqlite_file.import_to_duck unsupported) in
   (* phase 52: wr + FTS5 shadow ft_idx/ft_config
-     (WITHOUT ROWID) import; fl (FLOAT) and ft
-     (virtual) still skip with reasons *)
+     (WITHOUT ROWID) import; phase 53: fl (FLOAT)
+     imports as "%.17g" Text, counted; ft (virtual)
+     still skips with reason *)
   check "import report imported tables"
     (ureport.ir_imported
-     = [ ("wr", 1); ("ok", 1); ("ft_data", 3);
+     = [ ("wr", 1); ("fl", 1); ("ok", 1); ("ft_data", 3);
          ("ft_idx", 1); ("ft_content", 1);
-         ("ft_docsize", 1); ("ft_config", 1) ]);
+         ("ft_docsize", 1); ("ft_config", 1) ]
+     && ureport.ir_float_cells = 1);
   check "import report skipped with reasons"
     (ureport.ir_skipped
-     = [ ("fl", "contains FLOAT values (no duck cell)");
-         ("ft", "virtual table (module fts5)") ]);
+     = [ ("ft", "virtual table (module fts5)") ]);
   (* phase 52: UTF-16le reads, text decodes to UTF-8 *)
   let utf16 = fixture "utf16.db" utf16_hex in
   check "utf16 encoding reads"
@@ -1277,7 +1279,7 @@ let () =
   check "import basic report"
     (report.ir_imported
      = [ ("defs", 60); ("sections", 60); ("misc", 5) ]
-     && report.ir_skipped = []);
+     && report.ir_skipped = [] && report.ir_float_cells = 0);
   check "imported duck row counts"
     (Duck_db.table_row_count db "defs" = 60
      && Duck_db.table_row_count db "misc" = 5);

@@ -57,7 +57,7 @@ let () =
   assert (result.Deps.exit_code = None);
   assert (ran = []);
   assert (contains output "Some system dependencies are missing:");
-  assert (contains output "sqlite3 (optional) - legacy sqlite import");
+  assert (contains output "sqlite3 (optional) - v1/next legacy sources");
   assert (contains output "curl (optional) - HTTP fallback if sqrequest is missing");
   assert (contains output "ffmpeg (optional) - image resizing");
   assert (not (contains output "bun"));

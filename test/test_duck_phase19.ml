@@ -373,7 +373,9 @@ let () =
     (Sqlite_store.append_message db "ses_imp"
        (Message.user "stock hello"));
   Sqlite_store.close db;
-  (* checkpoint WAL so immutable read sees every row *)
+  (* checkpoint WAL for a deterministic fixture (phase
+     53: the native-reader import replays an
+     uncheckpointed -wal too; phase53 covers that) *)
   ignore
     (Sys.command
        (Printf.sprintf "sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'"

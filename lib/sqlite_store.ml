@@ -821,73 +821,110 @@ let restrict_to_owner path =
       [ path; path ^ "-wal"; path ^ "-shm" ]
   end
 
-(* ---- legacy stock import (phase 19) ----
+(* ---- legacy stock import (phase 19; native reader
+   since phase 53) ----
 
    First duck start (the default since phase 26, or [--db
    duck]) with no duck file but an existing
    sqlite database: copy every row of the 33 schema tables
-   into the duck file, one-way.  The sqlite file is opened
-   read-only immutable (mode=ro&immutable=1) through a separate
-   sqlite3 process, so the import cannot modify it -- and the
-   file digest is verified identical before and after the
-   read, aborting (and removing the new duck file) if it
-   changed under us.  Immutable means an uncheckpointed -wal
-   is not read: run once with --db sqlite (or checkpoint)
-   first if the WAL holds unmerged rows.  Columns are
-   intersected with the duck table shape (older schemas may
-   lack newer columns; those import as NULL), integer columns
-   keep Int cells, everything else Text (blob bytes ride the
-   hex encoding, NULs included).  A table over the duck row
-   bound or a cell over the 1MiB bound fails the whole import
-   honestly -- no partial duck file, sqlite untouched, start
-   with --db sqlite to keep using the stock database.
-   Rollback after a successful import is deleting the duck
-   file and starting with --db sqlite; rows written to duck
-   since the import are not written back. *)
+   into the duck file, one-way.  Phase 53: the read goes
+   through the native read-only reader ([Sqlite_file]),
+   no sqlite3 subprocess -- the [sqlite3] argument is
+   kept for signature stability and is unused on this
+   path, so a nonexistent sqlite3 path still imports.
+   The reader never writes the sqlite file, and it
+   replays an uncheckpointed -wal sidecar (the old
+   immutable subprocess read could not see those rows;
+   no checkpoint-first step is needed any more).  The
+   digests of the main file and the -wal sidecar are
+   verified identical before and after the read,
+   aborting if either changed under us; the duck file is
+   saved only at the very end, so an aborted or failed
+   import leaves no partial duck file.  Columns are
+   intersected with the duck table shape (older schemas
+   may lack newer columns; those import as NULL).
+   Declared-type affinity follows the sqlite substring
+   rules (INT / CHAR / CLOB / TEXT / BLOB / REAL / FLOA
+   / DOUB): integer-affinity columns keep Int cells (a
+   text/blob value that parses as an integer becomes
+   Int, otherwise it stays Text, as before), every
+   other column lands as Text -- integers rendered
+   decimal, FLOAT rendered "%.17g" so [float_of_string]
+   reads it back bit-exactly (session_v2.cost), text and
+   blob bytes verbatim (NULs included), NULL as NULL.
+   A reader refusal (corrupt file, a virtual table among
+   the 33, ...) fails the whole import with the table
+   and reason named -- no silent table skip.  A table
+   over the duck row bound or a cell over the 1MiB bound
+   likewise fails the whole import honestly, sqlite
+   untouched; start with --db sqlite to keep using the
+   stock database.  Rollback after a successful import
+   is deleting the duck file and starting with --db
+   sqlite; rows written to duck since the import are not
+   written back. *)
 
 let file_digest path =
   try Some (Digest.to_hex (Digest.file path)) with _ -> None
 
-let import_read_rows ~sqlite3 path sql =
-  let argv =
-    [| sqlite3; "-readonly"; "-batch"; "-noheader"; "-list";
-       sqlite_ro_uri path; sql |]
-  in
-  try
-    let ic = Unix.open_process_args_in sqlite3 argv in
-    let lines = ref [] in
-    (try
-       while true do
-         lines := input_line ic :: !lines
-       done
-     with End_of_file -> ());
-    match Unix.close_process_in ic with
-    | Unix.WEXITED 0 ->
-        Ok
-          (List.rev !lines
-          |> List.filter (fun line -> line <> "")
-          |> List.map decode_row)
-    | Unix.WEXITED code ->
-        Error
-          (Printf.sprintf "sqlite3 exited with code %d reading %s"
-             code path)
-    | Unix.WSIGNALED signal ->
-        Error
-          (Printf.sprintf "sqlite3 killed by signal %d reading %s"
-             signal path)
-    | Unix.WSTOPPED signal ->
-        Error
-          (Printf.sprintf "sqlite3 stopped by signal %d reading %s"
-             signal path)
-  with
-  | Unix.Unix_error (error, _, _) ->
-      Error
-        (Printf.sprintf "cannot execute %s: %s" sqlite3
-           (Unix.error_message error))
-  | Invalid_argument message -> Error ("bad import row: " ^ message)
+(* sqlite column affinity by the declared-type substring
+   rules (phase 53): INT first, then CHAR/CLOB/TEXT,
+   then BLOB (or no declared type), then REAL/FLOA/DOUB,
+   else numeric.  Only the integer case changes the duck
+   cell shape, matching the old pragma-based [is_int]
+   (declared type containing INT). *)
+type import_affinity =
+  | Aff_integer
+  | Aff_text
+  | Aff_blob
+  | Aff_real
+  | Aff_numeric
 
-let import_legacy_to_duck ~sqlite3 path duck_path =
-  let before = file_digest path in
+let import_affinity declared =
+  let upper = String.uppercase_ascii declared in
+  let contains needle =
+    let n = String.length upper and m = String.length needle in
+    let rec go i =
+      i + m <= n && (String.sub upper i m = needle || go (i + 1))
+    in
+    go 0
+  in
+  if contains "INT" then Aff_integer
+  else if contains "CHAR" || contains "CLOB" || contains "TEXT"
+  then Aff_text
+  else if declared = "" || contains "BLOB" then Aff_blob
+  else if contains "REAL" || contains "FLOA" || contains "DOUB"
+  then Aff_real
+  else Aff_numeric
+
+(* One sqlite value -> duck cell under the column's
+   declared-type affinity.  Integer columns: Int stays
+   Int; a text/blob value that parses as an integer
+   becomes Int, otherwise Text verbatim (the old
+   CAST-AS-TEXT behaviour); a float renders "%.17g"
+   Text.  Every other column: Text -- integers decimal,
+   floats "%.17g" (bit-exact through [float_of_string]),
+   text/blob bytes verbatim.  NULL stays NULL. *)
+let import_cell affinity value =
+  match value with
+  | Sqlite_file.Null -> Duck_db.Null
+  | Sqlite_file.Int i -> (
+      match affinity with
+      | Aff_integer -> Duck_db.Int i
+      | Aff_text | Aff_blob | Aff_real | Aff_numeric ->
+          Duck_db.Text (Int64.to_string i))
+  | Sqlite_file.Float f ->
+      Duck_db.Text (Printf.sprintf "%.17g" f)
+  | Sqlite_file.Text s | Sqlite_file.Blob s -> (
+      match affinity with
+      | Aff_integer -> (
+          match Int64.of_string_opt s with
+          | Some n -> Duck_db.Int n
+          | None -> Duck_db.Text s)
+      | Aff_text | Aff_blob | Aff_real | Aff_numeric ->
+          Duck_db.Text s)
+
+let import_legacy_to_duck ~sqlite3:_ path duck_path =
+  let before = (file_digest path, file_digest (path ^ "-wal")) in
   let duck = Duck_db.open_db () in
   let ( let* ) = Result.bind in
   let* () =
@@ -895,93 +932,111 @@ let import_legacy_to_duck ~sqlite3 path duck_path =
       (fun msg -> "duck import init: " ^ msg)
       (Result.map ignore (Duck_backend.init_tables duck))
   in
-  let* tables =
-    import_read_rows ~sqlite3 path
-      (select_encoded [ "name" ]
-         "FROM sqlite_master WHERE type = 'table'")
-  in
-  let present =
-    List.filter_map
-      (function [ Some name ] -> Some name | _ -> None)
-      tables
-  in
   let total = ref 0 in
+  (* one image load for all 33 tables
+     ([Sqlite_file.with_tables]); a file-level refusal is
+     the outer Error, per-table refusals name the table *)
   let* () =
-    List.fold_left
-      (fun acc table ->
-        let* () = acc in
-        if not (List.mem table present) then Ok ()
-        else
-          match Duck_db.table_columns duck table with
-          | None -> Ok ()
-          | Some columns ->
-              let* pragma =
-                import_read_rows ~sqlite3 path
-                  (select_encoded [ "name"; "type" ]
-                     ("FROM pragma_table_info(" ^ sql_text table ^ ")"))
-              in
-              let sqlite_columns =
-                List.filter_map
-                  (function
-                    | [ Some name; Some type_ ] -> Some (name, type_)
-                    | [ Some name; None ] -> Some (name, "")
-                    | _ -> None)
-                  pragma
-              in
-              let shared =
-                List.filter
-                  (fun column -> List.mem_assoc column sqlite_columns)
-                  columns
-              in
-              if shared = [] then Ok ()
-              else
-                let* rows =
-                  import_read_rows ~sqlite3 path
-                    (select_encoded shared ("FROM \"" ^ table ^ "\""))
-                in
-                let is_int column =
-                  match List.assoc_opt column sqlite_columns with
-                  | Some type_ ->
-                      let upper = String.uppercase_ascii type_ in
-                      let rec contains i =
-                        i + 3 <= String.length upper
-                        && (String.sub upper i 3 = "INT"
-                           || contains (i + 1))
-                      in
-                      contains 0
-                  | None -> false
-                in
-                let cells_of row =
-                  List.map
-                    (fun column ->
-                      match
-                        List.mapi (fun i c -> (c, i)) shared
-                        |> List.assoc_opt column
-                      with
-                      | None -> Duck_db.Null
-                      | Some index -> (
-                          match List.nth_opt row index with
-                          | Some (Some value) ->
-                              if is_int column then
-                                match Int64.of_string_opt value with
-                                | Some n -> Duck_db.Int n
-                                | None -> Duck_db.Text value
-                              else Duck_db.Text value
-                          | _ -> Duck_db.Null))
-                    columns
-                in
-                let cell_rows = List.map cells_of rows in
-                total := !total + List.length cell_rows;
-                Result.map_error
-                  (fun msg -> "duck import " ^ table ^ ": " ^ msg)
-                  (Duck_db.import_rows duck table cell_rows))
-      (Ok ()) full_tables
+    match
+      Sqlite_file.with_tables path (fun tables scan ->
+          List.fold_left
+            (fun acc table ->
+              let* () = acc in
+              match
+                List.find_opt
+                  (fun ti -> ti.Sqlite_file.ti_name = table)
+                  tables
+              with
+              | None -> Ok ()
+              | Some ti -> (
+                  match Duck_db.table_columns duck table with
+                  | None -> Ok ()
+                  | Some columns ->
+                      if ti.Sqlite_file.ti_virtual then
+                        Error
+                          ("duck import " ^ table
+                           ^ ": virtual table (module "
+                           ^ Option.value ti.ti_virtual_module
+                               ~default:"unknown"
+                           ^ ") not read")
+                      else
+                        let shared =
+                          List.filter
+                            (fun column ->
+                              List.mem column ti.ti_columns)
+                            columns
+                        in
+                        if shared = [] then Ok ()
+                        else
+                          let* rows =
+                            Result.map_error
+                              (fun msg ->
+                                "duck import " ^ table ^ ": "
+                                ^ msg)
+                              (scan ti)
+                          in
+                          (* duck column -> (sqlite index,
+                             affinity); a column the sqlite
+                             schema lacks imports as NULL *)
+                          let plan =
+                            List.map
+                              (fun column ->
+                                match
+                                  List.mapi
+                                    (fun i c -> (c, i))
+                                    ti.ti_columns
+                                  |> List.assoc_opt column
+                                with
+                                | None -> None
+                                | Some index ->
+                                    let declared =
+                                      Option.value
+                                        (List.assoc_opt column
+                                           ti.ti_column_types)
+                                        ~default:""
+                                    in
+                                    Some
+                                      ( index,
+                                        import_affinity declared
+                                      ))
+                              columns
+                          in
+                          let cell_rows =
+                            List.map
+                              (fun (_rowid, values) ->
+                                List.map
+                                  (function
+                                    | None -> Duck_db.Null
+                                    | Some (index, affinity) -> (
+                                        match
+                                          List.nth_opt values
+                                            index
+                                        with
+                                        | Some value ->
+                                            import_cell affinity
+                                              value
+                                        | None -> Duck_db.Null))
+                                  plan)
+                              rows
+                          in
+                          total :=
+                            !total + List.length cell_rows;
+                          Result.map_error
+                            (fun msg ->
+                              "duck import " ^ table ^ ": "
+                              ^ msg)
+                            (Duck_db.import_rows duck table
+                               cell_rows)))
+            (Ok ()) full_tables)
+    with
+    | Error msg -> Error ("duck import: " ^ msg)
+    | Ok result -> result
   in
-  let after = file_digest path in
+  let after = (file_digest path, file_digest (path ^ "-wal")) in
   if before <> after then
     Error
       ("duck import aborted: sqlite file changed during read: "
-      ^ path)
+       ^ path)
   else
     match Duck_db.save duck duck_path with
     | Ok () -> Ok !total

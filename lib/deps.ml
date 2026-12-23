@@ -7,8 +7,9 @@
    required: none since duck-db phase 27 (duck is the
    default backend and needs no external tool; the sqlite3
    child spawns lazily, only for a stray/legacy SQL reader).
-   optional: sqlite3 (legacy sqlite stock import, v1/next
-   legacy sources, explicit --db sqlite backend; missing it
+   optional: sqlite3 (v1/next legacy sources, explicit
+   --db sqlite backend; the duck stock import reads
+   natively since phase 53, no subprocess; missing it
    only breaks those paths, with a cannot-execute error at
    use), curl (HTTP fallback when the bundled sqrequest is
    absent; provider/catalog/OAuth/MCP/webfetch all run through
@@ -28,7 +29,7 @@ let optional_deps =
   [
     { name = "sqlite3";
       purpose =
-        "legacy sqlite import and explicit --db sqlite backend";
+        "v1/next legacy sources and explicit --db sqlite backend";
       required = false };
     { name = "curl"; purpose = "HTTP fallback if sqrequest is missing"; required = false };
     { name = "zstd"; purpose = "request compression (falls back to plain)"; required = false };

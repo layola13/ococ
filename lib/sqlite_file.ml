@@ -37,15 +37,24 @@
    guess).
 
    Import converts to Duck_db cells: NULL/INTEGER/TEXT/
-   BLOB map directly (BLOB bytes become Text bytes);
-   FLOAT has no duck cell, so a table containing floats
-   is skipped and named in the report, as are unsupported
-   tables.  Duck bounds (tables/columns/rows/cell bytes)
-   apply and fail the import honestly.  Nothing here
-   writes a sqlite file: duck -> sqlite goes through
-   [dump_sql] text, which sqlite loads; that is file
-   interop, not same-file mutual write, and does not by
-   itself satisfy a same-database merge gate. *)
+   BLOB map directly (BLOB bytes become Text bytes).
+   FLOAT has no duck cell (phase 53): it lands as Text
+   rendered "%.17g", which [float_of_string] parses back
+   bit-exactly (inf/-inf likewise; NaN is stored as NULL
+   by sqlite itself, so a crafted file's NaN lands as
+   the text "nan" and is counted like any float cell).
+   The honest bound: typeof changes to text, and
+   [dump_sql] emits the rendering as a text literal, not
+   a REAL literal -- the value round-trips through
+   [float_of_string], the storage class does not.  The
+   report counts float cells ([ir_float_cells]);
+   unsupported tables are skipped and named.  Duck
+   bounds (tables/columns/rows/cell bytes) apply and
+   fail the import honestly.  Nothing here writes a
+   sqlite file: duck -> sqlite goes through [dump_sql]
+   text, which sqlite loads; that is file interop, not
+   same-file mutual write, and does not by itself
+   satisfy a same-database merge gate. *)
 
 type value =
   | Null
@@ -59,6 +68,12 @@ type table_info = {
   ti_rootpage : int;
   ti_sql : string;
   ti_columns : string list;
+  (* (column, declared type as written) in column order;
+     best-effort parse of the CREATE TABLE text (phase
+     53): the words after the column name up to the first
+     constraint keyword, "" when no type is declared.
+     Affinity decisions belong to the caller. *)
+  ti_column_types : (string * string) list;
   (* column that aliases the rowid (INTEGER PRIMARY KEY) *)
   ti_rowid_alias : string option;
   ti_without_rowid : bool;
@@ -82,6 +97,8 @@ type schema_entry = {
 type import_report = {
   ir_imported : (string * int) list; (* table, rows *)
   ir_skipped : (string * string) list; (* table, reason *)
+  (* FLOAT cells landed as "%.17g" Text (phase 53) *)
+  ir_float_cells : int;
 }
 
 exception Bad of string
@@ -696,8 +713,108 @@ let contains_sub s needle =
   in
   go 0
 
+(* Declared type of a column definition (phase 53),
+   best-effort: the words after the column name up to
+   the first constraint keyword, original text kept
+   ("VARCHAR(10)", "double precision", "NUMERIC(10,2)");
+   "" when the column declares no type (the next word
+   is already a constraint, or nothing follows).
+   Callers derive sqlite affinity from this by the
+   usual substring rules; a misparse here can only
+   shift affinity, never misalign values. *)
+let declared_type def =
+  let s = trim def in
+  let n = String.length s in
+  (* offset just past the column name *)
+  let start =
+    if n = 0 then 0
+    else
+      match s.[0] with
+      | '"' | '`' -> (
+          match String.index_from_opt s 1 s.[0] with
+          | Some j -> j + 1
+          | None -> n)
+      | '[' -> (
+          match String.index_opt s ']' with
+          | Some j -> j + 1
+          | None -> n)
+      | _ ->
+          let j = ref 0 in
+          while
+            !j < n
+            && (let c = s.[!j] in
+                c <> ' ' && c <> '\t' && c <> '\n'
+                && c <> '\r' && c <> '(')
+          do
+            incr j
+          done;
+          !j
+  in
+  let constraint_keywords =
+    [ "primary"; "not"; "null"; "unique"; "check";
+      "default"; "collate"; "references"; "generated";
+      "constraint"; "autoincrement"; "on" ]
+  in
+  let is_word_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '_'
+  in
+  let parts = ref [] in
+  let i = ref start in
+  let stop = ref false in
+  while not !stop && !i < n do
+    while
+      !i < n
+      && (s.[!i] = ' ' || s.[!i] = '\t' || s.[!i] = '\n'
+          || s.[!i] = '\r')
+    do
+      incr i
+    done;
+    if !i >= n then stop := true
+    else if s.[!i] = '(' then begin
+      (* parenthesized size/precision, kept verbatim *)
+      let depth = ref 0 in
+      let j = ref !i in
+      while !j < n && (!depth > 0 || !j = !i) do
+        (match s.[!j] with
+         | '(' -> incr depth
+         | ')' -> decr depth
+         | _ -> ());
+        incr j
+      done;
+      parts := String.sub s !i (!j - !i) :: !parts;
+      i := !j
+    end
+    else if is_word_char s.[!i] then begin
+      let j = ref !i in
+      while !j < n && is_word_char s.[!j] do
+        incr j
+      done;
+      let word = String.sub s !i (!j - !i) in
+      if List.mem (lowercase word) constraint_keywords
+      then stop := true
+      else begin
+        parts := word :: !parts;
+        i := !j
+      end
+    end
+    else stop := true
+  done;
+  (* join, a parenthesized part attaches to the word
+     before it without a space *)
+  List.fold_left
+    (fun acc part ->
+      if acc = "" then part
+      else if String.length part > 0 && part.[0] = '('
+      then acc ^ part
+      else acc ^ " " ^ part)
+    "" (List.rev !parts)
+
 type column_def = {
   cd_name : string;
+  cd_declared_type : string;
   cd_integer_pk : bool;
   (* column-level PRIMARY KEY in its definition *)
   cd_primary_key : bool;
@@ -763,6 +880,63 @@ let parse_default def =
    alias iff its definition is exactly INTEGER PRIMARY
    KEY (optionally DESC / AUTOINCREMENT -- DESC makes it
    not an alias in sqlite, handled below). *)
+(* Is this body item a table constraint rather than a
+   column definition?  A quoted first name is always a
+   column (the stock schema's `key` column included --
+   phase 53: filtering it as a constraint misaligned
+   every kv row).  Unquoted, PRIMARY/FOREIGN must be
+   followed by KEY and UNIQUE/CHECK by '(' to be
+   constraints; a column may still be named primary,
+   unique, check, key or exclude with a type after it
+   (KEY/EXCLUDE are not sqlite table constraints at
+   all).  CONSTRAINT <name> ... is a constraint. *)
+let is_table_constraint def name =
+  let s = trim def in
+  if s = "" then false
+  else if s.[0] = '"' || s.[0] = '`' || s.[0] = '[' then
+    false
+  else
+    (* second token: a word, "(" or nothing *)
+    let n = String.length s in
+    let i = ref 0 in
+    while
+      !i < n
+      && (let c = s.[!i] in
+          c <> ' ' && c <> '\t' && c <> '\n' && c <> '\r'
+          && c <> '(')
+    do
+      incr i
+    done;
+    while
+      !i < n
+      && (s.[!i] = ' ' || s.[!i] = '\t' || s.[!i] = '\n'
+          || s.[!i] = '\r')
+    do
+      incr i
+    done;
+    let second =
+      if !i >= n then None
+      else if s.[!i] = '(' then Some "("
+      else
+        let j = ref !i in
+        while
+          !j < n
+          && (let c = s.[!j] in
+              c <> ' ' && c <> '\t' && c <> '\n'
+              && c <> '\r' && c <> '(')
+        do
+          incr j
+        done;
+        Some (lowercase (String.sub s !i (!j - !i)))
+    in
+    match (lowercase name, second) with
+    | "primary", Some "key" -> true
+    | "foreign", Some "key" -> true
+    | "unique", Some "(" -> true
+    | "check", Some "(" -> true
+    | "constraint", Some _ -> true
+    | _ -> false
+
 let parse_columns sql =
   match (String.index_opt sql '(', String.rindex_opt sql ')') with
   | Some open_, Some close when close > open_ ->
@@ -775,12 +949,7 @@ let parse_columns sql =
           match first_ident def with
           | None -> None
           | Some name -> (
-              let low_name = lowercase name in
-              if
-                List.mem low_name
-                  [ "primary"; "foreign"; "unique"; "check";
-                    "constraint"; "key"; "exclude" ]
-              then None
+              if is_table_constraint def name then None
               else
                 let low = lowercase def in
                 let integer_pk =
@@ -794,6 +963,7 @@ let parse_columns sql =
                 in
                 Some
                   { cd_name = name;
+                    cd_declared_type = declared_type def;
                     cd_integer_pk = integer_pk;
                     cd_primary_key =
                       contains_sub low "primary key";
@@ -824,9 +994,7 @@ let parse_primary_key sql columns =
     List.find_map
       (fun def ->
         match first_ident def with
-        | Some name
-          when List.mem (lowercase name)
-                 [ "primary"; "constraint" ] ->
+        | Some name when is_table_constraint def name ->
             let low = lowercase def in
             if contains_sub low "primary key" then
               match
@@ -900,6 +1068,10 @@ let table_info_of_entry entry =
     ti_rootpage = entry.se_rootpage;
     ti_sql = sql;
     ti_columns = List.map (fun c -> c.cd_name) columns;
+    ti_column_types =
+      List.map
+        (fun c -> (c.cd_name, c.cd_declared_type))
+        columns;
     ti_rowid_alias =
       (* INTEGER PRIMARY KEY aliases the rowid only in
          rowid tables; in a WITHOUT ROWID table the
@@ -1073,14 +1245,37 @@ let scan_table_image img ti =
 let scan_table path ti =
   with_image path (fun img -> scan_table_image img ti)
 
+(* Load the image once and hand [f] the table list plus
+   a per-table scan over that same image (phase 53: the
+   legacy stock import walks 33 tables and must not
+   re-read the whole file per table).  A scan refusal
+   (virtual table, unparseable WITHOUT ROWID key,
+   corruption in that table's btree) comes back as
+   [Error msg] for that table; a file-level refusal
+   (bad magic, journal present, ...) is the outer
+   [Error]. *)
+let with_tables path f =
+  with_image path (fun img ->
+      let tables =
+        schema_of_image img
+        |> List.filter (fun e -> e.se_type = "table")
+        |> List.map table_info_of_entry
+      in
+      f tables (fun ti ->
+          try Ok (scan_table_image img ti)
+          with Bad msg -> Error msg))
+
 (* ---- import into duck ---- *)
 
+(* FLOAT has no duck cell: "%.17g" Text, which
+   [float_of_string] parses back bit-exactly (inf/-inf
+   likewise; a crafted NaN lands as "nan"). *)
 let duck_cell_of_value = function
-  | Null -> Some Duck_db.Null
-  | Int i -> Some (Duck_db.Int i)
-  | Text s -> Some (Duck_db.Text s)
-  | Blob s -> Some (Duck_db.Text s)
-  | Float _ -> None
+  | Null -> Duck_db.Null
+  | Int i -> Duck_db.Int i
+  | Text s -> Duck_db.Text s
+  | Blob s -> Duck_db.Text s
+  | Float f -> Duck_db.Text (Printf.sprintf "%.17g" f)
 
 let import_to_duck path =
   with_image path (fun img ->
@@ -1091,6 +1286,7 @@ let import_to_duck path =
       let db = Duck_db.open_db () in
       let imported = ref [] in
       let skipped = ref [] in
+      let float_cells = ref 0 in
       List.iter
         (fun entry ->
           let ti = table_info_of_entry entry in
@@ -1123,51 +1319,42 @@ let import_to_duck path =
             in
             match rows_opt with
             | None -> ()
-            | Some rows -> begin
-            let has_float =
-              List.exists
-                (fun (_, values) ->
-                  List.exists
-                    (function Float _ -> true | _ -> false)
-                    values)
-                rows
-            in
-            if has_float then
-              skipped :=
-                (ti.ti_name, "contains FLOAT values (no duck cell)")
-                :: !skipped
-            else begin
-              (match
-                 Duck_db.create_table db ti.ti_name
-                   ti.ti_columns
-               with
-               | Ok () -> ()
-               | Error msg -> bad msg);
-              let duck_rows =
-                List.map
+            | Some rows ->
+                (* FLOAT cells land as "%.17g" Text
+                   (phase 53), counted in the report *)
+                List.iter
                   (fun (_, values) ->
-                    List.map
-                      (fun v ->
-                        match duck_cell_of_value v with
-                        | Some c -> c
-                        | None -> bad "float cell")
+                    List.iter
+                      (function
+                        | Float _ -> incr float_cells
+                        | _ -> ())
                       values)
-                  rows
-              in
-              (match
-                 Duck_db.import_rows db ti.ti_name duck_rows
-               with
-               | Ok () -> ()
-               | Error msg -> bad msg);
-              imported :=
-                (ti.ti_name, List.length rows) :: !imported
-            end
-            end
+                  rows;
+                (match
+                   Duck_db.create_table db ti.ti_name
+                     ti.ti_columns
+                 with
+                 | Ok () -> ()
+                 | Error msg -> bad msg);
+                let duck_rows =
+                  List.map
+                    (fun (_, values) ->
+                      List.map duck_cell_of_value values)
+                    rows
+                in
+                (match
+                   Duck_db.import_rows db ti.ti_name duck_rows
+                 with
+                 | Ok () -> ()
+                 | Error msg -> bad msg);
+                imported :=
+                  (ti.ti_name, List.length rows) :: !imported
           end)
         entries;
       ( db,
         { ir_imported = List.rev !imported;
-          ir_skipped = List.rev !skipped } ))
+          ir_skipped = List.rev !skipped;
+          ir_float_cells = !float_cells } ))
 
 (* ---- SQL dump export (duck -> sqlite) ---- *)
 

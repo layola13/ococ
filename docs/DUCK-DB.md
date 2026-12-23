@@ -4175,3 +4175,104 @@ duck_db.ml 与 phase51 逐字相同 cmp 核实）。
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十三阶段（2026-12-24，读者接线存量导入 + FLOAT 导入落地）
+
+自选二选一：A) FLOAT 导入落地；B) 读者接线
+存量导入。两项同源一并做：存量导入改走原生
+读者后，session_v2.cost（real 列）正是 FLOAT
+落点。只合成数据，无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph
+bench 副本逐字相同 cmp 核实）。
+
+### 机制
+
+- 存量导入接线（lib/sqlite_store.ml）：phase19
+  的 import_legacy_to_duck 不再 spawn sqlite3
+  子进程 immutable 读，改走 Sqlite_file 原生
+  只读读者（单次 load_image 供 33 表逐表 scan，
+  with_tables）。签名不变、sqlite3 参数保留
+  不用——传不存在的 sqlite3 路径也能导入，
+  作无子进程证据。语义保持：33 表、列交集
+  （sqlite 缺列导入 Null）、integer 亲和列
+  Int 格（文本/blob 可解析才 Int 否则 Text，
+  同旧 CAST 口径）、其余列 Text 格（Int 十进制、
+  Float %.17g、Text/Blob 字节原样含 NUL、Null）。
+  亲和判定按 sqlite 声明类型子串规则
+  （INT/CHAR/CLOB/TEXT/BLOB/REAL/FLOA/DOUB），
+  ti_column_types 新暴露声明类型原文。
+  WAL 未 checkpoint 行随读者重放可读（旧
+  immutable 读不到、无需再 checkpoint 先行）；
+  主文件与 -wal 双 digest 前后校验，save 在
+  最后，失败不留部分 duck 文件；读者拒绝
+  （损坏、33 表内虚拟表）整导入 Error 点名
+  表与原因，不静默跳表。deps.ml 的 sqlite3
+  optional 用途同步更正（存量导入不再需要，
+  只剩 v1/next legacy 与显式 --db sqlite）。
+- FLOAT 导入（lib/sqlite_file.ml）：duck 无
+  float 格，Float 落 Text "%.17g"（float_of_string
+  往返 bit 精确，inf/-inf 同法；NaN 在 sqlite
+  存储时已转 Null，crafted 文件出现为 "nan"
+  文本）。import_to_duck 不再整表跳过含 float
+  的表，import_report.ir_float_cells 计数。
+  诚实界：typeof 变 text、dump 出文本字面量，
+  不是 float 格；REAL 亲和下整数值在文件里
+  存整数 serial（如 2.0），落 Text "2"、bits
+  往返无损，ir_float_cells 只数真 float serial。
+- 途中真 bug：parse_columns 把名为 key 的列
+  当表约束滤掉，存量 kv.key/space.key 会丢列
+  错位（旧 pragma 路径无此问题、原生接线才
+  暴露）。约束判定改：引号名必为列，PRIMARY/
+  FOREIGN 须跟 KEY、UNIQUE/CHECK 须跟括号
+  才算表约束；parse_primary_key 同步。
+
+### 差分验证（合成，Python sqlite3 真值）
+
+- phase53 fixture（hex 嵌入）：kv blob/NUL、
+  session_v2 子集列 cost 0.1/1.5/1e20/
+  123456789.123456789/inf bits 往返、tokens
+  亲和边角、缺列 Null、非 33 表 float 表不
+  导入不报错；不存在 sqlite3 路径导入成功；
+  主文件 digest 不变、重启读 duck 不重导入
+  （sqlite 换垃圾仍读 duck）。
+- WAL fixture：主文件+wal 分开嵌，未
+  checkpoint 行导入可读、双 digest 不变。
+- 拒绝面：坏 magic/截断/33 内虚拟表（kv=
+  FTS5）整导入 Error 且不留 duck 文件；
+  generic import float 表导入+ir_float_cells
+  计数+dump 文本字面量。phase30/52 的 float
+  跳过断言同步改导入（check 数不变）。
+
+defgraph 复测（REPORT phase53 节）：large/DAG
+文件逐字不变，meta 0.0075 / 全行批量
+0.0154 / 单查 0.0147s（6 轮首轮不计中位，
+phase52 0.0072/0.0145/0.0144，差异在噪声，
+批量一轮 0.0677 慢轮明记），校验和不变；
+DAG 闭包 full 冷约 0.0010、热约 0.00022s，
+meta 冷约 0.0006、热约 0.00017s。无回归
+（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase53 24/24 ok。
+- phase19-52 基线 1388 ok 全过，加 phase53
+  共 1412 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10，test_deps_install rc0。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  现覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text 格）；
+  存量导入已接线原生读者。仍缺虚拟表本体、
+  duck -> sqlite 原生文件写者（只有 SQL
+  dump）、真实 opencode.db 全表导入差分、
+  FTS 真实语料同序。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。

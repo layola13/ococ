@@ -1418,20 +1418,29 @@ let () =
      | Error msg -> contains msg "module rtree"
      | Ok _ -> false);
   (* import: wor tables import (incl. FTS5 shadow
-     ft_idx/ft_config), float + virtual skipped named *)
+     ft_idx/ft_config); phase 53: comp imports too, its
+     FLOAT cell lands as "%.17g" Text and is counted;
+     only the virtual tables skip, named *)
   let db, report = die (Sqlite_file.import_to_duck wor) in
   check "wor import imported tables"
     (report.ir_imported
-     = [ ("t", 300); ("big", 12); ("gen", 2); ("alt", 11);
-         ("descpk", 3); ("quoted", 2); ("constraintpk", 2);
-         ("empty_wr", 0); ("ft_data", 3); ("ft_idx", 1);
-         ("ft_content", 1); ("ft_docsize", 1);
-         ("ft_config", 1); ("rt_rowid", 1); ("rt_node", 1);
-         ("rt_parent", 0) ]);
-  check "wor import skipped float+virtual named"
+     = [ ("t", 300); ("big", 12); ("comp", 2); ("gen", 2);
+         ("alt", 11); ("descpk", 3); ("quoted", 2);
+         ("constraintpk", 2); ("empty_wr", 0);
+         ("ft_data", 3); ("ft_idx", 1); ("ft_content", 1);
+         ("ft_docsize", 1); ("ft_config", 1);
+         ("rt_rowid", 1); ("rt_node", 1); ("rt_parent", 0) ]
+     && report.ir_float_cells = 1
+     && (match Duck_db.select_all db "comp" with
+         | Ok rows ->
+             rows
+             = [ [ Duck_db.Int 1L; Text "one"; Text "1.5";
+                   Text "\000\255" ];
+                 [ Int 2L; Text "two"; Null; Null ] ]
+         | Error _ -> false));
+  check "wor import skipped virtual named"
     (report.ir_skipped
-     = [ ("comp", "contains FLOAT values (no duck cell)");
-         ("ft", "virtual table (module fts5)");
+     = [ ("ft", "virtual table (module fts5)");
          ("rt", "virtual table (module rtree)") ]);
   check "wor imported t readable in duck"
     (match Duck_db.select_all db "t" with
