@@ -169,6 +169,28 @@
    instead of 8-byte substrings, one allocation less per
    matched entry.  See docs/DUCK-DB.md phase 33.
 
+   Phase 34: load/save.  Profiling defgraph large showed
+   the snapshot save split roughly into segment building,
+   index building and frame checksumming, the last being
+   MD5 at ~340MB/s over the whole file.  New snapshots
+   are DUCKDB4: identical layout to DUCKDB3 except every
+   frame trailer is the 8-byte four-lane FNV-1a 64 of the
+   payload instead of the 16-byte MD5 (same corruption
+   detection class the index block/row checksums already
+   use; every touched frame is still verified in full
+   before use, torn journal tails still drop, a complete
+   frame with a bad checksum still errors).  DUCKDB3
+   files load exactly as before (MD5 trailers verified);
+   their first [save] rewrites as DUCKDB4 after keeping
+   the original at [<path>.bak-fmt3], mirroring the
+   DUCKDB1/2 upgrade rule, and older builds reject
+   DUCKDB4 by magic explicitly.  Segment payloads are
+   built in one pass into exact-size [Bytes] (no per-row
+   buffer, no payload re-copy), index entries sort as
+   parallel arrays instead of tuples, and the integer
+   writers use [Buffer.add_int32_be]/[add_int64_be].
+   See docs/DUCK-DB.md phase 34.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -194,6 +216,7 @@ type snap_segment = {
 
 type snap_table = {
   st_path : string;
+  st_format : int; (* 3 = MD5 frame trailers, 4 = lane64 *)
   st_segments : snap_segment array;
   st_cache : (cell list list * (int * int) list) option array;
 }
@@ -4511,6 +4534,7 @@ let import_rows db name rows =
 let magic = "DUCKDB2\n"
 let magic_v1 = "DUCKDB1\n"
 let magic_v3 = "DUCKDB3\n"
+let magic_v4 = "DUCKDB4\n"
 let max_record_bytes = 256 * 1024 * 1024
 let compact_min_bytes = 64 * 1024
 (* Phase 25 segment shape: at most 1024 rows and ~4 MiB of
@@ -4519,49 +4543,27 @@ let compact_min_bytes = 64 * 1024
 let segment_max_rows = 1024
 let segment_max_bytes = 4 * 1024 * 1024
 
-let put_u32 buf n =
-  Buffer.add_char buf (Char.chr ((n lsr 24) land 0xff));
-  Buffer.add_char buf (Char.chr ((n lsr 16) land 0xff));
-  Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
-  Buffer.add_char buf (Char.chr (n land 0xff))
+let put_u32 buf n = Buffer.add_int32_be buf (Int32.of_int n)
 
 (* phase 33: 'V' block entry-offset table *)
-let put_u16 buf n =
-  Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
-  Buffer.add_char buf (Char.chr (n land 0xff))
+let put_u16 buf n = Buffer.add_uint16_be buf n
 
 let put_str buf s =
   put_u32 buf (String.length s);
   Buffer.add_string buf s
 
-let put_u64 buf n =
-  put_u32 buf (n lsr 32);
-  put_u32 buf (n land 0xffffffff)
+let put_u64 buf n = Buffer.add_int64_be buf (Int64.of_int n)
 
 let put_cell buf = function
   | Null -> Buffer.add_char buf '\000'
   | Int i ->
       Buffer.add_char buf '\001';
-      for shift = 56 downto 0 do
-        if shift mod 8 = 0 then
-          Buffer.add_char buf
-            (Char.chr
-               (Int64.to_int
-                  (Int64.logand (Int64.shift_right_logical i shift)
-                     0xffL)))
-      done
+      Buffer.add_int64_be buf i
   | Text s ->
       Buffer.add_char buf '\002';
       put_str buf s
 
 let put_row buf row = List.iter (put_cell buf) row
-
-let frame payload =
-  let buf = Buffer.create (String.length payload + 20) in
-  put_u32 buf (String.length payload);
-  Buffer.add_string buf payload;
-  Buffer.add_string buf (Digest.string payload);
-  Buffer.contents buf
 
 let header_payload db =
   let buf = Buffer.create 5 in
@@ -4814,6 +4816,21 @@ let lane64_bytes s =
               (Int64.shift_right_logical v (56 - (8 * i)))
               0xffL)))
 
+(* Phase 34: lane checksum over a [Bytes] subrange (segment
+   building checksums rows in place) and the DUCKDB4 frame:
+   u32be length + payload + 8-byte lane64(payload). *)
+let lane64_sub_bytes (s : bytes) (pos : int) (len : int) : int64 =
+  lane64_sub (Bytes.unsafe_to_string s) pos len
+
+let frame_trailer_len format = if format >= 4 then 8 else 16
+
+let frame payload =
+  let buf = Buffer.create (String.length payload + 12) in
+  put_u32 buf (String.length payload);
+  Buffer.add_string buf payload;
+  Buffer.add_string buf (lane64_bytes payload);
+  Buffer.contents buf
+
 (* Unsigned LEB128 varint of a non-negative int64, and
    zigzag for signed values: covering-index metadata
    stays 1-3 bytes for the common small int / short text
@@ -4855,54 +4872,93 @@ type seg_build = {
   sb_spans : (int * int * string) list;
 }
 
+(* Phase 34: one-pass exact-size segment building.  Row
+   sizes are measured once, rows are grouped under the
+   same caps as before, then each segment payload is
+   allocated at its exact size and cells are written in
+   place (text blitted once, no per-row buffer and no
+   payload re-copy); row checksums run over the finished
+   bytes in place. *)
+let write_cell_bytes buf pos = function
+  | Null ->
+      Bytes.set buf pos '\000';
+      pos + 1
+  | Int i ->
+      Bytes.set buf pos '\001';
+      Bytes.set_int64_be buf (pos + 1) i;
+      pos + 9
+  | Text str ->
+      Bytes.set buf pos '\002';
+      Bytes.set_int32_be buf (pos + 1)
+        (Int32.of_int (String.length str));
+      Bytes.blit_string str 0 buf (pos + 5) (String.length str);
+      pos + 5 + String.length str
+
 let build_segments ~need_checksum t =
-  let rows = List.rev t.rows in
-  let row_bytes row =
-    let buf = Buffer.create (max 64 (cells_bytes row)) in
-    put_row buf row;
-    Buffer.contents buf
+  (* rev_map+rev: List.map is not tail-recursive and the
+     row bound is 262144 *)
+  let sized =
+    List.rev
+      (List.rev_map
+         (fun row ->
+           (row, List.fold_left (fun acc c -> acc + cell_size c) 0 row))
+         (List.rev t.rows))
   in
-  let flush acc cur_count cur_bytes cur_len =
-    if cur_count = 0 then acc
-    else begin
-      let buf = Buffer.create (cur_len + 5) in
-      Buffer.add_char buf 'T';
-      put_u32 buf cur_count;
-      let spans = ref [] in
-      List.iter
-        (fun bytes ->
-          spans :=
-            ( Buffer.length buf + 4,
-              String.length bytes,
-              if need_checksum then lane64_bytes bytes
-              else "" )
-            :: !spans;
-          put_u32 buf (String.length bytes);
-          Buffer.add_string buf bytes)
-        (List.rev cur_bytes);
-      { sb_payload = Buffer.contents buf;
-        sb_rows = cur_count;
-        sb_spans = List.rev !spans }
-      :: acc
-    end
-  in
-  let rec go acc cur_count cur_bytes cur_len = function
-    | [] -> List.rev (flush acc cur_count cur_bytes cur_len)
-    | row :: rest ->
-        let bytes = row_bytes row in
-        let add = 4 + String.length bytes in
+  (* group into segments: (rows with sizes, payload length) *)
+  let rec group acc cur cur_count cur_len = function
+    | [] ->
+        List.rev
+          (if cur_count = 0 then acc
+           else (List.rev cur, cur_len) :: acc)
+    | ((_, size) as item) :: rest ->
+        let add = 4 + size in
         if
           cur_count > 0
           && (cur_count >= segment_max_rows
               || cur_len + add > segment_max_bytes)
         then
-          go (flush acc cur_count cur_bytes cur_len) 1 [ bytes ]
-            (5 + add) rest
+          group
+            ((List.rev cur, cur_len) :: acc)
+            [ item ] 1 (5 + add) rest
         else
-          go acc (cur_count + 1) (bytes :: cur_bytes)
-            (cur_len + add) rest
+          group acc (item :: cur) (cur_count + 1) (cur_len + add)
+            rest
   in
-  go [] 0 [] 5 rows
+  List.map
+    (fun (rows, payload_len) ->
+      let buf = Bytes.create payload_len in
+      Bytes.set buf 0 'T';
+      Bytes.set_int32_be buf 1 (Int32.of_int (List.length rows));
+      let pos = ref 5 in
+      let spans = ref [] in
+      List.iter
+        (fun (row, size) ->
+          Bytes.set_int32_be buf !pos (Int32.of_int size);
+          let start = !pos + 4 in
+          let p = ref start in
+          List.iter (fun cell -> p := write_cell_bytes buf !p cell) row;
+          assert (!p = start + size);
+          spans :=
+            ( start,
+              size,
+              if need_checksum then
+                let v = lane64_sub_bytes buf start size in
+                String.init 8 (fun i ->
+                    Char.chr
+                      (Int64.to_int
+                         (Int64.logand
+                            (Int64.shift_right_logical v
+                               (56 - (8 * i)))
+                            0xffL)))
+              else "" )
+            :: !spans;
+          pos := start + size)
+        rows;
+      assert (!pos = payload_len);
+      { sb_payload = Bytes.unsafe_to_string buf;
+        sb_rows = List.length rows;
+        sb_spans = List.rev !spans })
+    (group [] [] 0 5 sized)
 
 (* Build one covering sorted index payload: phase 33
    'V' slim entries when every row offset fits u32 and
@@ -4914,27 +4970,24 @@ let build_segments ~need_checksum t =
    non-key column. *)
 let build_index_payload ki col n_cols rows spans =
   let n = Array.length rows in
-  let entries =
-    Array.mapi
-      (fun seq row ->
-        let offset, len, checksum = spans.(seq) in
-        (List.nth row col, seq, offset, len, checksum, row))
-      rows
-  in
+  (* phase 34: parallel arrays + an index permutation
+     instead of a tuple per entry; [rows] are cell arrays
+     shared across the table's indexes *)
+  let keys = Array.map (fun row -> row.(col)) rows in
+  let order = Array.init n (fun i -> i) in
   (* primary-key-shaped indexes are usually inserted in
      key order already; only pay the sort when needed *)
   let already_sorted = ref true in
   for i = 1 to n - 1 do
-    let k_prev, _, _, _, _, _ = entries.(i - 1) in
-    let k, _, _, _, _, _ = entries.(i) in
-    if compare_cell k_prev k > 0 then already_sorted := false
+    if compare_cell keys.(i - 1) keys.(i) > 0 then
+      already_sorted := false
   done;
   if not !already_sorted then
     Array.sort
-      (fun (ka, sa, _, _, _, _) (kb, sb, _, _, _, _) ->
-        let c = compare_cell ka kb in
-        if c <> 0 then c else compare sa sb)
-      entries;
+      (fun a b ->
+        let c = compare_cell keys.(a) keys.(b) in
+        if c <> 0 then c else compare a b)
+      order;
   let n_blocks =
     if n = 0 then 0
     else (n + index_block_entries - 1) / index_block_entries
@@ -4943,14 +4996,13 @@ let build_index_payload ki col n_cols rows spans =
     Array.init n_blocks (fun b ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
-        let entries_buf = Buffer.create (count * 32) in
+        let entries_buf = Buffer.create (count * 40) in
         let offsets = Array.make count 0 in
         for i = 0 to count - 1 do
-          let key, seq, offset, len, checksum, row =
-            entries.(start + i)
-          in
+          let seq = order.(start + i) in
+          let offset, len, checksum = spans.(seq) in
           offsets.(i) <- Buffer.length entries_buf;
-          put_cell entries_buf key;
+          put_cell entries_buf keys.(seq);
           if slim then begin
             put_u32 entries_buf offset;
             put_uvarint entries_buf (Int64.of_int len);
@@ -4962,10 +5014,10 @@ let build_index_payload ki col n_cols rows spans =
             Buffer.add_string entries_buf checksum;
             put_u32 entries_buf seq
           end;
-          List.iteri
+          Array.iteri
             (fun j cell ->
               if j <> col then put_cell_meta entries_buf cell)
-            row
+            rows.(seq)
         done;
         let header_len =
           4 + ((if slim then 2 else 4) * count)
@@ -4988,8 +5040,8 @@ let build_index_payload ki col n_cols rows spans =
      the built blocks) *)
   let offsets_fit =
     Array.for_all
-      (fun (_, _, offset, _, _, _) -> offset < 0x1_0000_0000)
-      entries
+      (fun (offset, _, _) -> offset < 0x1_0000_0000)
+      spans
   in
   let slim, blocks =
     if offsets_fit then begin
@@ -5008,10 +5060,8 @@ let build_index_payload ki col n_cols rows spans =
       (fun acc b ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
-        let first_key, _, _, _, _, _ = entries.(start) in
-        let last_key, _, _, _, _, _ =
-          entries.(start + count - 1)
-        in
+        let first_key = keys.(order.(start)) in
+        let last_key = keys.(order.(start + count - 1)) in
         acc + cell_size first_key + cell_size last_key + 16)
       0
       (Array.init n_blocks (fun b -> b))
@@ -5033,8 +5083,8 @@ let build_index_payload ki col n_cols rows spans =
     (fun b payload ->
       let start = b * index_block_entries in
       let count = min index_block_entries (n - start) in
-      let first_key, _, _, _, _, _ = entries.(start) in
-      let last_key, _, _, _, _, _ = entries.(start + count - 1) in
+      let first_key = keys.(order.(start)) in
+      let last_key = keys.(order.(start + count - 1)) in
       put_cell dir first_key;
       put_cell dir last_key;
       put_u32 dir !block_pos;
@@ -5137,8 +5187,8 @@ let snapshot_plan db =
   in
   let header_frame = frame (header_payload db) in
   let pos =
-    ref (String.length magic_v3 + String.length header_frame + 4
-         + dir_len + 16)
+    ref (String.length magic_v4 + String.length header_frame + 4
+         + dir_len + 8)
   in
   let seg_offsets =
     List.map
@@ -5146,7 +5196,7 @@ let snapshot_plan db =
         List.map
           (fun seg ->
             let offset = !pos in
-            pos := !pos + 4 + String.length seg.sb_payload + 16;
+            pos := !pos + 4 + String.length seg.sb_payload + 8;
             offset)
           segs)
       tables
@@ -5178,7 +5228,7 @@ let snapshot_plan db =
                         seg.sb_spans)
                     segs offsets))
           in
-          Some (Array.of_list (List.rev t.rows), spans)
+          Some (Array.of_list (List.rev_map Array.of_list t.rows), spans)
         else None)
       tables
   in
@@ -5204,7 +5254,7 @@ let snapshot_plan db =
     List.map
       (fun payload ->
         let offset = !pos in
-        pos := !pos + 4 + String.length payload + 16;
+        pos := !pos + 4 + String.length payload + 8;
         (offset, String.length payload))
       index_payloads
   in
@@ -5676,15 +5726,24 @@ let u32_of_string data p =
   lor Char.code data.[p + 3]
 
 (* Read and checksum-verify the frame at [offset] whose
-   payload length the directory recorded. *)
-let read_frame_at fd offset payload_len =
+   payload length the directory recorded.  [format] 3 is
+   the 16-byte MD5 trailer, 4 the phase-34 8-byte lane64. *)
+let read_frame_at format fd offset payload_len =
   if payload_len < 1 || payload_len > max_record_bytes then
     raise (Corrupt "frame length out of range");
-  let raw = read_exact_at fd offset (4 + payload_len + 16) in
+  let trailer = frame_trailer_len format in
+  let raw = read_exact_at fd offset (4 + payload_len + trailer) in
   if u32_of_string raw 0 <> payload_len then
     raise (Corrupt "frame length mismatch");
   let payload = String.sub raw 4 payload_len in
-  if Digest.string payload <> String.sub raw (4 + payload_len) 16 then
+  let checksum_ok =
+    if format >= 4 then
+      lane64_sub payload 0 payload_len
+      = String.get_int64_be raw (4 + payload_len)
+    else
+      Digest.string payload = String.sub raw (4 + payload_len) 16
+  in
+  if not checksum_ok then
     raise (Corrupt "frame checksum mismatch");
   payload
 
@@ -5729,7 +5788,7 @@ let materialize_impl t =
                   | Some cached -> cached
                   | None ->
                       let payload =
-                        read_frame_at fd seg.seg_offset seg.seg_len
+                        read_frame_at st.st_format fd seg.seg_offset seg.seg_len
                       in
                       let parsed =
                         parse_segment payload
@@ -5768,10 +5827,12 @@ let materialize_impl t =
 
 let () = materialize_hook := materialize_impl
 
-(* Load a DUCKDB3 file lazily: header + directory + journal
-   tail only.  Segment and index payloads are validated on
-   first touch (see materialize_impl / index cache build). *)
-let deserialize_v3 fd path file_size =
+(* Load a DUCKDB3/4 file lazily: header + directory +
+   journal tail only.  Segment and index payloads are
+   validated on first touch (see materialize_impl / index
+   cache build). *)
+let deserialize_v34 format fd path file_size =
+  let trailer = frame_trailer_len format in
   let db = open_db () in
   db.schema_version <- 0;
   let read_frame_seq offset =
@@ -5779,9 +5840,9 @@ let deserialize_v3 fd path file_size =
     let len = u32_of_string (read_exact_at fd offset 4) 0 in
     if len < 1 || len > max_record_bytes then
       raise (Corrupt "log record length out of range");
-    if offset + 4 + len + 16 > file_size then
+    if offset + 4 + len + trailer > file_size then
       raise (Corrupt "truncated");
-    (read_frame_at fd offset len, offset + 4 + len + 16)
+    (read_frame_at format fd offset len, offset + 4 + len + trailer)
   in
   let header, pos = read_frame_seq (String.length magic_v3) in
   if header = "" || header.[0] <> 'H' then
@@ -5824,7 +5885,7 @@ let deserialize_v3 fd path file_size =
               if
                 seg_offset < dir_end
                 || seg_len < 1 || seg_len > max_record_bytes
-                || seg_offset + 4 + seg_len + 16 > snapshot_end
+                || seg_offset + 4 + seg_len + trailer > snapshot_end
               then raise (Corrupt "segment out of range");
               { seg_offset; seg_len; seg_rows })
         in
@@ -5835,7 +5896,8 @@ let deserialize_v3 fd path file_size =
           raise (Corrupt "directory row count mismatch");
         make_table name columns [] row_count
           (Some
-             { st_path = path; st_segments = segments;
+             { st_path = path; st_format = format;
+               st_segments = segments;
                st_cache = Array.make n_segs None }))
   in
   let names = List.map (fun t -> t.name) tables in
@@ -5853,7 +5915,7 @@ let deserialize_v3 fd path file_size =
         let len = get_u32 cur in
         if
           offset < dir_end || len < 1 || len > max_record_bytes
-          || offset + 4 + len + 16 > snapshot_end
+          || offset + 4 + len + trailer > snapshot_end
         then raise (Corrupt "index segment out of range");
         (match find_table db ki_table with
          | Some t when column_index t.columns ki_column <> None -> ()
@@ -5865,7 +5927,7 @@ let deserialize_v3 fd path file_size =
   (* set before journal replay: phase-27 keyed replay builds
      index caches from the persisted index segments *)
   db.base_path <- Some path;
-  db.base_format <- 3;
+  db.base_format <- format;
   (* journal tail: same framing and torn-tail rule as v2 *)
   let pos = ref snapshot_end in
   let torn = ref false in
@@ -5875,11 +5937,11 @@ let deserialize_v3 fd path file_size =
       let len = u32_of_string (read_exact_at fd !pos 4) 0 in
       if len < 1 || len > max_record_bytes then
         raise (Corrupt "log record length out of range");
-      if file_size - !pos < 4 + len + 16 then torn := true
+      if file_size - !pos < 4 + len + trailer then torn := true
       else begin
-        let payload = read_frame_at fd !pos len in
+        let payload = read_frame_at format fd !pos len in
         apply_op db payload;
-        pos := !pos + 4 + len + 16
+        pos := !pos + 4 + len + trailer
       end
     end
   done;
@@ -5887,7 +5949,7 @@ let deserialize_v3 fd path file_size =
   db.base_len <- !pos;
   db.snapshot_len <- snapshot_end;
   db.base_torn <- !torn;
-  db.base_format <- 3;
+  db.base_format <- format;
   db
 
 (* ---- declared key indexes: create / lookup (phase 25) ---- *)
@@ -6608,7 +6670,7 @@ let index_cache db ki t col =
         (match (ki.ki_snap, db.base_path) with
          | Some (offset, len), Some path when not t.snap_stale ->
              let fd = base_fd db path in
-             let payload = read_frame_at fd offset len in
+             let payload = read_frame_at db.base_format fd offset len in
              if payload = "" then
                raise (Corrupt "bad index record type");
              if
@@ -6770,7 +6832,7 @@ let index_cache db ki t col =
                  Array.iter
                    (fun seg ->
                      let payload =
-                       read_frame_at fd seg.seg_offset seg.seg_len
+                       read_frame_at st.st_format fd seg.seg_offset seg.seg_len
                      in
                      if payload = "" || payload.[0] <> 'T' then
                        raise (Corrupt "bad segment record type");
@@ -7851,9 +7913,9 @@ let save_snapshot db path =
           put_u32 len_buf (String.length payload);
           write_all fd (Buffer.contents len_buf);
           write_all fd payload;
-          write_all fd (Digest.string payload)
+          write_all fd (lane64_bytes payload)
         in
-        write_all fd magic_v3;
+        write_all fd magic_v4;
         write_all fd plan.pl_header_frame;
         write_all fd plan.pl_dir_frame;
         List.iter write_frame plan.pl_segment_payloads;
@@ -7875,7 +7937,7 @@ let save_snapshot db path =
     db.base_len <- plan.pl_len;
     db.snapshot_len <- plan.pl_len;
     db.base_torn <- false;
-    db.base_format <- 3;
+    db.base_format <- 4;
     (* index caches may hold row offsets into the replaced
        file; drop them, the persisted segments are current *)
     List.iter
@@ -7928,7 +7990,7 @@ let save_append db path =
 let save db path =
   let appendable =
     (not db.journal_overflow) && db.base_path = Some path
-    && db.base_format = 3
+    && db.base_format = 4
     &&
     match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
     | Some st ->
@@ -7945,7 +8007,8 @@ let save db path =
     let backup_result =
       if
         db.base_path = Some path
-        && (db.base_format = 1 || db.base_format = 2)
+        && (db.base_format = 1 || db.base_format = 2
+            || db.base_format = 3)
         && Sys.file_exists path
       then begin
         let backup =
@@ -8169,11 +8232,12 @@ let load path =
       if file_size = 0 then ""
       else read_exact_at fd 0 (min 8 file_size)
     in
-    if prefix = magic_v3 then begin
+    if prefix = magic_v3 || prefix = magic_v4 then begin
+      let format = if prefix = magic_v4 then 4 else 3 in
       let db =
         Fun.protect
           ~finally:(fun () -> Unix.close fd)
-          (fun () -> deserialize_v3 fd path file_size)
+          (fun () -> deserialize_v34 format fd path file_size)
       in
       if db.schema_version < current_schema_version then begin
         (* migration keeps the original bytes as rollback copy;

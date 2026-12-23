@@ -2391,3 +2391,85 @@ phase25 单行冷更新总耗时约 0.73s（物化整表），本
   缓存、批帧 replay 随帧数累积、领域层调用点
   尚未改走键控/元数据/批量 API；单查中位余量
   约 15%，外部停顿单轮翻轮为方差下限（见上）。
+
+## 第三十四阶段（2026-12-23，装载/save 反超：DUCKDB4 帧尾 lane64 + 一遍段构建）
+
+### 定位
+
+defgraph large 装载 save 拆分（phase33 代码，本机
+profile）：段构建约 0.48s、索引构建约 0.37s、
+写帧约 0.38s；写帧几乎全是帧尾 MD5（117MB 文件，
+OCaml Digest 约 340MB/s）。workspace 文件系统
+fsync 写约 220-260MB/s（/tmp tmpfs 约 2.5GB/s），
+save 绝对值随页缓存/fsync 方差大，装载对比以
+同轮交错配对为准。
+
+### 机制
+
+- DUCKDB4：与 DUCKDB3 同布局，每帧尾由 16B MD5
+  改 8B 四路 FNV-1a 64（与索引块/行校验同一
+  损坏检测类；触及帧整验、torn journal 尾丢弃、
+  完整帧校验坏明确报错，语义不降级）。DUCKDB3
+  照读（MD5 帧尾整验）；首 save 重写 DUCKDB4 并
+  留 .bak-fmt3 原字节回滚副本（同 DUCKDB1/2
+  升级规矩）；旧构建读 DUCKDB4 按 magic 明确
+  unsupported。journal append 只对 v4 基线，
+  v3 基线首 save 走快照重写。
+- 段构建一遍 exact-size Bytes：行长先测、按原
+  上限分组、段 payload 精确分配、cell 原地写
+  （text 只 blit 一次）、行校验和在成品字节上
+  原地算；无逐行 Buffer、无 payload 再拷贝。
+  262144 行界下 List.map 非尾递归栈溢出已避
+  （rev_map+rev，session_message 单测覆盖）。
+- 索引构建平行数组 + 下标排列排序（无逐 entry
+  tuple、行转 cell 数组跨索引共享）；整数写
+  Buffer.add_int32_be/add_int64_be/add_uint16_be。
+
+### defgraph large 复测（详见 REPORT.md phase34 节）
+
+- 装载交错 5 轮新进程：duck insert+save 总
+  2.67/3.26/3.87/3.95/4.07s（中位 3.87），
+  sqlite insert+索引+commit 总
+  3.02/4.44/4.71/4.31/4.40s（中位 4.40）；
+  配对 duck 胜 4/5，中位反超约 12%。文件
+  116,990,770 B vs sqlite 138,194,944 B
+  （小约 15%）。
+- save 拆分（/tmp profile，避 workspace fsync
+  方差）：phase33 约 1.23s（段 0.48/索引
+  0.37/写帧 0.38）-> phase34 约 0.65-0.78s
+  （段 0.29/索引 0.27-0.31/写帧 0.07-0.17）。
+- 查询交错 5 轮中位：全行单查 1000 duck
+  0.0163s vs sqlite 0.0192s；元数据 0.0073
+  vs 0.0191s；批量 100 duck 0.0014/0.0004s
+  vs sqlite 0.0019/0.0018s。校验和
+  3,060,878 / 297,151 两侧一致，
+  lazy_after_key=true。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase34 25/25 ok：DUCKDB4
+  magic、多段表（重复/NULL/Int/Text 键、大
+  text、空表、无索引表）单查/批量/元数据/
+  物化、v4 journal append+重载、torn 尾丢弃、
+  完整帧 lane 校验坏报错、段损坏报错不造行、
+  phase33 DUCKDB3 fixture（快照+journal）读+
+  首 save 升级 DUCKDB4+.bak-fmt3 原字节+升级
+  后 append+回滚副本照读 v3、未知 DUCKDB
+  magic 明确 unsupported。test_duck_db/
+  phase25 的新写 magic 断言同步 DUCKDB4
+  （断言数不变）。
+- duck 测试合计 1409 ok/0 fail（基线 1384 +
+  本阶段 25）：独立 15 个 536 + phase19-34
+  873，逐个亲跑计数。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite 逐个 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- 冷查/装载剩余项：overlay 非空时 lookup 仍
+  全量建哈希缓存、批帧 replay 随帧数累积、
+  领域层调用点尚未改走键控/元数据/批量 API；
+  save 剩余成本为段/索引构建 CPU 与 workspace
+  fsync 写带宽（文件已比 sqlite 小约 15%）。
