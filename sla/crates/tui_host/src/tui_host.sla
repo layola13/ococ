@@ -57248,6 +57248,9 @@ struct ThPw {
     toast_active: i64,
     toast_col: i64,
     toast_lines: Vec<Str>,
+    td_active: i64,
+    td_has: Vec<i64>,
+    td_vals: Vec<i64>,
     paints: i64,
     noops: i64,
     line_noops: i64,
@@ -57288,6 +57291,8 @@ fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
         sel_x2: 0 - 1, sel_y2: 0 - 1,
         toast_active: 0, toast_col: 0,
         toast_lines: Vec::new(),
+        td_active: 0, td_has: Vec::new(),
+        td_vals: Vec::new(),
         paints: 0, noops: 0, line_noops: 0,
         invalidations: 0, writes: 0, write_bytes: 0,
         last_len: 0, last_hash: 0, last_kind: th_s("none"),
@@ -57356,12 +57361,28 @@ fn th_pw_pad(text: Str, cols: i64) -> Str {
     return out;
 }
 
+// Themediscwire (TUI75): paint token with the
+// custom-theme subset override when active;
+// inactive is exactly th_theme_token (prior paint
+// byte-identical).
+fn th_pw_token(pw: &ThPw, id: i64) -> ThColor {
+    if pw.td_active != 0 && id >= 0
+            && id < len(pw.td_has) as i64
+            && pw.td_has[id as usize] != 0 {
+        let v: i64 = pw.td_vals[id as usize];
+        return ThColor {
+            r: v >> 24 & 255, g: v >> 16 & 255,
+            b: v >> 8 & 255, a: v & 255 };
+    };
+    return th_theme_token(pw.theme, id);
+}
+
 fn th_pw_row(pw: &ThPw, text: Str, token: i64,
              flags: i64) -> Str {
     let padded: Str = th_pw_pad(text, pw.cols);
     if token < 0 { return padded; };
     return th_style(true, true,
-        th_theme_token(pw.theme, token), false,
+        th_pw_token(pw, token), false,
         th_color_transparent(), flags, padded);
 }
 
@@ -60914,12 +60935,12 @@ fn th_toast_variant_token(variant: i64) -> i64 {
 
 // One overlay row: border + 2 pad + text + fill +
 // 2 pad + border, all on bg token3.
-fn th_toast_row(t: &ThToast, theme: i64, inner: i64,
+fn th_toast_row(t: &ThToast, pw: &ThPw, inner: i64,
                 text: Str, fg_token: i64,
                 bold: i64) -> Str {
-    let bg: ThColor = th_theme_token(theme, 3);
+    let bg: ThColor = th_pw_token(pw, 3);
     let border: Str = th_style(true, true,
-        th_theme_token(theme,
+        th_pw_token(pw,
             th_toast_variant_token(t.variant)),
         true, bg, 0, th_s("┃"));
     let visible: Str = th_toast_trunc(text, inner);
@@ -60930,7 +60951,7 @@ fn th_toast_row(t: &ThToast, theme: i64, inner: i64,
         th_color_transparent(), true, bg, 0,
         th_s("  ")));
     out = th_cat(out, th_style(true, true,
-        th_theme_token(theme, fg_token), true, bg,
+        th_pw_token(pw, fg_token), true, bg,
         bold, visible));
     out = th_cat(out, th_style(true, false,
         th_color_transparent(), true, bg, 0,
@@ -60944,8 +60965,9 @@ fn th_toast_row(t: &ThToast, theme: i64, inner: i64,
 
 // lib toast_overlay lines; empty when no current
 // toast, line mode, or maxWidth < 8.
-fn th_toast_lines(t: &ThToast, cols: i64,
-                  theme: i64) -> Vec<Str> {
+fn th_toast_lines(t: &ThToast, pw: &ThPw)
+        -> Vec<Str> {
+    let cols: i64 = pw.cols;
     let out: Vec<Str> = Vec::new();
     if t.has == 0 || t.line != 0 { return out; };
     let maxw: i64 = cols - 6;
@@ -60957,7 +60979,7 @@ fn th_toast_lines(t: &ThToast, cols: i64,
         aff = th_cat(th_s("› "), t.action);
     };
     let aff_w: i64 = th_toast_char_w(aff);
-    th_push_str(&out, th_toast_row(t, theme, inner,
+    th_push_str(&out, th_toast_row(t, pw, inner,
         th_s(""), 0, 0));
     if t.has_title != 0 {
         let gap: i64 = inner
@@ -60969,12 +60991,12 @@ fn th_toast_lines(t: &ThToast, cols: i64,
             th_toast_spaces(gap));
         title_line = th_cat(title_line, th_s("  "));
         title_line = th_cat(title_line, aff);
-        th_push_str(&out, th_toast_row(t, theme, inner,
+        th_push_str(&out, th_toast_row(t, pw, inner,
             title_line, 0, 1));
         let body: Vec<Str> = th_toast_wrap(t.msg, inner);
         let i: u64 = 0;
         while i < len(body) {
-            th_push_str(&out, th_toast_row(t, theme,
+            th_push_str(&out, th_toast_row(t, pw,
                 inner, body[i], 0, 0));
             i = i + 1;
         }
@@ -60992,10 +61014,10 @@ fn th_toast_lines(t: &ThToast, cols: i64,
                 let first: Str = th_cat(body[i],
                     th_toast_spaces(gap));
                 first = th_cat(first, aff);
-                th_push_str(&out, th_toast_row(t, theme,
+                th_push_str(&out, th_toast_row(t, pw,
                     inner, first, 0, 0));
             } else {
-                th_push_str(&out, th_toast_row(t, theme,
+                th_push_str(&out, th_toast_row(t, pw,
                     inner, body[i], 0, 0));
             };
             i = i + 1;
@@ -61005,17 +61027,16 @@ fn th_toast_lines(t: &ThToast, cols: i64,
         let more: Str = th_cat(th_s("+"),
             th_dl_i(len(t.q_msg) as i64));
         more = th_cat(more, th_s(" more"));
-        th_push_str(&out, th_toast_row(t, theme, inner,
+        th_push_str(&out, th_toast_row(t, pw, inner,
             more, 1, 0));
     };
-    th_push_str(&out, th_toast_row(t, theme, inner,
+    th_push_str(&out, th_toast_row(t, pw, inner,
         th_s(""), 0, 0));
     return out;
 }
 
 fn th_toast_apply_pw(t: &ThToast, pw: &ThPw) {
-    let lines: Vec<Str> = th_toast_lines(t, pw.cols,
-        pw.theme);
+    let lines: Vec<Str> = th_toast_lines(t, pw);
     if len(lines) == 0 {
         pw.toast_active = 0;
         pw.toast_col = 0;
@@ -61052,8 +61073,7 @@ fn th_toast_prefix(row: Str, col: i64) -> Str {
 fn th_toast_hit(t: &ThToast, pw: &ThPw, x: i64,
                 y: i64) -> i64 {
     if t.has == 0 || t.line != 0 { return 0; };
-    let lines: Vec<Str> = th_toast_lines(t, pw.cols,
-        pw.theme);
+    let lines: Vec<Str> = th_toast_lines(t, pw);
     if len(lines) == 0 { return 0; };
     let maxw: i64 = pw.cols - 6;
     if maxw > 60 { maxw = 60; };
@@ -62685,6 +62705,1092 @@ fn th_multi_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_multi_trace(&toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- themediscwire (TUI75) ----------
+// Themewire recorded theme.name/custom=1 but paint
+// stayed built-in opencode tokens. ThTd discovers
+// custom themes at bin startup (lib tui_wiring.ml
+// discover_registry, tui_themes.ml discover_themes /
+// config_directories / is_theme_source): config
+// directories are the config dir plus every ancestor
+// .opencode from the filesystem root down to cwd,
+// deduplicated (later directories win); each dir's
+// themes/*.json are sorted by path, directories are
+// skipped, same-name files override; any parse
+// failure rejects the whole sync and the active
+// theme falls back to opencode with no customs
+// (mode still from cli.json); non-theme documents
+// (root not an object with theme/base) are filtered.
+// When theme.name hits a custom v1 document, the
+// paint token subset is resolved into ThPw
+// overrides (th_pw_token, consulted by th_pw_row and
+// toast rows): primary8, border6, warning11, toast
+// variant error10/success12/info13, toast text0,
+// muted1, bg3 (backgroundPanel). Values follow lib
+// resolve_v1: literal hex (#rgb/#rgba/#rrggbb/
+// #rrggbbaa), transparent/none, {dark,light}
+// variants, defs-then-theme references with cycle
+// detection, ansi numbers. Identical opaque
+// background in both modes with the same detected
+// mode collapses to the detected mode (lib
+// resolve_v1), when background+text resolve in both
+// modes. A changed override/mode/name invalidates
+// for repaint and toast lines are recomputed.
+// Existing th_readdir/th_stat_kind/th_read_file
+// externs only, no new extern; cwd is $PWD (as
+// optwire; no getcwd extern, disclosed). Read cap
+// 1 MiB per theme file; an unreadable .json file
+// counts as a discovery error (lib read raises,
+// disclosed). NOT wired, disclosed per item: the 32
+// builtin v1 themes and opencode-classic document
+// (name recorded, paint stays opencode), system
+// theme generation (custom system.json applies,
+// otherwise opencode tokens), oklch v1->v2 migration
+// and full token set (subset is literal v1 values;
+// primary/text/muted/bg are not hue/neutral-scale
+// migrated, border/warning/error/success/info match
+// lib migrate exactly), v2/base documents (recorded
+// unresolved), partial subset acceptance (missing/
+// invalid subset keys keep built-in tokens, extra
+// theme keys are not resolved; lib resolves every
+// key and errors whole), dialog-theme-list, theme
+// toggle/ac dispatch, edge autoscroll, host
+// clipboard spawn (OSC52 only), editor real-exec,
+// transcript stitch + sidebar/tab clip,
+// save_setting write-back, wide-grapheme width
+// (char cells), dialog/tab/scrollbar/transcript
+// mouse targets beyond the toast box, script
+// injections (tdirs|/tfile|/tclear/tdisc plus
+// reply|/ev|/cfg|/tui|/envc|/mux|/speed|/accel|
+// now|/show|/dismiss/activate/tick as
+// multiclickwire).
+
+struct ThTd {
+    config: Str,
+    cwd: Str,
+    dirs: Vec<Str>,
+    names: Vec<Str>,
+    docs: Vec<Str>,
+    files: i64,
+    errors: i64,
+    filtered: i64,
+    overridden: i64,
+    ok: i64,
+    discovers: i64,
+    applies: i64,
+    changes: i64,
+    state: i64,
+    applied: i64,
+    eff_mode: i64,
+    resolved: i64,
+    missing: i64,
+    invalid: i64,
+    applied_name: Str,
+    inj_dir: Vec<Str>,
+    inj_name: Vec<Str>,
+    inj_kind: Vec<i64>,
+    inj_text: Vec<Str>,
+}
+
+fn th_td_new() -> ThTd {
+    return ThTd {
+        config: th_s("/cfg"), cwd: th_s("/work/proj"),
+        dirs: Vec::new(), names: Vec::new(),
+        docs: Vec::new(), files: 0, errors: 0,
+        filtered: 0, overridden: 0, ok: 1,
+        discovers: 0, applies: 0, changes: 0,
+        state: 0, applied: 0, eff_mode: 1,
+        resolved: 0, missing: 0, invalid: 0,
+        applied_name: th_s("opencode"),
+        inj_dir: Vec::new(), inj_name: Vec::new(),
+        inj_kind: Vec::new(), inj_text: Vec::new(),
+    };
+}
+
+// OCaml Filename.dirname for the paths discovery
+// builds (trailing slashes trimmed, no slash -> ".").
+fn th_td_dirname(path: Str) -> Str {
+    let end: i64 = path.len as i64;
+    while end > 1
+            && str_byte(path, (end - 1) as u64) == 47 {
+        end = end - 1;
+    }
+    let last: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < end {
+        if str_byte(path, i as u64) == 47 { last = i; };
+        i = i + 1;
+    }
+    if last < 0 { return th_s("."); };
+    if last == 0 { return th_s("/"); };
+    let out: Str = str_sub(path, 0, last as u64);
+    let oend: i64 = out.len as i64;
+    while oend > 1
+            && str_byte(out, (oend - 1) as u64) == 47 {
+        oend = oend - 1;
+    }
+    return str_sub(out, 0, oend as u64);
+}
+
+// lib config_directories: config, then ancestor
+// .opencode dirs root->cwd, deduplicated.
+fn th_td_config_dirs(config: Str, cwd: Str) -> Vec<Str> {
+    let chain: Vec<Str> = Vec::new();
+    let dir: Str = cwd;
+    while true {
+        th_push_str(&chain, dir);
+        let parent: Str = th_td_dirname(dir);
+        if th_eq(parent, dir) { break; };
+        dir = parent;
+    }
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, config);
+    let i: i64 = len(chain) as i64 - 1;
+    while i >= 0 {
+        let cand: Str = th_join(chain[i as usize],
+            th_s(".opencode"));
+        let seen: i64 = 0;
+        let j: u64 = 0;
+        while j < len(out) {
+            if th_eq(out[j], cand) { seen = 1; };
+            j = j + 1;
+        }
+        if seen == 0 { th_push_str(&out, cand); };
+        i = i - 1;
+    }
+    // config itself may duplicate an ancestor entry;
+    // lib dedup keeps the first occurrence overall.
+    let dedup: Vec<Str> = Vec::new();
+    let k: u64 = 0;
+    while k < len(out) {
+        let seen2: i64 = 0;
+        let m: u64 = 0;
+        while m < len(dedup) {
+            if th_eq(dedup[m], out[k]) { seen2 = 1; };
+            m = m + 1;
+        }
+        if seen2 == 0 { th_push_str(&dedup, out[k]); };
+        k = k + 1;
+    }
+    return dedup;
+}
+
+fn th_td_is_theme_source(text: Str) -> i64 {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, text);
+    if root < 0 || j.kinds[root as usize] != 5 {
+        return 0;
+    };
+    if th_tw_find_last(&j, root, th_s("theme")) >= 0 {
+        return 1;
+    };
+    if th_tw_find_last(&j, root, th_s("base")) >= 0 {
+        return 1;
+    };
+    return 0;
+}
+
+// Discovery over injected entries (script tfile|;
+// bin fills inj_* from th_readdir/th_stat_kind/
+// th_read_file). Kind: 0 file, 1 directory,
+// 2 unreadable.
+fn th_td_discover(td: &ThTd) {
+    td.dirs = th_td_config_dirs(td.config, td.cwd);
+    td.names = Vec::new();
+    td.docs = Vec::new();
+    td.files = 0;
+    td.errors = 0;
+    td.filtered = 0;
+    td.overridden = 0;
+    let di: u64 = 0;
+    while di < len(td.dirs) {
+        let dir: Str = td.dirs[di];
+        let idx: Vec<i64> = Vec::new();
+        let i: u64 = 0;
+        while i < len(td.inj_name) {
+            if th_eq(td.inj_dir[i], dir)
+                    && td.inj_kind[i] != 1
+                    && th_xt_ends(td.inj_name[i],
+                        th_s(".json")) {
+                th_push_i64(&idx, i as i64);
+            };
+            i = i + 1;
+        }
+        // Insertion sort by full path (lib sorts the
+        // joined file paths with String.compare).
+        let a: u64 = 1;
+        while a < len(idx) {
+            let key: i64 = idx[a];
+            let key_path: Str = th_join(
+                th_join(dir, th_s("themes")),
+                td.inj_name[key as usize]);
+            let b: u64 = a;
+            while b > 0 {
+                let prev_path: Str = th_join(
+                    th_join(dir, th_s("themes")),
+                    td.inj_name[idx[b - 1] as usize]);
+                if th_str_cmp(prev_path, key_path) <= 0 {
+                    break;
+                };
+                idx[b] = idx[b - 1];
+                b = b - 1;
+            }
+            idx[b] = key;
+            a = a + 1;
+        }
+        let n: u64 = 0;
+        while n < len(idx) {
+            let at: i64 = idx[n];
+            td.files = td.files + 1;
+            if td.inj_kind[at as usize] == 2 {
+                td.errors = td.errors + 1;
+            } else {
+                let text: Str = td.inj_text[at as usize];
+                let j: ThJson = th_json_new();
+                if th_json_parse(&j, text) < 0 {
+                    td.errors = td.errors + 1;
+                } else {
+                    let base: Str = th_basename(
+                        td.inj_name[at as usize]);
+                    let name: Str = str_sub(base, 0,
+                        base.len - 5);
+                    let old: i64 = 0 - 1;
+                    let q: u64 = 0;
+                    while q < len(td.names) {
+                        if th_eq(td.names[q], name) {
+                            old = q as i64;
+                        };
+                        q = q + 1;
+                    }
+                    if old >= 0 {
+                        td.overridden =
+                            td.overridden + 1;
+                        let nn: Vec<Str> = Vec::new();
+                        let nd: Vec<Str> = Vec::new();
+                        let r: u64 = 0;
+                        while r < len(td.names) {
+                            if r as i64 != old {
+                                th_push_str(&nn,
+                                    td.names[r]);
+                                th_push_str(&nd,
+                                    td.docs[r]);
+                            };
+                            r = r + 1;
+                        }
+                        td.names = nn;
+                        td.docs = nd;
+                    };
+                    th_push_str(&td.names, name);
+                    th_push_str(&td.docs, text);
+                };
+            };
+            n = n + 1;
+        }
+        di = di + 1;
+    }
+    td.discovers = td.discovers + 1;
+    if td.errors > 0 {
+        td.ok = 0;
+        td.names = Vec::new();
+        td.docs = Vec::new();
+        return;
+    };
+    td.ok = 1;
+    let nn2: Vec<Str> = Vec::new();
+    let nd2: Vec<Str> = Vec::new();
+    let q2: u64 = 0;
+    while q2 < len(td.names) {
+        if th_td_is_theme_source(td.docs[q2]) != 0 {
+            th_push_str(&nn2, td.names[q2]);
+            th_push_str(&nd2, td.docs[q2]);
+        } else {
+            td.filtered = td.filtered + 1;
+        };
+        q2 = q2 + 1;
+    }
+    td.names = nn2;
+    td.docs = nd2;
+}
+
+fn th_td_pack(c: ThColor) -> i64 {
+    return (th_clamp_channel(c.r) << 24)
+        + (th_clamp_channel(c.g) << 16)
+        + (th_clamp_channel(c.b) << 8)
+        + th_clamp_channel(c.a);
+}
+
+// lib ansi_to_rgba packed; code is int_of_float.
+fn th_td_ansi(code: i64) -> i64 {
+    if code < 16 {
+        let at: i64 = code;
+        if at < 0 { at = 0; };
+        let hexes: Vec<Str> = Vec::new();
+        th_push_str(&hexes, th_s("#000000"));
+        th_push_str(&hexes, th_s("#800000"));
+        th_push_str(&hexes, th_s("#008000"));
+        th_push_str(&hexes, th_s("#808000"));
+        th_push_str(&hexes, th_s("#000080"));
+        th_push_str(&hexes, th_s("#800080"));
+        th_push_str(&hexes, th_s("#008080"));
+        th_push_str(&hexes, th_s("#c0c0c0"));
+        th_push_str(&hexes, th_s("#808080"));
+        th_push_str(&hexes, th_s("#ff0000"));
+        th_push_str(&hexes, th_s("#00ff00"));
+        th_push_str(&hexes, th_s("#ffff00"));
+        th_push_str(&hexes, th_s("#0000ff"));
+        th_push_str(&hexes, th_s("#ff00ff"));
+        th_push_str(&hexes, th_s("#00ffff"));
+        th_push_str(&hexes, th_s("#ffffff"));
+        return th_td_pack(th_color_of_hex(
+            hexes[at as usize]));
+    };
+    if code < 232 {
+        let index: i64 = code - 16;
+        let rp: i64 = index / 36;
+        let gp: i64 = index / 6 % 6;
+        let bp: i64 = index % 6;
+        let r: i64 = 0;
+        if rp != 0 { r = rp * 40 + 55; };
+        let g: i64 = 0;
+        if gp != 0 { g = gp * 40 + 55; };
+        let b: i64 = 0;
+        if bp != 0 { b = bp * 40 + 55; };
+        return th_td_pack(th_color_rgb(r, g, b));
+    };
+    if code < 256 {
+        let gray: i64 = (code - 232) * 10 + 8;
+        return th_td_pack(th_color_rgb(gray, gray, gray));
+    };
+    return th_td_pack(th_color_rgb(0, 0, 0));
+}
+
+// lib resolve_v1 value resolution, packed rgba or
+// -1 invalid. Chain caps at 128 references
+// (disclosed; lib chain is cycle-checked only).
+fn th_td_resolve_value(j: &ThJson, defs: i64,
+                       theme: i64, node: i64,
+                       mode: i64,
+                       chain: Vec<Str>) -> i64 {
+    if node < 0 { return 0 - 1; };
+    let kind: i64 = j.kinds[node as usize];
+    if kind == 3 {
+        let s: Str = j.vals[node as usize];
+        if th_eq(s, th_s("transparent"))
+                || th_eq(s, th_s("none")) {
+            return th_td_pack(th_color_transparent());
+        };
+        if s.len > 0 && str_byte(s, 0) == 35 {
+            if th_hex_ok(s) == false { return 0 - 1; };
+            return th_td_pack(th_color_of_hex(s));
+        };
+        if len(chain) >= 128 { return 0 - 1; };
+        let i: u64 = 0;
+        while i < len(chain) {
+            if th_eq(chain[i], s) { return 0 - 1; };
+            i = i + 1;
+        }
+        let next: i64 = th_tw_find_last(j, defs, s);
+        if next < 0 {
+            next = th_tw_find_last(j, theme, s);
+        };
+        if next < 0 { return 0 - 1; };
+        th_push_str(&chain, s);
+        return th_td_resolve_value(j, defs, theme,
+            next, mode, chain);
+    };
+    if kind == 2 {
+        let milli: i64 = th_tw_num_milli(
+            j.vals[node as usize]);
+        return th_td_ansi(milli / 1000);
+    };
+    if kind == 5 {
+        let key: Str = th_s("light");
+        if mode == 1 { key = th_s("dark"); };
+        let variant: i64 = th_tw_find_last(j, node, key);
+        if variant < 0 { return 0 - 1; };
+        return th_td_resolve_value(j, defs, theme,
+            variant, mode, chain);
+    };
+    return 0 - 1;
+}
+
+fn th_td_resolve_key(j: &ThJson, defs: i64,
+                     theme: i64, key: Str,
+                     mode: i64) -> i64 {
+    let node: i64 = th_tw_find_last(j, theme, key);
+    if node < 0 { return 0 - 2; };
+    let chain: Vec<Str> = Vec::new();
+    return th_td_resolve_value(j, defs, theme, node,
+        mode, chain);
+}
+
+fn th_td_luminance(packed: i64) -> i64 {
+    let r: i64 = packed >> 24 & 255;
+    let g: i64 = packed >> 16 & 255;
+    let b: i64 = packed >> 8 & 255;
+    return 299 * r + 587 * g + 114 * b;
+}
+
+// Resolve the subset for tw.name/mode into pw
+// overrides. Returns 1 when pw changed (invalidated).
+// State: 1 applied, 2 discovery failed (opencode
+// fallback), 3 name not custom, 4 v2/base only,
+// 5 v1 subset resolved nothing.
+fn th_td_apply(td: &ThTd, tw: &ThTw, pw: &ThPw) -> i64 {
+    td.applies = td.applies + 1;
+    let has: Vec<i64> = Vec::new();
+    let vals: Vec<i64> = Vec::new();
+    let z: i64 = 0;
+    while z < 14 {
+        th_push_i64(&has, 0);
+        th_push_i64(&vals, 0);
+        z = z + 1;
+    }
+    td.state = 3;
+    td.applied = 0;
+    td.eff_mode = tw.mode;
+    td.resolved = 0;
+    td.missing = 0;
+    td.invalid = 0;
+    td.applied_name = tw.name;
+    if td.ok == 0 {
+        td.state = 2;
+        td.applied_name = th_s("opencode");
+    } else {
+        let found: i64 = 0 - 1;
+        let i: u64 = 0;
+        while i < len(td.names) {
+            if th_eq(td.names[i], tw.name) {
+                found = i as i64;
+            };
+            i = i + 1;
+        }
+        if found >= 0 {
+            let j: ThJson = th_json_new();
+            let root: i64 = th_json_parse(&j,
+                td.docs[found as usize]);
+            let theme: i64 = th_tw_find_last(&j, root,
+                th_s("theme"));
+            if theme < 0 {
+                td.state = 4;
+            } else if j.kinds[theme as usize] != 5 {
+                td.state = 5;
+                td.invalid = 9;
+            } else {
+                let defs: i64 = th_tw_find_last(&j,
+                    root, th_s("defs"));
+                if defs >= 0
+                        && j.kinds[defs as usize] != 5 {
+                    defs = 0 - 1;
+                };
+                // lib resolve_v1 single-mode collapse.
+                let bg_l: i64 = th_td_resolve_key(&j,
+                    defs, theme, th_s("background"), 0);
+                let bg_d: i64 = th_td_resolve_key(&j,
+                    defs, theme, th_s("background"), 1);
+                let tx_l: i64 = th_td_resolve_key(&j,
+                    defs, theme, th_s("text"), 0);
+                let tx_d: i64 = th_td_resolve_key(&j,
+                    defs, theme, th_s("text"), 1);
+                if bg_l >= 0 && bg_l == bg_d
+                        && bg_l & 255 > 0
+                        && tx_l >= 0 && tx_d >= 0 {
+                    let det_l: i64 = 0;
+                    if th_td_luminance(tx_l)
+                            > th_td_luminance(bg_l) {
+                        det_l = 1;
+                    };
+                    let det_d: i64 = 0;
+                    if th_td_luminance(tx_d)
+                            > th_td_luminance(bg_d) {
+                        det_d = 1;
+                    };
+                    if det_l == det_d {
+                        td.eff_mode = det_l;
+                    };
+                };
+                let keys: Vec<Str> = Vec::new();
+                let ids: Vec<i64> = Vec::new();
+                th_push_str(&keys, th_s("text"));
+                th_push_i64(&ids, 0);
+                th_push_str(&keys, th_s("textMuted"));
+                th_push_i64(&ids, 1);
+                th_push_str(&keys,
+                    th_s("backgroundPanel"));
+                th_push_i64(&ids, 3);
+                th_push_str(&keys, th_s("border"));
+                th_push_i64(&ids, 6);
+                th_push_str(&keys, th_s("primary"));
+                th_push_i64(&ids, 8);
+                th_push_str(&keys, th_s("error"));
+                th_push_i64(&ids, 10);
+                th_push_str(&keys, th_s("warning"));
+                th_push_i64(&ids, 11);
+                th_push_str(&keys, th_s("success"));
+                th_push_i64(&ids, 12);
+                th_push_str(&keys, th_s("info"));
+                th_push_i64(&ids, 13);
+                let k: u64 = 0;
+                while k < len(keys) {
+                    let packed: i64 = th_td_resolve_key(
+                        &j, defs, theme, keys[k],
+                        td.eff_mode);
+                    if packed == 0 - 2 {
+                        td.missing = td.missing + 1;
+                    } else if packed < 0 {
+                        td.invalid = td.invalid + 1;
+                    } else {
+                        has[ids[k] as usize] = 1;
+                        vals[ids[k] as usize] = packed;
+                        td.resolved = td.resolved + 1;
+                    };
+                    k = k + 1;
+                }
+                if td.resolved > 0 {
+                    td.state = 1;
+                    td.applied = 1;
+                } else {
+                    td.state = 5;
+                };
+            };
+        };
+    };
+    let changed: i64 = 0;
+    if pw.td_active != td.applied { changed = 1; };
+    if pw.theme != td.eff_mode { changed = 1; };
+    if th_eq(pw.theme_name, td.applied_name) == false {
+        changed = 1;
+    };
+    if changed == 0 && td.applied != 0 {
+        let q: i64 = 0;
+        while q < 14 {
+            if pw.td_has[q as usize] != has[q as usize]
+                    || pw.td_vals[q as usize]
+                        != vals[q as usize] {
+                changed = 1;
+            };
+            q = q + 1;
+        }
+    };
+    if changed != 0 {
+        pw.td_active = td.applied;
+        pw.td_has = has;
+        pw.td_vals = vals;
+        pw.theme = td.eff_mode;
+        pw.theme_name = td.applied_name;
+        th_pw_invalidate(pw);
+        td.changes = td.changes + 1;
+    };
+    return changed;
+}
+
+// Bin startup: fill inj_* from the real fs over
+// config_directories, discover, apply. Read-only.
+fn th_td_load_real(td: &ThTd, tw: &ThTw,
+                   pw: &ThPw) -> i64 {
+    td.config = tw.dir;
+    td.cwd = th_env_or(th_getenv(th_s("PWD")),
+        th_s("."));
+    td.dirs = th_td_config_dirs(td.config, td.cwd);
+    td.inj_dir = Vec::new();
+    td.inj_name = Vec::new();
+    td.inj_kind = Vec::new();
+    td.inj_text = Vec::new();
+    let di: u64 = 0;
+    while di < len(td.dirs) {
+        let dir: Str = td.dirs[di];
+        match th_readdir(th_join(dir, th_s("themes"))) {
+            Option::Some(entries) => {
+                let i: u64 = 0;
+                while i < len(entries) {
+                    let name: Str = entries[i];
+                    let path: Str = th_join(
+                        th_join(dir, th_s("themes")),
+                        name);
+                    if th_stat_kind(path) == 2 {
+                        th_push_str(&td.inj_dir, dir);
+                        th_push_str(&td.inj_name, name);
+                        th_push_i64(&td.inj_kind, 1);
+                        th_push_str(&td.inj_text,
+                            th_s(""));
+                    } else if th_xt_ends(name,
+                            th_s(".json")) {
+                        match th_read_file(path,
+                                1048576) {
+                            Option::Some(text) => {
+                                th_push_str(
+                                    &td.inj_dir, dir);
+                                th_push_str(
+                                    &td.inj_name, name);
+                                th_push_i64(
+                                    &td.inj_kind, 0);
+                                th_push_str(
+                                    &td.inj_text, text);
+                            },
+                            Option::None => {
+                                th_push_str(
+                                    &td.inj_dir, dir);
+                                th_push_str(
+                                    &td.inj_name, name);
+                                th_push_i64(
+                                    &td.inj_kind, 2);
+                                th_push_str(
+                                    &td.inj_text,
+                                    th_s(""));
+                            },
+                        };
+                    };
+                    i = i + 1;
+                }
+            },
+            Option::None => {},
+        };
+        di = di + 1;
+    }
+    th_td_discover(td);
+    return th_td_apply(td, tw, pw);
+}
+
+fn th_td_join_hash(parts: Vec<Str>) -> i64 {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return th_text_checksum(out);
+}
+
+fn th_td_trace(td: &ThTd, t: &ThToast, sel: &ThSel,
+               mw: &ThMw, tw: &ThTw, cw: &ThCw,
+               pw: &ThPw, h: &ThHw, sw: &ThSw,
+               loop: &ThLoop, idx: i64,
+               label: Str) -> Str {
+    let out: Str = th_multi_trace(t, sel, mw, tw, cw,
+        pw, h, sw, loop, idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, len(td.dirs) as i64);
+    th_push_i64(&vals, th_td_join_hash(td.dirs));
+    th_push_i64(&vals, td.files);
+    th_push_i64(&vals, td.errors);
+    th_push_i64(&vals, td.filtered);
+    th_push_i64(&vals, td.overridden);
+    th_push_i64(&vals, td.ok);
+    th_push_i64(&vals, td.discovers);
+    th_push_i64(&vals, td.applies);
+    th_push_i64(&vals, td.changes);
+    th_push_i64(&vals, td.state);
+    th_push_i64(&vals, td.applied);
+    th_push_i64(&vals, td.eff_mode);
+    th_push_i64(&vals, td.resolved);
+    th_push_i64(&vals, td.missing);
+    th_push_i64(&vals, td.invalid);
+    th_push_i64(&vals, len(td.names) as i64);
+    th_push_i64(&vals, th_td_join_hash(td.names));
+    th_push_i64(&vals, td.applied_name.len as i64);
+    th_push_i64(&vals,
+        th_text_checksum(td.applied_name));
+    th_push_i64(&vals, pw.td_active);
+    let ids: Vec<i64> = Vec::new();
+    th_push_i64(&ids, 8);
+    th_push_i64(&ids, 6);
+    th_push_i64(&ids, 11);
+    th_push_i64(&ids, 10);
+    th_push_i64(&ids, 12);
+    th_push_i64(&ids, 13);
+    th_push_i64(&ids, 0);
+    th_push_i64(&ids, 1);
+    th_push_i64(&ids, 3);
+    let k: u64 = 0;
+    while k < len(ids) {
+        let id: i64 = ids[k];
+        if pw.td_active != 0
+                && pw.td_has[id as usize] != 0 {
+            th_push_i64(&vals, pw.td_vals[id as usize]);
+        } else {
+            th_push_i64(&vals, 0 - 1);
+        };
+        k = k + 1;
+    }
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops as th_multi_script
+// (themediscwire TUI75) plus tdirs|config,cwd,
+// tfile|dir,name,kind,content (kind f/d/x),
+// tclear, tdisc; load also discovers over
+// injected files and applies the subset;
+// trace75 appends discovery/apply counters
+// and override tokens. Injected dirs/files
+// disclosed; the bin reads the real fs.
+fn th_td_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let td: ThTd = th_td_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_td_trace(&td, &toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tdirs|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            td.config = th_dl_f(&f, 0);
+            if th_eq(td.config, th_s("-")) {
+                td.config = th_s("");
+            };
+            td.cwd = th_dl_f(&f, 1);
+            if th_eq(td.cwd, th_s("-")) {
+                td.cwd = th_s("");
+            };
+            label = th_s("tdirs");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tfile|")) {
+            let rest: Str = str_sub(raw, 6,
+                raw.len - 6);
+            let c1: i64 = 0 - 1;
+            let c2: i64 = 0 - 1;
+            let c3: i64 = 0 - 1;
+            let ci: i64 = 0;
+            while ci < rest.len as i64 {
+                if str_byte(rest, ci as u64) == 44 {
+                    if c1 < 0 { c1 = ci; }
+                    else if c2 < 0 { c2 = ci; }
+                    else if c3 < 0 { c3 = ci; };
+                };
+                ci = ci + 1;
+            }
+            if c3 >= 0 {
+                th_push_str(&td.inj_dir,
+                    str_sub(rest, 0, c1 as u64));
+                th_push_str(&td.inj_name, str_sub(rest,
+                    (c1 + 1) as u64,
+                    (c2 - c1 - 1) as u64));
+                let kind: Str = str_sub(rest,
+                    (c2 + 1) as u64,
+                    (c3 - c2 - 1) as u64);
+                let kv: i64 = 0;
+                if th_eq(kind, th_s("d")) { kv = 1; };
+                if th_eq(kind, th_s("x")) { kv = 2; };
+                th_push_i64(&td.inj_kind, kv);
+                th_push_str(&td.inj_text, str_sub(rest,
+                    (c3 + 1) as u64,
+                    rest.len - (c3 + 1) as u64));
+            };
+            label = th_s("tfile");
+        } else if th_eq(raw, th_s("tclear")) {
+            td.inj_dir = Vec::new();
+            td.inj_name = Vec::new();
+            td.inj_kind = Vec::new();
+            td.inj_text = Vec::new();
+            label = th_s("tclear");
+        } else if th_eq(raw, th_s("tdisc")) {
+            th_td_discover(&td);
+            th_td_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if td.state == 1 {
+                label = th_s("tdisc-applied");
+            } else if td.state == 2 {
+                label = th_s("tdisc-fallback");
+            } else if td.state == 4 {
+                label = th_s("tdisc-v2");
+            } else if td.state == 5 {
+                label = th_s("tdisc-invalid");
+            } else {
+                label = th_s("tdisc-notfound");
+            };
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            let tw_changed: i64 =
+                th_tw_apply_pw(&tw, &pw);
+            th_td_discover(&td);
+            let td_changed: i64 =
+                th_td_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if tw_changed != 0 || td_changed != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_td_trace(&td, &toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;

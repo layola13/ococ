@@ -2467,3 +2467,89 @@ prior segments plus multiclickwire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 multiclickwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Themediscwire wiring landed (TUI75, parent 7ce14ee7
+TUI74 multiclickwire, cumulative 480): segment
+themediscwire, tui_bin + tui_host orchestration
+only, no lib module re-ported, payload/root
+untouched. Themewire only recorded theme.name and
+custom=1; paint stayed built-in opencode tokens.
+The bin now discovers custom themes at startup
+(lib tui_wiring.ml discover_registry over
+tui_themes.ml discover_themes/config_directories/
+is_theme_source): config directories are the
+config dir plus every ancestor .opencode from the
+filesystem root down to cwd ($PWD, as optwire; no
+getcwd extern), deduplicated with later directories
+winning; each directory's themes/*.json files are
+sorted by path, directories named *.json are
+skipped, same-name files override (registry order
+moves the overridden name to the later slot); any
+parse failure rejects the whole sync and the active
+theme falls back to opencode with no customs (mode
+still from cli.json), and non-theme documents (root
+not an object carrying theme/base) are filtered.
+When theme.name hits a custom v1 document, the
+paint token subset is resolved into ThPw overrides
+consulted by th_pw_row and the toast rows:
+primary (8), border (6), warning (11), toast
+variant error (10) / success (12) / info (13),
+toast text (0), muted (1) and background (3, from
+backgroundPanel). Values follow lib resolve_v1:
+literal hex (#rgb/#rgba/#rrggbb/#rrggbbaa),
+transparent/none, {dark,light} variants,
+defs-then-theme references with cycle detection,
+and ansi numbers; identical opaque background in
+both modes with the same detected mode collapses
+to the detected mode when background+text resolve
+in both modes. A changed override, effective mode
+or applied name invalidates for repaint and toast
+lines are recomputed; an unchanged rediscovery
+does not invalidate. Existing
+th_readdir/th_stat_kind/th_read_file externs only,
+no new extern; read cap 1 MiB per theme file, and
+an unreadable .json file counts as a discovery
+error (lib read raises). Not wired, disclosed per
+item: the 32 builtin v1 themes and the
+opencode-classic document (name recorded, paint
+stays opencode), system theme generation (a custom
+system.json applies, otherwise opencode tokens),
+oklch v1-to-v2 migration and the full token set
+(the subset is literal v1 values; primary/text/
+muted/background are not hue/neutral-scale
+migrated, while border/warning/error/success/info
+match lib migrate exactly), v2/base documents
+(recorded unresolved), partial subset acceptance
+(missing/invalid subset keys keep built-in tokens
+and extra theme keys are not resolved; lib
+resolves every key and errors whole),
+dialog-theme-list, theme toggle/ac dispatch, edge
+autoscroll, host clipboard spawn (no spawn extern;
+OSC52 only), editor real-exec, transcript
+off-screen stitch + sidebar/tab clip, save_setting
+write-back, wide-grapheme width (char cells),
+dialog/tab/scrollbar/transcript mouse targets
+beyond the toast box. Script injections disclosed
+per item: tdirs|/tfile|/tclear/tdisc plus reply|/
+ev|/cfg|/tui|/envc|/mux|/speed|/accel|/now|/show|/
+dismiss/activate/tick as multiclickwire (injected
+dirs/files; the bin reads the real fs).
+Caps/theme/paint/settle/mouse/selection/scroll/
+toast/manual/multiclick semantics unchanged: caps
+scheme recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire speed/acceleration,
+toastwire queue/overlay, manualwire right/Ctrl+C
+copy + selection-key clear, multiclickwire
+word/line selection, line mode no mouse/no
+selection/no scroll/no toast. Validation is native
+only: oracle double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1, --fn-size-error 5000) +
+as/ld segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus themediscwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+themediscwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

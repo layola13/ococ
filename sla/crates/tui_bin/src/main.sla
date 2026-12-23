@@ -25,7 +25,9 @@
 // TUI72 toastwire toast queue + overlay,
 // TUI73 manualwire manual right/Ctrl+C copy +
 // selection-key clear, TUI74 multiclickwire
-// double/triple-click word/line selection).
+// double/triple-click word/line selection,
+// TUI75 themediscwire custom theme discovery +
+// paint token subset).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -128,6 +130,23 @@ fn main() -> i64 {
     // diff sel_ok, tab/logo/media selectable=false,
     // edge autoscroll, host clipboard spawn unwired
     // disclosed.
+    // Themediscwire (TUI75): startup discovery over
+    // config_directories (config dir + ancestor
+    // .opencode root->cwd, dedup; themes/*.json
+    // sorted, later dirs override, any parse failure
+    // rejects the whole sync to opencode with no
+    // customs, non-theme docs filtered); a custom v1
+    // theme.name hit resolves the paint token subset
+    // (primary8/border6/warning11 + toast variant
+    // error10/success12/info13 + toast text0/muted1/
+    // bg3; literal hex/{dark,light}/defs refs/
+    // transparent/ansi, single-mode collapse) into
+    // ThPw overrides for th_pw_row + toast rows,
+    // change invalidates. Builtin v1 themes, system
+    // generation, oklch migration/full tokens, v2
+    // documents, dialog-theme-list, theme toggle/ac
+    // dispatch unwired disclosed; line mode never
+    // paints the override.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -141,6 +160,9 @@ fn main() -> i64 {
     let pw: ThPw = th_pw_new(face.cols, face.rows,
         cw.sync, cw.tc, tw.mode, line_flag);
     th_tw_apply_pw(&tw, &pw);
+    let td: ThTd = th_td_new();
+    th_td_load_real(&td, &tw, &pw);
+    th_toast_apply_pw(&toast, &pw);
     if th_line_mode(face) {
         th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         th_loop_line(&loop, 0 - 1);
