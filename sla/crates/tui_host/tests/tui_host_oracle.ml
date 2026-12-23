@@ -5045,3 +5045,312 @@ let () =
   b "ht.lines_kept" (ht_lines_kept "  x ");
   b "ht.lines_blank" (ht_lines_kept "   ");
   line "ht.invalid_timeout_error" ("InvalidRequest:http.timeout is not a valid timeout");
+
+;;
+(* store payload mirror (TUI34): lib/session_store.ml *)
+let st_join sep v = String.concat sep v
+let st_fingerprint count updated title agent model cost arch =
+  Printf.sprintf "%d|%Ld|%s|%s|%s|%s|%s" count updated title agent
+    (match model with Some (id, p) -> id ^ "/" ^ p | None -> "")
+    cost (match arch with Some t -> Int64.to_string t | None -> "")
+let st_lower_cp cp =
+  if cp >= 0x41 && cp <= 0x5A then cp + 32
+  else if cp = 0x130 then -2
+  else if cp >= 0xC0 && cp <= 0xDE && cp <> 0xD7 then cp + 32
+  else if cp >= 0x100 && cp <= 0x12F && cp mod 2 = 0 then cp + 1
+  else if cp >= 0x132 && cp <= 0x137 && cp mod 2 = 0 then cp + 1
+  else if cp >= 0x139 && cp <= 0x148 && cp mod 2 = 1 then cp + 1
+  else if cp >= 0x14A && cp <= 0x177 && cp mod 2 = 0 then cp + 1
+  else if cp = 0x178 then 0xFF
+  else if cp >= 0x179 && cp <= 0x17E && cp mod 2 = 1 then cp + 1
+  else if cp >= 0x391 && cp <= 0x3A1 then cp + 32
+  else if cp >= 0x3A3 && cp <= 0x3AB then cp + 32
+  else if cp >= 0x400 && cp <= 0x40F then cp + 80
+  else if cp >= 0x410 && cp <= 0x42F then cp + 32
+  else if cp >= 0xFF21 && cp <= 0xFF3A then cp + 32
+  else if cp = 0x212A then 0x6B
+  else if cp = 0x212B then 0xE5
+  else cp
+let st_upper_cp cp =
+  if cp >= 0x61 && cp <= 0x7A then cp - 32
+  else if cp = 0xDF then -2
+  else if cp = 0x131 then 0x49
+  else if cp = 0x17F then 0x53
+  else if cp >= 0xE0 && cp <= 0xFE && cp <> 0xF7 then cp - 32
+  else if cp = 0xFF then 0x178
+  else if cp = 0xB5 then 0x39C
+  else if cp >= 0x101 && cp <= 0x12F && cp mod 2 = 1 then cp - 1
+  else if cp >= 0x133 && cp <= 0x137 && cp mod 2 = 1 then cp - 1
+  else if cp >= 0x13A && cp <= 0x148 && cp mod 2 = 0 then cp - 1
+  else if cp >= 0x14B && cp <= 0x177 && cp mod 2 = 1 then cp - 1
+  else if cp >= 0x17A && cp <= 0x17E && cp mod 2 = 0 then cp - 1
+  else if cp >= 0x3B1 && cp <= 0x3C1 then cp - 32
+  else if cp = 0x3C2 then 0x3A3
+  else if cp >= 0x3C3 && cp <= 0x3CB then cp - 32
+  else if cp >= 0x450 && cp <= 0x45F then cp - 80
+  else if cp >= 0x430 && cp <= 0x44F then cp - 32
+  else if cp >= 0xFF41 && cp <= 0xFF5A then cp - 32
+  else cp
+let st_codepoints s =
+  let n = String.length s in
+  let rec go i acc =
+    if i >= n then List.rev acc
+    else
+      let b0 = Char.code s.[i] in
+      if b0 < 128 then go (i + 1) (b0 :: acc)
+      else if b0 >= 194 && b0 <= 223 && i + 1 < n then
+        go (i + 2) (((b0 land 31) * 64
+                     + (Char.code s.[i + 1] land 63)) :: acc)
+      else if b0 >= 224 && b0 <= 239 && i + 2 < n then
+        go (i + 3) (((b0 land 15) * 4096
+                     + (Char.code s.[i + 1] land 63) * 64
+                     + (Char.code s.[i + 2] land 63)) :: acc)
+      else if b0 >= 240 && b0 <= 244 && i + 3 < n then
+        go (i + 4) (((b0 land 7) * 262144
+                     + (Char.code s.[i + 1] land 63) * 4096
+                     + (Char.code s.[i + 2] land 63) * 64
+                     + (Char.code s.[i + 3] land 63)) :: acc)
+      else go (i + 1) (b0 :: acc)
+  in go 0 []
+let st_title_matches search title =
+  let pat = Array.of_list (st_codepoints search) in
+  let text = Array.of_list (st_codepoints title) in
+  let variant cp t =
+    t = cp || (st_lower_cp cp >= 0 && t = st_lower_cp cp)
+    || (st_upper_cp cp >= 0 && t = st_upper_cp cp) in
+  let rec go pi ti =
+    if pi = Array.length pat then ti = Array.length text
+    else match pat.(pi) with
+      | 0x25 ->
+          let rec try_from k =
+            k <= Array.length text
+            && (go (pi + 1) k || try_from (k + 1)) in
+          try_from ti
+      | 0x5F -> ti < Array.length text && go (pi + 1) (ti + 1)
+      | cp -> ti < Array.length text && variant cp text.(ti)
+              && go (pi + 1) (ti + 1)
+  in go 0 0
+type st_row = { id : string; src : int; parent : string option;
+  upd : int64; title : string option; dir : string; proj : string;
+  sub : string option; arch : bool }
+let st_rows = [
+  { id = "ses_b"; src = 0; parent = None; upd = 100L;
+    title = Some "Hello World"; dir = "/w"; proj = "p1";
+    sub = None; arch = false };
+  { id = "ses_a"; src = 0; parent = None; upd = 100L;
+    title = Some "hello there"; dir = "/w"; proj = "p1";
+    sub = Some "sub"; arch = false };
+  { id = "ses_c"; src = 1; parent = Some "ses_b"; upd = 300L;
+    title = Some "Other"; dir = "/x"; proj = "p2";
+    sub = None; arch = true };
+  { id = "ses_d"; src = 1; parent = None; upd = 200L;
+    title = None; dir = "/w"; proj = "p1";
+    sub = None; arch = false };
+  { id = "ses_a"; src = 1; parent = None; upd = 999L;
+    title = Some "stale"; dir = "/z"; proj = "p9";
+    sub = None; arch = false } ]
+let st_list order parent search dir proj sub arch limit =
+  if limit <= 0 then ""
+  else
+    let cached = List.filter (fun r -> r.src = 0) st_rows in
+    let cached_ids = List.map (fun r -> r.id) cached in
+    let matches r =
+      (match parent with 1 -> r.parent = None
+       | 2 -> r.parent = Some "ses_b" | _ -> true)
+      && (match dir with None -> true | Some d -> r.dir = d)
+      && (match proj with None -> true | Some p -> r.proj = p)
+      && (match sub with None -> true | Some s -> r.sub = Some s)
+      && (match arch with 1 -> r.arch | 2 -> not r.arch | _ -> true)
+      && (match search with None | Some "" -> true
+          | Some p -> (match r.title with None -> false
+              | Some t -> st_title_matches ("%" ^ p ^ "%") t)) in
+    let merged = List.filter (fun r ->
+      not (r.src = 1 && List.mem r.id cached_ids) && matches r)
+      st_rows in
+    let cmp a b =
+      let by = Int64.compare a.upd b.upd in
+      let by = if by <> 0 then by else String.compare a.id b.id in
+      if order = 0 then by else -by in
+    let sorted = List.sort cmp merged in
+    let rec take n = function
+      | [] -> [] | _ when n <= 0 -> []
+      | x :: rest -> x :: take (n - 1) rest in
+    String.concat "," (List.map (fun r -> r.id) (take limit sorted))
+let st_field sup par =
+  match sup with Some v -> v
+  | None -> (match par with Some v -> v | None -> "-")
+let st_create exists has_parent parent_found sup par =
+  if exists then "recorded"
+  else if has_parent && not parent_found then "error:notfound:ses_x"
+  else
+    let pick i =
+      st_field (List.nth sup i)
+        (if has_parent && parent_found then List.nth par i
+         else None) in
+    Printf.sprintf "create:proj=%s;loc=%s;sub=%s;meta=%s;perm=%s"
+      (pick 0) (pick 1) (pick 2) (pick 3) (pick 4)
+let st_collect root edges =
+  let seen = ref [] and out = ref [] in
+  let rec go id =
+    if not (List.mem id !seen) then begin
+      seen := id :: !seen; out := id :: !out;
+      List.iter (fun (p, c) -> if p = id then go c) edges
+    end in
+  go root; String.concat "," (List.rev !out)
+let st_remove_effects ids owners has_backend =
+  String.concat ";" (List.mapi (fun idx id ->
+    id ^ ":interrupt,reject,settle"
+    ^ (if List.nth owners idx = 0 then ",await" else "")
+    ^ ",cancel,clear,forget"
+    ^ (if idx = 0 && has_backend then ",backend-remove" else "")
+    ^ ",notify") ids)
+let st_update found title arch_kind has_arch archived now =
+  if not found then "error:notfound:ses_x"
+  else
+    let t = match title with Some t -> t | None -> "old" in
+    let arch = match arch_kind with
+      | 1 -> if has_arch then Int64.to_string archived
+             else Int64.to_string now
+      | 0 -> if has_arch then Int64.to_string archived else "-"
+      | _ -> "-" in
+    Printf.sprintf "ok:title=%s;archived=%s;touch=1" t arch
+let st_messages order limit wanted =
+  let msgs = [ ("m1", "user"); ("m2", "assistant"); ("m3", "user") ] in
+  let kept = List.filter (fun (_, t) ->
+    match wanted with None -> true | Some w -> t = w) msgs in
+  let ordered = if order = 0 then kept else List.rev kept in
+  let rec take n = function
+    | [] -> [] | _ when n <= 0 -> []
+    | x :: rest -> x :: take (n - 1) rest in
+  let final = match limit with None -> ordered
+    | Some n -> take n ordered in
+  String.concat "," (List.map fst final)
+let st_get cached evicted has_backend found =
+  if cached && not evicted then "cached:touch"
+  else if cached && not has_backend then "cached:touch"
+  else if cached then
+    if found then "refill:touch,evict-check" else "none"
+  else if not has_backend then "none"
+  else if found then "load:insert-persisted,evict-check"
+  else "none"
+let st_evict_candidate has_backend count max_count total max_bytes
+    protect =
+  if not has_backend then "no-backend"
+  else if count <= max_count && total <= max_bytes then "within"
+  else
+    (* rows: id, evicted, persisted, active, last_access *)
+    let rows = [ ("s1", false, true, false, 5);
+                 ("s2", false, true, false, 3);
+                 ("s3", true, true, false, 1);
+                 ("s4", false, false, false, 2);
+                 ("s5", false, true, true, 4) ] in
+    let cand = List.filter (fun (id, ev, pe, ac, _) ->
+      not ev && pe && not ac && id <> protect) rows in
+    match cand with
+    | [] -> "pinned-none"
+    | first :: rest ->
+        let best = List.fold_left (fun best r ->
+          let (_, _, _, _, la) = r in
+          let (_, _, _, _, bla) = best in
+          if la < bla then r else best) first rest in
+        let (id, _, _, _, _) = best in id
+let st_refill found loaded appended =
+  if not found then "missing"
+  else String.concat ","
+    (loaded @ List.filter (fun m -> not (List.mem m loaded)) appended)
+
+let () =
+  i "st.default_max" (32);
+  i "st.default_bytes" (100663296);
+  i "st.estimate" (800);
+  line "st.fingerprint" (st_fingerprint 3 100L "T" "ag" (Some ("m1", "prov")) "1.5" (Some 999L));
+  line "st.fingerprint_none" (st_fingerprint 0 5L "" "" None "0" None);
+  b "st.title_pct" (st_title_matches "%hello%" "Hello World");
+  b "st.title_underscore" (st_title_matches "h_llo" "hello");
+  b "st.title_underscore_short" (st_title_matches "h_llo" "hllo");
+  b "st.title_exact_case" (st_title_matches "HELLO" "hello");
+  b "st.title_pct_mid" (st_title_matches "a%z" "abz");
+  b "st.title_pct_nomatch" (st_title_matches "a%z" "ab");
+  b "st.title_greek" (st_title_matches "%\xce\xb1%" "\xce\x91\xce\xb2");
+  b "st.title_sharp_s" (st_title_matches "%\xc3\x9f%" "SS");
+  b "st.title_empty_pat" (st_title_matches "" "");
+  line "st.list_desc" (st_list 1 0 None None None None 0 50);
+  line "st.list_asc" (st_list 0 0 None None None None 0 50);
+  line "st.list_limit2" (st_list 1 0 None None None None 0 2);
+  line "st.list_limit0" (st_list 1 0 None None None None 0 0);
+  line "st.list_root" (st_list 1 1 None None None None 0 50);
+  line "st.list_parent" (st_list 1 2 None None None None 0 50);
+  line "st.list_search" (st_list 1 0 (Some "hello") None None None 0 50);
+  line "st.list_search_empty" (st_list 1 0 (Some "") None None None 0 50);
+  line "st.list_search_none_title" (st_list 1 0 (Some "x") None None None 0 50);
+  line "st.list_dir" (st_list 1 0 None (Some "/w") None None 0 50);
+  line "st.list_proj" (st_list 1 0 None None (Some "p2") None 0 50);
+  line "st.list_sub" (st_list 1 0 None None None (Some "sub") 0 50);
+  line "st.list_arch_true" (st_list 1 0 None None None None 1 50);
+  line "st.list_arch_false" (st_list 1 0 None None None None 2 50);
+  i "st.fetch_limit" (55);
+  line "st.fetch_limit_huge" ("9223372036854775807");
+  line "st.children_limit" ("9223372036854775807");
+  line "st.create_recorded" (st_create true true true [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.create_parent_missing" (st_create false true false [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.create_inherit" (st_create false true true [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.create_root" (st_create false false false [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.collect" (st_collect "ses_b" [("ses_b","ses_c");("ses_b","ses_d");("ses_c","ses_e");("ses_c","ses_b")]);
+  line "st.collect_leaf" (st_collect "ses_e" [("ses_b","ses_c");("ses_b","ses_d");("ses_c","ses_e");("ses_c","ses_b")]);
+  line "st.remove_effects" (st_remove_effects ["ses_b";"ses_c";"ses_e"] [0;1;0] true);
+  line "st.remove_effects_nobackend" (st_remove_effects ["ses_b";"ses_c";"ses_e"] [0;1;0] false);
+  line "st.remove_ok" ("ok");
+  line "st.remove_missing" ("error:notfound:ses_x");
+  line "st.update_title" (st_update true (Some "new") 0 false 0L 5000L);
+  line "st.update_archive_stamp" (st_update true None 1 false 0L 5000L);
+  line "st.update_archive_once" (st_update true None 1 true 999L 5000L);
+  line "st.update_unarchive" (st_update true None 2 true 999L 5000L);
+  line "st.update_missing" (st_update false None 0 false 0L 5000L);
+  line "st.messages_desc" (st_messages 1 None None);
+  line "st.messages_asc" (st_messages 0 None None);
+  line "st.messages_limit" (st_messages 1 (Some 2) None);
+  line "st.messages_type" (st_messages 1 None (Some "user"));
+  line "st.messages_limit0" (st_messages 1 (Some 0) None);
+  line "st.append_ok" ("ok:add");
+  line "st.append_missing" ("error:notfound:ses_x");
+  line "st.get_cached" (st_get true false true false);
+  line "st.get_evicted_nobackend" (st_get true true false false);
+  line "st.get_refill" (st_get true true true true);
+  line "st.get_refill_missing" (st_get true true true false);
+  line "st.get_miss_nobackend" (st_get false false false false);
+  line "st.get_load" (st_get false false true true);
+  line "st.get_load_missing" (st_get false false true false);
+  line "st.load_uncached_cached" ("cached:touch");
+  line "st.load_uncached_evicted" ("get");
+  line "st.load_uncached_backend" ("backend:uncached");
+  line "st.load_uncached_none" ("none");
+  line "st.meta_cached" ("cached:no-touch");
+  line "st.meta_backend" ("backend:metadata");
+  line "st.meta_none" ("none");
+  b "st.put_same" (true);
+  b "st.put_diff_object" (false);
+  b "st.put_new" (false);
+  i "st.insert_total_replace" (130);
+  i "st.insert_total_evicted_old" (150);
+  i "st.insert_total_new" (150);
+  i "st.forget_total" (80);
+  i "st.forget_evicted" (100);
+  i "st.forget_missing" (100);
+  line "st.mark" ("persisted:fingerprint");
+  line "st.mark_evicted" ("persisted");
+  line "st.mark_missing" ("noop");
+  i "st.hydrated_count" (4);
+  line "st.evict_lru" (st_evict_candidate true 5 4 0 100 "s9");
+  line "st.evict_protect" (st_evict_candidate true 5 4 0 100 "s2");
+  line "st.evict_within" (st_evict_candidate true 4 4 100 100 "s9");
+  line "st.evict_bytes_over" (st_evict_candidate true 1 4 101 100 "s9");
+  line "st.evict_no_backend" (st_evict_candidate false 9 1 0 0 "s9");
+  line "st.evict_decide_clean" ("evict:clean");
+  line "st.evict_decide_save" ("evict:save,fingerprint");
+  line "st.evict_decide_keep" ("keep:save-failed,pin");
+  line "st.refill" (st_refill true ["m1";"m2"] ["m2";"m3"]);
+  line "st.refill_missing" (st_refill false ["m1"] ["m3"]);
+  line "st.owner_cache" ("ses_b");
+  line "st.owner_backend" ("ses_c");
+  line "st.owner_none" ("none");
+  i "st.touch" (42);

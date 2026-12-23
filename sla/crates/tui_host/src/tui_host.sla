@@ -16757,3 +16757,538 @@ fn th_ht_lines_kept(line: Str) -> bool {
 fn th_ht_invalid_timeout_error() -> Str {
     return th_s("InvalidRequest:http.timeout is not a valid timeout");
 }
+
+// ---------- store payload (TUI34) ----------
+// lib/session_store.ml over flat injected rows. Parent kind:
+// 0 all 1 root 2 parent. Order: 0 asc 1 desc. Archived filter:
+// 0 none 1 true 2 false. Cost arrives %g-formatted by caller.
+
+fn th_st_i64(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+fn th_st_join(v: Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(v) {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_st_contains(v: Vec<Str>, x: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(v) {
+        if th_eq(v[i], x) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_st_default_max_hydrated() -> i64 { return 32; }
+fn th_st_default_max_bytes() -> i64 { return 96 * 1024 * 1024; }
+fn th_st_estimate_bytes(words: i64) -> i64 { return words * 8; }
+fn th_st_fingerprint(count: i64, updated: i64, title: Str,
+                     agent: Str, has_model: bool, model_id: Str,
+                     provider: Str, cost_g: Str,
+                     has_archived: bool, archived: i64) -> Str {
+    let model: Str = th_s("");
+    if has_model {
+        model = th_cat(model_id, th_cat(th_s("/"), provider));
+    };
+    let arch: Str = th_s("");
+    if has_archived { arch = th_st_i64(archived); };
+    return th_cat(th_st_i64(count), th_cat(th_s("|"),
+        th_cat(th_st_i64(updated), th_cat(th_s("|"),
+        th_cat(title, th_cat(th_s("|"),
+        th_cat(agent, th_cat(th_s("|"),
+        th_cat(model, th_cat(th_s("|"),
+        th_cat(cost_g, th_cat(th_s("|"), arch))))))))))));
+}
+// single-char case maps; -2 = multi-char form (dropped by caller)
+fn th_st_lower_cp(cp: i64) -> i64 {
+    if cp >= 65 && cp <= 90 { return cp + 32; };
+    if cp == 304 { return 0 - 2; };
+    if cp >= 192 && cp <= 222 && cp != 215 { return cp + 32; };
+    if cp >= 256 && cp <= 303 && cp % 2 == 0 { return cp + 1; };
+    if cp >= 306 && cp <= 311 && cp % 2 == 0 { return cp + 1; };
+    if cp >= 313 && cp <= 328 && cp % 2 == 1 { return cp + 1; };
+    if cp >= 330 && cp <= 375 && cp % 2 == 0 { return cp + 1; };
+    if cp == 376 { return 255; };
+    if cp >= 377 && cp <= 382 && cp % 2 == 1 { return cp + 1; };
+    if cp >= 913 && cp <= 929 { return cp + 32; };
+    if cp >= 931 && cp <= 939 { return cp + 32; };
+    if cp >= 1024 && cp <= 1039 { return cp + 80; };
+    if cp >= 1040 && cp <= 1071 { return cp + 32; };
+    if cp >= 65313 && cp <= 65338 { return cp + 32; };
+    if cp == 8490 { return 107; };
+    if cp == 8491 { return 229; };
+    return cp;
+}
+fn th_st_upper_cp(cp: i64) -> i64 {
+    if cp >= 97 && cp <= 122 { return cp - 32; };
+    if cp == 223 { return 0 - 2; };
+    if cp == 305 { return 73; };
+    if cp == 383 { return 83; };
+    if cp >= 224 && cp <= 254 && cp != 247 { return cp - 32; };
+    if cp == 255 { return 376; };
+    if cp == 181 { return 924; };
+    if cp >= 257 && cp <= 303 && cp % 2 == 1 { return cp - 1; };
+    if cp >= 307 && cp <= 311 && cp % 2 == 1 { return cp - 1; };
+    if cp >= 314 && cp <= 328 && cp % 2 == 0 { return cp - 1; };
+    if cp >= 331 && cp <= 375 && cp % 2 == 1 { return cp - 1; };
+    if cp >= 378 && cp <= 382 && cp % 2 == 0 { return cp - 1; };
+    if cp >= 945 && cp <= 961 { return cp - 32; };
+    if cp == 962 { return 931; };
+    if cp >= 963 && cp <= 971 { return cp - 32; };
+    if cp >= 1104 && cp <= 1119 { return cp - 80; };
+    if cp >= 1072 && cp <= 1103 { return cp - 32; };
+    if cp >= 65345 && cp <= 65370 { return cp - 32; };
+    return cp;
+}
+fn th_st_codepoints(s: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b0: i64 = str_byte(s, i);
+        if b0 < 128 {
+            th_push_i64(&out, b0);
+            i = i + 1;
+        } else if b0 >= 194 && b0 <= 223 && i + 1 < s.len {
+            th_push_i64(&out, (b0 & 31) * 64
+                        + (str_byte(s, i + 1) & 63));
+            i = i + 2;
+        } else if b0 >= 224 && b0 <= 239 && i + 2 < s.len {
+            th_push_i64(&out, (b0 & 15) * 4096
+                        + (str_byte(s, i + 1) & 63) * 64
+                        + (str_byte(s, i + 2) & 63));
+            i = i + 3;
+        } else if b0 >= 240 && b0 <= 244 && i + 3 < s.len {
+            th_push_i64(&out, (b0 & 7) * 262144
+                        + (str_byte(s, i + 1) & 63) * 4096
+                        + (str_byte(s, i + 2) & 63) * 64
+                        + (str_byte(s, i + 3) & 63));
+            i = i + 4;
+        } else {
+            th_push_i64(&out, b0);
+            i = i + 1;
+        };
+    }
+    return out;
+}
+fn th_st_cp_variant(cp: i64, text_cp: i64) -> bool {
+    if text_cp == cp { return true; };
+    let lo: i64 = th_st_lower_cp(cp);
+    if lo >= 0 && text_cp == lo { return true; };
+    let up: i64 = th_st_upper_cp(cp);
+    if up >= 0 && text_cp == up { return true; };
+    return false;
+}
+fn th_st_title_go(pat: Vec<i64>, text: Vec<i64>,
+                  pi: u64, ti: u64) -> bool {
+    if pi >= len(pat) { return ti >= len(text); };
+    if pat[pi] == 37 {
+        let k: u64 = ti;
+        while k <= len(text) {
+            if th_st_title_go(pat, text, pi + 1, k) {
+                return true;
+            };
+            k = k + 1;
+        }
+        return false;
+    };
+    if pat[pi] == 95 {
+        if ti >= len(text) { return false; };
+        return th_st_title_go(pat, text, pi + 1, ti + 1);
+    };
+    if ti >= len(text) { return false; };
+    if !th_st_cp_variant(pat[pi], text[ti]) { return false; };
+    return th_st_title_go(pat, text, pi + 1, ti + 1);
+}
+fn th_st_title_matches(search: Str, title: Str) -> bool {
+    return th_st_title_go(th_st_codepoints(search),
+                          th_st_codepoints(title), 0, 0);
+}
+fn th_st_take(limit: i64, items: Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) && (i as i64) < limit {
+        th_push_str(&out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// compare: updated then id, direction applied to both
+fn th_st_cmp(order: i64, upd_a: i64, id_a: Str,
+             upd_b: i64, id_b: Str) -> i64 {
+    let by: i64 = 0;
+    if upd_a < upd_b { by = 0 - 1; };
+    if upd_a > upd_b { by = 1; };
+    if by == 0 {
+        if th_eq(id_a, id_b) { by = 0; }
+        else if th_st_str_lt(id_a, id_b) { by = 0 - 1; }
+        else { by = 1; };
+    };
+    if order == 0 { return by; };
+    return 0 - by;
+}
+fn th_st_str_lt(a: Str, b: Str) -> bool {
+    let i: u64 = 0;
+    while i < a.len && i < b.len {
+        let x: i64 = str_byte(a, i);
+        let y: i64 = str_byte(b, i);
+        if x != y { return x < y; };
+        i = i + 1;
+    }
+    return a.len < b.len;
+}
+fn th_st_matches(parent_kind: i64, parent_id: Str,
+                 has_parent: bool, row_parent: Str,
+                 has_search: bool, search: Str,
+                 has_title: bool, title: Str,
+                 has_dir: bool, dir: Str, row_dir: Str,
+                 has_proj: bool, proj: Str, row_proj: Str,
+                 has_sub: bool, sub: Str,
+                 row_has_sub: bool, row_sub: Str,
+                 arch_kind: i64, row_has_arch: bool) -> bool {
+    if parent_kind == 1 && has_parent { return false; };
+    if parent_kind == 2 {
+        if !has_parent { return false; };
+        if !th_eq(row_parent, parent_id) { return false; };
+    };
+    if has_dir && !th_eq(row_dir, dir) { return false; };
+    if has_proj && !th_eq(row_proj, proj) { return false; };
+    if has_sub {
+        if !row_has_sub { return false; };
+        if !th_eq(row_sub, sub) { return false; };
+    };
+    if arch_kind == 1 && !row_has_arch { return false; };
+    if arch_kind == 2 && row_has_arch { return false; };
+    if has_search && search.len > 0 {
+        if !has_title { return false; };
+        let pat: Str = th_cat(th_s("%"),
+                              th_cat(search, th_s("%")));
+        if !th_st_title_matches(pat, title) { return false; };
+    };
+    return true;
+}
+// merged list: source 0 cached 1 backend; backend rows whose id
+// is cached drop (cached copy wins); filters/order/limit after
+fn th_st_list(ids: Vec<Str>, sources: Vec<i64>,
+              has_parents: Vec<i64>, parents: Vec<Str>,
+              updated: Vec<i64>,
+              has_titles: Vec<i64>, titles: Vec<Str>,
+              dirs: Vec<Str>, projs: Vec<Str>,
+              has_subs: Vec<i64>, subs: Vec<Str>,
+              has_archs: Vec<i64>,
+              order: i64, parent_kind: i64, parent_id: Str,
+              has_search: bool, search: Str,
+              has_dir: bool, dir: Str,
+              has_proj: bool, proj: Str,
+              has_sub: bool, sub: Str,
+              arch_kind: i64, limit: i64) -> Str {
+    if limit <= 0 { return th_s(""); };
+    let cached_ids: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        if sources[i] == 0 { th_push_str(&cached_ids, ids[i]); };
+        i = i + 1;
+    }
+    let keep: Vec<i64> = Vec::new();
+    let j: u64 = 0;
+    while j < len(ids) {
+        let drop: bool = sources[j] == 1
+            && th_st_contains(cached_ids, ids[j]);
+        if !drop && th_st_matches(parent_kind, parent_id,
+                has_parents[j] != 0, parents[j],
+                has_search, search,
+                has_titles[j] != 0, titles[j],
+                has_dir, dir, dirs[j],
+                has_proj, proj, projs[j],
+                has_sub, sub, has_subs[j] != 0, subs[j],
+                arch_kind, has_archs[j] != 0) {
+            th_push_i64(&keep, j as i64);
+        };
+        j = j + 1;
+    }
+    // insertion sort by compare_sessions
+    let a: u64 = 1;
+    while a < len(keep) {
+        let cur: i64 = keep[a];
+        let b: i64 = (a as i64) - 1;
+        while b >= 0 && th_st_cmp(order,
+                updated[keep[b as u64]], ids[keep[b as u64]],
+                updated[cur as u64], ids[cur as u64]) > 0 {
+            keep[(b + 1) as u64] = keep[b as u64];
+            b = b - 1;
+        }
+        keep[(b + 1) as u64] = cur;
+        a = a + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let k: u64 = 0;
+    while k < len(keep) {
+        th_push_str(&out, ids[keep[k] as u64]);
+        k = k + 1;
+    }
+    return th_st_join(th_st_take(limit, out), th_s(","));
+}
+fn th_st_fetch_limit(limit: i64, cached: i64) -> i64 {
+    if limit >= 4611686018427387903 { return 9223372036854775807; };
+    return limit + cached;
+}
+fn th_st_children_limit() -> i64 { return 9223372036854775807; }
+// create decide; supplied/parent field values, "-" when absent
+fn th_st_field(has_sup: bool, sup: Str,
+               has_par: bool, par: Str) -> Str {
+    if has_sup { return sup; };
+    if has_par { return par; };
+    return th_s("-");
+}
+fn th_st_create(exists: bool, has_parent_id: bool,
+                parent_id: Str, parent_found: bool,
+                sup_proj: bool, proj: Str, par_proj: Str,
+                sup_loc: bool, loc: Str, par_loc: Str,
+                sup_sub: bool, sub: Str,
+                par_has_sub: bool, par_sub: Str,
+                sup_meta: bool, meta: Str,
+                par_has_meta: bool, par_meta: Str,
+                sup_perm: bool, perm: Str,
+                par_has_perm: bool, par_perm: Str) -> Str {
+    if exists { return th_s("recorded"); };
+    if has_parent_id && !parent_found {
+        return th_cat(th_s("error:notfound:"), parent_id);
+    };
+    let has_par: bool = has_parent_id && parent_found;
+    return th_cat(th_s("create:proj="),
+        th_cat(th_st_field(sup_proj, proj, has_par, par_proj),
+        th_cat(th_s(";loc="),
+        th_cat(th_st_field(sup_loc, loc, has_par, par_loc),
+        th_cat(th_s(";sub="),
+        th_cat(th_st_field(sup_sub, sub,
+                           has_par && par_has_sub, par_sub),
+        th_cat(th_s(";meta="),
+        th_cat(th_st_field(sup_meta, meta,
+                           has_par && par_has_meta, par_meta),
+        th_cat(th_s(";perm="),
+               th_st_field(sup_perm, perm,
+                           has_par && par_has_perm,
+                           par_perm))))))))));
+}
+// remove collect: preorder parent-before-children, seen dedup;
+// edges are parent/child parallel vecs in children order
+fn th_st_collect_into(id: Str, ep: Vec<Str>, ec: Vec<Str>,
+                      seen: &Vec<Str>, out: &Vec<Str>) {
+    if th_st_contains(seen, id) { return; };
+    th_push_str(seen, id);
+    th_push_str(out, id);
+    let i: u64 = 0;
+    while i < len(ep) {
+        if th_eq(ep[i], id) {
+            th_st_collect_into(ec[i], ep, ec, seen, out);
+        };
+        i = i + 1;
+    }
+}
+fn th_st_collect(root: Str, ep: Vec<Str>, ec: Vec<Str>) -> Str {
+    let seen: Vec<Str> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    th_st_collect_into(root, ep, ec, &seen, &out);
+    return th_st_join(out, th_s(","));
+}
+fn th_st_remove_effects(ids: Vec<Str>, owners: Vec<i64>,
+                        has_backend: bool) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        let p: Str = th_cat(ids[i],
+            th_s(":interrupt,reject,settle"));
+        if owners[i] == 0 {
+            p = th_cat(p, th_s(",await"));
+        };
+        p = th_cat(p, th_s(",cancel,clear,forget"));
+        if i == 0 && has_backend {
+            p = th_cat(p, th_s(",backend-remove"));
+        };
+        p = th_cat(p, th_s(",notify"));
+        th_push_str(&parts, p);
+        i = i + 1;
+    }
+    return th_st_join(parts, th_s(";"));
+}
+fn th_st_remove_decide(found: bool, id: Str) -> Str {
+    if found { return th_s("ok"); };
+    return th_cat(th_s("error:notfound:"), id);
+}
+// update: arch_kind 0 none 1 true 2 false; stamp once, touch
+fn th_st_update(found: bool, id: Str,
+                has_title: bool, title: Str, cur_title: Str,
+                arch_kind: i64, has_archived: bool,
+                archived: i64, now: i64) -> Str {
+    if !found {
+        return th_cat(th_s("error:notfound:"), id);
+    };
+    let t: Str = cur_title;
+    if has_title { t = title; };
+    let arch: Str = th_s("-");
+    if arch_kind == 1 {
+        if has_archived { arch = th_st_i64(archived); }
+        else { arch = th_st_i64(now); };
+    } else if arch_kind == 0 && has_archived {
+        arch = th_st_i64(archived);
+    };
+    return th_cat(th_s("ok:title="),
+        th_cat(t, th_cat(th_s(";archived="),
+               th_cat(arch, th_s(";touch=1")))));
+}
+fn th_st_messages(ids: Vec<Str>, types: Vec<Str>,
+                  order: i64, has_limit: bool, limit: i64,
+                  has_type: bool, wanted: Str) -> Str {
+    let kept: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        if !has_type || th_eq(types[i], wanted) {
+            th_push_str(&kept, ids[i]);
+        };
+        i = i + 1;
+    }
+    let ordered: Vec<Str> = Vec::new();
+    if order == 0 {
+        let j: u64 = 0;
+        while j < len(kept) {
+            th_push_str(&ordered, kept[j]);
+            j = j + 1;
+        }
+    } else {
+        let j: i64 = (len(kept) as i64) - 1;
+        while j >= 0 {
+            th_push_str(&ordered, kept[j as u64]);
+            j = j - 1;
+        }
+    };
+    if has_limit {
+        return th_st_join(th_st_take(limit, ordered), th_s(","));
+    };
+    return th_st_join(ordered, th_s(","));
+}
+fn th_st_append(found: bool, id: Str) -> Str {
+    if found { return th_s("ok:add"); };
+    return th_cat(th_s("error:notfound:"), id);
+}
+// get: cached hydrated / evicted+backend refill / miss load
+fn th_st_get(cached: bool, evicted: bool, has_backend: bool,
+             backend_found: bool) -> Str {
+    if cached && !evicted { return th_s("cached:touch"); };
+    if cached && !has_backend { return th_s("cached:touch"); };
+    if cached {
+        if backend_found {
+            return th_s("refill:touch,evict-check");
+        };
+        return th_s("none");
+    };
+    if !has_backend { return th_s("none"); };
+    if backend_found {
+        return th_s("load:insert-persisted,evict-check");
+    };
+    return th_s("none");
+}
+fn th_st_load_uncached(cached: bool, evicted: bool,
+                       has_backend: bool) -> Str {
+    if cached && !evicted { return th_s("cached:touch"); };
+    if cached { return th_s("get"); };
+    if has_backend { return th_s("backend:uncached"); };
+    return th_s("none");
+}
+fn th_st_get_metadata(cached: bool, has_backend: bool) -> Str {
+    if cached { return th_s("cached:no-touch"); };
+    if has_backend { return th_s("backend:metadata"); };
+    return th_s("none");
+}
+fn th_st_put_persisted(old_exists: bool, old_persisted: bool,
+                       same_object: bool) -> bool {
+    return old_exists && old_persisted && same_object;
+}
+fn th_st_insert_total(total: i64, old_exists: bool,
+                      old_evicted: bool, old_bytes: i64,
+                      new_bytes: i64) -> i64 {
+    let t: i64 = total;
+    if old_exists && !old_evicted { t = t - old_bytes; };
+    return t + new_bytes;
+}
+fn th_st_forget_total(total: i64, exists: bool,
+                      evicted: bool, bytes: i64) -> i64 {
+    if exists && !evicted { return total - bytes; };
+    return total;
+}
+fn th_st_mark_persisted(exists: bool, evicted: bool) -> Str {
+    if !exists { return th_s("noop"); };
+    if evicted { return th_s("persisted"); };
+    return th_s("persisted:fingerprint");
+}
+fn th_st_hydrated_count(evicted_flags: Vec<i64>) -> i64 {
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < len(evicted_flags) {
+        if evicted_flags[i] == 0 { n = n + 1; };
+        i = i + 1;
+    }
+    return n;
+}
+// eviction candidate: LRU among persisted, non-evicted,
+// unprotected, inactive; caps gate first
+fn th_st_evict_candidate(ids: Vec<Str>, evicted: Vec<i64>,
+                         persisted: Vec<i64>, active: Vec<i64>,
+                         last_access: Vec<i64>, protect: Str,
+                         has_backend: bool, count: i64,
+                         max_count: i64, total_bytes: i64,
+                         max_bytes: i64) -> Str {
+    if !has_backend { return th_s("no-backend"); };
+    if count <= max_count && total_bytes <= max_bytes {
+        return th_s("within");
+    };
+    let best: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(ids) {
+        if evicted[i] == 0 && persisted[i] != 0
+           && active[i] == 0 && !th_eq(ids[i], protect) {
+            if best < 0
+               || last_access[i] < last_access[best as u64] {
+                best = i as i64;
+            };
+        };
+        i = i + 1;
+    }
+    if best < 0 { return th_s("pinned-none"); };
+    return ids[best as u64];
+}
+fn th_st_evict_decide(clean: bool, save_ok: bool) -> Str {
+    if !clean && !save_ok { return th_s("keep:save-failed,pin"); };
+    if !clean { return th_s("evict:save,fingerprint"); };
+    return th_s("evict:clean");
+}
+fn th_st_refill(backend_found: bool, loaded: Vec<Str>,
+                appended: Vec<Str>) -> Str {
+    if !backend_found { return th_s("missing"); };
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(loaded) {
+        th_push_str(&out, loaded[i]);
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(appended) {
+        if !th_st_contains(loaded, appended[j]) {
+            th_push_str(&out, appended[j]);
+        };
+        j = j + 1;
+    }
+    return th_st_join(out, th_s(","));
+}
+fn th_st_find_owner(cache_found: bool, cache_owner: Str,
+                    has_backend: bool,
+                    backend_found: bool,
+                    backend_owner: Str) -> Str {
+    if cache_found { return cache_owner; };
+    if has_backend && backend_found { return backend_owner; };
+    return th_s("none");
+}
+fn th_st_touch(clock: i64) -> i64 { return clock + 1; }

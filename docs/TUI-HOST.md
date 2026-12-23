@@ -860,3 +860,32 @@ rules and lines framing. Fetch execution, provider payloads
 and tool dispatch stay assigned/effect faces. Pty --script
 http preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Store payload assembly landed (TUI34): lib/session_store.ml
+deterministic semantics over flat injected rows (parallel
+ids/sources/parents/updated/titles/dirs/projects/subpaths/
+archived vecs; cost arrives %g-formatted, no json-family
+import) -- hydrate defaults 32 / 96MiB, estimate_bytes words*8,
+fingerprint field shape, title search (%/_ wildcards,
+case variants with multi-char forms dropped, Greek/Cyrillic/
+fullwidth ranges), matches (parent all/root/id, directory,
+project, subpath, archived, empty search matches all, untitled
+never matches), merged list (backend rows dropped when cached,
+cached copy wins, order desc/asc by updated then id in the same
+direction, limit<=0 empty, fetch limit+cache with overflow cap,
+children unlimited), create decide (recorded id wins, missing
+parent Not_found, project/location/subpath/metadata/permissions
+inheritance), remove collect preorder with seen dedup and
+effect order (interrupt/reject/settle/await-unless-owner/
+cancel/clear/forget/backend-remove root only after forget/
+notify), update (title replace, archive stamp once, unarchive
+clear, touch), messages (type filter, asc/desc, limit take),
+append/get/load_uncached/get_metadata classify, put persisted
+only for same object, insert/forget byte totals, mark_persisted
+fingerprint gate, hydrated count, eviction candidate (LRU among
+persisted non-evicted inactive unprotected, caps gate, no
+backend never evicts), save-on-evict decide, refill merge of
+appended-while-evicted, message-owner cache-then-backend.
+SQLite backend, settle/notify execution and history objects stay
+assigned/effect faces. Pty --script store preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
