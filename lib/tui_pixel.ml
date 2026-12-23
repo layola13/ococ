@@ -2639,9 +2639,11 @@ let go_upsell_connect_image ?base ?(new_designs = true) ~theme ~width
                attempt.Tui_screens.go_url;
            ]
           @ (match attempt.go_instructions with
-             | Some instructions ->
+             (* dialogs/go_upsell.rs render: instructions show
+                only when non-empty *)
+             | Some instructions when instructions <> "" ->
                  [ paragraph ~fg:theme.text_muted ~bg ~width:inner instructions ]
-             | None -> [])
+             | _ -> [])
           @ [
               paragraph ~fg:theme.text_muted ~bg ~width:inner
                 "Waiting for authorization…";
@@ -4093,8 +4095,11 @@ let connect_oauth_body_image ~(theme : Tui_theme.t) ~width ?url
       | Some url -> [ connect_link_rows_image ~theme ~width url ]
       | None -> [])
     @ (match instructions with
-       | Some text -> [ paragraph ~fg:theme.text_muted ~bg ~width text ]
-       | None -> [])
+       (* dialogs/integration oauth_view: instructions show only
+          when non-empty; a present notice shows even empty *)
+       | Some text when text <> "" ->
+           [ paragraph ~fg:theme.text_muted ~bg ~width text ]
+       | _ -> [])
     @ (match notice with
        | Some text -> [ paragraph ~fg:theme.text_muted ~bg ~width text ]
        | None -> [])
