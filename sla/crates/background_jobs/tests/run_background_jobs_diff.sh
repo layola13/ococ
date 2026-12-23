@@ -34,6 +34,21 @@ mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# native leg (xiaomao ruling 85891): dump-sa -> build-asm -> as/ld -> run;
+# exit code is the native process code. No interp leg anywhere.
+NATIVE_SEQ=0
+native_run() {
+  # usage: native_run <harness> <stdout> <stderr> [VAR=value ...]
+  local harness="$1" out="$2" err="$3"; shift 3
+  NATIVE_SEQ=$((NATIVE_SEQ+1))
+  local base="$WORK/native_$NATIVE_SEQ"
+  timeout 300 "${SLA_TEST_SLA:-${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}}" --dump-sa "$harness" > "$base.sa" 2> "$err.dump" || { echo "DUMP FAILED $harness"; tail -5 "$err.dump"; return 1; }
+  (ulimit -s unlimited; SA_NO_INLINE=1 SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci_local}" timeout 900 "${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}" --fn-size-error "${FN_SIZE:-5000}" build-asm "$base.sa" -o "$base.s") > "$err.buildasm" 2>&1 || { echo "BUILD-ASM FAILED $harness"; tail -5 "$err.buildasm"; return 1; }
+  timeout 300 as "$base.s" -o "$base.o" 2> "$err.as" || { echo "AS FAILED $harness"; tail -5 "$err.as"; return 1; }
+  timeout 120 ld "$base.o" -o "$base" -lc -lm -lpthread --dynamic-linker /lib64/ld-linux-x86-64.so.2 2> "$err.ld" || { echo "LD FAILED $harness"; tail -5 "$err.ld"; return 1; }
+  env "$@" timeout 300 "$base" > "$out" 2> "$err"
+}
+
 cp lib/json.ml lib/background_jobs.ml "$WORK/"
 cp sla/crates/background_jobs/tests/background_jobs_oracle.ml "$WORK/oracle.ml"
 (cd "$WORK" && "$OCAMLC" -thread -I "$OCAMLLIB" unix.cma threads.cma json.ml background_jobs.ml oracle.ml -o oracle)
@@ -58,38 +73,10 @@ fi
 if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa + JS only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
 
 decode() {
-python3 - "$1" "$2" <<'PY'
-import sys
-raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
-marker = "stdout: "
-pos = raw.find(marker)
-if pos < 0:
-    sys.exit("no stdout marker in runner output")
-body = raw[pos + len(marker):]
-if body.endswith("\n"):
-    body = body[:-1]
-out = []
-i = 0
-while i < len(body):
-    c = body[i]
-    if c == "\\" and i + 1 < len(body):
-        n = body[i + 1]
-        if n == "n":
-            out.append("\n"); i += 2; continue
-        if n == "t":
-            out.append("\t"); i += 2; continue
-        if n == "\\":
-            out.append("\\"); i += 2; continue
-        if n == '"':
-            out.append('"'); i += 2; continue
-        if n == "r":
-            out.append("\r"); i += 2; continue
-    out.append(c); i += 1
-open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
-PY
+cat "$1" > "$2"
 }
 
-"$SLA_TEST_SLA" --run-file sla/crates/background_jobs/tests/background_jobs_harness_a.sla > "$EVIDENCE/background_jobs_sla_raw_a.txt" 2> "$EVIDENCE/background_jobs_sla_stderr.txt"
+native_run sla/crates/background_jobs/tests/background_jobs_harness_a.sla "$EVIDENCE/background_jobs_sla_raw_a.txt" "$EVIDENCE/background_jobs_sla_stderr.txt"
 decode "$EVIDENCE/background_jobs_sla_raw_a.txt" "$EVIDENCE/background_jobs_sla_a_full.txt"
 python3 sla/crates/background_jobs/tests/bj_codegen.py \
   "$EVIDENCE/background_jobs_sla_a_full.txt" \
@@ -97,7 +84,7 @@ python3 sla/crates/background_jobs/tests/bj_codegen.py \
   sla/crates/background_jobs/tests/background_jobs_harness_b.sla \
   "$WORK/background_jobs_harness_b_gen.sla"
 cp "$WORK/background_jobs_harness_b_gen.sla" sla/crates/background_jobs/tests/background_jobs_harness_b_gen.sla
-"$SLA_TEST_SLA" --run-file sla/crates/background_jobs/tests/background_jobs_harness_b_gen.sla > "$EVIDENCE/background_jobs_sla_raw_b.txt" 2>> "$EVIDENCE/background_jobs_sla_stderr.txt"
+native_run sla/crates/background_jobs/tests/background_jobs_harness_b_gen.sla "$EVIDENCE/background_jobs_sla_raw_b.txt" "$EVIDENCE/background_jobs_sla_stderr.txt"
 decode "$EVIDENCE/background_jobs_sla_raw_b.txt" "$EVIDENCE/background_jobs_sla_b.txt"
 cat "$EVIDENCE/background_jobs_sla_a.txt" "$EVIDENCE/background_jobs_sla_b.txt" > "$EVIDENCE/background_jobs_sla.txt"
 if diff -u "$EVIDENCE/background_jobs_ocaml.txt" "$EVIDENCE/background_jobs_sla.txt" > "$EVIDENCE/background_jobs_diff.txt"; then
