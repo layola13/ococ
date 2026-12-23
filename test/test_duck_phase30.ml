@@ -16,7 +16,8 @@
    extremes, blob/null/utf8 text), overflow pages,
    freelist/deleted rows, VIRTUAL vs STORED generated
    columns, WITHOUT ROWID / virtual (FTS5) / FLOAT
-   honest skip report, UTF-16 rejection, WAL sidecar
+   honest skip report, UTF-16 (phase 52: now read;
+   assertions below follow), WAL sidecar
    replay (data only in -wal), import into duck + save/
    reload, SQL dump export shape, and corruption
    rejection (bad magic, truncated, rollback journal). *)
@@ -1227,31 +1228,37 @@ let () =
   (* unsupported shapes: honest report, no silent misread *)
   let unsupported = fixture "unsupported.db" unsupported_hex in
   let utables = die (Sqlite_file.read_tables unsupported) in
-  check "without-rowid scan errors"
-    (is_error
+  (* phase 52: WITHOUT ROWID reads (index btree) *)
+  check "without-rowid scan reads"
+    (die
        (Sqlite_file.scan_table unsupported
-          (find_table utables "wr")));
+          (find_table utables "wr"))
+     = [ (0L, [ Sqlite_file.Text "a"; Text "1" ]) ]);
   check "virtual table scan errors"
     (is_error
        (Sqlite_file.scan_table unsupported
           (find_table utables "ft")));
   let _udb, ureport = die (Sqlite_file.import_to_duck unsupported) in
+  (* phase 52: wr + FTS5 shadow ft_idx/ft_config
+     (WITHOUT ROWID) import; fl (FLOAT) and ft
+     (virtual) still skip with reasons *)
   check "import report imported tables"
     (ureport.ir_imported
-     = [ ("ok", 1); ("ft_data", 3); ("ft_content", 1);
-         ("ft_docsize", 1) ]);
+     = [ ("wr", 1); ("ok", 1); ("ft_data", 3);
+         ("ft_idx", 1); ("ft_content", 1);
+         ("ft_docsize", 1); ("ft_config", 1) ]);
   check "import report skipped with reasons"
-    (List.map fst ureport.ir_skipped
-     = [ "wr"; "fl"; "ft"; "ft_idx"; "ft_config" ]
-     && List.for_all
-          (fun (_, reason) -> String.length reason > 0)
-          ureport.ir_skipped);
-  (* UTF-16 rejected whole-file *)
+    (ureport.ir_skipped
+     = [ ("fl", "contains FLOAT values (no duck cell)");
+         ("ft", "virtual table (module fts5)") ]);
+  (* phase 52: UTF-16le reads, text decodes to UTF-8 *)
   let utf16 = fixture "utf16.db" utf16_hex in
-  check "utf16 encoding rejected"
-    (match Sqlite_file.read_tables utf16 with
-     | Error msg -> contains msg "encoding"
-     | Ok _ -> false);
+  check "utf16 encoding reads"
+    (die
+       (Sqlite_file.scan_table utf16
+          (find_table
+             (die (Sqlite_file.read_tables utf16)) "t"))
+     = [ (1L, [ Sqlite_file.Int 1L; Text "hello" ]) ]);
   (* WAL replay: rows exist only in the -wal sidecar *)
   let wal = fixture "wal.db" wal_hex in
   write_file (wal ^ "-wal") (hex_decode wal_sidecar_hex);

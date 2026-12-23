@@ -4077,3 +4077,101 @@ meta 冷约 0.0006s。无回归。
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布冷 list 已自适应合并，
   gap >1MiB 超稀疏与前两探针随机读未消。
+
+## 第五十二阶段（2026-12-24，同库互读诚实界扩：WITHOUT ROWID + UTF-16 落地，虚拟表明拒点名）
+
+自选二选一：A) 同库互读诚实界扩（WITHOUT
+ROWID/虚拟表/UTF-16）；B) FTS 合成语料同序扩。
+选 A：三项里两项可诚实落地（索引 btree 扫描、
+UTF-16 解码），虚拟表本体无通用读法、做明拒
+清单；B 的同序已在 phase20/22 合成差分覆盖，
+边际收益低于补齐互读界。只合成数据，无 duck
+格式变更（DUCKDB7），未动 duck_db.ml。
+
+### 机制（lib/sqlite_file.ml）
+
+- WITHOUT ROWID：索引 btree 扫描（内页 0x02/
+  叶 0x0a，索引 local payload 公式与表叶不同；
+  内页 cell 是真行、每行恰出现一次，中序走
+  child/cell 交错，overflow 同表路径）。记录序
+  为 PK 列（PK 序）在前、其余存储列（表序）在
+  后：解析表级 PRIMARY KEY(a,b DESC,c COLLATE
+  x)/命名 CONSTRAINT/列级 PRIMARY KEY，按名对
+  齐到表列序；引号列名可。INTEGER PRIMARY KEY
+  在 WOR 表不是 rowid 别名（值在记录内），
+  ti_rowid_alias 抑制；scan 返回 rowid 0、序为
+  PK btree 序。VIRTUAL 生成列仍 NULL+标记，
+  STORED 值在记录内；ALTER ADD 字面量 DEFAULT
+  回填同 rowid 表。PK 解析不出/PK 列非存储列/
+  PK 重复/记录字段多于存储列/记录短到装不下
+  PK：scan 按名报错，import 跳过并在报告写明
+  原因（不静默错位、不造行；rowid 表损坏仍整
+  import 失败，口径不变）。
+- UTF-16le/be（encoding 2/3）：文本格解码为
+  UTF-8（含 schema SQL、overflow 文本、WOR
+  表），BLOB 字节不动；代理对合成星平面字符；
+  奇长/孤代理按名报错，不替换字符。未知
+  encoding 按名报错（值点名）。导出 dump 仍
+  UTF-8 CAST 形。
+- 虚拟表：仍明拒，错误与 import skipped 原因
+  点名模块（ti_virtual_module 解析 USING
+  <module>，如 fts5/rtree）；影子表是普通表照
+  读——FTS5 的 ft_idx/ft_config 本身是 WITHOUT
+  ROWID 表，本阶段起随之可导入（phase30
+  fixture 断言同步更新）。
+- 明拒清单（不静默降级）：虚拟表本体（任意
+  模块）、VIRTUAL 生成列值（NULL+标记）、表达式
+  DEFAULT（回填 NULL）、FLOAT 导入（整表跳过
+  点名）、索引 btree 本体不扫描（WOR 表除外，
+  其本体即索引 btree）、加密/SQLCipher、
+  rollback journal 热恢复、未知 encoding、
+  损坏 UTF-16 文本、PK 序不可定的 WOR 表。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- wor fixture（page 512）：复合 PK 300 行内页+
+  叶中序逐行公式核对、900B overflow 内页/叶、
+  FLOAT/BLOB/NULL、生成列、ALTER 默认、
+  DESC/COLLATE PK 序、引号列名、命名约束 PK、
+  空表、FTS5+rtree 虚拟表明拒点名、import
+  16 表导入/3 表跳过（comp FLOAT、ft、rt）
+  与 Python 计数一致。
+- u16le/u16be fixture：schema/文本/emoji 代理
+  对/空串/BLOB 不动/600 字 overflow/WOR 表/
+  ALTER utf16 默认，解码逐字对 Python 真值；
+  import 入 duck、dump 带 UTF-8 CAST hex。
+- 损坏注入：孤代理、奇长 UTF-16、未知
+  encoding=4、PK 列不存在，均按名拒绝；
+  PK 不可定表 import 跳过带原因、其余表照导。
+
+defgraph 复测（REPORT phase52 节）：large/DAG
+文件逐字不变，meta 0.0072 / 全行批量
+0.0145 / 单查 0.0144s（6 轮首轮不计中位，
+phase51 0.0071/0.0153/0.0145，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、meta
+冷约 0.0005s。无回归（本阶段未动读路径，
+duck_db.ml 与 phase51 逐字相同 cmp 核实）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase52 34/34 ok；phase30
+  断言按新界更新（24/24 不变计数）。
+- phase19-51 基线 1354 ok 全过，加 phase52
+  共 1388 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  现覆盖 rowid/WOR 表、UTF-8/UTF-16、WAL
+  重放、overflow、生成列 STORED；仍缺虚拟表
+  本体、FLOAT 导入、duck -> sqlite 原生文件
+  写者（只有 SQL dump）、读者接线存量导入
+  路径、真实 opencode.db 全表导入差分、FTS
+  真实语料同序。
+- sqlite3 CLI 子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。

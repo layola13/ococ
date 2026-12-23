@@ -11,18 +11,23 @@
    for the full boundary list.  In short:
 
    Read: ordinary rowid tables (interior/leaf table
-   btrees), records with NULL/INTEGER/FLOAT/TEXT/BLOB
-   serial types, overflow pages, freelist pages ignored,
-   WAL sidecar replay (salt + cumulative checksum +
+   btrees), WITHOUT ROWID tables (index btree; record
+   order is primary-key columns first, then the other
+   stored columns; interior cells are real rows),
+   records with NULL/INTEGER/FLOAT/TEXT/BLOB serial
+   types, overflow pages, freelist pages ignored, WAL
+   sidecar replay (salt + cumulative checksum +
    commit-frame rule, torn tail stops at last commit),
-   UTF-8 text encoding, INTEGER PRIMARY KEY rowid alias,
+   UTF-8 and UTF-16le/be text encodings (UTF-16 text
+   decodes to UTF-8; blobs are bytes and untouched),
+   INTEGER PRIMARY KEY rowid alias (rowid tables only),
    literal DEFAULT for columns added by ALTER TABLE,
    STORED generated columns (values are in the record).
 
-   Not read (reported, never silently misread): UTF-16
-   encodings (whole-file error), WITHOUT ROWID tables,
-   virtual tables (incl. FTS5 itself; its shadow tables
-   are ordinary tables and do read), VIRTUAL generated
+   Not read (reported, never silently misread): virtual
+   tables (incl. FTS5 itself; the refusal names the
+   module, its shadow tables are ordinary tables and
+   do read), VIRTUAL generated
    column values (filled NULL and flagged), expression
    defaults, index btrees (schema indexes are listed in
    the schema but not scanned; table scan is the read
@@ -58,6 +63,9 @@ type table_info = {
   ti_rowid_alias : string option;
   ti_without_rowid : bool;
   ti_virtual : bool;
+  (* module of a virtual table (fts5, rtree, ...),
+     parsed from USING <module>; None otherwise *)
+  ti_virtual_module : string option;
   (* VIRTUAL generated columns: present in [ti_columns],
      values not stored in records, scanned as NULL *)
   ti_virtual_generated : string list;
@@ -262,10 +270,11 @@ let load_image path =
     | None -> base
   in
   let encoding = Int64.to_int (u32be header_page 56) in
-  if encoding <> 1 then
+  if encoding < 1 || encoding > 3 then
     bad
       (Printf.sprintf
-         "unsupported text encoding %d (only UTF-8 read)"
+         "unsupported text encoding %d (only UTF-8 / \
+          UTF-16le / UTF-16be read)"
          encoding);
   let n_pages =
     let declared = Int64.to_int (u32be header_page 28) in
@@ -310,7 +319,42 @@ let serial_len = function
         (Int64.div (Int64.sub n 12L) 2L)
   | _ -> bad "bad serial type"
 
-let parse_record payload =
+(* Decode UTF-16 text (encoding 2 = le, 3 = be) to
+   UTF-8.  Odd length and lone surrogates are corrupt
+   text: refuse by name rather than guess a replacement
+   character (no silent downgrade). *)
+let decode_utf16 ~big_endian s =
+  let n = String.length s in
+  if n mod 2 <> 0 then bad "odd-length UTF-16 text";
+  let unit i =
+    if big_endian then
+      (Char.code s.[i] lsl 8) lor Char.code s.[i + 1]
+    else
+      Char.code s.[i] lor (Char.code s.[i + 1] lsl 8)
+  in
+  let buf = Buffer.create n in
+  let i = ref 0 in
+  while !i < n do
+    let u = unit !i in
+    i := !i + 2;
+    let cp =
+      if u >= 0xd800 && u <= 0xdbff then begin
+        if !i >= n then bad "lone UTF-16 high surrogate";
+        let u2 = unit !i in
+        if u2 < 0xdc00 || u2 > 0xdfff then
+          bad "lone UTF-16 high surrogate";
+        i := !i + 2;
+        0x10000 + ((u - 0xd800) lsl 10) + (u2 - 0xdc00)
+      end
+      else if u >= 0xdc00 && u <= 0xdfff then
+        bad "lone UTF-16 low surrogate"
+      else u
+    in
+    Buffer.add_utf_8_uchar buf (Uchar.of_int cp)
+  done;
+  Buffer.contents buf
+
+let parse_record ~encoding payload =
   let header_len, pos = varint payload 0 in
   let header_len = Int64.to_int header_len in
   if header_len < 1 || header_len > String.length payload
@@ -345,7 +389,12 @@ let parse_record payload =
             Float (Int64.float_of_bits !bits)
         | n when n >= 12L ->
             let s = String.sub payload !pos len in
-            if Int64.rem n 2L = 0L then Blob s else Text s
+            if Int64.rem n 2L = 0L then Blob s
+            else if encoding = 1 then Text s
+            else
+              Text
+                (decode_utf16
+                   ~big_endian:(encoding = 3) s)
         | _ ->
             (* signed big-endian integer of [len] bytes *)
             let v = ref 0L in
@@ -454,10 +503,101 @@ let scan_btree img rootpage =
                   (payload_len - local)
             end
           in
-          rows := (rowid, parse_record payload) :: !rows
+          rows :=
+            (rowid, parse_record ~encoding:img.encoding payload)
+            :: !rows
         done
     | 0x02 | 0x0a ->
         bad "index btree where table btree expected"
+    | _ ->
+        bad
+          (Printf.sprintf "bad btree page type 0x%02x"
+             page_type)
+  in
+  if rootpage = 0 then []
+  else begin
+    walk rootpage 0;
+    List.rev !rows
+  end
+
+(* Local payload length for an index-btree cell (leaf
+   or interior): the index formula differs from the
+   table-leaf one above (max_local is 64/255 of usable,
+   not usable-35). *)
+let local_payload_len_index img payload_len =
+  let usable = img.page_size - img.reserved in
+  let max_local = ((usable - 12) * 64 / 255) - 23 in
+  if payload_len <= max_local then payload_len
+  else
+    let min_local = ((usable - 12) * 32 / 255) - 23 in
+    let local =
+      min_local + ((payload_len - min_local) mod (usable - 4))
+    in
+    if local <= max_local then local else min_local
+
+let read_cell_payload img p pos payload_len local =
+  if payload_len < 0 || payload_len > 1_073_741_824 then
+    bad "payload length out of range";
+  if pos + local > String.length p then
+    bad "index cell out of range";
+  if local = payload_len then String.sub p pos local
+  else begin
+    if pos + local + 4 > String.length p then
+      bad "overflow pointer out of range";
+    let overflow_page =
+      Int64.to_int (u32be p (pos + local))
+    in
+    String.sub p pos local
+    ^ read_overflow img overflow_page (payload_len - local)
+  end
+
+(* All records of the index btree at [rootpage], in
+   btree (key) order.  Unlike a table btree, interior
+   index cells are real entries -- each row appears
+   exactly once, in a leaf or an interior cell -- so
+   the walk is inorder: child, cell, child, cell, ...,
+   rightmost child.  This is the WITHOUT ROWID table
+   shape. *)
+let scan_index_btree img rootpage =
+  let rows = ref [] in
+  let rec walk pgno depth =
+    if depth > 64 then bad "btree too deep";
+    let p = page img pgno in
+    let hdr = if pgno = 1 then 100 else 0 in
+    if hdr + 8 > String.length p then bad "page too short";
+    let page_type = Char.code p.[hdr] in
+    let n_cells = u16be p (hdr + 3) in
+    let ptr_array = hdr + if page_type = 0x02 then 12 else 8 in
+    if ptr_array + (2 * n_cells) > String.length p then
+      bad "cell pointer array out of range";
+    let cell_ptr i = u16be p (ptr_array + (2 * i)) in
+    let cell_record off =
+      let payload_len, pos = varint p off in
+      let payload_len = Int64.to_int payload_len in
+      let local = local_payload_len_index img payload_len in
+      parse_record ~encoding:img.encoding
+        (read_cell_payload img p pos payload_len local)
+    in
+    match page_type with
+    | 0x02 ->
+        for i = 0 to n_cells - 1 do
+          let off = cell_ptr i in
+          if off + 4 > String.length p then
+            bad "interior cell out of range";
+          let child = Int64.to_int (u32be p off) in
+          walk child (depth + 1);
+          rows := cell_record (off + 4) :: !rows
+        done;
+        let rightmost =
+          Int64.to_int (u32be p (hdr + 8))
+        in
+        walk rightmost (depth + 1)
+    | 0x0a ->
+        for i = 0 to n_cells - 1 do
+          rows := cell_record (cell_ptr i) :: !rows
+        done
+    | 0x05 | 0x0d ->
+        bad "table btree where index btree expected"
     | _ ->
         bad
           (Printf.sprintf "bad btree page type 0x%02x"
@@ -559,6 +699,8 @@ let contains_sub s needle =
 type column_def = {
   cd_name : string;
   cd_integer_pk : bool;
+  (* column-level PRIMARY KEY in its definition *)
+  cd_primary_key : bool;
   cd_virtual_generated : bool;
   cd_default : value option;
 }
@@ -653,10 +795,82 @@ let parse_columns sql =
                 Some
                   { cd_name = name;
                     cd_integer_pk = integer_pk;
+                    cd_primary_key =
+                      contains_sub low "primary key";
                     cd_virtual_generated = virtual_generated;
                     cd_default = parse_default def }))
         defs
   | _ -> []
+
+(* Primary-key column names in key order, from a
+   table-level PRIMARY KEY(a, b DESC, c COLLATE x)
+   constraint or a column-level PRIMARY KEY.  [None]
+   when no key is found or a key part is not a plain
+   column name (expression keys): the caller refuses
+   rather than guess the record order.  Only needed
+   for WITHOUT ROWID tables, whose record order is
+   key columns first. *)
+let parse_primary_key sql columns =
+  let body_defs =
+    match
+      (String.index_opt sql '(', String.rindex_opt sql ')')
+    with
+    | Some open_, Some close when close > open_ ->
+        split_top_level
+          (String.sub sql (open_ + 1) (close - open_ - 1))
+    | _ -> []
+  in
+  let table_constraint =
+    List.find_map
+      (fun def ->
+        match first_ident def with
+        | Some name
+          when List.mem (lowercase name)
+                 [ "primary"; "constraint" ] ->
+            let low = lowercase def in
+            if contains_sub low "primary key" then
+              match
+                ( String.index_opt def '(',
+                  String.rindex_opt def ')' )
+              with
+              | Some o, Some c when c > o ->
+                  let parts =
+                    split_top_level
+                      (String.sub def (o + 1) (c - o - 1))
+                  in
+                  let names =
+                    List.map first_ident parts
+                  in
+                  if List.for_all Option.is_some names then
+                    Some (List.filter_map Fun.id names)
+                  else None
+              | _ -> None
+            else None
+        | _ -> None)
+      body_defs
+  in
+  match table_constraint with
+  | Some _ as pk -> pk
+  | None -> (
+      match
+        List.filter (fun c -> c.cd_primary_key) columns
+      with
+      | [ c ] -> Some [ c.cd_name ]
+      | _ -> None)
+
+(* Module name of CREATE VIRTUAL TABLE t USING mod(...)
+   -- the refusal names it. *)
+let parse_virtual_module sql =
+  let low = lowercase sql in
+  let rec find i =
+    if i + 5 > String.length low then None
+    else if String.sub low i 5 = "using" then
+      first_ident
+        (String.sub sql (i + 5)
+           (String.length sql - i - 5))
+    else find (i + 1)
+  in
+  find 0
 
 let schema_of_image img =
   let rows = scan_btree img 1 in
@@ -680,19 +894,27 @@ let table_info_of_entry entry =
   let sql = Option.value entry.se_sql ~default:"" in
   let low = lowercase sql in
   let virtual_ = contains_sub low "create virtual table" in
+  let without_rowid = contains_sub low "without rowid" in
   let columns = if virtual_ then [] else parse_columns sql in
   { ti_name = entry.se_name;
     ti_rootpage = entry.se_rootpage;
     ti_sql = sql;
     ti_columns = List.map (fun c -> c.cd_name) columns;
     ti_rowid_alias =
-      (match
-         List.find_opt (fun c -> c.cd_integer_pk) columns
-       with
-       | Some c -> Some c.cd_name
-       | None -> None);
-    ti_without_rowid = contains_sub low "without rowid";
+      (* INTEGER PRIMARY KEY aliases the rowid only in
+         rowid tables; in a WITHOUT ROWID table the
+         value is stored in the record *)
+      (if without_rowid then None
+       else
+         match
+           List.find_opt (fun c -> c.cd_integer_pk) columns
+         with
+         | Some c -> Some c.cd_name
+         | None -> None);
+    ti_without_rowid = without_rowid;
     ti_virtual = virtual_;
+    ti_virtual_module =
+      (if virtual_ then parse_virtual_module sql else None);
     ti_virtual_generated =
       List.filter_map
         (fun c ->
@@ -717,53 +939,136 @@ let read_tables path =
       |> List.filter (fun e -> e.se_type = "table")
       |> List.map table_info_of_entry)
 
-(* Scan one ordinary rowid table: (rowid, values aligned
-   to [ti_columns]) in rowid order.  Record fields map to
-   stored columns in order (VIRTUAL generated columns are
-   not stored and scan as NULL); trailing fields missing
-   from older records (ALTER TABLE ADD COLUMN) take the
-   literal DEFAULT when parsed, else NULL; the rowid
-   alias column takes the rowid. *)
+(* Scan one table: (rowid, values aligned to
+   [ti_columns]).  Rowid tables scan in rowid order;
+   record fields map to stored columns in order
+   (VIRTUAL generated columns are not stored and scan
+   as NULL); trailing fields missing from older records
+   (ALTER TABLE ADD COLUMN) take the literal DEFAULT
+   when parsed, else NULL; the rowid alias column
+   takes the rowid.  WITHOUT ROWID tables scan in
+   primary-key (btree) order and report rowid 0 (there
+   is none); their record order is key columns first
+   (in key order), then the other stored columns in
+   table order, so alignment goes through the parsed
+   primary key -- an unparseable key, a record with
+   more fields than stored columns, or a record too
+   short to hold the key refuses by name instead of
+   misaligning.  Virtual tables refuse, naming the
+   module. *)
 let scan_table_image img ti =
   if ti.ti_virtual then
-    bad ("virtual table not read: " ^ ti.ti_name);
-  if ti.ti_without_rowid then
-    bad ("WITHOUT ROWID table not read: " ^ ti.ti_name);
+    bad
+      (Printf.sprintf
+         "virtual table not read: %s (module %s); its \
+          shadow tables are ordinary tables and do read"
+         ti.ti_name
+         (Option.value ti.ti_virtual_module
+            ~default:"unknown"));
   let column_defs = parse_columns ti.ti_sql in
   let stored =
     List.filter
       (fun c -> not c.cd_virtual_generated)
       column_defs
   in
-  List.map
-    (fun (rowid, values) ->
-      let by_name = Hashtbl.create 16 in
-      List.iteri
-        (fun i cd ->
-          let v =
-            match List.nth_opt values i with
-            | Some v -> v
-            | None -> (
-                match cd.cd_default with
-                | Some d -> d
-                | None -> Null)
-          in
-          Hashtbl.replace by_name cd.cd_name v)
-        stored;
-      let aligned =
-        List.map
-          (fun cd ->
-            if Some cd.cd_name = ti.ti_rowid_alias then
-              Int rowid
-            else if cd.cd_virtual_generated then Null
-            else
-              match Hashtbl.find_opt by_name cd.cd_name with
-              | Some v -> v
+  let align record_order values =
+    let by_name = Hashtbl.create 16 in
+    List.iteri
+      (fun i cd ->
+        let v =
+          match List.nth_opt values i with
+          | Some v -> v
+          | None -> (
+              match cd.cd_default with
+              | Some d -> d
               | None -> Null)
-          column_defs
-      in
-      (rowid, aligned))
-    (scan_btree img ti.ti_rootpage)
+        in
+        Hashtbl.replace by_name cd.cd_name v)
+      record_order;
+    List.map
+      (fun cd ->
+        if cd.cd_virtual_generated then Null
+        else
+          match Hashtbl.find_opt by_name cd.cd_name with
+          | Some v -> v
+          | None -> Null)
+      column_defs
+  in
+  if ti.ti_without_rowid then begin
+    let pk =
+      match parse_primary_key ti.ti_sql column_defs with
+      | Some pk -> pk
+      | None ->
+          bad
+            ("WITHOUT ROWID table not read: " ^ ti.ti_name
+             ^ " (cannot determine primary key order)")
+    in
+    let pk_defs =
+      List.map
+        (fun name ->
+          match
+            List.find_opt
+              (fun c ->
+                lowercase c.cd_name = lowercase name)
+              stored
+          with
+          | Some cd -> cd
+          | None ->
+              bad
+                ("WITHOUT ROWID table not read: "
+                 ^ ti.ti_name ^ " (primary key column "
+                 ^ name ^ " is not a stored column)"))
+        pk
+    in
+    if
+      List.length pk_defs
+      <> List.length
+           (List.sort_uniq compare
+              (List.map (fun c -> c.cd_name) pk_defs))
+    then
+      bad
+        ("WITHOUT ROWID table not read: " ^ ti.ti_name
+         ^ " (duplicate primary key column)");
+    let record_order =
+      pk_defs
+      @ List.filter
+          (fun c ->
+            not
+              (List.exists
+                 (fun pk_cd -> pk_cd.cd_name = c.cd_name)
+                 pk_defs))
+          stored
+    in
+    List.map
+      (fun values ->
+        let n = List.length values in
+        if n > List.length record_order then
+          bad
+            ("WITHOUT ROWID table not read: " ^ ti.ti_name
+             ^ " (record has more fields than stored \
+                columns)");
+        if n < List.length pk_defs then
+          bad
+            ("WITHOUT ROWID table not read: " ^ ti.ti_name
+             ^ " (record too short to hold the primary \
+                key)");
+        (0L, align record_order values))
+      (scan_index_btree img ti.ti_rootpage)
+  end
+  else
+    List.map
+      (fun (rowid, values) ->
+        let base = align stored values in
+        let aligned =
+          List.map2
+            (fun cd v ->
+              if Some cd.cd_name = ti.ti_rowid_alias then
+                Int rowid
+              else v)
+            column_defs base
+        in
+        (rowid, aligned))
+      (scan_btree img ti.ti_rootpage)
 
 let scan_table path ti =
   with_image path (fun img -> scan_table_image img ti)
@@ -796,12 +1101,29 @@ let import_to_duck path =
               (ti.ti_name, "sqlite internal table") :: !skipped
           else if ti.ti_virtual then
             skipped :=
-              (ti.ti_name, "virtual table") :: !skipped
-          else if ti.ti_without_rowid then
-            skipped :=
-              (ti.ti_name, "WITHOUT ROWID table") :: !skipped
+              ( ti.ti_name,
+                "virtual table (module "
+                ^ Option.value ti.ti_virtual_module
+                    ~default:"unknown"
+                ^ ")" )
+              :: !skipped
           else begin
-            let rows = scan_table_image img ti in
+            (* a WITHOUT ROWID table whose key order
+               cannot be determined is skipped with the
+               reason, like other unsupported tables;
+               rowid-table corruption still fails the
+               import whole *)
+            let rows_opt =
+              if ti.ti_without_rowid then
+                try Some (scan_table_image img ti)
+                with Bad msg ->
+                  skipped := (ti.ti_name, msg) :: !skipped;
+                  None
+              else Some (scan_table_image img ti)
+            in
+            match rows_opt with
+            | None -> ()
+            | Some rows -> begin
             let has_float =
               List.exists
                 (fun (_, values) ->
@@ -839,6 +1161,7 @@ let import_to_duck path =
                | Error msg -> bad msg);
               imported :=
                 (ti.ti_name, List.length rows) :: !imported
+            end
             end
           end)
         entries;
