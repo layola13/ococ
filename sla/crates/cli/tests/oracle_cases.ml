@@ -856,6 +856,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-model-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-agent-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-prompt-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-session-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-replay-limit-zero", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4297,5 +4299,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-prompt-empty", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--prompt"; ""]))
+  );
+  ("ab7-mini-session-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--session"; ""]))
+  );
+  ("ab7-mini-replay-limit-zero", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--replay-limit"; "0"]))
   );
 ]
