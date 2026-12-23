@@ -1629,12 +1629,49 @@ let refresh_autocomplete state candidates =
               let leaf = lowercase_unicode leaf in
               (* listReferenceEntries: ".." segments list nothing,
                  empty and "." segments are skipped while walking,
-                 so "@alias/./src/" and "@alias/src//" list src *)
+                 so "@alias/./src/" and "@alias/src//" list src.
+                 The walk splits on the server path flavor's
+                 separators (serverPathFlavor of the reference
+                 root): a Windows root splits the typed subdir on
+                 backslashes too, so "@alias/src\sub/leaf" walks
+                 src/sub there, while a POSIX root keeps the
+                 backslash as a filename character. An absolute
+                 typed subdir (win32.isAbsolute: rooted or a
+                 drive path) lists nothing either way. *)
+              let win_flavor =
+                match reference.server_path with
+                | None -> false
+                | Some root ->
+                    let n = String.length root in
+                    (n >= 3
+                     && ((root.[0] >= 'a' && root.[0] <= 'z')
+                         || (root.[0] >= 'A' && root.[0] <= 'Z'))
+                     && root.[1] = ':'
+                     && (root.[2] = '\\' || root.[2] = '/'))
+                    || starts_with "\\\\" root
+                    || (n >= 3 && root.[0] = '/' && root.[1] = '/'
+                        && root.[2] <> '/')
+              in
               let dir_segments =
                 if dir = "" then []
+                else if win_flavor then
+                  String.split_on_char '/'
+                    (String.map
+                       (fun c -> if c = '\\' then '/' else c)
+                       dir)
                 else String.split_on_char '/' dir
               in
-              if List.mem ".." dir_segments || starts_with "/" dir then []
+              let absolute_dir =
+                starts_with "/" dir
+                || (win_flavor
+                    && (starts_with "\\" dir
+                        || (String.length dir >= 3
+                            && ((dir.[0] >= 'a' && dir.[0] <= 'z')
+                                || (dir.[0] >= 'A' && dir.[0] <= 'Z'))
+                            && dir.[1] = ':'
+                            && (dir.[2] = '\\' || dir.[2] = '/'))))
+              in
+              if List.mem ".." dir_segments || absolute_dir then []
               else
                 let dir =
                   dir_segments
