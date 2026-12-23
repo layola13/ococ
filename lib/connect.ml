@@ -2421,6 +2421,37 @@ let azure_resource_preset ~config_resource_name ~config_base_url ~getenv =
   (match resolved with Some name -> name <> "" | None -> false)
   || match config_base_url with Some (Json.String _) -> true | _ -> false
 
+(* azure.ts: the Microsoft Entra ID external method registers
+   only when the Azure CLI is on PATH (available =
+   Boolean(which("az"))); without it the row offers just the
+   key and env methods. Its resourceName form drops under the
+   same configuredResource preset as the key form, but spells
+   the field its own way: title "Azure resource", the resource
+   pattern, and a description the key form does not carry. *)
+let azure_cli_method ~available ~preset =
+  if not available then None
+  else
+    Some
+      (Auth_login.External_method
+         {
+           id = "azure-cli";
+           label = "Microsoft Entra ID (Azure CLI)";
+           form =
+             (if preset then None
+              else
+                Some
+                  [
+                    Auth_login.form_field ~required:true
+                      ~title:"Azure resource"
+                      ~description:
+                        "Enter the name of your Azure OpenAI or AI \
+                         Services resource."
+                      ~placeholder:"e.g. my-models"
+                      ~pattern:"^[a-zA-Z0-9][a-zA-Z0-9-]*$"
+                      ~key:"resourceName" "string";
+                  ]);
+         })
+
 let builtin_integrations ~connections_of =
   let console =
     integration ~id:console_integration_id ~name:console_integration_name
