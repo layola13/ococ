@@ -252,6 +252,21 @@ let compact_if_bloated () =
   let base = !baseline_heap_words in
   if heap > (2 * base) + ((8 * 1024 * 1024) / word_bytes) then compact_now ()
 
+(* NOTE (measured, Termux/aarch64): a background reclaimer
+   thread compacting when Gc.stat.free_words is large does
+   NOT shrink RSS -- after Gc.compact() free_words grows
+   (heap chunks stay mapped; only live-data packing happens,
+   chunks are returned only when a whole chunk empties).
+   Startup already compacts once via
+   Catalog_fetch.get -> compact_if_heap_over ~mb:24. The
+   remaining serve-idle heap (14.2MiB total, 4.7MiB live)
+   is fragmentation inside retained chunks, not reclaimable
+   dead objects. Kept as a no-op entry point so callers do
+   not need tier checks; real headroom must come from not
+   allocating the churn (lazy catalog/store init), not from
+   compacting after the fact. *)
+let start_reclaimer () = ()
+
 (* Run an allocation burst that is mostly short-lived (a catalog
    refresh: parse the models.dev body provider by provider, decode,
    prepare/merge copies) with a larger minor heap, so the parse

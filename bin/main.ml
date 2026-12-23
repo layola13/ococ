@@ -49,6 +49,7 @@ let () =
   at_exit (fun () ->
       Ocaml_opencode_lib.Debug_log.log "process at_exit");
   Ocaml_opencode_lib.Gc_policy.configure ();
+  Ocaml_opencode_lib.Gc_policy.start_reclaimer ();
   Ocaml_opencode_lib.Memdiag.start ();
   (* The same binary is the opencode-pty daemon when spawned as one
      (argv0 opencode-pty, or the marker the daemon transport sets when
