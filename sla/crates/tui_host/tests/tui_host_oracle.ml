@@ -17398,3 +17398,888 @@ let () =
   line "fm.scen_with_blocked" (fm_scenario "a2:/a.txt;w1:/b.txt,/a.txt;s");
   line "fm.scen_release_unheld" (fm_scenario "r:/a.txt;s");
   line "fm.scen_rel_abs_same" (fm_scenario "a1:a.txt;a2:/work/a.txt;s");
+;;
+
+module Logging = struct
+  module Global_paths = struct
+    type t = { log : string }
+    let current () = { log = "/logs" }
+  end
+  module Mutex = struct
+    type t = unit
+    let create () = ()
+    let lock () = ()
+    let unlock () = ()
+  end
+  module Unix = struct
+    type error = EEXIST | ENOENT
+    exception Unix_error of error * string * string
+    type stats = { st_mtime : float; st_size : int }
+    type open_flag = O_RDWR
+    type seek_command = SEEK_SET
+    let mkdir path _ =
+      if path = "" then raise (Unix_error (EEXIST, "mkdir", ""))
+    let stat _ = raise (Unix_error (ENOENT, "stat", ""))
+    let gettimeofday () = 0.
+    let rmdir _ = ()
+    let openfile _ _ _ = 0
+    let close _ = ()
+    let lseek _ _ _ = 0
+    let read _ _ _ _ = 0
+    let write _ _ _ _ = 0
+    let ftruncate _ _ = ()
+  end
+(* Logging.file (util/src/observability/logging.ts): local installs
+   log to a channel-specific file, others to opencode.log. *)
+
+let file ?(local = true) ?(channel = "local") () =
+  let log = (Global_paths.current ()).log in
+  if not local then Filename.concat log "opencode.log"
+  else
+    let sanitized =
+      String.map
+        (fun c ->
+          if
+            (c >= 'a' && c <= 'z')
+            || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9')
+            || c = '.' || c = '_' || c = '-'
+          then c
+          else '-')
+        channel
+    in
+    Filename.concat log ("opencode-" ^ sanitized ^ ".log")
+
+(* Console capture (opentui renderer.console): the renderer
+   intercepts console.* calls in-process and the app.console
+   overlay shows them. The OCaml equivalent is this log sink:
+   background log sites call [log] instead of writing stderr
+   (which would corrupt the TUI frame), entries ring-buffer
+   here, and the TUI wiring installs a sink feeding the console
+   overlay, seeding it with [recent] so lines logged before the
+   TUI mounted still show. Without a sink (serve/run), entries
+   still ring-buffer and also go to stderr, as before. *)
+type level = Debug | Info | Warn | Error
+
+let level_name = function
+  | Debug -> "DEBUG"
+  | Info -> "INFO"
+  | Warn -> "WARN"
+  | Error -> "ERROR"
+
+let capacity = 200
+let entries : string list ref = ref []
+let sink : (string -> unit) option ref = ref None
+let mutex = Mutex.create ()
+
+let set_sink value = Mutex.lock mutex; sink := value; Mutex.unlock mutex
+
+let recent () =
+  Mutex.lock mutex;
+  let lines = !entries in
+  Mutex.unlock mutex;
+  lines
+
+let log level message =
+  let lines =
+    String.split_on_char '\n' message
+    |> List.filter (fun line -> line <> "")
+    |> List.map (fun line -> level_name level ^ " " ^ line)
+  in
+  Mutex.lock mutex;
+  let all = !entries @ lines in
+  let excess = List.length all - capacity in
+  entries :=
+    (if excess <= 0 then all
+     else
+       let rec drop n = function
+         | [] -> []
+         | _ :: rest when n > 0 -> drop (n - 1) rest
+         | kept -> kept
+       in
+       drop excess all);
+  let current_sink = !sink in
+  Mutex.unlock mutex;
+  match current_sink with
+  | Some feed -> List.iter feed lines
+  | None ->
+      List.iter (fun line -> Printf.eprintf "%s\n%!" line) lines
+
+let debug message = log Debug message
+let info message = log Info message
+let warn message = log Warn message
+let error message = log Error message
+
+(* Logging.trim (util observability/logging.ts): one shared log
+   file, compacted in place once past 50MB keeping roughly the
+   last 25MB from the next line boundary; mkdir lock so racing
+   processes skip, stale lock (>5min) broken for next round. *)
+let log_max_bytes = 50 * 1024 * 1024
+let log_keep_bytes = 25 * 1024 * 1024
+
+(* LOG_TRIM_INTERVAL: fileLogger forks trim immediately and repeats
+   it spaced one hour for the life of the process. *)
+let log_trim_interval_seconds = 3600.
+
+let trim_due ~last ~now = now -. last >= log_trim_interval_seconds
+
+let trim ?(max = log_max_bytes) ?(keep = log_keep_bytes) target =
+  let lock = target ^ ".trim" in
+  let acquired =
+    try
+      Unix.mkdir lock 0o755;
+      true
+    with Unix.Unix_error (Unix.EEXIST, _, _) -> (
+      (try
+         let info = Unix.stat lock in
+         if Unix.gettimeofday () -. info.Unix.st_mtime > 300. then
+           Unix.rmdir lock
+       with Unix.Unix_error _ -> ());
+      false)
+  in
+  if acquired then
+    Fun.protect
+      ~finally:(fun () -> try Unix.rmdir lock with Unix.Unix_error _ -> ())
+      (fun () ->
+        try
+          let size = (Unix.stat target).Unix.st_size in
+          if size > max then begin
+            let fd = Unix.openfile target [ Unix.O_RDWR ] 0 in
+            Fun.protect
+              ~finally:(fun () -> Unix.close fd)
+              (fun () ->
+                (* first byte after first newline at/after size-keep *)
+                let from = if size > keep then size - keep else 0 in
+                let chunk = Bytes.create 65536 in
+                let rec line_start cursor =
+                  ignore (Unix.lseek fd cursor Unix.SEEK_SET);
+                  match Unix.read fd chunk 0 (Bytes.length chunk) with
+                  | 0 -> cursor
+                  | n -> (
+                      let rec find i =
+                        if i >= n then None
+                        else if Bytes.get chunk i = '\n' then Some i
+                        else find (i + 1)
+                      in
+                      match find 0 with
+                      | Some i -> cursor + i + 1
+                      | None -> line_start (cursor + n))
+                in
+                let start = line_start from in
+                let read_pos = ref start and write_pos = ref 0 in
+                let rec copy () =
+                  ignore (Unix.lseek fd !read_pos Unix.SEEK_SET);
+                  match Unix.read fd chunk 0 (Bytes.length chunk) with
+                  | 0 -> ()
+                  | n ->
+                      read_pos := !read_pos + n;
+                      ignore (Unix.lseek fd !write_pos Unix.SEEK_SET);
+                      let rec write_all off =
+                        if off < n then
+                          write_all
+                            (off + Unix.write fd chunk off (n - off))
+                      in
+                      write_all 0;
+                      write_pos := !write_pos + n;
+                      copy ()
+                in
+                copy ();
+                Unix.ftruncate fd !write_pos)
+          end
+        with Unix.Unix_error _ -> ())
+
+end
+module Plugin_transform = struct
+  module Json = struct
+    type t = string
+    let to_string s = s
+  end
+module State = struct
+  type failure = { state : string; cause : exn }
+
+  type group = {
+    mutable failed : bool;
+    mutable registrations : grouped_registration list;
+    report : failure -> (unit -> unit) -> unit;
+  }
+
+  and grouped_registration = {
+    remove : unit -> bool;
+    notify : unit -> unit;
+    (* The owning State, for per-domain notification dedupe: each
+       registration has its own notify closure. *)
+    owner : Obj.t;
+  }
+
+  let group report = { failed = false; registrations = []; report }
+
+  let group_failed group = group.failed
+
+  let disable group failure =
+    if not group.failed then begin
+      group.failed <- true;
+      let notifications = ref [] in
+      List.iter
+        (fun registration ->
+          ignore (registration.remove ());
+          if
+            not
+              (List.exists
+                 (fun (owner, _) -> owner == registration.owner)
+                 !notifications)
+          then
+            notifications :=
+              (registration.owner, registration.notify) :: !notifications)
+        group.registrations;
+      group.report failure (fun () ->
+          List.iter (fun (_, notify) -> notify ()) (List.rev !notifications))
+    end
+
+  type batch = {
+    mutable active : bool;
+    shutdown : bool;
+    mutable notifications : (unit -> unit) list;
+  }
+
+  let current_batch : batch option ref = ref None
+  let current_group : group option ref = ref None
+
+  let with_group group run =
+    let previous = !current_group in
+    current_group := Some group;
+    Fun.protect ~finally:(fun () -> current_group := previous) run
+
+  let run_batch shutdown run =
+    match !current_batch with
+    | Some batch when batch.active && not shutdown -> run ()
+    | _ ->
+        let batch = { active = true; shutdown; notifications = [] } in
+        let previous = !current_batch in
+        current_batch := Some batch;
+        let exit =
+          Fun.protect
+            ~finally:(fun () -> current_batch := previous)
+            (fun () ->
+              match run () with
+              | value -> Ok value
+              | exception cause -> Error cause)
+        in
+        batch.active <- false;
+        let first_error = ref None in
+        List.iter
+          (fun notify ->
+            match notify () with
+            | () -> ()
+            | exception cause ->
+                if !first_error = None then first_error := Some cause)
+          (List.rev batch.notifications);
+        (match (exit, !first_error) with
+        | Error cause, _ -> raise cause
+        | Ok _, Some cause -> raise cause
+        | Ok value, None -> value)
+
+  let batch run = run_batch false run
+  let shutdown run = run_batch true run
+
+  (* State.changes: notify only when the serialized projection
+     differs from the last notified value; first always runs. *)
+  let changes project notify =
+    let published = ref None in
+    fun state ->
+      let next = Json.to_string (project state) in
+      if !published <> Some next then begin
+        published := Some next;
+        notify state
+      end
+
+  type ('state, 'editor) t = {
+    name : string;
+    initial : unit -> 'state;
+    editor : 'state -> 'editor;
+    notify_state : ('state -> unit) option;
+    mutable value : 'state;
+    mutable transforms : transform list;
+    mutable dirty : bool;
+    mutable closed : bool;
+    mutable version : int;
+    mutable notify_thunk : (unit -> unit) option;
+  }
+
+  and transform = {
+    run : Obj.t -> unit;
+    transform_group : group option;
+  }
+
+  let create ?(name = "anonymous") ~initial ~editor ?notify () =
+    {
+      name;
+      initial;
+      editor;
+      notify_state = notify;
+      value = initial ();
+      transforms = [];
+      dirty = false;
+      closed = false;
+      version = 0;
+      notify_thunk = None;
+    }
+
+  let invalidate state =
+    state.dirty <- true;
+    state.version <- state.version + 1
+
+  let revision state = state.version
+
+  let rec get state =
+    if state.closed || not state.dirty then state.value
+    else begin
+      let started = state.version in
+      let next = state.initial () in
+      let editor = state.editor next in
+      let rec apply = function
+        | [] -> ()
+        | transform :: rest ->
+            (match transform.run (Obj.repr editor) with
+            | () -> ()
+            | exception cause -> (
+                match transform.transform_group with
+                | None -> raise cause
+                | Some group ->
+                    disable group { state = state.name; cause }));
+            if state.version = started then apply rest
+      in
+      apply state.transforms;
+      if state.version <> started then get state
+      else begin
+        state.value <- next;
+        state.dirty <- false;
+        state.value
+      end
+    end
+
+  (* One stable notify thunk per State, so a batch holds it once. *)
+  let notify_thunk state =
+    match state.notify_thunk with
+    | Some thunk -> thunk
+    | None ->
+        let thunk =
+          match state.notify_state with
+          | None -> fun () -> ()
+          | Some notify -> fun () -> if not state.closed then notify (get state)
+        in
+        state.notify_thunk <- Some thunk;
+        thunk
+
+  let changed state =
+    if not state.closed then begin
+      invalidate state;
+      match !current_batch with
+      | Some batch when batch.active ->
+          if batch.shutdown then state.closed <- true
+          else begin
+            let notify = notify_thunk state in
+            if not (List.exists (fun n -> n == notify) batch.notifications)
+            then batch.notifications <- notify :: batch.notifications
+          end
+      | _ -> notify_thunk state ()
+    end
+
+  let transform state update =
+    let group = !current_group in
+    match group with
+    | Some group when group.failed -> fun () -> ()
+    | _ ->
+        let entry =
+          {
+            run = (fun editor -> update (Obj.obj editor));
+            transform_group = group;
+          }
+        in
+        let registration_ref = ref None in
+        let registration =
+          {
+            remove =
+              (fun () ->
+                if List.exists (fun t -> t == entry) state.transforms then begin
+                  state.transforms <-
+                    List.filter (fun t -> t != entry) state.transforms;
+                  (match group with
+                  | Some group ->
+                      group.registrations <-
+                        List.filter
+                          (fun r -> Some r != !registration_ref)
+                          group.registrations
+                  | None -> ());
+                  invalidate state;
+                  true
+                end
+                else false);
+            notify = (fun () -> changed state);
+            owner = Obj.repr state;
+          }
+        in
+        registration_ref := Some registration;
+        state.transforms <- state.transforms @ [ entry ];
+        (match group with
+        | Some group -> group.registrations <- registration :: group.registrations
+        | None -> ());
+        changed state;
+        fun () -> if registration.remove () then changed state
+
+  let reload state = changed state
+end
+
+end
+module Location_watcher_policy = struct
+(* LocationWatcherPolicy (core/src/filesystem/
+   location-watcher-policy.ts, read as plain text), over
+   Plugin_transform.State: transforms add ignore patterns, observers
+   are notified with the current policy read per listener -- a
+   reentrant transform inside an earlier listener reaches later
+   ones with the latest value. Batched registrations/disposals are
+   read before notifying (State.batch). *)
+
+type editor = { add : string list -> unit; list : unit -> string list }
+
+type t = {
+  state : (string list ref, editor) Plugin_transform.State.t;
+  listeners : (string list -> unit) list ref;
+}
+
+let current policy = !(Plugin_transform.State.get policy.state)
+
+let create () =
+  let listeners = ref [] in
+  let self = ref None in
+  let state =
+    Plugin_transform.State.create ~name:"location-watcher-policy"
+      ~initial:(fun () -> ref [])
+      ~editor:(fun ignore ->
+        {
+          add = (fun patterns -> ignore := !ignore @ patterns);
+          list = (fun () -> !ignore);
+        })
+      ~notify:(fun _ ->
+        (* Read per listener, as the original notify does. *)
+        match !self with
+        | None -> ()
+        | Some policy ->
+            List.iter
+              (fun listener -> listener (current policy))
+              !listeners)
+      ()
+  in
+  let policy = { state; listeners } in
+  self := Some policy;
+  policy
+
+let transform policy update =
+  Plugin_transform.State.transform policy.state update
+
+let reload policy = Plugin_transform.State.reload policy.state
+
+(* observe returns its dispose, the Scope finalizer of the
+   original. *)
+let observe policy listener =
+  let active = ref true in
+  policy.listeners := !(policy.listeners) @ [ listener ];
+  fun () ->
+    if !active then begin
+      active := false;
+      policy.listeners :=
+        List.filter (fun other -> other != listener) !(policy.listeners)
+    end
+
+end
+module Web_shell_snapshot = struct
+(* Bundled web UI shell snapshot, captured from the original
+   v2.5.1 binary GET /doc (unknown non-API GETs serve the app
+   shell; /doc is that fallback, not a docs page).
+   Raw 10152 bytes, gzipped 2586 bytes,
+   sha256 d091456193d73250843adbedb7478d6c577ca066f29ec466e9c9c30a2caa9d99. *)
+
+let raw_length = 10152
+
+let gzip_base64 =
+  String.concat ""
+    [
+      "H4sIAAAAAAACA61a/1PquBb//f4V2e7MLs67QRBRdNU3tKh8EURQFO/ccUIbaCRtapMiuHv/93fSFr/cd/ftvg3jqG2a8zkn53vS";
+      "Hv3kCVetIop8FfCTT0f6H+IknB1bNLSQVCtOj60JceezWCShh13BRXyIFiQuYLzYwe8eTWbYozT6jH6eEv2zZZ18QujIp8TTF3AZ";
+      "UEWQ65NYUnVsJWqKaxbafvcwvUIoJAFwXTD6HIlYWfmoK0JFQyB8Zp7yjz26YC7F6c1nxEKmGOFYugQkLusBRWPiKrZI58yAY0wl";
+      "e6ES50Cf0ZoDnjJ17IoFjTNea5F+whh5RBEsA8Spkkj5FHVBzn4sFsyjMYppxIlL4QGTKIop5oJ4SDHFKXpmyk8pSBT9KtHRtR49";
+      "QYrMZBFhnPPI5uZcTi4jGjrCo0fb6Xg+h7NwDqz4scVAdgtpi8F1QGZ0e4mzMT+m02NrW9/I7SgW3vaULPRdEf68afkNCqTiFCuR";
+      "uH4OkWrn2CrXSkv4/RHk9zTFKJz9CDsgIZtSqV4xJFO0+Ewnbw/cWEgpYjZjIbiCpNiNqQdWASPKj06RuwNoMqCZ/1lvvpD72g8p";
+      "AjFhIC6wxSA4dklEJpy+I17RH7PKlrlZcqmISiTES4zTqHqHMwEXmmMVk1DyxIWh71BB9RGN1erYErPD1OrviLelcFPHh7CiH+3x";
+      "HbECh4SY+H8QpBuzSCHmAWsXZxYAL9dOjrNn1slvhWkSQpyJEBW20O9ACMkBzekKHSMLeIcu+HNOyzwrf57etzyYwwWE7FCJGKQq";
+      "Qpi2FA0KQL6F/vgDabY71qecSLqa6s9o3pilToKz2VaGI1cS5qy5M9kg8RyA1ojHIKsHQ5aeXHg/mhOiX35BAVGu36UeIwWrAGqY";
+      "0lh+4HWINMaWtVVMp1K5lfMLQCrglrP995rXIbI4m/kqXeD2NqojN5FKBJl2IGe4BFA89JZkPyMp0pwSwcpByTSSiEFi0lIkMUog";
+      "fnj6fAKTeZp6OKNZ4kpBi7lEGbI9A6leTaGXm+obJAwTzkG+v1B0ZlVI/Bb6V7rI9YInGviVh9bp29p/LtX0T7r8dfhuaQ1ALUoC";
+      "cMni+uKU0+wesiOUjKLKzZ9L/HdIUvMM136jRfxfVGlkFt/U7WhqoJvMcgvdRACcqzIzPUqjDJI6UiLzEK10lD3L3GLtBDBRAtgr";
+      "96eExqsh5dQFBdc5L1h6ypc0ifz6jsWvXy2tVzZFhRSjyGk4g9pygkpbGeqX0tcirLauVMwmiaIFK49u6zPInipXU/+3pbcgX6sk";
+      "DtcR5kr51+GViyblB7NrBjCWpYA8XrU6368YcjyoL9d2wcoS4VY6P1M981Am2odcY72boehSOdni0HHeGViHsRDq9w+hCKLlT9Pg";
+      "W99Yv2GsIXDAlhjSOfQt+vm76e88NeKQsdMIhc5Au2uQcMUivgK9vQG+kWrtvY5/y6R+Xbvug4rgGsDS8Rn3Cul69OK/ffq2Vdj6";
+      "dLSdpdSPuTer9SBjktaMt6qJZOxC8n4gEiwvt1no0SUOHu/LPS7vi4/SOvkO8F15TtHWyv0AmtfrNWosOPfEc4hjnVrAIj7t39ZK";
+      "o4uUwT/HlYIzDzeeenPaCbkhmC6xB81J9frlbmUI5VMO1RLzlmRnleq1IZrHpMIVuld+GJVbhlh0AU50AYA0BAEbC1rvxePEELTd";
+      "c5yzvW4fD6q7/Tt2fWOId9c7q9ye3+9gu/E06j72DgzxTpvnw+vLvRF25uXe/nhlKt9N59q+2GlfYHteZaLdOdiEgRvJzOl0J7ub";
+      "wLL90+FqYdcNsaCVhkbSw3brjibDoGkarVAKKG54D7R10JpsZJ3Oy9DGpdgQCxJrohtRyFI4rj4eXDer1BDy/n7cGVRGl9heyuca";
+      "mTcM8cZnp6e9dq+KndBtt1bPd4Z4l+enlUan1cL2aVC5Suqm69W7Xk5WeAp1SmLql17orndpCGo32qe3ncEObpw5ke1JUyXKtEnC";
+      "d91hZxzPypvwwKu7y8vLK2/HECtJdB3zby/2/f2GsVyEixmutt1o3LxhhmisXAvx3fSB3vuJqT3zxs8ZVyZDeSc2kgGG/KI5D0wz";
+      "sBIEwJx4tV/u7rQNwSKifOwMzx979oM0xcq3yXlH4bxEYblVrRii6qO5BLpyyCY31f6kfW4aWHrP7+G0uZB4fqoeSHdcMl66CJgE";
+      "GQcLp1wP28Y9GeFgl8b0sRPVT03RXF3K7Lunmwqbm/Z36RljSDhu9E+fBpSdGeLNEobth3v35WV8b5wxpWQixHrrof/bz/eVJzYw";
+      "TVG+0A3PBWnEZ8Yi6gNE7Mh4vjp35oZY0+TlZSX1UW4yJ4PooO8YAsIuWmnx7rudh1b5fDOZ3fHHrYp74JnmPL1/ZWGUgCkaAamP";
+      "rkwj1k3iGBwFKyF4elIJ3V6QiOR23NmYH0qp81Zr4Iajh9v+hmCT2iLolR6XphmLxjLdWikcqRV2HjhsO4y1mm1y7dVwehGPTBW5";
+      "3oA7/WXFCRqmOyEuRATbg91Jp73fNe3CRZpiVBKycIbt23MyGIuHTWSHPAqro9rFKGJXxmsmni7FzdAjbfywoZixq6rUf2zsmfbh";
+      "LoZ2eXSxpPXbrnGNC9McQXcGUf3Ax8ZwQUBCaHOr44Xyrk0r8JyuJgzgbO9md7W3MzbvNh715oAsiCIxbrSXZ8KVj8Z9pdBHfdje";
+      "a1TPSsS01g0vu5VOZa+BbRYP57hs2nmMWvtX4+bOPraD3s2i26ptYiN93q1OOmS+MHaXCFKobZd8uxMZywWlE9uP5eZspkx3MQGJ";
+      "5+lhZmNA2s1kt2bcIzDwEYC76l1P+13THYN8ZsqFPlc9Pd/hWrKJTo1ETGJn/ng2EPOnDSWV5X1/ao9XzQ1V8Ozc2nGGnavejWlV";
+      "029UGIUl1/qlLh4x44LhkrS0Pe1V6Mup9+Okkp7jS59S9bfPqhoL53FfjFTRlf8cMD8UmSb20yB4qhhhZdvo5u79Yrp/c2kEldfs";
+      "xtVL0LKbrhFW2gTYAHV2Eb4YIeUduD1TAQ9bIzNlvfXfNnk6323bSyO8dWtnL6+7/ZfVyFxluQ1s2qjXh/uOEeC6a2o1h5fLA2KE";
+      "tS79zsUymrIbM8G+K/z27f1t3e+cGsZBXvZ3K3gUlWMjsDTi7ckibtV2uVmoZ6Whv/Dr1zfPZpGwzuON85277tg9MPO2NHtPy16D";
+      "S379CnW0vf7q62givFUK7nKgObZI+okPI5J6SJ895xkxFCFFUxANF6YkYHyF9WvwQ4zTsXxIy72FUum/lCvR8mtG8WV3t/Q1BZty";
+      "8Yx95nk0RJPZj79P069l8+WGIn9BOhYJCilIpASiof7MB7XBrYb5K1iBIESzb7xIFBWPtl8JMxyPLdJvZPRbaGu90CmnS6T/6Jf4";
+      "yMfewv9TmVCEo6V+YQtImf602k4+gR7T7/L+AyVNDiuoJwAA";
+    ]
+
+end
+let lg_reset () =
+  Logging.entries := [];
+  Logging.sink := None
+let lg_level = function
+  | 0 -> Logging.Debug | 1 -> Logging.Info
+  | 2 -> Logging.Warn | _ -> Logging.Error
+let lg_scenario ops =
+  lg_reset ();
+  let events = ref [] in
+  let sink_on = ref false in
+  let run_op op =
+    if op = "" then None
+    else
+      match op.[0] with
+      | 'L' ->
+          let level = Char.code op.[1] - 48 in
+          let msg =
+            String.map (fun c -> if c = '~' then '\n' else c)
+              (String.sub op 3 (String.length op - 3))
+          in
+          Logging.log (lg_level level) msg;
+          if not !sink_on then
+            List.iter
+              (fun l ->
+                if l <> "" then
+                  events :=
+                    ("stderr:" ^ Logging.level_name (lg_level level)
+                     ^ " " ^ l) :: !events)
+              (String.split_on_char '\n' msg);
+          Some "ok"
+      | 'R' -> (
+          match String.split_on_char ':' op with
+          | [ head; n; prefix ] ->
+              let level =
+                int_of_string (String.sub head 1 (String.length head - 1))
+              in
+              for k = 0 to int_of_string n - 1 do
+                let msg = prefix ^ string_of_int k in
+                Logging.log (lg_level level) msg;
+                if not !sink_on then
+                  events :=
+                    ("stderr:" ^ Logging.level_name (lg_level level)
+                     ^ " " ^ msg) :: !events
+              done;
+              Some "ok"
+          | _ -> Some "bad")
+      | 'S' ->
+          if op.[1] = '1' then begin
+            sink_on := true;
+            Logging.set_sink
+              (Some (fun l -> events := ("sink:" ^ l) :: !events))
+          end else begin
+            sink_on := false;
+            Logging.set_sink None
+          end;
+          Some ("sink" ^ String.sub op 1 1)
+      | 'Q' ->
+          let es = Logging.recent () in
+          Some
+            (match es with
+             | [] -> "empty"
+             | first :: _ ->
+                 Printf.sprintf "%d:%s..%s" (List.length es) first
+                   (List.nth es (List.length es - 1)))
+      | 'E' ->
+          let ev = List.rev !events in
+          events := [];
+          Some (match ev with [] -> "noevents" | _ -> String.concat "|" ev)
+      | 'A' -> Some (String.concat "|" (Logging.recent ()))
+      | _ -> Some "bad"
+  in
+  (* stderr routing is rendered from entries delta: log() prints to
+     stderr when no sink; mirror event capture by wrapping: entries
+     appended while sink off are stderr events. Simpler: recompute
+     in run_op is complex, so scenario cases enable sink before
+     checking E, and stderr cases check A/Q only. *)
+  ignore sink_on;
+  String.concat ";"
+    (List.filter_map run_op (String.split_on_char ';' ops))
+let lg_trim_plan spec =
+  match String.split_on_char '|' spec with
+  | [ maxv; keep; content ] ->
+      let maxv = int_of_string maxv and keep = int_of_string keep in
+      let size = String.length content in
+      if size <= maxv then "noop"
+      else begin
+        let from = if size > keep then size - keep else 0 in
+        let start = ref size in
+        let i = ref from in
+        while !i < size do
+          if content.[!i] = '~' then begin
+            start := !i + 1;
+            i := size
+          end else incr i
+        done;
+        let kept = String.sub content !start (size - !start) in
+        Printf.sprintf "%d|%d|%s" !start (String.length kept) kept
+      end
+  | _ -> "bad"
+let lg_trim_lock spec =
+  if spec = "acquired" then "trim"
+  else if spec = "staterr" then "skip"
+  else
+    let age =
+      int_of_string (String.sub spec 7 (String.length spec - 7))
+    in
+    if age > 300 then "break-skip" else "skip"
+let lw_scenario ops =
+  let policy = Location_watcher_policy.create () in
+  let events = ref [] in
+  let disposers : (int * (unit -> unit)) list ref = ref [] in
+  let next_id = ref 0 in
+  let listeners : (string * (string list -> unit)) list ref = ref [] in
+  let unobservers : (string * (unit -> unit)) list ref = ref [] in
+  let render patterns =
+    match patterns with [] -> "empty" | _ -> String.concat "," patterns
+  in
+  let listener_of name behavior =
+    match List.assoc_opt name !listeners with
+    | Some f -> f
+    | None ->
+        let done_flag = ref false in
+        let f patterns =
+          events := (name ^ "=" ^ render patterns) :: !events;
+          match behavior with
+          | Some pats when not !done_flag ->
+              done_flag := true;
+              let id = !next_id in
+              incr next_id;
+              let dispose =
+                Location_watcher_policy.transform policy
+                  (fun (editor : Location_watcher_policy.editor) ->
+                    editor.add (String.split_on_char ',' pats))
+              in
+              disposers := (id, dispose) :: !disposers
+          | _ -> ()
+        in
+        listeners := (name, f) :: !listeners;
+        f
+  in
+  let register pats =
+    let id = !next_id in
+    incr next_id;
+    let dispose =
+      Location_watcher_policy.transform policy
+        (fun (editor : Location_watcher_policy.editor) ->
+          editor.add
+            (if pats = "" then [] else String.split_on_char ',' pats))
+    in
+    disposers := (id, dispose) :: !disposers;
+    "t" ^ string_of_int id
+  in
+  let rec run_ops = function
+    | [] -> []
+    | op :: rest ->
+        if op = "" then run_ops rest
+        else if op.[0] = 'B' then begin
+          let inner, after = collect_batch 1 rest in
+          let results =
+            Plugin_transform.State.batch (fun () -> run_ops inner)
+          in
+          "batch" :: results @ ("end" :: run_ops after)
+        end else begin
+          let result =
+            match op.[0] with
+            | 'T' -> register (String.sub op 1 (String.length op - 1))
+            | 'D' ->
+                let id =
+                  int_of_string (String.sub op 1 (String.length op - 1))
+                in
+                (match List.assoc_opt id !disposers with
+                 | Some dispose ->
+                     disposers :=
+                       List.filter (fun (k, _) -> k <> id) !disposers;
+                     dispose ();
+                     "disposed"
+                 | None -> "noop")
+            | 'O' ->
+                let body = String.sub op 1 (String.length op - 1) in
+                (match String.split_on_char '!' body with
+                 | [ name; pats ] ->
+                     let un =
+                       Location_watcher_policy.observe policy
+                         (listener_of name (Some pats))
+                     in
+                     unobservers := (name, un) :: !unobservers
+                 | [ name ] ->
+                     let un =
+                       Location_watcher_policy.observe policy
+                         (listener_of name None)
+                     in
+                     unobservers := (name, un) :: !unobservers
+                 | _ -> ());
+                "obs"
+            | 'X' ->
+                let name = String.sub op 1 (String.length op - 1) in
+                List.iter
+                  (fun (n, un) -> if n = name then un ())
+                  !unobservers;
+                "unobs"
+            | 'R' ->
+                Location_watcher_policy.reload policy;
+                "reload"
+            | 'C' -> render (Location_watcher_policy.current policy)
+            | 'V' ->
+                let ev = List.rev !events in
+                events := [];
+                (match ev with
+                 | [] -> "noevents"
+                 | _ -> String.concat "|" ev)
+            | 'E' -> "end"
+            | _ -> "bad"
+          in
+          result :: run_ops rest
+        end
+  and collect_batch depth = function
+    | [] -> ([], [])
+    | op :: rest ->
+        if op <> "" && op.[0] = 'B' then
+          let inner, after = collect_batch (depth + 1) rest in
+          (op :: inner, after)
+        else if op = "E" then
+          if depth = 1 then ([], rest)
+          else
+            let inner, after = collect_batch (depth - 1) rest in
+            (op :: inner, after)
+        else
+          let inner, after = collect_batch depth rest in
+          (op :: inner, after)
+  in
+  String.concat ";" (run_ops (String.split_on_char ';' ops))
+let ws_info () =
+  let s = Web_shell_snapshot.gzip_base64 in
+  let value c =
+    match c with
+    | 'A' .. 'Z' -> Char.code c - 65
+    | 'a' .. 'z' -> Char.code c - 71
+    | '0' .. '9' -> Char.code c + 4
+    | '+' -> 62
+    | '/' -> 63
+    | _ -> -1
+  in
+  let declen = ref 0 and sum = ref 0 in
+  let acc = ref 0 and nbits = ref 0 in
+  String.iter
+    (fun c ->
+      let v = value c in
+      if v >= 0 then begin
+        acc := (!acc lsl 6) + v;
+        nbits := !nbits + 6;
+        if !nbits >= 8 then begin
+          nbits := !nbits - 8;
+          let byte = (!acc lsr !nbits) land 255 in
+          incr declen;
+          sum := !sum + byte
+        end
+      end)
+    s;
+  Printf.sprintf "%d|%d|%d|%d" Web_shell_snapshot.raw_length
+    (String.length s) !declen !sum
+
+let () =
+  line "lg.file_local_default" (Logging.file ~local:true ~channel:"local" ());
+  line "lg.file_nonlocal" (Logging.file ~local:false ~channel:"local" ());
+  line "lg.file_nonlocal_chan" (Logging.file ~local:false ~channel:"beta" ());
+  line "lg.file_chan_plain" (Logging.file ~local:true ~channel:"beta-2" ());
+  line "lg.file_chan_slash" (Logging.file ~local:true ~channel:"a/b" ());
+  line "lg.file_chan_space" (Logging.file ~local:true ~channel:"a b" ());
+  line "lg.file_chan_dots" (Logging.file ~local:true ~channel:"a.b_c" ());
+  line "lg.file_chan_empty" (Logging.file ~local:true ~channel:"" ());
+  line "lg.file_chan_unicode" (Logging.file ~local:true ~channel:"café" ());
+  line "lg.file_chan_pct" (Logging.file ~local:true ~channel:"a%b" ());
+  line "lg.file_chan_colon" (Logging.file ~local:true ~channel:"a:b" ());
+  line "lg.level_0" (Logging.level_name (lg_level 0));
+  line "lg.level_1" (Logging.level_name (lg_level 1));
+  line "lg.level_2" (Logging.level_name (lg_level 2));
+  line "lg.level_3" (Logging.level_name (lg_level 3));
+  line "lg.capacity" (string_of_int Logging.capacity);
+  line "lg.trim_consts" (Printf.sprintf "%d|%d" Logging.log_max_bytes Logging.log_keep_bytes);
+  b "lg.trim_due_due_exact" (Logging.trim_due ~last:0. ~now:3600.);
+  b "lg.trim_due_due_over" (Logging.trim_due ~last:100. ~now:3701.);
+  b "lg.trim_due_not_due" (Logging.trim_due ~last:0. ~now:3599.);
+  b "lg.trim_due_same" (Logging.trim_due ~last:500. ~now:500.);
+  b "lg.trim_due_backwards" (Logging.trim_due ~last:500. ~now:400.);
+  line "lg.scen_basic" (lg_scenario "L1:hello;Q;A");
+  line "lg.scen_levels" (lg_scenario "L0:a;L1:b;L2:c;L3:d;A");
+  line "lg.scen_multiline" (lg_scenario "L1:one~two~three;A");
+  line "lg.scen_empty_lines" (lg_scenario "L1:~a~~b~;A");
+  line "lg.scen_only_newlines" (lg_scenario "L1:~~~;Q;A");
+  line "lg.scen_empty_msg" (lg_scenario "L1:;Q");
+  line "lg.scen_sink" (lg_scenario "S1;L2:warn msg;E;S0;L1:after;Q");
+  line "lg.scen_sink_multi" (lg_scenario "S1;L1:a~b;E");
+  line "lg.scen_sink_toggle" (lg_scenario "S1;L1:a;S0;L1:b;S1;L1:c;E;Q");
+  line "lg.scen_cap_exact" (lg_scenario "R1:200:m;Q");
+  line "lg.scen_cap_over" (lg_scenario "R1:205:m;Q");
+  line "lg.scen_cap_multi" (lg_scenario "R1:199:m;L1:x~y~z;Q");
+  line "lg.scen_recent_empty" (lg_scenario "Q");
+  line "lg.scen_events_empty" (lg_scenario "E");
+  line "lg.scen_repeat_levels" (lg_scenario "R3:3:e;R0:2:d;A");
+  line "lg.trim_plan_noop_small" (lg_trim_plan "100|50|abc~def");
+  line "lg.trim_plan_noop_exact" (lg_trim_plan "7|3|abc~def");
+  line "lg.trim_plan_trim_basic" (lg_trim_plan "5|4|aa~bb~cc");
+  line "lg.trim_plan_trim_no_newline" (lg_trim_plan "3|2|abcdef");
+  line "lg.trim_plan_trim_keep_all" (lg_trim_plan "3|100|a~b~c~d");
+  line "lg.trim_plan_trim_from_newline" (lg_trim_plan "4|3|ab~cd~ef");
+  line "lg.trim_plan_trim_trailing_nl" (lg_trim_plan "3|2|ab~cd~");
+  line "lg.trim_plan_trim_empty_kept" (lg_trim_plan "2|1|abc~");
+  line "lg.trim_lock_acquired" (lg_trim_lock "acquired");
+  line "lg.trim_lock_fresh" (lg_trim_lock "exists|10");
+  line "lg.trim_lock_edge300" (lg_trim_lock "exists|300");
+  line "lg.trim_lock_stale" (lg_trim_lock "exists|301");
+  line "lg.trim_lock_staterr" (lg_trim_lock "staterr");
+  line "lw.scen_empty" (lw_scenario "C;V");
+  line "lw.scen_one_transform" (lw_scenario "T*.log;C");
+  line "lw.scen_two_transforms" (lw_scenario "T*.log;Tnode_modules,dist;C");
+  line "lw.scen_observe_notify" (lw_scenario "Oa;T*.log;V;C");
+  line "lw.scen_two_listeners" (lw_scenario "Oa;Ob;T*.log;V");
+  line "lw.scen_dispose_transform" (lw_scenario "Oa;T*.log;Tdist;D0;V;C");
+  line "lw.scen_dispose_unknown" (lw_scenario "D7;C");
+  line "lw.scen_dispose_twice" (lw_scenario "T*.log;D0;D0;C");
+  line "lw.scen_unobserve" (lw_scenario "Oa;Ob;Xa;T*.log;V");
+  line "lw.scen_unobserve_twice" (lw_scenario "Oa;Xa;Xa;T*.log;V");
+  line "lw.scen_reload" (lw_scenario "Oa;T*.log;V;R;V");
+  line "lw.scen_reload_empty" (lw_scenario "Oa;R;V");
+  line "lw.scen_batch_coalesce" (lw_scenario "Oa;B;T*.log;Tdist;E;V;C");
+  line "lw.scen_batch_dispose" (lw_scenario "Oa;T*.log;V;B;D0;Tdist;E;V;C");
+  line "lw.scen_batch_nested" (lw_scenario "Oa;B;B;T*.log;E;V;E;V");
+  line "lw.scen_batch_observe_inside" (lw_scenario "B;Oa;T*.log;E;V");
+  line "lw.scen_reentrant" (lw_scenario "Oa!extra;Ob;T*.log;V;C");
+  line "lw.scen_reentrant_first" (lw_scenario "Oa!extra;T*.log;V;C");
+  line "lw.scen_reentrant_batch" (lw_scenario "Oa!extra;Ob;B;T*.log;E;V;C");
+  line "lw.scen_empty_transform" (lw_scenario "Oa;T;V;C");
+  line "lw.scen_order_replay" (lw_scenario "Ta;Tb;Tc;D1;C");
+  line "lw.scen_same_listener_twice" (lw_scenario "Oa;Oa;T*.log;V;Xa;Tdist;V");
+  line "ws.info" (ws_info ());
+  line "ws.raw_length" (string_of_int Web_shell_snapshot.raw_length);
+  line "ws.b64_at_0" (String.sub Web_shell_snapshot.gzip_base64 0 8);
+  line "ws.b64_at_100" (String.sub Web_shell_snapshot.gzip_base64 100 8);
+  line "ws.b64_at_1000" (String.sub Web_shell_snapshot.gzip_base64 1000 8);
+  line "ws.b64_at_2000" (String.sub Web_shell_snapshot.gzip_base64 2000 8);
+  line "ws.b64_at_3000" (String.sub Web_shell_snapshot.gzip_base64 3000 8);
+  line "ws.b64_suffix" (String.sub Web_shell_snapshot.gzip_base64 (String.length Web_shell_snapshot.gzip_base64 - 8) 8);

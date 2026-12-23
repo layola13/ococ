@@ -28178,3 +28178,438 @@ fn th_fm_scenario(ops: Str) -> Str {
     }
     return out;
 }
+
+// ---------- logging + location watcher + web shell (TUI45) ----------
+// lib/logging.ml: file sanitize (log dir injected), level names,
+// ring buffer capacity 200 (split lines, drop empties, prefix),
+// sink vs stderr routing rendered as events, trim constants/due
+// and pure trim plan + lock decision (fs stays effect face).
+// lib/location_watcher_policy.ml over Plugin_transform.State:
+// transforms replay in registration order, notify reads current
+// per listener (reentrant transform reaches later listeners with
+// latest), batch coalesces notify, observe dispose is identity.
+// lib/web_shell_snapshot.ml constants, gzip base64 mechanically
+// extracted; decode length/byte-sum measured.
+
+fn th_lg_file(logdir: Str, local: i64, channel: Str) -> Str {
+    if local == 0 { return th_join(logdir, th_s("opencode.log")); };
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < channel.len {
+        let b: i64 = str_byte(channel, i);
+        if (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+            || (b >= 48 && b <= 57) || b == 46 || b == 95 || b == 45 {
+            th_push_u8(&out, b as u8);
+        } else {
+            th_push_u8(&out, 45);
+        };
+        i = i + 1;
+    }
+    return th_join(logdir,
+        th_cat(th_cat(th_s("opencode-"), str_from_vec(out)),
+               th_s(".log")));
+}
+fn th_lg_level_name(level: i64) -> Str {
+    if level == 0 { return th_s("DEBUG"); };
+    if level == 1 { return th_s("INFO"); };
+    if level == 2 { return th_s("WARN"); };
+    return th_s("ERROR");
+}
+fn th_lg_split(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len || str_byte(s, i) == sep {
+            th_push_str(&out, str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_lg_join(parts: &Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+struct ThLg {
+    entries: Vec<Str>,
+    sink: i64,
+    events: Vec<Str>,
+}
+fn th_lg_log(st: &ThLg, level: i64, msg: Str) {
+    let raw: Vec<Str> = th_lg_split(msg, 126);
+    let lines: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(raw) {
+        if raw[i].len > 0 {
+            th_push_str(&lines, th_cat(th_cat(th_lg_level_name(level),
+                th_s(" ")), raw[i]));
+        };
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(lines) {
+        th_push_str(&st.entries, lines[j]);
+        j = j + 1;
+    }
+    let excess: i64 = (len(st.entries) as i64) - 200;
+    if excess > 0 {
+        let kept: Vec<Str> = Vec::new();
+        let k: u64 = excess as u64;
+        while k < len(st.entries) {
+            th_push_str(&kept, st.entries[k]);
+            k = k + 1;
+        }
+        st.entries = kept;
+    };
+    let m: u64 = 0;
+    while m < len(lines) {
+        if st.sink == 1 {
+            th_push_str(&st.events, th_cat(th_s("sink:"), lines[m]));
+        } else {
+            th_push_str(&st.events, th_cat(th_s("stderr:"), lines[m]));
+        };
+        m = m + 1;
+    }
+}
+fn th_lg_recent(st: &ThLg) -> Str {
+    if len(st.entries) == 0 { return th_s("empty"); };
+    return th_cat(th_cat(th_cat(
+        th_s(format("{}", len(st.entries) as i64)), th_s(":")),
+        st.entries[0]),
+        th_cat(th_s(".."), st.entries[len(st.entries) - 1]));
+}
+fn th_lg_scenario(ops: Str) -> Str {
+    let st: ThLg = ThLg { entries: Vec::new(), sink: 0,
+                          events: Vec::new() };
+    let results: Vec<Str> = Vec::new();
+    let list: Vec<Str> = th_lg_split(ops, 59);
+    let i: u64 = 0;
+    while i < len(list) {
+        let op: Str = list[i];
+        if op.len > 0 {
+            let c: i64 = str_byte(op, 0);
+            if c == 76 {
+                let level: i64 = str_byte(op, 1) - 48;
+                th_lg_log(&st, level, str_sub(op, 3, op.len - 3));
+                th_push_str(&results, th_s("ok"));
+            } else if c == 82 {
+                let fields: Vec<Str> = th_lg_split(op, 58);
+                let level: i64 = th_parse_uint(
+                    str_sub(fields[0], 1, fields[0].len - 1));
+                let n: i64 = th_parse_uint(fields[1]);
+                let k: i64 = 0;
+                while k < n {
+                    th_lg_log(&st, level, th_cat(fields[2],
+                        th_s(format("{}", k))));
+                    k = k + 1;
+                }
+                th_push_str(&results, th_s("ok"));
+            } else if c == 83 {
+                st.sink = str_byte(op, 1) - 48;
+                th_push_str(&results,
+                    th_cat(th_s("sink"), str_sub(op, 1, 1)));
+            } else if c == 81 {
+                th_push_str(&results, th_lg_recent(&st));
+            } else if c == 69 {
+                if len(st.events) == 0 {
+                    th_push_str(&results, th_s("noevents"));
+                } else {
+                    th_push_str(&results, th_lg_join(&st.events,
+                        th_s("|")));
+                };
+                st.events = Vec::new();
+            } else if c == 65 {
+                th_push_str(&results, th_lg_join(&st.entries,
+                    th_s("|")));
+            };
+        };
+        i = i + 1;
+    }
+    return th_lg_join(&results, th_s(";"));
+}
+fn th_lg_trim_due(last: i64, now: i64) -> bool {
+    return now - last >= 3600;
+}
+fn th_lg_trim_plan(spec: Str) -> Str {
+    let fields: Vec<Str> = th_lg_split(spec, 124);
+    let maxv: i64 = th_parse_uint(fields[0]);
+    let keep: i64 = th_parse_uint(fields[1]);
+    let content: Str = fields[2];
+    let size: i64 = content.len as i64;
+    if size <= maxv { return th_s("noop"); };
+    let from: i64 = 0;
+    if size > keep { from = size - keep; };
+    let start: i64 = size;
+    let i: u64 = from as u64;
+    while i < content.len {
+        if str_byte(content, i) == 126 {
+            start = (i as i64) + 1;
+            i = content.len;
+        } else {
+            i = i + 1;
+        };
+    }
+    let kept: Str = str_sub(content, start as u64,
+        content.len - (start as u64));
+    return th_cat(th_cat(th_cat(th_s(format("{}", start)),
+        th_s("|")), th_s(format("{}", kept.len as i64))),
+        th_cat(th_s("|"), kept));
+}
+fn th_lg_trim_lock(spec: Str) -> Str {
+    if th_eq(spec, th_s("acquired")) { return th_s("trim"); };
+    if th_eq(spec, th_s("staterr")) { return th_s("skip"); };
+    let age: i64 = th_parse_uint(str_sub(spec, 7, spec.len - 7));
+    if age > 300 { return th_s("break-skip"); };
+    return th_s("skip");
+}
+
+struct ThLw {
+    transforms: Vec<Str>,
+    tids: Vec<i64>,
+    listeners: Vec<Str>,
+    events: Vec<Str>,
+    batch: i64,
+    queued: i64,
+    next_id: i64,
+}
+fn th_lw_current(st: &ThLw) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(st.transforms) {
+        if st.transforms[i].len > 0 {
+            let pats: Vec<Str> = th_lg_split(st.transforms[i], 44);
+            let j: u64 = 0;
+            while j < len(pats) {
+                th_push_str(&parts, pats[j]);
+                j = j + 1;
+            }
+        };
+        i = i + 1;
+    }
+    if len(parts) == 0 { return th_s("empty"); };
+    return th_lg_join(&parts, th_s(","));
+}
+fn th_lw_notify(st: &ThLw) {
+    let snapshot: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(st.listeners) {
+        th_push_str(&snapshot, st.listeners[i]);
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(snapshot) {
+        let fields: Vec<Str> = th_lg_split(snapshot[j], 58);
+        th_push_str(&st.events, th_cat(th_cat(fields[0], th_s("=")),
+            th_lw_current(st)));
+        if len(fields) > 2 && th_eq(fields[2], th_s("0")) {
+            let k: u64 = 0;
+            while k < len(st.listeners) {
+                let lf: Vec<Str> = th_lg_split(st.listeners[k], 58);
+                if th_eq(lf[0], fields[0]) && len(lf) > 2
+                    && th_eq(lf[2], th_s("0")) {
+                    st.listeners[k] = th_cat(th_cat(lf[0], th_s(":")),
+                        th_cat(lf[1], th_s(":1")));
+                    k = len(st.listeners);
+                } else {
+                    k = k + 1;
+                };
+            }
+            th_lw_register(st, fields[1]);
+        };
+        j = j + 1;
+    }
+}
+fn th_lw_changed(st: &ThLw) {
+    if st.batch > 0 {
+        st.queued = 1;
+    } else {
+        th_lw_notify(st);
+    };
+}
+fn th_lw_register(st: &ThLw, patterns: Str) -> i64 {
+    let id: i64 = st.next_id;
+    st.next_id = st.next_id + 1;
+    th_push_str(&st.transforms, patterns);
+    st.tids.push(id);
+    th_lw_changed(st);
+    return id;
+}
+fn th_lw_dispose_transform(st: &ThLw, id: i64) -> Str {
+    let idx: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(st.tids) {
+        if st.tids[i] == id { idx = i as i64; };
+        i = i + 1;
+    }
+    if idx < 0 { return th_s("noop"); };
+    let kept_t: Vec<Str> = Vec::new();
+    let kept_i: Vec<i64> = Vec::new();
+    let j: u64 = 0;
+    while j < len(st.transforms) {
+        if (j as i64) != idx {
+            th_push_str(&kept_t, st.transforms[j]);
+            kept_i.push(st.tids[j]);
+        };
+        j = j + 1;
+    }
+    st.transforms = kept_t;
+    st.tids = kept_i;
+    th_lw_changed(st);
+    return th_s("disposed");
+}
+fn th_lw_scenario(ops: Str) -> Str {
+    let st: ThLw = ThLw { transforms: Vec::new(), tids: Vec::new(),
+        listeners: Vec::new(), events: Vec::new(), batch: 0,
+        queued: 0, next_id: 0 };
+    let results: Vec<Str> = Vec::new();
+    let list: Vec<Str> = th_lg_split(ops, 59);
+    let i: u64 = 0;
+    while i < len(list) {
+        let op: Str = list[i];
+        if op.len > 0 {
+            let c: i64 = str_byte(op, 0);
+            if c == 84 {
+                let id: i64 = th_lw_register(&st,
+                    str_sub(op, 1, op.len - 1));
+                th_push_str(&results, th_cat(th_s("t"),
+                    th_s(format("{}", id))));
+            } else if c == 68 {
+                th_push_str(&results, th_lw_dispose_transform(&st,
+                    th_parse_uint(str_sub(op, 1, op.len - 1))));
+            } else if c == 79 {
+                let body: Str = str_sub(op, 1, op.len - 1);
+                let bang: Vec<Str> = th_lg_split(body, 33);
+                if len(bang) > 1 {
+                    th_push_str(&st.listeners, th_cat(th_cat(bang[0],
+                        th_s(":")), th_cat(bang[1], th_s(":0"))));
+                } else {
+                    th_push_str(&st.listeners, body);
+                };
+                th_push_str(&results, th_s("obs"));
+            } else if c == 88 {
+                let name: Str = str_sub(op, 1, op.len - 1);
+                let kept: Vec<Str> = Vec::new();
+                let j: u64 = 0;
+                while j < len(st.listeners) {
+                    let lf: Vec<Str> = th_lg_split(st.listeners[j], 58);
+                    if th_eq(lf[0], name) == false {
+                        th_push_str(&kept, st.listeners[j]);
+                    };
+                    j = j + 1;
+                }
+                st.listeners = kept;
+                th_push_str(&results, th_s("unobs"));
+            } else if c == 66 {
+                st.batch = st.batch + 1;
+                th_push_str(&results, th_s("batch"));
+            } else if c == 69 {
+                st.batch = st.batch - 1;
+                if st.batch == 0 && st.queued == 1 {
+                    st.queued = 0;
+                    th_lw_notify(&st);
+                };
+                th_push_str(&results, th_s("end"));
+            } else if c == 82 {
+                th_lw_changed(&st);
+                th_push_str(&results, th_s("reload"));
+            } else if c == 67 {
+                th_push_str(&results, th_lw_current(&st));
+            } else if c == 86 {
+                if len(st.events) == 0 {
+                    th_push_str(&results, th_s("noevents"));
+                } else {
+                    th_push_str(&results, th_lg_join(&st.events,
+                        th_s("|")));
+                };
+                st.events = Vec::new();
+            };
+        };
+        i = i + 1;
+    }
+    return th_lg_join(&results, th_s(";"));
+}
+
+fn th_ws_b64() -> Str {
+    let out: Str = th_s("H4sIAAAAAAACA61a/1PquBb//f4V2e7MLs67QRBRdNU3tKh8EURQFO/ccUIbaCRtapMiuHv/93fSFr/cd/ftvg3jqG2a8zkn53vS");
+    out = th_cat(out, th_s("Hv3kCVetIop8FfCTT0f6H+IknB1bNLSQVCtOj60JceezWCShh13BRXyIFiQuYLzYwe8eTWbYozT6jH6eEv2zZZ18QujIp8TTF3AZ"));
+    out = th_cat(out, th_s("UEWQ65NYUnVsJWqKaxbafvcwvUIoJAFwXTD6HIlYWfmoK0JFQyB8Zp7yjz26YC7F6c1nxEKmGOFYugQkLusBRWPiKrZI58yAY0wl"));
+    out = th_cat(out, th_s("e6ES50Cf0ZoDnjJ17IoFjTNea5F+whh5RBEsA8Spkkj5FHVBzn4sFsyjMYppxIlL4QGTKIop5oJ4SDHFKXpmyk8pSBT9KtHRtR49"));
+    out = th_cat(out, th_s("QYrMZBFhnPPI5uZcTi4jGjrCo0fb6Xg+h7NwDqz4scVAdgtpi8F1QGZ0e4mzMT+m02NrW9/I7SgW3vaULPRdEf68afkNCqTiFCuR"));
+    out = th_cat(out, th_s("uH4OkWrn2CrXSkv4/RHk9zTFKJz9CDsgIZtSqV4xJFO0+Ewnbw/cWEgpYjZjIbiCpNiNqQdWASPKj06RuwNoMqCZ/1lvvpD72g8p"));
+    out = th_cat(out, th_s("AjFhIC6wxSA4dklEJpy+I17RH7PKlrlZcqmISiTES4zTqHqHMwEXmmMVk1DyxIWh71BB9RGN1erYErPD1OrviLelcFPHh7CiH+3x"));
+    out = th_cat(out, th_s("HbECh4SY+H8QpBuzSCHmAWsXZxYAL9dOjrNn1slvhWkSQpyJEBW20O9ACMkBzekKHSMLeIcu+HNOyzwrf57etzyYwwWE7FCJGKQq"));
+    out = th_cat(out, th_s("Qpi2FA0KQL6F/vgDabY71qecSLqa6s9o3pilToKz2VaGI1cS5qy5M9kg8RyA1ojHIKsHQ5aeXHg/mhOiX35BAVGu36UeIwWrAGqY"));
+    out = th_cat(out, th_s("0lh+4HWINMaWtVVMp1K5lfMLQCrglrP995rXIbI4m/kqXeD2NqojN5FKBJl2IGe4BFA89JZkPyMp0pwSwcpByTSSiEFi0lIkMUog"));
+    out = th_cat(out, th_s("fnj6fAKTeZp6OKNZ4kpBi7lEGbI9A6leTaGXm+obJAwTzkG+v1B0ZlVI/Bb6V7rI9YInGviVh9bp29p/LtX0T7r8dfhuaQ1ALUoC"));
+    out = th_cat(out, th_s("cMni+uKU0+wesiOUjKLKzZ9L/HdIUvMM136jRfxfVGlkFt/U7WhqoJvMcgvdRACcqzIzPUqjDJI6UiLzEK10lD3L3GLtBDBRAtgr"));
+    out = th_cat(out, th_s("96eExqsh5dQFBdc5L1h6ypc0ifz6jsWvXy2tVzZFhRSjyGk4g9pygkpbGeqX0tcirLauVMwmiaIFK49u6zPInipXU/+3pbcgX6sk"));
+    out = th_cat(out, th_s("DtcR5kr51+GViyblB7NrBjCWpYA8XrU6368YcjyoL9d2wcoS4VY6P1M981Am2odcY72boehSOdni0HHeGViHsRDq9w+hCKLlT9Pg"));
+    out = th_cat(out, th_s("W99Yv2GsIXDAlhjSOfQt+vm76e88NeKQsdMIhc5Au2uQcMUivgK9vQG+kWrtvY5/y6R+Xbvug4rgGsDS8Rn3Cul69OK/ffq2Vdj6"));
+    out = th_cat(out, th_s("dLSdpdSPuTer9SBjktaMt6qJZOxC8n4gEiwvt1no0SUOHu/LPS7vi4/SOvkO8F15TtHWyv0AmtfrNWosOPfEc4hjnVrAIj7t39ZK"));
+    out = th_cat(out, th_s("o4uUwT/HlYIzDzeeenPaCbkhmC6xB81J9frlbmUI5VMO1RLzlmRnleq1IZrHpMIVuld+GJVbhlh0AU50AYA0BAEbC1rvxePEELTd"));
+    out = th_cat(out, th_s("c5yzvW4fD6q7/Tt2fWOId9c7q9ye3+9gu/E06j72DgzxTpvnw+vLvRF25uXe/nhlKt9N59q+2GlfYHteZaLdOdiEgRvJzOl0J7ub"));
+    out = th_cat(out, th_s("wLL90+FqYdcNsaCVhkbSw3brjibDoGkarVAKKG54D7R10JpsZJ3Oy9DGpdgQCxJrohtRyFI4rj4eXDer1BDy/n7cGVRGl9heyuca"));
+    out = th_cat(out, th_s("mTcM8cZnp6e9dq+KndBtt1bPd4Z4l+enlUan1cL2aVC5Suqm69W7Xk5WeAp1SmLql17orndpCGo32qe3ncEObpw5ke1JUyXKtEnC"));
+    out = th_cat(out, th_s("d91hZxzPypvwwKu7y8vLK2/HECtJdB3zby/2/f2GsVyEixmutt1o3LxhhmisXAvx3fSB3vuJqT3zxs8ZVyZDeSc2kgGG/KI5D0wz"));
+    out = th_cat(out, th_s("sBIEwJx4tV/u7rQNwSKifOwMzx979oM0xcq3yXlH4bxEYblVrRii6qO5BLpyyCY31f6kfW4aWHrP7+G0uZB4fqoeSHdcMl66CJgE"));
+    out = th_cat(out, th_s("GQcLp1wP28Y9GeFgl8b0sRPVT03RXF3K7Lunmwqbm/Z36RljSDhu9E+fBpSdGeLNEobth3v35WV8b5wxpWQixHrrof/bz/eVJzYw"));
+    out = th_cat(out, th_s("TVG+0A3PBWnEZ8Yi6gNE7Mh4vjp35oZY0+TlZSX1UW4yJ4PooO8YAsIuWmnx7rudh1b5fDOZ3fHHrYp74JnmPL1/ZWGUgCkaAamP"));
+    out = th_cat(out, th_s("rkwj1k3iGBwFKyF4elIJ3V6QiOR23NmYH0qp81Zr4Iajh9v+hmCT2iLolR6XphmLxjLdWikcqRV2HjhsO4y1mm1y7dVwehGPTBW5"));
+    out = th_cat(out, th_s("3oA7/WXFCRqmOyEuRATbg91Jp73fNe3CRZpiVBKycIbt23MyGIuHTWSHPAqro9rFKGJXxmsmni7FzdAjbfywoZixq6rUf2zsmfbh"));
+    out = th_cat(out, th_s("LoZ2eXSxpPXbrnGNC9McQXcGUf3Ax8ZwQUBCaHOr44Xyrk0r8JyuJgzgbO9md7W3MzbvNh715oAsiCIxbrSXZ8KVj8Z9pdBHfdje"));
+    out = th_cat(out, th_s("a1TPSsS01g0vu5VOZa+BbRYP57hs2nmMWvtX4+bOPraD3s2i26ptYiN93q1OOmS+MHaXCFKobZd8uxMZywWlE9uP5eZspkx3MQGJ"));
+    out = th_cat(out, th_s("5+lhZmNA2s1kt2bcIzDwEYC76l1P+13THYN8ZsqFPlc9Pd/hWrKJTo1ETGJn/ng2EPOnDSWV5X1/ao9XzQ1V8Ozc2nGGnavejWlV"));
+    out = th_cat(out, th_s("029UGIUl1/qlLh4x44LhkrS0Pe1V6Mup9+Okkp7jS59S9bfPqhoL53FfjFTRlf8cMD8UmSb20yB4qhhhZdvo5u79Yrp/c2kEldfs"));
+    out = th_cat(out, th_s("xtVL0LKbrhFW2gTYAHV2Eb4YIeUduD1TAQ9bIzNlvfXfNnk6323bSyO8dWtnL6+7/ZfVyFxluQ1s2qjXh/uOEeC6a2o1h5fLA2KE"));
+    out = th_cat(out, th_s("tS79zsUymrIbM8G+K/z27f1t3e+cGsZBXvZ3K3gUlWMjsDTi7ckibtV2uVmoZ6Whv/Dr1zfPZpGwzuON85277tg9MPO2NHtPy16D"));
+    out = th_cat(out, th_s("S379CnW0vf7q62givFUK7nKgObZI+okPI5J6SJ895xkxFCFFUxANF6YkYHyF9WvwQ4zTsXxIy72FUum/lCvR8mtG8WV3t/Q1BZty"));
+    out = th_cat(out, th_s("8Yx95nk0RJPZj79P069l8+WGIn9BOhYJCilIpASiof7MB7XBrYb5K1iBIESzb7xIFBWPtl8JMxyPLdJvZPRbaGu90CmnS6T/6Jf4"));
+    out = th_cat(out, th_s("yMfewv9TmVCEo6V+YQtImf602k4+gR7T7/L+AyVNDiuoJwAA"));
+    return out;
+}
+fn th_ws_b64_val(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b - 65; };
+    if b >= 97 && b <= 122 { return b - 71; };
+    if b >= 48 && b <= 57 { return b + 4; };
+    if b == 43 { return 62; };
+    if b == 47 { return 63; };
+    return 0 - 1;
+}
+fn th_ws_info() -> Str {
+    let s: Str = th_ws_b64();
+    let declen: i64 = 0;
+    let sum: i64 = 0;
+    let acc: i64 = 0;
+    let nbits: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let v: i64 = th_ws_b64_val(str_byte(s, i));
+        if v >= 0 {
+            acc = (acc << 6) + v;
+            nbits = nbits + 6;
+            if nbits >= 8 {
+                nbits = nbits - 8;
+                let byte: i64 = (acc >> nbits) & 255;
+                declen = declen + 1;
+                sum = sum + byte;
+            };
+        };
+        i = i + 1;
+    }
+    return th_cat(th_cat(th_cat(th_cat(th_cat(
+        th_s("10152|"), th_s(format("{}", s.len as i64))),
+        th_s("|")), th_s(format("{}", declen))),
+        th_s("|")), th_s(format("{}", sum)));
+}
+fn th_ws_b64_at(idx: i64) -> Str {
+    let s: Str = th_ws_b64();
+    return str_sub(s, idx as u64, 8);
+}
