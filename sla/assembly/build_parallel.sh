@@ -17,7 +17,8 @@ tlog() { python3 -c "print(f'[{float(\"$(date +%s.%N)\")-float(\"$T0\"):.1f}s] $
 CRATES=$(ls "$REPO/sla/crates" | tr '\n' ' ')
 t0=$(date +%s.%N)
 python3 "$REPO/sla/assembly/assemble_units.py" "$WORK/units" "$K" $CRATES \
-  --main "$REPO/sla/assembly/full_main.sla" --main-crate cli > "$WORK/assemble_units.log" 2>&1 \
+  --main "$REPO/sla/assembly/full_main.sla" --main-crate cli \
+  --extra-main "$REPO/sla/assembly/serve_main.sla" > "$WORK/assemble_units.log" 2>&1 \
   || { echo ASSEMBLE FAILED; tail -5 "$WORK/assemble_units.log"; exit 1; }
 tlog "assemble_units done"
 
@@ -74,27 +75,34 @@ for i in $(seq 0 $((K-1))); do grep -q "FAILED" "$WORK/obj/unit$i.log" && FAIL=1
 tlog "units done"
 
 # 3. runtime.o (cached by extern-set hash)
-python3 - "$WORK" "$WORK/runtime.sa" <<'PY'
-import re, sys, glob
+# Collect @extern from the WHOLE unit .sa files: sa_std externs are
+# declared mid-file (after type/fn decls), not only in the stub head;
+# head-only collection left 82 sa_* symbols undefined at link.
+grep -h '^@extern \|^@main' "$WORK"/obj/unit*.x.sa > "$WORK/externs.txt"
+python3 - "$WORK/externs.txt" "$WORK/runtime.sa" <<'PY'
+import re, sys
 externs, seen = [], set()
 sig = "void"
-for path in sorted(glob.glob(sys.argv[1] + "/obj/unit*.x.sa")):
-    with open(path) as f:
-        for line in f:
-            if line.startswith("@extern "):
-                name = line.split("(")[0].split()[-1]
-                if name not in seen: seen.add(name); externs.append(line.rstrip("\n"))
-            elif line.startswith("@main"):
-                m = re.search(r"@main\(\)\s*->\s*(\w+)", line)
-                if m: sig = m.group(1)
-            elif line.strip() and not line.startswith("//"):
-                break
+for line in open(sys.argv[1]):
+    line = line.rstrip("\n")
+    if line.startswith("@extern "):
+        name = line.split("(")[0].split()[-1]
+        if name not in seen: seen.add(name); externs.append(line)
+    elif line.startswith("@main"):
+        m = re.search(r"@main\(\)\s*->\s*(\w+)", line)
+        if m: sig = m.group(1)
 open(sys.argv[2], "w").write("\n".join([f"@extern main() -> {sig}"] + externs) + "\n")
 PY
-rkey=$(sha256sum "$WORK/runtime.sa" | cut -c1-16)
+# netfd2: bear runtime .Lsa_net_fd dereferences a handle only when
+# 1.1M <= handle < 34M, else treats it as a raw fd. The whole-program
+# binary is ~650MB so sa_heap handles sit near 650M and accept4 got
+# EBADF on the handle value itself (2026-12-23). Raise the ceiling;
+# raw fds stay < 1M and are unaffected. Drop once bear fixes upstream.
+rkey=$(cat "$WORK/runtime.sa" | sha256sum | cut -c1-12)-netfd2
 if [ ! -f "$WORK/obj/runtime_$rkey.o" ]; then
   "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$WORK/runtime.err" \
     && sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1000000000/' "$WORK/runtime.s" \
+    && sed -i 's/cmp rdi, 34000000/cmp rdi, 2000000000/' "$WORK/runtime.s" \
     && as -o "$WORK/obj/runtime_$rkey.o" "$WORK/runtime.s" \
     || { echo RUNTIME FAILED; tail -5 "$WORK/runtime.err"; exit 1; }
 fi

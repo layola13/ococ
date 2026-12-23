@@ -159,17 +159,28 @@ fn sv_b64_decode(s: Str) -> Str {
     return str_from_vec(out);
 }
 
+// A raw read into &buf[0] packs bytes contiguously over the Vec
+// element slots; copy the first n bytes out as a Str.
+fn sv_unpack(buf: Vec<u8>, n: u64) -> Str {
+    let h: u64 = sa_string_from_bytes(VEC_AS_PTR(buf), n);
+    return Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+}
+
 fn sv_read_file(path: Str, cap: u64) -> Str {
+    if cap == 0 { return sv_s(""); };
     let handle: u64 = 0;
     let rc: i32 = sa_std_fs_open_read(path.ptr as ptr, path.len, &handle);
     if rc != 0 { return sv_s(""); };
-    let buf = RAW_ALLOC((cap + 8) as i64);
+    // sa_std fs.sai declares &buf: ptr; whole-program dump requires
+    // a &place argument, so read into a Vec<u8> element address.
+    let buf: Vec<u8> = Vec::new();
+    let bi: u64 = 0;
+    while bi < cap { buf.push(0 as u8); bi = bi + 1; }
     let nread: u64 = 0;
-    let rc2: i32 = sa_std_fs_file_read(handle, buf, cap, &nread);
+    let rc2: i32 = sa_std_fs_file_read(handle, &buf[0], cap, &nread);
     let rc3: i32 = sa_fs_file_close(handle);
     if rc2 != 0 { return sv_s(""); };
-    let h: u64 = sa_string_from_bytes(buf, nread);
-    return Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+    return sv_unpack(buf, nread);
 }
 
 fn sv_pid() -> i64 {
@@ -1601,16 +1612,16 @@ fn sv_spawn_capture(argv: Vec<Str>, input: Str) -> Str {
     };
     let crc: i32 = sa_fs_file_close(in_h);
     let out: Str = sv_s("");
-    let rbuf = RAW_ALLOC(65544 as i64);
+    let rbuf: Vec<u8> = Vec::new();
+    let rbi: u64 = 0;
+    while rbi < 65536 { rbuf.push(0 as u8); rbi = rbi + 1; }
     let done: bool = false;
     while !done {
         let nread: u64 = 0;
-        let rrc: i32 = sa_std_fs_file_read(out_h, rbuf, 65536, &nread);
+        let rrc: i32 = sa_std_fs_file_read(out_h, &rbuf[0], 65536, &nread);
         if rrc != 0 || nread == 0 { done = true; }
         else {
-            let h: u64 = sa_string_from_bytes(rbuf, nread);
-            let chunk: Str = Str { ptr: sa_fmt_buffer_data(h) as u64,
-                len: sa_fmt_buffer_len(h) };
+            let chunk: Str = sv_unpack(rbuf, nread);
             out = sv_cat(out, chunk);
         };
     }
@@ -3465,8 +3476,10 @@ fn sv_parse_opts(args: &Vec<Str>, start: i64) -> SvOpts {
     return opts;
 }
 
-fn main() -> i64 {
-    let argv: Vec<Str> = sv_argv();
+// Whole-program entry: full_main dispatches argv[1]=="serve" here
+// (assemble_units --extra-main renames str_util refs to prefixed
+// symbols). argv includes argv[0]; start logic below skips "serve".
+fn sv_serve_main(argv: Vec<Str>) -> i64 {
     let start: i64 = 1;
     if argv.len() as i64 > 1 && str_equal(argv[1], sv_s("serve")) {
         start = 2;
@@ -3533,10 +3546,12 @@ fn main() -> i64 {
     let directory: Str = sv_env(sv_s("PWD"));
     if directory.len == 0 { directory = sv_s("/"); };
     let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors, directory: directory, sessions: Vec::new(), events: Vec::new(), subs: Vec::new(), sub_beat: Vec::new() };
-    let nb: i32 = sa_std_net_tcp_listener_set_nonblocking(listener, 1);
+    let lh: Vec<u64> = Vec::new();
+    lh.push(listener);
+    let nb: i32 = sa_std_net_tcp_listener_set_nonblocking(lh[0], 1);
     while true {
         let stream: u64 = 0;
-        let arc: i32 = sa_std_net_tcp_accept(listener, &stream);
+        let arc: i32 = sa_std_net_tcp_accept(lh[0], &stream);
         if arc == 0 {
             sv_serve_conn(&ctx, stream);
         };

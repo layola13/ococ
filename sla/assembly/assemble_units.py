@@ -18,6 +18,12 @@ stub fn definitions in the unit .sa are replaced by @extern lines
 with the exact SA signature, then build-asm --object per unit.
 
 Usage: assemble_units.py <outdir> <K> <crate>... --main <main.sla> [--main-crate cli]
+       [--extra-main <file.sla>]...
+An extra-main file (e.g. serve_main.sla) is appended to the main unit
+after renaming references to symbols of files it @imports to their
+prefixed crate symbols; its own symbols stay unprefixed, non-sa_std
+@import lines are stripped, and extern decls already declared via the
+sa_std import union or the crate extern union are dropped.
 Writes <outdir>/unit<i>.sla and <outdir>/units.json (unit -> crates,
 stub names per unit).
 """
@@ -104,13 +110,18 @@ def _work(p):
 def main():
     outdir = sys.argv[1]; K = int(sys.argv[2])
     args = sys.argv[3:]
-    main_path = None; main_crate = 'cli'
-    if '--main' in args:
-        i = args.index('--main'); main_path = args[i + 1]; args = args[:i]
-    if '--main-crate' in args:
-        i = args.index('--main-crate'); main_crate = args[i + 1]
-        args = args[:i] + args[i + 2:]
-    crates = args
+    main_path = None; main_crate = 'cli'; extra_mains = []
+    crates = []
+    i = 0
+    while i < len(args):
+        if args[i] == '--main':
+            main_path = args[i + 1]; i += 2
+        elif args[i] == '--main-crate':
+            main_crate = args[i + 1]; i += 2
+        elif args[i] == '--extra-main':
+            extra_mains.append(args[i + 1]); i += 2
+        else:
+            crates.append(args[i]); i += 1
     # closure (same as assemble.py)
     order, seen = [], set()
     def visit(p):
@@ -194,8 +205,11 @@ def main():
     std_extern_names = set()
     if sa_std_root:
         imported = set()
-        for p in order:
-            for m in re.finditer(r'@import\s+"(sa_std/[^"]+)"', texts[p]):
+        scan_texts = [texts[p] for p in order]
+        for mp in ([main_path] if main_path else []) + extra_mains:
+            scan_texts.append(open(mp).read())
+        for t in scan_texts:
+            for m in re.finditer(r'@import\s+"(sa_std/[^"]+)"', t):
                 imported.add(m.group(1)[len('sa_std/'):])
         queue = list(imported); seen_files = set()
         while queue:
@@ -229,6 +243,34 @@ def main():
                 seen_extern.add(m.group(1))
                 all_extern_decls.append(s)
     all_extern_decls = '\n'.join(all_extern_decls)
+    # extra-main files: rename refs to imported files' symbols to the
+    # prefixed crate symbols; drop extern decls already declared via
+    # the sa_std union or crate extern union (keep the rest, e.g. net).
+    extra_texts = []
+    for ep in extra_mains:
+        etext = open(ep).read()
+        own = A.defined_symbols(etext)
+        mapping = {}
+        for imp in A.imports_of(ep, etext):
+            imp_text = texts.get(imp)
+            if imp_text is None:
+                imp_text = open(imp).read()
+            for s in A.defined_symbols(imp_text):
+                if s not in own:
+                    mapping.setdefault(s, prefix(imp) + s)
+        etext = re.sub(r'@import\s+"(?!(?:sa_std)/)[^"]+"\s*;?\n?', '', etext)
+        etext = A.rename_outside_strings(etext, mapping)
+        kept = []
+        for line in etext.split('\n'):
+            s = line.strip()
+            m = re.match(r'extern\s+(?:"C"\s+)?fn ([A-Za-z_]\w*)', s) or re.match(r'@extern ([A-Za-z_]\w*)', s)
+            if m and (m.group(1) in std_extern_names or m.group(1) in seen_extern):
+                continue
+            if m:
+                seen_extern.add(m.group(1))
+            kept.append(line)
+        extra_texts.append('\n'.join(kept))
+        print(f'extra-main {os.path.basename(ep)}: {len(mapping)} renames')
     os.makedirs(outdir, exist_ok=True)
     meta = {'units': []}
     for ui, ucrates in enumerate(units):
@@ -242,6 +284,9 @@ def main():
             ref_words |= words_by_file[p]
         if ui == main_unit and main_path:
             ref_words |= set(re.findall(r'[A-Za-z_]\w*', open(main_path).read()))
+        if ui == main_unit:
+            for et in extra_texts:
+                ref_words |= set(re.findall(r'[A-Za-z_]\w*', et))
         stubs = []
         stub_names = []
         for p in order:
@@ -270,6 +315,8 @@ def main():
         for s in stubs:
             seed |= set(re.findall(r'[A-Za-z_]\w*', s))
         chunks = ['\n'.join(imports), unit_types_text(seed), extern_decls, '\n'.join(stubs), body]
+        if ui == main_unit:
+            chunks.extend(extra_texts)
         if ui == main_unit and main_path:
             chunks.append(open(main_path).read())
         open(os.path.join(outdir, f'unit{ui}.sla'), 'w').write('\n'.join(chunks))

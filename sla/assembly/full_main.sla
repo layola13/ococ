@@ -57,6 +57,9 @@ fn main() -> i64 {
     cli__cl_env_set(&st, cli__cl_s("PATH"), fm_env_or(cli__cl_s("PATH"), cli__cl_s("/usr/bin:/bin")));
     cli__cl_env_set(&st, cli__cl_s("TMPDIR"), fm_env_or(cli__cl_s("TMPDIR"), cli__cl_s("/tmp")));
     let argv: Vec<str_util__Str> = fm_argv();
+    if argv.len() as i64 > 1 && str_util__str_equal(argv[1], cli__cl_s("serve")) {
+        return sv_serve_main(argv);
+    };
     let code: i64 = cli__cl_run(&st, &argv);
     str_util__str_print(st.out);
     fm_write_err(st.err);
