@@ -230,6 +230,7 @@
   AB7-S120 covered mini session-empty/replay-limit-zero dispatch.
   AB7-S121 covered mini continue-fork/demo-replay dispatch.
   AB7-S122 covered mini short-continue/short-model-empty dispatch.
+  AB7-S123 covered mini short-session/short-agent-empty dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
