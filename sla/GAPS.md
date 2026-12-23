@@ -7893,5 +7893,28 @@ on remote branch.
 Disclosed: http real-socket health, unscripted
 real-network DELETE payloads beyond the scripted
 table, auth headers/password env on the wire
-unmodeled (POSTPARSE); session export --server
-and run remote remain uncleared faces.
+unmodeled (POSTPARSE); run remote remains an
+uncleared face.
+AE12-S40 session export positional --server
+deterministic scripted face (19 new cases, 1315
+total): session export remote branch over
+OPENCODE_CLI_REMOTE scripted https face (health
+GET /api/info, then GET
+/api/experimental/session/<id>/export via
+remote_data, ?sanitize=true under --sanitize);
+data-unwrapped payload prints JSON pretty, empty
+body prints null, non-2xx takes response message
+else HTTP <code>, badjson Invalid response from
+server, unscripted Could not reach server;
+endpoint/health errors bare stderr code 1
+(standalone combo, badurl/noenv infer health
+failure, health noversion/401); trailing-slash
+url normalized, --server= eq form; non-ses schema
+error fires before endpoint resolution; no-id
+non-tty resolves endpoint/health first, then Pass
+a session ID. No load_context on remote branch.
+Disclosed: http real-socket health, unscripted
+real-network export payloads beyond the scripted
+table, auth headers/password env on the wire
+unmodeled (POSTPARSE); no-id tty picker and run
+remote remain uncleared faces.

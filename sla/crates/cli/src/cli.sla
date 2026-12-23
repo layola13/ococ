@@ -6796,8 +6796,8 @@ fn cl_ses_schema_error(st: &ClState, session_id: Str) -> bool {
 // non-ses schema errors fire before endpoint
 // resolution (local face already modeled). http
 // real-socket / unscripted real network / auth
-// headers stay POSTPARSE (GAPS AE12-S39); session
-// export and run remote remain uncleared.
+// headers stay POSTPARSE (GAPS AE12-S39); run
+// remote remains uncleared.
 fn cl_sesdel_scripted_status(mode: Str) -> i64 {
     if cl_eq(mode, cl_s("sesdel-ok204")) { return 204; };
     if cl_eq(mode, cl_s("sesdel-ok200")) { return 200; };
@@ -6914,6 +6914,172 @@ fn cl_cmd_session_delete(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_flow_ok(1);
 }
 
+// AE12-S40 session export positional --server
+// scripted remote face (lib/cli.ml
+// session_export_command remote branch +
+// explicit_server_endpoint + remote_data GET
+// /api/experimental/session/<id>/export, with
+// ?sanitize=true under --sanitize). Health GET
+// /api/info then the export GET ride the
+// OPENCODE_CLI_REMOTE scripted https face (same
+//口径 as S33-S39). Data-unwrapped payload prints
+// JSON pretty; empty body prints null; non-2xx
+// takes the response message else HTTP <code>;
+// badjson Invalid response from server;
+// unscripted Could not reach server;
+// endpoint/health errors bare stderr code 1, no
+// load_context. Non-ses schema fires before
+// endpoint resolution; no-id non-tty resolves
+// the endpoint/health first, then Pass a session
+// ID. No-id tty picker and run remote stay
+// POSTPARSE; http real-socket / unscripted real
+// network / auth headers stay POSTPARSE (GAPS
+// AE12-S40).
+fn cl_sesexp_scripted_resp(mode: Str) -> ClAuthRemoteResp {
+    if cl_eq(mode, cl_s("sesexp-ok")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":{\"info\":{\"id\":\"ses_abc123\",\"title\":\"Export Title\",\"projectID\":\"proj1\",\"directory\":\"/work/x\",\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},\"messages\":[{\"info\":{\"id\":\"msg_1\",\"role\":\"user\"},\"parts\":[{\"type\":\"text\",\"text\":\"hello\"}]},{\"info\":{\"id\":\"msg_2\",\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"hi there\"}]}]}}") };
+    };
+    if cl_eq(mode, cl_s("sesexp-bare")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"info\":{\"id\":\"ses_abc123\",\"title\":\"Bare\",\"cost\":1.25,\"archived\":false,\"parentID\":null},\"messages\":[],\"extra\":{\"nested\":[1,2.5,\"three\",true,null]}}") };
+    };
+    if cl_eq(mode, cl_s("sesexp-sanitize")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":{\"info\":{\"id\":\"ses_abc123\",\"title\":\"[sanitized]\"},\"messages\":[]}}") };
+    };
+    if cl_eq(mode, cl_s("sesexp-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[1,\"two\",{\"x\":true}]") };
+    };
+    if cl_eq(mode, cl_s("sesexp-empty-body")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("") };
+    };
+    if cl_eq(mode, cl_s("sesexp-404")) {
+        return ClAuthRemoteResp { found: true, status: 404,
+            body: cl_s("{\"message\":\"gone export\"}") };
+    };
+    if cl_eq(mode, cl_s("sesexp-500")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom export\"}") };
+    };
+    if cl_eq(mode, cl_s("sesexp-500-nomsg")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("sesexp-badjson")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClAuthRemoteResp { found: false, status: 0,
+                              body: cl_s("") };
+}
+
+fn cl_sesexp_remote_exec(st: &ClState,
+                         parsed: &ClParsed,
+                         session_id: Str,
+                         has_id: bool) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed,
+                                       cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_mcp_remote_fail(st, cl_s(
+            "--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes =
+        svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+                   else { server.value };
+    if cl_len(url) > 0
+        && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_starts_with(url, cl_s("https://")) {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_mcp_remote_fail(st, cl_cat3(
+            cl_s("Server at "), url, cl_s(
+            " did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_mcp_remote_fail(st, cl_cat4(
+            cl_s("Server at "), url, cl_s(
+            " did not provide a compatible V2 health response: bad password"),
+            cl_cat(cl_char_str(0),
+                   cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_mcp_remote_fail(st, cl_cat3(
+            cl_s("Could not reach server at "), url,
+            cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    if !has_id {
+        return cl_mcp_remote_fail(st, cl_s(
+            "Pass a session ID when running without an interactive terminal"));
+    };
+    let path: Str = cl_cat3(
+        cl_s("/api/experimental/session/"),
+        session_id, cl_s("/export"));
+    if cl_has_bool(parsed, cl_s("--sanitize")) {
+        path = cl_cat(path, cl_s("?sanitize=true"));
+    };
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(url, path), cl_s(""));
+    let resp: ClAuthRemoteResp =
+        cl_sesexp_scripted_resp(mode);
+    if !resp.found {
+        return cl_mcp_remote_fail(st,
+            cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "),
+                                  cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(doc) => {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(doc);
+                let found: ClOptStr =
+                    cl_auth_remote_string(&fields,
+                                          cl_s("message"));
+                if found.has { message = found.value; };
+            },
+            None => {}
+        }
+        return cl_mcp_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        cl_println(st, cl_s("null"));
+        return cl_flow_ok(0);
+    };
+    match jsonm_parse(resp.body) {
+        Some(doc) => {
+            let data: JsonT = doc;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json_t_clone(&doc));
+            match json_find_in_fields(cl_s("data"),
+                                      &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            };
+            cl_println(st,
+                json_t_to_string_pretty(data));
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_mcp_remote_fail(st,
+        cl_s("Invalid response from server"));
+}
+
 fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_session_export_help());
@@ -6936,10 +7102,9 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
         if cl_ses_schema_error(st, session_id) {
             return cl_flow_ok(1);
         };
-        let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-        if explicit.has {
-            cl_eprintln(st, explicit.value);
-            return cl_flow_ok(1);
+        if cl_value_of(&res.parsed, cl_s("--server")).has {
+            return cl_sesexp_remote_exec(st, &res.parsed,
+                                         session_id, true);
         };
         let ctx: ClFlow = cl_session_context(st);
         if ctx.kind != 0 { return ctx; };
@@ -6948,10 +7113,9 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
         return cl_flow_ok(1);
     };
     if !(st.stdin_tty && st.stderr_tty) {
-        let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-        if explicit.has {
-            cl_eprintln(st, explicit.value);
-            return cl_flow_ok(1);
+        if cl_value_of(&res.parsed, cl_s("--server")).has {
+            return cl_sesexp_remote_exec(st, &res.parsed,
+                                         cl_s(""), false);
         };
         cl_eprintln(st, cl_s("Pass a session ID when running without an interactive terminal"));
         return cl_flow_ok(1);

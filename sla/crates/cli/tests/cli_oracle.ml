@@ -806,6 +806,47 @@ let run_case id =
              | "sesdel-500-nomsg" ->
                  add "DELETE" (base ^ "/api/session/ses_abc123") 500 "{}"
              | "sesdel-unscripted" -> ()
+             | "sesexp-ok" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200
+                   "{\"data\":{\"info\":{\"id\":\"ses_abc123\",\"title\":\"Export Title\",\"projectID\":\"proj1\",\"directory\":\"/work/x\",\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},\"messages\":[{\"info\":{\"id\":\"msg_1\",\"role\":\"user\"},\"parts\":[{\"type\":\"text\",\"text\":\"hello\"}]},{\"info\":{\"id\":\"msg_2\",\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"hi there\"}]}]}}"
+             | "sesexp-bare" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200
+                   "{\"info\":{\"id\":\"ses_abc123\",\"title\":\"Bare\",\"cost\":1.25,\"archived\":false,\"parentID\":null},\"messages\":[],\"extra\":{\"nested\":[1,2.5,\"three\",true,null]}}"
+             | "sesexp-sanitize" ->
+                 add "GET"
+                   (base
+                    ^ "/api/experimental/session/ses_abc123/export?sanitize=true")
+                   200
+                   "{\"data\":{\"info\":{\"id\":\"ses_abc123\",\"title\":\"[sanitized]\"},\"messages\":[]}}"
+             | "sesexp-array" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200 "[1,\"two\",{\"x\":true}]"
+             | "sesexp-empty-body" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200 ""
+             | "sesexp-404" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   404 "{\"message\":\"gone export\"}"
+             | "sesexp-500" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   500 "{\"message\":\"boom export\"}"
+             | "sesexp-500-nomsg" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   500 "{}"
+             | "sesexp-badjson" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200 "not json"
+             | "sesexp-unscripted" -> ()
              | "stats-ok" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
                    "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"
