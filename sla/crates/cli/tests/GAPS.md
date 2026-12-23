@@ -250,6 +250,8 @@
   AB7-S140 covered mini eq-dup-replay/eq-dup-replay-limit dispatch.
   AB7-S141 covered mini short-dup-model/short-dup-session dispatch.
   AB7-S142 covered mini short-dup-continue/short-dup-prompt dispatch.
+  AB7-S144 segment covered mini fork-maybe/continue-maybe dispatch
+  (independent segment harness cli_harness_seg144.sla, not whole).
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
