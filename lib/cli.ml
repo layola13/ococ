@@ -23179,8 +23179,10 @@ let session_export_command args =
                     | Some endpoint -> (
                         match
                           remote_data endpoint ~method_:"GET"
-                            ("/api/session?limit=100&order=desc&"
-                             ^ remote_location_query ())
+                            (Printf.sprintf
+                               "/api/session?limit=%d&order=desc&parentID=null&%s"
+                               Session_cmd.export_picker_limit
+                               (remote_location_query ()))
                             None
                         with
                         | Ok (Json.Array rows) ->
@@ -23202,9 +23204,8 @@ let session_export_command args =
                                     in
                                     Some
                                       ( id,
-                                        Option.value
-                                          (remote_string row "title")
-                                          ~default:"Untitled session",
+                                        Session_cmd.export_picker_label ~id
+                                          (remote_string row "title"),
                                         updated ))
                               rows
                         | _ -> [])
@@ -23212,14 +23213,17 @@ let session_export_command args =
                         let ctx = load_context () in
                         let listed =
                           Session_store.list ctx.store
-                            ~parent:Session_store.Root ~limit:100 ()
+                            ~parent:Session_store.Root
+                            ~directory:(Sys.getcwd ())
+                            ~limit:Session_cmd.export_picker_limit ()
                         in
                         let sessions =
                           List.map
                             (fun session ->
                               ( session.Session.id,
-                                Option.value session.Session.title
-                                  ~default:"Untitled session",
+                                Session_cmd.export_picker_label
+                                  ~id:session.Session.id
+                                  session.Session.title,
                                 session.Session.time_updated ))
                             listed
                         in
