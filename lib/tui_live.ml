@@ -97,6 +97,12 @@ type state = {
   frame : int;
   started_at : float option;
   interrupt_armed_at : float option;
+  (* prompt/index.tsx session.interrupt: every press schedules its
+     own 5s setTimeout clearing the count, and no press (or the
+     status/reset clears) cancels an earlier one, so a timer from
+     an earlier press can disarm a later arm. Deadlines of the
+     still-pending clears, oldest first. *)
+  interrupt_clear_at : float list;
   permission : permission_footer option;
   last_error : string option;
   expanded_reasoning_groups : string list;
@@ -123,6 +129,7 @@ let create ?width ?height tui =
     frame = 0;
     started_at = None;
     interrupt_armed_at = None;
+    interrupt_clear_at = [];
     permission = None;
     last_error = None;
     expanded_reasoning_groups = [];
@@ -144,6 +151,7 @@ let of_app app =
     frame = 0;
     started_at = None;
     interrupt_armed_at = None;
+    interrupt_clear_at = [];
     permission = None;
     last_error = None;
     expanded_reasoning_groups = [];
@@ -1595,8 +1603,45 @@ let rec step_permission state event =
 (* --- key / terminal-event step --- *)
 
 (* prompt/index.tsx: esc while running arms the interrupt hint,
-   a second esc within 5s interrupts; the armed hint expires. *)
+   a second esc interrupts; each press's own 5s timer clears the
+   arm, so an earlier press's timer can disarm a later arm. *)
 let interrupt_window_s = 5.
+
+(* Fire the pending clears whose deadline has passed: each one
+   zeroes the arm, whichever press scheduled it. A deadline
+   exactly at [now] has not fired yet, matching the existing
+   boundary (a second esc at exactly +5s still interrupts). The
+   armed-at age check covers an arm recorded without a timer. *)
+let apply_interrupt_timers state now =
+  let pending =
+    List.filter (fun at -> at >= now) state.interrupt_clear_at
+  in
+  let cleared =
+    List.length pending <> List.length state.interrupt_clear_at
+    ||
+    match state.interrupt_armed_at with
+    | Some armed -> now -. armed > interrupt_window_s
+    | None -> false
+  in
+  if cleared then
+    { state with interrupt_armed_at = None; interrupt_clear_at = pending }
+  else { state with interrupt_clear_at = pending }
+
+(* One session.interrupt press at [now]: due timers land first,
+   then the press arms (or, already armed, fires and disarms);
+   either way it schedules its own clear 5s out, stacking with
+   any still pending. Returns the state and whether it fired. *)
+let interrupt_press state now =
+  let state = apply_interrupt_timers state now in
+  let interrupt_clear_at =
+    state.interrupt_clear_at @ [ now +. interrupt_window_s ]
+  in
+  match state.interrupt_armed_at with
+  | Some _ ->
+      ({ state with interrupt_armed_at = None; interrupt_clear_at }, true)
+  | None ->
+      ( { state with interrupt_armed_at = Some now; interrupt_clear_at },
+        false )
 
 let step_term_event ?(now = Unix.gettimeofday ()) state
     (event : Tui_notty.term_event) =
@@ -1611,11 +1656,9 @@ let step_term_event ?(now = Unix.gettimeofday ()) state
       | _ -> (state, Continue))
   | None -> (
       match event with
-      | `Key (`Escape, []) when state.phase = Running -> (
-          match state.interrupt_armed_at with
-          | Some armed when now -. armed <= interrupt_window_s ->
-              ({ state with interrupt_armed_at = None }, Interrupt)
-          | _ -> ({ state with interrupt_armed_at = Some now }, Continue))
+      | `Key (`Escape, []) when state.phase = Running ->
+          let state, fired = interrupt_press state now in
+          (state, if fired then Interrupt else Continue)
       | _ ->
           let app, action = Tui_notty.step_app state.app event in
           let state = { state with app } in
@@ -1639,10 +1682,7 @@ let tick ?(now = Unix.gettimeofday ()) state =
     if state.phase = Running then { state with frame = state.frame + 1 }
     else state
   in
-  match state.interrupt_armed_at with
-  | Some armed when now -. armed > interrupt_window_s ->
-      { state with interrupt_armed_at = None }
-  | _ -> state
+  apply_interrupt_timers state now
 
 (* --- rendering --- *)
 

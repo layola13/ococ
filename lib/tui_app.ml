@@ -15062,6 +15062,11 @@ let rec drive_impl ~shared_state ?(on_render = fun _ -> ()) ?ask
                           (if live.Tui_live.phase = Tui_live.Running
                            then !state.live.Tui_live.interrupt_armed_at
                            else None);
+                        (* pending per-press clear timers likewise
+                           live in the drive state and survive the
+                           status clear, as in the original *)
+                        Tui_live.interrupt_clear_at =
+                          !state.live.Tui_live.interrupt_clear_at;
                         Tui_live.app =
                           {
                             app with
@@ -30491,8 +30496,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                          above never arms. Same double-esc
                          window, then Interrupt signals the
                          owner (drive_interrupt). *)
-                      match state.live.Tui_live.interrupt_armed_at with
-                      | Some armed when now -. armed <= 5. ->
+                      (let live, fired =
+                        Tui_live.interrupt_press state.live now
+                      in
+                      let state = { state with live } in
+                      if fired then begin
                           (* Same take-back as a local turn: the
                              original's interrupt() judges only the
                              composer/pending state, whoever owns
@@ -30524,33 +30532,17 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                       true );
                               }
                           in
-                          ( {
-                              state with
-                              live =
-                                {
-                                  state.live with
-                                  Tui_live.interrupt_armed_at = None;
-                                };
-                            },
-                            Interrupt )
-                      | _ ->
-                          ( show_toast
-                              {
-                                state with
-                                live =
-                                  {
-                                    state.live with
-                                    Tui_live.interrupt_armed_at =
-                                      Some now;
-                                  };
-                              }
+                          (state, Interrupt)
+                        end
+                      else
+                          ( show_toast state
                               (Tui_screens.toast_make
                                  ~variant:Tui_screens.Toast_info
                                  ~duration_ms:5000
                                  "Session is running in another \
                                   terminal. Press esc again to \
                                   interrupt it."),
-                            Continue )
+                            Continue ))
                   else if
                     (event = `Key (`Escape, [])
                     || (match event with
