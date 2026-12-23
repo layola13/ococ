@@ -14831,3 +14831,741 @@ let () =
   line "kv.claim_quote" ((let db = kv_db () in db.Sqlite_store.exec_result <- Ok ["k"]; let lease = Kv.Leader_lease.make db ~key:"k'1" ~owner:"o\"w" ~ttl:10 in let r = Kv.Leader_lease.claim lease 5 in string_of_bool r ^ "#" ^ kv_last_sql db));
   line "kv.release_sql_simple" ((let db = kv_db () in let lease = Kv.Leader_lease.make db ~key:"lease" ~owner:"me" ~ttl:1 in Kv.Leader_lease.release lease; kv_last_sql db));
   line "kv.release_sql_quote" ((let db = kv_db () in let lease = Kv.Leader_lease.make db ~key:"k'1" ~owner:"o\"w" ~ttl:1 in Kv.Leader_lease.release lease; kv_last_sql db));
+;;
+
+module Fs_util = struct
+  module Sys = struct
+    let cwd = ref "/work"
+    let getcwd () = !cwd
+  end
+(* util/fs-util.ts (FSUtil): the safe-read / resolve fallbacks.
+   Sandboxes deny reads outside granted paths; a path that cannot be
+   canonicalized or read because access is denied (or it does not
+   exist) resolves to itself / reads as undefined, while other
+   failures stay fatal.
+
+   Failures are the Effect PlatformError shape reduced to what the
+   original inspects: the reason tag and the cause's code. *)
+
+type failure = { tag : string; code : string option; method_ : string; path : string }
+
+let is_access_denied failure =
+  failure.tag = "PermissionDenied"
+  || (failure.tag = "Unknown" && failure.code = Some "EPERM")
+
+let recoverable failure = failure.tag = "NotFound" || is_access_denied failure
+
+(* path.resolve for the host (posix) platform. *)
+let path_resolve path =
+  let absolute = String.length path > 0 && path.[0] = '/' in
+  let full = if absolute then path else Sys.getcwd () ^ "/" ^ path in
+  let segments =
+    List.fold_left
+      (fun acc segment ->
+        match segment with
+        | "" | "." -> acc
+        | ".." -> ( match acc with _ :: rest -> rest | [] -> acc)
+        | segment -> segment :: acc)
+      [] (String.split_on_char '/' full)
+  in
+  "/" ^ String.concat "/" (List.rev segments)
+
+type 'a outcome = Ok of 'a | Failed of failure
+
+(* resolve: canonicalize what we can see; NotFound / access-denied
+   falls back to the resolved path, anything else is fatal (the
+   original orDie). On win32 a real path that only differs in case
+   keeps the resolved spelling. *)
+let resolve ?(platform = "linux") ~real_path input =
+  let resolved = path_resolve input in
+  match real_path resolved with
+  | Ok real ->
+      if
+        platform = "win32"
+        && String.lowercase_ascii real = String.lowercase_ascii resolved
+      then resolved
+      else real
+  | Failed failure ->
+      if recoverable failure then resolved
+      else
+        failwith
+          (Printf.sprintf "Filesystem operation failed: %s%s" failure.method_
+             (match failure.code with Some code -> ": " ^ code | None -> ""))
+
+(* readFileStringSafe: NotFound / access-denied reads as undefined;
+   other failures propagate. *)
+let read_file_string_safe ~read_file path =
+  match read_file path with
+  | Ok text -> Some text
+  | Failed failure -> if recoverable failure then None else raise (Failure failure.tag)
+
+let exists_safe ~exists path =
+  match exists path with Ok value -> value | Failed _ -> false
+
+let is_dir ~stat path =
+  match stat path with Ok kind -> kind = "Directory" | Failed _ -> false
+
+let is_file ~stat path =
+  match stat path with Ok kind -> kind = "File" | Failed _ -> false
+
+end
+module Shell_cleanup = struct
+  module Unix = struct
+    type stat_kind = S_DIR | S_REG | S_OTHER
+    type stat = { st_mtime : float; st_kind : stat_kind }
+    exception Unix_error of string
+    let stats : (string * stat) list ref = ref []
+    let unlink_fail : string list ref = ref []
+    let removed : string list ref = ref []
+    let stat path =
+      match List.assoc_opt path !stats with
+      | Some s -> s
+      | None -> raise (Unix_error "ENOENT")
+    let unlink path =
+      if List.mem path !unlink_fail then raise (Unix_error "EPERM");
+      removed := !removed @ [ path ];
+      stats := List.filter (fun (p, _) -> p <> path) !stats
+    let gettimeofday () = 0.
+  end
+  module Sys = struct
+    let dirs : (string * string list) list ref = ref []
+    let readdir dir =
+      match List.assoc_opt dir !dirs with
+      | Some names -> Array.of_list names
+      | None -> raise (Sys_error "readdir")
+    let file_exists path = List.mem_assoc path !Unix.stats
+  end
+(* Shell output retention sweep (core/src/shell.ts cleanup +
+   core/src/file-retention.ts, read as plain text). Expired
+   sh_<12 hex>*.out files under <data>/shell/<project>/ are removed
+   across projects; unrelated files and a running command's file
+   are kept. A finished process whose file expired (or is gone) is
+   forgotten through terminate. The daemon process list and
+   terminate are injected; the sweep never starts the daemon. *)
+
+let directory = "shell"
+let retention_seconds = 7. *. 24. *. 60. *. 60.
+
+(* ShellCapture.OUTPUT_FILE_PATTERN: /^sh_[0-9a-f]{12}.*\.out$/ *)
+let is_output_file name =
+  let len = String.length name in
+  len >= 3 + 12 + 4
+  && String.sub name 0 3 = "sh_"
+  && String.sub name (len - 4) 4 = ".out"
+  &&
+  let rec hex i =
+    i = 15
+    || (let c = name.[i] in
+        (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+       && hex (i + 1)
+  in
+  hex 3
+
+(* FileRetention.cleanup: remove files whose mtime is before the
+   cutoff; stat/remove failures are ignored. *)
+let cleanup_files ~now files =
+  let cutoff = now -. retention_seconds in
+  List.iter
+    (fun file ->
+      match Unix.stat file with
+      | exception Unix.Unix_error _ -> ()
+      | stat ->
+          if stat.Unix.st_mtime < cutoff then
+            try Unix.unlink file with Unix.Unix_error _ -> ())
+    files
+
+type process = {
+  id : string;
+  output_path : string;
+  running : bool;
+  started_at : float;
+  exited_at : float option;
+}
+
+let read_entries dir =
+  match Sys.readdir dir with
+  | exception Sys_error _ -> []
+  | names -> Array.to_list names
+
+let is_directory path =
+  match Unix.stat path with
+  | exception Unix.Unix_error _ -> false
+  | stat -> stat.Unix.st_kind = Unix.S_DIR
+
+let is_file path =
+  match Unix.stat path with
+  | exception Unix.Unix_error _ -> false
+  | stat -> stat.Unix.st_kind = Unix.S_REG
+
+let cleanup ~data_dir ?(now = Unix.gettimeofday ()) ?(processes = [])
+    ?(terminate = fun _ -> ()) () =
+  let root = Filename.concat data_dir directory in
+  let projects =
+    read_entries root
+    |> List.filter (fun name -> is_directory (Filename.concat root name))
+  in
+  let files =
+    List.concat_map
+      (fun project ->
+        let dir = Filename.concat root project in
+        read_entries dir
+        |> List.filter_map (fun name ->
+               let path = Filename.concat dir name in
+               if is_file path && is_output_file name then Some path
+               else None))
+      projects
+  in
+  let by_output =
+    List.map (fun process -> (process.output_path, process)) processes
+  in
+  cleanup_files ~now
+    (List.filter
+       (fun file ->
+         match List.assoc_opt file by_output with
+         | Some process -> not process.running
+         | None -> true)
+       files);
+  let cutoff = now -. retention_seconds in
+  List.iter
+    (fun process ->
+      if not process.running then begin
+        let stale =
+          Option.value process.exited_at ~default:process.started_at < cutoff
+        in
+        if stale || not (Sys.file_exists process.output_path) then
+          terminate process.id
+      end)
+    processes
+
+end
+module Keyed_mutex = struct
+  module Thread = struct
+    type t = int
+    let cur = ref 0
+    let self () = !cur
+    let id x = x
+  end
+  module Mutex = struct
+    type t = unit
+    let create () = ()
+    let lock () = ()
+    let unlock () = ()
+  end
+  module Condition = struct
+    type t = unit
+    let hook : (unit -> unit) ref = ref (fun () -> ())
+    let create () = ()
+    let wait () () =
+      let f = !hook in
+      hook := (fun () -> ());
+      f ()
+    let broadcast () = ()
+  end
+(* effect/keyed-mutex.ts: one lock per key; same key queues,
+   different keys run independently. Entries are removed when no
+   holder or waiter remains; [users] counts holders and waiters so
+   an entry is not removed while a waiter will reuse it. The
+   original is an Effect Semaphore per key; here threads wait on a
+   condition. Interrupting a waiter (Fiber.interrupt in the
+   original) is [cancel_waiter]: the waiter is removed from the
+   queue without dropping the holder's lock and raises
+   [Interrupted] in its own thread. *)
+
+exception Interrupted
+
+type entry = {
+  mutable owner : int option;
+  mutable queue : int list;
+  mutable users : int;
+}
+
+type 'key t = {
+  mutex : Mutex.t;
+  condition : Condition.t;
+  locks : ('key, entry) Hashtbl.t;
+  mutable cancelled : ('key * int) list;
+}
+
+let make () =
+  {
+    mutex = Mutex.create ();
+    condition = Condition.create ();
+    locks = Hashtbl.create 16;
+    cancelled = [];
+  }
+
+let size t =
+  Mutex.lock t.mutex;
+  let count = Hashtbl.length t.locks in
+  Mutex.unlock t.mutex;
+  count
+
+let acquire t key =
+  let self = Thread.id (Thread.self ()) in
+  Mutex.lock t.mutex;
+  let entry =
+    match Hashtbl.find_opt t.locks key with
+    | Some entry -> entry
+    | None ->
+        let entry = { owner = None; queue = []; users = 0 } in
+        Hashtbl.replace t.locks key entry;
+        entry
+  in
+  entry.users <- entry.users + 1;
+  (match entry.owner with
+  | None when entry.queue = [] -> entry.owner <- Some self
+  | _ -> entry.queue <- entry.queue @ [ self ]);
+  let rec wait () =
+    if List.mem (key, self) t.cancelled then begin
+      t.cancelled <- List.filter (fun item -> item <> (key, self)) t.cancelled;
+      Mutex.unlock t.mutex;
+      raise Interrupted
+    end;
+    match entry.owner with
+    | Some owner when owner = self -> ()
+    | None -> (
+        match entry.queue with
+        | head :: rest when head = self ->
+            entry.queue <- rest;
+            entry.owner <- Some self
+        | _ ->
+            Condition.wait t.condition t.mutex;
+            wait ())
+    | Some _ ->
+        Condition.wait t.condition t.mutex;
+        wait ()
+  in
+  wait ();
+  Mutex.unlock t.mutex
+
+let release t key =
+  Mutex.lock t.mutex;
+  (match Hashtbl.find_opt t.locks key with
+  | Some entry ->
+      entry.owner <- None;
+      entry.users <- entry.users - 1;
+      if entry.users = 0 then Hashtbl.remove t.locks key
+  | None -> ());
+  Condition.broadcast t.condition;
+  Mutex.unlock t.mutex
+
+(* Remove a queued waiter; the holder keeps its lock. Returns
+   false when the thread is not waiting on [key]. *)
+let cancel_waiter t key thread_id =
+  Mutex.lock t.mutex;
+  let cancelled =
+    match Hashtbl.find_opt t.locks key with
+    | Some entry when List.mem thread_id entry.queue ->
+        entry.queue <- List.filter (fun id -> id <> thread_id) entry.queue;
+        entry.users <- entry.users - 1;
+        if entry.users = 0 then Hashtbl.remove t.locks key;
+        t.cancelled <- (key, thread_id) :: t.cancelled;
+        true
+    | _ -> false
+  in
+  Condition.broadcast t.condition;
+  Mutex.unlock t.mutex;
+  cancelled
+
+let with_lock t key f =
+  acquire t key;
+  match f () with
+  | value ->
+      release t key;
+      value
+  | exception exn ->
+      release t key;
+      raise exn
+
+end
+module Session_environment = struct
+(* session/environment.ts (SessionEnvironment): per-session environment
+   variable snapshots. [set] replaces the whole snapshot for a session
+   (a copy, so later mutation of the caller's record cannot leak in);
+   [clear] drops it. *)
+
+type variables = (string * string) list
+
+type t = { environments : (string, variables) Hashtbl.t }
+
+let create () = { environments = Hashtbl.create 16 }
+let get t session_id = Hashtbl.find_opt t.environments session_id
+
+let set t session_id variables =
+  Hashtbl.replace t.environments session_id (List.map (fun pair -> pair) variables)
+
+let clear t session_id = Hashtbl.remove t.environments session_id
+
+(* Process-global instance the server routes and session removal
+   share (the original service is a global node). *)
+let global = create ()
+
+end
+let fu_failure tag code =
+  { Fs_util.tag = tag; code = code; method_ = "realpath";
+    path = "/x" }
+let fu_resolve_line cwd platform input outcome =
+  Fs_util.Sys.cwd := cwd;
+  match
+    Fs_util.resolve ~platform
+      ~real_path:(fun _ -> outcome) input
+  with
+  | v -> v
+  | exception Failure msg -> "raise:" ^ msg
+let fu_read_line outcome =
+  match Fs_util.read_file_string_safe
+          ~read_file:(fun _ -> outcome) "/x" with
+  | Some text -> "some:" ^ text
+  | None -> "none"
+  | exception Failure tag -> "raise:" ^ tag
+(* shell cleanup fixture: entries (path, kind, mtime);
+   kind 0 stat-error (absent), 1 dir, 2 file, 3 other,
+   5 file whose unlink fails. *)
+let sc_setup entries =
+  let stats =
+    List.filter_map
+      (fun (path, kind, mtime) ->
+        if kind = 0 then None
+        else
+          Some
+            ( path,
+              { Shell_cleanup.Unix.st_mtime = float_of_int mtime;
+                st_kind =
+                  (if kind = 1 then Shell_cleanup.Unix.S_DIR
+                   else if kind = 3 then Shell_cleanup.Unix.S_OTHER
+                   else Shell_cleanup.Unix.S_REG) } ))
+      entries
+  in
+  Shell_cleanup.Unix.stats := stats;
+  Shell_cleanup.Unix.unlink_fail :=
+    List.filter_map
+      (fun (path, kind, _) -> if kind = 5 then Some path else None)
+      entries;
+  Shell_cleanup.Unix.removed := [];
+  let parent path =
+    match String.rindex_opt path '/' with
+    | Some 0 -> "/"
+    | Some i -> String.sub path 0 i
+    | None -> ""
+  in
+  let base path =
+    match String.rindex_opt path '/' with
+    | Some i ->
+        String.sub path (i + 1) (String.length path - i - 1)
+    | None -> path
+  in
+  let dirs =
+    List.fold_left
+      (fun acc (path, kind, _) ->
+        if kind = 0 then acc
+        else
+          let p = parent path in
+          let names =
+            match List.assoc_opt p acc with
+            | Some ns -> ns @ [ base path ]
+            | None -> [ base path ]
+          in
+          (p, names) :: List.remove_assoc p acc)
+      [] entries
+  in
+  (* a present dir with no children still reads as empty *)
+  let dirs =
+    List.fold_left
+      (fun acc (path, kind, _) ->
+        if kind = 1 && not (List.mem_assoc path acc) then
+          (path, []) :: acc
+        else acc)
+      dirs entries
+  in
+  Shell_cleanup.Sys.dirs :=
+    List.filter
+      (fun (dir, _) ->
+        List.exists
+          (fun (path, kind, _) -> path = dir && kind = 1)
+          entries)
+      dirs
+let sc_plan_line data_dir now entries processes =
+  sc_setup entries;
+  let terminated = ref [] in
+  Shell_cleanup.cleanup ~data_dir ~now:(float_of_int now)
+    ~processes
+    ~terminate:(fun id -> terminated := !terminated @ [ id ])
+    ();
+  "remove:" ^ String.concat "," !Shell_cleanup.Unix.removed
+  ^ "|terminate:" ^ String.concat "," !terminated
+let km_render t =
+  let rows =
+    Hashtbl.fold
+      (fun key (e : Keyed_mutex.entry) acc ->
+        ( key,
+          key ^ ":"
+          ^ (match e.owner with
+             | Some o -> string_of_int o
+             | None -> "-")
+          ^ "/"
+          ^ String.concat "," (List.map string_of_int e.queue)
+          ^ "/" ^ string_of_int e.users )
+        :: acc)
+      t.Keyed_mutex.locks []
+  in
+  let rows =
+    List.sort (fun (a, _) (b, _) -> String.compare a b) rows
+  in
+  "size=" ^ string_of_int (Keyed_mutex.size t)
+  ^ String.concat "" (List.map (fun (_, r) -> "|" ^ r) rows)
+  ^ "|cancelled:"
+  ^ String.concat ","
+      (List.map
+         (fun (k, id) -> k ^ ":" ^ string_of_int id)
+         t.Keyed_mutex.cancelled)
+(* scenario spec, ops separated by ';':
+   a:key:id acquire (w: tokens are the scheduled wait actions),
+   w:release:key, w:cancel:key:id, w:acquire:key:id,
+   r:key release, c:key:id cancel, s size *)
+let km_scenario spec =
+  let t = Keyed_mutex.make () in
+  let trace = ref [] in
+  let push s = trace := !trace @ [ s ] in
+  let ops =
+    if spec = "" then [] else String.split_on_char ';' spec
+  in
+  let rec run ops =
+    match ops with
+    | [] -> ()
+    | op :: rest -> (
+        match String.split_on_char ':' op with
+        | [ "a"; key; id ] ->
+            let id = int_of_string id in
+            let waits, rest = take_waits rest in
+            let pending = ref waits in
+            let rec arm () =
+              Keyed_mutex.Condition.hook :=
+                fun () ->
+                  match !pending with
+                  | [] -> ()
+                  | w :: ws ->
+                      pending := ws;
+                      exec_wait w;
+                      arm ()
+            and exec_wait w =
+              match String.split_on_char ':' w with
+              | [ "w"; "release"; k ] -> Keyed_mutex.release t k
+              | [ "w"; "cancel"; k; i ] ->
+                  ignore
+                    (Keyed_mutex.cancel_waiter t k
+                       (int_of_string i))
+              | [ "w"; "acquire"; k; i ] ->
+                  Keyed_mutex.Thread.cur := int_of_string i;
+                  (match Keyed_mutex.acquire t k with
+                   | () -> push "wacq:granted"
+                   | exception Keyed_mutex.Interrupted ->
+                       push "wacq:interrupted")
+              | _ -> ()
+            in
+            arm ();
+            Keyed_mutex.Thread.cur := id;
+            (match Keyed_mutex.acquire t key with
+             | () -> push "granted"
+             | exception Keyed_mutex.Interrupted ->
+                 push "interrupted");
+            run rest
+        | [ "r"; key ] ->
+            Keyed_mutex.release t key;
+            push "rel";
+            run rest
+        | [ "c"; key; id ] ->
+            push
+              (string_of_bool
+                 (Keyed_mutex.cancel_waiter t key
+                    (int_of_string id)));
+            run rest
+        | [ "s" ] ->
+            push (string_of_int (Keyed_mutex.size t));
+            run rest
+        | _ -> run rest)
+  and take_waits ops =
+    match ops with
+    | op :: rest
+      when String.length op >= 2 && String.sub op 0 2 = "w:" ->
+        let ws, rest = take_waits rest in
+        (op :: ws, rest)
+    | _ -> ([], ops)
+  in
+  run ops;
+  String.concat "," !trace ^ "#" ^ km_render t
+let se_render = function
+  | None -> "none"
+  | Some vars ->
+      "some:"
+      ^ String.concat ","
+          (List.map (fun (k, v) -> k ^ "=" ^ v) vars)
+(* ops: s:id:k=v,k2=v2 set, g:id get, c:id clear,
+   S:/G:/C: same on the global instance *)
+let se_scenario spec =
+  let t = Session_environment.create () in
+  let trace = ref [] in
+  let parse_vars s =
+    if s = "" then []
+    else
+      List.map
+        (fun kv ->
+          match String.split_on_char '=' kv with
+          | k :: rest -> (k, String.concat "=" rest)
+          | [] -> ("", ""))
+        (String.split_on_char ',' s)
+  in
+  List.iter
+    (fun op ->
+      match String.split_on_char ':' op with
+      | [ "s"; id; vars ] ->
+          Session_environment.set t id (parse_vars vars)
+      | [ "g"; id ] ->
+          trace := !trace @ [ se_render (Session_environment.get t id) ]
+      | [ "c"; id ] -> Session_environment.clear t id
+      | [ "S"; id; vars ] ->
+          Session_environment.set Session_environment.global id
+            (parse_vars vars)
+      | [ "G"; id ] ->
+          trace :=
+            !trace
+            @ [ se_render
+                  (Session_environment.get
+                     Session_environment.global id) ]
+      | [ "C"; id ] ->
+          Session_environment.clear Session_environment.global id
+      | _ -> ())
+    (if spec = "" then [] else String.split_on_char ';' spec);
+  String.concat "," !trace
+
+let () =
+  b "fu.access_perm" (Fs_util.is_access_denied (fu_failure "PermissionDenied" None));
+  b "fu.recoverable_perm" (Fs_util.recoverable (fu_failure "PermissionDenied" None));
+  b "fu.access_perm_code" (Fs_util.is_access_denied (fu_failure "PermissionDenied" (Some "EACCES")));
+  b "fu.recoverable_perm_code" (Fs_util.recoverable (fu_failure "PermissionDenied" (Some "EACCES")));
+  b "fu.access_unknown_eperm" (Fs_util.is_access_denied (fu_failure "Unknown" (Some "EPERM")));
+  b "fu.recoverable_unknown_eperm" (Fs_util.recoverable (fu_failure "Unknown" (Some "EPERM")));
+  b "fu.access_unknown_eacces" (Fs_util.is_access_denied (fu_failure "Unknown" (Some "EACCES")));
+  b "fu.recoverable_unknown_eacces" (Fs_util.recoverable (fu_failure "Unknown" (Some "EACCES")));
+  b "fu.access_unknown_none" (Fs_util.is_access_denied (fu_failure "Unknown" None));
+  b "fu.recoverable_unknown_none" (Fs_util.recoverable (fu_failure "Unknown" None));
+  b "fu.access_notfound" (Fs_util.is_access_denied (fu_failure "NotFound" None));
+  b "fu.recoverable_notfound" (Fs_util.recoverable (fu_failure "NotFound" None));
+  b "fu.access_notfound_eperm" (Fs_util.is_access_denied (fu_failure "NotFound" (Some "EPERM")));
+  b "fu.recoverable_notfound_eperm" (Fs_util.recoverable (fu_failure "NotFound" (Some "EPERM")));
+  b "fu.access_other" (Fs_util.is_access_denied (fu_failure "AlreadyExists" (Some "EEXIST")));
+  b "fu.recoverable_other" (Fs_util.recoverable (fu_failure "AlreadyExists" (Some "EEXIST")));
+  line "fu.resolve_path_abs" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "/a/b"));
+  line "fu.resolve_path_rel" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "a/b"));
+  line "fu.resolve_path_dot" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "./a"));
+  line "fu.resolve_path_dotdot" ((Fs_util.Sys.cwd := "/work/proj"; Fs_util.path_resolve "../x"));
+  line "fu.resolve_path_escape_root" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "../../x"));
+  line "fu.resolve_path_empty" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve ""));
+  line "fu.resolve_path_root" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "/"));
+  line "fu.resolve_path_trailing" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "a/b/"));
+  line "fu.resolve_path_double" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "a//b"));
+  line "fu.resolve_path_mid_dotdot" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "a/b/../c"));
+  line "fu.resolve_path_dot_only" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "."));
+  line "fu.resolve_path_dotdot_only" ((Fs_util.Sys.cwd := "/a"; Fs_util.path_resolve ".."));
+  line "fu.resolve_path_cwd_root" ((Fs_util.Sys.cwd := "/"; Fs_util.path_resolve "x"));
+  line "fu.resolve_path_cwd_trail" ((Fs_util.Sys.cwd := "/work/"; Fs_util.path_resolve "x"));
+  line "fu.resolve_path_abs_dotdot" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve "/a/../../b"));
+  line "fu.resolve_path_hidden" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve ".hidden/f"));
+  line "fu.resolve_path_dots_name" ((Fs_util.Sys.cwd := "/work"; Fs_util.path_resolve ".../x"));
+  line "fu.resolve_path_rel_abs_mix" ((Fs_util.Sys.cwd := "/a/b/c"; Fs_util.path_resolve "d/../../e"));
+  line "fu.resolve_ok_linux" (fu_resolve_line "/work" "linux" "x" (Fs_util.Ok "/real/x"));
+  line "fu.resolve_ok_win_case" (fu_resolve_line "/work" "win32" "x" (Fs_util.Ok "/WORK/X"));
+  line "fu.resolve_ok_win_diff" (fu_resolve_line "/work" "win32" "x" (Fs_util.Ok "/real/x"));
+  line "fu.resolve_ok_linux_case" (fu_resolve_line "/work" "linux" "x" (Fs_util.Ok "/WORK/X"));
+  line "fu.resolve_notfound" (fu_resolve_line "/work" "linux" "x" (Fs_util.Failed (fu_failure "NotFound" None)));
+  line "fu.resolve_perm" (fu_resolve_line "/work" "linux" "x" (Fs_util.Failed (fu_failure "PermissionDenied" None)));
+  line "fu.resolve_unknown_eperm" (fu_resolve_line "/work" "linux" "x" (Fs_util.Failed (fu_failure "Unknown" (Some "EPERM"))));
+  line "fu.resolve_fatal_code" (fu_resolve_line "/work" "linux" "x" (Fs_util.Failed (fu_failure "Unknown" (Some "EIO"))));
+  line "fu.resolve_fatal_nocode" (fu_resolve_line "/work" "linux" "x" (Fs_util.Failed (fu_failure "AlreadyExists" None)));
+  line "fu.read_ok" (fu_read_line (Fs_util.Ok "hello"));
+  line "fu.read_ok_empty" (fu_read_line (Fs_util.Ok ""));
+  line "fu.read_notfound" (fu_read_line (Fs_util.Failed (fu_failure "NotFound" None)));
+  line "fu.read_perm" (fu_read_line (Fs_util.Failed (fu_failure "PermissionDenied" None)));
+  line "fu.read_unknown_eperm" (fu_read_line (Fs_util.Failed (fu_failure "Unknown" (Some "EPERM"))));
+  line "fu.read_fatal" (fu_read_line (Fs_util.Failed (fu_failure "Unknown" (Some "EIO"))));
+  b "fu.exists_true" (Fs_util.exists_safe ~exists:(fun _ -> Fs_util.Ok true) "/x");
+  b "fu.exists_false" (Fs_util.exists_safe ~exists:(fun _ -> Fs_util.Ok false) "/x");
+  b "fu.exists_failed" (Fs_util.exists_safe ~exists:(fun _ -> Fs_util.Failed (fu_failure "NotFound" None)) "/x");
+  b "fu.is_dir_dir" (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "Directory") "/x");
+  b "fu.is_file_dir" (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "Directory") "/x");
+  b "fu.is_dir_file" (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "File") "/x");
+  b "fu.is_file_file" (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "File") "/x");
+  b "fu.is_dir_symlink" (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "Symlink") "/x");
+  b "fu.is_file_symlink" (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "Symlink") "/x");
+  b "fu.is_dir_other" (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Ok "Other") "/x");
+  b "fu.is_file_other" (Fs_util.is_file ~stat:(fun _ -> Fs_util.Ok "Other") "/x");
+  b "fu.is_dir_failed" (Fs_util.is_dir ~stat:(fun _ -> Fs_util.Failed (fu_failure "NotFound" None)) "/x");
+  b "fu.is_file_failed" (Fs_util.is_file ~stat:(fun _ -> Fs_util.Failed (fu_failure "NotFound" None)) "/x");
+  line "sc.directory" (Shell_cleanup.directory);
+  line "sc.retention" (string_of_int (int_of_float Shell_cleanup.retention_seconds));
+  b "sc.output_plain" (Shell_cleanup.is_output_file "sh_0123456789ab.out");
+  b "sc.output_suffix" (Shell_cleanup.is_output_file "sh_0123456789ab-extra.out");
+  b "sc.output_long_hex" (Shell_cleanup.is_output_file "sh_0123456789abc.out");
+  b "sc.output_short_hex" (Shell_cleanup.is_output_file "sh_0123456789a.out");
+  b "sc.output_upper_hex" (Shell_cleanup.is_output_file "sh_0123456789AB.out");
+  b "sc.output_bad_hex" (Shell_cleanup.is_output_file "sh_0123456789ag.out");
+  b "sc.output_no_prefix" (Shell_cleanup.is_output_file "x_0123456789ab.out");
+  b "sc.output_no_ext" (Shell_cleanup.is_output_file "sh_0123456789ab.txt");
+  b "sc.output_empty_mid" (Shell_cleanup.is_output_file "sh_0123456789ab.out ");
+  b "sc.output_just" (Shell_cleanup.is_output_file "sh_abcdef012345.out");
+  b "sc.output_dot_out_only" (Shell_cleanup.is_output_file ".out");
+  b "sc.output_empty" (Shell_cleanup.is_output_file "");
+  line "sc.plan_empty" (sc_plan_line "/data" 10000000 [] []);
+  line "sc.plan_no_root" (sc_plan_line "/data" 10000000 [("/data", 1, 9999900)] []);
+  line "sc.plan_old_removed" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] []);
+  line "sc.plan_edge_kept" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395200)] []);
+  line "sc.plan_new_kept" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9999900)] []);
+  line "sc.plan_multi" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199); ("/data/shell/p1/sh_abcdef012345.out", 2, 9395199); ("/data/shell/p2/sh_0123456789ab.out", 2, 9395199)] []);
+  line "sc.plan_unrelated" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/keep.txt", 2, 9395199); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] []);
+  line "sc.plan_running_kept" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = true; started_at = 9395199.; exited_at = None }]);
+  line "sc.plan_finished_removed_term" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9395199.; exited_at = (Some 9395199.) }]);
+  line "sc.plan_finished_new_file_gone" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9999900.; exited_at = (Some 9999900.) }]);
+  line "sc.plan_finished_new_file_present" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9999900)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9999900.; exited_at = (Some 9999900.) }]);
+  line "sc.plan_stale_started_no_exit" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9999900)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9395199.; exited_at = None }]);
+  line "sc.plan_exited_fresh_started_old" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9999900)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9395199.; exited_at = (Some 9999900.) }]);
+  line "sc.plan_unlink_fails" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 5, 9395199)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9999900.; exited_at = (Some 9999900.) }]);
+  line "sc.plan_project_not_dir" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 2, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] []);
+  line "sc.plan_file_is_dir" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 1, 9395199)] []);
+  line "sc.plan_file_other" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 3, 9395199)] []);
+  line "sc.plan_stat_missing" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 0, 9395199)] []);
+  line "sc.plan_dup_output_first_running" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = true; started_at = 9395199.; exited_at = None }; { Shell_cleanup.id = "b"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9395199.; exited_at = (Some 9395199.) }]);
+  line "sc.plan_dup_output_first_finished" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] [{ Shell_cleanup.id = "a"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = false; started_at = 9395199.; exited_at = (Some 9395199.) }; { Shell_cleanup.id = "b"; output_path = "/data/shell/p1/sh_0123456789ab.out"; running = true; started_at = 9395199.; exited_at = None }]);
+  line "sc.plan_root_missing_projects" (sc_plan_line "/data" 10000000 [("/data/shell/p1", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] []);
+  line "sc.plan_nested_not_scanned" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sub", 1, 9999900); ("/data/shell/p1/sub/sh_0123456789ab.out", 2, 9395199)] []);
+  line "sc.plan_term_order" (sc_plan_line "/data" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900)] [{ Shell_cleanup.id = "b"; output_path = "/nope1"; running = false; started_at = 9395199.; exited_at = None }; { Shell_cleanup.id = "a"; output_path = "/nope2"; running = false; started_at = 9395199.; exited_at = None }; { Shell_cleanup.id = "c"; output_path = "/nope3"; running = true; started_at = 9395199.; exited_at = None }]);
+  line "sc.plan_data_trail" (sc_plan_line "/data/" 10000000 [("/data/shell", 1, 9999900); ("/data/shell/p1", 1, 9999900); ("/data/shell/p2", 1, 9999900); ("/data/shell/p1/sh_0123456789ab.out", 2, 9395199)] []);
+  line "km.empty" (km_scenario "");
+  line "km.one" (km_scenario "a:k:1");
+  line "km.size" (km_scenario "a:k:1;s");
+  line "km.two_keys" (km_scenario "a:k:1;a:j:2;s");
+  line "km.release" (km_scenario "a:k:1;r:k;s");
+  line "km.release_missing" (km_scenario "r:k;s");
+  line "km.release_twice" (km_scenario "a:k:1;r:k;r:k;s");
+  line "km.wait_release" (km_scenario "a:k:1;a:k:2;w:release:k");
+  line "km.wait_cancel" (km_scenario "a:k:1;a:k:2;w:cancel:k:2");
+  line "km.cancel_not_waiting" (km_scenario "a:k:1;c:k:2");
+  line "km.cancel_missing_key" (km_scenario "c:k:2");
+  line "km.cancel_owner" (km_scenario "a:k:1;c:k:1");
+  line "km.queue_order" (km_scenario "a:k:1;a:k:2;w:release:k;a:k:3;w:release:k");
+  line "km.reentrant" (km_scenario "a:k:1;a:k:1;s");
+  line "km.reentrant_release" (km_scenario "a:k:1;a:k:1;r:k;s");
+  line "km.other_after_reentrant" (km_scenario "a:k:1;a:k:1;r:k;a:k:2;w:cancel:k:2");
+  line "km.wait_acquire_other" (km_scenario "a:k:1;a:k:2;w:acquire:j:3;w:release:k");
+  line "km.cancel_then_reacquire" (km_scenario "a:k:1;a:k:2;w:cancel:k:2;r:k;a:k:2");
+  line "km.release_nonowner_state" (km_scenario "a:k:1;a:j:2;r:k;s");
+  line "km.wait_release_other_key" (km_scenario "a:k:1;a:k:2;w:release:j;w:release:k");
+  line "se.empty" (se_scenario "");
+  line "se.get_missing" (se_scenario "g:s1");
+  line "se.set_get" (se_scenario "s:s1:A=1,B=2;g:s1");
+  line "se.replace" (se_scenario "s:s1:A=1;s:s1:B=2;g:s1");
+  line "se.clear" (se_scenario "s:s1:A=1;c:s1;g:s1");
+  line "se.clear_missing" (se_scenario "c:s1;g:s1");
+  line "se.two_sessions" (se_scenario "s:s1:A=1;s:s2:B=2;g:s1;g:s2");
+  line "se.empty_vars" (se_scenario "s:s1:;g:s1");
+  line "se.eq_in_value" (se_scenario "s:s1:A=x=y;g:s1");
+  line "se.global_isolated" (se_scenario "S:g1:A=1;G:g1;g:g1;C:g1;G:g1");
+  line "se.local_not_global" (se_scenario "s:g2:A=1;G:g2;c:g2");

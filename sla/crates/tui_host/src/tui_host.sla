@@ -25976,3 +25976,520 @@ fn th_kv_release_sql(key: Str, owner: Str) -> Str {
         th_cat(th_s(" AND json_extract(value, '$.owner') = "),
         th_cat(th_kv_sql_text(owner), th_s(";")))));
 }
+
+// ---------- fs util + shell cleanup + keyed mutex + session env (TUI42) ----------
+// lib/fs_util.ml + lib/shell_cleanup.ml + lib/keyed_mutex.ml +
+// lib/session_environment.ml deterministic semantics. Failures
+// ride tag/code/method with cwd injected; shell cleanup runs
+// over injected entry/process rows (removal set feeds the
+// terminate exists check); keyed mutex exposes wait steps so
+// scheduled actions run between them; session env rides
+// parallel id/spec vecs. Stat/readdir/unlink/thread scheduling
+// stay effect faces.
+
+fn th_fu_is_access_denied(tag: Str, has_code: bool,
+                          code: Str) -> bool {
+    if th_eq(tag, th_s("PermissionDenied")) { return true; };
+    return th_eq(tag, th_s("Unknown")) && has_code
+        && th_eq(code, th_s("EPERM"));
+}
+fn th_fu_recoverable(tag: Str, has_code: bool,
+                     code: Str) -> bool {
+    if th_eq(tag, th_s("NotFound")) { return true; };
+    return th_fu_is_access_denied(tag, has_code, code);
+}
+fn th_fu_path_resolve(cwd: Str, path: Str) -> Str {
+    let full: Str = path;
+    if path.len == 0 || str_byte(path, 0) != 47 {
+        full = th_cat(cwd, th_cat(th_s("/"), path));
+    };
+    let segs: Vec<Str> = th_sb_split_char(full, 47);
+    let stack: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(segs) {
+        let seg: Str = segs[i];
+        if seg.len == 0 || th_eq(seg, th_s(".")) {
+        } else if th_eq(seg, th_s("..")) {
+            if len(stack) > 0 {
+                let dropped: Str = stack.pop().unwrap();
+            };
+        } else {
+            th_push_str(&stack, seg);
+        };
+        i = i + 1;
+    }
+    return th_cat(th_s("/"), th_join_list(stack, th_s("/")));
+}
+// kind: 0 Ok real, 1 Failed tag/code/method.
+fn th_fu_resolve(cwd: Str, platform: Str, input: Str,
+                 kind: i64, real: Str, tag: Str,
+                 has_code: bool, code: Str,
+                 method: Str) -> Str {
+    let resolved: Str = th_fu_path_resolve(cwd, input);
+    if kind == 0 {
+        if th_eq(platform, th_s("win32"))
+            && th_eq(th_lower_ascii(real),
+                     th_lower_ascii(resolved)) {
+            return resolved;
+        };
+        return real;
+    };
+    if th_fu_recoverable(tag, has_code, code) {
+        return resolved;
+    };
+    let out: Str = th_cat(
+        th_s("raise:Filesystem operation failed: "), method);
+    if has_code {
+        out = th_cat(out, th_cat(th_s(": "), code));
+    };
+    return out;
+}
+fn th_fu_read_safe(kind: i64, text: Str, tag: Str,
+                   has_code: bool, code: Str) -> Str {
+    if kind == 0 { return th_cat(th_s("some:"), text); };
+    if th_fu_recoverable(tag, has_code, code) {
+        return th_s("none");
+    };
+    return th_cat(th_s("raise:"), tag);
+}
+fn th_fu_exists_safe(kind: i64, value: bool) -> bool {
+    if kind == 0 { return value; };
+    return false;
+}
+fn th_fu_is_dir(kind: i64, stat_kind: Str) -> bool {
+    if kind == 0 { return th_eq(stat_kind, th_s("Directory")); };
+    return false;
+}
+fn th_fu_is_file(kind: i64, stat_kind: Str) -> bool {
+    if kind == 0 { return th_eq(stat_kind, th_s("File")); };
+    return false;
+}
+
+// shell_cleanup: entry kind 0 stat-error, 1 directory,
+// 2 regular file, 3 other, 5 regular file whose unlink fails.
+fn th_sc_directory() -> Str { return th_s("shell"); }
+fn th_sc_retention() -> i64 { return 604800; }
+fn th_sc_is_output_file(name: Str) -> bool {
+    let n: i64 = name.len as i64;
+    if n < 19 { return false; };
+    if th_eq(str_sub(name, 0, 3), th_s("sh_")) == false {
+        return false;
+    };
+    if th_eq(str_sub(name, (n - 4) as u64, 4),
+             th_s(".out")) == false {
+        return false;
+    };
+    let i: i64 = 3;
+    while i < 15 {
+        let c: i64 = str_byte(name, i as u64);
+        let ok: bool = (c >= 48 && c <= 57)
+            || (c >= 97 && c <= 102);
+        if ok == false { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+struct ThScEntries {
+    paths: Vec<Str>, kinds: Vec<i64>, mtimes: Vec<i64>
+}
+struct ThScProcs {
+    ids: Vec<Str>, outputs: Vec<Str>, running: Vec<i64>,
+    started: Vec<i64>, has_exited: Vec<i64>, exited: Vec<i64>
+}
+fn th_sc_kind_of(e: &ThScEntries, path: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(e.paths) {
+        if th_eq(e.paths[i], path) { return e.kinds[i]; };
+        i = i + 1;
+    }
+    return 0;
+}
+fn th_sc_mtime_of(e: &ThScEntries, path: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(e.paths) {
+        if th_eq(e.paths[i], path) { return e.mtimes[i]; };
+        i = i + 1;
+    }
+    return 0;
+}
+fn th_sc_parent(path: Str) -> Str {
+    let n: i64 = path.len as i64;
+    let i: i64 = n - 1;
+    while i >= 0 {
+        if str_byte(path, i as u64) == 47 {
+            if i == 0 { return th_s("/"); };
+            return str_sub(path, 0, i as u64);
+        };
+        i = i - 1;
+    }
+    return th_s("");
+}
+fn th_sc_base(path: Str) -> Str {
+    let n: i64 = path.len as i64;
+    let i: i64 = n - 1;
+    while i >= 0 {
+        if str_byte(path, i as u64) == 47 {
+            return str_sub(path, (i + 1) as u64,
+                           (n - i - 1) as u64);
+        };
+        i = i - 1;
+    }
+    return path;
+}
+// Names read_entries(dir) would return: entries whose parent is
+// dir, in injected order; a dir with no stat row reads empty
+// (Sys_error) unless it is present as an entry itself.
+fn th_sc_read_names(e: &ThScEntries, dir: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if th_sc_kind_of(e, dir) == 0 { return out; };
+    let i: u64 = 0;
+    while i < len(e.paths) {
+        if th_eq(th_sc_parent(e.paths[i]), dir) {
+            th_push_str(&out, th_sc_base(e.paths[i]));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_sc_contains(v: &Vec<Str>, x: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(v) {
+        if th_eq(v[i], x) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+// Full cleanup plan: "remove:<csv>|terminate:<csv>".
+fn th_sc_plan(data_dir: Str, now: i64, e: &ThScEntries,
+              p: &ThScProcs) -> Str {
+    let root: Str = th_join(data_dir, th_s("shell"));
+    let cutoff: i64 = now - 604800;
+    let removed: Vec<Str> = Vec::new();
+    let root_names: Vec<Str> = th_sc_read_names(e, root);
+    let ri: u64 = 0;
+    while ri < len(root_names) {
+        let proj_dir: Str = th_join(root, root_names[ri]);
+        if th_sc_kind_of(e, proj_dir) == 1 {
+            let names: Vec<Str> =
+                th_sc_read_names(e, proj_dir);
+            let ni: u64 = 0;
+            while ni < len(names) {
+                let name: Str = names[ni];
+                let path: Str = th_join(proj_dir, name);
+                let kind: i64 = th_sc_kind_of(e, path);
+                if (kind == 2 || kind == 5)
+                    && th_sc_is_output_file(name) {
+                    // by_output assoc: first process wins.
+                    let keep: bool = false;
+                    let pi: u64 = 0;
+                    while pi < len(p.ids) {
+                        if th_eq(p.outputs[pi], path) {
+                            if p.running[pi] != 0 {
+                                keep = true;
+                            };
+                            pi = len(p.ids);
+                        } else {
+                            pi = pi + 1;
+                        };
+                    }
+                    if keep == false
+                        && th_sc_mtime_of(e, path) < cutoff
+                        && kind != 5 {
+                        th_push_str(&removed, path);
+                    };
+                };
+                ni = ni + 1;
+            }
+        };
+        ri = ri + 1;
+    }
+    let term: Vec<Str> = Vec::new();
+    let pi: u64 = 0;
+    while pi < len(p.ids) {
+        if p.running[pi] == 0 {
+            let stamp: i64 = p.started[pi];
+            if p.has_exited[pi] != 0 { stamp = p.exited[pi]; };
+            let exists: bool =
+                th_sc_kind_of(e, p.outputs[pi]) != 0
+                && th_sc_contains(&removed,
+                                  p.outputs[pi]) == false;
+            if stamp < cutoff || exists == false {
+                th_push_str(&term, p.ids[pi]);
+            };
+        };
+        pi = pi + 1;
+    }
+    return th_cat(th_s("remove:"),
+        th_cat(th_join_list(removed, th_s(",")),
+        th_cat(th_s("|terminate:"),
+               th_join_list(term, th_s(",")))));
+}
+
+// keyed_mutex state machine. queues ride comma-joined ids,
+// cancelled rides "key<0x01>id" rows in prepend order.
+struct ThKm {
+    keys: Vec<Str>, has_owner: Vec<i64>, owners: Vec<i64>,
+    queues: Vec<Str>, users: Vec<i64>, cancelled: Vec<Str>
+}
+fn th_km_new() -> ThKm {
+    return ThKm { keys: Vec::new(), has_owner: Vec::new(),
+        owners: Vec::new(), queues: Vec::new(),
+        users: Vec::new(), cancelled: Vec::new() };
+}
+fn th_km_index(km: &ThKm, key: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(km.keys) {
+        if th_eq(km.keys[i], key) { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_km_size(km: &ThKm) -> i64 {
+    return len(km.keys) as i64;
+}
+fn th_km_queue_ids(q: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    if q.len == 0 { return out; };
+    let parts: Vec<Str> = th_sb_split_char(q, 44);
+    let i: u64 = 0;
+    while i < len(parts) {
+        th_push_i64(&out, th_parse_uint(parts[i]));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_km_queue_render(ids: Vec<i64>) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(ids) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_s(format("{}", ids[i])));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_km_remove_entry(km: &ThKm, idx: i64) {
+    let keys: Vec<Str> = Vec::new();
+    let has_owner: Vec<i64> = Vec::new();
+    let owners: Vec<i64> = Vec::new();
+    let queues: Vec<Str> = Vec::new();
+    let users: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(km.keys) {
+        if i as i64 != idx {
+            th_push_str(&keys, km.keys[i]);
+            th_push_i64(&has_owner, km.has_owner[i]);
+            th_push_i64(&owners, km.owners[i]);
+            th_push_str(&queues, km.queues[i]);
+            th_push_i64(&users, km.users[i]);
+        };
+        i = i + 1;
+    }
+    km.keys = keys;
+    km.has_owner = has_owner;
+    km.owners = owners;
+    km.queues = queues;
+    km.users = users;
+}
+// One wait-loop classification, exactly the original order:
+// cancelled first (raise, users/queue untouched), owner=self,
+// owner none + queue head=self (dequeue, take), else waiting.
+fn th_km_wait_step(km: &ThKm, key: Str, self_id: i64) -> Str {
+    let tag: Str = th_cat(key, th_cat(th_s(""),
+        th_s(format("{}", self_id))));
+    let ci: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(km.cancelled) {
+        if th_eq(km.cancelled[i], tag) { ci = i as i64; };
+        i = i + 1;
+    }
+    if ci >= 0 {
+        let kept: Vec<Str> = Vec::new();
+        let j: u64 = 0;
+        while j < len(km.cancelled) {
+            if th_eq(km.cancelled[j], tag) == false {
+                th_push_str(&kept, km.cancelled[j]);
+            };
+            j = j + 1;
+        }
+        km.cancelled = kept;
+        return th_s("interrupted");
+    };
+    let idx: i64 = th_km_index(km, key);
+    if idx < 0 { return th_s("waiting"); };
+    let u: usize = idx as usize;
+    if km.has_owner[u] != 0 && km.owners[u] == self_id {
+        return th_s("granted");
+    };
+    if km.has_owner[u] == 0 {
+        let q: Vec<i64> = th_km_queue_ids(km.queues[u]);
+        if len(q) > 0 && q[0] == self_id {
+            let rest: Vec<i64> = Vec::new();
+            let j: u64 = 1;
+            while j < len(q) {
+                th_push_i64(&rest, q[j]);
+                j = j + 1;
+            }
+            km.queues[u] = th_km_queue_render(rest);
+            km.has_owner[u] = 1;
+            km.owners[u] = self_id;
+            return th_s("granted");
+        };
+    };
+    return th_s("waiting");
+}
+fn th_km_acquire(km: &ThKm, key: Str, self_id: i64) -> Str {
+    let idx: i64 = th_km_index(km, key);
+    if idx < 0 {
+        th_push_str(&km.keys, key);
+        th_push_i64(&km.has_owner, 0);
+        th_push_i64(&km.owners, 0);
+        th_push_str(&km.queues, th_s(""));
+        th_push_i64(&km.users, 0);
+        idx = (len(km.keys) - 1) as i64;
+    };
+    let u: usize = idx as usize;
+    km.users[u] = km.users[u] + 1;
+    if km.has_owner[u] == 0 && km.queues[u].len == 0 {
+        km.has_owner[u] = 1;
+        km.owners[u] = self_id;
+    } else {
+        let q: Vec<i64> = th_km_queue_ids(km.queues[u]);
+        th_push_i64(&q, self_id);
+        km.queues[u] = th_km_queue_render(q);
+    };
+    return th_km_wait_step(km, key, self_id);
+}
+fn th_km_release(km: &ThKm, key: Str) {
+    let idx: i64 = th_km_index(km, key);
+    if idx < 0 { return; };
+    let u: usize = idx as usize;
+    km.has_owner[u] = 0;
+    km.users[u] = km.users[u] - 1;
+    if km.users[u] == 0 { th_km_remove_entry(km, idx); };
+}
+fn th_km_cancel_waiter(km: &ThKm, key: Str,
+                       thread_id: i64) -> bool {
+    let idx: i64 = th_km_index(km, key);
+    if idx < 0 { return false; };
+    let u: usize = idx as usize;
+    let q: Vec<i64> = th_km_queue_ids(km.queues[u]);
+    let found: bool = false;
+    let kept: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(q) {
+        if q[i] == thread_id { found = true; }
+        else { th_push_i64(&kept, q[i]); };
+        i = i + 1;
+    }
+    if found == false { return false; };
+    km.queues[u] = th_km_queue_render(kept);
+    km.users[u] = km.users[u] - 1;
+    if km.users[u] == 0 { th_km_remove_entry(km, idx); };
+    let tag: Str = th_cat(key, th_cat(th_s(""),
+        th_s(format("{}", thread_id))));
+    let nc: Vec<Str> = Vec::new();
+    th_push_str(&nc, tag);
+    let j: u64 = 0;
+    while j < len(km.cancelled) {
+        th_push_str(&nc, km.cancelled[j]);
+        j = j + 1;
+    }
+    km.cancelled = nc;
+    return true;
+}
+fn th_km_render(km: &ThKm) -> Str {
+    let order: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(km.keys) {
+        th_push_i64(&order, i as i64);
+        i = i + 1;
+    }
+    let a: u64 = 0;
+    while a < len(order) {
+        let b: u64 = a + 1;
+        while b < len(order) {
+            if th_str_cmp(km.keys[order[b] as usize],
+                          km.keys[order[a] as usize]) < 0 {
+                let tmp: i64 = order[a];
+                order[a] = order[b];
+                order[b] = tmp;
+            };
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    let out: Str = th_cat(th_s("size="),
+        th_s(format("{}", th_km_size(km))));
+    let k: u64 = 0;
+    while k < len(order) {
+        let u: usize = order[k] as usize;
+        out = th_cat(out, th_cat(th_s("|"), km.keys[u]));
+        out = th_cat(out, th_s(":"));
+        if km.has_owner[u] != 0 {
+            out = th_cat(out,
+                th_s(format("{}", km.owners[u])));
+        } else {
+            out = th_cat(out, th_s("-"));
+        };
+        out = th_cat(out, th_cat(th_s("/"), km.queues[u]));
+        out = th_cat(out, th_cat(th_s("/"),
+            th_s(format("{}", km.users[u]))));
+        k = k + 1;
+    }
+    out = th_cat(out, th_s("|cancelled:"));
+    let c: u64 = 0;
+    while c < len(km.cancelled) {
+        if c > 0 { out = th_cat(out, th_s(",")); };
+        let parts: Vec<Str> =
+            th_sb_split_char(km.cancelled[c], 1);
+        out = th_cat(out, th_cat(parts[0],
+            th_cat(th_s(":"), parts[1])));
+        c = c + 1;
+    }
+    return out;
+}
+
+// session_environment: ids + "k=v,k2=v2" spec vecs.
+struct ThSe { ids: Vec<Str>, specs: Vec<Str> }
+fn th_se_new() -> ThSe {
+    return ThSe { ids: Vec::new(), specs: Vec::new() };
+}
+fn th_se_index(se: &ThSe, session_id: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(se.ids) {
+        if th_eq(se.ids[i], session_id) { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_se_get(se: &ThSe, session_id: Str) -> Str {
+    let idx: i64 = th_se_index(se, session_id);
+    if idx < 0 { return th_s("none"); };
+    return th_cat(th_s("some:"), se.specs[idx as usize]);
+}
+fn th_se_set(se: &ThSe, session_id: Str, spec: Str) {
+    let idx: i64 = th_se_index(se, session_id);
+    if idx < 0 {
+        th_push_str(&se.ids, session_id);
+        th_push_str(&se.specs, spec);
+    } else {
+        se.specs[idx as usize] = spec;
+    };
+}
+fn th_se_clear(se: &ThSe, session_id: Str) {
+    let idx: i64 = th_se_index(se, session_id);
+    if idx < 0 { return; };
+    let ids: Vec<Str> = Vec::new();
+    let specs: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(se.ids) {
+        if i as i64 != idx {
+            th_push_str(&ids, se.ids[i]);
+            th_push_str(&specs, se.specs[i]);
+        };
+        i = i + 1;
+    }
+    se.ids = ids;
+    se.specs = specs;
+}

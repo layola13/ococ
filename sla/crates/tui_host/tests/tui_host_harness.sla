@@ -2210,6 +2210,7 @@ fn h_visual_screens() {
     h_decision();
     h_managedpolicy();
     h_usagekv();
+    h_fsutil();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -7915,4 +7916,274 @@ fn h_kv_prefix_line(prefix: Str) -> Str {
         return th_cat(th_s("some:"), out[0]);
     };
     return th_s("none");
+}
+
+fn h_fu_split(spec: Str, sep: i64) -> Vec<Str> {
+    return th_sb_split_char(spec, sep);
+}
+fn h_sc_entries(spec: Str) -> ThScEntries {
+    let e: ThScEntries = ThScEntries {
+        paths: Vec::new(), kinds: Vec::new(),
+        mtimes: Vec::new() };
+    if spec.len == 0 { return e; };
+    let rows: Vec<Str> = h_fu_split(spec, 2);
+    let i: u64 = 0;
+    while i < len(rows) {
+        let f: Vec<Str> = h_fu_split(rows[i], 1);
+        th_push_str(&e.paths, f[0]);
+        th_push_i64(&e.kinds, th_parse_uint(f[1]));
+        th_push_i64(&e.mtimes, th_parse_uint(f[2]));
+        i = i + 1;
+    }
+    return e;
+}
+fn h_sc_procs(spec: Str) -> ThScProcs {
+    let p: ThScProcs = ThScProcs {
+        ids: Vec::new(), outputs: Vec::new(),
+        running: Vec::new(), started: Vec::new(),
+        has_exited: Vec::new(), exited: Vec::new() };
+    if spec.len == 0 { return p; };
+    let rows: Vec<Str> = h_fu_split(spec, 2);
+    let i: u64 = 0;
+    while i < len(rows) {
+        let f: Vec<Str> = h_fu_split(rows[i], 1);
+        th_push_str(&p.ids, f[0]);
+        th_push_str(&p.outputs, f[1]);
+        th_push_i64(&p.running, th_parse_uint(f[2]));
+        th_push_i64(&p.started, th_parse_uint(f[3]));
+        if th_eq(f[4], th_s("-")) {
+            th_push_i64(&p.has_exited, 0);
+            th_push_i64(&p.exited, 0);
+        } else {
+            th_push_i64(&p.has_exited, 1);
+            th_push_i64(&p.exited, th_parse_uint(f[4]));
+        };
+        i = i + 1;
+    }
+    return p;
+}
+fn h_sc_plan(data_dir: Str, now: i64, espec: Str,
+             pspec: Str) -> Str {
+    let e: ThScEntries = h_sc_entries(espec);
+    let p: ThScProcs = h_sc_procs(pspec);
+    return th_sc_plan(data_dir, now, &e, &p);
+}
+fn h_km_scenario(spec: Str) -> Str {
+    let km: ThKm = th_km_new();
+    let trace: Vec<Str> = Vec::new();
+    if spec.len == 0 {
+        return th_cat(th_s("#"), th_km_render(&km));
+    };
+    let ops: Vec<Str> = h_fu_split(spec, 59);
+    let i: u64 = 0;
+    while i < len(ops) {
+        let f: Vec<Str> = h_fu_split(ops[i], 58);
+        if th_eq(f[0], th_s("a")) {
+            let key: Str = f[1];
+            let id: i64 = th_parse_uint(f[2]);
+            let result: Str = th_km_acquire(&km, key, id);
+            while th_eq(result, th_s("waiting")) {
+                i = i + 1;
+                let w: Vec<Str> = h_fu_split(ops[i], 58);
+                if th_eq(w[1], th_s("release")) {
+                    th_km_release(&km, w[2]);
+                } else if th_eq(w[1], th_s("cancel")) {
+                    let done: bool = th_km_cancel_waiter(
+                        &km, w[2], th_parse_uint(w[3]));
+                } else if th_eq(w[1], th_s("acquire")) {
+                    let r2: Str = th_km_acquire(
+                        &km, w[2], th_parse_uint(w[3]));
+                    th_push_str(&trace,
+                        th_cat(th_s("wacq:"), r2));
+                };
+                result = th_km_wait_step(&km, key, id);
+            }
+            th_push_str(&trace, result);
+        } else if th_eq(f[0], th_s("r")) {
+            th_km_release(&km, f[1]);
+            th_push_str(&trace, th_s("rel"));
+        } else if th_eq(f[0], th_s("c")) {
+            let done: bool = th_km_cancel_waiter(
+                &km, f[1], th_parse_uint(f[2]));
+            if done { th_push_str(&trace, th_s("true")); }
+            else { th_push_str(&trace, th_s("false")); };
+        } else if th_eq(f[0], th_s("s")) {
+            th_push_str(&trace,
+                th_s(format("{}", th_km_size(&km))));
+        };
+        i = i + 1;
+    }
+    return th_cat(th_join_list(trace, th_s(",")),
+        th_cat(th_s("#"), th_km_render(&km)));
+}
+fn h_se_scenario(spec: Str) -> Str {
+    let se: ThSe = th_se_new();
+    let global: ThSe = th_se_new();
+    let trace: Vec<Str> = Vec::new();
+    if spec.len == 0 { return th_s(""); };
+    let ops: Vec<Str> = h_fu_split(spec, 59);
+    let i: u64 = 0;
+    while i < len(ops) {
+        let f: Vec<Str> = h_fu_split(ops[i], 58);
+        if th_eq(f[0], th_s("s")) {
+            th_se_set(&se, f[1], f[2]);
+        } else if th_eq(f[0], th_s("g")) {
+            th_push_str(&trace, th_se_get(&se, f[1]));
+        } else if th_eq(f[0], th_s("c")) {
+            th_se_clear(&se, f[1]);
+        } else if th_eq(f[0], th_s("S")) {
+            th_se_set(&global, f[1], f[2]);
+        } else if th_eq(f[0], th_s("G")) {
+            th_push_str(&trace, th_se_get(&global, f[1]));
+        } else if th_eq(f[0], th_s("C")) {
+            th_se_clear(&global, f[1]);
+        };
+        i = i + 1;
+    }
+    return th_join_list(trace, th_s(","));
+}
+fn h_fsutil() {
+    h_b("fu.access_perm", th_fu_is_access_denied(th_s("PermissionDenied"), false, th_s("")));
+    h_b("fu.recoverable_perm", th_fu_recoverable(th_s("PermissionDenied"), false, th_s("")));
+    h_b("fu.access_perm_code", th_fu_is_access_denied(th_s("PermissionDenied"), true, th_s("EACCES")));
+    h_b("fu.recoverable_perm_code", th_fu_recoverable(th_s("PermissionDenied"), true, th_s("EACCES")));
+    h_b("fu.access_unknown_eperm", th_fu_is_access_denied(th_s("Unknown"), true, th_s("EPERM")));
+    h_b("fu.recoverable_unknown_eperm", th_fu_recoverable(th_s("Unknown"), true, th_s("EPERM")));
+    h_b("fu.access_unknown_eacces", th_fu_is_access_denied(th_s("Unknown"), true, th_s("EACCES")));
+    h_b("fu.recoverable_unknown_eacces", th_fu_recoverable(th_s("Unknown"), true, th_s("EACCES")));
+    h_b("fu.access_unknown_none", th_fu_is_access_denied(th_s("Unknown"), false, th_s("")));
+    h_b("fu.recoverable_unknown_none", th_fu_recoverable(th_s("Unknown"), false, th_s("")));
+    h_b("fu.access_notfound", th_fu_is_access_denied(th_s("NotFound"), false, th_s("")));
+    h_b("fu.recoverable_notfound", th_fu_recoverable(th_s("NotFound"), false, th_s("")));
+    h_b("fu.access_notfound_eperm", th_fu_is_access_denied(th_s("NotFound"), true, th_s("EPERM")));
+    h_b("fu.recoverable_notfound_eperm", th_fu_recoverable(th_s("NotFound"), true, th_s("EPERM")));
+    h_b("fu.access_other", th_fu_is_access_denied(th_s("AlreadyExists"), true, th_s("EEXIST")));
+    h_b("fu.recoverable_other", th_fu_recoverable(th_s("AlreadyExists"), true, th_s("EEXIST")));
+    h_line("fu.resolve_path_abs", th_fu_path_resolve(th_s("/work"), th_s("/a/b")));
+    h_line("fu.resolve_path_rel", th_fu_path_resolve(th_s("/work"), th_s("a/b")));
+    h_line("fu.resolve_path_dot", th_fu_path_resolve(th_s("/work"), th_s("./a")));
+    h_line("fu.resolve_path_dotdot", th_fu_path_resolve(th_s("/work/proj"), th_s("../x")));
+    h_line("fu.resolve_path_escape_root", th_fu_path_resolve(th_s("/work"), th_s("../../x")));
+    h_line("fu.resolve_path_empty", th_fu_path_resolve(th_s("/work"), th_s("")));
+    h_line("fu.resolve_path_root", th_fu_path_resolve(th_s("/work"), th_s("/")));
+    h_line("fu.resolve_path_trailing", th_fu_path_resolve(th_s("/work"), th_s("a/b/")));
+    h_line("fu.resolve_path_double", th_fu_path_resolve(th_s("/work"), th_s("a//b")));
+    h_line("fu.resolve_path_mid_dotdot", th_fu_path_resolve(th_s("/work"), th_s("a/b/../c")));
+    h_line("fu.resolve_path_dot_only", th_fu_path_resolve(th_s("/work"), th_s(".")));
+    h_line("fu.resolve_path_dotdot_only", th_fu_path_resolve(th_s("/a"), th_s("..")));
+    h_line("fu.resolve_path_cwd_root", th_fu_path_resolve(th_s("/"), th_s("x")));
+    h_line("fu.resolve_path_cwd_trail", th_fu_path_resolve(th_s("/work/"), th_s("x")));
+    h_fsutil_1();
+    h_fsutil_2();
+    h_fsutil_3();
+    h_fsutil_4();
+}
+fn h_fsutil_1() {
+    h_line("fu.resolve_path_abs_dotdot", th_fu_path_resolve(th_s("/work"), th_s("/a/../../b")));
+    h_line("fu.resolve_path_hidden", th_fu_path_resolve(th_s("/work"), th_s(".hidden/f")));
+    h_line("fu.resolve_path_dots_name", th_fu_path_resolve(th_s("/work"), th_s(".../x")));
+    h_line("fu.resolve_path_rel_abs_mix", th_fu_path_resolve(th_s("/a/b/c"), th_s("d/../../e")));
+    h_line("fu.resolve_ok_linux", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 0, th_s("/real/x"), th_s(""), false, th_s(""), th_s("realpath")));
+    h_line("fu.resolve_ok_win_case", th_fu_resolve(th_s("/work"), th_s("win32"), th_s("x"), 0, th_s("/WORK/X"), th_s(""), false, th_s(""), th_s("realpath")));
+    h_line("fu.resolve_ok_win_diff", th_fu_resolve(th_s("/work"), th_s("win32"), th_s("x"), 0, th_s("/real/x"), th_s(""), false, th_s(""), th_s("realpath")));
+    h_line("fu.resolve_ok_linux_case", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 0, th_s("/WORK/X"), th_s(""), false, th_s(""), th_s("realpath")));
+    h_line("fu.resolve_notfound", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 1, th_s(""), th_s("NotFound"), false, th_s(""), th_s("realpath")));
+    h_line("fu.resolve_perm", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 1, th_s(""), th_s("PermissionDenied"), false, th_s(""), th_s("realpath")));
+    h_line("fu.resolve_unknown_eperm", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 1, th_s(""), th_s("Unknown"), true, th_s("EPERM"), th_s("realpath")));
+    h_line("fu.resolve_fatal_code", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 1, th_s(""), th_s("Unknown"), true, th_s("EIO"), th_s("realpath")));
+    h_line("fu.resolve_fatal_nocode", th_fu_resolve(th_s("/work"), th_s("linux"), th_s("x"), 1, th_s(""), th_s("AlreadyExists"), false, th_s(""), th_s("realpath")));
+    h_line("fu.read_ok", th_fu_read_safe(0, th_s("hello"), th_s(""), false, th_s("")));
+    h_line("fu.read_ok_empty", th_fu_read_safe(0, th_s(""), th_s(""), false, th_s("")));
+    h_line("fu.read_notfound", th_fu_read_safe(1, th_s(""), th_s("NotFound"), false, th_s("")));
+    h_line("fu.read_perm", th_fu_read_safe(1, th_s(""), th_s("PermissionDenied"), false, th_s("")));
+    h_line("fu.read_unknown_eperm", th_fu_read_safe(1, th_s(""), th_s("Unknown"), true, th_s("EPERM")));
+    h_line("fu.read_fatal", th_fu_read_safe(1, th_s(""), th_s("Unknown"), true, th_s("EIO")));
+    h_b("fu.exists_true", th_fu_exists_safe(0, true));
+    h_b("fu.exists_false", th_fu_exists_safe(0, false));
+    h_b("fu.exists_failed", th_fu_exists_safe(1, true));
+    h_b("fu.is_dir_dir", th_fu_is_dir(0, th_s("Directory")));
+    h_b("fu.is_file_dir", th_fu_is_file(0, th_s("Directory")));
+    h_b("fu.is_dir_file", th_fu_is_dir(0, th_s("File")));
+    h_b("fu.is_file_file", th_fu_is_file(0, th_s("File")));
+    h_b("fu.is_dir_symlink", th_fu_is_dir(0, th_s("Symlink")));
+    h_b("fu.is_file_symlink", th_fu_is_file(0, th_s("Symlink")));
+    h_b("fu.is_dir_other", th_fu_is_dir(0, th_s("Other")));
+    h_b("fu.is_file_other", th_fu_is_file(0, th_s("Other")));
+}
+fn h_fsutil_2() {
+    h_b("fu.is_dir_failed", th_fu_is_dir(1, th_s("Directory")));
+    h_b("fu.is_file_failed", th_fu_is_file(1, th_s("File")));
+    h_line("sc.directory", th_sc_directory());
+    h_line("sc.retention", th_s(format("{}", th_sc_retention())));
+    h_b("sc.output_plain", th_sc_is_output_file(th_s("sh_0123456789ab.out")));
+    h_b("sc.output_suffix", th_sc_is_output_file(th_s("sh_0123456789ab-extra.out")));
+    h_b("sc.output_long_hex", th_sc_is_output_file(th_s("sh_0123456789abc.out")));
+    h_b("sc.output_short_hex", th_sc_is_output_file(th_s("sh_0123456789a.out")));
+    h_b("sc.output_upper_hex", th_sc_is_output_file(th_s("sh_0123456789AB.out")));
+    h_b("sc.output_bad_hex", th_sc_is_output_file(th_s("sh_0123456789ag.out")));
+    h_b("sc.output_no_prefix", th_sc_is_output_file(th_s("x_0123456789ab.out")));
+    h_b("sc.output_no_ext", th_sc_is_output_file(th_s("sh_0123456789ab.txt")));
+    h_b("sc.output_empty_mid", th_sc_is_output_file(th_s("sh_0123456789ab.out ")));
+    h_b("sc.output_just", th_sc_is_output_file(th_s("sh_abcdef012345.out")));
+    h_b("sc.output_dot_out_only", th_sc_is_output_file(th_s(".out")));
+    h_b("sc.output_empty", th_sc_is_output_file(th_s("")));
+    h_line("sc.plan_empty", h_sc_plan(th_s("/data"), 10000000, th_s(""), th_s("")));
+    h_line("sc.plan_no_root", h_sc_plan(th_s("/data"), 10000000, th_s("/data19999900"), th_s("")));
+    h_line("sc.plan_old_removed", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("sc.plan_edge_kept", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395200"), th_s("")));
+    h_line("sc.plan_new_kept", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29999900"), th_s("")));
+    h_line("sc.plan_multi", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199/data/shell/p1/sh_abcdef012345.out29395199/data/shell/p2/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("sc.plan_unrelated", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/keep.txt29395199/data/shell/p1/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("sc.plan_running_kept", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("a/data/shell/p1/sh_0123456789ab.out19395199-")));
+    h_line("sc.plan_finished_removed_term", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("a/data/shell/p1/sh_0123456789ab.out093951999395199")));
+    h_line("sc.plan_finished_new_file_gone", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900"), th_s("a/data/shell/p1/sh_0123456789ab.out099999009999900")));
+    h_line("sc.plan_finished_new_file_present", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29999900"), th_s("a/data/shell/p1/sh_0123456789ab.out099999009999900")));
+    h_line("sc.plan_stale_started_no_exit", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29999900"), th_s("a/data/shell/p1/sh_0123456789ab.out09395199-")));
+    h_line("sc.plan_exited_fresh_started_old", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29999900"), th_s("a/data/shell/p1/sh_0123456789ab.out093951999999900")));
+    h_line("sc.plan_unlink_fails", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out59395199"), th_s("a/data/shell/p1/sh_0123456789ab.out099999009999900")));
+}
+fn h_fsutil_3() {
+    h_line("sc.plan_project_not_dir", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p129999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("sc.plan_file_is_dir", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out19395199"), th_s("")));
+    h_line("sc.plan_file_other", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out39395199"), th_s("")));
+    h_line("sc.plan_stat_missing", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out09395199"), th_s("")));
+    h_line("sc.plan_dup_output_first_running", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("a/data/shell/p1/sh_0123456789ab.out19395199-b/data/shell/p1/sh_0123456789ab.out093951999395199")));
+    h_line("sc.plan_dup_output_first_finished", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("a/data/shell/p1/sh_0123456789ab.out093951999395199b/data/shell/p1/sh_0123456789ab.out19395199-")));
+    h_line("sc.plan_root_missing_projects", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell/p119999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("sc.plan_nested_not_scanned", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sub19999900/data/shell/p1/sub/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("sc.plan_term_order", h_sc_plan(th_s("/data"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900"), th_s("b/nope109395199-a/nope209395199-c/nope319395199-")));
+    h_line("sc.plan_data_trail", h_sc_plan(th_s("/data/"), 10000000, th_s("/data/shell19999900/data/shell/p119999900/data/shell/p219999900/data/shell/p1/sh_0123456789ab.out29395199"), th_s("")));
+    h_line("km.empty", h_km_scenario(th_s("")));
+    h_line("km.one", h_km_scenario(th_s("a:k:1")));
+    h_line("km.size", h_km_scenario(th_s("a:k:1;s")));
+    h_line("km.two_keys", h_km_scenario(th_s("a:k:1;a:j:2;s")));
+    h_line("km.release", h_km_scenario(th_s("a:k:1;r:k;s")));
+    h_line("km.release_missing", h_km_scenario(th_s("r:k;s")));
+    h_line("km.release_twice", h_km_scenario(th_s("a:k:1;r:k;r:k;s")));
+    h_line("km.wait_release", h_km_scenario(th_s("a:k:1;a:k:2;w:release:k")));
+    h_line("km.wait_cancel", h_km_scenario(th_s("a:k:1;a:k:2;w:cancel:k:2")));
+    h_line("km.cancel_not_waiting", h_km_scenario(th_s("a:k:1;c:k:2")));
+    h_line("km.cancel_missing_key", h_km_scenario(th_s("c:k:2")));
+    h_line("km.cancel_owner", h_km_scenario(th_s("a:k:1;c:k:1")));
+    h_line("km.queue_order", h_km_scenario(th_s("a:k:1;a:k:2;w:release:k;a:k:3;w:release:k")));
+    h_line("km.reentrant", h_km_scenario(th_s("a:k:1;a:k:1;s")));
+    h_line("km.reentrant_release", h_km_scenario(th_s("a:k:1;a:k:1;r:k;s")));
+    h_line("km.other_after_reentrant", h_km_scenario(th_s("a:k:1;a:k:1;r:k;a:k:2;w:cancel:k:2")));
+    h_line("km.wait_acquire_other", h_km_scenario(th_s("a:k:1;a:k:2;w:acquire:j:3;w:release:k")));
+    h_line("km.cancel_then_reacquire", h_km_scenario(th_s("a:k:1;a:k:2;w:cancel:k:2;r:k;a:k:2")));
+    h_line("km.release_nonowner_state", h_km_scenario(th_s("a:k:1;a:j:2;r:k;s")));
+    h_line("km.wait_release_other_key", h_km_scenario(th_s("a:k:1;a:k:2;w:release:j;w:release:k")));
+}
+fn h_fsutil_4() {
+    h_line("se.empty", h_se_scenario(th_s("")));
+    h_line("se.get_missing", h_se_scenario(th_s("g:s1")));
+    h_line("se.set_get", h_se_scenario(th_s("s:s1:A=1,B=2;g:s1")));
+    h_line("se.replace", h_se_scenario(th_s("s:s1:A=1;s:s1:B=2;g:s1")));
+    h_line("se.clear", h_se_scenario(th_s("s:s1:A=1;c:s1;g:s1")));
+    h_line("se.clear_missing", h_se_scenario(th_s("c:s1;g:s1")));
+    h_line("se.two_sessions", h_se_scenario(th_s("s:s1:A=1;s:s2:B=2;g:s1;g:s2")));
+    h_line("se.empty_vars", h_se_scenario(th_s("s:s1:;g:s1")));
+    h_line("se.eq_in_value", h_se_scenario(th_s("s:s1:A=x=y;g:s1")));
+    h_line("se.global_isolated", h_se_scenario(th_s("S:g1:A=1;G:g1;g:g1;C:g1;G:g1")));
+    h_line("se.local_not_global", h_se_scenario(th_s("s:g2:A=1;G:g2;c:g2")));
 }

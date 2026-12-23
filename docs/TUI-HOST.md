@@ -1041,3 +1041,27 @@ render canonical (field order, raw numbers, Json.to_string
 escapes). SQLite execution and clock stay effect faces; now is
 injected. Pty --script usagekv preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Fs util + shell cleanup + keyed mutex + session env assembly
+landed (TUI42): lib/fs_util.ml, lib/shell_cleanup.ml,
+lib/keyed_mutex.ml and lib/session_environment.ml
+deterministic semantics. Fs failures ride tag/code/method with
+cwd injected: access-denied/recoverable classification, posix
+path_resolve segment fold, resolve (win32 case-only spelling
+kept, recoverable fallback, fatal message), read/exists/is_dir/
+is_file safe wrappers. Shell cleanup runs over injected
+entry rows (path/kind/mtime) and process rows: output-file
+pattern, project scan, running-process keep (first assoc
+wins), mtime cutoff (strict), unlink-failure ignored, removal
+set feeds the terminate exists check, stale by exited_at else
+started_at. Keyed mutex is the exact entry/queue/users/
+cancelled state machine with wait steps exposed (cancelled
+checked first, users untouched on interrupt, re-entrant
+acquire queues behind itself). Session env rides parallel
+id/spec vecs (set replaces, clear drops, global isolated).
+Stat/readdir/unlink/thread scheduling stay effect faces.
+Validation is native per user order (relay 85384): oracle
+double-run + dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run
+0 diff; run-file/JS full compare disabled. Pty --script
+fsutil preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
