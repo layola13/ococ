@@ -2411,10 +2411,176 @@ let horizontal_layout ?(previous_start = 0) ~width state =
       hl_markers = markers;
     }
 
+(* component/session-tabs.tsx MouseCloseHold / holdCloseCell /
+   heldSessionTabLayout: closing a horizontal tab from its close
+   glyph holds the strip layout for MOUSE_CLOSE_HOLD_MS (5s, the
+   caller's timer) so the neighbour that slides under the pointer
+   keeps its close glyph at the same column and repeated clicks
+   close successive tabs without chasing the strip. The held
+   layout only survives while the item list is unchanged or is
+   exactly the held list minus the closed tab; the target (next
+   tab, else previous) joins the visible window when it was
+   hidden, widened/narrowed so its close glyph lands on the
+   clicked column. Any other membership change, a press on a
+   tab/add slot, leaving the strip, a terminal resize or the
+   timer releases it (the caller owns those). *)
+type mouse_close_hold = {
+  hold_items : string list; (* every tab id at close time *)
+  hold_ids : string list; (* visible tab ids at close time *)
+  hold_widths : int list; (* their cell widths, parallel *)
+  hold_closed : string;
+  hold_target : string;
+  hold_x : int; (* clicked column, strip-relative *)
+}
+
+let held_tab_layout hold tabs =
+  let ids = List.map (fun tab -> tab.session_id) tabs in
+  let expected =
+    List.filter (fun id -> id <> hold.hold_closed) hold.hold_items
+  in
+  let unchanged = ids = hold.hold_items in
+  let removed = ids = expected in
+  if not (unchanged || removed) then None
+  else
+    let visible_ids =
+      List.filter (fun id -> List.mem id ids) hold.hold_ids
+    in
+    let visible_ids =
+      if removed && not (List.mem hold.hold_target visible_ids) then
+        List.sort
+          (fun a b ->
+            compare
+              (Option.value (find_index (fun id -> id = a) ids)
+                 ~default:max_int)
+              (Option.value (find_index (fun id -> id = b) ids)
+                 ~default:max_int))
+          (hold.hold_target :: visible_ids)
+      else visible_ids
+    in
+    let positions =
+      List.map (fun id -> find_index (fun other -> other = id) ids)
+        visible_ids
+    in
+    match positions with
+    | [] -> None
+    | Some start :: _ ->
+        if
+          List.exists
+            (fun (index, position) -> position <> Some (start + index))
+            (List.mapi (fun index position -> (index, position)) positions)
+        then None
+        else
+          let widths =
+            List.map
+              (fun id ->
+                match find_index (fun other -> other = id) hold.hold_ids with
+                | Some index ->
+                    Option.value (List.nth_opt hold.hold_widths index)
+                      ~default:1
+                | None -> 1)
+              visible_ids
+          in
+          let widths =
+            if not removed then Some widths
+            else
+              match
+                find_index (fun id -> id = hold.hold_target) visible_ids
+              with
+              | None -> None
+              | Some index ->
+                  let leading =
+                    if start > 0 then session_tab_overflow_width start
+                    else 0
+                  in
+                  let preceding =
+                    List.fold_left ( + ) 0
+                      (List.filteri (fun i _ -> i < index) widths)
+                  in
+                  (* the close glyph sits one cell in from the
+                     right edge: x = tab start + width - 2 *)
+                  let width = hold.hold_x - leading - preceding + 2 in
+                  if width < 1 then None
+                  else
+                    Some
+                      (List.mapi
+                         (fun i old -> if i = index then width else old)
+                         widths)
+          in
+          (match widths with
+           | None -> None
+           | Some widths ->
+               let count = List.length visible_ids in
+               let after = List.length tabs - start - count in
+               let before_width =
+                 if start > 0 then session_tab_overflow_width start else 0
+               in
+               Some
+                 {
+                   hl_start = start;
+                   hl_count = count;
+                   hl_widths = widths;
+                   hl_total = List.fold_left ( + ) 0 widths;
+                   hl_before_width = before_width;
+                   hl_after = after;
+                   hl_markers =
+                     before_width
+                     + if after > 0 then session_tab_overflow_width after
+                       else 0;
+                 })
+    | None :: _ -> None
+
+(* The layout the strip paints and hit-tests against: the held
+   layout while it still describes the tabs, else adaptive. *)
+let horizontal_layout_held ?hold ?previous_start ~width state =
+  match hold with
+  | Some hold -> (
+      match held_tab_layout hold state.tabs with
+      | Some layout -> layout
+      | None -> horizontal_layout ?previous_start ~width state)
+  | None -> horizontal_layout ?previous_start ~width state
+
+(* holdCloseCell: snapshot the visible window before [session_id]
+   closes; no neighbour (a lone tab) or a tab outside the visible
+   window holds nothing. A second close snapshots the held layout
+   it is closing from, so the hold chains. *)
+let make_mouse_close_hold ?hold ?previous_start ~width state session_id x =
+  let layout = horizontal_layout_held ?hold ?previous_start ~width state in
+  let visible =
+    List.filteri
+      (fun i _ -> i >= layout.hl_start && i < layout.hl_start + layout.hl_count)
+      state.tabs
+  in
+  match
+    ( find_index (fun tab -> tab.session_id = session_id) visible,
+      find_index (fun tab -> tab.session_id = session_id) state.tabs )
+  with
+  | Some _, Some item_index -> (
+      let target =
+        match List.nth_opt state.tabs (item_index + 1) with
+        | Some _ as next -> next
+        | None ->
+            if item_index = 0 then None
+            else List.nth_opt state.tabs (item_index - 1)
+      in
+      match target with
+      | None -> None
+      | Some target ->
+          Some
+            {
+              hold_items =
+                List.map (fun tab -> tab.session_id) state.tabs;
+              hold_ids = List.map (fun tab -> tab.session_id) visible;
+              hold_widths = layout.hl_widths;
+              hold_closed = session_id;
+              hold_target = target.session_id;
+              hold_x = x;
+            })
+  | _ -> None
+
 (* Tab under strip column [x]: (absolute index, tab, close-x
    column). The close glyph renders at cell end - 2 on hover. *)
-let tab_at_horizontal ?previous_start ~width state x =
-  let layout = horizontal_layout ?previous_start ~width state in
+let tab_at_horizontal ?hold ?previous_start ~width state x =
+  let layout = horizontal_layout_held ?hold ?previous_start ~width state in
   let rec go slot edge = function
     | [] -> None
     | cell_width :: rest ->
@@ -2431,8 +2597,8 @@ let tab_at_horizontal ?previous_start ~width state x =
 (* component/session-tabs.tsx slotAt: drag target index for a
    pointer column; columns past the last visible cell (overflow
    marker, add button) still target the last visible slot. *)
-let drag_target_horizontal ?previous_start ~width state x =
-  let layout = horizontal_layout ?previous_start ~width state in
+let drag_target_horizontal ?hold ?previous_start ~width state x =
+  let layout = horizontal_layout_held ?hold ?previous_start ~width state in
   (* session-tabs.tsx drag(): the target clamps to the last
      stored tab, never the promoted new-session slot *)
   let last_real =
@@ -2530,15 +2696,15 @@ let search_at_vertical ~width y =
    the right overflow marker): session-tabs.tsx showPlus renders
    it only when no promoted new-session (draft) tab is present,
    onMouseUp calls tabs.add (navigate home / new session). *)
-let add_at_horizontal ?previous_start ~width state x =
-  let layout = horizontal_layout ?previous_start ~width state in
+let add_at_horizontal ?hold ?previous_start ~width state x =
+  let layout = horizontal_layout_held ?hold ?previous_start ~width state in
   let has_draft = List.exists (fun tab -> tab.draft) state.tabs in
   if has_draft then false
   else
     let start = layout.hl_markers + layout.hl_total in
     x >= start && x < start + 3
 
-let render_tabs_horizontal ?color ?hovered ?dragging ?previous_start
+let render_tabs_horizontal ?color ?hovered ?dragging ?hold ?previous_start
     ?(frame = 0) ?(animations = true) ?(numbers = false)
     ?(marquee_offset = 0) ?marquee_leading ?(add_hovered = false)
     ~width state =
@@ -2546,7 +2712,7 @@ let render_tabs_horizontal ?color ?hovered ?dragging ?previous_start
   let theme = state.theme in
   let enabled = Option.value color ~default:state.color_enabled in
   let tabs = state.tabs in
-  let layout = horizontal_layout ?previous_start ~width state in
+  let layout = horizontal_layout_held ?hold ?previous_start ~width state in
   let start = layout.hl_start in
   let visible =
     tabs
@@ -2698,7 +2864,7 @@ let render_tabs_horizontal ?color ?hovered ?dragging ?previous_start
    hover as animation kept the wiring loop force-drawing the
    full frame every 80ms for as long as the pointer rested on
    the strip. *)
-let hover_marquee_active ?previous_start ~width state hovered =
+let hover_marquee_active ?hold ?previous_start ~width state hovered =
   match hovered with
   | None -> false
   | Some session_id -> (
@@ -2708,7 +2874,7 @@ let hover_marquee_active ?previous_start ~width state hovered =
       | None -> false
       | Some tab ->
           let layout =
-            horizontal_layout ?previous_start ~width state
+            horizontal_layout_held ?hold ?previous_start ~width state
           in
           let index =
             find_index (fun t -> t.session_id = session_id) state.tabs
