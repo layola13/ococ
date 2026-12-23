@@ -233,6 +233,7 @@
   AB7-S123 covered mini short-session/short-agent-empty dispatch.
   AB7-S124 covered mini short-prompt-empty/short-unknown dispatch.
   AB7-S125 covered mini eq-model/eq-agent dispatch.
+  AB7-S126 covered mini eq-prompt/eq-session dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
