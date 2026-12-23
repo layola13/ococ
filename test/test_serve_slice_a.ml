@@ -2569,4 +2569,54 @@ let () =
   check "D20-unreachable idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D21 non-retryable failure across arms (xiaomao 87041) =====
+     Face: retryable=false through the drain for the three
+     non-unreachable arms. D14-ctl pins unreachable
+     retryable=false only; provider/timeout/rate-limit with
+     the flag off are unpinned end to end, no product change:
+     (D21-provider/timeout/rate-limit) each fails once:
+     1 call, no sleep, Failed with the type kept, no
+     assistant, idle failed same type.
+     (D21-ctl) same provider error retryable=true fails once
+     then succeeds: 2 calls, one jittered 2000 sleep,
+     Succeeded, idle succeeded -- the flag alone decides. *)
+  let nonretryable_error type_ message =
+    Session_runner.provider_error ~retryable:false
+      {
+        Message.type_ = type_;
+        message;
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let d21_leg label type_ message =
+    let session, runner, requests, sleeps =
+      d15_leg [ nonretryable_error type_ message ]
+    in
+    (match prompt runner session label with
+     | Session_runner.Failed error ->
+         check (label ^ " type") (error.Message.type_ = type_)
+     | _ -> failwith ("test_serve_slice_a: " ^ label ^ " outcome"));
+    check (label ^ " one call") (List.length !requests = 1);
+    check (label ^ " no sleep") (!sleeps = []);
+    check (label ^ " no assistant") (assistants session = []);
+    check (label ^ " idle failed")
+      (match idle_outcome session with
+       | "failed", Some error -> error.Message.type_ = type_
+       | _ -> false)
+  in
+  d21_leg "d21-provider" "provider" "boom";
+  d21_leg "d21-timeout" "timeout" "timed out";
+  d21_leg "d21-rate-limit" "rate-limit" "slow down";
+  let session, runner, requests, sleeps =
+    d15_leg [ failing_error "provider" "boom" ]
+  in
+  check "D21-ctl outcome"
+    (prompt runner session "d21-ctl" = Session_runner.Succeeded);
+  check "D21-ctl two calls" (List.length !requests = 2);
+  check "D21-ctl jitter sleep"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D21-ctl idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
