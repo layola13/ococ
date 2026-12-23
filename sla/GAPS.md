@@ -7708,3 +7708,14 @@ headers. Credential-shaped values are all fake.
   oracle rebuild verified; whole+object 0 diff
   (24727 lines, fn peak 4976 cw_cmd_store),
   SA_HEAP_BYTES=1900000000, chunked assembly.
+
+AE12-S31 pair deterministic faces (13 new cases, 1151
+total): disabled config handler_fail (precedence over
+remote+url), remote+url handler_fail, remote consent
+non-tty no-yes eprintf code 1 (bad config = empty),
+remote tty prompt decline (n/no/junk/N/EOF) clack
+warn+prompt+info code 0. Ensure spawn/wait (probed
+bad-hostname ensure hangs, excluded), service_set
+remote random route, tunnel wait, /api/info + /api/pair
+success links/QR/SSH hint, pairing response errors and
+consent-ok faces unmodeled (POSTPARSE).

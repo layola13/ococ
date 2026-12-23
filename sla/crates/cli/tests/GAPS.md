@@ -594,3 +594,7 @@
   sides. Oracle normalize fix post-legs (2
   lines corrected equivalently, rebuild OK);
   whole+object 0 diff (24727 lines, fn 4976).
+
+AE12-S31 pair deterministic faces (13 cases): disabled,
+remote+url, remote consent refusal/decline only; ensure/
+tunnel/pairing success+errors unmodeled (POSTPARSE).

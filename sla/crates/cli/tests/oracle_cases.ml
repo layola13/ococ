@@ -1152,6 +1152,19 @@ let setups : (string * setup) list = [
   ("serve-service-config-shape", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "[]")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("serve-service-empty-password", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"password\":\"\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("serve-stdio-stdin-data", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
+  ("pair-disabled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"disabled\":true}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-disabled-remote-url", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"disabled\":true}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-disabled-url", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"disabled\":true}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-remote-url", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-remote-url-yes", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-remote-nontty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-remote-nontty-badconfig", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-remote-tty-n", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "n\n"; cwd_sub = "cwd" });
+  ("pair-remote-tty-no", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "no\n"; cwd_sub = "cwd" });
+  ("pair-remote-tty-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("pair-remote-tty-junk", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "maybe\n"; cwd_sub = "cwd" });
+  ("pair-remote-tty-n-upper", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = " N \n"; cwd_sub = "cwd" });
+  ("pair-disabled-false-remote-nontty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"disabled\":false}")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5481,5 +5494,44 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("serve-stdio-stdin-data", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
+  );
+  ("pair-disabled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"]))
+  );
+  ("pair-disabled-remote-url", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"; "--url"; "https://example.com"]))
+  );
+  ("pair-disabled-url", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--url"; "https://example.com"]))
+  );
+  ("pair-remote-url", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"; "--url"; "https://example.com"]))
+  );
+  ("pair-remote-url-yes", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"; "--yes"; "--url"; "https://example.com"]))
+  );
+  ("pair-remote-nontty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-remote-nontty-badconfig", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-remote-tty-n", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-remote-tty-no", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-remote-tty-eof", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-remote-tty-junk", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-remote-tty-n-upper", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
+  );
+  ("pair-disabled-false-remote-nontty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["pair"; "--remote"]))
   );
 ]

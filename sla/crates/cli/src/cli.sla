@@ -10713,6 +10713,78 @@ fn cl_cmd_reload(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_post_parse(st, cl_s("reload"));
 }
 
+// AE12-S31 pair deterministic execution tail (lib/cli.ml
+// pair_command 24869): service config read (error = empty),
+// disabled / remote+url handler errors, remote consent
+// non-tty refusal and tty prompt decline faces. No deps
+// gate, load_context or discovery clog on these faces.
+// Ensure spawn/wait, service_set remote random route,
+// tunnel wait, /api/info + /api/pair success links/QR/SSH
+// hint and pairing response errors are disclosed unmodeled
+// in GAPS; consent-ok faces stay POSTPARSE.
+fn cl_pair_frames(site: Str) -> Vec<Str> {
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_cat3(cl_s("at <anonymous> (/$bunfs/root/chunk-92shg3re.js:"),
+        site, cl_s(")")));
+    frames.push(cl_s("at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)"));
+    frames.push(cl_s("at cli.pair (definition) (/$bunfs/root/chunk-92shg3re.js:2:988)"));
+    return frames;
+}
+
+fn cl_pair_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let res: ClSvcCfgRes = cl_svc_read_config(st);
+    let config: SvcConfig = if res.ok {
+        res.config
+    } else {
+        svc_empty_config()
+    };
+    let remote: bool = cl_has_bool(parsed, cl_s("--remote"));
+    let url: ClOptStr = cl_value_of(parsed, cl_s("--url"));
+    let disabled: bool = match config.disabled {
+        Some(b) => { b },
+        None => { false }
+    };
+    if disabled {
+        return cl_flow_handler_error(0,
+            cl_s("Pairing requires the background service; run `opencode service unset disabled` first"),
+            cl_pair_frames(cl_s("2:1070")));
+    };
+    if remote && url.has {
+        return cl_flow_handler_error(0,
+            cl_s("--remote cannot be combined with --url"),
+            cl_pair_frames(cl_s("2:1203")));
+    };
+    let has_route: bool = match config.remote_route {
+        Some(_) => { true },
+        None => { false }
+    };
+    if !remote || has_route || config.remote_accepted {
+        return cl_post_parse(st, cl_s("pair"));
+    };
+    let yes: bool = cl_has_bool(parsed, cl_s("--yes"))
+        || cl_has_bool(parsed, cl_s("-y"));
+    if !yes && !(st.stdin_tty && st.stdout_tty) {
+        cl_eprint(st, cl_s("This will expose your OpenCode server to the internet.\nTraffic is end-to-end encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue.\n"));
+        return cl_flow_ok(1);
+    };
+    cl_print(st, cl_s("▲  This will expose your OpenCode server to the internet.\n▲  Traffic is end-to-end encrypted, and access requires your server password.\n▲  To pair locally instead, run `opencode pair` without the --remote flag.\n"));
+    if yes {
+        return cl_post_parse(st, cl_s("pair"));
+    };
+    cl_print(st, cl_s("◆  Expose your server to the internet? (Y/n) "));
+    let line: ClStdinLine = cl_read_stdin_line(st);
+    if !line.has {
+        return cl_flow_ok(0);
+    };
+    let answer: Str = cl_lower(cl_trim(line.line));
+    if cl_eq(answer, cl_s("")) || cl_eq(answer, cl_s("y"))
+        || cl_eq(answer, cl_s("yes")) {
+        return cl_post_parse(st, cl_s("pair"));
+    };
+    cl_print(st, cl_s("│\n●  Remote access was not enabled. To pair locally, run `opencode pair`.\n"));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_pair(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = cl_vf1(cl_s("--url"));
     let bf: Vec<Str> = Vec::new();
@@ -10733,7 +10805,7 @@ fn cl_cmd_pair(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_pair_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    return cl_post_parse(st, cl_s("pair"));
+    return cl_pair_exec(st, &res.parsed);
 }
 
 struct ClMachineParseRes {
