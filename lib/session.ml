@@ -174,6 +174,29 @@ let is_exact_root_fallback session =
 
 let touch session = session.time_updated <- Message.now_ms ()
 
+(* Accumulate one recorded provider step (SessionUsage.record:
+   context-sized tokens, provider cost wins over catalog) into
+   the session totals Info.cost / the stored tokens column read.
+   Called exactly once per completed step by the runner; the
+   assistant message settled for that step carries the same
+   recorded cost/tokens, so Info aggregation and the column
+   agree. Compaction spend is not recorded here: it rides the
+   compaction message plus the durable usage.recorded event and
+   stats adds it separately. *)
+let record_usage session (recorded : Session_usage.recorded) =
+  session.cost <- session.cost +. recorded.cost;
+  session.tokens <-
+    {
+      input = session.tokens.input + int_of_float recorded.tokens.input;
+      output = session.tokens.output + int_of_float recorded.tokens.output;
+      reasoning =
+        session.tokens.reasoning + int_of_float recorded.tokens.reasoning;
+      cache_read =
+        session.tokens.cache_read + int_of_float recorded.tokens.cache_read;
+      cache_write =
+        session.tokens.cache_write + int_of_float recorded.tokens.cache_write;
+    }
+
 (* Idempotent by message id: the same admitted prompt can reach
    history through more than one path (inbox promote at a step
    boundary, dequeue admit at settle, a wake drain beside the

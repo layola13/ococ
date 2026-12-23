@@ -655,7 +655,11 @@ let reduce state event =
              error =
                { Message.type_; message; status = None; retryAfterMs = None };
              content;
-             metadata = None;
+             (* Keep the settled error metadata (progress snapshot
+                merged under ToolFailure metadata by the runner):
+                the intermediate-step settlement persists it, so
+                the final-step fold must not drop it. *)
+             metadata;
            }
        in
        let content_items items =

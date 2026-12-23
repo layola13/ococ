@@ -9622,6 +9622,67 @@ let maybe_generate_title ctx ~session ~model =
    tool events on the SSE bus, publish-stream-event.ts). *)
 let serve_event_producer : Server_events.t option ref = ref None
 
+(* Recorded usage for one completed provider step, same口径 as
+   the publisher frame (server_events turn_recorded):
+   SessionUsage.record context-sized tokens, provider cost wins,
+   catalog pricing fallback. Pure: settlement sites recompute it
+   to stamp the assistant message; accumulation into the session
+   happens exactly once in record_step_usage below, so the
+   intermediate/final/length/content-filter settlements of one
+   step never double-count however many surfaces fold it. *)
+let recorded_of_turn ctx (model : Message.model_ref) (turn : Turn.result) =
+  let costs =
+    match Models_catalog.find_model ctx.catalog model.providerID model.id with
+    | Some info ->
+        List.map
+          (fun (cost : Models_catalog.cost) ->
+            {
+              Session_usage.tier_context_size =
+                Option.map float_of_int cost.tier_size;
+              input = cost.input;
+              output = cost.output;
+              cache_read = cost.cache_read;
+              cache_write = cost.cache_write;
+            })
+          info.cost
+    | None -> []
+  in
+  let usage = Option.value turn.Turn.usage ~default:Turn.empty_usage in
+  Session_usage.record
+    {
+      Session_usage.non_cached_input_tokens = usage.nonCachedInputTokens;
+      cache_read_input_tokens = usage.cacheReadInputTokens;
+      cache_write_input_tokens = usage.cacheWriteInputTokens;
+      output_tokens = usage.outputTokens;
+      reasoning_tokens = usage.reasoningTokens;
+      context_tokens = usage.contextTokens;
+      cost_usd = usage.cost_usd;
+      cost_source = usage.cost_source;
+      native = [];
+    }
+    costs
+
+(* Accumulate the step into session.cost/tokens (Info.cost and
+   the stored column) and publish the cumulative
+   session.usage.updated frame on serve. Called once per
+   Turn.complete Ok step in the step loop, before the
+   continuation/length/final branch: every such step was billed,
+   including content-filter, declined-tool and length-streak
+   error steps whose assistant may not settle. Retry attempts
+   that error before a terminal finish never reach here (their
+   usage is unreported); compaction spend stays on the
+   compaction message / usage.recorded path. *)
+let record_step_usage ctx session model turn =
+  let recorded = recorded_of_turn ctx model turn in
+  Session.record_usage session recorded;
+  Option.iter
+    (fun producer ->
+      Server_events.usage_updated producer ~session_id:session.Session.id
+        ~cost:session.Session.cost
+        ~tokens:(Session.tokens_json session.Session.tokens))
+    !serve_event_producer;
+  recorded
+
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
    here per session for the surface that settles the turn: serve
@@ -10063,6 +10124,9 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
          | (Ok () | Error "Step interrupted") when settle_final -> (
              match Turn.complete (Turn.fold (List.rev !collected)) with
              | Ok turn when turn.Turn.content <> [] ->
+                 (* Stamp only: the step loop already accumulated
+                    this step into session.cost exactly once. *)
+                 let recorded = recorded_of_turn ctx model turn in
                  ignore
                    (Session.add_message session
                       (Message.assistant ~agent:agent_id ~model
@@ -10083,7 +10147,8 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
                          ~finish:
                            (Turn.finish_reason_to_string
                               turn.Turn.finish.reason)
-                         ~tokens:turn.Turn.tokens turn.Turn.content));
+                         ~cost:recorded.cost ~tokens:recorded.tokens
+                         turn.Turn.content));
                  persist_session ctx session
              | _ -> ())
          | _ -> ());
@@ -10121,10 +10186,12 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
       ignore
         (Thread.create
            (fun () ->
+             let wake_session = ref None in
              (try
                 match Session_store.get ctx.store session_id with
                 | None -> ()
                 | Some session ->
+                    wake_session := Some session;
                     let agent_id =
                       Option.value session.Session.agent
                         ~default:(default_agent_id ctx)
@@ -10246,6 +10313,9 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                            Turn.complete (Turn.fold (List.rev !events))
                          with
                          | Ok turn ->
+                             let recorded =
+                               recorded_of_turn ctx model turn
+                             in
                              ignore
                                (Session.add_message session
                                   (Message.assistant
@@ -10263,7 +10333,8 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                                      ~finish:
                                        (Turn.finish_reason_to_string
                                           turn.finish.reason)
-                                     ~tokens:turn.tokens turn.content));
+                                     ~cost:recorded.cost
+                                     ~tokens:recorded.tokens turn.content));
                              Session_view.apply_execution session
                                ~now:(Message.now_ms ())
                                ~outcome:"succeeded" ~reason:"user"
@@ -10285,7 +10356,27 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                          Session.record_turn_failure ~agent:agent_id ~model
                            ?error:typed_error session message);
                     persist_session ctx session
-              with _ -> ());
+              with exn ->
+                (* Never swallow silently: an exception between
+                   the final add_message and persist would lose
+                   the settled step on refresh. Log it and still
+                   persist whatever settled (put_session is
+                   idempotent, so a second persist after a
+                   persist-side failure is safe). *)
+                append_log_line
+                  (Printf.sprintf
+                     "wake_session failed session=%s error=%s" session_id
+                     (Printexc.to_string exn));
+                Option.iter
+                  (fun session ->
+                    try persist_session ctx session
+                    with exn ->
+                      append_log_line
+                        (Printf.sprintf
+                           "wake_session persist failed session=%s \
+                            error=%s"
+                           session_id (Printexc.to_string exn)))
+                  !wake_session);
              Session_execution.finish_drain session_id;
              Mutex.lock wake_mutex;
              let pending =
@@ -11316,11 +11407,13 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                   retryAfterMs = None;
                 }
             in
+            let recorded = record_step_usage ctx session model turn in
             ignore
               (Session.add_message session
                  (Message.assistant ~agent:agent_id ~model
                     ~time_completed:(Message.now_ms ()) ~finish:"error"
-                    ~error:(session_error error)
+                    ~error:(session_error error) ~cost:recorded.cost
+                    ~tokens:recorded.tokens
                     (Message.fail_unsettled_tools turn.content)));
             persist_session ctx session;
             Error
@@ -11328,6 +11421,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                  ~retryable:(turn.finish.reason = Turn.Unknown)
                  error)
         | Ok turn ->
+            let recorded = record_step_usage ctx session model turn in
             let structured =
               Codemode_agents_wire.expected_output session
             in
@@ -11416,15 +11510,23 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                               | Some result -> result
                               | None -> Message.Null)
                           | _ -> Message.Null);
-                       providerExecuted = None;
+                       (* Final-step fold must land the same tool
+                          state the intermediate settlement persists:
+                          hosted executed flag and, for failures, the
+                          ToolFailure error_metadata (merged over
+                          the progress snapshot below). *)
+                       providerExecuted =
+                         (if settled.call.provider_executed then Some true
+                          else None);
                        native = None;
                        metadata =
                          (let own =
                             match settled.outcome with
                             | Tool_loop.Completed { metadata; _ } ->
                                 metadata
-                            | Tool_loop.Failed _ | Tool_loop.Declined ->
-                                None
+                            | Tool_loop.Failed _ ->
+                                Tool_loop.error_metadata settled
+                            | Tool_loop.Declined -> None
                           in
                           match
                             (Hashtbl.find_opt progress_by_id settled.call.id, own)
@@ -11482,7 +11584,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                   ~time_completed:(Message.now_ms ())
                   ~finish:
                     (Turn.finish_reason_to_string turn.finish.reason)
-                  ~tokens:turn.tokens settled_content
+                  ~cost:recorded.cost ~tokens:recorded.tokens settled_content
               in
               (* Intermediate step settles into the session (and
                  the store) now, as the original runner persists
@@ -11530,7 +11632,8 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                         ?time_first_token:turn.time_first_token
                         ?time_streamed:turn.time_streamed
                         ~time_completed:(Message.now_ms ())
-                        ~finish:"length" ~tokens:turn.tokens
+                        ~finish:"length" ~cost:recorded.cost
+                        ~tokens:recorded.tokens
                         turn.content));
                 ignore
                   (Session.add_message session
@@ -18357,7 +18460,7 @@ let acp_command args =
                                else error.Message.message))
                      | None -> Error (Acp.service_failure message))
                  | _ ->
-                     let finish, text =
+                     let finish, text, recorded =
                        match Turn.complete (Turn.fold (List.rev !events)) with
                        | Ok turn ->
                            ( Some
@@ -18367,12 +18470,25 @@ let acp_command args =
                              |> List.filter_map (function
                                   | Message.Text { text; _ } -> Some text
                                   | _ -> None)
-                             |> String.concat "" )
-                       | Error _ -> (None, "")
+                             |> String.concat "",
+                             Some (recorded_of_turn ctx model turn) )
+                       | Error _ -> (None, "", None)
                      in
                      if text <> "" && turn_result = Ok () then
-                       Session.add_assistant ~agent:agent_id ~model session
-                         text;
+                       ignore
+                         (Session.add_message session
+                            (Message.assistant_text ~agent:agent_id ~model
+                               ?cost:
+                                 (Option.map
+                                    (fun (r : Session_usage.recorded) ->
+                                      r.cost)
+                                    recorded)
+                               ?tokens:
+                                 (Option.map
+                                    (fun (r : Session_usage.recorded) ->
+                                      r.tokens)
+                                    recorded)
+                               ~time_completed:(Message.now_ms ()) text));
                      (* turn.ts settle: usage_update before the
                         response (used = last step total, size =
                         model context limit, cost = session +
