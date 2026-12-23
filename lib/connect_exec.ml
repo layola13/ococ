@@ -40,7 +40,7 @@ type t = {
   mutable pending : pending option;
   mutable answers : (string * string * (string * Json.t) list) option;
   mutable before_ids : string list;
-  mutable integration_name : string;
+  mutable integration_name : string option;
 }
 
 let create env =
@@ -50,7 +50,7 @@ let create env =
     pending = None;
     answers = None;
     before_ids = [];
-    integration_name = "";
+    integration_name = None;
   }
 
 let integrations t = t.env.integrations ()
@@ -79,6 +79,29 @@ let credential_ids integration =
 let find_integration t id =
   List.find_opt (fun item -> item.Connect.id = id) (integrations t)
 
+(* dialogs/integration connected(): the toast baseline is the
+   integration captured when its method was picked
+   (Connect.snapshot_of, carried on the state through the form
+   and the key prompt), not the catalog as it stands when the
+   attempt starts or the key is submitted -- a credential
+   another client adds meanwhile is the first "new" one, and a
+   rename meanwhile does not rename the toast. Without a
+   captured snapshot for this integration (an action driven
+   without the dialog), the current catalog is the baseline. *)
+let capture_baseline t state integration_id =
+  match state.Tui_app.connect_snapshot with
+  | Some snapshot when snapshot.Connect.snapshot_id = integration_id ->
+      t.before_ids <- snapshot.Connect.snapshot_before_ids;
+      t.integration_name <- Some snapshot.Connect.snapshot_name
+  | _ -> (
+      match find_integration t integration_id with
+      | Some item ->
+          t.before_ids <- credential_ids item;
+          t.integration_name <- Some item.Connect.name
+      | None ->
+          t.before_ids <- [];
+          t.integration_name <- None)
+
 (* connected(): invalidate + sync integration/model/provider
    (here: refresh the integration snapshot the dialog and model
    picker read), toast who signed in, then onConnected or clear. *)
@@ -88,9 +111,10 @@ let connected t state integration_id =
   let state = refresh t state in
   let updated = find_integration t integration_id in
   let name =
-    match updated with
-    | Some item -> item.Connect.name
-    | None -> t.integration_name
+    match t.integration_name with
+    | Some name -> name
+    | None -> (
+        match updated with Some item -> item.Connect.name | None -> "")
   in
   let message =
     Connect.connected_toast ~integration_name:name
@@ -126,11 +150,7 @@ let attempt_of_auth (attempt : Auth_login.attempt) : Connect.attempt =
    (even all-skipped), None for a direct method selection. *)
 let start_method t state ~integration_id ~method_id ~answer =
   let integration = find_integration t integration_id in
-  (match integration with
-   | Some item ->
-       t.before_ids <- credential_ids item;
-       t.integration_name <- item.Connect.name
-   | None -> ());
+  capture_baseline t state integration_id;
   (* The action id may carry an occurrence suffix when several
      choices share the method value; the wire id is the base. *)
   let method_id, method_ =
@@ -262,11 +282,7 @@ let handle t state (action : Tui_app.action) =
             Some answers
         | _ -> None
       in
-      (match find_integration t integration_id with
-       | Some item ->
-           t.before_ids <- credential_ids item;
-           t.integration_name <- item.Connect.name
-       | None -> ());
+      capture_baseline t state integration_id;
       match
         t.env.client.Auth_login.connect_key ~integration_id ~key ~answer
       with
