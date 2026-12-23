@@ -8105,3 +8105,208 @@ fn th_edrive_probe(d: ThEntryDrive) -> Str {
     out = th_cat(out, d.outcome);
     return out;
 }
+
+// ---------- cli entry true assembly (bin/main.ml + Cli.run/root) ----------
+// Boot mask bits in execution order: 1 sigpipe-ignore,
+// 2 gc-tune(space_overhead 40, max 500), 4 daemon-gate,
+// 8 backtrace-record, 16 no_proxy merge+putenv x2,
+// 32 osc7577 unset (swallowed), 64 deps-gate arm,
+// 128 ensure_dirs, 256 debug-log init, 512 logs-start.
+// Empty argv: Cli.run still does 8..64, skips 128..512,
+// exits 1. Daemon: only 1+2+4, daemon_main owns the rest.
+fn th_main_boot_mask(argc: i64, daemon: bool) -> i64 {
+    if daemon { return 1 + 2 + 4; };
+    if argc <= 0 { return 1 + 2 + 4 + 8 + 16 + 32 + 64; };
+    return 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 + 512;
+}
+
+fn th_main_boot_order(mask: i64) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    if mask & 1 != 0 { th_push_str(&parts, th_s("sigpipe")); };
+    if mask & 2 != 0 { th_push_str(&parts, th_s("gc")); };
+    if mask & 4 != 0 { th_push_str(&parts, th_s("daemon-gate")); };
+    if mask & 8 != 0 { th_push_str(&parts, th_s("backtrace")); };
+    if mask & 16 != 0 { th_push_str(&parts, th_s("no-proxy")); };
+    if mask & 32 != 0 { th_push_str(&parts, th_s("osc7577-unset")); };
+    if mask & 64 != 0 { th_push_str(&parts, th_s("deps-gate")); };
+    if mask & 128 != 0 { th_push_str(&parts, th_s("ensure-dirs")); };
+    if mask & 256 != 0 { th_push_str(&parts, th_s("debug-log")); };
+    if mask & 512 != 0 { th_push_str(&parts, th_s("logs-start")); };
+    return th_join_list(parts, th_s(","));
+}
+
+// Cli.run tail: [] -> 1 unguarded; [_] -> guard(root []);
+// _::args -> guard(dispatch_with_precheck). Returns
+// kind*10+guarded: 0 empty, 1 root, 2 precheck-dispatch.
+fn th_main_route(argc: i64) -> i64 {
+    if argc <= 0 { return 0; };
+    if argc == 1 { return 11; };
+    return 21;
+}
+
+// Guard pretty kinds: 0 Cli_exit code passthrough,
+// 1 Sys.Break 130 quiet, 2 Handler_pretty, 3 Handler_error,
+// 4 generic exn. 2..4 print logs-failed + stderr, exit 1.
+fn th_guard_pretty(kind: i64, fail: bool, text: Str) -> Str {
+    if kind == 2 {
+        if fail {
+            return th_cat(th_s("Cause([Fail("), th_cat(text, th_s(")])")));
+        };
+        return th_cat(th_s("Cause([Die("), th_cat(text, th_s(")])")));
+    };
+    if kind == 3 {
+        if fail {
+            return th_cat(th_s("Cause([Fail(Error: "), th_cat(text, th_s("))])")));
+        };
+        return th_cat(th_s("Cause([Die(Error: "), th_cat(text, th_s("))])")));
+    };
+    if kind == 4 {
+        return th_cat(th_s("Cause([Die(Error: "), th_cat(text, th_s("))])")));
+    };
+    return th_s("");
+}
+
+fn th_guard_stderr(kind: i64, text: Str, frames: Vec<Str>) -> Str {
+    if kind == 2 { return text; };
+    if kind == 3 {
+        let out: Str = th_cat(th_s("Error: "), text);
+        let i: u64 = 0;
+        while i < len(frames) {
+            out = th_cat(out, th_s("\n    "));
+            out = th_cat(out, frames[i]);
+            i = i + 1;
+        }
+        return out;
+    };
+    return th_s("");
+}
+
+// root_command session schema: absent ok; "" reaches server
+// 500; non-"ses" prefix schema error. 0 ok, 1 empty-500,
+// 2 schema. Checked after positional validation, but
+// --server connect failure raises before it in start().
+fn th_root_session_error(has: bool, id: Str) -> i64 {
+    if has == false { return 0; };
+    if id.len == 0 { return 1; };
+    if id.len < 3 { return 2; };
+    if th_eq(str_sub(id, 0, 3), th_s("ses")) { return 0; };
+    return 2;
+}
+
+fn th_root_session_message(kind: i64) -> Str {
+    if kind == 1 { return th_s("Error: UnexpectedStatus: 500"); };
+    if kind == 2 {
+        return th_s("Error: Expected a string starting with \"ses\"\n  at [\"sessionID\"]");
+    };
+    return th_s("");
+}
+
+// root start classification. Inputs injected from parse:
+// help/version win first; parse error; positional shape
+// (0 cwd, 1 dir chdir, 2 bad single, 3 extras); server
+// conflict/connect error raises before session schema;
+// then deps-gate flush + root_tui.
+// Returns: 0 help, 1 version, 2 parse-error, 3 bad-positional,
+// 4 extras, 5 server-raise, 6 session-error exit1, 7 tui.
+fn th_root_start(has_help: bool, has_version: bool, parse_ok: bool,
+                 positional: i64, server_raise: bool,
+                 session_kind: i64) -> i64 {
+    if has_help { return 0; };
+    if has_version { return 1; };
+    if parse_ok == false { return 2; };
+    if positional == 2 { return 3; };
+    if positional == 3 { return 4; };
+    if server_raise { return 5; };
+    if session_kind != 0 { return 6; };
+    return 7;
+}
+
+// root_tui auto = --auto|--yolo|--dangerously-skip-permissions;
+// continue = --continue|-c. Mask: 1 auto, 2 continue,
+// 4 prompt present, 8 session present, 16 server endpoint,
+// 32 chdir happened (single dir positional).
+fn th_root_tui_mask(auto: bool, yolo: bool, skip_perms: bool,
+                    cont: bool, cont_short: bool, has_prompt: bool,
+                    has_session: bool, has_server: bool,
+                    chdir: bool) -> i64 {
+    let mask: i64 = 0;
+    if auto || yolo || skip_perms { mask = mask + 1; };
+    if cont || cont_short { mask = mask + 2; };
+    if has_prompt { mask = mask + 4; };
+    if has_session { mask = mask + 8; };
+    if has_server { mask = mask + 16; };
+    if chdir { mask = mask + 32; };
+    return mask;
+}
+
+// ThMain assembly state: boot -> route -> (root tui loop |
+// dispatch) -> guard exit. Exit set exactly once; daemon
+// and empty-argv paths never enter the TUI loop.
+struct ThMain {
+    phase: i64,
+    boot_mask: i64,
+    route: i64,
+    exit_code: i64,
+    loop_entered: bool,
+}
+
+fn th_main_new() -> ThMain {
+    return ThMain { phase: 0, boot_mask: 0, route: 0,
+                    exit_code: 0, loop_entered: false };
+}
+
+fn th_main_boot(m: &ThMain, argc: i64, daemon: bool) -> i64 {
+    if m.phase != 0 { return 0; };
+    m.boot_mask = th_main_boot_mask(argc, daemon);
+    if daemon {
+        m.phase = 3;
+        return m.boot_mask;
+    };
+    m.route = th_main_route(argc);
+    if argc <= 0 {
+        m.phase = 3;
+        m.exit_code = 1;
+        return m.boot_mask;
+    };
+    m.phase = 1;
+    return m.boot_mask;
+}
+
+fn th_main_enter_tui(m: &ThMain, root_kind: i64) -> i64 {
+    if m.phase != 1 { return 0; };
+    if root_kind != 7 { return 0; };
+    m.phase = 2;
+    m.loop_entered = true;
+    return 1;
+}
+
+fn th_main_finish(m: &ThMain, guard_kind: i64, code: i64) -> i64 {
+    if m.phase == 3 { return m.exit_code; };
+    if m.phase == 0 { return 0; };
+    m.phase = 3;
+    if guard_kind == 1 {
+        m.exit_code = 130;
+    } else if guard_kind >= 2 {
+        m.exit_code = 1;
+    } else {
+        m.exit_code = code;
+    };
+    return m.exit_code;
+}
+
+fn th_main_probe(m: ThMain) -> Str {
+    let out: Str = str_from_string(format("{}", m.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", m.boot_mask)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", m.route)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", m.exit_code)));
+    out = th_cat(out, th_s(","));
+    if m.loop_entered {
+        out = th_cat(out, th_s("loop"));
+    } else {
+        out = th_cat(out, th_s("noloop"));
+    };
+    return out;
+}

@@ -449,3 +449,24 @@ render before on_settle), interrupted flag wins over transport
 result, settle exactly once. Session/Turn/Message payloads and
 real orig-vs-assembled pty still wait on cli entry assembly.
 pty_smoke gained --script entry (submit, esc, esc, ctrl+c).
+
+Cli entry true assembly landed meanwhile (bin/main.ml,
+lib/cli.ml run/root_command): ThMain boot mask/order
+(sigpipe-ignore, gc tune, daemon gate, backtrace, NO_PROXY
+merge+putenv x2, OSC7577 unset swallowed, deps-gate arm,
+ensure_dirs, debug-log init, logs-start; empty argv skips
+dirs/debug/logs and exits 1 unguarded; daemon stops after
+the gate), route ([] 1 / [_] guard root / args guard
+precheck-dispatch), guard pretty/stderr shapes (Cli_exit
+passthrough, Sys.Break 130 quiet, Handler_pretty/error and
+generic exn print logs-failed Cause + stderr, exit 1),
+root start classification (help>version>parse>positional>
+server-raise>session-schema>deps-flush+root_tui; session
+"" 500 vs non-ses schema message verbatim), root_tui mask
+(auto/yolo/skip-perms, continue/-c, prompt/session/server/
+chdir). ThMain phase machine: boot -> enter-tui only on
+root kind 7 -> finish sets exit exactly once. Remaining:
+root_tui body (state/drive/transport payloads), dispatch
+subcommand bodies (mini Kit untouched), pty orig-vs-
+assembled real run once an assembled binary exists.
+pty_smoke gained --script main.
