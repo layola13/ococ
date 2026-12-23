@@ -28,7 +28,8 @@
 // double/triple-click word/line selection,
 // TUI75 themediscwire custom theme discovery +
 // paint token subset, TUI76 builtinwire 32
-// builtin v1 themes paint subset).
+// builtin v1 themes paint subset, TUI77 v2wire
+// opencode-classic + custom v2 paint subset).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -150,13 +151,32 @@ fn main() -> i64 {
     // table (lib builtin_v1_documents verbatim,
     // subset literal resolution disclosed);
     // custom same-name wins over builtin, unknown
-    // name and opencode-classic/system fall back
-    // to opencode paint disclosed, change
-    // invalidates + toast lines recomputed.
-    // System generation, oklch migration/full
-    // tokens, v2 documents, dialog-theme-list,
-    // theme toggle/ac dispatch unwired disclosed;
-    // line mode never paints the override.
+    // name and system fall back to opencode paint
+    // disclosed, change invalidates + toast lines
+    // recomputed. V2wire (TUI77):
+    // opencode-classic with no custom hit applies
+    // the gen-extracted classic v2 subset table
+    // (lib opencode_classic_json verbatim,
+    // resolve_v2 subset resolution disclosed);
+    // a custom v2 document (base present, theme
+    // absent) is subset-resolved at runtime
+    // (deep_merge base+mode, $hue reference
+    // chains with cycle detection, color_at
+    // paths; primary=text.action.primary.
+    // $selected, border=border.base, feedback
+    // text.feedback.*.base, text=text.base,
+    // textMuted=text.muted, backgroundPanel=
+    // background.raised.base) into ThPw
+    // overrides, custom same-name wins over
+    // classic/builtin, text.base missing/invalid
+    // whole-error falls back to opencode paint
+    // disclosed, other keys lib color_or
+    // fallbacks, change invalidates + toast
+    // lines recomputed. System generation,
+    // oklch migration/full tokens,
+    // dialog-theme-list, theme toggle/ac
+    // dispatch unwired disclosed; line mode
+    // never paints the override.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);

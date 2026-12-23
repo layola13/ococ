@@ -2640,3 +2640,103 @@ builtinwire (TH_SEGMENT) and concatenates in
 oracle order. Pty --script builtinwire preset
 added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+V2wire wiring landed (TUI77, parent 97c4e20d
+TUI76 builtinwire, cumulative 520): segment
+v2wire, tui_bin + tui_host orchestration only,
+no lib module re-ported, payload/root
+untouched. Builtinwire left opencode-classic
+falling back to opencode paint and custom
+v2/base documents recorded unresolved. Gen now
+extracts the classic document verbatim from lib
+tui_themes.ml opencode_classic_json and resolves
+the paint token subset for both modes with lib
+resolve_v2 semantics (deep_merge of base + mode
+document, $hue reference chains with cycle
+detection, color_at paths), emitting packed
+light/dark tables into SLA + oracle;
+extraction口径 is gen-time subset resolution
+only, disclosed. Custom v2 documents (base
+present, theme absent per lib resolve_source;
+discovery keeps theme-or-base documents) are
+parsed and subset-resolved at runtime with the
+same semantics. The paint subset path mapping
+is disclosed: primary (8) =
+text.action.primary.$selected, border (6) =
+border.base, error (10) / warning (11) /
+success (12) / info (13) =
+text.feedback.*.base, text (0) = text.base,
+textMuted (1) = text.muted, backgroundPanel
+(3) = background.raised.base, consulted by
+th_pw_row and the toast rows via ThPw
+overrides. th_v2_apply wraps th_bw_apply (prior
+entries frozen): discovery failure, a custom
+v1 hit (theme present, including theme+base),
+builtin, unknown, system and opencode delegate
+unchanged; a custom same-name v2 hit wins over
+classic/builtin; opencode-classic with no
+custom hit applies the gen table. text.base
+missing or invalid is a whole-document error
+(lib color_at text.base): td state 6, fallback
+to opencode paint with applied_name opencode,
+disclosed (a custom classic/ayu v2 error does
+not fall through to the classic/builtin paint).
+Other keys use lib color_or fallbacks: muted
+falls back to text.base, raised.base to
+background.base to transparent, primary
+$selected to primary base to transparent,
+border/feedback to transparent;
+resolved/missing/invalid count direct-path
+results for the 9 subset keys while fallback
+values still enter the override. v2 none and
+numbers are invalid colors (transparent and
+literal hex and $refs only). A changed
+override, effective mode or applied name
+invalidates for repaint and toast lines are
+recomputed; an unchanged reload does not
+invalidate; line mode never paints the
+override. v2_state: 1 classic applied, 2
+custom v2 applied, 3 custom v2 whole error
+fallback, 4 delegated to th_bw_apply; bw_state
+keeps its builtinwire classification.
+Reference/lookup depth caps at 128, disclosed
+(lib resolve_ref is cycle-checked, intermediate
+lookup is not). Not wired, disclosed per item:
+system theme generation (falls back to
+opencode; a custom system.json v1/v2 applies),
+oklch full migration and the full token set
+(subset only), dialog-theme-list, theme
+toggle/ac dispatch, edge autoscroll, host
+clipboard spawn (no spawn extern; OSC52 only),
+editor real-exec, transcript off-screen stitch
++ sidebar/tab clip, save_setting write-back,
+wide-grapheme width (char cells),
+dialog/tab/scrollbar/transcript mouse targets
+beyond the toast box. Script injections
+disclosed per item: tdirs|/tfile|/tclear/tdisc
+plus reply|/ev|/cfg|/tui|/envc|/mux|/speed|/
+accel|/now|/show|/dismiss/activate/tick as
+builtinwire (injected dirs/files; the bin reads
+the real fs). Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/multiclick/
+themedisc/builtin semantics unchanged: caps
+scheme recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, line mode no mouse/no
+selection/no scroll/no toast. Validation is
+native only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run 0
+diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap
+arena, so the runner executes the prior
+segments plus v2wire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+v2wire preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.

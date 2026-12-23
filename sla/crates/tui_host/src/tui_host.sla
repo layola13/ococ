@@ -62797,6 +62797,7 @@ struct ThTd {
     applied_name: Str,
     bw_state: i64,
     bw_index: i64,
+    v2_state: i64,
     inj_dir: Vec<Str>,
     inj_name: Vec<Str>,
     inj_kind: Vec<i64>,
@@ -62814,6 +62815,7 @@ fn th_td_new() -> ThTd {
         resolved: 0, missing: 0, invalid: 0,
         applied_name: th_s("opencode"),
         bw_state: 0, bw_index: 0 - 1,
+        v2_state: 0,
         inj_dir: Vec::new(), inj_name: Vec::new(),
         inj_kind: Vec::new(), inj_text: Vec::new(),
     };
@@ -63549,6 +63551,475 @@ fn th_bw_trace(td: &ThTd, t: &ThToast, sel: &ThSel,
     return out;
 }
 
+
+// ---------- v2wire (TUI77) ----------
+// Builtinwire left opencode-classic falling back
+// to opencode paint (bw_state=4) and custom
+// v2/base documents recorded unresolved (td
+// state 4). The classic table below is generated
+// by gen from the lib classic document verbatim
+// (lib/tui_themes.ml opencode_classic_json),
+// resolving the paint token subset for both modes
+// with lib resolve_v2 semantics: deep_merge of
+// base + mode document, $hue reference chains
+// with cycle detection, color_at paths.
+// Extraction口径: gen-time subset resolution only,
+// disclosed. Custom v2 documents are parsed and
+// subset-resolved at runtime below with the same
+// semantics (lib resolve_source: theme present
+// resolves v1, otherwise v2; discovery keeps
+// theme-or-base documents). Paint subset path
+// mapping disclosed: primary (8) =
+// text.action.primary.$selected, border (6) =
+// border.base, error (10) / warning (11) /
+// success (12) / info (13) =
+// text.feedback.*.base, text (0) = text.base,
+// textMuted (1) = text.muted, backgroundPanel
+// (3) = background.raised.base; consulted by
+// th_pw_row and the toast rows via ThPw
+// overrides. th_v2_apply wraps th_bw_apply
+// (prior entries frozen): discovery failure, a
+// custom v1 hit, builtin, unknown, system and
+// opencode delegate unchanged; a custom
+// same-name v2 hit wins over classic/builtin;
+// opencode-classic with no custom hit applies
+// the gen table. text.base missing or invalid
+// is a whole-document error (lib color_at
+// text.base): td state 6, fallback to opencode
+// paint with applied_name opencode, disclosed.
+// Other keys use lib color_or fallbacks: muted
+// falls back to text.base, raised.base to
+// background.base to transparent, primary
+// $selected to primary base to transparent,
+// border/feedback to transparent; resolved /
+// missing / invalid count direct-path results
+// for the 9 subset keys, fallback values still
+// enter the override. A changed override,
+// effective mode or applied name invalidates
+// for repaint; callers recompute toast lines.
+// Line mode never paints the override.
+// v2_state: 1 classic applied, 2 custom v2
+// applied, 3 custom v2 whole error fallback,
+// 4 delegated to th_bw_apply. bw_state keeps
+// its builtinwire classification (classic 4,
+// custom wins 2). Reference/lookup depth caps
+// at 128 (disclosed; lib resolve_ref is
+// cycle-checked, intermediate lookup is not).
+// NOT wired, disclosed per item: system theme
+// generation, oklch full migration / full token
+// set (subset only), dialog-theme-list, theme
+// toggle/ac dispatch, edge autoscroll, host
+// clipboard spawn (OSC52 only), editor
+// real-exec, transcript stitch + sidebar/tab
+// clip, save_setting write-back, wide-grapheme
+// width (char cells), script injections
+// (tdirs|/tfile|/tclear/tdisc plus reply|/ev|/
+// cfg|/tui|/envc|/mux|/speed|/accel|/now|/show|/
+// dismiss/activate/tick as builtinwire).
+
+fn th_v2_classic_vals(mode: i64) -> Vec<i64> {
+    let vals: Vec<i64> = Vec::new();
+    if mode == 0 {
+        th_push_i64(&vals, 437918463);
+        th_push_i64(&vals, 2324335359);
+        th_push_i64(&vals, 4210752255);
+        th_push_i64(&vals, 3099113727);
+        th_push_i64(&vals, 998103295);
+        th_push_i64(&vals, 3510124031);
+        th_push_i64(&vals, 3599509503);
+        th_push_i64(&vals, 1033525247);
+        th_push_i64(&vals, 830969343);
+    } else {
+        th_push_i64(&vals, 4008636159);
+        th_push_i64(&vals, 2155905279);
+        th_push_i64(&vals, 336860415);
+        th_push_i64(&vals, 1212696831);
+        th_push_i64(&vals, 4206003199);
+        th_push_i64(&vals, 3765204479);
+        th_push_i64(&vals, 4121379583);
+        th_push_i64(&vals, 2144899071);
+        th_push_i64(&vals, 1454818047);
+    };
+    return vals;
+}
+
+fn th_v2_pair(b: i64, o: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    th_push_i64(&out, b);
+    th_push_i64(&out, o);
+    return out;
+}
+
+// Node -2 is the empty-object sentinel (lib
+// default {} for a missing base/mode document);
+// -1 is missing.
+fn th_v2_is_obj(j: &ThJson, node: i64) -> bool {
+    if node == 0 - 2 { return true; };
+    if node < 0 { return false; };
+    return j.kinds[node as usize] == 5;
+}
+
+fn th_v2_find(j: &ThJson, node: i64,
+              key: Str) -> i64 {
+    if node == 0 - 2 { return 0 - 1; };
+    return th_tw_find_last(j, node, key);
+}
+
+// Merged-value lookup over a (base, overlay)
+// pair simulating lib deep_merge + lookup /
+// lookup_in: both present objects merge key by
+// key, otherwise the overlay (or the sole side)
+// is the value; an intermediate $ref string
+// resolves its target path from the root pair
+// and continues with the remaining keys.
+fn th_v2_lookup(j: &ThJson, rb: i64, ro: i64,
+                b: i64, o: i64, path: Vec<Str>,
+                at: i64, depth: i64) -> Vec<i64> {
+    if at >= len(path) as i64 {
+        return th_v2_pair(b, o);
+    };
+    if depth > 128 {
+        return th_v2_pair(0 - 1, 0 - 1);
+    };
+    let key: Str = path[at as usize];
+    if b != 0 - 1 && o != 0 - 1
+            && th_v2_is_obj(j, b)
+            && th_v2_is_obj(j, o) {
+        let b2: i64 = th_v2_find(j, b, key);
+        let o2: i64 = th_v2_find(j, o, key);
+        if b2 == 0 - 1 && o2 == 0 - 1 {
+            return th_v2_pair(0 - 1, 0 - 1);
+        };
+        return th_v2_lookup(j, rb, ro, b2, o2,
+            path, at + 1, depth);
+    };
+    let single: i64 = 0 - 1;
+    if b != 0 - 1 && o != 0 - 1 {
+        single = o;
+    } else if b != 0 - 1 {
+        single = b;
+    } else if o != 0 - 1 {
+        single = o;
+    };
+    if single == 0 - 1 {
+        return th_v2_pair(0 - 1, 0 - 1);
+    };
+    if single >= 0
+            && j.kinds[single as usize] == 3 {
+        let s: Str = j.vals[single as usize];
+        if s.len > 1 && str_byte(s, 0) == 36 {
+            let target: Vec<Str> = th_dl_split(
+                str_sub(s, 1, s.len - 1), 46);
+            let resolved: Vec<i64> = th_v2_lookup(
+                j, rb, ro, rb, ro, target, 0,
+                depth + 1);
+            if resolved[0] == 0 - 1
+                    && resolved[1] == 0 - 1 {
+                return th_v2_pair(0 - 1, 0 - 1);
+            };
+            return th_v2_lookup(j, rb, ro,
+                resolved[0], resolved[1], path, at,
+                depth + 1);
+        };
+        return th_v2_pair(0 - 1, 0 - 1);
+    };
+    if th_v2_is_obj(j, single) {
+        let child: i64 = th_v2_find(j, single, key);
+        if child == 0 - 1 {
+            return th_v2_pair(0 - 1, 0 - 1);
+        };
+        return th_v2_lookup(j, rb, ro, child, 0 - 1,
+            path, at + 1, depth);
+    };
+    return th_v2_pair(0 - 1, 0 - 1);
+}
+
+// Leaf node of a merged pair: -1 missing,
+// -3 merged object, otherwise the node index.
+fn th_v2_leaf(j: &ThJson, b: i64, o: i64) -> i64 {
+    if b == 0 - 1 && o == 0 - 1 {
+        return 0 - 1;
+    };
+    if b != 0 - 1 && o != 0 - 1 {
+        if th_v2_is_obj(j, b) && th_v2_is_obj(j, o) {
+            return 0 - 3;
+        };
+        return o;
+    };
+    if b != 0 - 1 { return b; };
+    return o;
+}
+
+// Lib resolve_ref, packed rgba or -1 invalid:
+// transparent, literal hex, $ref chain with
+// cycle detection; none/numbers/objects invalid.
+fn th_v2_resolve_node(j: &ThJson, rb: i64,
+                      ro: i64, node: i64,
+                      chain: Vec<Str>) -> i64 {
+    if node < 0 { return 0 - 1; };
+    if j.kinds[node as usize] != 3 {
+        return 0 - 1;
+    };
+    let s: Str = j.vals[node as usize];
+    if th_eq(s, th_s("transparent")) {
+        return th_td_pack(th_color_transparent());
+    };
+    if s.len > 0 && str_byte(s, 0) == 35 {
+        if th_hex_ok(s) == false { return 0 - 1; };
+        return th_td_pack(th_color_of_hex(s));
+    };
+    if s.len > 1 && str_byte(s, 0) == 36 {
+        if len(chain) >= 128 { return 0 - 1; };
+        let i: u64 = 0;
+        while i < len(chain) {
+            if th_eq(chain[i], s) { return 0 - 1; };
+            i = i + 1;
+        }
+        let target: Vec<Str> = th_dl_split(
+            str_sub(s, 1, s.len - 1), 46);
+        let pair: Vec<i64> = th_v2_lookup(
+            j, rb, ro, rb, ro, target, 0, 0);
+        if pair[0] == 0 - 1 && pair[1] == 0 - 1 {
+            return 0 - 1;
+        };
+        let leaf: i64 = th_v2_leaf(j, pair[0],
+            pair[1]);
+        if leaf < 0 { return 0 - 1; };
+        th_push_str(&chain, s);
+        return th_v2_resolve_node(j, rb, ro, leaf,
+            chain);
+    };
+    return 0 - 1;
+}
+
+fn th_v2_path(a: Str, b: Str, c: Str,
+               d: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if a.len > 0 { th_push_str(&out, a); };
+    if b.len > 0 { th_push_str(&out, b); };
+    if c.len > 0 { th_push_str(&out, c); };
+    if d.len > 0 { th_push_str(&out, d); };
+    return out;
+}
+
+// Lib color_at: packed rgba, -2 missing token,
+// -1 invalid color.
+fn th_v2_color_at(j: &ThJson, rb: i64, ro: i64,
+                  path: Vec<Str>) -> i64 {
+    let pair: Vec<i64> = th_v2_lookup(
+        j, rb, ro, rb, ro, path, 0, 0);
+    if pair[0] == 0 - 1 && pair[1] == 0 - 1 {
+        return 0 - 2;
+    };
+    let leaf: i64 = th_v2_leaf(j, pair[0], pair[1]);
+    if leaf < 0 { return 0 - 1; };
+    let chain: Vec<Str> = Vec::new();
+    return th_v2_resolve_node(j, rb, ro, leaf,
+        chain);
+}
+
+fn th_v2_zero14() -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let z: i64 = 0;
+    while z < 14 {
+        th_push_i64(&out, 0);
+        z = z + 1;
+    }
+    return out;
+}
+
+fn th_v2_preset(td: &ThTd, tw: &ThTw,
+                bw_state: i64) {
+    td.applies = td.applies + 1;
+    td.bw_state = bw_state;
+    td.bw_index = 0 - 1;
+    td.state = 3;
+    td.applied = 0;
+    td.eff_mode = tw.mode;
+    td.resolved = 0;
+    td.missing = 0;
+    td.invalid = 0;
+    td.applied_name = tw.name;
+}
+
+// Commit 9 subset values (ids 0,1,3,6,8,10,11,
+// 12,13 order) through the builtinwire commit.
+fn th_v2_commit_vals(td: &ThTd, pw: &ThPw,
+                     vals9: Vec<i64>) -> i64 {
+    let has: Vec<i64> = th_v2_zero14();
+    let vals: Vec<i64> = th_v2_zero14();
+    let ids: Vec<i64> = Vec::new();
+    th_push_i64(&ids, 0);
+    th_push_i64(&ids, 1);
+    th_push_i64(&ids, 3);
+    th_push_i64(&ids, 6);
+    th_push_i64(&ids, 8);
+    th_push_i64(&ids, 10);
+    th_push_i64(&ids, 11);
+    th_push_i64(&ids, 12);
+    th_push_i64(&ids, 13);
+    let k: i64 = 0;
+    while k < 9 {
+        has[ids[k as usize] as usize] = 1;
+        vals[ids[k as usize] as usize] =
+            vals9[k as usize];
+        k = k + 1;
+    }
+    return th_bw_commit(td, pw, has, vals);
+}
+
+fn th_v2_pick(direct: Vec<i64>, at: i64,
+              fallback: i64) -> i64 {
+    if direct[at as usize] >= 0 {
+        return direct[at as usize];
+    };
+    return fallback;
+}
+
+// Runtime custom v2 subset resolution. Caller
+// preset counters/applied_name/bw_state.
+fn th_v2_apply_doc(td: &ThTd, tw: &ThTw,
+                   pw: &ThPw, j: &ThJson,
+                   root: i64) -> i64 {
+    let rb: i64 = th_tw_find_last(j, root,
+        th_s("base"));
+    if rb == 0 - 1 { rb = 0 - 2; };
+    let mode_key: Str = th_s("light");
+    if tw.mode == 1 { mode_key = th_s("dark"); };
+    let ro: i64 = th_tw_find_last(j, root,
+        mode_key);
+    if ro == 0 - 1 { ro = 0 - 2; };
+    let direct: Vec<i64> = Vec::new();
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("base"),
+            th_s(""), th_s(""))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("muted"),
+            th_s(""), th_s(""))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("background"),
+            th_s("raised"), th_s("base"),
+            th_s(""))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("border"), th_s("base"),
+            th_s(""), th_s(""))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("action"),
+            th_s("primary"), th_s("$selected"))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("feedback"),
+            th_s("error"), th_s("base"))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("feedback"),
+            th_s("warning"), th_s("base"))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("feedback"),
+            th_s("success"), th_s("base"))));
+    th_push_i64(&direct, th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("feedback"),
+            th_s("info"), th_s("base"))));
+    let k: i64 = 0;
+    while k < 9 {
+        if direct[k as usize] == 0 - 2 {
+            td.missing = td.missing + 1;
+        } else if direct[k as usize] < 0 {
+            td.invalid = td.invalid + 1;
+        } else {
+            td.resolved = td.resolved + 1;
+        };
+        k = k + 1;
+    }
+    if direct[0] < 0 {
+        td.state = 6;
+        td.applied = 0;
+        td.applied_name = th_s("opencode");
+        td.v2_state = 3;
+        return th_bw_commit(td, pw, th_v2_zero14(),
+            th_v2_zero14());
+    };
+    let bg_base: i64 = th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("background"),
+            th_s("base"), th_s(""), th_s("")));
+    let bg_fb: i64 = 0;
+    if bg_base >= 0 { bg_fb = bg_base; };
+    let prim_base: i64 = th_v2_color_at(j, rb, ro,
+        th_v2_path(th_s("text"), th_s("action"),
+            th_s("primary"), th_s("base")));
+    let prim_fb: i64 = 0;
+    if prim_base >= 0 { prim_fb = prim_base; };
+    let vals9: Vec<i64> = Vec::new();
+    th_push_i64(&vals9, direct[0]);
+    th_push_i64(&vals9,
+        th_v2_pick(direct, 1, direct[0]));
+    th_push_i64(&vals9,
+        th_v2_pick(direct, 2, bg_fb));
+    th_push_i64(&vals9, th_v2_pick(direct, 3, 0));
+    th_push_i64(&vals9,
+        th_v2_pick(direct, 4, prim_fb));
+    th_push_i64(&vals9, th_v2_pick(direct, 5, 0));
+    th_push_i64(&vals9, th_v2_pick(direct, 6, 0));
+    th_push_i64(&vals9, th_v2_pick(direct, 7, 0));
+    th_push_i64(&vals9, th_v2_pick(direct, 8, 0));
+    td.state = 1;
+    td.applied = 1;
+    td.v2_state = 2;
+    return th_v2_commit_vals(td, pw, vals9);
+}
+
+fn th_v2_apply(td: &ThTd, tw: &ThTw,
+               pw: &ThPw) -> i64 {
+    td.v2_state = 4;
+    if td.ok == 0 {
+        return th_bw_apply(td, tw, pw);
+    };
+    let found: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(td.names) {
+        if th_eq(td.names[i], tw.name) {
+            found = i as i64;
+        };
+        i = i + 1;
+    }
+    if found >= 0 {
+        let j: ThJson = th_json_new();
+        let root: i64 = th_json_parse(&j,
+            td.docs[found as usize]);
+        if root < 0
+                || j.kinds[root as usize] != 5 {
+            return th_bw_apply(td, tw, pw);
+        };
+        if th_tw_find_last(&j, root,
+                th_s("theme")) >= 0 {
+            return th_bw_apply(td, tw, pw);
+        };
+        th_v2_preset(td, tw, 2);
+        return th_v2_apply_doc(td, tw, pw, &j,
+            root);
+    };
+    if th_eq(tw.name, th_s("opencode-classic")) {
+        th_v2_preset(td, tw, 4);
+        td.v2_state = 1;
+        td.state = 1;
+        td.applied = 1;
+        td.resolved = 9;
+        return th_v2_commit_vals(td, pw,
+            th_v2_classic_vals(tw.mode));
+    };
+    return th_bw_apply(td, tw, pw);
+}
+
+fn th_v2_trace(td: &ThTd, t: &ThToast,
+               sel: &ThSel, mw: &ThMw, tw: &ThTw,
+               cw: &ThCw, pw: &ThPw, h: &ThHw,
+               sw: &ThSw, loop: &ThLoop,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_bw_trace(td, t, sel, mw, tw,
+        cw, pw, h, sw, loop, idx, label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(td.v2_state));
+    return out;
+}
+
 // Bin startup: fill inj_* from the real fs over
 // config_directories, discover, apply. Read-only.
 fn th_td_load_real(td: &ThTd, tw: &ThTw,
@@ -63613,7 +64084,7 @@ fn th_td_load_real(td: &ThTd, tw: &ThTw,
         di = di + 1;
     }
     th_td_discover(td);
-    return th_bw_apply(td, tw, pw);
+    return th_v2_apply(td, tw, pw);
 }
 
 fn th_td_join_hash(parts: Vec<Str>) -> i64 {
@@ -64419,6 +64890,384 @@ fn th_bw_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_bw_trace(&td, &toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+// Script ops as th_bw_script
+// (v2wire TUI77): load/tdisc
+// apply via th_v2_apply; trace77
+// appends v2_state.
+// Script ops as th_td_script
+// (builtinwire TUI76): load/tdisc
+// apply via th_bw_apply; trace76
+// appends bw_state/bw_index.
+// Script ops as th_multi_script
+// (themediscwire TUI75) plus tdirs|config,cwd,
+// tfile|dir,name,kind,content (kind f/d/x),
+// tclear, tdisc; load also discovers over
+// injected files and applies the subset;
+// trace75 appends discovery/apply counters
+// and override tokens. Injected dirs/files
+// disclosed; the bin reads the real fs.
+fn th_v2_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let td: ThTd = th_td_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_v2_trace(&td, &toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tdirs|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            td.config = th_dl_f(&f, 0);
+            if th_eq(td.config, th_s("-")) {
+                td.config = th_s("");
+            };
+            td.cwd = th_dl_f(&f, 1);
+            if th_eq(td.cwd, th_s("-")) {
+                td.cwd = th_s("");
+            };
+            label = th_s("tdirs");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("tfile|")) {
+            let rest: Str = str_sub(raw, 6,
+                raw.len - 6);
+            let c1: i64 = 0 - 1;
+            let c2: i64 = 0 - 1;
+            let c3: i64 = 0 - 1;
+            let ci: i64 = 0;
+            while ci < rest.len as i64 {
+                if str_byte(rest, ci as u64) == 44 {
+                    if c1 < 0 { c1 = ci; }
+                    else if c2 < 0 { c2 = ci; }
+                    else if c3 < 0 { c3 = ci; };
+                };
+                ci = ci + 1;
+            }
+            if c3 >= 0 {
+                th_push_str(&td.inj_dir,
+                    str_sub(rest, 0, c1 as u64));
+                th_push_str(&td.inj_name, str_sub(rest,
+                    (c1 + 1) as u64,
+                    (c2 - c1 - 1) as u64));
+                let kind: Str = str_sub(rest,
+                    (c2 + 1) as u64,
+                    (c3 - c2 - 1) as u64);
+                let kv: i64 = 0;
+                if th_eq(kind, th_s("d")) { kv = 1; };
+                if th_eq(kind, th_s("x")) { kv = 2; };
+                th_push_i64(&td.inj_kind, kv);
+                th_push_str(&td.inj_text, str_sub(rest,
+                    (c3 + 1) as u64,
+                    rest.len - (c3 + 1) as u64));
+            };
+            label = th_s("tfile");
+        } else if th_eq(raw, th_s("tclear")) {
+            td.inj_dir = Vec::new();
+            td.inj_name = Vec::new();
+            td.inj_kind = Vec::new();
+            td.inj_text = Vec::new();
+            label = th_s("tclear");
+        } else if th_eq(raw, th_s("tdisc")) {
+            th_td_discover(&td);
+            th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if td.state == 1 {
+                label = th_s("v2-applied");
+            } else if td.state == 2 {
+                label = th_s("v2-fallback");
+            } else if td.state == 4 {
+                label = th_s("v2-v2");
+            } else if td.state == 6 {
+                label = th_s("v2-error");
+            } else if td.state == 5 {
+                label = th_s("v2-invalid");
+            } else {
+                label = th_s("v2-notfound");
+            };
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            let tw_changed: i64 =
+                th_tw_apply_pw(&tw, &pw);
+            th_td_discover(&td);
+            let td_changed: i64 =
+                th_v2_apply(&td, &tw, &pw);
+            th_toast_apply_pw(&toast, &pw);
+            if tw_changed != 0 || td_changed != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_v2_trace(&td, &toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;

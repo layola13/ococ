@@ -62914,6 +62914,1349 @@ module Bw76 = struct
 end
 let bw76_script = Bw76.script
 
+module V2w77 = struct
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1; sel_y1 = -1;
+      sel_x2 = -1; sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [];
+      td_over = [] } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw : Mw69.mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
+    let sel : Sel70.sel = {
+      line = 0; manual = 0; tmux = 0; sty = 0;
+      active = 0; selecting = 0; ax = -1; ay = -1;
+      bx = -1; by = -1; copies = 0; copy_bytes = 0;
+      manual_skips = 0; empty_skips = 0; clears = 0;
+      drops = 0; last_text_len = 0; last_text_hash = 0;
+      last_osc_len = 0; last_osc_hash = 0;
+      pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let tw_speed = ref 3000 and tw_accel = ref 0 in
+    let pending = ref "" in
+    let toast = Toast72.new_toast () in
+    let right_copies = ref 0 and key_copies = ref 0 in
+    let key_clears = ref 0 and manual_empty = ref 0 in
+    let sel_keys = ref 0 in
+    let manual_right = ref false in
+
+    let td_config = ref "/cfg" in
+    let td_cwd = ref "/work/proj" in
+    let td_dirs = ref [] and td_names = ref [] in
+    let td_docs = ref [] in
+    let td_files = ref 0 and td_errors = ref 0 in
+    let td_filtered = ref 0 in
+    let td_overridden = ref 0 and td_ok = ref 1 in
+    let td_discovers = ref 0 and td_applies = ref 0 in
+    let td_changes = ref 0 and td_state = ref 0 in
+    let td_applied = ref 0 and td_eff = ref 1 in
+    let td_resolved = ref 0 and td_missing = ref 0 in
+    let td_invalid = ref 0 in
+    let td_applied_name = ref "opencode" in
+    let td_inj = ref [] in
+    let td_dirname path =
+      let len = String.length path in
+      let stop = ref len in
+      while !stop > 1 && path.[!stop - 1] = '/' do
+        decr stop
+      done;
+      let last = ref (-1) in
+      for i = 0 to !stop - 1 do
+        if path.[i] = '/' then last := i
+      done;
+      if !last < 0 then "."
+      else if !last = 0 then "/"
+      else begin
+        let out = String.sub path 0 !last in
+        let ostop = ref (String.length out) in
+        while !ostop > 1 && out.[!ostop - 1] = '/' do
+          decr ostop
+        done;
+        String.sub out 0 !ostop
+      end in
+    let td_config_dirs config cwd =
+      let rec chain dir acc =
+        let parent = td_dirname dir in
+        if parent = dir then dir :: acc
+        else chain parent (dir :: acc) in
+      let dirs = config
+        :: List.map (fun d -> Tw68.join d ".opencode")
+             (chain cwd []) in
+      List.fold_left (fun acc d ->
+        if List.mem d acc then acc else acc @ [d])
+        [] dirs in
+    let td_ends s suffix =
+      String.length s >= String.length suffix
+      && String.sub s
+           (String.length s - String.length suffix)
+           (String.length suffix) = suffix in
+    let td_is_source text =
+      match JsonSu.parse text with
+      | Ok (JsonSu.Object _ as root) ->
+          JsonSu.find "theme" root <> None
+          || JsonSu.find "base" root <> None
+      | _ -> false in
+    let td_basename path =
+      let last = ref (-1) in
+      String.iteri (fun i c ->
+        if c = '/' then last := i) path;
+      if !last < 0 then path
+      else String.sub path (!last + 1)
+             (String.length path - !last - 1) in
+    let td_discover () =
+      td_dirs := td_config_dirs !td_config !td_cwd;
+      td_names := []; td_docs := [];
+      td_files := 0; td_errors := 0;
+      td_filtered := 0; td_overridden := 0;
+      List.iter (fun dir ->
+        let entries = List.filter
+            (fun (d, name, kind, _) ->
+              d = dir && kind <> 1
+              && td_ends name ".json") !td_inj in
+        let entries = List.sort
+            (fun (_, a, _, _) (_, b, _, _) ->
+              String.compare
+                (Tw68.join (Tw68.join dir "themes") a)
+                (Tw68.join (Tw68.join dir "themes") b))
+            entries in
+        List.iter (fun (_, name, kind, text) ->
+          incr td_files;
+          if kind = 2 then incr td_errors
+          else match JsonSu.parse text with
+          | Error _ -> incr td_errors
+          | Ok _ ->
+              let base = td_basename name in
+              let tname = String.sub base 0
+                  (String.length base - 5) in
+              if List.mem tname !td_names then begin
+                incr td_overridden;
+                let pairs = List.combine
+                    !td_names !td_docs in
+                let pairs = List.filter
+                    (fun (n, _) -> n <> tname) pairs in
+                td_names := List.map fst pairs;
+                td_docs := List.map snd pairs
+              end;
+              td_names := !td_names @ [tname];
+              td_docs := !td_docs @ [text]) entries)
+        !td_dirs;
+      incr td_discovers;
+      if !td_errors > 0 then begin
+        td_ok := 0; td_names := []; td_docs := []
+      end else begin
+        td_ok := 1;
+        let pairs = List.combine !td_names !td_docs in
+        let kept = List.filter (fun (_, text) ->
+          if td_is_source text then true
+          else begin incr td_filtered; false end)
+            pairs in
+        td_names := List.map fst kept;
+        td_docs := List.map snd kept
+      end in
+    let td_pack r g b a =
+      (r lsl 24) + (g lsl 16) + (b lsl 8) + a in
+    let td_hex_ok s =
+      let n = String.length s - 1 in
+      (n = 3 || n = 4 || n = 6 || n = 8)
+      && s.[0] = '#'
+      && (let ok = ref true in
+          for i = 1 to String.length s - 1 do
+            let c = s.[i] in
+            if not ((c >= '0' && c <= '9')
+                    || (c >= 'a' && c <= 'f')
+                    || (c >= 'A' && c <= 'F'))
+            then ok := false
+          done; !ok) in
+    let td_of_hex s =
+      let digit c =
+        if c >= '0' && c <= '9' then Char.code c - 48
+        else if c >= 'a' && c <= 'f'
+        then Char.code c - 87
+        else Char.code c - 55 in
+      let n = String.length s - 1 in
+      if n = 3 || n = 4 then
+        td_pack (digit s.[1] * 17) (digit s.[2] * 17)
+          (digit s.[3] * 17)
+          (if n = 4 then digit s.[4] * 17 else 255)
+      else
+        td_pack
+          (digit s.[1] * 16 + digit s.[2])
+          (digit s.[3] * 16 + digit s.[4])
+          (digit s.[5] * 16 + digit s.[6])
+          (if n = 8
+           then digit s.[7] * 16 + digit s.[8]
+           else 255) in
+    let td_ansi code =
+      if code < 16 then
+        td_of_hex (List.nth
+          ["#000000"; "#800000"; "#008000"; "#808000";
+           "#000080"; "#800080"; "#008080"; "#c0c0c0";
+           "#808080"; "#ff0000"; "#00ff00"; "#ffff00";
+           "#0000ff"; "#ff00ff"; "#00ffff"; "#ffffff"]
+          (max 0 code))
+      else if code < 232 then begin
+        let index = code - 16 in
+        let value p = if p = 0 then 0 else p * 40 + 55 in
+        td_pack (value (index / 36))
+          (value (index / 6 mod 6))
+          (value (index mod 6)) 255
+      end else if code < 256 then begin
+        let gray = (code - 232) * 10 + 8 in
+        td_pack gray gray gray 255
+      end else td_pack 0 0 0 255 in
+    let rec td_resolve_value defs theme node mode chain =
+      match node with
+      | JsonSu.String ("transparent" | "none") ->
+          td_pack 0 0 0 0
+      | JsonSu.String s
+          when String.length s > 0 && s.[0] = '#' ->
+          if td_hex_ok s then td_of_hex s else -1
+      | JsonSu.String name ->
+          if List.length chain >= 128
+              || List.mem name chain then -1
+          else begin
+            let next = match defs with
+              | Some d -> JsonSu.find name d
+              | None -> None in
+            let next = match next with
+              | Some _ as found -> found
+              | None -> JsonSu.find name theme in
+            match next with
+            | None -> -1
+            | Some next -> td_resolve_value defs theme
+                             next mode (name :: chain)
+          end
+      | JsonSu.Number raw ->
+          td_ansi (Scr71.num_milli raw / 1000)
+      | JsonSu.Object _ as obj ->
+          (match JsonSu.find
+                   (if mode = 1 then "dark" else "light")
+                   obj with
+           | None -> -1
+           | Some variant -> td_resolve_value defs
+                               theme variant mode chain)
+      | _ -> -1 in
+    let td_resolve_key defs theme key mode =
+      match JsonSu.find key theme with
+      | None -> -2
+      | Some node -> td_resolve_value defs theme node
+                       mode [] in
+    let td_luminance packed =
+      299 * (packed lsr 24 land 255)
+      + 587 * (packed lsr 16 land 255)
+      + 114 * (packed lsr 8 land 255) in
+    let td_apply () =
+      incr td_applies;
+      let over = ref [] in
+      td_state := 3; td_applied := 0;
+      td_eff := tw.Tw68.mode;
+      td_resolved := 0; td_missing := 0;
+      td_invalid := 0;
+      td_applied_name := tw.Tw68.name;
+      if !td_ok = 0 then begin
+        td_state := 2; td_applied_name := "opencode"
+      end else begin
+        let pairs = List.combine !td_names !td_docs in
+        match List.assoc_opt tw.Tw68.name pairs with
+        | None -> ()
+        | Some text ->
+            (match JsonSu.parse text with
+             | Ok (JsonSu.Object _ as root) ->
+                 (match JsonSu.find "theme" root with
+                  | None -> td_state := 4
+                  | Some (JsonSu.Object _ as theme) ->
+                      let defs = match
+                          JsonSu.find "defs" root with
+                        | Some (JsonSu.Object _ as d) ->
+                            Some d
+                        | _ -> None in
+                      let bg_l = td_resolve_key defs
+                          theme "background" 0 in
+                      let bg_d = td_resolve_key defs
+                          theme "background" 1 in
+                      let tx_l = td_resolve_key defs
+                          theme "text" 0 in
+                      let tx_d = td_resolve_key defs
+                          theme "text" 1 in
+                      if bg_l >= 0 && bg_l = bg_d
+                          && bg_l land 255 > 0
+                          && tx_l >= 0 && tx_d >= 0 then begin
+                        let det_l =
+                          if td_luminance tx_l
+                              > td_luminance bg_l
+                          then 1 else 0 in
+                        let det_d =
+                          if td_luminance tx_d
+                              > td_luminance bg_d
+                          then 1 else 0 in
+                        if det_l = det_d then
+                          td_eff := det_l
+                      end;
+                      List.iter (fun (key, id) ->
+                        let packed = td_resolve_key
+                            defs theme key !td_eff in
+                        if packed = -2 then incr td_missing
+                        else if packed < 0
+                        then incr td_invalid
+                        else begin
+                          over := (id, packed) :: !over;
+                          incr td_resolved
+                        end)
+                        [("text", 0); ("textMuted", 1);
+                         ("backgroundPanel", 3);
+                         ("border", 6); ("primary", 8);
+                         ("error", 10); ("warning", 11);
+                         ("success", 12); ("info", 13)];
+                      if !td_resolved > 0 then begin
+                        td_state := 1; td_applied := 1
+                      end else td_state := 5
+                  | Some _ ->
+                      td_state := 5; td_invalid := 9)
+             | _ -> td_state := 5; td_invalid := 9)
+      end;
+      let over = List.rev !over in
+      let cur_active =
+        if st.Pw66.td_over = [] then 0 else 1 in
+      let changed =
+        cur_active <> !td_applied
+        || st.Pw66.theme <> !td_eff
+        || tw.Tw68.pw_name <> !td_applied_name
+        || (!td_applied <> 0
+            && List.sort compare st.Pw66.td_over
+               <> List.sort compare over) in
+      if changed then begin
+        st.Pw66.td_over <-
+          (if !td_applied <> 0 then over else []);
+        st.Pw66.theme <- !td_eff;
+        tw.Tw68.pw_name <- !td_applied_name;
+        Pw66.invalidate st;
+        incr td_changes; 1
+      end else 0 in
+
+    let bw_state = ref 0 and bw_index = ref (-1) in
+    let bw_table = [
+      ("aura", [252645375; 3991727871; 3991727871; 1835888127; 353639423; 757935615; 2725773311; 4284966911; 4291462655; 1644153599; 2725773311], [252645375; 3991727871; 3991727871; 1835888127; 353639423; 757935615; 2725773311; 4284966911; 4291462655; 1644153599; 2725773311]);
+      ("ayu", [185472255; 3216881407; 3216881407; 1448830719; 252910335; 1819508991; 1505951743; 3646380031; 3870716927; 2144953087; 968550143], [185472255; 3216881407; 3216881407; 1448830719; 252910335; 1819508991; 1505951743; 3646380031; 3870716927; 2144953087; 968550143]);
+      ("catppuccin", [4025611775; 1280272895; 1280272895; 2088735743; 3874091007; 3436239615; 510064127; 3524213247; 3750632959; 1084238847; 395483647], [505294591; 3453416703; 3453416703; 2476323583; 404235775; 825378047; 2310339327; 4086016255; 4192382975; 2799935999; 2497893887]);
+      ("catppuccin-frappe", [808732415; 3335583231; 3335583231; 2493298943; 690765055; 1095064063; 2376393471; 3884090623; 3855126783; 2798750207; 2177416959], [808732415; 3335583231; 3335583231; 2493298943; 690765055; 1095064063; 2376393471; 3884090623; 3855126783; 2798750207; 2177416959]);
+      ("catppuccin-macchiato", [606550783; 3402888703; 3402888703; 2476390399; 505426175; 909791231; 2326656255; 3985086207; 4006911999; 2799343103; 2346044159], [606550783; 3402888703; 3402888703; 2476390399; 505426175; 909791231; 2326656255; 3985086207; 4006911999; 2799343103; 2346044159]);
+      ("cobalt2", [4294967295; 422922751; 422922751; 1550548479; 4126669567; 3554337791; 6737151; 3911083007; 4288151807; 1286557951; 4283900671], [422922751; 4294967295; 4294967295; 2914503167; 304560383; 524706559; 8978431; 4278225151; 4291166463; 2667544831; 4288479487]);
+      ("cursor", [4244438271; 336860415; 336860415; 336860333; 4092851199; 336860179; 1872471807; 3475855103; 3681569791; 529163775; 1014803455], [404232447; 3840206079; 3840206079; 3840205918; 336860415; 3840205843; 2294337791; 3813044735; 4055132159; 1067607807; 2174861823]);
+      ("dracula", [4177064703; 673855231; 673855231; 1651680511; 3907576575; 3368600319; 3180591615; 4283782655; 4059729151; 1358593023; 4290276607], [673855231; 4177064703; 4177064703; 1651680511; 555887871; 1145527039; 3180591615; 4283782655; 4059729151; 1358593023; 4290276607]);
+      ("everforest", [4260815871; 1550480127; 1550480127; 2796593407; 4025210111; 2476708351; 2376139263; 4166341375; 4118619903; 2376139263; 900168959], [758463487; 3553012479; 3553012479; 2055502079; 859587583; 2240973311; 2814411007; 3867050239; 3868751359; 2814411007; 2210435839]);
+      ("flexoki", [4294766847; 269422591; 269422591; 1869507071; 4075873791; 3082136831; 543074047; 2939169279; 3159496191; 1719667711; 612596735], [269422591; 3469591551; 3469591551; 1869507071; 471538431; 1465275391; 3664784639; 3511501311; 3664784639; 2275031551; 984195071]);
+      ("github", [4294967295; 606679039; 606679039; 1465936639; 4143512319; 3503808255; 157932287; 3475123967; 2590441727; 444545023; 3159097599], [219224063; 3385973247; 3385973247; 2341773055; 17041919; 808861183; 1487339519; 4166076927; 3820175871; 1069109503; 3533251327]);
+      ("gruvbox", [4226926591; 1010317055; 1010317055; 2087675135; 3957043967; 3182334975; 124156159; 2634024703; 2939814911; 2037649151; 3044414719], [673720575; 3957043967; 3957043967; 2458088703; 1010317055; 1717327103; 2208667903; 4215878911; 4269808127; 3099272959; 4206702591]);
+      ("kanagawa", [4075413247; 1413692159; 1413692159; 2660469247; 3940866047; 3570122751; 760178687; 3894682879; 3618002943; 2562419967; 1989438207], [522135807; 3705125631; 3705125631; 1920035327; 707409919; 1414819327; 2124208383; 3894682879; 3618002943; 2562419967; 1989438207]);
+      ("material", [4210752255; 640825599; 640825599; 2426711807; 4126537215; 3772834047; 1635956991; 3845731839; 4289921279; 2444777983; 4098957055], [640825599; 4009754623; 4009754623; 1416526591; 505883903; 927420415; 2192244735; 4033968383; 4291521535; 3286797823; 4291521535]);
+      ("matrix", [4008962815; 540025599; 540025599; 1954838271; 3840664063; 1954838271; 482495487; 4283124735; 3875493887; 482495487; 817102847], [168692479; 1660916991; 1660916991; 2359529983; 236129791; 506076159; 788491007; 4283124735; 3875493887; 1660916991; 817102847]);
+      ("mercury", [4294967295; 909526271; 909526271; 1886420479; 4227661311; 1886622490; 1382476799; 2954321919; 2755789055; 57558015; 8361471], [387391999; 3722307071; 3722307071; 2644355327; 269490943; 3031943199; 2376398335; 4237473023; 4238045183; 2009438719; 2008993791]);
+      ("monokai", [4210752255; 656941823; 656941823; 1970364159; 4042322175; 3503345919; 1725558783; 4180046591; 4254539775; 2799841023; 4254539775], [656941823; 4177064703; 4177064703; 1970364159; 505355519; 1044198143; 1725558783; 4180046591; 3873142015; 2799841023; 4254539775]);
+      ("nightowl", [18229247; 3604933631; 3604933631; 1602131967; 186989311; 1602131967; 2192244735; 4015214847; 3972304383; 3320084735; 2192244735], [18229247; 3604933631; 3604933631; 1602131967; 186989311; 1602131967; 2192244735; 4015214847; 3972304383; 3320084735; 2192244735]);
+      ("nord", [3975148799; 775176447; 775176447; 994202367; 3857314047; 1280731903; 1585556735; 3210832639; 3498537215; 2747174143; 1585556735], [775176447; 3975148799; 3975148799; 2341840895; 994202367; 1129078527; 2294337791; 3210832639; 3498537215; 2747174143; 2294337791]);
+      ("one-dark", [4210752255; 943342335; 943342335; 2694948863; 4042322431; 3520189183; 1081668351; 3830860287; 3246653951; 1352749055; 2556953087], [673985791; 2880618495; 2880618495; 1550020863; 556084223; 960449279; 1638920191; 3765204479; 3854597119; 2562947583; 3516557055]);
+      ("osaka-jade", [4143308287; 287054079; 287054079; 1399348223; 3907505407; 2829552895; 531271935; 3342413311; 3047170303; 1031426815; 531271935], [287054079; 3250886655; 3250886655; 1399348223; 438640895; 1028277503; 768980991; 4283647487; 3855038207; 1419668223; 768980991]);
+      ("orng", [4294967295; 437918463; 437918463; 2324335359; 4294439423; 3965398015; 3965398015; 3510124031; 3965398015; 6476287; 830969343], [168430335; 4008636159; 4008636159; 2155905279; 336860415; 3965398015; 3965398015; 3765204479; 3965398015; 1805772543; 1454818047]);
+      ("lucent-orng", [0; 437918463; 437918463; 2324335359; 0; 3965398015; 3965398015; 3510124031; 3965398015; 6476287; 830969343], [0; 4008636159; 4008636159; 2155905279; 0; 3965398015; 3965398015; 3765204479; 3965398015; 1805772543; 1454818047]);
+      ("palenight", [4210752255; 690831103; 690831103; 2274799871; 4126537215; 3772834047; 1232530431; 3845731839; 4289921279; 2444777983; 4098957055], [690831103; 2796342783; 2796342783; 1735300607; 505492223; 842418943; 2192244735; 4033968383; 4291521535; 3286797823; 4153175295]);
+      ("rosepine", [4210355711; 1465022975; 1465022975; 2559813119; 4294636543; 3755661823; 829722623; 3026418431; 3936171263; 678003711; 1452580863], [420947199; 3772708095; 3772708095; 1852475135; 522006271; 1077760767; 2630867199; 3949957887; 4139874303; 829722623; 2630867199]);
+      ("solarized", [4260815871; 1702593535; 1702593535; 2476843519; 4008236543; 4008236543; 646697727; 3694276607; 3045654783; 2241396991; 3410695935], [2832127; 2207553279; 2207553279; 1483634175; 120996607; 120996607; 646697727; 3694276607; 3045654783; 2241396991; 3410695935]);
+      ("synthwave84", [4210752255; 639841791; 639841791; 1549568767; 4126537215; 3772834047; 12375295; 4098045695; 4288151807; 1286557951; 4283900671], [639841791; 4294967295; 4294967295; 2223750655; 505031167; 1230280191; 922351359; 4265890047; 4275985919; 1928444159; 4287314431]);
+      ("tokyonight", [3789744127; 929087487; 929087487; 2307957759; 3587628031; 1937411327; 780003839; 4113196543; 2975596799; 1484077567; 780003839], [437987071; 3369334271; 3369334271; 2190194943; 505426175; 1937416959; 2192244735; 4285890559; 4288048383; 3286797823; 2192244735]);
+      ("vesper", [4294967295; 269488383; 269488383; 2694881535; 4042322175; 3503345919; 4291271167; 4286611711; 4291271167; 2583684351; 4291271167], [269488383; 4294967295; 4294967295; 2694881535; 269488383; 673720575; 4291271167; 4286611711; 4291271167; 2583684351; 4291271167]);
+      ("vercel", [4294967295; 387389439; 387389439; 1717987071; 4210752255; 3941264127; 7402495; 3694478847; 4287955199; 948845823; 7402495], [255; 3991793151; 3991793151; 2273806335; 437918463; 522133503; 7402495; 3846721023; 4289864959; 1185372415; 1386807295]);
+      ("zenburn", [4294963199; 1061109759; 1061109759; 1869574143; 4126533119; 3503341823; 1602195455; 2405392383; 2408538111; 1603231743; 2407489535], [1061109759; 3705457919; 3705457919; 2678038527; 1330597887; 1600086015; 2362495999; 3432223743; 4041191423; 2141159423; 3752824831]);
+      ("carbonfox", [4294967295; 370546431; 370546431; 1869574143; 4109694207; 3705462015; 4443903; 2669171711; 8223231; 427833599; 4443903], [370546431; 4076140799; 4076140799; 2105839615; 437918463; 808464639; 867303423; 3998455551; 4056030207; 633236223; 2024407039]);
+    ] in
+    let bw_commit over =
+      let cur_active =
+        if st.Pw66.td_over = [] then 0 else 1 in
+      let changed =
+        cur_active <> !td_applied
+        || st.Pw66.theme <> !td_eff
+        || tw.Tw68.pw_name <> !td_applied_name
+        || (!td_applied <> 0
+            && List.sort compare st.Pw66.td_over
+               <> List.sort compare over) in
+      if changed then begin
+        st.Pw66.td_over <-
+          (if !td_applied <> 0 then over else []);
+        st.Pw66.theme <- !td_eff;
+        tw.Tw68.pw_name <- !td_applied_name;
+        Pw66.invalidate st;
+        incr td_changes; 1
+      end else 0 in
+    let bw_apply () =
+      bw_index := -1;
+      if !td_ok = 0 then begin
+        bw_state := 6; td_apply ()
+      end else if List.mem tw.Tw68.name !td_names
+      then begin
+        bw_state := 2; td_apply ()
+      end else if tw.Tw68.name = "opencode" then begin
+        bw_state := 5; td_apply ()
+      end else begin
+        incr td_applies;
+        td_state := 3; td_applied := 0;
+        td_eff := tw.Tw68.mode;
+        td_resolved := 0; td_missing := 0;
+        td_invalid := 0;
+        td_applied_name := "opencode";
+        let found = ref None in
+        List.iteri (fun i (name, light, dark) ->
+          if name = tw.Tw68.name
+          then found := Some (i, light, dark))
+          bw_table;
+        match !found with
+        | None ->
+            bw_state :=
+              (if tw.Tw68.name = "opencode-classic"
+                  || tw.Tw68.name = "system"
+               then 4 else 3);
+            bw_commit []
+        | Some (idx, light, dark) ->
+            bw_state := 1; bw_index := idx;
+            let bg_l = List.nth light 0 in
+            let tx_l = List.nth light 1 in
+            let bg_d = List.nth dark 0 in
+            let tx_d = List.nth dark 1 in
+            if bg_l >= 0 && bg_l = bg_d
+                && bg_l land 255 > 0
+                && tx_l >= 0 && tx_d >= 0 then begin
+              let det_l =
+                if td_luminance tx_l
+                    > td_luminance bg_l
+                then 1 else 0 in
+              let det_d =
+                if td_luminance tx_d
+                    > td_luminance bg_d
+                then 1 else 0 in
+              if det_l = det_d then td_eff := det_l
+            end;
+            let vals =
+              if !td_eff = 1 then dark else light in
+            let over = ref [] in
+            List.iteri (fun k id ->
+              let packed = List.nth vals (k + 2) in
+              if packed = -2 then incr td_missing
+              else if packed < 0 then incr td_invalid
+              else begin
+                over := (id, packed) :: !over;
+                incr td_resolved
+              end)
+              [0; 1; 3; 6; 8; 10; 11; 12; 13];
+            if !td_resolved > 0 then begin
+              td_state := 1; td_applied := 1;
+              td_applied_name := tw.Tw68.name
+            end else td_state := 5;
+            bw_commit (List.rev !over)
+      end in
+
+    let v2_state = ref 0 in
+    let v2_classic_light = [437918463; 2324335359; 4210752255; 3099113727; 998103295; 3510124031; 3599509503; 1033525247; 830969343] in
+    let v2_classic_dark = [4008636159; 2155905279; 336860415; 1212696831; 4206003199; 3765204479; 4121379583; 2144899071; 1454818047] in
+    let v2_is_obj = function
+      | Some (JsonSu.Object _) -> true
+      | _ -> false in
+    let v2_find node key =
+      match node with
+      | Some (JsonSu.Object fields) ->
+          List.assoc_opt key fields
+      | _ -> None in
+    let rec v2_lookup root (b, o) path depth =
+      match path with
+      | [] -> (b, o)
+      | key :: rest ->
+          if depth > 128 then (None, None)
+          else if v2_is_obj b && v2_is_obj o then
+            let b2 = v2_find b key in
+            let o2 = v2_find o key in
+            if b2 = None && o2 = None
+            then (None, None)
+            else v2_lookup root (b2, o2) rest depth
+          else
+            let single =
+              match (b, o) with
+              | (Some _, Some _) -> o
+              | (Some _, None) -> b
+              | (None, Some _) -> o
+              | (None, None) -> None in
+            (match single with
+             | Some (JsonSu.String s)
+                 when String.length s > 1
+                      && s.[0] = '$' ->
+                 let target =
+                   String.split_on_char '.'
+                     (String.sub s 1
+                        (String.length s - 1)) in
+                 let resolved =
+                   v2_lookup root root target
+                     (depth + 1) in
+                 if resolved = (None, None)
+                 then (None, None)
+                 else v2_lookup root resolved path
+                        (depth + 1)
+             | Some (JsonSu.Object _) ->
+                 (match v2_find single key with
+                  | None -> (None, None)
+                  | Some child ->
+                      v2_lookup root
+                        (Some child, None) rest depth)
+             | _ -> (None, None)) in
+    let v2_leaf (b, o) =
+      match (b, o) with
+      | (None, None) -> None
+      | (Some _, Some _) ->
+          if v2_is_obj b && v2_is_obj o
+          then Some (JsonSu.Object []) else o
+      | (Some _, None) -> b
+      | (None, Some _) -> o in
+    let rec v2_resolve root node chain =
+      match node with
+      | Some (JsonSu.String "transparent") -> 0
+      | Some (JsonSu.String s)
+          when String.length s > 0 && s.[0] = '#' ->
+          if td_hex_ok s then td_of_hex s else -1
+      | Some (JsonSu.String s)
+          when String.length s > 1 && s.[0] = '$' ->
+          if List.mem s chain
+              || List.length chain >= 128 then -1
+          else
+            let target =
+              String.split_on_char '.'
+                (String.sub s 1
+                   (String.length s - 1)) in
+            let pair =
+              v2_lookup root root target 0 in
+            if pair = (None, None) then -1
+            else v2_resolve root (v2_leaf pair)
+                   (s :: chain)
+      | _ -> -1 in
+    let v2_color root path =
+      let pair = v2_lookup root root path 0 in
+      if pair = (None, None) then -2
+      else v2_resolve root (v2_leaf pair) [] in
+    let v2_commit_vals vals =
+      bw_commit (List.map2 (fun id v -> (id, v))
+        [0; 1; 3; 6; 8; 10; 11; 12; 13] vals) in
+    let v2_preset bwst =
+      incr td_applies; bw_state := bwst;
+      bw_index := -1;
+      td_state := 3; td_applied := 0;
+      td_eff := tw.Tw68.mode;
+      td_resolved := 0; td_missing := 0;
+      td_invalid := 0;
+      td_applied_name := tw.Tw68.name in
+    let v2_apply_doc root_json =
+      let base =
+        match JsonSu.find "base" root_json with
+        | Some v -> Some v
+        | None -> Some (JsonSu.Object []) in
+      let mode_doc =
+        match JsonSu.find
+                (if tw.Tw68.mode = 1
+                 then "dark" else "light")
+                root_json with
+        | Some v -> Some v
+        | None -> Some (JsonSu.Object []) in
+      let root = (base, mode_doc) in
+      let direct = List.map (v2_color root)
+        [["text"; "base"]; ["text"; "muted"];
+         ["background"; "raised"; "base"];
+         ["border"; "base"];
+         ["text"; "action"; "primary";
+          "$selected"];
+         ["text"; "feedback"; "error"; "base"];
+         ["text"; "feedback"; "warning"; "base"];
+         ["text"; "feedback"; "success"; "base"];
+         ["text"; "feedback"; "info"; "base"]] in
+      List.iter (fun p ->
+        if p = -2 then incr td_missing
+        else if p < 0 then incr td_invalid
+        else incr td_resolved) direct;
+      let text_base = List.nth direct 0 in
+      if text_base < 0 then begin
+        td_state := 6; td_applied := 0;
+        td_applied_name := "opencode";
+        v2_state := 3; bw_commit []
+      end else begin
+        let pick i fb =
+          let v = List.nth direct i in
+          if v >= 0 then v else fb in
+        let bg_base =
+          v2_color root ["background"; "base"] in
+        let prim_base = v2_color root
+          ["text"; "action"; "primary"; "base"] in
+        let vals =
+          [text_base; pick 1 text_base;
+           pick 2 (if bg_base >= 0
+                   then bg_base else 0);
+           pick 3 0;
+           pick 4 (if prim_base >= 0
+                   then prim_base else 0);
+           pick 5 0; pick 6 0; pick 7 0;
+           pick 8 0] in
+        td_state := 1; td_applied := 1;
+        v2_state := 2; v2_commit_vals vals
+      end in
+    let v2_apply () =
+      v2_state := 4;
+      if !td_ok = 0 then bw_apply ()
+      else if List.mem tw.Tw68.name !td_names
+      then begin
+        let pairs =
+          List.combine !td_names !td_docs in
+        match List.assoc_opt tw.Tw68.name pairs
+        with
+        | Some text ->
+            (match JsonSu.parse text with
+             | Ok (JsonSu.Object _ as root_json) ->
+                 if JsonSu.find "theme" root_json
+                     <> None
+                 then bw_apply ()
+                 else begin
+                   v2_preset 2;
+                   v2_apply_doc root_json
+                 end
+             | _ -> bw_apply ())
+        | None -> bw_apply ()
+      end else if tw.Tw68.name
+                    = "opencode-classic" then begin
+        v2_preset 4; v2_state := 1;
+        td_state := 1; td_applied := 1;
+        td_resolved := 9;
+        v2_commit_vals
+          (if tw.Tw68.mode = 1
+           then v2_classic_dark
+           else v2_classic_light)
+      end else bw_apply () in
+    let hist_has = ref 0 and hist_ms = ref 0 in
+    let hist_x = ref (-1) and hist_y = ref (-1) in
+    let hist_count = ref 0 and behavior = ref 0 in
+    let anchor_has = ref 0 in
+    let anchor_x1 = ref (-1) and anchor_y1 = ref (-1) in
+    let anchor_x2 = ref (-1) and anchor_y2 = ref (-1) in
+    let word_presses = ref 0 and line_presses = ref 0 in
+    let span_nones = ref 0 and multi_extends = ref 0 in
+    let multi_releases = ref 0 and hist_resets = ref 0 in
+    let row_classes y =
+      if y < 0 || y >= st.Pw66.rows_n then [||]
+      else begin
+        let rows = Array.of_list (Pw66.frame_rows st) in
+        let plain = Sel70.plain_row rows.(y) in
+        let classes = ref [] in
+        let i = ref 0 in
+        let n = String.length plain in
+        while !i < n do
+          let lead = Char.code plain.[!i] in
+          let size =
+            if lead >= 240 then 4
+            else if lead >= 224 then 3
+            else if lead >= 192 then 2 else 1 in
+          let size = min size (n - !i) in
+          let cls =
+            if lead = 32 || lead = 9 then 0
+            else if lead >= 128 then 1
+            else if (lead >= 97 && lead <= 122)
+                || (lead >= 65 && lead <= 90)
+                || (lead >= 48 && lead <= 57)
+                || lead = 95 then 1
+            else 2 in
+          classes := cls :: !classes;
+          i := !i + size
+        done;
+        Array.of_list (List.rev !classes)
+      end in
+    let multi_span beh x y =
+      let classes = row_classes y in
+      let n = min (Array.length classes) st.Pw66.cols in
+      if beh = 2 then begin
+        let lo = ref (-1) and hi = ref (-1) in
+        for i = 0 to n - 1 do
+          if classes.(i) <> 0 then begin
+            if !lo < 0 then lo := i;
+            hi := i
+          end
+        done;
+        if !lo < 0 then None
+        else Some (!lo, y, !hi, y)
+      end else if x < 0 || x >= n then None
+      else begin
+        let cls = classes.(x) in
+        if cls = 0 then None
+        else begin
+          let lo = ref x in
+          while !lo > 0 && classes.(!lo - 1) = cls do
+            decr lo
+          done;
+          let hi = ref x in
+          while !hi + 1 < n && classes.(!hi + 1) = cls do
+            incr hi
+          done;
+          Some (!lo, y, !hi, y)
+        end
+      end in
+    let multi_extend x y =
+      let (tx1, ty1, tx2, ty2) =
+        match multi_span !behavior x y with
+        | Some span -> span
+        | None -> (x, y, x, y) in
+      let (x1, y1) =
+        if ty1 < !anchor_y1
+            || (ty1 = !anchor_y1 && tx1 < !anchor_x1)
+        then (tx1, ty1) else (!anchor_x1, !anchor_y1) in
+      let (x2, y2) =
+        if ty2 > !anchor_y2
+            || (ty2 = !anchor_y2 && tx2 > !anchor_x2)
+        then (tx2, ty2) else (!anchor_x2, !anchor_y2) in
+      (x1, y1, max 0 (min (st.Pw66.cols - 1) x2),
+       max 0 (min (st.Pw66.rows_n - 1) y2)) in
+    let copy_current () =
+      let text = Sel70.strip_nul
+          (Sel70.selection_text st sel.ax sel.ay
+             sel.bx sel.by) in
+      sel.last_text_len <- String.length text;
+      sel.last_text_hash <- Pw66.checksum text;
+      if text = "" then 0
+      else begin
+        let seq =
+          Sel70.osc52_sequences sel.tmux sel.sty text in
+        sel.copies <- sel.copies + 1;
+        sel.copy_bytes <-
+          sel.copy_bytes + String.length seq;
+        sel.last_osc_len <- String.length seq;
+        sel.last_osc_hash <- Pw66.checksum seq;
+        1
+      end in
+    let selkey_kind event =
+      if event = "plain:\003" then 1
+      else if event = "plain:\027" then 2
+      else if Toast72.starts event "key:" then begin
+        let f = String.split_on_char ':' event in
+        let kind = Mw69.field f 1 in
+        let code = Mw69.field f 2 in
+        let mods = Mw69.field f 3 in
+        if kind = 3 then 2
+        else if kind = 1 && (code = 99 || code = 67)
+            && mods land 4 <> 0 then 1
+        else 0
+      end else 0 in
+    let mouse_route event =
+      let pre_press = mw.Mw69.press in
+      let copies_before = sel.copies in
+      let pre_ax = mw.Mw69.ax and pre_ay = mw.Mw69.ay in
+      if mw.Mw69.line <> 0 then "mouse-line"
+      else begin
+        let (kind, button, x, y) =
+          if Toast72.starts event "hover:" then begin
+            let f = String.split_on_char ','
+                (Toast72.rest event 6) in
+            (6, 3, Mw69.field f 0, Mw69.field f 1)
+          end else begin
+            let f = String.split_on_char ':' event in
+            (Mw69.field f 1, Mw69.field f 2,
+             Mw69.field f 3, Mw69.field f 4)
+          end in
+        let mods =
+          if Toast72.starts event "hover:" then 0
+          else Mw69.field
+              (String.split_on_char ':' event) 5 in
+        let label0 =
+          Mw69.fact mw kind button x y mods in
+        Mw69.apply_pw mw st;
+        let label =
+          if Pw66.running st then begin
+            mw.Mw69.drive_consumed <-
+              mw.Mw69.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label0 in
+        let cx = Sel70.clamp x (st.Pw66.cols - 1) in
+        let cy = Sel70.clamp y (st.Pw66.rows_n - 1) in
+        let label = ref label in
+        if kind = 1 && button = 0 then begin
+          if sel.active <> 0 then
+            sel.clears <- sel.clears + 1;
+          sel.active <- 0; sel.selecting <- 0;
+          sel.ax <- cx; sel.ay <- cy;
+          sel.bx <- cx; sel.by <- cy;
+          let count =
+            if !hist_has <> 0
+                && mw.Mw69.now_ms - !hist_ms <= 500
+                && abs (x - !hist_x) <= 2
+                && abs (y - !hist_y) <= 1
+            then (if !hist_count >= 3 then 1
+                  else !hist_count + 1)
+            else 1 in
+          hist_has := 1; hist_ms := mw.Mw69.now_ms;
+          hist_x := x; hist_y := y; hist_count := count;
+          behavior := 0; anchor_has := 0;
+          if count = 2 then begin
+            behavior := 1; incr word_presses
+          end;
+          if count = 3 then begin
+            behavior := 2; incr line_presses
+          end;
+          if !behavior <> 0 then
+            match multi_span !behavior x y with
+            | Some (sx1, sy1, sx2, sy2) ->
+                anchor_has := 1;
+                anchor_x1 := sx1; anchor_y1 := sy1;
+                anchor_x2 := sx2; anchor_y2 := sy2;
+                sel.active <- 1; sel.selecting <- 1;
+                sel.ax <- sx1; sel.ay <- sy1;
+                sel.bx <- sx2; sel.by <- sy2
+            | None -> incr span_nones
+        end else if kind = 3 && pre_press <> 0 then begin
+          if abs (x - pre_ax) > 2
+              || abs (y - pre_ay) > 1 then begin
+            sel.selecting <- 1; sel.active <- 1;
+            sel.ax <- Sel70.clamp pre_ax (st.Pw66.cols - 1);
+            sel.ay <- Sel70.clamp pre_ay (st.Pw66.rows_n - 1);
+            sel.bx <- cx; sel.by <- cy
+          end;
+          if !anchor_has <> 0 && !behavior <> 0 then begin
+            let (ex1, ey1, ex2, ey2) = multi_extend x y in
+            incr multi_extends;
+            sel.active <- 1; sel.selecting <- 1;
+            sel.ax <- ex1; sel.ay <- ey1;
+            sel.bx <- ex2; sel.by <- ey2
+          end
+        end else if kind = 2 && pre_press <> 0
+            && sel.selecting <> 0 then begin
+          sel.selecting <- 0; sel.active <- 1;
+          if !anchor_has <> 0 && !behavior <> 0 then begin
+            let (ex1, ey1, ex2, ey2) = multi_extend x y in
+            incr multi_extends; incr multi_releases;
+            sel.ax <- ex1; sel.ay <- ey1;
+            sel.bx <- ex2; sel.by <- ey2
+          end else begin
+            sel.bx <- cx; sel.by <- cy
+          end;
+          let text = Sel70.strip_nul
+              (Sel70.selection_text st sel.ax sel.ay
+                 sel.bx sel.by) in
+          sel.last_text_len <- String.length text;
+          sel.last_text_hash <- Pw66.checksum text;
+          if sel.manual <> 0 then begin
+            sel.manual_skips <- sel.manual_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-manual"
+          end else if text = "" then begin
+            sel.empty_skips <- sel.empty_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-empty"
+          end else begin
+            let seq =
+              Sel70.osc52_sequences sel.tmux sel.sty text in
+            sel.copies <- sel.copies + 1;
+            sel.copy_bytes <-
+              sel.copy_bytes + String.length seq;
+            sel.last_osc_len <- String.length seq;
+            sel.last_osc_hash <- Pw66.checksum seq;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-copy"
+          end
+        end else if kind = 6
+            || ((kind = 3 || kind = 2)
+                && pre_press = 0) then begin
+          if sel.selecting <> 0 then begin
+            sel.selecting <- 0; sel.active <- 0;
+            sel.drops <- sel.drops + 1
+          end
+        end;
+        manual_right := false;
+        if kind = 1 && button = 2 && sel.manual <> 0
+            && sel.active <> 0 then begin
+          manual_right := true;
+          let copied = copy_current () in
+          if copied <> 0 then incr right_copies
+          else incr manual_empty;
+          if !label <> "mouse-drive-consume" then
+            label := (if copied <> 0
+                      then "sel-manual-copy"
+                      else "sel-manual-empty")
+        end;
+        Sel70.apply_pw sel st;
+        let label =
+          if toast.line <> 0 then begin
+            Toast72.apply_pw toast st; !label
+          end else if sel.copies > copies_before
+          then begin
+            ignore (Toast72.show toast 0 ""
+              "Copied to clipboard" 0 5000 0 "");
+            Toast72.apply_pw toast st; !label
+          end else if !manual_right then begin
+            Toast72.apply_pw toast st; !label
+          end else if kind = 4 || kind = 5
+              || kind = 7 || kind = 8 then begin
+            Toast72.apply_pw toast st; !label
+          end else if Toast72.hit toast st x y then begin
+            toast.hovered <- 1;
+            if kind = 2 then begin
+              if pre_press = 0 || mw.Mw69.plain = 0
+              then Toast72.pause toast;
+              let had_action =
+                toast.has <> 0
+                && toast.has_action <> 0 in
+              Toast72.activate toast;
+              Toast72.apply_pw toast st;
+              if !label = "mouse-drive-consume"
+              then !label
+              else if had_action then "toast-action"
+              else "toast-activate"
+            end else begin
+              Toast72.pause toast; Toast72.apply_pw toast st; !label
+            end
+          end else begin
+            toast.hovered <- 0; Toast72.resume toast;
+            Toast72.apply_pw toast st; !label
+          end in
+        label
+      end in
+    let route event detail =
+      ignore (Toast72.tick toast);
+      if Toast72.starts event "mouse:" || Toast72.starts event "hover:"
+      then mouse_route event
+      else if selkey_kind event <> 0
+          && sel.active <> 0 && sel.line = 0
+          && not sel.pasting then begin
+        incr sel_keys;
+        let drive = Pw66.running st in
+        let copied = ref 0 and emptied = ref 0 in
+        if selkey_kind event = 1 && sel.manual <> 0
+        then begin
+          copied := copy_current ();
+          if !copied <> 0 then incr key_copies
+          else begin
+            incr manual_empty; emptied := 1;
+            sel.active <- 0; sel.selecting <- 0;
+            incr key_clears
+          end
+        end else begin
+          sel.active <- 0; sel.selecting <- 0;
+          incr key_clears
+        end;
+        if !copied = 0 then begin
+          hist_has := 0; hist_count := 0;
+          behavior := 0; anchor_has := 0;
+          incr hist_resets
+        end;
+        Sel70.apply_pw sel st;
+        if !copied <> 0 then begin
+          ignore (Toast72.show toast 0 ""
+            "Copied to clipboard" 0 5000 0 "");
+          Toast72.apply_pw toast st
+        end else Toast72.apply_pw toast st;
+        if drive then "sel-drive-consume"
+        else if !copied <> 0 then "sel-manual-copy"
+        else if !emptied <> 0 then "sel-manual-empty"
+        else "sel-clear"
+      end
+      else if selkey_kind event <> 0
+          && not sel.pasting then begin
+        if Pw66.running st then
+          if selkey_kind event = 2 then Pw66.esc_op st
+          else "drive-consume"
+        else if selkey_kind event = 1 then
+          if st.Pw66.edit = "" && st.Pw66.mode = 0
+          then "interrupt"
+          else begin
+            if st.Pw66.mode = 1 && st.Pw66.edit = ""
+            then st.Pw66.mode <- 0
+            else if st.Pw66.edit <> "" then begin
+              st.Pw66.edit <- "";
+              st.Pw66.edit_cursor <- 0
+            end;
+            "continue"
+          end
+        else if st.Pw66.ac_visible then begin
+          st.Pw66.ac_visible <- false; "ac-hide"
+        end else begin
+          if st.Pw66.mode = 1 then st.Pw66.mode <- 0;
+          "continue"
+        end
+      end
+      else if Toast72.starts event "key:" then begin
+        let f = String.split_on_char ':' event in
+        let kind = Mw69.field f 1 in
+        let code = Mw69.field f 2 in
+        let mods = Mw69.field f 3 in
+        if kind = 1 && mods = 0 && code >= 32
+            && code < 127 then begin
+          st.Pw66.edit <- st.Pw66.edit
+            ^ String.make 1 (Char.chr code);
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "continue"
+        end else "unknown-continue"
+      end
+      else if Toast72.starts event "caps:"
+          || Toast72.starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        sel.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        sel.pasting <- false; "paste-end"
+      end else if Toast72.starts event "plain:" then begin
+        let bytes = Toast72.rest event 6 in
+        if sel.pasting then begin
+          st.Pw66.edit <- st.Pw66.edit ^ bytes;
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "paste-insert"
+        end else Cw67.plain_bytes st bytes
+      end else "unknown-continue" in
+    let trace71 sel mw tw cw st idx label =
+      Sel70.trace sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !tw_speed !tw_accel mw.Mw69.accel
+          mw.Mw69.burst_has mw.Mw69.burst_count
+          mw.Mw69.burst_last_ms mw.Mw69.now_ms
+          mw.Mw69.last_step_milli mw.Mw69.last_delta in
+    let trace72 sel mw tw cw st idx label =
+      trace71 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          toast.has toast.variant toast.duration
+          toast.remaining toast.started toast.paused
+          toast.hovered (List.length toast.queue)
+          toast.shows toast.coalesced toast.queued
+          toast.dismisses toast.activates toast.pauses
+          toast.resumes toast.expires
+          toast.action_count toast.last_action_len
+          toast.last_action_hash
+          (String.length toast.msg)
+          (Pw66.checksum toast.msg)
+          (String.length toast.title) toast.box_col
+          toast.box_w toast.box_h st.Pw66.toast_active
+          toast.line toast.now_ms in
+    let trace73 sel mw tw cw st idx label =
+      trace72 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d"
+          !right_copies !key_copies !key_clears
+          !manual_empty !sel_keys in
+    let trace74 sel mw tw cw st idx label =
+      trace73 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !hist_has !hist_ms !hist_x !hist_y !hist_count
+          !behavior !anchor_has !anchor_x1 !anchor_y1
+          !anchor_x2 !anchor_y2 !word_presses
+          !line_presses !span_nones !multi_extends
+          !multi_releases !hist_resets in
+    let trace75 sel mw tw cw st idx label =
+      let over id =
+        match List.assoc_opt id st.Pw66.td_over with
+        | Some packed -> packed | None -> -1 in
+      trace74 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          (List.length !td_dirs)
+          (Pw66.checksum (String.concat "," !td_dirs))
+          !td_files !td_errors !td_filtered
+          !td_overridden !td_ok !td_discovers
+          !td_applies !td_changes !td_state
+          !td_applied !td_eff !td_resolved
+          !td_missing !td_invalid
+          (List.length !td_names)
+          (Pw66.checksum (String.concat "," !td_names))
+          (String.length !td_applied_name)
+          (Pw66.checksum !td_applied_name)
+          (if st.Pw66.td_over = [] then 0 else 1)
+          (over 8) (over 6) (over 11) (over 10)
+          (over 12) (over 13) (over 0) (over 1)
+          (over 3) in
+    let trace76 sel mw tw cw st idx label =
+      trace75 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d" !bw_state !bw_index in
+    let trace77 sel mw tw cw st idx label =
+      trace76 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d" !v2_state in
+    Pw66.paint st;
+    let traces = ref [trace77 sel mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if Toast72.starts raw "reply|" then begin
+          let events = Mw69.feed pending (Toast72.rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if Toast72.starts raw "ev|" then begin
+          let l = route (Toast72.rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if Toast72.starts raw "cfg|" then begin
+          let text = Toast72.rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if Toast72.starts raw "tui|" then begin
+          let text = Toast72.rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if Toast72.starts raw "envc|" then begin
+          let text = Toast72.rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if Toast72.starts raw "tdirs|" then begin
+          (match String.split_on_char ','
+                   (Toast72.rest raw 6) with
+           | [config; cwd] ->
+               td_config :=
+                 (if config = "-" then "" else config);
+               td_cwd := (if cwd = "-" then "" else cwd)
+           | _ -> ());
+          "tdirs"
+        end
+        else if Toast72.starts raw "tfile|" then begin
+          let rest = Toast72.rest raw 6 in
+          let find_from i =
+            try String.index_from rest i ','
+            with Not_found -> -1 in
+          let c1 = find_from 0 in
+          let c2 = if c1 < 0 then -1
+                   else find_from (c1 + 1) in
+          let c3 = if c2 < 0 then -1
+                   else find_from (c2 + 1) in
+          if c3 >= 0 then begin
+            let dir = String.sub rest 0 c1 in
+            let name = String.sub rest (c1 + 1)
+                (c2 - c1 - 1) in
+            let kind_s = String.sub rest (c2 + 1)
+                (c3 - c2 - 1) in
+            let kind = if kind_s = "d" then 1
+                       else if kind_s = "x" then 2
+                       else 0 in
+            let text = String.sub rest (c3 + 1)
+                (String.length rest - c3 - 1) in
+            td_inj := !td_inj @ [(dir, name, kind, text)]
+          end;
+          "tfile"
+        end
+        else if raw = "tclear" then begin
+          td_inj := []; "tclear"
+        end
+        else if raw = "tdisc" then begin
+          td_discover ();
+          ignore (v2_apply ());
+          Toast72.apply_pw toast st;
+          if !td_state = 1 then "v2-applied"
+          else if !td_state = 2 then "v2-fallback"
+          else if !td_state = 4 then "v2-v2"
+          else if !td_state = 6 then "v2-error"
+          else if !td_state = 5 then "v2-invalid"
+          else "v2-notfound"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          sel.manual <- Sel70.resolve_copy !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text;
+          let (sp, ac) = Scr71.resolve_scroll !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text in
+          tw_speed := sp; tw_accel := ac;
+          mw.Mw69.speed_milli <- sp;
+          mw.Mw69.accel <- ac;
+          let tw_changed = Tw68.apply_pw tw st in
+          td_discover ();
+          let td_changed = v2_apply () in
+          Toast72.apply_pw toast st;
+          if tw_changed <> 0 || td_changed <> 0
+          then "load-change"
+          else "load-same"
+        end
+        else if Toast72.starts raw "mux|" then begin
+          let f = String.split_on_char ',' (Toast72.rest raw 4) in
+          sel.tmux <- Mw69.field f 0;
+          sel.sty <- Mw69.field f 1;
+          "mux"
+        end
+        else if Toast72.starts raw "speed|" then begin
+          mw.Mw69.speed_milli <- Mw69.int_of (Toast72.rest raw 6);
+          "speed"
+        end
+        else if Toast72.starts raw "accel|" then begin
+          mw.Mw69.accel <- Mw69.int_of (Toast72.rest raw 6);
+          "accel"
+        end
+        else if Toast72.starts raw "now|" then begin
+          mw.Mw69.now_ms <- Mw69.int_of (Toast72.rest raw 4);
+          toast.now_ms <- mw.Mw69.now_ms;
+          "now"
+        end
+        else if Toast72.starts raw "show|" then begin
+          ignore (Toast72.tick toast);
+          let f = String.split_on_char ','
+              (Toast72.rest raw 5) in
+          let field i =
+            match List.nth_opt f i with
+            | Some v -> Ke60.unesc v | None -> "" in
+          let msg =
+            let rec drop n = function
+              | [] -> []
+              | _ :: tl when n > 0 -> drop (n - 1) tl
+              | l -> l in
+            String.concat ","
+              (List.map Ke60.unesc (drop 6 f)) in
+          let rc = Toast72.show toast
+              (Mw69.int_of (field 2)) (field 3) msg
+              (Mw69.int_of (field 0))
+              (Mw69.int_of (field 1))
+              (Mw69.int_of (field 4)) (field 5) in
+          Toast72.apply_pw toast st;
+          if rc = 1 then "toast-coalesce"
+          else if rc = 2 then "toast-queue"
+          else "toast-show"
+        end
+        else if raw = "dismiss" then begin
+          Toast72.dismiss toast; Toast72.apply_pw toast st;
+          "toast-dismiss"
+        end
+        else if raw = "activate" then begin
+          Toast72.activate toast; Toast72.apply_pw toast st;
+          "toast-activate-op"
+        end
+        else if raw = "tick" then begin
+          let rc = Toast72.tick toast in
+          Toast72.apply_pw toast st;
+          if rc <> 0 then "toast-expire"
+          else "toast-tick"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          ignore (Toast72.tick toast);
+          Toast72.apply_pw toast st;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.Mw69.line <- 1; sel.line <- 1;
+          toast.line <- 1; Toast72.apply_pw toast st;
+          "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.Mw69.line <- 0; sel.line <- 0;
+          toast.line <- 0; Toast72.apply_pw toast st;
+          "line-off"
+        end
+        else if Toast72.starts raw "type|" then
+          Cw67.plain_bytes st (Toast72.rest raw 5)
+        else if Toast72.starts raw "submit|" then
+          Pw66.submit st (Toast72.rest raw 7)
+        else if Toast72.starts raw "tp|" then
+          Pw66.tp st (Toast72.rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if Toast72.starts raw "resize|" then begin
+          match String.split_on_char 'x' (Toast72.rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then begin
+                Toast72.apply_pw toast st; "resize-same"
+              end
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st;
+                Toast72.apply_pw toast st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace77 sel mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let v2w77_script = V2w77.script
+
 let () =
   line "selwire.drag_copy_header" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
   line "selwire.drag_copy_header_exact" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;8\\;1M;reply|\\x1b[<0\\;8\\;1m");
@@ -63610,3 +64953,96 @@ let () =
   line "builtinwire.lucent_orng_light" (bw76_script "cfg|{\"theme\":{\"name\":\"lucent-orng\",\"mode\":\"light\"}};load");
   line "builtinwire.aura_light_collapse" (bw76_script "cfg|{\"theme\":{\"name\":\"aura\",\"mode\":\"light\"}};load");
   line "builtinwire.nightowl_light_collapse" (bw76_script "cfg|{\"theme\":{\"name\":\"nightowl\",\"mode\":\"light\"}};load");
+  line "v2wire.classic_dark" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
+  line "v2wire.classic_light" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\",\"mode\":\"light\"}};load");
+  line "v2wire.classic_dark_toast" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;show|0,5000,0,,0,,hello toast");
+  line "v2wire.classic_light_toast" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\",\"mode\":\"light\"}};load;show|0,5000,0,,0,,hello toast");
+  line "v2wire.classic_reload_same" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;load");
+  line "v2wire.classic_mode_switch" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;cfg|{\"theme\":{\"name\":\"opencode-classic\",\"mode\":\"light\"}};load;cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
+  line "v2wire.classic_tdisc" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;tdisc");
+  line "v2wire.classic_light_tdisc" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\",\"mode\":\"light\"}};load;tdisc");
+  line "v2wire.line_classic_no_paint" (v2w77_script "line|on;cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;paint");
+  line "v2wire.classic_to_ayu" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;cfg|{\"theme\":{\"name\":\"ayu\"}};load");
+  line "v2wire.ayu_to_classic" (v2w77_script "cfg|{\"theme\":{\"name\":\"ayu\"}};load;cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
+  line "v2wire.classic_to_unknown" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load");
+  line "v2wire.unknown_to_classic" (v2w77_script "cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load;cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
+  line "v2wire.classic_to_opencode" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;cfg|{\"theme\":{\"name\":\"opencode\"}};load");
+  line "v2wire.discovery_error_classic" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,bad.json,f,{bad;load");
+  line "v2wire.filtered_classic_applies" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,opencode-classic.json,f,{\"other\":1};load");
+  line "v2wire.custom_classic_v1_wins" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,opencode-classic.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load");
+  line "v2wire.custom_classic_v2_wins" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,opencode-classic.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_classic_v2_error_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,opencode-classic.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.classic_custom_removed" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,opencode-classic.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load;tclear;load");
+  line "v2wire.classic_custom_added" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load;tfile|/cfg,opencode-classic.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.toast_then_classic_switch" (v2w77_script "cfg|{\"theme\":{\"name\":\"ayu\"}};load;show|0,5000,0,,0,,hello toast;cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
+  line "v2wire.custom_v2_full_dark" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_v2_full_light" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\",\"mode\":\"light\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_v2_mode_switch" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;cfg|{\"theme\":{\"name\":\"mine\",\"mode\":\"light\"}};load");
+  line "v2wire.custom_v2_base_only_dark" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_base_only_light" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\",\"mode\":\"light\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_mode_only_filtered" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"dark\":{\"text\":{\"base\":\"#123456\"}}};load");
+  line "v2wire.custom_v2_mode_only_light_filtered" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\",\"mode\":\"light\"}};tfile|/cfg,mine.json,f,{\"dark\":{\"text\":{\"base\":\"#123456\"}}};load");
+  line "v2wire.custom_v2_deep_merge_partial" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"muted\":\"#654321\"},\"border\":{\"base\":\"#222222\"}}};load");
+  line "v2wire.custom_v2_scalar_replace_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":\"#123456\"}};load");
+  line "v2wire.custom_v2_object_over_scalar" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":\"#111111\",\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#222222\"}}};load");
+  line "v2wire.custom_v2_scalar_light_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\",\"mode\":\"light\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":\"#111111\",\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#222222\"}}};load");
+  line "v2wire.custom_v2_intermediate_ref" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"$palette.border\"},\"palette\":{\"border\":\"#445566\"}}};load");
+  line "v2wire.custom_v2_intermediate_ref_text" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"palette\":{\"text\":{\"base\":\"#314159\",\"muted\":\"#271828\",\"action\":{\"primary\":{\"$selected\":\"#445566\"}},\"feedback\":{\"error\":{\"base\":\"#660000\"}}}},\"text\":\"$palette.text\",\"border\":{\"base\":\"#101010\"}}};load");
+  line "v2wire.custom_v2_intermediate_cycle" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"a\":\"$b\",\"b\":\"$a\",\"text\":\"$a\"}};load");
+  line "v2wire.custom_v2_ref_chain_sibling" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$text.base\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"$background.base\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_duplicate_keys_last" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"text\":{\"base\":\"#111111\",\"base\":\"#222222\"}}};load");
+  line "v2wire.custom_v2_hex_short" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"#abc\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_hex_alpha" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"#11223344\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_transparent_text" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"transparent\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_transparent_border_feedback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"transparent\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"transparent\"}}};load");
+  line "v2wire.custom_v2_muted_missing_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_muted_invalid_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"#zzzzzz\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_primary_base_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_primary_both_missing" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_primary_invalid_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.nope.200\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_bgpanel_fallback_bg" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\"},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_bgpanel_both_missing" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_bgpanel_invalid_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"none\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_border_missing" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}}}};load");
+  line "v2wire.custom_v2_border_none_invalid" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"none\"}}};load");
+  line "v2wire.custom_v2_feedback_missing_all" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_feedback_invalid_mix" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":42},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"none\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_feedback_ref_cycle" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$loop\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"},\"loop\":\"$loop\"}};load");
+  line "v2wire.custom_v2_feedback_ref_notfound" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"$hue.nope\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_missing_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_invalid_hex_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"#xyz\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_circular_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$text.base\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_ref_notfound_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.nope.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_number_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":7,\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_object_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":{\"nested\":\"#111111\"},\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_text_none_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"none\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_v2_empty_base_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{}};load");
+  line "v2wire.custom_v2_hue_only_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#111111\"}}}};load");
+  line "v2wire.custom_v2_base_string_dark_object" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":\"x\",\"dark\":{\"text\":{\"base\":\"#123456\"}}};load");
+  line "v2wire.custom_v2_base_object_dark_string_error" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":\"x\"};load");
+  line "v2wire.custom_theme_and_base_v1_wins" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"},\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_theme_nonobject_base_blocked" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"theme\":\"x\",\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_ayu_v2_wins" (v2w77_script "cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,ayu.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_ayu_v2_error_no_builtin" (v2w77_script "cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,ayu.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.custom_system_v2_applies" (v2w77_script "cfg|{\"theme\":{\"name\":\"system\"}};tfile|/cfg,system.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_opencode_v2_applies" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode\"}};tfile|/cfg,opencode.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.ancestor_v2_over_cfg_v1" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};tfile|/work/.opencode,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.ancestor_v1_over_cfg_v2" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};tfile|/work/.opencode,mine.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load");
+  line "v2wire.custom_v2_reload_same" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;load");
+  line "v2wire.custom_v2_file_change" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;tclear;tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#999999\"}}};load");
+  line "v2wire.custom_v2_to_v1_switch" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;tclear;tfile|/cfg,mine.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load");
+  line "v2wire.custom_v1_to_v2_switch" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load;tclear;tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_v2_toast" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;show|0,5000,0,,0,,hello toast");
+  line "v2wire.toast_then_v2_switch" (v2w77_script "cfg|{\"theme\":{\"name\":\"ayu\"}};load;show|0,5000,0,,0,,hello toast;cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.line_v2_no_paint" (v2w77_script "line|on;cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;paint");
+  line "v2wire.custom_v2_tdisc" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;tdisc");
+  line "v2wire.custom_v2_error_tdisc" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load;tdisc");
+  line "v2wire.discovery_error_v2_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};tfile|/cfg,bad.json,f,{bad;load");
+  line "v2wire.builtin_ayu_delegate" (v2w77_script "cfg|{\"theme\":{\"name\":\"ayu\"}};load");
+  line "v2wire.unknown_delegate_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load");
+  line "v2wire.system_delegate_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"system\"}};load");
+  line "v2wire.opencode_plain_delegate" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode\"}};load");
+  line "v2wire.empty_name_delegate" (v2w77_script "cfg|{\"theme\":{\"name\":\"\"}};load");
+  line "v2wire.custom_v2_error_then_fixed" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load;tclear;tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load");
+  line "v2wire.custom_v2_then_error_fallback" (v2w77_script "cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"base\":\"$hue.neutral.200\",\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}},\"dark\":{\"text\":{\"base\":\"#e0e0e0\"}},\"light\":{\"text\":{\"base\":\"#111111\"},\"border\":{\"base\":\"#cccccc\"}}};load;tclear;tfile|/cfg,mine.json,f,{\"base\":{\"hue\":{\"gray\":{\"200\":\"#202020\",\"400\":\"#404040\"},\"neutral\":\"$hue.gray\",\"interactive\":\"#112233\",\"red\":{\"200\":\"#aa0000\"},\"green\":{\"200\":\"#00aa00\"},\"cyan\":{\"200\":\"#00aaaa\"}},\"text\":{\"muted\":\"$hue.neutral.400\",\"action\":{\"primary\":{\"base\":\"#010101\",\"$selected\":\"$hue.interactive\"}},\"feedback\":{\"error\":{\"base\":\"$hue.red.200\"},\"warning\":{\"base\":\"#bbbb00\"},\"success\":{\"base\":\"$hue.green.200\"},\"info\":{\"base\":\"$hue.cyan.200\"}}},\"background\":{\"base\":\"#101010\",\"raised\":{\"base\":\"#181818\"}},\"border\":{\"base\":\"#333333\"}}};load");
+  line "v2wire.classic_light_reload_same" (v2w77_script "cfg|{\"theme\":{\"name\":\"opencode-classic\",\"mode\":\"light\"}};load;load");
