@@ -217,6 +217,8 @@
   dispatch. AB7-S110 covered wizard dup/no-val
   deterministic dispatch. AB7-S111 covered acp
   extra/login-extra deterministic dispatch.
+  AB7-S112 covered reload/upgrade extra positional
+  deterministic dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
