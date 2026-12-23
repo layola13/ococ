@@ -936,6 +936,8 @@ let setups : (string * setup) list = [
   ("ab7-upgrade-shortver", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-update-eqmethod", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-leadingzero", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-prerelease", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-emptytarget", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4617,5 +4619,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-leadingzero", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method=winget"; "01.2.3"]))
+  );
+  ("ab7-upgrade-prerelease", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "pnpm"; "2.5.1-01"]))
+  );
+  ("ab7-upgrade-emptytarget", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "yarn"; ""]))
   );
 ]
