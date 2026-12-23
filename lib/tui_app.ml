@@ -22239,7 +22239,9 @@ let render_lines ?color ~width ~height state =
    in the order the pastes sit in the composer. *)
 let expand_pasted_labels state text =
   let pasted =
-    List.sort
+    (* expandPastedTextPlaceholders toSorted by source start is
+       stable: chips sharing a start expand in composer order *)
+    List.stable_sort
       (fun (a : Tui_input.pasted) b -> compare a.start b.start)
       state.input.pasted
   in

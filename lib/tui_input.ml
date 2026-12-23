@@ -1679,8 +1679,10 @@ let refresh_autocomplete state candidates =
       | Command ->
           let commands =
             (* command_items sorts by localeCompare, not bytes:
-               "/a" before "/A", punctuation before digits *)
-            List.sort
+               "/a" before "/A", punctuation before digits; the JS
+               sort is stable, so duplicate displays keep their
+               registration order *)
+            List.stable_sort
               (fun (a : completion_option) (b : completion_option) ->
                 Fuzzy.locale_compare a.display b.display)
               candidates.commands
@@ -1704,7 +1706,9 @@ let refresh_autocomplete state candidates =
             candidates.references
             |> List.filter (fun (o : completion_option) ->
                    starts_with (o.value ^ "/") base)
-            |> List.sort (fun (a : completion_option) b ->
+            (* toSorted is stable: among same-named references the
+               first registered root is the one listed inside *)
+            |> List.stable_sort (fun (a : completion_option) b ->
                    compare (String.length b.value) (String.length a.value))
             |> (function [] -> None | first :: _ -> Some first)
           in
@@ -1776,10 +1780,34 @@ let refresh_autocomplete state candidates =
                   |> List.filter (fun segment -> segment <> "" && segment <> ".")
                   |> String.concat "/"
                 in
+                (* listReferenceEntries walks only the matched
+                   reference's root: when references repeat a name
+                   (or a longer alias shadows a shorter one's
+                   subtree), entries walked from another root share
+                   the alias prefix but are not listed.  An entry
+                   without a server path carries no root to judge
+                   by and stays. *)
+                let under_reference_root (o : completion_option) =
+                  match (reference.server_path, o.server_path) with
+                  | Some root, Some path ->
+                      let root =
+                        let n = String.length root in
+                        if
+                          n > 1
+                          && (root.[n - 1] = '/' || root.[n - 1] = '\\')
+                        then String.sub root 0 (n - 1)
+                        else root
+                      in
+                      starts_with (root ^ "/") path
+                      || starts_with (root ^ "\\") path
+                      || (root = "/" && starts_with "/" path)
+                  | _ -> true
+                in
                 candidates.files
               |> List.filter (fun (o : completion_option) ->
                      o.kind = OReference
-                     && starts_with (reference.value ^ "/") o.value)
+                     && starts_with (reference.value ^ "/") o.value
+                     && under_reference_root o)
               |> List.filter (fun (o : completion_option) ->
                      let rest =
                        String.sub o.value
