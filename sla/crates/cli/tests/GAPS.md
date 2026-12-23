@@ -221,6 +221,7 @@
   deterministic dispatch.
   AB7-S113 covered mini model/continue help/parse
   edge dispatch.
+  AB7-S114 covered mini replay-neg/unknown dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
