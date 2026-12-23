@@ -228,6 +228,26 @@ let integration_of_credential t credential_id =
   |> List.find_opt (fun item ->
          List.mem credential_id (credential_ids item))
 
+(* dialogs/integration manage(): the accounts dialog holds every
+   member's accounts under the parent row (claude-agent under
+   anthropic), and remove/rename/activate settle against that
+   member list -- the last-account count, the disconnected name
+   (members[0]), and the reopened dialog are the parent's, not
+   the credential owner's. The open view carries the parent id;
+   the credential lookup is only a fallback without one. *)
+let parent_integration t state credential_id =
+  let parent_id =
+    match state.Tui_app.connect_view with
+    | Some (Tui_app.Connect_accounts { integration_id; _ }) ->
+        Some integration_id
+    | Some (Tui_app.Connect_rename_account { integration_id; _ }) ->
+        Some integration_id
+    | _ -> None
+  in
+  match Option.bind parent_id (find_integration t) with
+  | Some _ as parent -> parent
+  | None -> integration_of_credential t credential_id
+
 let handle t state (action : Tui_app.action) =
   match action with
   | Tui_app.Connect_method_selected (integration_id, method_id) ->
@@ -293,7 +313,7 @@ let handle t state (action : Tui_app.action) =
       let integration_id =
         Option.map
           (fun item -> item.Connect.id)
-          (integration_of_credential t credential_id)
+          (parent_integration t state credential_id)
       in
       match t.env.activate_credential credential_id with
       | Ok () -> (
@@ -302,7 +322,7 @@ let handle t state (action : Tui_app.action) =
           | None -> refresh t state)
       | Error message -> toast_error state message)
   | Tui_app.Connect_account_rename (credential_id, label) -> (
-      let integration = integration_of_credential t credential_id in
+      let integration = parent_integration t state credential_id in
       match t.env.rename_credential credential_id label with
       | Ok () -> (
           match integration with
@@ -314,7 +334,7 @@ let handle t state (action : Tui_app.action) =
              survive for a retry *)
           toast_error state message)
   | Tui_app.Connect_account_delete credential_id -> (
-      let integration = integration_of_credential t credential_id in
+      let integration = parent_integration t state credential_id in
       let identity, count, name =
         match integration with
         | Some item ->
