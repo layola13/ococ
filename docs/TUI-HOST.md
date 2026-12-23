@@ -1521,3 +1521,68 @@ provcfg + cfgauth + discws segments (TH_SEGMENT) and
 concatenates in oracle order. Pty --script discws preset
 added. Mini Kit untouched; AJ2 not executed; nothing
 added to 25027.
+
+Reference + repository cache + session blob + shell result
++ media limit wire assembly landed (TUI56):
+lib/reference.ml, lib/repository_cache.ml,
+lib/session_blob.ml, lib/shell_result.ml and
+lib/media_limit_wire.ml deterministic semantics.
+Reference is updated_event, description/hidden, list_of
+(Git sources under the repository cache via the Repository
+parse/is_remote/validate_branch/cache_path mirror, invalid
+or local-file Git sources and invalid branches dropped),
+source/infos JSON and the service state machine
+(State.changes projection dedup, transform replay with
+editor add replace-in-place/remove/probe, ensure with
+daily refresh and failure swallowed, publish, hourly
+polling schedule/fire/cancel, reload, scoped unregister;
+ensure/publish/schedule injected recording). Repository
+cache is error_message, day_ms, lock identity,
+checkout_origin and ensure (invalid branch, clone on
+missing/mismatched checkout with branch argv, daily/
+forced/never refresh against the KV attemptedAt record
+-- legacy refreshedAt is not honored by the code, only
+attemptedAt -- attempt recorded before fetch, fetch/reset
+failures; git injected via a PATH stub logging argv with
+scripted code/stdout/stderr, fs real /tmp, kv/clock
+injected; per-path lock concurrency not modeled; real
+Unix/Mutex are shadowed by earlier segment stubs and
+unix.cma is not linked, so the oracle uses a Unix56 shim
+over Sys.command/channels -- pipes are temp files,
+process spawn is a shell command with PATH from the
+injected Rc_env, fsync is flush -- and a Mutex56
+identity shim; Repository env reads go through Rc_env).
+Session blob is kept_inline, is_hash, ref/hash codecs,
+hash_of_bytes (SHA-256), stage/stage_all (real /tmp fs,
+existing file re-chmodded read-only, .part race not
+modeled), split/externalize/refs_of over the message spec
+(user file externalization except text/plain and
+application/x-directory, tool data: files in completed/
+error states, pending dedup first-wins, refs dedup).
+Shell result is no_output, missing, unavailable, output,
+interrupted (running/stopped, truncated, empty and
+full-output notices), the Linux signal table, exit_code,
+notice (killed, timeout with %g seconds, exit), metadata,
+utf16_length, background metadata/render, notification
+and user_notification. Media limit wire is route,
+attachment_part/tool_content, of_history conversion for
+every message kind, is_removed_note/removed_notes,
+append_notes (user files cleared, synthetic/assistant
+appended, others untouched), bound/measure history
+(default image and audio/video budgets, remote media
+kept under byte-only cuts, system messages unreplaced
+but counted) and the learned-caps service script
+(record_failure media-limit explicit/halved/reuse with
+route sharing vs per-turn scoping, payload-too-large
+byte tightening, clear_session on compaction; the
+Media_limit parse_media_count_limit matcher is mirrored
+as a spec-driven backtracking engine). Validation is
+native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes base + pxcache +
+fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg + cfgauth + discws + refcache segments
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script refcache preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.

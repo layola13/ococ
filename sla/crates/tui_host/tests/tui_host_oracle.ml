@@ -36005,3 +36005,5556 @@ let () =
   line "ai.assemblyai.error" (dw_ai_status "{\"status\":\"error\"}" "assemblyai");
   line "ai.assemblyai.completed" (dw_ai_status "{\"status\":\"completed\"}" "assemblyai");
   line "ai.assemblyai.missing" (dw_ai_status "{\"status\":null}" "assemblyai");
+;;
+
+(* TUI56 refcache segment: real modules with stubs. *)
+
+(* Real Unix is shadowed by an earlier segment stub and
+   unix.cma is not linked, so Unix56 is a shim over
+   Sys.command/channels: pipes are temp files, process
+   spawn is a shell command with PATH from Rc_env, fsync
+   is flush. Env reads in Repository56 go through Rc_env. *)
+module Rc_env = struct
+  let vars =
+    ref
+      [ ("OPENCODE_REPO_CLONE_GITHUB_BASE_URL", "");
+        ( "PATH",
+          Option.value (Sys.getenv_opt "PATH") ~default:"" )
+      ]
+  let getenv_opt key = List.assoc_opt key !vars
+  let putenv key value =
+    vars :=
+      (key, value)
+      :: List.filter (fun (k, _) -> k <> key) !vars
+end
+module Unix56 = struct
+  type error = EEXIST | ENOTDIR | ENOENT | EACCES
+  exception Unix_error of error * string * string
+  type open_flag = O_WRONLY | O_CREAT | O_EXCL | O_RDONLY
+  type process_status =
+    | WEXITED of int
+    | WSIGNALED of int
+    | WSTOPPED of int
+  type stats = { st_perm : int }
+  type file_descr = int
+  let counter = ref 0
+  let fds : (int * [ `Pipe of string | `In of in_channel
+                     | `Out of out_channel | `Stdin ]) list ref =
+    ref []
+  let procs : (int * int) list ref = ref []
+  let next_id () =
+    incr counter;
+    !counter
+  let register kind =
+    let id = next_id () in
+    fds := (id, kind) :: !fds;
+    id
+  let stdin = register `Stdin
+  let time_counter = ref 1700000000.
+  let gettimeofday () =
+    time_counter := !time_counter +. 0.001;
+    !time_counter
+  let environment () =
+    Array.of_list
+      (List.map (fun (k, v) -> k ^ "=" ^ v) !Rc_env.vars)
+  let pipe ?cloexec:_ () =
+    let path =
+      Printf.sprintf "/tmp/rc56-pipe-%d" (next_id ())
+    in
+    let oc = open_out_bin path in
+    close_out oc;
+    let read_fd = register (`Pipe path) in
+    let write_fd = register (`Pipe path) in
+    (read_fd, write_fd)
+  let fd_path fd =
+    match List.assoc_opt fd !fds with
+    | Some (`Pipe path) -> path
+    | _ -> "/dev/null"
+  let create_process_env prog argv env _stdin stdout stderr =
+    let path_env =
+      match
+        Array.to_list env
+        |> List.find_map (fun entry ->
+               if String.length entry > 5
+                  && String.sub entry 0 5 = "PATH=" then
+                 Some
+                   (String.sub entry 5
+                      (String.length entry - 5))
+               else None)
+      with
+      | Some p -> p
+      | None -> ""
+    in
+    let command =
+      "PATH=" ^ Filename.quote path_env ^ " "
+      ^ String.concat " "
+          (List.map Filename.quote (Array.to_list argv))
+      ^ " > " ^ Filename.quote (fd_path stdout)
+      ^ " 2> " ^ Filename.quote (fd_path stderr)
+      ^ " < /dev/null"
+    in
+    ignore prog;
+    let code = Sys.command command in
+    let pid = next_id () in
+    procs := (pid, code) :: !procs;
+    pid
+  let read fd buf off len =
+    let ic =
+      match List.assoc_opt fd !fds with
+      | Some (`In ic) -> ic
+      | Some (`Pipe path) ->
+          let ic = open_in_bin path in
+          fds :=
+            (fd, `In ic)
+            :: List.filter (fun (k, _) -> k <> fd) !fds;
+          ic
+      | _ -> failwith "Unix56.read"
+    in
+    input ic buf off len
+  let close fd =
+    (match List.assoc_opt fd !fds with
+     | Some (`In ic) -> close_in_noerr ic
+     | Some (`Out oc) -> close_out_noerr oc
+     | _ -> ());
+    fds := List.filter (fun (k, _) -> k <> fd) !fds
+  let waitpid _ pid =
+    let code =
+      Option.value (List.assoc_opt pid !procs) ~default:0
+    in
+    (pid, WEXITED code)
+  let mkdir path perm =
+    if Sys.file_exists path then
+      raise (Unix_error (EEXIST, "mkdir", path));
+    let code =
+      Sys.command
+        ("mkdir -- " ^ Filename.quote path
+        ^ " 2>/dev/null")
+    in
+    if code <> 0 then begin
+      let rec ancestor p =
+        if Sys.file_exists p then p
+        else ancestor (Filename.dirname p)
+      in
+      let anc = ancestor (Filename.dirname path) in
+      if Sys.is_directory anc then
+        raise (Unix_error (ENOENT, "No such file or directory", path))
+      else
+        raise (Unix_error (ENOTDIR, "Not a directory", path))
+    end;
+    ignore
+      (Sys.command
+         (Printf.sprintf "chmod %o -- %s" perm
+            (Filename.quote path)))
+  let chmod path perm =
+    let code =
+      Sys.command
+        (Printf.sprintf "chmod %o -- %s" perm
+           (Filename.quote path))
+    in
+    if code <> 0 then
+      raise (Unix_error (ENOENT, "chmod", path))
+  let stat path =
+    let tmp =
+      Printf.sprintf "/tmp/rc56-stat-%d" (next_id ())
+    in
+    let code =
+      Sys.command
+        ("stat -c %a -- " ^ Filename.quote path ^ " > "
+        ^ Filename.quote tmp ^ " 2>/dev/null")
+    in
+    if code <> 0 then
+      raise (Unix_error (ENOENT, "stat", path));
+    let ic = open_in_bin tmp in
+    let text = input_line ic in
+    close_in ic;
+    { st_perm = int_of_string ("0o" ^ String.trim text) }
+  let unlink path =
+    try Sys.remove path
+    with Sys_error _ ->
+      raise (Unix_error (ENOENT, "unlink", path))
+  let rmdir path =
+    let code =
+      Sys.command
+        ("rmdir -- " ^ Filename.quote path ^ " 2>/dev/null")
+    in
+    if code <> 0 then
+      raise (Unix_error (ENOENT, "rmdir", path))
+  let rename src dst =
+    try Sys.rename src dst
+    with Sys_error message ->
+      raise (Unix_error (ENOENT, message, src))
+  let openfile path flags perm =
+    let modes =
+      List.concat_map
+        (function
+          | O_WRONLY -> [ Open_wronly ]
+          | O_CREAT -> [ Open_creat ]
+          | O_EXCL -> [ Open_excl ]
+          | O_RDONLY -> [ Open_rdonly ])
+        flags
+      @ [ Open_binary ]
+    in
+    try register (`Out (open_out_gen modes perm path))
+    with Sys_error message ->
+      raise (Unix_error (EEXIST, message, path))
+  let write_substring fd s off len =
+    match List.assoc_opt fd !fds with
+    | Some (`Out oc) ->
+        output_substring oc s off len;
+        len
+    | _ -> failwith "Unix56.write_substring"
+  let fsync fd =
+    match List.assoc_opt fd !fds with
+    | Some (`Out oc) -> flush oc
+    | _ -> ()
+end
+module Mutex56 = struct
+  type t = int ref
+  let counter = ref 0
+  let create () =
+    incr counter;
+    ref !counter
+  let lock _ = ()
+  let unlock _ = ()
+end
+module Json56 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Repository56 = struct
+(* Repository reference parsing, mirroring core/src/repository.ts
+   (read as plain text). *)
+
+type reference = {
+  host : string;
+  path : string;
+  segments : string list;
+  repo : string;
+  remote : string;
+  label : string;
+  protocol : string option;
+}
+
+exception Invalid_reference of string * string
+exception Unsupported_local of string * string
+exception Invalid_branch of string * string
+
+let trim text =
+  let len = String.length text in
+  let is_space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' in
+  let start = ref 0 in
+  while !start < len && is_space text.[!start] do
+    incr start
+  done;
+  let stop = ref len in
+  while !stop > !start && is_space text.[!stop - 1] do
+    decr stop
+  done;
+  String.sub text !start (!stop - !start)
+
+let starts_with prefix text =
+  String.length text >= String.length prefix
+  && String.sub text 0 (String.length prefix) = prefix
+
+let ends_with suffix text =
+  String.length text >= String.length suffix
+  && String.sub text (String.length text - String.length suffix)
+       (String.length suffix)
+     = suffix
+
+let strip_suffix suffix text =
+  if ends_with suffix text then
+    String.sub text 0 (String.length text - String.length suffix)
+  else text
+
+let normalize_input input =
+  let text = trim input in
+  let text =
+    if starts_with "git+" text then
+      String.sub text 4 (String.length text - 4)
+    else text
+  in
+  let text =
+    match String.index_opt text '#' with
+    | Some i -> String.sub text 0 i
+    | None -> text
+  in
+  let rec strip_slashes text =
+    if ends_with "/" text then
+      strip_slashes (String.sub text 0 (String.length text - 1))
+    else text
+  in
+  strip_slashes text
+
+let trim_git_suffix input = strip_suffix ".git" input
+
+let parts input =
+  String.split_on_char '/' input
+  |> List.map (fun item -> trim_git_suffix (trim item))
+  |> List.filter (fun item -> item <> "")
+
+let safe_segment input =
+  input <> "." && input <> ".."
+  && not (String.contains input ':')
+  && not
+       (String.exists
+          (fun c -> c = ' ' || c = '\t' || c = '\n' || c = '/' || c = '\\')
+          input)
+
+(* cachePath makes each `:`-separated host part a directory. *)
+let safe_host input =
+  input <> "" && not (starts_with "-" input)
+  && List.for_all safe_segment (String.split_on_char ':' input)
+
+let host_like input =
+  String.contains input '.' || String.contains input ':'
+  || input = "localhost"
+
+let github_remote pathname =
+  match Rc_env.getenv_opt "OPENCODE_REPO_CLONE_GITHUB_BASE_URL" with
+  | None | Some "" -> "https://github.com/" ^ pathname ^ ".git"
+  | Some base ->
+      let base = if ends_with "/" base then base else base ^ "/" in
+      base ^ pathname ^ ".git"
+
+let build_remote ~host ~segments ?remote ?protocol () =
+  let segments =
+    List.map trim_git_suffix segments |> List.filter (fun s -> s <> "")
+  in
+  if
+    (not (safe_host host)) || segments = []
+    || List.exists (fun segment -> not (safe_segment segment)) segments
+  then None
+  else
+    let repository_path = String.concat "/" segments in
+    let host = String.lowercase_ascii host in
+    Some
+      {
+        host;
+        path = repository_path;
+        segments;
+        repo = List.nth segments (List.length segments - 1);
+        remote =
+          (match remote with
+          | Some remote -> remote
+          | None ->
+              if host = "github.com" then github_remote repository_path
+              else "https://" ^ host ^ "/" ^ repository_path ^ ".git");
+        label =
+          (if host = "github.com" && List.length segments = 2 then
+             repository_path
+           else host ^ "/" ^ repository_path);
+        protocol;
+      }
+
+let percent_decode text =
+  let buf = Buffer.create (String.length text) in
+  let hex c =
+    match c with
+    | '0' .. '9' -> Some (Char.code c - Char.code '0')
+    | 'a' .. 'f' -> Some (Char.code c - Char.code 'a' + 10)
+    | 'A' .. 'F' -> Some (Char.code c - Char.code 'A' + 10)
+    | _ -> None
+  in
+  let rec loop i =
+    if i < String.length text then
+      if
+        text.[i] = '%' && i + 2 < String.length text
+        && hex text.[i + 1] <> None && hex text.[i + 2] <> None
+      then (
+        let hi = Option.get (hex text.[i + 1]) in
+        let lo = Option.get (hex text.[i + 2]) in
+        Buffer.add_char buf (Char.chr ((hi * 16) + lo));
+        loop (i + 3))
+      else (
+        Buffer.add_char buf text.[i];
+        loop (i + 1))
+  in
+  loop 0;
+  Buffer.contents buf
+
+let build_file ~url_path ~remote =
+  let file_path = percent_decode url_path in
+  let segments =
+    String.split_on_char '/' file_path
+    |> List.concat_map (String.split_on_char '\\')
+    |> List.filter (fun s -> s <> "")
+  in
+  if segments = [] then None
+  else
+    Some
+      {
+        host = "file";
+        path = file_path;
+        segments = List.map (strip_suffix ":") segments;
+        repo = trim_git_suffix (List.nth segments (List.length segments - 1));
+        remote;
+        label = file_path;
+        protocol = Some "file:";
+      }
+
+let contains_sub text sub =
+  let lt = String.length text and ls = String.length sub in
+  let rec loop i =
+    if i + ls > lt then false
+    else if String.sub text i ls = sub then true
+    else loop (i + 1)
+  in
+  loop 0
+
+let parse input =
+  let cleaned = normalize_input input in
+  if cleaned = "" then None
+  else if starts_with "github:" cleaned then
+    let rest = String.sub cleaned 7 (String.length cleaned - 7) in
+    match parts rest with
+    | [ owner; repo ]
+      when (not (String.contains owner ' '))
+           && not (String.contains repo ' ') ->
+        build_remote ~host:"github.com" ~segments:[ owner; repo ] ()
+    | _ -> None
+  else if not (contains_sub cleaned "://") then
+    (* scp-like [user@]host:path *)
+    let scp =
+      match String.index_opt cleaned ':' with
+      | Some colon ->
+          let before = String.sub cleaned 0 colon in
+          let after =
+            String.sub cleaned (colon + 1) (String.length cleaned - colon - 1)
+          in
+          let host =
+            match String.rindex_opt before '@' with
+            | Some at ->
+                String.sub before (at + 1) (String.length before - at - 1)
+            | None -> before
+          in
+          if
+            host <> "" && after <> ""
+            && (not (String.contains before '/'))
+            && not (String.contains host ' ')
+          then Some (host, after)
+          else None
+      | None -> None
+    in
+    match scp with
+    | Some (host, path) ->
+        build_remote ~host ~segments:(parts path) ~remote:cleaned ()
+    | None -> (
+        let direct = parts cleaned in
+        match direct with
+        | first :: rest when List.length direct >= 2 && host_like first ->
+            build_remote ~host:first ~segments:rest ()
+        | [ _; _ ] -> build_remote ~host:"github.com" ~segments:direct ()
+        | _ -> None)
+  else
+    (* URL form *)
+    let scheme_end =
+      let rec find i =
+        if i + 2 < String.length cleaned && String.sub cleaned i 3 = "://"
+        then Some i
+        else if i < String.length cleaned then find (i + 1)
+        else None
+      in
+      find 0
+    in
+    match scheme_end with
+    | None -> None
+    | Some colon ->
+        let protocol = String.sub cleaned 0 (colon + 1) in
+        let rest =
+          String.sub cleaned (colon + 3) (String.length cleaned - colon - 3)
+        in
+        if protocol = "file:" then
+          let path =
+            if starts_with "/" rest then rest
+            else
+              match String.index_opt rest '/' with
+              | Some i -> String.sub rest i (String.length rest - i)
+              | None -> "/" ^ rest
+          in
+          build_file ~url_path:path ~remote:cleaned
+        else
+          let authority, pathname =
+            match String.index_opt rest '/' with
+            | Some i ->
+                ( String.sub rest 0 i,
+                  String.sub rest i (String.length rest - i) )
+            | None -> (rest, "")
+          in
+          let host =
+            match String.rindex_opt authority '@' with
+            | Some at ->
+                String.sub authority (at + 1)
+                  (String.length authority - at - 1)
+            | None -> authority
+          in
+          let host = percent_decode host in
+          let segments = parts (percent_decode pathname) in
+          build_remote ~host ~segments
+            ~remote:
+              (if String.lowercase_ascii host = "github.com" then
+                 github_remote (String.concat "/" segments)
+               else cleaned)
+            ~protocol ()
+
+let is_file reference = reference.protocol = Some "file:"
+let is_remote reference = not (is_file reference)
+
+let parse_remote input =
+  match parse input with
+  | None ->
+      raise
+        (Invalid_reference
+           ( input,
+             "Repository must be a git URL, host/path reference, or \
+              GitHub owner/repo shorthand" ))
+  | Some reference ->
+      if not (is_remote reference) then
+        raise
+          (Unsupported_local
+             (input, "Local file repositories are not supported"));
+      reference
+
+let validate_branch branch =
+  let valid_char c =
+    (c >= 'A' && c <= 'Z')
+    || (c >= 'a' && c <= 'z')
+    || (c >= '0' && c <= '9')
+    || c = '/' || c = '_' || c = '.' || c = '-'
+  in
+  if
+    branch <> "" && String.for_all valid_char branch
+    && not (starts_with "-" branch)
+    && not (contains_sub branch "..")
+  then ()
+  else
+    raise
+      (Invalid_branch
+         ( branch,
+           "Branch must contain only alphanumeric characters, /, _, ., \
+            and -, and cannot start with - or contain .." ))
+
+let encode_uri_component text =
+  let buf = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+      let unreserved =
+        (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || List.mem c [ '-'; '_'; '.'; '!'; '~'; '*'; '\''; '('; ')' ]
+      in
+      if unreserved then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    text;
+  Buffer.contents buf
+
+(* Checkouts are keyed by remote and branch: a branch-specific
+   reference gets its own directory so branchless refreshes can never
+   move it. The branch is percent-encoded because valid branch names
+   may contain `/`. *)
+let cache_path root reference ?branch () =
+  let base =
+    List.fold_left Filename.concat root
+      (String.split_on_char ':' reference.host @ reference.segments)
+  in
+  match branch with
+  | Some branch when branch <> "" ->
+      base ^ "@" ^ encode_uri_component branch
+  | _ -> base
+
+let cache_identity reference = reference.host ^ "/" ^ reference.path
+let same left right = cache_identity left = cache_identity right
+
+end
+module Plugin_transform56 = struct
+module State = struct
+  type failure = { state : string; cause : exn }
+
+  type group = {
+    mutable failed : bool;
+    mutable registrations : grouped_registration list;
+    report : failure -> (unit -> unit) -> unit;
+  }
+
+  and grouped_registration = {
+    remove : unit -> bool;
+    notify : unit -> unit;
+    (* The owning State, for per-domain notification dedupe: each
+       registration has its own notify closure. *)
+    owner : Obj.t;
+  }
+
+  let group report = { failed = false; registrations = []; report }
+
+  let group_failed group = group.failed
+
+  let disable group failure =
+    if not group.failed then begin
+      group.failed <- true;
+      let notifications = ref [] in
+      List.iter
+        (fun registration ->
+          ignore (registration.remove ());
+          if
+            not
+              (List.exists
+                 (fun (owner, _) -> owner == registration.owner)
+                 !notifications)
+          then
+            notifications :=
+              (registration.owner, registration.notify) :: !notifications)
+        group.registrations;
+      group.report failure (fun () ->
+          List.iter (fun (_, notify) -> notify ()) (List.rev !notifications))
+    end
+
+  type batch = {
+    mutable active : bool;
+    shutdown : bool;
+    mutable notifications : (unit -> unit) list;
+  }
+
+  let current_batch : batch option ref = ref None
+  let current_group : group option ref = ref None
+
+  let with_group group run =
+    let previous = !current_group in
+    current_group := Some group;
+    Fun.protect ~finally:(fun () -> current_group := previous) run
+
+  let run_batch shutdown run =
+    match !current_batch with
+    | Some batch when batch.active && not shutdown -> run ()
+    | _ ->
+        let batch = { active = true; shutdown; notifications = [] } in
+        let previous = !current_batch in
+        current_batch := Some batch;
+        let exit =
+          Fun.protect
+            ~finally:(fun () -> current_batch := previous)
+            (fun () ->
+              match run () with
+              | value -> Ok value
+              | exception cause -> Error cause)
+        in
+        batch.active <- false;
+        let first_error = ref None in
+        List.iter
+          (fun notify ->
+            match notify () with
+            | () -> ()
+            | exception cause ->
+                if !first_error = None then first_error := Some cause)
+          (List.rev batch.notifications);
+        (match (exit, !first_error) with
+        | Error cause, _ -> raise cause
+        | Ok _, Some cause -> raise cause
+        | Ok value, None -> value)
+
+  let batch run = run_batch false run
+  let shutdown run = run_batch true run
+
+  (* State.changes: notify only when the serialized projection
+     differs from the last notified value; first always runs. *)
+  let changes project notify =
+    let published = ref None in
+    fun state ->
+      let next = Json56.to_string (project state) in
+      if !published <> Some next then begin
+        published := Some next;
+        notify state
+      end
+
+  type ('state, 'editor) t = {
+    name : string;
+    initial : unit -> 'state;
+    editor : 'state -> 'editor;
+    notify_state : ('state -> unit) option;
+    mutable value : 'state;
+    mutable transforms : transform list;
+    mutable dirty : bool;
+    mutable closed : bool;
+    mutable version : int;
+    mutable notify_thunk : (unit -> unit) option;
+  }
+
+  and transform = {
+    run : Obj.t -> unit;
+    transform_group : group option;
+  }
+
+  let create ?(name = "anonymous") ~initial ~editor ?notify () =
+    {
+      name;
+      initial;
+      editor;
+      notify_state = notify;
+      value = initial ();
+      transforms = [];
+      dirty = false;
+      closed = false;
+      version = 0;
+      notify_thunk = None;
+    }
+
+  let invalidate state =
+    state.dirty <- true;
+    state.version <- state.version + 1
+
+  let revision state = state.version
+
+  let rec get state =
+    if state.closed || not state.dirty then state.value
+    else begin
+      let started = state.version in
+      let next = state.initial () in
+      let editor = state.editor next in
+      let rec apply = function
+        | [] -> ()
+        | transform :: rest ->
+            (match transform.run (Obj.repr editor) with
+            | () -> ()
+            | exception cause -> (
+                match transform.transform_group with
+                | None -> raise cause
+                | Some group ->
+                    disable group { state = state.name; cause }));
+            if state.version = started then apply rest
+      in
+      apply state.transforms;
+      if state.version <> started then get state
+      else begin
+        state.value <- next;
+        state.dirty <- false;
+        state.value
+      end
+    end
+
+  (* One stable notify thunk per State, so a batch holds it once. *)
+  let notify_thunk state =
+    match state.notify_thunk with
+    | Some thunk -> thunk
+    | None ->
+        let thunk =
+          match state.notify_state with
+          | None -> fun () -> ()
+          | Some notify -> fun () -> if not state.closed then notify (get state)
+        in
+        state.notify_thunk <- Some thunk;
+        thunk
+
+  let changed state =
+    if not state.closed then begin
+      invalidate state;
+      match !current_batch with
+      | Some batch when batch.active ->
+          if batch.shutdown then state.closed <- true
+          else begin
+            let notify = notify_thunk state in
+            if not (List.exists (fun n -> n == notify) batch.notifications)
+            then batch.notifications <- notify :: batch.notifications
+          end
+      | _ -> notify_thunk state ()
+    end
+
+  let transform state update =
+    let group = !current_group in
+    match group with
+    | Some group when group.failed -> fun () -> ()
+    | _ ->
+        let entry =
+          {
+            run = (fun editor -> update (Obj.obj editor));
+            transform_group = group;
+          }
+        in
+        let registration_ref = ref None in
+        let registration =
+          {
+            remove =
+              (fun () ->
+                if List.exists (fun t -> t == entry) state.transforms then begin
+                  state.transforms <-
+                    List.filter (fun t -> t != entry) state.transforms;
+                  (match group with
+                  | Some group ->
+                      group.registrations <-
+                        List.filter
+                          (fun r -> Some r != !registration_ref)
+                          group.registrations
+                  | None -> ());
+                  invalidate state;
+                  true
+                end
+                else false);
+            notify = (fun () -> changed state);
+            owner = Obj.repr state;
+          }
+        in
+        registration_ref := Some registration;
+        state.transforms <- state.transforms @ [ entry ];
+        (match group with
+        | Some group -> group.registrations <- registration :: group.registrations
+        | None -> ());
+        changed state;
+        fun () -> if registration.remove () then changed state
+
+  let reload state = changed state
+end
+
+
+end
+module Reference56 = struct
+(* Reference (core/src/reference.ts): named local/Git sources
+   registered through State transforms. Listing derives each
+   source's path (Git sources under the repository cache, invalid
+   or local-file Git sources dropped), changes materialize Git
+   references through the repository cache and publish
+   reference.updated, and hourly polling runs only while a Git
+   reference exists. The cache ensure, publish and timer are
+   injected. *)
+
+type source =
+  | Local of {
+      path : string;
+      description : string option;
+      hidden : bool option;
+    }
+  | Git of {
+      repository : string;
+      branch : string option;
+      description : string option;
+      hidden : bool option;
+    }
+
+type info = {
+  name : string;
+  path : string;
+  description : string option;
+  hidden : bool option;
+  source : source;
+}
+
+let updated_event = "reference.updated"
+
+type editor = {
+  add : string -> source -> unit;
+  remove : string -> unit;
+  list : unit -> (string * source) list;
+  get : string -> source option;
+}
+
+type ensure_input = {
+  reference : Repository56.reference;
+  branch : string option;
+  refresh : string; (* "daily" *)
+}
+
+type service = {
+  state : ((string * source) list ref, editor) Plugin_transform56.State.t;
+  repos : string;
+  ensure : ensure_input -> unit;
+  publish : unit -> unit;
+  schedule : int -> (unit -> unit) -> (unit -> unit);
+  mutable polling_cancel : (unit -> unit) option;
+}
+
+let description_of = function
+  | Local { description; _ } | Git { description; _ } -> description
+
+let hidden_of = function
+  | Local { hidden; _ } | Git { hidden; _ } -> hidden
+
+let list_of repos sources =
+  List.filter_map
+    (fun (name, source) ->
+      let info path =
+        {
+          name;
+          path;
+          description = description_of source;
+          hidden = hidden_of source;
+          source;
+        }
+      in
+      match source with
+      | Local { path; _ } -> Some (info path)
+      | Git { repository; branch; _ } -> (
+          match Repository56.parse repository with
+          | None -> None
+          | Some reference ->
+              if not (Repository56.is_remote reference) then None
+              else
+                let branch_ok =
+                  match branch with
+                  | None -> true
+                  | Some branch -> (
+                      try
+                        Repository56.validate_branch branch;
+                        true
+                      with _ -> false)
+                in
+                if not branch_ok then None
+                else
+                  Some
+                    (info
+                       (Repository56.cache_path repos reference ?branch ()))))
+    sources
+
+let source_to_json = function
+  | Local { path; description; hidden } ->
+      Json56.Object
+        ([ ("type", Json56.String "local"); ("path", Json56.String path) ]
+        @ (match description with
+          | None -> []
+          | Some value -> [ ("description", Json56.String value) ])
+        @
+        match hidden with
+        | None -> []
+        | Some value -> [ ("hidden", Json56.Bool value) ])
+  | Git { repository; branch; description; hidden } ->
+      Json56.Object
+        ([ ("type", Json56.String "git"); ("repository", Json56.String repository) ]
+        @ (match branch with
+          | None -> []
+          | Some value -> [ ("branch", Json56.String value) ])
+        @ (match description with
+          | None -> []
+          | Some value -> [ ("description", Json56.String value) ])
+        @
+        match hidden with
+        | None -> []
+        | Some value -> [ ("hidden", Json56.Bool value) ])
+
+let infos_to_json infos =
+  Json56.Array
+    (List.map
+       (fun info ->
+         Json56.Object
+           [
+             ("name", Json56.String info.name);
+             ("path", Json56.String info.path);
+             ("source", source_to_json info.source);
+           ])
+       infos)
+
+let make_service ~repos ~ensure ~publish ~schedule =
+  let service_ref = ref None in
+  let refresh sources =
+    List.iter
+      (fun info ->
+        match info.source with
+        | Local _ -> ()
+        | Git { repository; branch; _ } -> (
+            try
+              ensure
+                {
+                  reference = Repository56.parse_remote repository;
+                  branch;
+                  refresh = "daily";
+                }
+            with _ ->
+              (* Materialization failures are logged, not fatal. *)
+              ()))
+      (list_of repos sources)
+  in
+  let rec sync_polling sources =
+    match !service_ref with
+    | None -> ()
+    | Some service ->
+        let has_git =
+          List.exists
+            (fun info ->
+              match info.source with Git _ -> true | Local _ -> false)
+            (list_of repos sources)
+        in
+        if has_git then begin
+          if service.polling_cancel = None then
+            service.polling_cancel <-
+              Some
+                (schedule (60 * 60 * 1000) (fun () ->
+                     service.polling_cancel <- None;
+                     refresh !(Plugin_transform56.State.get service.state);
+                     sync_polling !(Plugin_transform56.State.get service.state)))
+        end
+        else begin
+          match service.polling_cancel with
+          | Some cancel ->
+              service.polling_cancel <- None;
+              cancel ()
+          | None -> ()
+        end
+  in
+  let notify =
+    Plugin_transform56.State.changes
+      (fun sources -> infos_to_json (list_of repos !sources))
+      (fun sources ->
+        sync_polling !sources;
+        refresh !sources;
+        publish ())
+  in
+  let state =
+    Plugin_transform56.State.create ~name:"reference"
+      ~initial:(fun () -> ref [])
+      ~editor:(fun sources ->
+        {
+          add =
+            (fun name source ->
+              if List.mem_assoc name !sources then
+                sources :=
+                  List.map
+                    (fun (key, value) ->
+                      if key = name then (key, source) else (key, value))
+                    !sources
+              else sources := !sources @ [ (name, source) ]);
+          remove =
+            (fun name ->
+              sources :=
+                List.filter (fun (key, _) -> key <> name) !sources);
+          list = (fun () -> !sources);
+          get = (fun name -> List.assoc_opt name !sources);
+        })
+      ~notify ()
+  in
+  let service =
+    { state; repos; ensure; publish; schedule; polling_cancel = None }
+  in
+  service_ref := Some service;
+  service
+
+(* Registers a transform for the owning scope. *)
+let transform service update =
+  ignore (Plugin_transform56.State.transform service.state update : unit -> unit)
+
+(* As [transform], returning the unregister function (scope
+   close in the original). *)
+let transform_scoped service update =
+  Plugin_transform56.State.transform service.state update
+
+let reload service = Plugin_transform56.State.reload service.state
+
+let list service =
+  list_of service.repos !(Plugin_transform56.State.get service.state)
+
+end
+module Repository_cache56 = struct
+(* repository-cache.ts: materializes a repository reference into
+   the repos cache. A missing/stale/mismatched checkout clones; an
+   existing one refreshes at most daily (the attempt timestamp is
+   persisted in KV under repository-cache:<localPath>, legacy
+   records with refreshedAt honored) unless forced. Concurrent
+   ensures for one checkout serialize on a per-path lock, so one
+   clones/refreshes and the rest observe cached. *)
+
+type refresh = Daily | Forced | Never
+
+type status = Cloned | Refreshed | Cached
+
+type result = { status : status; local_path : string }
+
+type error =
+  | Invalid_branch of string
+  | Clone_failed of string
+  | Fetch_failed of string
+
+let error_message = function
+  | Invalid_branch message | Clone_failed message | Fetch_failed message ->
+      message
+
+let day_ms = 86_400_000.
+
+let locks : (string, Mutex56.t) Hashtbl.t = Hashtbl.create 16
+let locks_guard = Mutex56.create ()
+
+let lock_for path =
+  Mutex56.lock locks_guard;
+  let lock =
+    match Hashtbl.find_opt locks path with
+    | Some lock -> lock
+    | None ->
+        let lock = Mutex56.create () in
+        Hashtbl.replace locks path lock;
+        lock
+  in
+  Mutex56.unlock locks_guard;
+  lock
+
+let run_capture argv =
+  let out_r, out_w = Unix56.pipe ~cloexec:true () in
+  let err_r, err_w = Unix56.pipe ~cloexec:true () in
+  let pid =
+    Unix56.create_process_env (List.hd argv) (Array.of_list argv)
+      (Unix56.environment ()) Unix56.stdin out_w err_w
+  in
+  Unix56.close out_w;
+  Unix56.close err_w;
+  let read_all fd =
+    let buf = Buffer.create 1024 in
+    let chunk = Bytes.create 4096 in
+    let rec loop () =
+      match Unix56.read fd chunk 0 (Bytes.length chunk) with
+      | 0 -> ()
+      | count ->
+          Buffer.add_subbytes buf chunk 0 count;
+          loop ()
+    in
+    loop ();
+    Unix56.close fd;
+    Buffer.contents buf
+  in
+  let stdout = read_all out_r in
+  let stderr = read_all err_r in
+  let _, status = Unix56.waitpid [] pid in
+  let code =
+    match status with
+    | Unix56.WEXITED code -> code
+    | Unix56.WSIGNALED signal -> 128 + signal
+    | Unix56.WSTOPPED signal -> 128 + signal
+  in
+  (code, stdout, stderr)
+
+let git args = run_capture ("git" :: args)
+
+let is_dir path = try Sys.is_directory path with Sys_error _ -> false
+
+let rec remove_tree path =
+  if is_dir path then begin
+    Array.iter
+      (fun name -> remove_tree (Filename.concat path name))
+      (Sys.readdir path);
+    Unix56.rmdir path
+  end
+  else try Unix56.unlink path with Unix56.Unix_error _ -> ()
+
+let mkdir_p path =
+  let rec go dir =
+    if dir = "" || dir = "/" || is_dir dir then ()
+    else begin
+      go (Filename.dirname dir);
+      try Unix56.mkdir dir 0o755 with Unix56.Unix_error (Unix56.EEXIST, _, _) -> ()
+    end
+  in
+  go path
+
+(* A checkout is ours only when <path>/.git exists (an enclosing
+   repository does not count) and origin matches the reference
+   remote. *)
+let checkout_origin local_path =
+  if not (Sys.file_exists (Filename.concat local_path ".git")) then None
+  else
+    let code, stdout, _ =
+      git [ "-C"; local_path; "config"; "--get"; "remote.origin.url" ]
+    in
+    if code = 0 then Some (String.trim stdout) else None
+
+let ensure ~repos ~kv_get ~kv_set ?branch ?(refresh = Daily)
+    ?(now_ms = fun () -> Unix56.gettimeofday () *. 1000.)
+    (reference : Repository56.reference) =
+  (match branch with
+   | Some branch -> (
+       try
+         Repository56.validate_branch branch;
+         Ok ()
+       with Repository56.Invalid_branch (_, message) ->
+         Error (Invalid_branch message))
+   | None -> Ok ())
+  |> function
+  | Error _ as error -> error
+  | Ok () ->
+      let local_path = Repository56.cache_path repos reference ?branch () in
+      let lock = lock_for local_path in
+      Mutex56.lock lock;
+      Fun.protect
+        ~finally:(fun () -> Mutex56.unlock lock)
+        (fun () ->
+          let key = "repository-cache:" ^ local_path in
+          let attempted_at () =
+            match kv_get key with
+            | Some json -> (
+                match Json56.find "attemptedAt" json with
+                | Some (Json56.Number text) -> float_of_string_opt text
+                | _ -> None)
+            | None -> None
+          in
+          let record_attempt () =
+            kv_set key
+              (Json56.Object
+                 [
+                   ( "attemptedAt",
+                     Json56.Number
+                       (Printf.sprintf "%.0f" (now_ms ())) );
+                 ])
+          in
+          let clone () =
+            remove_tree local_path;
+            mkdir_p (Filename.dirname local_path);
+            let args =
+              [ "clone"; "--quiet" ]
+              @ (match branch with
+                 | Some branch -> [ "--branch"; branch ]
+                 | None -> [])
+              @ [ reference.remote; local_path ]
+            in
+            let code, _, stderr = git args in
+            if code = 0 then begin
+              record_attempt ();
+              Ok { status = Cloned; local_path }
+            end
+            else
+              Error
+                (Clone_failed
+                   (Printf.sprintf "Failed to clone %s: %s" reference.remote
+                      (String.trim stderr)))
+          in
+          match checkout_origin local_path with
+          | Some origin when origin = reference.remote -> (
+              let due =
+                match refresh with
+                | Forced -> true
+                | Never -> false
+                | Daily -> (
+                    match attempted_at () with
+                    | None -> true
+                    | Some attempted -> now_ms () -. attempted >= day_ms)
+              in
+              if not due then Ok { status = Cached; local_path }
+              else begin
+                record_attempt ();
+                let code, _, stderr =
+                  git
+                    [
+                      "-C";
+                      local_path;
+                      "fetch";
+                      "--quiet";
+                      "origin";
+                    ]
+                in
+                if code <> 0 then
+                  Error
+                    (Fetch_failed
+                       (Printf.sprintf "Failed to fetch %s: %s"
+                          reference.remote (String.trim stderr)))
+                else
+                  let target =
+                    match branch with
+                    | Some branch -> "origin/" ^ branch
+                    | None -> "origin/HEAD"
+                  in
+                  let code, _, stderr =
+                    git
+                      [
+                        "-C";
+                        local_path;
+                        "reset";
+                        "--quiet";
+                        "--hard";
+                        target;
+                      ]
+                  in
+                  if code = 0 then Ok { status = Refreshed; local_path }
+                  else
+                    Error
+                      (Fetch_failed
+                         (Printf.sprintf "Failed to refresh %s: %s"
+                            reference.remote (String.trim stderr)))
+              end)
+          | _ -> clone ())
+
+end
+module Message56 = struct
+module Identifier = struct
+  (* identifier.ts: 26 chars, 12 hex chars of time/counter then
+     14 base62 random chars. ascending for msg_, descending for ses_. *)
+  let chars =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+  let last_timestamp = ref 0L
+  let counter = ref 0
+
+  let create ~descending =
+    let timestamp =
+      Int64.of_float (Unix56.gettimeofday () *. 1000.)
+    in
+    if timestamp <> !last_timestamp then begin
+      last_timestamp := timestamp;
+      counter := 0
+    end;
+    incr counter;
+    let current =
+      Int64.add (Int64.shift_left timestamp 12) (Int64.of_int !counter)
+    in
+    let value = if descending then Int64.lognot current else current in
+    let time =
+      String.init 12 (fun i ->
+          let byte_index = i / 2 in
+          let byte =
+            Int64.to_int
+              (Int64.logand
+                 (Int64.shift_right_logical value (40 - (8 * byte_index)))
+                 0xffL)
+          in
+          let nibble = if i mod 2 = 0 then byte lsr 4 else byte land 0xf in
+          "0123456789abcdef".[nibble])
+    in
+    let random =
+      String.init 14 (fun _ -> chars.[Random.int 62])
+    in
+    time ^ random
+
+  let ascending () = create ~descending:false
+  let descending () = create ~descending:true
+end
+
+let () = Random.self_init ()
+
+(* Session.Message.ID: "msg_" ^ ascending() *)
+let create_id () = "msg_" ^ Identifier.ascending ()
+
+(* Session.ID: "ses_" ^ descending() *)
+let create_session_id () = "ses_" ^ Identifier.descending ()
+
+type json =
+  | Null
+  | Bool of bool
+  | Int of int
+  | Float of float
+  | String of string
+  | Array of json list
+  | Object of (string * json) list
+
+(* Model.Ref *)
+type model_ref = { id : string; providerID : string; variant : string option }
+
+let parse_model_ref input =
+  match String.index_opt input '/' with
+  | None | Some 0 -> invalid_arg ("Invalid model reference: " ^ input)
+  | Some provider_end ->
+      let providerID = String.sub input 0 provider_end in
+      let rest =
+        String.sub input (provider_end + 1)
+          (String.length input - provider_end - 1)
+      in
+      let id, variant =
+        match String.index_opt rest '#' with
+        | None -> (rest, None)
+        | Some i ->
+            ( String.sub rest 0 i,
+              Some (String.sub rest (i + 1) (String.length rest - i - 1)) )
+      in
+      if
+        id = "" || String.contains providerID '#'
+        || (match variant with
+            | Some v -> v = "" || String.contains v '#'
+            | None -> false)
+      then invalid_arg ("Invalid model reference: " ^ input);
+      { id; providerID; variant }
+
+let model_ref_to_string ref =
+  ref.providerID ^ "/" ^ ref.id
+  ^ (match ref.variant with None -> "" | Some v -> "#" ^ v)
+
+(* SessionError.Error *)
+type error = {
+  type_ : string;
+  message : string;
+  status : int option;
+  retryAfterMs : int option;
+}
+
+(* to-session-error.ts classification for errors that reach a
+   surface as a bare message string: the free-usage refusal
+   (429 FreeUsageLimitError, wording from runner_provider) is
+   provider.free-limit, which drives the FreeLimitNotice and
+   the Go upsell; everything else stays unknown. *)
+let error_of_message message =
+  let contains needle =
+    let n = String.length message and m = String.length needle in
+    let rec go i =
+      i + m <= n && (String.sub message i m = needle || go (i + 1))
+    in
+    go 0
+  in
+  let type_ =
+    if
+      contains "FreeUsageLimitError"
+      || contains "Free usage limit reached"
+    then "provider.free-limit"
+    else "unknown"
+  in
+  { type_; message; status = None; retryAfterMs = None }
+
+(* to-session-error.ts legacyNames: a provider failure kind
+   (rate-limit, quota, auth, ...) becomes its session error type
+   (provider.rate-limit, ...) at every surface that records or
+   reports it; already-normalized types pass through. *)
+let normalize_error (error : error) : error =
+  let starts prefix =
+    String.length error.type_ >= String.length prefix
+    && String.sub error.type_ 0 (String.length prefix) = prefix
+  in
+  if
+    starts "provider." || starts "compaction." || starts "tool."
+    || List.mem error.type_ [ "unknown"; "aborted"; "output-limit" ]
+  then error
+  else
+    let type_ =
+      match error.type_ with
+      | "rate-limit" -> "provider.rate-limit"
+      | "quota" -> "provider.quota"
+      | "context-overflow" | "payload-too-large" | "media-limit"
+      | "invalid-reasoning" | "invalid-request" ->
+          "provider.invalid-request"
+      | "auth" -> "provider.auth"
+      | "content-policy" | "content-filter" -> "provider.content-filter"
+      | "internal" -> "provider.internal"
+      | "unknown-provider" -> "provider.unknown"
+      | "invalid-output" | "incomplete-stream" ->
+          "provider.invalid-output"
+      | "timeout" | "network" -> "provider.transport"
+      | "unsupported" -> "provider.unsupported-operation"
+      | "provider-configuration" -> "unknown"
+      | other -> "provider." ^ other
+    in
+    { error with type_ }
+
+(* TokenUsage.Info *)
+type tokens = {
+  input : float;
+  output : float;
+  reasoning : float;
+  cache_read : float;
+  cache_write : float;
+}
+
+(* Tool.Content *)
+type tool_content =
+  | ToolText of { text : string }
+  | ToolFile of { uri : string; mime : string; name : string option }
+
+(* Session.Message.ToolState, tagged by status *)
+type tool_state =
+  | Streaming of { input : string }
+  | Running of {
+      input : (string * json) list;
+      metadata : (string * json) list;
+      data : json option;
+    }
+  | Completed of {
+      input : (string * json) list;
+      content : tool_content list;
+      metadata : (string * json) list option;
+    }
+  | Error of {
+      input : (string * json) list;
+      error : error;
+      content : tool_content list option;
+      metadata : (string * json) list option;
+    }
+
+let tool_state_status = function
+  | Streaming _ -> "streaming"
+  | Running _ -> "running"
+  | Completed _ -> "completed"
+  | Error _ -> "error"
+
+(* Session.Message.AssistantContent, tagged by type.
+   This is the current-contract equivalent of message parts. *)
+type assistant_content =
+  | Text of { text : string; native : (string * json) list option }
+  | Reasoning of {
+      text : string;
+      native : (string * json) list option;
+      time_created : int64 option;
+      time_completed : int64 option;
+    }
+  (* Canonical compaction part (ai schema/messages.ts): an
+     encrypted checkpoint (Responses) or a summary text
+     (Anthropic), replayed only to its originating provider/API.
+     It appears in native compaction windows, not in ordinary
+     session replies. *)
+  | Compaction_part of {
+      provider : string;
+      id : string option;
+      encrypted : string option;
+      text : string option;
+    }
+  | Tool of {
+      id : string;
+      name : string;
+      executed : bool option;
+      native : (string * json) list option;
+      state : tool_state;
+      time_created : int64;
+      time_ran : int64 option;
+      time_completed : int64 option;
+    }
+
+let assistant_content_type = function
+  | Text _ -> "text"
+  | Reasoning _ -> "reasoning"
+  | Compaction_part _ -> "compaction"
+  | Tool _ -> "tool"
+
+type base = {
+  id : string;
+  metadata : (string * json) list option;
+  time_created : int64;
+}
+
+let now_ms () = Int64.of_float (Unix56.gettimeofday () *. 1000.)
+
+let base ?id ?metadata ?time_created () =
+  {
+    id = Option.value id ~default:(create_id ());
+    metadata;
+    time_created = Option.value time_created ~default:(now_ms ());
+  }
+
+(* publish-stream-event.ts failUnsettledTools: a tool call left
+   streaming/running when the step settles (interrupt, provider
+   failure) fails with the aborted error, so history always
+   carries a tool output for every call -- otherwise the next
+   request is rejected ("No tool output found for function
+   call ..."). *)
+let tools_interrupted_error : error =
+  {
+    type_ = "aborted";
+    message = "Tool execution interrupted";
+    status = None;
+    retryAfterMs = None;
+  }
+
+let fail_unsettled_tools content =
+  List.map
+    (function
+      | Tool ({ state = Streaming _; _ } as tool) ->
+          Tool
+            {
+              tool with
+              state =
+                Error
+                  {
+                    input = [];
+                    error = tools_interrupted_error;
+                    content = None;
+                    metadata = None;
+                  };
+              time_completed = Some (now_ms ());
+            }
+      | Tool ({ state = Running { input; metadata; _ }; _ } as tool) ->
+          Tool
+            {
+              tool with
+              state =
+                Error
+                  {
+                    input;
+                    error = tools_interrupted_error;
+                    content = None;
+                    metadata =
+                      (if metadata = [] then None else Some metadata);
+                  };
+              time_completed = Some (now_ms ());
+            }
+      | other -> other)
+    content
+
+(* Location.Ref (schema/src/location.ts) *)
+type location_ref = { directory : string; workspaceID : string option }
+
+(* Shell.Output (schema/src/shell.ts) *)
+type shell_output = {
+  output : string;
+  cursor : int;
+  size : int;
+  truncated : bool;
+}
+
+(* Session.Message.Info variants (session-message.ts). *)
+type compaction_status =
+  | Compaction_running of { summary : string }
+  | Compaction_completed of {
+      model : model_ref option;
+      credentialID : string option;
+      native_messages : json list option;
+      (* Native record keys other than [messages], preserved so an
+         export/import round trip keeps the whole native record. *)
+      native_extra : (string * json) list;
+      summary : string;
+      cost : float option;
+      tokens : tokens option;
+    }
+  | Compaction_failed of {
+      error : error;
+      cost : float option;
+      tokens : tokens option;
+    }
+(* Session.Message.Assistant snapshot / retry (session-message.ts) *)
+type assistant_snapshot = {
+  start : string option;
+  end_ : string option;
+  files : string list option;
+}
+
+type assistant_retry = { attempt : int; at : int64; error : error }
+
+type t =
+  | User of {
+      base : base;
+      text : string;
+      files : json list option;
+      agents : json list option;
+      skills : json list option;
+    }
+  | Assistant of {
+      base : base;
+      agent : string;
+      model : model_ref;
+      credentialID : string option;
+      content : assistant_content list;
+      snapshot : assistant_snapshot option;
+      finish : string option;
+      rawFinish : string option;
+      native : (string * json) list option;
+      cost : float option;
+      tokens : tokens option;
+      error : error option;
+      retry : assistant_retry option;
+      time_first_token : int64 option;
+      time_streamed : int64 option;
+      time_completed : int64 option;
+    }
+  | System of { base : base; text : string; description : string option }
+  | Synthetic of { base : base; text : string; description : string option }
+  | AgentSelected of {
+      base : base;
+      agent : string;
+      previous : string option;
+    }
+  | ModelSelected of {
+      base : base;
+      model : model_ref;
+      previous : model_ref option;
+    }
+  | Idle of { base : base; outcome : string; error : error option }
+  | Compaction of {
+      base : base;
+      reason : string; (* auto | manual *)
+      status : compaction_status;
+    }
+  | LocationSwitched of {
+      base : base;
+      location : location_ref;
+      projectID : string option;
+      subpath : string option;
+      previous :
+        (location_ref * string option * string option) option;
+        (* previous location, projectID, subpath *)
+    }
+  | Skill of { base : base; skill : string; name : string; text : string }
+  | Shell of {
+      base : base;
+      shellID : string;
+      command : string;
+      status : string; (* running | exited | timeout | killed *)
+      exit : float option;
+      output : shell_output option;
+      time_completed : int64 option;
+    }
+
+
+end
+module Mime56 = struct
+let essence mime =
+  let bare =
+    match String.index_opt mime ';' with
+    | Some index -> String.sub mime 0 index
+    | None -> mime
+  in
+  let trim s =
+    let len = String.length s in
+    let start = ref 0 and stop = ref len in
+    while
+      !start < len
+      && (s.[!start] = ' ' || s.[!start] = '\t' || s.[!start] = '\n'
+         || s.[!start] = '\r')
+    do
+      incr start
+    done;
+    while
+      !stop > !start
+      && (s.[!stop - 1] = ' ' || s.[!stop - 1] = '\t' || s.[!stop - 1] = '\n'
+         || s.[!stop - 1] = '\r')
+    do
+      decr stop
+    done;
+    String.sub s !start (!stop - !start)
+  in
+  String.lowercase_ascii (trim bare)
+
+let base64_decode value =
+  let value_of = function
+    | 'A' .. 'Z' as c -> Char.code c - Char.code 'A'
+    | 'a' .. 'z' as c -> Char.code c - Char.code 'a' + 26
+    | '0' .. '9' as c -> Char.code c - Char.code '0' + 52
+    | '+' -> 62
+    | '/' -> 63
+    | _ -> 0
+  in
+  let buf = Buffer.create (String.length value * 3 / 4) in
+  let len = String.length value in
+  let rec go i =
+    if i + 4 <= len then begin
+      let a = value_of value.[i]
+      and b = value_of value.[i + 1]
+      and c = value_of value.[i + 2]
+      and d = value_of value.[i + 3] in
+      Buffer.add_char buf (Char.chr ((a lsl 2) lor (b lsr 4)));
+      if value.[i + 2] <> '=' then
+        Buffer.add_char buf (Char.chr (((b land 15) lsl 4) lor (c lsr 2)));
+      if value.[i + 3] <> '=' then
+        Buffer.add_char buf (Char.chr (((c land 3) lsl 6) lor d));
+      go (i + 4)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+
+end
+module Provider_bedrock56 = struct
+let sha256_raw text =
+  let k =
+    [|
+      0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
+      0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
+      0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
+      0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
+      0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l;
+      0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l;
+      0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl;
+      0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l;
+      0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l;
+      0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
+      0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
+      0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
+      0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l;
+    |]
+  in
+  let h =
+    [|
+      0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
+      0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l;
+    |]
+  in
+  let rotr x n =
+    Int32.logor (Int32.shift_right_logical x n) (Int32.shift_left x (32 - n))
+  in
+  let length = String.length text in
+  let padded_length = ((length + 9 + 63) / 64) * 64 in
+  let padded = Bytes.make padded_length '\000' in
+  Bytes.blit_string text 0 padded 0 length;
+  Bytes.set padded length '\128';
+  let bit_length = Int64.mul (Int64.of_int length) 8L in
+  for i = 0 to 7 do
+    Bytes.set padded
+      (padded_length - 1 - i)
+      (Char.chr
+         (Int64.to_int
+            (Int64.logand (Int64.shift_right_logical bit_length (i * 8)) 0xffL)))
+  done;
+  let w = Array.make 64 0l in
+  for block = 0 to padded_length / 64 - 1 do
+    for i = 0 to 15 do
+      let o = (block * 64) + (i * 4) in
+      w.(i) <-
+        Int32.logor
+          (Int32.shift_left (Int32.of_int (Char.code (Bytes.get padded o))) 24)
+          (Int32.logor
+             (Int32.shift_left
+                (Int32.of_int (Char.code (Bytes.get padded (o + 1))))
+                16)
+             (Int32.logor
+                (Int32.shift_left
+                   (Int32.of_int (Char.code (Bytes.get padded (o + 2))))
+                   8)
+                (Int32.of_int (Char.code (Bytes.get padded (o + 3))))))
+    done;
+    for i = 16 to 63 do
+      let s0 =
+        Int32.logxor (rotr w.(i - 15) 7)
+          (Int32.logxor (rotr w.(i - 15) 18)
+             (Int32.shift_right_logical w.(i - 15) 3))
+      in
+      let s1 =
+        Int32.logxor (rotr w.(i - 2) 17)
+          (Int32.logxor (rotr w.(i - 2) 19)
+             (Int32.shift_right_logical w.(i - 2) 10))
+      in
+      w.(i) <-
+        Int32.add
+          (Int32.add w.(i - 16) s0)
+          (Int32.add w.(i - 7) s1)
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3) in
+    let e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
+    for i = 0 to 63 do
+      let s1 = Int32.logxor (rotr !e 6) (Int32.logxor (rotr !e 11) (rotr !e 25)) in
+      let ch =
+        Int32.logxor (Int32.logand !e !f)
+          (Int32.logand (Int32.lognot !e) !g)
+      in
+      let t1 =
+        Int32.add !hh
+          (Int32.add s1 (Int32.add ch (Int32.add k.(i) w.(i))))
+      in
+      let s0 = Int32.logxor (rotr !a 2) (Int32.logxor (rotr !a 13) (rotr !a 22)) in
+      let maj =
+        Int32.logxor (Int32.logand !a !b)
+          (Int32.logxor (Int32.logand !a !c) (Int32.logand !b !c))
+      in
+      let t2 = Int32.add s0 maj in
+      hh := !g;
+      g := !f;
+      f := !e;
+      e := Int32.add !d t1;
+      d := !c;
+      c := !b;
+      b := !a;
+      a := Int32.add t1 t2
+    done;
+    h.(0) <- Int32.add h.(0) !a;
+    h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c;
+    h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e;
+    h.(5) <- Int32.add h.(5) !f;
+    h.(6) <- Int32.add h.(6) !g;
+    h.(7) <- Int32.add h.(7) !hh
+  done;
+  let out = Bytes.create 32 in
+  Array.iteri
+    (fun i word ->
+      for j = 0 to 3 do
+        Bytes.set out
+          ((i * 4) + j)
+          (Char.chr
+             (Int32.to_int
+                (Int32.logand
+                   (Int32.shift_right_logical word ((3 - j) * 8))
+                   0xffl)))
+      done)
+    h;
+  Bytes.to_string out
+
+let hex_of_raw raw =
+  let buf = Buffer.create (String.length raw * 2) in
+  String.iter (fun c -> Printf.bprintf buf "%02x" (Char.code c)) raw;
+  Buffer.contents buf
+
+let sha256_hex text = hex_of_raw (sha256_raw text)
+
+
+end
+module Session_blob56 = struct
+(* Session media blob externalization, aligned with opencode
+   packages/core/src/session/blob.ts (externalize/externalizePayload/
+   externalizePart/split/recordRefs/syncRefs/release) and
+   blob-store.ts (stage: bytes under <data>/blobs/<sha256>,
+   read-only). With experimental.media_blob on, inline user files
+   (except text/plain and application/x-directory, kept inline) and
+   tool data: files move into the blob store; the stored row keeps
+   a media:<hash> ref and blob_ref_v2 links the owning message.
+   Existing refs pass through. *)
+
+type blob = { hash : string; bytes : string; mime : string; name : string option }
+
+let kept_inline = [ "text/plain"; "application/x-directory" ]
+
+let is_hash value =
+  String.length value = 64
+  && String.for_all
+       (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+       value
+
+let ref_of_hash hash = "media:" ^ hash
+
+let hash_of_ref uri =
+  if String.length uri > 6 && String.sub uri 0 6 = "media:" then
+    let hash = String.sub uri 6 (String.length uri - 6) in
+    if is_hash hash then Some hash else None
+  else None
+
+let hash_of_bytes bytes = Provider_bedrock56.sha256_hex bytes
+
+let mkdir_p dir =
+  let rec go path =
+    if path <> "/" && path <> "." && path <> "" && not (Sys.file_exists path)
+    then begin
+      go (Filename.dirname path);
+      try Unix56.mkdir path 0o700 with Unix56.Unix_error (Unix56.EEXIST, _, _) -> ()
+    end
+  in
+  go dir
+
+(* BlobStore.stage: publish bytes under their hash, read-only;
+   an existing file already holds the same bytes and is made
+   read-only again. The .part write is exclusive, fsynced, and
+   renamed over nothing: losing a race drops the .part. *)
+let stage ~blob_dir blob =
+  try
+    mkdir_p blob_dir;
+    let target = Filename.concat blob_dir blob.hash in
+    if Sys.file_exists target then begin
+      (try Unix56.chmod target 0o400 with _ -> ());
+      Ok ()
+    end
+    else begin
+      let part =
+        Filename.concat blob_dir
+          (Message56.Identifier.descending () ^ ".part")
+      in
+      let cleanup () =
+        (try Unix56.chmod part 0o600 with _ -> ());
+        try Sys.remove part with _ -> ()
+      in
+      match
+        try
+          let fd =
+            Unix56.openfile part
+              [ Unix56.O_WRONLY; Unix56.O_CREAT; Unix56.O_EXCL ] 0o600
+          in
+          Fun.protect
+            ~finally:(fun () -> try Unix56.close fd with _ -> ())
+            (fun () ->
+              let rec loop offset =
+                if offset < String.length blob.bytes then
+                  loop
+                    (offset
+                    + Unix56.write_substring fd blob.bytes offset
+                        (String.length blob.bytes - offset))
+              in
+              loop 0;
+              Unix56.fsync fd);
+          if Sys.file_exists target then begin
+            cleanup ();
+            Ok ()
+          end
+          else begin
+            (try Unix56.chmod part 0o400 with _ -> ());
+            try
+              Unix56.rename part target;
+              Ok ()
+            with Unix56.Unix_error (_, message, _) ->
+              if Sys.file_exists target then begin
+                cleanup ();
+                Ok ()
+              end
+              else Error message
+          end
+        with
+        | Unix56.Unix_error (_, message, _) -> Error message
+        | Sys_error message -> Error message
+      with
+      | Ok () -> Ok ()
+      | Error message ->
+          cleanup ();
+          Error message
+    end
+  with Sys_error message | Unix56.Unix_error (_, message, _) -> Error message
+
+let stage_all ~blob_dir blobs =
+  List.fold_left
+    (fun acc blob ->
+      match acc with Error _ as e -> e | Ok () -> stage ~blob_dir blob)
+    (Ok ()) blobs
+
+(* ---------- externalize (pure split) ---------- *)
+
+let take pending bytes mime name =
+  let hash = hash_of_bytes bytes in
+  if not (List.exists (fun (b : blob) -> b.hash = hash) !pending) then
+    pending := { hash; bytes; mime; name } :: !pending;
+  ref_of_hash hash
+
+let string_field name fields =
+  match List.assoc_opt name fields with
+  | Some (Message56.String value) -> Some value
+  | _ -> None
+
+let file_ref pending = function
+  | Message56.Object fields as file -> (
+      match (string_field "mime" fields, string_field "data" fields) with
+      | Some mime, Some data when not (List.mem mime kept_inline) ->
+          let uri =
+            take pending (Mime56.base64_decode data) mime
+              (string_field "name" fields)
+          in
+          Message56.Object
+            (("uri", Message56.String uri)
+            :: List.filter (fun (name, _) -> name <> "data" && name <> "uri")
+                 fields)
+      | _ -> file)
+  | file -> file
+
+let data_uri_payload uri =
+  (* /^data:[^,]*;base64,.../s *)
+  if String.length uri > 5 && String.sub uri 0 5 = "data:" then
+    match String.index_opt uri ',' with
+    | Some comma ->
+        let header = String.sub uri 5 (comma - 5) in
+        let suffix = ";base64" in
+        let n = String.length header and m = String.length suffix in
+        if n >= m && String.sub header (n - m) m = suffix then
+          Some (String.sub uri (comma + 1) (String.length uri - comma - 1))
+        else None
+    | None -> None
+  else None
+
+let tool_ref pending = function
+  | Message56.ToolFile { uri; mime; name } -> (
+      match data_uri_payload uri with
+      | Some data ->
+          Message56.ToolFile
+            { uri = take pending (Mime56.base64_decode data) mime name; mime; name }
+      | None -> Message56.ToolFile { uri; mime; name })
+  | item -> item
+
+let part_refs pending = function
+  | Message56.Tool tool -> (
+      let content =
+        match tool.state with
+        | Message56.Completed s -> Some s.content
+        | Message56.Error s -> s.content
+        | Message56.Streaming _ | Message56.Running _ -> None
+      in
+      match content with
+      | None -> Message56.Tool tool
+      | Some items ->
+          let items = List.map (tool_ref pending) items in
+          let state =
+            match tool.state with
+            | Message56.Completed s -> Message56.Completed { s with content = items }
+            | Message56.Error s -> Message56.Error { s with content = Some items }
+            | other -> other
+          in
+          Message56.Tool { tool with state })
+  | part -> part
+
+(* split: moves inline media whatever the flag says (offline
+   backfill / fork copy); returns stored message + staged blobs. *)
+let split message =
+  let pending = ref [] in
+  let stored =
+    match message with
+    | Message56.User m ->
+        Message56.User
+          { m with files = Option.map (List.map (file_ref pending)) m.files }
+    | Message56.Assistant m ->
+        Message56.Assistant { m with content = List.map (part_refs pending) m.content }
+    | other -> other
+  in
+  if !pending = [] then (message, []) else (stored, List.rev !pending)
+
+(* externalize: only while media_blob is on; stages bytes before
+   the row transaction, as save() in the original. *)
+let externalize ~enabled ~blob_dir message =
+  if not enabled then Ok (message, [])
+  else
+    let stored, blobs = split message in
+    match stage_all ~blob_dir blobs with
+    | Ok () -> Ok (stored, blobs)
+    | Error message -> Error message
+
+(* Refs a stored message names: (hash, mime, name). *)
+let refs_of message =
+  let refs = ref [] in
+  let add uri mime name =
+    match hash_of_ref uri with
+    | Some hash ->
+        if not (List.exists (fun (h, _, _) -> h = hash) !refs) then
+          refs := (hash, mime, name) :: !refs
+    | None -> ()
+  in
+  (match message with
+   | Message56.User m ->
+       List.iter
+         (function
+           | Message56.Object fields -> (
+               match (string_field "uri" fields, string_field "mime" fields) with
+               | Some uri, Some mime -> add uri mime (string_field "name" fields)
+               | _ -> ())
+           | _ -> ())
+         (Option.value m.files ~default:[])
+   | Message56.Assistant m ->
+       List.iter
+         (function
+           | Message56.Tool tool ->
+               let items =
+                 match tool.state with
+                 | Message56.Completed s -> s.content
+                 | Message56.Error s -> Option.value s.content ~default:[]
+                 | _ -> []
+               in
+               List.iter
+                 (function
+                   | Message56.ToolFile { uri; mime; name } -> add uri mime name
+                   | Message56.ToolText _ -> ())
+                 items
+           | _ -> ())
+         m.content
+   | _ -> ());
+  List.rev !refs
+
+end
+module Shell_result56 = struct
+(* shell/result.ts (ShellResult): what the model and the user read for
+   a finished, killed or interrupted shell command. *)
+
+type info = {
+  id : string;
+  status : string; (* running | completed | killed | timeout | ... *)
+  command : string;
+  cwd : string;
+  shell : string;
+  file : string;
+  exit : int option;
+  signal : string option;
+}
+
+type capture = { output : string; truncated : bool; killed : string option }
+
+type result = { info : info; capture : capture option }
+
+type output = {
+  output : string;
+  truncated : bool;
+  exit : int option;
+  signal : string option;
+  timeout : bool;
+  killed : string option;
+}
+
+(* What the model reads for a command that printed nothing; the output
+   itself stays empty. A failed exit has its own notice. *)
+let no_output exit = if exit = Some 0 then "(no output, exit code 0)" else "(no output)"
+
+let missing = "Shell command output is no longer available."
+
+(* Shell.Output shape: cursor/size are byte lengths. *)
+type unavailable_output = {
+  unavailable_output : string;
+  cursor : int;
+  size : int;
+  unavailable_truncated : bool;
+}
+
+let unavailable =
+  {
+    unavailable_output = missing;
+    cursor = String.length missing;
+    size = String.length missing;
+    unavailable_truncated = false;
+  }
+
+let output result =
+  {
+    output =
+      (match result.capture with
+      | Some capture -> capture.output
+      | None -> unavailable.unavailable_output);
+    truncated =
+      (match result.capture with Some capture -> capture.truncated | None -> false);
+    exit = result.info.exit;
+    signal = result.info.signal;
+    timeout = result.info.status = "timeout";
+    killed =
+      (match result.capture with Some capture -> capture.killed | None -> None);
+  }
+
+type interrupted = { output : string; notice : string; message : string }
+
+(* What the model gets for a command stopped because the user
+   interrupted its call (message): the output so far, where the full
+   output is, and the shell ID, even when the output fits (which
+   [output] leaves unsaid). [output] and [notice] are its two parts,
+   so a renderer can show the output like a finished call's, then the
+   notice. *)
+let interrupted result =
+  let stopping =
+    if result.info.status = "running" then "; it is still being stopped" else ""
+  in
+  let stopped =
+    Printf.sprintf "Command interrupted by the user (shell ID: %s)%s." result.info.id
+      stopping
+  in
+  let output, notice =
+    match result.capture with
+    | None -> (unavailable.unavailable_output, stopped)
+    | Some capture when capture.truncated -> (capture.output, stopped)
+    | Some capture when capture.output = "" ->
+        ("", Printf.sprintf "[no output; output file: %s]\n\n%s" result.info.file stopped)
+    | Some capture ->
+        let trimmed =
+          let text = capture.output in
+          if String.length text > 0 && text.[String.length text - 1] = '\n' then
+            String.sub text 0 (String.length text - 1)
+          else text
+        in
+        (trimmed, Printf.sprintf "[full output saved to %s]\n\n%s" result.info.file stopped)
+  in
+  {
+    output;
+    notice;
+    message = (if output <> "" then output ^ "\n\n" ^ notice else notice);
+  }
+
+(* os.constants.signals on Linux. *)
+let signal_number = function
+  | "SIGHUP" -> Some 1
+  | "SIGINT" -> Some 2
+  | "SIGQUIT" -> Some 3
+  | "SIGILL" -> Some 4
+  | "SIGTRAP" -> Some 5
+  | "SIGABRT" | "SIGIOT" -> Some 6
+  | "SIGBUS" -> Some 7
+  | "SIGFPE" -> Some 8
+  | "SIGKILL" -> Some 9
+  | "SIGUSR1" -> Some 10
+  | "SIGSEGV" -> Some 11
+  | "SIGUSR2" -> Some 12
+  | "SIGPIPE" -> Some 13
+  | "SIGALRM" -> Some 14
+  | "SIGTERM" -> Some 15
+  | "SIGSTKFLT" -> Some 16
+  | "SIGCHLD" -> Some 17
+  | "SIGCONT" -> Some 18
+  | "SIGSTOP" -> Some 19
+  | "SIGTSTP" -> Some 20
+  | "SIGTTIN" -> Some 21
+  | "SIGTTOU" -> Some 22
+  | "SIGURG" -> Some 23
+  | "SIGXCPU" -> Some 24
+  | "SIGXFSZ" -> Some 25
+  | "SIGVTALRM" -> Some 26
+  | "SIGPROF" -> Some 27
+  | "SIGWINCH" -> Some 28
+  | "SIGIO" | "SIGPOLL" | "SIGLOST" -> Some 29
+  | "SIGPWR" -> Some 30
+  | "SIGSYS" | "SIGUNUSED" -> Some 31
+  | _ -> None
+
+(* A signal reads as the shell's 128 + signal number convention,
+   followed by its name. *)
+let exit_code (output : output) =
+  match output.exit with
+  | Some exit -> string_of_int exit
+  | None -> (
+      match output.signal with
+      | None -> "unknown"
+      | Some signal -> (
+          match signal_number signal with
+          | None -> "unknown"
+          | Some number -> Printf.sprintf "%d (%s)" (128 + number) signal))
+
+let notice ?timeout_ms (output : output) =
+  match output.killed with
+  | Some killed -> Some killed
+  | None ->
+      if output.timeout then
+        let after =
+          match timeout_ms with
+          | Some timeout when timeout <> 0 ->
+              let seconds = float_of_int timeout /. 1000. in
+              let rendered =
+                if Float.is_integer seconds then string_of_int (int_of_float seconds)
+                else
+                  let text = Printf.sprintf "%g" seconds in
+                  text
+              in
+              Printf.sprintf " after %s seconds" rendered
+          | _ -> ""
+        in
+        Some
+          (Printf.sprintf
+             "Command timed out%s. If it needs longer and isn't waiting for input, \
+              rerun with a larger timeout.\nExit code: %s"
+             after (exit_code output))
+      else if output.signal <> None || (output.exit <> None && output.exit <> Some 0)
+      then Some (Printf.sprintf "Exit code: %s" (exit_code output))
+      else None
+
+(* Metadata entries in the original's insertion order; absent fields
+   are omitted, killed collapses to [true]. *)
+let metadata (output : output) =
+  [ ("truncated", Json56.Bool output.truncated) ]
+  @ (match output.exit with
+    | Some exit -> [ ("exit", Json56.Number (string_of_int exit)) ]
+    | None -> [])
+  @ (match output.signal with
+    | Some signal -> [ ("signal", Json56.String signal) ]
+    | None -> [])
+  @ (if output.timeout then [ ("timeout", Json56.Bool true) ] else [])
+  @ (match output.killed with Some _ -> [ ("killed", Json56.Bool true) ] | None -> [])
+
+(* A command can print text that looks like an exit notice. Keep the
+   boundary between the command's own text and the notice the shell
+   appended. Length is JS string length (UTF-16 code units). *)
+let utf16_length s =
+  let length = String.length s in
+  let rec go i acc =
+    if i >= length then acc
+    else
+      let b = Char.code s.[i] in
+      if b < 0x80 then go (i + 1) (acc + 1)
+      else if b < 0xE0 then go (i + 2) (acc + 1)
+      else if b < 0xF0 then go (i + 3) (acc + 1)
+      else go (i + 4) (acc + 2)
+  in
+  go 0 0
+
+let background_metadata (output : output) =
+  let text = if output.output <> "" then output.output else no_output output.exit in
+  [ ("outputLength", Json56.Number (string_of_int (utf16_length text))) ]
+
+(* session/background-result.ts render. *)
+let background_render attributes body =
+  Printf.sprintf "<background-result %s>\n%s\n</background-result>" attributes body
+
+type notification = { text : string; metadata : (string * Json56.t) list }
+
+let notification ~shell_id ?job_id ~command ~state ~text ?output () =
+  {
+    text =
+      background_render
+        (Printf.sprintf "kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\""
+           (match job_id with Some job_id -> job_id | None -> shell_id)
+           state command)
+        text;
+    metadata =
+      [ ("source", Json56.String "shell"); ("shellID", Json56.String shell_id) ]
+      @ (match job_id with Some job_id -> [ ("jobID", Json56.String job_id) ] | None -> [])
+      @ [ ("state", Json56.String state) ]
+      @ (match output with Some output -> metadata output | None -> [])
+      @ (match (job_id, output) with
+        | Some _, Some output -> background_metadata output
+        | _ -> []);
+  }
+
+let user_notification result =
+  let captured = output result in
+  let status =
+    if result.info.status = "killed" then Some "Cancelled"
+    else if captured.exit = Some 0 then None
+    else
+      Some
+        (match notice captured with
+        | Some notice -> notice
+        | None -> "Exit code: unknown")
+  in
+  let body =
+    [ Some (if captured.output <> "" then captured.output else no_output captured.exit); status ]
+    |> List.filter_map (fun item -> item)
+    |> List.filter (fun item -> item <> "")
+    |> String.concat "\n\n"
+  in
+  let message =
+    notification ~shell_id:result.info.id ~command:result.info.command
+      ~state:(if result.info.status = "killed" then "cancelled" else "completed")
+      ~text:body ~output:captured ()
+  in
+  {
+    message with
+    text = "The following shell command was executed by the user:\n" ^ message.text;
+  }
+
+end
+module Media_limit56 = struct
+(* Media count/byte limits aligned with opencode
+   packages/core/src/session/media-limit.ts and the boundMedia /
+   measureMedia half of session/model-request.ts. The part/message
+   shapes mirror the LLM request content the original operates on
+   (media parts and tool-result file content); the runner wiring
+   that feeds real requests through [bound_media] is a later
+   section. *)
+
+type kind = Image | Pdf | Video | Audio
+
+let kinds = [ Image; Pdf; Video; Audio ]
+
+let kind_name = function
+  | Image -> "image"
+  | Pdf -> "pdf"
+  | Video -> "video"
+  | Audio -> "audio"
+
+type counts = { image : int; pdf : int; video : int; audio : int }
+
+let zero_counts = { image = 0; pdf = 0; video = 0; audio = 0 }
+
+let count_of counts = function
+  | Image -> counts.image
+  | Pdf -> counts.pdf
+  | Video -> counts.video
+  | Audio -> counts.audio
+
+type window = { trigger : int; target : int }
+
+type bounds = {
+  counts : (kind * window) list;
+  total_bytes : window option;
+}
+
+(* --- parseMediaCountLimit --- *)
+
+(* A tiny backtracking matcher for the original's five
+   MAX_COUNT_PATTERNS and KIND_PATTERNS, case-insensitive like the
+   /i flag. A matcher maps a position to every (end, capture) it
+   can reach. *)
+type matcher = string -> int -> (int * string option) list
+
+let is_word_char c =
+  (c >= 'a' && c <= 'z')
+  || (c >= 'A' && c <= 'Z')
+  || (c >= '0' && c <= '9')
+  || c = '_'
+
+let is_space c =
+  c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b' || c = '\x0c'
+
+let lit text : matcher =
+ fun input pos ->
+  let len = String.length text in
+  if
+    pos + len <= String.length input
+    && String.lowercase_ascii (String.sub input pos len)
+       = String.lowercase_ascii text
+  then [ (pos + len, None) ]
+  else []
+
+let boundary : matcher =
+ fun input pos ->
+  let before = pos > 0 && is_word_char input.[pos - 1] in
+  let after = pos < String.length input && is_word_char input.[pos] in
+  if before <> after then [ (pos, None) ] else []
+
+let seq matchers : matcher =
+ fun input pos ->
+  List.fold_left
+    (fun states matcher ->
+      List.concat_map
+        (fun (pos, capture) ->
+          List.map
+            (fun (next, found) ->
+              (next, match found with Some _ -> found | None -> capture))
+            (matcher input pos))
+        states)
+    [ (pos, None) ] matchers
+
+let alt matchers : matcher =
+ fun input pos -> List.concat_map (fun matcher -> matcher input pos) matchers
+
+let opt matcher : matcher =
+ fun input pos -> (pos, None) :: matcher input pos
+
+let plus predicate : matcher =
+ fun input pos ->
+  let rec go pos acc =
+    if pos < String.length input && predicate input.[pos] then
+      go (pos + 1) ((pos + 1, None) :: acc)
+    else acc
+  in
+  (* Greedy first, like a regex quantifier. *)
+  go pos []
+
+let ws_plus = plus is_space
+let ws_star : matcher = fun input pos -> (pos, None) :: plus is_space input pos
+let non_ws_plus = plus (fun c -> not (is_space c))
+
+let capture_digits : matcher =
+ fun input pos ->
+  List.map
+    (fun (next, _) -> (next, Some (String.sub input pos (next - pos))))
+    (plus (fun c -> c >= '0' && c <= '9') input pos)
+
+let capture_word word : matcher =
+ fun input pos ->
+  List.map (fun (next, _) -> (next, Some word)) (lit word input pos)
+
+let search matcher input =
+  let rec go pos =
+    if pos > String.length input then None
+    else
+      match matcher input pos with
+      | (_, capture) :: _ -> Some capture
+      | [] -> go (pos + 1)
+  in
+  go 0
+
+let kind_word =
+  alt
+    [
+      seq [ lit "image"; opt (lit "s") ];
+      seq [ lit "pdf"; opt (lit "s") ];
+      seq [ lit "document"; opt (lit "s") ];
+      seq [ lit "video"; opt (lit "s") ];
+      seq [ lit "audio"; opt (lit "s") ];
+    ]
+
+let kind_patterns =
+  [
+    ( Pdf,
+      alt
+        [
+          seq [ boundary; lit "pdf"; opt (lit "s"); boundary ];
+          seq [ boundary; lit "document"; opt (lit "s"); boundary ];
+          seq [ boundary; lit "too_many_pdfs"; boundary ];
+        ] );
+    ( Video,
+      alt
+        [
+          seq [ boundary; lit "video"; opt (lit "s"); boundary ];
+          seq [ boundary; lit "too_many_videos"; boundary ];
+        ] );
+    ( Audio,
+      alt
+        [
+          seq [ boundary; lit "audio"; opt (lit "s"); boundary ];
+          seq [ boundary; lit "too_many_audios"; boundary ];
+        ] );
+    ( Image,
+      alt
+        [
+          seq [ boundary; lit "image"; opt (lit "s"); boundary ];
+          seq [ boundary; lit "too_many_images"; boundary ];
+        ] );
+  ]
+
+let max_count_patterns =
+  [
+    seq
+      [
+        boundary;
+        lit "max";
+        opt (lit "imum");
+        opt (seq [ ws_plus; lit "allowed" ]);
+        opt
+          (seq
+             [
+               ws_plus;
+               opt (seq [ lit "number"; ws_plus; lit "of"; ws_plus ]);
+               kind_word;
+             ]);
+        opt (seq [ ws_plus; lit "for"; ws_plus; lit "model"; ws_plus; non_ws_plus ]);
+        opt (seq [ ws_plus; alt [ lit "of"; lit "is" ] ]);
+        alt
+          [
+            seq [ ws_star; lit ":"; ws_star ];
+            seq [ ws_star; lit "("; ws_star ];
+            ws_plus;
+          ];
+        capture_digits;
+        boundary;
+      ];
+    seq
+      [
+        boundary;
+        lit "at most ";
+        capture_digits;
+        lit " ";
+        opt (lit "new ");
+        alt [ lit "image"; lit "pdf"; lit "document"; lit "video"; lit "audio" ];
+        opt (alt [ lit "s"; lit "(s)" ]);
+        boundary;
+      ];
+    seq
+      [
+        boundary;
+        alt
+          [
+            plus (fun c -> c >= '0' && c <= '9');
+            kind_word;
+            seq [ lit "page"; opt (lit "s") ];
+          ];
+        ws_star;
+        lit ">";
+        ws_star;
+        capture_digits;
+        boundary;
+      ];
+    seq
+      [
+        boundary;
+        lit "limit";
+        ws_star;
+        alt [ seq [ lit "of"; ws_plus ]; seq [ lit "("; ws_star ] ];
+        capture_digits;
+        boundary;
+      ];
+    seq
+      [
+        boundary;
+        lit "may include ";
+        alt [ capture_word "one"; capture_digits ];
+        lit " ";
+        kind_word;
+        boundary;
+      ];
+  ]
+
+let scoped_cap_pattern =
+  seq [ boundary; lit "per "; alt [ lit "turn"; lit "message" ]; boundary ]
+
+(** Extracts which media kind(s) and optional numeric cap a
+    provider media-limit error reported. *)
+let parse_media_count_limit message =
+  let matched =
+    List.filter_map
+      (fun (kind, pattern) ->
+        match search pattern message with Some _ -> Some kind | None -> None)
+      kind_patterns
+  in
+  let found_kinds = if matched = [] then kinds else matched in
+  let raw =
+    List.find_map
+      (fun pattern ->
+        match search pattern message with
+        | Some (Some value) -> Some value
+        | _ -> None)
+      max_count_patterns
+  in
+  let max =
+    Option.map
+      (fun value ->
+        if String.lowercase_ascii value = "one" then 1
+        else int_of_string value)
+      raw
+  in
+  (found_kinds, max)
+
+(* --- boundMedia / measureMedia (model-request.ts) --- *)
+
+type media_source =
+  | Base64 of string
+  | Bytes of string
+  | Remote (* url / provider ref: no local payload *)
+
+type tool_content =
+  | Tool_text of string
+  | Tool_file of { uri : string; mime : string; name : string option }
+
+type part =
+  | Text of string
+  | Media of { mime : string; name : string option; source : media_source }
+  | Tool_result of tool_content list
+
+type message = { role : string; content : part list }
+
+let mime_to_modality mime =
+  let starts prefix =
+    String.length mime >= String.length prefix
+    && String.sub mime 0 (String.length prefix) = prefix
+  in
+  if starts "image/" then Some Image
+  else if starts "audio/" then Some Audio
+  else if starts "video/" then Some Video
+  else if mime = "application/pdf" then Some Pdf
+  else None
+
+let media_kind mime = mime_to_modality (Mime56.essence mime)
+
+let image_removed =
+  "[This image was removed to reduce the request size and is no longer \
+   visible. Do not make claims about its contents from memory. If needed, \
+   retrieve it again with an available tool or ask the user to attach it \
+   again.]"
+
+let removed_note ~mime ~name =
+  match media_kind mime with
+  | Some Image -> image_removed
+  | kind ->
+      let label =
+        match kind with
+        | Some Pdf -> "PDF"
+        | Some kind -> kind_name kind
+        | None -> "attachment"
+      in
+      Printf.sprintf
+        "[This %s was removed to reduce the request size and is no longer \
+         available. Do not make claims about its contents from memory. If \
+         needed, read %s again or ask the user to attach it again.]"
+        label
+        (Option.value name ~default:"the file")
+
+(* The inline budget counts base64 characters, which are ASCII, so
+   a string's length is its size without scanning it. Remote and
+   provider-referenced media carry no local payload and never
+   count toward the inline budget. *)
+let media_bytes = function
+  | Base64 data -> String.length data
+  | Bytes data -> ((String.length data + 2) / 3) * 4
+  | Remote -> 0
+
+let for_each_media messages visit =
+  List.iter
+    (fun message ->
+      List.iter
+        (function
+          | Media { mime; source; _ } -> visit mime (media_bytes source)
+          | Tool_result content ->
+              List.iter
+                (function
+                  | Tool_file { uri; mime; _ } ->
+                      visit mime
+                        (if
+                           String.length uri >= 5
+                           && String.sub uri 0 5 = "data:"
+                         then String.length uri
+                         else 0)
+                  | Tool_text _ -> ())
+                content
+          | Text _ -> ())
+        message.content)
+    messages
+
+(** Counts sendable media parts per kind and sums their inline
+    byte size in [bound_media] units. *)
+let measure_media messages =
+  let counts = ref zero_counts and bytes = ref 0 in
+  for_each_media messages (fun mime size ->
+      match media_kind mime with
+      | None -> ()
+      | Some kind ->
+          counts :=
+            (match kind with
+             | Image -> { !counts with image = !counts.image + 1 }
+             | Pdf -> { !counts with pdf = !counts.pdf + 1 }
+             | Video -> { !counts with video = !counts.video + 1 }
+             | Audio -> { !counts with audio = !counts.audio + 1 });
+          bytes := !bytes + size);
+  (!counts, !bytes)
+
+(* Replaces media with a note; system messages are left alone,
+   matching replaceMedia. [replace] receives mime/name/size and
+   returns the note text, or None to keep the part. *)
+let replace_media messages replace =
+  List.map
+    (fun message ->
+      if message.role = "system" then message
+      else
+        {
+          message with
+          content =
+            List.map
+              (function
+                | Media { mime; name; source } as part -> (
+                    match replace ~mime ~name ~size:(media_bytes source) with
+                    | Some note -> Text note
+                    | None -> part)
+                | Tool_result content ->
+                    Tool_result
+                      (List.map
+                         (function
+                           | Tool_file { uri; mime; name } as item -> (
+                               let size =
+                                 if
+                                   String.length uri >= 5
+                                   && String.sub uri 0 5 = "data:"
+                                 then String.length uri
+                                 else 0
+                               in
+                               match replace ~mime ~name ~size with
+                               | Some note -> Tool_text note
+                               | None -> item)
+                           | Tool_text _ as item -> item)
+                         content)
+                | Text _ as part -> part)
+              message.content;
+        })
+    messages
+
+type budget = { bytes : int; count : int option }
+
+let bound messages ~matches ~trigger ~target =
+  let sizes = ref [] in
+  for_each_media messages (fun mime size ->
+      if matches mime then sizes := size :: !sizes);
+  let sizes = Array.of_list (List.rev !sizes) in
+  if Array.length sizes = 0 then messages
+  else begin
+    (* Replay the media in order, dropping the oldest down to the
+       target whenever the kept payload passes the trigger. A new
+       item then moves the cut only every (trigger - target)
+       instead of on every request, so the replaced prefix, and
+       with it the provider's prompt cache, stays the same between
+       cuts. *)
+    let cut = ref 0 and kept = ref 0 in
+    let over budget index =
+      !kept > budget.bytes
+      ||
+      match budget.count with
+      | Some count -> index + 1 - !cut > count
+      | None -> false
+    in
+    for index = 0 to Array.length sizes - 1 do
+      kept := !kept + sizes.(index);
+      if over trigger index then
+        while over target index do
+          kept := !kept - sizes.(!cut);
+          incr cut
+        done
+    done;
+    if !cut = 0 then messages
+    else
+      let index = ref 0 in
+      replace_media messages (fun ~mime ~name ~size:_ ->
+          if not (matches mime) then None
+          else
+            let position = !index in
+            incr index;
+            if position >= !cut then None
+            (* Remote media in the trimmed prefix only helps satisfy
+               a count limit. *)
+            else if trigger.count = None && sizes.(position) = 0 then None
+            else Some (removed_note ~mime ~name))
+  end
+
+let image_bytes_trigger = 25 * 1024 * 1024 (* 25 MiB *)
+let image_bytes_target = 15 * 1024 * 1024 (* 15 MiB *)
+
+(* Audio and video are larger and fewer, so they keep a few of the
+   newest within a budget of their own. Together with the image
+   budget a request stays under Gemini's 100 MB inline limit. *)
+let audio_video_trigger = { bytes = 60 * 1024 * 1024; count = Some 4 }
+let audio_video_target = { bytes = 30 * 1024 * 1024; count = Some 2 }
+
+(** Keeps the newest media within default and learned budgets,
+    replacing older items with a note to read them again. *)
+let bound_media messages overrides =
+  let base =
+    bound
+      (bound messages
+         ~matches:(fun mime -> media_kind mime = Some Image)
+         ~trigger:{ bytes = image_bytes_trigger; count = None }
+         ~target:{ bytes = image_bytes_target; count = None })
+      ~matches:(fun mime ->
+        match media_kind mime with Some Audio | Some Video -> true | _ -> false)
+      ~trigger:audio_video_trigger ~target:audio_video_target
+  in
+  match overrides with
+  | None -> base
+  | Some overrides ->
+      let counted =
+        List.fold_left
+          (fun current kind ->
+            match List.assoc_opt kind overrides.counts with
+            | None -> current
+            | Some cap ->
+                bound current
+                  ~matches:(fun mime -> media_kind mime = Some kind)
+                  ~trigger:{ bytes = max_int; count = Some cap.trigger }
+                  ~target:{ bytes = max_int; count = Some cap.target })
+          base kinds
+      in
+      (match overrides.total_bytes with
+       | None -> counted
+       | Some total ->
+           bound counted
+             ~matches:(fun mime -> media_kind mime <> None)
+             ~trigger:{ bytes = total.trigger; count = None }
+             ~target:{ bytes = total.target; count = None })
+
+(* --- learned caps service (media-limit.ts layer) --- *)
+
+(* Leaves ~25% headroom below a learned count cap so following
+   turns keep the provider's prompt cache warm. *)
+let to_window trigger =
+  {
+    trigger;
+    target =
+      (if trigger <= 1 then trigger
+       else max 1 (int_of_float (floor (float_of_int trigger *. 0.75))));
+  }
+
+let merge_counts route session =
+  match (route, session) with
+  | None, session -> session
+  | route, None -> route
+  | Some route, Some session ->
+      Some
+        (List.fold_left
+           (fun merged kind ->
+             match List.assoc_opt kind session with
+             | Some window
+               when (match List.assoc_opt kind merged with
+                     | None -> true
+                     | Some existing -> window.trigger < existing.trigger) ->
+                 (kind, window)
+                 :: List.filter (fun (key, _) -> key <> kind) merged
+             | _ -> merged)
+           route kinds)
+
+type cap_update = Reuse | Explicit of int | Halved of int
+
+let next_cap ~count ~max:max_cap ~prev =
+  (* Another concurrent session may have already lowered the route
+     cap below what this request sent. *)
+  if prev < count && (max_cap = None || Option.get max_cap >= prev) then Some Reuse
+  else if
+    match max_cap with Some max -> max < count && max < prev | None -> false
+  then Some (Explicit (Option.get max_cap))
+  else
+    let halved =
+      if count <= 1 then
+        if max_cap = Some 0 && prev > 0 then Some 0 else None
+      else Some (max 1 (min count prev / 2))
+    in
+    match halved with
+    | None -> None
+    | Some halved -> if halved >= prev then None else Some (Halved halved)
+
+type service = {
+  route_counts : (string, (kind * window) list) Hashtbl.t;
+  sessions : (string, (string, bounds) Hashtbl.t) Hashtbl.t;
+}
+
+let make_service () =
+  { route_counts = Hashtbl.create 16; sessions = Hashtbl.create 16 }
+
+(* Explicit per-request count caps are shared per pre-hook route
+   (provider/model/baseURL). Fallback halving, per-turn/per-message
+   caps, and payload byte caps stay scoped to (session, route) so
+   model switches don't inherit another route's limit. *)
+let route_key ~provider_id ~model_id ~base_url =
+  provider_id ^ "/" ^ model_id ^ "/" ^ Option.value base_url ~default:""
+
+let session_bounds service session_id key =
+  match Hashtbl.find_opt service.sessions session_id with
+  | None -> None
+  | Some by_route -> Hashtbl.find_opt by_route key
+
+let set_session service session_id key patch =
+  let by_route =
+    match Hashtbl.find_opt service.sessions session_id with
+    | Some by_route -> by_route
+    | None ->
+        let by_route = Hashtbl.create 4 in
+        Hashtbl.replace service.sessions session_id by_route;
+        by_route
+  in
+  let existing = Hashtbl.find_opt by_route key in
+  Hashtbl.replace by_route key
+    {
+      counts =
+        (if patch.counts = [] then
+           match existing with Some bounds -> bounds.counts | None -> []
+         else patch.counts);
+      total_bytes =
+        (match patch.total_bytes with
+         | Some _ as value -> value
+         | None -> (
+             match existing with
+             | Some bounds -> bounds.total_bytes
+             | None -> None));
+    }
+
+(** Returns learned per-route and per-session media caps, or None
+    when none apply. *)
+let bounds service ~session_id ~route =
+  let session = session_bounds service session_id route in
+  let counts =
+    merge_counts
+      (Hashtbl.find_opt service.route_counts route)
+      (Option.map (fun bounds -> bounds.counts) session)
+  in
+  let total_bytes =
+    match session with Some bounds -> bounds.total_bytes | None -> None
+  in
+  if counts = None && total_bytes = None then None
+  else
+    Some
+      {
+        counts = Option.value counts ~default:[];
+        total_bytes;
+      }
+
+(** Records a provider media-count rejection; returns true when
+    the retry will send fewer items. *)
+let record_count_failure service ~session_id ~route ~message ~sent =
+  let parsed_kinds, parsed_max = parse_media_count_limit message in
+  let current_route = Hashtbl.find_opt service.route_counts route in
+  let current_session =
+    Option.map
+      (fun bounds -> bounds.counts)
+      (session_bounds service session_id route)
+  in
+  let share_across_route =
+    parsed_max <> None && search scoped_cap_pattern message = None
+  in
+  let next_route = ref current_route in
+  let next_session = ref current_session in
+  let will_shrink = ref false in
+  let set_window target kind cap =
+    let existing = Option.value !target ~default:[] in
+    target :=
+      Some
+        ((kind, to_window cap)
+        :: List.filter (fun (key, _) -> key <> kind) existing)
+  in
+  List.iter
+    (fun kind ->
+      let sent_count = count_of sent kind in
+      if sent_count <> 0 then
+        let trigger_of counts =
+          match counts with
+          | None -> max_int
+          | Some counts -> (
+              match List.assoc_opt kind counts with
+              | Some window -> window.trigger
+              | None -> max_int)
+        in
+        let prev = min (trigger_of current_route) (trigger_of current_session) in
+        match next_cap ~count:sent_count ~max:parsed_max ~prev with
+        | None -> ()
+        | Some Reuse -> will_shrink := true
+        | Some (Explicit cap) ->
+            will_shrink := true;
+            if share_across_route then set_window next_route kind cap
+            else set_window next_session kind cap
+        | Some (Halved cap) ->
+            will_shrink := true;
+            set_window next_session kind cap)
+    parsed_kinds;
+  if not !will_shrink then false
+  else begin
+    (match !next_route with
+     | Some counts when !next_route <> current_route ->
+         Hashtbl.replace service.route_counts route counts
+     | _ -> ());
+    (match !next_session with
+     | Some counts when !next_session <> current_session ->
+         set_session service session_id route
+           { counts; total_bytes = None }
+     | _ -> ());
+    true
+  end
+
+(** Tightens the session's inline media byte budget for this route
+    after a payload-too-large rejection. *)
+let record_payload_failure service ~session_id ~route ~sent_bytes =
+  if sent_bytes <= 0 then false
+  else
+    let prev =
+      match session_bounds service session_id route with
+      | Some { total_bytes = Some window; _ } -> Some window.trigger
+      | _ -> None
+    in
+    let trigger =
+      match prev with
+      | None -> sent_bytes - 1
+      | Some prev -> min (prev - 1) (sent_bytes - 1)
+    in
+    if trigger < 0 then false
+    else begin
+      set_session service session_id route
+        {
+          counts = [];
+          total_bytes = Some { trigger; target = trigger / 2 };
+        };
+      true
+    end
+
+(** Clears a session's learned per-session media caps after
+    compaction shrinks its history. *)
+let clear_session service session_id =
+  Hashtbl.remove service.sessions session_id
+
+end
+module Media_limit_wire56 = struct
+(* MediaLimit wiring into the runner request path, aligned with
+   packages/core/src/session/model-request.ts (prepare applies
+   boundMedia(messages, mediaLimits?.bounds(session.id, model)))
+   and session/runner/{llm,step}.ts (recoverMedia: a MediaLimit /
+   PayloadTooLarge failure before any output records the learned
+   cap and retries with trimmed media, at most MAX_MEDIA_RECOVERIES
+   times; compaction clears the session's learned caps).
+
+   The OCaml history model carries user attachments as Prompt
+   FileAttachment JSON ({data, mime, source, name?}) in
+   Message56.User.files and tool media as ToolFile content. This
+   module converts that history to the Media_limit message shape,
+   bounds it, and converts back: media the bound drops becomes the
+   original removed-note text (user text / tool text), media it
+   keeps is left untouched. Kept media still is not lowered into
+   provider parts by the current adapters; that gap is unchanged. *)
+
+let service = Media_limit56.make_service ()
+
+let max_media_recoveries = 4
+
+let route ~provider_id ~model_id ~base_url =
+  Media_limit56.route_key ~provider_id ~model_id
+    ~base_url:(if base_url = "" then None else Some base_url)
+
+(* ---------- history <-> Media_limit56.message ---------- *)
+
+let string_field name fields =
+  match List.assoc_opt name fields with
+  | Some (Message56.String value) -> Some value
+  | _ -> None
+
+(* One user attachment. Inline base64 counts toward the budget;
+   a uri source is remote and carries no local payload, matching
+   mediaBytes. The declared mime is classified by essence, as
+   mediaKind does. *)
+let attachment_part = function
+  | Message56.Object fields -> (
+      match string_field "mime" fields with
+      | None -> None
+      | Some mime ->
+          let source =
+            match string_field "data" fields with
+            | Some data -> Media_limit56.Base64 data
+            | None -> Media_limit56.Remote
+          in
+          Some
+            (Media_limit56.Media
+               { mime; name = string_field "name" fields; source }))
+  | _ -> None
+
+let tool_content = function
+  | Message56.ToolText { text } -> Media_limit56.Tool_text text
+  | Message56.ToolFile { uri; mime; name } ->
+      Media_limit56.Tool_file { uri; mime; name }
+
+let of_history history =
+  List.map
+    (function
+      | Message56.User { text; files; _ } ->
+          let media =
+            Option.value files ~default:[] |> List.filter_map attachment_part
+          in
+          {
+            Media_limit56.role = "user";
+            content =
+              (if text = "" then [] else [ Media_limit56.Text text ]) @ media;
+          }
+      | Message56.Synthetic { text; _ } ->
+          { Media_limit56.role = "user"; content = [ Media_limit56.Text text ] }
+      | Message56.System { text; _ } ->
+          { Media_limit56.role = "system"; content = [ Media_limit56.Text text ] }
+      | Message56.Assistant { content; _ } ->
+          let parts =
+            List.concat_map
+              (function
+                | Message56.Text { text; _ } -> [ Media_limit56.Text text ]
+                | Message56.Tool
+                    {
+                      state = Message56.Completed { content; _ };
+                      _;
+                    } ->
+                    [
+                      Media_limit56.Tool_result
+                        (List.map tool_content content);
+                    ]
+                | Message56.Tool
+                    {
+                      state =
+                        Message56.Error { content = Some content; _ };
+                      _;
+                    } ->
+                    [
+                      Media_limit56.Tool_result
+                        (List.map tool_content content);
+                    ]
+                | _ -> [])
+              content
+          in
+          { Media_limit56.role = "assistant"; content = parts }
+      | Message56.Skill { text; _ } ->
+          { Media_limit56.role = "user"; content = [ Media_limit56.Text text ] }
+      | Message56.Shell { command; output; _ } ->
+          let text =
+            command
+            ^ (match output with
+               | Some o -> "\n" ^ o.output
+               | None -> "")
+          in
+          { Media_limit56.role = "user"; content = [ Media_limit56.Text text ] }
+      | Message56.LocationSwitched { location; _ } ->
+          {
+            Media_limit56.role = "user";
+            content =
+              [
+                Media_limit56.Text
+                  ("The working directory has been changed to "
+                  ^ location.directory ^ ".");
+              ];
+          }
+      | Message56.AgentSelected _ | Message56.ModelSelected _ | Message56.Idle _
+      | Message56.Compaction _ ->
+          { Media_limit56.role = "user"; content = [] })
+    history
+
+(* The removed notes are the only text the bound introduces, and
+   they all start with "[This "; match exactly those so ordinary
+   bracketed history text is never mistaken for a removal. *)
+let is_removed_note text =
+  let prefix = "[This " in
+  String.length text >= String.length prefix
+  && String.sub text 0 (String.length prefix) = prefix
+
+let removed_notes bounded =
+  List.map
+    (fun (message : Media_limit56.message) ->
+      List.concat_map
+        (function
+          | Media_limit56.Text text when is_removed_note text -> [ text ]
+          | Media_limit56.Tool_result content ->
+              List.filter_map
+                (function
+                  | Media_limit56.Tool_text text when is_removed_note text ->
+                      Some text
+                  | _ -> None)
+                content
+          | _ -> [])
+        message.content)
+    bounded
+
+let append_notes history notes =
+  List.map2
+    (fun message notes ->
+      if notes = [] then message
+      else
+        let note = String.concat "\n\n" notes in
+        match message with
+        | Message56.User user ->
+            Message56.User
+              {
+                user with
+                text =
+                  (if user.text = "" then note
+                   else user.text ^ "\n\n" ^ note);
+                (* Dropped attachments must not be measured again on
+                   the retry; the bound already decided the newest
+                   ones stay, but this history copy is request-local,
+                   so clearing files only drops the note duplicates
+                   on re-prepare. Kept media lowering is unchanged. *)
+                files = None;
+              }
+        | Message56.Synthetic synthetic ->
+            Message56.Synthetic
+              { synthetic with text = synthetic.text ^ "\n\n" ^ note }
+        | Message56.Assistant assistant ->
+            Message56.Assistant
+              {
+                assistant with
+                content =
+                  assistant.content
+                  @ [ Message56.Text { text = note; native = None } ];
+              }
+        | other -> other)
+    history notes
+
+(** Bounds [history] for one request: default image/audio-video
+    budgets plus the learned caps for (session, route), exactly
+    where model-request prepare applies boundMedia. Returns the
+    request-local history and the measured sent media (counts and
+    inline bytes of the bounded request) for failure recording. *)
+let bound_history ~session_id ~route history =
+  let messages = of_history history in
+  let overrides = Media_limit56.bounds service ~session_id ~route in
+  let bounded = Media_limit56.bound_media messages overrides in
+  let measured = Media_limit56.measure_media bounded in
+  (append_notes history (removed_notes bounded), measured)
+
+let measure_history history =
+  Media_limit56.measure_media (of_history history)
+
+(** recoverMedia (runner/llm.ts): MediaLimit records the count
+    cap from the provider detail, PayloadTooLarge tightens the
+    byte budget. Returns true when the retry will send less. *)
+let record_failure ~session_id ~route ~problem ~message ~sent =
+  let counts, bytes = sent in
+  match problem with
+  | "media-limit" ->
+      Media_limit56.record_count_failure service ~session_id ~route ~message
+        ~sent:counts
+  | "payload-too-large" ->
+      Media_limit56.record_payload_failure service ~session_id ~route
+        ~sent_bytes:bytes
+  | _ -> false
+
+let recoverable problem =
+  problem = "media-limit" || problem = "payload-too-large"
+
+(** Compaction shrinks the history, so the session's learned caps
+    no longer apply (runner/llm.ts clearSession on compaction). *)
+let clear_session session_id = Media_limit56.clear_session service session_id
+
+end
+
+let rc_tf b = if b then "true" else "false"
+let rc_csv = function
+  | "-" | "" -> [] | s -> String.split_on_char ',' s
+let rc_render_csv = function
+  | [] -> "-" | xs -> String.concat "," xs
+let rc_opt = function
+  | "-" -> None
+  | s -> Some (String.sub s 2 (String.length s - 2))
+let rc_opt_render = function
+  | None -> "-" | Some v -> "s:" ^ v
+let rc_boolopt = function
+  | "-" -> None | "1" -> Some true | _ -> Some false
+let rc_boolopt_render = function
+  | None -> "-" | Some true -> "1" | Some false -> "0"
+let rc_esc s =
+  let b = Buffer.create 64 in
+  String.iter (fun c ->
+    if c = '\\' then Buffer.add_string b "\\\\"
+    else if c = '\r' then Buffer.add_string b "\\r"
+    else if c = '\n' then Buffer.add_string b "\\n"
+    else Buffer.add_char b c) s;
+  Buffer.contents b
+let rc_hex s =
+  let b = Buffer.create (String.length s * 2) in
+  String.iter (fun c ->
+    Buffer.add_string b (Printf.sprintf "%02x" (Char.code c))) s;
+  Buffer.contents b
+let rc_fields sep s = String.split_on_char sep s
+let rc_get xs i =
+  match List.nth_opt xs i with Some v -> v | None -> ""
+let rc_mkdir_p dir =
+  ignore (Sys.command ("mkdir -p " ^ Filename.quote dir))
+let rc_rm_rf path =
+  ignore (Sys.command ("rm -rf " ^ Filename.quote path))
+let rc_write path contents =
+  let oc = open_out_bin path in
+  output_string oc contents;
+  close_out oc
+let rc_read path =
+  let ic = open_in_bin path in
+  let s = really_input_string ic (in_channel_length ic) in
+  close_in ic;
+  s
+
+(* repository *)
+let rc_ref_render r =
+  String.concat "|"
+    [ r.Repository56.host; r.Repository56.path;
+      String.concat "," r.Repository56.segments;
+      r.Repository56.repo; r.Repository56.remote;
+      r.Repository56.label;
+      rc_opt_render r.Repository56.protocol ]
+let rc_repo_parse input env =
+  Rc_env.putenv "OPENCODE_REPO_CLONE_GITHUB_BASE_URL"
+    (Option.value (rc_opt env) ~default:"");
+  let result =
+    match Repository56.parse input with
+    | None -> "-"
+    | Some r -> rc_ref_render r
+  in
+  Rc_env.putenv "OPENCODE_REPO_CLONE_GITHUB_BASE_URL" "";
+  result
+let rc_repo_parse_remote input env =
+  Rc_env.putenv "OPENCODE_REPO_CLONE_GITHUB_BASE_URL"
+    (Option.value (rc_opt env) ~default:"");
+  let result =
+    try "ok:" ^ rc_ref_render (Repository56.parse_remote input)
+    with
+    | Repository56.Invalid_reference (i, m) ->
+        "raise:Invalid_reference:" ^ i ^ ":" ^ m
+    | Repository56.Unsupported_local (i, m) ->
+        "raise:Unsupported_local:" ^ i ^ ":" ^ m
+  in
+  Rc_env.putenv "OPENCODE_REPO_CLONE_GITHUB_BASE_URL" "";
+  result
+let rc_validate_branch branch =
+  try
+    Repository56.validate_branch branch;
+    "ok"
+  with Repository56.Invalid_branch (b, m) ->
+    "raise:Invalid_branch:" ^ b ^ ":" ^ m
+let rc_cache_path_of root input branch env =
+  Rc_env.putenv "OPENCODE_REPO_CLONE_GITHUB_BASE_URL"
+    (Option.value (rc_opt env) ~default:"");
+  let result =
+    match Repository56.parse input with
+    | None -> "-"
+    | Some r ->
+        Repository56.cache_path root r
+          ?branch:(rc_opt branch) ()
+  in
+  Rc_env.putenv "OPENCODE_REPO_CLONE_GITHUB_BASE_URL" "";
+  result
+let rc_cache_identity input env =
+  match Repository56.parse input with
+  | None -> "-"
+  | Some r -> Repository56.cache_identity r
+let rc_repo_same a b env =
+  match (Repository56.parse a, Repository56.parse b) with
+  | Some x, Some y -> rc_tf (Repository56.same x y)
+  | _ -> rc_tf false
+
+(* reference *)
+let rc_source_of_spec spec =
+  let f = rc_fields '|' spec in
+  if rc_get f 0 = "L" then
+    Reference56.Local
+      { path = rc_get f 1;
+        description = rc_opt (rc_get f 2);
+        hidden = rc_boolopt (rc_get f 3) }
+  else
+    Reference56.Git
+      { repository = rc_get f 1;
+        branch = rc_opt (rc_get f 2);
+        description = rc_opt (rc_get f 3);
+        hidden = rc_boolopt (rc_get f 4) }
+let rc_source_spec = function
+  | Reference56.Local { path; description; hidden } ->
+      String.concat "|"
+        [ "L"; path; rc_opt_render description;
+          rc_boolopt_render hidden ]
+  | Reference56.Git { repository; branch; description;
+        hidden } ->
+      String.concat "|"
+        [ "G"; repository; rc_opt_render branch;
+          rc_opt_render description;
+          rc_boolopt_render hidden ]
+let rc_sources_of_spec spec =
+  if spec = "-" || spec = "" then []
+  else
+    List.map
+      (fun entry ->
+        let eq = String.index entry '=' in
+        ( String.sub entry 0 eq,
+          rc_source_of_spec
+            (String.sub entry (eq + 1)
+               (String.length entry - eq - 1)) ))
+      (rc_fields ';' spec)
+let rc_infos_render infos =
+  match infos with
+  | [] -> "-"
+  | _ ->
+      String.concat ";"
+        (List.map
+           (fun info ->
+             String.concat "|"
+               [ info.Reference56.name;
+                 info.Reference56.path;
+                 rc_opt_render info.Reference56.description;
+                 rc_boolopt_render info.Reference56.hidden;
+                 rc_source_spec info.Reference56.source ])
+           infos)
+let rc_list_of repos sources =
+  rc_infos_render
+    (Reference56.list_of repos (rc_sources_of_spec sources))
+let rc_description_of spec =
+  rc_opt_render
+    (Reference56.description_of (rc_source_of_spec spec))
+let rc_hidden_of spec =
+  rc_boolopt_render
+    (Reference56.hidden_of (rc_source_of_spec spec))
+let rc_source_to_json spec =
+  Json56.to_string
+    (Reference56.source_to_json (rc_source_of_spec spec))
+let rc_infos_to_json repos sources =
+  Json56.to_string
+    (Reference56.infos_to_json
+       (Reference56.list_of repos
+          (rc_sources_of_spec sources)))
+let rc_ref_script script ensure_fail =
+  let log = ref [] in
+  let add s = log := s :: !log in
+  let fail_remotes = rc_csv ensure_fail in
+  let service = ref None in
+  let poll_cb = ref None in
+  let unregs = ref [] in
+  let get_service () =
+    match !service with
+    | Some s -> s
+    | None -> failwith "no service"
+  in
+  let apply_ops editor ops =
+    if ops <> "-" && ops <> "" then
+      List.iter
+        (fun op ->
+          if String.length op > 4
+             && String.sub op 0 4 = "add:" then begin
+            let rest =
+              String.sub op 4 (String.length op - 4)
+            in
+            let eq = String.index rest '=' in
+            editor.Reference56.add
+              (String.sub rest 0 eq)
+              (rc_source_of_spec
+                 (String.sub rest (eq + 1)
+                    (String.length rest - eq - 1)))
+          end
+          else if String.length op > 7
+                  && String.sub op 0 7 = "remove:" then
+            editor.Reference56.remove
+              (String.sub op 7 (String.length op - 7))
+          else if String.length op > 6
+                  && String.sub op 0 6 = "probe:" then begin
+            let name =
+              String.sub op 6 (String.length op - 6)
+            in
+            let got =
+              match editor.Reference56.get name with
+              | None -> "-"
+              | Some s -> rc_source_spec s
+            in
+            add
+              ("probe:" ^ name ^ "=" ^ got ^ ":list="
+              ^ rc_render_csv
+                  (List.map fst
+                     (editor.Reference56.list ())))
+          end
+          else failwith ("bad editor op " ^ op))
+        (rc_fields ',' ops)
+  in
+  List.iter
+    (fun tok ->
+      let f = rc_fields '`' tok in
+      match rc_get f 0 with
+      | "init" ->
+          let svc =
+            Reference56.make_service ~repos:(rc_get f 1)
+              ~ensure:(fun input ->
+                let remote =
+                  input.Reference56.reference
+                    .Repository56.remote
+                in
+                if List.mem remote fail_remotes then begin
+                  add ("ensure-fail:" ^ remote);
+                  failwith "ensure failed"
+                end
+                else
+                  add
+                    ("ensure:" ^ remote ^ "|"
+                    ^ rc_opt_render input.Reference56.branch
+                    ^ "|" ^ input.Reference56.refresh))
+              ~publish:(fun () -> add "publish")
+              ~schedule:(fun ms cb ->
+                add ("schedule:" ^ string_of_int ms);
+                poll_cb := Some cb;
+                fun () ->
+                  add "cancel";
+                  poll_cb := None)
+          in
+          service := Some svc;
+          add "init"
+      | "transform" ->
+          add ("transform:" ^ rc_get f 1);
+          Reference56.transform (get_service ())
+            (fun editor -> apply_ops editor (rc_get f 2))
+      | "scoped" ->
+          add ("scoped:" ^ rc_get f 1);
+          let unreg =
+            Reference56.transform_scoped (get_service ())
+              (fun editor -> apply_ops editor (rc_get f 2))
+          in
+          unregs := (rc_get f 1, unreg) :: !unregs
+      | "unreg" -> (
+          add ("unreg:" ^ rc_get f 1);
+          match List.assoc_opt (rc_get f 1) !unregs with
+          | Some unreg -> unreg ()
+          | None -> ())
+      | "reload" ->
+          add "reload";
+          Reference56.reload (get_service ())
+      | "list" ->
+          add
+            ("list:"
+            ^ rc_infos_render
+                (Reference56.list (get_service ())))
+      | "poll" -> (
+          match !poll_cb with
+          | Some cb ->
+              add "poll-fire";
+              poll_cb := None;
+              cb ()
+          | None -> add "poll-none")
+      | _ -> failwith ("bad ref op " ^ tok))
+    (rc_fields '~' script);
+  String.concat ";" (List.rev !log)
+
+(* repository_cache *)
+let rc_cache_error_message spec =
+  let idx = String.index spec ':' in
+  let message =
+    String.sub spec (idx + 1) (String.length spec - idx - 1)
+  in
+  Repository_cache56.error_message
+    (match String.sub spec 0 idx with
+     | "Invalid_branch" ->
+         Repository_cache56.Invalid_branch message
+     | "Clone_failed" ->
+         Repository_cache56.Clone_failed message
+     | _ -> Repository_cache56.Fetch_failed message)
+let rc_git_outcome git name =
+  let entries =
+    if git = "-" || git = "" then [] else rc_fields ';' git
+  in
+  List.find_map
+    (fun e ->
+      let c1 = String.index e ':' in
+      if String.sub e 0 c1 = name then
+        let rest =
+          String.sub e (c1 + 1) (String.length e - c1 - 1)
+        in
+        let c2 = String.index rest ':' in
+        Some
+          ( String.sub rest 0 c2,
+            String.sub rest (c2 + 1)
+              (String.length rest - c2 - 1) )
+      else None)
+    entries
+(* git stub via PATH: logs argv, scripted outcomes *)
+let rc_install_git_stub git remote =
+  rc_rm_rf "/tmp/rc56-bin";
+  rc_mkdir_p "/tmp/rc56-bin";
+  let outcome name default_code default_out =
+    match rc_git_outcome git name with
+    | Some (code, text) -> (code, text)
+    | None -> (default_code, default_out)
+  in
+  let config_code, config_out = outcome "config" "0" remote in
+  let clone_code, clone_err = outcome "clone" "0" "" in
+  let fetch_code, fetch_err = outcome "fetch" "0" "" in
+  let reset_code, reset_err = outcome "reset" "0" "" in
+  let script =
+    "#!/bin/sh\n"
+    ^ "echo \"git $*\" >> /tmp/rc56-git.log\n"
+    ^ "case \"$*\" in\n"
+    ^ "*\" config \"*) printf '%s\\n' "
+    ^ Filename.quote config_out ^ "; exit " ^ config_code
+    ^ ";;\n"
+    ^ "clone\\ *) printf '%s' " ^ Filename.quote clone_err
+    ^ " >&2; if [ " ^ clone_code ^ " -eq 0 ]; then "
+    ^ "for last; do :; done; mkdir -p \"$last/.git\"; fi; "
+    ^ "exit " ^ clone_code ^ ";;\n"
+    ^ "*\" fetch \"*) printf '%s' "
+    ^ Filename.quote fetch_err ^ " >&2; exit " ^ fetch_code
+    ^ ";;\n"
+    ^ "*\" reset \"*) printf '%s' "
+    ^ Filename.quote reset_err ^ " >&2; exit " ^ reset_code
+    ^ ";;\n"
+    ^ "*) exit 0;;\n"
+    ^ "esac\n"
+  in
+  rc_write "/tmp/rc56-bin/git" script;
+  Unix56.chmod "/tmp/rc56-bin/git" 0o755;
+  Rc_env.putenv "PATH"
+    ("/tmp/rc56-bin:"
+    ^ Option.value (Sys.getenv_opt "PATH") ~default:"")
+let rc_git_log () =
+  if Sys.file_exists "/tmp/rc56-git.log" then
+    let s = rc_read "/tmp/rc56-git.log" in
+    let lines =
+      List.filter (fun l -> l <> "") (rc_fields '\n' s)
+    in
+    if lines = [] then "-" else String.concat ";" lines
+  else "-"
+let rc_checkout_origin local fs config =
+  rc_rm_rf "/tmp/rc56-co";
+  rc_mkdir_p "/tmp/rc56-co";
+  let path = "/tmp/rc56-co/" ^ local in
+  (match fs with
+   | "nogit" -> rc_mkdir_p path
+   | "gitdir" -> rc_mkdir_p (path ^ "/.git")
+   | "file" -> rc_write path "x"
+   | _ -> ());
+  rc_install_git_stub ("config:" ^ config) "unused";
+  rc_rm_rf "/tmp/rc56-git.log";
+  rc_opt_render (Repository_cache56.checkout_origin path)
+let rc_cache_ensure repos remote host segs branch refresh
+    now_ms kv fs git =
+  rc_rm_rf "/tmp/rc56-repos";
+  rc_mkdir_p "/tmp/rc56-repos";
+  let reference =
+    { Repository56.host; path = String.concat "/"
+          (rc_fields ',' segs);
+      segments = rc_fields ',' segs; repo = "repo";
+      remote; label = "label"; protocol = None }
+  in
+  let local =
+    Repository56.cache_path repos reference
+      ?branch:(rc_opt branch) ()
+  in
+  (match fs with
+   | "nogit" ->
+       rc_mkdir_p local;
+       rc_write (local ^ "/old.txt") "old"
+   | "gitdir" | "gitdir-old" ->
+       rc_mkdir_p (local ^ "/.git");
+       rc_write (local ^ "/old.txt") "old"
+   | "file" ->
+       rc_mkdir_p (Filename.dirname local);
+       rc_write local "x"
+   | _ -> ());
+  rc_install_git_stub git remote;
+  rc_rm_rf "/tmp/rc56-git.log";
+  let kv_store = ref [] in
+  let kv_log = ref "-" in
+  let kv_get key =
+    ignore key;
+    if kv = "-" then None
+    else
+      let eq = String.index kv '=' in
+      let k = String.sub kv 0 eq in
+      let v =
+        String.sub kv (eq + 1) (String.length kv - eq - 1)
+      in
+      let value =
+        if String.length v > 2 && String.sub v 0 2 = "s:"
+        then
+          Json56.String
+            (String.sub v 2 (String.length v - 2))
+        else Json56.Number v
+      in
+      Some (Json56.Object [ (k, value) ])
+  in
+  let kv_set key value =
+    kv_store := (key, value) :: !kv_store;
+    kv_log := "kv:" ^ key ^ "=" ^ Json56.to_string value
+  in
+  let refresh_value =
+    match refresh with
+    | "forced" -> Repository_cache56.Forced
+    | "never" -> Repository_cache56.Never
+    | _ -> Repository_cache56.Daily
+  in
+  let result =
+    match
+      Repository_cache56.ensure ~repos ~kv_get ~kv_set
+        ?branch:(rc_opt branch) ~refresh:refresh_value
+        ~now_ms:(fun () -> float_of_int now_ms)
+        reference
+    with
+    | Ok r ->
+        "ok:"
+        ^ (match r.Repository_cache56.status with
+           | Repository_cache56.Cloned -> "Cloned"
+           | Repository_cache56.Refreshed -> "Refreshed"
+           | Repository_cache56.Cached -> "Cached")
+        ^ "|" ^ r.Repository_cache56.local_path
+    | Error e ->
+        "err:"
+        ^ (match e with
+           | Repository_cache56.Invalid_branch _ ->
+               "Invalid_branch"
+           | Repository_cache56.Clone_failed _ ->
+               "Clone_failed"
+           | Repository_cache56.Fetch_failed _ ->
+               "Fetch_failed")
+        ^ ":" ^ Repository_cache56.error_message e
+  in
+  let fs_after =
+    if String.length result > 9
+       && String.sub result 0 9 = "ok:Cloned" then "gitdir"
+    else if String.length result > 16
+            && String.sub result 0 16 = "err:Clone_failed"
+    then "absent"
+    else "unchanged"
+  in
+  ignore fs;
+  result ^ "|" ^ !kv_log ^ "|git:" ^ rc_git_log ()
+  ^ "|fs:" ^ fs_after
+
+(* message spec *)
+let rc_expand_data v =
+  if String.length v > 1 && v.[0] = '@' then
+    String.make
+      (int_of_string (String.sub v 1 (String.length v - 1)))
+      'A'
+  else v
+let rc_expand_uri v =
+  if String.length v > 6 && String.sub v 0 6 = "@data:" then
+    let n =
+      int_of_string (String.sub v 6 (String.length v - 6))
+    in
+    let prefix = "data:image/png;base64," in
+    prefix ^ String.make (n - String.length prefix) 'A'
+  else v
+let rc_file_of_spec spec =
+  let f = rc_fields '`' spec in
+  match rc_get f 0 with
+  | "O" ->
+      Message56.Object
+        (List.map
+           (fun field ->
+             let eq = String.index field '=' in
+             let key = String.sub field 0 eq in
+             let value =
+               String.sub field (eq + 1)
+                 (String.length field - eq - 1)
+             in
+             let value =
+               if key = "data" then rc_expand_data value
+               else if key = "uri" then rc_expand_uri value
+               else value
+             in
+             (key, Message56.String value))
+           (List.tl f))
+  | "S" -> Message56.String (rc_get f 1)
+  | "N" -> Message56.Int (int_of_string (rc_get f 1))
+  | "B" -> Message56.Bool (rc_get f 1 = "true")
+  | _ -> Message56.Null
+let rc_file_spec = function
+  | Message56.Object fields ->
+      "O"
+      ^ String.concat ""
+          (List.map
+             (fun (key, value) ->
+               let rendered =
+                 match value with
+                 | Message56.String v ->
+                     if String.length v > 100
+                        || (key = "data" && v <> ""
+                            && String.for_all
+                                 (fun c -> c = 'A') v) then
+                       "@" ^ string_of_int (String.length v)
+                     else v
+                 | Message56.Int n -> string_of_int n
+                 | Message56.Bool b -> rc_tf b
+                 | _ -> "?"
+               in
+               "`" ^ key ^ "=" ^ rendered)
+             fields)
+  | Message56.String v -> "S`" ^ v
+  | Message56.Int n -> "N`" ^ string_of_int n
+  | Message56.Bool b -> "B`" ^ rc_tf b
+  | _ -> "Z"
+let rc_item_of_spec spec =
+  let f = rc_fields '`' spec in
+  if rc_get f 0 = "t" then
+    Message56.ToolText { text = rc_get f 1 }
+  else
+    Message56.ToolFile
+      { uri = rc_expand_uri (rc_get f 1);
+        mime = rc_get f 2; name = rc_opt (rc_get f 3) }
+let rc_item_spec = function
+  | Message56.ToolText { text } -> "t`" ^ text
+  | Message56.ToolFile { uri; mime; name } ->
+      let uri =
+        if String.length uri > 100 then
+          "@data:" ^ string_of_int (String.length uri)
+        else uri
+      in
+      String.concat "`"
+        [ "f"; uri; mime; rc_opt_render name ]
+let rc_items_of_spec spec =
+  if spec = "" then []
+  else List.map rc_item_of_spec (rc_fields '+' spec)
+let rc_part_of_spec spec =
+  let f = rc_fields '|' spec in
+  let base_tool state =
+    Message56.Tool
+      { id = "tool1"; name = "bash"; executed = None;
+        native = None; state; time_created = 0L;
+        time_ran = None; time_completed = None }
+  in
+  match rc_get f 0 with
+  | "T" -> Message56.Text { text = rc_get f 1; native = None }
+  | "R" ->
+      Message56.Reasoning
+        { text = rc_get f 1; native = None;
+          time_created = None; time_completed = None }
+  | "C" ->
+      base_tool
+        (Message56.Completed
+           { input = [];
+             content = rc_items_of_spec (rc_get f 1);
+             metadata = None })
+  | "E" ->
+      base_tool
+        (Message56.Error
+           { input = [];
+             error =
+               { Message56.type_ = "unknown";
+                 message = "boom"; status = None;
+                 retryAfterMs = None };
+             content =
+               (if rc_get f 1 = "-" then None
+                else Some (rc_items_of_spec (rc_get f 1)));
+             metadata = None })
+  | "S" ->
+      base_tool (Message56.Streaming { input = "in" })
+  | "N" ->
+      base_tool
+        (Message56.Running
+           { input = []; metadata = []; data = None })
+  | _ ->
+      Message56.Compaction_part
+        { provider = "p"; id = None; encrypted = None;
+          text = None }
+let rc_part_spec = function
+  | Message56.Text { text; _ } -> "T|" ^ text
+  | Message56.Reasoning { text; _ } -> "R|" ^ text
+  | Message56.Tool { state; _ } -> (
+      match state with
+      | Message56.Completed { content; _ } ->
+          "C|"
+          ^ String.concat "+"
+              (List.map rc_item_spec content)
+      | Message56.Error { content; _ } ->
+          "E|"
+          ^ (match content with
+             | None -> "-"
+             | Some items ->
+                 String.concat "+"
+                   (List.map rc_item_spec items))
+      | Message56.Streaming _ -> "S"
+      | Message56.Running _ -> "N")
+  | Message56.Compaction_part _ -> "X"
+let rc_base =
+  { Message56.id = "msg1"; metadata = None;
+    time_created = 0L }
+let rc_msg_of_spec spec =
+  let f = rc_fields '^' spec in
+  match rc_get f 0 with
+  | "U" ->
+      Message56.User
+        { base = rc_base; text = rc_get f 1;
+          files =
+            (if rc_get f 2 = "-" then None
+             else if rc_get f 2 = "" then Some []
+             else
+               Some
+                 (List.map rc_file_of_spec
+                    (rc_fields '#' (rc_get f 2))));
+          agents = None; skills = None }
+  | "A" ->
+      Message56.Assistant
+        { base = rc_base; agent = "build";
+          model =
+            { Message56.id = "m"; providerID = "p";
+              variant = None };
+          credentialID = None;
+          content =
+            (if rc_get f 1 = "" then []
+             else
+               List.map rc_part_of_spec
+                 (rc_fields '#' (rc_get f 1)));
+          snapshot = None; finish = None; rawFinish = None;
+          native = None; cost = None; tokens = None;
+          error = None; retry = None;
+          time_first_token = None; time_streamed = None;
+          time_completed = None }
+  | "Y" ->
+      Message56.Synthetic
+        { base = rc_base; text = rc_get f 1;
+          description = None }
+  | "S" ->
+      Message56.System
+        { base = rc_base; text = rc_get f 1;
+          description = None }
+  | "K" ->
+      Message56.Skill
+        { base = rc_base; skill = "sk"; name = "sk";
+          text = rc_get f 1 }
+  | "H" ->
+      Message56.Shell
+        { base = rc_base; shellID = "sh1";
+          command = rc_get f 1; status = "exited";
+          exit = Some 0.;
+          output =
+            (match rc_opt (rc_get f 2) with
+             | None -> None
+             | Some output ->
+                 Some
+                   { Message56.output;
+                     cursor = String.length output;
+                     size = String.length output;
+                     truncated = false });
+          time_completed = None }
+  | "L" ->
+      Message56.LocationSwitched
+        { base = rc_base;
+          location =
+            { Message56.directory = rc_get f 1;
+              workspaceID = None };
+          projectID = None; subpath = None; previous = None }
+  | "G" ->
+      Message56.AgentSelected
+        { base = rc_base; agent = "build"; previous = None }
+  | "M" ->
+      Message56.ModelSelected
+        { base = rc_base;
+          model =
+            { Message56.id = "m"; providerID = "p";
+              variant = None };
+          previous = None }
+  | "I" ->
+      Message56.Idle
+        { base = rc_base; outcome = "done"; error = None }
+  | _ ->
+      Message56.Compaction
+        { base = rc_base; reason = "auto";
+          status =
+            Message56.Compaction_running { summary = "s" } }
+let rc_msg_spec = function
+  | Message56.User { text; files; _ } ->
+      "U^" ^ text ^ "^"
+      ^ (match files with
+         | None -> "-"
+         | Some files ->
+             String.concat "#"
+               (List.map rc_file_spec files))
+  | Message56.Assistant { content; _ } ->
+      "A^"
+      ^ String.concat "#" (List.map rc_part_spec content)
+  | Message56.Synthetic { text; _ } -> "Y^" ^ text
+  | Message56.System { text; _ } -> "S^" ^ text
+  | Message56.Skill { text; _ } -> "K^" ^ text
+  | Message56.Shell { command; output; _ } ->
+      "H^" ^ command ^ "^"
+      ^ rc_opt_render
+          (Option.map
+             (fun o -> o.Message56.output)
+             output)
+  | Message56.LocationSwitched { location; _ } ->
+      "L^" ^ location.Message56.directory
+  | Message56.AgentSelected _ -> "G"
+  | Message56.ModelSelected _ -> "M"
+  | Message56.Idle _ -> "I"
+  | Message56.Compaction _ -> "P"
+
+(* session_blob *)
+let rc_blob_render blob =
+  String.concat "|"
+    [ blob.Session_blob56.hash; blob.Session_blob56.mime;
+      rc_opt_render blob.Session_blob56.name;
+      rc_hex blob.Session_blob56.bytes ]
+let rc_split spec =
+  let stored, blobs =
+    Session_blob56.split (rc_msg_of_spec spec)
+  in
+  rc_msg_spec stored ^ "#"
+  ^ (match blobs with
+     | [] -> "-"
+     | _ -> String.concat ";" (List.map rc_blob_render blobs))
+let rc_refs_of spec =
+  match Session_blob56.refs_of (rc_msg_of_spec spec) with
+  | [] -> "-"
+  | refs ->
+      String.concat ";"
+        (List.map
+           (fun (hash, mime, name) ->
+             String.concat "|"
+               [ hash; mime; rc_opt_render name ])
+           refs)
+let rc_fs_blob dir hash =
+  let path = Filename.concat dir hash in
+  if Sys.file_exists path then
+    "exists:" ^ rc_hex (rc_read path) ^ ":"
+    ^ Printf.sprintf "%o"
+        ((Unix56.stat path).Unix56.st_perm land 0o777)
+  else "absent"
+let rc_stage state spec =
+  let f = rc_fields '|' spec in
+  let blob =
+    { Session_blob56.hash = rc_get f 0;
+      bytes = rc_get f 1; mime = rc_get f 2;
+      name = rc_opt (rc_get f 3) }
+  in
+  rc_rm_rf "/tmp/rc56-blobs";
+  let dir =
+    if state = "filedir" then begin
+      rc_write "/tmp/rc56-blobfile" "x";
+      "/tmp/rc56-blobfile/sub"
+    end
+    else if state = "nested" then "/tmp/rc56-blobs/a/b"
+    else "/tmp/rc56-blobs"
+  in
+  if state = "existing" then begin
+    rc_mkdir_p dir;
+    rc_write (Filename.concat dir blob.Session_blob56.hash)
+      "OLD";
+    Unix56.chmod
+      (Filename.concat dir blob.Session_blob56.hash) 0o644
+  end;
+  match Session_blob56.stage ~blob_dir:dir blob with
+  | Ok () ->
+      "ok|fs:" ^ rc_fs_blob dir blob.Session_blob56.hash
+  | Error message -> "err:" ^ message ^ "|fs:absent"
+let rc_stage_all state spec =
+  let blobs =
+    List.map
+      (fun entry ->
+        let f = rc_fields '|' entry in
+        { Session_blob56.hash = rc_get f 0;
+          bytes = rc_get f 1; mime = rc_get f 2;
+          name = rc_opt (rc_get f 3) })
+      (rc_fields ';' spec)
+  in
+  rc_rm_rf "/tmp/rc56-blobs";
+  let dir =
+    if state = "filedir" then begin
+      rc_write "/tmp/rc56-blobfile" "x";
+      "/tmp/rc56-blobfile/sub"
+    end
+    else "/tmp/rc56-blobs"
+  in
+  match Session_blob56.stage_all ~blob_dir:dir blobs with
+  | Ok () ->
+      "ok|fs:"
+      ^ (match blobs with
+         | [] -> "-"
+         | _ ->
+             String.concat ";"
+               (List.map
+                  (fun blob ->
+                    blob.Session_blob56.hash ^ ":"
+                    ^ rc_hex
+                        (rc_read
+                           (Filename.concat dir
+                              blob.Session_blob56.hash)))
+                  blobs))
+  | Error message -> "err:" ^ message ^ "|fs:-"
+let rc_externalize enabled state spec =
+  rc_rm_rf "/tmp/rc56-blobs";
+  let dir =
+    if state = "filedir" then begin
+      rc_write "/tmp/rc56-blobfile" "x";
+      "/tmp/rc56-blobfile/sub"
+    end
+    else "/tmp/rc56-blobs"
+  in
+  let message = rc_msg_of_spec spec in
+  if state = "existing" then begin
+    let _, blobs = Session_blob56.split message in
+    rc_mkdir_p dir;
+    List.iter
+      (fun blob ->
+        rc_write
+          (Filename.concat dir blob.Session_blob56.hash)
+          "OLD")
+      blobs
+  end;
+  match
+    Session_blob56.externalize ~enabled:(enabled = "1")
+      ~blob_dir:dir message
+  with
+  | Error message -> "err:" ^ message ^ "|fs:-"
+  | Ok (stored, blobs) ->
+      rc_msg_spec stored ^ "#"
+      ^ (match blobs with
+         | [] -> "-"
+         | _ ->
+             String.concat ";"
+               (List.map rc_blob_render blobs))
+      ^ "|fs:"
+      ^ (match blobs with
+         | [] -> "-"
+         | _ ->
+             String.concat ";"
+               (List.map
+                  (fun blob ->
+                    blob.Session_blob56.hash ^ ":"
+                    ^ rc_hex
+                        (rc_read
+                           (Filename.concat dir
+                              blob.Session_blob56.hash))
+                    ^ ":"
+                    ^ Printf.sprintf "%o"
+                        ((Unix56.stat
+                            (Filename.concat dir
+                               blob.Session_blob56.hash))
+                           .Unix56.st_perm land 0o777))
+                  blobs))
+
+(* shell_result *)
+let rc_info_of_spec spec =
+  let f = rc_fields '|' spec in
+  { Shell_result56.id = rc_get f 0;
+    status = rc_get f 1; command = rc_get f 2;
+    cwd = rc_get f 3; shell = rc_get f 4;
+    file = rc_get f 5;
+    exit =
+      (match rc_opt (rc_get f 6) with
+       | None -> None
+       | Some v -> Some (int_of_string v));
+    signal = rc_opt (rc_get f 7) }
+let rc_capture_of_spec spec =
+  if spec = "-" then None
+  else
+    let f = rc_fields '|' spec in
+    Some
+      { Shell_result56.output = rc_get f 0;
+        truncated = rc_get f 1 = "1";
+        killed = rc_opt (rc_get f 2) }
+let rc_result_of_spec info capture =
+  { Shell_result56.info = rc_info_of_spec info;
+    capture = rc_capture_of_spec capture }
+let rc_output_of_spec spec =
+  let f = rc_fields '|' spec in
+  { Shell_result56.output = rc_get f 0;
+    truncated = rc_get f 1 = "true";
+    exit =
+      (match rc_opt (rc_get f 2) with
+       | None -> None
+       | Some v -> Some (int_of_string v));
+    signal = rc_opt (rc_get f 3);
+    timeout = rc_get f 4 = "true";
+    killed = rc_opt (rc_get f 5) }
+let rc_output_render (o : Shell_result56.output) =
+  String.concat "|"
+    [ o.Shell_result56.output;
+      rc_tf o.Shell_result56.truncated;
+      rc_opt_render
+        (Option.map string_of_int o.Shell_result56.exit);
+      rc_opt_render o.Shell_result56.signal;
+      rc_tf o.Shell_result56.timeout;
+      rc_opt_render o.Shell_result56.killed ]
+let rc_shell_output info capture =
+  rc_output_render
+    (Shell_result56.output (rc_result_of_spec info capture))
+let rc_interrupted info capture =
+  let r =
+    Shell_result56.interrupted
+      (rc_result_of_spec info capture)
+  in
+  rc_esc r.Shell_result56.output ^ "|"
+  ^ rc_esc r.Shell_result56.notice ^ "|"
+  ^ rc_esc r.Shell_result56.message
+let rc_notice timeout output =
+  rc_opt_render
+    (Option.map rc_esc
+       (Shell_result56.notice
+          ?timeout_ms:
+            (match rc_opt timeout with
+             | None -> None
+             | Some v -> Some (int_of_string v))
+          (rc_output_of_spec output)))
+let rc_metadata output =
+  Json56.to_string
+    (Json56.Object
+       (Shell_result56.metadata (rc_output_of_spec output)))
+let rc_background_metadata output =
+  Json56.to_string
+    (Json56.Object
+       (Shell_result56.background_metadata
+          (rc_output_of_spec output)))
+let rc_notification shell_id job command state text output =
+  let n =
+    Shell_result56.notification ~shell_id
+      ?job_id:(rc_opt job) ~command ~state ~text
+      ?output:
+        (if output = "-" then None
+         else Some (rc_output_of_spec output))
+      ()
+  in
+  rc_esc n.Shell_result56.text ^ "|"
+  ^ Json56.to_string (Json56.Object n.Shell_result56.metadata)
+let rc_user_notification info capture =
+  let n =
+    Shell_result56.user_notification
+      (rc_result_of_spec info capture)
+  in
+  rc_esc n.Shell_result56.text ^ "|"
+  ^ Json56.to_string (Json56.Object n.Shell_result56.metadata)
+
+(* media_limit_wire *)
+let rc_history_of_spec spec =
+  if spec = "" then []
+  else List.map rc_msg_of_spec (rc_fields '~' spec)
+let rc_part_render = function
+  | Media_limit56.Text text -> "T:" ^ rc_esc text
+  | Media_limit56.Media { mime; name; source } ->
+      let size =
+        match source with
+        | Media_limit56.Base64 data -> String.length data
+        | Media_limit56.Bytes data ->
+            ((String.length data + 2) / 3) * 4
+        | Media_limit56.Remote -> 0
+      in
+      "M:" ^ mime ^ "|" ^ rc_opt_render name ^ "|"
+      ^ string_of_int size
+  | Media_limit56.Tool_result items ->
+      "R:["
+      ^ String.concat ","
+          (List.map
+             (function
+               | Media_limit56.Tool_text text ->
+                   "t:" ^ rc_esc text
+               | Media_limit56.Tool_file { uri; mime; name } ->
+                   let uri_render =
+                     if String.length uri > 100 then
+                       "@data:"
+                       ^ string_of_int (String.length uri)
+                     else uri
+                   in
+                   let size =
+                     if String.length uri >= 5
+                        && String.sub uri 0 5 = "data:"
+                     then String.length uri
+                     else 0
+                   in
+                   "f:" ^ uri_render ^ "|" ^ mime ^ "|"
+                   ^ rc_opt_render name ^ "|"
+                   ^ string_of_int size)
+             items)
+      ^ "]"
+let rc_msgs_render msgs =
+  match msgs with
+  | [] -> "-"
+  | _ ->
+      String.concat ";"
+        (List.map
+           (fun (m : Media_limit56.message) ->
+             m.Media_limit56.role ^ ":"
+             ^ rc_render_csv
+                 (List.map rc_part_render
+                    m.Media_limit56.content))
+           msgs)
+let rc_of_history_render spec =
+  rc_msgs_render
+    (Media_limit_wire56.of_history (rc_history_of_spec spec))
+let rc_attachment_part spec =
+  match Media_limit_wire56.attachment_part
+          (rc_file_of_spec spec) with
+  | None -> "-"
+  | Some part ->
+      (match part with
+       | Media_limit56.Media { mime; name; source } ->
+           let size =
+             match source with
+             | Media_limit56.Base64 data ->
+                 String.length data
+             | Media_limit56.Bytes data ->
+                 ((String.length data + 2) / 3) * 4
+             | Media_limit56.Remote -> 0
+           in
+           "M|" ^ mime ^ "|" ^ rc_opt_render name ^ "|"
+           ^ string_of_int size
+       | _ -> "?")
+let rc_tool_content spec =
+  match Media_limit_wire56.tool_content
+          (rc_item_of_spec spec) with
+  | Media_limit56.Tool_text text -> "t`" ^ text
+  | Media_limit56.Tool_file { uri; mime; name } ->
+      let size =
+        if String.length uri >= 5
+           && String.sub uri 0 5 = "data:"
+        then String.length uri
+        else 0
+      in
+      let uri =
+        if String.length uri > 100 then
+          "@data:" ^ string_of_int (String.length uri)
+        else uri
+      in
+      "f`" ^ uri ^ "`" ^ mime ^ "`" ^ rc_opt_render name
+      ^ "`" ^ string_of_int size
+let rc_removed_notes_render spec =
+  let notes =
+    Media_limit_wire56.removed_notes
+      (Media_limit_wire56.of_history
+         (rc_history_of_spec spec))
+  in
+  match notes with
+  | [] -> "-"
+  | _ ->
+      String.concat "~"
+        (List.map
+           (function
+             | [] -> "-"
+             | xs -> String.concat "`" (List.map rc_esc xs))
+           notes)
+let rc_append_notes_render history notes_spec =
+  let notes =
+    List.map
+      (fun entry ->
+        if entry = "-" then [] else rc_fields '`' entry)
+      (rc_fields '~' notes_spec)
+  in
+  let appended =
+    Media_limit_wire56.append_notes
+      (rc_history_of_spec history) notes
+  in
+  rc_esc
+    (String.concat "~" (List.map rc_msg_spec appended))
+let rc_measure_render (counts, bytes) =
+  String.concat ","
+    [ string_of_int counts.Media_limit56.image;
+      string_of_int counts.Media_limit56.pdf;
+      string_of_int counts.Media_limit56.video;
+      string_of_int counts.Media_limit56.audio ]
+  ^ "|" ^ string_of_int bytes
+let rc_measure_history spec =
+  rc_measure_render
+    (Media_limit_wire56.measure_history
+       (rc_history_of_spec spec))
+let rc_mark_notes s =
+  let b = Buffer.create (String.length s) in
+  let i = ref 0 in
+  while !i < String.length s do
+    if !i + 6 <= String.length s
+       && String.sub s !i 6 = "[This " then begin
+      let j = ref !i in
+      while !j < String.length s && s.[!j] <> ']' do
+        incr j
+      done;
+      Buffer.add_string b "<note>";
+      i := !j + 1
+    end
+    else begin
+      Buffer.add_char b s.[!i];
+      incr i
+    end
+  done;
+  Buffer.contents b
+let rc_bound_summary history measured =
+  rc_esc
+    (rc_mark_notes
+       (String.concat "~" (List.map rc_msg_spec history)))
+  ^ "#" ^ rc_measure_render measured
+let rc_parse_limit message =
+  let kinds, maxv =
+    Media_limit56.parse_media_count_limit message
+  in
+  String.concat ","
+    (List.map Media_limit56.kind_name kinds)
+  ^ "|"
+  ^ rc_opt_render (Option.map string_of_int maxv)
+(* wire script over the real global service; session/route
+   ids in cases are unique per script *)
+let rc_wire_script script =
+  let log = ref [] in
+  let add s = log := s :: !log in
+  List.iter
+    (fun tok ->
+      let f = rc_fields '\t' tok in
+      match rc_get f 0 with
+      | "bound" ->
+          let history, measured =
+            Media_limit_wire56.bound_history
+              ~session_id:(rc_get f 1) ~route:(rc_get f 2)
+              (rc_history_of_spec (rc_get f 3))
+          in
+          add ("bound:" ^ rc_bound_summary history measured)
+      | "record" ->
+          let counts =
+            match rc_fields ',' (rc_get f 5) with
+            | [ i; p; v; a ] ->
+                { Media_limit56.image = int_of_string i;
+                  pdf = int_of_string p;
+                  video = int_of_string v;
+                  audio = int_of_string a }
+            | _ -> Media_limit56.zero_counts
+          in
+          let ok =
+            Media_limit_wire56.record_failure
+              ~session_id:(rc_get f 1) ~route:(rc_get f 2)
+              ~problem:(rc_get f 3) ~message:(rc_get f 4)
+              ~sent:(counts, int_of_string (rc_get f 6))
+          in
+          add ("record:" ^ rc_tf ok)
+      | "clear" ->
+          Media_limit_wire56.clear_session (rc_get f 1);
+          add "clear"
+      | "bounds" ->
+          let overrides =
+            Media_limit56.bounds
+              Media_limit_wire56.service
+              ~session_id:(rc_get f 1) ~route:(rc_get f 2)
+          in
+          let rendered =
+            match overrides with
+            | None -> "-"
+            | Some bounds ->
+                let counts =
+                  List.map
+                    (fun (kind, window) ->
+                      Media_limit56.kind_name kind ^ ":"
+                      ^ string_of_int
+                          window.Media_limit56.trigger
+                      ^ ":"
+                      ^ string_of_int
+                          window.Media_limit56.target)
+                    bounds.Media_limit56.counts
+                in
+                let total =
+                  match bounds.Media_limit56.total_bytes with
+                  | None -> []
+                  | Some window ->
+                      [ "T:"
+                        ^ string_of_int
+                            window.Media_limit56.trigger
+                        ^ ":"
+                        ^ string_of_int
+                            window.Media_limit56.target ]
+                in
+                String.concat "," (counts @ total)
+          in
+          add ("bounds:" ^ rendered)
+      | _ -> failwith ("bad wire op " ^ tok))
+    (rc_fields '\n' script);
+  String.concat ";" (List.rev !log)
+
+let () =
+  line "repo.parse.owner_repo" (rc_repo_parse "owner/repo" "-");
+  line "repo.parse.owner_repo_git" (rc_repo_parse "owner/repo.git" "-");
+  line "repo.parse.github_prefix" (rc_repo_parse "github:owner/repo" "-");
+  line "repo.parse.github_extra" (rc_repo_parse "github:owner/repo/extra" "-");
+  line "repo.parse.github_one" (rc_repo_parse "github:owner" "-");
+  line "repo.parse.host_path" (rc_repo_parse "example.com/owner/repo" "-");
+  line "repo.parse.host_deep" (rc_repo_parse "gitlab.example.com/group/sub/repo" "-");
+  line "repo.parse.localhost" (rc_repo_parse "localhost/owner/repo" "-");
+  line "repo.parse.one_part" (rc_repo_parse "repo" "-");
+  line "repo.parse.three_plain" (rc_repo_parse "a/b/c" "-");
+  line "repo.parse.empty" (rc_repo_parse "" "-");
+  line "repo.parse.spaces" (rc_repo_parse "  owner/repo  " "-");
+  line "repo.parse.git_plus" (rc_repo_parse "git+https://github.com/owner/repo" "-");
+  line "repo.parse.fragment" (rc_repo_parse "owner/repo#branch" "-");
+  line "repo.parse.trailing_slashes" (rc_repo_parse "owner/repo///" "-");
+  line "repo.parse.scp" (rc_repo_parse "git@github.com:owner/repo.git" "-");
+  line "repo.parse.scp_host" (rc_repo_parse "git@gitlab.com:group/repo" "-");
+  line "repo.parse.scp_no_user" (rc_repo_parse "github.com:owner/repo" "-");
+  line "repo.parse.scp_port" (rc_repo_parse "git@example.com:2222/owner/repo" "-");
+  line "repo.parse.https_github" (rc_repo_parse "https://github.com/owner/repo.git" "-");
+  line "repo.parse.https_other" (rc_repo_parse "https://example.com/owner/repo" "-");
+  line "repo.parse.https_user" (rc_repo_parse "https://user@example.com/owner/repo" "-");
+  line "repo.parse.ssh_url" (rc_repo_parse "ssh://git@github.com/owner/repo.git" "-");
+  line "repo.parse.file_abs" (rc_repo_parse "file:///tmp/repos/x.git" "-");
+  line "repo.parse.file_host" (rc_repo_parse "file://host/tmp/x" "-");
+  line "repo.parse.file_rel" (rc_repo_parse "file://relative/path" "-");
+  line "repo.parse.file_root" (rc_repo_parse "file:///" "-");
+  line "repo.parse.percent" (rc_repo_parse "https://example.com/own%20er/repo" "-");
+  line "repo.parse.percent_host" (rc_repo_parse "https://exam%70le.com/owner/repo" "-");
+  line "repo.parse.dot_segment" (rc_repo_parse "example.com/./repo" "-");
+  line "repo.parse.dotdot_segment" (rc_repo_parse "example.com/../repo" "-");
+  line "repo.parse.colon_segment" (rc_repo_parse "example.com/own:er/repo" "-");
+  line "repo.parse.dash_host" (rc_repo_parse "-example.com/owner/repo" "-");
+  line "repo.parse.upper_host" (rc_repo_parse "EXAMPLE.COM/Owner/Repo" "-");
+  line "repo.parse.env_base" (rc_repo_parse "owner/repo" "s:https://git.example.com/base");
+  line "repo.parse.env_base_slash" (rc_repo_parse "owner/repo" "s:https://git.example.com/base/");
+  line "repo.parse.env_empty" (rc_repo_parse "owner/repo" "s:");
+  line "repo.parse.space_owner" (rc_repo_parse "own er/repo" "-");
+  line "repo.parse.backslashes" (rc_repo_parse "file:///tmp/a\\b\\c" "-");
+  line "repo.remote.ok" (rc_repo_parse_remote "owner/repo" "-");
+  line "repo.remote.invalid" (rc_repo_parse_remote "repo" "-");
+  line "repo.remote.local" (rc_repo_parse_remote "file:///tmp/x" "-");
+  line "repo.remote.empty" (rc_repo_parse_remote "" "-");
+  line "repo.branch.main" (rc_validate_branch "main");
+  line "repo.branch.slash" (rc_validate_branch "feat/x-1.2_y");
+  line "repo.branch.empty" (rc_validate_branch "");
+  line "repo.branch.dash" (rc_validate_branch "-x");
+  line "repo.branch.dotdot" (rc_validate_branch "a..b");
+  line "repo.branch.space" (rc_validate_branch "a b");
+  line "repo.branch.colon" (rc_validate_branch "a:b");
+  line "repo.branch.tilde" (rc_validate_branch "a~1");
+  line "repo.branch.dot" (rc_validate_branch ".");
+  line "repo.branch.single_dash" (rc_validate_branch "-");
+  line "repo.cachepath.plain" (rc_cache_path_of "/repos" "owner/repo" "-" "-");
+  line "repo.cachepath.branch" (rc_cache_path_of "/repos" "owner/repo" "s:main" "-");
+  line "repo.cachepath.branch_slash" (rc_cache_path_of "/repos" "owner/repo" "s:feat/x y" "-");
+  line "repo.cachepath.branch_empty" (rc_cache_path_of "/repos" "owner/repo" "s:" "-");
+  line "repo.cachepath.host_port" (rc_cache_path_of "/repos" "git@example.com:2222/o/r" "-" "-");
+  line "repo.cachepath.root_slash" (rc_cache_path_of "/repos/" "owner/repo" "-" "-");
+  line "repo.cachepath.invalid" (rc_cache_path_of "/repos" "repo" "-" "-");
+  line "repo.cachepath.file" (rc_cache_path_of "/repos" "file:///tmp/x/y" "-" "-");
+  line "repo.same.same" (rc_repo_same "owner/repo" "github:owner/repo" "-");
+  line "repo.identity.same" (rc_cache_identity "owner/repo" "-");
+  line "repo.same.diff" (rc_repo_same "owner/repo" "owner/other" "-");
+  line "repo.identity.diff" (rc_cache_identity "owner/repo" "-");
+  line "repo.same.host_case" (rc_repo_same "EXAMPLE.com/o/r" "example.com/o/r" "-");
+  line "repo.identity.host_case" (rc_cache_identity "EXAMPLE.com/o/r" "-");
+  line "repo.same.invalid" (rc_repo_same "repo" "repo" "-");
+  line "repo.identity.invalid" (rc_cache_identity "repo" "-");
+  line "ref.event" (Reference56.updated_event);
+  line "ref.desc.local_full" (rc_description_of "L|/docs|s:Docs|1");
+  line "ref.hidden.local_full" (rc_hidden_of "L|/docs|s:Docs|1");
+  line "ref.json.local_full" (rc_source_to_json "L|/docs|s:Docs|1");
+  line "ref.desc.local_bare" (rc_description_of "L|/docs|-|-");
+  line "ref.hidden.local_bare" (rc_hidden_of "L|/docs|-|-");
+  line "ref.json.local_bare" (rc_source_to_json "L|/docs|-|-");
+  line "ref.desc.git_full" (rc_description_of "G|owner/repo|s:main|s:Up|0");
+  line "ref.hidden.git_full" (rc_hidden_of "G|owner/repo|s:main|s:Up|0");
+  line "ref.json.git_full" (rc_source_to_json "G|owner/repo|s:main|s:Up|0");
+  line "ref.desc.git_bare" (rc_description_of "G|owner/repo|-|-|-");
+  line "ref.hidden.git_bare" (rc_hidden_of "G|owner/repo|-|-|-");
+  line "ref.json.git_bare" (rc_source_to_json "G|owner/repo|-|-|-");
+  line "ref.list.empty" (rc_list_of "/repos" "-");
+  line "ref.infosjson.empty" (rc_infos_to_json "/repos" "-");
+  line "ref.list.local" (rc_list_of "/repos" "docs=L|/docs|s:Docs|1");
+  line "ref.infosjson.local" (rc_infos_to_json "/repos" "docs=L|/docs|s:Docs|1");
+  line "ref.list.git" (rc_list_of "/repos" "up=G|owner/repo|-|-|-");
+  line "ref.infosjson.git" (rc_infos_to_json "/repos" "up=G|owner/repo|-|-|-");
+  line "ref.list.git_branch" (rc_list_of "/repos" "up=G|owner/repo|s:feat/x|-|-");
+  line "ref.infosjson.git_branch" (rc_infos_to_json "/repos" "up=G|owner/repo|s:feat/x|-|-");
+  line "ref.list.git_bad_branch" (rc_list_of "/repos" "up=G|owner/repo|s:-bad|-|-");
+  line "ref.infosjson.git_bad_branch" (rc_infos_to_json "/repos" "up=G|owner/repo|s:-bad|-|-");
+  line "ref.list.git_invalid" (rc_list_of "/repos" "up=G|repo|-|-|-");
+  line "ref.infosjson.git_invalid" (rc_infos_to_json "/repos" "up=G|repo|-|-|-");
+  line "ref.list.git_file" (rc_list_of "/repos" "up=G|file:///tmp/x|-|-|-");
+  line "ref.infosjson.git_file" (rc_infos_to_json "/repos" "up=G|file:///tmp/x|-|-|-");
+  line "ref.list.mixed" (rc_list_of "/repos" "a=L|/a|-|-;b=G|o/r|s:main|s:D|1;c=G|bad|-|-|-");
+  line "ref.infosjson.mixed" (rc_infos_to_json "/repos" "a=L|/a|-|-;b=G|o/r|s:main|s:D|1;c=G|bad|-|-|-");
+  line "ref.list.order" (rc_list_of "/repos" "z=L|/z|-|-;a=L|/a|-|-");
+  line "ref.infosjson.order" (rc_infos_to_json "/repos" "z=L|/z|-|-;a=L|/a|-|-");
+  line "ref.script.local_only" (rc_ref_script "init`/repos~transform`t1`add:docs=L|/docs|-|-~list" "-");
+  line "ref.script.git_poll" (rc_ref_script "init`/repos~transform`t1`add:up=G|owner/repo|-|-|-~list~poll~list" "-");
+  line "ref.script.git_then_local" (rc_ref_script "init`/repos~scoped`t1`add:up=G|owner/repo|-|-|-~scoped`t2`remove:up,add:docs=L|/d|-|-~list~poll" "-");
+  line "ref.script.unreg_git" (rc_ref_script "init`/repos~scoped`t1`add:up=G|owner/repo|-|-|-~unreg`t1~list~poll" "-");
+  line "ref.script.reload_first" (rc_ref_script "init`/repos~reload~reload" "-");
+  line "ref.script.reload_same" (rc_ref_script "init`/repos~transform`t1`add:docs=L|/d|-|-~reload" "-");
+  line "ref.script.replace_in_place" (rc_ref_script "init`/repos~scoped`t1`add:a=L|/1|-|-,add:b=L|/2|-|-~scoped`t2`add:a=L|/9|-|-~list" "-");
+  line "ref.script.ensure_fail" (rc_ref_script "init`/repos~transform`t1`add:up=G|owner/repo|-|-|-,add:ok=G|other/repo|s:dev|-|-~list" "https://github.com/owner/repo.git");
+  line "ref.script.probe" (rc_ref_script "init`/repos~transform`t1`add:a=L|/1|-|-,probe:a,probe:missing,remove:a,probe:a~list" "-");
+  line "ref.script.two_git_poll_once" (rc_ref_script "init`/repos~transform`t1`add:a=G|o/a|-|-|-~transform`t2`add:b=G|o/b|-|-|-~poll~poll" "-");
+  line "ref.script.hidden_change_publishes" (rc_ref_script "init`/repos~scoped`t1`add:a=L|/1|-|0~scoped`t2`add:a=L|/1|-|1~list" "-");
+  line "ref.script.desc_only_no_publish" (rc_ref_script "init`/repos~scoped`t1`add:a=L|/1|s:x|-~scoped`t2`add:a=L|/1|s:y|-~list" "-");
+  line "ref.script.invalid_git_no_poll" (rc_ref_script "init`/repos~transform`t1`add:a=G|repo|-|-|-~list~poll" "-");
+  line "ref.script.unreg_plain_noop" (rc_ref_script "init`/repos~transform`t1`add:a=L|/1|-|-~unreg`t1~list" "-");
+  line "ref.script.poll_refresh_again" (rc_ref_script "init`/repos~transform`t1`add:a=G|o/a|s:main|-|-~poll~poll" "-");
+  line "cache.errmsg.invalid" (rc_cache_error_message "Invalid_branch:bad branch");
+  line "cache.errmsg.clone" (rc_cache_error_message "Clone_failed:Failed to clone x: boom");
+  line "cache.errmsg.fetch" (rc_cache_error_message "Fetch_failed:Failed to fetch x: nope");
+  line "cache.dayms" (string_of_int (int_of_float Repository_cache56.day_ms));
+  line "cache.lock_same" (rc_tf (Repository_cache56.lock_for "/a" == Repository_cache56.lock_for "/a"));
+  line "cache.lock_diff" (rc_tf (Repository_cache56.lock_for "/a" == Repository_cache56.lock_for "/b"));
+  line "cache.origin.missing" (rc_checkout_origin "checkout" "missing" "0:https://x/y.git");
+  line "cache.origin.nogit" (rc_checkout_origin "checkout" "nogit" "0:https://x/y.git");
+  line "cache.origin.file" (rc_checkout_origin "checkout" "file" "0:https://x/y.git");
+  line "cache.origin.gitdir_ok" (rc_checkout_origin "checkout" "gitdir" "0:https://x/y.git");
+  line "cache.origin.gitdir_trim" (rc_checkout_origin "checkout" "gitdir" "0:  https://x/y.git  ");
+  line "cache.origin.gitdir_fail" (rc_checkout_origin "checkout" "gitdir" "1:");
+  line "cache.origin.gitdir_empty" (rc_checkout_origin "checkout" "gitdir" "0:");
+  line "cache.ensure.clone_missing" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "missing" "-");
+  line "cache.ensure.clone_branch" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "s:feat/x" "daily" 100000000 "-" "missing" "-");
+  line "cache.ensure.clone_over_nogit" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "nogit" "-");
+  line "cache.ensure.clone_over_file" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "file" "-");
+  line "cache.ensure.clone_mismatch_origin" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "gitdir" "config:0:https://other.example.com/x.git");
+  line "cache.ensure.clone_config_fail" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "gitdir" "config:1:");
+  line "cache.ensure.clone_fail" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "missing" "clone:128:fatal: not found");
+  line "cache.ensure.clone_fail_branch" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "s:main" "daily" 100000000 "-" "missing" "clone:1:boom");
+  line "cache.ensure.invalid_branch" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "s:-bad" "daily" 100000000 "-" "missing" "-");
+  line "cache.ensure.invalid_branch_colon" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "s:a:b" "daily" 100000000 "-" "missing" "-");
+  line "cache.ensure.cached_never" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "never" 100000000 "-" "gitdir" "-");
+  line "cache.ensure.cached_daily_fresh" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "attemptedAt=99900000" "gitdir" "-");
+  line "cache.ensure.daily_boundary" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "attemptedAt=13600000" "gitdir" "-");
+  line "cache.ensure.daily_just_fresh" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "attemptedAt=13600001" "gitdir" "-");
+  line "cache.ensure.daily_no_kv" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "-" "gitdir" "-");
+  line "cache.ensure.daily_legacy" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "refreshedAt=99900000" "gitdir" "-");
+  line "cache.ensure.daily_string_attempt" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "attemptedAt=s:soon" "gitdir" "-");
+  line "cache.ensure.daily_other_kv" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "other=1" "gitdir" "-");
+  line "cache.ensure.daily_fraction" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "attemptedAt=13600000.5" "gitdir" "-");
+  line "cache.ensure.forced_fresh" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "forced" 100000000 "attemptedAt=99999999" "gitdir" "-");
+  line "cache.ensure.refresh_branch" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "s:dev" "forced" 100000000 "-" "gitdir" "-");
+  line "cache.ensure.fetch_fail" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "forced" 100000000 "-" "gitdir" "fetch:1:network down");
+  line "cache.ensure.reset_fail" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "forced" 100000000 "-" "gitdir" "reset:1:unknown revision");
+  line "cache.ensure.never_stale" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "never" 100000000 "attemptedAt=1" "gitdir" "-");
+  line "cache.ensure.future_attempt" (rc_cache_ensure "/tmp/rc56-repos" "https://example.com/owner/repo.git" "example.com" "owner,repo" "-" "daily" 100000000 "attemptedAt=200000000" "gitdir" "-");
+  line "blob.kept_inline" (String.concat "," Session_blob56.kept_inline);
+  line "blob.is_hash.valid" (rc_tf (Session_blob56.is_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.ref_of.valid" (Session_blob56.ref_of_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "blob.hash_of_ref.valid" (rc_opt_render (Session_blob56.hash_of_ref "media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.is_hash.digits" (rc_tf (Session_blob56.is_hash "0123456789012345678901234567890123456789012345678901234567890123"));
+  line "blob.ref_of.digits" (Session_blob56.ref_of_hash "0123456789012345678901234567890123456789012345678901234567890123");
+  line "blob.hash_of_ref.digits" (rc_opt_render (Session_blob56.hash_of_ref "media:0123456789012345678901234567890123456789012345678901234567890123"));
+  line "blob.is_hash.short" (rc_tf (Session_blob56.is_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.ref_of.short" (Session_blob56.ref_of_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "blob.hash_of_ref.short" (rc_opt_render (Session_blob56.hash_of_ref "media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.is_hash.long" (rc_tf (Session_blob56.is_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.ref_of.long" (Session_blob56.ref_of_hash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "blob.hash_of_ref.long" (rc_opt_render (Session_blob56.hash_of_ref "media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.is_hash.upper" (rc_tf (Session_blob56.is_hash "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+  line "blob.ref_of.upper" (Session_blob56.ref_of_hash "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  line "blob.hash_of_ref.upper" (rc_opt_render (Session_blob56.hash_of_ref "media:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));
+  line "blob.is_hash.g" (rc_tf (Session_blob56.is_hash "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"));
+  line "blob.ref_of.g" (Session_blob56.ref_of_hash "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg");
+  line "blob.hash_of_ref.g" (rc_opt_render (Session_blob56.hash_of_ref "media:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"));
+  line "blob.is_hash.empty" (rc_tf (Session_blob56.is_hash ""));
+  line "blob.ref_of.empty" (Session_blob56.ref_of_hash "");
+  line "blob.hash_of_ref.empty" (rc_opt_render (Session_blob56.hash_of_ref "media:"));
+  line "blob.hash_of_ref.no_prefix" (rc_opt_render (Session_blob56.hash_of_ref "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.hash_of_ref.short_prefix" (rc_opt_render (Session_blob56.hash_of_ref "media:"));
+  line "blob.hash_of_ref.other" (rc_opt_render (Session_blob56.hash_of_ref "http://x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "blob.hash_bytes.empty" (Session_blob56.hash_of_bytes "");
+  line "blob.hash_bytes.abc" (Session_blob56.hash_of_bytes "abc");
+  line "blob.hash_bytes.hello" (Session_blob56.hash_of_bytes "hello world");
+  line "blob.hash_bytes.binary" (Session_blob56.hash_of_bytes " ÿ");
+  line "blob.data_uri.png" (rc_opt_render (Session_blob56.data_uri_payload "data:image/png;base64,aGVsbG8="));
+  line "blob.data_uri.no_mime" (rc_opt_render (Session_blob56.data_uri_payload "data:;base64,QQ=="));
+  line "blob.data_uri.params" (rc_opt_render (Session_blob56.data_uri_payload "data:text/plain;charset=utf-8;base64,QQ=="));
+  line "blob.data_uri.not_b64" (rc_opt_render (Session_blob56.data_uri_payload "data:image/png,raw"));
+  line "blob.data_uri.no_comma" (rc_opt_render (Session_blob56.data_uri_payload "data:image/png;base64"));
+  line "blob.data_uri.http" (rc_opt_render (Session_blob56.data_uri_payload "https://x/y.png"));
+  line "blob.data_uri.empty_payload" (rc_opt_render (Session_blob56.data_uri_payload "data:image/png;base64,"));
+  line "blob.data_uri.comma_in_payload" (rc_opt_render (Session_blob56.data_uri_payload "data:image/png;base64,QQ==,extra"));
+  line "blob.split.user_img" (rc_split "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.refs.user_img" (rc_refs_of "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.split.user_text_kept" (rc_split "U^hi^O`mime=text/plain`data=aGVsbG8=");
+  line "blob.refs.user_text_kept" (rc_refs_of "U^hi^O`mime=text/plain`data=aGVsbG8=");
+  line "blob.split.user_dir_kept" (rc_split "U^hi^O`mime=application/x-directory`data=QQ==");
+  line "blob.refs.user_dir_kept" (rc_refs_of "U^hi^O`mime=application/x-directory`data=QQ==");
+  line "blob.split.user_no_files" (rc_split "U^hi^-");
+  line "blob.refs.user_no_files" (rc_refs_of "U^hi^-");
+  line "blob.split.user_empty_files" (rc_split "U^hi^");
+  line "blob.refs.user_empty_files" (rc_refs_of "U^hi^");
+  line "blob.split.user_no_mime" (rc_split "U^hi^O`data=QQ==");
+  line "blob.refs.user_no_mime" (rc_refs_of "U^hi^O`data=QQ==");
+  line "blob.split.user_no_data" (rc_split "U^hi^O`mime=image/png`uri=http://x");
+  line "blob.refs.user_no_data" (rc_refs_of "U^hi^O`mime=image/png`uri=http://x");
+  line "blob.split.user_non_object" (rc_split "U^hi^S`plain#N`42#B`true#Z");
+  line "blob.refs.user_non_object" (rc_refs_of "U^hi^S`plain#N`42#B`true#Z");
+  line "blob.split.user_dup_same_bytes" (rc_split "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png#O`mime=image/jpeg`data=aGVsbG8=`name=b.jpg");
+  line "blob.refs.user_dup_same_bytes" (rc_refs_of "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png#O`mime=image/jpeg`data=aGVsbG8=`name=b.jpg");
+  line "blob.split.user_two" (rc_split "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png#O`mime=application/pdf`data=JVBERi0=");
+  line "blob.refs.user_two" (rc_refs_of "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png#O`mime=application/pdf`data=JVBERi0=");
+  line "blob.split.user_uri_replaced" (rc_split "U^hi^O`uri=old`mime=image/png`data=QQ==`extra=keep");
+  line "blob.refs.user_uri_replaced" (rc_refs_of "U^hi^O`uri=old`mime=image/png`data=QQ==`extra=keep");
+  line "blob.split.assistant_tool" (rc_split "A^T|look#C|t`done+f`data:image/png;base64,aGVsbG8=`image/png`s:pic");
+  line "blob.refs.assistant_tool" (rc_refs_of "A^T|look#C|t`done+f`data:image/png;base64,aGVsbG8=`image/png`s:pic");
+  line "blob.split.assistant_error_tool" (rc_split "A^E|f`data:application/pdf;base64,JVBERi0=`application/pdf`-");
+  line "blob.refs.assistant_error_tool" (rc_refs_of "A^E|f`data:application/pdf;base64,JVBERi0=`application/pdf`-");
+  line "blob.split.assistant_error_none" (rc_split "A^E|-");
+  line "blob.refs.assistant_error_none" (rc_refs_of "A^E|-");
+  line "blob.split.assistant_streaming" (rc_split "A^S#N#R|think#X");
+  line "blob.refs.assistant_streaming" (rc_refs_of "A^S#N#R|think#X");
+  line "blob.split.assistant_remote_tool" (rc_split "A^C|f`https://x/y.png`image/png`-");
+  line "blob.refs.assistant_remote_tool" (rc_refs_of "A^C|f`https://x/y.png`image/png`-");
+  line "blob.split.assistant_mixed" (rc_split "A^T|a#C|f`data:image/png;base64,QQ==`image/png`-+t`x#E|f`data:image/png;base64,QQ==`image/png`s:dup");
+  line "blob.refs.assistant_mixed" (rc_refs_of "A^T|a#C|f`data:image/png;base64,QQ==`image/png`-+t`x#E|f`data:image/png;base64,QQ==`image/png`s:dup");
+  line "blob.split.synthetic" (rc_split "Y^note");
+  line "blob.refs.synthetic" (rc_refs_of "Y^note");
+  line "blob.split.system" (rc_split "S^sys");
+  line "blob.refs.system" (rc_refs_of "S^sys");
+  line "blob.split.shell" (rc_split "H^ls^s:out");
+  line "blob.refs.shell" (rc_refs_of "H^ls^s:out");
+  line "blob.split.idle" (rc_split "I");
+  line "blob.refs.idle" (rc_refs_of "I");
+  line "blob.refs.user_ref" (rc_refs_of "U^hi^O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`mime=image/png`name=p.png");
+  line "blob.split.user_ref" (rc_split "U^hi^O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`mime=image/png`name=p.png");
+  line "blob.refs.user_ref_no_mime" (rc_refs_of "U^hi^O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "blob.split.user_ref_no_mime" (rc_split "U^hi^O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "blob.refs.user_ref_bad_hash" (rc_refs_of "U^hi^O`uri=media:xyz`mime=image/png");
+  line "blob.split.user_ref_bad_hash" (rc_split "U^hi^O`uri=media:xyz`mime=image/png");
+  line "blob.refs.user_ref_dup" (rc_refs_of "U^hi^O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`mime=image/png#O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`mime=image/jpeg`name=second#O`uri=media:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`mime=application/pdf");
+  line "blob.split.user_ref_dup" (rc_split "U^hi^O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`mime=image/png#O`uri=media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`mime=image/jpeg`name=second#O`uri=media:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`mime=application/pdf");
+  line "blob.refs.tool_refs" (rc_refs_of "A^C|t`x+f`media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`image/png`s:a#E|f`media:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`application/pdf`-#S");
+  line "blob.split.tool_refs" (rc_split "A^C|t`x+f`media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`image/png`s:a#E|f`media:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`application/pdf`-#S");
+  line "blob.refs.tool_ref_dup" (rc_refs_of "A^C|f`media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`image/png`-#C|f`media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`image/png`s:again");
+  line "blob.split.tool_ref_dup" (rc_split "A^C|f`media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`image/png`-#C|f`media:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`image/png`s:again");
+  line "blob.stage.missing" (rc_stage "missing" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|s:p.png");
+  line "blob.stage.nested" (rc_stage "nested" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-");
+  line "blob.stage.existing" (rc_stage "existing" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-");
+  line "blob.stage.filedir" (rc_stage "filedir" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-");
+  line "blob.stage.empty_bytes" (rc_stage "missing" "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb||text/plain|-");
+  line "blob.stage_all.two" (rc_stage_all "ok" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-;bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|world|application/pdf|s:d.pdf");
+  line "blob.stage_all.filedir" (rc_stage_all "filedir" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-");
+  line "blob.stage_all.dup_hash" (rc_stage_all "ok" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-;aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|hello|image/png|-");
+  line "blob.externalize.disabled" (rc_externalize "0" "ok" "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.externalize.enabled" (rc_externalize "1" "ok" "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.externalize.enabled_no_media" (rc_externalize "1" "ok" "U^hi^O`mime=text/plain`data=aGVsbG8=");
+  line "blob.externalize.enabled_filedir" (rc_externalize "1" "filedir" "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.externalize.enabled_existing" (rc_externalize "1" "existing" "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.externalize.disabled_filedir" (rc_externalize "0" "filedir" "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "blob.externalize.assistant" (rc_externalize "1" "ok" "A^C|f`data:image/png;base64,aGVsbG8=`image/png`-");
+  line "shell.no_output.zero" (Shell_result56.no_output (Some 0));
+  line "shell.no_output.one" (Shell_result56.no_output (Some 1));
+  line "shell.no_output.none" (Shell_result56.no_output None);
+  line "shell.no_output.neg" (Shell_result56.no_output (Some (-1)));
+  line "shell.missing" (Shell_result56.missing);
+  line "shell.unavailable" (Shell_result56.unavailable.Shell_result56.unavailable_output ^ "|" ^ string_of_int Shell_result56.unavailable.Shell_result56.cursor ^ "|" ^ string_of_int Shell_result56.unavailable.Shell_result56.size ^ "|" ^ rc_tf Shell_result56.unavailable.Shell_result56.unavailable_truncated);
+  line "shell.output.completed" (rc_shell_output "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "hello|0|-");
+  line "shell.interrupted.completed" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "hello|0|-");
+  line "shell.user_notif.completed" (rc_user_notification "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "hello|0|-");
+  line "shell.output.no_capture" (rc_shell_output "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "-");
+  line "shell.interrupted.no_capture" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "-");
+  line "shell.user_notif.no_capture" (rc_user_notification "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "-");
+  line "shell.output.truncated" (rc_shell_output "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "partial|1|-");
+  line "shell.interrupted.truncated" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "partial|1|-");
+  line "shell.user_notif.truncated" (rc_user_notification "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "partial|1|-");
+  line "shell.output.killed" (rc_shell_output "sh1|killed|sleep|/w|bash|/tmp/o|-|s:SIGKILL" "x|0|s:cancelled by user");
+  line "shell.interrupted.killed" (rc_interrupted "sh1|killed|sleep|/w|bash|/tmp/o|-|s:SIGKILL" "x|0|s:cancelled by user");
+  line "shell.user_notif.killed" (rc_user_notification "sh1|killed|sleep|/w|bash|/tmp/o|-|s:SIGKILL" "x|0|s:cancelled by user");
+  line "shell.output.timeout" (rc_shell_output "sh1|timeout|sleep|/w|bash|/tmp/o|-|-" "|0|-");
+  line "shell.interrupted.timeout" (rc_interrupted "sh1|timeout|sleep|/w|bash|/tmp/o|-|-" "|0|-");
+  line "shell.user_notif.timeout" (rc_user_notification "sh1|timeout|sleep|/w|bash|/tmp/o|-|-" "|0|-");
+  line "shell.output.empty" (rc_shell_output "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "|0|-");
+  line "shell.interrupted.empty" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "|0|-");
+  line "shell.user_notif.empty" (rc_user_notification "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "|0|-");
+  line "shell.interrupted.running" (rc_interrupted "sh9|running|make|/w|bash|/tmp/o|-|-" "building\n|0|-");
+  line "shell.interrupted.running_no_capture" (rc_interrupted "sh9|running|make|/w|bash|/tmp/o|-|-" "-");
+  line "shell.interrupted.no_trailing_nl" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "abc|0|-");
+  line "shell.interrupted.two_trailing" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "abc\n\n|0|-");
+  line "shell.interrupted.only_nl" (rc_interrupted "sh1|completed|ls -la|/work|/bin/bash|/tmp/out.txt|s:0|-" "\n|0|-");
+  line "shell.interrupted.truncated_running" (rc_interrupted "sh9|running|make|/w|bash|/tmp/o|-|-" "part|1|-");
+  line "shell.signal.SIGHUP" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGHUP")));
+  line "shell.signal.SIGINT" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGINT")));
+  line "shell.signal.SIGQUIT" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGQUIT")));
+  line "shell.signal.SIGILL" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGILL")));
+  line "shell.signal.SIGTRAP" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGTRAP")));
+  line "shell.signal.SIGABRT" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGABRT")));
+  line "shell.signal.SIGIOT" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGIOT")));
+  line "shell.signal.SIGBUS" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGBUS")));
+  line "shell.signal.SIGFPE" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGFPE")));
+  line "shell.signal.SIGKILL" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGKILL")));
+  line "shell.signal.SIGUSR1" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGUSR1")));
+  line "shell.signal.SIGSEGV" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGSEGV")));
+  line "shell.signal.SIGUSR2" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGUSR2")));
+  line "shell.signal.SIGPIPE" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGPIPE")));
+  line "shell.signal.SIGALRM" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGALRM")));
+  line "shell.signal.SIGTERM" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGTERM")));
+  line "shell.signal.SIGSTKFLT" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGSTKFLT")));
+  line "shell.signal.SIGCHLD" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGCHLD")));
+  line "shell.signal.SIGCONT" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGCONT")));
+  line "shell.signal.SIGSTOP" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGSTOP")));
+  line "shell.signal.SIGTSTP" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGTSTP")));
+  line "shell.signal.SIGTTIN" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGTTIN")));
+  line "shell.signal.SIGTTOU" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGTTOU")));
+  line "shell.signal.SIGURG" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGURG")));
+  line "shell.signal.SIGXCPU" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGXCPU")));
+  line "shell.signal.SIGXFSZ" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGXFSZ")));
+  line "shell.signal.SIGVTALRM" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGVTALRM")));
+  line "shell.signal.SIGPROF" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGPROF")));
+  line "shell.signal.SIGWINCH" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGWINCH")));
+  line "shell.signal.SIGIO" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGIO")));
+  line "shell.signal.SIGPOLL" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGPOLL")));
+  line "shell.signal.SIGLOST" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGLOST")));
+  line "shell.signal.SIGPWR" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGPWR")));
+  line "shell.signal.SIGSYS" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGSYS")));
+  line "shell.signal.SIGUNUSED" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGUNUSED")));
+  line "shell.signal.SIGFAKE" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "SIGFAKE")));
+  line "shell.signal.sigterm" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "sigterm")));
+  line "shell.signal.empty" (rc_opt_render (Option.map string_of_int (Shell_result56.signal_number "")));
+  line "shell.exit_code.exit0" (Shell_result56.exit_code (rc_output_of_spec "x|false|s:0|-|false|-"));
+  line "shell.metadata.exit0" (rc_metadata "x|false|s:0|-|false|-");
+  line "shell.bg_metadata.exit0" (rc_background_metadata "x|false|s:0|-|false|-");
+  line "shell.exit_code.exit3" (Shell_result56.exit_code (rc_output_of_spec "x|false|s:3|-|false|-"));
+  line "shell.metadata.exit3" (rc_metadata "x|false|s:3|-|false|-");
+  line "shell.bg_metadata.exit3" (rc_background_metadata "x|false|s:3|-|false|-");
+  line "shell.exit_code.sigterm" (Shell_result56.exit_code (rc_output_of_spec "x|false|-|s:SIGTERM|false|-"));
+  line "shell.metadata.sigterm" (rc_metadata "x|false|-|s:SIGTERM|false|-");
+  line "shell.bg_metadata.sigterm" (rc_background_metadata "x|false|-|s:SIGTERM|false|-");
+  line "shell.exit_code.sigkill" (Shell_result56.exit_code (rc_output_of_spec "x|false|-|s:SIGKILL|false|-"));
+  line "shell.metadata.sigkill" (rc_metadata "x|false|-|s:SIGKILL|false|-");
+  line "shell.bg_metadata.sigkill" (rc_background_metadata "x|false|-|s:SIGKILL|false|-");
+  line "shell.exit_code.sig_unknown" (Shell_result56.exit_code (rc_output_of_spec "x|false|-|s:SIGFAKE|false|-"));
+  line "shell.metadata.sig_unknown" (rc_metadata "x|false|-|s:SIGFAKE|false|-");
+  line "shell.bg_metadata.sig_unknown" (rc_background_metadata "x|false|-|s:SIGFAKE|false|-");
+  line "shell.exit_code.neither" (Shell_result56.exit_code (rc_output_of_spec "x|false|-|-|false|-"));
+  line "shell.metadata.neither" (rc_metadata "x|false|-|-|false|-");
+  line "shell.bg_metadata.neither" (rc_background_metadata "x|false|-|-|false|-");
+  line "shell.exit_code.exit_and_signal" (Shell_result56.exit_code (rc_output_of_spec "x|false|s:2|s:SIGTERM|false|-"));
+  line "shell.metadata.exit_and_signal" (rc_metadata "x|false|s:2|s:SIGTERM|false|-");
+  line "shell.bg_metadata.exit_and_signal" (rc_background_metadata "x|false|s:2|s:SIGTERM|false|-");
+  line "shell.notice.killed" (rc_notice "-" "x|false|s:1|-|false|s:stopped by user");
+  line "shell.notice.killed_timeout" (rc_notice "s:5000" "x|false|-|-|true|s:killed msg");
+  line "shell.notice.timeout_no_ms" (rc_notice "-" "x|false|-|-|true|-");
+  line "shell.notice.timeout_zero" (rc_notice "s:0" "x|false|-|-|true|-");
+  line "shell.notice.timeout_1s" (rc_notice "s:1000" "x|false|-|-|true|-");
+  line "shell.notice.timeout_1500" (rc_notice "s:1500" "x|false|-|-|true|-");
+  line "shell.notice.timeout_250" (rc_notice "s:250" "x|false|-|-|true|-");
+  line "shell.notice.timeout_1ms" (rc_notice "s:1" "x|false|-|-|true|-");
+  line "shell.notice.timeout_1234" (rc_notice "s:1234" "x|false|-|-|true|-");
+  line "shell.notice.timeout_90500" (rc_notice "s:90500" "x|false|-|-|true|-");
+  line "shell.notice.timeout_big" (rc_notice "s:1234567" "x|false|-|-|true|-");
+  line "shell.notice.timeout_huge" (rc_notice "s:1000000000" "x|false|-|-|true|-");
+  line "shell.notice.timeout_exit" (rc_notice "s:2000" "x|false|s:124|-|true|-");
+  line "shell.notice.signal" (rc_notice "-" "x|false|-|s:SIGSEGV|false|-");
+  line "shell.notice.exit_nonzero" (rc_notice "-" "x|false|s:2|-|false|-");
+  line "shell.notice.exit_zero" (rc_notice "-" "x|false|s:0|-|false|-");
+  line "shell.notice.running" (rc_notice "-" "x|false|-|-|false|-");
+  line "shell.metadata.full" (rc_metadata "x|true|s:1|s:SIGTERM|true|s:k");
+  line "shell.bg_metadata.full" (rc_background_metadata "x|true|s:1|s:SIGTERM|true|s:k");
+  line "shell.metadata.bare" (rc_metadata "x|false|-|-|false|-");
+  line "shell.bg_metadata.bare" (rc_background_metadata "x|false|-|-|false|-");
+  line "shell.metadata.empty_output_exit0" (rc_metadata "|false|s:0|-|false|-");
+  line "shell.bg_metadata.empty_output_exit0" (rc_background_metadata "|false|s:0|-|false|-");
+  line "shell.metadata.empty_output_exit1" (rc_metadata "|false|s:1|-|false|-");
+  line "shell.bg_metadata.empty_output_exit1" (rc_background_metadata "|false|s:1|-|false|-");
+  line "shell.metadata.unicode" (rc_metadata "héllo→|false|s:0|-|false|-");
+  line "shell.bg_metadata.unicode" (rc_background_metadata "héllo→|false|s:0|-|false|-");
+  line "shell.utf16.ascii" (string_of_int (Shell_result56.utf16_length "hello"));
+  line "shell.utf16.empty" (string_of_int (Shell_result56.utf16_length ""));
+  line "shell.utf16.accent" (string_of_int (Shell_result56.utf16_length "héllo"));
+  line "shell.utf16.arrow" (string_of_int (Shell_result56.utf16_length "a→b"));
+  line "shell.utf16.emoji" (string_of_int (Shell_result56.utf16_length "a😀b"));
+  line "shell.utf16.cjk" (string_of_int (Shell_result56.utf16_length "你好世界"));
+  line "shell.utf16.mixed" (string_of_int (Shell_result56.utf16_length "aé→😀z"));
+  line "shell.bg_render.basic" (rc_esc (Shell_result56.background_render "kind=\"shell\" id=\"sh1\"" "done"));
+  line "shell.bg_render.empty_body" (rc_esc (Shell_result56.background_render "x=\"1\"" ""));
+  line "shell.bg_render.multiline" (rc_esc (Shell_result56.background_render "x=\"1\"" "line1\nline2"));
+  line "shell.notification.plain" (rc_notification "sh1" "-" "ls" "completed" "done" "-");
+  line "shell.notification.job" (rc_notification "sh1" "s:job9" "ls" "completed" "done" "-");
+  line "shell.notification.output" (rc_notification "sh1" "-" "ls" "completed" "done" "hello|false|s:0|-|false|-");
+  line "shell.notification.job_output" (rc_notification "sh1" "s:job9" "ls" "completed" "done" "hello|true|s:1|-|false|-");
+  line "shell.notification.job_empty_output" (rc_notification "sh1" "s:job9" "ls" "completed" "done" "|false|s:0|-|false|-");
+  line "wire.max_recoveries" (string_of_int Media_limit_wire56.max_media_recoveries);
+  line "wire.route.plain" (Media_limit_wire56.route ~provider_id:"anthropic" ~model_id:"claude" ~base_url:"");
+  line "wire.route.base" (Media_limit_wire56.route ~provider_id:"openai" ~model_id:"gpt" ~base_url:"https://api.example.com");
+  line "wire.recoverable.media" (rc_tf (Media_limit_wire56.recoverable "media-limit"));
+  line "wire.recoverable.payload" (rc_tf (Media_limit_wire56.recoverable "payload-too-large"));
+  line "wire.recoverable.other" (rc_tf (Media_limit_wire56.recoverable "rate-limit"));
+  line "wire.recoverable.empty" (rc_tf (Media_limit_wire56.recoverable ""));
+  line "wire.attachment.img_data" (rc_attachment_part "O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.attachment.img_remote" (rc_attachment_part "O`mime=image/png`uri=https://x/y.png`name=y.png");
+  line "wire.attachment.no_mime" (rc_attachment_part "O`data=QQ==");
+  line "wire.attachment.non_object" (rc_attachment_part "S`plain");
+  line "wire.attachment.pdf" (rc_attachment_part "O`mime=application/pdf`data=JVBERi0=`name=d.pdf");
+  line "wire.attachment.big" (rc_attachment_part "O`mime=image/png`data=@26000000");
+  line "wire.tool_content.text" (rc_tool_content "t`hello");
+  line "wire.tool_content.file_data" (rc_tool_content "f`data:image/png;base64,QQ==`image/png`-");
+  line "wire.tool_content.file_remote" (rc_tool_content "f`https://x/y.png`image/png`s:y");
+  line "wire.tool_content.file_big" (rc_tool_content "f`@data:1000`image/png`-");
+  line "wire.of_history.user_text" (rc_of_history_render "U^hello^-");
+  line "wire.measure.user_text" (rc_measure_history "U^hello^-");
+  line "wire.removed_notes.user_text" (rc_removed_notes_render "U^hello^-");
+  line "wire.of_history.user_empty_text_img" (rc_of_history_render "U^^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.measure.user_empty_text_img" (rc_measure_history "U^^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.removed_notes.user_empty_text_img" (rc_removed_notes_render "U^^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.of_history.user_img" (rc_of_history_render "U^look^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.measure.user_img" (rc_measure_history "U^look^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.removed_notes.user_img" (rc_removed_notes_render "U^look^O`mime=image/png`data=aGVsbG8=`name=pic.png");
+  line "wire.of_history.synthetic" (rc_of_history_render "Y^note");
+  line "wire.measure.synthetic" (rc_measure_history "Y^note");
+  line "wire.removed_notes.synthetic" (rc_removed_notes_render "Y^note");
+  line "wire.of_history.system" (rc_of_history_render "S^be nice");
+  line "wire.measure.system" (rc_measure_history "S^be nice");
+  line "wire.removed_notes.system" (rc_removed_notes_render "S^be nice");
+  line "wire.of_history.skill" (rc_of_history_render "K^skill text");
+  line "wire.measure.skill" (rc_measure_history "K^skill text");
+  line "wire.removed_notes.skill" (rc_removed_notes_render "K^skill text");
+  line "wire.of_history.shell_out" (rc_of_history_render "H^ls -la^s:file1");
+  line "wire.measure.shell_out" (rc_measure_history "H^ls -la^s:file1");
+  line "wire.removed_notes.shell_out" (rc_removed_notes_render "H^ls -la^s:file1");
+  line "wire.of_history.shell_no_out" (rc_of_history_render "H^ls^-");
+  line "wire.measure.shell_no_out" (rc_measure_history "H^ls^-");
+  line "wire.removed_notes.shell_no_out" (rc_removed_notes_render "H^ls^-");
+  line "wire.of_history.location" (rc_of_history_render "L^/work/project");
+  line "wire.measure.location" (rc_measure_history "L^/work/project");
+  line "wire.removed_notes.location" (rc_removed_notes_render "L^/work/project");
+  line "wire.of_history.agent_model_idle_compaction" (rc_of_history_render "G~M~I~P");
+  line "wire.measure.agent_model_idle_compaction" (rc_measure_history "G~M~I~P");
+  line "wire.removed_notes.agent_model_idle_compaction" (rc_removed_notes_render "G~M~I~P");
+  line "wire.of_history.assistant_mix" (rc_of_history_render "A^T|hi#R|think#C|t`done+f`data:image/png;base64,QQ==`image/png`-#E|-#S#N#X");
+  line "wire.measure.assistant_mix" (rc_measure_history "A^T|hi#R|think#C|t`done+f`data:image/png;base64,QQ==`image/png`-#E|-#S#N#X");
+  line "wire.removed_notes.assistant_mix" (rc_removed_notes_render "A^T|hi#R|think#C|t`done+f`data:image/png;base64,QQ==`image/png`-#E|-#S#N#X");
+  line "wire.of_history.assistant_error_items" (rc_of_history_render "A^E|t`failed+f`https://x/d.pdf`application/pdf`s:d.pdf");
+  line "wire.measure.assistant_error_items" (rc_measure_history "A^E|t`failed+f`https://x/d.pdf`application/pdf`s:d.pdf");
+  line "wire.removed_notes.assistant_error_items" (rc_removed_notes_render "A^E|t`failed+f`https://x/d.pdf`application/pdf`s:d.pdf");
+  line "wire.of_history.multi" (rc_of_history_render "S^sys~U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png~A^T|ok~Y^note");
+  line "wire.measure.multi" (rc_measure_history "S^sys~U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png~A^T|ok~Y^note");
+  line "wire.removed_notes.multi" (rc_removed_notes_render "S^sys~U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png~A^T|ok~Y^note");
+  line "wire.of_history.empty" (rc_of_history_render "");
+  line "wire.measure.empty" (rc_measure_history "");
+  line "wire.removed_notes.empty" (rc_removed_notes_render "");
+  line "wire.of_history.removed_note_text" (rc_of_history_render "U^[This image was removed to reduce the request size and is no longer visible.]^-");
+  line "wire.measure.removed_note_text" (rc_measure_history "U^[This image was removed to reduce the request size and is no longer visible.]^-");
+  line "wire.removed_notes.removed_note_text" (rc_removed_notes_render "U^[This image was removed to reduce the request size and is no longer visible.]^-");
+  line "wire.of_history.bracket_text" (rc_of_history_render "U^[This is fine]^-");
+  line "wire.measure.bracket_text" (rc_measure_history "U^[This is fine]^-");
+  line "wire.removed_notes.bracket_text" (rc_removed_notes_render "U^[This is fine]^-");
+  line "wire.is_note.note" (rc_tf (Media_limit_wire56.is_removed_note "[This image was removed]"));
+  line "wire.is_note.prefix_only" (rc_tf (Media_limit_wire56.is_removed_note "[This "));
+  line "wire.is_note.short" (rc_tf (Media_limit_wire56.is_removed_note "[This"));
+  line "wire.is_note.other" (rc_tf (Media_limit_wire56.is_removed_note "[That image]"));
+  line "wire.is_note.empty" (rc_tf (Media_limit_wire56.is_removed_note ""));
+  line "wire.is_note.leading_space" (rc_tf (Media_limit_wire56.is_removed_note " [This image]"));
+  line "wire.append_notes.user" (rc_append_notes_render "U^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png" "note one");
+  line "wire.append_notes.user_empty" (rc_append_notes_render "U^^O`mime=image/png`data=aGVsbG8=`name=pic.png" "note one`note two");
+  line "wire.append_notes.synthetic" (rc_append_notes_render "Y^base" "note");
+  line "wire.append_notes.assistant" (rc_append_notes_render "A^T|hi" "note");
+  line "wire.append_notes.assistant_empty" (rc_append_notes_render "A^" "note");
+  line "wire.append_notes.system_ignored" (rc_append_notes_render "S^sys" "note");
+  line "wire.append_notes.shell_ignored" (rc_append_notes_render "H^ls^s:out" "note");
+  line "wire.append_notes.multi" (rc_append_notes_render "U^a^-~A^T|b~Y^c" "-~note~n1`n2");
+  line "wire.append_notes.none" (rc_append_notes_render "U^a^-" "-");
+  line "wire.parse_limit.max_images" (rc_parse_limit "max 5 images");
+  line "wire.parse_limit.maximum_images" (rc_parse_limit "maximum of 5 images");
+  line "wire.parse_limit.max_allowed" (rc_parse_limit "max allowed 3 images");
+  line "wire.parse_limit.max_number_of" (rc_parse_limit "maximum number of images: 4");
+  line "wire.parse_limit.max_for_model" (rc_parse_limit "max images for model gpt-x is 2");
+  line "wire.parse_limit.max_paren" (rc_parse_limit "max (7) images");
+  line "wire.parse_limit.max_colon" (rc_parse_limit "max: 9 pdfs");
+  line "wire.parse_limit.at_most" (rc_parse_limit "at most 3 images");
+  line "wire.parse_limit.at_most_new" (rc_parse_limit "at most 2 new documents");
+  line "wire.parse_limit.at_most_one" (rc_parse_limit "at most 1 image");
+  line "wire.parse_limit.gt_count" (rc_parse_limit "images > 10");
+  line "wire.parse_limit.gt_digits" (rc_parse_limit "20 > 10 images");
+  line "wire.parse_limit.gt_pages" (rc_parse_limit "pages > 5");
+  line "wire.parse_limit.limit_of" (rc_parse_limit "limit of 6 videos");
+  line "wire.parse_limit.limit_paren" (rc_parse_limit "limit (8) audios");
+  line "wire.parse_limit.may_include_one" (rc_parse_limit "may include one image");
+  line "wire.parse_limit.may_include_digits" (rc_parse_limit "may include 4 pdfs");
+  line "wire.parse_limit.too_many_images" (rc_parse_limit "too_many_images");
+  line "wire.parse_limit.too_many_pdfs_max" (rc_parse_limit "too_many_pdfs max 2");
+  line "wire.parse_limit.documents" (rc_parse_limit "too many documents, limit of 3");
+  line "wire.parse_limit.no_kind" (rc_parse_limit "request too large");
+  line "wire.parse_limit.no_number" (rc_parse_limit "too many images in request");
+  line "wire.parse_limit.case" (rc_parse_limit "MAX 5 IMAGES");
+  line "wire.parse_limit.per_turn" (rc_parse_limit "max 3 images per turn");
+  line "wire.parse_limit.per_message" (rc_parse_limit "at most 2 images per message");
+  line "wire.parse_limit.boundary" (rc_parse_limit "maximal 5 images");
+  line "wire.parse_limit.embedded" (rc_parse_limit "Error: maximum of 20 images allowed");
+  line "wire.parse_limit.video_audio" (rc_parse_limit "max 2 videos and 3 audios");
+  line "wire.parse_limit.image_pdf" (rc_parse_limit "images and pdfs exceed limit of 4");
+  line "wire.script.bound_none" (rc_wire_script "bound\ts56a\tr56a\tU^hi^O`mime=image/png`data=aGVsbG8=`name=pic.png\nbounds\ts56a\tr56a");
+  line "wire.script.bound_image_bytes" (rc_wire_script "bound\ts56b\tr56b\tU^pics^O`mime=image/png`data=@10000000#O`mime=image/png`data=@10000000#O`mime=image/png`data=@10000000");
+  line "wire.script.bound_image_bytes_exact_trigger" (rc_wire_script "bound\ts56c\tr56c\tU^pics^O`mime=image/png`data=@26214400");
+  line "wire.script.bound_image_bytes_over" (rc_wire_script "bound\ts56d\tr56d\tU^pics^O`mime=image/png`data=@26214401#O`mime=image/png`data=@100");
+  line "wire.script.bound_remote_kept" (rc_wire_script "bound\ts56e\tr56e\tU^pics^O`mime=image/png`uri=https://x/a.png;O`mime=image/png`data=@20000000#O`mime=image/png`data=@20000000");
+  line "wire.script.bound_av_count" (rc_wire_script "bound\ts56f\tr56f\tU^pics^O`mime=video/mp4`data=@100#O`mime=video/mp4`data=@100#O`mime=video/mp4`data=@100#O`mime=video/mp4`data=@100#O`mime=video/mp4`data=@100");
+  line "wire.script.bound_av_bytes" (rc_wire_script "bound\ts56g\tr56g\tU^pics^O`mime=audio/mpeg`data=@40000000#O`mime=audio/mpeg`data=@40000000");
+  line "wire.script.bound_pdf_untouched" (rc_wire_script "bound\ts56h\tr56h\tU^pics^O`mime=application/pdf`data=@50000000");
+  line "wire.script.bound_system_kept" (rc_wire_script "bound\ts56i\tr56i\tS^sys~U^pics^O`mime=image/png`data=@20000000#O`mime=image/png`data=@20000000");
+  line "wire.script.bound_tool_media" (rc_wire_script "bound\ts56j\tr56j\tA^C|f`@data:20000000`image/png`-+f`@data:20000000`image/png`s:b.png+t`done");
+  line "wire.script.record_explicit_then_bound" (rc_wire_script "record\ts56k\tr56k\tmedia-limit\tmax 3 images\t10,0,0,0\t0\nbounds\ts56k\tr56k\nbound\ts56k\tr56k\tU^pics^O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10\nbound\ts56other\tr56k\tU^pics^O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10");
+  line "wire.script.record_halved" (rc_wire_script "record\ts56l\tr56l\tmedia-limit\ttoo many images\t8,0,0,0\t0\nbounds\ts56l\tr56l\nbound\ts56l\tr56l\tU^pics^O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10");
+  line "wire.script.record_scoped" (rc_wire_script "record\ts56m\tr56m\tmedia-limit\tmax 2 images per turn\t6,0,0,0\t0\nbounds\ts56m\tr56m\nbound\ts56other2\tr56m\tU^pics^O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10#O`mime=image/png`data=@10");
+  line "wire.script.record_no_shrink" (rc_wire_script "record\ts56n\tr56n\tmedia-limit\tmax 10 images\t5,0,0,0\t0\nbounds\ts56n\tr56n");
+  line "wire.script.record_zero_sent" (rc_wire_script "record\ts56o\tr56o\tmedia-limit\tmax 1 images\t0,0,0,0\t0\nbounds\ts56o\tr56o");
+  line "wire.script.record_other_problem" (rc_wire_script "record\ts56p\tr56p\trate-limit\tslow down\t5,0,0,0\t100\nbounds\ts56p\tr56p");
+  line "wire.script.record_payload" (rc_wire_script "record\ts56q\tr56q\tpayload-too-large\ttoo big\t0,0,0,0\t1000\nbounds\ts56q\tr56q\nbound\ts56q\tr56q\tU^pics^O`mime=image/png`data=@400#O`mime=image/png`data=@400#O`mime=image/png`data=@400");
+  line "wire.script.record_payload_twice" (rc_wire_script "record\ts56r\tr56r\tpayload-too-large\tx\t0,0,0,0\t1000\nrecord\ts56r\tr56r\tpayload-too-large\tx\t0,0,0,0\t500\nbounds\ts56r\tr56r");
+  line "wire.script.record_payload_zero" (rc_wire_script "record\ts56s\tr56s\tpayload-too-large\tx\t0,0,0,0\t0\nbounds\ts56s\tr56s");
+  line "wire.script.record_payload_one" (rc_wire_script "record\ts56t\tr56t\tpayload-too-large\tx\t0,0,0,0\t1\nbounds\ts56t\tr56t\nbound\ts56t\tr56t\tU^pics^O`mime=image/png`data=@10#O`mime=image/png`data=@10");
+  line "wire.script.clear_session" (rc_wire_script "record\ts56u\tr56u\tmedia-limit\ttoo many images\t8,0,0,0\t0\nbounds\ts56u\tr56u\nclear\ts56u\nbounds\ts56u\tr56u");
+  line "wire.script.record_reuse" (rc_wire_script "record\ts56v\tr56v\tmedia-limit\tmax 3 images\t10,0,0,0\t0\nrecord\ts56w\tr56v\tmedia-limit\ttoo many images\t6,0,0,0\t0\nbounds\ts56w\tr56v");
+  line "wire.script.record_multi_kind" (rc_wire_script "record\ts56x\tr56x\tmedia-limit\tmax 2 images and pdfs\t6,6,0,0\t0\nbounds\ts56x\tr56x");
+  line "wire.script.record_count_one" (rc_wire_script "record\ts56y\tr56y\tmedia-limit\ttoo many images\t1,0,0,0\t0\nbounds\ts56y\tr56y");
+  line "wire.script.record_max_zero" (rc_wire_script "record\ts56z\tr56z\tmedia-limit\tmax 0 images\t3,0,0,0\t0\nbounds\ts56z\tr56z\nbound\ts56z\tr56z\tU^pics^O`mime=image/png`data=@10#O`mime=image/png`data=@10");

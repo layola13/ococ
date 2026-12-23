@@ -44,8 +44,8 @@ timeout 120 ld "$WORK/unit.o" -o "$WORK/unit" -lc -lm -lpthread \
   --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
   > "$EVIDENCE/ld.log" 2>&1 \
   || { echo "LD FAILED"; tail -20 "$EVIDENCE/ld.log"; exit 1; }
-# Segmented native (TUI46-TUI55): whole-harness heap arena (256 MiB static) exhausts;
-# run base + pxcache + fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws segments and concatenate in oracle order.
+# Segmented native (TUI46-TUI56): whole-harness heap arena (256 MiB static) exhausts;
+# run base + pxcache + fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws + refcache segments and concatenate in oracle order.
 TH_SEGMENT=base timeout 120 "$WORK/unit" > "$EVIDENCE/native_base.txt" 2> "$EVIDENCE/native.err" \
   || { echo "NATIVE RUN FAILED (base)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
 TH_SEGMENT=pxcache timeout 120 "$WORK/unit" > "$EVIDENCE/native_pxcache.txt" 2>> "$EVIDENCE/native.err" \
@@ -68,7 +68,9 @@ TH_SEGMENT=cfgauth timeout 120 "$WORK/unit" > "$EVIDENCE/native_cfgauth.txt" 2>>
   || { echo "NATIVE RUN FAILED (cfgauth)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
 TH_SEGMENT=discws timeout 120 "$WORK/unit" > "$EVIDENCE/native_discws.txt" 2>> "$EVIDENCE/native.err" \
   || { echo "NATIVE RUN FAILED (discws)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
-cat "$EVIDENCE/native_base.txt" "$EVIDENCE/native_pxcache.txt" "$EVIDENCE/native_fuzzydbg.txt" "$EVIDENCE/native_evmp.txt" "$EVIDENCE/native_loccmd.txt" "$EVIDENCE/native_fmtfs.txt" "$EVIDENCE/native_oauthpkg.txt" "$EVIDENCE/native_livecfg.txt" "$EVIDENCE/native_provcfg.txt" "$EVIDENCE/native_cfgauth.txt" "$EVIDENCE/native_discws.txt" > "$EVIDENCE/native.txt"
+TH_SEGMENT=refcache timeout 120 "$WORK/unit" > "$EVIDENCE/native_refcache.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (refcache)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+cat "$EVIDENCE/native_base.txt" "$EVIDENCE/native_pxcache.txt" "$EVIDENCE/native_fuzzydbg.txt" "$EVIDENCE/native_evmp.txt" "$EVIDENCE/native_loccmd.txt" "$EVIDENCE/native_fmtfs.txt" "$EVIDENCE/native_oauthpkg.txt" "$EVIDENCE/native_livecfg.txt" "$EVIDENCE/native_provcfg.txt" "$EVIDENCE/native_cfgauth.txt" "$EVIDENCE/native_discws.txt" "$EVIDENCE/native_refcache.txt" > "$EVIDENCE/native.txt"
 if cmp -s "$EVIDENCE/oracle1.txt" "$EVIDENCE/native.txt"; then
   step "native 0 diff vs oracle ($(wc -l < "$EVIDENCE/native.txt") lines)"
 else

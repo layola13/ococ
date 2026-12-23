@@ -41644,3 +41644,3498 @@ fn th_dw_ai_status(body: Str, which: Str) -> Str {
     };
     return th_dw_status(name, table_id, raw_out[0], failed_tag);
 }
+
+// ---------- refcache (TUI56) ----------
+// lib/reference.ml: updated_event, description/hidden,
+// list_of (Repository parse/is_remote/validate_branch/
+// cache_path mirror), source/infos JSON, service script
+// (State.changes projection dedup, transform replay editor
+// add/remove/probe, ensure/publish/schedule injected,
+// hourly polling sync/fire/cancel, reload, unregister).
+// lib/repository_cache.ml: error_message, day_ms,
+// checkout_origin, ensure (git argv/outcomes, fs state,
+// kv attemptedAt, clock injected; clone/fetch/reset,
+// daily/forced/never, record attempt before refresh).
+// lib/session_blob.ml: kept_inline, is_hash, ref/hash,
+// hash_of_bytes (sha256), stage/stage_all (fs state
+// injected), split/externalize/refs_of over message spec.
+// lib/shell_result.ml: no_output, missing, unavailable,
+// output, interrupted, signal_number, exit_code, notice
+// (%g seconds), metadata, utf16_length,
+// background_metadata/render, notification,
+// user_notification.
+// lib/media_limit_wire.ml: route, attachment_part,
+// tool_content, of_history, is_removed_note,
+// removed_notes, append_notes, bound/measure history,
+// record_failure/recoverable/clear_session service script
+// (Media_limit bound_media + learned caps +
+// parse_media_count_limit matcher mirror).
+// Specs: opt -|s:v, boolopt -|0|1, source L|path|desc|hid
+// or G|repo|branch|desc|hid, sources name=source joined ;,
+// message U^text^files / A`parts / Y`text / S`text /
+// K`text / H^cmd^out / L`dir / G / M / I / P, files
+// O`k=v`.. or S`text/N`num/B`bool/Z joined ;, parts
+// T`text/R`text/C`items/E`items-or-/S/N/X joined ;,
+// items t`text/f`uri`mime`name joined ,. data=@N and
+// uri=@data:N are length-only payloads (oracle expands).
+
+fn th_rc_i64(n: i64) -> Str {
+    return th_s(format("{}", n));
+}
+fn th_rc_get(v: &Vec<Str>, i: i64) -> Str {
+    if i < 0 || i as u64 >= len(v) { return th_s(""); };
+    return v[i as usize];
+}
+fn th_rc_fields(spec: Str, sep: i64) -> Vec<Str> {
+    return th_lc_split(spec, sep);
+}
+fn th_rc_tf(b: bool) -> Str {
+    if b { return th_s("true"); };
+    return th_s("false");
+}
+fn th_rc_boolopt(spec: Str) -> Str {
+    return spec;
+}
+fn th_rc_hex(s: Str) -> Str {
+    let out: Str = th_s("");
+    let digits: Str = th_s("0123456789abcdef");
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        out = th_cat(out, str_sub(digits, (b / 16) as u64, 1));
+        out = th_cat(out, str_sub(digits, (b % 16) as u64, 1));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_rc_contains(s: Str, needle: Str) -> bool {
+    if needle.len == 0 { return true; };
+    if needle.len > s.len { return false; };
+    let i: u64 = 0;
+    while i + needle.len <= s.len {
+        if th_eq(str_sub(s, i, needle.len), needle) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_rc_starts(s: Str, prefix: Str) -> bool {
+    if prefix.len > s.len { return false; };
+    return th_eq(str_sub(s, 0, prefix.len), prefix);
+}
+fn th_rc_ends(s: Str, suffix: Str) -> bool {
+    if suffix.len > s.len { return false; };
+    return th_eq(str_sub(s, s.len - suffix.len, suffix.len),
+        suffix);
+}
+fn th_rc_trim(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b {
+        let c: i64 = str_byte(s, a);
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            a = a + 1;
+        } else { break; };
+    }
+    while b > a {
+        let c: i64 = str_byte(s, b - 1);
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            b = b - 1;
+        } else { break; };
+    }
+    return str_sub(s, a, b - a);
+}
+fn th_rc_lower(s: Str) -> Str {
+    return th_lower_ascii(s);
+}
+fn th_rc_join3(a: Str, b: Str, c: Str) -> Str {
+    return th_cat(th_cat(a, b), c);
+}
+
+// ----- Repository mirror (dependency of reference/cache) -----
+fn th_rc_repo_trim_git(s: Str) -> Str {
+    if th_rc_ends(s, th_s(".git")) {
+        return str_sub(s, 0, s.len - 4);
+    };
+    return s;
+}
+fn th_rc_repo_normalize_input(input: Str) -> Str {
+    let text: Str = th_rc_trim(input);
+    if th_rc_starts(text, th_s("git+")) {
+        text = str_sub(text, 4, text.len - 4);
+    };
+    let hash: i64 = th_lc_find(text, 35);
+    if hash >= 0 {
+        text = str_sub(text, 0, hash as u64);
+    };
+    while th_rc_ends(text, th_s("/")) && text.len > 0 {
+        text = str_sub(text, 0, text.len - 1);
+    }
+    return text;
+}
+fn th_rc_repo_parts(input: Str) -> Vec<Str> {
+    let raw: Vec<Str> = th_lc_split(input, 47);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(raw) {
+        let item: Str = th_rc_repo_trim_git(
+            th_rc_trim(raw[i as usize]));
+        if item.len > 0 { th_push_str(&out, item); };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_rc_repo_safe_segment(input: Str) -> bool {
+    if th_eq(input, th_s(".")) || th_eq(input, th_s("..")) {
+        return false;
+    };
+    let i: u64 = 0;
+    while i < input.len {
+        let c: i64 = str_byte(input, i);
+        if c == 58 || c == 32 || c == 9 || c == 10
+            || c == 47 || c == 92 {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+fn th_rc_repo_safe_host(input: Str) -> bool {
+    if input.len == 0 || th_rc_starts(input, th_s("-")) {
+        return false;
+    };
+    let parts: Vec<Str> = th_lc_split(input, 58);
+    let i: u64 = 0;
+    while i < len(parts) {
+        if th_rc_repo_safe_segment(parts[i as usize]) == false {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+fn th_rc_repo_host_like(input: Str) -> bool {
+    return th_rc_contains(input, th_s("."))
+        || th_rc_contains(input, th_s(":"))
+        || th_eq(input, th_s("localhost"));
+}
+fn th_rc_github_remote(pathname: Str, env: Str) -> Str {
+    let v: Vec<Str> = Vec::new();
+    let has: bool = th_dw_opt(env, &v);
+    if has == false || v[0].len == 0 {
+        return th_rc_join3(th_s("https://github.com/"),
+            pathname, th_s(".git"));
+    };
+    let base: Str = v[0];
+    if th_rc_ends(base, th_s("/")) == false {
+        base = th_cat(base, th_s("/"));
+    };
+    return th_rc_join3(base, pathname, th_s(".git"));
+}
+// render: host|path|segs-csv|repo|remote|label|protocol
+fn th_rc_repo_build_remote(host: Str, segments: &Vec<Str>,
+        remote: Str, protocol: Str, env: Str) -> Str {
+    let segs: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(segments) {
+        let s: Str = th_rc_repo_trim_git(segments[i as usize]);
+        if s.len > 0 { th_push_str(&segs, s); };
+        i = i + 1;
+    }
+    if th_rc_repo_safe_host(host) == false || len(segs) == 0 {
+        return th_s("-");
+    };
+    i = 0;
+    while i < len(segs) {
+        if th_rc_repo_safe_segment(segs[i as usize]) == false {
+            return th_s("-");
+        };
+        i = i + 1;
+    }
+    let path: Str = th_lc_join(&segs, th_s("/"));
+    let h: Str = th_rc_lower(host);
+    let rem: Str = remote;
+    if th_eq(remote, th_s("-")) {
+        if th_eq(h, th_s("github.com")) {
+            rem = th_rc_github_remote(path, env);
+        } else {
+            rem = th_cat(th_cat(th_s("https://"), h),
+                th_rc_join3(th_s("/"), path, th_s(".git")));
+        };
+    };
+    let label: Str = th_cat(th_cat(h, th_s("/")), path);
+    if th_eq(h, th_s("github.com")) && len(segs) == 2 {
+        label = path;
+    };
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, h);
+    th_push_str(&out, path);
+    th_push_str(&out, th_lc_join(&segs, th_s(",")));
+    th_push_str(&out, segs[len(segs) - 1]);
+    th_push_str(&out, rem);
+    th_push_str(&out, label);
+    th_push_str(&out, protocol);
+    return th_lc_join(&out, th_s("|"));
+}
+fn th_rc_percent_decode(text: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < text.len {
+        let done: bool = false;
+        if str_byte(text, i) == 37 && i + 2 < text.len {
+            let hi: i64 = th_hex_val(str_byte(text, i + 1));
+            let lo: i64 = th_hex_val(str_byte(text, i + 2));
+            if hi >= 0 && lo >= 0 {
+                th_push_u8(&out, (hi * 16 + lo) as u8);
+                i = i + 3;
+                done = true;
+            };
+        };
+        if done == false {
+            th_push_u8(&out, str_byte(text, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+fn th_rc_repo_build_file(url_path: Str, remote: Str) -> Str {
+    let file_path: Str = th_rc_percent_decode(url_path);
+    let by_slash: Vec<Str> = th_lc_split(file_path, 47);
+    let segs: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(by_slash) {
+        let by_bs: Vec<Str> = th_lc_split(
+            by_slash[i as usize], 92);
+        let j: u64 = 0;
+        while j < len(by_bs) {
+            if by_bs[j as usize].len > 0 {
+                th_push_str(&segs, by_bs[j as usize]);
+            };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    if len(segs) == 0 { return th_s("-"); };
+    let clean: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(segs) {
+        let s: Str = segs[i as usize];
+        while th_rc_ends(s, th_s(":")) && s.len > 0 {
+            s = str_sub(s, 0, s.len - 1);
+        }
+        th_push_str(&clean, s);
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("file"));
+    th_push_str(&out, file_path);
+    th_push_str(&out, th_lc_join(&clean, th_s(",")));
+    th_push_str(&out,
+        th_rc_repo_trim_git(segs[len(segs) - 1]));
+    th_push_str(&out, remote);
+    th_push_str(&out, file_path);
+    th_push_str(&out, th_s("s:file:"));
+    return th_lc_join(&out, th_s("|"));
+}
+fn th_rc_repo_parse(input: Str, env: Str) -> Str {
+    let cleaned: Str = th_rc_repo_normalize_input(input);
+    if cleaned.len == 0 { return th_s("-"); };
+    if th_rc_starts(cleaned, th_s("github:")) {
+        let rest: Str = str_sub(cleaned, 7, cleaned.len - 7);
+        let p: Vec<Str> = th_rc_repo_parts(rest);
+        if len(p) == 2
+            && th_rc_contains(p[0], th_s(" ")) == false
+            && th_rc_contains(p[1], th_s(" ")) == false {
+            return th_rc_repo_build_remote(
+                th_s("github.com"), &p, th_s("-"),
+                th_s("-"), env);
+        };
+        return th_s("-");
+    };
+    if th_rc_contains(cleaned, th_s("://")) == false {
+        let colon: i64 = th_lc_find(cleaned, 58);
+        let scp_host: Str = th_s("");
+        let scp_path: Str = th_s("");
+        let has_scp: bool = false;
+        if colon >= 0 {
+            let before: Str = str_sub(cleaned, 0,
+                colon as u64);
+            let after: Str = str_sub(cleaned,
+                (colon + 1) as u64,
+                cleaned.len - (colon + 1) as u64);
+            let host: Str = before;
+            let at: i64 = th_lc_rfind(before, 64);
+            if at >= 0 {
+                host = str_sub(before, (at + 1) as u64,
+                    before.len - (at + 1) as u64);
+            };
+            if host.len > 0 && after.len > 0
+                && th_rc_contains(before, th_s("/")) == false
+                && th_rc_contains(host, th_s(" ")) == false {
+                scp_host = host;
+                scp_path = after;
+                has_scp = true;
+            };
+        };
+        if has_scp {
+            let p: Vec<Str> = th_rc_repo_parts(scp_path);
+            return th_rc_repo_build_remote(scp_host, &p,
+                cleaned, th_s("-"), env);
+        };
+        let direct: Vec<Str> = th_rc_repo_parts(cleaned);
+        if len(direct) >= 2
+            && th_rc_repo_host_like(direct[0]) {
+            let rest: Vec<Str> = Vec::new();
+            let i: u64 = 1;
+            while i < len(direct) {
+                th_push_str(&rest, direct[i as usize]);
+                i = i + 1;
+            }
+            return th_rc_repo_build_remote(direct[0],
+                &rest, th_s("-"), th_s("-"), env);
+        };
+        if len(direct) == 2 {
+            return th_rc_repo_build_remote(
+                th_s("github.com"), &direct, th_s("-"),
+                th_s("-"), env);
+        };
+        return th_s("-");
+    };
+    let scheme_end: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i + 2 < cleaned.len {
+        if th_eq(str_sub(cleaned, i, 3), th_s("://")) {
+            scheme_end = i as i64;
+            break;
+        };
+        i = i + 1;
+    }
+    if scheme_end < 0 { return th_s("-"); };
+    let protocol: Str = str_sub(cleaned, 0,
+        (scheme_end + 1) as u64);
+    let rest: Str = str_sub(cleaned, (scheme_end + 3) as u64,
+        cleaned.len - (scheme_end + 3) as u64);
+    if th_eq(protocol, th_s("file:")) {
+        let path: Str = rest;
+        if th_rc_starts(rest, th_s("/")) == false {
+            let slash: i64 = th_lc_find(rest, 47);
+            if slash >= 0 {
+                path = str_sub(rest, slash as u64,
+                    rest.len - slash as u64);
+            } else {
+                path = th_cat(th_s("/"), rest);
+            };
+        };
+        return th_rc_repo_build_file(path, cleaned);
+    };
+    let slash: i64 = th_lc_find(rest, 47);
+    let authority: Str = rest;
+    let pathname: Str = th_s("");
+    if slash >= 0 {
+        authority = str_sub(rest, 0, slash as u64);
+        pathname = str_sub(rest, slash as u64,
+            rest.len - slash as u64);
+    };
+    let host: Str = authority;
+    let at: i64 = th_lc_rfind(authority, 64);
+    if at >= 0 {
+        host = str_sub(authority, (at + 1) as u64,
+            authority.len - (at + 1) as u64);
+    };
+    host = th_rc_percent_decode(host);
+    let segments: Vec<Str> = th_rc_repo_parts(
+        th_rc_percent_decode(pathname));
+    let remote: Str = cleaned;
+    if th_eq(th_rc_lower(host), th_s("github.com")) {
+        remote = th_rc_github_remote(
+            th_lc_join(&segments, th_s("/")), env);
+    };
+    return th_rc_repo_build_remote(host, &segments, remote,
+        th_cat(th_s("s:"), protocol), env);
+}
+fn th_rc_repo_is_remote(refspec: Str) -> bool {
+    let f: Vec<Str> = th_rc_fields(refspec, 124);
+    return th_eq(th_rc_get(&f, 6), th_s("s:file:")) == false;
+}
+fn th_rc_repo_parse_remote(input: Str, env: Str) -> Str {
+    let r: Str = th_rc_repo_parse(input, env);
+    if th_eq(r, th_s("-")) {
+        return th_cat(th_s("raise:Invalid_reference:"),
+            th_cat(input, th_s(":Repository must be a git URL, host/path reference, or GitHub owner/repo shorthand")));
+    };
+    if th_rc_repo_is_remote(r) == false {
+        return th_cat(th_s("raise:Unsupported_local:"),
+            th_cat(input,
+                th_s(":Local file repositories are not supported")));
+    };
+    return th_cat(th_s("ok:"), r);
+}
+fn th_rc_validate_branch(branch: Str) -> Str {
+    let ok: bool = branch.len > 0;
+    let i: u64 = 0;
+    while i < branch.len {
+        let c: i64 = str_byte(branch, i);
+        let valid: bool = (c >= 65 && c <= 90)
+            || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57)
+            || c == 47 || c == 95 || c == 46 || c == 45;
+        if valid == false { ok = false; };
+        i = i + 1;
+    }
+    if th_rc_starts(branch, th_s("-"))
+        || th_rc_contains(branch, th_s("..")) {
+        ok = false;
+    };
+    if ok { return th_s("ok"); };
+    return th_cat(th_s("raise:Invalid_branch:"),
+        th_cat(branch, th_s(":Branch must contain only alphanumeric characters, /, _, ., and -, and cannot start with - or contain ..")));
+}
+fn th_rc_branch_ok(branch: Str) -> bool {
+    return th_eq(th_rc_validate_branch(branch), th_s("ok"));
+}
+fn th_rc_encode_uri_component(text: Str) -> Str {
+    let out: Str = th_s("");
+    let hex: Str = th_s("0123456789ABCDEF");
+    let i: u64 = 0;
+    while i < text.len {
+        let c: i64 = str_byte(text, i);
+        let unreserved: bool = (c >= 65 && c <= 90)
+            || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57)
+            || c == 45 || c == 95 || c == 46 || c == 33
+            || c == 126 || c == 42 || c == 39 || c == 40
+            || c == 41;
+        if unreserved {
+            out = th_cat(out, str_sub(text, i, 1));
+        } else {
+            out = th_cat(out, th_s("%"));
+            out = th_cat(out,
+                str_sub(hex, (c / 16) as u64, 1));
+            out = th_cat(out,
+                str_sub(hex, (c % 16) as u64, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_rc_cache_path(root: Str, refspec: Str,
+        branch: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(refspec, 124);
+    let base: Str = root;
+    let host_parts: Vec<Str> = th_lc_split(
+        th_rc_get(&f, 0), 58);
+    let segs: Vec<Str> = th_lc_split(th_rc_get(&f, 2), 44);
+    let i: u64 = 0;
+    while i < len(host_parts) {
+        base = th_lc_concat(base, host_parts[i as usize]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(segs) {
+        base = th_lc_concat(base, segs[i as usize]);
+        i = i + 1;
+    }
+    let bv: Vec<Str> = Vec::new();
+    if th_dw_opt(branch, &bv) && bv[0].len > 0 {
+        return th_cat(th_cat(base, th_s("@")),
+            th_rc_encode_uri_component(bv[0]));
+    };
+    return base;
+}
+fn th_rc_cache_path_of(root: Str, input: Str, branch: Str,
+        env: Str) -> Str {
+    let r: Str = th_rc_repo_parse(input, env);
+    if th_eq(r, th_s("-")) { return th_s("-"); };
+    return th_rc_cache_path(root, r, branch);
+}
+fn th_rc_cache_identity(input: Str, env: Str) -> Str {
+    let r: Str = th_rc_repo_parse(input, env);
+    if th_eq(r, th_s("-")) { return th_s("-"); };
+    let f: Vec<Str> = th_rc_fields(r, 124);
+    return th_cat(th_cat(th_rc_get(&f, 0), th_s("/")),
+        th_rc_get(&f, 1));
+}
+fn th_rc_repo_same(a: Str, b: Str, env: Str) -> Str {
+    let ia: Str = th_rc_cache_identity(a, env);
+    let ib: Str = th_rc_cache_identity(b, env);
+    if th_eq(ia, th_s("-")) || th_eq(ib, th_s("-")) {
+        return th_s("false");
+    };
+    return th_rc_tf(th_eq(ia, ib));
+}
+
+// ----- reference -----
+fn th_rc_source_fields(spec: Str) -> Vec<Str> {
+    return th_rc_fields(spec, 124);
+}
+fn th_rc_description_of(spec: Str) -> Str {
+    let f: Vec<Str> = th_rc_source_fields(spec);
+    if th_eq(th_rc_get(&f, 0), th_s("L")) {
+        return th_rc_get(&f, 2);
+    };
+    return th_rc_get(&f, 3);
+}
+fn th_rc_hidden_of(spec: Str) -> Str {
+    let f: Vec<Str> = th_rc_source_fields(spec);
+    if th_eq(th_rc_get(&f, 0), th_s("L")) {
+        return th_rc_get(&f, 3);
+    };
+    return th_rc_get(&f, 4);
+}
+fn th_rc_updated_event() -> Str {
+    return th_s("reference.updated");
+}
+// infos render entries name|path|desc|hidden|source ; joined
+fn th_rc_list_of(repos: Str, sources: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(sources, th_s("-")) || sources.len == 0 {
+        return th_s("-");
+    };
+    let entries: Vec<Str> = th_rc_fields(sources, 59);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let entry: Str = entries[i as usize];
+        let eq: i64 = th_lc_find(entry, 61);
+        let name: Str = str_sub(entry, 0, eq as u64);
+        let spec: Str = str_sub(entry, (eq + 1) as u64,
+            entry.len - (eq + 1) as u64);
+        let f: Vec<Str> = th_rc_source_fields(spec);
+        let path: Str = th_s("");
+        let keep: bool = false;
+        if th_eq(th_rc_get(&f, 0), th_s("L")) {
+            path = th_rc_get(&f, 1);
+            keep = true;
+        } else {
+            let r: Str = th_rc_repo_parse(
+                th_rc_get(&f, 1), th_s("-"));
+            if th_eq(r, th_s("-")) == false
+                && th_rc_repo_is_remote(r) {
+                let branch: Str = th_rc_get(&f, 2);
+                let bv: Vec<Str> = Vec::new();
+                let branch_ok: bool = true;
+                if th_dw_opt(branch, &bv) {
+                    branch_ok = th_rc_branch_ok(bv[0]);
+                };
+                if branch_ok {
+                    path = th_rc_cache_path(repos, r, branch);
+                    keep = true;
+                };
+            };
+        };
+        if keep {
+            let info: Vec<Str> = Vec::new();
+            th_push_str(&info, name);
+            th_push_str(&info, path);
+            th_push_str(&info, th_rc_description_of(spec));
+            th_push_str(&info, th_rc_hidden_of(spec));
+            th_push_str(&info, spec);
+            th_push_str(&out, th_lc_join(&info, th_s("|")));
+        };
+        i = i + 1;
+    }
+    if len(out) == 0 { return th_s("-"); };
+    return th_lc_join(&out, th_s(";"));
+}
+fn th_rc_json_opt_str(key: Str, opt: Str) -> Str {
+    let v: Vec<Str> = Vec::new();
+    if th_dw_opt(opt, &v) == false { return th_s(""); };
+    return th_cat(th_s(","),
+        th_cat(th_json_str(key),
+            th_cat(th_s(":"), th_json_str(v[0]))));
+}
+fn th_rc_json_opt_bool(key: Str, opt: Str) -> Str {
+    if th_eq(opt, th_s("-")) { return th_s(""); };
+    let val: Str = th_s("false");
+    if th_eq(opt, th_s("1")) { val = th_s("true"); };
+    return th_cat(th_s(","),
+        th_cat(th_json_str(key),
+            th_cat(th_s(":"), val)));
+}
+fn th_rc_source_to_json(spec: Str) -> Str {
+    let f: Vec<Str> = th_rc_source_fields(spec);
+    if th_eq(th_rc_get(&f, 0), th_s("L")) {
+        return th_cat(th_cat(th_s("{\"type\":\"local\",\"path\":"),
+            th_json_str(th_rc_get(&f, 1))),
+            th_cat(th_rc_json_opt_str(th_s("description"),
+                    th_rc_get(&f, 2)),
+                th_cat(th_rc_json_opt_bool(th_s("hidden"),
+                        th_rc_get(&f, 3)),
+                    th_s("}"))));
+    };
+    return th_cat(th_cat(th_s("{\"type\":\"git\",\"repository\":"),
+        th_json_str(th_rc_get(&f, 1))),
+        th_cat(th_rc_json_opt_str(th_s("branch"),
+                th_rc_get(&f, 2)),
+            th_cat(th_rc_json_opt_str(th_s("description"),
+                    th_rc_get(&f, 3)),
+                th_cat(th_rc_json_opt_bool(th_s("hidden"),
+                        th_rc_get(&f, 4)),
+                    th_s("}")))));
+}
+fn th_rc_infos_to_json(repos: Str, sources: Str) -> Str {
+    let infos: Str = th_rc_list_of(repos, sources);
+    let items: Vec<Str> = Vec::new();
+    if th_eq(infos, th_s("-")) == false {
+        let entries: Vec<Str> = th_rc_fields(infos, 59);
+        let i: u64 = 0;
+        while i < len(entries) {
+            // info fields: name|path|desc|hidden|source...
+            let e: Str = entries[i as usize];
+            let f: Vec<Str> = th_rc_fields(e, 124);
+            let spec: Vec<Str> = Vec::new();
+            let j: u64 = 4;
+            while j < len(f) {
+                th_push_str(&spec, f[j as usize]);
+                j = j + 1;
+            }
+            th_push_str(&items,
+                th_cat(th_cat(th_s("{\"name\":"),
+                        th_json_str(th_rc_get(&f, 0))),
+                    th_cat(th_cat(th_s(",\"path\":"),
+                            th_json_str(th_rc_get(&f, 1))),
+                        th_cat(th_cat(th_s(",\"source\":"),
+                                th_rc_source_to_json(
+                                    th_lc_join(&spec,
+                                        th_s("|")))),
+                            th_s("}")))));
+            i = i + 1;
+        }
+    };
+    return th_cat(th_cat(th_s("["),
+        th_lc_join(&items, th_s(","))), th_s("]"));
+}
+// editor replay: sources spec mutated by ops csv
+// add:name=source / remove:name / probe:name (log)
+fn th_rc_editor_apply(sources: Str, ops: Str,
+        log: &Vec<Str>) -> Str {
+    let names: Vec<Str> = Vec::new();
+    let specs: Vec<Str> = Vec::new();
+    if th_eq(sources, th_s("-")) == false
+        && sources.len > 0 {
+        let entries: Vec<Str> = th_rc_fields(sources, 59);
+        let i: u64 = 0;
+        while i < len(entries) {
+            let eq: i64 = th_lc_find(entries[i as usize], 61);
+            th_push_str(&names, str_sub(entries[i as usize],
+                0, eq as u64));
+            th_push_str(&specs, str_sub(entries[i as usize],
+                (eq + 1) as u64,
+                entries[i as usize].len - (eq + 1) as u64));
+            i = i + 1;
+        }
+    };
+    if ops.len > 0 && th_eq(ops, th_s("-")) == false {
+        let list: Vec<Str> = th_rc_fields(ops, 44);
+        let i: u64 = 0;
+        while i < len(list) {
+            let op: Str = list[i as usize];
+            if th_rc_starts(op, th_s("add:")) {
+                let rest: Str = str_sub(op, 4, op.len - 4);
+                let eq: i64 = th_lc_find(rest, 61);
+                let name: Str = str_sub(rest, 0, eq as u64);
+                let spec: Str = str_sub(rest,
+                    (eq + 1) as u64,
+                    rest.len - (eq + 1) as u64);
+                let idx: i64 = th_lc_index(&names, name);
+                if idx >= 0 {
+                    specs[idx as usize] = spec;
+                } else {
+                    th_push_str(&names, name);
+                    th_push_str(&specs, spec);
+                };
+            } else if th_rc_starts(op, th_s("remove:")) {
+                let name: Str = str_sub(op, 7, op.len - 7);
+                let nn: Vec<Str> = Vec::new();
+                let ns: Vec<Str> = Vec::new();
+                let j: u64 = 0;
+                while j < len(names) {
+                    if th_eq(names[j as usize], name) == false {
+                        th_push_str(&nn, names[j as usize]);
+                        th_push_str(&ns, specs[j as usize]);
+                    };
+                    j = j + 1;
+                }
+                names = nn;
+                specs = ns;
+            } else if th_rc_starts(op, th_s("probe:")) {
+                let name: Str = str_sub(op, 6, op.len - 6);
+                let idx: i64 = th_lc_index(&names, name);
+                let got: Str = th_s("-");
+                if idx >= 0 { got = specs[idx as usize]; };
+                th_push_str(log,
+                    th_cat(th_cat(th_s("probe:"), name),
+                        th_cat(th_cat(th_s("="), got),
+                            th_cat(th_s(":list="),
+                                th_dw_render_csv(&names)))));
+            };
+            i = i + 1;
+        }
+    };
+    if len(names) == 0 { return th_s("-"); };
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(names) {
+        th_push_str(&out, th_cat(th_cat(names[i as usize],
+            th_s("=")), specs[i as usize]));
+        i = i + 1;
+    }
+    return th_lc_join(&out, th_s(";"));
+}
+// service script: ops ~ joined, fields ` joined
+// init`repos / transform`tid`ops / scoped`tid`ops /
+// unreg`tid / reload / list / poll
+fn th_rc_ref_script(script: Str, ensure_fail: Str) -> Str {
+    let log: Vec<Str> = Vec::new();
+    let repos: Str = th_s("");
+    let tids: Vec<Str> = Vec::new();
+    let tops: Vec<Str> = Vec::new();
+    let tscoped: Vec<Str> = Vec::new();
+    let sources: Str = th_s("-");
+    let published: Str = th_s("");
+    let has_published: bool = false;
+    let polling: bool = false;
+    let fail_remotes: Vec<Str> = th_dw_csv(ensure_fail);
+    let ops: Vec<Str> = th_rc_fields(script, 126);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let f: Vec<Str> = th_rc_fields(ops[oi as usize], 96);
+        let kind: Str = th_rc_get(&f, 0);
+        let changed: bool = false;
+        if th_eq(kind, th_s("init")) {
+            repos = th_rc_get(&f, 1);
+            th_push_str(&log, th_s("init"));
+        } else if th_eq(kind, th_s("transform"))
+            || th_eq(kind, th_s("scoped")) {
+            th_push_str(&tids, th_rc_get(&f, 1));
+            th_push_str(&tops, th_rc_get(&f, 2));
+            if th_eq(kind, th_s("scoped")) {
+                th_push_str(&tscoped, th_s("1"));
+            } else {
+                th_push_str(&tscoped, th_s("0"));
+            };
+            changed = true;
+            th_push_str(&log,
+                th_cat(th_cat(kind, th_s(":")),
+                    th_rc_get(&f, 1)));
+        } else if th_eq(kind, th_s("unreg")) {
+            let idx: i64 = th_lc_index(&tids,
+                th_rc_get(&f, 1));
+            if idx >= 0
+                && th_eq(tscoped[idx as usize], th_s("1")) {
+                th_lc_remove_at(&tids, idx as u64);
+                th_lc_remove_at(&tops, idx as u64);
+                th_lc_remove_at(&tscoped, idx as u64);
+                changed = true;
+            };
+            th_push_str(&log,
+                th_cat(th_s("unreg:"), th_rc_get(&f, 1)));
+        } else if th_eq(kind, th_s("reload")) {
+            changed = true;
+            th_push_str(&log, th_s("reload"));
+        } else if th_eq(kind, th_s("list")) {
+            th_push_str(&log,
+                th_cat(th_s("list:"),
+                    th_rc_list_of(repos, sources)));
+        } else if th_eq(kind, th_s("poll")) {
+            if polling {
+                polling = false;
+                th_push_str(&log, th_s("poll-fire"));
+                // refresh then sync_polling
+                let infos: Str = th_rc_list_of(repos,
+                    sources);
+                th_rc_ref_refresh(infos, &fail_remotes,
+                    &log);
+                polling = th_rc_ref_sync(infos, polling,
+                    &log);
+            } else {
+                th_push_str(&log, th_s("poll-none"));
+            };
+        };
+        if changed {
+            // recompute sources by replay (probe logs here)
+            let next: Str = th_s("-");
+            let ti: u64 = 0;
+            while ti < len(tids) {
+                next = th_rc_editor_apply(next,
+                    tops[ti as usize], &log);
+                ti = ti + 1;
+            }
+            sources = next;
+            let projection: Str = th_rc_infos_to_json(
+                repos, sources);
+            if has_published == false
+                || th_eq(published, projection) == false {
+                published = projection;
+                has_published = true;
+                let infos: Str = th_rc_list_of(repos,
+                    sources);
+                polling = th_rc_ref_sync(infos, polling,
+                    &log);
+                th_rc_ref_refresh(infos, &fail_remotes,
+                    &log);
+                th_push_str(&log, th_s("publish"));
+            };
+        };
+        oi = oi + 1;
+    }
+    return th_lc_join(&log, th_s(";"));
+}
+fn th_rc_ref_has_git(infos: Str) -> bool {
+    if th_eq(infos, th_s("-")) { return false; };
+    let entries: Vec<Str> = th_rc_fields(infos, 59);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let f: Vec<Str> = th_rc_fields(entries[i as usize],
+            124);
+        if th_eq(th_rc_get(&f, 4), th_s("G")) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_rc_ref_sync(infos: Str, polling: bool,
+        log: &Vec<Str>) -> bool {
+    if th_rc_ref_has_git(infos) {
+        if polling == false {
+            th_push_str(log, th_s("schedule:3600000"));
+            return true;
+        };
+        return polling;
+    };
+    if polling {
+        th_push_str(log, th_s("cancel"));
+        return false;
+    };
+    return polling;
+}
+fn th_rc_ref_refresh(infos: Str, fail_remotes: &Vec<Str>,
+        log: &Vec<Str>) {
+    if th_eq(infos, th_s("-")) { return; };
+    let entries: Vec<Str> = th_rc_fields(infos, 59);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let f: Vec<Str> = th_rc_fields(entries[i as usize],
+            124);
+        if th_eq(th_rc_get(&f, 4), th_s("G")) {
+            let repository: Str = th_rc_get(&f, 5);
+            let branch: Str = th_rc_get(&f, 6);
+            let r: Str = th_rc_repo_parse(repository,
+                th_s("-"));
+            let rf: Vec<Str> = th_rc_fields(r, 124);
+            let remote: Str = th_rc_get(&rf, 4);
+            if th_lc_mem(fail_remotes, remote) {
+                th_push_str(log,
+                    th_cat(th_s("ensure-fail:"), remote));
+            } else {
+                th_push_str(log,
+                    th_cat(th_cat(th_s("ensure:"), remote),
+                        th_cat(th_cat(th_s("|"), branch),
+                            th_s("|daily"))));
+            };
+        };
+        i = i + 1;
+    }
+}
+
+// ----- repository_cache -----
+fn th_rc_cache_error_message(spec: Str) -> Str {
+    let idx: i64 = th_lc_find(spec, 58);
+    return str_sub(spec, (idx + 1) as u64,
+        spec.len - (idx + 1) as u64);
+}
+fn th_rc_cache_day_ms() -> Str {
+    return th_s("86400000");
+}
+fn th_rc_cache_lock_same(a: Str, b: Str) -> Str {
+    return th_rc_tf(th_eq(a, b));
+}
+// checkout_origin: fs spec missing|nogit|gitdir|file,
+// config spec code:stdout
+fn th_rc_checkout_origin(local: Str, fs: Str,
+        config: Str) -> Str {
+    if th_eq(fs, th_s("gitdir")) == false {
+        return th_s("-");
+    };
+    let idx: i64 = th_lc_find(config, 58);
+    let code: Str = str_sub(config, 0, idx as u64);
+    let stdout: Str = str_sub(config, (idx + 1) as u64,
+        config.len - (idx + 1) as u64);
+    if th_eq(code, th_s("0")) == false { return th_s("-"); };
+    return th_cat(th_s("s:"), th_rc_trim(stdout));
+}
+// ensure args: repos, remote, host, segsCsv, branchOpt,
+// refresh, nowMs, kvSpec, fsSpec, gitSpec
+// kvSpec: - | attemptedAt=<num-or-s:text> | refreshedAt=<n>
+//   | other=1   (initial kv object)
+// fsSpec: missing|nogit|gitdir|file|gitdir-old
+// gitSpec: config:code:stdout;clone:code:stderr;
+//   fetch:code:stderr;reset:code:stderr  (any subset)
+// render result|kv|gitlog|fsafter
+fn th_rc_git_outcome(git: Str, name: Str,
+        out: &Vec<Str>) -> bool {
+    if git.len == 0 || th_eq(git, th_s("-")) {
+        return false;
+    };
+    let entries: Vec<Str> = th_rc_fields(git, 59);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let e: Str = entries[i as usize];
+        let c1: i64 = th_lc_find(e, 58);
+        if th_eq(str_sub(e, 0, c1 as u64), name) {
+            let rest: Str = str_sub(e, (c1 + 1) as u64,
+                e.len - (c1 + 1) as u64);
+            let c2: i64 = th_lc_find(rest, 58);
+            th_push_str(out, str_sub(rest, 0, c2 as u64));
+            th_push_str(out, str_sub(rest,
+                (c2 + 1) as u64,
+                rest.len - (c2 + 1) as u64));
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_rc_kv_attempted_milli(kv: Str, out: &Vec<Str>) -> bool {
+    // out[0] = attempted milli-ms as i64 string
+    if th_rc_starts(kv, th_s("attemptedAt=")) == false {
+        return false;
+    };
+    let v: Str = str_sub(kv, 12, kv.len - 12);
+    if th_rc_starts(v, th_s("s:")) { return false; };
+    // float_of_string_opt mirror for plain decimals
+    let neg: bool = th_rc_starts(v, th_s("-"));
+    let body: Str = v;
+    if neg { body = str_sub(v, 1, v.len - 1); };
+    let dot: i64 = th_lc_find(body, 46);
+    let intpart: Str = body;
+    let frac: Str = th_s("");
+    if dot >= 0 {
+        intpart = str_sub(body, 0, dot as u64);
+        frac = str_sub(body, (dot + 1) as u64,
+            body.len - (dot + 1) as u64);
+    };
+    let ok: bool = intpart.len > 0;
+    let i: u64 = 0;
+    while i < intpart.len {
+        let c: i64 = str_byte(intpart, i);
+        if c < 48 || c > 57 { ok = false; };
+        i = i + 1;
+    }
+    i = 0;
+    while i < frac.len {
+        let c: i64 = str_byte(frac, i);
+        if c < 48 || c > 57 { ok = false; };
+        i = i + 1;
+    }
+    if ok == false { return false; };
+    let milli: i64 = th_lc_parse_int(intpart) * 1000;
+    if frac.len > 0 {
+        let f3: Str = frac;
+        while f3.len < 3 { f3 = th_cat(f3, th_s("0")); };
+        milli = milli
+            + th_lc_parse_int(str_sub(f3, 0, 3));
+    };
+    if neg { milli = 0 - milli; };
+    th_push_str(out, th_rc_i64(milli));
+    return true;
+}
+fn th_rc_cache_ensure(repos: Str, remote: Str, host: Str,
+        segs: Str, branch: Str, refresh: Str, now_ms: i64,
+        kv: Str, fs: Str, git: Str) -> Str {
+    let bv: Vec<Str> = Vec::new();
+    let has_branch: bool = th_dw_opt(branch, &bv);
+    if has_branch && th_rc_branch_ok(bv[0]) == false {
+        let msg: Str = th_rc_validate_branch(bv[0]);
+        let prefix: Str = th_s("raise:Invalid_branch:");
+        let rest: Str = str_sub(msg, prefix.len,
+            msg.len - prefix.len);
+        let colon: i64 = th_lc_find(rest, 58);
+        // branch itself may contain no colon (invalid chars
+        // include colon cases: message after branch+colon;
+        // branch length known)
+        let message: Str = str_sub(rest,
+            bv[0].len + 1, rest.len - bv[0].len - 1);
+        return th_cat(th_cat(th_s("err:Invalid_branch:"),
+                message),
+            th_s("|-|git:-|fs:unchanged"));
+    };
+    let refspec: Vec<Str> = Vec::new();
+    th_push_str(&refspec, host);
+    let seg_list: Vec<Str> = th_rc_fields(segs, 44);
+    th_push_str(&refspec, th_lc_join(
+        &seg_list, th_s("/")));
+    th_push_str(&refspec, segs);
+    th_push_str(&refspec, th_s("repo"));
+    th_push_str(&refspec, remote);
+    th_push_str(&refspec, th_s("label"));
+    th_push_str(&refspec, th_s("-"));
+    let local: Str = th_rc_cache_path(repos,
+        th_lc_join(&refspec, th_s("|")), branch);
+    let key: Str = th_cat(th_s("repository-cache:"), local);
+    let gitlog: Vec<Str> = Vec::new();
+    let kvlog: Str = th_s("-");
+    let record: Str = th_cat(th_cat(th_s("kv:"), key),
+        th_cat(th_s("={\"attemptedAt\":"),
+            th_cat(th_rc_i64(now_ms), th_s("}"))));
+    // checkout_origin
+    let origin: Str = th_s("-");
+    if th_eq(fs, th_s("gitdir"))
+        || th_eq(fs, th_s("gitdir-old")) {
+        let oc: Vec<Str> = Vec::new();
+        let has: bool = th_rc_git_outcome(git,
+            th_s("config"), &oc);
+        let code: Str = th_s("0");
+        let stdout: Str = remote;
+        if has {
+            code = oc[0];
+            stdout = oc[1];
+        };
+        th_push_str(&gitlog,
+            th_cat(th_cat(th_s("git -C "), local),
+                th_s(" config --get remote.origin.url")));
+        if th_eq(code, th_s("0")) {
+            origin = th_cat(th_s("s:"),
+                th_rc_trim(stdout));
+        };
+    };
+    let fsafter: Str = th_s("unchanged");
+    let result: Str = th_s("");
+    if th_eq(origin, th_cat(th_s("s:"), remote)) {
+        let due: bool = false;
+        if th_eq(refresh, th_s("forced")) {
+            due = true;
+        } else if th_eq(refresh, th_s("daily")) {
+            let av: Vec<Str> = Vec::new();
+            if th_rc_kv_attempted_milli(kv, &av) == false {
+                due = true;
+            } else {
+                let attempted: i64 = th_lc_parse_int(av[0]);
+                if now_ms * 1000 - attempted
+                    >= 86400000 * 1000 {
+                    due = true;
+                };
+            };
+        };
+        if due == false {
+            result = th_cat(th_s("ok:Cached|"), local);
+        } else {
+            kvlog = record;
+            let fo: Vec<Str> = Vec::new();
+            let fhas: bool = th_rc_git_outcome(git,
+                th_s("fetch"), &fo);
+            let fcode: Str = th_s("0");
+            let fstderr: Str = th_s("");
+            if fhas { fcode = fo[0]; fstderr = fo[1]; };
+            th_push_str(&gitlog,
+                th_cat(th_cat(th_s("git -C "), local),
+                    th_s(" fetch --quiet origin")));
+            if th_eq(fcode, th_s("0")) == false {
+                result = th_cat(
+                    th_cat(th_s("err:Fetch_failed:Failed to fetch "),
+                        remote),
+                    th_cat(th_s(": "),
+                        th_rc_trim(fstderr)));
+            } else {
+                let target: Str = th_s("origin/HEAD");
+                if has_branch {
+                    target = th_cat(th_s("origin/"), bv[0]);
+                };
+                let ro: Vec<Str> = Vec::new();
+                let rhas: bool = th_rc_git_outcome(git,
+                    th_s("reset"), &ro);
+                let rcode: Str = th_s("0");
+                let rstderr: Str = th_s("");
+                if rhas { rcode = ro[0]; rstderr = ro[1]; };
+                th_push_str(&gitlog,
+                    th_cat(th_cat(th_s("git -C "), local),
+                        th_cat(th_s(" reset --quiet --hard "),
+                            target)));
+                if th_eq(rcode, th_s("0")) {
+                    result = th_cat(th_s("ok:Refreshed|"),
+                        local);
+                } else {
+                    result = th_cat(
+                        th_cat(th_s("err:Fetch_failed:Failed to refresh "),
+                            remote),
+                        th_cat(th_s(": "),
+                            th_rc_trim(rstderr)));
+                };
+            };
+        };
+    } else {
+        let co: Vec<Str> = Vec::new();
+        let chas: bool = th_rc_git_outcome(git,
+            th_s("clone"), &co);
+        let ccode: Str = th_s("0");
+        let cstderr: Str = th_s("");
+        if chas { ccode = co[0]; cstderr = co[1]; };
+        let argv: Str = th_s("git clone --quiet");
+        if has_branch {
+            argv = th_cat(argv,
+                th_cat(th_s(" --branch "), bv[0]));
+        };
+        argv = th_cat(argv,
+            th_cat(th_cat(th_s(" "), remote),
+                th_cat(th_s(" "), local)));
+        th_push_str(&gitlog, argv);
+        if th_eq(ccode, th_s("0")) {
+            kvlog = record;
+            result = th_cat(th_s("ok:Cloned|"), local);
+            fsafter = th_s("gitdir");
+        } else {
+            result = th_cat(
+                th_cat(th_s("err:Clone_failed:Failed to clone "),
+                    remote),
+                th_cat(th_s(": "), th_rc_trim(cstderr)));
+            fsafter = th_s("absent");
+        };
+    };
+    let git_render: Str = th_s("-");
+    if len(gitlog) > 0 {
+        git_render = th_lc_join(&gitlog, th_s(";"));
+    };
+    return th_cat(th_cat(result, th_cat(th_s("|"), kvlog)),
+        th_cat(th_cat(th_s("|git:"), git_render),
+            th_cat(th_s("|fs:"), fsafter)));
+}
+
+// ----- message spec helpers -----
+fn th_rc_file_field(file: Str, key: Str, out: &Vec<Str>)
+        -> bool {
+    let f: Vec<Str> = th_rc_fields(file, 96);
+    if th_eq(th_rc_get(&f, 0), th_s("O")) == false {
+        return false;
+    };
+    let i: u64 = 1;
+    while i < len(f) {
+        let eq: i64 = th_lc_find(f[i as usize], 61);
+        if eq >= 0
+            && th_eq(str_sub(f[i as usize], 0, eq as u64),
+                key) {
+            th_push_str(out, str_sub(f[i as usize],
+                (eq + 1) as u64,
+                f[i as usize].len - (eq + 1) as u64));
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_rc_data_bytes(data: Str) -> Str {
+    // @N length-only: bytes are repeat A decoded pattern;
+    // only used where hash of decoded bytes matters with
+    // real base64 in cases, @N only for wire sizing.
+    return th_mi_base64_decode(data);
+}
+fn th_rc_msg_kind(msg: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(msg, 96);
+    return th_rc_get(&f, 0);
+}
+
+// ----- session_blob -----
+fn th_rc_kept_inline() -> Str {
+    return th_s("text/plain,application/x-directory");
+}
+fn th_rc_is_hash(v: Str) -> Str {
+    let ok: bool = v.len == 64;
+    let i: u64 = 0;
+    while i < v.len {
+        let c: i64 = str_byte(v, i);
+        if (c >= 48 && c <= 57)
+            || (c >= 97 && c <= 102) {
+        } else {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    return th_rc_tf(ok);
+}
+fn th_rc_ref_of_hash(hash: Str) -> Str {
+    return th_cat(th_s("media:"), hash);
+}
+fn th_rc_hash_of_ref(uri: Str) -> Str {
+    if uri.len > 6
+        && th_eq(str_sub(uri, 0, 6), th_s("media:")) {
+        let hash: Str = str_sub(uri, 6, uri.len - 6);
+        if th_eq(th_rc_is_hash(hash), th_s("true")) {
+            return th_cat(th_s("s:"), hash);
+        };
+    };
+    return th_s("-");
+}
+fn th_rc_hash_of_bytes(bytes: Str) -> Str {
+    return th_sha256(bytes);
+}
+fn th_rc_data_uri_payload(uri: Str) -> Str {
+    if uri.len > 5
+        && th_eq(str_sub(uri, 0, 5), th_s("data:")) {
+        let comma: i64 = th_lc_find(uri, 44);
+        if comma >= 0 {
+            let header: Str = str_sub(uri, 5,
+                (comma - 5) as u64);
+            if header.len >= 7
+                && th_eq(str_sub(header, header.len - 7, 7),
+                    th_s(";base64")) {
+                return th_cat(th_s("s:"),
+                    str_sub(uri, (comma + 1) as u64,
+                        uri.len - (comma + 1) as u64));
+            };
+        };
+    };
+    return th_s("-");
+}
+// pending blobs: entries hash|mime|name|bytesHex
+fn th_rc_blob_take(pending: &Vec<Str>, bytes: Str,
+        mime: Str, name: Str) -> Str {
+    let hash: Str = th_sha256(bytes);
+    let i: u64 = 0;
+    let exists: bool = false;
+    while i < len(pending) {
+        let f: Vec<Str> = th_rc_fields(
+            pending[i as usize], 124);
+        if th_eq(th_rc_get(&f, 0), hash) {
+            exists = true;
+        };
+        i = i + 1;
+    }
+    if exists == false {
+        let entry: Vec<Str> = Vec::new();
+        th_push_str(&entry, hash);
+        th_push_str(&entry, mime);
+        th_push_str(&entry, name);
+        th_push_str(&entry, th_rc_hex(bytes));
+        // prepend
+        th_push_str(pending, th_s(""));
+        let j: u64 = len(pending) - 1;
+        while j > 0 {
+            pending[j as usize] = pending[(j - 1) as usize];
+            j = j - 1;
+        }
+        pending[0] = th_lc_join(&entry, th_s("|"));
+    };
+    return th_rc_ref_of_hash(hash);
+}
+fn th_rc_file_ref(pending: &Vec<Str>, file: Str) -> Str {
+    let mime_v: Vec<Str> = Vec::new();
+    let data_v: Vec<Str> = Vec::new();
+    let has_mime: bool = th_rc_file_field(file,
+        th_s("mime"), &mime_v);
+    let has_data: bool = th_rc_file_field(file,
+        th_s("data"), &data_v);
+    if has_mime == false || has_data == false {
+        return file;
+    };
+    if th_eq(mime_v[0], th_s("text/plain"))
+        || th_eq(mime_v[0],
+            th_s("application/x-directory")) {
+        return file;
+    };
+    let name_v: Vec<Str> = Vec::new();
+    let name: Str = th_s("-");
+    if th_rc_file_field(file, th_s("name"), &name_v) {
+        name = th_cat(th_s("s:"), name_v[0]);
+    };
+    let uri: Str = th_rc_blob_take(pending,
+        th_mi_base64_decode(data_v[0]), mime_v[0], name);
+    let f: Vec<Str> = th_rc_fields(file, 96);
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("O"));
+    th_push_str(&out, th_cat(th_s("uri="), uri));
+    let i: u64 = 1;
+    while i < len(f) {
+        let eq: i64 = th_lc_find(f[i as usize], 61);
+        let key: Str = str_sub(f[i as usize], 0,
+            eq as u64);
+        if th_eq(key, th_s("data")) == false
+            && th_eq(key, th_s("uri")) == false {
+            th_push_str(&out, f[i as usize]);
+        };
+        i = i + 1;
+    }
+    return th_lc_join(&out, th_s("`"));
+}
+fn th_rc_tool_ref(pending: &Vec<Str>, item: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(item, 96);
+    if th_eq(th_rc_get(&f, 0), th_s("f")) == false {
+        return item;
+    };
+    let payload: Str = th_rc_data_uri_payload(
+        th_rc_get(&f, 1));
+    if th_eq(payload, th_s("-")) { return item; };
+    let data: Str = str_sub(payload, 2, payload.len - 2);
+    let uri: Str = th_rc_blob_take(pending,
+        th_mi_base64_decode(data), th_rc_get(&f, 2),
+        th_rc_get(&f, 3));
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("f"));
+    th_push_str(&out, uri);
+    th_push_str(&out, th_rc_get(&f, 2));
+    th_push_str(&out, th_rc_get(&f, 3));
+    return th_lc_join(&out, th_s("`"));
+}
+fn th_rc_part_refs(pending: &Vec<Str>, part: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(part, 124);
+    let kind: Str = th_rc_get(&f, 0);
+    if th_eq(kind, th_s("C")) == false
+        && th_eq(kind, th_s("E")) == false {
+        return part;
+    };
+    let items_spec: Str = th_rc_get(&f, 1);
+    if th_eq(items_spec, th_s("-")) { return part; };
+    if items_spec.len == 0 { return part; };
+    let items: Vec<Str> = th_rc_fields(items_spec, 43);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) {
+        th_push_str(&out,
+            th_rc_tool_ref(pending, items[i as usize]));
+        i = i + 1;
+    }
+    return th_cat(th_cat(kind, th_s("|")),
+        th_lc_join(&out, th_s("+")));
+}
+fn th_rc_split(msg: Str) -> Str {
+    let pending: Vec<Str> = Vec::new();
+    let f: Vec<Str> = th_rc_fields(msg, 94);
+    let kind: Str = th_rc_get(&f, 0);
+    let stored: Str = msg;
+    if th_eq(kind, th_s("U")) {
+        let files: Str = th_rc_get(&f, 2);
+        if th_eq(files, th_s("-")) == false {
+            let list: Vec<Str> = Vec::new();
+            if files.len > 0 {
+                let entries: Vec<Str> = th_rc_fields(
+                    files, 35);
+                let i: u64 = 0;
+                while i < len(entries) {
+                    th_push_str(&list, th_rc_file_ref(
+                        &pending, entries[i as usize]));
+                    i = i + 1;
+                }
+            };
+            stored = th_cat(th_cat(th_s("U^"),
+                    th_rc_get(&f, 1)),
+                th_cat(th_s("^"),
+                    th_lc_join(&list, th_s("#"))));
+            if files.len == 0 {
+                stored = th_cat(th_cat(th_s("U^"),
+                        th_rc_get(&f, 1)), th_s("^"));
+            };
+        };
+    } else if th_eq(kind, th_s("A")) {
+        let parts: Str = th_rc_get(&f, 1);
+        let list: Vec<Str> = Vec::new();
+        if parts.len > 0 {
+            let entries: Vec<Str> = th_rc_fields(parts, 35);
+            let i: u64 = 0;
+            while i < len(entries) {
+                th_push_str(&list, th_rc_part_refs(
+                    &pending, entries[i as usize]));
+                i = i + 1;
+            }
+        };
+        stored = th_cat(th_s("A^"),
+            th_lc_join(&list, th_s("#")));
+    };
+    if len(pending) == 0 {
+        return th_cat(msg, th_s("#-"));
+    };
+    // rev pending
+    let blobs: Vec<Str> = Vec::new();
+    let i: u64 = len(pending);
+    while i > 0 {
+        i = i - 1;
+        th_push_str(&blobs, pending[i as usize]);
+    }
+    return th_cat(th_cat(stored, th_s("#")),
+        th_lc_join(&blobs, th_s(";")));
+}
+fn th_rc_refs_of(msg: Str) -> Str {
+    let refs: Vec<Str> = Vec::new();
+    let f: Vec<Str> = th_rc_fields(msg, 94);
+    let kind: Str = th_rc_get(&f, 0);
+    if th_eq(kind, th_s("U")) {
+        let files: Str = th_rc_get(&f, 2);
+        if th_eq(files, th_s("-")) == false
+            && files.len > 0 {
+            let entries: Vec<Str> = th_rc_fields(files, 35);
+            let i: u64 = 0;
+            while i < len(entries) {
+                let uri_v: Vec<Str> = Vec::new();
+                let mime_v: Vec<Str> = Vec::new();
+                if th_rc_file_field(entries[i as usize],
+                        th_s("uri"), &uri_v)
+                    && th_rc_file_field(entries[i as usize],
+                        th_s("mime"), &mime_v) {
+                    let hash: Str = th_rc_hash_of_ref(
+                        uri_v[0]);
+                    if th_eq(hash, th_s("-")) == false {
+                        let name_v: Vec<Str> = Vec::new();
+                        let name: Str = th_s("-");
+                        if th_rc_file_field(
+                                entries[i as usize],
+                                th_s("name"), &name_v) {
+                            name = th_cat(th_s("s:"),
+                                name_v[0]);
+                        };
+                        th_rc_refs_add(&refs,
+                            str_sub(hash, 2,
+                                hash.len - 2),
+                            mime_v[0], name);
+                    };
+                };
+                i = i + 1;
+            }
+        };
+    } else if th_eq(kind, th_s("A")) {
+        let parts: Str = th_rc_get(&f, 1);
+        if parts.len > 0 {
+            let entries: Vec<Str> = th_rc_fields(parts, 35);
+            let i: u64 = 0;
+            while i < len(entries) {
+                let pf: Vec<Str> = th_rc_fields(
+                    entries[i as usize], 124);
+                let pk: Str = th_rc_get(&pf, 0);
+                if th_eq(pk, th_s("C"))
+                    || th_eq(pk, th_s("E")) {
+                    let items_spec: Str = th_rc_get(&pf, 1);
+                    if th_eq(items_spec, th_s("-")) == false
+                        && items_spec.len > 0 {
+                        let items: Vec<Str> = th_rc_fields(
+                            items_spec, 43);
+                        let j: u64 = 0;
+                        while j < len(items) {
+                            let itf: Vec<Str> =
+                                th_rc_fields(
+                                    items[j as usize], 96);
+                            if th_eq(th_rc_get(&itf, 0),
+                                    th_s("f")) {
+                                let hash: Str =
+                                    th_rc_hash_of_ref(
+                                        th_rc_get(&itf, 1));
+                                if th_eq(hash, th_s("-"))
+                                    == false {
+                                    th_rc_refs_add(&refs,
+                                        str_sub(hash, 2,
+                                            hash.len - 2),
+                                        th_rc_get(&itf, 2),
+                                        th_rc_get(&itf, 3));
+                                };
+                            };
+                            j = j + 1;
+                        }
+                    };
+                };
+                i = i + 1;
+            }
+        };
+    };
+    if len(refs) == 0 { return th_s("-"); };
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = len(refs);
+    while i > 0 {
+        i = i - 1;
+        th_push_str(&out, refs[i as usize]);
+    }
+    return th_lc_join(&out, th_s(";"));
+}
+fn th_rc_refs_add(refs: &Vec<Str>, hash: Str, mime: Str,
+        name: Str) {
+    let i: u64 = 0;
+    while i < len(refs) {
+        let f: Vec<Str> = th_rc_fields(refs[i as usize], 124);
+        if th_eq(th_rc_get(&f, 0), hash) { return; };
+        i = i + 1;
+    }
+    let entry: Vec<Str> = Vec::new();
+    th_push_str(&entry, hash);
+    th_push_str(&entry, mime);
+    th_push_str(&entry, name);
+    th_push_str(refs, th_s(""));
+    let j: u64 = len(refs) - 1;
+    while j > 0 {
+        refs[j as usize] = refs[(j - 1) as usize];
+        j = j - 1;
+    }
+    refs[0] = th_lc_join(&entry, th_s("|"));
+}
+// stage: state missing|existing|nested|filedir
+// blob spec hash|bytes|mime|name ; render result|fs
+// fs render: exists:contentHex:mode or absent
+fn th_rc_stage(state: Str, blob: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(blob, 124);
+    let bytes: Str = th_rc_get(&f, 1);
+    if th_eq(state, th_s("filedir")) {
+        return th_s("err:Not a directory|fs:absent");
+    };
+    if th_eq(state, th_s("existing")) {
+        return th_s("ok|fs:exists:4f4c44:400");
+    };
+    return th_cat(th_s("ok|fs:exists:"),
+        th_cat(th_rc_hex(bytes), th_s(":400")));
+}
+fn th_rc_stage_all(state: Str, blobs: Str) -> Str {
+    if th_eq(state, th_s("filedir")) {
+        return th_s("err:Not a directory|fs:-");
+    };
+    let entries: Vec<Str> = th_rc_fields(blobs, 59);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(entries) {
+        let f: Vec<Str> = th_rc_fields(entries[i as usize],
+            124);
+        th_push_str(&out,
+            th_cat(th_cat(th_rc_get(&f, 0), th_s(":")),
+                th_rc_hex(th_rc_get(&f, 1))));
+        i = i + 1;
+    }
+    if len(out) == 0 { return th_s("ok|fs:-"); };
+    return th_cat(th_s("ok|fs:"),
+        th_lc_join(&out, th_s(";")));
+}
+// externalize: enabled 0/1, state ok|filedir|existing
+fn th_rc_externalize(enabled: Str, state: Str,
+        msg: Str) -> Str {
+    if th_eq(enabled, th_s("0")) {
+        return th_cat(th_cat(msg, th_s("#-|fs:-")),
+            th_s(""));
+    };
+    let split: Str = th_rc_split(msg);
+    let hash_idx: i64 = th_lc_rfind(split, 35);
+    let stored: Str = str_sub(split, 0, hash_idx as u64);
+    let blobs: Str = str_sub(split, (hash_idx + 1) as u64,
+        split.len - (hash_idx + 1) as u64);
+    if th_eq(blobs, th_s("-")) {
+        return th_cat(split, th_s("|fs:-"));
+    };
+    if th_eq(state, th_s("filedir")) {
+        return th_s("err:Not a directory|fs:-");
+    };
+    let entries: Vec<Str> = th_rc_fields(blobs, 59);
+    let fs: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(entries) {
+        let f: Vec<Str> = th_rc_fields(entries[i as usize],
+            124);
+        let content: Str = th_rc_get(&f, 3);
+        if th_eq(state, th_s("existing")) {
+            content = th_s("4f4c44");
+        };
+        th_push_str(&fs,
+            th_cat(th_cat(th_rc_get(&f, 0), th_s(":")),
+                th_cat(content, th_s(":400"))));
+        i = i + 1;
+    }
+    return th_cat(th_cat(split, th_s("|fs:")),
+        th_lc_join(&fs, th_s(";")));
+}
+
+// ----- shell_result -----
+fn th_rc_no_output(exit: Str) -> Str {
+    if th_eq(exit, th_s("s:0")) {
+        return th_s("(no output, exit code 0)");
+    };
+    return th_s("(no output)");
+}
+fn th_rc_missing() -> Str {
+    return th_s("Shell command output is no longer available.");
+}
+fn th_rc_unavailable() -> Str {
+    let m: Str = th_rc_missing();
+    return th_cat(th_cat(m, th_s("|")),
+        th_cat(th_rc_i64(m.len as i64),
+            th_cat(th_s("|"),
+                th_cat(th_rc_i64(m.len as i64),
+                    th_s("|false")))));
+}
+// info id|status|command|cwd|shell|file|exit|signal
+// capture - or output|truncated01|killedOpt
+// output render output|truncated|exit|signal|timeout|killed
+fn th_rc_shell_output(info: Str, capture: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(info, 124);
+    let out: Vec<Str> = Vec::new();
+    if th_eq(capture, th_s("-")) {
+        th_push_str(&out, th_rc_missing());
+        th_push_str(&out, th_s("false"));
+    } else {
+        let c: Vec<Str> = th_rc_fields(capture, 124);
+        th_push_str(&out, th_rc_get(&c, 0));
+        if th_eq(th_rc_get(&c, 1), th_s("1")) {
+            th_push_str(&out, th_s("true"));
+        } else {
+            th_push_str(&out, th_s("false"));
+        };
+    };
+    th_push_str(&out, th_rc_get(&f, 6));
+    th_push_str(&out, th_rc_get(&f, 7));
+    th_push_str(&out, th_rc_tf(
+        th_eq(th_rc_get(&f, 1), th_s("timeout"))));
+    if th_eq(capture, th_s("-")) {
+        th_push_str(&out, th_s("-"));
+    } else {
+        let c: Vec<Str> = th_rc_fields(capture, 124);
+        th_push_str(&out, th_rc_get(&c, 2));
+    };
+    return th_lc_join(&out, th_s("|"));
+}
+fn th_rc_interrupted(info: Str, capture: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(info, 124);
+    let stopping: Str = th_s("");
+    if th_eq(th_rc_get(&f, 1), th_s("running")) {
+        stopping = th_s("; it is still being stopped");
+    };
+    let stopped: Str = th_cat(
+        th_cat(th_s("Command interrupted by the user (shell ID: "),
+            th_rc_get(&f, 0)),
+        th_cat(th_s(")"), th_cat(stopping, th_s("."))));
+    let output: Str = th_s("");
+    let notice: Str = stopped;
+    if th_eq(capture, th_s("-")) {
+        output = th_rc_missing();
+    } else {
+        let c: Vec<Str> = th_rc_fields(capture, 124);
+        if th_eq(th_rc_get(&c, 1), th_s("1")) {
+            output = th_rc_get(&c, 0);
+        } else if th_rc_get(&c, 0).len == 0 {
+            output = th_s("");
+            notice = th_cat(
+                th_cat(th_s("[no output; output file: "),
+                    th_rc_get(&f, 5)),
+                th_cat(th_s("]\n\n"), stopped));
+        } else {
+            let text: Str = th_rc_get(&c, 0);
+            if text.len > 0
+                && str_byte(text, text.len - 1) == 10 {
+                text = str_sub(text, 0, text.len - 1);
+            };
+            output = text;
+            notice = th_cat(
+                th_cat(th_s("[full output saved to "),
+                    th_rc_get(&f, 5)),
+                th_cat(th_s("]\n\n"), stopped));
+        };
+    };
+    let message: Str = notice;
+    if output.len > 0 {
+        message = th_cat(output,
+            th_cat(th_s("\n\n"), notice));
+    };
+    return th_cat(th_cat(th_dw_esc(output), th_s("|")),
+        th_cat(th_cat(th_dw_esc(notice), th_s("|")),
+            th_dw_esc(message)));
+}
+fn th_rc_signal_number(name: Str) -> Str {
+    let pairs: Vec<Str> = th_rc_fields(th_s("SIGHUP=1,SIGINT=2,SIGQUIT=3,SIGILL=4,SIGTRAP=5,SIGABRT=6,SIGIOT=6,SIGBUS=7,SIGFPE=8,SIGKILL=9,SIGUSR1=10,SIGSEGV=11,SIGUSR2=12,SIGPIPE=13,SIGALRM=14,SIGTERM=15,SIGSTKFLT=16,SIGCHLD=17,SIGCONT=18,SIGSTOP=19,SIGTSTP=20,SIGTTIN=21,SIGTTOU=22,SIGURG=23,SIGXCPU=24,SIGXFSZ=25,SIGVTALRM=26,SIGPROF=27,SIGWINCH=28,SIGIO=29,SIGPOLL=29,SIGLOST=29,SIGPWR=30,SIGSYS=31,SIGUNUSED=31"), 44);
+    let i: u64 = 0;
+    while i < len(pairs) {
+        let eq: i64 = th_lc_find(pairs[i as usize], 61);
+        if th_eq(str_sub(pairs[i as usize], 0, eq as u64),
+                name) {
+            return th_cat(th_s("s:"),
+                str_sub(pairs[i as usize], (eq + 1) as u64,
+                    pairs[i as usize].len
+                        - (eq + 1) as u64));
+        };
+        i = i + 1;
+    }
+    return th_s("-");
+}
+// output spec output|truncated|exit|signal|timeout|killed
+fn th_rc_exit_code(output: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(output, 124);
+    let ev: Vec<Str> = Vec::new();
+    if th_dw_opt(th_rc_get(&f, 2), &ev) {
+        return ev[0];
+    };
+    let sv: Vec<Str> = Vec::new();
+    if th_dw_opt(th_rc_get(&f, 3), &sv) == false {
+        return th_s("unknown");
+    };
+    let num: Str = th_rc_signal_number(sv[0]);
+    if th_eq(num, th_s("-")) { return th_s("unknown"); };
+    let n: i64 = th_lc_parse_int(
+        str_sub(num, 2, num.len - 2));
+    return th_cat(th_rc_i64(128 + n),
+        th_cat(th_s(" ("), th_cat(sv[0], th_s(")"))));
+}
+// %g of ms/1000 for ms > 0, 6 significant digits
+fn th_rc_g_seconds(ms: i64) -> Str {
+    // decimal digits of ms, value = ms * 10^-3
+    let digits: Str = th_rc_i64(ms);
+    let exp10: i64 = digits.len as i64 - 1 - 3;
+    // round to 6 sig digits
+    let sig: Str = digits;
+    let carry_exp: i64 = exp10;
+    if sig.len > 6 {
+        let keep: Str = str_sub(sig, 0, 6);
+        let next: i64 = str_byte(sig, 6) - 48;
+        let rest_nonzero: bool = false;
+        let i: u64 = 7;
+        while i < sig.len {
+            if str_byte(sig, i) != 48 {
+                rest_nonzero = true;
+            };
+            i = i + 1;
+        }
+        let round_up: bool = next > 5
+            || (next == 5 && rest_nonzero)
+            || (next == 5 && rest_nonzero == false
+                && (str_byte(keep, 5) - 48) % 2 == 1);
+        if round_up {
+            let buf: Vec<u8> = Vec::new();
+            let j: u64 = 0;
+            while j < 6 {
+                th_push_u8(&buf,
+                    str_byte(keep, j) as u8);
+                j = j + 1;
+            }
+            let k: i64 = 5;
+            let carry: bool = true;
+            while k >= 0 && carry {
+                if buf[k as usize] == 57 {
+                    buf[k as usize] = 48;
+                    k = k - 1;
+                } else {
+                    buf[k as usize] = buf[k as usize] + 1;
+                    carry = false;
+                };
+            }
+            if carry {
+                sig = th_s("100000");
+                carry_exp = carry_exp + 1;
+            } else {
+                sig = str_from_vec(buf);
+            };
+        } else {
+            sig = keep;
+        };
+    };
+    // trim trailing zeros in sig (keep at least 1)
+    while sig.len > 1
+        && str_byte(sig, sig.len - 1) == 48 {
+        sig = str_sub(sig, 0, sig.len - 1);
+    }
+    if carry_exp < 0 - 4 || carry_exp >= 6 {
+        let mant: Str = str_sub(sig, 0, 1);
+        if sig.len > 1 {
+            mant = th_cat(mant, th_cat(th_s("."),
+                str_sub(sig, 1, sig.len - 1)));
+        };
+        let esign: Str = th_s("+");
+        let eabs: i64 = carry_exp;
+        if carry_exp < 0 {
+            esign = th_s("-");
+            eabs = 0 - carry_exp;
+        };
+        let estr: Str = th_rc_i64(eabs);
+        if estr.len < 2 {
+            estr = th_cat(th_s("0"), estr);
+        };
+        return th_cat(mant,
+            th_cat(th_s("e"), th_cat(esign, estr)));
+    };
+    if carry_exp >= 0 {
+        let intlen: i64 = carry_exp + 1;
+        if sig.len as i64 <= intlen {
+            let out: Str = sig;
+            while out.len as i64 < intlen {
+                out = th_cat(out, th_s("0"));
+            }
+            return out;
+        };
+        return th_cat(str_sub(sig, 0, intlen as u64),
+            th_cat(th_s("."),
+                str_sub(sig, intlen as u64,
+                    sig.len - intlen as u64)));
+    };
+    let out: Str = th_s("0.");
+    let zeros: i64 = 0 - carry_exp - 1;
+    let i: i64 = 0;
+    while i < zeros {
+        out = th_cat(out, th_s("0"));
+        i = i + 1;
+    }
+    return th_cat(out, sig);
+}
+fn th_rc_notice(timeout: Str, output: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(output, 124);
+    let kv: Vec<Str> = Vec::new();
+    if th_dw_opt(th_rc_get(&f, 5), &kv) {
+        return th_cat(th_s("s:"), th_dw_esc(kv[0]));
+    };
+    if th_eq(th_rc_get(&f, 4), th_s("true")) {
+        let after: Str = th_s("");
+        let tv: Vec<Str> = Vec::new();
+        if th_dw_opt(timeout, &tv) {
+            let ms: i64 = th_lc_parse_int(tv[0]);
+            if ms != 0 {
+                let rendered: Str = th_s("");
+                if ms % 1000 == 0 {
+                    rendered = th_rc_i64(ms / 1000);
+                } else {
+                    rendered = th_rc_g_seconds(ms);
+                };
+                after = th_cat(th_s(" after "),
+                    th_cat(rendered, th_s(" seconds")));
+            };
+        };
+        return th_cat(th_s("s:"),
+            th_dw_esc(th_cat(
+                th_cat(th_s("Command timed out"), after),
+                th_cat(th_s(". If it needs longer and isn't waiting for input, rerun with a larger timeout.\nExit code: "),
+                    th_rc_exit_code(output)))));
+    };
+    let has_signal: bool = th_eq(th_rc_get(&f, 3),
+        th_s("-")) == false;
+    let has_exit: bool = th_eq(th_rc_get(&f, 2),
+        th_s("-")) == false;
+    if has_signal
+        || (has_exit
+            && th_eq(th_rc_get(&f, 2), th_s("s:0"))
+                == false) {
+        return th_cat(th_s("s:Exit code: "),
+            th_rc_exit_code(output));
+    };
+    return th_s("-");
+}
+fn th_rc_metadata(output: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(output, 124);
+    let out: Str = th_cat(th_s("{\"truncated\":"),
+        th_rc_get(&f, 1));
+    let ev: Vec<Str> = Vec::new();
+    if th_dw_opt(th_rc_get(&f, 2), &ev) {
+        out = th_cat(out, th_cat(th_s(",\"exit\":"),
+            ev[0]));
+    };
+    let sv: Vec<Str> = Vec::new();
+    if th_dw_opt(th_rc_get(&f, 3), &sv) {
+        out = th_cat(out, th_cat(th_s(",\"signal\":"),
+            th_json_str(sv[0])));
+    };
+    if th_eq(th_rc_get(&f, 4), th_s("true")) {
+        out = th_cat(out, th_s(",\"timeout\":true"));
+    };
+    if th_eq(th_rc_get(&f, 5), th_s("-")) == false {
+        out = th_cat(out, th_s(",\"killed\":true"));
+    };
+    return th_cat(out, th_s("}"));
+}
+fn th_rc_utf16_length(s: Str) -> Str {
+    let acc: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b < 128 {
+            i = i + 1;
+            acc = acc + 1;
+        } else if b < 224 {
+            i = i + 2;
+            acc = acc + 1;
+        } else if b < 240 {
+            i = i + 3;
+            acc = acc + 1;
+        } else {
+            i = i + 4;
+            acc = acc + 2;
+        };
+    }
+    return th_rc_i64(acc);
+}
+fn th_rc_background_metadata(output: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(output, 124);
+    let text: Str = th_rc_get(&f, 0);
+    if text.len == 0 {
+        text = th_rc_no_output(th_rc_get(&f, 2));
+    };
+    return th_cat(th_s("{\"outputLength\":"),
+        th_cat(th_rc_utf16_length(text), th_s("}")));
+}
+fn th_rc_background_render(attributes: Str, body: Str)
+        -> Str {
+    return th_dw_esc(th_cat(
+        th_cat(th_s("<background-result "), attributes),
+        th_cat(th_s(">\n"),
+            th_cat(body, th_s("\n</background-result>")))));
+}
+// notification shell_id jobOpt command state text outputOpt
+fn th_rc_notification(shell_id: Str, job: Str,
+        command: Str, state: Str, text: Str,
+        output: Str) -> Str {
+    let jv: Vec<Str> = Vec::new();
+    let has_job: bool = th_dw_opt(job, &jv);
+    let id: Str = shell_id;
+    if has_job { id = jv[0]; };
+    let attrs: Str = th_cat(
+        th_cat(th_s("kind=\"shell\" id=\""), id),
+        th_cat(th_cat(th_s("\" state=\""), state),
+            th_cat(th_cat(th_s("\" command=\""), command),
+                th_s("\""))));
+    let rendered: Str = th_cat(
+        th_cat(th_s("<background-result "), attrs),
+        th_cat(th_s(">\n"),
+            th_cat(text, th_s("\n</background-result>"))));
+    let meta: Str = th_cat(
+        th_cat(th_s("{\"source\":\"shell\",\"shellID\":"),
+            th_json_str(shell_id)), th_s(""));
+    if has_job {
+        meta = th_cat(meta, th_cat(th_s(",\"jobID\":"),
+            th_json_str(jv[0])));
+    };
+    meta = th_cat(meta, th_cat(th_s(",\"state\":"),
+        th_json_str(state)));
+    let has_output: bool = th_eq(output, th_s("-"))
+        == false;
+    if has_output {
+        // merge metadata object fields
+        let m: Str = th_rc_metadata(output);
+        meta = th_cat(meta, th_cat(th_s(","),
+            str_sub(m, 1, m.len - 2)));
+        if has_job {
+            let bm: Str = th_rc_background_metadata(output);
+            meta = th_cat(meta, th_cat(th_s(","),
+                str_sub(bm, 1, bm.len - 2)));
+        };
+    };
+    meta = th_cat(meta, th_s("}"));
+    return th_cat(th_dw_esc(rendered),
+        th_cat(th_s("|"), meta));
+}
+fn th_rc_user_notification(info: Str, capture: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(info, 124);
+    let captured: Str = th_rc_shell_output(info, capture);
+    let cf: Vec<Str> = th_rc_fields(captured, 124);
+    let status: Str = th_s("-");
+    if th_eq(th_rc_get(&f, 1), th_s("killed")) {
+        status = th_cat(th_s("s:"), th_s("Cancelled"));
+    } else if th_eq(th_rc_get(&cf, 2), th_s("s:0")) {
+        status = th_s("-");
+    } else {
+        let n: Str = th_rc_notice(th_s("-"), captured);
+        if th_eq(n, th_s("-")) {
+            status = th_s("s:Exit code: unknown");
+        } else {
+            // n is s:escaped; unescape not needed for the
+            // plain notices produced here except \n in
+            // timeout text which cannot occur (no timeout
+            // arg) -- but killed notice may contain \n
+            // escaped; rebuild from raw killed value
+            let kv: Vec<Str> = Vec::new();
+            if th_dw_opt(th_rc_get(&cf, 5), &kv) {
+                status = th_cat(th_s("s:"), kv[0]);
+            } else if th_eq(th_rc_get(&cf, 4),
+                    th_s("true")) {
+                status = th_cat(th_s("s:"),
+                    th_cat(th_s("Command timed out. If it needs longer and isn't waiting for input, rerun with a larger timeout.\nExit code: "),
+                        th_rc_exit_code(captured)));
+            } else {
+                status = n;
+            };
+        };
+    };
+    let body_parts: Vec<Str> = Vec::new();
+    let first: Str = th_rc_get(&cf, 0);
+    if first.len == 0 {
+        first = th_rc_no_output(th_rc_get(&cf, 2));
+    };
+    if first.len > 0 { th_push_str(&body_parts, first); };
+    let sv: Vec<Str> = Vec::new();
+    if th_dw_opt(status, &sv) && sv[0].len > 0 {
+        th_push_str(&body_parts, sv[0]);
+    };
+    let body: Str = th_lc_join(&body_parts, th_s("\n\n"));
+    let state: Str = th_s("completed");
+    if th_eq(th_rc_get(&f, 1), th_s("killed")) {
+        state = th_s("cancelled");
+    };
+    let notif: Str = th_rc_notification(
+        th_rc_get(&f, 0), th_s("-"), th_rc_get(&f, 2),
+        state, body, captured);
+    // prefix text before |meta ; notif text is escaped
+    let bar: i64 = th_lc_rfind(notif, 124);
+    let text_esc: Str = str_sub(notif, 0, bar as u64);
+    let meta: Str = str_sub(notif, (bar + 1) as u64,
+        notif.len - (bar + 1) as u64);
+    return th_cat(
+        th_cat(th_s("The following shell command was executed by the user:\\n"),
+            text_esc),
+        th_cat(th_s("|"), meta));
+}
+
+// ----- media_limit matcher mirror -----
+// node spec: B boundary, W ws_plus, w ws_star, N non_ws_plus,
+// D capture_digits, L<len>:<text> lit, C<len>:<word>
+// capture_word, S(c;c) seq, A(c;c) alt, O(c) opt,
+// K kind_word. States: pos`captureOpt entries.
+fn th_rc_is_word_b(c: i64) -> bool {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+        || (c >= 48 && c <= 57) || c == 95;
+}
+fn th_rc_is_space_b(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 13
+        || c == 11 || c == 12;
+}
+fn th_rc_match_children(inner: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let depth: i64 = 0;
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i < inner.len {
+        let c: i64 = str_byte(inner, i);
+        if c == 76 || c == 67 {
+            // L<len>:<text> skip payload
+            let colon: i64 = th_lc_find(
+                str_sub(inner, i, inner.len - i), 58);
+            let n: i64 = th_lc_parse_int(str_sub(inner,
+                i + 1, (colon - 1) as u64));
+            i = i + (colon as u64) + 1 + (n as u64);
+        } else if c == 40 {
+            depth = depth + 1;
+            i = i + 1;
+        } else if c == 41 {
+            depth = depth - 1;
+            i = i + 1;
+        } else if c == 59 && depth == 0 {
+            th_push_str(&out,
+                str_sub(inner, start, i - start));
+            start = i + 1;
+            i = i + 1;
+        } else {
+            i = i + 1;
+        };
+    }
+    if inner.len > 0 {
+        th_push_str(&out,
+            str_sub(inner, start, inner.len - start));
+    };
+    return out;
+}
+fn th_rc_state(pos: i64, capture: Str) -> Str {
+    return th_cat(th_rc_i64(pos),
+        th_cat(th_s("`"), capture));
+}
+fn th_rc_match(node: Str, input: Str, pos: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let kind: i64 = str_byte(node, 0);
+    if kind == 66 {
+        let before: bool = pos > 0
+            && th_rc_is_word_b(str_byte(input,
+                (pos - 1) as u64));
+        let after: bool = pos < input.len as i64
+            && th_rc_is_word_b(str_byte(input, pos as u64));
+        if before != after {
+            th_push_str(&out, th_rc_state(pos, th_s("-")));
+        };
+        return out;
+    };
+    if kind == 76 || kind == 67 {
+        let colon: i64 = th_lc_find(node, 58);
+        let n: i64 = th_lc_parse_int(str_sub(node, 1,
+            (colon - 1) as u64));
+        let text: Str = str_sub(node, (colon + 1) as u64,
+            n as u64);
+        if pos + n <= input.len as i64
+            && th_eq(th_rc_lower(str_sub(input,
+                    pos as u64, n as u64)),
+                th_rc_lower(text)) {
+            let capture: Str = th_s("-");
+            if kind == 67 {
+                capture = th_cat(th_s("s:"), text);
+            };
+            th_push_str(&out,
+                th_rc_state(pos + n, capture));
+        };
+        return out;
+    };
+    if kind == 87 || kind == 119 || kind == 78 {
+        // plus predicate, greedy first; w = ws_star
+        let ends: Vec<Str> = Vec::new();
+        let p: i64 = pos;
+        while p < input.len as i64 {
+            let c: i64 = str_byte(input, p as u64);
+            let ok: bool = false;
+            if kind == 78 {
+                ok = th_rc_is_space_b(c) == false;
+            } else {
+                ok = th_rc_is_space_b(c);
+            };
+            if ok == false { break; };
+            p = p + 1;
+            th_push_str(&ends, th_rc_i64(p));
+        }
+        let i: u64 = len(ends);
+        while i > 0 {
+            i = i - 1;
+            th_push_str(&out, th_rc_state(
+                th_lc_parse_int(ends[i as usize]),
+                th_s("-")));
+        }
+        if kind == 119 {
+            // ws_star: (pos,None) :: plus -- prepend
+            let with0: Vec<Str> = Vec::new();
+            th_push_str(&with0, th_rc_state(pos, th_s("-")));
+            let j: u64 = 0;
+            while j < len(out) {
+                th_push_str(&with0, out[j as usize]);
+                j = j + 1;
+            }
+            return with0;
+        };
+        return out;
+    };
+    if kind == 68 {
+        let ends: Vec<Str> = Vec::new();
+        let p: i64 = pos;
+        while p < input.len as i64 {
+            let c: i64 = str_byte(input, p as u64);
+            if c < 48 || c > 57 { break; };
+            p = p + 1;
+            th_push_str(&ends, th_rc_i64(p));
+        }
+        let i: u64 = len(ends);
+        while i > 0 {
+            i = i - 1;
+            let e: i64 = th_lc_parse_int(ends[i as usize]);
+            th_push_str(&out, th_rc_state(e,
+                th_cat(th_s("s:"),
+                    str_sub(input, pos as u64,
+                        (e - pos) as u64))));
+        }
+        return out;
+    };
+    if kind == 75 {
+        return th_rc_match(th_s("A(S(L5:image;O(L1:s));S(L3:pdf;O(L1:s));S(L8:document;O(L1:s));S(L5:video;O(L1:s));S(L5:audio;O(L1:s)))"),
+            input, pos);
+    };
+    // S/A/O with children
+    let inner: Str = str_sub(node, 2, node.len - 3);
+    let children: Vec<Str> = th_rc_match_children(inner);
+    if kind == 65 {
+        let i: u64 = 0;
+        while i < len(children) {
+            let sub: Vec<Str> = th_rc_match(
+                children[i as usize], input, pos);
+            let j: u64 = 0;
+            while j < len(sub) {
+                th_push_str(&out, sub[j as usize]);
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        return out;
+    };
+    if kind == 79 {
+        th_push_str(&out, th_rc_state(pos, th_s("-")));
+        let sub: Vec<Str> = th_rc_match(children[0],
+            input, pos);
+        let j: u64 = 0;
+        while j < len(sub) {
+            th_push_str(&out, sub[j as usize]);
+            j = j + 1;
+        }
+        return out;
+    };
+    // seq fold
+    let states: Vec<Str> = Vec::new();
+    th_push_str(&states, th_rc_state(pos, th_s("-")));
+    let i: u64 = 0;
+    while i < len(children) {
+        let next: Vec<Str> = Vec::new();
+        let j: u64 = 0;
+        while j < len(states) {
+            let sf: Vec<Str> = th_rc_fields(
+                states[j as usize], 96);
+            let sub: Vec<Str> = th_rc_match(
+                children[i as usize], input,
+                th_lc_parse_int(th_rc_get(&sf, 0)));
+            let k: u64 = 0;
+            while k < len(sub) {
+                let uf: Vec<Str> = th_rc_fields(
+                    sub[k as usize], 96);
+                let capture: Str = th_rc_get(&uf, 1);
+                if th_eq(capture, th_s("-")) {
+                    capture = th_rc_get(&sf, 1);
+                };
+                th_push_str(&next, th_rc_state(
+                    th_lc_parse_int(th_rc_get(&uf, 0)),
+                    capture));
+                k = k + 1;
+            }
+            j = j + 1;
+        }
+        states = next;
+        i = i + 1;
+    }
+    return states;
+}
+fn th_rc_search(node: Str, input: Str) -> Str {
+    let pos: i64 = 0;
+    while pos <= input.len as i64 {
+        let states: Vec<Str> = th_rc_match(node, input, pos);
+        if len(states) > 0 {
+            let f: Vec<Str> = th_rc_fields(states[0], 96);
+            return th_cat(th_s("some:"),
+                th_rc_get(&f, 1));
+        };
+        pos = pos + 1;
+    }
+    return th_s("-");
+}
+fn th_rc_kind_pattern(kind: Str) -> Str {
+    if th_eq(kind, th_s("pdf")) {
+        return th_s("A(S(B;L3:pdf;O(L1:s);B);S(B;L8:document;O(L1:s);B);S(B;L13:too_many_pdfs;B))");
+    };
+    if th_eq(kind, th_s("video")) {
+        return th_s("A(S(B;L5:video;O(L1:s);B);S(B;L15:too_many_videos;B))");
+    };
+    if th_eq(kind, th_s("audio")) {
+        return th_s("A(S(B;L5:audio;O(L1:s);B);S(B;L15:too_many_audios;B))");
+    };
+    return th_s("A(S(B;L5:image;O(L1:s);B);S(B;L15:too_many_images;B))");
+}
+fn th_rc_max_pattern(idx: i64) -> Str {
+    if idx == 0 {
+        return th_s("S(B;L3:max;O(L4:imum);O(S(W;L7:allowed));O(S(W;O(S(L6:number;W;L2:of;W));K));O(S(W;L3:for;W;L5:model;W;N));O(S(W;A(L2:of;L2:is)));A(S(w;L1::;w);S(w;L1:(;w);W);D;B)");
+    };
+    if idx == 1 {
+        return th_s("S(B;L8:at most ;D;L1: ;O(L4:new );A(L5:image;L3:pdf;L8:document;L5:video;L5:audio);O(A(L1:s;L3:(s)));B)");
+    };
+    if idx == 2 {
+        return th_s("S(B;A(S(D);K;S(L4:page;O(L1:s)));w;L1:>;w;D;B)");
+    };
+    if idx == 3 {
+        return th_s("S(B;L5:limit;w;A(S(L2:of;W);S(L1:(;w));D;B)");
+    };
+    return th_s("S(B;L12:may include ;A(C3:one;D);L1: ;K;B)");
+}
+// render kindsCsv|maxOpt ; kinds in pattern order or all
+fn th_rc_parse_media_count_limit(message: Str) -> Str {
+    let order: Vec<Str> = th_rc_fields(
+        th_s("pdf,video,audio,image"), 44);
+    let matched: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(order) {
+        let r: Str = th_rc_search(
+            th_rc_kind_pattern(order[i as usize]), message);
+        if th_eq(r, th_s("-")) == false {
+            th_push_str(&matched, order[i as usize]);
+        };
+        i = i + 1;
+    }
+    let kinds: Str = th_lc_join(&matched, th_s(","));
+    if len(matched) == 0 {
+        kinds = th_s("image,pdf,video,audio");
+    };
+    let raw: Str = th_s("-");
+    let idx: i64 = 0;
+    while idx < 5 {
+        let r: Str = th_rc_search(
+            th_rc_max_pattern(idx), message);
+        if th_rc_starts(r, th_s("some:s:")) {
+            raw = str_sub(r, 7, r.len - 7);
+            break;
+        };
+        idx = idx + 1;
+    }
+    let maxv: Str = th_s("-");
+    if th_eq(raw, th_s("-")) == false {
+        if th_eq(th_rc_lower(raw), th_s("one")) {
+            maxv = th_s("s:1");
+        } else {
+            maxv = th_cat(th_s("s:"),
+                th_rc_i64(th_lc_parse_int(raw)));
+        };
+    };
+    return th_cat(th_cat(kinds, th_s("|")), maxv);
+}
+fn th_rc_scoped_cap(message: Str) -> bool {
+    let r: Str = th_rc_search(
+        th_s("S(B;L4:per ;A(L4:turn;L7:message);B)"),
+        message);
+    return th_eq(r, th_s("-")) == false;
+}
+
+// ----- media_limit bound/measure -----
+fn th_rc_mime_essence(mime: Str) -> Str {
+    let bare: Str = mime;
+    let semi: i64 = th_lc_find(mime, 59);
+    if semi >= 0 {
+        bare = str_sub(mime, 0, semi as u64);
+    };
+    return th_rc_lower(th_rc_trim(bare));
+}
+fn th_rc_media_kind(mime: Str) -> Str {
+    let e: Str = th_rc_mime_essence(mime);
+    if th_rc_starts(e, th_s("image/")) {
+        return th_s("image");
+    };
+    if th_rc_starts(e, th_s("audio/")) {
+        return th_s("audio");
+    };
+    if th_rc_starts(e, th_s("video/")) {
+        return th_s("video");
+    };
+    if th_eq(e, th_s("application/pdf")) {
+        return th_s("pdf");
+    };
+    return th_s("-");
+}
+fn th_rc_removed_note(mime: Str, name: Str) -> Str {
+    let kind: Str = th_rc_media_kind(mime);
+    if th_eq(kind, th_s("image")) {
+        return th_s("[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]");
+    };
+    let label: Str = th_s("attachment");
+    if th_eq(kind, th_s("pdf")) {
+        label = th_s("PDF");
+    } else if th_eq(kind, th_s("-")) == false {
+        label = kind;
+    };
+    let nv: Vec<Str> = Vec::new();
+    let file: Str = th_s("the file");
+    if th_dw_opt(name, &nv) { file = nv[0]; };
+    return th_cat(th_cat(th_s("[This "), label),
+        th_cat(th_s(" was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read "),
+            th_cat(file,
+                th_s(" again or ask the user to attach it again.]"))));
+}
+// internal bounded message: role`parts ; parts ; joined
+// part T`text / M`mime`name`size / R`items
+// item t`text / f`uri`mime`name`size
+fn th_rc_media_items(msgs: &Vec<Str>,
+        out: &Vec<Str>) {
+    // out entries mime|size in traversal order
+    let i: u64 = 0;
+    while i < len(msgs) {
+        let mf: Vec<Str> = th_rc_fields(msgs[i as usize],
+            94);
+        let parts: Str = th_rc_get(&mf, 1);
+        if parts.len > 0 {
+            let list: Vec<Str> = th_rc_fields(parts, 35);
+            let j: u64 = 0;
+            while j < len(list) {
+                let pf: Vec<Str> = th_rc_fields(
+                    list[j as usize], 124);
+                if th_eq(th_rc_get(&pf, 0), th_s("M")) {
+                    th_push_str(out,
+                        th_cat(th_cat(th_rc_get(&pf, 1),
+                                th_s("|")),
+                            th_rc_get(&pf, 3)));
+                } else if th_eq(th_rc_get(&pf, 0),
+                        th_s("R")) {
+                    let items: Str = th_rc_get(&pf, 1);
+                    if items.len > 0 {
+                        let il: Vec<Str> = th_rc_fields(
+                            items, 43);
+                        let k: u64 = 0;
+                        while k < len(il) {
+                            let itf: Vec<Str> =
+                                th_rc_fields(
+                                    il[k as usize], 96);
+                            if th_eq(th_rc_get(&itf, 0),
+                                    th_s("f")) {
+                                th_push_str(out,
+                                    th_cat(th_cat(
+                                            th_rc_get(
+                                                &itf, 2),
+                                            th_s("|")),
+                                        th_rc_get(
+                                            &itf, 4)));
+                            };
+                            k = k + 1;
+                        }
+                    };
+                };
+                j = j + 1;
+            }
+        };
+        i = i + 1;
+    }
+}
+fn th_rc_measure_msgs(msgs: &Vec<Str>) -> Str {
+    let items: Vec<Str> = Vec::new();
+    th_rc_media_items(msgs, &items);
+    let counts: Vec<i64> = Vec::new();
+    let z: i64 = 0;
+    while z < 4 { th_push_i64(&counts, 0); z = z + 1; }
+    let bytes: i64 = 0;
+    let i: u64 = 0;
+    while i < len(items) {
+        let f: Vec<Str> = th_rc_fields(items[i as usize],
+            124);
+        let kind: Str = th_rc_media_kind(th_rc_get(&f, 0));
+        if th_eq(kind, th_s("-")) == false {
+            let idx: i64 = 3;
+            if th_eq(kind, th_s("image")) { idx = 0; };
+            if th_eq(kind, th_s("pdf")) { idx = 1; };
+            if th_eq(kind, th_s("video")) { idx = 2; };
+            counts[idx as usize] =
+                counts[idx as usize] + 1;
+            bytes = bytes + th_lc_parse_int(
+                th_rc_get(&f, 1));
+        };
+        i = i + 1;
+    }
+    return th_cat(th_cat(th_rc_i64(counts[0]),
+            th_cat(th_s(","), th_rc_i64(counts[1]))),
+        th_cat(th_cat(th_s(","), th_rc_i64(counts[2])),
+            th_cat(th_cat(th_s(","), th_rc_i64(counts[3])),
+                th_cat(th_s("|"), th_rc_i64(bytes)))));
+}
+// bound one budget: matchKind image|audiovideo|kind|any
+// trigger/target bytes + count (-1 none)
+fn th_rc_bound(msgs: &Vec<Str>, match_kind: Str,
+        trig_bytes: i64, trig_count: i64,
+        targ_bytes: i64, targ_count: i64) -> Vec<Str> {
+    let items: Vec<Str> = Vec::new();
+    th_rc_media_items(msgs, &items);
+    let sizes: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) {
+        let f: Vec<Str> = th_rc_fields(items[i as usize],
+            124);
+        if th_rc_matches(th_rc_get(&f, 0), match_kind) {
+            th_push_i64(&sizes,
+                th_lc_parse_int(th_rc_get(&f, 1)));
+        };
+        i = i + 1;
+    }
+    if len(sizes) == 0 { return msgs; };
+    let cut: i64 = 0;
+    let kept: i64 = 0;
+    let index: i64 = 0;
+    while index < len(sizes) as i64 {
+        kept = kept + sizes[index as usize];
+        if th_rc_over(kept, trig_bytes, trig_count,
+                index, cut) {
+            while th_rc_over(kept, targ_bytes, targ_count,
+                    index, cut) {
+                kept = kept - sizes[cut as usize];
+                cut = cut + 1;
+            }
+        };
+        index = index + 1;
+    }
+    if cut == 0 { return msgs; };
+    // replace prefix matching items
+    let position: Vec<i64> = Vec::new();
+    th_push_i64(&position, 0);
+    let out: Vec<Str> = Vec::new();
+    let mi: u64 = 0;
+    while mi < len(msgs) {
+        let mf: Vec<Str> = th_rc_fields(msgs[mi as usize],
+            94);
+        let role: Str = th_rc_get(&mf, 0);
+        let parts: Str = th_rc_get(&mf, 1);
+        if th_eq(role, th_s("system")) || parts.len == 0 {
+            th_push_str(&out, msgs[mi as usize]);
+            // still count matching media in system msgs:
+            // for_each_media counts them, replace skips;
+            // position must advance
+            if th_eq(role, th_s("system"))
+                && parts.len > 0 {
+                th_rc_count_matching(parts, match_kind,
+                    &position);
+            };
+        } else {
+            let list: Vec<Str> = th_rc_fields(parts, 35);
+            let new_parts: Vec<Str> = Vec::new();
+            let j: u64 = 0;
+            while j < len(list) {
+                let pf: Vec<Str> = th_rc_fields(
+                    list[j as usize], 124);
+                if th_eq(th_rc_get(&pf, 0), th_s("M")) {
+                    let mime: Str = th_rc_get(&pf, 1);
+                    let size: i64 = th_lc_parse_int(
+                        th_rc_get(&pf, 3));
+                    if th_rc_matches(mime, match_kind)
+                        && th_rc_should_drop(&position, cut,
+                            trig_count, size) {
+                        th_push_str(&new_parts,
+                            th_cat(th_s("T|"),
+                                th_rc_removed_note(mime,
+                                    th_rc_get(&pf, 2))));
+                    } else {
+                        th_push_str(&new_parts,
+                            list[j as usize]);
+                    };
+                } else if th_eq(th_rc_get(&pf, 0),
+                        th_s("R")) {
+                    let items_spec: Str = th_rc_get(&pf, 1);
+                    let new_items: Vec<Str> = Vec::new();
+                    if items_spec.len > 0 {
+                        let il: Vec<Str> = th_rc_fields(
+                            items_spec, 43);
+                        let k: u64 = 0;
+                        while k < len(il) {
+                            let itf: Vec<Str> =
+                                th_rc_fields(
+                                    il[k as usize], 96);
+                            if th_eq(th_rc_get(&itf, 0),
+                                    th_s("f")) {
+                                let mime: Str =
+                                    th_rc_get(&itf, 2);
+                                let size: i64 =
+                                    th_lc_parse_int(
+                                        th_rc_get(
+                                            &itf, 4));
+                                if th_rc_matches(mime,
+                                        match_kind)
+                                    && th_rc_should_drop(
+                                        &position, cut,
+                                        trig_count,
+                                        size) {
+                                    th_push_str(
+                                        &new_items,
+                                        th_cat(th_s("t`"),
+                                            th_rc_removed_note(
+                                                mime,
+                                                th_rc_get(
+                                                    &itf,
+                                                    3))));
+                                } else {
+                                    th_push_str(
+                                        &new_items,
+                                        il[k as usize]);
+                                };
+                            } else {
+                                th_push_str(&new_items,
+                                    il[k as usize]);
+                            };
+                            k = k + 1;
+                        }
+                    };
+                    th_push_str(&new_parts,
+                        th_cat(th_s("R|"),
+                            th_lc_join(&new_items,
+                                th_s("+"))));
+                } else {
+                    th_push_str(&new_parts, list[j as usize]);
+                };
+                j = j + 1;
+            }
+            th_push_str(&out,
+                th_cat(th_cat(role, th_s("^")),
+                    th_lc_join(&new_parts, th_s("#"))));
+        };
+        mi = mi + 1;
+    }
+    return out;
+}
+fn th_rc_count_matching(parts: Str, match_kind: Str,
+        position: &Vec<i64>) {
+    let list: Vec<Str> = th_rc_fields(parts, 35);
+    let j: u64 = 0;
+    while j < len(list) {
+        let pf: Vec<Str> = th_rc_fields(list[j as usize],
+            124);
+        if th_eq(th_rc_get(&pf, 0), th_s("M")) {
+            if th_rc_matches(th_rc_get(&pf, 1),
+                    match_kind) {
+                position[0] = position[0] + 1;
+            };
+        } else if th_eq(th_rc_get(&pf, 0), th_s("R")) {
+            let items: Str = th_rc_get(&pf, 1);
+            if items.len > 0 {
+                let il: Vec<Str> = th_rc_fields(items, 43);
+                let k: u64 = 0;
+                while k < len(il) {
+                    let itf: Vec<Str> = th_rc_fields(
+                        il[k as usize], 96);
+                    if th_eq(th_rc_get(&itf, 0), th_s("f"))
+                        && th_rc_matches(
+                            th_rc_get(&itf, 2),
+                            match_kind) {
+                        position[0] = position[0] + 1;
+                    };
+                    k = k + 1;
+                }
+            };
+        };
+        j = j + 1;
+    }
+}
+fn th_rc_matches(mime: Str, match_kind: Str) -> bool {
+    let kind: Str = th_rc_media_kind(mime);
+    if th_eq(match_kind, th_s("any")) {
+        return th_eq(kind, th_s("-")) == false;
+    };
+    if th_eq(match_kind, th_s("audiovideo")) {
+        return th_eq(kind, th_s("audio"))
+            || th_eq(kind, th_s("video"));
+    };
+    return th_eq(kind, match_kind);
+}
+fn th_rc_over(kept: i64, bytes: i64, count: i64,
+        index: i64, cut: i64) -> bool {
+    if kept > bytes { return true; };
+    if count >= 0 && index + 1 - cut > count {
+        return true;
+    };
+    return false;
+}
+fn th_rc_should_drop(position: &Vec<i64>, cut: i64,
+        trig_count: i64, size: i64) -> bool {
+    let pos: i64 = position[0];
+    position[0] = pos + 1;
+    if pos >= cut { return false; };
+    if trig_count < 0 && size == 0 { return false; };
+    return true;
+}
+// overrides spec: - or counts entries kind:trig:targ csv
+// plus total T:trig:targ entry
+fn th_rc_bound_media(msgs: &Vec<Str>, overrides: Str)
+        -> Vec<Str> {
+    let base: Vec<Str> = th_rc_bound(msgs, th_s("image"),
+        25 * 1024 * 1024, 0 - 1, 15 * 1024 * 1024, 0 - 1);
+    base = th_rc_bound(&base, th_s("audiovideo"),
+        60 * 1024 * 1024, 4, 30 * 1024 * 1024, 2);
+    if th_eq(overrides, th_s("-")) { return base; };
+    let kinds: Vec<Str> = th_rc_fields(
+        th_s("image,pdf,video,audio"), 44);
+    let entries: Vec<Str> = th_rc_fields(overrides, 44);
+    let ki: u64 = 0;
+    while ki < len(kinds) {
+        let ei: u64 = 0;
+        while ei < len(entries) {
+            let ef: Vec<Str> = th_rc_fields(
+                entries[ei as usize], 58);
+            if th_eq(th_rc_get(&ef, 0), kinds[ki as usize]) {
+                base = th_rc_bound(&base, kinds[ki as usize],
+                    4611686018427387903,
+                    th_lc_parse_int(th_rc_get(&ef, 1)),
+                    4611686018427387903,
+                    th_lc_parse_int(th_rc_get(&ef, 2)));
+            };
+            ei = ei + 1;
+        }
+        ki = ki + 1;
+    }
+    let ei: u64 = 0;
+    while ei < len(entries) {
+        let ef: Vec<Str> = th_rc_fields(entries[ei as usize],
+            58);
+        if th_eq(th_rc_get(&ef, 0), th_s("T")) {
+            base = th_rc_bound(&base, th_s("any"),
+                th_lc_parse_int(th_rc_get(&ef, 1)), 0 - 1,
+                th_lc_parse_int(th_rc_get(&ef, 2)), 0 - 1);
+        };
+        ei = ei + 1;
+    }
+    return base;
+}
+
+// ----- media_limit_wire -----
+fn th_rc_route(provider: Str, model: Str, base: Str)
+        -> Str {
+    return th_cat(th_cat(provider, th_s("/")),
+        th_cat(th_cat(model, th_s("/")), base));
+}
+fn th_rc_max_recoveries() -> Str {
+    return th_s("4");
+}
+fn th_rc_recoverable(problem: Str) -> Str {
+    return th_rc_tf(th_eq(problem, th_s("media-limit"))
+        || th_eq(problem, th_s("payload-too-large")));
+}
+// attachment_part render - or M`mime`name`size
+fn th_rc_attachment_part(file: Str) -> Str {
+    let mime_v: Vec<Str> = Vec::new();
+    if th_rc_file_field(file, th_s("mime"), &mime_v)
+        == false {
+        return th_s("-");
+    };
+    let name_v: Vec<Str> = Vec::new();
+    let name: Str = th_s("-");
+    if th_rc_file_field(file, th_s("name"), &name_v) {
+        name = th_cat(th_s("s:"), name_v[0]);
+    };
+    let data_v: Vec<Str> = Vec::new();
+    let size: i64 = 0;
+    if th_rc_file_field(file, th_s("data"), &data_v) {
+        if th_rc_starts(data_v[0], th_s("@")) {
+            size = th_lc_parse_int(str_sub(data_v[0], 1,
+                data_v[0].len - 1));
+        } else {
+            size = data_v[0].len as i64;
+        };
+    };
+    return th_cat(th_cat(th_s("M|"), mime_v[0]),
+        th_cat(th_cat(th_s("|"), name),
+            th_cat(th_s("|"), th_rc_i64(size))));
+}
+fn th_rc_tool_content(item: Str) -> Str {
+    let f: Vec<Str> = th_rc_fields(item, 96);
+    if th_eq(th_rc_get(&f, 0), th_s("t")) {
+        return th_cat(th_s("t`"), th_rc_get(&f, 1));
+    };
+    let uri: Str = th_rc_get(&f, 1);
+    let size: i64 = 0;
+    if th_rc_starts(uri, th_s("@data:")) {
+        size = th_lc_parse_int(str_sub(uri, 6,
+            uri.len - 6));
+    } else if th_rc_starts(uri, th_s("data:")) {
+        size = uri.len as i64;
+    };
+    return th_cat(th_cat(th_s("f`"), uri),
+        th_cat(th_cat(th_s("`"), th_rc_get(&f, 2)),
+            th_cat(th_cat(th_s("`"), th_rc_get(&f, 3)),
+                th_cat(th_s("`"), th_rc_i64(size)))));
+}
+// of_history: history ~ joined msgs -> Vec role`parts
+fn th_rc_of_history(history: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if history.len == 0 { return out; };
+    let msgs: Vec<Str> = th_rc_fields(history, 126);
+    let i: u64 = 0;
+    while i < len(msgs) {
+        let msg: Str = msgs[i as usize];
+        let f: Vec<Str> = th_rc_fields(msg, 94);
+        let kind: Str = th_rc_get(&f, 0);
+        let role: Str = th_s("user");
+        let parts: Vec<Str> = Vec::new();
+        if th_eq(kind, th_s("U")) {
+            if th_rc_get(&f, 1).len > 0 {
+                th_push_str(&parts, th_cat(th_s("T|"),
+                    th_rc_get(&f, 1)));
+            };
+            let files: Str = th_rc_get(&f, 2);
+            if th_eq(files, th_s("-")) == false
+                && files.len > 0 {
+                let entries: Vec<Str> = th_rc_fields(
+                    files, 35);
+                let j: u64 = 0;
+                while j < len(entries) {
+                    let part: Str = th_rc_attachment_part(
+                        entries[j as usize]);
+                    if th_eq(part, th_s("-")) == false {
+                        th_push_str(&parts, part);
+                    };
+                    j = j + 1;
+                }
+            };
+        } else if th_eq(kind, th_s("Y"))
+            || th_eq(kind, th_s("K")) {
+            th_push_str(&parts, th_cat(th_s("T|"),
+                th_rc_get(&f, 1)));
+        } else if th_eq(kind, th_s("S")) {
+            role = th_s("system");
+            th_push_str(&parts, th_cat(th_s("T|"),
+                th_rc_get(&f, 1)));
+        } else if th_eq(kind, th_s("A")) {
+            role = th_s("assistant");
+            let spec: Str = th_rc_get(&f, 1);
+            if spec.len > 0 {
+                let entries: Vec<Str> = th_rc_fields(
+                    spec, 35);
+                let j: u64 = 0;
+                while j < len(entries) {
+                    let pf: Vec<Str> = th_rc_fields(
+                        entries[j as usize], 124);
+                    let pk: Str = th_rc_get(&pf, 0);
+                    if th_eq(pk, th_s("T")) {
+                        th_push_str(&parts,
+                            th_cat(th_s("T|"),
+                                th_rc_get(&pf, 1)));
+                    } else if th_eq(pk, th_s("C"))
+                        || (th_eq(pk, th_s("E"))
+                            && th_eq(th_rc_get(&pf, 1),
+                                th_s("-")) == false) {
+                        let items_spec: Str =
+                            th_rc_get(&pf, 1);
+                        let items: Vec<Str> = Vec::new();
+                        if items_spec.len > 0 {
+                            let il: Vec<Str> =
+                                th_rc_fields(items_spec,
+                                    43);
+                            let k: u64 = 0;
+                            while k < len(il) {
+                                th_push_str(&items,
+                                    th_rc_tool_content(
+                                        il[k as usize]));
+                                k = k + 1;
+                            }
+                        };
+                        th_push_str(&parts,
+                            th_cat(th_s("R|"),
+                                th_lc_join(&items,
+                                    th_s("+"))));
+                    };
+                    j = j + 1;
+                }
+            };
+        } else if th_eq(kind, th_s("H")) {
+            let text: Str = th_rc_get(&f, 1);
+            let ov: Vec<Str> = Vec::new();
+            if th_dw_opt(th_rc_get(&f, 2), &ov) {
+                text = th_cat(text,
+                    th_cat(th_s("\n"), ov[0]));
+            };
+            th_push_str(&parts, th_cat(th_s("T|"), text));
+        } else if th_eq(kind, th_s("L")) {
+            th_push_str(&parts, th_cat(th_s("T|"),
+                th_cat(th_s("The working directory has been changed to "),
+                    th_cat(th_rc_get(&f, 1),
+                        th_s(".")))));
+        };
+        th_push_str(&out,
+            th_cat(th_cat(role, th_s("^")),
+                th_lc_join(&parts, th_s("#"))));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_rc_render_msgs(msgs: &Vec<Str>) -> Str {
+    if len(msgs) == 0 { return th_s("-"); };
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(msgs) {
+        let mf: Vec<Str> = th_rc_fields(msgs[i as usize],
+            94);
+        let parts: Str = th_rc_get(&mf, 1);
+        let rendered: Vec<Str> = Vec::new();
+        if parts.len > 0 {
+            let list: Vec<Str> = th_rc_fields(parts, 35);
+            let j: u64 = 0;
+            while j < len(list) {
+                let pf: Vec<Str> = th_rc_fields(
+                    list[j as usize], 124);
+                let pk: Str = th_rc_get(&pf, 0);
+                if th_eq(pk, th_s("T")) {
+                    th_push_str(&rendered,
+                        th_cat(th_s("T:"),
+                            th_dw_esc(th_rc_get(&pf, 1))));
+                } else if th_eq(pk, th_s("M")) {
+                    th_push_str(&rendered,
+                        th_cat(th_cat(th_s("M:"),
+                                th_rc_get(&pf, 1)),
+                            th_cat(th_cat(th_s("|"),
+                                    th_rc_get(&pf, 2)),
+                                th_cat(th_s("|"),
+                                    th_rc_get(&pf, 3)))));
+                } else {
+                    let items: Str = th_rc_get(&pf, 1);
+                    let ir: Vec<Str> = Vec::new();
+                    if items.len > 0 {
+                        let il: Vec<Str> = th_rc_fields(
+                            items, 43);
+                        let k: u64 = 0;
+                        while k < len(il) {
+                            let itf: Vec<Str> =
+                                th_rc_fields(
+                                    il[k as usize], 96);
+                            if th_eq(th_rc_get(&itf, 0),
+                                    th_s("t")) {
+                                th_push_str(&ir,
+                                    th_cat(th_s("t:"),
+                                        th_dw_esc(
+                                            th_rc_get(
+                                                &itf, 1))));
+                            } else {
+                                th_push_str(&ir,
+                                    th_cat(th_cat(
+                                            th_s("f:"),
+                                            th_rc_get(
+                                                &itf, 1)),
+                                        th_cat(th_cat(
+                                                th_s("|"),
+                                                th_rc_get(
+                                                    &itf,
+                                                    2)),
+                                            th_cat(th_cat(
+                                                    th_s(
+                                                        "|"),
+                                                    th_rc_get(
+                                                        &itf,
+                                                        3)),
+                                                th_cat(
+                                                    th_s(
+                                                        "|"),
+                                                    th_rc_get(
+                                                        &itf,
+                                                        4))))));
+                            };
+                            k = k + 1;
+                        }
+                    };
+                    th_push_str(&rendered,
+                        th_cat(th_s("R:["),
+                            th_cat(th_lc_join(&ir,
+                                    th_s(",")),
+                                th_s("]"))));
+                };
+                j = j + 1;
+            }
+        };
+        th_push_str(&out,
+            th_cat(th_cat(th_rc_get(&mf, 0), th_s(":")),
+                th_dw_render_csv(&rendered)));
+        i = i + 1;
+    }
+    return th_lc_join(&out, th_s(";"));
+}
+fn th_rc_of_history_render(history: Str) -> Str {
+    let msgs: Vec<Str> = th_rc_of_history(history);
+    return th_rc_render_msgs(&msgs);
+}
+fn th_rc_is_removed_note(text: Str) -> Str {
+    return th_rc_tf(th_rc_starts(text, th_s("[This ")));
+}
+fn th_rc_removed_notes(msgs: &Vec<Str>) -> Vec<Str> {
+    // per msg: notes joined ` or -
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(msgs) {
+        let mf: Vec<Str> = th_rc_fields(msgs[i as usize],
+            94);
+        let parts: Str = th_rc_get(&mf, 1);
+        let notes: Vec<Str> = Vec::new();
+        if parts.len > 0 {
+            let list: Vec<Str> = th_rc_fields(parts, 35);
+            let j: u64 = 0;
+            while j < len(list) {
+                let pf: Vec<Str> = th_rc_fields(
+                    list[j as usize], 124);
+                if th_eq(th_rc_get(&pf, 0), th_s("T"))
+                    && th_rc_starts(th_rc_get(&pf, 1),
+                        th_s("[This ")) {
+                    th_push_str(&notes, th_rc_get(&pf, 1));
+                } else if th_eq(th_rc_get(&pf, 0),
+                        th_s("R")) {
+                    let items: Str = th_rc_get(&pf, 1);
+                    if items.len > 0 {
+                        let il: Vec<Str> = th_rc_fields(
+                            items, 43);
+                        let k: u64 = 0;
+                        while k < len(il) {
+                            let itf: Vec<Str> =
+                                th_rc_fields(
+                                    il[k as usize], 96);
+                            if th_eq(th_rc_get(&itf, 0),
+                                    th_s("t"))
+                                && th_rc_starts(
+                                    th_rc_get(&itf, 1),
+                                    th_s("[This ")) {
+                                th_push_str(&notes,
+                                    th_rc_get(&itf, 1));
+                            };
+                            k = k + 1;
+                        }
+                    };
+                };
+                j = j + 1;
+            }
+        };
+        if len(notes) == 0 {
+            th_push_str(&out, th_s("-"));
+        } else {
+            th_push_str(&out, th_lc_join(&notes, th_s("`")));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_rc_removed_notes_render(history: Str) -> Str {
+    let msgs: Vec<Str> = th_rc_of_history(history);
+    let notes: Vec<Str> = th_rc_removed_notes(&msgs);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(notes) {
+        if th_eq(notes[i as usize], th_s("-")) {
+            th_push_str(&out, th_s("-"));
+        } else {
+            let list: Vec<Str> = th_rc_fields(
+                notes[i as usize], 96);
+            let esc: Vec<Str> = Vec::new();
+            let j: u64 = 0;
+            while j < len(list) {
+                th_push_str(&esc, th_dw_esc(list[j as usize]));
+                j = j + 1;
+            }
+            th_push_str(&out, th_lc_join(&esc, th_s("`")));
+        };
+        i = i + 1;
+    }
+    if len(out) == 0 { return th_s("-"); };
+    return th_lc_join(&out, th_s("~"));
+}
+// append_notes: notes spec per msg ~ joined, each - or
+// notes ` joined
+fn th_rc_append_notes(history: Str, notes_spec: Str) -> Str {
+    let msgs: Vec<Str> = th_rc_fields(history, 126);
+    let notes_list: Vec<Str> = th_rc_fields(notes_spec, 126);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(msgs) {
+        let msg: Str = msgs[i as usize];
+        let notes: Str = th_rc_get(&notes_list, i as i64);
+        if th_eq(notes, th_s("-")) || notes.len == 0 {
+            th_push_str(&out, msg);
+        } else {
+            let note_list: Vec<Str> = th_rc_fields(notes, 96);
+            let note: Str = th_lc_join(
+                &note_list, th_s("\n\n"));
+            let f: Vec<Str> = th_rc_fields(msg, 94);
+            let kind: Str = th_rc_get(&f, 0);
+            if th_eq(kind, th_s("U")) {
+                let text: Str = th_rc_get(&f, 1);
+                if text.len == 0 {
+                    text = note;
+                } else {
+                    text = th_cat(text,
+                        th_cat(th_s("\n\n"), note));
+                };
+                th_push_str(&out,
+                    th_cat(th_cat(th_s("U^"), text),
+                        th_s("^-")));
+            } else if th_eq(kind, th_s("Y")) {
+                th_push_str(&out,
+                    th_cat(th_s("Y^"),
+                        th_cat(th_rc_get(&f, 1),
+                            th_cat(th_s("\n\n"), note))));
+            } else if th_eq(kind, th_s("A")) {
+                let parts: Str = th_rc_get(&f, 1);
+                let np: Str = th_cat(th_s("T|"), note);
+                if parts.len > 0 {
+                    np = th_cat(th_cat(parts, th_s("#")),
+                        np);
+                };
+                th_push_str(&out, th_cat(th_s("A^"), np));
+            } else {
+                th_push_str(&out, msg);
+            };
+        };
+        i = i + 1;
+    }
+    return th_lc_join(&out, th_s("~"));
+}
+fn th_rc_append_notes_render(history: Str, notes: Str)
+        -> Str {
+    return th_dw_esc(th_rc_append_notes(history, notes));
+}
+fn th_rc_measure_history(history: Str) -> Str {
+    let msgs: Vec<Str> = th_rc_of_history(history);
+    return th_rc_measure_msgs(&msgs);
+}
+// bound summary render: history with notes marked + measured
+fn th_rc_bound_summary(history: Str, overrides: Str) -> Str {
+    let msgs: Vec<Str> = th_rc_of_history(history);
+    let bounded: Vec<Str> = th_rc_bound_media(&msgs,
+        overrides);
+    let measured: Str = th_rc_measure_msgs(&bounded);
+    let notes: Vec<Str> = th_rc_removed_notes(&bounded);
+    let appended: Str = th_rc_append_notes(history,
+        th_lc_join(&notes, th_s("~")));
+    return th_cat(th_dw_esc(th_rc_mark_notes(appended)),
+        th_cat(th_s("#"), measured));
+}
+fn th_rc_mark_notes(s: Str) -> Str {
+    // replace [This ... ] note bodies with <note>
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < s.len {
+        if i + 6 <= s.len
+            && th_eq(str_sub(s, i, 6), th_s("[This ")) {
+            let j: u64 = i;
+            while j < s.len && str_byte(s, j) != 93 {
+                j = j + 1;
+            }
+            out = th_cat(out, th_s("<note>"));
+            i = j + 1;
+        } else {
+            out = th_cat(out, str_sub(s, i, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+// ----- learned caps service -----
+fn th_rc_to_window(trigger: i64) -> Str {
+    let target: i64 = trigger;
+    if trigger > 1 {
+        target = trigger * 3 / 4;
+        if target < 1 { target = 1; };
+    };
+    return th_cat(th_rc_i64(trigger),
+        th_cat(th_s(":"), th_rc_i64(target)));
+}
+fn th_rc_counts_get(counts: Str, kind: Str) -> Str {
+    if th_eq(counts, th_s("-")) || counts.len == 0 {
+        return th_s("-");
+    };
+    let entries: Vec<Str> = th_rc_fields(counts, 44);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let ef: Vec<Str> = th_rc_fields(entries[i as usize],
+            58);
+        if th_eq(th_rc_get(&ef, 0), kind) {
+            return th_cat(th_cat(th_rc_get(&ef, 1),
+                    th_s(":")),
+                th_rc_get(&ef, 2));
+        };
+        i = i + 1;
+    }
+    return th_s("-");
+}
+fn th_rc_counts_set(counts: Str, kind: Str, cap: i64)
+        -> Str {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out,
+        th_cat(th_cat(kind, th_s(":")),
+            th_rc_to_window(cap)));
+    if th_eq(counts, th_s("-")) == false
+        && counts.len > 0 {
+        let entries: Vec<Str> = th_rc_fields(counts, 44);
+        let i: u64 = 0;
+        while i < len(entries) {
+            let ef: Vec<Str> = th_rc_fields(
+                entries[i as usize], 58);
+            if th_eq(th_rc_get(&ef, 0), kind) == false {
+                th_push_str(&out, entries[i as usize]);
+            };
+            i = i + 1;
+        }
+    };
+    return th_lc_join(&out, th_s(","));
+}
+fn th_rc_merge_counts(route: Str, session: Str) -> Str {
+    if th_eq(route, th_s("-")) { return session; };
+    if th_eq(session, th_s("-")) { return route; };
+    let merged: Str = route;
+    let kinds: Vec<Str> = th_rc_fields(
+        th_s("image,pdf,video,audio"), 44);
+    let i: u64 = 0;
+    while i < len(kinds) {
+        let kind: Str = kinds[i as usize];
+        let sw: Str = th_rc_counts_get(session, kind);
+        if th_eq(sw, th_s("-")) == false {
+            let sf: Vec<Str> = th_rc_fields(sw, 58);
+            let strig: i64 = th_lc_parse_int(
+                th_rc_get(&sf, 0));
+            let mw: Str = th_rc_counts_get(merged, kind);
+            let take: bool = th_eq(mw, th_s("-"));
+            if take == false {
+                let mf: Vec<Str> = th_rc_fields(mw, 58);
+                if strig < th_lc_parse_int(
+                        th_rc_get(&mf, 0)) {
+                    take = true;
+                };
+            };
+            if take {
+                let out: Vec<Str> = Vec::new();
+                th_push_str(&out,
+                    th_cat(th_cat(kind, th_s(":")),
+                        sw));
+                let entries: Vec<Str> = th_rc_fields(
+                    merged, 44);
+                let j: u64 = 0;
+                while j < len(entries) {
+                    let ef: Vec<Str> = th_rc_fields(
+                        entries[j as usize], 58);
+                    if th_eq(th_rc_get(&ef, 0), kind)
+                        == false {
+                        th_push_str(&out,
+                            entries[j as usize]);
+                    };
+                    j = j + 1;
+                }
+                merged = th_lc_join(&out, th_s(","));
+            };
+        };
+        i = i + 1;
+    }
+    return merged;
+}
+// next_cap render - | reuse | explicit:N | halved:N
+fn th_rc_next_cap(count: i64, maxv: Str, prev: i64) -> Str {
+    let has_max: bool = th_eq(maxv, th_s("-")) == false;
+    let maxn: i64 = 0;
+    if has_max {
+        maxn = th_lc_parse_int(
+            str_sub(maxv, 2, maxv.len - 2));
+    };
+    if prev < count
+        && (has_max == false || maxn >= prev) {
+        return th_s("reuse");
+    };
+    if has_max && maxn < count && maxn < prev {
+        return th_cat(th_s("explicit:"),
+            th_rc_i64(maxn));
+    };
+    let halved: Str = th_s("-");
+    if count <= 1 {
+        if has_max && maxn == 0 && prev > 0 {
+            halved = th_s("0");
+        };
+    } else {
+        let m: i64 = count;
+        if prev < m { m = prev; };
+        let h: i64 = m / 2;
+        if h < 1 { h = 1; };
+        halved = th_rc_i64(h);
+    };
+    if th_eq(halved, th_s("-")) { return th_s("-"); };
+    if th_lc_parse_int(halved) >= prev {
+        return th_s("-");
+    };
+    return th_cat(th_s("halved:"), halved);
+}
+// script state helpers over entry vecs
+fn th_rc_assoc_get(entries: &Vec<Str>, key: Str) -> Str {
+    let i: u64 = 0;
+    while i < len(entries) {
+        let f: Vec<Str> = th_rc_fields(entries[i as usize],
+            96);
+        if th_eq(th_rc_get(&f, 0), key) {
+            return th_rc_get(&f, 1);
+        };
+        i = i + 1;
+    }
+    return th_s("-");
+}
+fn th_rc_assoc_set(entries: &Vec<Str>, key: Str,
+        value: Str) {
+    let i: u64 = 0;
+    while i < len(entries) {
+        let f: Vec<Str> = th_rc_fields(entries[i as usize],
+            96);
+        if th_eq(th_rc_get(&f, 0), key) {
+            entries[i as usize] = th_cat(
+                th_cat(key, th_s("`")), value);
+            return;
+        };
+        i = i + 1;
+    }
+    th_push_str(entries,
+        th_cat(th_cat(key, th_s("`")), value));
+}
+fn th_rc_session_get(sessions: &Vec<Str>, session: Str,
+        route: Str) -> Str {
+    return th_rc_assoc_get(sessions,
+        th_cat(th_cat(session, th_s("~")), route));
+}
+fn th_rc_session_set(sessions: &Vec<Str>, session: Str,
+        route: Str, patch_counts: Str, patch_total: Str) {
+    let existing: Str = th_rc_session_get(sessions,
+        session, route);
+    let counts: Str = patch_counts;
+    let total: Str = patch_total;
+    if th_eq(existing, th_s("-")) == false {
+        let ef: Vec<Str> = th_rc_fields(existing, 124);
+        if th_eq(patch_counts, th_s("-"))
+            || patch_counts.len == 0 {
+            counts = th_rc_get(&ef, 0);
+        };
+        if th_eq(patch_total, th_s("-")) {
+            total = th_rc_get(&ef, 1);
+        };
+    };
+    if counts.len == 0 { counts = th_s("-"); };
+    th_rc_assoc_set(sessions,
+        th_cat(th_cat(session, th_s("~")), route),
+        th_cat(th_cat(counts, th_s("|")), total));
+}
+fn th_rc_bounds_of(route_counts: &Vec<Str>,
+        sessions: &Vec<Str>, session: Str, route: Str)
+        -> Str {
+    let route_c: Str = th_rc_assoc_get(route_counts, route);
+    let sess: Str = th_rc_session_get(sessions, session,
+        route);
+    let sess_counts: Str = th_s("-");
+    let total: Str = th_s("-");
+    if th_eq(sess, th_s("-")) == false {
+        let ef: Vec<Str> = th_rc_fields(sess, 124);
+        sess_counts = th_rc_get(&ef, 0);
+        total = th_rc_get(&ef, 1);
+    };
+    let counts: Str = th_rc_merge_counts(route_c,
+        sess_counts);
+    if th_eq(counts, th_s("-"))
+        && th_eq(total, th_s("-")) {
+        return th_s("-");
+    };
+    let out: Vec<Str> = Vec::new();
+    if th_eq(counts, th_s("-")) == false {
+        th_push_str(&out, counts);
+    };
+    if th_eq(total, th_s("-")) == false {
+        th_push_str(&out, th_cat(th_s("T:"), total));
+    };
+    return th_lc_join(&out, th_s(","));
+}
+fn th_rc_record_count(route_counts: &Vec<Str>,
+        sessions: &Vec<Str>, session: Str, route: Str,
+        message: Str, sent: Str) -> bool {
+    let parsed: Str = th_rc_parse_media_count_limit(
+        message);
+    let pf: Vec<Str> = th_rc_fields(parsed, 124);
+    let kinds: Vec<Str> = th_rc_fields(th_rc_get(&pf, 0),
+        44);
+    let maxv: Str = th_rc_get(&pf, 1);
+    let current_route: Str = th_rc_assoc_get(route_counts,
+        route);
+    let sess: Str = th_rc_session_get(sessions, session,
+        route);
+    let current_session: Str = th_s("-");
+    if th_eq(sess, th_s("-")) == false {
+        let ef: Vec<Str> = th_rc_fields(sess, 124);
+        current_session = th_rc_get(&ef, 0);
+    };
+    let share: bool = th_eq(maxv, th_s("-")) == false
+        && th_rc_scoped_cap(message) == false;
+    let next_route: Str = current_route;
+    let next_session: Str = current_session;
+    let will_shrink: bool = false;
+    let sent_counts: Vec<Str> = th_rc_fields(sent, 44);
+    let i: u64 = 0;
+    while i < len(kinds) {
+        let kind: Str = kinds[i as usize];
+        let idx: i64 = 3;
+        if th_eq(kind, th_s("image")) { idx = 0; };
+        if th_eq(kind, th_s("pdf")) { idx = 1; };
+        if th_eq(kind, th_s("video")) { idx = 2; };
+        let count: i64 = th_lc_parse_int(
+            th_rc_get(&sent_counts, idx));
+        if count != 0 {
+            let prev: i64 = 4611686018427387903;
+            let rw: Str = th_rc_counts_get(current_route,
+                kind);
+            if th_eq(rw, th_s("-")) == false {
+                let rf: Vec<Str> = th_rc_fields(rw, 58);
+                prev = th_lc_parse_int(th_rc_get(&rf, 0));
+            };
+            let sw: Str = th_rc_counts_get(
+                current_session, kind);
+            if th_eq(sw, th_s("-")) == false {
+                let sf: Vec<Str> = th_rc_fields(sw, 58);
+                let t: i64 = th_lc_parse_int(
+                    th_rc_get(&sf, 0));
+                if t < prev { prev = t; };
+            };
+            let update: Str = th_rc_next_cap(count, maxv,
+                prev);
+            if th_eq(update, th_s("-")) == false {
+                will_shrink = true;
+                if th_eq(update, th_s("reuse"))
+                    == false {
+                    let colon: i64 = th_lc_find(update,
+                        58);
+                    let cap: i64 = th_lc_parse_int(
+                        str_sub(update, (colon + 1) as u64,
+                            update.len
+                                - (colon + 1) as u64));
+                    if th_rc_starts(update,
+                            th_s("explicit:"))
+                        && share {
+                        next_route = th_rc_counts_set(
+                            next_route, kind, cap);
+                    } else {
+                        next_session = th_rc_counts_set(
+                            next_session, kind, cap);
+                    };
+                };
+            };
+        };
+        i = i + 1;
+    }
+    if will_shrink == false { return false; };
+    if th_eq(next_route, th_s("-")) == false
+        && th_eq(next_route, current_route) == false {
+        th_rc_assoc_set(route_counts, route, next_route);
+    };
+    if th_eq(next_session, th_s("-")) == false
+        && th_eq(next_session, current_session) == false {
+        th_rc_session_set(sessions, session, route,
+            next_session, th_s("-"));
+    };
+    return true;
+}
+fn th_rc_record_payload(sessions: &Vec<Str>, session: Str,
+        route: Str, sent_bytes: i64) -> bool {
+    if sent_bytes <= 0 { return false; };
+    let sess: Str = th_rc_session_get(sessions, session,
+        route);
+    let prev: Str = th_s("-");
+    if th_eq(sess, th_s("-")) == false {
+        let ef: Vec<Str> = th_rc_fields(sess, 124);
+        let total: Str = th_rc_get(&ef, 1);
+        if th_eq(total, th_s("-")) == false {
+            let tf: Vec<Str> = th_rc_fields(total, 58);
+            prev = th_rc_get(&tf, 0);
+        };
+    };
+    let trigger: i64 = sent_bytes - 1;
+    if th_eq(prev, th_s("-")) == false {
+        let p: i64 = th_lc_parse_int(prev) - 1;
+        if p < trigger { trigger = p; };
+    };
+    if trigger < 0 { return false; };
+    th_rc_session_set(sessions, session, route, th_s("-"),
+        th_cat(th_rc_i64(trigger),
+            th_cat(th_s(":"),
+                th_rc_i64(trigger / 2))));
+    return true;
+}
+// wire script: ops newline joined, fields ` joined
+fn th_rc_wire_script(script: Str) -> Str {
+    let route_counts: Vec<Str> = Vec::new();
+    let sessions: Vec<Str> = Vec::new();
+    let log: Vec<Str> = Vec::new();
+    let ops: Vec<Str> = th_rc_fields(script, 10);
+    let i: u64 = 0;
+    while i < len(ops) {
+        let f: Vec<Str> = th_rc_fields(ops[i as usize], 9);
+        let kind: Str = th_rc_get(&f, 0);
+        if th_eq(kind, th_s("bound")) {
+            let overrides: Str = th_rc_bounds_of(
+                &route_counts, &sessions,
+                th_rc_get(&f, 1), th_rc_get(&f, 2));
+            th_push_str(&log,
+                th_cat(th_s("bound:"),
+                    th_rc_bound_summary(
+                        th_rc_get(&f, 3), overrides)));
+        } else if th_eq(kind, th_s("record")) {
+            let problem: Str = th_rc_get(&f, 3);
+            let ok: bool = false;
+            if th_eq(problem, th_s("media-limit")) {
+                ok = th_rc_record_count(&route_counts,
+                    &sessions, th_rc_get(&f, 1),
+                    th_rc_get(&f, 2), th_rc_get(&f, 4),
+                    th_rc_get(&f, 5));
+            } else if th_eq(problem,
+                    th_s("payload-too-large")) {
+                ok = th_rc_record_payload(&sessions,
+                    th_rc_get(&f, 1), th_rc_get(&f, 2),
+                    th_lc_parse_int(th_rc_get(&f, 6)));
+            };
+            th_push_str(&log,
+                th_cat(th_s("record:"), th_rc_tf(ok)));
+        } else if th_eq(kind, th_s("clear")) {
+            let kept: Vec<Str> = Vec::new();
+            let j: u64 = 0;
+            while j < len(sessions) {
+                let ef: Vec<Str> = th_rc_fields(
+                    sessions[j as usize], 96);
+                let key: Str = th_rc_get(&ef, 0);
+                if th_rc_starts(key,
+                        th_cat(th_rc_get(&f, 1),
+                            th_s("~"))) == false {
+                    th_push_str(&kept, sessions[j as usize]);
+                };
+                j = j + 1;
+            }
+            sessions = kept;
+            th_push_str(&log, th_s("clear"));
+        } else if th_eq(kind, th_s("bounds")) {
+            th_push_str(&log,
+                th_cat(th_s("bounds:"),
+                    th_rc_bounds_of(&route_counts,
+                        &sessions, th_rc_get(&f, 1),
+                        th_rc_get(&f, 2))));
+        };
+        i = i + 1;
+    }
+    return th_lc_join(&log, th_s(";"));
+}
