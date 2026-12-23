@@ -12158,25 +12158,35 @@ let rec render_node ?(level = 0) ctx node =
               [] entries
           in
           let count = List.length files in
-          if count = 0 then ([], [], [])
+          (* group-view.tsx InstructionsGroup: the header row
+             always mounts (even at 0 files, no Show guard on
+             the count) and expanded mounts Children mode
+             "normal" directly under it, no gap/margin *)
+          let label =
+            Printf.sprintf "Instructions: %d %s" count
+              (if count = 1 then "file" else "files")
+          in
+          let row =
+            inline_tool_row ~color:ctx.rc_color ~theme:ctx.rc_theme
+              ~width:ctx.rc_width ~icon:"\u{25c8}" ~pending:""
+              ?row_fg:
+                (if hovered then Some ctx.rc_theme.Tui_theme.text_base
+                 else None)
+              ~complete:true label
+          in
+          if expanded then
+            let child_lines, child_summaries, child_anchors =
+              render_children ()
+            in
+            let lines = append_tail row child_lines in
+            ( lines,
+              own_span (List.length lines) true
+              :: shift_spans (List.length row) child_summaries,
+              group_anchor (List.length lines)
+              @ shift_anchors (List.length row) child_anchors )
           else
-            let label =
-              Printf.sprintf "Instructions: %d %s" count
-                (if count = 1 then "file" else "files")
-            in
-            let row =
-              inline_tool_row ~color:ctx.rc_color ~theme:ctx.rc_theme
-                ~width:ctx.rc_width ~icon:"\u{25c8}" ~pending:""
-                ?row_fg:
-                  (if hovered then Some ctx.rc_theme.Tui_theme.text_base
-                   else None)
-                ~complete:true label
-            in
-            (* group-view.tsx InstructionsGroup mounts only the
-               header row: the disclosure toggle flips state but
-               no children ever render, expanded or not *)
             ( row,
-              [ own_span (List.length row) expanded ],
+              [ own_span (List.length row) false ],
               group_anchor (List.length row) )
       | GActivity ->
           let label, active = activity_summary kept_entries completed in
