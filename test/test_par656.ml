@@ -75,8 +75,8 @@ let () =
     (not (Tui_message.is_group_hover_key "compaction:comp656"));
   check "activity still hovers"
     (Tui_message.is_transcript_hover_key "activity:msg1:0");
-  check "turn usage does not hover"
-    (not (Tui_message.is_transcript_hover_key "turn-usage:msg1"));
+  check "turn usage hovers (par660)"
+    (Tui_message.is_transcript_hover_key "turn-usage:msg1");
   check "subagent does not hover"
     (not (Tui_message.is_transcript_hover_key "subagent:ses1"));
   check "bare compaction prefix does not hover"
