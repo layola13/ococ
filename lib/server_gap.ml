@@ -1792,16 +1792,17 @@ let persist_push state =
   match state.db with
   | None -> ()
   | Some db ->
-      Kv.set db "push:settings" state.push_settings;
       let live =
         Hashtbl.fold
           (fun id device acc -> (id, device) :: acc)
           state.push_devices []
       in
-      List.iter
-        (fun (id, device) ->
-          Kv.set db ("push:device:" ^ id) (push_device_stored_json device))
-        live;
+      Kv.set_many db
+        (("push:settings", state.push_settings)
+        :: List.map
+             (fun (id, device) ->
+               ("push:device:" ^ id, push_device_stored_json device))
+             live);
       List.iter
         (fun (entry : Kv.entry) ->
           let id =
@@ -1810,10 +1811,11 @@ let persist_push state =
           if not (Hashtbl.mem state.push_devices id) then
             Kv.remove db entry.key)
         (Kv.scan_all db "push:device:");
-      Hashtbl.iter
-        (fun session_id bell ->
-          Kv.set db ("push:session:" ^ session_id) bell)
-        state.push_session_bells;
+      Kv.set_many db
+        (Hashtbl.fold
+           (fun session_id bell acc ->
+             ("push:session:" ^ session_id, bell) :: acc)
+           state.push_session_bells []);
       List.iter
         (fun (entry : Kv.entry) ->
           let session_id =

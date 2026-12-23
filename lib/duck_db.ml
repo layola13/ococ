@@ -387,6 +387,13 @@
    writes cannot batch without delaying or weakening
    the acknowledgement.  See docs/DUCK-DB.md phase 48.
 
+   Phase 49: explicit kv batch ([kv_set_many]).  A caller
+   that already holds the whole batch up front gets one
+   save/fsync for it with sequential-[kv_set] semantics and
+   all-or-nothing failure; the per-call path and its
+   durability acknowledgement are unchanged, no format
+   change.  See docs/DUCK-DB.md phase 49.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -1582,6 +1589,66 @@ let kv_set db ~now_ms key value =
       | None ->
           insert db kv_table
             [ Text key; Text value; Int now_ms; Int now_ms ])
+
+(* Phase 49: explicit batch set.  The caller hands over the
+   whole batch up front, so one [save] (one journal append,
+   one fsync) persists it -- unlike sequential [kv_set]+save
+   calls, whose per-call durability acknowledgement cannot be
+   group-committed without weakening it (phase 48).  Semantics
+   are exactly sequential [kv_set] applied in list order (same
+   rows, same row order, duplicate keys last-wins, same
+   timestamps), except failure is all-or-nothing: every pair
+   is cell-validated and the net-new-key capacity is checked
+   before any row changes, so a rejected batch applies none
+   of it (sequential calls would have applied the prefix).
+   An empty batch is [Ok ()] and touches nothing.  The kv
+   table is materialized by the pre-check (kv is small by
+   design); a missing/corrupt kv table errors before any
+   change, where sequential [kv_set] would error per call. *)
+let kv_set_many db ~now_ms pairs =
+  match pairs with
+  | [] -> Ok ()
+  | _ -> (
+      let rec validate = function
+        | [] -> Ok ()
+        | (key, value) :: rest -> (
+            match check_cells [ Text key; Text value ] with
+            | Ok () -> validate rest
+            | Error _ as e -> e)
+      in
+      match validate pairs with
+      | Error _ as e -> e
+      | Ok () -> (
+          match select_all db kv_table with
+          | Error _ as e -> e
+          | Ok rows ->
+              let existing =
+                List.filter_map
+                  (function Text k :: _ -> Some k | _ -> None)
+                  rows
+              in
+              let new_keys =
+                List.fold_left
+                  (fun acc (key, _) ->
+                    if List.mem key existing || List.mem key acc
+                    then acc
+                    else key :: acc)
+                  [] pairs
+              in
+              if List.length rows + List.length new_keys > max_rows
+              then
+                Error ("over " ^ string_of_int max_rows ^ " rows")
+              else
+                (* pre-validated: each [kv_set] now succeeds;
+                   propagate defensively if that ever changes *)
+                let rec apply = function
+                  | [] -> Ok ()
+                  | (key, value) :: rest -> (
+                      match kv_set db ~now_ms key value with
+                      | Ok () -> apply rest
+                      | Error _ as e -> e)
+                in
+                apply pairs))
 
 let kv_delete db key =
   delete_where db kv_table (function Text k :: _ -> k = key | _ -> false)

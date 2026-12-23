@@ -3809,3 +3809,93 @@ meta 冷约 0.0006s。无回归。
 - bear 真实图 sync/hash 复测、断电耐久
   未验；逐 persist fsync 耐久口径差为
   已定性不降级项，稀疏散布冷 list 未消。
+
+## 第四十九阶段（2026-12-24，kv 显式批量 API）
+
+自选二选一：A) kv 显式批量 API 组提交不
+降级；B) 稀疏散布自适应 gap。选 A：收益
+可实测且硬门槛（暖路径不退步）天然成立
+——逐次路径一行未改；B 须区分冷/暖选路，
+误判即暖退步，且散布冷 list 上限收益约
+0.27s/次。只合成数据，无格式变更
+（DUCKDB7）。
+
+### 机制
+
+phase48 已定性：顺序逐次 kv set+save 的
+组提交只能延迟确认或先确认后落盘，均
+降级，不做。本阶段给已持有整批的调用方
+显式入口：
+
+- `Duck_db.kv_set_many db ~now_ms pairs`：
+  全批 cell 预校验 + 净新键容量预检后，
+  按表序逐个走既有 kv_set（行、行序、重复
+  键后胜、时间戳与逐次完全一致，单测逐字
+  对照 kv_rows）；调用方一次 save 即一次
+  journal append + 一次 fsync 持久整批。
+- 失败语义（与逐次唯一差异，明记）：整批
+  全有全无——任一 pair 超界或净新键超
+  max_rows，整批拒绝、一行不落（逐次会
+  落前缀）；kv 表缺失/损坏在预检报错、
+  不落行；空批 Ok 不触碰（无 kv 表亦 Ok）。
+  预检 select_all 物化 kv 表（kv 按设计小）。
+- `Kv.set_many`：duck 一次锁、一次
+  kv_set_many、一次 persist，拒绝整批丢弃
+  并 stderr 注记（同 set 丢弃口径）；sqlite
+  单条 BEGIN IMMEDIATE..COMMIT 脚本。两
+  后端各自继承本后端 set 语义（duck 替换
+  重置 time_created、sqlite 保留——既有
+  差异，未动）。
+- 已接现成批量调用点两处：mcp_wiring
+  save_listing（同值多键）、server_gap
+  persist_push（settings+devices 一批、
+  sessions 一批；stale remove 仍逐个，未
+  动）。其余 Kv.set 调用点均为单键确认
+  形，不接。
+
+### 读数（合成，workspace btrfs，200B 值，5 轮中位）
+
+| 键数 | 逐次 set+save | 一批 set_many+save | 倍数 |
+|---|---|---|---|
+| 10 | 0.256s | 0.0097s | 约 26× |
+| 50 | 0.655s | 0.0138s | 约 48× |
+| 200 | 5.96s | 0.024s | 约 248× |
+
+逐次 200 次 phase48 测 4.755s、本轮中位
+5.96s（3.90–7.77，fsync 方差大）；批量
+仍付一次 fsync（约 10–24ms 量级），不是
+零成本。诚实边界：批量只服务调用时已
+持有整批者；逐次确认写入的 fsync 成本与
+sqlite WAL NORMAL 的差距未消（定性不
+降级）；persist_push 的 remove 逐个
+persist 未批量化；断电耐久未验（同逐次
+口径，一次 fsync 后整批同耐久）。
+
+defgraph 复测（REPORT phase49 节）：large/DAG
+文件逐字不变，meta 0.0077 / 全行批量
+0.0147 / 单查 0.0149s（6 轮首轮不计中位，
+本阶段未动读路径，差异在噪声），校验和
+不变；DAG 闭包 full 冷约 0.0007、meta 冷
+约 0.0006s。无回归。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase49 11/11 ok：200 键
+  批量重开、与逐次 kv_set 行逐字等价
+  （含替换/重复键）、重复后胜单行、替换+
+  新增、超界整批拒绝不落行、空批（有/无
+  kv 表）、缺表非空报错、单 pair、Kv.set_many
+  duck/sqlite 双后端端到端。
+- phase19-48 基线 1318 ok 全过，加 phase49
+  共 1329 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。领域测试 test_mcp_wiring、
+  test_server_gap 均 rc=0。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项，稀疏散布冷 list 未消。

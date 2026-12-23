@@ -700,9 +700,10 @@ let save_listing registry server =
           ~updated:(Int64.to_int (Sqlite_store.now_ms ()))
           retained
       in
-      List.iter
-        (fun key -> Kv.set db key value)
-        (saved_keys registry server server.credential_id)
+      Kv.set_many db
+        (List.map
+           (fun key -> (key, value))
+           (saved_keys registry server server.credential_id))
   | _ -> ()
 
 let remove_saved registry server =

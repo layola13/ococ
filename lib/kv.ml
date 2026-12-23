@@ -127,6 +127,58 @@ let set (db : Sqlite_store.t) key value =
        ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
           time_updated = excluded.time_updated;"))
 
+(* Phase 49: explicit batch set for callers that already hold
+   the whole batch (mcp saved-listing keys, push persist).
+   Duck: one lock hold, one [Duck_db.kv_set_many], one persist
+   (one journal append + fsync) for the batch; a rejected
+   batch applies none of it and is dropped whole with a
+   stderr note, like a dropped [set].  Sqlite: one
+   BEGIN IMMEDIATE..COMMIT script.  Per-key semantics are
+   each backend's [set] applied in list order (duplicate keys
+   last-wins); an empty batch is a no-op.  Sequential [set]
+   calls keep their per-call durability acknowledgement --
+   this entry point exists precisely so batching never has
+   to weaken it (phase 48). *)
+let set_many (db : Sqlite_store.t) pairs =
+  match pairs with
+  | [] -> ()
+  | _ ->
+      if duck_enabled () then
+        with_duck db (fun state ->
+            if state.broken = None then
+              match
+                Duck_db.kv_set_many state.duck
+                  ~now_ms:(Sqlite_store.now_ms ())
+                  (List.map
+                     (fun (key, value) -> (key, Json.to_string value))
+                     pairs)
+              with
+              | Ok () -> duck_persist state
+              | Error msg ->
+                  Printf.eprintf
+                    "kv duck backend: set_many of %d dropped: %s\n%!"
+                    (List.length pairs) msg)
+      else
+        let now = Sqlite_store.now_ms () in
+        let insert (key, value) =
+          "INSERT INTO kv (key, value, time_created, time_updated) \
+           VALUES ("
+          ^ String.concat ", "
+              [
+                Sqlite_store.sql_text key;
+                Sqlite_store.sql_text (Json.to_string value);
+                Int64.to_string now;
+                Int64.to_string now;
+              ]
+          ^ ") ON CONFLICT(key) DO UPDATE SET value = \
+             excluded.value, time_updated = excluded.time_updated;\n"
+        in
+        ignore
+          (Sqlite_store.exec db
+             ("BEGIN IMMEDIATE;\n"
+             ^ String.concat "" (List.map insert pairs)
+             ^ "COMMIT;"))
+
 let remove (db : Sqlite_store.t) key =
   if duck_enabled () then
     with_duck db (fun state ->
