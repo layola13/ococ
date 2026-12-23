@@ -24745,9 +24745,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && stuck_header_of state <> None
       in
       (* group-view.tsx / CompactionMessage / TurnTokenUsage /
-         SessionNoticeMessageV2 onMouseOver/onMouseOut: the
+         SessionNoticeMessageV2 / ExecuteCallView
+         onMouseOver/onMouseOut: the
          disclosure header (or foldable compaction divider,
-         turn-usage summary, or subagent completion notice)
+         turn-usage summary, subagent completion notice, or
+         expandable execute call row)
          row under the pointer takes the hover color; leaving
          the row (or the transcript) clears it.  The sticky
          copy on the first line is stuck_hovered's. *)

@@ -7868,7 +7868,7 @@ let tool_part_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(permission = false)
     ?(diff_view = Auto) ?(diff_wrap = Wrap_word)
     ?(subagent_costs = []) ?(model_names = []) ?(subagent_running = [])
-    ?directory ?(expanded_keys = [])
+    ?directory ?(expanded_keys = []) ?hovered_key
     ~width
     (part : Message.assistant_content) =
   (* Edit view: config diffs.view, auto = split when the full
@@ -8681,9 +8681,18 @@ let tool_part_lines ?(color = true) ?(theme = Tui_theme.default)
                       List.mem (tool_execute_key part_id index)
                         expanded_keys
                     in
+                    (* ExecuteCallView color(): error, then hover
+                       (text.base; the signal only sets on an
+                       expandable call, input non-empty), then
+                       expanded/interrupted decrease(muted) *)
                     let fg =
                       if call_status = "error" then
                         theme.Tui_theme.text_feedback_error.base
+                      else if
+                        call_input <> []
+                        && hovered_key
+                           = Some (tool_execute_key part_id index)
+                      then theme.Tui_theme.text_base
                       else if expanded || call_status = "interrupted" then
                         Tui_theme.decrease theme
                           theme.Tui_theme.text_muted 1
@@ -9520,6 +9529,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?(permission_tools = [])
     ?(compaction_fold = false) ?(compaction_expanded = true)
     ?(compaction_hovered = false) ?(notice_hovered = false)
+    ?hovered_key
     ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0)
     ?(agent_colors = []) ?(session_agent = "build") ?(new_designs = true)
     ?model_name
@@ -9582,7 +9592,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
               (tool_part_lines ~color ~theme ~animations ~frame
                  ~permission:(List.mem id permission_tools) ?diff_view
                  ?diff_wrap ~subagent_costs ~model_names ~subagent_running
-                 ?directory ~expanded_keys:expanded_groups
+                 ?directory ~expanded_keys:expanded_groups ?hovered_key
                  ~width part
               :: acc)
               tail
@@ -10745,11 +10755,39 @@ let is_group_hover_key key =
    shares the "subagent:<child>" navigation span, does not
    light the notice, nor the notice it).  The app's mouse-move
    hit test rides this predicate. *)
+(* ExecuteCallView disclosure key "execute <part id> <index>"
+   (tool_execute_key): the part it names, when the index is a
+   plain number.  The other space keys (error/details/shell/
+   shellmsg toggles, execute-dialog:) never hover. *)
+let execute_call_hover_part key =
+  let prefix = "execute " in
+  if
+    String.length key <= String.length prefix
+    || String.sub key 0 (String.length prefix) <> prefix
+  then None
+  else
+    let rest =
+      String.sub key (String.length prefix)
+        (String.length key - String.length prefix)
+    in
+    match String.rindex_opt rest ' ' with
+    | Some i when i > 0 && i + 1 < String.length rest ->
+        let rec digits j =
+          j >= String.length rest
+          || (rest.[j] >= '0' && rest.[j] <= '9' && digits (j + 1))
+        in
+        if digits (i + 1) then Some (String.sub rest 0 i) else None
+    | _ -> None
+
 let is_transcript_hover_key key =
   is_group_hover_key key
   || (String.length key > 11 && String.sub key 0 11 = "compaction:")
   || (String.length key > 11 && String.sub key 0 11 = "turn-usage:")
   || (String.length key > 7 && String.sub key 0 7 = "notice:")
+  (* ExecuteCallView: the summary row takes text.base under
+     the pointer, but only on an expandable call -- its span
+     exists only then, so the key alone is the gate *)
+  || execute_call_hover_part key <> None
 
 (* The message a hover key's row belongs to: the chunk that
    paints it (a nested group's owner reaches it through the
@@ -10778,6 +10816,10 @@ let hover_owner_message key =
           match strip_prefix "notice:" with
           | Some message_id -> Some message_id
           | None when strip_prefix "turn-usage:" <> None -> None
+          (* an execute-call key names a tool part, not its
+             message: the chunk loop carries its hover by
+             entry, like turn-usage *)
+          | None when execute_call_hover_part key <> None -> None
           | None ->
       let rest =
         match strip_prefix "activity:" with
@@ -11043,7 +11085,8 @@ let render_entry ctx entry =
           ~model_names:ctx.rc_model_names
           ~subagent_running:ctx.rc_subagent_running
           ?directory:ctx.rc_directory
-          ~expanded_keys:ctx.rc_expanded_groups ~width part
+          ~expanded_keys:ctx.rc_expanded_groups
+          ?hovered_key:ctx.rc_hovered_key ~width part
     | _ ->
         message_lines_flat ~color ~theme ~thinking:ctx.rc_thinking
           ~tps:ctx.rc_tps ~expanded_reasoning:ctx.rc_expanded_reasoning
@@ -11058,6 +11101,7 @@ let render_entry ctx entry =
           ~notice_hovered:
             (ctx.rc_hovered_key
              = Some (notice_key (Message.id entry.te_message)))
+          ?hovered_key:ctx.rc_hovered_key
           ~animations:ctx.rc_animations ~frame:ctx.rc_frame
           ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs ?model_name:ctx.rc_model_name
           ?duration:ctx.rc_duration ?diff_view:ctx.rc_diff_view
@@ -13226,13 +13270,31 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
         let base = params_of message chunk_neighbours.(index) in
         match ctx.rc_hovered_key with
         | Some key
-          when String.length key > 11
-               && String.sub key 0 11 = "turn-usage:"
-               && List.exists
-                    (function
-                      | TEntry entry -> turn_usage_entry_key entry = Some key
-                      | TGroup _ -> false)
-                    chunk_nodes.(index) ->
+          when (String.length key > 11
+                && String.sub key 0 11 = "turn-usage:"
+                && List.exists
+                     (function
+                       | TEntry entry ->
+                           turn_usage_entry_key entry = Some key
+                       | TGroup _ -> false)
+                     chunk_nodes.(index))
+               ||
+               (* ExecuteCallView hover likewise: its key names
+                  the execute tool part, which may paint in a
+                  grouped neighbour's chunk *)
+               (match execute_call_hover_part key with
+                | Some part_id ->
+                    List.exists
+                      (fun node ->
+                        List.exists
+                          (fun entry ->
+                            match entry.te_part with
+                            | Some (Message.Tool { id; _ }) ->
+                                id = part_id
+                            | _ -> false)
+                          (node_entries node))
+                      chunk_nodes.(index)
+                | None -> false) ->
             base ^ "|hover:" ^ key
         | _ -> base
       in
