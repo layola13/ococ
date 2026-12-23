@@ -1418,3 +1418,52 @@ disabled. The whole-harness native run exhausts the static
 provcfg segments (TH_SEGMENT) and concatenates in oracle
 order. Pty --script provcfg preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Config wire + server auth + state group + model preference
++ push crypto assembly landed (TUI54): lib/config_wire.ml,
+lib/server_auth.ml, lib/state_group.ml,
+lib/model_preference.ml and lib/push_crypto.ml
+deterministic semantics. Config_wire is observer_entries
+(Document/Integration/Wellknown collapse to Document,
+Directory kept) and create/reload wiring over injected
+entries with recording domain stubs: shell/websearch/
+tool-output/snapshot creation, observer subscribe and
+re-read, apply order shell/websearch/tool-output/snapshot/
+image/compaction/watcher/worktree, cleanup sweep, reload
+reapply plus subscriber refresh; watcher/worktree callback
+values are stub-derived. Server_auth is the cookie/ticket
+constants and labels, password_of/required, base64url
+encode, HMAC-SHA256 sign with label, constant-time
+ct_equal, equal_secret, verify_signature shape, issue/
+verify session and file ticket with now_ms injected
+(ticket expiry strict), and authorized (password or
+session token). State_group is the domain/group/batch
+state machine over an injected script: transforms replay
+in order, grouped failure detaches every member, reports
+once with the domain name, optional refresh notifies each
+affected domain once, disabled groups ignore later
+registrations, notify failure after successful replay
+propagates without disabling, dispose/reload/reload_grouped,
+and batch coalescing notify_batched until the outermost
+exit (pending survives a flush failure already cleared).
+Model_preference is key, normalize_variant (default maps
+to none), decode (non-empty provider/model and variant
+entries only), encode pretty JSON, file_path, load/save
+with fs injected in SLA and real /tmp files in the oracle
+(mkdir/tmp/rename plan), resolve/save_variant (stored
+default, replace moves to front), recent_models (dedup,
+cap 10), add_recent, favorite_models, set/toggle_favorite.
+Push_crypto is context, p256_spki, HKDF-SHA256, agree
+validation (base64 canonicality, 65-byte 0x04 point;
+openssl EC not modeled, so a valid point still yields
+none), and seal/open_sealed AES-256-GCM with nonce
+injected (dash is a deterministic random pattern) and
+context:id associated data. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs + oauthpkg + livecfg + provcfg + cfgauth segments
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script cfgauth preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.

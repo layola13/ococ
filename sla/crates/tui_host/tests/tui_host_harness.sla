@@ -70,6 +70,10 @@ fn main() {
                 h_provcfg();
                 return;
             };
+            if th_eq(seg, th_s("cfgauth")) {
+                h_cfgauth();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2266,6 +2270,7 @@ fn h_visual_screens() {
             h_oauthpkg();
             h_livecfg();
             h_provcfg();
+            h_cfgauth();
         },
     }
 }
@@ -11076,4 +11081,257 @@ fn h_provcfg_9() {
 }
 fn h_provcfg_10() {
     h_line("instr.render_update.machine_to_local", th_pc_render_update(th_s("/r@box1"), 0, th_s("/work|/work|true|linux|/tmp/oc"), th_s("full"), th_s("-"), 0, th_s("/work|/work|true|linux|/tmp/oc")));
+}
+fn h_cfgauth() {
+    h_line("wire.observer_entries.empty", th_ca_obs_entries(th_s("-")));
+    h_line("wire.observer_entries.doc", th_ca_obs_entries(th_s("D|info1")));
+    h_line("wire.observer_entries.integration", th_ca_obs_entries(th_s("I|info2")));
+    h_line("wire.observer_entries.wellknown", th_ca_obs_entries(th_s("W|info3")));
+    h_line("wire.observer_entries.directory", th_ca_obs_entries(th_s("R|/cfg")));
+    h_line("wire.observer_entries.mixed", th_ca_obs_entries(th_s("D|a;R|/x;I|b;W|c;R|/y")));
+    h_line("wire.observer_entries.docs_only", th_ca_obs_entries(th_s("D|a;D|b;D|c")));
+    h_line("wire.observer_entries.dirs_only", th_ca_obs_entries(th_s("R|/a;R|/b")));
+    h_line("wire.observer_entries.empty_info", th_ca_obs_entries(th_s("D|;R|")));
+    h_line("wire.observer_entries.order", th_ca_obs_entries(th_s("R|/1;D|a;R|/2;I|b")));
+    h_line("wire.create_reload.basic", th_ca_wire(th_s("/home"), th_s("/data"), th_s("/proj"), th_s("p1"), th_s("D|a;R|/cfg"), th_s("-")));
+    h_line("wire.create_reload.empty_entries", th_ca_wire(th_s("/home"), th_s("/data"), th_s("/proj"), th_s("p1"), th_s("-"), th_s("-")));
+    h_line("wire.create_reload.gitdir", th_ca_wire(th_s("/h"), th_s("/d"), th_s("/gitdir"), th_s("p2"), th_s("I|x;W|y"), th_s("-")));
+    h_line("wire.create_reload.reload_once", th_ca_wire(th_s("/home"), th_s("/data"), th_s("/proj"), th_s("p1"), th_s("D|a"), th_s("D|b;R|/z")));
+    h_line("wire.create_reload.reload_empty", th_ca_wire(th_s("/home"), th_s("/data"), th_s("/proj"), th_s("p1"), th_s("D|a;D|b"), th_s("-")));
+    h_line("wire.create_reload.reload_twice", th_ca_wire(th_s("/home"), th_s("/data"), th_s("/proj"), th_s("p1"), th_s("-"), th_s("D|a~R|/x;I|b")));
+    h_line("wire.create_reload.reload_same", th_ca_wire(th_s("/h2"), th_s("/d2"), th_s("/gitdir"), th_s("p9"), th_s("W|w"), th_s("W|w")));
+    h_line("wire.create_reload.many", th_ca_wire(th_s("/home"), th_s("/data"), th_s("/proj"), th_s("p1"), th_s("D|a;I|b;W|c;R|/1;R|/2"), th_s("R|/3")));
+    h_line("auth.consts", th_ca_auth_consts());
+    h_line("auth.password_of.none", th_ca_password_render(th_s("-")));
+    h_line("auth.required.none", th_lc_tf(th_ca_required(th_s("-"))));
+    h_line("auth.password_of.empty", th_ca_password_render(th_s("s:")));
+    h_line("auth.required.empty", th_lc_tf(th_ca_required(th_s("s:"))));
+    h_line("auth.password_of.set", th_ca_password_render(th_s("s:secret")));
+    h_line("auth.required.set", th_lc_tf(th_ca_required(th_s("s:secret"))));
+    h_line("auth.password_of.spaces", th_ca_password_render(th_s("s:  ")));
+    h_line("auth.required.spaces", th_lc_tf(th_ca_required(th_s("s:  "))));
+    h_line("auth.password_of.unicode", th_ca_password_render(th_s("s:päss")));
+    h_line("auth.required.unicode", th_lc_tf(th_ca_required(th_s("s:päss"))));
+    h_line("auth.base64url.empty", th_ca_b64url(th_hex_decode(th_s(""))));
+    h_cfgauth_1();
+    h_cfgauth_2();
+    h_cfgauth_3();
+    h_cfgauth_4();
+    h_cfgauth_5();
+    h_cfgauth_6();
+    h_cfgauth_7();
+}
+fn h_cfgauth_1() {
+    h_line("auth.base64url.one", th_ca_b64url(th_hex_decode(th_s("66"))));
+    h_line("auth.base64url.two", th_ca_b64url(th_hex_decode(th_s("666f"))));
+    h_line("auth.base64url.three", th_ca_b64url(th_hex_decode(th_s("666f6f"))));
+    h_line("auth.base64url.four", th_ca_b64url(th_hex_decode(th_s("666f6f62"))));
+    h_line("auth.base64url.binary", th_ca_b64url(th_hex_decode(th_s("00ff10fe80"))));
+    h_line("auth.base64url.long", th_ca_b64url(th_hex_decode(th_s("61616161616161616161616161616161616161616161616161616161616161616161616161616161"))));
+    h_line("auth.base64url.all_bytes", th_ca_b64url(th_hex_decode(th_s("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"))));
+    h_line("auth.sign.default_label", th_ca_sign(th_s("-"), th_s("secret"), th_s("123456")));
+    h_line("auth.sign.file_label", th_ca_sign(th_s("opencode-machine-file-v1"), th_s("secret"), th_s("123\n/path")));
+    h_line("auth.sign.empty_pw", th_ca_sign(th_s("-"), th_s(""), th_s("x")));
+    h_line("auth.sign.empty_payload", th_ca_sign(th_s("-"), th_s("secret"), th_s("")));
+    h_line("auth.sign.long_pw", th_ca_sign(th_s("-"), th_s("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"), th_s("payload")));
+    h_line("auth.sign.custom_label", th_ca_sign(th_s("my-label"), th_s("pw"), th_s("data")));
+    h_line("auth.sign.unicode", th_ca_sign(th_s("-"), th_s("päss"), th_s("dätä")));
+    h_line("auth.ct_equal.equal", th_lc_tf(th_ca_ct_equal(th_s("abc"), th_s("abc"))));
+    h_line("auth.equal_secret.equal", th_lc_tf(th_ca_equal_secret(th_s("abc"), th_s("abc"))));
+    h_line("auth.ct_equal.diff", th_lc_tf(th_ca_ct_equal(th_s("abc"), th_s("abd"))));
+    h_line("auth.equal_secret.diff", th_lc_tf(th_ca_equal_secret(th_s("abc"), th_s("abd"))));
+    h_line("auth.ct_equal.prefix", th_lc_tf(th_ca_ct_equal(th_s("abc"), th_s("abcd"))));
+    h_line("auth.equal_secret.prefix", th_lc_tf(th_ca_equal_secret(th_s("abc"), th_s("abcd"))));
+    h_line("auth.ct_equal.longer_first", th_lc_tf(th_ca_ct_equal(th_s("abcd"), th_s("abc"))));
+    h_line("auth.equal_secret.longer_first", th_lc_tf(th_ca_equal_secret(th_s("abcd"), th_s("abc"))));
+    h_line("auth.ct_equal.both_empty", th_lc_tf(th_ca_ct_equal(th_s(""), th_s(""))));
+    h_line("auth.equal_secret.both_empty", th_lc_tf(th_ca_equal_secret(th_s(""), th_s(""))));
+    h_line("auth.ct_equal.one_empty", th_lc_tf(th_ca_ct_equal(th_s(""), th_s("x"))));
+    h_line("auth.equal_secret.one_empty", th_lc_tf(th_ca_equal_secret(th_s(""), th_s("x"))));
+    h_line("auth.ct_equal.case", th_lc_tf(th_ca_ct_equal(th_s("ABC"), th_s("abc"))));
+    h_line("auth.equal_secret.case", th_lc_tf(th_ca_equal_secret(th_s("ABC"), th_s("abc"))));
+    h_line("auth.issue_session.basic", th_ca_issue_session(th_s("s:secret"), 1700000000000));
+    h_line("auth.issue_session.epoch", th_ca_issue_session(th_s("s:secret"), 0));
+}
+fn h_cfgauth_2() {
+    h_line("auth.issue_session.no_pw", th_ca_issue_session(th_s("-"), 1700000000000));
+    h_line("auth.issue_session.empty_pw", th_ca_issue_session(th_s("s:"), 1700000000000));
+    h_line("auth.issue_session.subsecond", th_ca_issue_session(th_s("s:pw"), 1999));
+    h_line("auth.issue_session.negative", th_ca_issue_session(th_s("s:pw"), -5000));
+    h_line("auth.verify_session.valid", th_lc_tf(th_ca_verify_session(th_ca_issue_session(th_s("s:secret"), 1700000000000), th_s("s:secret"))));
+    h_line("auth.verify_session.wrong_pw", th_lc_tf(th_ca_verify_session(th_ca_issue_session(th_s("s:secret"), 1700000000000), th_s("s:other"))));
+    h_line("auth.verify_session.no_pw", th_lc_tf(th_ca_verify_session(th_ca_issue_session(th_s("s:secret"), 1700000000000), th_s("-"))));
+    h_line("auth.verify_session.garbage", th_lc_tf(th_ca_verify_session(th_s("garbage"), th_s("s:secret"))));
+    h_line("auth.verify_session.no_dot", th_lc_tf(th_ca_verify_session(th_s("123456"), th_s("s:secret"))));
+    h_line("auth.verify_session.two_dots", th_lc_tf(th_ca_verify_session(th_s("1.2.3"), th_s("s:secret"))));
+    h_line("auth.verify_session.empty_stamp", th_lc_tf(th_ca_verify_session(th_s(".abc"), th_s("s:secret"))));
+    h_line("auth.verify_session.alpha_stamp", th_lc_tf(th_ca_verify_session(th_s("12a.abc"), th_s("s:secret"))));
+    h_line("auth.verify_session.neg_stamp", th_lc_tf(th_ca_verify_session(th_s("-5.abc"), th_s("s:secret"))));
+    h_line("auth.verify_session.huge_stamp", th_lc_tf(th_ca_verify_session(th_s("99999999999999999999999.abc"), th_s("s:secret"))));
+    h_line("auth.verify_session.empty_mac", th_lc_tf(th_ca_verify_session(th_s("123."), th_s("s:secret"))));
+    h_line("auth.verify_session.empty_token", th_lc_tf(th_ca_verify_session(th_s(""), th_s("s:secret"))));
+    h_line("auth.verify_session.leading_zero", th_lc_tf(th_ca_verify_session(th_ca_issue_session(th_s("s:secret"), 0), th_s("s:secret"))));
+    h_line("auth.issue_ticket.basic", th_ca_issue_ticket(th_s("s:secret"), th_s("/tmp/file.txt"), 1700000000000));
+    h_line("auth.issue_ticket.no_pw", th_ca_issue_ticket(th_s("-"), th_s("/x"), 1700000000000));
+    h_line("auth.issue_ticket.empty_path", th_ca_issue_ticket(th_s("s:pw"), th_s(""), 0));
+    h_line("auth.issue_ticket.unicode_path", th_ca_issue_ticket(th_s("s:pw"), th_s("/dätä/f"), 123456789));
+    h_line("auth.verify_ticket.valid", th_lc_tf(th_ca_verify_ticket(th_lc_before(th_ca_issue_ticket(th_s("s:secret"), th_s("/a/b"), 1700000000000), 124), th_s("/a/b"), th_s("s:secret"), 1700000001000)));
+    h_line("auth.verify_ticket.wrong_path", th_lc_tf(th_ca_verify_ticket(th_lc_before(th_ca_issue_ticket(th_s("s:secret"), th_s("/a/b"), 1700000000000), 124), th_s("/a/c"), th_s("s:secret"), 1700000001000)));
+    h_line("auth.verify_ticket.expired_exact", th_lc_tf(th_ca_verify_ticket(th_lc_before(th_ca_issue_ticket(th_s("s:secret"), th_s("/a"), 1700000000000), 124), th_s("/a"), th_s("s:secret"), 1700003600000)));
+    h_line("auth.verify_ticket.just_valid", th_lc_tf(th_ca_verify_ticket(th_lc_before(th_ca_issue_ticket(th_s("s:secret"), th_s("/a"), 1700000000000), 124), th_s("/a"), th_s("s:secret"), 1700003599999)));
+    h_line("auth.verify_ticket.long_expired", th_lc_tf(th_ca_verify_ticket(th_lc_before(th_ca_issue_ticket(th_s("s:secret"), th_s("/a"), 0), 124), th_s("/a"), th_s("s:secret"), 9999999999999)));
+    h_line("auth.verify_ticket.no_pw", th_lc_tf(th_ca_verify_ticket(th_lc_before(th_ca_issue_ticket(th_s("s:secret"), th_s("/a"), 0), 124), th_s("/a"), th_s("-"), 1000)));
+    h_line("auth.authorized.password_ok", th_lc_tf(th_ca_authorized(th_s("opencode"), th_s("secret"), th_s("opencode"), th_s("s:secret"))));
+    h_line("auth.authorized.wrong_user", th_lc_tf(th_ca_authorized(th_s("admin"), th_s("secret"), th_s("opencode"), th_s("s:secret"))));
+    h_line("auth.authorized.wrong_pw", th_lc_tf(th_ca_authorized(th_s("opencode"), th_s("nope"), th_s("opencode"), th_s("s:secret"))));
+}
+fn h_cfgauth_3() {
+    h_line("auth.authorized.no_pw_config", th_lc_tf(th_ca_authorized(th_s("opencode"), th_s("secret"), th_s("opencode"), th_s("-"))));
+    h_line("auth.authorized.empty_pw_config", th_lc_tf(th_ca_authorized(th_s("opencode"), th_s(""), th_s("opencode"), th_s("s:"))));
+    h_line("auth.authorized.custom_user", th_lc_tf(th_ca_authorized(th_s("alice"), th_s("secret"), th_s("alice"), th_s("s:secret"))));
+    h_line("auth.authorized.empty_user", th_lc_tf(th_ca_authorized(th_s(""), th_s("secret"), th_s(""), th_s("s:secret"))));
+    h_line("auth.authorized.session_token", th_lc_tf(th_ca_authorized(th_s("opencode"), th_ca_issue_session(th_s("s:secret"), 1700000000000), th_s("opencode"), th_s("s:secret"))));
+    h_line("sg.plain_transforms", th_ca_sg_run(th_s("D:a;T:a:x;T:a:y;GET:a")));
+    h_line("sg.plain_fail_raises", th_ca_sg_run(th_s("D:a;T:a:x;TF:a:y:boom;GET:a;R:a")));
+    h_line("sg.dispose_plain", th_ca_sg_run(th_s("D:a;T:a:x;T:a:y;X:0;GET:a;X:1;GET:a")));
+    h_line("sg.dispose_twice", th_ca_sg_run(th_s("D:a;T:a:x;X:0;X:0;GET:a")));
+    h_line("sg.grouped_ok", th_ca_sg_run(th_s("D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;GET:a;GET:b")));
+    h_line("sg.grouped_fail_detaches_all", th_ca_sg_run(th_s("D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;TGF:g:a:z:boom;GET:a;GET:b")));
+    h_line("sg.grouped_fail_refresh", th_ca_sg_run(th_s("D:a;D:b;GR:g;TG:g:a:x;TG:g:b:y;TGF:g:b:z:boom;GET:a;GET:b")));
+    h_line("sg.disabled_ignores_later", th_ca_sg_run(th_s("D:a;G:g;TGF:g:a:x:boom;TG:g:a:y;T:a:z;GET:a;X:1;GET:a")));
+    h_line("sg.disable_once", th_ca_sg_run(th_s("D:a;D:b;GR:g;TG:g:a:x;TGF:g:a:y:boom;RG:g:b;GET:a")));
+    h_line("sg.reload_grouped_fail", th_ca_sg_run(th_s("D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;TF:b:z:zap;RG:g:b;GET:a;GET:b")));
+    h_line("sg.reload_plain_fail", th_ca_sg_run(th_s("D:a;TF:a:x:zap;R:a;GET:a")));
+    h_line("sg.notify_fail_plain", th_ca_sg_run(th_s("D!:a;T:a:x;GET:a")));
+    h_line("sg.notify_fail_grouped_no_disable", th_ca_sg_run(th_s("D!:a;D:b;G:g;TG:g:a:x;TG:g:b:y;GET:a;GET:b")));
+    h_line("sg.notify_fail_on_refresh", th_ca_sg_run(th_s("D!:a;D:b;GR:g;TG:g:b:y;TG:g:a:x")));
+    h_line("sg.batch_coalesce", th_ca_sg_run(th_s("D:a;D:b;B;NB:a;NB:b;NB:a;E;GET:a")));
+    h_line("sg.batch_nested", th_ca_sg_run(th_s("D:a;B;NB:a;B;NB:a;E;NB:a;E")));
+    h_line("sg.notify_batched_outside", th_ca_sg_run(th_s("D:a;NB:a;NB:a")));
+    h_line("sg.batch_get_inside", th_ca_sg_run(th_s("D:a;T:a:x;B;NB:a;GET:a;E")));
+    h_line("sg.batch_notify_fail_flush", th_ca_sg_run(th_s("D!:a;D:b;B;NB:a;NB:b;E;NB:b")));
+    h_line("sg.grouped_dispose_then_fail", th_ca_sg_run(th_s("D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;X:0;TGF:g:b:z:boom;GET:a;GET:b")));
+    h_line("sg.two_groups_same_domain", th_ca_sg_run(th_s("D:a;G:g1;G:g2;TG:g1:a:x;TG:g2:a:y;TGF:g1:a:z:boom;GET:a;TG:g2:a:w;GET:a")));
+    h_line("sg.plain_and_grouped_mix", th_ca_sg_run(th_s("D:a;G:g;T:a:p;TG:g:a:x;TGF:g:a:z:boom;GET:a")));
+    h_line("sg.fail_message_render", th_ca_sg_run(th_s("D:a;G:g;TGF:g:a:x:bad-thing")));
+    h_line("sg.empty_script_domains", th_ca_sg_run(th_s("D:a;D:b")));
+    h_line("sg.group_no_members", th_ca_sg_run(th_s("G:g;GR:h")));
+}
+fn h_cfgauth_4() {
+    h_line("sg.reload_ok", th_ca_sg_run(th_s("D:a;T:a:x;R:a;GET:a")));
+    h_line("sg.direct_notify", th_ca_sg_run(th_s("D:a;N:a;N:a")));
+    h_line("sg.batch_empty", th_ca_sg_run(th_s("D:a;B;E;NB:a")));
+    h_line("sg.transform_after_disable_other_group", th_ca_sg_run(th_s("D:a;G:g;G:h;TGF:g:a:x:boom;TG:h:a:y;GET:a")));
+    h_line("pref.empty", th_s("-;-;-"));
+    h_line("pref.key.basic", th_ca_pref_key(th_s("openai"), th_s("gpt-5")));
+    h_line("pref.key.slash_model", th_ca_pref_key(th_s("p"), th_s("a/b")));
+    h_line("pref.key.empty", th_ca_pref_key(th_s(""), th_s("")));
+    h_line("pref.normalize_variant.none", th_ca_normalize_variant(th_s("-")));
+    h_line("pref.normalize_variant.default", th_ca_normalize_variant(th_s("s:default")));
+    h_line("pref.normalize_variant.high", th_ca_normalize_variant(th_s("s:high")));
+    h_line("pref.normalize_variant.empty", th_ca_normalize_variant(th_s("s:")));
+    h_line("pref.normalize_variant.Default", th_ca_normalize_variant(th_s("s:Default")));
+    h_line("pref.decode.empty_obj", th_ca_pref_decode(th_s("{}")));
+    h_line("pref.decode.full", th_ca_pref_decode(th_s("{\"recent\":[{\"providerID\":\"openai\",\"modelID\":\"gpt-5\"}],\"favorite\":[{\"providerID\":\"a\",\"modelID\":\"b\"}],\"variant\":{\"openai/gpt-5\":\"high\"}}")));
+    h_line("pref.decode.missing_fields", th_ca_pref_decode(th_s("{\"recent\":[]}")));
+    h_line("pref.decode.wrong_types", th_ca_pref_decode(th_s("{\"recent\":\"x\",\"favorite\":42,\"variant\":[1]}")));
+    h_line("pref.decode.bad_items", th_ca_pref_decode(th_s("{\"recent\":[{\"providerID\":\"a\"},{\"modelID\":\"b\"},{\"providerID\":\"\",\"modelID\":\"c\"},{\"providerID\":\"d\",\"modelID\":\"\"},{\"providerID\":1,\"modelID\":\"e\"},\"str\",null,{\"providerID\":\"ok\",\"modelID\":\"m\"}]}")));
+    h_line("pref.decode.variant_bad", th_ca_pref_decode(th_s("{\"variant\":{\"\":\"x\",\"a/m\":\"\",\"b/n\":5,\"c/o\":\"low\",\"d/p\":null}}")));
+    h_line("pref.decode.variant_default_kept", th_ca_pref_decode(th_s("{\"variant\":{\"a/m\":\"default\"}}")));
+    h_line("pref.decode.dup_keys", th_ca_pref_decode(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"recent\":[{\"providerID\":\"b\",\"modelID\":\"n\"}]}")));
+    h_line("pref.decode.extra_fields", th_ca_pref_decode(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\",\"extra\":1}],\"other\":true}")));
+    h_line("pref.decode.not_object", th_ca_pref_decode(th_s("[1,2]")));
+    h_line("pref.decode.null_doc", th_ca_pref_decode(th_s("null")));
+    h_line("pref.decode.string_doc", th_ca_pref_decode(th_s("\"hello\"")));
+    h_line("pref.decode.order_kept", th_ca_pref_decode(th_s("{\"favorite\":[{\"providerID\":\"z\",\"modelID\":\"1\"},{\"providerID\":\"a\",\"modelID\":\"2\"}],\"variant\":{\"z/1\":\"a\",\"a/2\":\"b\"}}")));
+    h_line("pref.encode.empty", th_ca_pref_encode(th_s("-;-;-")));
+    h_line("pref.encode.recent_only", th_ca_pref_encode(th_s("openai/gpt-5;-;-")));
+    h_line("pref.encode.full", th_ca_pref_encode(th_s("a/m,b/n;c/o;a/m=high,c/o=default")));
+    h_line("pref.encode.variant_only", th_ca_pref_encode(th_s("-;-;a/m=low")));
+}
+fn h_cfgauth_5() {
+    h_line("pref.encode.many_recent", th_ca_pref_encode(th_s("p0/m0,p1/m1,p2/m2,p3/m3,p4/m4;-;-")));
+    h_line("pref.encode.escape", th_ca_pref_encode(th_s("a\"b/c\\d;-;a\"b/c\\d=x\"y")));
+    h_line("pref.file_path", th_ca_pref_file_path(th_s("/state54")));
+    h_line("pref.load.missing", th_ca_pref_load(th_s(""), true));
+    h_line("pref.load.empty_file", th_ca_pref_load(th_s(""), false));
+    h_line("pref.load.invalid_json", th_ca_pref_load(th_s("{oops"), false));
+    h_line("pref.load.valid", th_ca_pref_load(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}]}"), false));
+    h_line("pref.load.trailing_garbage", th_ca_pref_load(th_s("{\"recent\":[]} xyz"), false));
+    h_line("pref.save.empty", th_ca_pref_save(th_s("-;-;-"), th_s("/tmp/ca54-pref/sub/model.json")));
+    h_line("pref.save.full", th_ca_pref_save(th_s("a/m;b/n;a/m=high"), th_s("/tmp/ca54-pref/sub/model.json")));
+    h_line("pref.resolve_variant.hit", th_ca_pref_resolve(th_s("-;-;a/m=high"), th_s("a"), th_s("m")));
+    h_line("pref.resolve_variant.default", th_ca_pref_resolve(th_s("-;-;a/m=default"), th_s("a"), th_s("m")));
+    h_line("pref.resolve_variant.miss", th_ca_pref_resolve(th_s("-;-;a/m=high"), th_s("a"), th_s("other")));
+    h_line("pref.resolve_variant.empty", th_ca_pref_resolve(th_s("-;-;-"), th_s("a"), th_s("m")));
+    h_line("pref.resolve_variant.dup_first", th_ca_pref_resolve(th_s("-;-;a/m=one,a/m=two"), th_s("a"), th_s("m")));
+    h_line("pref.save_variant.set_new", th_ca_pref_save_variant(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("c"), th_s("o"), th_s("s:high")));
+    h_line("pref.save_variant.replace", th_ca_pref_save_variant(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("a"), th_s("m"), th_s("s:high")));
+    h_line("pref.save_variant.clear_to_default", th_ca_pref_save_variant(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("a"), th_s("m"), th_s("-")));
+    h_line("pref.save_variant.explicit_default", th_ca_pref_save_variant(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("a"), th_s("m"), th_s("s:default")));
+    h_line("pref.save_variant.from_missing", th_ca_pref_save_variant(th_s(""), true, th_s("a"), th_s("m"), th_s("s:high")));
+    h_line("pref.save_variant.from_invalid", th_ca_pref_save_variant(th_s("nope"), false, th_s("a"), th_s("m"), th_s("-")));
+    h_line("pref.save_variant.empty_value", th_ca_pref_save_variant(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("a"), th_s("m"), th_s("s:")));
+    h_line("pref.recent_models.prepend", th_ca_recent_models(th_s("a/m"), th_s("b/n,c/o")));
+    h_line("pref.recent_models.dedup_front", th_ca_recent_models(th_s("a/m"), th_s("a/m,b/n")));
+    h_line("pref.recent_models.dedup_mid", th_ca_recent_models(th_s("b/n"), th_s("a/m,b/n,c/o,b/n")));
+    h_line("pref.recent_models.empty_recent", th_ca_recent_models(th_s("a/m"), th_s("-")));
+    h_line("pref.recent_models.cap10", th_ca_recent_models(th_s("new/m"), th_s("p0/m,p1/m,p2/m,p3/m,p4/m,p5/m,p6/m,p7/m,p8/m,p9/m,p10/m,p11/m")));
+    h_line("pref.recent_models.cap10_dedup", th_ca_recent_models(th_s("p5/m"), th_s("p0/m,p1/m,p2/m,p3/m,p4/m,p5/m,p6/m,p7/m,p8/m,p9/m,p10/m,p11/m")));
+    h_line("pref.favorite_models.enable_new", th_ca_favorite_models(th_s("a/m"), th_s("b/n"), true));
+    h_line("pref.favorite_models.enable_existing", th_ca_favorite_models(th_s("a/m"), th_s("b/n,a/m,c/o"), true));
+}
+fn h_cfgauth_6() {
+    h_line("pref.favorite_models.disable", th_ca_favorite_models(th_s("a/m"), th_s("b/n,a/m"), false));
+    h_line("pref.favorite_models.disable_absent", th_ca_favorite_models(th_s("a/m"), th_s("b/n"), false));
+    h_line("pref.favorite_models.enable_empty", th_ca_favorite_models(th_s("a/m"), th_s("-"), true));
+    h_line("pref.add_recent.add", th_ca_pref_add_recent(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("c"), th_s("o")));
+    h_line("pref.add_recent.add_existing", th_ca_pref_add_recent(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("a"), th_s("m")));
+    h_line("pref.add_recent.from_missing", th_ca_pref_add_recent(th_s(""), true, th_s("a"), th_s("m")));
+    h_line("pref.set_favorite.enable", th_ca_pref_set_favorite(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("c"), th_s("o"), true));
+    h_line("pref.set_favorite.disable", th_ca_pref_set_favorite(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("b"), th_s("n"), false));
+    h_line("pref.set_favorite.from_missing", th_ca_pref_set_favorite(th_s(""), true, th_s("a"), th_s("m"), true));
+    h_line("pref.toggle_favorite.toggle_on", th_ca_pref_toggle(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("c"), th_s("o")));
+    h_line("pref.toggle_favorite.toggle_off", th_ca_pref_toggle(th_s("{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}"), false, th_s("b"), th_s("n")));
+    h_line("pref.toggle_favorite.from_missing", th_ca_pref_toggle(th_s(""), true, th_s("a"), th_s("m")));
+    h_line("push.context", th_ca_push_context());
+    h_line("push.p256_spki", th_ca_push_spki());
+    h_line("push.hkdf.basic", th_ca_hkdf(th_s("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"), th_s("salt"), th_s("info"), 42));
+    h_line("push.hkdf.empty_salt", th_ca_hkdf(th_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), th_s(""), th_s("ctx"), 32));
+    h_line("push.hkdf.empty_info", th_ca_hkdf(th_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), th_s("device-1"), th_s(""), 32));
+    h_line("push.hkdf.short", th_ca_hkdf(th_s("00"), th_s("s"), th_s("i"), 1));
+    h_line("push.hkdf.exact32", th_ca_hkdf(th_s("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"), th_s("id"), th_s("OpenCode mobile notifications v2"), 32));
+    h_line("push.hkdf.long64", th_ca_hkdf(th_s("11111111111111111111111111111111"), th_s("salt"), th_s("info"), 64));
+    h_line("push.hkdf.len33", th_ca_hkdf(th_s("2222222222222222222222222222222222222222222222222222222222222222"), th_s("salt"), th_s("info"), 33));
+    h_line("push.hkdf.zero_len", th_ca_hkdf(th_s("2222222222222222222222222222222222222222222222222222222222222222"), th_s("salt"), th_s("info"), 0));
+    h_line("push.agree.valid_point_openssl_unmodeled", th_ca_push_agree(th_s("BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="), th_s("device-1")));
+    h_line("push.agree.bad_b64", th_ca_push_agree(th_s("!!!not-base64!!!"), th_s("device-1")));
+    h_line("push.agree.empty", th_ca_push_agree(th_s(""), th_s("device-1")));
+    h_line("push.agree.short", th_ca_push_agree(th_s("BAEBAQEBAQEBAQE="), th_s("device-1")));
+    h_line("push.agree.long", th_ca_push_agree(th_s("BAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"), th_s("device-1")));
+    h_line("push.agree.wrong_prefix", th_ca_push_agree(th_s("AwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="), th_s("device-1")));
+    h_line("push.agree.noncanonical_no_padding", th_ca_push_agree(th_s("BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"), th_s("device-1")));
+    h_line("push.agree.with_spaces", th_ca_push_agree(th_s("BAABAgMEBQ YHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="), th_s("device-1")));
+}
+fn h_cfgauth_7() {
+    h_line("push.seal.basic", th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("000102030405060708090a0b"), th_s("hello push")));
+    h_line("push.seal.empty_plaintext", th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("000102030405060708090a0b"), th_s("")));
+    h_line("push.seal.random_nonce_injected", th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("-"), th_s("hello")));
+    h_line("push.seal.other_secret", th_ca_push_seal(th_s("//////////////////////////////////////////8="), th_s("phone-9"), th_s("ffffffffffffffffffffffff"), th_s("x")));
+    h_line("push.seal.long_plaintext", th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("d"), th_s("101112131415161718191a1b"), th_s("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")));
+    h_line("push.seal.unicode", th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("d"), th_s("000000000000000000000000"), th_s("héllo 🔔")));
+    h_line("push.seal.bad_secret_b64", th_ca_push_seal(th_s("!!!"), th_s("d"), th_s("000102030405060708090a0b"), th_s("hi")));
+    h_line("push.seal.short_secret", th_ca_push_seal(th_s("AQEBAQEBAQEBAQEBAQEBAQ=="), th_s("d"), th_s("000102030405060708090a0b"), th_s("hi")));
+    h_line("push.seal.long_secret", th_ca_push_seal(th_s("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"), th_s("d"), th_s("000102030405060708090a0b"), th_s("hi")));
+    h_line("push.seal.empty_id", th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s(""), th_s("000102030405060708090a0b"), th_s("hi")));
+    h_line("push.open.roundtrip", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("000102030405060708090a0b"), th_s("hello push"))));
+    h_line("push.open.roundtrip_empty", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("000102030405060708090a0b"), th_s(""))));
+    h_line("push.open.roundtrip_long", th_ca_push_open(th_s("//////////////////////////////////////////8="), th_s("phone-9"), th_ca_push_seal(th_s("//////////////////////////////////////////8="), th_s("phone-9"), th_s("a0a1a2a3a4a5a6a7a8a9aaab"), th_s("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"))));
+    h_line("push.open.wrong_id", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("other"), th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("000102030405060708090a0b"), th_s("hello"))));
+    h_line("push.open.wrong_secret", th_ca_push_open(th_s("//////////////////////////////////////////8="), th_s("device-1"), th_ca_push_seal(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("000102030405060708090a0b"), th_s("hello"))));
+    h_line("push.open.bad_b64", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("!!!")));
+    h_line("push.open.too_short", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")));
+    h_line("push.open.exact_min_garbage", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==")));
+    h_line("push.open.short_secret", th_ca_push_open(th_s("AQEBAQEBAQEBAQEBAQEBAQ=="), th_s("device-1"), th_s("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==")));
+    h_line("push.open.empty_sealed", th_ca_push_open(th_s("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="), th_s("device-1"), th_s("")));
 }

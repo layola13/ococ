@@ -38097,3 +38097,1472 @@ fn th_pc_render_update(prev_cwd: Str, prev_now: i64, prev_local: Str,
     return th_cat(th_lc_tf(len(changed) > 0),
         th_cat(th_s("|"), th_lc_esc_nl(text)));
 }
+
+// ---------- config/auth/state/pref/push (TUI54) ----------
+// lib/config_wire.ml: observer_entries (Document/Integration/
+// Wellknown -> Document, Directory kept; entry spec tokens
+// D|info I|info W|info R|path joined by semicolon, dash
+// empty), create/reload wiring over injected entries with
+// recording domain stubs (apply order, watcher/worktree
+// callbacks, subscriber refresh on reload).
+// lib/server_auth.ml: cookie/ticket constants, password_of/
+// required (opt spec dash none, s:value), base64url_encode
+// (hex input), HMAC sign (label dash = session label),
+// ct_equal, equal_secret, issue/verify session and file
+// ticket (now_ms injected), authorized.
+// lib/state_group.ml: domain/group/batch state machine over
+// a script spec (D/G/GR/T/TF/TG/TGF/X/R/RG/N/NB/B/E/GET
+// colon tokens); transforms append tags or fail, notify and
+// on_failure injected as log entries, batch coalesces
+// notify_batched until outermost exit.
+// lib/model_preference.ml: key, normalize_variant, decode
+// (real JSON text), encode pretty, file_path, load/save
+// (fs content injected / save plan rendered), resolve/
+// save_variant, recent_models (dedup, cap 10), add_recent,
+// favorite_models, set/toggle_favorite. Pref spec:
+// recent;favorite;variant, csv or dash each.
+// lib/push_crypto.ml: context, p256_spki, hkdf_sha256,
+// agree validation (openssl EC not modeled: valid point
+// still None), seal/open_sealed AES-256-GCM (nonce injected
+// hex, dash = deterministic random pattern), base64 codec
+// mirroring Machine_link/Http_server decode.
+
+fn th_ca_i64(v: i64) -> Str {
+    if v == 0 { return th_s("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let rev: Vec<u8> = Vec::new();
+    while n > 0 {
+        th_push_u8(&rev, (48 + n % 10) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { th_push_u8(&out, 45); };
+    let i: u64 = len(rev);
+    while i > 0 {
+        i = i - 1;
+        th_push_u8(&out, rev[i as usize]);
+    }
+    return str_from_vec(out);
+}
+fn th_ca_opt(spec: Str, out: &Vec<Str>) -> bool {
+    if th_eq(spec, th_s("-")) { return false; };
+    th_push_str(out, str_sub(spec, 2, spec.len - 2));
+    return true;
+}
+fn th_ca_opt_render(has: bool, v: Str) -> Str {
+    if has == false { return th_s("-"); };
+    return th_cat(th_s("s:"), v);
+}
+fn th_ca_csv(spec: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(spec, th_s("-")) || spec.len == 0 { return out; };
+    return th_lc_split(spec, 44);
+}
+fn th_ca_render_csv(v: &Vec<Str>) -> Str {
+    if len(v) == 0 { return th_s("-"); };
+    return th_lc_join(v, th_s(","));
+}
+fn th_ca_sha_raw(s: Str) -> Str {
+    return th_hex_decode(th_sha256(s));
+}
+fn th_ca_hmac(key: Str, msg: Str) -> Str {
+    let k: Str = key;
+    if k.len > 64 { k = th_ca_sha_raw(k); };
+    let ipad: Vec<u8> = Vec::new();
+    let opad: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < 64 {
+        let b: i64 = 0;
+        if i < k.len { b = str_byte(k, i); };
+        th_push_u8(&ipad, (b ^ 54) as u8);
+        th_push_u8(&opad, (b ^ 92) as u8);
+        i = i + 1;
+    }
+    let inner: Str = th_ca_sha_raw(
+        th_cat(str_from_vec(ipad), msg));
+    return th_ca_sha_raw(th_cat(str_from_vec(opad), inner));
+}
+fn th_ca_b64url(s: Str) -> Str {
+    let alpha: Str = th_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let a: i64 = str_byte(s, i);
+        let b: i64 = 0;
+        let c: i64 = 0;
+        if i + 1 < s.len { b = str_byte(s, i + 1); };
+        if i + 2 < s.len { c = str_byte(s, i + 2); };
+        th_push_u8(&out, str_byte(alpha, (a >> 2) as u64) as u8);
+        th_push_u8(&out,
+            str_byte(alpha, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < s.len {
+            th_push_u8(&out, str_byte(alpha,
+                (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        };
+        if i + 2 < s.len {
+            th_push_u8(&out,
+                str_byte(alpha, (c & 63) as u64) as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+fn th_ca_b64_val(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b - 65; };
+    if b >= 97 && b <= 122 { return b - 71; };
+    if b >= 48 && b <= 57 { return b + 4; };
+    if b == 43 { return 62; };
+    if b == 47 { return 63; };
+    return 0 - 1;
+}
+fn th_ca_b64_decode(spec: Str, out: &Vec<Str>) -> bool {
+    let clean: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < spec.len {
+        let b: i64 = str_byte(spec, i);
+        if b != 61 && b != 10 && b != 13 && b != 32 {
+            th_push_u8(&clean, b as u8);
+        };
+        i = i + 1;
+    }
+    let s: Str = str_from_vec(clean);
+    let buf: Vec<u8> = Vec::new();
+    let acc: i64 = 0;
+    let bits: i64 = 0;
+    let j: u64 = 0;
+    while j < s.len {
+        let v: i64 = th_ca_b64_val(str_byte(s, j));
+        if v < 0 { return false; };
+        acc = (acc << 6) | v;
+        bits = bits + 6;
+        if bits >= 8 {
+            bits = bits - 8;
+            th_push_u8(&buf, ((acc >> bits) & 255) as u8);
+            if bits > 0 {
+                acc = acc & ((1 << bits) - 1);
+            } else {
+                acc = 0;
+            };
+        };
+        j = j + 1;
+    }
+    th_push_str(out, str_from_vec(buf));
+    return true;
+}
+
+// ----- config_wire -----
+fn th_ca_obs_entries(spec: Str) -> Str {
+    if th_eq(spec, th_s("-")) || spec.len == 0 {
+        return th_s("-");
+    };
+    let toks: Vec<Str> = th_lc_split(spec, 59);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(toks) {
+        let t: Str = toks[i as usize];
+        let kind: Str = th_lc_before(t, 124);
+        let rest: Str = th_lc_after(t, 124);
+        if th_eq(kind, th_s("R")) {
+            th_push_str(&out, th_cat(th_s("R|"), rest));
+        } else {
+            th_push_str(&out, th_cat(th_s("D|"), rest));
+        };
+        i = i + 1;
+    }
+    return th_lc_join(&out, th_s(";"));
+}
+fn th_ca_wire_apply(log: &Vec<Str>, obs: Str, home: Str,
+                    dir: Str, watcher: &Vec<Str>,
+                    worktree: &Vec<Str>) {
+    th_push_str(log, th_cat(th_s("apply_shell:"), obs));
+    th_push_str(log, th_cat(th_s("apply_websearch:"), obs));
+    th_push_str(log, th_cat(th_s("apply_tool_output:"), obs));
+    th_push_str(log, th_cat(th_s("apply_snapshot:"), obs));
+    th_push_str(log, th_cat(th_s("apply_image:"), obs));
+    th_push_str(log, th_cat(th_s("apply_compaction:"), obs));
+    th_push_str(log, th_cat(th_s("apply_watcher:"), obs));
+    let n: i64 = 0;
+    if th_eq(obs, th_s("-")) == false {
+        n = len(th_lc_split(obs, 59)) as i64;
+    };
+    watcher[0] = th_cat(th_s("ig"), th_ca_i64(n));
+    th_push_str(log, th_cat(th_s("apply_worktree:"),
+        th_cat(home, th_cat(th_s("|"), th_cat(dir,
+            th_cat(th_s("|"), obs))))));
+    worktree[0] = th_cat(home, th_s("/wt"));
+}
+fn th_ca_wire(home: Str, data: Str, dir: Str, proj: Str,
+               entries: Str, reloads: Str) -> Str {
+    let log: Vec<Str> = Vec::new();
+    let watcher: Vec<Str> = Vec::new();
+    th_push_str(&watcher, th_s("-"));
+    let worktree: Vec<Str> = Vec::new();
+    th_push_str(&worktree, th_s("-"));
+    let obs: Str = th_ca_obs_entries(entries);
+    th_push_str(&log, th_s("shell.create"));
+    th_push_str(&log, th_s("websearch.create"));
+    th_push_str(&log, th_cat(th_s("tool_output.create:"), data));
+    th_push_str(&log, th_cat(th_s("snapshot.create:"),
+        th_cat(dir, th_cat(th_s("|"), th_cat(dir,
+            th_cat(th_s("|"), th_cat(data,
+                th_cat(th_s("|"), th_cat(proj,
+                    th_cat(th_s("|"),
+                        th_lc_tf(th_eq(dir, th_s("/gitdir")))))))))))));
+    th_push_str(&log, th_cat(th_s("observe1:"), obs));
+    th_push_str(&log, th_s("subscribe"));
+    th_push_str(&log, th_cat(th_s("observe2:"), obs));
+    th_ca_wire_apply(&log, obs, home, dir, &watcher, &worktree);
+    th_push_str(&log, th_s("cleanup"));
+    if th_eq(reloads, th_s("-")) == false {
+        let rounds: Vec<Str> = th_lc_split(reloads, 126);
+        let r: u64 = 0;
+        while r < len(rounds) {
+            obs = th_ca_obs_entries(rounds[r as usize]);
+            th_push_str(&log, th_s("shell.reload"));
+            th_push_str(&log, th_s("websearch.reload"));
+            th_push_str(&log, th_s("tool_output.reload"));
+            th_push_str(&log, th_s("snapshot.reload"));
+            th_push_str(&log,
+                th_cat(th_s("apply_image:"), obs));
+            th_push_str(&log,
+                th_cat(th_s("apply_compaction:"), obs));
+            th_push_str(&log,
+                th_cat(th_s("apply_watcher:"), obs));
+            let n: i64 = 0;
+            if th_eq(obs, th_s("-")) == false {
+                n = len(th_lc_split(obs, 59)) as i64;
+            };
+            watcher[0] = th_cat(th_s("ig"), th_ca_i64(n));
+            th_push_str(&log, th_cat(th_s("apply_worktree:"),
+                th_cat(home, th_cat(th_s("|"),
+                    th_cat(dir, th_cat(th_s("|"), obs))))));
+            worktree[0] = th_cat(home, th_s("/wt"));
+            th_push_str(&log, th_cat(th_s("refresh:"), obs));
+            r = r + 1;
+        }
+    };
+    return th_cat(th_lc_join(&log, th_s(",")),
+        th_cat(th_s("|"), th_cat(watcher[0],
+            th_cat(th_s("|"), th_cat(worktree[0],
+                th_cat(th_s("|"), obs))))));
+}
+
+// ----- server_auth -----
+fn th_ca_auth_consts() -> Str {
+    return th_s("34560000|3600|opencode-session-v1|opencode-machine-file-v1");
+}
+fn th_ca_password_of(spec: Str, out: &Vec<Str>) -> bool {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_opt(spec, &v) == false { return false; };
+    if v[0].len == 0 { return false; };
+    th_push_str(out, v[0]);
+    return true;
+}
+fn th_ca_password_render(spec: Str) -> Str {
+    let v: Vec<Str> = Vec::new();
+    let has: bool = th_ca_password_of(spec, &v);
+    if has == false { return th_s("-"); };
+    return th_ca_opt_render(true, v[0]);
+}
+fn th_ca_required(spec: Str) -> bool {
+    let v: Vec<Str> = Vec::new();
+    return th_ca_password_of(spec, &v);
+}
+fn th_ca_sign(label: Str, password: Str, payload: Str) -> Str {
+    let lab: Str = label;
+    if th_eq(label, th_s("-")) {
+        lab = th_s("opencode-session-v1");
+    };
+    let key: Str = th_ca_hmac(password, lab);
+    return th_ca_b64url(th_ca_hmac(key, payload));
+}
+fn th_ca_ct_equal(a: Str, b: Str) -> bool {
+    let la: i64 = a.len as i64;
+    let lb: i64 = b.len as i64;
+    let diff: i64 = la ^ lb;
+    let n: i64 = la;
+    if lb > n { n = lb; };
+    let i: i64 = 0;
+    while i < n {
+        let ca: i64 = 0;
+        let cb: i64 = 0;
+        if i < la { ca = str_byte(a, i as u64); };
+        if i < lb { cb = str_byte(b, i as u64); };
+        diff = diff | (ca ^ cb);
+        i = i + 1;
+    }
+    return diff == 0;
+}
+fn th_ca_equal_secret(a: Str, b: Str) -> bool {
+    return th_ca_ct_equal(th_ca_sha_raw(a), th_ca_sha_raw(b));
+}
+fn th_ca_verify_sig(token: Str, password: Str, label: Str,
+                    suffix: Str) -> i64 {
+    let parts: Vec<Str> = th_lc_split(token, 46);
+    if len(parts) != 2 { return 0 - 1; };
+    let stamp: Str = parts[0];
+    if stamp.len == 0 { return 0 - 1; };
+    let i: u64 = 0;
+    while i < stamp.len {
+        let c: i64 = str_byte(stamp, i);
+        if c < 48 || c > 57 { return 0 - 1; };
+        i = i + 1;
+    }
+    if stamp.len > 18 { return 0 - 1; };
+    let ts: i64 = th_lc_parse_int(stamp);
+    let payload: Str = th_cat(stamp, suffix);
+    let expected: Str = th_ca_sign(label, password, payload);
+    if th_ca_ct_equal(parts[1], expected) { return ts; };
+    return 0 - 1;
+}
+fn th_ca_issue_session(pw: Str, now_ms: i64) -> Str {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_password_of(pw, &v) == false { return th_s("-"); };
+    let stamp: Str = th_ca_i64(now_ms / 1000 + 34560000);
+    return th_cat(stamp, th_cat(th_s("."),
+        th_ca_sign(th_s("-"), v[0], stamp)));
+}
+fn th_ca_verify_session(token: Str, pw: Str) -> bool {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_password_of(pw, &v) == false { return false; };
+    return th_ca_verify_sig(token, v[0], th_s("-"),
+        th_s("")) >= 0;
+}
+fn th_ca_issue_ticket(pw: Str, path: Str, now_ms: i64) -> Str {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_password_of(pw, &v) == false { return th_s("-"); };
+    let expires: i64 = now_ms / 1000 + 3600;
+    let stamp: Str = th_ca_i64(expires);
+    let mac: Str = th_ca_sign(
+        th_s("opencode-machine-file-v1"), v[0],
+        th_cat(stamp, th_cat(th_s("\n"), path)));
+    return th_cat(stamp, th_cat(th_s("."),
+        th_cat(mac, th_cat(th_s("|"),
+            th_ca_i64(expires * 1000)))));
+}
+fn th_ca_verify_ticket(ticket: Str, path: Str, pw: Str,
+                       now_ms: i64) -> bool {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_password_of(pw, &v) == false { return false; };
+    let ts: i64 = th_ca_verify_sig(ticket, v[0],
+        th_s("opencode-machine-file-v1"),
+        th_cat(th_s("\n"), path));
+    if ts < 0 { return false; };
+    return ts * 1000 > now_ms;
+}
+fn th_ca_authorized(user: Str, password: Str, cfg_user: Str,
+                    cfg_pw: Str) -> bool {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_password_of(cfg_pw, &v) == false { return false; };
+    let user_ok: bool = th_ca_ct_equal(user, cfg_user);
+    let pass_ok: bool = th_ca_equal_secret(password, v[0])
+        || th_ca_verify_session(password, cfg_pw);
+    return user_ok && pass_ok;
+}
+
+// ----- state_group -----
+struct ThCaSg {
+    dnames: Vec<Str>, dvals: Vec<Str>, dtrans: Vec<Str>,
+    dnext: Vec<i64>, dnotifyfail: Vec<i64>,
+    gnames: Vec<Str>, gdisabled: Vec<i64>, gmembers: Vec<Str>,
+    gdomains: Vec<Str>, grefresh: Vec<i64>,
+    regs: Vec<Str>, logs: Vec<Str>,
+    depth: Vec<i64>, pending: Vec<Str>,
+}
+fn th_ca_sg_new() -> ThCaSg {
+    let st: ThCaSg = ThCaSg {
+        dnames: Vec::new(), dvals: Vec::new(),
+        dtrans: Vec::new(), dnext: Vec::new(),
+        dnotifyfail: Vec::new(), gnames: Vec::new(),
+        gdisabled: Vec::new(), gmembers: Vec::new(),
+        gdomains: Vec::new(), grefresh: Vec::new(),
+        regs: Vec::new(), logs: Vec::new(),
+        depth: Vec::new(), pending: Vec::new() };
+    th_push_i64(&st.depth, 0);
+    return st;
+}
+fn th_ca_sg_di(st: &ThCaSg, name: Str) -> i64 {
+    return th_lc_index(&st.dnames, name);
+}
+fn th_ca_sg_gi(st: &ThCaSg, name: Str) -> i64 {
+    return th_lc_index(&st.gnames, name);
+}
+fn th_ca_sg_rebuild(st: &ThCaSg, di: i64) -> Str {
+    let vals: Vec<Str> = Vec::new();
+    if st.dtrans[di as usize].len > 0 {
+        let toks: Vec<Str> = th_lc_split(
+            st.dtrans[di as usize], 59);
+        let i: u64 = 0;
+        while i < len(toks) {
+            let t: Str = toks[i as usize];
+            let f: Vec<Str> = th_lc_split(t, 58);
+            th_push_str(&vals, f[1]);
+            if f[2].len > 0 { return f[2]; };
+            i = i + 1;
+        }
+    };
+    st.dvals[di as usize] = th_lc_join(&vals, th_s(","));
+    return th_s("");
+}
+fn th_ca_sg_notify(st: &ThCaSg, di: i64) -> Str {
+    th_push_str(&st.logs,
+        th_cat(th_s("notify:"), st.dnames[di as usize]));
+    if st.dnotifyfail[di as usize] == 1 {
+        return th_s("notifyfail");
+    };
+    return th_s("");
+}
+fn th_ca_sg_detach(st: &ThCaSg, di: i64, id: Str) {
+    let kept: Vec<Str> = Vec::new();
+    if st.dtrans[di as usize].len > 0 {
+        let toks: Vec<Str> = th_lc_split(
+            st.dtrans[di as usize], 59);
+        let i: u64 = 0;
+        while i < len(toks) {
+            let f: Vec<Str> = th_lc_split(toks[i as usize], 58);
+            if th_eq(f[0], id) == false {
+                th_push_str(&kept, toks[i as usize]);
+            };
+            i = i + 1;
+        }
+    };
+    st.dtrans[di as usize] = th_lc_join(&kept, th_s(";"));
+    let err: Str = th_ca_sg_rebuild(st, di);
+}
+fn th_ca_sg_disable(st: &ThCaSg, gi: i64, state: Str,
+                    msg: Str) -> Str {
+    if st.gdisabled[gi as usize] == 1 { return th_s(""); };
+    st.gdisabled[gi as usize] = 1;
+    if st.gmembers[gi as usize].len > 0 {
+        let mem: Vec<Str> = th_lc_split(
+            st.gmembers[gi as usize], 59);
+        let i: u64 = 0;
+        while i < len(mem) {
+            let f: Vec<Str> = th_lc_split(mem[i as usize], 58);
+            let di: i64 = th_ca_sg_di(st, f[0]);
+            th_ca_sg_detach(st, di, f[1]);
+            i = i + 1;
+        }
+    };
+    st.gmembers[gi as usize] = th_s("");
+    th_push_str(&st.logs, th_cat(th_s("failure:"),
+        th_cat(state, th_cat(th_s(":Failure(\""), 
+            th_cat(msg, th_s("\")"))))));
+    if st.grefresh[gi as usize] == 1 {
+        if st.gdomains[gi as usize].len > 0 {
+            let doms: Vec<Str> = th_lc_split(
+                st.gdomains[gi as usize], 44);
+            let i: u64 = 0;
+            while i < len(doms) {
+                let err: Str = th_ca_sg_notify(st,
+                    th_ca_sg_di(st, doms[i as usize]));
+                if err.len > 0 { return err; };
+                i = i + 1;
+            }
+        };
+    };
+    return th_s("");
+}
+fn th_ca_sg_transform(st: &ThCaSg, gi: i64, di: i64,
+                      tag: Str, fail: Str) -> Str {
+    if gi >= 0 && st.gdisabled[gi as usize] == 1 {
+        th_push_str(&st.regs, th_s("-"));
+        return th_s("");
+    };
+    let id: i64 = st.dnext[di as usize];
+    st.dnext[di as usize] = id + 1;
+    let entry: Str = th_cat(th_ca_i64(id),
+        th_cat(th_s(":"), th_cat(tag,
+            th_cat(th_s(":"), fail))));
+    if st.dtrans[di as usize].len == 0 {
+        st.dtrans[di as usize] = entry;
+    } else {
+        st.dtrans[di as usize] = th_cat(
+            st.dtrans[di as usize], th_cat(th_s(";"), entry));
+    };
+    th_push_str(&st.regs, th_cat(st.dnames[di as usize],
+        th_cat(th_s(":"), th_ca_i64(id))));
+    if gi >= 0 {
+        let mem: Str = th_cat(st.dnames[di as usize],
+            th_cat(th_s(":"), th_ca_i64(id)));
+        if st.gmembers[gi as usize].len == 0 {
+            st.gmembers[gi as usize] = mem;
+        } else {
+            st.gmembers[gi as usize] = th_cat(mem,
+                th_cat(th_s(";"), st.gmembers[gi as usize]));
+        };
+        let doms: Vec<Str> = Vec::new();
+        if st.gdomains[gi as usize].len > 0 {
+            let cur: Vec<Str> = th_lc_split(
+                st.gdomains[gi as usize], 44);
+            let i: u64 = 0;
+            while i < len(cur) {
+                th_push_str(&doms, cur[i as usize]);
+                i = i + 1;
+            }
+        };
+        if th_lc_mem(&doms, st.dnames[di as usize]) == false {
+            th_push_str(&doms, st.dnames[di as usize]);
+            st.gdomains[gi as usize] =
+                th_lc_join(&doms, th_s(","));
+        };
+    };
+    let err: Str = th_ca_sg_rebuild(st, di);
+    if err.len > 0 {
+        if gi >= 0 {
+            let derr: Str = th_ca_sg_disable(st, gi,
+                st.dnames[di as usize], err);
+            if derr.len > 0 { return derr; };
+            let err2: Str = th_ca_sg_rebuild(st, di);
+        } else {
+            return err;
+        };
+    };
+    return th_ca_sg_notify(st, di);
+}
+fn th_ca_sg_flush(st: &ThCaSg) -> Str {
+    let pend: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(st.pending) {
+        th_push_str(&pend, st.pending[i as usize]);
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(st.pending) {
+        let d: Str = st.pending.pop().unwrap();
+    }
+    let k: u64 = 0;
+    while k < len(pend) {
+        let err: Str = th_ca_sg_notify(st,
+            th_ca_sg_di(st, pend[k as usize]));
+        if err.len > 0 { return err; };
+        k = k + 1;
+    }
+    return th_s("");
+}
+fn th_ca_sg_exec(st: &ThCaSg, toks: &Vec<Str>, start: i64,
+                 end: i64) {
+    let i: i64 = start;
+    while i < end {
+        let f: Vec<Str> = th_lc_split(toks[i as usize], 58);
+        let op: Str = f[0];
+        if th_eq(op, th_s("B")) {
+            let nest: i64 = 1;
+            let j: i64 = i + 1;
+            while j < end && nest > 0 {
+                if th_eq(toks[j as usize], th_s("B")) {
+                    nest = nest + 1;
+                };
+                if th_eq(toks[j as usize], th_s("E")) {
+                    nest = nest - 1;
+                };
+                j = j + 1;
+            }
+            st.depth[0] = st.depth[0] + 1;
+            th_ca_sg_exec(st, toks, i + 1, j - 1);
+            st.depth[0] = st.depth[0] - 1;
+            if st.depth[0] == 0 {
+                let err: Str = th_ca_sg_flush(st);
+                if err.len > 0 {
+                    th_push_str(&st.logs, th_cat(
+                        th_s("raise:Failure(\""), 
+                        th_cat(err, th_s("\")"))));
+                };
+            };
+            i = j;
+        } else {
+            let err: Str = th_s("");
+            if th_eq(op, th_s("D")) || th_eq(op, th_s("D!")) {
+                th_push_str(&st.dnames, f[1]);
+                th_push_str(&st.dvals, th_s(""));
+                th_push_str(&st.dtrans, th_s(""));
+                th_push_i64(&st.dnext, 0);
+                if th_eq(op, th_s("D!")) {
+                    th_push_i64(&st.dnotifyfail, 1);
+                } else {
+                    th_push_i64(&st.dnotifyfail, 0);
+                };
+            };
+            if th_eq(op, th_s("G")) || th_eq(op, th_s("GR")) {
+                th_push_str(&st.gnames, f[1]);
+                th_push_i64(&st.gdisabled, 0);
+                th_push_str(&st.gmembers, th_s(""));
+                th_push_str(&st.gdomains, th_s(""));
+                if th_eq(op, th_s("GR")) {
+                    th_push_i64(&st.grefresh, 1);
+                } else {
+                    th_push_i64(&st.grefresh, 0);
+                };
+            };
+            if th_eq(op, th_s("T")) {
+                err = th_ca_sg_transform(st, 0 - 1,
+                    th_ca_sg_di(st, f[1]), f[2], th_s(""));
+            };
+            if th_eq(op, th_s("TF")) {
+                err = th_ca_sg_transform(st, 0 - 1,
+                    th_ca_sg_di(st, f[1]), f[2], f[3]);
+            };
+            if th_eq(op, th_s("TG")) {
+                err = th_ca_sg_transform(st,
+                    th_ca_sg_gi(st, f[1]),
+                    th_ca_sg_di(st, f[2]), f[3], th_s(""));
+            };
+            if th_eq(op, th_s("TGF")) {
+                err = th_ca_sg_transform(st,
+                    th_ca_sg_gi(st, f[1]),
+                    th_ca_sg_di(st, f[2]), f[3], f[4]);
+            };
+            if th_eq(op, th_s("X")) {
+                let reg: Str = st.regs[
+                    th_lc_parse_int(f[1]) as usize];
+                if th_eq(reg, th_s("-")) == false {
+                    let rf: Vec<Str> = th_lc_split(reg, 58);
+                    th_ca_sg_detach(st,
+                        th_ca_sg_di(st, rf[0]), rf[1]);
+                };
+            };
+            if th_eq(op, th_s("R")) {
+                err = th_ca_sg_rebuild(st,
+                    th_ca_sg_di(st, f[1]));
+            };
+            if th_eq(op, th_s("RG")) {
+                let di: i64 = th_ca_sg_di(st, f[2]);
+                err = th_ca_sg_rebuild(st, di);
+                if err.len > 0 {
+                    err = th_ca_sg_disable(st,
+                        th_ca_sg_gi(st, f[1]), f[2], err);
+                    if err.len == 0 {
+                        let e2: Str = th_ca_sg_rebuild(st, di);
+                    };
+                };
+            };
+            if th_eq(op, th_s("N")) {
+                err = th_ca_sg_notify(st,
+                    th_ca_sg_di(st, f[1]));
+            };
+            if th_eq(op, th_s("NB")) {
+                if st.depth[0] > 0 {
+                    th_push_str(&st.pending, f[1]);
+                } else {
+                    err = th_ca_sg_notify(st,
+                        th_ca_sg_di(st, f[1]));
+                };
+            };
+            if th_eq(op, th_s("GET")) {
+                let di: i64 = th_ca_sg_di(st, f[1]);
+                let v: Str = st.dvals[di as usize];
+                if v.len == 0 { v = th_s("-"); };
+                th_push_str(&st.logs, th_cat(th_s("get:"),
+                    th_cat(f[1], th_cat(th_s("="), v))));
+            };
+            if err.len > 0 {
+                if th_eq(op, th_s("T")) || th_eq(op, th_s("TF"))
+                    || th_eq(op, th_s("TG"))
+                    || th_eq(op, th_s("TGF")) {
+                    st.regs[(len(st.regs) - 1) as usize] =
+                        th_s("-");
+                };
+                th_push_str(&st.logs, th_cat(
+                    th_s("raise:Failure(\""), 
+                    th_cat(err, th_s("\")"))));
+            };
+            i = i + 1;
+        };
+    }
+}
+fn th_ca_sg_run(script: Str) -> Str {
+    let st: ThCaSg = th_ca_sg_new();
+    let toks: Vec<Str> = th_lc_split(script, 59);
+    th_ca_sg_exec(&st, &toks, 0, len(toks) as i64);
+    let doms: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(st.dnames) {
+        let v: Str = st.dvals[i as usize];
+        if v.len == 0 { v = th_s("-"); };
+        th_push_str(&doms, th_cat(st.dnames[i as usize],
+            th_cat(th_s("="), v)));
+        i = i + 1;
+    }
+    let grps: Vec<Str> = Vec::new();
+    let j: u64 = 0;
+    while j < len(st.gnames) {
+        let mem: Str = th_s("0");
+        if st.gmembers[j as usize].len > 0 {
+            mem = th_ca_i64(len(th_lc_split(
+                st.gmembers[j as usize], 59)) as i64);
+        };
+        let dom: Str = st.gdomains[j as usize];
+        if dom.len == 0 { dom = th_s("-"); };
+        th_push_str(&grps, th_cat(st.gnames[j as usize],
+            th_cat(th_s("="), th_cat(
+                th_ca_i64(st.gdisabled[j as usize]),
+                th_cat(th_s("/"), th_cat(mem,
+                    th_cat(th_s("/"), dom)))))));
+        j = j + 1;
+    }
+    let logs: Str = th_lc_join(&st.logs, th_s(","));
+    if logs.len == 0 { logs = th_s("-"); };
+    let d: Str = th_lc_join(&doms, th_s(";"));
+    if d.len == 0 { d = th_s("-"); };
+    let g: Str = th_lc_join(&grps, th_s(";"));
+    if g.len == 0 { g = th_s("-"); };
+    return th_cat(logs, th_cat(th_s("|"),
+        th_cat(d, th_cat(th_s("|"), g))));
+}
+
+// ----- model_preference -----
+fn th_ca_pref_key(provider: Str, model: Str) -> Str {
+    return th_cat(provider, th_cat(th_s("/"), model));
+}
+fn th_ca_normalize_variant(spec: Str) -> Str {
+    let v: Vec<Str> = Vec::new();
+    if th_ca_opt(spec, &v) == false { return th_s("-"); };
+    if th_eq(v[0], th_s("default")) { return th_s("-"); };
+    return th_ca_opt_render(true, v[0]);
+}
+fn th_ca_pref_parts(spec: Str) -> Vec<Str> {
+    return th_lc_split(spec, 59);
+}
+fn th_ca_pref_render(recent: &Vec<Str>, favorite: &Vec<Str>,
+                     variant: &Vec<Str>) -> Str {
+    return th_cat(th_ca_render_csv(recent),
+        th_cat(th_s(";"), th_cat(th_ca_render_csv(favorite),
+            th_cat(th_s(";"), th_ca_render_csv(variant)))));
+}
+fn th_ca_pref_models(j: &ThJson, root: i64, name: Str)
+    -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let arr: i64 = th_json_find(j, root, name);
+    if arr < 0 || j.kinds[arr as usize] != 4 { return out; };
+    let i: i64 = 0;
+    while i < j.kcount[arr as usize] {
+        let item: i64 = j.kids[
+            (j.kstart[arr as usize] + i) as usize];
+        let p: Vec<Str> = Vec::new();
+        let m: Vec<Str> = Vec::new();
+        let hp: bool = th_json_str_field(j, item,
+            th_s("providerID"), &p);
+        let hm: bool = th_json_str_field(j, item,
+            th_s("modelID"), &m);
+        if hp && hm && p[0].len > 0 && m[0].len > 0 {
+            th_push_str(&out, th_ca_pref_key(p[0], m[0]));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_ca_pref_decode(text: Str) -> Str {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, text);
+    let recent: Vec<Str> = Vec::new();
+    let favorite: Vec<Str> = Vec::new();
+    let variant: Vec<Str> = Vec::new();
+    if root >= 0 {
+        let r: Vec<Str> = th_ca_pref_models(&j, root,
+            th_s("recent"));
+        let i: u64 = 0;
+        while i < len(r) {
+            th_push_str(&recent, r[i as usize]);
+            i = i + 1;
+        }
+        let f: Vec<Str> = th_ca_pref_models(&j, root,
+            th_s("favorite"));
+        let k: u64 = 0;
+        while k < len(f) {
+            th_push_str(&favorite, f[k as usize]);
+            k = k + 1;
+        }
+        let obj: i64 = th_json_find(&j, root, th_s("variant"));
+        if obj >= 0 && j.kinds[obj as usize] == 5 {
+            let n: i64 = 0;
+            while n < j.kcount[obj as usize] {
+                let at: i64 = j.kstart[obj as usize] + n;
+                let kid: i64 = j.kids[at as usize];
+                if j.kinds[kid as usize] == 3
+                    && j.keys[at as usize].len > 0
+                    && j.vals[kid as usize].len > 0 {
+                    th_push_str(&variant, th_cat(
+                        j.keys[at as usize],
+                        th_cat(th_s("="), j.vals[kid as usize])));
+                };
+                n = n + 1;
+            }
+        };
+    };
+    return th_ca_pref_render(&recent, &favorite, &variant);
+}
+fn th_ca_json_escape(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 {
+            th_push_u8(&out, 92); th_push_u8(&out, 34);
+        } else if c == 92 {
+            th_push_u8(&out, 92); th_push_u8(&out, 92);
+        } else if c == 10 {
+            th_push_u8(&out, 92); th_push_u8(&out, 110);
+        } else if c == 13 {
+            th_push_u8(&out, 92); th_push_u8(&out, 114);
+        } else if c == 9 {
+            th_push_u8(&out, 92); th_push_u8(&out, 116);
+        } else if c == 8 {
+            th_push_u8(&out, 92); th_push_u8(&out, 98);
+        } else if c == 12 {
+            th_push_u8(&out, 92); th_push_u8(&out, 102);
+        } else if c < 32 {
+            th_push_u8(&out, 92); th_push_u8(&out, 117);
+            th_push_u8(&out, 48); th_push_u8(&out, 48);
+            th_push_u8(&out, th_tc_hex_digit(c / 16));
+            th_push_u8(&out, th_tc_hex_digit(c % 16));
+        } else {
+            th_push_u8(&out, c as u8);
+        };
+        i = i + 1;
+    }
+    th_push_u8(&out, 34);
+    return str_from_vec(out);
+}
+fn th_ca_pref_models_pretty(models: &Vec<Str>) -> Str {
+    if len(models) == 0 { return th_s("[]"); };
+    let items: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(models) {
+        let key: Str = models[i as usize];
+        let at: i64 = th_lc_find(key, 47);
+        let provider: Str = str_sub(key, 0, at as u64);
+        let model: Str = str_sub(key, (at + 1) as u64,
+            key.len - (at + 1) as u64);
+        th_push_str(&items, th_cat(
+            th_s("    {\n      \"providerID\": "),
+            th_cat(th_ca_json_escape(provider),
+                th_cat(th_s(",\n      \"modelID\": "),
+                    th_cat(th_ca_json_escape(model),
+                        th_s("\n    }"))))));
+        i = i + 1;
+    }
+    return th_cat(th_s("[\n"),
+        th_cat(th_lc_join(&items, th_s(",\n")),
+            th_s("\n  ]")));
+}
+fn th_ca_pref_encode(spec: Str) -> Str {
+    let parts: Vec<Str> = th_ca_pref_parts(spec);
+    let recent: Vec<Str> = th_ca_csv(parts[0]);
+    let favorite: Vec<Str> = th_ca_csv(parts[1]);
+    let variant: Vec<Str> = th_ca_csv(parts[2]);
+    let var_txt: Str = th_s("{}");
+    if len(variant) > 0 {
+        let items: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        while i < len(variant) {
+            let e: Str = variant[i as usize];
+            let at: i64 = th_lc_find(e, 61);
+            th_push_str(&items, th_cat(th_s("    "),
+                th_cat(th_ca_json_escape(
+                    str_sub(e, 0, at as u64)),
+                    th_cat(th_s(": "),
+                        th_ca_json_escape(str_sub(e,
+                            (at + 1) as u64,
+                            e.len - (at + 1) as u64))))));
+            i = i + 1;
+        }
+        var_txt = th_cat(th_s("{\n"),
+            th_cat(th_lc_join(&items, th_s(",\n")),
+                th_s("\n  }")));
+    };
+    let text: Str = th_cat(th_s("{\n  \"recent\": "),
+        th_cat(th_ca_pref_models_pretty(&recent),
+            th_cat(th_s(",\n  \"favorite\": "),
+                th_cat(th_ca_pref_models_pretty(&favorite),
+                    th_cat(th_s(",\n  \"variant\": "),
+                        th_cat(var_txt, th_s("\n}")))))));
+    return th_lc_esc_nl(text);
+}
+fn th_ca_pref_file_path(state: Str) -> Str {
+    return th_lc_concat(state, th_s("model.json"));
+}
+fn th_ca_pref_load(content: Str, missing: bool) -> Str {
+    if missing { return th_s("-;-;-"); };
+    return th_ca_pref_decode(content);
+}
+fn th_ca_pref_save(spec: Str, path: Str) -> Str {
+    return th_cat(th_s("mkdir:"),
+        th_cat(th_lc_dirname(path),
+            th_cat(th_s("|tmp:"),
+                th_cat(path, th_cat(th_s(".tmp|rename:"),
+                    th_cat(path, th_cat(th_s(".tmp>"),
+                        th_cat(path, th_cat(th_s("|"),
+                            th_ca_pref_encode(spec))))))))));
+}
+fn th_ca_pref_resolve(spec: Str, provider: Str, model: Str)
+    -> Str {
+    let parts: Vec<Str> = th_ca_pref_parts(spec);
+    let variant: Vec<Str> = th_ca_csv(parts[2]);
+    let key: Str = th_ca_pref_key(provider, model);
+    let i: u64 = 0;
+    while i < len(variant) {
+        let e: Str = variant[i as usize];
+        if th_eq(th_lc_before(e, 61), key) {
+            return th_ca_normalize_variant(
+                th_cat(th_s("s:"), th_lc_after(e, 61)));
+        };
+        i = i + 1;
+    }
+    return th_s("-");
+}
+fn th_ca_pref_save_variant(content: Str, missing: bool,
+                           provider: Str, model: Str,
+                           value: Str) -> Str {
+    let loaded: Str = th_ca_pref_load(content, missing);
+    let parts: Vec<Str> = th_ca_pref_parts(loaded);
+    let norm: Str = th_ca_normalize_variant(value);
+    let stored: Str = th_s("default");
+    if th_eq(norm, th_s("-")) == false {
+        stored = str_sub(norm, 2, norm.len - 2);
+    };
+    let key: Str = th_ca_pref_key(provider, model);
+    let variant: Vec<Str> = Vec::new();
+    th_push_str(&variant,
+        th_cat(key, th_cat(th_s("="), stored)));
+    let old: Vec<Str> = th_ca_csv(parts[2]);
+    let i: u64 = 0;
+    while i < len(old) {
+        if th_eq(th_lc_before(old[i as usize], 61), key)
+            == false {
+            th_push_str(&variant, old[i as usize]);
+        };
+        i = i + 1;
+    }
+    let spec: Str = th_cat(parts[0],
+        th_cat(th_s(";"), th_cat(parts[1],
+            th_cat(th_s(";"),
+                th_ca_render_csv(&variant)))));
+    let kept: Vec<Str> = Vec::new();
+    let k: u64 = 0;
+    while k < len(variant) {
+        if th_lc_after(variant[k as usize], 61).len > 0 {
+            th_push_str(&kept, variant[k as usize]);
+        };
+        k = k + 1;
+    }
+    let readback: Str = th_cat(parts[0],
+        th_cat(th_s(";"), th_cat(parts[1],
+            th_cat(th_s(";"), th_ca_render_csv(&kept)))));
+    return th_cat(readback, th_cat(th_s("|"),
+        th_ca_pref_encode(spec)));
+}
+fn th_ca_recent_models(model: Str, recent: Str) -> Str {
+    let all: Vec<Str> = Vec::new();
+    th_push_str(&all, model);
+    let old: Vec<Str> = th_ca_csv(recent);
+    let i: u64 = 0;
+    while i < len(old) {
+        th_push_str(&all, old[i as usize]);
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let j: u64 = 0;
+    while j < len(all) && len(out) < 10 {
+        if th_lc_mem(&out, all[j as usize]) == false {
+            th_push_str(&out, all[j as usize]);
+        };
+        j = j + 1;
+    }
+    return th_ca_render_csv(&out);
+}
+fn th_ca_favorite_models(model: Str, favorite: Str,
+                         enabled: bool) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if enabled { th_push_str(&out, model); };
+    let old: Vec<Str> = th_ca_csv(favorite);
+    let i: u64 = 0;
+    while i < len(old) {
+        if th_eq(old[i as usize], model) == false {
+            th_push_str(&out, old[i as usize]);
+        };
+        i = i + 1;
+    }
+    return th_ca_render_csv(&out);
+}
+fn th_ca_pref_add_recent(content: Str, missing: bool,
+                         provider: Str, model: Str) -> Str {
+    let loaded: Str = th_ca_pref_load(content, missing);
+    let parts: Vec<Str> = th_ca_pref_parts(loaded);
+    let spec: Str = th_cat(
+        th_ca_recent_models(th_ca_pref_key(provider, model),
+            parts[0]),
+        th_cat(th_s(";"), th_cat(parts[1],
+            th_cat(th_s(";"), parts[2]))));
+    return th_cat(spec, th_cat(th_s("|"),
+        th_ca_pref_encode(spec)));
+}
+fn th_ca_pref_set_favorite(content: Str, missing: bool,
+                           provider: Str, model: Str,
+                           enabled: bool) -> Str {
+    let loaded: Str = th_ca_pref_load(content, missing);
+    let parts: Vec<Str> = th_ca_pref_parts(loaded);
+    let spec: Str = th_cat(parts[0],
+        th_cat(th_s(";"), th_cat(
+            th_ca_favorite_models(
+                th_ca_pref_key(provider, model), parts[1],
+                enabled),
+            th_cat(th_s(";"), parts[2]))));
+    return th_cat(spec, th_cat(th_s("|"),
+        th_ca_pref_encode(spec)));
+}
+fn th_ca_pref_toggle(content: Str, missing: bool,
+                     provider: Str, model: Str) -> Str {
+    let loaded: Str = th_ca_pref_load(content, missing);
+    let parts: Vec<Str> = th_ca_pref_parts(loaded);
+    let key: Str = th_ca_pref_key(provider, model);
+    let fav: Vec<Str> = th_ca_csv(parts[1]);
+    let enabled: bool = th_lc_mem(&fav, key) == false;
+    let spec: Str = th_cat(parts[0],
+        th_cat(th_s(";"), th_cat(
+            th_ca_favorite_models(key, parts[1], enabled),
+            th_cat(th_s(";"), parts[2]))));
+    return th_cat(th_lc_tf(enabled),
+        th_cat(th_s("|"), th_cat(spec,
+            th_cat(th_s("|"), th_ca_pref_encode(spec)))));
+}
+
+// ----- push_crypto -----
+fn th_ca_push_context() -> Str {
+    return th_s("OpenCode mobile notifications v2");
+}
+fn th_ca_push_spki() -> Str {
+    return th_mi_hexenc(th_hex_decode(th_s("3059301306072a8648ce3d020106082a8648ce3d030107034200")));
+}
+fn th_ca_hkdf(ikm_hex: Str, salt: Str, info: Str,
+              length: i64) -> Str {
+    let ikm: Str = th_hex_decode(ikm_hex);
+    let prk: Str = th_ca_hmac(salt, ikm);
+    let buf: Str = th_s("");
+    let prev: Str = th_s("");
+    let counter: i64 = 1;
+    while buf.len < length as u64 {
+        let ctr: Vec<u8> = Vec::new();
+        th_push_u8(&ctr, counter as u8);
+        let block: Str = th_ca_hmac(prk,
+            th_cat(prev, th_cat(info, str_from_vec(ctr))));
+        buf = th_cat(buf, block);
+        prev = block;
+        counter = counter + 1;
+    }
+    return th_mi_hexenc(str_sub(buf, 0, length as u64));
+}
+fn th_ca_gf_mul(a0: i64, b0: i64) -> i64 {
+    let a: i64 = a0;
+    let b: i64 = b0;
+    let acc: i64 = 0;
+    while b != 0 {
+        if b & 1 == 1 { acc = acc ^ a; };
+        if a & 128 != 0 {
+            a = ((a << 1) & 255) ^ 27;
+        } else {
+            a = (a << 1) & 255;
+        };
+        b = b >> 1;
+    }
+    return acc;
+}
+fn th_ca_aes_sbox(x: i64) -> i64 {
+    let inv: i64 = 0;
+    if x != 0 {
+        let base: i64 = x;
+        let exp: i64 = 254;
+        let acc: i64 = 1;
+        while exp != 0 {
+            if exp & 1 == 1 {
+                acc = th_ca_gf_mul(acc, base);
+            };
+            base = th_ca_gf_mul(base, base);
+            exp = exp >> 1;
+        }
+        inv = acc;
+    };
+    let r1: i64 = ((inv << 1) | (inv >> 7)) & 255;
+    let r2: i64 = ((inv << 2) | (inv >> 6)) & 255;
+    let r3: i64 = ((inv << 3) | (inv >> 5)) & 255;
+    let r4: i64 = ((inv << 4) | (inv >> 4)) & 255;
+    return inv ^ r1 ^ r2 ^ r3 ^ r4 ^ 99;
+}
+fn th_ca_aes_round_keys(key: Str) -> Vec<i64> {
+    let w: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 60 { th_push_i64(&w, 0); i = i + 1; }
+    i = 0;
+    while i < 8 {
+        w[i as usize] =
+            str_byte(key, (i * 4) as u64) * 16777216
+            + str_byte(key, (i * 4 + 1) as u64) * 65536
+            + str_byte(key, (i * 4 + 2) as u64) * 256
+            + str_byte(key, (i * 4 + 3) as u64);
+        i = i + 1;
+    }
+    i = 8;
+    while i < 60 {
+        let temp: i64 = w[(i - 1) as usize];
+        if i % 8 == 0 {
+            let rot: i64 = ((temp << 8) | (temp >> 24))
+                & 4294967295;
+            let sub: i64 =
+                th_ca_aes_sbox((rot >> 24) & 255) * 16777216
+                + th_ca_aes_sbox((rot >> 16) & 255) * 65536
+                + th_ca_aes_sbox((rot >> 8) & 255) * 256
+                + th_ca_aes_sbox(rot & 255);
+            let rcon: i64 = 1;
+            let ri: i64 = i / 8 - 1;
+            let rc: Vec<i64> = Vec::new();
+            th_push_i64(&rc, 1); th_push_i64(&rc, 2);
+            th_push_i64(&rc, 4); th_push_i64(&rc, 8);
+            th_push_i64(&rc, 16); th_push_i64(&rc, 32);
+            th_push_i64(&rc, 64);
+            rcon = rc[ri as usize];
+            temp = sub ^ (rcon * 16777216);
+        } else if i % 8 == 4 {
+            temp = th_ca_aes_sbox((temp >> 24) & 255)
+                * 16777216
+                + th_ca_aes_sbox((temp >> 16) & 255) * 65536
+                + th_ca_aes_sbox((temp >> 8) & 255) * 256
+                + th_ca_aes_sbox(temp & 255);
+        };
+        w[i as usize] = w[(i - 8) as usize] ^ temp;
+        i = i + 1;
+    }
+    return w;
+}
+fn th_ca_aes_block(rk: &Vec<i64>, block: Str) -> Str {
+    let st: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        th_push_i64(&st, str_byte(block, i as u64));
+        i = i + 1;
+    }
+    let round: i64 = 0;
+    while round <= 14 {
+        let col: i64 = 0;
+        while col < 4 {
+            let word: i64 = rk[(round * 4 + col) as usize];
+            let row: i64 = 0;
+            while row < 4 {
+                st[(col * 4 + row) as usize] =
+                    st[(col * 4 + row) as usize]
+                    ^ ((word >> (24 - row * 8)) & 255);
+                row = row + 1;
+            }
+            col = col + 1;
+        }
+        if round < 14 {
+            i = 0;
+            while i < 16 {
+                st[i as usize] = th_ca_aes_sbox(st[i as usize]);
+                i = i + 1;
+            }
+            let old: Vec<i64> = Vec::new();
+            i = 0;
+            while i < 16 {
+                th_push_i64(&old, st[i as usize]);
+                i = i + 1;
+            }
+            let row: i64 = 0;
+            while row < 4 {
+                let col: i64 = 0;
+                while col < 4 {
+                    st[(col * 4 + row) as usize] =
+                        old[(((col + row) % 4) * 4 + row)
+                            as usize];
+                    col = col + 1;
+                }
+                row = row + 1;
+            }
+            if round < 13 {
+                let col: i64 = 0;
+                while col < 4 {
+                    let a: i64 = st[(col * 4) as usize];
+                    let b: i64 = st[(col * 4 + 1) as usize];
+                    let c: i64 = st[(col * 4 + 2) as usize];
+                    let d: i64 = st[(col * 4 + 3) as usize];
+                    st[(col * 4) as usize] =
+                        th_ca_gf_mul(a, 2) ^ th_ca_gf_mul(b, 3)
+                        ^ c ^ d;
+                    st[(col * 4 + 1) as usize] =
+                        a ^ th_ca_gf_mul(b, 2)
+                        ^ th_ca_gf_mul(c, 3) ^ d;
+                    st[(col * 4 + 2) as usize] =
+                        a ^ b ^ th_ca_gf_mul(c, 2)
+                        ^ th_ca_gf_mul(d, 3);
+                    st[(col * 4 + 3) as usize] =
+                        th_ca_gf_mul(a, 3) ^ b ^ c
+                        ^ th_ca_gf_mul(d, 2);
+                    col = col + 1;
+                }
+            };
+        };
+        round = round + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    i = 0;
+    while i < 16 {
+        th_push_u8(&out, st[i as usize] as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_ca_ghash_mul(x: Str, y: Str) -> Str {
+    let z: Vec<i64> = Vec::new();
+    let v: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 {
+        th_push_i64(&z, 0);
+        th_push_i64(&v, str_byte(y, i as u64));
+        i = i + 1;
+    }
+    i = 0;
+    while i < 128 {
+        let bit: i64 = (str_byte(x, (i / 8) as u64)
+            >> (7 - i % 8)) & 1;
+        if bit == 1 {
+            let j: i64 = 0;
+            while j < 16 {
+                z[j as usize] = z[j as usize] ^ v[j as usize];
+                j = j + 1;
+            }
+        };
+        let lsb: i64 = v[15] & 1;
+        let j: i64 = 15;
+        while j >= 1 {
+            v[j as usize] = (v[j as usize] >> 1)
+                | ((v[(j - 1) as usize] & 1) << 7);
+            j = j - 1;
+        }
+        v[0] = v[0] >> 1;
+        if lsb == 1 { v[0] = v[0] ^ 225; };
+        i = i + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    i = 0;
+    while i < 16 {
+        th_push_u8(&out, z[i as usize] as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_ca_ghash(h: Str, data: Str) -> Str {
+    let acc: Str = th_hex_decode(
+        th_s("00000000000000000000000000000000"));
+    let off: u64 = 0;
+    while off < data.len {
+        let block: Vec<u8> = Vec::new();
+        let take: u64 = 16;
+        if off + take > data.len { take = data.len - off; };
+        let i: u64 = 0;
+        while i < 16 {
+            if i < take {
+                th_push_u8(&block,
+                    str_byte(data, off + i) as u8);
+            } else {
+                th_push_u8(&block, 0);
+            };
+            i = i + 1;
+        }
+        let xored: Vec<u8> = Vec::new();
+        i = 0;
+        while i < 16 {
+            th_push_u8(&xored, (str_byte(acc, i)
+                ^ str_byte(str_from_vec(block), i)) as u8);
+            i = i + 1;
+        }
+        acc = th_ca_ghash_mul(str_from_vec(xored), h);
+        off = off + 16;
+    }
+    return acc;
+}
+fn th_ca_gcm_crypt(rk: &Vec<i64>, nonce: Str, data: Str)
+    -> Str {
+    let counter: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 12 {
+        th_push_i64(&counter, str_byte(nonce, i as u64));
+        i = i + 1;
+    }
+    th_push_i64(&counter, 0);
+    th_push_i64(&counter, 0);
+    th_push_i64(&counter, 0);
+    th_push_i64(&counter, 2);
+    let out: Vec<u8> = Vec::new();
+    let off: u64 = 0;
+    while off < data.len {
+        let cb: Vec<u8> = Vec::new();
+        i = 0;
+        while i < 16 {
+            th_push_u8(&cb, counter[i as usize] as u8);
+            i = i + 1;
+        }
+        let ks: Str = th_ca_aes_block(rk, str_from_vec(cb));
+        let take: u64 = 16;
+        if off + take > data.len { take = data.len - off; };
+        let j: u64 = 0;
+        while j < take {
+            th_push_u8(&out, (str_byte(data, off + j)
+                ^ str_byte(ks, j)) as u8);
+            j = j + 1;
+        }
+        let value: i64 = counter[12] * 16777216
+            + counter[13] * 65536 + counter[14] * 256
+            + counter[15];
+        let next: i64 = (value + 1) & 4294967295;
+        counter[12] = (next >> 24) & 255;
+        counter[13] = (next >> 16) & 255;
+        counter[14] = (next >> 8) & 255;
+        counter[15] = next & 255;
+        off = off + 16;
+    }
+    return str_from_vec(out);
+}
+fn th_ca_gcm_tag(rk: &Vec<i64>, nonce: Str, ad: Str,
+                 ciphertext: Str) -> Str {
+    let zeros: Str = th_hex_decode(
+        th_s("00000000000000000000000000000000"));
+    let h: Str = th_ca_aes_block(rk, zeros);
+    let pad_ad: Str = ad;
+    if ad.len % 16 != 0 {
+        let n: u64 = 16 - ad.len % 16;
+        let i: u64 = 0;
+        let z: Vec<u8> = Vec::new();
+        while i < n { th_push_u8(&z, 0); i = i + 1; }
+        pad_ad = th_cat(ad, str_from_vec(z));
+    };
+    let pad_ct: Str = ciphertext;
+    if ciphertext.len % 16 != 0 {
+        let n: u64 = 16 - ciphertext.len % 16;
+        let i: u64 = 0;
+        let z: Vec<u8> = Vec::new();
+        while i < n { th_push_u8(&z, 0); i = i + 1; }
+        pad_ct = th_cat(ciphertext, str_from_vec(z));
+    };
+    let lengths: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 16 { th_push_u8(&lengths, 0); i = i + 1; }
+    let ad_bits: i64 = ad.len as i64 * 8;
+    let ct_bits: i64 = ciphertext.len as i64 * 8;
+    i = 0;
+    while i < 8 {
+        lengths[(7 - i) as usize] =
+            ((ad_bits >> (i * 8)) & 255) as u8;
+        lengths[(15 - i) as usize] =
+            ((ct_bits >> (i * 8)) & 255) as u8;
+        i = i + 1;
+    }
+    let digest: Str = th_ca_ghash(h,
+        th_cat(pad_ad, th_cat(pad_ct, str_from_vec(lengths))));
+    let ctr: Vec<u8> = Vec::new();
+    let j: u64 = 0;
+    while j < 12 {
+        th_push_u8(&ctr, str_byte(nonce, j) as u8);
+        j = j + 1;
+    }
+    th_push_u8(&ctr, 0); th_push_u8(&ctr, 0);
+    th_push_u8(&ctr, 0); th_push_u8(&ctr, 1);
+    let mask: Str = th_ca_aes_block(rk, str_from_vec(ctr));
+    let out: Vec<u8> = Vec::new();
+    j = 0;
+    while j < 16 {
+        th_push_u8(&out, (str_byte(digest, j)
+            ^ str_byte(mask, j)) as u8);
+        j = j + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_ca_aes_gcm_encrypt(key: Str, nonce: Str, ad: Str,
+                         plaintext: Str) -> Str {
+    let rk: Vec<i64> = th_ca_aes_round_keys(key);
+    let ct: Str = th_ca_gcm_crypt(&rk, nonce, plaintext);
+    return th_cat(ct, th_ca_gcm_tag(&rk, nonce, ad, ct));
+}
+fn th_ca_aes_gcm_decrypt(key: Str, nonce: Str, ad: Str,
+                         ciphertext: Str,
+                         out: &Vec<Str>) -> bool {
+    if ciphertext.len < 16 { return false; };
+    let body: Str = str_sub(ciphertext, 0,
+        ciphertext.len - 16);
+    let tag: Str = str_sub(ciphertext, ciphertext.len - 16,
+        16);
+    let rk: Vec<i64> = th_ca_aes_round_keys(key);
+    let expected: Str = th_ca_gcm_tag(&rk, nonce, ad, body);
+    let diff: i64 = 0;
+    let i: u64 = 0;
+    while i < 16 {
+        diff = diff | (str_byte(tag, i)
+            ^ str_byte(expected, i));
+        i = i + 1;
+    }
+    if diff != 0 { return false; };
+    th_push_str(out, th_ca_gcm_crypt(&rk, nonce, body));
+    return true;
+}
+fn th_ca_push_agree(phone_key: Str, id: Str) -> Str {
+    let dec: Vec<Str> = Vec::new();
+    if th_ca_b64_decode(phone_key, &dec) == false {
+        return th_s("-");
+    };
+    if th_eq(th_base64(dec[0]), phone_key) == false {
+        return th_s("-");
+    };
+    if dec[0].len != 65 || str_byte(dec[0], 0) != 4 {
+        return th_s("-");
+    };
+    return th_s("-");
+}
+fn th_ca_push_seal(secret: Str, id: Str, nonce_hex: Str,
+                   plaintext: Str) -> Str {
+    let dec: Vec<Str> = Vec::new();
+    if th_ca_b64_decode(secret, &dec) == false {
+        return th_s("-");
+    };
+    if dec[0].len != 32 { return th_s("-"); };
+    let nonce: Str = th_s("");
+    if th_eq(nonce_hex, th_s("-")) {
+        let nb: Vec<u8> = Vec::new();
+        let i: i64 = 0;
+        while i < 12 {
+            th_push_u8(&nb, (160 + i) as u8);
+            i = i + 1;
+        }
+        nonce = str_from_vec(nb);
+    } else {
+        nonce = th_hex_decode(nonce_hex);
+    };
+    let ad: Str = th_cat(th_ca_push_context(),
+        th_cat(th_s(":"), id));
+    let sealed: Str = th_cat(nonce,
+        th_ca_aes_gcm_encrypt(dec[0], nonce, ad, plaintext));
+    return th_base64(sealed);
+}
+fn th_ca_push_open(secret: Str, id: Str, sealed: Str) -> Str {
+    let kdec: Vec<Str> = Vec::new();
+    let sdec: Vec<Str> = Vec::new();
+    if th_ca_b64_decode(secret, &kdec) == false {
+        return th_s("-");
+    };
+    if th_ca_b64_decode(sealed, &sdec) == false {
+        return th_s("-");
+    };
+    if kdec[0].len != 32 || sdec[0].len < 28 {
+        return th_s("-");
+    };
+    let nonce: Str = str_sub(sdec[0], 0, 12);
+    let ct: Str = str_sub(sdec[0], 12, sdec[0].len - 12);
+    let ad: Str = th_cat(th_ca_push_context(),
+        th_cat(th_s(":"), id));
+    let out: Vec<Str> = Vec::new();
+    if th_ca_aes_gcm_decrypt(kdec[0], nonce, ad, ct, &out)
+        == false {
+        return th_s("-");
+    };
+    if out[0].len == 0 { return th_s("empty:"); };
+    return th_cat(th_s("s:"), out[0]);
+}

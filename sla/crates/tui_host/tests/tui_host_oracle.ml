@@ -31210,3 +31210,2299 @@ let () =
   line "instr.render_update.prev_dateonly_same" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "dateonly" "-" (0) "/work|/work|true|linux|/tmp/oc");
   line "instr.render_update.prev_envonly_same" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "envonly" "-" (0) "/work|/work|true|linux|/tmp/oc");
   line "instr.render_update.machine_to_local" (pc_render_update "/r@box1" (0) "/work|/work|true|linux|/tmp/oc" "full" "-" (0) "/work|/work|true|linux|/tmp/oc");
+;;
+
+(* TUI54 cfgauth segment: real modules with stubs. *)
+module CaLog54 = struct
+  let log = ref []
+  let add s = log := s :: !log
+  let reset () = log := []
+  let render () = String.concat "," (List.rev !log)
+end
+module Global_paths54 = struct
+  type t = { home : string; data : string; cache : string;
+    config : string; state : string; tmp : string;
+    bin : string; log : string; repos : string; db : string }
+  let of_env _env =
+    { home = "/home54"; data = "/data54"; cache = "/cache54";
+      config = "/config54"; state = "/state54";
+      tmp = "/tmp54"; bin = "/bin54"; log = "/log54";
+      repos = "/repos54"; db = "/db54" }
+end
+module Config_load54 = struct
+  type entry =
+    | Document of { path : string option; info : string }
+    | Integration of { integration_id : string;
+        organization : string option; info : string }
+    | Wellknown of { integration_id : string; info : string }
+    | Directory of string
+end
+module Config_observers54 = struct
+  type entry = Document of string | Directory of string
+  type loaded = { mutable entries : entry list }
+  type websearch = { mutable tag : string }
+  type image_limits = { mutable auto_resize : bool option;
+    mutable max_width : int option;
+    mutable max_height : int option;
+    mutable max_base64_bytes : int option }
+  type compaction_settings = { mutable auto : bool option;
+    mutable background : bool option;
+    mutable buffer : int option; mutable keep : int option }
+  let render_entries entries =
+    match entries with
+    | [] -> "-"
+    | _ -> String.concat ";" (List.map (function
+        | Document info -> "D|" ^ info
+        | Directory path -> "R|" ^ path) entries)
+  let observe ~entries ~subscribe ~reload ?select () =
+    ignore select;
+    let loaded = { entries = entries () } in
+    CaLog54.add ("observe1:" ^ render_entries loaded.entries);
+    let refresh () =
+      loaded.entries <- entries ();
+      CaLog54.add ("refresh:" ^ render_entries loaded.entries);
+      reload ()
+    in
+    subscribe refresh;
+    CaLog54.add "subscribe";
+    loaded.entries <- entries ();
+    CaLog54.add ("observe2:" ^ render_entries loaded.entries);
+    loaded
+  let websearch_create () =
+    CaLog54.add "websearch.create"; { tag = "" }
+  let websearch_reload _ws = CaLog54.add "websearch.reload"
+  let apply name loaded =
+    CaLog54.add (name ^ ":" ^ render_entries loaded.entries)
+  let apply_shell _shell loaded = apply "apply_shell" loaded
+  let apply_websearch _ws loaded =
+    apply "apply_websearch" loaded
+  let apply_tool_output _out loaded =
+    apply "apply_tool_output" loaded
+  let apply_snapshot _snap loaded =
+    apply "apply_snapshot" loaded
+  let apply_image _limits loaded = apply "apply_image" loaded
+  let apply_compaction _settings loaded =
+    apply "apply_compaction" loaded
+  let apply_location_watcher set loaded =
+    apply "apply_watcher" loaded;
+    set [ "ig" ^ string_of_int (List.length loaded.entries) ]
+  let apply_worktree ~home ~project_canonical configure loaded =
+    CaLog54.add ("apply_worktree:" ^ home ^ "|"
+      ^ project_canonical ^ "|"
+      ^ render_entries loaded.entries);
+    configure (home ^ "/wt")
+end
+module Shell_select54 = struct
+  type t = { mutable tag : string }
+  let create () = CaLog54.add "shell.create"; { tag = "" }
+  let reload _t = CaLog54.add "shell.reload"
+end
+module Tool_output54 = struct
+  type t = { mutable tag : string }
+  let create ~data () =
+    CaLog54.add ("tool_output.create:" ^ data); { tag = "" }
+  let reload _t = CaLog54.add "tool_output.reload"
+  let cleanup _t = CaLog54.add "cleanup"; 0
+end
+module Snapshot54 = struct
+  type t = { mutable tag : string }
+  let create ~directory ~project_directory ~data ~project_id
+      ~vcs_git () =
+    CaLog54.add ("snapshot.create:" ^ directory ^ "|"
+      ^ project_directory ^ "|" ^ data ^ "|" ^ project_id
+      ^ "|" ^ (if vcs_git then "true" else "false"));
+    { tag = "" }
+  let reload _t = CaLog54.add "snapshot.reload"
+end
+module System_prompt54 = struct
+  let is_git_directory directory = directory = "/gitdir"
+end
+module Config_wire54 = struct
+(* Config observer registration wiring (config/plugin/observers.ts
+   + entry-observer.ts): the built-in single-key observers are
+   registered once per location over the loaded config entries and
+   reapply on config.updated. This module owns the domain services
+   the observers feed (shell selection, tool-output bounds,
+   snapshot enablement, websearch selection, image/compaction
+   settings, watcher ignores, worktree directory) and the reload
+   entry point a config.updated publication drives. *)
+
+type t = {
+  shell : Shell_select54.t;
+  websearch : Config_observers54.websearch;
+  tool_output : Tool_output54.t;
+  snapshot : Snapshot54.t;
+  image_limits : Config_observers54.image_limits;
+  compaction : Config_observers54.compaction_settings;
+  watcher_ignore : string list ref;
+  worktree_directory : string option ref;
+  loaded : Config_observers54.loaded;
+  subscribers : (unit -> unit) list ref;
+  home : string;
+  directory : string;
+  mutable entries : Config_load54.entry list;
+  current : Config_load54.entry list ref;
+}
+
+let observer_entries entries =
+  List.map
+    (function
+      | Config_load54.Document { info; _ } -> Config_observers54.Document info
+      | Config_load54.Integration { info; _ } -> Config_observers54.Document info
+      | Config_load54.Wellknown { info; _ } -> Config_observers54.Document info
+      | Config_load54.Directory path -> Config_observers54.Directory path)
+    entries
+
+let create ~paths ~directory ~project_id ~entries =
+  let shell = Shell_select54.create () in
+  let websearch = Config_observers54.websearch_create () in
+  let tool_output = Tool_output54.create ~data:paths.Global_paths54.data () in
+  let snapshot =
+    Snapshot54.create ~directory ~project_directory:directory
+      ~data:paths.Global_paths54.data ~project_id
+      ~vcs_git:(System_prompt54.is_git_directory directory)
+      ()
+  in
+  let image_limits : Config_observers54.image_limits =
+    {
+      auto_resize = None;
+      max_width = None;
+      max_height = None;
+      max_base64_bytes = None;
+    }
+  in
+  let compaction : Config_observers54.compaction_settings =
+    { auto = None; background = None; buffer = None; keep = None }
+  in
+  let watcher_ignore = ref [] in
+  let worktree_directory = ref None in
+  let subscribers = ref [] in
+  let current = ref entries in
+  let apply loaded =
+    Config_observers54.apply_shell shell loaded;
+    Config_observers54.apply_websearch websearch loaded;
+    Config_observers54.apply_tool_output tool_output loaded;
+    Config_observers54.apply_snapshot snapshot loaded;
+    Config_observers54.apply_image image_limits loaded;
+    Config_observers54.apply_compaction compaction loaded;
+    Config_observers54.apply_location_watcher
+      (fun ignore -> watcher_ignore := ignore)
+      loaded;
+    Config_observers54.apply_worktree ~home:paths.Global_paths54.home
+      ~project_canonical:directory
+      (fun resolved -> worktree_directory := Some resolved)
+      loaded
+  in
+  let loaded =
+    Config_observers54.observe
+      ~entries:(fun () -> observer_entries !current)
+      ~subscribe:(fun refresh -> subscribers := refresh :: !subscribers)
+      ~reload:(fun () -> ())
+      ()
+  in
+  apply loaded;
+  (* tool-output.ts cleanupLayer: 7-day retention sweep when the
+     service is constructed. *)
+  ignore (Tool_output54.cleanup tool_output);
+  {
+    shell;
+    websearch;
+    tool_output;
+    snapshot;
+    image_limits;
+    compaction;
+    watcher_ignore;
+    worktree_directory;
+    loaded;
+    subscribers;
+    home = paths.Global_paths54.home;
+    directory;
+    entries;
+    current;
+  }
+
+(* config.updated: re-read entries, refresh the observer slice and
+   reapply every domain editor (each domain reload replays its
+   transform editors over the initial state). *)
+let reload t entries =
+  t.entries <- entries;
+  t.current := entries;
+  t.loaded.entries <- observer_entries entries;
+  Shell_select54.reload t.shell;
+  Config_observers54.websearch_reload t.websearch;
+  Tool_output54.reload t.tool_output;
+  Snapshot54.reload t.snapshot;
+  Config_observers54.apply_image t.image_limits t.loaded;
+  Config_observers54.apply_compaction t.compaction t.loaded;
+  Config_observers54.apply_location_watcher
+    (fun ignore -> t.watcher_ignore := ignore)
+    t.loaded;
+  Config_observers54.apply_worktree ~home:t.home
+    ~project_canonical:t.directory
+    (fun resolved -> t.worktree_directory := Some resolved)
+    t.loaded;
+  List.iter (fun refresh -> refresh ()) !(t.subscribers)
+
+end
+module Provider_bedrock54 = struct
+let sha256_raw text =
+  let k =
+    [|
+      0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
+      0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
+      0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
+      0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
+      0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l;
+      0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l;
+      0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl;
+      0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l;
+      0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l;
+      0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
+      0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
+      0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
+      0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l;
+    |]
+  in
+  let h =
+    [|
+      0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
+      0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l;
+    |]
+  in
+  let rotr x n =
+    Int32.logor (Int32.shift_right_logical x n) (Int32.shift_left x (32 - n))
+  in
+  let length = String.length text in
+  let padded_length = ((length + 9 + 63) / 64) * 64 in
+  let padded = Bytes.make padded_length '\000' in
+  Bytes.blit_string text 0 padded 0 length;
+  Bytes.set padded length '\128';
+  let bit_length = Int64.mul (Int64.of_int length) 8L in
+  for i = 0 to 7 do
+    Bytes.set padded
+      (padded_length - 1 - i)
+      (Char.chr
+         (Int64.to_int
+            (Int64.logand (Int64.shift_right_logical bit_length (i * 8)) 0xffL)))
+  done;
+  let w = Array.make 64 0l in
+  for block = 0 to padded_length / 64 - 1 do
+    for i = 0 to 15 do
+      let o = (block * 64) + (i * 4) in
+      w.(i) <-
+        Int32.logor
+          (Int32.shift_left (Int32.of_int (Char.code (Bytes.get padded o))) 24)
+          (Int32.logor
+             (Int32.shift_left
+                (Int32.of_int (Char.code (Bytes.get padded (o + 1))))
+                16)
+             (Int32.logor
+                (Int32.shift_left
+                   (Int32.of_int (Char.code (Bytes.get padded (o + 2))))
+                   8)
+                (Int32.of_int (Char.code (Bytes.get padded (o + 3))))))
+    done;
+    for i = 16 to 63 do
+      let s0 =
+        Int32.logxor (rotr w.(i - 15) 7)
+          (Int32.logxor (rotr w.(i - 15) 18)
+             (Int32.shift_right_logical w.(i - 15) 3))
+      in
+      let s1 =
+        Int32.logxor (rotr w.(i - 2) 17)
+          (Int32.logxor (rotr w.(i - 2) 19)
+             (Int32.shift_right_logical w.(i - 2) 10))
+      in
+      w.(i) <-
+        Int32.add
+          (Int32.add w.(i - 16) s0)
+          (Int32.add w.(i - 7) s1)
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3) in
+    let e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
+    for i = 0 to 63 do
+      let s1 = Int32.logxor (rotr !e 6) (Int32.logxor (rotr !e 11) (rotr !e 25)) in
+      let ch =
+        Int32.logxor (Int32.logand !e !f)
+          (Int32.logand (Int32.lognot !e) !g)
+      in
+      let t1 =
+        Int32.add !hh
+          (Int32.add s1 (Int32.add ch (Int32.add k.(i) w.(i))))
+      in
+      let s0 = Int32.logxor (rotr !a 2) (Int32.logxor (rotr !a 13) (rotr !a 22)) in
+      let maj =
+        Int32.logxor (Int32.logand !a !b)
+          (Int32.logxor (Int32.logand !a !c) (Int32.logand !b !c))
+      in
+      let t2 = Int32.add s0 maj in
+      hh := !g;
+      g := !f;
+      f := !e;
+      e := Int32.add !d t1;
+      d := !c;
+      c := !b;
+      b := !a;
+      a := Int32.add t1 t2
+    done;
+    h.(0) <- Int32.add h.(0) !a;
+    h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c;
+    h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e;
+    h.(5) <- Int32.add h.(5) !f;
+    h.(6) <- Int32.add h.(6) !g;
+    h.(7) <- Int32.add h.(7) !hh
+  done;
+  let out = Bytes.create 32 in
+  Array.iteri
+    (fun i word ->
+      for j = 0 to 3 do
+        Bytes.set out
+          ((i * 4) + j)
+          (Char.chr
+             (Int32.to_int
+                (Int32.logand
+                   (Int32.shift_right_logical word ((3 - j) * 8))
+                   0xffl)))
+      done)
+    h;
+  Bytes.to_string out
+
+let hex_of_raw raw =
+  let buf = Buffer.create (String.length raw * 2) in
+  String.iter (fun c -> Printf.bprintf buf "%02x" (Char.code c)) raw;
+  Buffer.contents buf
+
+let sha256_hex text = hex_of_raw (sha256_raw text)
+
+let hmac_sha256 ~key message =
+  let key = if String.length key > 64 then sha256_raw key else key in
+  let key =
+    key ^ String.make (64 - String.length key) '\000'
+  in
+  let xor_with byte =
+    String.map (fun c -> Char.chr (Char.code c lxor byte)) key
+  in
+  sha256_raw (xor_with 0x5c ^ sha256_raw (xor_with 0x36 ^ message))
+
+end
+module Server_auth54 = struct
+(* Server auth, mirroring packages/server/src/auth.ts: fixed
+   "opencode" username, password-derived session tokens and
+   path-scoped file tickets (HMAC-SHA256, base64url MAC). *)
+
+let session_cookie_seconds = 400 * 24 * 60 * 60
+let file_ticket_ttl_seconds = 60 * 60
+let session_key_label = "opencode-session-v1"
+let file_ticket_key_label = "opencode-machine-file-v1"
+
+type config = { password : string option; username : string }
+
+let password_of config =
+  match config.password with
+  | None | Some "" -> None
+  | Some password -> Some password
+
+let required config = password_of config <> None
+
+let base64url_encode s =
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+  in
+  let buf = Buffer.create ((String.length s + 2) / 3 * 4) in
+  let rec go i =
+    if i < String.length s then begin
+      let a = Char.code s.[i] in
+      let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
+      let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
+      Buffer.add_char buf alphabet.[a lsr 2];
+      Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      if i + 1 < String.length s then
+        Buffer.add_char buf alphabet.[((b land 15) lsl 2) lor (c lsr 6)];
+      if i + 2 < String.length s then Buffer.add_char buf alphabet.[c land 63];
+      go (i + 3)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let sign ?(label = session_key_label) password payload =
+  let key = Provider_bedrock54.hmac_sha256 ~key:password label in
+  base64url_encode (Provider_bedrock54.hmac_sha256 ~key payload)
+
+(* Constant-time equality (audit S5): xor-fold every byte of
+   the fixed-length digests; no early exit on first mismatch. *)
+let ct_equal a b =
+  let la = String.length a and lb = String.length b in
+  let diff = ref (la lxor lb) in
+  for i = 0 to max la lb - 1 do
+    let ca = if i < la then Char.code a.[i] else 0 in
+    let cb = if i < lb then Char.code b.[i] else 0 in
+    diff := !diff lor (ca lxor cb)
+  done;
+  !diff = 0
+
+let equal_secret actual expected =
+  ct_equal
+    (Provider_bedrock54.sha256_raw actual)
+    (Provider_bedrock54.sha256_raw expected)
+
+(* verifySignature: "<digits>.<mac>", safe-integer timestamp,
+   constant-shape MAC comparison. Returns the timestamp. *)
+let verify_signature token mac =
+  match String.split_on_char '.' token with
+  | [ stamp; actual ]
+    when stamp <> ""
+         && String.for_all (fun c -> c >= '0' && c <= '9') stamp -> (
+      match int_of_string_opt stamp with
+      | Some timestamp when timestamp >= 0 ->
+          let expected = mac stamp in
+          if ct_equal actual expected
+          then Some timestamp
+          else None
+      | _ -> None)
+  | _ -> None
+
+let issue_session config ~now_ms =
+  match password_of config with
+  | None -> None
+  | Some password ->
+      let stamp =
+        string_of_int (now_ms / 1000 + session_cookie_seconds)
+      in
+      Some (stamp ^ "." ^ sign password stamp)
+
+let verify_session token config =
+  match password_of config with
+  | None -> false
+  | Some password ->
+      verify_signature token (fun stamp -> sign password stamp) <> None
+
+let issue_file_ticket config ~path ~now_ms =
+  match password_of config with
+  | None -> None
+  | Some password ->
+      let expires = now_ms / 1000 + file_ticket_ttl_seconds in
+      let stamp = string_of_int expires in
+      Some
+        ( stamp
+          ^ "."
+          ^ sign ~label:file_ticket_key_label password (stamp ^ "\n" ^ path),
+          expires * 1000 )
+
+let verify_file_ticket ticket ~path config ~now_ms =
+  match password_of config with
+  | None -> false
+  | Some password -> (
+      match
+        verify_signature ticket (fun stamp ->
+            sign ~label:file_ticket_key_label password (stamp ^ "\n" ^ path))
+      with
+      | Some expires -> expires * 1000 > now_ms
+      | None -> false)
+
+(* Session tokens are accepted anywhere the password is. *)
+let authorized ~username ~password config =
+  match password_of config with
+  | None -> false
+  | Some expected ->
+      let user_ok = ct_equal username config.username in
+      let pass_ok =
+        equal_secret password expected || verify_session password config
+      in
+      user_ok && pass_ok
+
+end
+module State_group54 = struct
+(* State group semantics from core/src/state.ts, exercised by
+   core/test/state-group.test.ts (read as plain text): transforms
+   registered into a group detach together when any grouped transform
+   fails on replay; the failure is reported once with the failing
+   domain name; a refresh effect notifies every affected domain once
+   (deduplicated); a disabled group ignores later registrations;
+   notification failure after successful replay does not disable. *)
+
+type registration = { dispose : unit -> unit }
+
+type failure = { state : string; message : string }
+
+type 'a domain = {
+  name : string;
+  initial : unit -> 'a;
+  notify : unit -> unit;
+  mutable transforms : (int * ('a -> unit)) list;
+  mutable value : 'a;
+  mutable next_id : int;
+}
+
+type group = {
+  on_failure : failure -> (unit -> unit) -> unit;
+  mutable disabled : bool;
+  mutable members : (unit -> unit) list; (* detach thunks *)
+  mutable domains : string list;
+  mutable notifiers : (string * (unit -> unit)) list;
+}
+
+let create_domain ~name ~initial ~notify =
+  { name; initial; notify; transforms = []; value = initial (); next_id = 0 }
+
+let get domain = domain.value
+
+let rebuild domain =
+  let value = domain.initial () in
+  List.iter (fun (_, f) -> f value) domain.transforms;
+  domain.value <- value
+
+let group on_failure =
+  { on_failure; disabled = false; members = []; domains = []; notifiers = [] }
+
+let refresh_of g () =
+  List.iter (fun (_, n) -> n ()) g.notifiers
+
+let disable g failure =
+  if not g.disabled then begin
+    g.disabled <- true;
+    List.iter (fun detach -> detach ()) g.members;
+    g.members <- [];
+    g.on_failure failure (refresh_of g)
+  end
+
+(* Register [f] on [domain]; when [g] is given the registration joins
+   the group. Returns a dispose thunk. Replay failure of a grouped
+   transform disables the whole group and rebuilds affected domains
+   without the grouped transforms. *)
+let transform_grouped_opt group domain f =
+  match group with
+  | Some g when g.disabled -> { dispose = (fun () -> ()) }
+  | _ ->
+      let id = domain.next_id in
+      domain.next_id <- id + 1;
+      domain.transforms <- domain.transforms @ [ (id, f) ];
+      let detach () =
+        domain.transforms <-
+          List.filter (fun (i, _) -> i <> id) domain.transforms;
+        (try rebuild domain with _ -> ())
+      in
+      (match group with
+       | Some g ->
+           g.members <- detach :: g.members;
+           if not (List.mem domain.name g.domains) then begin
+             g.domains <- g.domains @ [ domain.name ];
+             g.notifiers <- g.notifiers @ [ (domain.name, domain.notify) ]
+           end
+       | None -> ());
+      (try rebuild domain
+       with exn -> (
+         match group with
+         | Some g ->
+             disable g
+               { state = domain.name; message = Printexc.to_string exn };
+             (try rebuild domain with _ -> ())
+         | None -> raise exn));
+      (* Notification failure after successful replay propagates
+         without disabling the group. *)
+      domain.notify ();
+      { dispose = detach }
+
+let reload ?group domain =
+  ignore group;
+  try rebuild domain
+  with exn ->
+    (* A grouped transform failing on reload disables its group;
+       caller supplies the group to route the failure. *)
+    raise exn
+
+(* Reload where grouped failures disable [g] instead of raising. *)
+let reload_grouped g domain =
+  try rebuild domain
+  with exn ->
+    disable g { state = domain.name; message = Printexc.to_string exn };
+    (try rebuild domain with _ -> ())
+
+let transform_plain domain f = transform_grouped_opt None domain f
+let transform_grouped g domain f = transform_grouped_opt (Some g) domain f
+
+(* State.batch: notifications coalesce until the outermost batch
+   exits; nested reads during a fold see rebuilt values, and a
+   contributor disabled mid-fold detaches before the outer reload
+   publishes (state-group nested-read case). *)
+let batch_depth = ref 0
+let pending_notifies : (unit -> unit) list ref = ref []
+
+let batch f =
+  incr batch_depth;
+  let result =
+    try f ()
+    with exn ->
+      decr batch_depth;
+      raise exn
+  in
+  decr batch_depth;
+  if !batch_depth = 0 then begin
+    let pending = List.rev !pending_notifies in
+    pending_notifies := [];
+    List.iter (fun notify -> notify ()) pending
+  end;
+  result
+
+let notify_batched domain =
+  if !batch_depth > 0 then
+    pending_notifies := domain.notify :: !pending_notifies
+  else domain.notify ()
+
+end
+module Json54 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Unix54 = struct
+  exception Unix_error of int * string * string
+  let mkdir dir _perm =
+    if Sys.file_exists dir then
+      raise (Unix_error (17, "mkdir", dir))
+    else if Sys.command ("mkdir " ^ Filename.quote dir) <> 0
+    then raise (Unix_error (2, "mkdir", dir))
+  let rename src dst = Sys.rename src dst
+end
+module Model_preference54 = struct
+(* model-preference.ts + context/local.tsx: state/model.json
+   {recent, favorite, variant} per-model preferences. Variant
+   "default" is stored explicitly so it can override an agent's
+   configured variant; normalize maps it back to None. *)
+
+type model = { provider_id : string; model_id : string }
+
+type t = {
+  recent : model list;
+  favorite : model list;
+  variant : (string * string) list;
+}
+
+let empty = { recent = []; favorite = []; variant = [] }
+
+let key model = model.provider_id ^ "/" ^ model.model_id
+
+let normalize_variant = function Some "default" -> None | value -> value
+
+let decode (json : Json54.t) =
+  let models name =
+    match Json54.find name json with
+    | Some (Json54.Array items) ->
+        List.filter_map
+          (fun item ->
+            match
+              ( Option.bind (Json54.find "providerID" item) Json54.as_string,
+                Option.bind (Json54.find "modelID" item) Json54.as_string )
+            with
+            | Some provider_id, Some model_id
+              when provider_id <> "" && model_id <> "" ->
+                Some { provider_id; model_id }
+            | _ -> None)
+          items
+    | _ -> []
+  in
+  let variant =
+    match Json54.find "variant" json with
+    | Some (Json54.Object fields) ->
+        List.filter_map
+          (fun (name, value) ->
+            match Json54.as_string value with
+            | Some value when name <> "" && value <> "" -> Some (name, value)
+            | _ -> None)
+          fields
+    | _ -> []
+  in
+  { recent = models "recent"; favorite = models "favorite"; variant }
+
+let encode pref =
+  let models list =
+    Json54.Array
+      (List.map
+         (fun model ->
+           Json54.Object
+             [
+               ("providerID", Json54.String model.provider_id);
+               ("modelID", Json54.String model.model_id);
+             ])
+         list)
+  in
+  Json54.Object
+    [
+      ("recent", models pref.recent);
+      ("favorite", models pref.favorite);
+      ( "variant",
+        Json54.Object
+          (List.map (fun (name, value) -> (name, Json54.String value))
+             pref.variant) );
+    ]
+
+let file_path () =
+  Filename.concat (Global_paths54.of_env Sys.getenv_opt).Global_paths54.state
+    "model.json"
+
+let load ?path () =
+  let path = Option.value path ~default:(file_path ()) in
+  try
+    let channel = open_in_bin path in
+    let text =
+      Fun.protect
+        ~finally:(fun () -> close_in_noerr channel)
+        (fun () -> really_input_string channel (in_channel_length channel))
+    in
+    match Json54.parse text with Ok json -> decode json | Error _ -> empty
+  with _ -> empty
+
+let save ?path pref =
+  let path = Option.value path ~default:(file_path ()) in
+  try
+    let dir = Filename.dirname path in
+    (try Unix54.mkdir dir 0o755 with Unix54.Unix_error _ -> ());
+    let tmp = path ^ ".tmp" in
+    let channel = open_out_bin tmp in
+    Fun.protect
+      ~finally:(fun () -> close_out_noerr channel)
+      (fun () -> output_string channel (Json54.to_string_pretty (encode pref)));
+    Unix54.rename tmp path
+  with _ -> ()
+
+let resolve_variant pref model =
+  normalize_variant (List.assoc_opt (key model) pref.variant)
+
+let save_variant ?path model value =
+  let pref = load ?path () in
+  let stored = Option.value (normalize_variant value) ~default:"default" in
+  let variant =
+    (key model, stored)
+    :: List.filter (fun (name, _) -> name <> key model) pref.variant
+  in
+  save ?path { pref with variant }
+
+let recent_models model recent =
+  let seen = Hashtbl.create 16 in
+  (model :: recent)
+  |> List.filter (fun item ->
+         let name = key item in
+         if Hashtbl.mem seen name then false
+         else begin
+           Hashtbl.add seen name ();
+           true
+         end)
+  |> List.filteri (fun i _ -> i < 10)
+
+let add_recent ?path model =
+  let pref = load ?path () in
+  save ?path { pref with recent = recent_models model pref.recent }
+
+let favorite_models model favorite enabled =
+  let current = List.filter (fun item -> key item <> key model) favorite in
+  if enabled then model :: current else current
+
+let set_favorite ?path model enabled =
+  let pref = load ?path () in
+  save ?path
+    { pref with favorite = favorite_models model pref.favorite enabled }
+
+(* local.model.toggleFavorite *)
+let toggle_favorite ?path model =
+  let pref = load ?path () in
+  let enabled =
+    not (List.exists (fun item -> key item = key model) pref.favorite)
+  in
+  save ?path
+    { pref with favorite = favorite_models model pref.favorite enabled };
+  enabled
+
+end
+module Machine_link54 = struct
+  let random_bytes count =
+    String.init count (fun i -> Char.chr (0xa0 + i))
+let base64_encode text =
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  in
+  let buf = Buffer.create ((String.length text + 2) / 3 * 4) in
+  let rec go i =
+    if i < String.length text then begin
+      let a = Char.code text.[i] in
+      let b = if i + 1 < String.length text then Char.code text.[i + 1] else 0 in
+      let c = if i + 2 < String.length text then Char.code text.[i + 2] else 0 in
+      Buffer.add_char buf alphabet.[a lsr 2];
+      Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      Buffer.add_char buf
+        (if i + 1 < String.length text then
+           alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+         else '=');
+      Buffer.add_char buf
+        (if i + 2 < String.length text then alphabet.[c land 63] else '=');
+      go (i + 3)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+let constant_time_equal a b =
+  String.length a = String.length b
+  &&
+  let diff = ref 0 in
+  String.iteri (fun i c -> diff := !diff lor (Char.code c lxor Char.code b.[i])) a;
+  !diff = 0
+let hex_bytes hex =
+  let buf = Buffer.create (String.length hex / 2) in
+  for i = 0 to String.length hex / 2 - 1 do
+    Buffer.add_char buf (Char.chr (int_of_string ("0x" ^ String.sub hex (i * 2) 2)))
+  done;
+  Buffer.contents buf
+
+let gf_mul a b =
+  let rec go a b acc =
+    if b = 0 then acc
+    else
+      let acc = if b land 1 = 1 then acc lxor a else acc in
+      let a = if a land 0x80 <> 0 then ((a lsl 1) land 0xff) lxor 0x1b else (a lsl 1) land 0xff in
+      go a (b lsr 1) acc
+  in
+  go a b 0
+
+let aes_sbox =
+  lazy
+    (let inverse =
+    Array.init 256 (fun a ->
+        if a = 0 then 0
+        else begin
+          let rec pow base exp acc =
+            if exp = 0 then acc
+            else pow (gf_mul base base) (exp lsr 1) (if exp land 1 = 1 then gf_mul acc base else acc)
+          in
+          pow a 254 1
+        end)
+  in
+  Array.init 256 (fun i ->
+      let x = inverse.(i) in
+      let rotl v n = ((v lsl n) lor (v lsr (8 - n))) land 0xff in
+      x lxor rotl x 1 lxor rotl x 2 lxor rotl x 3 lxor rotl x 4 lxor 0x63))
+
+let aes256_round_keys key =
+  let w = Array.make 60 0 in
+  for i = 0 to 7 do
+    w.(i) <-
+      (Char.code key.[i * 4] lsl 24)
+      lor (Char.code key.[(i * 4) + 1] lsl 16)
+      lor (Char.code key.[(i * 4) + 2] lsl 8)
+      lor Char.code key.[(i * 4) + 3]
+  done;
+  let rcon = [| 1; 2; 4; 8; 16; 32; 64 |] in
+  let sub_word word =
+    ((Lazy.force aes_sbox).((word lsr 24) land 0xff) lsl 24)
+    lor ((Lazy.force aes_sbox).((word lsr 16) land 0xff) lsl 16)
+    lor ((Lazy.force aes_sbox).((word lsr 8) land 0xff) lsl 8)
+    lor (Lazy.force aes_sbox).(word land 0xff)
+  in
+  for i = 8 to 59 do
+    let temp =
+      if i mod 8 = 0 then
+        sub_word (((w.(i - 1) lsl 8) lor (w.(i - 1) lsr 24)) land 0xffffffff)
+        lxor (rcon.((i / 8) - 1) lsl 24)
+      else if i mod 8 = 4 then sub_word w.(i - 1)
+      else w.(i - 1)
+    in
+    w.(i) <- w.(i - 8) lxor temp
+  done;
+  w
+
+let aes256_encrypt_block round_keys block =
+  let state = Array.init 16 (fun i -> Char.code block.[i]) in
+  let add_round round =
+    for col = 0 to 3 do
+      let word = round_keys.((round * 4) + col) in
+      for row = 0 to 3 do
+        state.((col * 4) + row) <-
+          state.((col * 4) + row) lxor ((word lsr (24 - (row * 8))) land 0xff)
+      done
+    done
+  in
+  let sub_bytes () =
+    for i = 0 to 15 do
+      state.(i) <- (Lazy.force aes_sbox).(state.(i))
+    done
+  in
+  let shift_rows () =
+    let old = Array.copy state in
+    for row = 0 to 3 do
+      for col = 0 to 3 do
+        state.((col * 4) + row) <- old.((((col + row) mod 4) * 4) + row)
+      done
+    done
+  in
+  let mix_columns () =
+    for col = 0 to 3 do
+      let a = state.(col * 4) and b = state.((col * 4) + 1) in
+      let c = state.((col * 4) + 2) and d = state.((col * 4) + 3) in
+      state.(col * 4) <- gf_mul a 2 lxor gf_mul b 3 lxor c lxor d;
+      state.((col * 4) + 1) <- a lxor gf_mul b 2 lxor gf_mul c 3 lxor d;
+      state.((col * 4) + 2) <- a lxor b lxor gf_mul c 2 lxor gf_mul d 3;
+      state.((col * 4) + 3) <- gf_mul a 3 lxor b lxor c lxor gf_mul d 2
+    done
+  in
+  add_round 0;
+  for round = 1 to 13 do
+    sub_bytes ();
+    shift_rows ();
+    mix_columns ();
+    add_round round
+  done;
+  sub_bytes ();
+  shift_rows ();
+  add_round 14;
+  String.init 16 (fun i -> Char.chr state.(i))
+
+(* GHASH over GF(2^128), polynomial x^128 + x^7 + x^2 + x + 1. *)
+let ghash_mul x y =
+  let get_bit s i =
+    (Char.code s.[i / 8] lsr (7 - (i mod 8))) land 1
+  in
+  let z = Bytes.make 16 '\000' in
+  let v = Bytes.of_string y in
+  for i = 0 to 127 do
+    if get_bit x i = 1 then
+      for j = 0 to 15 do
+        Bytes.set z j (Char.chr (Char.code (Bytes.get z j) lxor Char.code (Bytes.get v j)))
+      done;
+    let lsb = Char.code (Bytes.get v 15) land 1 in
+    for j = 15 downto 1 do
+      Bytes.set v j
+        (Char.chr
+           ((Char.code (Bytes.get v j) lsr 1)
+            lor ((Char.code (Bytes.get v (j - 1)) land 1) lsl 7)))
+    done;
+    Bytes.set v 0 (Char.chr (Char.code (Bytes.get v 0) lsr 1));
+    if lsb = 1 then
+      Bytes.set v 0 (Char.chr (Char.code (Bytes.get v 0) lxor 0xe1))
+  done;
+  Bytes.to_string z
+
+let ghash h data =
+  let rec go offset acc =
+    if offset >= String.length data then acc
+    else begin
+      let block = Bytes.make 16 '\000' in
+      let take = min 16 (String.length data - offset) in
+      Bytes.blit_string data offset block 0 take;
+      let xored =
+        String.init 16 (fun i ->
+            Char.chr (Char.code acc.[i] lxor Char.code (Bytes.get block i)))
+      in
+      go (offset + 16) (ghash_mul xored h)
+    end
+  in
+  go 0 (String.make 16 '\000')
+
+let xor_bytes a b =
+  String.init (String.length a) (fun i -> Char.chr (Char.code a.[i] lxor Char.code b.[i]))
+
+let gcm_crypt round_keys nonce data =
+  let counter = Bytes.of_string (nonce ^ "\000\000\000\002") in
+  let buf = Buffer.create (String.length data) in
+  let rec go offset =
+    if offset < String.length data then begin
+      let keystream = aes256_encrypt_block round_keys (Bytes.to_string counter) in
+      let take = min 16 (String.length data - offset) in
+      for i = 0 to take - 1 do
+        Buffer.add_char buf
+          (Char.chr (Char.code data.[offset + i] lxor Char.code keystream.[i]))
+      done;
+      (* inc32 *)
+      let value =
+        (Char.code (Bytes.get counter 12) lsl 24)
+        lor (Char.code (Bytes.get counter 13) lsl 16)
+        lor (Char.code (Bytes.get counter 14) lsl 8)
+        lor Char.code (Bytes.get counter 15)
+      in
+      let value = (value + 1) land 0xffffffff in
+      for i = 0 to 3 do
+        Bytes.set counter (12 + i) (Char.chr ((value lsr (24 - (i * 8))) land 0xff))
+      done;
+      go (offset + 16)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let gcm_tag round_keys nonce ad ciphertext =
+  let h = aes256_encrypt_block round_keys (String.make 16 '\000') in
+  let lengths = Bytes.make 16 '\000' in
+  let put_bits offset bits =
+    for i = 0 to 7 do
+      Bytes.set lengths (offset + 7 - i)
+        (Char.chr ((bits lsr (i * 8)) land 0xff))
+    done
+  in
+  put_bits 0 (String.length ad * 8);
+  put_bits 8 (String.length ciphertext * 8);
+  (* GHASH(ad || pad || ciphertext || pad || lengths) in one pass:
+     ghash pads each segment boundary to 16 bytes. *)
+  let padded text =
+    let rem = String.length text mod 16 in
+    if rem = 0 then text else text ^ String.make (16 - rem) '\000'
+  in
+  let digest = ghash h (padded ad ^ padded ciphertext ^ Bytes.to_string lengths) in
+  xor_bytes digest (aes256_encrypt_block round_keys (nonce ^ "\000\000\000\001"))
+
+let aes_gcm_encrypt ~key ~nonce ~ad plaintext =
+  let round_keys = aes256_round_keys key in
+  let ciphertext = gcm_crypt round_keys nonce plaintext in
+  ciphertext ^ gcm_tag round_keys nonce ad ciphertext
+
+let aes_gcm_decrypt ~key ~nonce ~ad ciphertext =
+  if String.length ciphertext < 16 then None
+  else begin
+    let body = String.sub ciphertext 0 (String.length ciphertext - 16) in
+    let tag = String.sub ciphertext (String.length ciphertext - 16) 16 in
+    let round_keys = aes256_round_keys key in
+    if constant_time_equal tag (gcm_tag round_keys nonce ad body) then
+      Some (gcm_crypt round_keys nonce body)
+    else None
+  end
+
+(* --- join string (join.ts) --- *)
+
+
+  let base64_decode text =
+    let table =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    in
+    let value c =
+      match String.index_opt table c with
+      | Some i -> i | None -> -1
+    in
+    let clean =
+      String.to_seq text
+      |> Seq.filter (fun c ->
+           c <> '=' && c <> '\n' && c <> '\r' && c <> ' ')
+      |> String.of_seq
+    in
+    let buf = Buffer.create (String.length clean * 3 / 4 + 3) in
+    let rec go i acc bits =
+      if i >= String.length clean then Some (Buffer.contents buf)
+      else
+        let v = value clean.[i] in
+        if v < 0 then None
+        else begin
+          let acc = (acc lsl 6) lor v and bits = bits + 6 in
+          if bits >= 8 then begin
+            let bits = bits - 8 in
+            Buffer.add_char buf
+              (Char.chr ((acc lsr bits) land 0xff));
+            go (i + 1) (acc land ((1 lsl bits) - 1)) bits
+          end
+          else go (i + 1) acc bits
+        end
+    in
+    go 0 0 0
+  (* openssl EC not modeled *)
+  let run_openssl _args ~stdin:_ = None
+  let with_temp_file _contents f = f "/tmp/ca54-none"
+end
+module Push_crypto54 = struct
+(* push/crypto.ts: P-256 ECDH agreement with a phone, HKDF-SHA256
+   secret derivation, and AES-256-GCM sealing of notification
+   payloads. The EC operations go through the openssl CLI, as the
+   machine identity keys do; HKDF and GCM are the in-tree
+   implementations. *)
+
+let context = "OpenCode mobile notifications v2"
+
+type agreement = { server_key : string; secret : string }
+
+(* HKDF-SHA256 (RFC 5869): extract with [salt], expand with [info]. *)
+let hkdf_sha256 ~ikm ~salt ~info length =
+  let prk = Provider_bedrock54.hmac_sha256 ~key:salt ikm in
+  let buf = Buffer.create length in
+  let rec expand previous counter =
+    if Buffer.length buf < length then begin
+      let block =
+        Provider_bedrock54.hmac_sha256 ~key:prk
+          (previous ^ info ^ String.make 1 (Char.chr counter))
+      in
+      Buffer.add_string buf block;
+      expand block (counter + 1)
+    end
+  in
+  expand "" 1;
+  String.sub (Buffer.contents buf) 0 length
+
+(* SubjectPublicKeyInfo prefix for an uncompressed P-256 point. *)
+let p256_spki =
+  Machine_link54.hex_bytes "3059301306072a8648ce3d020106082a8648ce3d030107034200"
+
+(* A fresh server keypair: the PKCS#8 DER (kept only for the derive)
+   and the uncompressed public point. *)
+let new_server_key () =
+  match
+    Machine_link54.run_openssl
+      [
+        "genpkey";
+        "-algorithm";
+        "EC";
+        "-pkeyopt";
+        "ec_paramgen_curve:prime256v1";
+        "-outform";
+        "DER";
+      ]
+      ~stdin:""
+  with
+  | None -> None
+  | Some der ->
+      Machine_link54.with_temp_file der (fun path ->
+          match
+            Machine_link54.run_openssl
+              [
+                "pkey";
+                "-inform";
+                "DER";
+                "-in";
+                path;
+                "-pubout";
+                "-outform";
+                "DER";
+              ]
+              ~stdin:""
+          with
+          | Some spki
+            when String.length spki = String.length p256_spki + 65
+                 && String.sub spki 0 (String.length p256_spki) = p256_spki ->
+              Some
+                ( der,
+                  String.sub spki (String.length p256_spki) 65 )
+          | _ -> None)
+
+let compute_secret server_der phone_point =
+  Machine_link54.with_temp_file server_der (fun key_path ->
+      Machine_link54.with_temp_file (p256_spki ^ phone_point) (fun peer_path ->
+          match
+            Machine_link54.run_openssl
+              [
+                "pkeyutl";
+                "-derive";
+                "-inkey";
+                key_path;
+                "-keyform";
+                "DER";
+                "-peerkey";
+                peer_path;
+                "-peerform";
+                "DER";
+              ]
+              ~stdin:""
+          with
+          | Some shared when String.length shared = 32 -> Some shared
+          | _ -> None))
+
+(* Works out the key shared with a phone, or nothing when its public
+   key is not a P-256 point (crypto.ts agree). [id] is the device id,
+   used as the HKDF salt. *)
+let agree ~phone_key ~id =
+  match Machine_link54.base64_decode phone_key with
+  | None -> None
+  | Some phone ->
+      if Machine_link54.base64_encode phone <> phone_key then None
+      else if String.length phone <> 65 || phone.[0] <> '\004' then None
+      else
+        match new_server_key () with
+        | None -> None
+        | Some (server_der, server_point) -> (
+            match compute_secret server_der phone with
+            | None -> None
+            | Some shared ->
+                Some
+                  {
+                    server_key = Machine_link54.base64_encode server_point;
+                    secret =
+                      Machine_link54.base64_encode
+                        (hkdf_sha256 ~ikm:shared ~salt:id ~info:context 32);
+                  })
+
+(* Encrypts a message for one phone: base64 of nonce, ciphertext and
+   tag (crypto.ts seal). *)
+let seal ?nonce ~secret ~id plaintext =
+  match Machine_link54.base64_decode secret with
+  | Some key when String.length key = 32 ->
+      let nonce =
+        match nonce with
+        | Some nonce -> nonce
+        | None -> Machine_link54.random_bytes 12
+      in
+      Some
+        (Machine_link54.base64_encode
+           (nonce
+           ^ Machine_link54.aes_gcm_encrypt ~key ~nonce
+               ~ad:(context ^ ":" ^ id)
+               plaintext))
+  | _ -> None
+
+(* The phone side of seal, for verification: nonce, ciphertext and
+   tag back to the plaintext. *)
+let open_sealed ~secret ~id sealed =
+  match (Machine_link54.base64_decode secret, Machine_link54.base64_decode sealed) with
+  | Some key, Some bytes
+    when String.length key = 32 && String.length bytes >= 12 + 16 ->
+      let nonce = String.sub bytes 0 12 in
+      let ciphertext =
+        String.sub bytes 12 (String.length bytes - 12)
+      in
+      Machine_link54.aes_gcm_decrypt ~key ~nonce ~ad:(context ^ ":" ^ id)
+        ciphertext
+  | _ -> None
+
+end
+
+let ca_tf b = if b then "true" else "false"
+let ca_esc s =
+  let b = Buffer.create 64 in
+  String.iter (fun c ->
+    if c = '\n' then Buffer.add_string b "\\n"
+    else Buffer.add_char b c) s;
+  Buffer.contents b
+let ca_csv = function
+  | "-" | "" -> [] | s -> String.split_on_char ',' s
+let ca_render_csv = function
+  | [] -> "-" | xs -> String.concat "," xs
+let ca_opt = function
+  | "-" -> None
+  | s -> Some (String.sub s 2 (String.length s - 2))
+let ca_opt_render = function
+  | None -> "-" | Some v -> "s:" ^ v
+let ca_hex s =
+  let b = Buffer.create (String.length s * 2) in
+  String.iter (fun c ->
+    Buffer.add_string b (Printf.sprintf "%02x" (Char.code c))) s;
+  Buffer.contents b
+let ca_unhex hex = Machine_link54.hex_bytes hex
+
+(* config_wire *)
+let ca_entries spec =
+  if spec = "-" || spec = "" then [] else
+  List.map (fun tok ->
+    match String.split_on_char '|' tok with
+    | [ "D"; info ] ->
+        Config_load54.Document { path = None; info }
+    | [ "I"; info ] ->
+        Config_load54.Integration
+          { integration_id = "int"; organization = None; info }
+    | [ "W"; info ] ->
+        Config_load54.Wellknown
+          { integration_id = "wk"; info }
+    | [ "R"; path ] -> Config_load54.Directory path
+    | _ -> failwith ("bad entry " ^ tok))
+    (String.split_on_char ';' spec)
+let ca_obs spec =
+  Config_observers54.render_entries
+    (Config_wire54.observer_entries (ca_entries spec))
+let ca_wire home data directory proj entries reloads =
+  CaLog54.reset ();
+  let paths = { Global_paths54.home; data; cache = "";
+    config = ""; state = ""; tmp = ""; bin = ""; log = "";
+    repos = ""; db = "" } in
+  let t = Config_wire54.create ~paths ~directory
+    ~project_id:proj ~entries:(ca_entries entries) in
+  if reloads <> "-" then
+    List.iter (fun round ->
+      Config_wire54.reload t (ca_entries round))
+      (String.split_on_char '~' reloads);
+  CaLog54.render () ^ "|"
+  ^ ca_render_csv !(t.Config_wire54.watcher_ignore) ^ "|"
+  ^ Option.value !(t.Config_wire54.worktree_directory)
+      ~default:"-" ^ "|"
+  ^ Config_observers54.render_entries
+      t.Config_wire54.loaded.Config_observers54.entries
+
+(* server_auth *)
+let ca_auth_config pw user =
+  { Server_auth54.password = ca_opt pw; username = user }
+let ca_issue_session pw now =
+  ca_opt_render (Server_auth54.issue_session
+    (ca_auth_config pw "opencode") ~now_ms:now)
+  |> fun s -> if s = "-" then "-" else String.sub s 2
+      (String.length s - 2)
+let ca_issue_ticket pw path now =
+  match Server_auth54.issue_file_ticket
+      (ca_auth_config pw "opencode") ~path ~now_ms:now with
+  | None -> "-"
+  | Some (ticket, expires) ->
+      ticket ^ "|" ^ string_of_int expires
+
+(* state_group *)
+let ca_sg_run script =
+  let logs = ref [] in
+  let add s = logs := s :: !logs in
+  let domains = ref [] in
+  let groups = ref [] in
+  let regs = ref [] in
+  let find_domain name =
+    List.assoc name !domains in
+  let find_group name = List.assoc name !groups in
+  let make_domain name notify_fail =
+    State_group54.create_domain ~name
+      ~initial:(fun () -> ref [])
+      ~notify:(fun () ->
+        add ("notify:" ^ name);
+        if notify_fail then raise (Failure "notifyfail"))
+  in
+  let make_group name refresh =
+    State_group54.group (fun failure refresh_fn ->
+      add ("failure:" ^ failure.State_group54.state
+        ^ ":" ^ failure.State_group54.message);
+      if refresh then refresh_fn ())
+  in
+  let transform_fn tag fail =
+    fun value ->
+      value := !value @ [ tag ];
+      if fail <> "" then raise (Failure fail)
+  in
+  let toks = Array.of_list (String.split_on_char ';' script) in
+  let rec exec start stop =
+    let i = ref start in
+    while !i < stop do
+      let f = String.split_on_char ':' toks.(!i) in
+      (match f with
+       | [ "B" ] ->
+           let nest = ref 1 and j = ref (!i + 1) in
+           while !j < stop && !nest > 0 do
+             if toks.(!j) = "B" then incr nest;
+             if toks.(!j) = "E" then decr nest;
+             incr j
+           done;
+           (try
+              State_group54.batch (fun () -> exec (!i + 1) (!j - 1))
+            with exn ->
+              add ("raise:" ^ Printexc.to_string exn));
+           i := !j - 1
+       | _ ->
+           (try
+              (match f with
+               | [ "D"; name ] ->
+                   domains := !domains
+                     @ [ (name, make_domain name false) ]
+               | [ "D!"; name ] ->
+                   domains := !domains
+                     @ [ (name, make_domain name true) ]
+               | [ "G"; name ] ->
+                   groups := !groups
+                     @ [ (name, make_group name false) ]
+               | [ "GR"; name ] ->
+                   groups := !groups
+                     @ [ (name, make_group name true) ]
+               | [ "T"; dom; tag ] ->
+                   let r = State_group54.transform_plain
+                     (find_domain dom) (transform_fn tag "") in
+                   regs := !regs @ [ Some r ]
+               | [ "TF"; dom; tag; msg ] ->
+                   let r = State_group54.transform_plain
+                     (find_domain dom)
+                     (transform_fn tag msg) in
+                   regs := !regs @ [ Some r ]
+               | [ "TG"; grp; dom; tag ] ->
+                   let r = State_group54.transform_grouped
+                     (find_group grp) (find_domain dom)
+                     (transform_fn tag "") in
+                   regs := !regs @ [ Some r ]
+               | [ "TGF"; grp; dom; tag; msg ] ->
+                   let r = State_group54.transform_grouped
+                     (find_group grp) (find_domain dom)
+                     (transform_fn tag msg) in
+                   regs := !regs @ [ Some r ]
+               | [ "X"; idx ] ->
+                   (match List.nth !regs (int_of_string idx) with
+                    | Some r -> r.State_group54.dispose ()
+                    | None -> ())
+               | [ "R"; dom ] ->
+                   State_group54.reload (find_domain dom)
+               | [ "RG"; grp; dom ] ->
+                   State_group54.reload_grouped
+                     (find_group grp) (find_domain dom)
+               | [ "N"; dom ] -> (find_domain dom).notify ()
+               | [ "NB"; dom ] ->
+                   State_group54.notify_batched (find_domain dom)
+               | [ "GET"; dom ] ->
+                   add ("get:" ^ dom ^ "="
+                     ^ ca_render_csv
+                         !(State_group54.get (find_domain dom)))
+               | _ -> failwith ("bad op " ^ toks.(!i)))
+            with exn ->
+              (* transform that raised returns no registration;
+                 keep regs aligned with a placeholder when the
+                 op was a transform *)
+              (match f with
+               | [ "T"; _; _ ] | [ "TF"; _; _; _ ]
+               | [ "TG"; _; _; _ ] | [ "TGF"; _; _; _ ] ->
+                   regs := !regs @ [ None ]
+               | _ -> ());
+              add ("raise:" ^ Printexc.to_string exn)));
+      incr i
+    done
+  in
+  exec 0 (Array.length toks);
+  let dom_render =
+    match !domains with
+    | [] -> "-"
+    | ds -> String.concat ";" (List.map (fun (name, d) ->
+        name ^ "=" ^ ca_render_csv !(State_group54.get d)) ds)
+  in
+  let grp_render =
+    match !groups with
+    | [] -> "-"
+    | gs -> String.concat ";" (List.map (fun (name, g) ->
+        name ^ "="
+        ^ (if g.State_group54.disabled then "1" else "0")
+        ^ "/" ^ string_of_int
+            (List.length g.State_group54.members)
+        ^ "/" ^ ca_render_csv g.State_group54.domains) gs)
+  in
+  ca_render_csv (List.rev !logs) ^ "|" ^ dom_render ^ "|"
+  ^ grp_render
+
+(* model_preference *)
+let ca_pref_render pref =
+  let models xs = ca_render_csv (List.map (fun m ->
+    m.Model_preference54.provider_id ^ "/"
+    ^ m.Model_preference54.model_id) xs) in
+  models pref.Model_preference54.recent ^ ";"
+  ^ models pref.Model_preference54.favorite ^ ";"
+  ^ ca_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v)
+      pref.Model_preference54.variant)
+let ca_pref_of_spec spec =
+  match String.split_on_char ';' spec with
+  | [ recent; favorite; variant ] ->
+      let models s = List.map (fun key ->
+        match String.index_opt key '/' with
+        | Some i ->
+            { Model_preference54.provider_id =
+                String.sub key 0 i;
+              model_id = String.sub key (i + 1)
+                (String.length key - i - 1) }
+        | None -> failwith ("bad model " ^ key)) (ca_csv s)
+      in
+      { Model_preference54.recent = models recent;
+        favorite = models favorite;
+        variant = List.map (fun e ->
+          match String.index_opt e '=' with
+          | Some i -> (String.sub e 0 i,
+              String.sub e (i + 1)
+                (String.length e - i - 1))
+          | None -> failwith ("bad variant " ^ e))
+          (ca_csv variant) }
+  | _ -> failwith ("bad pref " ^ spec)
+let ca_pref_path = "/tmp/ca54-pref/sub/model.json"
+let ca_pref_setup content missing =
+  ignore (Sys.command "rm -rf /tmp/ca54-pref && mkdir -p /tmp/ca54-pref");
+  if not missing then begin
+    ignore (Sys.command "mkdir -p /tmp/ca54-pref/sub");
+    let oc = open_out_bin ca_pref_path in
+    output_string oc content; close_out oc
+  end
+let ca_pref_readback () =
+  let ic = open_in_bin ca_pref_path in
+  let text = really_input_string ic (in_channel_length ic) in
+  close_in ic;
+  ca_pref_render (Model_preference54.load ~path:ca_pref_path ())
+  ^ "|" ^ ca_esc text
+let ca_pref_load content missing =
+  ca_pref_setup content missing;
+  ca_pref_render (Model_preference54.load ~path:ca_pref_path ())
+let ca_pref_save spec =
+  ignore (Sys.command "rm -rf /tmp/ca54-pref && mkdir -p /tmp/ca54-pref");
+  Model_preference54.save ~path:ca_pref_path
+    (ca_pref_of_spec spec);
+  let ic = open_in_bin ca_pref_path in
+  let text = really_input_string ic (in_channel_length ic) in
+  close_in ic;
+  "mkdir:" ^ Filename.dirname ca_pref_path
+  ^ "|tmp:" ^ ca_pref_path ^ ".tmp|rename:" ^ ca_pref_path
+  ^ ".tmp>" ^ ca_pref_path ^ "|" ^ ca_esc text
+let ca_model provider model =
+  { Model_preference54.provider_id = provider;
+    model_id = model }
+
+(* push_crypto *)
+let ca_push_agree phone_key id =
+  match Push_crypto54.agree ~phone_key ~id with
+  | None -> "-"
+  | Some a -> a.Push_crypto54.server_key
+let ca_push_seal secret id nonce_hex plaintext =
+  let nonce =
+    if nonce_hex = "-" then None else Some (ca_unhex nonce_hex)
+  in
+  match Push_crypto54.seal ?nonce ~secret ~id plaintext with
+  | None -> "-" | Some s -> s
+let ca_push_open secret id sealed =
+  match Push_crypto54.open_sealed ~secret ~id sealed with
+  | None -> "-"
+  | Some "" -> "empty:"
+  | Some s -> "s:" ^ s
+
+let () =
+  line "wire.observer_entries.empty" (ca_obs "-");
+  line "wire.observer_entries.doc" (ca_obs "D|info1");
+  line "wire.observer_entries.integration" (ca_obs "I|info2");
+  line "wire.observer_entries.wellknown" (ca_obs "W|info3");
+  line "wire.observer_entries.directory" (ca_obs "R|/cfg");
+  line "wire.observer_entries.mixed" (ca_obs "D|a;R|/x;I|b;W|c;R|/y");
+  line "wire.observer_entries.docs_only" (ca_obs "D|a;D|b;D|c");
+  line "wire.observer_entries.dirs_only" (ca_obs "R|/a;R|/b");
+  line "wire.observer_entries.empty_info" (ca_obs "D|;R|");
+  line "wire.observer_entries.order" (ca_obs "R|/1;D|a;R|/2;I|b");
+  line "wire.create_reload.basic" (ca_wire "/home" "/data" "/proj" "p1" "D|a;R|/cfg" "-");
+  line "wire.create_reload.empty_entries" (ca_wire "/home" "/data" "/proj" "p1" "-" "-");
+  line "wire.create_reload.gitdir" (ca_wire "/h" "/d" "/gitdir" "p2" "I|x;W|y" "-");
+  line "wire.create_reload.reload_once" (ca_wire "/home" "/data" "/proj" "p1" "D|a" "D|b;R|/z");
+  line "wire.create_reload.reload_empty" (ca_wire "/home" "/data" "/proj" "p1" "D|a;D|b" "-");
+  line "wire.create_reload.reload_twice" (ca_wire "/home" "/data" "/proj" "p1" "-" "D|a~R|/x;I|b");
+  line "wire.create_reload.reload_same" (ca_wire "/h2" "/d2" "/gitdir" "p9" "W|w" "W|w");
+  line "wire.create_reload.many" (ca_wire "/home" "/data" "/proj" "p1" "D|a;I|b;W|c;R|/1;R|/2" "R|/3");
+  line "auth.consts" (string_of_int Server_auth54.session_cookie_seconds ^ "|" ^ string_of_int Server_auth54.file_ticket_ttl_seconds ^ "|" ^ Server_auth54.session_key_label ^ "|" ^ Server_auth54.file_ticket_key_label);
+  line "auth.password_of.none" (ca_opt_render (Server_auth54.password_of (ca_auth_config "-" "opencode")));
+  line "auth.required.none" (ca_tf (Server_auth54.required (ca_auth_config "-" "opencode")));
+  line "auth.password_of.empty" (ca_opt_render (Server_auth54.password_of (ca_auth_config "s:" "opencode")));
+  line "auth.required.empty" (ca_tf (Server_auth54.required (ca_auth_config "s:" "opencode")));
+  line "auth.password_of.set" (ca_opt_render (Server_auth54.password_of (ca_auth_config "s:secret" "opencode")));
+  line "auth.required.set" (ca_tf (Server_auth54.required (ca_auth_config "s:secret" "opencode")));
+  line "auth.password_of.spaces" (ca_opt_render (Server_auth54.password_of (ca_auth_config "s:  " "opencode")));
+  line "auth.required.spaces" (ca_tf (Server_auth54.required (ca_auth_config "s:  " "opencode")));
+  line "auth.password_of.unicode" (ca_opt_render (Server_auth54.password_of (ca_auth_config "s:päss" "opencode")));
+  line "auth.required.unicode" (ca_tf (Server_auth54.required (ca_auth_config "s:päss" "opencode")));
+  line "auth.base64url.empty" (Server_auth54.base64url_encode (ca_unhex ""));
+  line "auth.base64url.one" (Server_auth54.base64url_encode (ca_unhex "66"));
+  line "auth.base64url.two" (Server_auth54.base64url_encode (ca_unhex "666f"));
+  line "auth.base64url.three" (Server_auth54.base64url_encode (ca_unhex "666f6f"));
+  line "auth.base64url.four" (Server_auth54.base64url_encode (ca_unhex "666f6f62"));
+  line "auth.base64url.binary" (Server_auth54.base64url_encode (ca_unhex "00ff10fe80"));
+  line "auth.base64url.long" (Server_auth54.base64url_encode (ca_unhex "61616161616161616161616161616161616161616161616161616161616161616161616161616161"));
+  line "auth.base64url.all_bytes" (Server_auth54.base64url_encode (ca_unhex "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"));
+  line "auth.sign.default_label" (Server_auth54.sign "secret" "123456");
+  line "auth.sign.file_label" (Server_auth54.sign ~label:"opencode-machine-file-v1" "secret" "123\n/path");
+  line "auth.sign.empty_pw" (Server_auth54.sign "" "x");
+  line "auth.sign.empty_payload" (Server_auth54.sign "secret" "");
+  line "auth.sign.long_pw" (Server_auth54.sign "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk" "payload");
+  line "auth.sign.custom_label" (Server_auth54.sign ~label:"my-label" "pw" "data");
+  line "auth.sign.unicode" (Server_auth54.sign "päss" "dätä");
+  line "auth.ct_equal.equal" (ca_tf (Server_auth54.ct_equal "abc" "abc"));
+  line "auth.equal_secret.equal" (ca_tf (Server_auth54.equal_secret "abc" "abc"));
+  line "auth.ct_equal.diff" (ca_tf (Server_auth54.ct_equal "abc" "abd"));
+  line "auth.equal_secret.diff" (ca_tf (Server_auth54.equal_secret "abc" "abd"));
+  line "auth.ct_equal.prefix" (ca_tf (Server_auth54.ct_equal "abc" "abcd"));
+  line "auth.equal_secret.prefix" (ca_tf (Server_auth54.equal_secret "abc" "abcd"));
+  line "auth.ct_equal.longer_first" (ca_tf (Server_auth54.ct_equal "abcd" "abc"));
+  line "auth.equal_secret.longer_first" (ca_tf (Server_auth54.equal_secret "abcd" "abc"));
+  line "auth.ct_equal.both_empty" (ca_tf (Server_auth54.ct_equal "" ""));
+  line "auth.equal_secret.both_empty" (ca_tf (Server_auth54.equal_secret "" ""));
+  line "auth.ct_equal.one_empty" (ca_tf (Server_auth54.ct_equal "" "x"));
+  line "auth.equal_secret.one_empty" (ca_tf (Server_auth54.equal_secret "" "x"));
+  line "auth.ct_equal.case" (ca_tf (Server_auth54.ct_equal "ABC" "abc"));
+  line "auth.equal_secret.case" (ca_tf (Server_auth54.equal_secret "ABC" "abc"));
+  line "auth.issue_session.basic" (ca_issue_session "s:secret" (1700000000000));
+  line "auth.issue_session.epoch" (ca_issue_session "s:secret" (0));
+  line "auth.issue_session.no_pw" (ca_issue_session "-" (1700000000000));
+  line "auth.issue_session.empty_pw" (ca_issue_session "s:" (1700000000000));
+  line "auth.issue_session.subsecond" (ca_issue_session "s:pw" (1999));
+  line "auth.issue_session.negative" (ca_issue_session "s:pw" (-5000));
+  line "auth.verify_session.valid" (ca_tf (Server_auth54.verify_session (ca_issue_session "s:secret" 1700000000000) (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.wrong_pw" (ca_tf (Server_auth54.verify_session (ca_issue_session "s:secret" 1700000000000) (ca_auth_config "s:other" "opencode")));
+  line "auth.verify_session.no_pw" (ca_tf (Server_auth54.verify_session (ca_issue_session "s:secret" 1700000000000) (ca_auth_config "-" "opencode")));
+  line "auth.verify_session.garbage" (ca_tf (Server_auth54.verify_session ("garbage") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.no_dot" (ca_tf (Server_auth54.verify_session ("123456") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.two_dots" (ca_tf (Server_auth54.verify_session ("1.2.3") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.empty_stamp" (ca_tf (Server_auth54.verify_session (".abc") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.alpha_stamp" (ca_tf (Server_auth54.verify_session ("12a.abc") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.neg_stamp" (ca_tf (Server_auth54.verify_session ("-5.abc") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.huge_stamp" (ca_tf (Server_auth54.verify_session ("99999999999999999999999.abc") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.empty_mac" (ca_tf (Server_auth54.verify_session ("123.") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.empty_token" (ca_tf (Server_auth54.verify_session ("") (ca_auth_config "s:secret" "opencode")));
+  line "auth.verify_session.leading_zero" (ca_tf (Server_auth54.verify_session (ca_issue_session "s:secret" 0) (ca_auth_config "s:secret" "opencode")));
+  line "auth.issue_ticket.basic" (ca_issue_ticket "s:secret" "/tmp/file.txt" (1700000000000));
+  line "auth.issue_ticket.no_pw" (ca_issue_ticket "-" "/x" (1700000000000));
+  line "auth.issue_ticket.empty_path" (ca_issue_ticket "s:pw" "" (0));
+  line "auth.issue_ticket.unicode_path" (ca_issue_ticket "s:pw" "/dätä/f" (123456789));
+  line "auth.verify_ticket.valid" (ca_tf (match Server_auth54.issue_file_ticket (ca_auth_config "s:secret" "opencode") ~path:"/a/b" ~now_ms:(1700000000000) with Some (t, _) -> Server_auth54.verify_file_ticket t ~path:"/a/b" (ca_auth_config "s:secret" "opencode") ~now_ms:(1700000001000) | None -> false));
+  line "auth.verify_ticket.wrong_path" (ca_tf (match Server_auth54.issue_file_ticket (ca_auth_config "s:secret" "opencode") ~path:"/a/b" ~now_ms:(1700000000000) with Some (t, _) -> Server_auth54.verify_file_ticket t ~path:"/a/c" (ca_auth_config "s:secret" "opencode") ~now_ms:(1700000001000) | None -> false));
+  line "auth.verify_ticket.expired_exact" (ca_tf (match Server_auth54.issue_file_ticket (ca_auth_config "s:secret" "opencode") ~path:"/a" ~now_ms:(1700000000000) with Some (t, _) -> Server_auth54.verify_file_ticket t ~path:"/a" (ca_auth_config "s:secret" "opencode") ~now_ms:(1700003600000) | None -> false));
+  line "auth.verify_ticket.just_valid" (ca_tf (match Server_auth54.issue_file_ticket (ca_auth_config "s:secret" "opencode") ~path:"/a" ~now_ms:(1700000000000) with Some (t, _) -> Server_auth54.verify_file_ticket t ~path:"/a" (ca_auth_config "s:secret" "opencode") ~now_ms:(1700003599999) | None -> false));
+  line "auth.verify_ticket.long_expired" (ca_tf (match Server_auth54.issue_file_ticket (ca_auth_config "s:secret" "opencode") ~path:"/a" ~now_ms:(0) with Some (t, _) -> Server_auth54.verify_file_ticket t ~path:"/a" (ca_auth_config "s:secret" "opencode") ~now_ms:(9999999999999) | None -> false));
+  line "auth.verify_ticket.no_pw" (ca_tf (match Server_auth54.issue_file_ticket (ca_auth_config "s:secret" "opencode") ~path:"/a" ~now_ms:(0) with Some (t, _) -> Server_auth54.verify_file_ticket t ~path:"/a" (ca_auth_config "-" "opencode") ~now_ms:(1000) | None -> false));
+  line "auth.authorized.password_ok" (ca_tf (Server_auth54.authorized ~username:"opencode" ~password:"secret" (ca_auth_config "s:secret" "opencode")));
+  line "auth.authorized.wrong_user" (ca_tf (Server_auth54.authorized ~username:"admin" ~password:"secret" (ca_auth_config "s:secret" "opencode")));
+  line "auth.authorized.wrong_pw" (ca_tf (Server_auth54.authorized ~username:"opencode" ~password:"nope" (ca_auth_config "s:secret" "opencode")));
+  line "auth.authorized.no_pw_config" (ca_tf (Server_auth54.authorized ~username:"opencode" ~password:"secret" (ca_auth_config "-" "opencode")));
+  line "auth.authorized.empty_pw_config" (ca_tf (Server_auth54.authorized ~username:"opencode" ~password:"" (ca_auth_config "s:" "opencode")));
+  line "auth.authorized.custom_user" (ca_tf (Server_auth54.authorized ~username:"alice" ~password:"secret" (ca_auth_config "s:secret" "alice")));
+  line "auth.authorized.empty_user" (ca_tf (Server_auth54.authorized ~username:"" ~password:"secret" (ca_auth_config "s:secret" "")));
+  line "auth.authorized.session_token" (ca_tf (Server_auth54.authorized ~username:"opencode" ~password:(ca_issue_session "s:secret" 1700000000000) (ca_auth_config "s:secret" "opencode")));
+  line "sg.plain_transforms" (ca_sg_run "D:a;T:a:x;T:a:y;GET:a");
+  line "sg.plain_fail_raises" (ca_sg_run "D:a;T:a:x;TF:a:y:boom;GET:a;R:a");
+  line "sg.dispose_plain" (ca_sg_run "D:a;T:a:x;T:a:y;X:0;GET:a;X:1;GET:a");
+  line "sg.dispose_twice" (ca_sg_run "D:a;T:a:x;X:0;X:0;GET:a");
+  line "sg.grouped_ok" (ca_sg_run "D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;GET:a;GET:b");
+  line "sg.grouped_fail_detaches_all" (ca_sg_run "D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;TGF:g:a:z:boom;GET:a;GET:b");
+  line "sg.grouped_fail_refresh" (ca_sg_run "D:a;D:b;GR:g;TG:g:a:x;TG:g:b:y;TGF:g:b:z:boom;GET:a;GET:b");
+  line "sg.disabled_ignores_later" (ca_sg_run "D:a;G:g;TGF:g:a:x:boom;TG:g:a:y;T:a:z;GET:a;X:1;GET:a");
+  line "sg.disable_once" (ca_sg_run "D:a;D:b;GR:g;TG:g:a:x;TGF:g:a:y:boom;RG:g:b;GET:a");
+  line "sg.reload_grouped_fail" (ca_sg_run "D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;TF:b:z:zap;RG:g:b;GET:a;GET:b");
+  line "sg.reload_plain_fail" (ca_sg_run "D:a;TF:a:x:zap;R:a;GET:a");
+  line "sg.notify_fail_plain" (ca_sg_run "D!:a;T:a:x;GET:a");
+  line "sg.notify_fail_grouped_no_disable" (ca_sg_run "D!:a;D:b;G:g;TG:g:a:x;TG:g:b:y;GET:a;GET:b");
+  line "sg.notify_fail_on_refresh" (ca_sg_run "D!:a;D:b;GR:g;TG:g:b:y;TG:g:a:x");
+  line "sg.batch_coalesce" (ca_sg_run "D:a;D:b;B;NB:a;NB:b;NB:a;E;GET:a");
+  line "sg.batch_nested" (ca_sg_run "D:a;B;NB:a;B;NB:a;E;NB:a;E");
+  line "sg.notify_batched_outside" (ca_sg_run "D:a;NB:a;NB:a");
+  line "sg.batch_get_inside" (ca_sg_run "D:a;T:a:x;B;NB:a;GET:a;E");
+  line "sg.batch_notify_fail_flush" (ca_sg_run "D!:a;D:b;B;NB:a;NB:b;E;NB:b");
+  line "sg.grouped_dispose_then_fail" (ca_sg_run "D:a;D:b;G:g;TG:g:a:x;TG:g:b:y;X:0;TGF:g:b:z:boom;GET:a;GET:b");
+  line "sg.two_groups_same_domain" (ca_sg_run "D:a;G:g1;G:g2;TG:g1:a:x;TG:g2:a:y;TGF:g1:a:z:boom;GET:a;TG:g2:a:w;GET:a");
+  line "sg.plain_and_grouped_mix" (ca_sg_run "D:a;G:g;T:a:p;TG:g:a:x;TGF:g:a:z:boom;GET:a");
+  line "sg.fail_message_render" (ca_sg_run "D:a;G:g;TGF:g:a:x:bad-thing");
+  line "sg.empty_script_domains" (ca_sg_run "D:a;D:b");
+  line "sg.group_no_members" (ca_sg_run "G:g;GR:h");
+  line "sg.reload_ok" (ca_sg_run "D:a;T:a:x;R:a;GET:a");
+  line "sg.direct_notify" (ca_sg_run "D:a;N:a;N:a");
+  line "sg.batch_empty" (ca_sg_run "D:a;B;E;NB:a");
+  line "sg.transform_after_disable_other_group" (ca_sg_run "D:a;G:g;G:h;TGF:g:a:x:boom;TG:h:a:y;GET:a");
+  line "pref.empty" (ca_pref_render Model_preference54.empty);
+  line "pref.key.basic" (Model_preference54.key (ca_model "openai" "gpt-5"));
+  line "pref.key.slash_model" (Model_preference54.key (ca_model "p" "a/b"));
+  line "pref.key.empty" (Model_preference54.key (ca_model "" ""));
+  line "pref.normalize_variant.none" (ca_opt_render (Model_preference54.normalize_variant (ca_opt "-")));
+  line "pref.normalize_variant.default" (ca_opt_render (Model_preference54.normalize_variant (ca_opt "s:default")));
+  line "pref.normalize_variant.high" (ca_opt_render (Model_preference54.normalize_variant (ca_opt "s:high")));
+  line "pref.normalize_variant.empty" (ca_opt_render (Model_preference54.normalize_variant (ca_opt "s:")));
+  line "pref.normalize_variant.Default" (ca_opt_render (Model_preference54.normalize_variant (ca_opt "s:Default")));
+  line "pref.decode.empty_obj" (ca_pref_render (Model_preference54.decode (match Json54.parse "{}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.full" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"recent\":[{\"providerID\":\"openai\",\"modelID\":\"gpt-5\"}],\"favorite\":[{\"providerID\":\"a\",\"modelID\":\"b\"}],\"variant\":{\"openai/gpt-5\":\"high\"}}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.missing_fields" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"recent\":[]}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.wrong_types" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"recent\":\"x\",\"favorite\":42,\"variant\":[1]}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.bad_items" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"recent\":[{\"providerID\":\"a\"},{\"modelID\":\"b\"},{\"providerID\":\"\",\"modelID\":\"c\"},{\"providerID\":\"d\",\"modelID\":\"\"},{\"providerID\":1,\"modelID\":\"e\"},\"str\",null,{\"providerID\":\"ok\",\"modelID\":\"m\"}]}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.variant_bad" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"variant\":{\"\":\"x\",\"a/m\":\"\",\"b/n\":5,\"c/o\":\"low\",\"d/p\":null}}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.variant_default_kept" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"variant\":{\"a/m\":\"default\"}}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.dup_keys" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"recent\":[{\"providerID\":\"b\",\"modelID\":\"n\"}]}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.extra_fields" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\",\"extra\":1}],\"other\":true}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.not_object" (ca_pref_render (Model_preference54.decode (match Json54.parse "[1,2]" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.null_doc" (ca_pref_render (Model_preference54.decode (match Json54.parse "null" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.string_doc" (ca_pref_render (Model_preference54.decode (match Json54.parse "\"hello\"" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.decode.order_kept" (ca_pref_render (Model_preference54.decode (match Json54.parse "{\"favorite\":[{\"providerID\":\"z\",\"modelID\":\"1\"},{\"providerID\":\"a\",\"modelID\":\"2\"}],\"variant\":{\"z/1\":\"a\",\"a/2\":\"b\"}}" with Ok j -> j | Error _ -> Json54.Null)));
+  line "pref.encode.empty" (ca_esc (Json54.to_string_pretty (Model_preference54.encode (ca_pref_of_spec "-;-;-"))));
+  line "pref.encode.recent_only" (ca_esc (Json54.to_string_pretty (Model_preference54.encode (ca_pref_of_spec "openai/gpt-5;-;-"))));
+  line "pref.encode.full" (ca_esc (Json54.to_string_pretty (Model_preference54.encode (ca_pref_of_spec "a/m,b/n;c/o;a/m=high,c/o=default"))));
+  line "pref.encode.variant_only" (ca_esc (Json54.to_string_pretty (Model_preference54.encode (ca_pref_of_spec "-;-;a/m=low"))));
+  line "pref.encode.many_recent" (ca_esc (Json54.to_string_pretty (Model_preference54.encode (ca_pref_of_spec "p0/m0,p1/m1,p2/m2,p3/m3,p4/m4;-;-"))));
+  line "pref.encode.escape" (ca_esc (Json54.to_string_pretty (Model_preference54.encode (ca_pref_of_spec "a\"b/c\\d;-;a\"b/c\\d=x\"y"))));
+  line "pref.file_path" (Model_preference54.file_path ());
+  line "pref.load.missing" (ca_pref_load "" true);
+  line "pref.load.empty_file" (ca_pref_load "" false);
+  line "pref.load.invalid_json" (ca_pref_load "{oops" false);
+  line "pref.load.valid" (ca_pref_load "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}]}" false);
+  line "pref.load.trailing_garbage" (ca_pref_load "{\"recent\":[]} xyz" false);
+  line "pref.save.empty" (ca_pref_save "-;-;-");
+  line "pref.save.full" (ca_pref_save "a/m;b/n;a/m=high");
+  line "pref.resolve_variant.hit" (ca_opt_render (Model_preference54.resolve_variant (ca_pref_of_spec "-;-;a/m=high") (ca_model "a" "m")));
+  line "pref.resolve_variant.default" (ca_opt_render (Model_preference54.resolve_variant (ca_pref_of_spec "-;-;a/m=default") (ca_model "a" "m")));
+  line "pref.resolve_variant.miss" (ca_opt_render (Model_preference54.resolve_variant (ca_pref_of_spec "-;-;a/m=high") (ca_model "a" "other")));
+  line "pref.resolve_variant.empty" (ca_opt_render (Model_preference54.resolve_variant (ca_pref_of_spec "-;-;-") (ca_model "a" "m")));
+  line "pref.resolve_variant.dup_first" (ca_opt_render (Model_preference54.resolve_variant (ca_pref_of_spec "-;-;a/m=one,a/m=two") (ca_model "a" "m")));
+  line "pref.save_variant.set_new" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.save_variant ~path:ca_pref_path (ca_model "c" "o") (ca_opt "s:high"); ca_pref_readback ()));
+  line "pref.save_variant.replace" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.save_variant ~path:ca_pref_path (ca_model "a" "m") (ca_opt "s:high"); ca_pref_readback ()));
+  line "pref.save_variant.clear_to_default" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.save_variant ~path:ca_pref_path (ca_model "a" "m") (ca_opt "-"); ca_pref_readback ()));
+  line "pref.save_variant.explicit_default" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.save_variant ~path:ca_pref_path (ca_model "a" "m") (ca_opt "s:default"); ca_pref_readback ()));
+  line "pref.save_variant.from_missing" ((ca_pref_setup "" true; Model_preference54.save_variant ~path:ca_pref_path (ca_model "a" "m") (ca_opt "s:high"); ca_pref_readback ()));
+  line "pref.save_variant.from_invalid" ((ca_pref_setup "nope" false; Model_preference54.save_variant ~path:ca_pref_path (ca_model "a" "m") (ca_opt "-"); ca_pref_readback ()));
+  line "pref.save_variant.empty_value" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.save_variant ~path:ca_pref_path (ca_model "a" "m") (ca_opt "s:"); ca_pref_readback ()));
+  line "pref.recent_models.prepend" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.recent_models (ca_model "a" "m") (ca_pref_of_spec "b/n,c/o;-;-").Model_preference54.recent)));
+  line "pref.recent_models.dedup_front" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.recent_models (ca_model "a" "m") (ca_pref_of_spec "a/m,b/n;-;-").Model_preference54.recent)));
+  line "pref.recent_models.dedup_mid" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.recent_models (ca_model "b" "n") (ca_pref_of_spec "a/m,b/n,c/o,b/n;-;-").Model_preference54.recent)));
+  line "pref.recent_models.empty_recent" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.recent_models (ca_model "a" "m") (ca_pref_of_spec "-;-;-").Model_preference54.recent)));
+  line "pref.recent_models.cap10" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.recent_models (ca_model "new" "m") (ca_pref_of_spec "p0/m,p1/m,p2/m,p3/m,p4/m,p5/m,p6/m,p7/m,p8/m,p9/m,p10/m,p11/m;-;-").Model_preference54.recent)));
+  line "pref.recent_models.cap10_dedup" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.recent_models (ca_model "p5" "m") (ca_pref_of_spec "p0/m,p1/m,p2/m,p3/m,p4/m,p5/m,p6/m,p7/m,p8/m,p9/m,p10/m,p11/m;-;-").Model_preference54.recent)));
+  line "pref.favorite_models.enable_new" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.favorite_models (ca_model "a" "m") (ca_pref_of_spec "-;b/n;-").Model_preference54.favorite true)));
+  line "pref.favorite_models.enable_existing" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.favorite_models (ca_model "a" "m") (ca_pref_of_spec "-;b/n,a/m,c/o;-").Model_preference54.favorite true)));
+  line "pref.favorite_models.disable" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.favorite_models (ca_model "a" "m") (ca_pref_of_spec "-;b/n,a/m;-").Model_preference54.favorite false)));
+  line "pref.favorite_models.disable_absent" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.favorite_models (ca_model "a" "m") (ca_pref_of_spec "-;b/n;-").Model_preference54.favorite false)));
+  line "pref.favorite_models.enable_empty" (ca_render_csv (List.map (fun m -> Model_preference54.key m) (Model_preference54.favorite_models (ca_model "a" "m") (ca_pref_of_spec "-;-;-").Model_preference54.favorite true)));
+  line "pref.add_recent.add" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.add_recent ~path:ca_pref_path (ca_model "c" "o"); ca_pref_readback ()));
+  line "pref.add_recent.add_existing" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.add_recent ~path:ca_pref_path (ca_model "a" "m"); ca_pref_readback ()));
+  line "pref.add_recent.from_missing" ((ca_pref_setup "" true; Model_preference54.add_recent ~path:ca_pref_path (ca_model "a" "m"); ca_pref_readback ()));
+  line "pref.set_favorite.enable" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.set_favorite ~path:ca_pref_path (ca_model "c" "o") true; ca_pref_readback ()));
+  line "pref.set_favorite.disable" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; Model_preference54.set_favorite ~path:ca_pref_path (ca_model "b" "n") false; ca_pref_readback ()));
+  line "pref.set_favorite.from_missing" ((ca_pref_setup "" true; Model_preference54.set_favorite ~path:ca_pref_path (ca_model "a" "m") true; ca_pref_readback ()));
+  line "pref.toggle_favorite.toggle_on" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; let enabled = Model_preference54.toggle_favorite ~path:ca_pref_path (ca_model "c" "o") in ca_tf enabled ^ "|" ^ ca_pref_readback ()));
+  line "pref.toggle_favorite.toggle_off" ((ca_pref_setup "{\"recent\":[{\"providerID\":\"a\",\"modelID\":\"m\"}],\"favorite\":[{\"providerID\":\"b\",\"modelID\":\"n\"}],\"variant\":{\"a/m\":\"low\",\"x/y\":\"mid\"}}" false; let enabled = Model_preference54.toggle_favorite ~path:ca_pref_path (ca_model "b" "n") in ca_tf enabled ^ "|" ^ ca_pref_readback ()));
+  line "pref.toggle_favorite.from_missing" ((ca_pref_setup "" true; let enabled = Model_preference54.toggle_favorite ~path:ca_pref_path (ca_model "a" "m") in ca_tf enabled ^ "|" ^ ca_pref_readback ()));
+  line "push.context" (Push_crypto54.context);
+  line "push.p256_spki" (ca_hex Push_crypto54.p256_spki);
+  line "push.hkdf.basic" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b") ~salt:"salt" ~info:"info" 42));
+  line "push.hkdf.empty_salt" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") ~salt:"" ~info:"ctx" 32));
+  line "push.hkdf.empty_info" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") ~salt:"device-1" ~info:"" 32));
+  line "push.hkdf.short" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "00") ~salt:"s" ~info:"i" 1));
+  line "push.hkdf.exact32" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff") ~salt:"id" ~info:"OpenCode mobile notifications v2" 32));
+  line "push.hkdf.long64" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "11111111111111111111111111111111") ~salt:"salt" ~info:"info" 64));
+  line "push.hkdf.len33" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "2222222222222222222222222222222222222222222222222222222222222222") ~salt:"salt" ~info:"info" 33));
+  line "push.hkdf.zero_len" (ca_hex (Push_crypto54.hkdf_sha256 ~ikm:(ca_unhex "2222222222222222222222222222222222222222222222222222222222222222") ~salt:"salt" ~info:"info" 0));
+  line "push.agree.valid_point_openssl_unmodeled" (ca_push_agree "BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=" "device-1");
+  line "push.agree.bad_b64" (ca_push_agree "!!!not-base64!!!" "device-1");
+  line "push.agree.empty" (ca_push_agree "" "device-1");
+  line "push.agree.short" (ca_push_agree "BAEBAQEBAQEBAQE=" "device-1");
+  line "push.agree.long" (ca_push_agree "BAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB" "device-1");
+  line "push.agree.wrong_prefix" (ca_push_agree "AwABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=" "device-1");
+  line "push.agree.noncanonical_no_padding" (ca_push_agree "BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8" "device-1");
+  line "push.agree.with_spaces" (ca_push_agree "BAABAgMEBQ YHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=" "device-1");
+  line "push.seal.basic" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "000102030405060708090a0b" "hello push");
+  line "push.seal.empty_plaintext" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "000102030405060708090a0b" "");
+  line "push.seal.random_nonce_injected" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "-" "hello");
+  line "push.seal.other_secret" (ca_push_seal "//////////////////////////////////////////8=" "phone-9" "ffffffffffffffffffffffff" "x");
+  line "push.seal.long_plaintext" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "d" "101112131415161718191a1b" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  line "push.seal.unicode" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "d" "000000000000000000000000" "héllo 🔔");
+  line "push.seal.bad_secret_b64" (ca_push_seal "!!!" "d" "000102030405060708090a0b" "hi");
+  line "push.seal.short_secret" (ca_push_seal "AQEBAQEBAQEBAQEBAQEBAQ==" "d" "000102030405060708090a0b" "hi");
+  line "push.seal.long_secret" (ca_push_seal "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB" "d" "000102030405060708090a0b" "hi");
+  line "push.seal.empty_id" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "" "000102030405060708090a0b" "hi");
+  line "push.open.roundtrip" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "000102030405060708090a0b" "hello push"));
+  line "push.open.roundtrip_empty" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "000102030405060708090a0b" ""));
+  line "push.open.roundtrip_long" (ca_push_open "//////////////////////////////////////////8=" "phone-9" (ca_push_seal "//////////////////////////////////////////8=" "phone-9" "a0a1a2a3a4a5a6a7a8a9aaab" "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"));
+  line "push.open.wrong_id" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "other" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "000102030405060708090a0b" "hello"));
+  line "push.open.wrong_secret" (ca_push_open "//////////////////////////////////////////8=" "device-1" (ca_push_seal "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "000102030405060708090a0b" "hello"));
+  line "push.open.bad_b64" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "!!!");
+  line "push.open.too_short" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+  line "push.open.exact_min_garbage" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+  line "push.open.short_secret" (ca_push_open "AQEBAQEBAQEBAQEBAQEBAQ==" "device-1" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+  line "push.open.empty_sealed" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "");
