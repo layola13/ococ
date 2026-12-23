@@ -24747,14 +24747,15 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && stuck_header_of state <> None
       in
       (* group-view.tsx / CompactionMessage / TurnTokenUsage /
-         SessionNoticeMessageV2 / ExecuteCallView
-         onMouseOver/onMouseOut: the
-         disclosure header (or foldable compaction divider,
-         turn-usage summary, subagent completion notice, or
-         expandable execute call row)
-         row under the pointer takes the hover color; leaving
-         the row (or the transcript) clears it.  The sticky
-         copy on the first line is stuck_hovered's. *)
+         SessionNoticeMessageV2 / ExecuteCallView / InlineTool
+         onMouseOver/onMouseOut: the disclosure header (or
+         foldable compaction divider, turn-usage summary,
+         subagent completion notice, expandable execute call
+         row, or onClick InlineTool row -- generic details,
+         subagent, execute dialog) under the pointer takes the
+         hover color; leaving the row (or the transcript)
+         clears it.  The sticky copy on the first line is
+         stuck_hovered's. *)
       let transcript_hovered =
         if kind <> `Drag || state.mouse_press <> None then
           state.transcript_hovered
@@ -24776,8 +24777,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             let history_row = offset + (y - strip) - 1 in
             group_summary_spans_of state
             |> List.find_opt (fun (span : Tui_message.summary_span) ->
-                   span.span_offset = history_row
-                   && Tui_message.is_transcript_hover_key span.span_key)
+                   Tui_message.is_transcript_hover_key span.span_key
+                   && (span.span_offset = history_row
+                      || (Tui_message.is_transcript_hover_range_key
+                            span.span_key
+                         && span.span_offset <= history_row
+                         && history_row
+                            < span.span_offset + span.span_height)))
             |> Option.map (fun (span : Tui_message.summary_span) ->
                    span.span_key)
       in

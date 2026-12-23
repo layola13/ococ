@@ -468,7 +468,13 @@ let handle t state (action : Tui_app.action) =
       in
       match t.env.remove_credential credential_id with
       | Ok () ->
-          if count <= 1 then
+          (* dialogs/integration remove(): the final account is
+             exactly one -- `list.len() == 1` over the members'
+             credentials (TS credentials().length === 1). Zero
+             left (the row already gone from the catalog) is not
+             final: no disconnected toast, the manage dialog
+             stays. *)
+          if count = 1 then
             toast
               (refresh t (Tui_app.close_connect state))
               Tui_screens.Toast_success

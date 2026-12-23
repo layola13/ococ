@@ -73,8 +73,11 @@ let () =
     (Tui_message.is_transcript_hover_key "notice:msg664n");
   check "notice not a group header"
     (not (Tui_message.is_group_hover_key "notice:msg664n"));
-  check "subagent tool span does not hover"
-    (not (Tui_message.is_transcript_hover_key "subagent:ses_child664"));
+  (* par672: the subagent tool row is an InlineTool with
+     onClick, so its span hovers too -- under its own key,
+     which still does not light the notice (checked below) *)
+  check "subagent tool span hovers (par672)"
+    (Tui_message.is_transcript_hover_key "subagent:ses_child664");
   check "bare notice prefix does not hover"
     (not (Tui_message.is_transcript_hover_key "notice:"));
   check "notice owner is the notice message"
