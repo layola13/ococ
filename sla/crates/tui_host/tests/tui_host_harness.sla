@@ -202,6 +202,10 @@ fn main() {
                 h_ximgturnp();
                 return;
             };
+            if th_eq(seg, th_s("toolreq")) {
+                h_toolreq();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2445,6 +2449,7 @@ fn h_visual_screens() {
             h_discws();
             h_refcache();
             h_ximgturnp();
+            h_toolreq();
         },
     }
 }
@@ -13111,4 +13116,450 @@ fn h_ximgturn_29() {
     h_line("turn.of_sse.cr_only", th_xt_turn_of_sse(-1, th_s("data: {\"type\":\"text-delta\",\"id\":\"t1\",\"text\":\"hi\"}\r\rdata: {\"type\":\"finish\",\"reason\":\"stop\"}\r\r")));
     h_line("turn.of_sse.multi_data_lines", th_xt_turn_of_sse(-1, th_s("data: {\"type\":\"text-delta\",\ndata: \"id\":\"t1\",\"text\":\"hi\"}\n\ndata: {\"type\":\"finish\",\"reason\":\"stop\"}\n\n")));
     h_line("turn.of_sse.event_field", th_xt_turn_of_sse(-1, th_s("event: message\ndata: {\"type\":\"text-delta\",\"id\":\"t1\",\"text\":\"hi\"}\n\nevent: other\ndata: {\"type\":\"finish\",\"reason\":\"stop\"}\n\n")));
+}
+fn h_toolreq() {
+    h_line("toolreq.ts.partial0", th_tr_script(th_s("ts-partial|")));
+    h_line("toolreq.ts.partial1", th_tr_script(th_s("ts-partial| ")));
+    h_line("toolreq.ts.partial2", th_tr_script(th_s("ts-partial|{\"a\":1}")));
+    h_line("toolreq.ts.partial3", th_tr_script(th_s("ts-partial|{\"a\":")));
+    h_line("toolreq.ts.partial4", th_tr_script(th_s("ts-partial|{\"a\"")));
+    h_line("toolreq.ts.partial5", th_tr_script(th_s("ts-partial|{\"a\":1")));
+    h_line("toolreq.ts.partial6", th_tr_script(th_s("ts-partial|{\"a\":1\\,")));
+    h_line("toolreq.ts.partial7", th_tr_script(th_s("ts-partial|{\"a\":1\\,\"b\":[1\\,2")));
+    h_line("toolreq.ts.partial8", th_tr_script(th_s("ts-partial|[1\\,2\\,")));
+    h_line("toolreq.ts.partial9", th_tr_script(th_s("ts-partial|[1\\,")));
+    h_line("toolreq.ts.partial10", th_tr_script(th_s("ts-partial|\"abc")));
+    h_line("toolreq.ts.partial11", th_tr_script(th_s("ts-partial|\"ab\\\\")));
+    h_line("toolreq.ts.partial12", th_tr_script(th_s("ts-partial|\"a\\\\n")));
+    h_line("toolreq.ts.partial13", th_tr_script(th_s("ts-partial|tru")));
+    h_line("toolreq.ts.partial14", th_tr_script(th_s("ts-partial|true")));
+    h_toolreq_1();
+    h_toolreq_2();
+    h_toolreq_3();
+    h_toolreq_4();
+    h_toolreq_5();
+    h_toolreq_6();
+    h_toolreq_7();
+    h_toolreq_8();
+    h_toolreq_9();
+    h_toolreq_10();
+    h_toolreq_11();
+    h_toolreq_12();
+    h_toolreq_13();
+    h_toolreq_14();
+    h_toolreq_15();
+    h_toolreq_16();
+    h_toolreq_17();
+    h_toolreq_18();
+    h_toolreq_19();
+    h_toolreq_20();
+    h_toolreq_21();
+    h_toolreq_22();
+    h_toolreq_23();
+    h_toolreq_24();
+}
+fn h_toolreq_1() {
+    h_line("toolreq.ts.partial15", th_tr_script(th_s("ts-partial|fals")));
+    h_line("toolreq.ts.partial16", th_tr_script(th_s("ts-partial|nul")));
+    h_line("toolreq.ts.partial17", th_tr_script(th_s("ts-partial|null")));
+    h_line("toolreq.ts.partial18", th_tr_script(th_s("ts-partial|12")));
+    h_line("toolreq.ts.partial19", th_tr_script(th_s("ts-partial|1e")));
+    h_line("toolreq.ts.partial20", th_tr_script(th_s("ts-partial|1e+")));
+    h_line("toolreq.ts.partial21", th_tr_script(th_s("ts-partial|-")));
+    h_line("toolreq.ts.partial22", th_tr_script(th_s("ts-partial|-x")));
+    h_line("toolreq.ts.partial23", th_tr_script(th_s("ts-partial|Na")));
+    h_line("toolreq.ts.partial24", th_tr_script(th_s("ts-partial|NaN")));
+    h_line("toolreq.ts.partial25", th_tr_script(th_s("ts-partial|Inf")));
+    h_line("toolreq.ts.partial26", th_tr_script(th_s("ts-partial|Infinity")));
+    h_line("toolreq.ts.partial27", th_tr_script(th_s("ts-partial|-Inf")));
+    h_line("toolreq.ts.partial28", th_tr_script(th_s("ts-partial|-Infinity")));
+    h_line("toolreq.ts.partial29", th_tr_script(th_s("ts-partial|{\"a\":tru}")));
+}
+fn h_toolreq_2() {
+    h_line("toolreq.ts.partial30", th_tr_script(th_s("ts-partial|{\"a\":nul}")));
+    h_line("toolreq.ts.partial31", th_tr_script(th_s("ts-partial|{\"a\":-}")));
+    h_line("toolreq.ts.partial32", th_tr_script(th_s("ts-partial|{\"a\":1e}")));
+    h_line("toolreq.ts.partial33", th_tr_script(th_s("ts-partial|{\"a\":\"x\\\\q\"}")));
+    h_line("toolreq.ts.partial34", th_tr_script(th_s("ts-partial|{\"a\":\"x\\ty\"}")));
+    h_line("toolreq.ts.partial35", th_tr_script(th_s("ts-partial|{bad}")));
+    h_line("toolreq.ts.partial36", th_tr_script(th_s("ts-partial|{\"a\" 1}")));
+    h_line("toolreq.ts.partial37", th_tr_script(th_s("ts-partial|{\"a\":1}extra")));
+    h_line("toolreq.ts.partial38", th_tr_script(th_s("ts-partial|[1\\,2]]")));
+    h_line("toolreq.ts.partial39", th_tr_script(th_s("ts-partial|{\"a\":{\"b\":{\"c\":")));
+    h_line("toolreq.ts.partial40", th_tr_script(th_s("ts-partial|{\"a\":[true\\,fal")));
+    h_line("toolreq.ts.partial41", th_tr_script(th_s("ts-partial|\"\\\\u0041\"")));
+    h_line("toolreq.ts.partial42", th_tr_script(th_s("ts-partial|\"\\\\u00\"")));
+    h_line("toolreq.ts.partial43", th_tr_script(th_s("ts-partial|{\"a\":\"\\\\u00e9\"}")));
+    h_line("toolreq.ts.partial44", th_tr_script(th_s("ts-partial|  {\"a\" : 1}  ")));
+}
+fn h_toolreq_3() {
+    h_line("toolreq.ts.partial45", th_tr_script(th_s("ts-partial|{\"a\":1\\,\"a\":2}")));
+    h_line("toolreq.ts.partial46", th_tr_script(th_s("ts-partial|[[]")));
+    h_line("toolreq.ts.partial47", th_tr_script(th_s("ts-partial|[{}")));
+    h_line("toolreq.ts.partial48", th_tr_script(th_s("ts-partial|{\"\":0}")));
+    h_line("toolreq.ts.partial49", th_tr_script(th_s("ts-partial|{\"a\":}")));
+    h_line("toolreq.ts.partial50", th_tr_script(th_s("ts-partial|{\"a\":1\\,}")));
+    h_line("toolreq.ts.partial51", th_tr_script(th_s("ts-partial|[1\\,]")));
+    h_line("toolreq.ts.partial52", th_tr_script(th_s("ts-partial|//c\\n{\"a\":1}")));
+    h_line("toolreq.ts.partial53", th_tr_script(th_s("ts-partial|{\"a\":/*x*/1}")));
+    h_line("toolreq.ts.partial54", th_tr_script(th_s("ts-partial|{\"a\":1} // tail")));
+    h_line("toolreq.ts.partial55", th_tr_script(th_s("ts-partial|3.14")));
+    h_line("toolreq.ts.partial56", th_tr_script(th_s("ts-partial|-0.5e-2")));
+    h_line("toolreq.ts.partial57", th_tr_script(th_s("ts-partial|{\"x\":\"a\\,b\\;c\\|d\"}")));
+    h_line("toolreq.ts.flow1", th_tr_script(th_s("ts-append|0|s:call1|s:read|{\"path\":|missing tool;ts-append|0|-|-|\"/tmp/x\"}|missing;ts-finish|0|-")));
+    h_line("toolreq.ts.flow2", th_tr_script(th_s("ts-start|a|id1|bash|{\"cmd\":\"ls\"|0;ts-existing|a|}|nope;ts-existing|b|x|missing b;ts-finish|a|-;ts-finish|a|-")));
+}
+fn h_toolreq_4() {
+    h_line("toolreq.ts.flow3", th_tr_script(th_s("ts-append|0|s:|s:read|{}|miss;ts-append|0|s:id|s:|{}|miss2;ts-append|0|-|s:read|{}|m3;ts-append|0|s:id|-|{}|m4")));
+    h_line("toolreq.ts.flow4", th_tr_script(th_s("ts-start|0|i1|edit|{\"a\":|0;ts-start|1|i2|write|{\"b\":2}|1;ts-start|0|i1b|edit2|{\"c\":3}|0;ts-finishall")));
+    h_line("toolreq.ts.flow5", th_tr_script(th_s("ts-start|0|i1|edit|not json|0;ts-start|1|i2|write|{\"b\":2}|0;ts-finishall")));
+    h_line("toolreq.ts.flow6", th_tr_script(th_s("ts-start|0|i1|edit|{\"b\":2}|0;ts-start|1|i2|write|broken|1;ts-finishall")));
+    h_line("toolreq.ts.flow7", th_tr_script(th_s("ts-start|0|i1|srv||1;ts-finish|0|s:  ;ts-start|0|i1|srv|{\"x\":1}|1;ts-finish|0|s:bad{")));
+    h_line("toolreq.ts.flow8", th_tr_script(th_s("ts-start|0|i1|srv|{\"x\":1}|0;ts-finish|0|s:{\"y\":2};ts-start|0|i1|srv|accum|0;ts-finish|0|s:also bad")));
+    h_line("toolreq.ts.flow9", th_tr_script(th_s("ts-finishall")));
+    h_line("toolreq.ts.delta0", th_tr_script(th_s("ts-start|k|id|tool||0;ts-append|k|s:other|s:other|{\"a\"|m;ts-finish|k|-")));
+    h_line("toolreq.ts.delta1", th_tr_script(th_s("ts-start|k|id|tool|{\"a\":|0;ts-append|k|s:other|s:other|1}|m;ts-finish|k|-")));
+    h_line("toolreq.ts.delta2", th_tr_script(th_s("ts-start|k|id|tool|[|0;ts-append|k|s:other|s:other|1\\,2]|m;ts-finish|k|-")));
+    h_line("toolreq.ts.delta3", th_tr_script(th_s("ts-start|k|id|tool|\"hel|0;ts-append|k|s:other|s:other|lo\"|m;ts-finish|k|-")));
+    h_line("toolreq.ts.delta4", th_tr_script(th_s("ts-start|k|id|tool|{\"a\":\"x|0;ts-append|k|s:other|s:other|y\"}|m;ts-finish|k|-")));
+    h_line("toolreq.llm.tool0", th_tr_script(th_s("llm-tool|{\"type\":\"tool\"\\,\"name\":\"read\"\\,\"description\":\"Read\"\\,\"inputSchema\":{\"type\":\"object\"}}")));
+    h_line("toolreq.llm.tool1", th_tr_script(th_s("llm-tool|{\"name\":\"bare\"}")));
+    h_line("toolreq.llm.tool2", th_tr_script(th_s("llm-tool|{}")));
+}
+fn h_toolreq_5() {
+    h_line("toolreq.llm.tool3", th_tr_script(th_s("llm-tool|\"str\"")));
+    h_line("toolreq.llm.tool4", th_tr_script(th_s("llm-tool|42")));
+    h_line("toolreq.llm.tool5", th_tr_script(th_s("llm-tool|null")));
+    h_line("toolreq.llm.tool6", th_tr_script(th_s("llm-tool|[]")));
+    h_line("toolreq.llm.tool7", th_tr_script(th_s("llm-tool|{\"type\":\"namespace\"\\,\"name\":\"fs\"\\,\"tools\":[{\"name\":\"read\"}\\,{\"type\":\"namespace\"\\,\"name\":\"deep\"\\,\"tools\":[]}]}")));
+    h_line("toolreq.llm.tool8", th_tr_script(th_s("llm-tool|{\"type\":\"namespace\"\\,\"name\":\"fs\"\\,\"description\":\"Files\"\\,\"tools\":[{\"name\":\"w\"\\,\"description\":\"W\"\\,\"inputSchema\":{\"x\":1}\\,\"async\":true}]}")));
+    h_line("toolreq.llm.tool9", th_tr_script(th_s("llm-tool|{\"type\":\"tool\"\\,\"name\":\"a\"\\,\"description\":\"d\"\\,\"inputSchema\":[1]\\,\"async\":false}")));
+    h_line("toolreq.llm.tool10", th_tr_script(th_s("llm-tool|{\"type\":\"tool\"\\,\"name\":\"a\"\\,\"async\":\"yes\"}")));
+    h_line("toolreq.llm.tool11", th_tr_script(th_s("llm-tool|{\"type\":\"namespace\"\\,\"tools\":\"nope\"}")));
+    h_line("toolreq.llm.tool12", th_tr_script(th_s("llm-tool|{\"type\":\"namespace\"\\,\"name\":7\\,\"description\":9\\,\"tools\":[null\\,{\"name\":\"x\"}]}")));
+    h_line("toolreq.llm.tool13", th_tr_script(th_s("llm-tool|{\"type\":\"other\"\\,\"name\":\"z\"\\,\"description\":\"q\"}")));
+    h_line("toolreq.llm.genfields", th_tr_script(th_s("llm-genfields")));
+    h_line("toolreq.llm.choice0", th_tr_script(th_s("llm-choice|auto")));
+    h_line("toolreq.llm.choice1", th_tr_script(th_s("llm-choice|none")));
+    h_line("toolreq.llm.choice2", th_tr_script(th_s("llm-choice|required")));
+}
+fn h_toolreq_6() {
+    h_line("toolreq.llm.choice3", th_tr_script(th_s("llm-choice|read")));
+    h_line("toolreq.llm.choice4", th_tr_script(th_s("llm-choice|")));
+    h_line("toolreq.llm.choice5", th_tr_script(th_s("llm-choice|AUTO")));
+    h_line("toolreq.llm.choice6", th_tr_script(th_s("llm-choice|a\"b")));
+    h_line("toolreq.llm.choice7", th_tr_script(th_s("llm-choice|a\\\\b")));
+    h_line("toolreq.llm.choice8", th_tr_script(th_s("llm-choice|a\\tb")));
+    h_line("toolreq.llm.result0", th_tr_script(th_s("llm-result|-|\"hello\";llm-part|call1|read|-|\"hello\"")));
+    h_line("toolreq.llm.result1", th_tr_script(th_s("llm-result|-|{\"a\":1};llm-part|call1|read|-|{\"a\":1}")));
+    h_line("toolreq.llm.result2", th_tr_script(th_s("llm-result|-|42;llm-part|call1|read|-|42")));
+    h_line("toolreq.llm.result3", th_tr_script(th_s("llm-result|-|null;llm-part|call1|read|-|null")));
+    h_line("toolreq.llm.result4", th_tr_script(th_s("llm-result|-|[1];llm-part|call1|read|-|[1]")));
+    h_line("toolreq.llm.result5", th_tr_script(th_s("llm-result|s:json|\"x\";llm-part|call1|read|s:json|\"x\"")));
+    h_line("toolreq.llm.result6", th_tr_script(th_s("llm-result|s:text|{\"a\":1};llm-part|call1|read|s:text|{\"a\":1}")));
+    h_line("toolreq.llm.result7", th_tr_script(th_s("llm-result|s:error|\"boom\";llm-part|call1|read|s:error|\"boom\"")));
+    h_line("toolreq.llm.result8", th_tr_script(th_s("llm-result|s:content|[{\"type\":\"text\"\\,\"text\":\"hi\"}];llm-part|call1|read|s:content|[{\"type\":\"text\"\\,\"text\":\"hi\"}]")));
+}
+fn h_toolreq_7() {
+    h_line("toolreq.llm.text0", th_tr_script(th_s("llm-text|-|hi")));
+    h_line("toolreq.llm.text1", th_tr_script(th_s("llm-text|s:ephemeral|sys")));
+    h_line("toolreq.llm.text2", th_tr_script(th_s("llm-text|s:|x")));
+    h_line("toolreq.llm.msgs", th_tr_script(th_s("llm-msg|user|hello;llm-msg|assistant|hi there;llm-msg|system|[{\"type\":\"text\"\\,\"text\":\"s1\"}\\,{\"type\":\"text\"\\,\"text\":\"s2\"}];llm-msg|tool|[{\"type\":\"tool-result\"\\,\"id\":\"c1\"\\,\"name\":\"read\"\\,\"result\":{\"type\":\"text\"\\,\"value\":\"ok\"}}];llm-msg|system|[]")));
+    h_line("toolreq.llm.req0", th_tr_script(th_s("llm-req|m1|anthropic|-|s:hello|[]|[]|-|-|-|-|-|-|-")));
+    h_line("toolreq.llm.req1", th_tr_script(th_s("llm-req|m1|openai|s:You are helpful|-|[]|[]|s:auto|s:1024|s:0.7|-|-|-|-")));
+    h_line("toolreq.llm.req2", th_tr_script(th_s("llm-req|gpt|openai|s:sys|s:prompt|[{\"role\":\"user\"\\,\"content\":[{\"type\":\"text\"\\,\"text\":\"a\"}]}\\,{\"role\":\"assistant\"\\,\"content\":[]}]|[{\"name\":\"read\"\\,\"description\":\"R\"}]|s:tool:read|s:0|s:1|s:{\"x\":1}|s:{\"headers\":{}}|s:{\"thinking\":true}|s:{\"compat\":1}")));
+    h_line("toolreq.llm.req3", th_tr_script(th_s("llm-req|m|p|s:|s:|[]|[]|s:none|-|s:0.00001|s:null|s:\"s\"|s:[]|s:true")));
+    h_line("toolreq.llm.req4", th_tr_script(th_s("llm-req|m|p|-|-|[]|[{\"type\":\"namespace\"\\,\"name\":\"fs\"\\,\"tools\":[{\"name\":\"r\"}]}]|s:required|s:999999|s:2.5|-|-|-|-")));
+    h_line("toolreq.llm.req5", th_tr_script(th_s("llm-req|m|p|-|s:p2|[{\"role\":\"tool\"\\,\"content\":[{\"type\":\"tool-result\"}]}]|[]|-|-|s:1000000|-|-|-|-")));
+    h_line("toolreq.md.google0_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"MAX_TOKENS\"}]}")));
+    h_line("toolreq.md.google0_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"MAX_TOKENS\"}]}")));
+    h_line("toolreq.md.google0_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"MAX_TOKENS\"}]}")));
+    h_line("toolreq.md.google1_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SAFETY\"}]}")));
+    h_line("toolreq.md.google1_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SAFETY\"}]}")));
+}
+fn h_toolreq_8() {
+    h_line("toolreq.md.google1_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SAFETY\"}]}")));
+    h_line("toolreq.md.google2_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"PROHIBITED_CONTENT\"}]}")));
+    h_line("toolreq.md.google2_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"PROHIBITED_CONTENT\"}]}")));
+    h_line("toolreq.md.google2_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"PROHIBITED_CONTENT\"}]}")));
+    h_line("toolreq.md.google3_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"BLOCKLIST\"}]}")));
+    h_line("toolreq.md.google3_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"BLOCKLIST\"}]}")));
+    h_line("toolreq.md.google3_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"BLOCKLIST\"}]}")));
+    h_line("toolreq.md.google4_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SPII\"}]}")));
+    h_line("toolreq.md.google4_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SPII\"}]}")));
+    h_line("toolreq.md.google4_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SPII\"}]}")));
+    h_line("toolreq.md.google5_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"STOP\"}]}")));
+    h_line("toolreq.md.google5_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"STOP\"}]}")));
+    h_line("toolreq.md.google5_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"STOP\"}]}")));
+    h_line("toolreq.md.google6_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}")));
+    h_line("toolreq.md.google6_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}")));
+}
+fn h_toolreq_9() {
+    h_line("toolreq.md.google6_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}")));
+    h_line("toolreq.md.google7_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"OTHER\"}]}")));
+    h_line("toolreq.md.google7_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"OTHER\"}]}")));
+    h_line("toolreq.md.google7_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"OTHER\"}]}")));
+    h_line("toolreq.md.google8_0", th_tr_script(th_s("md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}}]}")));
+    h_line("toolreq.md.google8_1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}}]}")));
+    h_line("toolreq.md.google8_2", th_tr_script(th_s("md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}}]}")));
+    h_line("toolreq.md.googlebody0", th_tr_script(th_s("md-google|transcription|{};md-google|speech|{}")));
+    h_line("toolreq.md.googlebody1", th_tr_script(th_s("md-google|transcription|{\"candidates\":[]};md-google|speech|{\"candidates\":[]}")));
+    h_line("toolreq.md.googlebody2", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{}]};md-google|speech|{\"candidates\":[{}]}")));
+    h_line("toolreq.md.googlebody3", th_tr_script(th_s("md-google|transcription|{\"candidates\":\"x\"};md-google|speech|{\"candidates\":\"x\"}")));
+    h_line("toolreq.md.googlebody4", th_tr_script(th_s("md-google|transcription|[];md-google|speech|[]")));
+    h_line("toolreq.md.googlebody5", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"\\,\"content\":{\"parts\":[]}}]};md-google|speech|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"\\,\"content\":{\"parts\":[]}}]}")));
+    h_line("toolreq.md.googlebody6", th_tr_script(th_s("md-google|transcription|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]};md-google|speech|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]}")));
+    h_line("toolreq.md.collect0", th_tr_script(th_s("md-collect|;md-collect2|image|;md-collect2|speech|;md-collect2|transcription|")));
+}
+fn h_toolreq_10() {
+    h_line("toolreq.md.collect1", th_tr_script(th_s("md-collect|finish;md-collect2|image|finish;md-collect2|speech|finish;md-collect2|transcription|finish")));
+    h_line("toolreq.md.collect2", th_tr_script(th_s("md-collect|a\\,finish\\,b;md-collect2|image|a\\,finish\\,b;md-collect2|speech|a\\,finish\\,b;md-collect2|transcription|a\\,finish\\,b")));
+    h_line("toolreq.md.collect3", th_tr_script(th_s("md-collect|a\\,b;md-collect2|image|a\\,b;md-collect2|speech|a\\,b;md-collect2|transcription|a\\,b")));
+    h_line("toolreq.md.collect4", th_tr_script(th_s("md-collect|finish\\,finish;md-collect2|image|finish\\,finish;md-collect2|speech|finish\\,finish;md-collect2|transcription|finish\\,finish")));
+    h_line("toolreq.md.checkpoint0", th_tr_script(th_s("md-checkpoint|{\"output\":[{\"type\":\"compaction\"\\,\"id\":\"c1\"}\\,{\"x\":1}]}")));
+    h_line("toolreq.md.checkpoint1", th_tr_script(th_s("md-checkpoint|{\"output\":[]}")));
+    h_line("toolreq.md.checkpoint2", th_tr_script(th_s("md-checkpoint|{}")));
+    h_line("toolreq.md.checkpoint3", th_tr_script(th_s("md-checkpoint|{\"output\":\"x\"}")));
+    h_line("toolreq.md.replay", th_tr_script(th_s("md-replay|{\"type\":\"compaction\"\\,\"id\":\"c1\"}|[{\"type\":\"message\"}\\,{\"type\":\"function_call\"}];md-replay|null|[];md-toolresult|call1|output text;md-toolresult||")));
+    h_line("toolreq.md.chunk0", th_tr_script(th_s("md-chunk|abcdef|2")));
+    h_line("toolreq.md.chunk1", th_tr_script(th_s("md-chunk|abc|5")));
+    h_line("toolreq.md.chunk2", th_tr_script(th_s("md-chunk||3")));
+    h_line("toolreq.md.chunk3", th_tr_script(th_s("md-chunk|abc|0")));
+    h_line("toolreq.md.chunk4", th_tr_script(th_s("md-chunk|abc|-1")));
+    h_line("toolreq.md.chunk5", th_tr_script(th_s("md-chunk|a\\,b\\;c|2")));
+}
+fn h_toolreq_11() {
+    h_line("toolreq.md.sse0_1", th_tr_script(th_s("md-sse-chunks|1|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n")));
+    h_line("toolreq.md.sse0_3", th_tr_script(th_s("md-sse-chunks|3|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n")));
+    h_line("toolreq.md.sse0_7", th_tr_script(th_s("md-sse-chunks|7|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n")));
+    h_line("toolreq.md.sse0_1000", th_tr_script(th_s("md-sse-chunks|1000|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n")));
+    h_line("toolreq.md.sse1_1", th_tr_script(th_s("md-sse-chunks|1|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n")));
+    h_line("toolreq.md.sse1_3", th_tr_script(th_s("md-sse-chunks|3|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n")));
+    h_line("toolreq.md.sse1_7", th_tr_script(th_s("md-sse-chunks|7|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n")));
+    h_line("toolreq.md.sse1_1000", th_tr_script(th_s("md-sse-chunks|1000|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n")));
+    h_line("toolreq.md.sse2_1", th_tr_script(th_s("md-sse-chunks|1|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n")));
+    h_line("toolreq.md.sse2_3", th_tr_script(th_s("md-sse-chunks|3|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n")));
+    h_line("toolreq.md.sse2_7", th_tr_script(th_s("md-sse-chunks|7|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n")));
+    h_line("toolreq.md.sse2_1000", th_tr_script(th_s("md-sse-chunks|1000|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n")));
+    h_line("toolreq.md.sse3_1", th_tr_script(th_s("md-sse-chunks|1|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse3_3", th_tr_script(th_s("md-sse-chunks|3|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse3_7", th_tr_script(th_s("md-sse-chunks|7|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+}
+fn h_toolreq_12() {
+    h_line("toolreq.md.sse3_1000", th_tr_script(th_s("md-sse-chunks|1000|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse4_1", th_tr_script(th_s("md-sse-chunks|1|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse4_3", th_tr_script(th_s("md-sse-chunks|3|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse4_7", th_tr_script(th_s("md-sse-chunks|7|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse4_1000", th_tr_script(th_s("md-sse-chunks|1000|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse5_1", th_tr_script(th_s("md-sse-chunks|1|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse5_3", th_tr_script(th_s("md-sse-chunks|3|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse5_7", th_tr_script(th_s("md-sse-chunks|7|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse5_1000", th_tr_script(th_s("md-sse-chunks|1000|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse6_1", th_tr_script(th_s("md-sse-chunks|1|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse6_3", th_tr_script(th_s("md-sse-chunks|3|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse6_7", th_tr_script(th_s("md-sse-chunks|7|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse6_1000", th_tr_script(th_s("md-sse-chunks|1000|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse7_1", th_tr_script(th_s("md-sse-chunks|1|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n")));
+    h_line("toolreq.md.sse7_3", th_tr_script(th_s("md-sse-chunks|3|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n")));
+}
+fn h_toolreq_13() {
+    h_line("toolreq.md.sse7_7", th_tr_script(th_s("md-sse-chunks|7|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n")));
+    h_line("toolreq.md.sse7_1000", th_tr_script(th_s("md-sse-chunks|1000|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n")));
+    h_line("toolreq.md.sse8_1", th_tr_script(th_s("md-sse-chunks|1|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n")));
+    h_line("toolreq.md.sse8_3", th_tr_script(th_s("md-sse-chunks|3|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n")));
+    h_line("toolreq.md.sse8_7", th_tr_script(th_s("md-sse-chunks|7|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n")));
+    h_line("toolreq.md.sse8_1000", th_tr_script(th_s("md-sse-chunks|1000|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n")));
+    h_line("toolreq.md.sse9_1", th_tr_script(th_s("md-sse-chunks|1|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n")));
+    h_line("toolreq.md.sse9_3", th_tr_script(th_s("md-sse-chunks|3|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n")));
+    h_line("toolreq.md.sse9_7", th_tr_script(th_s("md-sse-chunks|7|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n")));
+    h_line("toolreq.md.sse9_1000", th_tr_script(th_s("md-sse-chunks|1000|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n")));
+    h_line("toolreq.md.sse10_1", th_tr_script(th_s("md-sse-chunks|1|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n")));
+    h_line("toolreq.md.sse10_3", th_tr_script(th_s("md-sse-chunks|3|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n")));
+    h_line("toolreq.md.sse10_7", th_tr_script(th_s("md-sse-chunks|7|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n")));
+    h_line("toolreq.md.sse10_1000", th_tr_script(th_s("md-sse-chunks|1000|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n")));
+    h_line("toolreq.md.sse11_1", th_tr_script(th_s("md-sse-chunks|1|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r")));
+}
+fn h_toolreq_14() {
+    h_line("toolreq.md.sse11_3", th_tr_script(th_s("md-sse-chunks|3|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r")));
+    h_line("toolreq.md.sse11_7", th_tr_script(th_s("md-sse-chunks|7|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r")));
+    h_line("toolreq.md.sse11_1000", th_tr_script(th_s("md-sse-chunks|1000|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r")));
+    h_line("toolreq.md.sse12_1", th_tr_script(th_s("md-sse-chunks|1|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n")));
+    h_line("toolreq.md.sse12_3", th_tr_script(th_s("md-sse-chunks|3|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n")));
+    h_line("toolreq.md.sse12_7", th_tr_script(th_s("md-sse-chunks|7|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n")));
+    h_line("toolreq.md.sse12_1000", th_tr_script(th_s("md-sse-chunks|1000|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n")));
+    h_line("toolreq.md.sse13_1", th_tr_script(th_s("md-sse-chunks|1|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse13_3", th_tr_script(th_s("md-sse-chunks|3|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse13_7", th_tr_script(th_s("md-sse-chunks|7|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse13_1000", th_tr_script(th_s("md-sse-chunks|1000|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse14_1", th_tr_script(th_s("md-sse-chunks|1|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse14_3", th_tr_script(th_s("md-sse-chunks|3|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse14_7", th_tr_script(th_s("md-sse-chunks|7|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n")));
+    h_line("toolreq.md.sse14_1000", th_tr_script(th_s("md-sse-chunks|1000|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n")));
+}
+fn h_toolreq_15() {
+    h_line("toolreq.md.sse15_1", th_tr_script(th_s("md-sse-chunks|1|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n")));
+    h_line("toolreq.md.sse15_3", th_tr_script(th_s("md-sse-chunks|3|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n")));
+    h_line("toolreq.md.sse15_7", th_tr_script(th_s("md-sse-chunks|7|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n")));
+    h_line("toolreq.md.sse15_1000", th_tr_script(th_s("md-sse-chunks|1000|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n")));
+    h_line("toolreq.md.sse16_1", th_tr_script(th_s("md-sse-chunks|1|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n")));
+    h_line("toolreq.md.sse16_3", th_tr_script(th_s("md-sse-chunks|3|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n")));
+    h_line("toolreq.md.sse16_7", th_tr_script(th_s("md-sse-chunks|7|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n")));
+    h_line("toolreq.md.sse16_1000", th_tr_script(th_s("md-sse-chunks|1000|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n")));
+    h_line("toolreq.md.sse17_1", th_tr_script(th_s("md-sse-chunks|1|;md-sse|;md-issse|")));
+    h_line("toolreq.md.sse17_3", th_tr_script(th_s("md-sse-chunks|3|;md-sse|;md-issse|")));
+    h_line("toolreq.md.sse17_7", th_tr_script(th_s("md-sse-chunks|7|;md-sse|;md-issse|")));
+    h_line("toolreq.md.sse17_1000", th_tr_script(th_s("md-sse-chunks|1000|;md-sse|;md-issse|")));
+    h_line("toolreq.md.sse18_1", th_tr_script(th_s("md-sse-chunks|1|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}")));
+    h_line("toolreq.md.sse18_3", th_tr_script(th_s("md-sse-chunks|3|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}")));
+    h_line("toolreq.md.sse18_7", th_tr_script(th_s("md-sse-chunks|7|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}")));
+}
+fn h_toolreq_16() {
+    h_line("toolreq.md.sse18_1000", th_tr_script(th_s("md-sse-chunks|1000|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}")));
+    h_line("toolreq.md.issse0", th_tr_script(th_s("md-issse|data: x")));
+    h_line("toolreq.md.issse1", th_tr_script(th_s("md-issse|event: y")));
+    h_line("toolreq.md.issse2", th_tr_script(th_s("md-issse|: ping")));
+    h_line("toolreq.md.issse3", th_tr_script(th_s("md-issse|x\\ndata: y")));
+    h_line("toolreq.md.issse4", th_tr_script(th_s("md-issse|plain")));
+    h_line("toolreq.md.issse5", th_tr_script(th_s("md-issse|")));
+    h_line("toolreq.md.issse6", th_tr_script(th_s("md-issse| data: x")));
+    h_line("toolreq.md.img0", th_tr_script(th_s("md-img|openai-images|[]")));
+    h_line("toolreq.md.img1", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"image_generation.partial_image\"\\,\"b64_json\":\"p\"}]")));
+    h_line("toolreq.md.img2", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"AAA\"\\,\"output_format\":\"jpeg\"\\,\"usage\":{\"n\":1}}]")));
+    h_line("toolreq.md.img3", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"image_edit.completed\"\\,\"b64_json\":\"BBB\"}]")));
+    h_line("toolreq.md.img4", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"image_generation.completed\"}\\,{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"C\"}]")));
+    h_line("toolreq.md.img5", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"error\"\\,\"error\":{\"message\":\"boom\"}}]")));
+    h_line("toolreq.md.img6", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"error\"}]")));
+}
+fn h_toolreq_17() {
+    h_line("toolreq.md.img7", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"A\"\\,\"usage\":{\"u\":1}}\\,{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"B\"}]")));
+    h_line("toolreq.md.img8", th_tr_script(th_s("md-img|openai-images|[{\"type\":\"unknown\"}\\,{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"Z\"\\,\"output_format\":\"webp\"}]")));
+    h_line("toolreq.md.trx0", th_tr_script(th_s("md-trx|openai-transcription|[]")));
+    h_line("toolreq.md.trx1", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"transcript.text.delta\"\\,\"delta\":\"he\"}]")));
+    h_line("toolreq.md.trx2", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"hello\"\\,\"language\":\"EN\"\\,\"durationSeconds\":1.5\\,\"usage\":{\"s\":2}}]")));
+    h_line("toolreq.md.trx3", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"hi\"\\,\"duration\":2}]")));
+    h_line("toolreq.md.trx4", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"}]")));
+    h_line("toolreq.md.trx5", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"error\"\\,\"error\":{\"message\":\"bad audio\"}}]")));
+    h_line("toolreq.md.trx6", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"error\"\\,\"error\":{}}]")));
+    h_line("toolreq.md.trx7", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"first\"}\\,{\"type\":\"transcript.text.done\"\\,\"text\":\"second\"\\,\"language\":\"fr\"}]")));
+    h_line("toolreq.md.trx8", th_tr_script(th_s("md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"x\"\\,\"durationSeconds\":\"3\"}]")));
+    h_line("toolreq.rn.ask_auto0_0", th_tr_script(th_s("rn-create|tui|auto0|none|-|always|s:fb;rn-ask|0|bash;rn-stats")));
+    h_line("toolreq.rn.ask_auto0_1", th_tr_script(th_s("rn-create|tui|auto0|none|-|always|s:fb;rn-ask|1|bash;rn-stats")));
+    h_line("toolreq.rn.ask_auto1_0", th_tr_script(th_s("rn-create|tui|auto1|none|-|always|s:fb;rn-ask|0|bash;rn-stats")));
+    h_line("toolreq.rn.ask_auto1_1", th_tr_script(th_s("rn-create|tui|auto1|none|-|always|s:fb;rn-ask|1|bash;rn-stats")));
+}
+fn h_toolreq_18() {
+    h_line("toolreq.rn.ask_autoaccept_0", th_tr_script(th_s("rn-create|tui|autoaccept|none|-|always|s:fb;rn-ask|0|bash;rn-stats")));
+    h_line("toolreq.rn.ask_autoaccept_1", th_tr_script(th_s("rn-create|tui|autoaccept|none|-|always|s:fb;rn-ask|1|bash;rn-stats")));
+    h_line("toolreq.rn.ask_interactive_0", th_tr_script(th_s("rn-create|tui|interactive|none|-|always|s:fb;rn-ask|0|bash;rn-stats")));
+    h_line("toolreq.rn.ask_interactive_1", th_tr_script(th_s("rn-create|tui|interactive|none|-|always|s:fb;rn-ask|1|bash;rn-stats")));
+    h_line("toolreq.rn.exit_succeeded", th_tr_script(th_s("rn-exit|succeeded;rn-stop|succeeded|-|-;rn-stop|succeeded|s:length|-;rn-stop|succeeded|s:content-filter|-;rn-stop|succeeded|-|s:aborted;rn-stop|succeeded|s:length|s:provider.content-filter")));
+    h_line("toolreq.rn.exit_no-work", th_tr_script(th_s("rn-exit|no-work;rn-stop|no-work|-|-;rn-stop|no-work|s:length|-;rn-stop|no-work|s:content-filter|-;rn-stop|no-work|-|s:aborted;rn-stop|no-work|s:length|s:provider.content-filter")));
+    h_line("toolreq.rn.exit_failed_boom", th_tr_script(th_s("rn-exit|failed:boom;rn-stop|failed:boom|-|-;rn-stop|failed:boom|s:length|-;rn-stop|failed:boom|s:content-filter|-;rn-stop|failed:boom|-|s:aborted;rn-stop|failed:boom|s:length|s:provider.content-filter")));
+    h_line("toolreq.rn.exit_interrupted", th_tr_script(th_s("rn-exit|interrupted;rn-stop|interrupted|-|-;rn-stop|interrupted|s:length|-;rn-stop|interrupted|s:content-filter|-;rn-stop|interrupted|-|s:aborted;rn-stop|interrupted|s:length|s:provider.content-filter")));
+    h_line("toolreq.rn.exit_declined", th_tr_script(th_s("rn-exit|declined;rn-stop|declined|-|-;rn-stop|declined|s:length|-;rn-stop|declined|s:content-filter|-;rn-stop|declined|-|s:aborted;rn-stop|declined|s:length|s:provider.content-filter")));
+    h_line("toolreq.rn.exit_busy", th_tr_script(th_s("rn-exit|busy;rn-stop|busy|-|-;rn-stop|busy|s:length|-;rn-stop|busy|s:content-filter|-;rn-stop|busy|-|s:aborted;rn-stop|busy|s:length|s:provider.content-filter")));
+    h_line("toolreq.rn.surface_run", th_tr_script(th_s("rn-surface|run")));
+    h_line("toolreq.rn.surface_tui", th_tr_script(th_s("rn-surface|tui")));
+    h_line("toolreq.rn.surface_acp", th_tr_script(th_s("rn-surface|acp")));
+    h_line("toolreq.rn.events", th_tr_script(th_s("rn-create|run|auto0|none|-|once|-;rn-event|step|s1:1:1;rn-event|step|s1:2:1;rn-event|retry|s1:1:500:rate;rn-event|title|s1:Hello;rn-event|admitted|prompt text;rn-event|idle|s1:succeeded;rn-stats")));
+    h_line("toolreq.rn.compact_skipped_False", th_tr_script(th_s("rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|model-x|12;rn-planq|skipped;rn-maybe|s1|auto;rn-lastcomp;rn-stats")));
+}
+fn h_toolreq_19() {
+    h_line("toolreq.rn.compact_skipped_True", th_tr_script(th_s("rn-create|tui|autoaccept|on|s:the summary|once|-;rn-session|s1|model-x|12;rn-planq|skipped;rn-maybe|s1|auto;rn-lastcomp;rn-stats")));
+    h_line("toolreq.rn.compact_proceed-none_False", th_tr_script(th_s("rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|model-x|12;rn-planq|proceed-none;rn-maybe|s1|auto;rn-lastcomp;rn-stats")));
+    h_line("toolreq.rn.compact_proceed-none_True", th_tr_script(th_s("rn-create|tui|autoaccept|on|s:the summary|once|-;rn-session|s1|model-x|12;rn-planq|proceed-none;rn-maybe|s1|auto;rn-lastcomp;rn-stats")));
+    h_line("toolreq.rn.compact_proceed_False", th_tr_script(th_s("rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|model-x|12;rn-planq|proceed;rn-maybe|s1|auto;rn-lastcomp;rn-stats")));
+    h_line("toolreq.rn.compact_proceed_True", th_tr_script(th_s("rn-create|tui|autoaccept|on|s:the summary|once|-;rn-session|s1|model-x|12;rn-planq|proceed;rn-maybe|s1|auto;rn-lastcomp;rn-stats")));
+    h_line("toolreq.rn.compact_none", th_tr_script(th_s("rn-create|tui|autoaccept|none|s:sum|once|-;rn-session|s1|m|3;rn-maybe|s1|auto;rn-compactnow|s1")));
+    h_line("toolreq.rn.compact_nosession", th_tr_script(th_s("rn-create|tui|autoaccept|on|s:sum|once|-;rn-maybe|ghost|overflow;rn-session|s1||0;rn-planq|proceed;rn-compactnow|s1;rn-lastcomp")));
+    h_line("toolreq.rn.prompt_ok", th_tr_script(th_s("rn-create|run|auto1|none|-|once|-;rn-admitq|ok;rn-drainq|succeeded;rn-prompt|s1|s:msg1|hello|steer;rn-stats")));
+    h_line("toolreq.rn.prompt_admit_err", th_tr_script(th_s("rn-create|run|auto0|none|-|once|-;rn-admitq|error:no session;rn-prompt|s1|-|hello|queue;rn-runprompt|s1|-|again")));
+    h_line("toolreq.rn.prompt_compact", th_tr_script(th_s("rn-create|tui|autoaccept|on|s:sum|once|-;rn-session|s1|m|5;rn-planq|proceed;rn-drainq|busy;rn-tui|s1|steer this;rn-stats;rn-lastcomp")));
+    h_line("toolreq.rn.runprompt_outcomes", th_tr_script(th_s("rn-create|run|auto0|none|-|once|-;rn-drainq|succeeded;rn-runprompt|s1|-|a;rn-drainq|failed:net;rn-runprompt|s1|s:id2|b;rn-drainq|no-work;rn-runprompt|s1|-|c")));
+    h_line("toolreq.rn.acp_prompt", th_tr_script(th_s("rn-create|acp|interactive|none|-|once|-;rn-drainq|interrupted;rn-acpprompt|s1|hello;rn-admitq|error:gone;rn-acpprompt|s1|again")));
+    h_line("toolreq.rn.drain_queue", th_tr_script(th_s("rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|m|2;rn-planq|skipped;rn-drainq|declined;rn-drain|s1|false;rn-drainq|error:gone;rn-drain|s1|true;rn-queue|s1|later;rn-admitq|error:full;rn-queue|s1|later2")));
+    h_line("toolreq.rn.active_pending", th_tr_script(th_s("rn-create|tui|autoaccept|none|-|once|-;rn-active|s1;rn-pending|s1;rn-setactive|s1|1;rn-setpending|s1|3;rn-active|s1;rn-pending|s1;rn-interrupt|s1;rn-setactive|s1|0;rn-active|s1")));
+    h_line("toolreq.du.caps", th_tr_script(th_s("du-caps")));
+}
+fn h_toolreq_20() {
+    h_line("toolreq.du.handshake0", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]}")));
+    h_line("toolreq.du.handshake1", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[2\\,1]\\,\"requiredCapabilities\":[\"ui.type\"\\,\"ui.state\"]}")));
+    h_line("toolreq.du.handshake2", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"core\"\\,\"offeredVersions\":[1]}")));
+    h_line("toolreq.du.handshake3", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"offeredVersions\":[1]}")));
+    h_line("toolreq.du.handshake4", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[2]}")));
+    h_line("toolreq.du.handshake5", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"}")));
+    h_line("toolreq.du.handshake6", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[\"1\"]}")));
+    h_line("toolreq.du.handshake7", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]\\,\"requiredCapabilities\":[\"ui.nope\"\\,\"ui.alsono\"]}")));
+    h_line("toolreq.du.handshake8", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]\\,\"requiredCapabilities\":\"ui.type\"}")));
+    h_line("toolreq.du.handshake9", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{}")));
+    h_line("toolreq.du.handle0", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.capture|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle1", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.state|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle2", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.snapshot|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle3", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.matches|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle4", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.recording.finish|{\"text\":\"hello\"\\,\"x\":1}")));
+}
+fn h_toolreq_21() {
+    h_line("toolreq.du.handle5", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.recording.pointer|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle6", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.type|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle7", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.press|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle8", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.enter|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle9", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.arrow|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle10", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.focus|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle11", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.click|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle12", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.click.semantic|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle13", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.mouse|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle14", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.resize|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle15", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|unknown.method|{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle16", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle||{\"text\":\"hello\"\\,\"x\":1}")));
+    h_line("toolreq.du.handle_err", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|cannot type;du-handle|ui.type|{\"text\":\"x\"};du-handle|ui.matches|{\"text\":\"bye\"};du-handle|ui.matches|{}")));
+    h_line("toolreq.du.dispatch0", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":1\\,\"method\":\"ui.state\"\\,\"params\":{}}")));
+    h_line("toolreq.du.dispatch1", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":\"abc\"\\,\"method\":\"ui.capture\"}")));
+}
+fn h_toolreq_22() {
+    h_line("toolreq.du.dispatch2", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"method\":\"ui.state\"\\,\"params\":{}}")));
+    h_line("toolreq.du.dispatch3", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":2\\,\"method\":\"nope\"\\,\"params\":{}}")));
+    h_line("toolreq.du.dispatch4", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"method\":\"nope\"}")));
+    h_line("toolreq.du.dispatch5", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":3\\,\"method\":\"simulation.handshake\"\\,\"params\":{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]}}")));
+    h_line("toolreq.du.dispatch6", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":4\\,\"method\":\"ui.type\"\\,\"params\":{\"text\":\"hi\"}}")));
+    h_line("toolreq.du.dispatch7", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|not json")));
+    h_line("toolreq.du.dispatch8", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"id\":5\\,\"method\":}")));
+    h_line("toolreq.du.dispatch9", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"id\":null\\,\"method\":\"ui.snapshot\"\\,\"params\":null}")));
+    h_line("toolreq.du.dispatch10", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|[1\\,2]")));
+    h_line("toolreq.du.dispatch11", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"id\":6}")));
+    h_line("toolreq.du.dispatch_exec_err", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|exec failed;du-dispatch|{\"id\":9\\,\"method\":\"ui.click\"\\,\"params\":{\"x\":1\\,\"y\":2}}")));
+    h_line("toolreq.du.endpoint0", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:8080")));
+    h_line("toolreq.du.endpoint1", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:0")));
+    h_line("toolreq.du.endpoint2", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:8080/path")));
+    h_line("toolreq.du.endpoint3", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:")));
+}
+fn h_toolreq_23() {
+    h_line("toolreq.du.endpoint4", th_tr_script(th_s("du-endpoint|ws://localhost:8080")));
+    h_line("toolreq.du.endpoint5", th_tr_script(th_s("du-endpoint|http://127.0.0.1:80")));
+    h_line("toolreq.du.endpoint6", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:abc")));
+    h_line("toolreq.du.endpoint7", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:-1")));
+    h_line("toolreq.du.endpoint8", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:+42")));
+    h_line("toolreq.du.endpoint9", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:1_000")));
+    h_line("toolreq.du.endpoint10", th_tr_script(th_s("du-endpoint|ws://127.0.0.1:0x10")));
+    h_line("toolreq.du.endpoint11", th_tr_script(th_s("du-endpoint|")));
+    h_line("toolreq.du.header0", th_tr_script(th_s("du-header|GET / HTTP/1.1\\nHost: x\\nSec-WebSocket-Key: abc123|sec-websocket-key")));
+    h_line("toolreq.du.header1", th_tr_script(th_s("du-header|A: 1\\nB:2\\nA: 3|a")));
+    h_line("toolreq.du.header2", th_tr_script(th_s("du-header|X-Test:  spaced  \\nY: z|x-test")));
+    h_line("toolreq.du.header3", th_tr_script(th_s("du-header|NoColon\\nB: 2|nocolon")));
+    h_line("toolreq.du.header4", th_tr_script(th_s("du-header||x")));
+    h_line("toolreq.du.header5", th_tr_script(th_s("du-header|Content-Type: text/plain|missing")));
+    h_line("toolreq.du.serve_rpc", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81b8010203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79")));
+}
+fn h_toolreq_24() {
+    h_line("toolreq.du.serve_split", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f7374\\,3a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a\\,81b801\\,0203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79")));
+    h_line("toolreq.du.serve_ping_close", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a898801020304716b6d636563776588820102030402ea")));
+    h_line("toolreq.du.serve_fragment", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a0194010203047a2069776e6c717462203926332c33262d206a6080a40102030423383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79")));
+    h_line("toolreq.du.serve_unmasked", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81026869")));
+    h_line("toolreq.du.serve_no_key", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a20780d0a0d0a")));
+    h_line("toolreq.du.serve_closed_early", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f2048545450")));
+    h_line("toolreq.du.serve_empty", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|")));
+    h_line("toolreq.du.serve_binary", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a82b8010203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79")));
+    h_line("toolreq.du.serve_pong_other", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a8a8101020304798381010203047881b8010203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79")));
+    h_line("toolreq.du.serve_exec", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|nope;du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81b2010203047a206a6023383128236f6670696d67263b20766d2f767a7464202f26716371656c71213e7a2077617976213e236a6a267c7f")));
+    h_line("toolreq.du.serve_big", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81fe00fb010203047a206a6023383028236f6670696d67263b20766d2f6f6270626a6677232e2174607062697220397f2376667c75203926696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c237f7e")));
+    h_line("toolreq.du.start_stop", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-start|ws://127.0.0.1:0|2.0.0|45678;du-url;du-stop;du-start|ws://127.0.0.1:9999|2.0.1|1;du-url;du-start|ws://bad:1|2.0.2|1")));
 }

@@ -47528,3 +47528,4562 @@ let () =
   line "turn.of_sse.unknown_fields" (xt_turn_of_sse (-1) "id: 42\nretry: 100\ndata: {\"type\":\"finish\",\"reason\":\"stop\"}\n\n");
   line "turn.of_sse.no_space_after_colon" (xt_turn_of_sse (-1) "data:{\"type\":\"text-delta\",\"id\":\"t1\",\"text\":\"hi\"}\n\ndata:{\"type\":\"finish\",\"reason\":\"stop\"}\n\n");
   line "turn.of_sse.trailing_cr" (xt_turn_of_sse (-1) "data: {\"type\":\"text-delta\",\"id\":\"t1\",\"text\":\"hi\"}\n\ndata: {\"type\":\"finish\",\"reason\":\"stop\"}\r");
+;;
+
+(* TUI58 toolreq segment: real modules with stubs. *)
+let tr58_esc s =
+  let b = Buffer.create 64 in
+  String.iter
+    (fun c ->
+      let n = Char.code c in
+      match c with
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '|' -> Buffer.add_string b "\\|"
+      | ';' -> Buffer.add_string b "\\;"
+      | ',' -> Buffer.add_string b "\\,"
+      | '\t' -> Buffer.add_string b "\\t"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\r' -> Buffer.add_string b "\\r"
+      | '\000' -> Buffer.add_string b "\\0"
+      | _ when n < 32 || n = 127 ->
+          Buffer.add_string b (Printf.sprintf "\\x%02x" n)
+      | _ -> Buffer.add_char b c)
+    s;
+  Buffer.contents b
+let tr58_unesc s =
+  let b = Buffer.create 64 in
+  let i = ref 0 in
+  while !i < String.length s do
+    if s.[!i] = '\\' && !i + 1 < String.length s then begin
+      (match s.[!i + 1] with
+       | 'n' -> Buffer.add_char b '\n'; i := !i + 2
+       | 't' -> Buffer.add_char b '\t'; i := !i + 2
+       | 'r' -> Buffer.add_char b '\r'; i := !i + 2
+       | '0' -> Buffer.add_char b '\000'; i := !i + 2
+       | 'x' when !i + 3 < String.length s ->
+           Buffer.add_char b
+             (Char.chr
+                (int_of_string
+                   ("0x" ^ String.sub s (!i + 2) 2)));
+           i := !i + 4
+       | c -> Buffer.add_char b c; i := !i + 2)
+    end
+    else begin
+      Buffer.add_char b s.[!i];
+      incr i
+    end
+  done;
+  Buffer.contents b
+let tr58_split s sep =
+  if s = "" then []
+  else begin
+    let out = ref [] in
+    let cur = Buffer.create 32 in
+    let i = ref 0 in
+    while !i < String.length s do
+      let c = s.[!i] in
+      if c = '\\' && !i + 1 < String.length s then begin
+        Buffer.add_char cur c;
+        Buffer.add_char cur s.[!i + 1];
+        i := !i + 2
+      end
+      else if c = sep then begin
+        out := Buffer.contents cur :: !out;
+        Buffer.clear cur;
+        incr i
+      end
+      else begin
+        Buffer.add_char cur c;
+        incr i
+      end
+    done;
+    List.rev (Buffer.contents cur :: !out)
+  end
+let tr58_f fields i =
+  match List.nth_opt fields i with
+  | Some v -> tr58_unesc v
+  | None -> ""
+let tr58_opt fields i =
+  let raw = tr58_f fields i in
+  if raw = "-" then None
+  else if String.length raw >= 2
+          && String.sub raw 0 2 = "s:" then
+    Some (String.sub raw 2 (String.length raw - 2))
+  else Some raw
+let tr58_opt_render = function
+  | None -> "-"
+  | Some v -> "s:" ^ v
+let tr58_out fields =
+  String.concat "|" (List.map tr58_esc fields)
+let tr58_hex s =
+  let b = Buffer.create 64 in
+  String.iter
+    (fun c ->
+      Buffer.add_string b (Printf.sprintf "%02x" (Char.code c)))
+    s;
+  Buffer.contents b
+let tr58_unhex s =
+  let b = Buffer.create 32 in
+  let i = ref 0 in
+  while !i + 1 < String.length s do
+    Buffer.add_char b
+      (Char.chr (int_of_string ("0x" ^ String.sub s !i 2)));
+    i := !i + 2
+  done;
+  Buffer.contents b
+
+module Tr58_state = struct
+  let log = ref []
+  let events = ref []
+  let planq = ref []
+  let admitq = ref []
+  let drainq = ref []
+  let active = ref []
+  let pending = ref []
+  let exec_log = ref []
+  let add_log row = log := !log @ [ row ]
+  let add_event row = events := !events @ [ row ]
+  let pop q =
+    match !q with
+    | [] -> ""
+    | x :: rest -> q := rest; x
+  let reset () =
+    log := []; events := []; planq := []; admitq := [];
+    drainq := []; active := []; pending := [];
+    exec_log := []
+end
+
+module Json58 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Ai_core58 = struct
+  module Json = Json58
+module Allow = struct
+  let str = 0b000000001
+  let num = 0b000000010
+  let arr = 0b000000100
+  let obj = 0b000001000
+  let null = 0b000010000
+  let bool = 0b000100000
+  let nan = 0b001000000
+  let infinity = 0b010000000
+  let neg_infinity = 0b100000000
+  let inf = infinity lor neg_infinity
+  let special = null lor bool lor inf lor nan
+  let atom = str lor num lor special
+  let collection = arr lor obj
+  let all = atom lor collection
+end
+
+exception Partial_json of string
+exception Malformed_json of string
+
+let repair_json input =
+  let buf = Buffer.create (String.length input + 8) in
+  let len = String.length input in
+  let quoted = ref false in
+  let i = ref 0 in
+  while !i < len do
+    let c = input.[!i] in
+    if not !quoted then begin
+      Buffer.add_char buf c;
+      if c = '"' then quoted := true;
+      incr i
+    end
+    else if c = '"' then begin
+      Buffer.add_char buf c;
+      quoted := false;
+      incr i
+    end
+    else if c = '\\' then begin
+      let next = if !i + 1 < len then Some input.[!i + 1] else None in
+      match next with
+      | Some 'u'
+        when !i + 5 < len
+             && (let hex = String.sub input (!i + 2) 4 in
+                 String.for_all
+                   (fun h ->
+                     (h >= '0' && h <= '9')
+                     || (h >= 'a' && h <= 'f')
+                     || (h >= 'A' && h <= 'F'))
+                   hex) ->
+          Buffer.add_substring buf input !i 6;
+          i := !i + 6
+      | Some n when String.contains "\"\\/bfnrtu" n ->
+          Buffer.add_char buf '\\';
+          Buffer.add_char buf n;
+          i := !i + 2
+      | _ ->
+          Buffer.add_string buf "\\\\";
+          incr i
+    end
+    else begin
+      let code = Char.code c in
+      if code <= 0x1f then
+        Buffer.add_string buf (Printf.sprintf "\\u%04x" code)
+      else Buffer.add_char buf c;
+      incr i
+    end
+  done;
+  Buffer.contents buf
+
+let parse_partial ?(allow = Allow.all) json_string =
+  let input =
+    let s = json_string in
+    let a = ref 0 and b = ref (String.length s) in
+    while !a < !b && String.contains " \t\n\r" s.[!a] do incr a done;
+    while !b > !a && String.contains " \t\n\r" s.[!b - 1] do decr b done;
+    String.sub s !a (!b - !a)
+  in
+  if input = "" then raise (Failure (json_string ^ " is empty"));
+  let try_complete s =
+    Result.to_option (Json.parse s)
+  in
+  match try_complete input with
+  | Some value -> value
+  | None -> (
+      let repaired = repair_json input in
+      let repaired_value =
+        if repaired <> input then try_complete repaired else None
+      in
+      match repaired_value with
+      | Some value -> value
+      | None ->
+          let parse_fallback s =
+            let length = String.length s in
+            let index = ref 0 in
+            let partial msg =
+              raise
+                (Partial_json
+                   (Printf.sprintf "%s at position %d" msg !index))
+            in
+            let malformed msg =
+              raise
+                (Malformed_json
+                   (Printf.sprintf "%s at position %d" msg !index))
+            in
+            let skip_blank () =
+              while !index < length && String.contains " \n\r\t" s.[!index] do
+                incr index
+              done
+            in
+            let starts_with_at prefix =
+              let plen = String.length prefix in
+              !index + plen <= length
+              && String.sub s !index plen = prefix
+            in
+            let rest_is_prefix_of word =
+              let rest = String.sub s !index (length - !index) in
+              String.length rest < String.length word
+              && String.sub word 0 (String.length rest) = rest
+            in
+            let rec parse_any () =
+              skip_blank ();
+              if !index >= length then partial "Unexpected end of input";
+              match s.[!index] with
+              | '"' -> Json.String (parse_str ())
+              | '{' -> parse_obj ()
+              | '[' -> parse_arr ()
+              | _ ->
+                  if starts_with_at "null"
+                     || (allow land Allow.null <> 0 && rest_is_prefix_of "null")
+                  then begin
+                    index := !index + 4;
+                    Json.Null
+                  end
+                  else if starts_with_at "true"
+                          || (allow land Allow.bool <> 0
+                              && rest_is_prefix_of "true")
+                  then begin
+                    index := !index + 4;
+                    Json.Bool true
+                  end
+                  else if starts_with_at "false"
+                          || (allow land Allow.bool <> 0
+                              && rest_is_prefix_of "false")
+                  then begin
+                    index := !index + 5;
+                    Json.Bool false
+                  end
+                  else if starts_with_at "Infinity"
+                          || (allow land Allow.infinity <> 0
+                              && rest_is_prefix_of "Infinity")
+                  then begin
+                    index := !index + 8;
+                    Json.Number "Infinity"
+                  end
+                  else if starts_with_at "-Infinity"
+                          || (allow land Allow.neg_infinity <> 0
+                              && length - !index > 1
+                              && rest_is_prefix_of "-Infinity")
+                  then begin
+                    index := !index + 9;
+                    Json.Number "-Infinity"
+                  end
+                  else if starts_with_at "NaN"
+                          || (allow land Allow.nan <> 0
+                              && rest_is_prefix_of "NaN")
+                  then begin
+                    index := !index + 3;
+                    Json.Number "NaN"
+                  end
+                  else parse_num ()
+            and parse_str () =
+              let start = !index in
+              let escape = ref false in
+              incr index;
+              while
+                !index < length
+                && (s.[!index] <> '"'
+                   || (!escape && s.[!index - 1] = '\\'))
+              do
+                escape := if s.[!index] = '\\' then not !escape else false;
+                incr index
+              done;
+              let decode text =
+                match try_complete text with
+                | Some (Json.String value) -> value
+                | _ -> malformed "invalid string"
+              in
+              if !index < length && s.[!index] = '"' then begin
+                let text =
+                  String.sub s start
+                    (!index + 1 - start - if !escape then 1 else 0)
+                in
+                incr index;
+                decode text
+              end
+              else if allow land Allow.str <> 0 then
+                let upto = !index - if !escape then 1 else 0 in
+                try decode (String.sub s start (upto - start) ^ "\"")
+                with Malformed_json _ ->
+                  let last =
+                    match String.rindex_opt s '\\' with
+                    | Some i -> i
+                    | None -> start
+                  in
+                  decode (String.sub s start (last - start) ^ "\"")
+              else partial "Unterminated string literal"
+            and parse_obj () =
+              incr index;
+              skip_blank ();
+              let fields = ref [] in
+              let rec loop () =
+                if !index < length && s.[!index] = '}' then begin
+                  incr index;
+                  Json.Object (List.rev !fields)
+                end
+                else begin
+                  skip_blank ();
+                  if !index >= length && allow land Allow.obj <> 0 then
+                    Json.Object (List.rev !fields)
+                  else begin
+                    let key = parse_str () in
+                    skip_blank ();
+                    incr index;
+                    let value =
+                      try parse_any ()
+                      with Partial_json _ | Malformed_json _ as e ->
+                        if allow land Allow.obj <> 0 then
+                          raise (Partial_json "object-tail")
+                        else raise e
+                    in
+                    fields :=
+                      (key, value)
+                      :: List.remove_assoc key !fields;
+                    skip_blank ();
+                    if !index < length && s.[!index] = ',' then incr index;
+                    loop ()
+                  end
+                end
+              in
+              try loop ()
+              with Partial_json _ | Malformed_json _ as e ->
+                if allow land Allow.obj <> 0 then
+                  Json.Object (List.rev !fields)
+                else
+                  match e with
+                  | Partial_json _ ->
+                      partial "Expected '}' at end of object"
+                  | _ -> raise e
+            and parse_arr () =
+              incr index;
+              let items = ref [] in
+              let rec loop () =
+                if !index < length && s.[!index] = ']' then begin
+                  incr index;
+                  Json.Array (List.rev !items)
+                end
+                else begin
+                  let value = parse_any () in
+                  items := value :: !items;
+                  skip_blank ();
+                  if !index < length && s.[!index] = ',' then incr index;
+                  loop ()
+                end
+              in
+              try loop ()
+              with Partial_json _ | Malformed_json _ as e ->
+                if allow land Allow.arr <> 0 then
+                  Json.Array (List.rev !items)
+                else
+                  match e with
+                  | Partial_json _ ->
+                      partial "Expected ']' at end of array"
+                  | _ -> raise e
+            and parse_num () =
+              if !index = 0 then begin
+                if s = "-" then malformed "Not sure what '-' is";
+                match try_complete s with
+                | Some value -> value
+                | None ->
+                    if allow land Allow.num <> 0 then
+                      match String.rindex_opt s 'e' with
+                      | Some e -> (
+                          match try_complete (String.sub s 0 e) with
+                          | Some value -> value
+                          | None -> malformed "invalid number")
+                      | None -> malformed "invalid number"
+                    else malformed "invalid number"
+              end
+              else begin
+                let start = !index in
+                if s.[!index] = '-' then incr index;
+                while
+                  !index < length
+                  && not (String.contains ",]}" s.[!index])
+                do
+                  incr index
+                done;
+                if !index = length && allow land Allow.num = 0 then
+                  partial "Unterminated number literal";
+                let text = String.sub s start (!index - start) in
+                match try_complete text with
+                | Some value -> value
+                | None ->
+                    if text = "-" then partial "Not sure what '-' is";
+                    (match String.rindex_opt s 'e' with
+                     | Some e when e > start -> (
+                         match
+                           try_complete (String.sub s start (e - start))
+                         with
+                         | Some value -> value
+                         | None -> malformed "invalid number")
+                     | _ -> malformed "invalid number")
+              end
+            in
+            parse_any ()
+          in
+          try parse_fallback input
+          with (Partial_json _ | Malformed_json _) as e ->
+            if repaired <> input then parse_fallback repaired else raise e)
+
+
+end
+module Stream58 = struct
+module Json = struct
+  exception Error of string
+
+  let parse input =
+    let pos = ref 0 in
+    let len = String.length input in
+    let peek () = if !pos < len then Some input.[!pos] else None in
+    let bump () = incr pos in
+    let skip_ws () =
+      while
+        !pos < len
+        && (input.[!pos] = ' ' || input.[!pos] = '\t'
+            || input.[!pos] = '\n' || input.[!pos] = '\r')
+      do
+        bump ()
+      done
+    in
+    let expect c =
+      skip_ws ();
+      match peek () with
+      | Some x when x = c -> bump ()
+      | _ -> raise (Error (Printf.sprintf "expected %c" c))
+    in
+    let rec value () : Message.json =
+      skip_ws ();
+      match peek () with
+      | Some '{' ->
+          bump ();
+          skip_ws ();
+          if peek () = Some '}' then begin
+            bump ();
+            Message.Object []
+          end
+          else begin
+            let rec members acc =
+              let key =
+                match value () with
+                | Message.String s -> s
+                | _ -> raise (Error "object key must be a string")
+              in
+              expect ':';
+              let v = value () in
+              skip_ws ();
+              match peek () with
+              | Some ',' ->
+                  bump ();
+                  members ((key, v) :: acc)
+              | Some '}' ->
+                  bump ();
+                  Message.Object (List.rev ((key, v) :: acc))
+              | _ -> raise (Error "expected , or } in object")
+            in
+            members []
+          end
+      | Some '[' ->
+          bump ();
+          skip_ws ();
+          if peek () = Some ']' then begin
+            bump ();
+            Message.Array []
+          end
+          else begin
+            let rec items acc =
+              let v = value () in
+              skip_ws ();
+              match peek () with
+              | Some ',' ->
+                  bump ();
+                  items (v :: acc)
+              | Some ']' ->
+                  bump ();
+                  Message.Array (List.rev (v :: acc))
+              | _ -> raise (Error "expected , or ] in array")
+            in
+            items []
+          end
+      | Some '"' -> Message.String (string ())
+      | Some 't' -> literal "true" (Message.Bool true)
+      | Some 'f' -> literal "false" (Message.Bool false)
+      | Some 'n' -> literal "null" Message.Null
+      | Some ('-' | '0' .. '9') -> number ()
+      | _ -> raise (Error "unexpected character")
+    and literal word result =
+      let n = String.length word in
+      if !pos + n <= len && String.sub input !pos n = word then begin
+        pos := !pos + n;
+        result
+      end
+      else raise (Error ("expected " ^ word))
+    and string () =
+      bump ();
+      let buf = Buffer.create 32 in
+      let rec go () =
+        match peek () with
+        | None -> raise (Error "unterminated string")
+        | Some '"' ->
+            bump ();
+            Buffer.contents buf
+        | Some '\\' ->
+            bump ();
+            (match peek () with
+             | Some '"' -> Buffer.add_char buf '"'
+             | Some '\\' -> Buffer.add_char buf '\\'
+             | Some '/' -> Buffer.add_char buf '/'
+             | Some 'b' -> Buffer.add_char buf '\b'
+             | Some 'f' -> Buffer.add_char buf '\012'
+             | Some 'n' -> Buffer.add_char buf '\n'
+             | Some 'r' -> Buffer.add_char buf '\r'
+             | Some 't' -> Buffer.add_char buf '\t'
+             | Some 'u' ->
+                 if !pos + 4 < len then begin
+                   let hex = String.sub input (!pos + 1) 4 in
+                   let code = int_of_string ("0x" ^ hex) in
+                   pos := !pos + 4;
+                   (* Surrogate pairs combine into one code point;
+                      a lone surrogate is U+FFFD. Encoding each
+                      half as 3-byte CESU is malformed UTF-8 and
+                      crashed the TUI renderer. *)
+                   let code =
+                     if code >= 0xd800 && code <= 0xdbff then
+                       if
+                         !pos + 6 < len
+                         && input.[!pos + 1] = '\\'
+                         && input.[!pos + 2] = 'u'
+                       then begin
+                         let low =
+                           int_of_string
+                             ("0x" ^ String.sub input (!pos + 3) 4)
+                         in
+                         if low >= 0xdc00 && low <= 0xdfff then begin
+                           pos := !pos + 6;
+                           0x10000 + ((code - 0xd800) lsl 10)
+                           + (low - 0xdc00)
+                         end
+                         else 0xfffd
+                       end
+                       else 0xfffd
+                     else if code >= 0xdc00 && code <= 0xdfff then 0xfffd
+                     else code
+                   in
+                   if code < 0x80 then Buffer.add_char buf (Char.chr code)
+                   else if code < 0x800 then begin
+                     Buffer.add_char buf
+                       (Char.chr (0xc0 lor (code lsr 6)));
+                     Buffer.add_char buf
+                       (Char.chr (0x80 lor (code land 0x3f)))
+                   end
+                   else if code < 0x10000 then begin
+                     Buffer.add_char buf
+                       (Char.chr (0xe0 lor (code lsr 12)));
+                     Buffer.add_char buf
+                       (Char.chr (0x80 lor ((code lsr 6) land 0x3f)));
+                     Buffer.add_char buf
+                       (Char.chr (0x80 lor (code land 0x3f)))
+                   end
+                   else begin
+                     Buffer.add_char buf
+                       (Char.chr (0xf0 lor (code lsr 18)));
+                     Buffer.add_char buf
+                       (Char.chr (0x80 lor ((code lsr 12) land 0x3f)));
+                     Buffer.add_char buf
+                       (Char.chr (0x80 lor ((code lsr 6) land 0x3f)));
+                     Buffer.add_char buf
+                       (Char.chr (0x80 lor (code land 0x3f)))
+                   end
+                 end
+                 else raise (Error "bad unicode escape")
+             | _ -> raise (Error "bad escape"));
+            bump ();
+            go ()
+        | Some c ->
+            Buffer.add_char buf c;
+            bump ();
+            go ()
+      in
+      go ()
+    and number () =
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        (match input.[!pos] with
+         | '0' .. '9' | '-' | '+' | '.' | 'e' | 'E' -> true
+         | _ -> false)
+      do
+        bump ()
+      done;
+      let text = String.sub input start (!pos - start) in
+      match int_of_string_opt text with
+      | Some i -> Message.Int i
+      | None -> (
+          match float_of_string_opt text with
+          | Some f -> Message.Float f
+          | None -> raise (Error ("bad number " ^ text)))
+    in
+    let result = value () in
+    skip_ws ();
+    if !pos <> len then raise (Error "trailing characters");
+    result
+
+  (* int_of_string on a bad \u escape raises Failure, Char.chr /
+   String.sub bounds raise Invalid_argument: a malformed payload
+   is a parse failure, never an escaping exception (terminal
+   predicates and error-body sniffing call this on raw frames). *)
+  let parse_opt input =
+    try Some (parse input)
+    with Error _ | Failure _ | Invalid_argument _ -> None
+end
+
+(* --- terminal predicates (protocol stream.terminal in the
+   original; payloads here are still raw [data:] strings, so the
+   JSON ones decode the payload the way route/client.ts decodes
+   the frame before takeUntil tests it) --- *)
+
+let done_terminal payload = payload = "[DONE]"
+
+(* Cheap pre-filter so the JSON decode only runs on payloads that
+   mention a terminal literal at all; most delta frames do not.
+   One scan: every candidate literal starts with a quote. *)
+let mentions_quoted payload literals =
+  let n = String.length payload in
+  let matches_at i literal =
+    let m = String.length literal in
+    i + m <= n
+    &&
+    let rec go j = j = m || (payload.[i + j] = literal.[j] && go (j + 1)) in
+    go 0
+  in
+  let rec scan i =
+    match String.index_from_opt payload i '"' with
+    | None -> false
+    | Some i -> List.exists (matches_at i) literals || scan (i + 1)
+  in
+  scan 0
+
+let json_string_field name json =
+  match json with
+  | Message.Object fields -> (
+      match List.assoc_opt name fields with
+      | Some (Message.String value) -> Some value
+      | _ -> None)
+  | _ -> None
+
+(* open-responses.ts TERMINAL_TYPES; meta-responses and the
+   responses checkpoint/hosted-tools routes reuse it. *)
+let responses_terminal_types =
+  [ "error"; "response.completed"; "response.incomplete"; "response.failed" ]
+
+let responses_terminal payload =
+  mentions_quoted payload
+    [
+      "\"error\"";
+      "\"response.completed\"";
+      "\"response.incomplete\"";
+      "\"response.failed\"";
+    ]
+  &&
+  match Json.parse_opt payload with
+  | Some json -> (
+      match json_string_field "type" json with
+      | Some type_ -> List.mem type_ responses_terminal_types
+      | None -> false)
+  | None -> false
+
+(* cohere-chat.ts: terminal is the message-end event. *)
+let cohere_terminal payload =
+  mentions_quoted payload [ "\"message-end\"" ]
+  &&
+  match Json.parse_opt payload with
+  | Some json -> json_string_field "type" json = Some "message-end"
+  | None -> false
+
+(* google-interactions.ts: interaction.completed is terminal
+   unless the interaction asks for a continuation hop, in which
+   case the transport resends and later frames still count. *)
+let google_interactions_terminal payload =
+  mentions_quoted payload [ "\"interaction.completed\"" ]
+  &&
+  match Json.parse_opt payload with
+  | Some json ->
+      json_string_field "event_type" json = Some "interaction.completed"
+      &&
+      let status =
+        match json with
+        | Message.Object fields -> (
+            match List.assoc_opt "interaction" fields with
+            | Some interaction -> json_string_field "status" interaction
+            | None -> None)
+        | _ -> None
+      in
+      status <> Some "requires_continuation"
+  | None -> false
+
+(* openai-chat.ts / venice-chat.ts / mistral-chat.ts terminate on
+   the [DONE] sentinel (retained by sseWithDone framing). The
+   union below is what an unconfigured parser applies; see the
+   layering note at the top of the file. *)
+let default_terminal payload =
+  done_terminal payload
+  || (mentions_quoted payload
+        [
+          "\"error\"";
+          "\"response.completed\"";
+          "\"response.incomplete\"";
+          "\"response.failed\"";
+          "\"message-end\"";
+          "\"interaction.completed\"";
+        ]
+      &&
+      match Json.parse_opt payload with
+      | Some json ->
+          (match json_string_field "type" json with
+           | Some type_ ->
+               List.mem type_ responses_terminal_types
+               || type_ = "message-end"
+           | None -> false)
+          || (json_string_field "event_type" json
+              = Some "interaction.completed"
+              &&
+              let status =
+                match json with
+                | Message.Object fields -> (
+                    match List.assoc_opt "interaction" fields with
+                    | Some interaction ->
+                        json_string_field "status" interaction
+                    | None -> None)
+                | _ -> None
+              in
+              status <> Some "requires_continuation")
+      | None -> false)
+
+(* Protocols with no terminal predicate in the original
+   (anthropic-messages, gemini): pass this to disable the default
+   sniffing and consume until EOF like the original. *)
+let never_terminal _payload = false
+
+(* --- SSE parser --- *)
+
+exception Framing_error of string
+
+(* Deviation (RSS): see the header note. 64MiB is far above any
+   legitimate single SSE line (a response.completed snapshot with
+   large tool output included) and far below the 1G RSS ceiling. *)
+let max_line_bytes = 64 * 1024 * 1024
+
+type parser = {
+  include_done : bool;
+  events : string list option;
+  terminal : (string -> bool) option;
+  (* Unprocessed bytes live in [buf] from [offset]; [scan] is where
+     the terminator search resumes, so a partial line fed byte by
+     byte is scanned once overall, not once per chunk. Consumed
+     prefix is dropped by compaction in [feed], keeping the whole
+     framing linear instead of the old string-concat O(n^2). *)
+  buf : Buffer.t;
+  mutable offset : int;
+  mutable scan : int;
+  mutable data_lines : string list;
+  mutable data_bytes : int;
+  mutable event_name : string;
+  mutable stopped : bool;
+  (* A leading UTF-8 BOM is stripped by the original's
+     Stream.decodeText (TextDecoder); it may split across chunks,
+     so undecided prefix bytes are held in [held]. *)
+  mutable bom_checked : bool;
+  mutable held : string;
+}
+
+let create ?(include_done = false) ?events ?terminal () =
+  {
+    include_done;
+    events;
+    terminal;
+    buf = Buffer.create 4096;
+    offset = 0;
+    scan = 0;
+    data_lines = [];
+    data_bytes = 0;
+    event_name = "message";
+    stopped = false;
+    bom_checked = false;
+    held = "";
+  }
+
+(* True once a terminal payload has been emitted; the caller
+   should stop pulling the upstream (takeUntil). *)
+let stopped parser = parser.stopped
+
+let dispatch parser out =
+  let lines = parser.data_lines in
+  let name = parser.event_name in
+  parser.data_lines <- [];
+  parser.data_bytes <- 0;
+  parser.event_name <- "message";
+  (* WHATWG dispatch: an empty data buffer dispatches nothing
+     (but still resets the event type buffer, above). *)
+  if lines <> [] then begin
+    let data = String.concat "\n" (List.rev lines) in
+    let name_ok =
+      match parser.events with
+      | None -> true
+      | Some names -> List.mem name names
+    in
+    if
+      name_ok && data <> "" && data <> "null" && data <> ": keepalive"
+      && (data <> "[DONE]" || parser.include_done
+          || (parser.events <> None && name <> "message"))
+    then begin
+      out := data :: !out;
+      let terminal =
+        match parser.terminal with
+        | Some predicate -> predicate data
+        | None -> default_terminal data
+      in
+      if terminal then parser.stopped <- true
+    end
+  end
+
+let add_data parser value =
+  parser.data_bytes <- parser.data_bytes + String.length value + 1;
+  if parser.data_bytes > max_line_bytes then
+    raise
+      (Framing_error
+         (Printf.sprintf "SSE event exceeds %d bytes" max_line_bytes));
+  parser.data_lines <- value :: parser.data_lines
+
+let handle_line parser out line =
+  if line = "" then dispatch parser out
+  else if line.[0] = ':' then () (* comment / keepalive *)
+  else
+    match String.index_opt line ':' with
+    | None ->
+        (* Field name only, empty value (WHATWG). *)
+        if line = "data" then add_data parser ""
+        else if line = "event" then parser.event_name <- ""
+    | Some i ->
+        let field = String.sub line 0 i in
+        let value =
+          let rest = String.sub line (i + 1) (String.length line - i - 1) in
+          if String.length rest > 0 && rest.[0] = ' ' then
+            String.sub rest 1 (String.length rest - 1)
+          else rest
+        in
+        (match field with
+         | "data" -> add_data parser value
+         | "event" -> parser.event_name <- value
+         | _ -> ())
+
+let bom = "\xef\xbb\xbf"
+
+let strip_bom parser chunk =
+  if parser.bom_checked then chunk
+  else begin
+    let text = parser.held ^ chunk in
+    parser.held <- "";
+    let n = String.length text in
+    if n < 3 && String.sub bom 0 n = text then begin
+      (* Possible BOM prefix; wait for the rest before deciding. *)
+      parser.held <- text;
+      ""
+    end
+    else begin
+      parser.bom_checked <- true;
+      if n >= 3 && String.sub text 0 3 = bom then
+        String.sub text 3 (n - 3)
+      else text
+    end
+  end
+
+(* Feed one chunk of the response body; returns completed [data:]
+   payloads in order. Chunks may split anywhere, including inside
+   a line, between CR and LF, or between the two newlines that
+   end an event. Once [stopped], later chunks are discarded
+   without buffering. Raises [Framing_error] past the size cap. *)
+let feed parser chunk =
+  if parser.stopped then []
+  else
+    let chunk = strip_bom parser chunk in
+    if chunk = "" then []
+    else begin
+      Buffer.add_string parser.buf chunk;
+      let out = ref [] in
+      let length = Buffer.length parser.buf in
+      let check_line line_length =
+        if line_length > max_line_bytes then
+          raise
+            (Framing_error
+               (Printf.sprintf "SSE line exceeds %d bytes" max_line_bytes))
+      in
+      (* Terminator search runs over a copy of the unscanned tail
+         (the new chunk, plus a held CR) so it can use the C-speed
+         String.index_from_opt instead of per-byte Buffer.nth;
+         positions in [tail] are buffer positions minus [base].
+         The partial line before [base] was already scanned by
+         earlier feeds and is never rescanned. *)
+      let base = parser.scan in
+      let tail = Buffer.sub parser.buf base (length - base) in
+      let tail_length = String.length tail in
+      (* Cached next CR/LF positions, refreshed only once [pos]
+         passes them, so each search scans the tail once overall
+         instead of once per line. *)
+      let next_cr = ref (String.index_from_opt tail 0 '\r') in
+      let next_lf = ref (String.index_from_opt tail 0 '\n') in
+      let rec loop pos =
+        if parser.stopped then begin
+          (* Terminal frame reached: ignore the rest of this chunk
+             and drop the buffered remainder. *)
+          Buffer.clear parser.buf;
+          parser.offset <- 0;
+          parser.scan <- 0
+        end
+        else begin
+          (match !next_cr with
+           | Some i when i < pos ->
+               next_cr := String.index_from_opt tail pos '\r'
+           | _ -> ());
+          (match !next_lf with
+           | Some i when i < pos ->
+               next_lf := String.index_from_opt tail pos '\n'
+           | _ -> ());
+          let terminator =
+            match (!next_cr, !next_lf) with
+            | None, None -> None
+            | Some i, None -> Some i
+            | None, Some i -> Some i
+            | Some i, Some j -> Some (min i j)
+          in
+          match terminator with
+          | Some i when tail.[i] = '\r' && i + 1 = tail_length ->
+              (* Held trailing CR: the next chunk may start with
+                 the LF half of a CRLF. Resume at the CR. *)
+              parser.scan <- base + i;
+              check_line (base + i - parser.offset)
+          | Some i ->
+              let terminator_length =
+                if tail.[i] = '\r' && tail.[i + 1] = '\n' then 2 else 1
+              in
+              let line_end = base + i in
+              check_line (line_end - parser.offset);
+              let line =
+                Buffer.sub parser.buf parser.offset
+                  (line_end - parser.offset)
+              in
+              parser.offset <- line_end + terminator_length;
+              parser.scan <- parser.offset;
+              handle_line parser out line;
+              loop (i + terminator_length)
+          | None ->
+              (* Partial line: resume the search at the next chunk. *)
+              parser.scan <- length;
+              check_line (length - parser.offset)
+        end
+      in
+      loop 0;
+      (* Compaction: drop the consumed prefix once it is at least
+         half the buffer, so total copying stays linear. *)
+      let remaining = Buffer.length parser.buf - parser.offset in
+      if remaining = 0 then begin
+        Buffer.clear parser.buf;
+        parser.offset <- 0;
+        parser.scan <- 0
+      end
+      else if parser.offset >= 65536 && parser.offset >= remaining then begin
+        let rest = Buffer.sub parser.buf parser.offset remaining in
+        Buffer.clear parser.buf;
+        Buffer.add_string parser.buf rest;
+        parser.scan <- parser.scan - parser.offset;
+        parser.offset <- 0
+      end;
+      List.rev !out
+    end
+
+(* End of body: WHATWG discards any pending data. An event whose
+   final blank line never arrived (or whose last line ends in a
+   held CR) is not dispatched, matching the original framing,
+   which feeds the decoder and never flushes it. Always returns
+   []; the parser is left clean rather than poisoned, so the
+   [feed parser body @ finish parser] idiom stays correct under
+   either evaluation order. *)
+let finish parser =
+  parser.held <- "";
+  parser.bom_checked <- false;
+  Buffer.clear parser.buf;
+  parser.offset <- 0;
+  parser.scan <- 0;
+  parser.data_lines <- [];
+  parser.data_bytes <- 0;
+  parser.event_name <- "message";
+  []
+
+let parse_all ?include_done ?events ?terminal body =
+  let parser = create ?include_done ?events ?terminal () in
+  let payloads = feed parser body in
+  ignore (finish parser);
+  payloads
+
+(* Whole-body callers settle a framing failure as their
+   invalid-output error instead of letting Framing_error escape
+   the result channel (the streaming send_sse path already does). *)
+let parse_all_result ?include_done ?events ?terminal body =
+  try Ok (parse_all ?include_done ?events ?terminal body)
+  with Framing_error message -> Error message
+
+end
+module Project_id58 = struct
+let sha1_hex text =
+  let module I = Int32 in
+  let ( +: ) = I.add in
+  let ( ^: ) = I.logxor in
+  let ( &: ) = I.logand in
+  let ( |: ) = I.logor in
+  let ( ~: ) = I.lognot in
+  let rol x n = I.logor (I.shift_left x n) (I.shift_right_logical x (32 - n)) in
+  let len = String.length text in
+  let bitlen = Int64.mul (Int64.of_int len) 8L in
+  let pad_len = (56 - ((len + 1) mod 64) + 64) mod 64 in
+  let total = len + 1 + pad_len + 8 in
+  let msg = Bytes.make total '\x00' in
+  Bytes.blit_string text 0 msg 0 len;
+  Bytes.set msg len '\x80';
+  for i = 0 to 7 do
+    Bytes.set msg (total - 1 - i)
+      (Char.chr
+         (Int64.to_int (Int64.logand (Int64.shift_right_logical bitlen (8 * i)) 0xffL)))
+  done;
+  let h =
+    [|
+      0x67452301l; 0xefcdab89l; 0x98badcfel; 0x10325476l; 0xc3d2e1f0l;
+    |]
+  in
+  let w = Array.make 80 0l in
+  for block = 0 to total / 64 - 1 do
+    for i = 0 to 15 do
+      let o = block * 64 + i * 4 in
+      w.(i) <-
+        I.logor
+          (I.shift_left (I.of_int (Char.code (Bytes.get msg o))) 24)
+          (I.logor
+             (I.shift_left (I.of_int (Char.code (Bytes.get msg (o + 1)))) 16)
+             (I.logor
+                (I.shift_left (I.of_int (Char.code (Bytes.get msg (o + 2)))) 8)
+                (I.of_int (Char.code (Bytes.get msg (o + 3))))))
+    done;
+    for i = 16 to 79 do
+      w.(i) <- rol (w.(i - 3) ^: w.(i - 8) ^: w.(i - 14) ^: w.(i - 16)) 1
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) in
+    let d = ref h.(3) and e = ref h.(4) in
+    for i = 0 to 79 do
+      let f, k =
+        if i < 20 then
+          ((!b &: !c) |: (~: !b &: !d), 0x5a827999l)
+        else if i < 40 then (!b ^: !c ^: !d, 0x6ed9eba1l)
+        else if i < 60 then
+          ((!b &: !c) |: (!b &: !d) |: (!c &: !d), 0x8f1bbcdcl)
+        else (!b ^: !c ^: !d, 0xca62c1d6l)
+      in
+      let tmp = rol !a 5 +: f +: !e +: k +: w.(i) in
+      e := !d;
+      d := !c;
+      c := rol !b 30;
+      b := !a;
+      a := tmp
+    done;
+    h.(0) <- h.(0) +: !a;
+    h.(1) <- h.(1) +: !b;
+    h.(2) <- h.(2) +: !c;
+    h.(3) <- h.(3) +: !d;
+    h.(4) <- h.(4) +: !e
+  done;
+  let buf = Buffer.create 40 in
+  Array.iter (fun x -> Buffer.add_string buf (Printf.sprintf "%08lx" x)) h;
+  Buffer.contents buf
+
+
+end
+module Websocket58 = struct
+  module Project_id = Project_id58
+(* WebSocket transport (RFC 6455) for the PTY connect routes.
+   The original serves these through Effect's Socket upgrade
+   (packages/server/src/handlers/pty.ts, persistent-pty.ts,
+   pty-socket.ts): outbound frames are raw terminal chunks (binary)
+   or JSON control text, inbound frames are terminal input, and
+   either side closing ends the connection with every exit detaching.
+   This module is only the wire codec: handshake accept key, frame
+   encoding, and an incremental frame parser. *)
+
+let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+let base64_encode s =
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  in
+  let buf = Buffer.create ((String.length s + 2) / 3 * 4) in
+  let rec go i =
+    if i < String.length s then begin
+      let a = Char.code s.[i] in
+      let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
+      let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
+      Buffer.add_char buf alphabet.[a lsr 2];
+      Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      Buffer.add_char buf
+        (if i + 1 < String.length s then
+           alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+         else '=');
+      Buffer.add_char buf
+        (if i + 2 < String.length s then alphabet.[c land 63] else '=');
+      go (i + 3)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let hex_to_bytes hex =
+  let value c =
+    match c with
+    | '0' .. '9' -> Char.code c - Char.code '0'
+    | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+    | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+    | _ -> 0
+  in
+  String.init (String.length hex / 2) (fun i ->
+      Char.chr ((value hex.[2 * i] lsl 4) lor value hex.[(2 * i) + 1]))
+
+let accept_key key =
+  base64_encode (hex_to_bytes (Project_id.sha1_hex (key ^ guid)))
+
+let handshake_response key =
+  "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: \
+   Upgrade\r\nSec-WebSocket-Accept: "
+  ^ accept_key key ^ "\r\n\r\n"
+
+type opcode = Continuation | Text | Binary | Close | Ping | Pong | Other of int
+
+let opcode_of_int = function
+  | 0 -> Continuation
+  | 1 -> Text
+  | 2 -> Binary
+  | 8 -> Close
+  | 9 -> Ping
+  | 10 -> Pong
+  | n -> Other n
+
+let int_of_opcode = function
+  | Continuation -> 0
+  | Text -> 1
+  | Binary -> 2
+  | Close -> 8
+  | Ping -> 9
+  | Pong -> 10
+  | Other n -> n
+
+type frame = { fin : bool; opcode : opcode; payload : string }
+
+(* Server frames are unmasked; payload lengths use the 7/16/64-bit
+   forms. *)
+let encode_frame ?(fin = true) opcode payload =
+  let len = String.length payload in
+  let buf = Buffer.create (len + 10) in
+  Buffer.add_char buf
+    (Char.chr ((if fin then 0x80 else 0) lor int_of_opcode opcode));
+  if len < 126 then Buffer.add_char buf (Char.chr len)
+  else if len <= 0xffff then begin
+    Buffer.add_char buf (Char.chr 126);
+    Buffer.add_char buf (Char.chr (len lsr 8));
+    Buffer.add_char buf (Char.chr (len land 0xff))
+  end
+  else begin
+    Buffer.add_char buf (Char.chr 127);
+    for i = 7 downto 0 do
+      Buffer.add_char buf (Char.chr ((len lsr (8 * i)) land 0xff))
+    done
+  end;
+  Buffer.add_string buf payload;
+  Buffer.contents buf
+
+let text_frame payload = encode_frame Text payload
+let binary_frame payload = encode_frame Binary payload
+let pong_frame payload = encode_frame Pong payload
+
+let close_frame ?(reason = "") code =
+  let payload =
+    String.make 2 '\x00' |> Bytes.of_string |> fun bytes ->
+    Bytes.set bytes 0 (Char.chr (code lsr 8));
+    Bytes.set bytes 1 (Char.chr (code land 0xff));
+    Bytes.to_string bytes ^ reason
+  in
+  encode_frame Close payload
+
+let close_code payload =
+  if String.length payload >= 2 then
+    Some ((Char.code payload.[0] lsl 8) lor Char.code payload.[1])
+  else None
+
+(* Incremental parser: feed raw bytes, get complete frames. Client
+   frames must be masked (RFC 6455 §5.3); unmasked input is a
+   protocol error the caller answers with close 1002. *)
+type parser = { mutable pending : string }
+
+let make_parser () = { pending = "" }
+
+type feed_result = Frames of frame list | Protocol_error of string
+
+let feed parser chunk =
+  let data = parser.pending ^ chunk in
+  let len = String.length data in
+  let rec go offset acc =
+    if len - offset < 2 then begin
+      parser.pending <- String.sub data offset (len - offset);
+      Frames (List.rev acc)
+    end
+    else
+      let b0 = Char.code data.[offset] in
+      let b1 = Char.code data.[offset + 1] in
+      let fin = b0 land 0x80 <> 0 in
+      let opcode = opcode_of_int (b0 land 0x0f) in
+      let masked = b1 land 0x80 <> 0 in
+      let short_len = b1 land 0x7f in
+      let header_len, payload_len =
+        if short_len < 126 then (2, short_len)
+        else if short_len = 126 then
+          if len - offset < 4 then (-1, 0)
+          else
+            ( 4,
+              (Char.code data.[offset + 2] lsl 8)
+              lor Char.code data.[offset + 3] )
+        else if len - offset < 10 then (-1, 0)
+        else
+          let value = ref 0 in
+          for i = 0 to 7 do
+            value := (!value lsl 8) lor Char.code data.[offset + 2 + i]
+          done;
+          (10, !value)
+      in
+      if header_len < 0 then begin
+        parser.pending <- String.sub data offset (len - offset);
+        Frames (List.rev acc)
+      end
+      else if not masked then Protocol_error "unmasked client frame"
+      else if payload_len < 0 || payload_len > 64 * 1024 * 1024 then
+        Protocol_error "frame too large"
+      else
+        let mask_offset = offset + header_len in
+        let payload_offset = mask_offset + 4 in
+        if len < payload_offset + payload_len then begin
+          parser.pending <- String.sub data offset (len - offset);
+          Frames (List.rev acc)
+        end
+        else begin
+          let payload =
+            String.init payload_len (fun i ->
+                Char.chr
+                  (Char.code data.[payload_offset + i]
+                  lxor Char.code data.[mask_offset + (i mod 4)]))
+          in
+          go (payload_offset + payload_len)
+            ({ fin; opcode; payload } :: acc)
+        end
+  in
+  go 0 []
+
+end
+module Permission58 = struct
+  type reply = Once | Always | Reject
+  let reply_to_string = function
+    | Once -> "once" | Always -> "always" | Reject -> "reject"
+  type request = {
+    id : string;
+    session_id : string;
+    action : string;
+    resources : string list;
+    required : bool;
+  }
+type mode = Prompt | Autoaccept
+
+(* TUI: args.auto -> autoaccept, else config session.permissions.
+   Required requests still prompt under autoaccept. *)
+let mode_of ~auto ~config_mode = if auto then Autoaccept else config_mode
+
+let auto_reply ~mode (request : request) =
+  match mode with
+  | Autoaccept when not request.required -> Some Once
+  | _ -> None
+
+(* run noninteractive: --auto approves once, otherwise auto-reject
+   with feedback so the model continues without the action. *)
+let permission_rejected_feedback =
+  "This non-interactive run cannot ask the user for permission, so the \
+   request was rejected. Continue without this action."
+
+let noninteractive_reply ~auto (request : request) =
+  if auto && not request.required then (Once, None)
+  else (Reject, Some permission_rejected_feedback)
+
+let noninteractive_requested_message (request : request) =
+  Printf.sprintf "permission requested: %s (%s); auto-rejecting" request.action
+    (String.concat ", " request.resources)
+
+
+
+end
+module Message58 = struct
+  type model_ref = {
+    id : string;
+    providerID : string;
+    variant : string option;
+  }
+end
+module Session58 = struct
+  type t = {
+    id : string;
+    mutable model : Message58.model_ref option;
+    hist : int;
+  }
+  let history session =
+    List.init session.hist (fun i -> "m" ^ string_of_int i)
+end
+module Session_store58 = struct
+  type t = { sessions : (string * Session58.t) list ref }
+  let create () = { sessions = ref [] }
+  let add store session =
+    store.sessions :=
+      (session.Session58.id, session) :: !(store.sessions)
+  let get store session_id =
+    List.assoc_opt session_id !(store.sessions)
+end
+module Compaction58 = struct
+  type buffer = Percent of float | Tokens of int
+  type settings = {
+    auto : bool;
+    buffer : buffer option;
+    keep : int;
+    background : bool;
+  }
+  type limit = { context : int; input : int; output : int }
+  type trigger_reason =
+    | Auto_trigger | Overflow_trigger | Manual_trigger
+  type entry = Message of string
+  type plan =
+    | Skipped
+    | Proceed of {
+        budget : int;
+        split : int option;
+        prompt : string;
+        update : bool;
+      }
+  let estimate_prompt ~model entries =
+    Tr58_state.add_log
+      (tr58_out [ "estimate"; model.Message58.id;
+                  string_of_int (List.length entries) ]);
+    List.length entries
+  let plan ~settings:_ ~limit:_ ~model:_ ~reason
+      ~estimate:_ entries =
+    ignore entries;
+    let kind = Tr58_state.pop Tr58_state.planq in
+    let reason_s =
+      match reason with
+      | Auto_trigger -> "auto"
+      | Overflow_trigger -> "overflow"
+      | Manual_trigger -> "manual"
+    in
+    Tr58_state.add_log (tr58_out [ "plan"; reason_s; kind ]);
+    match kind with
+    | "proceed" ->
+        Proceed { budget = 100; split = Some 0;
+                  prompt = "prompt-for-plan";
+                  update = false }
+    | "proceed-none" ->
+        Proceed { budget = 100; split = None;
+                  prompt = "prompt-for-plan";
+                  update = false }
+    | _ -> Skipped
+end
+module Session_runner58 = struct
+  type delivery = Steer | Queue
+  type event =
+    | Prompt_admitted of string
+    | Prompt_promoted of string
+    | Step_started of { session_id : string; step : int;
+                        attempt : int }
+    | Retry_scheduled of { session_id : string;
+                           attempt : int; delay_ms : int;
+                           error : string }
+    | Assistant_message of { session_id : string;
+                             message : string }
+    | Title_generated of { session_id : string;
+                           title : string }
+    | Idle of { session_id : string; outcome : string;
+                error : string option }
+  type outcome =
+    | Succeeded | Failed of string | Interrupted
+    | Declined | Busy | No_work
+  type t = {
+    on_event : event -> unit;
+    ask : Permission58.request ->
+          Permission58.reply * string option;
+  }
+  let last = ref None
+  let create ~store:_ ~agents:_ ~cwd:_ ~provider:_
+      ?title_provider:_ ?sleep_ms:_ ~on_event ~ask
+      ?formatter:_ ?tool_output:_ ?tool_hooks:_ () =
+    let runner = { on_event; ask } in
+    last := Some runner;
+    runner
+  let outcome_of_string = function
+    | "failed" -> Failed "boom"
+    | s when String.length s > 7
+             && String.sub s 0 7 = "failed:" ->
+        Failed (String.sub s 7 (String.length s - 7))
+    | "interrupted" -> Interrupted
+    | "declined" -> Declined
+    | "busy" -> Busy
+    | "no-work" -> No_work
+    | _ -> Succeeded
+  let outcome_to_string = function
+    | Succeeded -> "succeeded"
+    | Failed msg -> "failed:" ^ msg
+    | Interrupted -> "interrupted"
+    | Declined -> "declined"
+    | Busy -> "busy"
+    | No_work -> "no-work"
+  let admit _runner ~session_id ?id ?(delivery = Steer)
+      text =
+    Tr58_state.add_log
+      (tr58_out [ "admit"; session_id;
+                  tr58_opt_render id;
+                  (match delivery with
+                   | Steer -> "steer" | Queue -> "queue");
+                  text ]);
+    let queued = Tr58_state.pop Tr58_state.admitq in
+    if String.length queued > 6
+       && String.sub queued 0 6 = "error:" then
+      Error (String.sub queued 6 (String.length queued - 6))
+    else Ok "admitted"
+  let drain _runner ~session_id ?reach_queue () =
+    let reach =
+      match reach_queue with
+      | None -> "-"
+      | Some true -> "true"
+      | Some false -> "false"
+    in
+    Tr58_state.add_log
+      (tr58_out [ "drain"; session_id; reach ]);
+    let queued = Tr58_state.pop Tr58_state.drainq in
+    if String.length queued > 6
+       && String.sub queued 0 6 = "error:" then
+      Error (String.sub queued 6
+               (String.length queued - 6))
+    else if queued = "" then Ok Succeeded
+    else Ok (outcome_of_string queued)
+  let interrupt _runner session_id =
+    Tr58_state.add_log
+      (tr58_out [ "interrupt"; session_id ])
+  let is_active _runner session_id =
+    match List.assoc_opt session_id !Tr58_state.active with
+    | Some v -> v = "1"
+    | None -> false
+  let pending _runner session_id =
+    match List.assoc_opt session_id !Tr58_state.pending with
+    | Some v -> int_of_string v
+    | None -> 0
+end
+module Acp58 = struct
+type terminal = Succeeded | Interrupted | Failed
+
+let stop_reason ~terminal ?finish ?error () =
+  if terminal = Interrupted || error = Some "aborted" then "cancelled"
+  else if finish = Some "length" then "max_tokens"
+  else if finish = Some "content-filter"
+          || error = Some "provider.content-filter"
+  then "refusal"
+  else "end_turn"
+
+
+end
+module Unix58 = struct
+  type file_descr = int
+  type error = EAGAIN
+  exception Unix_error of error * string * string
+  type socket_domain = PF_INET
+  type socket_type = SOCK_STREAM
+  type socket_bool_option = SO_REUSEADDR
+  type inet_addr = string
+  let inet_addr_loopback = "127.0.0.1"
+  type sockaddr = ADDR_INET of inet_addr * int
+  let read_queue = ref []
+  let written = ref ""
+  let closed = ref 0
+  let actual_port = ref 0
+  let bound_port = ref 0
+  let write _fd bytes offset length =
+    written :=
+      !written ^ Bytes.sub_string bytes offset length;
+    length
+  let read _fd bytes offset length =
+    match !read_queue with
+    | [] -> 0
+    | chunk :: rest ->
+        let n = min length (String.length chunk) in
+        Bytes.blit_string chunk 0 bytes offset n;
+        if n < String.length chunk then
+          read_queue :=
+            String.sub chunk n (String.length chunk - n)
+            :: rest
+        else read_queue := rest;
+        n
+  let close _fd = incr closed
+  let socket _ _ _ = 10
+  let set_close_on_exec _ = ()
+  let setsockopt _ _ _ = ()
+  let bind _fd addr =
+    (match addr with
+     | ADDR_INET (_, port) -> bound_port := port)
+  let listen _ _ = ()
+  let getsockname _fd =
+    ADDR_INET (inet_addr_loopback,
+               if !bound_port = 0 then !actual_port
+               else !bound_port)
+  let accept ?cloexec:_ _fd =
+    raise (Unix_error (EAGAIN, "accept", ""))
+end
+module Mutex58 = struct
+  type t = unit
+  let create () = ()
+  let lock () = ()
+  let unlock () = ()
+end
+module Thread58 = struct
+  let created = ref 0
+  let create _fn _arg = incr created; !created
+  let delay _ = ()
+end
+module Ai_tool_stream58 = struct
+  module Json = Json58
+  module Ai_core = Ai_core58
+(* ToolStream (opencode packages/ai
+   src/protocols/utils/tool-stream.ts, read as text only): the
+   shared accumulation of streamed tool-call input deltas. A delta
+   starts a tool when its key is new, appends text otherwise, and
+   exposes the cumulative partial input (partial-JSON parsed, {}
+   when unparseable). Finishing parses the final input strictly: a
+   local call with incomplete/malformed input becomes a
+   tool-input-error event, a provider-executed one fails. *)
+
+type event =
+  | Input_start of { id : string; name : string }
+  | Input_delta of { id : string; name : string; text : string; input : Json.t }
+  | Input_end of { id : string; name : string }
+  | Input_error of { id : string; name : string; raw : string }
+  | Call of {
+      id : string;
+      name : string;
+      input : Json.t;
+      provider_executed : bool;
+    }
+
+type entry = {
+  id : string;
+  name : string;
+  text : string;
+  provider_executed : bool;
+}
+
+(* Insertion-ordered, like the original record keyed by index/item. *)
+type state = (string * entry) list
+
+let empty : state = []
+
+let event_to_json = function
+  | Input_start { id; name } ->
+      Json.Object
+        [
+          ("type", Json.String "tool-input-start");
+          ("id", Json.String id);
+          ("name", Json.String name);
+        ]
+  | Input_delta { id; name; text; input } ->
+      Json.Object
+        [
+          ("type", Json.String "tool-input-delta");
+          ("id", Json.String id);
+          ("name", Json.String name);
+          ("text", Json.String text);
+          ("input", input);
+        ]
+  | Input_end { id; name } ->
+      Json.Object
+        [
+          ("type", Json.String "tool-input-end");
+          ("id", Json.String id);
+          ("name", Json.String name);
+        ]
+  | Input_error { id; name; raw } ->
+      Json.Object
+        [
+          ("type", Json.String "tool-input-error");
+          ("id", Json.String id);
+          ("name", Json.String name);
+          ("raw", Json.String raw);
+        ]
+  | Call { id; name; input; provider_executed } ->
+      Json.Object
+        ([
+           ("type", Json.String "tool-call");
+           ("id", Json.String id);
+           ("name", Json.String name);
+           ("input", input);
+         ]
+        @
+        if provider_executed then [ ("providerExecuted", Json.Bool true) ]
+        else [])
+
+let partial_input text =
+  if String.trim text = "" then Json.Object []
+  else
+    try Ai_core.parse_partial text
+    with _ -> Json.Object []
+
+let replace state key entry =
+  if List.mem_assoc key state then
+    List.map (fun (k, e) -> if k = key then (k, entry) else (k, e)) state
+  else state @ [ (key, entry) ]
+
+(* start: register a tool under [key] with its initial input text. *)
+let start state key ~id ~name ?(input = "") ?(provider_executed = false) () =
+  replace state key { id; name; text = input; provider_executed }
+
+type delta = { d_id : string option; d_name : string option; d_text : string }
+
+(* appendOrStart: a new key starts the tool (input-start then
+   input-delta); an existing key appends, keeping the accumulated
+   identity when the delta carries empty id/name. A delta for a new
+   key without identity is the caller's missing-tool error. *)
+let append_or_start ~adapter:_ state key (delta : delta) ~missing =
+  match List.assoc_opt key state with
+  | Some entry ->
+      let entry = { entry with text = entry.text ^ delta.d_text } in
+      Ok
+        ( replace state key entry,
+          [
+            Input_delta
+              {
+                id = entry.id;
+                name = entry.name;
+                text = delta.d_text;
+                input = partial_input entry.text;
+              };
+          ] )
+  | None -> (
+      match (delta.d_id, delta.d_name) with
+      | Some id, Some name when id <> "" && name <> "" ->
+          let entry =
+            { id; name; text = delta.d_text; provider_executed = false }
+          in
+          Ok
+            ( replace state key entry,
+              [
+                Input_start { id; name };
+                Input_delta
+                  { id; name; text = delta.d_text; input = partial_input delta.d_text };
+              ] )
+      | _ -> Error missing)
+
+(* appendExisting: the provider must have started the tool. *)
+let append_existing ~adapter:_ state key text ~missing =
+  match List.assoc_opt key state with
+  | None -> Error missing
+  | Some entry ->
+      let entry = { entry with text = entry.text ^ text } in
+      Ok
+        ( replace state key entry,
+          [
+            Input_delta
+              {
+                id = entry.id;
+                name = entry.name;
+                text;
+                input = partial_input entry.text;
+              };
+          ] )
+
+let finish_entry entry final =
+  let raw = Option.value final ~default:entry.text in
+  let parsed =
+    if String.trim raw = "" then Ok (Json.Object [])
+    else Json.parse raw
+  in
+  match parsed with
+  | Ok input ->
+      Ok
+        [
+          Input_end { id = entry.id; name = entry.name };
+          Call
+            {
+              id = entry.id;
+              name = entry.name;
+              input;
+              provider_executed = entry.provider_executed;
+            };
+        ]
+  | Error _ ->
+      if entry.provider_executed then
+        Error
+          (Printf.sprintf "Invalid tool input for %s: %s" entry.name raw)
+      else
+        Ok
+          [
+            Input_end { id = entry.id; name = entry.name };
+            Input_error { id = entry.id; name = entry.name; raw };
+          ]
+
+(* finish: one tool, removed from state. [final] overrides the
+   accumulated text without losing it for the error raw. *)
+let finish ~adapter:_ state key ?final () =
+  match List.assoc_opt key state with
+  | None -> Ok (state, [])
+  | Some entry ->
+      let state = List.filter (fun (k, _) -> k <> key) state in
+      Result.map (fun events -> (state, events)) (finish_entry entry final)
+
+(* finishAll: every tool in insertion order; one malformed local
+   call does not drop valid parallel calls. *)
+let finish_all ~adapter:_ state =
+  let rec go acc = function
+    | [] -> Ok ([], List.concat (List.rev acc))
+    | (_, entry) :: rest -> (
+        match finish_entry entry None with
+        | Ok events -> go (events :: acc) rest
+        | Error _ as error -> error)
+  in
+  go [] state
+
+end
+module Ai_llm_request58 = struct
+  module Json = Json58
+(* LLM request constructors (opencode packages/ai test/llm.test.ts
+   and src/schema/messages.ts, read as text only): ergonomic input
+   normalizes into a plain request — system text parts, a user
+   message from the prompt, recursive tool namespaces, tool-choice
+   modes, and tool-result values typed by shape. Request options
+   stay separate from route/model defaults. *)
+
+type tool_entry =
+  | Tool of {
+      name : string;
+      description : string;
+      input_schema : Json.t;
+      async_ : bool option;
+    }
+  | Namespace of {
+      name : string;
+      description : string option;
+      tools : tool_entry list;
+    }
+
+let rec tool_entry_to_json = function
+  | Tool t ->
+      Json.Object
+        ([
+           ("type", Json.String "tool");
+           ("name", Json.String t.name);
+           ("description", Json.String t.description);
+           ("inputSchema", t.input_schema);
+         ]
+        @ (match t.async_ with
+           | Some async_ -> [ ("async", Json.Bool async_) ]
+           | None -> []))
+  | Namespace ns ->
+      Json.Object
+        ([
+           ("type", Json.String "namespace");
+           ("name", Json.String ns.name);
+         ]
+        @ (match ns.description with
+           | Some description -> [ ("description", Json.String description) ]
+           | None -> [])
+        @ [
+            ( "tools",
+              Json.Array (List.map tool_entry_to_json ns.tools) );
+          ])
+
+let rec tool_entry_of_json json =
+  match json with
+  | Json.Object fields -> (
+      let field name = List.assoc_opt name fields in
+      match field "type" with
+      | Some (Json.String "namespace") ->
+          let name =
+            match field "name" with Some (Json.String n) -> n | _ -> ""
+          in
+          let description =
+            match field "description" with
+            | Some (Json.String d) -> Some d
+            | _ -> None
+          in
+          let tools =
+            match field "tools" with
+            | Some (Json.Array items) -> List.map tool_entry_of_json items
+            | _ -> []
+          in
+          Namespace { name; description; tools }
+      | _ ->
+          let name =
+            match field "name" with Some (Json.String n) -> n | _ -> ""
+          in
+          let description =
+            match field "description" with
+            | Some (Json.String d) -> d
+            | _ -> ""
+          in
+          let input_schema =
+            Option.value (field "inputSchema") ~default:(Json.Object [])
+          in
+          let async_ =
+            match field "async" with
+            | Some (Json.Bool value) -> Some value
+            | _ -> None
+          in
+          Tool { name; description; input_schema; async_ })
+  | _ ->
+      Tool
+        {
+          name = "";
+          description = "";
+          input_schema = Json.Object [];
+          async_ = None;
+        }
+
+(* GenerationOptions portable knobs, in schema field order. *)
+let generation_option_fields =
+  [
+    "maxTokens";
+    "temperature";
+    "topP";
+    "topK";
+    "frequencyPenalty";
+    "presencePenalty";
+    "seed";
+    "stop";
+  ]
+
+type tool_choice = Auto | None_choice | Required | Tool_named of string
+
+(* A tool-choice string is always a mode; forcing a tool takes the
+   object form. *)
+let tool_choice_of_string = function
+  | "auto" -> Ok Auto
+  | "none" -> Ok None_choice
+  | "required" -> Ok Required
+  | name ->
+      Error
+        (Printf.sprintf "force a tool with { type: \"tool\", name: %S }" name)
+
+let tool_choice_to_json = function
+  | Auto -> Json.Object [ ("type", Json.String "auto") ]
+  | None_choice -> Json.Object [ ("type", Json.String "none") ]
+  | Required -> Json.Object [ ("type", Json.String "required") ]
+  | Tool_named name ->
+      Json.Object
+        [ ("type", Json.String "tool"); ("name", Json.String name) ]
+
+(* ToolResultValue.make: strings are text unless typed json. *)
+let tool_result_value ?result_type result =
+  let type_ =
+    match result_type with
+    | Some type_ -> type_
+    | None -> ( match result with Json.String _ -> "text" | _ -> "json")
+  in
+  Json.Object [ ("type", Json.String type_); ("value", result) ]
+
+let tool_result_part ~id ~name ?result_type result =
+  Json.Object
+    [
+      ("type", Json.String "tool-result");
+      ("id", Json.String id);
+      ("name", Json.String name);
+      ("result", tool_result_value ?result_type result);
+    ]
+
+type message = { role : string; content : Json.t list }
+
+let text_part ?cache text =
+  Json.Object
+    ([ ("type", Json.String "text"); ("text", Json.String text) ]
+    @ (match cache with
+       | Some cache -> [ ("cache", Json.Object [ ("type", Json.String cache) ]) ]
+       | None -> []))
+
+let user_message text = { role = "user"; content = [ text_part text ] }
+let assistant_message text = { role = "assistant"; content = [ text_part text ] }
+
+(* Chronological system updates are their own messages, separate
+   from the initial system prompt. *)
+let system_message parts = { role = "system"; content = parts }
+
+let tool_message parts = { role = "tool"; content = parts }
+
+type request = {
+  model_id : string;
+  provider : string;
+  kind : string;
+  system : Json.t list;
+  messages : message list;
+  tools : tool_entry list;
+  tool_choice : tool_choice option;
+  max_tokens : int option;
+  temperature : float option;
+  native : Json.t option;
+  http : Json.t option;
+  (* Model defaults/compatibility ride on the model, never copied
+     into the request. *)
+  model_options : Json.t option;
+  model_compatibility : Json.t option;
+}
+
+(* ai.request normalization: prompt becomes a user message after
+   any supplied messages; system string becomes one text part;
+   passing a built request back through returns it unchanged
+   (physical identity of messages is the caller's record). *)
+let make_request ~model_id ~provider ?system ?prompt ?(messages = [])
+    ?(tools = []) ?tool_choice ?max_tokens ?temperature ?native ?http
+    ?model_options ?model_compatibility () =
+  {
+    model_id;
+    provider;
+    kind = "language";
+    system =
+      (match system with Some text -> [ text_part text ] | None -> []);
+    messages =
+      messages
+      @ (match prompt with Some text -> [ user_message text ] | None -> []);
+    tools;
+    tool_choice;
+    max_tokens;
+    temperature;
+    native;
+    http;
+    model_options;
+    model_compatibility;
+  }
+
+end
+module Runner_multistep58 = struct
+  module Permission = Permission58
+  module Session_runner = Session_runner58
+  module Session_store = Session_store58
+  module Session = Session58
+  module Message = Message58
+  module Compaction = Compaction58
+  module Acp = Acp58
+(* Shared multi-step runner wiring for the run, TUI and ACP
+   surfaces, aligned with opencode: all three drive the same
+   session execution loop (core session/runner), differing only
+   in how permission asks settle and how the outcome is
+   reported.
+
+   - run (noninteractive): --auto approves asks once, otherwise
+     asks auto-reject with feedback so the model continues;
+     outcome maps to the process exit code.
+   - TUI: autoaccept approves non-required asks once, required
+     asks still prompt through the interactive callback.
+   - ACP: asks go to the client callback; outcome maps to the
+     ACP stopReason vocabulary.
+
+   Tool continuation, retry scheduling and initial title
+   generation live in Session_runner; this layer adds the
+   compaction trigger check before a drain (auto plan from
+   Compaction.plan; the summary itself is produced by the
+   injected summarizer, mirroring the compaction agent call)
+   and unified event/statistics reporting for the surfaces. *)
+
+type surface = Run | Tui | Acp
+
+let surface_to_string = function
+  | Run -> "run"
+  | Tui -> "tui"
+  | Acp -> "acp"
+
+type permission_mode =
+  | Noninteractive of { auto : bool }
+  | Autoaccept of { ask : Permission.request -> Permission.reply * string option }
+  | Interactive of (Permission.request -> Permission.reply * string option)
+
+type event =
+  | Runner of Session_runner.event
+  | Permission_asked of Permission.request
+  | Compaction_started of { session_id : string; reason : string }
+  | Compaction_completed of { session_id : string; summary : string }
+  | Compaction_skipped of { session_id : string }
+
+type stats = {
+  mutable steps : int;
+  mutable retries : int;
+  mutable titles : int;
+  mutable compactions : int;
+  mutable permission_asks : int;
+}
+
+type compaction_config = {
+  settings : Compaction.settings;
+  limit : Compaction.limit;
+  (* Produces the summary text for a compaction prompt; None
+     settles as a failed compaction and the drain proceeds. *)
+  summarize : prompt:string -> string option;
+}
+
+type t = {
+  runner : Session_runner.t;
+  store : Session_store.t;
+  surface : surface;
+  on_event : event -> unit;
+  compaction : compaction_config option;
+  stats : stats;
+  mutable last_compaction : (string * string) option;
+}
+
+let ask_of_mode on_event = function
+  | Noninteractive { auto } ->
+      fun request ->
+        on_event (Permission_asked request);
+        Permission.noninteractive_reply ~auto request
+  | Autoaccept { ask } ->
+      fun request -> (
+        match Permission.auto_reply ~mode:Permission.Autoaccept request with
+        | Some reply -> (reply, None)
+        | None ->
+            on_event (Permission_asked request);
+            ask request)
+  | Interactive ask ->
+      fun request ->
+        on_event (Permission_asked request);
+        ask request
+
+let create ~surface ~store ~agents ~cwd ~provider ?title_provider
+    ?sleep_ms ?(on_event = fun _ -> ()) ?compaction ?formatter ?tool_output
+    ?tool_hooks ~permission_mode () =
+  let stats =
+    { steps = 0; retries = 0; titles = 0; compactions = 0; permission_asks = 0 }
+  in
+  let emit event =
+    (match event with
+    | Runner (Session_runner.Step_started _) -> stats.steps <- stats.steps + 1
+    | Runner (Session_runner.Retry_scheduled _) ->
+        stats.retries <- stats.retries + 1
+    | Runner (Session_runner.Title_generated _) ->
+        stats.titles <- stats.titles + 1
+    | Permission_asked _ -> stats.permission_asks <- stats.permission_asks + 1
+    | Compaction_completed _ -> stats.compactions <- stats.compactions + 1
+    | _ -> ());
+    on_event event
+  in
+  let runner =
+    Session_runner.create ~store ~agents ~cwd ~provider ?title_provider
+      ?sleep_ms
+      ~on_event:(fun event -> emit (Runner event))
+      ~ask:(ask_of_mode emit permission_mode)
+      ?formatter ?tool_output ?tool_hooks ()
+  in
+  { runner; store; surface; on_event = emit; compaction; stats; last_compaction = None }
+
+let stats t = t.stats
+let last_compaction t = t.last_compaction
+let interrupt t session_id = Session_runner.interrupt t.runner session_id
+let is_active t session_id = Session_runner.is_active t.runner session_id
+let pending t session_id = Session_runner.pending t.runner session_id
+
+(* ---------- compaction trigger ---------- *)
+
+let entries_of session =
+  List.map (fun message -> Compaction.Message message) (Session.history session)
+
+(* Automatic compaction check before a drain: plan against the
+   model ceiling; when due and there is something to summarize,
+   run the injected summarizer. A skipped plan is reported so
+   surfaces can stay quiet exactly like the original. *)
+let maybe_compact t ~session_id ~reason =
+  match (t.compaction, Session_store.get t.store session_id) with
+  | None, _ -> `Skipped
+  | _, None -> `Skipped
+  | Some config, Some session ->
+      let entries = entries_of session in
+      let model =
+        Option.value session.Session.model
+          ~default:{ Message.id = ""; providerID = ""; variant = None }
+      in
+      let estimate =
+        Compaction.estimate_prompt ~model entries
+      in
+      (match
+         Compaction.plan ~settings:config.settings ~limit:config.limit
+           ~model ~reason ~estimate entries
+       with
+      | Compaction.Skipped ->
+          t.on_event (Compaction_skipped { session_id });
+          `Skipped
+      | Compaction.Proceed { split = None; _ } ->
+          t.on_event (Compaction_skipped { session_id });
+          `Skipped
+      | Compaction.Proceed { prompt; _ } ->
+          t.on_event
+            (Compaction_started
+               {
+                 session_id;
+                 reason =
+                   (match reason with
+                   | Compaction.Auto_trigger -> "auto"
+                   | Compaction.Overflow_trigger -> "overflow"
+                   | Compaction.Manual_trigger -> "manual");
+               });
+          (match config.summarize ~prompt with
+          | Some summary ->
+              t.last_compaction <- Some (session_id, summary);
+              t.on_event (Compaction_completed { session_id; summary });
+              `Compacted summary
+          | None -> `Failed))
+
+let compact_now t ~session_id =
+  maybe_compact t ~session_id ~reason:Compaction.Manual_trigger
+
+(* ---------- shared prompt path ---------- *)
+
+(* Admit, run the compaction trigger, then drain: the loop
+   itself (steps, tool continuation, retry, title) is
+   Session_runner's. *)
+let prompt t ~session_id ?id ?delivery text =
+  match Session_runner.admit t.runner ~session_id ?id ?delivery text with
+  | Error _ as error -> error
+  | Ok _ ->
+      ignore (maybe_compact t ~session_id ~reason:Compaction.Auto_trigger);
+      Session_runner.drain t.runner ~session_id ()
+
+let drain t ~session_id ?reach_queue () =
+  ignore (maybe_compact t ~session_id ~reason:Compaction.Auto_trigger);
+  Session_runner.drain t.runner ~session_id ?reach_queue ()
+
+(* ---------- surface outcome mapping ---------- *)
+
+let exit_code_of_outcome = function
+  | Session_runner.Succeeded | Session_runner.No_work -> 0
+  | Session_runner.Failed _ | Session_runner.Interrupted
+  | Session_runner.Declined | Session_runner.Busy ->
+      1
+
+(* run surface: prompt and report the process exit code. *)
+let run_prompt t ~session_id ?id text =
+  match prompt t ~session_id ?id text with
+  | Error message -> (1, Error message)
+  | Ok outcome -> (exit_code_of_outcome outcome, Ok outcome)
+
+(* TUI surface: submit steers into the active run; the outcome
+   drives the footer/idle rendering. *)
+let tui_submit t ~session_id text =
+  prompt t ~session_id ~delivery:Session_runner.Steer text
+
+let tui_queue t ~session_id text =
+  Session_runner.admit t.runner ~session_id
+    ~delivery:Session_runner.Queue text
+
+(* ACP surface: outcome maps to stopReason; finish/error detail
+   refines length/refusal/cancelled exactly as Acp.stop_reason. *)
+let acp_stop_reason outcome ?finish ?error () =
+  let terminal =
+    match outcome with
+    | Session_runner.Succeeded | Session_runner.No_work -> Acp.Succeeded
+    | Session_runner.Interrupted | Session_runner.Declined -> Acp.Interrupted
+    | Session_runner.Failed _ | Session_runner.Busy -> Acp.Failed
+  in
+  Acp.stop_reason ~terminal ?finish ?error ()
+
+let acp_prompt t ~session_id text =
+  match prompt t ~session_id text with
+  | Error message -> Error message
+  | Ok outcome -> Ok (outcome, acp_stop_reason outcome ())
+
+end
+module Ai_media_outcomes58 = struct
+  module Json = Json58
+  module Stream = Stream58
+(* Media call outcomes (opencode packages/ai
+   test/media-outcomes.test.ts, compaction-http.test.ts and
+   stream-sequence.test.ts, read as text only): a Google media
+   answer cut off or filtered fails typed, with the partial text
+   callers branch on; collecting a media stream without its finish
+   event is a retryable incomplete-stream Provider failure; a
+   compaction checkpoint replays as the first input item; stream
+   event sequences are chunk-size invariant. *)
+
+type outcome = { reason : string; partial : string option }
+
+let field name = function
+  | Json.Object fields -> List.assoc_opt name fields
+  | _ -> None
+
+let string_field name json =
+  match field name json with Some (Json.String value) -> Some value | _ -> None
+
+(* Google generateContent document: candidates[0] finishReason and
+   the modality part (speech inlineData / transcription text). *)
+let google_media_outcome ~modality body =
+  let candidate =
+    match field "candidates" body with
+    | Some (Json.Array (first :: _)) -> Some first
+    | _ -> None
+  in
+  let finish =
+    Option.bind candidate (fun candidate ->
+        string_field "finishReason" candidate)
+  in
+  let parts =
+    match Option.bind candidate (field "content") with
+    | Some content -> (
+        match field "parts" content with
+        | Some (Json.Array parts) -> parts
+        | _ -> [])
+    | None -> []
+  in
+  let partial_text =
+    match modality with
+    | "transcription" ->
+        List.find_map
+          (fun part ->
+            Option.bind (field "audioTranscription" part)
+              (string_field "text"))
+          parts
+    | _ -> Some ""
+  in
+  match finish with
+  | Some "MAX_TOKENS" ->
+      Error { reason = "Incomplete"; partial = partial_text }
+  | Some ("SAFETY" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "SPII") ->
+      Error { reason = "ContentFilter"; partial = None }
+  | Some ("STOP" | "FINISH_REASON_UNSPECIFIED") -> Ok ()
+  | _ ->
+      (* No finish reason: a cut-off/incomplete answer. *)
+      Error { reason = "Provider"; partial = None }
+
+(* collect{Image,Speech,Transcription}Response without a finish
+   event: typed incomplete stream, retryable. *)
+type collect_error = { reason : string; problem : string; retryable : bool }
+
+let collect_media_response events =
+  if List.exists (fun event -> event = "finish") events then Ok events
+  else
+    Error
+      { reason = "Provider"; problem = "incomplete-stream"; retryable = true }
+
+(* collect{Image,Speech,Transcription}Response: the modality
+   wording of the incomplete-stream failure. *)
+let collect_response ~modality events =
+  match collect_media_response events with
+  | Ok events -> Ok events
+  | Error error ->
+      Error
+        {
+          error with
+          problem =
+            Printf.sprintf "The %s stream completed without a finish event"
+              modality;
+        }
+
+(* Compaction over HTTP: the compact call is not streamed, its
+   checkpoint output replays verbatim as the first input item of
+   the next streamed call, and a tool result follows its call. *)
+let compaction_checkpoint body =
+  match field "output" body with
+  | Some (Json.Array (first :: _)) -> Some first
+  | _ -> None
+
+let replay_input ~checkpoint items = checkpoint :: items
+
+let tool_result_item ~id ~output =
+  Json.Object
+    [
+      ("type", Json.String "function_call_output");
+      ("call_id", Json.String id);
+      ("output", Json.String output);
+    ]
+
+(* Stream-sequence equivalence: feeding the same SSE bytes in any
+   chunking yields the same payload sequence. The framer buffers
+   partial lines across chunks. *)
+let chunk_bytes bytes size =
+  let length = String.length bytes in
+  let rec go offset acc =
+    if offset >= length then List.rev acc
+    else
+      let take = min size (length - offset) in
+      go (offset + take) (String.sub bytes offset take :: acc)
+  in
+  if size <= 0 then [ bytes ] else go 0 []
+
+let sse_payloads_of_chunks chunks =
+  let buffer = Buffer.create 256 in
+  List.iter (Buffer.add_string buffer) chunks;
+  match
+    Stream.parse_all_result ~include_done:true (Buffer.contents buffer)
+  with
+  | Ok payloads -> payloads
+  | Error _ -> []
+
+(* collectImageResponse / collectTranscriptionResponse over the
+   provider stream events (openai-images.ts / openai-transcription.ts
+   onEvent + finish): partial/delta events fold away, the completed
+   / done event is the finish; a stream ending without one is the
+   retryable incomplete-stream failure, never an empty success.
+   Unknown event types are ignored; an error event fails with the
+   route's stream-failed wording. *)
+
+let sse_events body =
+  (match Stream.parse_all_result body with
+   | Ok payloads -> payloads
+   | Error _ -> [])
+  |> List.filter_map (fun payload ->
+         match Json.parse payload with Ok json -> Some json | Error _ -> None)
+
+let is_sse_body body =
+  let starts prefix =
+    String.length body >= String.length prefix
+    && String.sub body 0 (String.length prefix) = prefix
+  in
+  starts "data:" || starts "event:" || starts ":"
+  ||
+  let rec contains i =
+    i + 6 <= String.length body
+    && (String.sub body i 6 = "\ndata:" || contains (i + 1))
+  in
+  contains 0
+
+type image_collect = {
+  images : (string * string) list; (* (b64, output_format) *)
+  usage : Json.t option;
+}
+
+let collect_image_events ~route_name events =
+  let rec go images usage = function
+    | [] ->
+        if images = [] then
+          Error
+            {
+              reason = "Provider";
+              problem = "The image stream completed without a finish event";
+              retryable = true;
+            }
+        else Ok { images = List.rev images; usage }
+    | event :: rest -> (
+        match string_field "type" event with
+        | Some ("image_generation.completed" | "image_edit.completed") -> (
+            match string_field "b64_json" event with
+            | Some b64 ->
+                let format =
+                  Option.value (string_field "output_format" event)
+                    ~default:"png"
+                in
+                go ((b64, format) :: images)
+                  (match field "usage" event with
+                   | Some _ as usage -> usage
+                   | None -> usage)
+                  rest
+            | None -> go images usage rest)
+        | Some "error" ->
+            let message =
+              match field "error" event with
+              | Some error -> string_field "message" error
+              | None -> None
+            in
+            Error
+              {
+                reason = "Provider";
+                problem =
+                  Printf.sprintf "%s stream failed: %s" route_name
+                    (Option.value message ~default:"unknown error");
+                retryable = false;
+              }
+        | _ -> go images usage rest)
+  in
+  go [] None events
+
+type transcription_collect = {
+  text : string;
+  language : string option;
+  duration : float option;
+  usage : Json.t option;
+}
+
+let collect_transcription_events ~route_name events =
+  let rec go transcript = function
+    | [] -> (
+        match transcript with
+        | Some transcript -> Ok transcript
+        | None ->
+            Error
+              {
+                reason = "Provider";
+                problem =
+                  "The transcription stream completed without a finish event";
+                retryable = true;
+              })
+    | event :: rest -> (
+        match string_field "type" event with
+        | Some "transcript.text.done" ->
+            go
+              (Some
+                 {
+                   text =
+                     Option.value (string_field "text" event) ~default:"";
+                   language =
+                     Option.map String.lowercase_ascii
+                       (string_field "language" event);
+                   duration =
+                     (match field "durationSeconds" event with
+                      | Some (Json.Number raw) -> float_of_string_opt raw
+                      | _ -> (
+                          match field "duration" event with
+                          | Some (Json.Number raw) -> float_of_string_opt raw
+                          | _ -> None));
+                   usage = field "usage" event;
+                 })
+              rest
+        | Some "error" ->
+            let message =
+              match field "error" event with
+              | Some error -> string_field "message" error
+              | None -> None
+            in
+            Error
+              {
+                reason = "Provider";
+                problem =
+                  Printf.sprintf "%s stream failed: %s" route_name
+                    (Option.value message ~default:"unknown error");
+                retryable = false;
+              }
+        | _ -> go transcript rest)
+  in
+  go None events
+
+end
+module Drive_ui58 = struct
+  module Json = Json58
+  module Unix = Unix58
+  module Mutex = Mutex58
+  module Thread = Thread58
+  module Websocket = Websocket58
+(* simulation/src/frontend/{server,actions,simulation}.ts: the
+   Drive ui endpoint. A loopback WebSocket JSON-RPC control server
+   (role "ui", surface "terminal") exposing the core frontend
+   protocol plus the terminal capture/recording methods. The TUI
+   supplies the harness: capture/state/snapshot/matches read the
+   live frame, execute injects type/press/enter/arrow/focus/
+   click/mouse/resize actions into the app event loop and returns
+   the resulting state. *)
+
+let capabilities =
+  [
+    "ui.type";
+    "ui.press";
+    "ui.enter";
+    "ui.arrow";
+    "ui.focus";
+    "ui.click";
+    "ui.click.semantic";
+    "ui.mouse";
+    "ui.resize";
+    "ui.matches";
+    "ui.state";
+    "ui.snapshot";
+    "ui.capture";
+    "ui.recording.finish";
+    "ui.recording.pointer";
+  ]
+
+type harness = {
+  capture : unit -> Json.t;
+  state : unit -> Json.t;
+  snapshot : unit -> Json.t;
+  matches : string -> bool;
+  (* method + params -> resulting state, or the action error
+     message (actions.ts execute failures) *)
+  execute : string -> Json.t -> (Json.t, string) result;
+}
+
+type t = {
+  harness : harness;
+  version : string;
+  listen_fd : Unix.file_descr;
+  url : string;
+  mutable stopped : bool;
+}
+
+let write_all fd text =
+  let bytes = Bytes.of_string text in
+  let rec go offset =
+    if offset < Bytes.length bytes then
+      go (offset + Unix.write fd bytes offset (Bytes.length bytes - offset))
+  in
+  go 0
+
+let string_field obj name =
+  match Json.find name obj with Some (Json.String value) -> Some value | _ -> None
+
+let handshake t params =
+  let expected = string_field params "expectedRole" in
+  if expected <> Some "ui" then
+    failwith
+      (Printf.sprintf "Expected simulation endpoint role %s, received ui"
+         (Option.value expected ~default:""));
+  let offered =
+    match Json.find "offeredVersions" params with
+    | Some (Json.Array versions) -> versions
+    | _ -> []
+  in
+  if not (List.mem (Json.Number "1") offered) then
+    failwith "No mutually supported simulation protocol version";
+  let required =
+    match Json.find "requiredCapabilities" params with
+    | Some (Json.Array caps) ->
+        List.filter_map (function Json.String cap -> Some cap | _ -> None) caps
+    | _ -> []
+  in
+  let missing =
+    List.filter (fun cap -> not (List.mem cap capabilities)) required
+  in
+  if missing <> [] then
+    failwith
+      ("Simulation endpoint is missing required capabilities: "
+      ^ String.concat ", " missing);
+  Json.Object
+    [
+      ("protocolVersion", Json.Number "1");
+      ("role", Json.String "ui");
+      ( "server",
+        Json.Object
+          [ ("name", Json.String "opencode"); ("version", Json.String t.version) ] );
+      ( "capabilities",
+        Json.Array (List.map (fun cap -> Json.String cap) capabilities) );
+      ("surface", Json.String "terminal");
+    ]
+
+let handle t method_ params =
+  match method_ with
+  | "simulation.handshake" -> handshake t params
+  | "ui.capture" -> t.harness.capture ()
+  | "ui.state" -> t.harness.state ()
+  | "ui.snapshot" -> t.harness.snapshot ()
+  | "ui.matches" ->
+      Json.Bool
+        (t.harness.matches
+           (Option.value (string_field params "text") ~default:""))
+  | "ui.recording.finish" -> failwith "UI recording is not available"
+  | ( "ui.type" | "ui.press" | "ui.enter" | "ui.arrow" | "ui.focus"
+    | "ui.click" | "ui.mouse" | "ui.resize" ) as action -> (
+      match t.harness.execute action params with
+      | Ok state -> state
+      | Error message -> failwith message)
+  | other -> failwith ("Unknown simulation method: " ^ other)
+
+let dispatch t send input =
+  let respond id result =
+    match id with
+    | None -> ()
+    | Some id ->
+        send
+          (Json.to_string
+             (Json.Object
+                [
+                  ("jsonrpc", Json.String "2.0");
+                  ("id", id);
+                  ("result", result);
+                ]))
+  in
+  let fail id message =
+    send
+      (Json.to_string
+         (Json.Object
+            [
+              ("jsonrpc", Json.String "2.0");
+              ("id", Option.value id ~default:Json.Null);
+              ( "error",
+                Json.Object
+                  [
+                    ("code", Json.Number "-32000");
+                    ("message", Json.String message);
+                  ] );
+            ]))
+  in
+  match Json.parse input with
+  | Error error -> fail None error.Json.message
+  | Ok request -> (
+      let id = Json.find "id" request in
+      let method_ = Option.value (string_field request "method") ~default:"" in
+      let params =
+        Option.value (Json.find "params" request) ~default:(Json.Object [])
+      in
+      try respond id (handle t method_ params)
+      with Failure message -> fail id message)
+
+let parse_endpoint endpoint =
+  let prefix = "ws://127.0.0.1:" in
+  let plen = String.length prefix in
+  if String.length endpoint <= plen || String.sub endpoint 0 plen <> prefix
+  then failwith ("Invalid Drive ui endpoint: " ^ endpoint);
+  let rest = String.sub endpoint plen (String.length endpoint - plen) in
+  let port_text =
+    match String.index_opt rest '/' with
+    | Some i -> String.sub rest 0 i
+    | None -> rest
+  in
+  int_of_string port_text
+
+let header_value headers name =
+  let lower = String.lowercase_ascii in
+  List.find_map
+    (fun line ->
+      match String.index_opt line ':' with
+      | Some i
+        when lower (String.trim (String.sub line 0 i)) = lower name ->
+          Some
+            (String.trim
+               (String.sub line (i + 1) (String.length line - i - 1)))
+      | _ -> None)
+    headers
+
+let serve_client t fd =
+  let send_mutex = Mutex.create () in
+  let send message =
+    Mutex.lock send_mutex;
+    Fun.protect
+      ~finally:(fun () -> Mutex.unlock send_mutex)
+      (fun () -> write_all fd (Websocket.text_frame message))
+  in
+  let cleanup () = try Unix.close fd with Unix.Unix_error _ -> () in
+  try
+    let buf = Buffer.create 4096 in
+    let chunk = Bytes.create 4096 in
+    let rec read_headers () =
+      let text = Buffer.contents buf in
+      let rec find i =
+        if i + 4 > String.length text then None
+        else if String.sub text i 4 = "\r\n\r\n" then Some i
+        else find (i + 1)
+      in
+      match find 0 with
+      | Some i ->
+          ( String.sub text 0 i,
+            String.sub text (i + 4) (String.length text - i - 4) )
+      | None ->
+          if Buffer.length buf > 65536 then failwith "handshake too large";
+          let n = Unix.read fd chunk 0 (Bytes.length chunk) in
+          if n = 0 then failwith "closed during handshake";
+          Buffer.add_subbytes buf chunk 0 n;
+          read_headers ()
+    in
+    let headers_text, leftover = read_headers () in
+    let headers = String.split_on_char '\n' headers_text in
+    (match header_value headers "sec-websocket-key" with
+    | Some key -> write_all fd (Websocket.handshake_response key)
+    | None -> failwith "missing Sec-WebSocket-Key");
+    let parser = Websocket.make_parser () in
+    let fragment = Buffer.create 1024 in
+    let handle_frame (frame : Websocket.frame) =
+      match frame.opcode with
+      | Websocket.Ping -> write_all fd (Websocket.pong_frame frame.payload)
+      | Websocket.Close -> raise Exit
+      | Websocket.Text | Websocket.Binary | Websocket.Continuation ->
+          Buffer.add_string fragment frame.payload;
+          if frame.fin then begin
+            let message = Buffer.contents fragment in
+            Buffer.clear fragment;
+            dispatch t send message
+          end
+      | _ -> ()
+    in
+    let feed data =
+      match Websocket.feed parser data with
+      | Websocket.Frames frames -> List.iter handle_frame frames
+      | Websocket.Protocol_error _ ->
+          write_all fd (Websocket.close_frame 1002);
+          raise Exit
+    in
+    if leftover <> "" then feed leftover;
+    let rec loop () =
+      let n = Unix.read fd chunk 0 (Bytes.length chunk) in
+      if n = 0 then ()
+      else begin
+        feed (Bytes.sub_string chunk 0 n);
+        loop ()
+      end
+    in
+    loop ();
+    cleanup ()
+  with _ -> cleanup ()
+
+let start ~endpoint ~version harness =
+  let port = parse_endpoint endpoint in
+  let listen_fd = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.set_close_on_exec listen_fd;
+  Unix.setsockopt listen_fd Unix.SO_REUSEADDR true;
+  Unix.bind listen_fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+  Unix.listen listen_fd 16;
+  let actual_port =
+    match Unix.getsockname listen_fd with
+    | Unix.ADDR_INET (_, actual) -> actual
+    | _ -> port
+  in
+  let t =
+    {
+      harness;
+      version;
+      listen_fd;
+      url = Printf.sprintf "ws://127.0.0.1:%d" actual_port;
+      stopped = false;
+    }
+  in
+  ignore
+    (Thread.create
+       (fun () ->
+         while not t.stopped do
+           match
+             (try Some (Unix.accept ~cloexec:true listen_fd) with Unix.Unix_error _ -> None)
+           with
+           | Some (fd, _) -> ignore (Thread.create (serve_client t) fd)
+           | None -> Thread.delay 0.05
+         done)
+       ());
+  t
+
+let url t = t.url
+
+let stop t =
+  t.stopped <- true;
+  try Unix.close t.listen_fd with Unix.Unix_error _ -> ()
+
+end
+
+let tr58_j = Json58.to_string
+let tr58_parse s =
+  match Json58.parse s with
+  | Ok v -> v
+  | Error _ -> Json58.Object []
+let tr58_events_json events =
+  "[" ^ String.concat ","
+          (List.map
+             (fun e ->
+               tr58_j (Ai_tool_stream58.event_to_json e))
+             events)
+  ^ "]"
+let tr58_ts_state_render state =
+  match state with
+  | [] -> "-"
+  | _ ->
+      String.concat ","
+        (List.map
+           (fun (key, (e : Ai_tool_stream58.entry)) ->
+             tr58_out [ key; e.id; e.name; e.text;
+                        if e.provider_executed then "1"
+                        else "0" ])
+           state)
+let tr58_snapshot () =
+  [ (match !Tr58_state.events with
+     | [] -> "-"
+     | rows -> String.concat "," rows);
+    (match !Tr58_state.log with
+     | [] -> "-"
+     | rows -> String.concat "," rows) ]
+let tr58_outcome_render outcome =
+  Session_runner58.outcome_to_string outcome
+
+let tr58_script spec =
+  Tr58_state.reset ();
+  Unix58.read_queue := [];
+  Unix58.written := "";
+  Unix58.closed := 0;
+  let ts_state = ref Ai_tool_stream58.empty in
+  let rn = ref None in
+  let rn_store = Session_store58.create () in
+  let du_version = ref "0.0.0" in
+  let du_harness =
+    ref { Drive_ui58.capture = (fun () -> Json58.Object []);
+          state = (fun () -> Json58.Object []);
+          snapshot = (fun () -> Json58.Object []);
+          matches = (fun _ -> false);
+          execute = (fun _ _ -> Ok (Json58.Object [])) }
+  in
+  let du_t = ref None in
+  let du_get () =
+    match !du_t with
+    | Some t -> t
+    | None ->
+        let t =
+          Drive_ui58.start ~endpoint:"ws://127.0.0.1:0"
+            ~version:!du_version !du_harness
+        in
+        du_t := Some t;
+        t
+  in
+  let rn_get () =
+    match !rn with Some t -> t | None -> assert false
+  in
+  let run_op fields =
+    let op = tr58_f fields 0 in
+    let f i = tr58_f fields i in
+    match op with
+    | "ts-start" ->
+        ts_state :=
+          Ai_tool_stream58.start !ts_state (f 1) ~id:(f 2)
+            ~name:(f 3) ~input:(f 4)
+            ~provider_executed:(f 5 = "1") ();
+        tr58_out [ "ok"; tr58_ts_state_render !ts_state ]
+    | "ts-partial" ->
+        tr58_out [ "ok";
+                   tr58_j (Ai_tool_stream58.partial_input
+                             (f 1)) ]
+    | "ts-append" ->
+        let delta =
+          { Ai_tool_stream58.d_id = tr58_opt fields 2;
+            d_name = tr58_opt fields 3;
+            d_text = f 4 }
+        in
+        (match Ai_tool_stream58.append_or_start
+                 ~adapter:() !ts_state (f 1) delta
+                 ~missing:(f 5) with
+         | Ok (state, events) ->
+             ts_state := state;
+             tr58_out [ "ok"; tr58_events_json events;
+                        tr58_ts_state_render !ts_state ]
+         | Error msg ->
+             tr58_out [ "error"; msg;
+                        tr58_ts_state_render !ts_state ])
+    | "ts-existing" ->
+        (match Ai_tool_stream58.append_existing
+                 ~adapter:() !ts_state (f 1) (f 2)
+                 ~missing:(f 3) with
+         | Ok (state, events) ->
+             ts_state := state;
+             tr58_out [ "ok"; tr58_events_json events;
+                        tr58_ts_state_render !ts_state ]
+         | Error msg ->
+             tr58_out [ "error"; msg;
+                        tr58_ts_state_render !ts_state ])
+    | "ts-finish" ->
+        (match Ai_tool_stream58.finish ~adapter:()
+                 !ts_state (f 1)
+                 ?final:(tr58_opt fields 2) () with
+         | Ok (state, events) ->
+             ts_state := state;
+             tr58_out [ "ok"; tr58_events_json events;
+                        tr58_ts_state_render !ts_state ]
+         | Error msg ->
+             (* finish removes the entry before parsing *)
+             ts_state :=
+               List.filter (fun (k, _) -> k <> f 1)
+                 !ts_state;
+             tr58_out [ "error"; msg;
+                        tr58_ts_state_render !ts_state ])
+    | "ts-finishall" ->
+        (match Ai_tool_stream58.finish_all ~adapter:()
+                 !ts_state with
+         | Ok (state, events) ->
+             ts_state := state;
+             tr58_out [ "ok"; tr58_events_json events;
+                        tr58_ts_state_render !ts_state ]
+         | Error msg ->
+             tr58_out [ "error"; msg;
+                        tr58_ts_state_render !ts_state ])
+    | "llm-tool" ->
+        tr58_out [ "ok";
+                   tr58_j (Ai_llm_request58
+                             .tool_entry_to_json
+                             (Ai_llm_request58
+                                .tool_entry_of_json
+                                (tr58_parse (f 1)))) ]
+    | "llm-genfields" ->
+        tr58_out [ "ok";
+                   String.concat ","
+                     Ai_llm_request58
+                       .generation_option_fields ]
+    | "llm-choice" ->
+        (match Ai_llm_request58.tool_choice_of_string
+                 (f 1) with
+         | Ok choice ->
+             tr58_out [ "ok";
+                        tr58_j (Ai_llm_request58
+                                  .tool_choice_to_json
+                                  choice) ]
+         | Error msg -> tr58_out [ "error"; msg ])
+    | "llm-result" ->
+        tr58_out [ "ok";
+                   tr58_j (Ai_llm_request58
+                             .tool_result_value
+                             ?result_type:
+                               (tr58_opt fields 1)
+                             (tr58_parse (f 2))) ]
+    | "llm-part" ->
+        tr58_out [ "ok";
+                   tr58_j (Ai_llm_request58
+                             .tool_result_part ~id:(f 1)
+                             ~name:(f 2)
+                             ?result_type:
+                               (tr58_opt fields 3)
+                             (tr58_parse (f 4))) ]
+    | "llm-text" ->
+        tr58_out [ "ok";
+                   tr58_j (Ai_llm_request58.text_part
+                             ?cache:(tr58_opt fields 1)
+                             (f 2)) ]
+    | "llm-msg" ->
+        let msg =
+          match f 1 with
+          | "user" -> Ai_llm_request58.user_message (f 2)
+          | "assistant" ->
+              Ai_llm_request58.assistant_message (f 2)
+          | "system" ->
+              Ai_llm_request58.system_message
+                (match tr58_parse (f 2) with
+                 | Json58.Array items -> items
+                 | _ -> [])
+          | _ ->
+              Ai_llm_request58.tool_message
+                (match tr58_parse (f 2) with
+                 | Json58.Array items -> items
+                 | _ -> [])
+        in
+        tr58_out [ "ok"; msg.role;
+                   tr58_j (Json58.Array msg.content) ]
+    | "llm-req" ->
+        let messages =
+          match tr58_parse (f 5) with
+          | Json58.Array items ->
+              List.map
+                (fun item ->
+                  let role =
+                    match Json58.find "role" item with
+                    | Some (Json58.String r) -> r
+                    | _ -> ""
+                  in
+                  let content =
+                    match Json58.find "content" item with
+                    | Some (Json58.Array parts) -> parts
+                    | _ -> []
+                  in
+                  { Ai_llm_request58.role; content })
+                items
+          | _ -> []
+        in
+        let tools =
+          match tr58_parse (f 6) with
+          | Json58.Array items ->
+              List.map Ai_llm_request58.tool_entry_of_json
+                items
+          | _ -> []
+        in
+        let tool_choice =
+          match tr58_opt fields 7 with
+          | None -> None
+          | Some c
+            when String.length c > 5
+                 && String.sub c 0 5 = "tool:" ->
+              Some (Ai_llm_request58.Tool_named
+                      (String.sub c 5
+                         (String.length c - 5)))
+          | Some "auto" -> Some Ai_llm_request58.Auto
+          | Some "none" ->
+              Some Ai_llm_request58.None_choice
+          | Some _ -> Some Ai_llm_request58.Required
+        in
+        let req =
+          Ai_llm_request58.make_request ~model_id:(f 1)
+            ~provider:(f 2)
+            ?system:(tr58_opt fields 3)
+            ?prompt:(tr58_opt fields 4)
+            ~messages ~tools ?tool_choice
+            ?max_tokens:
+              (Option.map int_of_string
+                 (tr58_opt fields 8))
+            ?temperature:
+              (Option.map float_of_string
+                 (tr58_opt fields 9))
+            ?native:
+              (Option.map tr58_parse (tr58_opt fields 10))
+            ?http:
+              (Option.map tr58_parse (tr58_opt fields 11))
+            ?model_options:
+              (Option.map tr58_parse (tr58_opt fields 12))
+            ?model_compatibility:
+              (Option.map tr58_parse (tr58_opt fields 13))
+            ()
+        in
+        tr58_out
+          [ "ok"; req.model_id; req.provider; req.kind;
+            tr58_j (Json58.Array req.system);
+            tr58_j (Json58.Array
+                      (List.map
+                         (fun (m : Ai_llm_request58.message) ->
+                           Json58.Object
+                             [ ("role",
+                                Json58.String m.role);
+                               ("content",
+                                Json58.Array m.content) ])
+                         req.messages));
+            tr58_j (Json58.Array
+                      (List.map
+                         Ai_llm_request58.tool_entry_to_json
+                         req.tools));
+            (match req.tool_choice with
+             | None -> "-"
+             | Some c ->
+                 tr58_j (Ai_llm_request58
+                           .tool_choice_to_json c));
+            (match req.max_tokens with
+             | None -> "-" | Some n -> string_of_int n);
+            (match req.temperature with
+             | None -> "-"
+             | Some v -> Printf.sprintf "%g" v);
+            (match req.native with
+             | None -> "-" | Some v -> tr58_j v);
+            (match req.http with
+             | None -> "-" | Some v -> tr58_j v);
+            (match req.model_options with
+             | None -> "-" | Some v -> tr58_j v);
+            (match req.model_compatibility with
+             | None -> "-" | Some v -> tr58_j v) ]
+    | "md-google" ->
+        (match Ai_media_outcomes58.google_media_outcome
+                 ~modality:(f 1) (tr58_parse (f 2)) with
+         | Ok () -> tr58_out [ "ok" ]
+         | Error outcome ->
+             tr58_out [ "error"; outcome.reason;
+                        tr58_opt_render outcome.partial ])
+    | "md-collect" | "md-collect2" ->
+        let modality, events_text =
+          if op = "md-collect2" then (f 1, f 2)
+          else ("", f 1)
+        in
+        let events =
+          if events_text = "" then []
+          else String.split_on_char ',' events_text
+        in
+        let result =
+          if op = "md-collect2" then
+            Ai_media_outcomes58.collect_response ~modality
+              events
+          else Ai_media_outcomes58.collect_media_response
+                 events
+        in
+        (match result with
+         | Ok events ->
+             tr58_out [ "ok"; String.concat "," events ]
+         | Error e ->
+             tr58_out [ "error"; e.reason; e.problem;
+                        string_of_bool e.retryable ])
+    | "md-checkpoint" ->
+        (match Ai_media_outcomes58.compaction_checkpoint
+                 (tr58_parse (f 1)) with
+         | Some v -> tr58_out [ "some"; tr58_j v ]
+         | None -> tr58_out [ "none" ])
+    | "md-replay" ->
+        let items =
+          match tr58_parse (f 2) with
+          | Json58.Array items -> items
+          | _ -> []
+        in
+        tr58_out [ "ok";
+                   tr58_j (Json58.Array
+                             (Ai_media_outcomes58
+                                .replay_input
+                                ~checkpoint:
+                                  (tr58_parse (f 1))
+                                items)) ]
+    | "md-toolresult" ->
+        tr58_out [ "ok";
+                   tr58_j (Ai_media_outcomes58
+                             .tool_result_item ~id:(f 1)
+                             ~output:(f 2)) ]
+    | "md-chunk" ->
+        tr58_out [ "ok";
+                   String.concat ","
+                     (List.map tr58_esc
+                        (Ai_media_outcomes58.chunk_bytes
+                           (f 1) (int_of_string (f 2)))) ]
+    | "md-sse-chunks" ->
+        let chunks =
+          Ai_media_outcomes58.chunk_bytes (f 2)
+            (int_of_string (f 1))
+        in
+        tr58_out [ "ok";
+                   String.concat ","
+                     (List.map tr58_esc
+                        (Ai_media_outcomes58
+                           .sse_payloads_of_chunks
+                           chunks)) ]
+    | "md-sse" ->
+        tr58_out [ "ok";
+                   tr58_j (Json58.Array
+                             (Ai_media_outcomes58
+                                .sse_events (f 1))) ]
+    | "md-issse" ->
+        tr58_out [ "ok";
+                   string_of_bool
+                     (Ai_media_outcomes58.is_sse_body
+                        (f 1)) ]
+    | "md-img" ->
+        let events =
+          match tr58_parse (f 2) with
+          | Json58.Array items -> items
+          | _ -> []
+        in
+        (match Ai_media_outcomes58.collect_image_events
+                 ~route_name:(f 1) events with
+         | Ok collected ->
+             tr58_out
+               [ "ok";
+                 String.concat ","
+                   (List.map
+                      (fun (b64, fmt) ->
+                        tr58_out [ b64; fmt ])
+                      collected.images);
+                 (match collected.usage with
+                  | None -> "-" | Some u -> tr58_j u) ]
+         | Error e ->
+             tr58_out [ "error"; e.reason; e.problem;
+                        string_of_bool e.retryable ])
+    | "md-trx" ->
+        let events =
+          match tr58_parse (f 2) with
+          | Json58.Array items -> items
+          | _ -> []
+        in
+        (match Ai_media_outcomes58
+                 .collect_transcription_events
+                 ~route_name:(f 1) events with
+         | Ok collected ->
+             tr58_out
+               [ "ok"; collected.text;
+                 tr58_opt_render collected.language;
+                 (match collected.duration with
+                  | None -> "-"
+                  | Some d ->
+                      "s:" ^ Printf.sprintf "%g" d);
+                 (match collected.usage with
+                  | None -> "-" | Some u -> tr58_j u) ]
+         | Error e ->
+             tr58_out [ "error"; e.reason; e.problem;
+                        string_of_bool e.retryable ])
+    | "rn-create" ->
+        let surface =
+          match f 1 with
+          | "tui" -> Runner_multistep58.Tui
+          | "acp" -> Runner_multistep58.Acp
+          | _ -> Runner_multistep58.Run
+        in
+        let ask_reply =
+          match f 5 with
+          | "always" -> Permission58.Always
+          | "reject" -> Permission58.Reject
+          | _ -> Permission58.Once
+        in
+        let ask_fb = tr58_opt fields 6 in
+        let permission_mode =
+          match f 2 with
+          | "auto1" ->
+              Runner_multistep58.Noninteractive
+                { auto = true }
+          | "autoaccept" ->
+              Runner_multistep58.Autoaccept
+                { ask = (fun _ -> (ask_reply, ask_fb)) }
+          | "interactive" ->
+              Runner_multistep58.Interactive
+                (fun _ -> (ask_reply, ask_fb))
+          | _ ->
+              Runner_multistep58.Noninteractive
+                { auto = false }
+        in
+        let summary = tr58_opt fields 4 in
+        let compaction =
+          if f 3 = "none" then None
+          else
+            Some
+              { Runner_multistep58.settings =
+                  { Compaction58.auto = true;
+                    buffer = None; keep = 15000;
+                    background = true };
+                limit = { Compaction58.context = 1000;
+                          input = 800; output = 200 };
+                summarize =
+                  (fun ~prompt ->
+                    Tr58_state.add_log
+                      (tr58_out [ "summarize"; prompt ]);
+                    summary) }
+        in
+        let on_event event =
+          let row =
+            match event with
+            | Runner_multistep58.Runner
+                (Session_runner58.Step_started r) ->
+                tr58_out [ "step";
+                           r.session_id ^ ":"
+                           ^ string_of_int r.step ^ ":"
+                           ^ string_of_int r.attempt ]
+            | Runner_multistep58.Runner
+                (Session_runner58.Retry_scheduled r) ->
+                tr58_out [ "retry";
+                           r.session_id ^ ":"
+                           ^ string_of_int r.attempt ^ ":"
+                           ^ string_of_int r.delay_ms ^ ":"
+                           ^ r.error ]
+            | Runner_multistep58.Runner
+                (Session_runner58.Title_generated r) ->
+                tr58_out [ "title";
+                           r.session_id ^ ":" ^ r.title ]
+            | Runner_multistep58.Runner
+                (Session_runner58.Prompt_admitted text) ->
+                tr58_out [ "admitted"; text ]
+            | Runner_multistep58.Runner
+                (Session_runner58.Prompt_promoted text) ->
+                tr58_out [ "promoted"; text ]
+            | Runner_multistep58.Runner
+                (Session_runner58.Assistant_message r) ->
+                tr58_out [ "assistant";
+                           r.session_id ^ ":" ^ r.message ]
+            | Runner_multistep58.Runner
+                (Session_runner58.Idle r) ->
+                tr58_out [ "idle";
+                           r.session_id ^ ":" ^ r.outcome ]
+            | Runner_multistep58.Permission_asked req ->
+                tr58_out [ "permission";
+                           req.Permission58.action ^ ":"
+                           ^ string_of_bool
+                               req.Permission58.required ]
+            | Runner_multistep58.Compaction_started r ->
+                tr58_out [ "comp_started";
+                           r.session_id ^ ":" ^ r.reason ]
+            | Runner_multistep58.Compaction_completed r ->
+                tr58_out [ "comp_completed";
+                           r.session_id ^ ":" ^ r.summary ]
+            | Runner_multistep58.Compaction_skipped r ->
+                tr58_out [ "comp_skipped"; r.session_id ]
+          in
+          Tr58_state.add_event row
+        in
+        rn :=
+          Some
+            (Runner_multistep58.create ~surface
+               ~store:rn_store ~agents:() ~cwd:""
+               ~provider:() ~on_event ?compaction
+               ~permission_mode ());
+        tr58_out [ "ok"; f 1 ]
+    | "rn-session" ->
+        let model =
+          if f 2 = "" then None
+          else
+            Some { Message58.id = f 2; providerID = "p";
+                   variant = None }
+        in
+        Session_store58.add rn_store
+          { Session58.id = f 1; model;
+            hist = int_of_string (f 3) };
+        tr58_out [ "ok" ]
+    | "rn-planq" ->
+        Tr58_state.planq := !Tr58_state.planq @ [ f 1 ];
+        tr58_out [ "ok" ]
+    | "rn-admitq" ->
+        Tr58_state.admitq := !Tr58_state.admitq @ [ f 1 ];
+        tr58_out [ "ok" ]
+    | "rn-drainq" ->
+        Tr58_state.drainq := !Tr58_state.drainq @ [ f 1 ];
+        tr58_out [ "ok" ]
+    | "rn-ask" ->
+        let runner =
+          match !Session_runner58.last with
+          | Some r -> r
+          | None -> assert false
+        in
+        let reply, feedback =
+          runner.Session_runner58.ask
+            { Permission58.id = "per_1";
+              session_id = "s1"; action = f 2;
+              resources = []; required = f 1 = "1" }
+        in
+        tr58_out
+          ([ "ok"; Permission58.reply_to_string reply;
+             tr58_opt_render feedback ]
+           @ tr58_snapshot ())
+    | "rn-event" ->
+        let runner =
+          match !Session_runner58.last with
+          | Some r -> r
+          | None -> assert false
+        in
+        let detail = f 2 in
+        let parts = String.split_on_char ':' detail in
+        let nth i =
+          match List.nth_opt parts i with
+          | Some v -> v
+          | None -> ""
+        in
+        let event =
+          match f 1 with
+          | "step" ->
+              Session_runner58.Step_started
+                { session_id = nth 0;
+                  step = int_of_string (nth 1);
+                  attempt = int_of_string (nth 2) }
+          | "retry" ->
+              Session_runner58.Retry_scheduled
+                { session_id = nth 0;
+                  attempt = int_of_string (nth 1);
+                  delay_ms = int_of_string (nth 2);
+                  error = nth 3 }
+          | "title" ->
+              Session_runner58.Title_generated
+                { session_id = nth 0; title = nth 1 }
+          | "admitted" ->
+              Session_runner58.Prompt_admitted detail
+          | "promoted" ->
+              Session_runner58.Prompt_promoted detail
+          | "assistant" ->
+              Session_runner58.Assistant_message
+                { session_id = nth 0; message = nth 1 }
+          | _ ->
+              Session_runner58.Idle
+                { session_id = nth 0; outcome = nth 1;
+                  error = None }
+        in
+        runner.Session_runner58.on_event event;
+        tr58_out ([ "ok" ] @ tr58_snapshot ())
+    | "rn-maybe" | "rn-compactnow" ->
+        let result =
+          if op = "rn-compactnow" then
+            Runner_multistep58.compact_now (rn_get ())
+              ~session_id:(f 1)
+          else
+            Runner_multistep58.maybe_compact (rn_get ())
+              ~session_id:(f 1)
+              ~reason:
+                (match f 2 with
+                 | "overflow" ->
+                     Compaction58.Overflow_trigger
+                 | "manual" -> Compaction58.Manual_trigger
+                 | _ -> Compaction58.Auto_trigger)
+        in
+        let rendered =
+          match result with
+          | `Skipped -> "skipped"
+          | `Compacted summary -> "compacted:" ^ summary
+          | `Failed -> "failed"
+        in
+        tr58_out ([ "ok"; rendered ] @ tr58_snapshot ())
+    | "rn-prompt" | "rn-runprompt" | "rn-tui"
+    | "rn-acpprompt" ->
+        if op = "rn-runprompt" then begin
+          let code, result =
+            Runner_multistep58.run_prompt (rn_get ())
+              ~session_id:(f 1) ?id:(tr58_opt fields 2)
+              (f 3)
+          in
+          let head =
+            match result with
+            | Ok outcome ->
+                [ string_of_int code; "ok";
+                  tr58_outcome_render outcome ]
+            | Error msg ->
+                [ string_of_int code; "error"; msg ]
+          in
+          tr58_out (head @ tr58_snapshot ())
+        end
+        else if op = "rn-acpprompt" then begin
+          match Runner_multistep58.acp_prompt (rn_get ())
+                  ~session_id:(f 1) (f 2) with
+          | Ok (outcome, stop) ->
+              tr58_out
+                ([ "ok"; tr58_outcome_render outcome; stop ]
+                 @ tr58_snapshot ())
+          | Error msg ->
+              tr58_out ([ "error"; msg ] @ tr58_snapshot ())
+        end
+        else begin
+          let result =
+            if op = "rn-tui" then
+              Runner_multistep58.tui_submit (rn_get ())
+                ~session_id:(f 1) (f 2)
+            else
+              Runner_multistep58.prompt (rn_get ())
+                ~session_id:(f 1) ?id:(tr58_opt fields 2)
+                ?delivery:
+                  (match f 4 with
+                   | "queue" -> Some Session_runner58.Queue
+                   | "steer" -> Some Session_runner58.Steer
+                   | _ -> None)
+                (f 3)
+          in
+          match result with
+          | Ok outcome ->
+              tr58_out
+                ([ "ok"; tr58_outcome_render outcome ]
+                 @ tr58_snapshot ())
+          | Error msg ->
+              tr58_out ([ "error"; msg ] @ tr58_snapshot ())
+        end
+    | "rn-drain" ->
+        let outcome_result =
+          Runner_multistep58.drain (rn_get ())
+            ~session_id:(f 1)
+            ?reach_queue:
+              (match f 2 with
+               | "true" -> Some true
+               | "false" -> Some false
+               | _ -> None)
+            ()
+        in
+        (match outcome_result with
+         | Ok outcome ->
+             tr58_out
+               ([ "ok"; tr58_outcome_render outcome ]
+                @ tr58_snapshot ())
+         | Error msg ->
+             tr58_out ([ "error"; msg ] @ tr58_snapshot ()))
+    | "rn-queue" ->
+        (match Runner_multistep58.tui_queue (rn_get ())
+                 ~session_id:(f 1) (f 2) with
+         | Ok value ->
+             tr58_out ([ "ok"; value ] @ tr58_snapshot ())
+         | Error msg ->
+             tr58_out ([ "error"; msg ] @ tr58_snapshot ()))
+    | "rn-exit" ->
+        tr58_out
+          [ "ok";
+            string_of_int
+              (Runner_multistep58.exit_code_of_outcome
+                 (Session_runner58.outcome_of_string
+                    (f 1))) ]
+    | "rn-stop" ->
+        tr58_out
+          [ "ok";
+            Runner_multistep58.acp_stop_reason
+              (Session_runner58.outcome_of_string (f 1))
+              ?finish:(tr58_opt fields 2)
+              ?error:(tr58_opt fields 3) () ]
+    | "rn-surface" ->
+        tr58_out
+          [ "ok";
+            Runner_multistep58.surface_to_string
+              (match f 1 with
+               | "tui" -> Runner_multistep58.Tui
+               | "acp" -> Runner_multistep58.Acp
+               | _ -> Runner_multistep58.Run) ]
+    | "rn-stats" ->
+        let stats = Runner_multistep58.stats (rn_get ()) in
+        tr58_out
+          ([ "ok";
+             String.concat ","
+               (List.map string_of_int
+                  [ stats.steps; stats.retries;
+                    stats.titles; stats.compactions;
+                    stats.permission_asks ]) ]
+           @ tr58_snapshot ())
+    | "rn-lastcomp" ->
+        tr58_out
+          [ "ok";
+            tr58_opt_render
+              (Option.map
+                 (fun (sid, summary) -> sid ^ ":" ^ summary)
+                 (Runner_multistep58.last_compaction
+                    (rn_get ()))) ]
+    | "rn-setactive" ->
+        Tr58_state.active :=
+          (f 1, f 2) :: !Tr58_state.active;
+        tr58_out [ "ok" ]
+    | "rn-setpending" ->
+        Tr58_state.pending :=
+          (f 1, f 2) :: !Tr58_state.pending;
+        tr58_out [ "ok" ]
+    | "rn-interrupt" ->
+        Runner_multistep58.interrupt (rn_get ()) (f 1);
+        tr58_out ([ "ok" ] @ tr58_snapshot ())
+    | "rn-active" ->
+        tr58_out
+          [ "ok";
+            string_of_bool
+              (Runner_multistep58.is_active (rn_get ())
+                 (f 1)) ]
+    | "rn-pending" ->
+        tr58_out
+          [ "ok";
+            string_of_int
+              (Runner_multistep58.pending (rn_get ())
+                 (f 1)) ]
+    | "du-caps" ->
+        tr58_out [ "ok";
+                   String.concat ","
+                     Drive_ui58.capabilities ]
+    | "du-harness" ->
+        du_version := f 1;
+        let capture = tr58_parse (f 2) in
+        let state = tr58_parse (f 3) in
+        let snapshot = tr58_parse (f 4) in
+        let match_text = f 5 in
+        let exec_kind = f 6 in
+        let exec_val = f 7 in
+        du_harness :=
+          { Drive_ui58.capture = (fun () -> capture);
+            state = (fun () -> state);
+            snapshot = (fun () -> snapshot);
+            matches = (fun text -> text = match_text);
+            execute =
+              (fun method_ params ->
+                Tr58_state.exec_log :=
+                  !Tr58_state.exec_log
+                  @ [ tr58_out [ method_; tr58_j params ] ];
+                if exec_kind = "ok" then
+                  Ok (tr58_parse exec_val)
+                else Error exec_val) };
+        du_t := None;
+        tr58_out [ "ok" ]
+    | "du-handshake" | "du-handle" ->
+        let method_, params =
+          if op = "du-handshake" then
+            ("simulation.handshake", tr58_parse (f 1))
+          else (f 1, tr58_parse (f 2))
+        in
+        let head =
+          try
+            [ "ok";
+              tr58_j (Drive_ui58.handle (du_get ()) method_
+                        params) ]
+          with Failure msg -> [ "fail"; msg ]
+        in
+        tr58_out
+          (head
+           @ [ (match !Tr58_state.exec_log with
+                | [] -> "-"
+                | rows -> String.concat "," rows) ])
+    | "du-dispatch" ->
+        let sent = ref [] in
+        Drive_ui58.dispatch (du_get ())
+          (fun msg -> sent := !sent @ [ msg ])
+          (f 1);
+        tr58_out
+          [ "ok";
+            (match !sent with
+             | [] -> "-"
+             | msgs -> String.concat "," msgs);
+            (match !Tr58_state.exec_log with
+             | [] -> "-"
+             | rows -> String.concat "," rows) ]
+    | "du-endpoint" ->
+        (try
+           tr58_out
+             [ "ok";
+               string_of_int
+                 (Drive_ui58.parse_endpoint (f 1)) ]
+         with Failure msg -> tr58_out [ "fail"; msg ])
+    | "du-header" ->
+        let headers = String.split_on_char '\n' (f 1) in
+        tr58_out
+          [ "ok";
+            tr58_opt_render
+              (Drive_ui58.header_value headers (f 2)) ]
+    | "du-serve" ->
+        let chunks =
+          if f 1 = "" then []
+          else List.map tr58_unhex
+                 (String.split_on_char ',' (f 1))
+        in
+        Unix58.read_queue := chunks;
+        Unix58.written := "";
+        Unix58.closed := 0;
+        Drive_ui58.serve_client (du_get ()) 7;
+        tr58_out
+          [ "ok"; tr58_hex !Unix58.written;
+            string_of_int !Unix58.closed;
+            (match !Tr58_state.exec_log with
+             | [] -> "-"
+             | rows -> String.concat "," rows) ]
+    | "du-start" ->
+        (try
+           Unix58.actual_port := int_of_string (f 3);
+           let t =
+             Drive_ui58.start ~endpoint:(f 1)
+               ~version:(f 2) !du_harness
+           in
+           du_t := Some t;
+           du_version := f 2;
+           tr58_out [ "ok"; Drive_ui58.url t ]
+         with Failure msg -> tr58_out [ "fail"; msg ])
+    | "du-url" ->
+        tr58_out [ "ok"; Drive_ui58.url (du_get ()) ]
+    | "du-stop" ->
+        Drive_ui58.stop (du_get ());
+        tr58_out [ "ok"; "1" ]
+    | _ -> tr58_out [ "unknown"; op ]
+  in
+  String.concat ";"
+    (List.map
+       (fun op_text -> run_op (tr58_split op_text '|'))
+       (tr58_split spec ';'))
+
+let () =
+  line "toolreq.ts.partial0" (tr58_script "ts-partial|");
+  line "toolreq.ts.partial1" (tr58_script "ts-partial| ");
+  line "toolreq.ts.partial2" (tr58_script "ts-partial|{\"a\":1}");
+  line "toolreq.ts.partial3" (tr58_script "ts-partial|{\"a\":");
+  line "toolreq.ts.partial4" (tr58_script "ts-partial|{\"a\"");
+  line "toolreq.ts.partial5" (tr58_script "ts-partial|{\"a\":1");
+  line "toolreq.ts.partial6" (tr58_script "ts-partial|{\"a\":1\\,");
+  line "toolreq.ts.partial7" (tr58_script "ts-partial|{\"a\":1\\,\"b\":[1\\,2");
+  line "toolreq.ts.partial8" (tr58_script "ts-partial|[1\\,2\\,");
+  line "toolreq.ts.partial9" (tr58_script "ts-partial|[1\\,");
+  line "toolreq.ts.partial10" (tr58_script "ts-partial|\"abc");
+  line "toolreq.ts.partial11" (tr58_script "ts-partial|\"ab\\\\");
+  line "toolreq.ts.partial12" (tr58_script "ts-partial|\"a\\\\n");
+  line "toolreq.ts.partial13" (tr58_script "ts-partial|tru");
+  line "toolreq.ts.partial14" (tr58_script "ts-partial|true");
+  line "toolreq.ts.partial15" (tr58_script "ts-partial|fals");
+  line "toolreq.ts.partial16" (tr58_script "ts-partial|nul");
+  line "toolreq.ts.partial17" (tr58_script "ts-partial|null");
+  line "toolreq.ts.partial18" (tr58_script "ts-partial|12");
+  line "toolreq.ts.partial19" (tr58_script "ts-partial|1e");
+  line "toolreq.ts.partial20" (tr58_script "ts-partial|1e+");
+  line "toolreq.ts.partial21" (tr58_script "ts-partial|-");
+  line "toolreq.ts.partial22" (tr58_script "ts-partial|-x");
+  line "toolreq.ts.partial23" (tr58_script "ts-partial|Na");
+  line "toolreq.ts.partial24" (tr58_script "ts-partial|NaN");
+  line "toolreq.ts.partial25" (tr58_script "ts-partial|Inf");
+  line "toolreq.ts.partial26" (tr58_script "ts-partial|Infinity");
+  line "toolreq.ts.partial27" (tr58_script "ts-partial|-Inf");
+  line "toolreq.ts.partial28" (tr58_script "ts-partial|-Infinity");
+  line "toolreq.ts.partial29" (tr58_script "ts-partial|{\"a\":tru}");
+  line "toolreq.ts.partial30" (tr58_script "ts-partial|{\"a\":nul}");
+  line "toolreq.ts.partial31" (tr58_script "ts-partial|{\"a\":-}");
+  line "toolreq.ts.partial32" (tr58_script "ts-partial|{\"a\":1e}");
+  line "toolreq.ts.partial33" (tr58_script "ts-partial|{\"a\":\"x\\\\q\"}");
+  line "toolreq.ts.partial34" (tr58_script "ts-partial|{\"a\":\"x\\ty\"}");
+  line "toolreq.ts.partial35" (tr58_script "ts-partial|{bad}");
+  line "toolreq.ts.partial36" (tr58_script "ts-partial|{\"a\" 1}");
+  line "toolreq.ts.partial37" (tr58_script "ts-partial|{\"a\":1}extra");
+  line "toolreq.ts.partial38" (tr58_script "ts-partial|[1\\,2]]");
+  line "toolreq.ts.partial39" (tr58_script "ts-partial|{\"a\":{\"b\":{\"c\":");
+  line "toolreq.ts.partial40" (tr58_script "ts-partial|{\"a\":[true\\,fal");
+  line "toolreq.ts.partial41" (tr58_script "ts-partial|\"\\\\u0041\"");
+  line "toolreq.ts.partial42" (tr58_script "ts-partial|\"\\\\u00\"");
+  line "toolreq.ts.partial43" (tr58_script "ts-partial|{\"a\":\"\\\\u00e9\"}");
+  line "toolreq.ts.partial44" (tr58_script "ts-partial|  {\"a\" : 1}  ");
+  line "toolreq.ts.partial45" (tr58_script "ts-partial|{\"a\":1\\,\"a\":2}");
+  line "toolreq.ts.partial46" (tr58_script "ts-partial|[[]");
+  line "toolreq.ts.partial47" (tr58_script "ts-partial|[{}");
+  line "toolreq.ts.partial48" (tr58_script "ts-partial|{\"\":0}");
+  line "toolreq.ts.partial49" (tr58_script "ts-partial|{\"a\":}");
+  line "toolreq.ts.partial50" (tr58_script "ts-partial|{\"a\":1\\,}");
+  line "toolreq.ts.partial51" (tr58_script "ts-partial|[1\\,]");
+  line "toolreq.ts.partial52" (tr58_script "ts-partial|//c\\n{\"a\":1}");
+  line "toolreq.ts.partial53" (tr58_script "ts-partial|{\"a\":/*x*/1}");
+  line "toolreq.ts.partial54" (tr58_script "ts-partial|{\"a\":1} // tail");
+  line "toolreq.ts.partial55" (tr58_script "ts-partial|3.14");
+  line "toolreq.ts.partial56" (tr58_script "ts-partial|-0.5e-2");
+  line "toolreq.ts.partial57" (tr58_script "ts-partial|{\"x\":\"a\\,b\\;c\\|d\"}");
+  line "toolreq.ts.flow1" (tr58_script "ts-append|0|s:call1|s:read|{\"path\":|missing tool;ts-append|0|-|-|\"/tmp/x\"}|missing;ts-finish|0|-");
+  line "toolreq.ts.flow2" (tr58_script "ts-start|a|id1|bash|{\"cmd\":\"ls\"|0;ts-existing|a|}|nope;ts-existing|b|x|missing b;ts-finish|a|-;ts-finish|a|-");
+  line "toolreq.ts.flow3" (tr58_script "ts-append|0|s:|s:read|{}|miss;ts-append|0|s:id|s:|{}|miss2;ts-append|0|-|s:read|{}|m3;ts-append|0|s:id|-|{}|m4");
+  line "toolreq.ts.flow4" (tr58_script "ts-start|0|i1|edit|{\"a\":|0;ts-start|1|i2|write|{\"b\":2}|1;ts-start|0|i1b|edit2|{\"c\":3}|0;ts-finishall");
+  line "toolreq.ts.flow5" (tr58_script "ts-start|0|i1|edit|not json|0;ts-start|1|i2|write|{\"b\":2}|0;ts-finishall");
+  line "toolreq.ts.flow6" (tr58_script "ts-start|0|i1|edit|{\"b\":2}|0;ts-start|1|i2|write|broken|1;ts-finishall");
+  line "toolreq.ts.flow7" (tr58_script "ts-start|0|i1|srv||1;ts-finish|0|s:  ;ts-start|0|i1|srv|{\"x\":1}|1;ts-finish|0|s:bad{");
+  line "toolreq.ts.flow8" (tr58_script "ts-start|0|i1|srv|{\"x\":1}|0;ts-finish|0|s:{\"y\":2};ts-start|0|i1|srv|accum|0;ts-finish|0|s:also bad");
+  line "toolreq.ts.flow9" (tr58_script "ts-finishall");
+  line "toolreq.ts.delta0" (tr58_script "ts-start|k|id|tool||0;ts-append|k|s:other|s:other|{\"a\"|m;ts-finish|k|-");
+  line "toolreq.ts.delta1" (tr58_script "ts-start|k|id|tool|{\"a\":|0;ts-append|k|s:other|s:other|1}|m;ts-finish|k|-");
+  line "toolreq.ts.delta2" (tr58_script "ts-start|k|id|tool|[|0;ts-append|k|s:other|s:other|1\\,2]|m;ts-finish|k|-");
+  line "toolreq.ts.delta3" (tr58_script "ts-start|k|id|tool|\"hel|0;ts-append|k|s:other|s:other|lo\"|m;ts-finish|k|-");
+  line "toolreq.ts.delta4" (tr58_script "ts-start|k|id|tool|{\"a\":\"x|0;ts-append|k|s:other|s:other|y\"}|m;ts-finish|k|-");
+  line "toolreq.llm.tool0" (tr58_script "llm-tool|{\"type\":\"tool\"\\,\"name\":\"read\"\\,\"description\":\"Read\"\\,\"inputSchema\":{\"type\":\"object\"}}");
+  line "toolreq.llm.tool1" (tr58_script "llm-tool|{\"name\":\"bare\"}");
+  line "toolreq.llm.tool2" (tr58_script "llm-tool|{}");
+  line "toolreq.llm.tool3" (tr58_script "llm-tool|\"str\"");
+  line "toolreq.llm.tool4" (tr58_script "llm-tool|42");
+  line "toolreq.llm.tool5" (tr58_script "llm-tool|null");
+  line "toolreq.llm.tool6" (tr58_script "llm-tool|[]");
+  line "toolreq.llm.tool7" (tr58_script "llm-tool|{\"type\":\"namespace\"\\,\"name\":\"fs\"\\,\"tools\":[{\"name\":\"read\"}\\,{\"type\":\"namespace\"\\,\"name\":\"deep\"\\,\"tools\":[]}]}");
+  line "toolreq.llm.tool8" (tr58_script "llm-tool|{\"type\":\"namespace\"\\,\"name\":\"fs\"\\,\"description\":\"Files\"\\,\"tools\":[{\"name\":\"w\"\\,\"description\":\"W\"\\,\"inputSchema\":{\"x\":1}\\,\"async\":true}]}");
+  line "toolreq.llm.tool9" (tr58_script "llm-tool|{\"type\":\"tool\"\\,\"name\":\"a\"\\,\"description\":\"d\"\\,\"inputSchema\":[1]\\,\"async\":false}");
+  line "toolreq.llm.tool10" (tr58_script "llm-tool|{\"type\":\"tool\"\\,\"name\":\"a\"\\,\"async\":\"yes\"}");
+  line "toolreq.llm.tool11" (tr58_script "llm-tool|{\"type\":\"namespace\"\\,\"tools\":\"nope\"}");
+  line "toolreq.llm.tool12" (tr58_script "llm-tool|{\"type\":\"namespace\"\\,\"name\":7\\,\"description\":9\\,\"tools\":[null\\,{\"name\":\"x\"}]}");
+  line "toolreq.llm.tool13" (tr58_script "llm-tool|{\"type\":\"other\"\\,\"name\":\"z\"\\,\"description\":\"q\"}");
+  line "toolreq.llm.genfields" (tr58_script "llm-genfields");
+  line "toolreq.llm.choice0" (tr58_script "llm-choice|auto");
+  line "toolreq.llm.choice1" (tr58_script "llm-choice|none");
+  line "toolreq.llm.choice2" (tr58_script "llm-choice|required");
+  line "toolreq.llm.choice3" (tr58_script "llm-choice|read");
+  line "toolreq.llm.choice4" (tr58_script "llm-choice|");
+  line "toolreq.llm.choice5" (tr58_script "llm-choice|AUTO");
+  line "toolreq.llm.choice6" (tr58_script "llm-choice|a\"b");
+  line "toolreq.llm.choice7" (tr58_script "llm-choice|a\\\\b");
+  line "toolreq.llm.choice8" (tr58_script "llm-choice|a\\tb");
+  line "toolreq.llm.result0" (tr58_script "llm-result|-|\"hello\";llm-part|call1|read|-|\"hello\"");
+  line "toolreq.llm.result1" (tr58_script "llm-result|-|{\"a\":1};llm-part|call1|read|-|{\"a\":1}");
+  line "toolreq.llm.result2" (tr58_script "llm-result|-|42;llm-part|call1|read|-|42");
+  line "toolreq.llm.result3" (tr58_script "llm-result|-|null;llm-part|call1|read|-|null");
+  line "toolreq.llm.result4" (tr58_script "llm-result|-|[1];llm-part|call1|read|-|[1]");
+  line "toolreq.llm.result5" (tr58_script "llm-result|s:json|\"x\";llm-part|call1|read|s:json|\"x\"");
+  line "toolreq.llm.result6" (tr58_script "llm-result|s:text|{\"a\":1};llm-part|call1|read|s:text|{\"a\":1}");
+  line "toolreq.llm.result7" (tr58_script "llm-result|s:error|\"boom\";llm-part|call1|read|s:error|\"boom\"");
+  line "toolreq.llm.result8" (tr58_script "llm-result|s:content|[{\"type\":\"text\"\\,\"text\":\"hi\"}];llm-part|call1|read|s:content|[{\"type\":\"text\"\\,\"text\":\"hi\"}]");
+  line "toolreq.llm.text0" (tr58_script "llm-text|-|hi");
+  line "toolreq.llm.text1" (tr58_script "llm-text|s:ephemeral|sys");
+  line "toolreq.llm.text2" (tr58_script "llm-text|s:|x");
+  line "toolreq.llm.msgs" (tr58_script "llm-msg|user|hello;llm-msg|assistant|hi there;llm-msg|system|[{\"type\":\"text\"\\,\"text\":\"s1\"}\\,{\"type\":\"text\"\\,\"text\":\"s2\"}];llm-msg|tool|[{\"type\":\"tool-result\"\\,\"id\":\"c1\"\\,\"name\":\"read\"\\,\"result\":{\"type\":\"text\"\\,\"value\":\"ok\"}}];llm-msg|system|[]");
+  line "toolreq.llm.req0" (tr58_script "llm-req|m1|anthropic|-|s:hello|[]|[]|-|-|-|-|-|-|-");
+  line "toolreq.llm.req1" (tr58_script "llm-req|m1|openai|s:You are helpful|-|[]|[]|s:auto|s:1024|s:0.7|-|-|-|-");
+  line "toolreq.llm.req2" (tr58_script "llm-req|gpt|openai|s:sys|s:prompt|[{\"role\":\"user\"\\,\"content\":[{\"type\":\"text\"\\,\"text\":\"a\"}]}\\,{\"role\":\"assistant\"\\,\"content\":[]}]|[{\"name\":\"read\"\\,\"description\":\"R\"}]|s:tool:read|s:0|s:1|s:{\"x\":1}|s:{\"headers\":{}}|s:{\"thinking\":true}|s:{\"compat\":1}");
+  line "toolreq.llm.req3" (tr58_script "llm-req|m|p|s:|s:|[]|[]|s:none|-|s:0.00001|s:null|s:\"s\"|s:[]|s:true");
+  line "toolreq.llm.req4" (tr58_script "llm-req|m|p|-|-|[]|[{\"type\":\"namespace\"\\,\"name\":\"fs\"\\,\"tools\":[{\"name\":\"r\"}]}]|s:required|s:999999|s:2.5|-|-|-|-");
+  line "toolreq.llm.req5" (tr58_script "llm-req|m|p|-|s:p2|[{\"role\":\"tool\"\\,\"content\":[{\"type\":\"tool-result\"}]}]|[]|-|-|s:1000000|-|-|-|-");
+  line "toolreq.md.google0_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"MAX_TOKENS\"}]}");
+  line "toolreq.md.google0_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"MAX_TOKENS\"}]}");
+  line "toolreq.md.google0_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"MAX_TOKENS\"}]}");
+  line "toolreq.md.google1_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SAFETY\"}]}");
+  line "toolreq.md.google1_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SAFETY\"}]}");
+  line "toolreq.md.google1_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SAFETY\"}]}");
+  line "toolreq.md.google2_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"PROHIBITED_CONTENT\"}]}");
+  line "toolreq.md.google2_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"PROHIBITED_CONTENT\"}]}");
+  line "toolreq.md.google2_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"PROHIBITED_CONTENT\"}]}");
+  line "toolreq.md.google3_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"BLOCKLIST\"}]}");
+  line "toolreq.md.google3_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"BLOCKLIST\"}]}");
+  line "toolreq.md.google3_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"BLOCKLIST\"}]}");
+  line "toolreq.md.google4_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SPII\"}]}");
+  line "toolreq.md.google4_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SPII\"}]}");
+  line "toolreq.md.google4_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"SPII\"}]}");
+  line "toolreq.md.google5_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"STOP\"}]}");
+  line "toolreq.md.google5_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"STOP\"}]}");
+  line "toolreq.md.google5_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"STOP\"}]}");
+  line "toolreq.md.google6_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}");
+  line "toolreq.md.google6_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}");
+  line "toolreq.md.google6_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}");
+  line "toolreq.md.google7_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"OTHER\"}]}");
+  line "toolreq.md.google7_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"OTHER\"}]}");
+  line "toolreq.md.google7_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}\\,\"finishReason\":\"OTHER\"}]}");
+  line "toolreq.md.google8_0" (tr58_script "md-google|speech|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}}]}");
+  line "toolreq.md.google8_1" (tr58_script "md-google|transcription|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}}]}");
+  line "toolreq.md.google8_2" (tr58_script "md-google|image|{\"candidates\":[{\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"partial words\"}}\\,{\"text\":\"x\"}]}}]}");
+  line "toolreq.md.googlebody0" (tr58_script "md-google|transcription|{};md-google|speech|{}");
+  line "toolreq.md.googlebody1" (tr58_script "md-google|transcription|{\"candidates\":[]};md-google|speech|{\"candidates\":[]}");
+  line "toolreq.md.googlebody2" (tr58_script "md-google|transcription|{\"candidates\":[{}]};md-google|speech|{\"candidates\":[{}]}");
+  line "toolreq.md.googlebody3" (tr58_script "md-google|transcription|{\"candidates\":\"x\"};md-google|speech|{\"candidates\":\"x\"}");
+  line "toolreq.md.googlebody4" (tr58_script "md-google|transcription|[];md-google|speech|[]");
+  line "toolreq.md.googlebody5" (tr58_script "md-google|transcription|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"\\,\"content\":{\"parts\":[]}}]};md-google|speech|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"\\,\"content\":{\"parts\":[]}}]}");
+  line "toolreq.md.googlebody6" (tr58_script "md-google|transcription|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]};md-google|speech|{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]}");
+  line "toolreq.md.collect0" (tr58_script "md-collect|;md-collect2|image|;md-collect2|speech|;md-collect2|transcription|");
+  line "toolreq.md.collect1" (tr58_script "md-collect|finish;md-collect2|image|finish;md-collect2|speech|finish;md-collect2|transcription|finish");
+  line "toolreq.md.collect2" (tr58_script "md-collect|a\\,finish\\,b;md-collect2|image|a\\,finish\\,b;md-collect2|speech|a\\,finish\\,b;md-collect2|transcription|a\\,finish\\,b");
+  line "toolreq.md.collect3" (tr58_script "md-collect|a\\,b;md-collect2|image|a\\,b;md-collect2|speech|a\\,b;md-collect2|transcription|a\\,b");
+  line "toolreq.md.collect4" (tr58_script "md-collect|finish\\,finish;md-collect2|image|finish\\,finish;md-collect2|speech|finish\\,finish;md-collect2|transcription|finish\\,finish");
+  line "toolreq.md.checkpoint0" (tr58_script "md-checkpoint|{\"output\":[{\"type\":\"compaction\"\\,\"id\":\"c1\"}\\,{\"x\":1}]}");
+  line "toolreq.md.checkpoint1" (tr58_script "md-checkpoint|{\"output\":[]}");
+  line "toolreq.md.checkpoint2" (tr58_script "md-checkpoint|{}");
+  line "toolreq.md.checkpoint3" (tr58_script "md-checkpoint|{\"output\":\"x\"}");
+  line "toolreq.md.replay" (tr58_script "md-replay|{\"type\":\"compaction\"\\,\"id\":\"c1\"}|[{\"type\":\"message\"}\\,{\"type\":\"function_call\"}];md-replay|null|[];md-toolresult|call1|output text;md-toolresult||");
+  line "toolreq.md.chunk0" (tr58_script "md-chunk|abcdef|2");
+  line "toolreq.md.chunk1" (tr58_script "md-chunk|abc|5");
+  line "toolreq.md.chunk2" (tr58_script "md-chunk||3");
+  line "toolreq.md.chunk3" (tr58_script "md-chunk|abc|0");
+  line "toolreq.md.chunk4" (tr58_script "md-chunk|abc|-1");
+  line "toolreq.md.chunk5" (tr58_script "md-chunk|a\\,b\\;c|2");
+  line "toolreq.md.sse0_1" (tr58_script "md-sse-chunks|1|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n");
+  line "toolreq.md.sse0_3" (tr58_script "md-sse-chunks|3|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n");
+  line "toolreq.md.sse0_7" (tr58_script "md-sse-chunks|7|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n");
+  line "toolreq.md.sse0_1000" (tr58_script "md-sse-chunks|1000|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-sse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n;md-issse|data: {\"a\":1}\\n\\ndata: {\"b\":2}\\n\\n");
+  line "toolreq.md.sse1_1" (tr58_script "md-sse-chunks|1|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n");
+  line "toolreq.md.sse1_3" (tr58_script "md-sse-chunks|3|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n");
+  line "toolreq.md.sse1_7" (tr58_script "md-sse-chunks|7|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n");
+  line "toolreq.md.sse1_1000" (tr58_script "md-sse-chunks|1000|data: [DONE]\\n\\n;md-sse|data: [DONE]\\n\\n;md-issse|data: [DONE]\\n\\n");
+  line "toolreq.md.sse2_1" (tr58_script "md-sse-chunks|1|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n");
+  line "toolreq.md.sse2_3" (tr58_script "md-sse-chunks|3|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n");
+  line "toolreq.md.sse2_7" (tr58_script "md-sse-chunks|7|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n");
+  line "toolreq.md.sse2_1000" (tr58_script "md-sse-chunks|1000|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-sse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n;md-issse|data: {\"a\":1}\\r\\n\\r\\ndata: [DONE]\\r\\n\\r\\n");
+  line "toolreq.md.sse3_1" (tr58_script "md-sse-chunks|1|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse3_3" (tr58_script "md-sse-chunks|3|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse3_7" (tr58_script "md-sse-chunks|7|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse3_1000" (tr58_script "md-sse-chunks|1000|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|: keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse4_1" (tr58_script "md-sse-chunks|1|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse4_3" (tr58_script "md-sse-chunks|3|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse4_7" (tr58_script "md-sse-chunks|7|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse4_1000" (tr58_script "md-sse-chunks|1000|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: : keepalive\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse5_1" (tr58_script "md-sse-chunks|1|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse5_3" (tr58_script "md-sse-chunks|3|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse5_7" (tr58_script "md-sse-chunks|7|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse5_1000" (tr58_script "md-sse-chunks|1000|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data: null\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data: null\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse6_1" (tr58_script "md-sse-chunks|1|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse6_3" (tr58_script "md-sse-chunks|3|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse6_7" (tr58_script "md-sse-chunks|7|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse6_1000" (tr58_script "md-sse-chunks|1000|event: message\\ndata: {\"x\":1}\\n\\n;md-sse|event: message\\ndata: {\"x\":1}\\n\\n;md-issse|event: message\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse7_1" (tr58_script "md-sse-chunks|1|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n");
+  line "toolreq.md.sse7_3" (tr58_script "md-sse-chunks|3|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n");
+  line "toolreq.md.sse7_7" (tr58_script "md-sse-chunks|7|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n");
+  line "toolreq.md.sse7_1000" (tr58_script "md-sse-chunks|1000|data:{\"nospace\":1}\\n\\n;md-sse|data:{\"nospace\":1}\\n\\n;md-issse|data:{\"nospace\":1}\\n\\n");
+  line "toolreq.md.sse8_1" (tr58_script "md-sse-chunks|1|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n");
+  line "toolreq.md.sse8_3" (tr58_script "md-sse-chunks|3|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n");
+  line "toolreq.md.sse8_7" (tr58_script "md-sse-chunks|7|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n");
+  line "toolreq.md.sse8_1000" (tr58_script "md-sse-chunks|1000|data:  two-spaces\\n\\n;md-sse|data:  two-spaces\\n\\n;md-issse|data:  two-spaces\\n\\n");
+  line "toolreq.md.sse9_1" (tr58_script "md-sse-chunks|1|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n");
+  line "toolreq.md.sse9_3" (tr58_script "md-sse-chunks|3|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n");
+  line "toolreq.md.sse9_7" (tr58_script "md-sse-chunks|7|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n");
+  line "toolreq.md.sse9_1000" (tr58_script "md-sse-chunks|1000|data: line1\\ndata: line2\\n\\n;md-sse|data: line1\\ndata: line2\\n\\n;md-issse|data: line1\\ndata: line2\\n\\n");
+  line "toolreq.md.sse10_1" (tr58_script "md-sse-chunks|1|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n");
+  line "toolreq.md.sse10_3" (tr58_script "md-sse-chunks|3|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n");
+  line "toolreq.md.sse10_7" (tr58_script "md-sse-chunks|7|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n");
+  line "toolreq.md.sse10_1000" (tr58_script "md-sse-chunks|1000|data: {\"unclosed\":1}\\n;md-sse|data: {\"unclosed\":1}\\n;md-issse|data: {\"unclosed\":1}\\n");
+  line "toolreq.md.sse11_1" (tr58_script "md-sse-chunks|1|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r");
+  line "toolreq.md.sse11_3" (tr58_script "md-sse-chunks|3|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r");
+  line "toolreq.md.sse11_7" (tr58_script "md-sse-chunks|7|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r");
+  line "toolreq.md.sse11_1000" (tr58_script "md-sse-chunks|1000|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-sse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r;md-issse|data: {\"a\":1}\\r\\rdata: {\"b\":2}\\r\\r");
+  line "toolreq.md.sse12_1" (tr58_script "md-sse-chunks|1|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n");
+  line "toolreq.md.sse12_3" (tr58_script "md-sse-chunks|3|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n");
+  line "toolreq.md.sse12_7" (tr58_script "md-sse-chunks|7|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n");
+  line "toolreq.md.sse12_1000" (tr58_script "md-sse-chunks|1000|ï»¿data: {\"bom\":1}\\n\\n;md-sse|ï»¿data: {\"bom\":1}\\n\\n;md-issse|ï»¿data: {\"bom\":1}\\n\\n");
+  line "toolreq.md.sse13_1" (tr58_script "md-sse-chunks|1|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse13_3" (tr58_script "md-sse-chunks|3|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse13_7" (tr58_script "md-sse-chunks|7|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse13_1000" (tr58_script "md-sse-chunks|1000|data\\n\\ndata: {\"x\":1}\\n\\n;md-sse|data\\n\\ndata: {\"x\":1}\\n\\n;md-issse|data\\n\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse14_1" (tr58_script "md-sse-chunks|1|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse14_3" (tr58_script "md-sse-chunks|3|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse14_7" (tr58_script "md-sse-chunks|7|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse14_1000" (tr58_script "md-sse-chunks|1000|retry: 100\\ndata: {\"x\":1}\\n\\n;md-sse|retry: 100\\ndata: {\"x\":1}\\n\\n;md-issse|retry: 100\\ndata: {\"x\":1}\\n\\n");
+  line "toolreq.md.sse15_1" (tr58_script "md-sse-chunks|1|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n");
+  line "toolreq.md.sse15_3" (tr58_script "md-sse-chunks|3|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n");
+  line "toolreq.md.sse15_7" (tr58_script "md-sse-chunks|7|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n");
+  line "toolreq.md.sse15_1000" (tr58_script "md-sse-chunks|1000|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-sse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n;md-issse|data: {\"type\":\"response.completed\"}\\n\\ndata: {\"after\":1}\\n\\n");
+  line "toolreq.md.sse16_1" (tr58_script "md-sse-chunks|1|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n");
+  line "toolreq.md.sse16_3" (tr58_script "md-sse-chunks|3|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n");
+  line "toolreq.md.sse16_7" (tr58_script "md-sse-chunks|7|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n");
+  line "toolreq.md.sse16_1000" (tr58_script "md-sse-chunks|1000|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-sse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n;md-issse|data: not-json\\n\\ndata: {\"ok\":1}\\n\\n");
+  line "toolreq.md.sse17_1" (tr58_script "md-sse-chunks|1|;md-sse|;md-issse|");
+  line "toolreq.md.sse17_3" (tr58_script "md-sse-chunks|3|;md-sse|;md-issse|");
+  line "toolreq.md.sse17_7" (tr58_script "md-sse-chunks|7|;md-sse|;md-issse|");
+  line "toolreq.md.sse17_1000" (tr58_script "md-sse-chunks|1000|;md-sse|;md-issse|");
+  line "toolreq.md.sse18_1" (tr58_script "md-sse-chunks|1|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}");
+  line "toolreq.md.sse18_3" (tr58_script "md-sse-chunks|3|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}");
+  line "toolreq.md.sse18_7" (tr58_script "md-sse-chunks|7|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}");
+  line "toolreq.md.sse18_1000" (tr58_script "md-sse-chunks|1000|data: {\"a\":1};md-sse|data: {\"a\":1};md-issse|data: {\"a\":1}");
+  line "toolreq.md.issse0" (tr58_script "md-issse|data: x");
+  line "toolreq.md.issse1" (tr58_script "md-issse|event: y");
+  line "toolreq.md.issse2" (tr58_script "md-issse|: ping");
+  line "toolreq.md.issse3" (tr58_script "md-issse|x\\ndata: y");
+  line "toolreq.md.issse4" (tr58_script "md-issse|plain");
+  line "toolreq.md.issse5" (tr58_script "md-issse|");
+  line "toolreq.md.issse6" (tr58_script "md-issse| data: x");
+  line "toolreq.md.img0" (tr58_script "md-img|openai-images|[]");
+  line "toolreq.md.img1" (tr58_script "md-img|openai-images|[{\"type\":\"image_generation.partial_image\"\\,\"b64_json\":\"p\"}]");
+  line "toolreq.md.img2" (tr58_script "md-img|openai-images|[{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"AAA\"\\,\"output_format\":\"jpeg\"\\,\"usage\":{\"n\":1}}]");
+  line "toolreq.md.img3" (tr58_script "md-img|openai-images|[{\"type\":\"image_edit.completed\"\\,\"b64_json\":\"BBB\"}]");
+  line "toolreq.md.img4" (tr58_script "md-img|openai-images|[{\"type\":\"image_generation.completed\"}\\,{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"C\"}]");
+  line "toolreq.md.img5" (tr58_script "md-img|openai-images|[{\"type\":\"error\"\\,\"error\":{\"message\":\"boom\"}}]");
+  line "toolreq.md.img6" (tr58_script "md-img|openai-images|[{\"type\":\"error\"}]");
+  line "toolreq.md.img7" (tr58_script "md-img|openai-images|[{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"A\"\\,\"usage\":{\"u\":1}}\\,{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"B\"}]");
+  line "toolreq.md.img8" (tr58_script "md-img|openai-images|[{\"type\":\"unknown\"}\\,{\"type\":\"image_generation.completed\"\\,\"b64_json\":\"Z\"\\,\"output_format\":\"webp\"}]");
+  line "toolreq.md.trx0" (tr58_script "md-trx|openai-transcription|[]");
+  line "toolreq.md.trx1" (tr58_script "md-trx|openai-transcription|[{\"type\":\"transcript.text.delta\"\\,\"delta\":\"he\"}]");
+  line "toolreq.md.trx2" (tr58_script "md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"hello\"\\,\"language\":\"EN\"\\,\"durationSeconds\":1.5\\,\"usage\":{\"s\":2}}]");
+  line "toolreq.md.trx3" (tr58_script "md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"hi\"\\,\"duration\":2}]");
+  line "toolreq.md.trx4" (tr58_script "md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"}]");
+  line "toolreq.md.trx5" (tr58_script "md-trx|openai-transcription|[{\"type\":\"error\"\\,\"error\":{\"message\":\"bad audio\"}}]");
+  line "toolreq.md.trx6" (tr58_script "md-trx|openai-transcription|[{\"type\":\"error\"\\,\"error\":{}}]");
+  line "toolreq.md.trx7" (tr58_script "md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"first\"}\\,{\"type\":\"transcript.text.done\"\\,\"text\":\"second\"\\,\"language\":\"fr\"}]");
+  line "toolreq.md.trx8" (tr58_script "md-trx|openai-transcription|[{\"type\":\"transcript.text.done\"\\,\"text\":\"x\"\\,\"durationSeconds\":\"3\"}]");
+  line "toolreq.rn.ask_auto0_0" (tr58_script "rn-create|tui|auto0|none|-|always|s:fb;rn-ask|0|bash;rn-stats");
+  line "toolreq.rn.ask_auto0_1" (tr58_script "rn-create|tui|auto0|none|-|always|s:fb;rn-ask|1|bash;rn-stats");
+  line "toolreq.rn.ask_auto1_0" (tr58_script "rn-create|tui|auto1|none|-|always|s:fb;rn-ask|0|bash;rn-stats");
+  line "toolreq.rn.ask_auto1_1" (tr58_script "rn-create|tui|auto1|none|-|always|s:fb;rn-ask|1|bash;rn-stats");
+  line "toolreq.rn.ask_autoaccept_0" (tr58_script "rn-create|tui|autoaccept|none|-|always|s:fb;rn-ask|0|bash;rn-stats");
+  line "toolreq.rn.ask_autoaccept_1" (tr58_script "rn-create|tui|autoaccept|none|-|always|s:fb;rn-ask|1|bash;rn-stats");
+  line "toolreq.rn.ask_interactive_0" (tr58_script "rn-create|tui|interactive|none|-|always|s:fb;rn-ask|0|bash;rn-stats");
+  line "toolreq.rn.ask_interactive_1" (tr58_script "rn-create|tui|interactive|none|-|always|s:fb;rn-ask|1|bash;rn-stats");
+  line "toolreq.rn.exit_succeeded" (tr58_script "rn-exit|succeeded;rn-stop|succeeded|-|-;rn-stop|succeeded|s:length|-;rn-stop|succeeded|s:content-filter|-;rn-stop|succeeded|-|s:aborted;rn-stop|succeeded|s:length|s:provider.content-filter");
+  line "toolreq.rn.exit_no-work" (tr58_script "rn-exit|no-work;rn-stop|no-work|-|-;rn-stop|no-work|s:length|-;rn-stop|no-work|s:content-filter|-;rn-stop|no-work|-|s:aborted;rn-stop|no-work|s:length|s:provider.content-filter");
+  line "toolreq.rn.exit_failed_boom" (tr58_script "rn-exit|failed:boom;rn-stop|failed:boom|-|-;rn-stop|failed:boom|s:length|-;rn-stop|failed:boom|s:content-filter|-;rn-stop|failed:boom|-|s:aborted;rn-stop|failed:boom|s:length|s:provider.content-filter");
+  line "toolreq.rn.exit_interrupted" (tr58_script "rn-exit|interrupted;rn-stop|interrupted|-|-;rn-stop|interrupted|s:length|-;rn-stop|interrupted|s:content-filter|-;rn-stop|interrupted|-|s:aborted;rn-stop|interrupted|s:length|s:provider.content-filter");
+  line "toolreq.rn.exit_declined" (tr58_script "rn-exit|declined;rn-stop|declined|-|-;rn-stop|declined|s:length|-;rn-stop|declined|s:content-filter|-;rn-stop|declined|-|s:aborted;rn-stop|declined|s:length|s:provider.content-filter");
+  line "toolreq.rn.exit_busy" (tr58_script "rn-exit|busy;rn-stop|busy|-|-;rn-stop|busy|s:length|-;rn-stop|busy|s:content-filter|-;rn-stop|busy|-|s:aborted;rn-stop|busy|s:length|s:provider.content-filter");
+  line "toolreq.rn.surface_run" (tr58_script "rn-surface|run");
+  line "toolreq.rn.surface_tui" (tr58_script "rn-surface|tui");
+  line "toolreq.rn.surface_acp" (tr58_script "rn-surface|acp");
+  line "toolreq.rn.events" (tr58_script "rn-create|run|auto0|none|-|once|-;rn-event|step|s1:1:1;rn-event|step|s1:2:1;rn-event|retry|s1:1:500:rate;rn-event|title|s1:Hello;rn-event|admitted|prompt text;rn-event|idle|s1:succeeded;rn-stats");
+  line "toolreq.rn.compact_skipped_False" (tr58_script "rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|model-x|12;rn-planq|skipped;rn-maybe|s1|auto;rn-lastcomp;rn-stats");
+  line "toolreq.rn.compact_skipped_True" (tr58_script "rn-create|tui|autoaccept|on|s:the summary|once|-;rn-session|s1|model-x|12;rn-planq|skipped;rn-maybe|s1|auto;rn-lastcomp;rn-stats");
+  line "toolreq.rn.compact_proceed-none_False" (tr58_script "rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|model-x|12;rn-planq|proceed-none;rn-maybe|s1|auto;rn-lastcomp;rn-stats");
+  line "toolreq.rn.compact_proceed-none_True" (tr58_script "rn-create|tui|autoaccept|on|s:the summary|once|-;rn-session|s1|model-x|12;rn-planq|proceed-none;rn-maybe|s1|auto;rn-lastcomp;rn-stats");
+  line "toolreq.rn.compact_proceed_False" (tr58_script "rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|model-x|12;rn-planq|proceed;rn-maybe|s1|auto;rn-lastcomp;rn-stats");
+  line "toolreq.rn.compact_proceed_True" (tr58_script "rn-create|tui|autoaccept|on|s:the summary|once|-;rn-session|s1|model-x|12;rn-planq|proceed;rn-maybe|s1|auto;rn-lastcomp;rn-stats");
+  line "toolreq.rn.compact_none" (tr58_script "rn-create|tui|autoaccept|none|s:sum|once|-;rn-session|s1|m|3;rn-maybe|s1|auto;rn-compactnow|s1");
+  line "toolreq.rn.compact_nosession" (tr58_script "rn-create|tui|autoaccept|on|s:sum|once|-;rn-maybe|ghost|overflow;rn-session|s1||0;rn-planq|proceed;rn-compactnow|s1;rn-lastcomp");
+  line "toolreq.rn.prompt_ok" (tr58_script "rn-create|run|auto1|none|-|once|-;rn-admitq|ok;rn-drainq|succeeded;rn-prompt|s1|s:msg1|hello|steer;rn-stats");
+  line "toolreq.rn.prompt_admit_err" (tr58_script "rn-create|run|auto0|none|-|once|-;rn-admitq|error:no session;rn-prompt|s1|-|hello|queue;rn-runprompt|s1|-|again");
+  line "toolreq.rn.prompt_compact" (tr58_script "rn-create|tui|autoaccept|on|s:sum|once|-;rn-session|s1|m|5;rn-planq|proceed;rn-drainq|busy;rn-tui|s1|steer this;rn-stats;rn-lastcomp");
+  line "toolreq.rn.runprompt_outcomes" (tr58_script "rn-create|run|auto0|none|-|once|-;rn-drainq|succeeded;rn-runprompt|s1|-|a;rn-drainq|failed:net;rn-runprompt|s1|s:id2|b;rn-drainq|no-work;rn-runprompt|s1|-|c");
+  line "toolreq.rn.acp_prompt" (tr58_script "rn-create|acp|interactive|none|-|once|-;rn-drainq|interrupted;rn-acpprompt|s1|hello;rn-admitq|error:gone;rn-acpprompt|s1|again");
+  line "toolreq.rn.drain_queue" (tr58_script "rn-create|tui|autoaccept|on|-|once|-;rn-session|s1|m|2;rn-planq|skipped;rn-drainq|declined;rn-drain|s1|false;rn-drainq|error:gone;rn-drain|s1|true;rn-queue|s1|later;rn-admitq|error:full;rn-queue|s1|later2");
+  line "toolreq.rn.active_pending" (tr58_script "rn-create|tui|autoaccept|none|-|once|-;rn-active|s1;rn-pending|s1;rn-setactive|s1|1;rn-setpending|s1|3;rn-active|s1;rn-pending|s1;rn-interrupt|s1;rn-setactive|s1|0;rn-active|s1");
+  line "toolreq.du.caps" (tr58_script "du-caps");
+  line "toolreq.du.handshake0" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]}");
+  line "toolreq.du.handshake1" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[2\\,1]\\,\"requiredCapabilities\":[\"ui.type\"\\,\"ui.state\"]}");
+  line "toolreq.du.handshake2" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"core\"\\,\"offeredVersions\":[1]}");
+  line "toolreq.du.handshake3" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"offeredVersions\":[1]}");
+  line "toolreq.du.handshake4" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[2]}");
+  line "toolreq.du.handshake5" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"}");
+  line "toolreq.du.handshake6" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[\"1\"]}");
+  line "toolreq.du.handshake7" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]\\,\"requiredCapabilities\":[\"ui.nope\"\\,\"ui.alsono\"]}");
+  line "toolreq.du.handshake8" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]\\,\"requiredCapabilities\":\"ui.type\"}");
+  line "toolreq.du.handshake9" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handshake|{}");
+  line "toolreq.du.handle0" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.capture|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle1" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.state|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle2" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.snapshot|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle3" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.matches|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle4" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.recording.finish|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle5" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.recording.pointer|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle6" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.type|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle7" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.press|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle8" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.enter|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle9" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.arrow|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle10" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.focus|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle11" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.click|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle12" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.click.semantic|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle13" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.mouse|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle14" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|ui.resize|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle15" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle|unknown.method|{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle16" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-handle||{\"text\":\"hello\"\\,\"x\":1}");
+  line "toolreq.du.handle_err" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|cannot type;du-handle|ui.type|{\"text\":\"x\"};du-handle|ui.matches|{\"text\":\"bye\"};du-handle|ui.matches|{}");
+  line "toolreq.du.dispatch0" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":1\\,\"method\":\"ui.state\"\\,\"params\":{}}");
+  line "toolreq.du.dispatch1" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":\"abc\"\\,\"method\":\"ui.capture\"}");
+  line "toolreq.du.dispatch2" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"method\":\"ui.state\"\\,\"params\":{}}");
+  line "toolreq.du.dispatch3" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":2\\,\"method\":\"nope\"\\,\"params\":{}}");
+  line "toolreq.du.dispatch4" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"method\":\"nope\"}");
+  line "toolreq.du.dispatch5" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":3\\,\"method\":\"simulation.handshake\"\\,\"params\":{\"expectedRole\":\"ui\"\\,\"offeredVersions\":[1]}}");
+  line "toolreq.du.dispatch6" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"jsonrpc\":\"2.0\"\\,\"id\":4\\,\"method\":\"ui.type\"\\,\"params\":{\"text\":\"hi\"}}");
+  line "toolreq.du.dispatch7" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|not json");
+  line "toolreq.du.dispatch8" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"id\":5\\,\"method\":}");
+  line "toolreq.du.dispatch9" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"id\":null\\,\"method\":\"ui.snapshot\"\\,\"params\":null}");
+  line "toolreq.du.dispatch10" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|[1\\,2]");
+  line "toolreq.du.dispatch11" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-dispatch|{\"id\":6}");
+  line "toolreq.du.dispatch_exec_err" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|exec failed;du-dispatch|{\"id\":9\\,\"method\":\"ui.click\"\\,\"params\":{\"x\":1\\,\"y\":2}}");
+  line "toolreq.du.endpoint0" (tr58_script "du-endpoint|ws://127.0.0.1:8080");
+  line "toolreq.du.endpoint1" (tr58_script "du-endpoint|ws://127.0.0.1:0");
+  line "toolreq.du.endpoint2" (tr58_script "du-endpoint|ws://127.0.0.1:8080/path");
+  line "toolreq.du.endpoint3" (tr58_script "du-endpoint|ws://127.0.0.1:");
+  line "toolreq.du.endpoint4" (tr58_script "du-endpoint|ws://localhost:8080");
+  line "toolreq.du.endpoint5" (tr58_script "du-endpoint|http://127.0.0.1:80");
+  line "toolreq.du.endpoint6" (tr58_script "du-endpoint|ws://127.0.0.1:abc");
+  line "toolreq.du.endpoint7" (tr58_script "du-endpoint|ws://127.0.0.1:-1");
+  line "toolreq.du.endpoint8" (tr58_script "du-endpoint|ws://127.0.0.1:+42");
+  line "toolreq.du.endpoint9" (tr58_script "du-endpoint|ws://127.0.0.1:1_000");
+  line "toolreq.du.endpoint10" (tr58_script "du-endpoint|ws://127.0.0.1:0x10");
+  line "toolreq.du.endpoint11" (tr58_script "du-endpoint|");
+  line "toolreq.du.header0" (tr58_script "du-header|GET / HTTP/1.1\\nHost: x\\nSec-WebSocket-Key: abc123|sec-websocket-key");
+  line "toolreq.du.header1" (tr58_script "du-header|A: 1\\nB:2\\nA: 3|a");
+  line "toolreq.du.header2" (tr58_script "du-header|X-Test:  spaced  \\nY: z|x-test");
+  line "toolreq.du.header3" (tr58_script "du-header|NoColon\\nB: 2|nocolon");
+  line "toolreq.du.header4" (tr58_script "du-header||x");
+  line "toolreq.du.header5" (tr58_script "du-header|Content-Type: text/plain|missing");
+  line "toolreq.du.serve_rpc" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81b8010203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79");
+  line "toolreq.du.serve_split" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f7374\\,3a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a\\,81b801\\,0203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79");
+  line "toolreq.du.serve_ping_close" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a898801020304716b6d636563776588820102030402ea");
+  line "toolreq.du.serve_fragment" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a0194010203047a2069776e6c717462203926332c33262d206a6080a40102030423383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79");
+  line "toolreq.du.serve_unmasked" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81026869");
+  line "toolreq.du.serve_no_key" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a20780d0a0d0a");
+  line "toolreq.du.serve_closed_early" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f2048545450");
+  line "toolreq.du.serve_empty" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|");
+  line "toolreq.du.serve_binary" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a82b8010203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79");
+  line "toolreq.du.serve_pong_other" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a8a8101020304798381010203047881b8010203047a2069776e6c717462203926332c33262d206a6023383228236f6670696d67263b20766d2f7177657567212823726276606f70263b797e79");
+  line "toolreq.du.serve_exec" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|nope;du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81b2010203047a206a6023383128236f6670696d67263b20766d2f767a7464202f26716371656c71213e7a2077617976213e236a6a267c7f");
+  line "toolreq.du.serve_big" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81fe00fb010203047a206a6023383028236f6670696d67263b20766d2f6f6270626a6677232e2174607062697220397f2376667c75203926696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c237f7e");
+  line "toolreq.du.start_stop" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-start|ws://127.0.0.1:0|2.0.0|45678;du-url;du-stop;du-start|ws://127.0.0.1:9999|2.0.1|1;du-url;du-start|ws://bad:1|2.0.2|1");

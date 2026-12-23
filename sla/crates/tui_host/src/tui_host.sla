@@ -50704,3 +50704,3418 @@ fn th_xt_turn_of_sse(include_done: i64, body: Str) -> Str {
     }
     return th_xt_turn_fold_lines(&payloads);
 }
+
+// ---------- toolreq (TUI58) ----------
+// lib/ai_tool_stream.ml: start/append_or_start/
+// append_existing/finish/finish_all/partial_input over
+// insertion-ordered state, event_to_json (Ai_core
+// parse_partial repair+fallback mirror, Json mirror).
+// lib/ai_llm_request.ml: tool_entry codecs,
+// generation_option_fields, tool_choice, tool_result
+// value/part, text/user/assistant/system/tool messages,
+// make_request normalization.
+// lib/runner_multistep.ml: surface, permission modes
+// (noninteractive/autoaccept/interactive), stats,
+// compaction trigger (plan/summarize injected scripted),
+// prompt/drain/run/tui/acp outcome mapping, stop_reason.
+// lib/ai_media_outcomes.ml: google_media_outcome,
+// collect media/image/transcription, compaction
+// checkpoint replay, chunk_bytes, SSE payloads/events,
+// is_sse_body.
+// lib/drive_ui.ml: capabilities, handshake, handle,
+// dispatch JSON-RPC, parse_endpoint, header_value,
+// serve_client frame loop (websocket handshake/frames),
+// start/url/stop (socket/thread injected scripted).
+// Specs: script ops ; fields | esc \\ \| \; \, \t \n
+// \r \0 \xNN (th_xt_esc), opt -|s:v, json rendered.
+
+fn th_tr_trim(s: Str) -> Str {
+    let lo: u64 = 0;
+    let hi: u64 = s.len;
+    while lo < hi {
+        let b: i64 = str_byte(s, lo);
+        if b == 32 || b == 9 || b == 10 || b == 13
+            || b == 12 {
+            lo = lo + 1;
+        } else { break; };
+    }
+    while hi > lo {
+        let b: i64 = str_byte(s, hi - 1);
+        if b == 32 || b == 9 || b == 10 || b == 13
+            || b == 12 {
+            hi = hi - 1;
+        } else { break; };
+    }
+    return str_sub(s, lo, hi - lo);
+}
+fn th_tr_split(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if s.len == 0 { return out; };
+    let cur: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 92 && i + 1 < s.len {
+            th_push_u8(&cur, 92);
+            th_push_u8(&cur, str_byte(s, i + 1) as u8);
+            i = i + 2;
+        } else if b == sep {
+            th_push_str(&out, str_from_vec(cur));
+            cur = Vec::new();
+            i = i + 1;
+        } else {
+            th_push_u8(&cur, b as u8);
+            i = i + 1;
+        };
+    }
+    th_push_str(&out, str_from_vec(cur));
+    return out;
+}
+fn th_tr_f(fields: &Vec<Str>, i: i64) -> Str {
+    if i < 0 || i as u64 >= len(fields) {
+        return th_s("");
+    };
+    return th_xt_unesc(fields[i as usize]);
+}
+fn th_tr_opt(fields: &Vec<Str>, i: i64,
+             out: &Vec<Str>) -> bool {
+    let raw: Str = th_tr_f(fields, i);
+    if th_eq(raw, th_s("-")) { return false; };
+    if raw.len >= 2 && str_byte(raw, 0) == 115
+        && str_byte(raw, 1) == 58 {
+        th_push_str(out, str_sub(raw, 2, raw.len - 2));
+        return true;
+    };
+    th_push_str(out, raw);
+    return true;
+}
+fn th_tr_opt_render(has: bool, v: Str) -> Str {
+    if has == false { return th_s("-"); };
+    return th_cat(th_s("s:"), v);
+}
+fn th_tr_i64(n: i64) -> Str {
+    return th_s(format("{}", n));
+}
+fn th_tr_join(v: &Vec<Str>, sep: Str) -> Str {
+    return th_lc_join(v, sep);
+}
+fn th_tr_out(fields: &Vec<Str>) -> Str {
+    let esc: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(fields) {
+        th_push_str(&esc, th_xt_esc(fields[i as usize]));
+        i = i + 1;
+    }
+    return th_lc_join(&esc, th_s("|"));
+}
+fn th_tr_g(raw: Str) -> Str {
+    // printf %g (6 significant digits) over decimal raw
+    let s: Str = th_tr_trim(raw);
+    let i: u64 = 0;
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 45 {
+        neg = true; i = i + 1;
+    } else if i < s.len && str_byte(s, i) == 43 {
+        i = i + 1;
+    };
+    let digits: Vec<u8> = Vec::new();
+    let exp10: i64 = 0;
+    let seen_dot: bool = false;
+    let frac_digits: i64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 48 && b <= 57 {
+            th_push_u8(&digits, b as u8);
+            if seen_dot { frac_digits = frac_digits + 1; };
+            i = i + 1;
+        } else if b == 46 && seen_dot == false {
+            seen_dot = true;
+            i = i + 1;
+        } else { break; };
+    }
+    if i < s.len && (str_byte(s, i) == 101
+                     || str_byte(s, i) == 69) {
+        i = i + 1;
+        let eneg: bool = false;
+        if i < s.len && str_byte(s, i) == 45 {
+            eneg = true; i = i + 1;
+        } else if i < s.len && str_byte(s, i) == 43 {
+            i = i + 1;
+        };
+        let e: i64 = 0;
+        while i < s.len {
+            let b: i64 = str_byte(s, i);
+            if b < 48 || b > 57 { break; };
+            e = e * 10 + (b - 48);
+            i = i + 1;
+        }
+        if eneg { exp10 = 0 - e; } else { exp10 = e; };
+    };
+    // value = digits * 10^(exp10 - frac_digits)
+    let d: Str = str_from_vec(digits);
+    let lead: u64 = 0;
+    while lead < d.len && str_byte(d, lead) == 48 {
+        lead = lead + 1;
+    }
+    if lead >= d.len {
+        if neg { return th_s("-0"); };
+        return th_s("0");
+    };
+    let sig: Str = str_sub(d, lead, d.len - lead);
+    // exponent of first significant digit
+    let x: i64 = (sig.len as i64) - 1 + exp10
+        - frac_digits;
+    // round to 6 significant digits
+    let keep: Vec<u8> = Vec::new();
+    let k: u64 = 0;
+    while k < 6 && k < sig.len {
+        th_push_u8(&keep, str_byte(sig, k) as u8);
+        k = k + 1;
+    }
+    while len(keep) < 6 { th_push_u8(&keep, 48); };
+    if sig.len > 6 {
+        let next: i64 = str_byte(sig, 6);
+        let rest_nonzero: bool = false;
+        let r: u64 = 7;
+        while r < sig.len {
+            if str_byte(sig, r) != 48 {
+                rest_nonzero = true;
+            };
+            r = r + 1;
+        }
+        let up: bool = false;
+        if next > 53 { up = true; };
+        if next == 53 && rest_nonzero { up = true; };
+        if next == 53 && rest_nonzero == false
+            && (keep[5] % 2) == 1 {
+            up = true;
+        };
+        if up {
+            let pos: i64 = 5;
+            let carry: bool = true;
+            while pos >= 0 && carry {
+                if keep[pos as usize] == 57 {
+                    keep[pos as usize] = 48;
+                    pos = pos - 1;
+                } else {
+                    keep[pos as usize] =
+                        keep[pos as usize] + 1;
+                    carry = false;
+                };
+            }
+            if carry {
+                keep[0] = 49;
+                x = x + 1;
+            };
+        };
+    };
+    let kd: Str = str_from_vec(keep);
+    // strip trailing zeros for mantissa rendering
+    let last: u64 = 6;
+    while last > 1 && str_byte(kd, last - 1) == 48 {
+        last = last - 1;
+    }
+    let mant: Str = str_sub(kd, 0, last);
+    let out: Str = th_s("");
+    if neg { out = th_s("-"); };
+    if x < 0 - 4 || x >= 6 {
+        out = th_cat(out, str_sub(mant, 0, 1));
+        if mant.len > 1 {
+            out = th_cat(out, th_s("."));
+            out = th_cat(out,
+                str_sub(mant, 1, mant.len - 1));
+        };
+        out = th_cat(out, th_s("e"));
+        if x < 0 {
+            out = th_cat(out, th_s("-"));
+            x = 0 - x;
+        } else {
+            out = th_cat(out, th_s("+"));
+        };
+        if x < 10 { out = th_cat(out, th_s("0")); };
+        out = th_cat(out, th_tr_i64(x));
+        return out;
+    };
+    if x >= 0 {
+        let int_len: u64 = (x + 1) as u64;
+        let i2: u64 = 0;
+        while i2 < int_len {
+            if i2 < mant.len {
+                out = th_cat(out, str_sub(mant, i2, 1));
+            } else {
+                out = th_cat(out, th_s("0"));
+            };
+            i2 = i2 + 1;
+        }
+        if mant.len > int_len {
+            out = th_cat(out, th_s("."));
+            out = th_cat(out, str_sub(mant, int_len,
+                                      mant.len - int_len));
+        };
+        return out;
+    };
+    out = th_cat(out, th_s("0."));
+    let z: i64 = 0 - x - 1;
+    while z > 0 {
+        out = th_cat(out, th_s("0"));
+        z = z - 1;
+    }
+    out = th_cat(out, mant);
+    return out;
+}
+
+struct ThTrJson {
+    kinds: Vec<i64>, vals: Vec<Str>, keys: Vec<Str>,
+    kids: Vec<i64>, kstart: Vec<i64>, kcount: Vec<i64>
+}
+fn th_tr_json_new() -> ThTrJson {
+    return ThTrJson { kinds: Vec::new(), vals: Vec::new(),
+        keys: Vec::new(), kids: Vec::new(), kstart: Vec::new(),
+        kcount: Vec::new() };
+}
+fn th_tr_json_node(j: &ThTrJson, kind: i64, val: Str) -> i64 {
+    let idx: i64 = len(j.kinds) as i64;
+    th_push_i64(&j.kinds, kind);
+    th_push_str(&j.vals, val);
+    th_push_i64(&j.kstart, 0);
+    th_push_i64(&j.kcount, 0);
+    return idx;
+}
+fn th_tr_json_skip(s: Str, st: &Vec<i64>) {
+    let n: i64 = s.len as i64;
+    while true {
+        if st[0] == 0 && n >= 3
+            && str_byte(s, 0) == 239 && str_byte(s, 1) == 187
+            && str_byte(s, 2) == 191 {
+            st[0] = 3;
+        } else if st[0] < n {
+            let c: i64 = str_byte(s, st[0] as u64);
+            if c == 32 || c == 9 || c == 10 || c == 13 {
+                st[0] = st[0] + 1;
+            } else if c == 47 && st[0] + 1 < n
+                && str_byte(s, (st[0] + 1) as u64) == 47 {
+                while st[0] < n
+                    && str_byte(s, st[0] as u64) != 10 {
+                    st[0] = st[0] + 1;
+                }
+            } else if c == 47 && st[0] + 1 < n
+                && str_byte(s, (st[0] + 1) as u64) == 42 {
+                st[0] = st[0] + 2;
+                let closed: bool = false;
+                while st[0] + 1 < n {
+                    if str_byte(s, st[0] as u64) == 42
+                        && str_byte(s, (st[0] + 1) as u64) == 47 {
+                        st[0] = st[0] + 2;
+                        closed = true;
+                        break;
+                    };
+                    st[0] = st[0] + 1;
+                }
+                if closed == false { st[1] = 0; return; };
+            } else {
+                return;
+            };
+        } else {
+            return;
+        };
+    }
+}
+fn th_tr_json_hex4(s: Str, st: &Vec<i64>) -> i64 {
+    if st[0] + 4 > s.len as i64 { st[1] = 0; return 0; };
+    let v: i64 = 0;
+    let i: i64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(s, (st[0] + i) as u64);
+        let d: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { d = c - 48; };
+        if c >= 97 && c <= 102 { d = c - 87; };
+        if c >= 65 && c <= 70 { d = c - 55; };
+        if d < 0 { st[1] = 0; return 0; };
+        v = v * 16 + d;
+        i = i + 1;
+    }
+    st[0] = st[0] + 4;
+    return v;
+}
+fn th_tr_json_string(s: Str, st: &Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = s.len as i64;
+    if st[0] >= n || str_byte(s, st[0] as u64) != 34 {
+        st[1] = 0;
+        return th_s("");
+    };
+    st[0] = st[0] + 1;
+    while true {
+        if st[0] >= n { st[1] = 0; return th_s(""); };
+        let c: i64 = str_byte(s, st[0] as u64);
+        if c == 34 {
+            st[0] = st[0] + 1;
+            return str_from_vec(out);
+        };
+        if c < 32 { st[1] = 0; return th_s(""); };
+        if c != 92 {
+            th_push_u8(&out, c as u8);
+            st[0] = st[0] + 1;
+        } else {
+            st[0] = st[0] + 1;
+            if st[0] >= n { st[1] = 0; return th_s(""); };
+            let e: i64 = str_byte(s, st[0] as u64);
+            st[0] = st[0] + 1;
+            if e == 34 { th_push_u8(&out, 34); }
+            else if e == 92 { th_push_u8(&out, 92); }
+            else if e == 47 { th_push_u8(&out, 47); }
+            else if e == 98 { th_push_u8(&out, 8); }
+            else if e == 102 { th_push_u8(&out, 12); }
+            else if e == 110 { th_push_u8(&out, 10); }
+            else if e == 114 { th_push_u8(&out, 13); }
+            else if e == 116 { th_push_u8(&out, 9); }
+            else if e == 117 {
+                let code: i64 = th_tr_json_hex4(s, st);
+                if st[1] == 0 { return th_s(""); };
+                let cp: i64 = code;
+                if code >= 55296 && code <= 56319 {
+                    cp = 65533;
+                    if st[0] + 1 < n
+                        && str_byte(s, st[0] as u64) == 92
+                        && str_byte(s, (st[0] + 1) as u64) == 117 {
+                        st[0] = st[0] + 2;
+                        let low: i64 = th_tr_json_hex4(s, st);
+                        if st[1] == 0 { return th_s(""); };
+                        if low >= 56320 && low <= 57343 {
+                            cp = 65536 + (code - 55296) * 1024
+                                + (low - 56320);
+                        };
+                    };
+                };
+                if code >= 56320 && code <= 57343 { cp = 65533; };
+                let enc: Str = th_utf8_cp(cp);
+                let i: u64 = 0;
+                while i < enc.len {
+                    th_push_u8(&out, str_byte(enc, i) as u8);
+                    i = i + 1;
+                }
+            } else {
+                st[1] = 0;
+                return th_s("");
+            };
+        };
+    }
+    return th_s("");
+}
+fn th_tr_json_number(j: &ThTrJson, s: Str, st: &Vec<i64>) -> i64 {
+    let start: i64 = st[0];
+    let n: i64 = s.len as i64;
+    if st[0] < n && str_byte(s, st[0] as u64) == 45 {
+        st[0] = st[0] + 1;
+    };
+    if st[0] >= n { st[1] = 0; return 0 - 1; };
+    let c: i64 = str_byte(s, st[0] as u64);
+    if c == 48 {
+        st[0] = st[0] + 1;
+    } else if c >= 49 && c <= 57 {
+        while st[0] < n
+            && th_pe_is_digit(str_byte(s, st[0] as u64)) {
+            st[0] = st[0] + 1;
+        }
+    } else {
+        st[1] = 0;
+        return 0 - 1;
+    };
+    if st[0] < n && str_byte(s, st[0] as u64) == 46 {
+        st[0] = st[0] + 1;
+        if st[0] >= n
+            || th_pe_is_digit(str_byte(s, st[0] as u64)) == false {
+            st[1] = 0;
+            return 0 - 1;
+        };
+        while st[0] < n
+            && th_pe_is_digit(str_byte(s, st[0] as u64)) {
+            st[0] = st[0] + 1;
+        }
+    };
+    if st[0] < n {
+        let e: i64 = str_byte(s, st[0] as u64);
+        if e == 101 || e == 69 {
+            st[0] = st[0] + 1;
+            if st[0] < n {
+                let sign: i64 = str_byte(s, st[0] as u64);
+                if sign == 43 || sign == 45 {
+                    st[0] = st[0] + 1;
+                };
+            };
+            if st[0] >= n
+                || th_pe_is_digit(str_byte(s, st[0] as u64)) == false {
+                st[1] = 0;
+                return 0 - 1;
+            };
+            while st[0] < n
+                && th_pe_is_digit(str_byte(s, st[0] as u64)) {
+                st[0] = st[0] + 1;
+            }
+        };
+    };
+    return th_tr_json_node(j, 2,
+        str_sub(s, start as u64, (st[0] - start) as u64));
+}
+fn th_tr_json_literal(j: &ThTrJson, s: Str, st: &Vec<i64>, word: Str,
+                   kind: i64, val: Str) -> i64 {
+    if st[0] + word.len as i64 <= s.len as i64
+        && th_eq(str_sub(s, st[0] as u64, word.len), word) {
+        st[0] = st[0] + word.len as i64;
+        return th_tr_json_node(j, kind, val);
+    };
+    st[1] = 0;
+    return 0 - 1;
+}
+fn th_tr_json_value(j: &ThTrJson, s: Str, st: &Vec<i64>,
+                 depth: i64) -> i64 {
+    if depth > 512 { st[1] = 0; return 0 - 1; };
+    th_tr_json_skip(s, st);
+    if st[1] == 0 || st[0] >= s.len as i64 {
+        st[1] = 0;
+        return 0 - 1;
+    };
+    let c: i64 = str_byte(s, st[0] as u64);
+    if c == 123 { return th_tr_json_object(j, s, st, depth); };
+    if c == 91 { return th_tr_json_array(j, s, st, depth); };
+    if c == 34 {
+        let v: Str = th_tr_json_string(s, st);
+        if st[1] == 0 { return 0 - 1; };
+        return th_tr_json_node(j, 3, v);
+    };
+    if c == 116 {
+        return th_tr_json_literal(j, s, st, th_s("true"), 1,
+                               th_s("true"));
+    };
+    if c == 102 {
+        return th_tr_json_literal(j, s, st, th_s("false"), 1,
+                               th_s("false"));
+    };
+    if c == 110 {
+        return th_tr_json_literal(j, s, st, th_s("null"), 0,
+                               th_s(""));
+    };
+    if c == 45 || th_pe_is_digit(c) {
+        return th_tr_json_number(j, s, st);
+    };
+    st[1] = 0;
+    return 0 - 1;
+}
+fn th_tr_json_finish(j: &ThTrJson, node: i64, keys: Vec<Str>,
+                  kids: Vec<i64>) -> i64 {
+    let start: i64 = len(j.kids) as i64;
+    let i: u64 = 0;
+    while i < len(kids) {
+        th_push_str(&j.keys, keys[i]);
+        th_push_i64(&j.kids, kids[i]);
+        i = i + 1;
+    }
+    j.kstart[node as usize] = start;
+    j.kcount[node as usize] = len(kids) as i64;
+    return node;
+}
+fn th_tr_json_array(j: &ThTrJson, s: Str, st: &Vec<i64>,
+                 depth: i64) -> i64 {
+    st[0] = st[0] + 1;
+    let node: i64 = th_tr_json_node(j, 4, th_s(""));
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_tr_json_skip(s, st);
+    if st[0] < s.len as i64
+        && str_byte(s, st[0] as u64) == 93 {
+        st[0] = st[0] + 1;
+        return th_tr_json_finish(j, node, keys, kids);
+    };
+    while true {
+        let v: i64 = th_tr_json_value(j, s, st, depth + 1);
+        if st[1] == 0 { return 0 - 1; };
+        th_push_str(&keys, th_s(""));
+        th_push_i64(&kids, v);
+        th_tr_json_skip(s, st);
+        if st[0] >= s.len as i64 { st[1] = 0; return 0 - 1; };
+        let c: i64 = str_byte(s, st[0] as u64);
+        if c == 44 {
+            st[0] = st[0] + 1;
+            th_tr_json_skip(s, st);
+            if st[0] < s.len as i64
+                && str_byte(s, st[0] as u64) == 93 {
+                st[0] = st[0] + 1;
+                return th_tr_json_finish(j, node, keys, kids);
+            };
+        } else if c == 93 {
+            st[0] = st[0] + 1;
+            return th_tr_json_finish(j, node, keys, kids);
+        } else {
+            st[1] = 0;
+            return 0 - 1;
+        };
+    }
+    return 0 - 1;
+}
+fn th_tr_json_object(j: &ThTrJson, s: Str, st: &Vec<i64>,
+                  depth: i64) -> i64 {
+    st[0] = st[0] + 1;
+    let node: i64 = th_tr_json_node(j, 5, th_s(""));
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_tr_json_skip(s, st);
+    if st[0] < s.len as i64
+        && str_byte(s, st[0] as u64) == 125 {
+        st[0] = st[0] + 1;
+        return th_tr_json_finish(j, node, keys, kids);
+    };
+    while true {
+        th_tr_json_skip(s, st);
+        if st[0] >= s.len as i64
+            || str_byte(s, st[0] as u64) != 34 {
+            st[1] = 0;
+            return 0 - 1;
+        };
+        let key: Str = th_tr_json_string(s, st);
+        if st[1] == 0 { return 0 - 1; };
+        th_tr_json_skip(s, st);
+        if st[0] >= s.len as i64
+            || str_byte(s, st[0] as u64) != 58 {
+            st[1] = 0;
+            return 0 - 1;
+        };
+        st[0] = st[0] + 1;
+        let v: i64 = th_tr_json_value(j, s, st, depth + 1);
+        if st[1] == 0 { return 0 - 1; };
+        let at: i64 = 0 - 1;
+        let i: u64 = 0;
+        while i < len(keys) {
+            if th_eq(keys[i], key) { at = i as i64; };
+            i = i + 1;
+        }
+        if at >= 0 {
+            kids[at as usize] = v;
+        } else {
+            th_push_str(&keys, key);
+            th_push_i64(&kids, v);
+        };
+        th_tr_json_skip(s, st);
+        if st[0] >= s.len as i64 { st[1] = 0; return 0 - 1; };
+        let c: i64 = str_byte(s, st[0] as u64);
+        if c == 44 {
+            st[0] = st[0] + 1;
+            th_tr_json_skip(s, st);
+            if st[0] < s.len as i64
+                && str_byte(s, st[0] as u64) == 125 {
+                st[0] = st[0] + 1;
+                return th_tr_json_finish(j, node, keys, kids);
+            };
+        } else if c == 125 {
+            st[0] = st[0] + 1;
+            return th_tr_json_finish(j, node, keys, kids);
+        } else {
+            st[1] = 0;
+            return 0 - 1;
+        };
+    }
+    return 0 - 1;
+}
+fn th_tr_json_parse(j: &ThTrJson, s: Str) -> i64 {
+    let st: Vec<i64> = Vec::new();
+    th_push_i64(&st, 0);
+    th_push_i64(&st, 1);
+    let v: i64 = th_tr_json_value(j, s, &st, 0);
+    if st[1] == 0 { return 0 - 1; };
+    th_tr_json_skip(s, &st);
+    if st[1] == 0 || st[0] != s.len as i64 { return 0 - 1; };
+    return v;
+}
+fn th_tr_json_find(j: &ThTrJson, node: i64, key: Str) -> i64 {
+    if node < 0 || j.kinds[node as usize] != 5 { return 0 - 1; };
+    let i: i64 = 0;
+    while i < j.kcount[node as usize] {
+        let at: i64 = j.kstart[node as usize] + i;
+        if th_eq(j.keys[at as usize], key) {
+            return j.kids[at as usize];
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_tr_json_str_field(j: &ThTrJson, node: i64, key: Str,
+                     out: &Vec<Str>) -> bool {
+    let v: i64 = th_tr_json_find(j, node, key);
+    if v >= 0 && j.kinds[v as usize] == 3 {
+        th_push_str(out, j.vals[v as usize]);
+        return true;
+    };
+    return false;
+}
+
+fn th_tr_jstr(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, 34);
+    let digits: Str = th_s("0123456789abcdef");
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 { th_push_u8(&out, 92); th_push_u8(&out, 34); }
+        else if b == 92 { th_push_u8(&out, 92); th_push_u8(&out, 92); }
+        else if b == 10 { th_push_u8(&out, 92); th_push_u8(&out, 110); }
+        else if b == 13 { th_push_u8(&out, 92); th_push_u8(&out, 114); }
+        else if b == 9 { th_push_u8(&out, 92); th_push_u8(&out, 116); }
+        else if b == 8 { th_push_u8(&out, 92); th_push_u8(&out, 98); }
+        else if b == 12 { th_push_u8(&out, 92); th_push_u8(&out, 102); }
+        else if b < 32 {
+            th_push_u8(&out, 92);
+            th_push_u8(&out, 117);
+            th_push_u8(&out, 48);
+            th_push_u8(&out, 48);
+            th_push_u8(&out,
+                str_byte(digits, (b / 16) as u64) as u8);
+            th_push_u8(&out,
+                str_byte(digits, (b % 16) as u64) as u8);
+        } else {
+            th_push_u8(&out, b as u8);
+        };
+        i = i + 1;
+    }
+    th_push_u8(&out, 34);
+    return str_from_vec(out);
+}
+fn th_tr_jrender(j: &ThTrJson, node: i64) -> Str {
+    let kind: i64 = j.kinds[node as usize];
+    if kind == 0 { return th_s("null"); };
+    if kind == 1 || kind == 2 {
+        return j.vals[node as usize];
+    };
+    if kind == 3 {
+        return th_tr_jstr(j.vals[node as usize]);
+    };
+    let out: Str = th_s("[");
+    if kind == 5 { out = th_s("{"); };
+    let i: i64 = 0;
+    while i < j.kcount[node as usize] {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        let at: i64 = j.kstart[node as usize] + i;
+        if kind == 5 {
+            out = th_cat(out,
+                th_tr_jstr(j.keys[at as usize]));
+            out = th_cat(out, th_s(":"));
+        };
+        out = th_cat(out,
+            th_tr_jrender(j, j.kids[at as usize]));
+        i = i + 1;
+    }
+    if kind == 5 { return th_cat(out, th_s("}")); };
+    return th_cat(out, th_s("]"));
+}
+fn th_tr_jparse(text: Str, out: &Vec<Str>) -> bool {
+    let j: ThTrJson = th_tr_json_new();
+    let node: i64 = th_tr_json_parse(&j, text);
+    if node < 0 { return false; };
+    th_push_str(out, th_tr_jrender(&j, node));
+    return true;
+}
+fn th_tr_jfield(j: &ThTrJson, node: i64,
+                key: Str) -> i64 {
+    return th_tr_json_find(j, node, key);
+}
+fn th_tr_jstr_field(j: &ThTrJson, node: i64, key: Str,
+                    out: &Vec<Str>) -> bool {
+    let v: i64 = th_tr_json_find(j, node, key);
+    if v >= 0 && j.kinds[v as usize] == 3 {
+        th_push_str(out, j.vals[v as usize]);
+        return true;
+    };
+    return false;
+}
+fn th_tr_jrender_text(text: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_tr_jparse(text, &out) { return out[0]; };
+    return th_s("");
+}
+
+// ----- Ai_core parse_partial mirror -----
+struct ThTrP {
+    s: Str, idx: i64, err: i64
+}
+fn th_tr_repair(input: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let quoted: bool = false;
+    let i: u64 = 0;
+    let digits: Str = th_s("0123456789abcdef");
+    while i < input.len {
+        let c: i64 = str_byte(input, i);
+        if quoted == false {
+            th_push_u8(&out, c as u8);
+            if c == 34 { quoted = true; };
+            i = i + 1;
+        } else if c == 34 {
+            th_push_u8(&out, c as u8);
+            quoted = false;
+            i = i + 1;
+        } else if c == 92 {
+            let handled: bool = false;
+            if i + 1 < input.len
+                && str_byte(input, i + 1) == 117
+                && i + 5 < input.len {
+                let hexok: bool = true;
+                let h: u64 = 0;
+                while h < 4 {
+                    let hc: i64 =
+                        str_byte(input, i + 2 + h);
+                    let ishex: bool =
+                        (hc >= 48 && hc <= 57)
+                        || (hc >= 97 && hc <= 102)
+                        || (hc >= 65 && hc <= 70);
+                    if ishex == false { hexok = false; };
+                    h = h + 1;
+                }
+                if hexok {
+                    let h2: u64 = 0;
+                    while h2 < 6 {
+                        th_push_u8(&out,
+                            str_byte(input, i + h2) as u8);
+                        h2 = h2 + 1;
+                    }
+                    i = i + 6;
+                    handled = true;
+                };
+            };
+            if handled == false {
+                let next_ok: bool = false;
+                if i + 1 < input.len {
+                    let n: i64 = str_byte(input, i + 1);
+                    if n == 34 || n == 92 || n == 47
+                        || n == 98 || n == 102 || n == 110
+                        || n == 114 || n == 116
+                        || n == 117 {
+                        next_ok = true;
+                    };
+                };
+                if next_ok {
+                    th_push_u8(&out, 92);
+                    th_push_u8(&out,
+                        str_byte(input, i + 1) as u8);
+                    i = i + 2;
+                } else {
+                    th_push_u8(&out, 92);
+                    th_push_u8(&out, 92);
+                    i = i + 1;
+                };
+            };
+        } else if c <= 31 {
+            th_push_u8(&out, 92);
+            th_push_u8(&out, 117);
+            th_push_u8(&out, 48);
+            th_push_u8(&out, 48);
+            th_push_u8(&out,
+                str_byte(digits, (c / 16) as u64) as u8);
+            th_push_u8(&out,
+                str_byte(digits, (c % 16) as u64) as u8);
+            i = i + 1;
+        } else {
+            th_push_u8(&out, c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+fn th_tr_p_skip(p: &ThTrP) {
+    while p.idx < p.s.len as i64 {
+        let b: i64 = str_byte(p.s, p.idx as u64);
+        if b == 32 || b == 10 || b == 13 || b == 9 {
+            p.idx = p.idx + 1;
+        } else { break; };
+    }
+}
+fn th_tr_p_starts(p: &ThTrP, prefix: Str) -> bool {
+    if p.idx + prefix.len as i64 > p.s.len as i64 {
+        return false;
+    };
+    return th_eq(str_sub(p.s, p.idx as u64, prefix.len),
+                 prefix);
+}
+fn th_tr_p_rest_prefix(p: &ThTrP, word: Str) -> bool {
+    let rest: Str = str_sub(p.s, p.idx as u64,
+        p.s.len - p.idx as u64);
+    if rest.len >= word.len { return false; };
+    return th_eq(rest, str_sub(word, 0, rest.len));
+}
+fn th_tr_p_decode_str(text: Str, p: &ThTrP) -> Str {
+    let j: ThTrJson = th_tr_json_new();
+    let node: i64 = th_tr_json_parse(&j, text);
+    if node >= 0 && j.kinds[node as usize] == 3 {
+        return j.vals[node as usize];
+    };
+    p.err = 2;
+    return th_s("");
+}
+fn th_tr_p_str(p: &ThTrP) -> Str {
+    let start: i64 = p.idx;
+    let escape: bool = false;
+    p.idx = p.idx + 1;
+    while p.idx < p.s.len as i64 {
+        let b: i64 = str_byte(p.s, p.idx as u64);
+        let prev_bs: bool = p.idx > 0
+            && str_byte(p.s, (p.idx - 1) as u64) == 92;
+        if b == 34 && (escape == false || prev_bs == false) {
+            break;
+        };
+        if b == 92 { escape = escape == false; }
+        else { escape = false; };
+        p.idx = p.idx + 1;
+    }
+    if p.idx < p.s.len as i64
+        && str_byte(p.s, p.idx as u64) == 34 {
+        let adj: i64 = 0;
+        if escape { adj = 1; };
+        let text: Str = str_sub(p.s, start as u64,
+            (p.idx + 1 - start - adj) as u64);
+        p.idx = p.idx + 1;
+        return th_tr_p_decode_str(text, p);
+    };
+    // allow str
+    let adj2: i64 = 0;
+    if escape { adj2 = 1; };
+    let upto: i64 = p.idx - adj2;
+    let cand: Str = th_cat(
+        str_sub(p.s, start as u64, (upto - start) as u64),
+        th_s("\""));
+    let j: ThTrJson = th_tr_json_new();
+    let node: i64 = th_tr_json_parse(&j, cand);
+    if node >= 0 && j.kinds[node as usize] == 3 {
+        return j.vals[node as usize];
+    };
+    let last: i64 = th_lc_rfind(p.s, 92);
+    if last < 0 { last = start; };
+    let cand2: Str = th_cat(
+        str_sub(p.s, start as u64, (last - start) as u64),
+        th_s("\""));
+    return th_tr_p_decode_str(cand2, p);
+}
+fn th_tr_p_any(p: &ThTrP) -> Str {
+    th_tr_p_skip(p);
+    if p.idx >= p.s.len as i64 {
+        p.err = 1;
+        return th_s("");
+    };
+    let b: i64 = str_byte(p.s, p.idx as u64);
+    if b == 34 {
+        let v: Str = th_tr_p_str(p);
+        if p.err != 0 { return th_s(""); };
+        return th_tr_jstr(v);
+    };
+    if b == 123 { return th_tr_p_obj(p); };
+    if b == 91 { return th_tr_p_arr(p); };
+    if th_tr_p_starts(p, th_s("null"))
+        || th_tr_p_rest_prefix(p, th_s("null")) {
+        p.idx = p.idx + 4;
+        return th_s("null");
+    };
+    if th_tr_p_starts(p, th_s("true"))
+        || th_tr_p_rest_prefix(p, th_s("true")) {
+        p.idx = p.idx + 4;
+        return th_s("true");
+    };
+    if th_tr_p_starts(p, th_s("false"))
+        || th_tr_p_rest_prefix(p, th_s("false")) {
+        p.idx = p.idx + 5;
+        return th_s("false");
+    };
+    if th_tr_p_starts(p, th_s("Infinity"))
+        || th_tr_p_rest_prefix(p, th_s("Infinity")) {
+        p.idx = p.idx + 8;
+        return th_s("Infinity");
+    };
+    if th_tr_p_starts(p, th_s("-Infinity"))
+        || (p.s.len as i64 - p.idx > 1
+            && th_tr_p_rest_prefix(p, th_s("-Infinity"))) {
+        p.idx = p.idx + 9;
+        return th_s("-Infinity");
+    };
+    if th_tr_p_starts(p, th_s("NaN"))
+        || th_tr_p_rest_prefix(p, th_s("NaN")) {
+        p.idx = p.idx + 3;
+        return th_s("NaN");
+    };
+    return th_tr_p_num(p);
+}
+fn th_tr_p_obj(p: &ThTrP) -> Str {
+    p.idx = p.idx + 1;
+    th_tr_p_skip(p);
+    let keys: Vec<Str> = Vec::new();
+    let vals: Vec<Str> = Vec::new();
+    while true {
+        if p.idx < p.s.len as i64
+            && str_byte(p.s, p.idx as u64) == 125 {
+            p.idx = p.idx + 1;
+            break;
+        };
+        th_tr_p_skip(p);
+        if p.idx >= p.s.len as i64 { break; };
+        let key: Str = th_tr_p_str(p);
+        if p.err != 0 { break; };
+        th_tr_p_skip(p);
+        p.idx = p.idx + 1;
+        let value: Str = th_tr_p_any(p);
+        if p.err != 0 {
+            // object-tail: drop this field, keep prior
+            p.err = 0;
+            break;
+        };
+        // fields := (key,value) :: remove_assoc; rev at end
+        let at: i64 = th_lc_index(&keys, key);
+        if at >= 0 {
+            th_lc_remove_at(&keys, at as u64);
+            th_lc_remove_at(&vals, at as u64);
+        };
+        th_push_str(&keys, key);
+        th_push_str(&vals, value);
+        th_tr_p_skip(p);
+        if p.idx < p.s.len as i64
+            && str_byte(p.s, p.idx as u64) == 44 {
+            p.idx = p.idx + 1;
+        };
+    }
+    if p.err != 0 {
+        // allow obj: return fields collected
+        p.err = 0;
+    };
+    let out: Str = th_s("{");
+    let i: u64 = 0;
+    while i < len(keys) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_tr_jstr(keys[i as usize]));
+        out = th_cat(out, th_s(":"));
+        out = th_cat(out, vals[i as usize]);
+        i = i + 1;
+    }
+    return th_cat(out, th_s("}"));
+}
+fn th_tr_p_arr(p: &ThTrP) -> Str {
+    p.idx = p.idx + 1;
+    let items: Vec<Str> = Vec::new();
+    while true {
+        if p.idx < p.s.len as i64
+            && str_byte(p.s, p.idx as u64) == 93 {
+            p.idx = p.idx + 1;
+            break;
+        };
+        let value: Str = th_tr_p_any(p);
+        if p.err != 0 {
+            p.err = 0;
+            break;
+        };
+        th_push_str(&items, value);
+        th_tr_p_skip(p);
+        if p.idx < p.s.len as i64
+            && str_byte(p.s, p.idx as u64) == 44 {
+            p.idx = p.idx + 1;
+        };
+    }
+    let out: Str = th_s("[");
+    let i: u64 = 0;
+    while i < len(items) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, items[i as usize]);
+        i = i + 1;
+    }
+    return th_cat(out, th_s("]"));
+}
+fn th_tr_p_num(p: &ThTrP) -> Str {
+    if p.idx == 0 {
+        if th_eq(p.s, th_s("-")) {
+            p.err = 2;
+            return th_s("");
+        };
+        let whole: Vec<Str> = Vec::new();
+        if th_tr_jparse(p.s, &whole) { return whole[0]; };
+        let e: i64 = th_lc_rfind(p.s, 101);
+        if e >= 0 {
+            let part: Vec<Str> = Vec::new();
+            if th_tr_jparse(str_sub(p.s, 0, e as u64),
+                            &part) {
+                return part[0];
+            };
+        };
+        p.err = 2;
+        return th_s("");
+    };
+    let start: i64 = p.idx;
+    if str_byte(p.s, p.idx as u64) == 45 {
+        p.idx = p.idx + 1;
+    };
+    while p.idx < p.s.len as i64 {
+        let b: i64 = str_byte(p.s, p.idx as u64);
+        if b == 44 || b == 93 || b == 125 { break; };
+        p.idx = p.idx + 1;
+    }
+    let text: Str = str_sub(p.s, start as u64,
+        (p.idx - start) as u64);
+    let whole: Vec<Str> = Vec::new();
+    if th_tr_jparse(text, &whole) { return whole[0]; };
+    if th_eq(text, th_s("-")) {
+        p.err = 1;
+        return th_s("");
+    };
+    let e: i64 = th_lc_rfind(p.s, 101);
+    if e > start {
+        let part: Vec<Str> = Vec::new();
+        if th_tr_jparse(str_sub(p.s, start as u64,
+                                (e - start) as u64),
+                        &part) {
+            return part[0];
+        };
+    };
+    p.err = 2;
+    return th_s("");
+}
+fn th_tr_partial(text: Str, out: &Vec<Str>) -> bool {
+    // Ai_core.parse_partial rendered; false on raise
+    let lo: u64 = 0;
+    let hi: u64 = text.len;
+    while lo < hi {
+        let b: i64 = str_byte(text, lo);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            lo = lo + 1;
+        } else { break; };
+    }
+    while hi > lo {
+        let b: i64 = str_byte(text, hi - 1);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            hi = hi - 1;
+        } else { break; };
+    }
+    let input: Str = str_sub(text, lo, hi - lo);
+    if input.len == 0 { return false; };
+    let whole: Vec<Str> = Vec::new();
+    if th_tr_jparse(input, &whole) {
+        th_push_str(out, whole[0]);
+        return true;
+    };
+    let repaired: Str = th_tr_repair(input);
+    if th_eq(repaired, input) == false {
+        let rep: Vec<Str> = Vec::new();
+        if th_tr_jparse(repaired, &rep) {
+            th_push_str(out, rep[0]);
+            return true;
+        };
+    };
+    let p: ThTrP = ThTrP { s: input, idx: 0, err: 0 };
+    let v: Str = th_tr_p_any(&p);
+    if p.err == 0 {
+        th_push_str(out, v);
+        return true;
+    };
+    if th_eq(repaired, input) == false {
+        let p2: ThTrP = ThTrP { s: repaired, idx: 0,
+                                err: 0 };
+        let v2: Str = th_tr_p_any(&p2);
+        if p2.err == 0 {
+            th_push_str(out, v2);
+            return true;
+        };
+    };
+    return false;
+}
+fn th_tr_partial_input(text: Str) -> Str {
+    if th_tr_trim(text).len == 0 { return th_s("{}"); };
+    let out: Vec<Str> = Vec::new();
+    if th_tr_partial(text, &out) { return out[0]; };
+    return th_s("{}");
+}
+
+// ----- shared script state -----
+struct ThTr {
+    ts_keys: Vec<Str>, ts_ids: Vec<Str>,
+    ts_names: Vec<Str>, ts_texts: Vec<Str>,
+    ts_prov: Vec<i64>,
+    rn_surface: Str, rn_mode: Str, rn_comp: Str,
+    rn_summary: Str, rn_has_summary: i64,
+    rn_ask_reply: Str, rn_ask_fb: Str,
+    rn_has_fb: i64,
+    rn_sess_ids: Vec<Str>, rn_sess_models: Vec<Str>,
+    rn_sess_hist: Vec<i64>,
+    rn_planq: Vec<Str>, rn_admitq: Vec<Str>,
+    rn_drainq: Vec<Str>,
+    rn_plan_i: i64, rn_admit_i: i64, rn_drain_i: i64,
+    rn_stats: Vec<i64>, rn_lastcomp: Str,
+    rn_has_last: i64,
+    rn_log: Vec<Str>, rn_events: Vec<Str>,
+    rn_active: Vec<Str>, rn_pending: Vec<Str>,
+    du_version: Str, du_capture: Str, du_state: Str,
+    du_snapshot: Str, du_match: Str,
+    du_exec_kind: Str, du_exec_val: Str,
+    du_exec_log: Vec<Str>,
+    du_url: Str, du_stopped: i64, du_started: i64
+}
+fn th_tr_new() -> ThTr {
+    let stats: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < 5 {
+        th_push_i64(&stats, 0);
+        i = i + 1;
+    }
+    return ThTr {
+        ts_keys: Vec::new(), ts_ids: Vec::new(),
+        ts_names: Vec::new(), ts_texts: Vec::new(),
+        ts_prov: Vec::new(),
+        rn_surface: th_s("run"), rn_mode: th_s("auto0"),
+        rn_comp: th_s("none"), rn_summary: th_s(""),
+        rn_has_summary: 0,
+        rn_ask_reply: th_s("once"), rn_ask_fb: th_s(""),
+        rn_has_fb: 0,
+        rn_sess_ids: Vec::new(),
+        rn_sess_models: Vec::new(),
+        rn_sess_hist: Vec::new(),
+        rn_planq: Vec::new(), rn_admitq: Vec::new(),
+        rn_drainq: Vec::new(),
+        rn_plan_i: 0, rn_admit_i: 0, rn_drain_i: 0,
+        rn_stats: stats, rn_lastcomp: th_s(""),
+        rn_has_last: 0,
+        rn_log: Vec::new(), rn_events: Vec::new(),
+        rn_active: Vec::new(), rn_pending: Vec::new(),
+        du_version: th_s("0.0.0"),
+        du_capture: th_s("{}"), du_state: th_s("{}"),
+        du_snapshot: th_s("{}"), du_match: th_s(""),
+        du_exec_kind: th_s("ok"), du_exec_val: th_s("{}"),
+        du_exec_log: Vec::new(),
+        du_url: th_s(""), du_stopped: 0, du_started: 0
+    };
+}
+fn th_tr_fields_out(parts: &Vec<Str>) -> Str {
+    return th_tr_out(parts);
+}
+fn th_tr_push2(v: &Vec<Str>, a: Str, b: Str) {
+    th_push_str(v, a);
+    th_push_str(v, b);
+}
+
+// ----- ai_tool_stream -----
+fn th_tr_ts_state(st: &ThTr) -> Str {
+    let rows: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(st.ts_keys) {
+        let row: Vec<Str> = Vec::new();
+        th_push_str(&row, st.ts_keys[i as usize]);
+        th_push_str(&row, st.ts_ids[i as usize]);
+        th_push_str(&row, st.ts_names[i as usize]);
+        th_push_str(&row, st.ts_texts[i as usize]);
+        th_push_str(&row,
+            th_tr_i64(st.ts_prov[i as usize]));
+        th_push_str(&rows, th_tr_out(&row));
+        i = i + 1;
+    }
+    if len(rows) == 0 { return th_s("-"); };
+    return th_lc_join(&rows, th_s(","));
+}
+fn th_tr_ts_replace(st: &ThTr, key: Str, id: Str,
+                    name: Str, text: Str, prov: i64) {
+    let at: i64 = th_lc_index(&st.ts_keys, key);
+    if at >= 0 {
+        st.ts_ids[at as usize] = id;
+        st.ts_names[at as usize] = name;
+        st.ts_texts[at as usize] = text;
+        st.ts_prov[at as usize] = prov;
+    } else {
+        th_push_str(&st.ts_keys, key);
+        th_push_str(&st.ts_ids, id);
+        th_push_str(&st.ts_names, name);
+        th_push_str(&st.ts_texts, text);
+        th_push_i64(&st.ts_prov, prov);
+    };
+}
+fn th_tr_ts_event_start(id: Str, name: Str) -> Str {
+    return th_cat(th_s("{\"type\":\"tool-input-start\",\"id\":"),
+        th_cat(th_tr_jstr(id), th_cat(th_s(",\"name\":"),
+            th_cat(th_tr_jstr(name), th_s("}")))));
+}
+fn th_tr_ts_event_delta(id: Str, name: Str, text: Str,
+                        input: Str) -> Str {
+    return th_cat(th_s("{\"type\":\"tool-input-delta\",\"id\":"),
+        th_cat(th_tr_jstr(id), th_cat(th_s(",\"name\":"),
+            th_cat(th_tr_jstr(name),
+                th_cat(th_s(",\"text\":"),
+                    th_cat(th_tr_jstr(text),
+                        th_cat(th_s(",\"input\":"),
+                            th_cat(input, th_s("}")))))))));
+}
+fn th_tr_ts_finish_entry(id: Str, name: Str, text: Str,
+                         prov: i64, has_final: bool,
+                         final: Str,
+                         out: &Vec<Str>) -> bool {
+    // true Ok events-json, false Error message in out
+    let raw: Str = text;
+    if has_final { raw = final; };
+    let parsed: Vec<Str> = Vec::new();
+    let ok: bool = false;
+    if th_tr_trim(raw).len == 0 {
+        th_push_str(&parsed, th_s("{}"));
+        ok = true;
+    } else if th_tr_jparse(raw, &parsed) {
+        ok = true;
+    };
+    if ok {
+        let call: Str = th_cat(
+            th_s("{\"type\":\"tool-call\",\"id\":"),
+            th_cat(th_tr_jstr(id), th_cat(th_s(",\"name\":"),
+                th_cat(th_tr_jstr(name),
+                    th_cat(th_s(",\"input\":"),
+                        th_cat(parsed[0], th_s("}")))))));
+        if prov != 0 {
+            call = th_cat(str_sub(call, 0, call.len - 1),
+                th_s(",\"providerExecuted\":true}"));
+        };
+        let end: Str = th_cat(
+            th_s("{\"type\":\"tool-input-end\",\"id\":"),
+            th_cat(th_tr_jstr(id), th_cat(th_s(",\"name\":"),
+                th_cat(th_tr_jstr(name), th_s("}")))));
+        th_push_str(out, th_cat(th_s("["),
+            th_cat(end, th_cat(th_s(","),
+                th_cat(call, th_s("]"))))));
+        return true;
+    };
+    if prov != 0 {
+        th_push_str(out, th_cat(
+            th_s("Invalid tool input for "),
+            th_cat(name, th_cat(th_s(": "), raw))));
+        return false;
+    };
+    let end2: Str = th_cat(
+        th_s("{\"type\":\"tool-input-end\",\"id\":"),
+        th_cat(th_tr_jstr(id), th_cat(th_s(",\"name\":"),
+            th_cat(th_tr_jstr(name), th_s("}")))));
+    let err_ev: Str = th_cat(
+        th_s("{\"type\":\"tool-input-error\",\"id\":"),
+        th_cat(th_tr_jstr(id), th_cat(th_s(",\"name\":"),
+            th_cat(th_tr_jstr(name),
+                th_cat(th_s(",\"raw\":"),
+                    th_cat(th_tr_jstr(raw), th_s("}")))))));
+    th_push_str(out, th_cat(th_s("["),
+        th_cat(end2, th_cat(th_s(","),
+            th_cat(err_ev, th_s("]"))))));
+    return true;
+}
+fn th_tr_ts_op(st: &ThTr, f: &Vec<Str>) -> Str {
+    let op: Str = th_tr_f(f, 0);
+    let out: Vec<Str> = Vec::new();
+    if th_eq(op, th_s("ts-start")) {
+        th_tr_ts_replace(st, th_tr_f(f, 1), th_tr_f(f, 2),
+            th_tr_f(f, 3), th_tr_f(f, 4),
+            th_xt_parse_i64(th_tr_f(f, 5)));
+        th_tr_push2(&out, th_s("ok"), th_tr_ts_state(st));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("ts-partial")) {
+        th_tr_push2(&out, th_s("ok"),
+            th_tr_partial_input(th_tr_f(f, 1)));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("ts-append")) {
+        let key: Str = th_tr_f(f, 1);
+        let at: i64 = th_lc_index(&st.ts_keys, key);
+        if at >= 0 {
+            st.ts_texts[at as usize] = th_cat(
+                st.ts_texts[at as usize], th_tr_f(f, 4));
+            let ev: Str = th_tr_ts_event_delta(
+                st.ts_ids[at as usize],
+                st.ts_names[at as usize], th_tr_f(f, 4),
+                th_tr_partial_input(
+                    st.ts_texts[at as usize]));
+            th_push_str(&out, th_s("ok"));
+            th_push_str(&out, th_cat(th_s("["),
+                th_cat(ev, th_s("]"))));
+            th_push_str(&out, th_tr_ts_state(st));
+            return th_tr_out(&out);
+        };
+        let id_out: Vec<Str> = Vec::new();
+        let has_id: bool = th_tr_opt(f, 2, &id_out);
+        let name_out: Vec<Str> = Vec::new();
+        let has_name: bool = th_tr_opt(f, 3, &name_out);
+        if has_id && has_name && id_out[0].len > 0
+            && name_out[0].len > 0 {
+            th_tr_ts_replace(st, key, id_out[0],
+                name_out[0], th_tr_f(f, 4), 0);
+            let evs: Str = th_cat(th_s("["),
+                th_cat(th_tr_ts_event_start(id_out[0],
+                                            name_out[0]),
+                    th_cat(th_s(","),
+                        th_cat(th_tr_ts_event_delta(
+                            id_out[0], name_out[0],
+                            th_tr_f(f, 4),
+                            th_tr_partial_input(
+                                th_tr_f(f, 4))),
+                            th_s("]")))));
+            th_push_str(&out, th_s("ok"));
+            th_push_str(&out, evs);
+            th_push_str(&out, th_tr_ts_state(st));
+            return th_tr_out(&out);
+        };
+        th_tr_push2(&out, th_s("error"), th_tr_f(f, 5));
+        th_push_str(&out, th_tr_ts_state(st));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("ts-existing")) {
+        let key: Str = th_tr_f(f, 1);
+        let at: i64 = th_lc_index(&st.ts_keys, key);
+        if at < 0 {
+            th_tr_push2(&out, th_s("error"), th_tr_f(f, 3));
+            th_push_str(&out, th_tr_ts_state(st));
+            return th_tr_out(&out);
+        };
+        st.ts_texts[at as usize] = th_cat(
+            st.ts_texts[at as usize], th_tr_f(f, 2));
+        let ev: Str = th_tr_ts_event_delta(
+            st.ts_ids[at as usize],
+            st.ts_names[at as usize], th_tr_f(f, 2),
+            th_tr_partial_input(st.ts_texts[at as usize]));
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, th_cat(th_s("["),
+            th_cat(ev, th_s("]"))));
+        th_push_str(&out, th_tr_ts_state(st));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("ts-finish")) {
+        let key: Str = th_tr_f(f, 1);
+        let at: i64 = th_lc_index(&st.ts_keys, key);
+        if at < 0 {
+            th_push_str(&out, th_s("ok"));
+            th_push_str(&out, th_s("[]"));
+            th_push_str(&out, th_tr_ts_state(st));
+            return th_tr_out(&out);
+        };
+        let id: Str = st.ts_ids[at as usize];
+        let name: Str = st.ts_names[at as usize];
+        let text: Str = st.ts_texts[at as usize];
+        let prov: i64 = st.ts_prov[at as usize];
+        th_lc_remove_at(&st.ts_keys, at as u64);
+        th_lc_remove_at(&st.ts_ids, at as u64);
+        th_lc_remove_at(&st.ts_names, at as u64);
+        th_lc_remove_at(&st.ts_texts, at as u64);
+        // remove prov at index
+        let pi: u64 = at as u64;
+        while pi + 1 < len(st.ts_prov) {
+            st.ts_prov[pi as usize] =
+                st.ts_prov[(pi + 1) as usize];
+            pi = pi + 1;
+        }
+        if len(st.ts_prov) > 0 {
+            let d: i64 = st.ts_prov.pop().unwrap();
+        };
+        let fin_out: Vec<Str> = Vec::new();
+        let has_final: bool = th_tr_opt(f, 2, &fin_out);
+        let final: Str = th_s("");
+        if has_final { final = fin_out[0]; };
+        let res: Vec<Str> = Vec::new();
+        let ok: bool = th_tr_ts_finish_entry(id, name,
+            text, prov, has_final, final, &res);
+        if ok { th_push_str(&out, th_s("ok")); }
+        else { th_push_str(&out, th_s("error")); };
+        th_push_str(&out, res[0]);
+        th_push_str(&out, th_tr_ts_state(st));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("ts-finishall")) {
+        let all: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        let failed: Str = th_s("");
+        let has_failed: bool = false;
+        while i < len(st.ts_keys) && has_failed == false {
+            let res: Vec<Str> = Vec::new();
+            let ok: bool = th_tr_ts_finish_entry(
+                st.ts_ids[i as usize],
+                st.ts_names[i as usize],
+                st.ts_texts[i as usize],
+                st.ts_prov[i as usize], false, th_s(""),
+                &res);
+            if ok {
+                // strip [ ] and append inner events
+                let inner: Str = str_sub(res[0], 1,
+                    res[0].len - 2);
+                th_push_str(&all, inner);
+            } else {
+                failed = res[0];
+                has_failed = true;
+            };
+            i = i + 1;
+        }
+        if has_failed {
+            th_tr_push2(&out, th_s("error"), failed);
+            th_push_str(&out, th_tr_ts_state(st));
+            return th_tr_out(&out);
+        };
+        st.ts_keys = Vec::new();
+        st.ts_ids = Vec::new();
+        st.ts_names = Vec::new();
+        st.ts_texts = Vec::new();
+        st.ts_prov = Vec::new();
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, th_cat(th_s("["),
+            th_cat(th_lc_join(&all, th_s(",")),
+                   th_s("]"))));
+        th_push_str(&out, th_tr_ts_state(st));
+        return th_tr_out(&out);
+    };
+    th_tr_push2(&out, th_s("unknown"), op);
+    return th_tr_out(&out);
+}
+
+// ----- ai_llm_request -----
+fn th_tr_tool_entry(j: &ThTrJson, node: i64) -> Str {
+    if node >= 0 && j.kinds[node as usize] == 5 {
+        let ty: Vec<Str> = Vec::new();
+        let has_ty: bool =
+            th_tr_jstr_field(j, node, th_s("type"), &ty);
+        if has_ty && th_eq(ty[0], th_s("namespace")) {
+            let nm: Vec<Str> = Vec::new();
+            let name: Str = th_s("");
+            if th_tr_jstr_field(j, node, th_s("name"),
+                                &nm) {
+                name = nm[0];
+            };
+            let out: Str = th_cat(
+                th_s("{\"type\":\"namespace\",\"name\":"),
+                th_tr_jstr(name));
+            let desc: Vec<Str> = Vec::new();
+            if th_tr_jstr_field(j, node,
+                                th_s("description"),
+                                &desc) {
+                out = th_cat(out,
+                    th_cat(th_s(",\"description\":"),
+                           th_tr_jstr(desc[0])));
+            };
+            let tools: Vec<Str> = Vec::new();
+            let tv: i64 = th_tr_json_find(j, node,
+                                          th_s("tools"));
+            if tv >= 0 && j.kinds[tv as usize] == 4 {
+                let i: i64 = 0;
+                while i < j.kcount[tv as usize] {
+                    let at: i64 =
+                        j.kstart[tv as usize] + i;
+                    th_push_str(&tools, th_tr_tool_entry(
+                        j, j.kids[at as usize]));
+                    i = i + 1;
+                }
+            };
+            out = th_cat(out, th_cat(th_s(",\"tools\":["),
+                th_cat(th_lc_join(&tools, th_s(",")),
+                       th_s("]}"))));
+            return out;
+        };
+        let nm2: Vec<Str> = Vec::new();
+        let name2: Str = th_s("");
+        if th_tr_jstr_field(j, node, th_s("name"), &nm2) {
+            name2 = nm2[0];
+        };
+        let ds: Vec<Str> = Vec::new();
+        let desc2: Str = th_s("");
+        if th_tr_jstr_field(j, node, th_s("description"),
+                            &ds) {
+            desc2 = ds[0];
+        };
+        let schema: Str = th_s("{}");
+        let sv: i64 = th_tr_json_find(j, node,
+                                      th_s("inputSchema"));
+        if sv >= 0 { schema = th_tr_jrender(j, sv); };
+        let out2: Str = th_cat(
+            th_s("{\"type\":\"tool\",\"name\":"),
+            th_cat(th_tr_jstr(name2),
+                th_cat(th_s(",\"description\":"),
+                    th_cat(th_tr_jstr(desc2),
+                        th_cat(th_s(",\"inputSchema\":"),
+                               schema)))));
+        let av: i64 = th_tr_json_find(j, node,
+                                      th_s("async"));
+        if av >= 0 && j.kinds[av as usize] == 1 {
+            out2 = th_cat(out2, th_cat(th_s(",\"async\":"),
+                j.vals[av as usize]));
+        };
+        return th_cat(out2, th_s("}"));
+    };
+    return th_s("{\"type\":\"tool\",\"name\":\"\",\"description\":\"\",\"inputSchema\":{}}");
+}
+fn th_tr_text_part(has_cache: bool, cache: Str,
+                   text: Str) -> Str {
+    let out: Str = th_cat(th_s("{\"type\":\"text\",\"text\":"),
+                          th_tr_jstr(text));
+    if has_cache {
+        out = th_cat(out, th_cat(th_s(",\"cache\":{\"type\":"),
+            th_cat(th_tr_jstr(cache), th_s("}"))));
+    };
+    return th_cat(out, th_s("}"));
+}
+fn th_tr_llm_op(st: &ThTr, f: &Vec<Str>) -> Str {
+    let op: Str = th_tr_f(f, 0);
+    let out: Vec<Str> = Vec::new();
+    if th_eq(op, th_s("llm-tool")) {
+        let j: ThTrJson = th_tr_json_new();
+        let node: i64 = th_tr_json_parse(&j, th_tr_f(f, 1));
+        th_tr_push2(&out, th_s("ok"),
+                    th_tr_tool_entry(&j, node));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("llm-genfields")) {
+        th_tr_push2(&out, th_s("ok"),
+            th_s("maxTokens,temperature,topP,topK,frequencyPenalty,presencePenalty,seed,stop"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("llm-choice")) {
+        let name: Str = th_tr_f(f, 1);
+        if th_eq(name, th_s("auto"))
+            || th_eq(name, th_s("none"))
+            || th_eq(name, th_s("required")) {
+            th_tr_push2(&out, th_s("ok"), th_cat(
+                th_s("{\"type\":"), th_cat(th_tr_jstr(name),
+                                           th_s("}"))));
+            return th_tr_out(&out);
+        };
+        // %S quoting
+        let quoted: Str = th_s("\"");
+        let i: u64 = 0;
+        let digits: Str = th_s("0123456789abcdef");
+        while i < name.len {
+            let b: i64 = str_byte(name, i);
+            if b == 34 { quoted = th_cat(quoted, th_s("\\\"")); }
+            else if b == 92 { quoted = th_cat(quoted, th_s("\\\\")); }
+            else if b == 10 { quoted = th_cat(quoted, th_s("\\n")); }
+            else if b == 13 { quoted = th_cat(quoted, th_s("\\r")); }
+            else if b == 9 { quoted = th_cat(quoted, th_s("\\t")); }
+            else if b == 8 { quoted = th_cat(quoted, th_s("\\b")); }
+            else if b < 32 || b == 127 {
+                quoted = th_cat(quoted, th_s("\\"));
+                quoted = th_cat(quoted, str_sub(digits,
+                    (b / 100) as u64, 1));
+                quoted = th_cat(quoted, str_sub(digits,
+                    ((b / 10) % 10) as u64, 1));
+                quoted = th_cat(quoted, str_sub(digits,
+                    (b % 10) as u64, 1));
+            } else {
+                quoted = th_cat(quoted,
+                    str_sub(name, i, 1));
+            };
+            i = i + 1;
+        }
+        quoted = th_cat(quoted, th_s("\""));
+        th_tr_push2(&out, th_s("error"), th_cat(
+            th_s("force a tool with { type: \"tool\", name: "),
+            th_cat(quoted, th_s(" }"))));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("llm-result"))
+        || th_eq(op, th_s("llm-part")) {
+        let base: i64 = 1;
+        if th_eq(op, th_s("llm-part")) { base = 3; };
+        let ty_out: Vec<Str> = Vec::new();
+        let has_ty: bool = th_tr_opt(f, base, &ty_out);
+        let result_text: Str = th_tr_f(f, base + 1);
+        let j: ThTrJson = th_tr_json_new();
+        let node: i64 = th_tr_json_parse(&j, result_text);
+        let ty: Str = th_s("");
+        if has_ty { ty = ty_out[0]; }
+        else if node >= 0 && j.kinds[node as usize] == 3 {
+            ty = th_s("text");
+        } else { ty = th_s("json"); };
+        let value: Str = th_cat(th_s("{\"type\":"),
+            th_cat(th_tr_jstr(ty),
+                th_cat(th_s(",\"value\":"),
+                    th_cat(th_tr_jrender(&j, node),
+                           th_s("}")))));
+        if base == 1 {
+            th_tr_push2(&out, th_s("ok"), value);
+            return th_tr_out(&out);
+        };
+        th_tr_push2(&out, th_s("ok"), th_cat(
+            th_s("{\"type\":\"tool-result\",\"id\":"),
+            th_cat(th_tr_jstr(th_tr_f(f, 1)),
+                th_cat(th_s(",\"name\":"),
+                    th_cat(th_tr_jstr(th_tr_f(f, 2)),
+                        th_cat(th_s(",\"result\":"),
+                            th_cat(value, th_s("}"))))))));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("llm-text")) {
+        let c_out: Vec<Str> = Vec::new();
+        let has_c: bool = th_tr_opt(f, 1, &c_out);
+        let cache: Str = th_s("");
+        if has_c { cache = c_out[0]; };
+        th_tr_push2(&out, th_s("ok"),
+            th_tr_text_part(has_c, cache, th_tr_f(f, 2)));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("llm-msg")) {
+        // kind user|assistant|system|tool, arg text or
+        // json array of parts
+        let kind: Str = th_tr_f(f, 1);
+        if th_eq(kind, th_s("user"))
+            || th_eq(kind, th_s("assistant")) {
+            th_push_str(&out, th_s("ok"));
+            th_push_str(&out, kind);
+            th_push_str(&out, th_cat(th_s("["),
+                th_cat(th_tr_text_part(false, th_s(""),
+                                       th_tr_f(f, 2)),
+                       th_s("]"))));
+            return th_tr_out(&out);
+        };
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, kind);
+        th_push_str(&out, th_tr_jrender_text(th_tr_f(f, 2)));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("llm-req")) {
+        // model|provider|systemOpt|promptOpt|messagesJson|
+        // toolsJson|choiceOpt|maxOpt|tempOpt|nativeOpt|
+        // httpOpt|modelOptsOpt|compatOpt
+        let sys_out: Vec<Str> = Vec::new();
+        let has_sys: bool = th_tr_opt(f, 3, &sys_out);
+        let system: Str = th_s("[]");
+        if has_sys {
+            system = th_cat(th_s("["),
+                th_cat(th_tr_text_part(false, th_s(""),
+                                       sys_out[0]),
+                       th_s("]")));
+        };
+        // messages
+        let msgs: Vec<Str> = Vec::new();
+        let j: ThTrJson = th_tr_json_new();
+        let mnode: i64 = th_tr_json_parse(&j,
+                                          th_tr_f(f, 5));
+        if mnode >= 0 && j.kinds[mnode as usize] == 4 {
+            let i: i64 = 0;
+            while i < j.kcount[mnode as usize] {
+                let at: i64 = j.kstart[mnode as usize] + i;
+                let m: i64 = j.kids[at as usize];
+                let role_out: Vec<Str> = Vec::new();
+                let role: Str = th_s("");
+                if th_tr_jstr_field(&j, m, th_s("role"),
+                                    &role_out) {
+                    role = role_out[0];
+                };
+                let content: Str = th_s("[]");
+                let cv: i64 = th_tr_json_find(&j, m,
+                                              th_s("content"));
+                if cv >= 0 {
+                    content = th_tr_jrender(&j, cv);
+                };
+                th_push_str(&msgs, th_cat(
+                    th_s("{\"role\":"),
+                    th_cat(th_tr_jstr(role),
+                        th_cat(th_s(",\"content\":"),
+                            th_cat(content, th_s("}"))))));
+                i = i + 1;
+            }
+        };
+        let prompt_out: Vec<Str> = Vec::new();
+        if th_tr_opt(f, 4, &prompt_out) {
+            th_push_str(&msgs, th_cat(
+                th_s("{\"role\":\"user\",\"content\":["),
+                th_cat(th_tr_text_part(false, th_s(""),
+                                       prompt_out[0]),
+                       th_s("]}"))));
+        };
+        // tools
+        let tools: Vec<Str> = Vec::new();
+        let j2: ThTrJson = th_tr_json_new();
+        let tnode: i64 = th_tr_json_parse(&j2,
+                                          th_tr_f(f, 6));
+        if tnode >= 0 && j2.kinds[tnode as usize] == 4 {
+            let i2: i64 = 0;
+            while i2 < j2.kcount[tnode as usize] {
+                let at2: i64 =
+                    j2.kstart[tnode as usize] + i2;
+                th_push_str(&tools, th_tr_tool_entry(
+                    &j2, j2.kids[at2 as usize]));
+                i2 = i2 + 1;
+            }
+        };
+        let choice_out: Vec<Str> = Vec::new();
+        let choice: Str = th_s("-");
+        if th_tr_opt(f, 7, &choice_out) {
+            let c: Str = choice_out[0];
+            if c.len > 5
+                && th_eq(str_sub(c, 0, 5), th_s("tool:")) {
+                choice = th_cat(
+                    th_s("{\"type\":\"tool\",\"name\":"),
+                    th_cat(th_tr_jstr(str_sub(c, 5,
+                                              c.len - 5)),
+                           th_s("}")));
+            } else {
+                choice = th_cat(th_s("{\"type\":"),
+                    th_cat(th_tr_jstr(c), th_s("}")));
+            };
+        };
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, th_tr_f(f, 1));
+        th_push_str(&out, th_tr_f(f, 2));
+        th_push_str(&out, th_s("language"));
+        th_push_str(&out, system);
+        th_push_str(&out, th_cat(th_s("["),
+            th_cat(th_lc_join(&msgs, th_s(",")),
+                   th_s("]"))));
+        th_push_str(&out, th_cat(th_s("["),
+            th_cat(th_lc_join(&tools, th_s(",")),
+                   th_s("]"))));
+        th_push_str(&out, choice);
+        let max_out: Vec<Str> = Vec::new();
+        if th_tr_opt(f, 8, &max_out) {
+            th_push_str(&out, max_out[0]);
+        } else { th_push_str(&out, th_s("-")); };
+        let temp_out: Vec<Str> = Vec::new();
+        if th_tr_opt(f, 9, &temp_out) {
+            th_push_str(&out, th_tr_g(temp_out[0]));
+        } else { th_push_str(&out, th_s("-")); };
+        let idx: i64 = 10;
+        while idx <= 13 {
+            let o: Vec<Str> = Vec::new();
+            if th_tr_opt(f, idx, &o) {
+                th_push_str(&out, th_tr_jrender_text(o[0]));
+            } else { th_push_str(&out, th_s("-")); };
+            idx = idx + 1;
+        }
+        return th_tr_out(&out);
+    };
+    th_tr_push2(&out, th_s("unknown"), op);
+    return th_tr_out(&out);
+}
+
+// ----- ai_media_outcomes -----
+fn th_tr_sse_payloads(body: Str, include_done: bool,
+                      out: &Vec<Str>) {
+    let text: Str = body;
+    if text.len >= 3 && str_byte(text, 0) == 239
+        && str_byte(text, 1) == 187
+        && str_byte(text, 2) == 191 {
+        text = str_sub(text, 3, text.len - 3);
+    };
+    let data_lines: Vec<Str> = Vec::new();
+    let event_name: Str = th_s("message");
+    let stopped: bool = false;
+    let pos: u64 = 0;
+    while pos < text.len && stopped == false {
+        // find line terminator; trailing CR held (discard)
+        let i: u64 = pos;
+        let term: i64 = 0 - 1;
+        let term_len: u64 = 1;
+        while i < text.len {
+            let b: i64 = str_byte(text, i);
+            if b == 10 { term = i as i64; break; };
+            if b == 13 {
+                if i + 1 >= text.len {
+                    term = 0 - 2;
+                    break;
+                };
+                term = i as i64;
+                if str_byte(text, i + 1) == 10 {
+                    term_len = 2;
+                };
+                break;
+            };
+            i = i + 1;
+        }
+        if term == 0 - 2 { break; };
+        if term < 0 { break; };
+        let line: Str = str_sub(text, pos,
+                                term as u64 - pos);
+        pos = term as u64 + term_len;
+        if line.len == 0 {
+            // dispatch
+            if len(data_lines) > 0 {
+                let data: Str =
+                    th_lc_join(&data_lines, th_s("\n"));
+                if data.len > 0
+                    && th_eq(data, th_s("null")) == false
+                    && th_eq(data, th_s(": keepalive"))
+                        == false
+                    && (th_eq(data, th_s("[DONE]")) == false
+                        || include_done) {
+                    th_push_str(out, data);
+                    if th_xt_default_terminal(data) {
+                        stopped = true;
+                    };
+                };
+            };
+            data_lines = Vec::new();
+            event_name = th_s("message");
+        } else if str_byte(line, 0) == 58 {
+            // comment
+        } else {
+            let colon: i64 = th_lc_find(line, 58);
+            if colon < 0 {
+                if th_eq(line, th_s("data")) {
+                    th_push_str(&data_lines, th_s(""));
+                } else if th_eq(line, th_s("event")) {
+                    event_name = th_s("");
+                };
+            } else {
+                let field: Str = str_sub(line, 0,
+                                         colon as u64);
+                let value: Str = str_sub(line,
+                    (colon + 1) as u64,
+                    line.len - (colon + 1) as u64);
+                if value.len > 0
+                    && str_byte(value, 0) == 32 {
+                    value = str_sub(value, 1,
+                                    value.len - 1);
+                };
+                if th_eq(field, th_s("data")) {
+                    th_push_str(&data_lines, value);
+                } else if th_eq(field, th_s("event")) {
+                    event_name = value;
+                };
+            };
+        };
+    }
+}
+fn th_tr_md_op(st: &ThTr, f: &Vec<Str>) -> Str {
+    let op: Str = th_tr_f(f, 0);
+    let out: Vec<Str> = Vec::new();
+    if th_eq(op, th_s("md-google")) {
+        let modality: Str = th_tr_f(f, 1);
+        let j: ThTrJson = th_tr_json_new();
+        let root: i64 = th_tr_json_parse(&j, th_tr_f(f, 2));
+        let cand: i64 = 0 - 1;
+        let cv: i64 = th_tr_json_find(&j, root,
+                                      th_s("candidates"));
+        if cv >= 0 && j.kinds[cv as usize] == 4
+            && j.kcount[cv as usize] > 0 {
+            cand = j.kids[j.kstart[cv as usize] as usize];
+        };
+        let finish_out: Vec<Str> = Vec::new();
+        let has_finish: bool = cand >= 0
+            && th_tr_jstr_field(&j, cand,
+                                th_s("finishReason"),
+                                &finish_out);
+        let finish: Str = th_s("");
+        if has_finish { finish = finish_out[0]; };
+        // partial text
+        let partial: Str = th_s("");
+        let has_partial: bool = false;
+        if th_eq(modality, th_s("transcription")) {
+            let content: i64 = 0 - 1;
+            if cand >= 0 {
+                content = th_tr_json_find(&j, cand,
+                                          th_s("content"));
+            };
+            let parts: i64 = 0 - 1;
+            if content >= 0 {
+                parts = th_tr_json_find(&j, content,
+                                        th_s("parts"));
+            };
+            if parts >= 0 && j.kinds[parts as usize] == 4 {
+                let i: i64 = 0;
+                while i < j.kcount[parts as usize]
+                    && has_partial == false {
+                    let at: i64 =
+                        j.kstart[parts as usize] + i;
+                    let part: i64 = j.kids[at as usize];
+                    let at_node: i64 = th_tr_json_find(
+                        &j, part, th_s("audioTranscription"));
+                    if at_node >= 0 {
+                        let t_out: Vec<Str> = Vec::new();
+                        if th_tr_jstr_field(&j, at_node,
+                                            th_s("text"),
+                                            &t_out) {
+                            partial = t_out[0];
+                            has_partial = true;
+                        };
+                    };
+                    i = i + 1;
+                }
+            };
+        } else {
+            partial = th_s("");
+            has_partial = true;
+        };
+        if has_finish && th_eq(finish, th_s("MAX_TOKENS")) {
+            th_push_str(&out, th_s("error"));
+            th_push_str(&out, th_s("Incomplete"));
+            th_push_str(&out,
+                th_tr_opt_render(has_partial, partial));
+            return th_tr_out(&out);
+        };
+        if has_finish && (th_eq(finish, th_s("SAFETY"))
+            || th_eq(finish, th_s("PROHIBITED_CONTENT"))
+            || th_eq(finish, th_s("BLOCKLIST"))
+            || th_eq(finish, th_s("SPII"))) {
+            th_push_str(&out, th_s("error"));
+            th_push_str(&out, th_s("ContentFilter"));
+            th_push_str(&out, th_s("-"));
+            return th_tr_out(&out);
+        };
+        if has_finish && (th_eq(finish, th_s("STOP"))
+            || th_eq(finish,
+                     th_s("FINISH_REASON_UNSPECIFIED"))) {
+            th_push_str(&out, th_s("ok"));
+            return th_tr_out(&out);
+        };
+        th_push_str(&out, th_s("error"));
+        th_push_str(&out, th_s("Provider"));
+        th_push_str(&out, th_s("-"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-collect"))
+        || th_eq(op, th_s("md-collect2")) {
+        let modality: Str = th_s("");
+        let events_text: Str = th_tr_f(f, 1);
+        if th_eq(op, th_s("md-collect2")) {
+            modality = th_tr_f(f, 1);
+            events_text = th_tr_f(f, 2);
+        };
+        let events: Vec<Str> = Vec::new();
+        if events_text.len > 0 {
+            events = th_lc_split(events_text, 44);
+        };
+        if th_lc_mem(&events, th_s("finish")) {
+            th_push_str(&out, th_s("ok"));
+            th_push_str(&out,
+                th_lc_join(&events, th_s(",")));
+            return th_tr_out(&out);
+        };
+        th_push_str(&out, th_s("error"));
+        th_push_str(&out, th_s("Provider"));
+        if th_eq(op, th_s("md-collect2")) {
+            th_push_str(&out, th_cat(th_s("The "),
+                th_cat(modality,
+                    th_s(" stream completed without a finish event"))));
+        } else {
+            th_push_str(&out, th_s("incomplete-stream"));
+        };
+        th_push_str(&out, th_s("true"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-checkpoint")) {
+        let j: ThTrJson = th_tr_json_new();
+        let root: i64 = th_tr_json_parse(&j, th_tr_f(f, 1));
+        let ov: i64 = th_tr_json_find(&j, root,
+                                      th_s("output"));
+        if ov >= 0 && j.kinds[ov as usize] == 4
+            && j.kcount[ov as usize] > 0 {
+            th_tr_push2(&out, th_s("some"),
+                th_tr_jrender(&j,
+                    j.kids[j.kstart[ov as usize]
+                           as usize]));
+        } else {
+            th_push_str(&out, th_s("none"));
+        };
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-replay")) {
+        let j: ThTrJson = th_tr_json_new();
+        let cp: i64 = th_tr_json_parse(&j, th_tr_f(f, 1));
+        let items: Vec<Str> = Vec::new();
+        th_push_str(&items, th_tr_jrender(&j, cp));
+        let j2: ThTrJson = th_tr_json_new();
+        let arr: i64 = th_tr_json_parse(&j2, th_tr_f(f, 2));
+        if arr >= 0 && j2.kinds[arr as usize] == 4 {
+            let i: i64 = 0;
+            while i < j2.kcount[arr as usize] {
+                let at: i64 = j2.kstart[arr as usize] + i;
+                th_push_str(&items, th_tr_jrender(
+                    &j2, j2.kids[at as usize]));
+                i = i + 1;
+            }
+        };
+        th_tr_push2(&out, th_s("ok"), th_cat(th_s("["),
+            th_cat(th_lc_join(&items, th_s(",")),
+                   th_s("]"))));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-toolresult")) {
+        th_tr_push2(&out, th_s("ok"), th_cat(
+            th_s("{\"type\":\"function_call_output\",\"call_id\":"),
+            th_cat(th_tr_jstr(th_tr_f(f, 1)),
+                th_cat(th_s(",\"output\":"),
+                    th_cat(th_tr_jstr(th_tr_f(f, 2)),
+                           th_s("}"))))));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-chunk")) {
+        let bytes: Str = th_tr_f(f, 1);
+        let size: i64 = th_xt_parse_i64(th_tr_f(f, 2));
+        let chunks: Vec<Str> = Vec::new();
+        if size <= 0 {
+            th_push_str(&chunks, bytes);
+        } else {
+            let offset: u64 = 0;
+            while offset < bytes.len {
+                let take: u64 = size as u64;
+                if offset + take > bytes.len {
+                    take = bytes.len - offset;
+                };
+                th_push_str(&chunks,
+                    str_sub(bytes, offset, take));
+                offset = offset + take;
+            }
+        };
+        let esc: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        while i < len(chunks) {
+            th_push_str(&esc, th_xt_esc(chunks[i as usize]));
+            i = i + 1;
+        }
+        th_tr_push2(&out, th_s("ok"),
+                    th_lc_join(&esc, th_s(",")));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-sse-chunks")) {
+        let size: i64 = th_xt_parse_i64(th_tr_f(f, 1));
+        let body: Str = th_tr_f(f, 2);
+        // chunk then concat == body; payloads include_done
+        let payloads: Vec<Str> = Vec::new();
+        th_tr_sse_payloads(body, true, &payloads);
+        let esc: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        while i < len(payloads) {
+            th_push_str(&esc,
+                        th_xt_esc(payloads[i as usize]));
+            i = i + 1;
+        }
+        th_tr_push2(&out, th_s("ok"),
+                    th_lc_join(&esc, th_s(",")));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-sse")) {
+        let payloads: Vec<Str> = Vec::new();
+        th_tr_sse_payloads(th_tr_f(f, 1), false, &payloads);
+        let events: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        while i < len(payloads) {
+            let parsed: Vec<Str> = Vec::new();
+            if th_tr_jparse(payloads[i as usize],
+                            &parsed) {
+                th_push_str(&events, parsed[0]);
+            };
+            i = i + 1;
+        }
+        th_tr_push2(&out, th_s("ok"), th_cat(th_s("["),
+            th_cat(th_lc_join(&events, th_s(",")),
+                   th_s("]"))));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-issse")) {
+        let body: Str = th_tr_f(f, 1);
+        let starts: bool = false;
+        if body.len >= 5
+            && th_eq(str_sub(body, 0, 5), th_s("data:")) {
+            starts = true;
+        };
+        if body.len >= 6
+            && th_eq(str_sub(body, 0, 6), th_s("event:")) {
+            starts = true;
+        };
+        if body.len >= 1 && str_byte(body, 0) == 58 {
+            starts = true;
+        };
+        let i: u64 = 0;
+        while i + 6 <= body.len && starts == false {
+            if th_eq(str_sub(body, i, 6), th_s("\ndata:")) {
+                starts = true;
+            };
+            i = i + 1;
+        }
+        th_tr_push2(&out, th_s("ok"),
+                    th_xt_tf(starts));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-img")) {
+        let route: Str = th_tr_f(f, 1);
+        let j: ThTrJson = th_tr_json_new();
+        let arr: i64 = th_tr_json_parse(&j, th_tr_f(f, 2));
+        let images: Vec<Str> = Vec::new();
+        let usage: Str = th_s("-");
+        let i: i64 = 0;
+        if arr >= 0 && j.kinds[arr as usize] == 4 {
+            while i < j.kcount[arr as usize] {
+                let at: i64 = j.kstart[arr as usize] + i;
+                let ev: i64 = j.kids[at as usize];
+                let ty_out: Vec<Str> = Vec::new();
+                let has_ty: bool = th_tr_jstr_field(
+                    &j, ev, th_s("type"), &ty_out);
+                let ty: Str = th_s("");
+                if has_ty { ty = ty_out[0]; };
+                if th_eq(ty, th_s("image_generation.completed"))
+                    || th_eq(ty, th_s("image_edit.completed")) {
+                    let b_out: Vec<Str> = Vec::new();
+                    if th_tr_jstr_field(&j, ev,
+                                        th_s("b64_json"),
+                                        &b_out) {
+                        let fmt_out: Vec<Str> = Vec::new();
+                        let fmt: Str = th_s("png");
+                        if th_tr_jstr_field(
+                            &j, ev, th_s("output_format"),
+                            &fmt_out) {
+                            fmt = fmt_out[0];
+                        };
+                        let row: Vec<Str> = Vec::new();
+                        th_push_str(&row, b_out[0]);
+                        th_push_str(&row, fmt);
+                        th_push_str(&images,
+                                    th_tr_out(&row));
+                        let uv: i64 = th_tr_json_find(
+                            &j, ev, th_s("usage"));
+                        if uv >= 0 {
+                            usage = th_tr_jrender(&j, uv);
+                        };
+                    };
+                } else if th_eq(ty, th_s("error")) {
+                    let msg: Str = th_s("unknown error");
+                    let ev_node: i64 = th_tr_json_find(
+                        &j, ev, th_s("error"));
+                    if ev_node >= 0 {
+                        let m_out: Vec<Str> = Vec::new();
+                        if th_tr_jstr_field(&j, ev_node,
+                                            th_s("message"),
+                                            &m_out) {
+                            msg = m_out[0];
+                        };
+                    };
+                    th_push_str(&out, th_s("error"));
+                    th_push_str(&out, th_s("Provider"));
+                    th_push_str(&out, th_cat(route,
+                        th_cat(th_s(" stream failed: "),
+                               msg)));
+                    th_push_str(&out, th_s("false"));
+                    return th_tr_out(&out);
+                };
+                i = i + 1;
+            }
+        };
+        if len(images) == 0 {
+            th_push_str(&out, th_s("error"));
+            th_push_str(&out, th_s("Provider"));
+            th_push_str(&out,
+                th_s("The image stream completed without a finish event"));
+            th_push_str(&out, th_s("true"));
+            return th_tr_out(&out);
+        };
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, th_lc_join(&images, th_s(",")));
+        th_push_str(&out, usage);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("md-trx")) {
+        let route: Str = th_tr_f(f, 1);
+        let j: ThTrJson = th_tr_json_new();
+        let arr: i64 = th_tr_json_parse(&j, th_tr_f(f, 2));
+        let has: bool = false;
+        let text: Str = th_s("");
+        let lang: Str = th_s("-");
+        let dur: Str = th_s("-");
+        let usage: Str = th_s("-");
+        let i: i64 = 0;
+        if arr >= 0 && j.kinds[arr as usize] == 4 {
+            while i < j.kcount[arr as usize] {
+                let at: i64 = j.kstart[arr as usize] + i;
+                let ev: i64 = j.kids[at as usize];
+                let ty_out: Vec<Str> = Vec::new();
+                let has_ty: bool = th_tr_jstr_field(
+                    &j, ev, th_s("type"), &ty_out);
+                let ty: Str = th_s("");
+                if has_ty { ty = ty_out[0]; };
+                if th_eq(ty, th_s("transcript.text.done")) {
+                    has = true;
+                    let t_out: Vec<Str> = Vec::new();
+                    text = th_s("");
+                    if th_tr_jstr_field(&j, ev, th_s("text"),
+                                        &t_out) {
+                        text = t_out[0];
+                    };
+                    let l_out: Vec<Str> = Vec::new();
+                    lang = th_s("-");
+                    if th_tr_jstr_field(&j, ev,
+                                        th_s("language"),
+                                        &l_out) {
+                        lang = th_cat(th_s("s:"),
+                            th_lower_ascii(l_out[0]));
+                    };
+                    dur = th_s("-");
+                    let dv: i64 = th_tr_json_find(
+                        &j, ev, th_s("durationSeconds"));
+                    if dv >= 0
+                        && j.kinds[dv as usize] == 2 {
+                        dur = th_cat(th_s("s:"),
+                            th_tr_g(j.vals[dv as usize]));
+                    } else {
+                        let dv2: i64 = th_tr_json_find(
+                            &j, ev, th_s("duration"));
+                        if dv2 >= 0
+                            && j.kinds[dv2 as usize] == 2 {
+                            dur = th_cat(th_s("s:"),
+                                th_tr_g(
+                                    j.vals[dv2 as usize]));
+                        };
+                    };
+                    usage = th_s("-");
+                    let uv: i64 = th_tr_json_find(
+                        &j, ev, th_s("usage"));
+                    if uv >= 0 {
+                        usage = th_tr_jrender(&j, uv);
+                    };
+                } else if th_eq(ty, th_s("error")) {
+                    let msg: Str = th_s("unknown error");
+                    let ev_node: i64 = th_tr_json_find(
+                        &j, ev, th_s("error"));
+                    if ev_node >= 0 {
+                        let m_out: Vec<Str> = Vec::new();
+                        if th_tr_jstr_field(&j, ev_node,
+                                            th_s("message"),
+                                            &m_out) {
+                            msg = m_out[0];
+                        };
+                    };
+                    th_push_str(&out, th_s("error"));
+                    th_push_str(&out, th_s("Provider"));
+                    th_push_str(&out, th_cat(route,
+                        th_cat(th_s(" stream failed: "),
+                               msg)));
+                    th_push_str(&out, th_s("false"));
+                    return th_tr_out(&out);
+                };
+                i = i + 1;
+            }
+        };
+        if has == false {
+            th_push_str(&out, th_s("error"));
+            th_push_str(&out, th_s("Provider"));
+            th_push_str(&out,
+                th_s("The transcription stream completed without a finish event"));
+            th_push_str(&out, th_s("true"));
+            return th_tr_out(&out);
+        };
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, text);
+        th_push_str(&out, lang);
+        th_push_str(&out, dur);
+        th_push_str(&out, usage);
+        return th_tr_out(&out);
+    };
+    th_tr_push2(&out, th_s("unknown"), op);
+    return th_tr_out(&out);
+}
+
+// ----- runner_multistep -----
+fn th_tr_rn_emit(st: &ThTr, kind: Str, detail: Str) {
+    if th_eq(kind, th_s("step")) {
+        st.rn_stats[0] = st.rn_stats[0] + 1;
+    } else if th_eq(kind, th_s("retry")) {
+        st.rn_stats[1] = st.rn_stats[1] + 1;
+    } else if th_eq(kind, th_s("title")) {
+        st.rn_stats[2] = st.rn_stats[2] + 1;
+    } else if th_eq(kind, th_s("permission")) {
+        st.rn_stats[4] = st.rn_stats[4] + 1;
+    } else if th_eq(kind, th_s("comp_completed")) {
+        st.rn_stats[3] = st.rn_stats[3] + 1;
+    };
+    let row: Vec<Str> = Vec::new();
+    th_push_str(&row, kind);
+    th_push_str(&row, detail);
+    th_push_str(&st.rn_events, th_tr_out(&row));
+}
+fn th_tr_rn_snapshot(st: &ThTr, out: &Vec<Str>) {
+    if len(st.rn_events) == 0 {
+        th_push_str(out, th_s("-"));
+    } else {
+        th_push_str(out,
+            th_lc_join(&st.rn_events, th_s(",")));
+    };
+    if len(st.rn_log) == 0 {
+        th_push_str(out, th_s("-"));
+    } else {
+        th_push_str(out, th_lc_join(&st.rn_log, th_s(",")));
+    };
+}
+fn th_tr_rn_ask(st: &ThTr, required: bool,
+                action: Str, out: &Vec<Str>) {
+    // out: reply, feedback-render
+    if th_eq(st.rn_mode, th_s("auto0"))
+        || th_eq(st.rn_mode, th_s("auto1")) {
+        th_tr_rn_emit(st, th_s("permission"),
+            th_cat(action, th_cat(th_s(":"),
+                th_xt_tf(required))));
+        if th_eq(st.rn_mode, th_s("auto1"))
+            && required == false {
+            th_push_str(out, th_s("once"));
+            th_push_str(out, th_s("-"));
+        } else {
+            th_push_str(out, th_s("reject"));
+            th_push_str(out, th_cat(th_s("s:"),
+                th_s("This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.")));
+        };
+        return;
+    };
+    if th_eq(st.rn_mode, th_s("autoaccept"))
+        && required == false {
+        th_push_str(out, th_s("once"));
+        th_push_str(out, th_s("-"));
+        return;
+    };
+    th_tr_rn_emit(st, th_s("permission"),
+        th_cat(action, th_cat(th_s(":"),
+            th_xt_tf(required))));
+    th_push_str(out, st.rn_ask_reply);
+    th_push_str(out,
+        th_tr_opt_render(st.rn_has_fb != 0, st.rn_ask_fb));
+}
+fn th_tr_rn_pop(q: &Vec<Str>, idx: i64,
+                out: &Vec<Str>) -> i64 {
+    if idx as u64 < len(q) {
+        th_push_str(out, q[idx as usize]);
+        return idx + 1;
+    };
+    th_push_str(out, th_s(""));
+    return idx;
+}
+fn th_tr_rn_maybe(st: &ThTr, sid: Str,
+                  reason: Str) -> Str {
+    if th_eq(st.rn_comp, th_s("none")) {
+        return th_s("skipped");
+    };
+    let at: i64 = th_lc_index(&st.rn_sess_ids, sid);
+    if at < 0 { return th_s("skipped"); };
+    let model: Str = st.rn_sess_models[at as usize];
+    let hist: i64 = st.rn_sess_hist[at as usize];
+    let log_row: Vec<Str> = Vec::new();
+    th_push_str(&log_row, th_s("estimate"));
+    th_push_str(&log_row, model);
+    th_push_str(&log_row, th_tr_i64(hist));
+    th_push_str(&st.rn_log, th_tr_out(&log_row));
+    let plan_out: Vec<Str> = Vec::new();
+    st.rn_plan_i = th_tr_rn_pop(&st.rn_planq,
+                                st.rn_plan_i, &plan_out);
+    let plan: Str = plan_out[0];
+    let plog: Vec<Str> = Vec::new();
+    th_push_str(&plog, th_s("plan"));
+    th_push_str(&plog, reason);
+    th_push_str(&plog, plan);
+    th_push_str(&st.rn_log, th_tr_out(&plog));
+    if th_eq(plan, th_s("proceed")) == false {
+        // Skipped or Proceed split=None
+        th_tr_rn_emit(st, th_s("comp_skipped"), sid);
+        return th_s("skipped");
+    };
+    let reason_s: Str = th_s("auto");
+    if th_eq(reason, th_s("overflow")) {
+        reason_s = th_s("overflow");
+    } else if th_eq(reason, th_s("manual")) {
+        reason_s = th_s("manual");
+    };
+    th_tr_rn_emit(st, th_s("comp_started"),
+        th_cat(sid, th_cat(th_s(":"), reason_s)));
+    let slog: Vec<Str> = Vec::new();
+    th_push_str(&slog, th_s("summarize"));
+    th_push_str(&slog, th_s("prompt-for-plan"));
+    th_push_str(&st.rn_log, th_tr_out(&slog));
+    if st.rn_has_summary != 0 {
+        st.rn_lastcomp = th_cat(sid,
+            th_cat(th_s(":"), st.rn_summary));
+        st.rn_has_last = 1;
+        th_tr_rn_emit(st, th_s("comp_completed"),
+            th_cat(sid, th_cat(th_s(":"),
+                               st.rn_summary)));
+        return th_cat(th_s("compacted:"),
+                      st.rn_summary);
+    };
+    return th_s("failed");
+}
+fn th_tr_rn_admit(st: &ThTr, sid: Str, has_id: bool,
+                  id: Str, delivery: Str, text: Str,
+                  out: &Vec<Str>) -> bool {
+    let row: Vec<Str> = Vec::new();
+    th_push_str(&row, th_s("admit"));
+    th_push_str(&row, sid);
+    th_push_str(&row, th_tr_opt_render(has_id, id));
+    th_push_str(&row, delivery);
+    th_push_str(&row, text);
+    th_push_str(&st.rn_log, th_tr_out(&row));
+    let q: Vec<Str> = Vec::new();
+    st.rn_admit_i = th_tr_rn_pop(&st.rn_admitq,
+                                 st.rn_admit_i, &q);
+    if q[0].len > 6
+        && th_eq(str_sub(q[0], 0, 6), th_s("error:")) {
+        th_push_str(out,
+            str_sub(q[0], 6, q[0].len - 6));
+        return false;
+    };
+    th_push_str(out, th_s("admitted"));
+    return true;
+}
+fn th_tr_rn_drain(st: &ThTr, sid: Str,
+                  reach: Str) -> Str {
+    let row: Vec<Str> = Vec::new();
+    th_push_str(&row, th_s("drain"));
+    th_push_str(&row, sid);
+    th_push_str(&row, reach);
+    th_push_str(&st.rn_log, th_tr_out(&row));
+    let q: Vec<Str> = Vec::new();
+    st.rn_drain_i = th_tr_rn_pop(&st.rn_drainq,
+                                 st.rn_drain_i, &q);
+    if q[0].len == 0 { return th_s("succeeded"); };
+    return q[0];
+}
+fn th_tr_rn_prompt(st: &ThTr, sid: Str, has_id: bool,
+                   id: Str, delivery: Str, text: Str,
+                   out: &Vec<Str>) -> bool {
+    let adm: Vec<Str> = Vec::new();
+    let ok: bool = th_tr_rn_admit(st, sid, has_id, id,
+                                  delivery, text, &adm);
+    if ok == false {
+        th_push_str(out, adm[0]);
+        return false;
+    };
+    let m: Str = th_tr_rn_maybe(st, sid, th_s("auto"));
+    let drained: Str = th_tr_rn_drain(st, sid, th_s("-"));
+    if drained.len > 6
+        && th_eq(str_sub(drained, 0, 6), th_s("error:")) {
+        th_push_str(out,
+            str_sub(drained, 6, drained.len - 6));
+        return false;
+    };
+    th_push_str(out, drained);
+    return true;
+}
+fn th_tr_rn_exit(outcome: Str) -> i64 {
+    if th_eq(outcome, th_s("succeeded"))
+        || th_eq(outcome, th_s("no-work")) {
+        return 0;
+    };
+    return 1;
+}
+fn th_tr_rn_stop(outcome: Str, has_finish: bool,
+                 finish: Str, has_error: bool,
+                 error: Str) -> Str {
+    let terminal: Str = th_s("failed");
+    if th_eq(outcome, th_s("succeeded"))
+        || th_eq(outcome, th_s("no-work")) {
+        terminal = th_s("succeeded");
+    } else if th_eq(outcome, th_s("interrupted"))
+        || th_eq(outcome, th_s("declined")) {
+        terminal = th_s("interrupted");
+    };
+    if th_eq(terminal, th_s("interrupted"))
+        || (has_error && th_eq(error, th_s("aborted"))) {
+        return th_s("cancelled");
+    };
+    if has_finish && th_eq(finish, th_s("length")) {
+        return th_s("max_tokens");
+    };
+    if (has_finish
+        && th_eq(finish, th_s("content-filter")))
+        || (has_error
+            && th_eq(error,
+                     th_s("provider.content-filter"))) {
+        return th_s("refusal");
+    };
+    return th_s("end_turn");
+}
+fn th_tr_rn_op(st: &ThTr, f: &Vec<Str>) -> Str {
+    let op: Str = th_tr_f(f, 0);
+    let out: Vec<Str> = Vec::new();
+    if th_eq(op, th_s("rn-create")) {
+        // surface|mode|comp|summaryOpt|askReply|askFbOpt
+        st.rn_surface = th_tr_f(f, 1);
+        st.rn_mode = th_tr_f(f, 2);
+        st.rn_comp = th_tr_f(f, 3);
+        let s_out: Vec<Str> = Vec::new();
+        if th_tr_opt(f, 4, &s_out) {
+            st.rn_summary = s_out[0];
+            st.rn_has_summary = 1;
+        } else { st.rn_has_summary = 0; };
+        st.rn_ask_reply = th_tr_f(f, 5);
+        let fb_out: Vec<Str> = Vec::new();
+        if th_tr_opt(f, 6, &fb_out) {
+            st.rn_ask_fb = fb_out[0];
+            st.rn_has_fb = 1;
+        } else { st.rn_has_fb = 0; };
+        th_tr_push2(&out, th_s("ok"), st.rn_surface);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-session")) {
+        th_push_str(&st.rn_sess_ids, th_tr_f(f, 1));
+        th_push_str(&st.rn_sess_models, th_tr_f(f, 2));
+        th_push_i64(&st.rn_sess_hist,
+                     th_xt_parse_i64(th_tr_f(f, 3)));
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-planq")) {
+        th_push_str(&st.rn_planq, th_tr_f(f, 1));
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-admitq")) {
+        th_push_str(&st.rn_admitq, th_tr_f(f, 1));
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-drainq")) {
+        th_push_str(&st.rn_drainq, th_tr_f(f, 1));
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-ask")) {
+        let res: Vec<Str> = Vec::new();
+        th_tr_rn_ask(st,
+            th_eq(th_tr_f(f, 1), th_s("1")),
+            th_tr_f(f, 2), &res);
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, res[0]);
+        th_push_str(&out, res[1]);
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-event")) {
+        th_tr_rn_emit(st, th_tr_f(f, 1), th_tr_f(f, 2));
+        th_push_str(&out, th_s("ok"));
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-maybe"))
+        || th_eq(op, th_s("rn-compactnow")) {
+        let reason: Str = th_s("manual");
+        if th_eq(op, th_s("rn-maybe")) {
+            reason = th_tr_f(f, 2);
+        };
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out,
+            th_tr_rn_maybe(st, th_tr_f(f, 1), reason));
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-prompt"))
+        || th_eq(op, th_s("rn-runprompt"))
+        || th_eq(op, th_s("rn-tui"))
+        || th_eq(op, th_s("rn-acpprompt")) {
+        let sid: Str = th_tr_f(f, 1);
+        let id_out: Vec<Str> = Vec::new();
+        let has_id: bool = false;
+        let id: Str = th_s("");
+        let delivery: Str = th_s("steer");
+        let text: Str = th_tr_f(f, 2);
+        if th_eq(op, th_s("rn-prompt"))
+            || th_eq(op, th_s("rn-runprompt")) {
+            has_id = th_tr_opt(f, 2, &id_out);
+            if has_id { id = id_out[0]; };
+            text = th_tr_f(f, 3);
+        };
+        if th_eq(op, th_s("rn-prompt")) {
+            delivery = th_tr_f(f, 4);
+            if delivery.len == 0 {
+                delivery = th_s("steer");
+            };
+        };
+        let res: Vec<Str> = Vec::new();
+        let ok: bool = th_tr_rn_prompt(st, sid, has_id,
+            id, delivery, text, &res);
+        if th_eq(op, th_s("rn-runprompt")) {
+            if ok {
+                th_push_str(&out, th_tr_i64(
+                    th_tr_rn_exit(res[0])));
+                th_push_str(&out, th_s("ok"));
+                th_push_str(&out, res[0]);
+            } else {
+                th_push_str(&out, th_s("1"));
+                th_push_str(&out, th_s("error"));
+                th_push_str(&out, res[0]);
+            };
+        } else if th_eq(op, th_s("rn-acpprompt")) {
+            if ok {
+                th_push_str(&out, th_s("ok"));
+                th_push_str(&out, res[0]);
+                th_push_str(&out, th_tr_rn_stop(res[0],
+                    false, th_s(""), false, th_s("")));
+            } else {
+                th_push_str(&out, th_s("error"));
+                th_push_str(&out, res[0]);
+            };
+        } else {
+            if ok { th_push_str(&out, th_s("ok")); }
+            else { th_push_str(&out, th_s("error")); };
+            th_push_str(&out, res[0]);
+        };
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-drain")) {
+        let m: Str = th_tr_rn_maybe(st, th_tr_f(f, 1),
+                                     th_s("auto"));
+        let drained: Str = th_tr_rn_drain(st,
+            th_tr_f(f, 1), th_tr_f(f, 2));
+        if drained.len > 6
+            && th_eq(str_sub(drained, 0, 6),
+                     th_s("error:")) {
+            th_push_str(&out, th_s("error"));
+            th_push_str(&out,
+                str_sub(drained, 6, drained.len - 6));
+        } else {
+            th_push_str(&out, th_s("ok"));
+            th_push_str(&out, drained);
+        };
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-queue")) {
+        let adm: Vec<Str> = Vec::new();
+        let ok: bool = th_tr_rn_admit(st, th_tr_f(f, 1),
+            false, th_s(""), th_s("queue"),
+            th_tr_f(f, 2), &adm);
+        if ok { th_push_str(&out, th_s("ok")); }
+        else { th_push_str(&out, th_s("error")); };
+        th_push_str(&out, adm[0]);
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-exit")) {
+        th_tr_push2(&out, th_s("ok"),
+            th_tr_i64(th_tr_rn_exit(th_tr_f(f, 1))));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-stop")) {
+        let fin_out: Vec<Str> = Vec::new();
+        let has_fin: bool = th_tr_opt(f, 2, &fin_out);
+        let err_out: Vec<Str> = Vec::new();
+        let has_err: bool = th_tr_opt(f, 3, &err_out);
+        let fin: Str = th_s("");
+        if has_fin { fin = fin_out[0]; };
+        let err: Str = th_s("");
+        if has_err { err = err_out[0]; };
+        th_tr_push2(&out, th_s("ok"), th_tr_rn_stop(
+            th_tr_f(f, 1), has_fin, fin, has_err, err));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-surface")) {
+        th_tr_push2(&out, th_s("ok"), th_tr_f(f, 1));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-stats")) {
+        let rows: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        while i < 5 {
+            th_push_str(&rows,
+                th_tr_i64(st.rn_stats[i as usize]));
+            i = i + 1;
+        }
+        th_tr_push2(&out, th_s("ok"),
+                    th_lc_join(&rows, th_s(",")));
+        th_tr_rn_snapshot(st, &out);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-lastcomp")) {
+        th_tr_push2(&out, th_s("ok"),
+            th_tr_opt_render(st.rn_has_last != 0,
+                             st.rn_lastcomp));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-setactive")) {
+        th_push_str(&st.rn_active, th_cat(th_tr_f(f, 1),
+            th_cat(th_s("="), th_tr_f(f, 2))));
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-setpending")) {
+        th_push_str(&st.rn_pending, th_cat(th_tr_f(f, 1),
+            th_cat(th_s("="), th_tr_f(f, 2))));
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("rn-interrupt"))
+        || th_eq(op, th_s("rn-active"))
+        || th_eq(op, th_s("rn-pending")) {
+        let sid: Str = th_tr_f(f, 1);
+        if th_eq(op, th_s("rn-interrupt")) {
+            let row: Vec<Str> = Vec::new();
+            th_push_str(&row, th_s("interrupt"));
+            th_push_str(&row, sid);
+            th_push_str(&st.rn_log, th_tr_out(&row));
+            th_push_str(&out, th_s("ok"));
+            th_tr_rn_snapshot(st, &out);
+            return th_tr_out(&out);
+        };
+        let table: Vec<Str> = st.rn_active;
+        let dflt: Str = th_s("false");
+        if th_eq(op, th_s("rn-pending")) {
+            table = st.rn_pending;
+            dflt = th_s("0");
+        };
+        let val: Str = dflt;
+        let i: u64 = 0;
+        while i < len(table) {
+            let eq: i64 = th_lc_find(table[i as usize], 61);
+            if eq >= 0 && th_eq(str_sub(table[i as usize],
+                                        0, eq as u64),
+                                sid) {
+                val = str_sub(table[i as usize],
+                    (eq + 1) as u64,
+                    table[i as usize].len
+                        - (eq + 1) as u64);
+            };
+            i = i + 1;
+        }
+        if th_eq(op, th_s("rn-active")) {
+            val = th_xt_tf(th_eq(val, th_s("1")));
+        };
+        th_tr_push2(&out, th_s("ok"), val);
+        return th_tr_out(&out);
+    };
+    th_tr_push2(&out, th_s("unknown"), op);
+    return th_tr_out(&out);
+}
+
+// ----- drive_ui -----
+fn th_tr_du_caps() -> Vec<Str> {
+    let caps: Vec<Str> = Vec::new();
+    th_push_str(&caps, th_s("ui.type"));
+    th_push_str(&caps, th_s("ui.press"));
+    th_push_str(&caps, th_s("ui.enter"));
+    th_push_str(&caps, th_s("ui.arrow"));
+    th_push_str(&caps, th_s("ui.focus"));
+    th_push_str(&caps, th_s("ui.click"));
+    th_push_str(&caps, th_s("ui.click.semantic"));
+    th_push_str(&caps, th_s("ui.mouse"));
+    th_push_str(&caps, th_s("ui.resize"));
+    th_push_str(&caps, th_s("ui.matches"));
+    th_push_str(&caps, th_s("ui.state"));
+    th_push_str(&caps, th_s("ui.snapshot"));
+    th_push_str(&caps, th_s("ui.capture"));
+    th_push_str(&caps, th_s("ui.recording.finish"));
+    th_push_str(&caps, th_s("ui.recording.pointer"));
+    return caps;
+}
+fn th_tr_du_handshake(st: &ThTr, params: Str,
+                       out: &Vec<Str>) -> bool {
+    let j: ThTrJson = th_tr_json_new();
+    let root: i64 = th_tr_json_parse(&j, params);
+    let exp_out: Vec<Str> = Vec::new();
+    let has_exp: bool = th_tr_jstr_field(&j, root,
+        th_s("expectedRole"), &exp_out);
+    if has_exp == false
+        || th_eq(exp_out[0], th_s("ui")) == false {
+        let exp: Str = th_s("");
+        if has_exp { exp = exp_out[0]; };
+        th_push_str(out, th_cat(
+            th_s("Expected simulation endpoint role "),
+            th_cat(exp, th_s(", received ui"))));
+        return false;
+    };
+    let offered_ok: bool = false;
+    let ov: i64 = th_tr_json_find(&j, root,
+                                  th_s("offeredVersions"));
+    if ov >= 0 && j.kinds[ov as usize] == 4 {
+        let i: i64 = 0;
+        while i < j.kcount[ov as usize] {
+            let at: i64 = j.kstart[ov as usize] + i;
+            let v: i64 = j.kids[at as usize];
+            if j.kinds[v as usize] == 2
+                && th_eq(j.vals[v as usize], th_s("1")) {
+                offered_ok = true;
+            };
+            i = i + 1;
+        }
+    };
+    if offered_ok == false {
+        th_push_str(out,
+            th_s("No mutually supported simulation protocol version"));
+        return false;
+    };
+    let caps: Vec<Str> = th_tr_du_caps();
+    let missing: Vec<Str> = Vec::new();
+    let rv: i64 = th_tr_json_find(&j, root,
+        th_s("requiredCapabilities"));
+    if rv >= 0 && j.kinds[rv as usize] == 4 {
+        let i2: i64 = 0;
+        while i2 < j.kcount[rv as usize] {
+            let at2: i64 = j.kstart[rv as usize] + i2;
+            let v2: i64 = j.kids[at2 as usize];
+            if j.kinds[v2 as usize] == 3
+                && th_lc_mem(&caps,
+                             j.vals[v2 as usize])
+                    == false {
+                th_push_str(&missing, j.vals[v2 as usize]);
+            };
+            i2 = i2 + 1;
+        }
+    };
+    if len(missing) > 0 {
+        th_push_str(out, th_cat(
+            th_s("Simulation endpoint is missing required capabilities: "),
+            th_lc_join(&missing, th_s(", "))));
+        return false;
+    };
+    let cap_json: Vec<Str> = Vec::new();
+    let ci: u64 = 0;
+    while ci < len(caps) {
+        th_push_str(&cap_json,
+                    th_tr_jstr(caps[ci as usize]));
+        ci = ci + 1;
+    }
+    th_push_str(out, th_cat(
+        th_s("{\"protocolVersion\":1,\"role\":\"ui\",\"server\":{\"name\":\"opencode\",\"version\":"),
+        th_cat(th_tr_jstr(st.du_version),
+            th_cat(th_s("},\"capabilities\":["),
+                th_cat(th_lc_join(&cap_json, th_s(",")),
+                    th_s("],\"surface\":\"terminal\"}"))))));
+    return true;
+}
+fn th_tr_du_handle(st: &ThTr, method: Str, params: Str,
+                   out: &Vec<Str>) -> bool {
+    if th_eq(method, th_s("simulation.handshake")) {
+        return th_tr_du_handshake(st, params, out);
+    };
+    if th_eq(method, th_s("ui.capture")) {
+        th_push_str(out, th_tr_jrender_text(st.du_capture));
+        return true;
+    };
+    if th_eq(method, th_s("ui.state")) {
+        th_push_str(out, th_tr_jrender_text(st.du_state));
+        return true;
+    };
+    if th_eq(method, th_s("ui.snapshot")) {
+        th_push_str(out,
+                    th_tr_jrender_text(st.du_snapshot));
+        return true;
+    };
+    if th_eq(method, th_s("ui.matches")) {
+        let j: ThTrJson = th_tr_json_new();
+        let root: i64 = th_tr_json_parse(&j, params);
+        let t_out: Vec<Str> = Vec::new();
+        let text: Str = th_s("");
+        if th_tr_jstr_field(&j, root, th_s("text"),
+                            &t_out) {
+            text = t_out[0];
+        };
+        th_push_str(out,
+            th_xt_tf(th_eq(text, st.du_match)));
+        return true;
+    };
+    if th_eq(method, th_s("ui.recording.finish")) {
+        th_push_str(out,
+                    th_s("UI recording is not available"));
+        return false;
+    };
+    if th_eq(method, th_s("ui.type"))
+        || th_eq(method, th_s("ui.press"))
+        || th_eq(method, th_s("ui.enter"))
+        || th_eq(method, th_s("ui.arrow"))
+        || th_eq(method, th_s("ui.focus"))
+        || th_eq(method, th_s("ui.click"))
+        || th_eq(method, th_s("ui.mouse"))
+        || th_eq(method, th_s("ui.resize")) {
+        let row: Vec<Str> = Vec::new();
+        th_push_str(&row, method);
+        th_push_str(&row, th_tr_jrender_text(params));
+        th_push_str(&st.du_exec_log, th_tr_out(&row));
+        if th_eq(st.du_exec_kind, th_s("ok")) {
+            th_push_str(out,
+                        th_tr_jrender_text(st.du_exec_val));
+            return true;
+        };
+        th_push_str(out, st.du_exec_val);
+        return false;
+    };
+    th_push_str(out, th_cat(
+        th_s("Unknown simulation method: "), method));
+    return false;
+}
+fn th_tr_du_dispatch(st: &ThTr, input: Str) -> Str {
+    let j: ThTrJson = th_tr_json_new();
+    let root: i64 = th_tr_json_parse(&j, input);
+    if root < 0 {
+        return th_cat(
+            th_s("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":"),
+            th_cat(th_tr_jstr(th_dw_json_error(input)),
+                   th_s("}}")));
+    };
+    let id_node: i64 = th_tr_json_find(&j, root,
+                                       th_s("id"));
+    let m_out: Vec<Str> = Vec::new();
+    let method: Str = th_s("");
+    if th_tr_jstr_field(&j, root, th_s("method"),
+                        &m_out) {
+        method = m_out[0];
+    };
+    let params: Str = th_s("{}");
+    let pv: i64 = th_tr_json_find(&j, root,
+                                  th_s("params"));
+    if pv >= 0 { params = th_tr_jrender(&j, pv); };
+    let res: Vec<Str> = Vec::new();
+    let ok: bool = th_tr_du_handle(st, method, params,
+                                   &res);
+    if ok {
+        if id_node < 0 { return th_s("-"); };
+        return th_cat(
+            th_s("{\"jsonrpc\":\"2.0\",\"id\":"),
+            th_cat(th_tr_jrender(&j, id_node),
+                th_cat(th_s(",\"result\":"),
+                    th_cat(res[0], th_s("}")))));
+    };
+    let id_render: Str = th_s("null");
+    if id_node >= 0 {
+        id_render = th_tr_jrender(&j, id_node);
+    };
+    return th_cat(th_s("{\"jsonrpc\":\"2.0\",\"id\":"),
+        th_cat(id_render,
+            th_cat(th_s(",\"error\":{\"code\":-32000,\"message\":"),
+                th_cat(th_tr_jstr(res[0]), th_s("}}")))));
+}
+fn th_tr_du_op(st: &ThTr, f: &Vec<Str>) -> Str {
+    let op: Str = th_tr_f(f, 0);
+    let out: Vec<Str> = Vec::new();
+    if th_eq(op, th_s("du-caps")) {
+        let caps: Vec<Str> = th_tr_du_caps();
+        th_tr_push2(&out, th_s("ok"),
+            th_lc_join(&caps, th_s(",")));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-harness")) {
+        // version|capture|state|snapshot|match|execKind|execVal
+        st.du_version = th_tr_f(f, 1);
+        st.du_capture = th_tr_f(f, 2);
+        st.du_state = th_tr_f(f, 3);
+        st.du_snapshot = th_tr_f(f, 4);
+        st.du_match = th_tr_f(f, 5);
+        st.du_exec_kind = th_tr_f(f, 6);
+        st.du_exec_val = th_tr_f(f, 7);
+        th_push_str(&out, th_s("ok"));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-handshake"))
+        || th_eq(op, th_s("du-handle")) {
+        let method: Str = th_s("simulation.handshake");
+        let params: Str = th_tr_f(f, 1);
+        if th_eq(op, th_s("du-handle")) {
+            method = th_tr_f(f, 1);
+            params = th_tr_f(f, 2);
+        };
+        let res: Vec<Str> = Vec::new();
+        let ok: bool = th_tr_du_handle(st, method,
+                                       params, &res);
+        if ok { th_push_str(&out, th_s("ok")); }
+        else { th_push_str(&out, th_s("fail")); };
+        th_push_str(&out, res[0]);
+        if len(st.du_exec_log) == 0 {
+            th_push_str(&out, th_s("-"));
+        } else {
+            th_push_str(&out,
+                th_lc_join(&st.du_exec_log, th_s(",")));
+        };
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-dispatch")) {
+        th_tr_push2(&out, th_s("ok"),
+            th_tr_du_dispatch(st, th_tr_f(f, 1)));
+        if len(st.du_exec_log) == 0 {
+            th_push_str(&out, th_s("-"));
+        } else {
+            th_push_str(&out,
+                th_lc_join(&st.du_exec_log, th_s(",")));
+        };
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-endpoint")) {
+        let ep: Str = th_tr_f(f, 1);
+        let prefix: Str = th_s("ws://127.0.0.1:");
+        if ep.len <= prefix.len
+            || th_eq(str_sub(ep, 0, prefix.len), prefix)
+                == false {
+            th_tr_push2(&out, th_s("fail"), th_cat(
+                th_s("Invalid Drive ui endpoint: "), ep));
+            return th_tr_out(&out);
+        };
+        let rest: Str = str_sub(ep, prefix.len,
+                                ep.len - prefix.len);
+        let slash: i64 = th_lc_find(rest, 47);
+        let port_text: Str = rest;
+        if slash >= 0 {
+            port_text = str_sub(rest, 0, slash as u64);
+        };
+        // int_of_string: optional sign, digits, underscores
+        // between digits (OCaml), 0x/0o/0b prefixes
+        let port: i64 = 0;
+        let valid: bool = true;
+        let txt: Str = port_text;
+        let i: u64 = 0;
+        let neg: bool = false;
+        if i < txt.len && str_byte(txt, i) == 45 {
+            neg = true; i = i + 1;
+        } else if i < txt.len && str_byte(txt, i) == 43 {
+            i = i + 1;
+        };
+        let base: i64 = 10;
+        if i + 1 < txt.len && str_byte(txt, i) == 48 {
+            let p: i64 = str_byte(txt, i + 1);
+            if p == 120 || p == 88 { base = 16; i = i + 2; }
+            else if p == 111 || p == 79 {
+                base = 8; i = i + 2;
+            } else if p == 98 || p == 66 {
+                base = 2; i = i + 2;
+            };
+        };
+        let any_digit: bool = false;
+        let prev_digit: bool = false;
+        while i < txt.len {
+            let b: i64 = str_byte(txt, i);
+            if b == 95 {
+                if prev_digit == false { valid = false; };
+                prev_digit = false;
+                i = i + 1;
+            } else {
+                let d: i64 = 0 - 1;
+                if b >= 48 && b <= 57 { d = b - 48; };
+                if b >= 97 && b <= 102 { d = b - 87; };
+                if b >= 65 && b <= 70 { d = b - 55; };
+                if d < 0 || d >= base {
+                    valid = false;
+                } else {
+                    port = port * base + d;
+                    any_digit = true;
+                    prev_digit = true;
+                };
+                i = i + 1;
+            };
+        }
+        if any_digit == false || prev_digit == false {
+            valid = false;
+        };
+        if valid == false {
+            th_tr_push2(&out, th_s("fail"),
+                        th_s("int_of_string"));
+            return th_tr_out(&out);
+        };
+        if neg { port = 0 - port; };
+        th_tr_push2(&out, th_s("ok"), th_tr_i64(port));
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-header")) {
+        // headers text (\n joined) | name
+        let lines: Vec<Str> =
+            th_lc_split(th_tr_f(f, 1), 10);
+        let name: Str = th_tr_f(f, 2);
+        let found: Str = th_s("-");
+        let i: u64 = 0;
+        while i < len(lines) {
+            let line: Str = lines[i as usize];
+            let colon: i64 = th_lc_find(line, 58);
+            if colon >= 0 {
+                let key: Str = th_lower_ascii(th_tr_trim(
+                    str_sub(line, 0, colon as u64)));
+                if th_eq(key, th_lower_ascii(name))
+                    && th_eq(found, th_s("-")) {
+                    found = th_cat(th_s("s:"),
+                        th_tr_trim(str_sub(line,
+                            (colon + 1) as u64,
+                            line.len
+                                - (colon + 1) as u64)));
+                };
+            };
+            i = i + 1;
+        }
+        th_tr_push2(&out, th_s("ok"), found);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-serve")) {
+        // hex chunks joined by , ; scripted read queue
+        let chunks: Vec<Str> = Vec::new();
+        if th_tr_f(f, 1).len > 0 {
+            chunks = th_lc_split(th_tr_f(f, 1), 44);
+        };
+        let written: Str = th_s("");
+        let closed: i64 = 0;
+        // read_headers over concatenated chunks; chunk
+        // boundaries only matter for frame feed splits
+        let buf: Str = th_s("");
+        let ci: u64 = 0;
+        let headers_done: bool = false;
+        let leftover: Str = th_s("");
+        let header_text: Str = th_s("");
+        let failed: bool = false;
+        while headers_done == false && failed == false {
+            let idx: i64 = 0 - 1;
+            let scan: u64 = 0;
+            while scan + 4 <= buf.len {
+                if th_eq(str_sub(buf, scan, 4),
+                         th_s("\r\n\r\n")) {
+                    idx = scan as i64;
+                    break;
+                };
+                scan = scan + 1;
+            }
+            if idx >= 0 {
+                header_text = str_sub(buf, 0, idx as u64);
+                leftover = str_sub(buf, idx as u64 + 4,
+                    buf.len - idx as u64 - 4);
+                headers_done = true;
+            } else if buf.len > 65536 {
+                failed = true;
+            } else if ci >= len(chunks) {
+                failed = true;
+            } else {
+                let chunk: Str =
+                    th_xt_hex_decode(chunks[ci as usize]);
+                ci = ci + 1;
+                if chunk.len == 0 {
+                    failed = true;
+                } else {
+                    buf = th_cat(buf, chunk);
+                };
+            };
+        }
+        if failed == false {
+            let lines: Vec<Str> =
+                th_lc_split(header_text, 10);
+            let key: Str = th_s("");
+            let has_key: bool = false;
+            let li: u64 = 0;
+            while li < len(lines) {
+                let line: Str = lines[li as usize];
+                let colon: i64 = th_lc_find(line, 58);
+                if colon >= 0 && has_key == false {
+                    let k: Str = th_lower_ascii(
+                        th_tr_trim(str_sub(line, 0,
+                                           colon as u64)));
+                    if th_eq(k, th_s("sec-websocket-key")) {
+                        key = th_tr_trim(str_sub(line,
+                            (colon + 1) as u64,
+                            line.len
+                                - (colon + 1) as u64));
+                        has_key = true;
+                    };
+                };
+                li = li + 1;
+            }
+            if has_key == false {
+                failed = true;
+            } else {
+                written = th_cat(written, th_cat(
+                    th_s("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "),
+                    th_cat(th_dw_accept_key(key),
+                           th_s("\r\n\r\n"))));
+                let pending: Str = th_s("");
+                let fragment: Str = th_s("");
+                let done: bool = false;
+                let feed_list: Vec<Str> = Vec::new();
+                if leftover.len > 0 {
+                    th_push_str(&feed_list, leftover);
+                };
+                while ci < len(chunks) {
+                    th_push_str(&feed_list,
+                        th_xt_hex_decode(
+                            chunks[ci as usize]));
+                    ci = ci + 1;
+                }
+                let fi: u64 = 0;
+                while fi < len(feed_list)
+                    && done == false {
+                    let data: Str = th_cat(pending,
+                        feed_list[fi as usize]);
+                    fi = fi + 1;
+                    let offset: u64 = 0;
+                    let proto_err: bool = false;
+                    while done == false
+                        && proto_err == false {
+                        if data.len - offset < 2 {
+                            pending = str_sub(data, offset,
+                                data.len - offset);
+                            break;
+                        };
+                        let b0: i64 =
+                            str_byte(data, offset);
+                        let b1: i64 =
+                            str_byte(data, offset + 1);
+                        let fin: bool = (b0 & 128) != 0;
+                        let opcode: i64 = b0 & 15;
+                        let masked: bool = (b1 & 128) != 0;
+                        let short_len: i64 = b1 & 127;
+                        let header_len: i64 = 0;
+                        let payload_len: i64 = 0;
+                        if short_len < 126 {
+                            header_len = 2;
+                            payload_len = short_len;
+                        } else if short_len == 126 {
+                            if data.len - offset < 4 {
+                                header_len = 0 - 1;
+                            } else {
+                                header_len = 4;
+                                payload_len =
+                                    (str_byte(data,
+                                        offset + 2) << 8)
+                                    | str_byte(data,
+                                        offset + 3);
+                            };
+                        } else {
+                            if data.len - offset < 10 {
+                                header_len = 0 - 1;
+                            } else {
+                                header_len = 10;
+                                let v: i64 = 0;
+                                let bi: u64 = 0;
+                                while bi < 8 {
+                                    v = (v << 8)
+                                        | str_byte(data,
+                                            offset + 2
+                                                + bi);
+                                    bi = bi + 1;
+                                }
+                                payload_len = v;
+                            };
+                        };
+                        if header_len < 0 {
+                            pending = str_sub(data,
+                                offset,
+                                data.len - offset);
+                            break;
+                        };
+                        if masked == false
+                            || payload_len < 0
+                            || payload_len > 67108864 {
+                            proto_err = true;
+                            break;
+                        };
+                        let mask_off: u64 = offset
+                            + header_len as u64;
+                        let pay_off: u64 = mask_off + 4;
+                        if data.len < pay_off
+                            + payload_len as u64 {
+                            pending = str_sub(data,
+                                offset,
+                                data.len - offset);
+                            break;
+                        };
+                        let payload_b: Vec<u8> = Vec::new();
+                        let pi2: i64 = 0;
+                        while pi2 < payload_len {
+                            th_push_u8(&payload_b,
+                                (str_byte(data,
+                                    pay_off
+                                        + pi2 as u64)
+                                 ^ str_byte(data,
+                                    mask_off
+                                        + (pi2 % 4)
+                                            as u64))
+                                as u8);
+                            pi2 = pi2 + 1;
+                        }
+                        let payload: Str =
+                            str_from_vec(payload_b);
+                        offset = pay_off
+                            + payload_len as u64;
+                        pending = str_sub(data, offset,
+                            data.len - offset);
+                        if opcode == 9 {
+                            written = th_cat(written,
+                                th_dw_encode_frame(true,
+                                    10, payload));
+                        } else if opcode == 8 {
+                            done = true;
+                        } else if opcode == 1
+                            || opcode == 2
+                            || opcode == 0 {
+                            fragment = th_cat(fragment,
+                                              payload);
+                            if fin {
+                                let message: Str =
+                                    fragment;
+                                fragment = th_s("");
+                                let sent: Str =
+                                    th_tr_du_dispatch(st,
+                                                      message);
+                                if th_eq(sent, th_s("-"))
+                                    == false {
+                                    written = th_cat(
+                                        written,
+                                        th_dw_encode_frame(
+                                            true, 1, sent));
+                                };
+                            };
+                        };
+                    }
+                    if proto_err {
+                        written = th_cat(written,
+                            th_dw_close_frame(1002,
+                                              th_s("")));
+                        done = true;
+                    };
+                }
+            };
+        };
+        closed = 1;
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, th_xt_hex_encode(written));
+        th_push_str(&out, th_tr_i64(closed));
+        if len(st.du_exec_log) == 0 {
+            th_push_str(&out, th_s("-"));
+        } else {
+            th_push_str(&out,
+                th_lc_join(&st.du_exec_log, th_s(",")));
+        };
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-start")) {
+        // endpoint|version|actualPort
+        let ep: Str = th_tr_f(f, 1);
+        let prefix: Str = th_s("ws://127.0.0.1:");
+        if ep.len <= prefix.len
+            || th_eq(str_sub(ep, 0, prefix.len), prefix)
+                == false {
+            th_tr_push2(&out, th_s("fail"), th_cat(
+                th_s("Invalid Drive ui endpoint: "), ep));
+            return th_tr_out(&out);
+        };
+        st.du_version = th_tr_f(f, 2);
+        let rest: Str = str_sub(ep, prefix.len,
+                                ep.len - prefix.len);
+        let slash: i64 = th_lc_find(rest, 47);
+        let port_text: Str = rest;
+        if slash >= 0 {
+            port_text = str_sub(rest, 0, slash as u64);
+        };
+        if th_xt_parse_i64(port_text) != 0 {
+            st.du_url = th_cat(prefix, port_text);
+        } else {
+            st.du_url = th_cat(prefix, th_tr_f(f, 3));
+        };
+        st.du_started = 1;
+        st.du_stopped = 0;
+        th_tr_push2(&out, th_s("ok"), st.du_url);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-url")) {
+        th_tr_push2(&out, th_s("ok"), st.du_url);
+        return th_tr_out(&out);
+    };
+    if th_eq(op, th_s("du-stop")) {
+        st.du_stopped = 1;
+        th_push_str(&out, th_s("ok"));
+        th_push_str(&out, th_tr_i64(st.du_stopped));
+        return th_tr_out(&out);
+    };
+    th_tr_push2(&out, th_s("unknown"), op);
+    return th_tr_out(&out);
+}
+fn th_tr_script(spec: Str) -> Str {
+    let st: ThTr = th_tr_new();
+    let ops: Vec<Str> = th_tr_split(spec, 59);
+    let results: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ops) {
+        let f: Vec<Str> = th_tr_split(ops[i as usize], 124);
+        let op: Str = th_tr_f(&f, 0);
+        let result: Str = th_s("");
+        if op.len >= 3
+            && th_eq(str_sub(op, 0, 3), th_s("ts-")) {
+            result = th_tr_ts_op(&st, &f);
+        } else if op.len >= 4
+            && th_eq(str_sub(op, 0, 4), th_s("llm-")) {
+            result = th_tr_llm_op(&st, &f);
+        } else if op.len >= 3
+            && th_eq(str_sub(op, 0, 3), th_s("md-")) {
+            result = th_tr_md_op(&st, &f);
+        } else if op.len >= 3
+            && th_eq(str_sub(op, 0, 3), th_s("rn-")) {
+            result = th_tr_rn_op(&st, &f);
+        } else if op.len >= 3
+            && th_eq(str_sub(op, 0, 3), th_s("du-")) {
+            result = th_tr_du_op(&st, &f);
+        } else {
+            result = th_cat(th_s("unknown|"),
+                            th_xt_esc(op));
+        };
+        th_push_str(&results, result);
+        i = i + 1;
+    }
+    return th_lc_join(&results, th_s(";"));
+}

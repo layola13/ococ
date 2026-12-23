@@ -1641,3 +1641,57 @@ subsegments (TH_SEGMENT, heap arena) and
 concatenates in oracle order. Pty --script ximgturn
 preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Tool stream + LLM request + runner multistep + media
+outcomes + drive ui assembly landed (TUI58):
+lib/ai_tool_stream.ml, lib/ai_llm_request.ml,
+lib/runner_multistep.ml, lib/ai_media_outcomes.ml and
+lib/drive_ui.ml deterministic semantics. Tool stream is
+start/append_or_start/append_existing/finish/finish_all
+over insertion-ordered state with partial-JSON input
+(Ai_core repair + fallback parser mirror) and
+event_to_json; a malformed local call becomes
+tool-input-error, a provider-executed one fails. LLM
+request is tool_entry codecs (recursive namespaces),
+generation_option_fields, tool_choice modes,
+tool-result value/part typing, text/user/assistant/
+system/tool messages and make_request normalization
+(prompt after supplied messages, system string to one
+text part, model options/compatibility kept separate).
+Runner multistep is surface names, permission modes
+(noninteractive auto/reject-with-feedback, autoaccept
+non-required once, interactive callback), stats
+counting, the compaction trigger before a drain
+(plan/summarize injected scripted; skipped and
+split-none report skipped, summarize failure settles
+failed), prompt/drain/run exit-code/TUI steer-queue/ACP
+stopReason mapping (Permission auto/noninteractive and
+Acp stop_reason slices; Session_runner, Session_store,
+Session, Message and Compaction dependency-injected
+scripted recording admit/drain/estimate/plan calls).
+Media outcomes is google_media_outcome
+(Incomplete/ContentFilter/Provider with partial text),
+collect media/image/transcription incomplete-stream
+failures, compaction checkpoint replay, tool_result
+item, chunk_bytes and SSE payload/event collection
+(chunk-size invariant, Stream SSE framing mirror).
+Drive ui is capabilities, simulation handshake
+(role/version/capability checks), handle/dispatch
+JSON-RPC (harness capture/state/snapshot/matches/
+execute injected scripted), parse_endpoint,
+header_value, the serve_client websocket frame loop
+(handshake response, ping pong, close, fragmented
+messages, unmasked protocol error close 1002; socket
+read/write and thread injected scripted, real Unix
+shadowed and unix.cma unlinked) and start/url/stop.
+Json is the real module in the oracle. Validation is
+native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes base +
+pxcache + fuzzydbg + evmp + loccmd + fmtfs + oauthpkg +
+livecfg + provcfg + cfgauth + discws + refcache +
+ximgturn..ximgturnp + toolreq segments (TH_SEGMENT,
+heap arena) and concatenates in oracle order. Pty
+--script toolreq preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
