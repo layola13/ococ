@@ -6,7 +6,7 @@
    id/time_created) and server_gap persist_secret/delete_secret/
    load_secrets (same conflict key but updating id/scope/
    project_id/value/time_created/time_updated; load ORDER BY
-   name, scope).  Those now dispatch here; default sqlite
+   name, scope).  Those now dispatch here; explicit sqlite
    behaviour is the plain SQL below, [--db duck] stores rows
    in the shared duck file.
 

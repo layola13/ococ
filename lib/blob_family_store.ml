@@ -13,7 +13,7 @@
    cleanup likewise (known cross-backend gap, same shape as
    session_asset phase 14).  FK CASCADEs are not enforced on
    duck; delete_session/delete_hash are the compensations.
-   Default sqlite behaviour is the plain SQL below. *)
+   Explicit sqlite behaviour is the plain SQL below. *)
 
 type blob_row = Duck_db.blob_row
 type blob_ref_row = Duck_db.blob_ref_row

@@ -12,7 +12,7 @@
        -o .tmp-build/test_duck_perm_event
    Run: .tmp-build/test_duck_perm_event
 
-   Covers: default sqlite permission/event paths (stub), duck
+   Covers: explicit sqlite permission/event paths (stub), duck
    permission insert-ignore/list order/update/remove, duck
    event_sequence owner claim/block/release, append seq advance
    with foreign-owner block, upsert only_raise, shared-file
@@ -124,8 +124,8 @@ let () =
   | _ ->
       let db_path = Filename.concat tmpdir "opencode.db" in
       let db = Sqlite_store.make db_path in
-      (* default sqlite paths via stub *)
-      Kv.set_backend None;
+      (* explicit sqlite paths via stub *)
+      Kv.set_backend (Some Kv.Sqlite);
       Permission_saved.insert_ignore db (row "p1" "proj1" "bash" "ls *" 10L);
       Permission_saved.insert_ignore db (row "p1" "proj1" "bash" "dup" 11L);
       check "sqlite permission insert-ignore"

@@ -2952,7 +2952,7 @@ let persist registry script =
 
 (* Duck backend (duck-db phase 4): with [--db duck] the machine
    table and the kv invitations live in the shared duck file
-   (Duck_backend, same file as Kv/account_state); default sqlite
+   (Duck_backend, same file as Kv/account_state); explicit sqlite
    path below is unchanged.  Returns true when the duck path
    handled the write (including dropped-with-note), so callers
    fall back to SQL only on the sqlite backend. *)

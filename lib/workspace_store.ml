@@ -4,7 +4,7 @@
    sqlite schema and migrations mention it), so this module is
    the wiring point, like account_state in phase 4:
    [get]/[all]/[upsert]/[touch]/[remove] dispatch on the shared
-   [--db duck|sqlite] backend.  Default sqlite behaviour is the
+   [--db duck|sqlite] backend.  Explicit sqlite behaviour is the
    plain SQL below; [--db duck] stores rows in the shared duck
    file.  The current workspace schema has no FK; session_v2
    workspace_id is a plain text column with no REFERENCES, so

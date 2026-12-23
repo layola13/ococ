@@ -16,7 +16,7 @@
    persist_*/attach_db do.  Covers: shared-file coexistence of
    kv+machine+account_state (no whole-file clobber), machine
    insert-ignore/set-key/delete, account_state duck set/get/
-   clear + persistence across processes, default sqlite
+   clear + persistence across processes, explicit sqlite
    account_state path (stub), --db sqlite forcing. *)
 
 let failures = ref 0
@@ -122,8 +122,8 @@ let () =
   | _ ->
       let db_path = Filename.concat tmpdir "opencode.db" in
       let db = Sqlite_store.make db_path in
-      (* default sqlite account_state via stub *)
-      Kv.set_backend None;
+      (* explicit sqlite account_state via stub *)
+      Kv.set_backend (Some Kv.Sqlite);
       check "sqlite account_state empty" (Account_state.get db = None);
       Account_state.set db
         { active_account_id = Some "a0"; active_org_id = Some "o0" };

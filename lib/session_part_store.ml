@@ -13,7 +13,7 @@
    from there without a cycle -- same shape as
    session_asset in phase 14); this module is the row-level
    dispatch point for every other caller and for tests.
-   Default sqlite behaviour is the plain SQL below, same
+   Explicit sqlite behaviour is the plain SQL below, same
    column order and statement shapes sqlite_store emits.
    --db duck keeps the rows in the shared duck file.
    Pre-phase-17 duck message rows carry assistant parts

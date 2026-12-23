@@ -1645,3 +1645,79 @@ key 扫描 0.64s/千次、edges 130000 超 65536 行界分两表。本阶段
 - 冷启动剩余项：单行冷更新物化整表（键控 overlay 未
   做）、索引段恢复仍全量解析条目（排序索引段二分/
   mmap 未做）、装载 save 索引构建成本。
+
+## 第二十六阶段（2026-12-23，默认后端切 duck + 遗留源读者收口）
+
+默认后端翻转：无 `--db`、无环境变量时走 duck（33/33 表）；
+`--db sqlite` 或 `OPENCODE_KV_BACKEND=sqlite` 显式走原 sqlite
+路径，代码路径不删、SQL 逐字不变；显式 `--db` 压过环境变量，
+`--db duck`/`OPENCODE_KV_BACKEND=duck` 与默认等价。选择点仍是
+`Duck_backend.enabled` 一处（Cli.run 把提取结果原样
+set_backend，缺席为 None、现解析为 duck），全部 dispatch
+模块与 store_wiring/cli_wire/sqlite_store 的 duck 分支自动
+成为默认路径。CLI 帮助 `--db` 行同步标注 duck (default)。
+
+### 存量与遗留源读者（只读清单）
+
+- 存量导入（第十九阶段）：默认首次打开、duck 文件不存在而
+  opencode.db 存在非空时，33 表单向导入；sqlite 以
+  mode=ro&immutable=1 只读打开、导入前后 digest 校验原文件
+  未改，失败不留半成品 duck 文件。导入后 duck 期写入永不
+  回写 sqlite；回滚 = 删 duck 文件 + `--db sqlite` 启动。
+  未 checkpoint 的 -wal 不读、极旧 schema 先 `--db sqlite`
+  跑一次升级再默认启动（同第十九阶段口径）。
+- v1 遗留源（第二十阶段）：legacy session/message/part、
+  migration_v1_api_message、opencode-next.db 仍从其 sqlite
+  源文件只读读取，目标写全走 duck，源文件不写（无
+  BEGIN/COMMIT、不 DROP）；opencode-next.db 打开时临时切
+  sqlite 后端防触发存量导入、旁不生成 .duck 文件。默认下
+  sqlite 文件缺席时 v1 直接 Completed、不创建文件。
+- migrations/schema 升级体仍只在显式 sqlite 路径运行：
+  默认 duck 下 store_wiring 跳过 probe/bootstrap/upgrade，
+  不对 sqlite 文件做任何 schema 写。
+- sqlite3 CLI 子进程仍在：默认 duck 且 sqlite 文件存在时
+  以只读 immutable 连接打开作遗留读者；文件不存在时连
+  :memory:（不创建 sqlite 文件）承接 stray sqlite 读者。
+  因此 deps 门 sqlite3 仍为 required，本阶段未动。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase26 32/32 ok（真实 lib、隔离临时
+  目录合成数据）：选择矩阵 8（默认/env/显式优先级/提取）、
+  默认全新打开不建 sqlite + duck 落盘重启读回、显式
+  sqlite 与 env sqlite 建 sqlite 不建 duck、存量导入在
+  默认首次打开触发（kv/session/message 读回、digest
+  前后不变、duck 写不碰 sqlite、重启不重导入）、v1/next
+  遗留源在默认下只读完成（双源 digest 不变、next 旁无
+  .duck、会话落 duck）。
+- 既有 duck 测试基线 1117 全过：独立 15 个 536（其中
+  以 set_backend None 当 sqlite 的段改显式 Sqlite、
+  test_duck_kv 默认段改新默认语义，断言数不变）+
+  phase19 40 + phase20 41 + phase21 31 + phase22 56 +
+  phase23 239 + phase24 126 + phase25 48；合本阶段 32，
+  duck 测试合计 1149 ok/0 fail。
+- 显式 sqlite db 相关子集 10/10（OPENCODE_KV_BACKEND=
+  sqlite，同第十九阶段清单）。同子集在新默认下 5/10：
+  失败 5 个是 sqlite 专属假设（migrations 表、space
+  sqlite 行、FK 孤儿报错等），非 duck 路径回归；上游
+  sqlite 专属测试今后须显式钉 sqlite 后端。
+- 真实二进制隔离 HOME：默认 --help/session list/stats
+  rc=0 且不创建 sqlite 文件（仅 duck lock）；--db sqlite
+  session list rc=0 建 opencode.db；合成存量库默认首次
+  启动导入 1 行、md5 前后不变、duck 文件 0600、重启
+  stats rc=0 且 md5 仍不变。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并
+  门槛；真实语料 FTS 同序亦仍是合并门槛，未验）；
+- sqlite3 CLI 子进程与 deps required 门：遗留源读者
+  （存量导入、v1/next）与 :memory: stray 读者连接仍
+  依赖它；删它须先给遗留源一个非 sqlite3 的只读读者
+  或宣布放弃存量/v1 导入；
+- 上游 sqlite 专属测试在新默认下须显式钉
+  OPENCODE_KV_BACKEND=sqlite（全量 runtest 未在本机跑，
+  按 AGENTS.md 在 GitHub Actions）；
+- 冷启动剩余项（第二十五阶段）：单行冷更新物化整表、
+  索引段恢复全量解析、装载 save 索引构建成本。

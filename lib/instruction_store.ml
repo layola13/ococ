@@ -1,7 +1,7 @@
 (* Instruction entry/state/blob rows, duck-db phases 12-13.
 
    Dispatches on the shared [--db duck|sqlite] backend like
-   permission/event_sequence: default sqlite SQL unchanged,
+   permission/event_sequence: explicit sqlite SQL unchanged,
    [--db duck] stores instruction_entry, instruction_state and
    (phase 13) instruction_blob rows in the shared duck file, so
    a duck instruction_state row now dereferences through duck

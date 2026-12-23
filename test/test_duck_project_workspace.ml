@@ -12,7 +12,7 @@
        -o .tmp-build/test_duck_project_workspace
    Run: .tmp-build/test_duck_project_workspace
 
-   Covers: default sqlite project ensure/full-import/commands/
+   Covers: explicit sqlite project ensure/full-import/commands/
    all/remove and workspace upsert/touch/remove (stub), duck
    project ensure insert-ignore/upsert conflict semantics/
    full-row import/commands/all, duck workspace upsert keeping
@@ -131,8 +131,8 @@ let () =
   | _ ->
       let db_path = Filename.concat tmpdir "opencode.db" in
       let db = Sqlite_store.make db_path in
-      (* default sqlite paths via stub *)
-      Kv.set_backend None;
+      (* explicit sqlite paths via stub *)
+      Kv.set_backend (Some Kv.Sqlite);
       Project_store.ensure db ~id:"sproj" ~worktree:"/work/sqlite";
       Project_store.ensure db ~id:"sproj" ~worktree:"/work/other";
       check "sqlite project ensure insert-ignore"

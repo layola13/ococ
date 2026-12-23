@@ -3,7 +3,7 @@
    codemode_repl_session/blob_ref/blob: real callers are
    codemode_exec (commit/load/delete/release/fork/is_empty),
    session_deep (fork/release_from/delete) and sqlite_store
-   remove_session cleanup; they dispatch here.  Default sqlite
+   remove_session cleanup; they dispatch here.  Explicit sqlite
    behaviour is the plain SQL below, byte-identical to the
    statements those callers emitted before.  --db duck keeps
    the rows in the shared duck file.  root_blob/data are

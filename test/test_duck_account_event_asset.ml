@@ -13,7 +13,7 @@
        -o .tmp-build/test_duck_account_event_asset
    Run: .tmp-build/test_duck_account_event_asset
 
-   Covers: default sqlite and duck dual paths for account
+   Covers: explicit sqlite and duck dual paths for account
    insert/duplicate/upsert-keeps-created/list/delete,
    control_account insert/duplicate/upsert/set_active/list/
    delete, event insert/duplicate/list order/delete/
@@ -289,7 +289,7 @@ let () =
   | [ _; "verify"; db_path ] -> exit (verify_mode db_path)
   | _ ->
       let path = Filename.concat tmpdir "opencode.db" in
-      Duck_backend.set_backend None;
+      Duck_backend.set_backend (Some Duck_backend.Sqlite);
       let db = Sqlite_store.make path in
       exercise "sqlite" db;
       check "sqlite no duck file"

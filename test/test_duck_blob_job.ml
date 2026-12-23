@@ -11,7 +11,7 @@
        test/test_duck_blob_job.ml -o .tmp-build/test_duck_blob_job
    Run: .tmp-build/test_duck_blob_job
 
-   Covers: default sqlite blob put/replace/NULL/missing and job
+   Covers: explicit sqlite blob put/replace/NULL/missing and job
    insert/duplicate-error/upsert-keeps-created/list order/
    update/delete (via stub); duck equivalents, over-bound blob
    drop, shared file coexistence with kv, persistence across
@@ -146,7 +146,7 @@ let () =
   | _ ->
       let db_path = Filename.concat tmpdir "opencode.db" in
       let db = Sqlite_store.make db_path in
-      Kv.set_backend None;
+      Kv.set_backend (Some Kv.Sqlite);
       exercise "sqlite" db;
       check "sqlite no duck file"
         (not (Sys.file_exists (db_path ^ ".duck")));

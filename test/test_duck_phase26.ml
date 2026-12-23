@@ -1,0 +1,291 @@
+(* Phase 26: duck is the default backend; sqlite is the
+   explicit legacy path and legacy source reader.
+
+   Against the real library:
+     dune build -j 2 test/test_duck_phase26.exe
+     _build/default/test/test_duck_phase26.exe
+   Synthetic data only, isolated temp dirs; never touches a
+   real opencode.db or real secrets.
+
+   Covers: backend selection matrix (default / env / explicit
+   override precedence), fresh default open creates no sqlite
+   file and persists through the duck file, explicit
+   [--db sqlite] and OPENCODE_KV_BACKEND=sqlite still create
+   and use the sqlite file, first default open beside stock
+   sqlite imports one-way read-only (digest unchanged, duck
+   writes never touch sqlite, restart does not re-import),
+   and the v1 / opencode-next.db legacy sources are read
+   read-only under the default with targets in duck and no
+   [.duck] file left beside opencode-next.db. *)
+
+open Ocaml_opencode_lib
+
+let failures = ref 0
+let total = ref 0
+
+let check name cond =
+  incr total;
+  if cond then Printf.printf "ok %s\n" name
+  else begin
+    incr failures;
+    Printf.printf "FAIL %s\n" name
+  end
+
+let temp_dir label =
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (label ^ "_" ^ string_of_int (Unix.getpid ()))
+  in
+  (try Unix.mkdir dir 0o700 with Unix.Unix_error _ -> ());
+  dir
+
+let open_ok path =
+  match Sqlite_store.open_store path with
+  | Ok db -> db
+  | Error e -> failwith (Sqlite_store.error_to_string e)
+
+let exec_ok db sql =
+  match Sqlite_store.exec db sql with
+  | Ok _ -> ()
+  | Error e -> failwith (Sqlite_store.error_to_string e)
+
+let digest path = Digest.to_hex (Digest.file path)
+
+let location dir =
+  { Sqlite_store.project_id = "prj26"; directory = dir; slug = "p26";
+    version = "2.5.1"; workspace_id = None; path = None }
+
+let () =
+  (* ---------- backend selection matrix ---------- *)
+  Unix.putenv "OPENCODE_KV_BACKEND" "";
+  Duck_backend.set_backend None;
+  check "default (no flag, no env) is duck" (Duck_backend.enabled ());
+  Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
+  check "env sqlite forces sqlite" (not (Duck_backend.enabled ()));
+  Unix.putenv "OPENCODE_KV_BACKEND" "duck";
+  check "env duck is duck" (Duck_backend.enabled ());
+  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  check "explicit sqlite beats env duck" (not (Duck_backend.enabled ()));
+  Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
+  Duck_backend.set_backend (Some Duck_backend.Duck);
+  check "explicit duck beats env sqlite" (Duck_backend.enabled ());
+  check "extract absent flag is None"
+    (Duck_backend.extract_db_arg [ "session"; "list" ]
+     = Ok ([ "session"; "list" ], None));
+  check "extract --db sqlite"
+    (Duck_backend.extract_db_arg [ "--db"; "sqlite"; "session" ]
+     = Ok ([ "session" ], Some Duck_backend.Sqlite));
+  (* Cli.run applies the extracted value verbatim; absent means
+     set_backend None, which must now resolve to duck. *)
+  Unix.putenv "OPENCODE_KV_BACKEND" "";
+  (match Duck_backend.extract_db_arg [ "session"; "list" ] with
+   | Ok (_, backend) -> Duck_backend.set_backend backend
+   | Error _ -> ());
+  check "absent flag applied as Cli.run does is duck"
+    (Duck_backend.enabled ());
+
+  (* ---------- fresh default: duck only, no sqlite file ---------- *)
+  let dir = temp_dir "duck26_fresh" in
+  let db_path = Filename.concat dir "opencode.db" in
+  let db = open_ok db_path in
+  check "default fresh: sqlite file not created"
+    (not (Sys.file_exists db_path));
+  Kv.set db "phase26:key" (Json.String "default-duck");
+  check "default fresh: duck file created"
+    (Sys.file_exists (db_path ^ ".duck"));
+  check "default fresh: kv readable"
+    (Kv.get db "phase26:key" = Some (Json.String "default-duck"));
+  Sqlite_store.close db;
+  let db = open_ok db_path in
+  check "default restart: kv read back from duck"
+    (Kv.get db "phase26:key" = Some (Json.String "default-duck"));
+  check "default restart: sqlite file still absent"
+    (not (Sys.file_exists db_path));
+  Sqlite_store.close db;
+
+  (* ---------- explicit sqlite still works ---------- *)
+  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  let dir = temp_dir "duck26_sqlite" in
+  let db_path = Filename.concat dir "opencode.db" in
+  let db = open_ok db_path in
+  Kv.set db "phase26:key" (Json.String "explicit-sqlite");
+  check "explicit sqlite: sqlite file created" (Sys.file_exists db_path);
+  check "explicit sqlite: no duck file"
+    (not (Sys.file_exists (db_path ^ ".duck")));
+  check "explicit sqlite: kv readable"
+    (Kv.get db "phase26:key" = Some (Json.String "explicit-sqlite"));
+  Sqlite_store.close db;
+  let db = open_ok db_path in
+  check "explicit sqlite restart: kv read back"
+    (Kv.get db "phase26:key" = Some (Json.String "explicit-sqlite"));
+  Sqlite_store.close db;
+  (* env form of the same explicit choice *)
+  Unix.putenv "OPENCODE_KV_BACKEND" "sqlite";
+  Duck_backend.set_backend None;
+  let dir = temp_dir "duck26_envsqlite" in
+  let db_path = Filename.concat dir "opencode.db" in
+  let db = open_ok db_path in
+  Kv.set db "phase26:key" (Json.String "env-sqlite");
+  check "env sqlite: sqlite file created, no duck file"
+    (Sys.file_exists db_path
+    && not (Sys.file_exists (db_path ^ ".duck")));
+  Sqlite_store.close db;
+  Unix.putenv "OPENCODE_KV_BACKEND" "";
+
+  (* ---------- stock import on first default open ---------- *)
+  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  let dir = temp_dir "duck26_import" in
+  let db_path = Filename.concat dir "opencode.db" in
+  let db = open_ok db_path in
+  Kv.set db "import:key" (Json.String "stock");
+  ignore (Sqlite_store.upsert_project db ~id:"prj26" ~worktree:dir ());
+  ignore
+    (Sqlite_store.create_session db ~id:"ses26"
+       ~location:(location dir) ());
+  ignore
+    (Sqlite_store.append_message db "ses26" (Message.user "stock hello"));
+  Sqlite_store.close db;
+  ignore
+    (Sys.command
+       (Printf.sprintf "sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'"
+          (Filename.quote db_path)));
+  let before = digest db_path in
+  Duck_backend.set_backend None;
+  let db = open_ok db_path in
+  check "default first open: duck file created by import"
+    (Sys.file_exists (db_path ^ ".duck"));
+  check "default first open: sqlite digest unchanged"
+    (digest db_path = before);
+  check "default first open: imported kv readable"
+    (Kv.get db "import:key" = Some (Json.String "stock"));
+  check "default first open: imported session readable"
+    (match Sqlite_store.list_sessions db ~limit:10 () with
+     | Ok sessions ->
+         List.exists (fun s -> Session.id s = "ses26") sessions
+     | _ -> false);
+  check "default first open: imported message readable"
+    (match Sqlite_store.messages db "ses26" ~order:Session_store.Asc () with
+     | Ok [ _ ] -> true
+     | _ -> false);
+  Kv.set db "import:after" (Json.String "duck-only");
+  Sqlite_store.close db;
+  check "duck writes left sqlite digest unchanged" (digest db_path = before);
+  let db = open_ok db_path in
+  check "default restart: imported and duck rows both readable"
+    (Kv.get db "import:key" = Some (Json.String "stock")
+    && Kv.get db "import:after" = Some (Json.String "duck-only"));
+  Sqlite_store.close db;
+  check "sqlite digest unchanged after restart" (digest db_path = before);
+
+  (* ---------- v1 / next legacy sources under default ---------- *)
+  Duck_backend.set_backend (Some Duck_backend.Sqlite);
+  let dir = temp_dir "duck26_v1" in
+  let db_path = Filename.concat dir "opencode.db" in
+  let seed =
+    match Sqlite_store.open_store ~schema:false db_path with
+    | Ok db -> db
+    | Error e -> failwith (Sqlite_store.error_to_string e)
+  in
+  exec_ok seed
+    {|
+CREATE TABLE project (id text PRIMARY KEY, worktree text NOT NULL, vcs text,
+  name text, icon_url text, icon_url_override text, icon_color text,
+  time_created integer NOT NULL, time_updated integer NOT NULL,
+  time_initialized integer, time_active integer DEFAULT 0 NOT NULL,
+  sandboxes text NOT NULL, commands text);
+CREATE TABLE session (id text PRIMARY KEY, project_id text NOT NULL,
+  workspace_id text, parent_id text, slug text NOT NULL,
+  directory text NOT NULL, path text, title text, version text NOT NULL,
+  share_url text, summary_additions integer, summary_deletions integer,
+  summary_files integer, summary_diffs text, metadata text,
+  cost real DEFAULT 0 NOT NULL, tokens_input integer DEFAULT 0 NOT NULL,
+  tokens_output integer DEFAULT 0 NOT NULL,
+  tokens_reasoning integer DEFAULT 0 NOT NULL,
+  tokens_cache_read integer DEFAULT 0 NOT NULL,
+  tokens_cache_write integer DEFAULT 0 NOT NULL, revert text,
+  permission text, agent text, model text, time_created integer NOT NULL,
+  time_updated integer NOT NULL, time_compacting integer,
+  time_archived integer);
+CREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL,
+  time_created integer NOT NULL, time_updated integer NOT NULL,
+  data text NOT NULL);
+CREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL,
+  session_id text NOT NULL, time_created integer NOT NULL,
+  time_updated integer NOT NULL, data text NOT NULL);
+INSERT INTO project (id, worktree, time_created, time_updated, sandboxes)
+  VALUES ('proj_26', '/w', 1, 1, '[]');
+INSERT INTO session (id, project_id, slug, directory, title, version,
+  time_created, time_updated)
+  VALUES ('ses_v1', 'proj_26', 'slug', '/w', 'Legacy', '1.0', 100, 500);
+INSERT INTO message VALUES ('msg_v1', 'ses_v1', 100, 100,
+  '{"role":"user","time":{"created":100},"agent":"build","model":{"providerID":"p","modelID":"m"}}');
+INSERT INTO part VALUES ('prt_v1', 'msg_v1', 'ses_v1', 100, 100,
+  '{"type":"text","text":"hello v1"}');
+|};
+  Sqlite_store.close seed;
+  let next_path = Filename.concat dir "opencode-next.db" in
+  let next =
+    match Sqlite_store.open_store ~schema:false next_path with
+    | Ok db -> db
+    | Error e -> failwith (Sqlite_store.error_to_string e)
+  in
+  exec_ok next
+    {|
+CREATE TABLE project (id text PRIMARY KEY, worktree text NOT NULL, vcs text,
+  name text, icon_url text, icon_url_override text, icon_color text,
+  time_created integer NOT NULL, time_updated integer NOT NULL,
+  time_initialized integer, sandboxes text NOT NULL, commands text);
+CREATE TABLE session (id text PRIMARY KEY, project_id text NOT NULL,
+  workspace_id text, parent_id text, slug text NOT NULL,
+  directory text NOT NULL, path text, title text, version text NOT NULL,
+  share_url text, summary_additions integer, summary_deletions integer,
+  summary_files integer, summary_diffs text, metadata text,
+  cost real DEFAULT 0 NOT NULL, tokens_input integer DEFAULT 0 NOT NULL,
+  tokens_output integer DEFAULT 0 NOT NULL,
+  tokens_reasoning integer DEFAULT 0 NOT NULL,
+  tokens_cache_read integer DEFAULT 0 NOT NULL,
+  tokens_cache_write integer DEFAULT 0 NOT NULL, revert text,
+  permission text, agent text, model text, time_created integer NOT NULL,
+  time_updated integer NOT NULL, time_compacting integer,
+  time_archived integer, time_suspended integer);
+CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL,
+  type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL,
+  time_updated integer NOT NULL, data text NOT NULL);
+INSERT INTO project (id, worktree, time_created, time_updated, sandboxes)
+  VALUES ('proj_next26', '/n', 1, 1, '[]');
+INSERT INTO session (id, project_id, slug, directory, title, version,
+  time_created, time_updated)
+  VALUES ('ses_next26', 'proj_next26', 'slugn', '/n', 'Next', '2.0', 100, 800);
+INSERT INTO session_message VALUES
+  ('nmsg_26', 'ses_next26', 'user', 0, 100, 100, '{"text":"next hello"}');
+|};
+  Sqlite_store.close next;
+  ignore
+    (Sys.command
+       (Printf.sprintf
+          "sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'; \
+           sqlite3 %s 'PRAGMA wal_checkpoint(TRUNCATE);'"
+          (Filename.quote db_path) (Filename.quote next_path)));
+  let before = digest db_path in
+  let next_before = digest next_path in
+  Duck_backend.set_backend None;
+  check "v1 under default completes"
+    (Cli_wire.run_v1_migration ~db_path ~data_dir:dir
+     = Ok V1_migration.Completed);
+  check "v1 source digest unchanged" (digest db_path = before);
+  check "next source digest unchanged" (digest next_path = next_before);
+  check "no duck file beside opencode-next.db"
+    (not (Sys.file_exists (next_path ^ ".duck")));
+  let db = open_ok db_path in
+  check "v1 session landed in duck"
+    (match Sqlite_store.list_sessions db ~limit:10 () with
+     | Ok sessions ->
+         List.exists (fun s -> Session.id s = "ses_v1") sessions
+         && List.exists (fun s -> Session.id s = "ses_next26") sessions
+     | _ -> false);
+  Sqlite_store.close db;
+  check "legacy sources still unchanged after duck open"
+    (digest db_path = before && digest next_path = next_before);
+
+  Printf.printf "%d ok, %d fail\n" (!total - !failures) !failures;
+  if !failures > 0 then exit 1

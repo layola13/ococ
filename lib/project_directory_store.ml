@@ -6,7 +6,7 @@
    was migrated out of it), so this module is the wiring point,
    like workspace/account_state before it:
    [list]/[get]/[upsert]/[insert_ignore]/[remove] dispatch on
-   the shared [--db duck|sqlite] backend.  Default sqlite
+   the shared [--db duck|sqlite] backend.  Explicit sqlite
    behaviour is the plain SQL below; [--db duck] stores rows in
    the shared duck file.  FK to project ON DELETE CASCADE is
    not enforced on the duck path (a duck project delete does

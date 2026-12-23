@@ -8,7 +8,7 @@
    sync pages, subscribe catch-up + live delivery to attached event
    streams). With [attach_db] rows persist in the [space] table
    via Space_store (duck-db phase 11: [--db duck] rows in the
-   shared duck file, default sqlite SQL unchanged),
+   shared duck file, explicit sqlite SQL unchanged),
    (core/src/space.ts SpaceRows: meta rows for the epoch and each
    space's floor live in the empty space, revision 0), reloaded on
    attach so cursors and revisions survive a restart. Generate and voice run through injected ops: the

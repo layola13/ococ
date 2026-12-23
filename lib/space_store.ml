@@ -5,7 +5,7 @@
    each space's floor live in the empty space at revision 0,
    data rows carry (space, key, value, revision) with value
    NULL as tombstone.  Dispatches on the shared
-   [--db duck|sqlite] backend: default sqlite SQL is the
+   [--db duck|sqlite] backend: explicit sqlite SQL is the
    original server_media scripts verbatim; [--db duck] stores
    rows in the shared duck file.  The space table has no FK,
    so nothing cascades either way (docs/DUCK-DB.md).  The

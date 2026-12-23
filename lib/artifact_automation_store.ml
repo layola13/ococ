@@ -3,7 +3,7 @@
    Real callers are server_gap persist/delete/load (INSERT OR
    REPLACE write-through, load list order artifact
    time_updated DESC, id ASC / automation time_created ASC,
-   id ASC); those now dispatch here.  Default sqlite
+   id ASC); those now dispatch here.  Explicit sqlite
    behaviour is the plain SQL below; [--db duck] stores rows
    in the shared duck file.  automation_rewake's JOIN over
    automation/session_inbox/session_v2 dispatches to a duck

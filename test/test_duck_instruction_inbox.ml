@@ -12,7 +12,7 @@
        -o .tmp-build/test_duck_instruction_inbox
    Run: .tmp-build/test_duck_instruction_inbox
 
-   Covers: default sqlite entry put/upsert-keeps-created/removed,
+   Covers: explicit sqlite entry put/upsert-keeps-created/removed,
    state save-current/advance/fork copy+seed, inbox insert-ignore
    (PK and session+seq unique)/delivery/wake-synthetic-only/
    delete/list order (all via stub); duck equivalents, shared
@@ -215,7 +215,7 @@ let () =
   | _ ->
       let db_path = Filename.concat tmpdir "opencode.db" in
       let db = Sqlite_store.make db_path in
-      Kv.set_backend None;
+      Kv.set_backend (Some Kv.Sqlite);
       exercise "sqlite" db;
       check "sqlite no duck file"
         (not (Sys.file_exists (db_path ^ ".duck")));

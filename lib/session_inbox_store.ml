@@ -1,7 +1,7 @@
 (* Pending inbox rows (session_inbox), duck-db phase 12.
 
    Dispatches on the shared [--db duck|sqlite] backend like
-   permission/event_sequence: default sqlite SQL unchanged,
+   permission/event_sequence: explicit sqlite SQL unchanged,
    [--db duck] stores rows in the shared duck file.  FK to
    session_v2 ON DELETE CASCADE is not enforced on the duck
    path; remove_session deletes duck rows explicitly.  The

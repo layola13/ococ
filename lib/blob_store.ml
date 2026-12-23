@@ -11,7 +11,7 @@
 
    Duck-db phase 15: catalog row operations dispatch through
    Blob_family_store ([--db duck] rows in the shared duck file,
-   bytes still files); default sqlite behaviour unchanged.
+   bytes still files); explicit sqlite behaviour unchanged.
    sqlite_store's blob_refs_sql message-append scripts still
    write sqlite, so duck reads miss session-media rows (known
    cross-backend gap). *)

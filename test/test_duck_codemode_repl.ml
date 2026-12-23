@@ -12,7 +12,7 @@
        -o .tmp-build/test_duck_codemode_repl
    Run: .tmp-build/test_duck_codemode_repl
 
-   Covers: default sqlite and duck dual paths for session
+   Covers: explicit sqlite and duck dual paths for session
    commit (visible_seq never backwards)/get/list/delete,
    blob put/get/list/delete (NUL data), blob_ref
    put-ignore/list/delete_session, fork (copy at/after latest
@@ -249,7 +249,7 @@ let () =
   | [ _; "verify"; db_path ] -> exit (verify_mode db_path)
   | _ ->
       let path = Filename.concat tmpdir "opencode.db" in
-      Duck_backend.set_backend None;
+      Duck_backend.set_backend (Some Duck_backend.Sqlite);
       let db = Sqlite_store.make path in
       exercise "sqlite" db;
       check "sqlite no duck file"

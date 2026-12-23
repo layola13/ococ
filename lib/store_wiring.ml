@@ -386,7 +386,8 @@ let open_store ?(sqlite3 = "sqlite3") ?location ?data_dir path =
       ~default:(Global_paths.current ()).Global_paths.data
   in
   if Duck_backend.enabled () && path <> ":memory:" then
-    (* phase 19: duck owns all 33 tables.  No probe, no schema
+    (* phase 19/26: duck (the default since phase 26) owns all
+       33 tables.  No probe, no schema
        bootstrap, no migration upgrade against the sqlite file
        (Sqlite_store.open_store imports its rows read-only on
        first duck start and opens it read-only afterwards);

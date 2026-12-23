@@ -5,7 +5,7 @@
    migrations mention job), so this module is the wiring point,
    like account_state in phase 4: insert/upsert/get/
    list_by_session/update/delete dispatch on the shared
-   [--db duck|sqlite] backend.  Default sqlite behaviour is the
+   [--db duck|sqlite] backend.  Explicit sqlite behaviour is the
    plain SQL below; [--db duck] stores rows in the shared duck
    file.  The schema has no FK (session_id included), so
    nothing cascades on either path; remove_session still

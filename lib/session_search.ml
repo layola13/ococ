@@ -1447,7 +1447,7 @@ let extract_indexed_text type_ data =
    the scan remains as the duplicate-id fallback and behind
    OPENCODE_DUCK_FTS=scan.  It does not enter the mainline
    as an FTS replacement; same-query same-order on real
-   corpora remains the merge gate.  Default sqlite path is
+   corpora remains the merge gate.  Explicit sqlite path is
    unchanged. *)
 
 let duck_cell_text cells index =

@@ -801,7 +801,8 @@ let restrict_to_owner path =
 
 (* ---- legacy stock import (phase 19) ----
 
-   First [--db duck] start with no duck file but an existing
+   First duck start (the default since phase 26, or [--db
+   duck]) with no duck file but an existing
    sqlite database: copy every row of the 33 schema tables
    into the duck file, one-way.  The sqlite file is opened
    read-only immutable (mode=ro&immutable=1) through a separate
@@ -1564,7 +1565,7 @@ type project = {
    update vcs only.  Duck-db phase 10: with [--db duck] the row
    lives in the shared duck file (same conflict semantics);
    FK referrers' ON DELETE CASCADE is not enforced duck-side.
-   Default sqlite SQL unchanged. *)
+   Explicit sqlite SQL unchanged. *)
 let upsert_project store ~id ~worktree ?vcs ?name () =
   let now = now_ms () in
   if Duck_backend.enabled () then
@@ -2634,7 +2635,7 @@ let append_message_sqlite store session_id message =
    scan reads part rows directly), and SQL readers that join
    session_message directly (fork boundary, asset revert
    subquery, v1 migration) still read sqlite and miss duck
-   rows.  Default sqlite path is unchanged. *)
+   rows.  Explicit sqlite path is unchanged. *)
 
 let duck_with (store : t) f =
   Duck_backend.with_duck "session_message" store.path store.duck_token f
@@ -5346,7 +5347,7 @@ let transaction store f =
    duck file (same list/find/create/remove semantics, absolute
    check included); the project FK cascade is not enforced
    duck-side and sqlite FK parent checks cannot see a duck
-   project row.  Default sqlite SQL unchanged. *)
+   project row.  Explicit sqlite SQL unchanged. *)
 type worktree_entry = { directory : string; strategy : string option }
 
 let worktree_absolute directory =

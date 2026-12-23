@@ -159,7 +159,7 @@ let () =
       (* shared file with kv + session_message through backend *)
       let db_path = Filename.concat tmpdir "opencode.db" in
       let store = Sqlite_store.make db_path in
-      Kv.set_backend None;
+      Kv.set_backend (Some Kv.Sqlite);
       check "no duck file on sqlite path"
         (not (Sys.file_exists (db_path ^ ".duck")));
       Kv.set_backend (Some Kv.Duck);

@@ -10,7 +10,7 @@
        test/test_duck_kv.ml -o .tmp-build/test_duck_kv
    Run: .tmp-build/test_duck_kv
 
-   Covers: default sqlite path unchanged (stub), --db argument
+   Covers: default duck path (phase 26, stub), --db argument
    extraction, duck get/set/remove/scan paging, Leader_lease,
    persistence across processes (re-exec self in verify mode),
    corrupt duck file left untouched, over-bound value dropped. *)
@@ -93,7 +93,7 @@ let () =
      | Error _ -> true
      | Ok _ -> false);
 
-  (* --- default backend: sqlite path, no duck file --- *)
+  (* --- default backend (phase 26): duck path, duck file --- *)
   let db_path = Filename.concat tmpdir "opencode.db" in
   let db = Sqlite_store.make db_path in
   Kv.set db "wellknown:sources" (Json.Object [ ("a", Json.Number "1") ]);
@@ -102,8 +102,8 @@ let () =
      = Some (Json.Object [ ("a", Json.Number "1") ]));
   Kv.remove db "wellknown:sources";
   check "default remove" (Kv.get db "wellknown:sources" = None);
-  check "default no duck file"
-    (not (Sys.file_exists (db_path ^ ".duck")));
+  check "default duck file created"
+    (Sys.file_exists (db_path ^ ".duck"));
 
   (* --- duck backend via --db duck --- *)
   Kv.set_backend (Some Kv.Duck);

@@ -1,7 +1,7 @@
 (* Saved permission rules (permission table), duck-db phase 5.
 
    Dispatches on the shared [--db duck|sqlite] backend like
-   kv/machine/account_state: default sqlite SQL unchanged,
+   kv/machine/account_state: explicit sqlite SQL unchanged,
    [--db duck] stores rows in the shared duck file.  FK to
    project ON DELETE CASCADE is not enforced on the duck path
    (project stays in sqlite; known gap, docs/DUCK-DB.md). *)

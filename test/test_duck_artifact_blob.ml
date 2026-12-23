@@ -12,7 +12,7 @@
        -o .tmp-build/test_duck_artifact_blob
    Run: .tmp-build/test_duck_artifact_blob
 
-   Covers: default sqlite and duck dual paths for artifact
+   Covers: explicit sqlite and duck dual paths for artifact
    put/replace/list order/delete, automation put/replace/list
    order/delete, legacy blob put/get/list/delete (NUL data),
    blob_ref put/list/delete/delete_session/delete_hash,
@@ -341,7 +341,7 @@ let () =
   | [ _; "verify"; db_path ] -> exit (verify_mode db_path)
   | _ ->
       let path = Filename.concat tmpdir "opencode.db" in
-      Duck_backend.set_backend None;
+      Duck_backend.set_backend (Some Duck_backend.Sqlite);
       let db = Sqlite_store.make path in
       exercise "sqlite" db;
       check "sqlite no duck file"

@@ -28,7 +28,7 @@
    (insert-or-ignore session, delete+reinsert projected
    messages, insert-ignore API messages), so a crash mid-
    session reprocesses that session on the next run instead
-   of skipping it.  Default sqlite path is unchanged. *)
+   of skipping it.  Explicit sqlite path is unchanged. *)
 
 type source_message = {
   id : string;

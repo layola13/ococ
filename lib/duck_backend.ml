@@ -1,8 +1,9 @@
-(* Shared duck backend state (duck-db branch, phases 3-4).
+(* Shared duck backend state (duck-db branch, phases 3-4;
+   default backend since phase 26).
 
-   Opt-in trial backend (API-level experiment, not a merge-ready
-   replacement): with the startup parameter [--db duck] (or
-   OPENCODE_KV_BACKEND=duck), the kv, machine, account_state,
+   Duck is the default backend: with no [--db] parameter and no
+   OPENCODE_KV_BACKEND, or with [--db duck] /
+   OPENCODE_KV_BACKEND=duck, the kv, machine, account_state,
    permission, event_sequence, session_message, session_v2,
    project, workspace, project_directory, worktree, space,
    instruction_entry, instruction_state, session_inbox,
@@ -12,12 +13,16 @@
    codemode_repl_blob_ref, codemode_repl_session,
    session_part, credential and env_secret tables (all 33
    schema tables since phase 19) run on Duck_db instead of
-   sqlite;
-   [--db sqlite] forces the sqlite path and without either the sqlite path is taken
-   exactly as before.  Every other table stays in opencode.db and
-   the duck file is our own format, not readable by sqlite
-   (same-library inter-read is a known unmet gate; see
-   docs/DUCK-DB.md).
+   sqlite.  [--db sqlite] (or OPENCODE_KV_BACKEND=sqlite)
+   forces the sqlite path exactly as before; an explicit
+   [--db] wins over the environment.  On the first duck start
+   beside an existing opencode.db, its rows are imported
+   one-way read-only (phase 19, Sqlite_store.maybe_import_legacy)
+   and the sqlite file is thereafter only a legacy source:
+   stock import, v1/opencode-next.db migration sources, all
+   opened read-only under duck.  The duck file is our own
+   format, not readable by sqlite (same-library inter-read is
+   a known unmet gate; see docs/DUCK-DB.md phase 26).
 
    One state per duck file, shared by every table wired to it in
    this process: every wired table must share one in-memory db
@@ -82,14 +87,18 @@ let extract_db_arg args =
   in
   loop [] None args
 
+(* Phase 26: duck is the default.  An explicit [--db] (the
+   override) wins; otherwise OPENCODE_KV_BACKEND=sqlite forces
+   the legacy sqlite path and anything else (unset, "duck", or
+   an unrecognised value) takes duck. *)
 let enabled () =
   match !backend_override with
   | Some Duck -> true
   | Some Sqlite -> false
   | None -> (
       match Sys.getenv_opt "OPENCODE_KV_BACKEND" with
-      | Some "duck" -> true
-      | _ -> false)
+      | Some "sqlite" -> false
+      | _ -> true)
 
 type state = {
   mutable duck : Duck_db.db;

@@ -4,7 +4,7 @@
    No OCaml caller reads or writes this table yet (only the
    sqlite schema and migrations mention it), so this module is
    the wiring point: [get]/[set]/[clear] dispatch on the same
-   [--db duck|sqlite] backend as kv/machine.  Default sqlite
+   [--db duck|sqlite] backend as kv/machine.  Explicit sqlite
    behaviour is the plain SQL below; [--db duck] stores the row
    in the shared duck file.  The FK to account(id) ON DELETE SET
    NULL is not enforced on the duck path (account stays in

@@ -19,7 +19,7 @@ let global_flags =
       "  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)";
       "  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)";
       "  --print-logs                                                        Print logs to stderr (server logs require --standalone)";
-      "  --db <duck|sqlite>                                                  Kv backend trial: duck runs kv on Duck_db, sqlite (default) is unchanged (choices: duck, sqlite)";
+      "  --db <duck|sqlite>                                                  Database backend: duck (default) runs on Duck_db, sqlite forces the legacy sqlite path (choices: duck, sqlite)";
     ]
 
 let server_global_flags =
@@ -26916,9 +26916,10 @@ let rec run argv =
   | [] -> 1
   | [ _ ] -> guard (fun () -> root_command [])
   | _ :: args -> (
-      (* Global startup parameter --db duck|sqlite (duck-db trial):
+      (* Global startup parameter --db duck|sqlite (duck-db):
          consumed here before dispatch, wherever it appears before
-         [--]; absent means the default sqlite kv backend. *)
+         [--]; absent means the default duck backend (phase 26),
+         --db sqlite forces the legacy sqlite path. *)
       match Kv.extract_db_arg args with
       | Error message ->
           prerr_endline ("Error: " ^ message);

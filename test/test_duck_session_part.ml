@@ -11,7 +11,7 @@
        -o .tmp-build/test_duck_session_part
    Run: .tmp-build/test_duck_session_part
 
-   Covers: default sqlite and duck dual paths for insert
+   Covers: explicit sqlite and duck dual paths for insert
    (duplicate PK errors)/put-replace/get/list_message ordinal
    order/list_session/list/delete/delete_message/
    delete_session/replace_message, duck over-bound data
@@ -235,7 +235,7 @@ let () =
   | [ _; "verify"; db_path ] -> exit (verify_mode db_path)
   | _ ->
       let path = Filename.concat tmpdir "opencode.db" in
-      Duck_backend.set_backend None;
+      Duck_backend.set_backend (Some Duck_backend.Sqlite);
       let db = Sqlite_store.make path in
       exercise "sqlite" db;
       check "sqlite no duck file"

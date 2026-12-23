@@ -5,7 +5,7 @@
    and the v1_migration project inserts/list.
 
    Dispatches on the shared [--db duck|sqlite] backend like
-   permission_saved/event_sequence: default sqlite SQL
+   permission_saved/event_sequence: explicit sqlite SQL
    unchanged, [--db duck] stores rows in the shared duck file.
    FK referrers (permission/project_directory/session_v2/
    worktree/env_secret ON DELETE CASCADE) are not enforced on

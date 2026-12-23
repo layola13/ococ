@@ -12,7 +12,7 @@
        -o .tmp-build/test_duck_pd_worktree_space
    Run: .tmp-build/test_duck_pd_worktree_space
 
-   Covers: default sqlite project_directory upsert/list order/
+   Covers: explicit sqlite project_directory upsert/list order/
    insert-ignore/remove, worktree create conflict rules
    (claim unowned / never replace / strategy-less / replace)
    + list/find/remove/relative-path rejection, space epoch
@@ -118,8 +118,8 @@ let () =
   | _ ->
       let db_path = Filename.concat tmpdir "opencode.db" in
       let db = Sqlite_store.make db_path in
-      (* ---- default sqlite paths via stub ---- *)
-      Kv.set_backend None;
+      (* ---- explicit sqlite paths via stub ---- *)
+      Kv.set_backend (Some Kv.Sqlite);
       Project_directory_store.upsert db
         (pd "sproj" "/a" (Some "main") (Some "git") 100L);
       Project_directory_store.upsert db
