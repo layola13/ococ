@@ -17038,9 +17038,8 @@ let mini_live_terminal ?(plugin_frontend = false) ?layout ?renderer ctx
                                   Mini_service.id = model.id;
                                   name = model.name;
                                   cost_input =
-                                    (match model.cost with
-                                     | cost :: _ -> Some cost.input
-                                     | [] -> None);
+                                    Models_catalog.default_cost_input
+                                      model.cost;
                                   status = model.status;
                                   variants =
                                     List.map
