@@ -4,11 +4,10 @@
    message-parts,rows}.tsx/.ts, grouping/session.ts,
    util/{tool-display,locale}.ts).
 
-   Gap fixed: group-view.tsx InstructionsGroup renders only
-   its header row -- the disclosure toggle flips state but no
-   children ever mount, unlike exploration/reasoning/activity.
-   The replica rendered the synthetic instruction rows under
-   an expanded instructions header. The remaining probes pin
+   Corrected by par692: group-view.tsx InstructionsGroup
+   mounts its children under the header when expanded
+   (Show when=disclosure.expanded), no gap. The remaining
+   probes pin
    edges no earlier par test names directly. *)
 
 open Ocaml_opencode_lib
@@ -51,9 +50,9 @@ let tool ?(id = "tool688") ?metadata name state =
 let completed ?metadata ?(content = []) input =
   Message.Completed { input; content; metadata }
 
-(* --- group-view.tsx InstructionsGroup: header only, even
-   expanded; the distinct-file count is a Set over every
-   string path, the empty string included. --- *)
+(* --- group-view.tsx InstructionsGroup: expanded mounts
+   children under the header (par692); the distinct-file
+   count is a Set over every string path, empty included. --- *)
 let () =
   let instruction paths description =
     Message.synthetic
@@ -81,9 +80,9 @@ let () =
     render ~verbosity:Tui_message.Medium
       ~expanded_groups:[ "instructions:" ^ Message.id msg ] [ msg ]
   in
-  check "instructions expanded header only"
+  check "instructions expanded shows children"
     (contains expanded "Instructions: 2 files"
-    && not (contains expanded "Instructions loaded 688"))
+    && contains expanded "Instructions loaded 688")
 
 (* --- index.tsx SessionNoticeMessageV2 actor: an empty agent
    string is not nullish, so titlecase("") stays empty and
