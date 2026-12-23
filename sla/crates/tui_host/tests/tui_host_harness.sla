@@ -2206,6 +2206,7 @@ fn h_visual_screens() {
     h_toolns();
     h_fileaccess();
     h_providererror();
+    h_goal();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -6441,4 +6442,451 @@ fn h_providererror_3() {
     h_line("pe.withctx", h_pe_reason(th_pe_with_context(th_pe_make(th_s("RateLimit"), th_s("m")), true, th_s("{\"code\":\"rl_code\"}"), false, 0, h_pe_vec0(), h_pe_vec0())));
     h_line("pe.withctx_net", h_pe_reason(th_pe_with_context(th_pe_make(th_s("Network"), th_s("m")), true, th_s("{\"code\":\"net_code\"}"), false, 0, h_pe_vec0(), h_pe_vec0())));
     h_line("pe.reported", h_pe_reported(th_s("{\"code\":\"abc\"}")));
+}
+
+fn h_goal_vec(s: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    if s.len == 0 { return v; };
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len || str_byte(s, i) == 1 {
+            th_push_str(&v, str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return v;
+}
+fn h_goal_kinds(s: Str) -> Vec<i64> {
+    let v: Vec<i64> = Vec::new();
+    if s.len == 0 { return v; };
+    let cur: i64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len || str_byte(s, i) == 44 {
+            th_push_i64(&v, cur);
+            cur = 0;
+        } else {
+            cur = cur * 10 + (str_byte(s, i) - 48);
+        };
+        i = i + 1;
+    }
+    return v;
+}
+fn h_goal_line(g: ThGoal) -> Str {
+    let reason: Str = th_s("-");
+    if g.has_reason { reason = g.reason; };
+    let stalls: Str = th_s("-");
+    if g.has_stalls { stalls = th_goal_i64(g.stalls); };
+    return th_cat(g.id, th_cat(th_s("|"), th_cat(g.objective,
+        th_cat(th_s("|"), th_cat(th_goal_status_str(g.status),
+        th_cat(th_s("|"), th_cat(reason,
+        th_cat(th_s("|"), th_cat(th_goal_i64(g.rounds),
+        th_cat(th_s("|"), th_cat(th_goal_i64(g.max_rounds),
+        th_cat(th_s("|"), th_cat(stalls,
+        th_cat(th_s("|"), th_cat(g.boot,
+        th_cat(th_s("|"), th_goal_i64(g.updated)))))))))))))))));
+}
+fn h_goal_opt(g: ThGoal) -> Str {
+    if g.has == false { return th_s("-"); };
+    return h_goal_line(g);
+}
+fn h_goal_render(tpl: Str, packed: Str) -> Str {
+    let keys: Vec<Str> = Vec::new();
+    let vals: Vec<Str> = Vec::new();
+    let rows: Vec<Str> = h_goal_vec(packed);
+    let i: u64 = 0;
+    while i < len(rows) {
+        let row: Str = rows[i];
+        let j: u64 = 0;
+        while j < row.len && str_byte(row, j) != 2 { j = j + 1; }
+        th_push_str(&keys, str_sub(row, 0, j));
+        if j < row.len {
+            th_push_str(&vals,
+                str_sub(row, j + 1, row.len - j - 1));
+        } else {
+            th_push_str(&vals, th_s(""));
+        };
+        i = i + 1;
+    }
+    return th_goal_render(tpl, keys, vals);
+}
+fn h_goal_cont(g: ThGoal, packed: Str) -> Str {
+    let rows: Vec<Str> = h_goal_vec(packed);
+    let has_fb: Vec<i64> = Vec::new();
+    let fb: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(rows) {
+        if rows[i].len == 1 && str_byte(rows[i], 0) == 0 {
+            th_push_i64(&has_fb, 0);
+            th_push_str(&fb, th_s(""));
+        } else {
+            th_push_i64(&has_fb, 1);
+            th_push_str(&fb, rows[i]);
+        };
+        i = i + 1;
+    }
+    return th_goal_continuation(g, has_fb, fb);
+}
+fn h_goal_judge(g: ThGoal, shells: Str, has_users: bool,
+                users: Str) -> Str {
+    return th_goal_judge_prompt(g, h_goal_vec(shells), has_users,
+                                h_goal_vec(users));
+}
+fn h_goal_verdict(v: ThVerdict) -> Str {
+    if v.has == false { return th_s("-"); };
+    let kind: Str = th_s("wait");
+    if v.kind == 0 { kind = th_s("done"); }
+    else if v.kind == 1 { kind = th_s("continue"); }
+    else if v.kind == 2 { kind = th_s("blocked"); }
+    else if v.kind == 3 { kind = th_s("paused"); };
+    let next_step: Str = th_s("-");
+    if v.has_next { next_step = v.next_step; };
+    return th_cat(kind, th_cat(th_s("|"),
+        th_cat(v.reason, th_cat(th_s("|"), next_step))));
+}
+fn h_goal_excerpts(packed: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_goal_excerpts(h_goal_vec(packed), &out) == false {
+        return th_s("-");
+    };
+    let joined: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(out) {
+        if i > 0 {
+            joined = th_cat(joined, str_sub(th_s("a"), 1, 0));
+            let sep: Vec<u8> = Vec::new();
+            th_push_u8(&sep, 1);
+            joined = th_cat(joined, str_from_vec(sep));
+        };
+        joined = th_cat(joined, out[i]);
+        i = i + 1;
+    }
+    return joined;
+}
+fn h_goal_cmd(c: ThGoalCmd) -> Str {
+    if c.kind == 0 {
+        return th_cat(th_s("error|"), c.error);
+    };
+    let tag: Str = th_s("create|");
+    if c.kind == 1 { tag = th_s("write|"); }
+    else if c.kind == 2 { tag = th_s("resume|"); };
+    if c.goal.has == false {
+        return th_cat(tag, th_s("-"));
+    };
+    return th_cat(tag, h_goal_line(c.goal));
+}
+fn h_goal_waits(kinds: Str, sids: Str) -> bool {
+    return th_goal_waits_on_own(th_s("ses1"),
+        h_goal_kinds(kinds), h_goal_vec(sids));
+}
+fn h_goal_shells(kinds: Str, sids: Str, cmds: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    th_goal_own_shells(th_s("ses1"), h_goal_kinds(kinds),
+        h_goal_vec(sids), h_goal_vec(cmds), &out);
+    let joined: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(out) {
+        if i > 0 { joined = th_cat(joined, th_s(",")); };
+        joined = th_cat(joined, out[i]);
+        i = i + 1;
+    }
+    return joined;
+}
+fn h_goal_idle(a: ThIdle) -> Str {
+    if a.kind == 0 { return th_s("none"); };
+    if a.kind == 1 {
+        return th_cat(th_s("settle|"),
+            th_cat(th_goal_status_str(a.status),
+                   th_cat(th_s("|"), a.reason)));
+    };
+    if a.kind == 2 { return th_s("wait"); };
+    if a.kind == 3 { return th_s("compact"); };
+    if a.kind == 5 { return th_s("judge"); };
+    return th_cat(th_s("continue|"), h_goal_line(a.goal));
+}
+fn h_goal_gate(g: ThGoal, boot: Str, kinds: Str,
+               sids: Str) -> Str {
+    let a: ThIdle = th_goal_idle_gate(g, boot, th_s("ses1"),
+        h_goal_kinds(kinds), h_goal_vec(sids));
+    if a.kind == 5 {
+        // oracle maps gate-pass to Idle_continue of fixture goal
+        let fixture: ThGoal = th_goal_make(th_s("g1"),
+            th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0,
+            th_s("boot1"), 1000);
+        return th_cat(th_s("continue|"), h_goal_line(fixture));
+    };
+    return h_goal_idle(a);
+}
+fn h_goal_feedback(kind: i64, reason: Str, has_next: bool,
+                   next_step: Str) -> Str {
+    let v: ThVerdict = ThVerdict { has: true, kind: kind,
+        reason: reason, next_step: next_step,
+        has_next: has_next };
+    let has_out: Vec<i64> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    th_goal_continuation_feedback(v, &has_out, &out);
+    let joined: Str = th_s("");
+    let first: bool = true;
+    let i: u64 = 0;
+    while i < len(out) {
+        if has_out[i] != 0 {
+            if first == false {
+                let sep: Vec<u8> = Vec::new();
+                th_push_u8(&sep, 1);
+                joined = th_cat(joined, str_from_vec(sep));
+            };
+            joined = th_cat(joined, out[i]);
+            first = false;
+        };
+        i = i + 1;
+    }
+    return joined;
+}
+fn h_goal_round(prog: bool, texts: Str, kinds: Str,
+                msgs: Str) -> Str {
+    let r: ThRound = th_goal_round_page(th_s("g1"), prog,
+        h_goal_vec(texts), h_goal_kinds(kinds),
+        h_goal_vec(msgs));
+    let tag: Str = th_s("more|");
+    if r.kind == 0 { tag = th_s("found|"); };
+    let p: Str = th_s("false");
+    if r.progress { p = th_s("true"); };
+    let body: Str = th_s("-");
+    if r.kind == 1 || r.has_users {
+        body = th_s("");
+        let i: u64 = 0;
+        while i < len(r.users) {
+            if i > 0 {
+                let sep: Vec<u8> = Vec::new();
+                th_push_u8(&sep, 1);
+                body = th_cat(body, str_from_vec(sep));
+            };
+            body = th_cat(body, r.users[i]);
+            i = i + 1;
+        }
+    };
+    return th_cat(tag, th_cat(p, th_cat(th_s("|"), body)));
+}
+fn h_goal_event(e: ThGoalEvent) -> Str {
+    if e.kind == 0 { return th_s("none"); };
+    if e.kind == 1 { return th_s("watch"); };
+    if e.kind == 2 { return th_s("unwatch"); };
+    if e.kind == 3 { return th_s("touch"); };
+    if e.kind == 5 { return th_s("deleted"); };
+    return th_cat(th_s("pause|"), e.reason);
+}
+fn h_goal() {
+    h_line("goal.consts", th_goal_consts());
+    h_line("goal.key0", th_goal_storage_key(th_s("ses_1")));
+    h_line("goal.key1", th_goal_storage_key(th_s("")));
+    h_line("goal.status0", th_goal_status_str(0));
+    h_line("goal.status1", th_goal_status_str(1));
+    h_line("goal.status2", th_goal_status_str(2));
+    h_line("goal.statusof0", th_goal_i64(th_goal_status_of(th_s("active"))));
+    h_line("goal.statusof1", th_goal_i64(th_goal_status_of(th_s("paused"))));
+    h_line("goal.statusof2", th_goal_i64(th_goal_status_of(th_s("complete"))));
+    h_line("goal.statusof3", th_goal_i64(th_goal_status_of(th_s("bogus"))));
+    h_line("goal.statusof4", th_goal_i64(th_goal_status_of(th_s(""))));
+    h_line("goal.json0", th_goal_state_json(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_line("goal.json1", th_goal_state_json(th_goal_make(th_s("g1"), th_s("ship it"), 0, true, th_s("why \"x\" \\ y\nz"), 2, 50, true, 2, th_s("boot1"), 1000)));
+    h_line("goal.json2", th_goal_state_json(th_goal_make(th_s("g1"), th_s("a<b>&c"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 0)));
+    h_line("goal.json3", th_goal_state_json(th_goal_make(th_s("g1"), th_s("ship it"), 2, false, th_s(""), 0, 5, false, 0, th_s("boot1"), 1000)));
+    h_line("goal.ofjson0", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g1\",\"objective\":\"ship it\",\"status\":\"active\",\"rounds\":2,\"maxRounds\":50,\"boot\":\"boot1\",\"updatedAt\":1000}"))));
+    h_line("goal.ofjson1", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g2\",\"objective\":\"o\",\"status\":\"paused\",\"reason\":\"r\",\"rounds\":3,\"maxRounds\":10,\"stalls\":1,\"boot\":\"b\",\"updatedAt\":1234.6}"))));
+    h_line("goal.ofjson2", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g2\",\"objective\":\"o\",\"status\":\"paused\",\"rounds\":3.0,\"maxRounds\":1e1,\"boot\":\"b\",\"updatedAt\":2.5}"))));
+    h_line("goal.ofjson3", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g2\",\"objective\":\"o\",\"status\":\"bogus\",\"rounds\":3,\"maxRounds\":10,\"boot\":\"b\",\"updatedAt\":1}"))));
+    h_line("goal.ofjson4", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g2\",\"objective\":\"o\",\"status\":\"active\",\"rounds\":3.5,\"maxRounds\":10,\"boot\":\"b\",\"updatedAt\":1}"))));
+    h_line("goal.ofjson5", h_goal_opt(th_goal_state_of_json(th_s("{\"objective\":\"o\",\"status\":\"active\",\"rounds\":3,\"maxRounds\":10,\"boot\":\"b\",\"updatedAt\":1}"))));
+    h_line("goal.ofjson6", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g2\",\"objective\":\"o\",\"status\":\"active\",\"reason\":7,\"stalls\":\"x\",\"rounds\":3,\"maxRounds\":10,\"boot\":\"b\",\"updatedAt\":1}"))));
+    h_line("goal.ofjson7", h_goal_opt(th_goal_state_of_json(th_s("not json"))));
+    h_line("goal.ofjson8", h_goal_opt(th_goal_state_of_json(th_s("[1,2]"))));
+    h_line("goal.ofjson9", h_goal_opt(th_goal_state_of_json(th_s("{\"id\":\"g2\",\"objective\":\"o\",\"status\":\"complete\",\"rounds\":-1,\"maxRounds\":10,\"boot\":\"b\",\"updatedAt\":-1.5}"))));
+    h_line("goal.render0", h_goal_render(th_s("hi ${name}!"), th_s("namebob")));
+    h_line("goal.render1", h_goal_render(th_s("${a}${b}${a}"), th_s("a1")));
+    h_line("goal.render2", h_goal_render(th_s("${} ${ } $x ${x"), th_s("xy")));
+    h_line("goal.render3", h_goal_render(th_s("${objective}"), th_s("objective${objective}")));
+    h_line("goal.render4", h_goal_render(th_s("${a_b9}!"), th_s("a_b9va_b9w")));
+    h_line("goal.render5", h_goal_render(th_s("plain"), th_s("")));
+    h_line("goal.escape0", th_goal_escape(th_s("a<b>&\"c\"")));
+    h_line("goal.block0", th_goal_objective_block(th_s("a<b>&\"c\"")));
+    h_line("goal.escape1", th_goal_escape(th_s("")));
+    h_line("goal.block1", th_goal_objective_block(th_s("")));
+    h_line("goal.escape2", th_goal_escape(th_s("&lt;already&gt;")));
+    h_line("goal.block2", th_goal_objective_block(th_s("&lt;already&gt;")));
+    h_line("goal.kickoff0", th_goal_kickoff(th_s("ship <it>")));
+    h_line("goal.reminder0", th_goal_reminder(th_s("ship <it>")));
+    h_line("goal.kickoff1", th_goal_kickoff(th_s("x ${objective} y")));
+    h_goal_1();
+    h_goal_2();
+    h_goal_3();
+    h_goal_4();
+}
+fn h_goal_1() {
+    h_line("goal.reminder1", th_goal_reminder(th_s("x ${objective} y")));
+    h_line("goal.cont0", h_goal_cont(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("")));
+    h_line("goal.cont1", h_goal_cont(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("a")));
+    h_line("goal.cont2", h_goal_cont(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("a b")));
+    h_line("goal.cont3", h_goal_cont(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s(" ")));
+    h_line("goal.judge0", h_goal_judge(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s(""), false, th_s("")));
+    h_line("goal.judge1", h_goal_judge(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("make test"), false, th_s("")));
+    h_line("goal.judge2", h_goal_judge(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s(""), true, th_s("stop pleasewait \"x\"")));
+    h_line("goal.judge3", h_goal_judge(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("ab"), true, th_s("")));
+    h_line("goal.judge4", h_goal_judge(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("srv"), true, th_s("resume")));
+    h_line("goal.verdict0", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"done\",\"reason\":\"ev\"}"))));
+    h_line("goal.verdict1", h_goal_verdict(th_goal_parse_verdict(th_s("```json\n{\"verdict\":\"continue\",\"reason\":\"miss\",\"next_step\":\"do x\"}\n```"))));
+    h_line("goal.verdict2", h_goal_verdict(th_goal_parse_verdict(th_s("sure: {\"verdict\":\"blocked\",\"reason\":\"need key\"} ok"))));
+    h_line("goal.verdict3", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"paused\",\"reason\":\"user said stop\"}"))));
+    h_line("goal.verdict4", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"wait\",\"reason\":\"shell\"}"))));
+    h_line("goal.verdict5", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"bogus\",\"reason\":\"r\"}"))));
+    h_line("goal.verdict6", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"done\"}"))));
+    h_line("goal.verdict7", h_goal_verdict(th_goal_parse_verdict(th_s("{\"reason\":\"r\"}"))));
+    h_line("goal.verdict8", h_goal_verdict(th_goal_parse_verdict(th_s("no json"))));
+    h_line("goal.verdict9", h_goal_verdict(th_goal_parse_verdict(th_s(""))));
+    h_line("goal.verdict10", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"continue\",\"reason\":\"r\",\"next_step\":7}"))));
+    h_line("goal.verdict11", h_goal_verdict(th_goal_parse_verdict(th_s("{\"verdict\":\"done\",\"reason\":\"a}b\"} trailing }"))));
+    h_line("goal.usable0", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"paused\",\"reason\":\"r\"}")), false, false)));
+    h_line("goal.usable1", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"paused\",\"reason\":\"r\"}")), false, true)));
+    h_line("goal.usable2", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"wait\",\"reason\":\"r\"}")), false, false)));
+    h_line("goal.usable3", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"wait\",\"reason\":\"r\"}")), true, false)));
+    h_line("goal.usable4", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"done\",\"reason\":\"r\"}")), false, false)));
+    h_line("goal.trim0", th_goal_trim(th_s("  a b  ")));
+    h_line("goal.trim1", th_goal_trim(th_s("\t\nx")));
+    h_line("goal.trim2", th_goal_trim(th_s("")));
+    h_line("goal.trim3", th_goal_trim(th_s("   ")));
+    h_line("goal.collapse0", th_goal_collapse_ws(th_s("a  b\tc\nd")));
+    h_line("goal.collapse1", th_goal_collapse_ws(th_s("  lead")));
+    h_line("goal.collapse2", th_goal_collapse_ws(th_s("trail  ")));
+    h_line("goal.collapse3", th_goal_collapse_ws(th_s("ab")));
+    h_line("goal.collapse4", th_goal_collapse_ws(th_s("")));
+    h_line("goal.utf16_0", th_goal_i64(th_goal_utf16_length(th_s("abc"))));
+    h_line("goal.utf16_1", th_goal_i64(th_goal_utf16_length(th_s("héllo"))));
+    h_line("goal.utf16_2", th_goal_i64(th_goal_utf16_length(th_s("a😀b"))));
+    h_line("goal.utf16_3", th_goal_i64(th_goal_utf16_length(th_s("中文x"))));
+}
+fn h_goal_2() {
+    h_line("goal.utf16_4", th_goal_i64(th_goal_utf16_length(th_s(""))));
+    h_line("goal.take0", th_goal_take_units(th_s("abcdef"), 3));
+    h_line("goal.drop0", th_goal_drop_units(th_s("abcdef"), 3));
+    h_line("goal.take1", th_goal_take_units(th_s("a😀bc"), 2));
+    h_line("goal.drop1", th_goal_drop_units(th_s("a😀bc"), 2));
+    h_line("goal.take2", th_goal_take_units(th_s("a😀bc"), 3));
+    h_line("goal.drop2", th_goal_drop_units(th_s("a😀bc"), 3));
+    h_line("goal.take3", th_goal_take_units(th_s("abc"), 0));
+    h_line("goal.drop3", th_goal_drop_units(th_s("abc"), 0));
+    h_line("goal.take4", th_goal_take_units(th_s("abc"), 9));
+    h_line("goal.drop4", th_goal_drop_units(th_s("abc"), 9));
+    h_line("goal.trunc0", th_goal_truncate(th_s("hello   world"), 8));
+    h_line("goal.trunc1", th_goal_truncate(th_s("short"), 8));
+    h_line("goal.trunc2", th_goal_truncate(th_s("a😀b😀c"), 4));
+    h_line("goal.trunc3", th_goal_truncate(th_s("exact"), 5));
+    h_line("goal.unquote0", th_goal_unquote(th_s("\"ship it\"")));
+    h_line("goal.unquote1", th_goal_unquote(th_s("'ship'")));
+    h_line("goal.unquote2", th_goal_unquote(th_s("“ship”")));
+    h_line("goal.unquote3", th_goal_unquote(th_s("‘ship’")));
+    h_line("goal.unquote4", th_goal_unquote(th_s("\"mismatch'")));
+    h_line("goal.unquote5", th_goal_unquote(th_s("plain")));
+    h_line("goal.unquote6", th_goal_unquote(th_s("\"\"")));
+    h_line("goal.unquote7", th_goal_unquote(th_s("\"  pad  \"")));
+    h_line("goal.unquote8", th_goal_unquote(th_s("\"")));
+    h_line("goal.unquote9", th_goal_unquote(th_s("'a\"")));
+    h_line("goal.describe0", th_goal_describe(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_line("goal.describe1", th_goal_describe(th_goal_make(th_s("g1"), th_s("ship it"), 1, true, th_s("r"), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_line("goal.describe2", th_goal_describe(th_goal_make(th_s("g1"), th_s("ship it"), 2, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_b("goal.samereason0", th_goal_same_reason(false, th_s(""), th_s("x")));
+    h_b("goal.samereason1", th_goal_same_reason(true, th_s("Same  Reason"), th_s("same reason")));
+    h_b("goal.samereason2", th_goal_same_reason(true, th_s("a"), th_s("b")));
+    h_b("goal.samereason3", th_goal_same_reason(true, th_s(""), th_s("")));
+    h_b("goal.samereason4", th_goal_same_reason(true, th_s(" x "), th_s("x")));
+    h_line("goal.excerpts0", h_goal_excerpts(th_s("")));
+    h_line("goal.excerpts1", h_goal_excerpts(th_s("short")));
+    h_line("goal.excerpts2", h_goal_excerpts(th_s("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")));
+    h_line("goal.excerpts3", h_goal_excerpts(th_s("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")));
+    h_line("goal.excerpts4", h_goal_excerpts(th_s("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀")));
+    h_line("goal.cmd0", h_goal_cmd(th_goal_command(th_goal_none(), th_s(""), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd1", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s(""), th_s("gnew"), th_s("boot2"), 2000)));
+}
+fn h_goal_3() {
+    h_line("goal.cmd2", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("  "), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd3", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("pause"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd4", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("pause"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd5", h_goal_cmd(th_goal_command(th_goal_none(), th_s("PAUSE"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd6", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("resume"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd7", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("resume"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd8", h_goal_cmd(th_goal_command(th_goal_none(), th_s("clear"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd9", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 2, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("clear"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd10", h_goal_cmd(th_goal_command(th_goal_none(), th_s("ship the release"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd11", h_goal_cmd(th_goal_command(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("\"new objective\""), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd12", h_goal_cmd(th_goal_command(th_goal_none(), th_s("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd13", h_goal_cmd(th_goal_command(th_goal_none(), th_s("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.cmd14", h_goal_cmd(th_goal_command(th_goal_none(), th_s("pause now"), th_s("gnew"), th_s("boot2"), 2000)));
+    h_line("goal.resume_text", th_goal_resume_text(th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_line("goal.kdesc0", th_goal_kickoff_description(th_s("ship it")));
+    h_line("goal.ktitle0", th_goal_kickoff_title(th_s("ship it")));
+    h_line("goal.kdesc1", th_goal_kickoff_description(th_s("word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ")));
+    h_line("goal.ktitle1", th_goal_kickoff_title(th_s("word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ")));
+    h_b("goal.waits0", h_goal_waits(th_s("0,4,4,1"), th_s("ses1ses1otherother")));
+    h_line("goal.shells0", h_goal_shells(th_s("0,4,4,1"), th_s("ses1ses1otherother"), th_s("makels")));
+    h_b("goal.waits1", h_goal_waits(th_s("4,4,1"), th_s("ses1otherother")));
+    h_line("goal.shells1", h_goal_shells(th_s("4,4,1"), th_s("ses1otherother"), th_s("makels")));
+    h_b("goal.waits2", h_goal_waits(th_s("4,1"), th_s("otherother")));
+    h_line("goal.shells2", h_goal_shells(th_s("4,1"), th_s("otherother"), th_s("ls")));
+    h_b("goal.waits3", h_goal_waits(th_s(""), th_s("")));
+    h_line("goal.shells3", h_goal_shells(th_s(""), th_s(""), th_s("")));
+    h_line("goal.gate0", h_goal_gate(th_goal_none(), th_s("boot1"), th_s(""), th_s("")));
+    h_line("goal.gate1", h_goal_gate(th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"), th_s(""), th_s("")));
+    h_line("goal.gate2", h_goal_gate(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("bootX"), th_s(""), th_s("")));
+    h_line("goal.gate3", h_goal_gate(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"), th_s("0,4,4,1"), th_s("ses1ses1otherother")));
+    h_line("goal.gate4", h_goal_gate(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"), th_s("4,4,1"), th_s("ses1otherother")));
+    h_line("goal.gate_limit", h_goal_idle(th_goal_idle_gate(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 50, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"), th_s("ses1"), h_goal_kinds(th_s("")), h_goal_vec(th_s("")))));
+    h_line("goal.decide0", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, -2, th_s(""))));
+    h_line("goal.decide1", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, true, th_s("g1:2"), 3000, -2, th_s(""))));
+    h_line("goal.decide2", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, true, th_s("g1:9"), 3000, -2, th_s(""))));
+    h_line("goal.decide3", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, -1, th_s(""))));
+    h_line("goal.decide4", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, 4, th_s("w"))));
+    h_line("goal.decide5", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, 0, th_s("ev"))));
+    h_line("goal.decide6", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, 2, th_s("k"))));
+    h_line("goal.decide7", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, 3, th_s("u"))));
+}
+fn h_goal_4() {
+    h_line("goal.decide8", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, true, th_s("stuck"), 2, 50, true, 1, th_s("boot1"), 1000), true, false, th_s(""), 3000, 1, th_s("Stuck"))));
+    h_line("goal.decide9", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, true, th_s("stuck"), 2, 50, true, 2, th_s("boot1"), 1000), true, false, th_s(""), 3000, 1, th_s("stuck"))));
+    h_line("goal.decide10", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), false, false, th_s(""), 3000, 1, th_s("new"))));
+    h_line("goal.decide11", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, 1, th_s("new"))));
+    h_line("goal.decide12", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, -2, th_s(""))));
+    h_line("goal.decide13", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("other"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), true, false, th_s(""), 3000, -2, th_s(""))));
+    h_line("goal.decide_none", h_goal_idle(th_goal_idle_decide(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_none(), true, false, th_s(""), 3000, -2, th_s(""))));
+    h_line("goal.feedback0", h_goal_feedback(1, th_s("miss"), true, th_s("do x")));
+    h_line("goal.feedback1", h_goal_feedback(0, th_s("ev"), false, th_s("")));
+    h_b("goal.replace0", th_goal_replace_applies(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_b("goal.replace1", th_goal_replace_applies(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 999)));
+    h_b("goal.replace2", th_goal_replace_applies(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g2"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_b("goal.replace3", th_goal_replace_applies(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000)));
+    h_b("goal.replace_none", th_goal_replace_applies(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_goal_none()));
+    h_line("goal.settle", h_goal_line(th_goal_settle(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), 2, th_s("done ev"), 4000)));
+    h_line("goal.round0", h_goal_round(false, th_s(""), th_s("1,0"), th_s("hellog1")));
+    h_line("goal.round1", h_goal_round(false, th_s(""), th_s("2,1,0"), th_s("  stop g1")));
+    h_line("goal.round2", h_goal_round(true, th_s("old"), th_s("1,5,0"), th_s("other")));
+    h_line("goal.round3", h_goal_round(false, th_s(""), th_s("4,3"), th_s("")));
+    h_line("goal.round4", h_goal_round(false, th_s(""), th_s(""), th_s("")));
+    h_line("goal.remidx0", th_goal_i64(th_goal_reminder_index(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), h_goal_vec(th_s("hello")), 5)));
+    h_line("goal.remidx1", th_goal_i64(th_goal_reminder_index(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), h_goal_vec(th_s("")), 0)));
+    h_line("goal.remidx2", th_goal_i64(th_goal_reminder_index(th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), h_goal_vec(th_s("")), 5)));
+    h_line("goal.remidx3", th_goal_i64(th_goal_reminder_index(th_goal_none(), h_goal_vec(th_s("")), 5)));
+    h_line("goal.remidx_block", th_goal_i64(th_goal_reminder_index(th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), h_goal_vec(th_goal_objective_block(th_s("ship it"))), 5)));
+    h_line("goal.event0", h_goal_event(th_goal_event_action(0, th_s(""))));
+    h_line("goal.event1", h_goal_event(th_goal_event_action(1, th_s(""))));
+    h_line("goal.event2", h_goal_event(th_goal_event_action(2, th_s(""))));
+    h_line("goal.event3", h_goal_event(th_goal_event_action(3, th_s(""))));
+    h_line("goal.event4", h_goal_event(th_goal_event_action(4, th_s(""))));
+    h_line("goal.event5", h_goal_event(th_goal_event_action(5, th_s("user"))));
+    h_line("goal.event6", h_goal_event(th_goal_event_action(5, th_s("shutdown"))));
+    h_line("goal.event7", h_goal_event(th_goal_event_action(6, th_s("boom"))));
+    h_line("goal.reasons", th_cat(th_goal_wait_pause_reason(), th_cat(th_s("|"), th_cat(th_goal_error_pause_reason(), th_cat(th_s("|"), th_goal_restart_pause_reason())))));
+    h_line("goal.sweep0", th_goal_i64(th_goal_sweep(false, th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"))));
+    h_line("goal.sweep1", th_goal_i64(th_goal_sweep(true, th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("bootX"))));
+    h_line("goal.sweep2", th_goal_i64(th_goal_sweep(true, th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"))));
+    h_line("goal.sweep3", th_goal_i64(th_goal_sweep(true, th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("bootX"))));
+    h_line("goal.sweep4", th_goal_i64(th_goal_sweep(true, th_goal_none(), th_s("boot1"))));
 }

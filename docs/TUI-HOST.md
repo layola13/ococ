@@ -956,3 +956,22 @@ configuration_error and problem_of_reason. Fetch/transport
 execution stays an effect face. Pty --script providererror preset
 added. Mini Kit untouched; AJ2 not executed; nothing added to
 25027.
+
+Goal payload assembly landed (TUI38):
+lib/goal.ml deterministic semantics -- state JSON encode/decode
+(updatedAt %.0f over an i64 value, as_int integer gate), verbatim
+kickoff/continuation/judge/reminder templates mechanically
+extracted, one-pass render (unknown keys literal, no re-expand),
+objective escape/block, judge prompt background/paused/wait
+shaping, verdict parse (first-brace to last-brace) and usable
+gate, UTF-16 objective measure/take/drop/truncate, unquote
+quote pairs, describe, same-reason normalize, excerpt budget,
+/goal command decision (pause/resume/clear/create, 4000-unit
+limit), background waits/own shells, idle gate (boot restart,
+own work, round limit; kind 5 = judge) and idle decide
+(overflow compact once, stall counting), continuation feedback,
+replace-applies, settle, round page scan with excerpts, reminder
+index, watchdog event action, pause reasons and startup sweep.
+Storage/rpc/timer execution stays an effect face. Pty --script
+goal preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
