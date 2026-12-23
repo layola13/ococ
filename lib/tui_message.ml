@@ -723,10 +723,14 @@ let turn_metrics_map_uncached messages =
    histories, and a single-entry cache recomputed the whole
    metrics pass on every switch. Keyed by list identity plus a
    cheap shape (length, first/last id) so a reloaded equal
-   history also hits; metrics only depend on ids/times/tokens,
-   and a same-shape different history would need identical
-   first/last ids, which session ids make impossible in
-   practice. Bounded to 8 histories. *)
+   history also hits. The shape digest folds every input the
+   metrics read, in order -- message type/id/creation, and for
+   assistant steps the first-token/streamed/completed stamps,
+   output/reasoning token counts, and streamed reasoning
+   length -- so a history reloaded after a step settles (same
+   ids and creation times, new stamps/tokens) or with its
+   idle/input markers reordered misses instead of serving the
+   stale duration/tok/s. Bounded to 8 histories. *)
 let turn_metrics_cache_multi :
     (string * (string, int option * float option) Hashtbl.t) list ref =
   ref []
@@ -739,12 +743,49 @@ let turn_metrics_map messages =
         match messages with
         | [] -> "0"
         | first :: _ ->
-            let digest =
+            let _, digest =
               List.fold_left
-                (fun acc message ->
-                  acc lxor Hashtbl.hash (Message.id message)
-                  lxor Int64.to_int (Message.time_created message))
-                0 messages
+                (fun (index, acc) message ->
+                  let extra =
+                    match message with
+                    | Message.Assistant
+                        {
+                          content;
+                          tokens;
+                          time_first_token;
+                          time_streamed;
+                          time_completed;
+                          _;
+                        } ->
+                        let reasoning_chars =
+                          List.fold_left
+                            (fun total part ->
+                              match part with
+                              | Message.Reasoning { text; _ } ->
+                                  total + utf16_length text
+                              | _ -> total)
+                            0 content
+                        in
+                        Hashtbl.hash
+                          ( time_first_token,
+                            time_streamed,
+                            time_completed,
+                            (match tokens with
+                             | Some tokens ->
+                                 (true, tokens.Message.output, tokens.reasoning)
+                             | None -> (false, 0., 0.)),
+                            reasoning_chars )
+                    | _ -> 0
+                  in
+                  ( index + 1,
+                    (acc * 31)
+                    lxor Hashtbl.hash
+                           ( index,
+                             Message.type_name message,
+                             Message.id message,
+                             Message.time_created message,
+                             extra ) ))
+                (0, 0) messages
             in
             Printf.sprintf "%d|%s|%s|%d" (List.length messages)
               (Message.id first)
@@ -6786,7 +6827,11 @@ let reasoning_group_lines ?(color = true) ?(theme = Tui_theme.default)
              else "")
           ^ (if duration > 0 then " · " ^ duration_ms duration else "")
         in
-        [ "   " ^ styled ~color fg ("+ " ^ label) ]
+        (* group-view.tsx icon: expanded ? "-" : "+" *)
+        [
+          "   "
+          ^ styled ~color fg ((if expanded then "- " else "+ ") ^ label);
+        ]
 
 (* --- tool parts --- *)
 
@@ -10728,17 +10773,21 @@ let render_entry ctx entry =
   | None ->
   if entry.te_footer then
     let message = entry.te_message in
-    let metric_duration, tokens_per_second =
-      Option.value
-        (Hashtbl.find_opt ctx.rc_metrics (Message.id message))
-        ~default:(None, None)
+    let metric = Hashtbl.find_opt ctx.rc_metrics (Message.id message) in
+    let tokens_per_second =
+      match metric with Some (_, tps) -> tps | None -> None
     in
     let duration =
       match ctx.rc_duration with
       | Some _ as d -> d
       | None -> (
-          match metric_duration with
-          | Some _ as d -> d
+          match metric with
+          (* A metrics entry with no duration is SessionTurn's
+             0 (unfinished, or an input anchor at/after
+             completion): the footer hides the segment. Only a
+             message outside the metrics map falls back to its
+             own created->completed span. *)
+          | Some (duration, _) -> duration
           | None -> (
               match message with
               | Message.Assistant { base; time_completed = Some done_; _ } ->
@@ -11644,17 +11693,6 @@ let rec render_node ?(level = 0) ctx node =
                   ~theme:ctx.rc_theme ~animations:ctx.rc_animations
                   ~frame:ctx.rc_frame ?message_completed ~expanded:true
                   ~width:ctx.rc_width parts
-                |> List.map (fun line ->
-                       (* swap the collapsed + for the expanded - *)
-                       let rec swap i =
-                         if i + 2 > String.length line then line
-                         else if String.sub line i 2 = "+ " then
-                           String.sub line 0 i ^ "- "
-                           ^ String.sub line (i + 2)
-                               (String.length line - i - 2)
-                         else swap (i + 1)
-                       in
-                       swap 0)
               in
               let bodies, body_anchors =
                 List.fold_left
