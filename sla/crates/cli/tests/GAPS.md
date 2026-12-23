@@ -241,6 +241,7 @@
   AB7-S131 covered mini dup-replay/dup-replay-limit dispatch.
   AB7-S132 covered mini short-combo-model/short-combo-session dispatch.
   AB7-S133 covered mini fork-true/continue-true dispatch.
+  AB7-S134 covered mini replay-true/no-replay-true dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
