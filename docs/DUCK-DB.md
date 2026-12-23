@@ -1275,3 +1275,67 @@ credential 只评估不切。
 - FK 原始行层强制（现分发层强制 + 明记）；
 - sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
   源文件、存量导入）保留。
+
+## 第二十二阶段（2026-12-23，FTS phrase/prefix/boolean 语法）
+
+duck 扫描搜索补齐 FTS5 标准语法子集，排序继续第二十阶段
+bm25 同序口径，输出仍标注 searchBackend=duck-scan-degraded
+（扫描实现、无索引）。默认 sqlite 路径不变。
+
+### 语法子集与语义（sqlite3 3.45 FTS5 差分定）
+
+- 分发：查询带 FTS 语法标记（引号、`*`、括号、`col:`、
+  大写 AND/OR/NOT/NEAR、`^`、`{...}`）时按 FTS 语法解析；
+  无标记的 plain 查询保持原 OR-of-terms fallback（与 sqlite
+  应用层 plain fallback 同口径，第二十阶段差分不回归）。
+  偏离明记：裸 `title:database` 与 `(database migration)`
+  在 duck 按 FTS 语法（列过滤/隐含 AND），sqlite 应用层
+  分发仍把它们当 plain 文本 OR；带标记的查询两侧同义。
+- phrase：双引号短语相邻词序匹配，词经 Porter 词干后匹配
+  （`"databases migrations"` 命中 database migration）；
+  短语内 `*` 按 FTS5 实测忽略（该词按精确词干匹配）。
+- prefix：`term*` 先把查询词 Porter 词干、再对词干后的
+  文档词做前缀匹配（实测 `running*` 命中 run/runner，
+  `runn*` 只命中 runner，`databas*` 命中 database）。
+- boolean：AND/OR/二元 NOT 与括号，相邻 primary 隐含 AND；
+  优先级 NOT > AND > OR；小写 and/or/not 是普通词（同
+  FTS5）。一元 NOT 是明确报错（同 FTS5 语法错误）。
+- 列过滤：`title:`/`summary:`/`user_text:`/`assistant_text:`
+  （大小写不敏感）可加在词/前缀/短语前；df/idf 与 tf 只
+  统计该列（同 FTS5 bm25 列过滤口径）。未知列报错。
+- 计分：每 leaf（词/前缀/短语/列过滤）独立 df/idf 与
+  出现次数 tf（短语按相邻实例数、前缀按命中词数）进
+  bm25；leaf 只经满足的子表达式计分（失败的 AND/NOT
+  分支不计、重复 leaf 逐次计），与 FTS5 bm25 实测一致。
+  同分 tie 序仍 duck 按 updated/source、sqlite 未定。
+- 不支持形明确报错、不静默降级：NEAR、`^` 锚（短语内
+  亦然）、列集 `{a b}:`、列组 `title:(...)`、一元 NOT、
+  未知列、空短语、未闭合引号/括号、尾随运算符、词中
+  `*`、`+`/`-` 等特殊字符、转义引号；leaf 上限 128、
+  括号嵌套上限 32，超限报错。
+
+### 读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase22 56/56 ok：12 会话合成语料同数据
+  双后端（sqlite FTS5 索引 vs duck 扫描），33 组差分查询
+  （phrase 6/prefix 6/AND 与隐含 AND 3/OR 优先级括号 6/
+  NOT 4/列过滤 6/plain 回归 2）session 序与每会话 match
+  序逐组一致且非空；duck 独有形 3（裸列过滤序、括号
+  隐含 AND 集合、小写 and 为词）；不支持/畸形 20 组
+  断言显式报错。
+- 既有 duck 测试基线全过：独立 15 个 536 ok +
+  test_duck_phase19 40 + phase20 41 + phase21 31，合本
+  阶段 56，duck 测试合计 704 ok/0 fail。
+- 默认 sqlite db 相关子集 10/10（同第十九阶段清单）。
+  真实二进制隔离 HOME --db duck --help/session list
+  rc=0 且不创建 sqlite/duck 文件（仅 lock 文件）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并门槛）；
+- FTS 索引化（语法与 bm25 序已对齐合成差分语料，现仍
+  O(语料) 扫描降级明记；真实语料同序仍是合并门槛）；
+- FK 原始行层强制（现分发层强制 + 明记）；
+- sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
+  源文件、存量导入）保留。

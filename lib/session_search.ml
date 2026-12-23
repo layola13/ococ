@@ -1437,8 +1437,9 @@ let extract_indexed_text type_ data =
    synthetic differential corpus orders identically to the
    sqlite path (test_duck_phase20).  Still explicitly
    degraded, marked [searchBackend: duck-scan-degraded]:
-   no phrase / prefix / boolean FTS syntax (query terms are
-   OR-matched as in the plain fallback), non-ASCII stemming
+   phrase / prefix / boolean / column-filter FTS syntax is
+   parsed and scored per leaf since phase 22 (see below), but
+   the scan is still unindexed, non-ASCII stemming
    and diacritic handling only as far as the snippet
    normalization goes, exact-score ties break by updated/id
    where sqlite leaves them unspecified, and the scan is
@@ -1588,6 +1589,433 @@ let token_matches token term =
       && stem_prefix (stem_prefix token)
          = stem_prefix (stem_prefix term))
 
+(* --- duck FTS query syntax (phase 22) ---
+
+   A query carrying FTS syntax markers (quote, [*], parentheses,
+   [col:] filter, uppercase AND/OR/NOT/NEAR, [^], [{...}]) is
+   parsed as an FTS5 standard-syntax subset instead of the plain
+   OR-of-terms fallback, mirroring how the sqlite path switches
+   to a raw MATCH (extended with parentheses/column filters,
+   which the sqlite dispatch still treats as plain text -- a
+   noted deviation).  Supported: quoted phrases (adjacent,
+   stemmed token match), [term*] prefix (the query term is
+   Porter-stemmed first, then prefix-matched against stemmed
+   document tokens, as sqlite3 3.45 FTS5 does: [running*]
+   matches run/runner, [runn*] only runner), AND/OR/binary NOT
+   with parentheses and implicit AND between adjacent primaries
+   (NOT binds tightest, then AND, then OR; lowercase and/or/not
+   are ordinary terms, as in FTS5), and column filters
+   [title:]/[summary:]/[user_text:]/[assistant_text:] on a term,
+   prefix or phrase.  A [*] inside a phrase is ignored by FTS5
+   (the token matches by exact stem), and so here.  Unsupported
+   shapes -- NEAR, [^] anchors, column sets [{a b}:], column
+   groups [title:(...)], unary NOT, unknown columns, stray
+   special characters, malformed syntax -- are explicit errors,
+   never silently degraded to plain terms.  Scoring is the
+   phase-20 bm25 per leaf (phrase/prefix/column-filtered leaves
+   get their own df/idf and occurrence tf, as FTS5 bm25 does);
+   a leaf contributes only through a satisfied subexpression
+   (a failed AND/NOT branch contributes nothing, duplicates
+   count per occurrence), matching FTS5 bm25 on the synthetic
+   differential corpus (test_duck_phase22). *)
+
+type fts_leaf_kind =
+  | Fts_term of string
+  | Fts_prefix of string
+  | Fts_phrase of string list
+
+type fts_leaf = {
+  fl_id : int;
+  fl_column : string option;
+  fl_kind : fts_leaf_kind;
+}
+
+type fts_expr =
+  | Fts_leaf of fts_leaf
+  | Fts_and of fts_expr * fts_expr
+  | Fts_or of fts_expr * fts_expr
+  | Fts_not of fts_expr * fts_expr
+
+exception Fts_query_error of string
+
+let fts_columns = [ "title"; "summary"; "user_text"; "assistant_text" ]
+
+let duck_fts_syntax query =
+  let n = String.length query in
+  let is_word_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '_'
+  in
+  let rec scan i =
+    if i >= n then false
+    else
+      match query.[i] with
+      | '"' | '*' | '(' | ')' | '^' | '{' | '}' -> true
+      | c
+        when (c >= 'a' && c <= 'z')
+             || (c >= 'A' && c <= 'Z')
+             || c = '_' ->
+          let j = ref i in
+          while !j < n && is_word_char query.[!j] do
+            incr j
+          done;
+          let word = String.sub query i (!j - i) in
+          if List.mem word [ "AND"; "OR"; "NOT"; "NEAR" ] then true
+          else if !j < n && query.[!j] = ':' then
+            let k = ref (!j + 1) in
+            while
+              !k < n
+              && (query.[!k] = ' ' || query.[!k] = '\t')
+            do
+              incr k
+            done;
+            (!k >= n
+             || is_word_char query.[!k]
+             || query.[!k] = '"' || query.[!k] = '(')
+            || scan !j
+          else scan !j
+      | _ -> scan (i + 1)
+  in
+  scan 0
+
+let parse_fts_query query =
+  let n = String.length query in
+  let pos = ref 0 in
+  let leaf_count = ref 0 in
+  let error fmt =
+    Printf.ksprintf
+      (fun message -> raise (Fts_query_error message))
+      fmt
+  in
+  let peek () = if !pos < n then Some query.[!pos] else None in
+  let skip_ws () =
+    while
+      !pos < n
+      && (query.[!pos] = ' ' || query.[!pos] = '\t'
+          || query.[!pos] = '\n' || query.[!pos] = '\r')
+    do
+      incr pos
+    done
+  in
+  let is_term_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '_' || Char.code c >= 128
+  in
+  let read_word () =
+    let start = !pos in
+    while !pos < n && is_term_char query.[!pos] do
+      incr pos
+    done;
+    String.sub query start (!pos - start)
+  in
+  let peek_word () =
+    skip_ws ();
+    if !pos < n && is_term_char query.[!pos] then
+      let j = ref !pos in
+      while !j < n && is_term_char query.[!j] do
+        incr j
+      done;
+      Some (String.sub query !pos (!j - !pos))
+    else None
+  in
+  let consume_word word =
+    skip_ws ();
+    pos := !pos + String.length word
+  in
+  let make_leaf column kind =
+    incr leaf_count;
+    if !leaf_count > 128 then
+      error "Invalid FTS query in duck search: too many terms (limit 128)";
+    { fl_id = !leaf_count; fl_column = column; fl_kind = kind }
+  in
+  let leaf_of_word column word prefix =
+    match scan_tokens word with
+    | [] ->
+        error "Invalid FTS query in duck search: empty term %S" word
+    | [ token ] ->
+        make_leaf column
+          (if prefix then Fts_prefix token else Fts_term token)
+    | tokens ->
+        (* a bareword the tokenizer splits (alpha_beta) is a
+           phrase in FTS5; a trailing [*] is ignored there *)
+        make_leaf column (Fts_phrase tokens)
+  in
+  let leaf_of_bare_word column word =
+    if word = "AND" || word = "OR" then
+      error
+        "Invalid FTS query in duck search: unexpected operator %s" word
+    else if word = "NOT" then
+      error
+        "Unsupported FTS query syntax in duck search: unary NOT \
+         (NOT is a binary operator, as in FTS5)"
+    else if word = "NEAR" then
+      error
+        "Unsupported FTS query syntax in duck search: NEAR is not \
+         supported"
+    else
+      let prefix =
+        match peek () with
+        | Some '*' ->
+            incr pos;
+            (match peek () with
+            | Some c when is_term_char c ->
+                error
+                  "Unsupported FTS query syntax in duck search: \
+                   prefix * must end the term"
+            | _ -> ());
+            true
+        | _ -> false
+      in
+      leaf_of_word column word prefix
+  in
+  let parse_phrase column =
+    (* [pos] is at the opening quote *)
+    incr pos;
+    let start = !pos in
+    let rec find_close i =
+      if i >= n then
+        error "Invalid FTS query in duck search: unterminated phrase"
+      else if query.[i] = '"' then i
+      else find_close (i + 1)
+    in
+    let close = find_close start in
+    let content = String.sub query start (close - start) in
+    pos := close + 1;
+    (match peek () with
+    | Some '"' ->
+        error
+          "Unsupported FTS query syntax in duck search: escaped \
+           quotes in phrases are not supported"
+    | Some '*' ->
+        error
+          "Unsupported FTS query syntax in duck search: prefix * \
+           after a phrase is not supported"
+    | _ -> ());
+    if String.contains content '^' then
+      error
+        "Unsupported FTS query syntax in duck search: ^ anchors \
+         are not supported";
+    match scan_tokens content with
+    | [] -> error "Invalid FTS query in duck search: empty phrase"
+    | [ token ] -> make_leaf column (Fts_term token)
+    | tokens -> make_leaf column (Fts_phrase tokens)
+  in
+  let parse_column_body column =
+    skip_ws ();
+    match peek () with
+    | Some '"' -> parse_phrase (Some column)
+    | Some '(' ->
+        error
+          "Unsupported FTS query syntax in duck search: column \
+           groups %s:(...) are not supported"
+          column
+    | Some '{' ->
+        error
+          "Unsupported FTS query syntax in duck search: column \
+           sets {...}: are not supported"
+    | Some '^' ->
+        error
+          "Unsupported FTS query syntax in duck search: ^ anchors \
+           are not supported"
+    | Some c when is_term_char c ->
+        leaf_of_bare_word (Some column) (read_word ())
+    | Some c ->
+        error
+          "Unsupported FTS query syntax in duck search: \
+           unexpected character '%c'"
+          c
+    | None ->
+        error
+          "Invalid FTS query in duck search: missing term after \
+           column filter %s:"
+          column
+  in
+  let rec parse_or depth =
+    let left = ref (parse_and depth) in
+    while peek_word () = Some "OR" do
+      consume_word "OR";
+      left := Fts_or (!left, parse_and depth)
+    done;
+    !left
+  and parse_and depth =
+    let left = ref (parse_not depth) in
+    let continue = ref true in
+    while !continue do
+      match peek_word () with
+      | Some "AND" ->
+          consume_word "AND";
+          left := Fts_and (!left, parse_not depth)
+      | Some "OR" -> continue := false
+      | Some "NEAR" ->
+          error
+            "Unsupported FTS query syntax in duck search: NEAR is \
+             not supported"
+      | _ -> (
+          skip_ws ();
+          match peek () with
+          | Some c when is_term_char c || c = '"' || c = '(' ->
+              (* implicit AND between adjacent primaries *)
+              left := Fts_and (!left, parse_not depth)
+          | Some '{' ->
+              error
+                "Unsupported FTS query syntax in duck search: \
+                 column sets {...}: are not supported"
+          | Some '^' ->
+              error
+                "Unsupported FTS query syntax in duck search: ^ \
+                 anchors are not supported"
+          | _ -> continue := false)
+    done;
+    !left
+  and parse_not depth =
+    let left = ref (parse_primary depth) in
+    while peek_word () = Some "NOT" do
+      consume_word "NOT";
+      left := Fts_not (!left, parse_primary depth)
+    done;
+    !left
+  and parse_primary depth =
+    if depth > 32 then
+      error
+        "Invalid FTS query in duck search: parentheses nested \
+         too deeply (limit 32)";
+    skip_ws ();
+    match peek () with
+    | Some '(' ->
+        incr pos;
+        let expr = parse_or (depth + 1) in
+        skip_ws ();
+        (match peek () with
+        | Some ')' -> incr pos
+        | _ ->
+            error
+              "Invalid FTS query in duck search: unbalanced \
+               parentheses");
+        expr
+    | Some '"' -> Fts_leaf (parse_phrase None)
+    | Some '{' ->
+        error
+          "Unsupported FTS query syntax in duck search: column \
+           sets {...}: are not supported"
+    | Some '^' ->
+        error
+          "Unsupported FTS query syntax in duck search: ^ anchors \
+           are not supported"
+    | Some c when is_term_char c ->
+        let word = read_word () in
+        let after_word = !pos in
+        skip_ws ();
+        if peek () = Some ':' then (
+          let column = String.lowercase_ascii word in
+          if not (List.mem column fts_columns) then
+            error
+              "Invalid FTS query in duck search: no such column: \
+               %s (columns are title, summary, user_text, \
+               assistant_text)"
+              word;
+          incr pos;
+          Fts_leaf (parse_column_body column))
+        else (
+          pos := after_word;
+          Fts_leaf (leaf_of_bare_word None word))
+    | Some c ->
+        error
+          "Unsupported FTS query syntax in duck search: \
+           unexpected character '%c'"
+          c
+    | None ->
+        error "Invalid FTS query in duck search: unexpected end of query"
+  in
+  try
+    let expr = parse_or 0 in
+    skip_ws ();
+    if !pos < n then
+      error
+        "Unsupported FTS query syntax in duck search: unexpected \
+         character '%c'"
+        query.[!pos];
+    Ok expr
+  with Fts_query_error message -> Error message
+
+let fts_leaves expr =
+  let rec go acc = function
+    | Fts_leaf leaf -> leaf :: acc
+    | Fts_and (a, b) | Fts_or (a, b) | Fts_not (a, b) -> go (go acc a) b
+  in
+  List.rev (go [] expr)
+
+let fts_positive_terms expr =
+  let rec go acc = function
+    | Fts_leaf leaf ->
+        let tokens =
+          match leaf.fl_kind with
+          | Fts_term token | Fts_prefix token -> [ token ]
+          | Fts_phrase tokens -> tokens
+        in
+        List.fold_left
+          (fun acc token ->
+            if List.mem token acc then acc else token :: acc)
+          acc tokens
+    | Fts_and (a, b) | Fts_or (a, b) -> go (go acc a) b
+    | Fts_not (a, _) -> go acc a
+  in
+  List.sort
+    (fun a b -> compare (String.length b) (String.length a))
+    (go [] expr)
+
+let fts_column_matches column doc_type =
+  match (column, doc_type) with
+  | None, _ -> true
+  | Some "title", "title" -> true
+  | Some "summary", "compaction" -> true
+  | Some "user_text", "user" -> true
+  | Some "assistant_text", "assistant" -> true
+  | _ -> false
+
+(* Occurrences of one leaf in one doc: term hits, prefix hits
+   (query term stemmed first, then prefix against stemmed doc
+   tokens), or adjacent phrase instances (overlapping counts). *)
+let fts_leaf_count leaf doc_type tokens =
+  if not (fts_column_matches leaf.fl_column doc_type) then 0
+  else
+    match leaf.fl_kind with
+    | Fts_term term ->
+        List.fold_left
+          (fun n token -> if token_matches token term then n + 1 else n)
+          0 tokens
+    | Fts_prefix term ->
+        let base =
+          if ascii_alpha term then porter_stem term else term
+        in
+        List.fold_left
+          (fun n token ->
+            let stemmed =
+              if ascii_alpha token then porter_stem token else token
+            in
+            if
+              String.length stemmed >= String.length base
+              && String.sub stemmed 0 (String.length base) = base
+            then n + 1
+            else n)
+          0 tokens
+    | Fts_phrase phrase ->
+        let tokens = Array.of_list tokens in
+        let phrase = Array.of_list phrase in
+        let count = ref 0 in
+        for i = 0 to Array.length tokens - Array.length phrase do
+          let rec matches j =
+            j >= Array.length phrase
+            || (token_matches tokens.(i + j) phrase.(j)
+                && matches (j + 1))
+          in
+          if matches 0 then incr count
+        done;
+        !count
+
 type duck_doc = {
   dd_session : duck_session;
   dd_source : string;
@@ -1703,153 +2131,255 @@ let duck_docs duck sessions =
   title_docs @ message_docs
 
 let search_sessions_duck db input query =
-  let terms = parse_snippet_terms query in
-  if terms = [] then
-    Ok
-      (Json.Object
-         [
-           ("results", Json.Array []);
-           ("searchBackend", Json.String "duck-scan-degraded");
-         ])
-  else
-    let limit = clamp (Option.value input.limit ~default:5) 1 20 in
-    duck_with db (fun duck ->
-        let subagents =
-          if input.session_id <> None then true
-          else Option.value input.subagents ~default:true
-        in
-        (* phase 20: bm25 statistics are global over the whole
-           index in sqlite, whatever the WHERE filters, so the
-           corpus is every session's docs and only scoring is
-           restricted to sessions passing the filters *)
-        let all_docs = duck_docs duck (duck_sessions duck) in
-        let total = max 1 (List.length all_docs) in
-        let corpus =
-          List.map (fun doc -> (doc, scan_tokens doc.dd_text)) all_docs
-        in
-        let tokenized =
-          List.filter
-            (fun (doc, _) ->
-              duck_session_passes input ~subagents doc.dd_session)
-            corpus
-        in
-        let avg_len =
-          let sum =
-            List.fold_left
-              (fun acc (_, tokens) -> acc + List.length tokens)
-              0 corpus
-          in
-          max 1.0 (float_of_int sum /. float_of_int total)
-        in
-        let df term =
-          List.fold_left
-            (fun acc (_, tokens) ->
-              if List.exists (fun token -> token_matches token term) tokens
-              then acc + 1
-              else acc)
-            0 corpus
-        in
-        (* FTS5 bm25 idf, floored at 1e-6 (verified against
-           sqlite3 3.45: a term in over half the docs scores
-           with idf exactly 1e-6, not a negative value) *)
-        let idf =
-          List.map
-            (fun term ->
-              let n = float_of_int (df term) in
-              ( term,
-                max 1e-6
-                  (log
-                     ((float_of_int total -. n +. 0.5) /. (n +. 0.5))) ))
-            terms
-        in
-        let scored =
-          tokenized
-          |> List.filter_map (fun (doc, tokens) ->
-                 let len = max 1 (List.length tokens) in
-                 let score =
-                   List.fold_left
-                     (fun acc (term, idf) ->
-                       let tf =
-                         List.fold_left
-                           (fun n token ->
-                             if token_matches token term then n + 1 else n)
-                           0 tokens
-                       in
-                       if tf = 0 then acc
-                       else
-                         (* FTS5 bm25: column weight multiplies
-                            tf before saturation, k1 = 1.2,
-                            b = 0.75 (score sign flipped: sqlite
-                            orders ascending, we descending) *)
-                         let tfw = doc.dd_weight *. float_of_int tf in
-                         acc
-                         +. idf *. tfw *. 2.2
-                            /. (tfw
-                               +. 1.2
-                                  *. (0.25
-                                     +. 0.75 *. float_of_int len /. avg_len)))
-                     0.0 idf
-                 in
-                 if score > 0.0 then Some (score, doc) else None)
-          |> List.stable_sort (fun (a, da) (b, db_) ->
-                 match compare b a with
-                 | 0 -> (
-                     match compare db_.dd_session.ds_updated da.dd_session.ds_updated with
-                     | 0 -> compare da.dd_source db_.dd_source
-                     | order -> order)
-                 | order -> order)
-          (* same hit truncation as the sqlite MATCH query *)
-          |> List.filteri (fun i _ ->
-                 i < min 400 (max 100 (limit * 20)))
-        in
-        (* Group by session in score order, at most [limit]
-           sessions and [max_matches_per_session] docs each. *)
-        let grouped = ref [] in
-        List.iter
-          (fun (_, doc) ->
-            match List.assoc_opt doc.dd_session.ds_id !grouped with
-            | Some docs ->
-                if
-                  List.length !docs < max_matches_per_session
-                  && not
-                       (List.exists
-                          (fun d -> d.dd_source = doc.dd_source)
-                          !docs)
-                then docs := !docs @ [ doc ]
-            | None ->
-                if List.length !grouped < limit then
-                  grouped := !grouped @ [ (doc.dd_session.ds_id, ref [ doc ]) ])
-          scored;
-        let results =
-          List.map
-            (fun (_, docs) ->
-              let session = (List.hd !docs).dd_session in
-              let matches =
-                List.map
-                  (fun doc ->
-                    Json.Object
-                      ((if doc.dd_type = "title" then []
-                        else [ ("messageID", Json.String doc.dd_source) ])
-                      @ [
-                          ("type", Json.String doc.dd_type);
-                          ("time", Json.String (format_time doc.dd_time));
-                          ( "snippet",
-                            Json.String (make_snippet doc.dd_text terms) );
-                        ]))
-                  !docs
-              in
-              match duck_summary session with
-              | Json.Object fields ->
-                  Json.Object (fields @ [ ("matches", Json.Array matches) ])
-              | other -> other)
-            !grouped
-        in
+  let parsed =
+    if duck_fts_syntax query then
+      match parse_fts_query query with
+      | Ok expr -> Ok (Some expr)
+      | Error _ as error -> error
+    else Ok None
+  in
+  match parsed with
+  | Error _ as error -> error
+  | Ok expr ->
+      let terms = parse_snippet_terms query in
+      if expr = None && terms = [] then
         Ok
           (Json.Object
              [
-               ("results", Json.Array results);
+               ("results", Json.Array []);
                ("searchBackend", Json.String "duck-scan-degraded");
-             ]))
+             ])
+      else
+        let snippet_terms =
+          match expr with
+          | Some expr -> fts_positive_terms expr
+          | None -> terms
+        in
+        let limit = clamp (Option.value input.limit ~default:5) 1 20 in
+        duck_with db (fun duck ->
+            let subagents =
+              if input.session_id <> None then true
+              else Option.value input.subagents ~default:true
+            in
+            (* phase 20: bm25 statistics are global over the whole
+               index in sqlite, whatever the WHERE filters, so the
+               corpus is every session's docs and only scoring is
+               restricted to sessions passing the filters *)
+            let all_docs = duck_docs duck (duck_sessions duck) in
+            let total = max 1 (List.length all_docs) in
+            let corpus =
+              List.map (fun doc -> (doc, scan_tokens doc.dd_text)) all_docs
+            in
+            let tokenized =
+              List.filter
+                (fun (doc, _) ->
+                  duck_session_passes input ~subagents doc.dd_session)
+                corpus
+            in
+            let avg_len =
+              let sum =
+                List.fold_left
+                  (fun acc (_, tokens) -> acc + List.length tokens)
+                  0 corpus
+              in
+              max 1.0 (float_of_int sum /. float_of_int total)
+            in
+            (* FTS5 bm25 idf, floored at 1e-6 (verified against
+               sqlite3 3.45: a term in over half the docs scores
+               with idf exactly 1e-6, not a negative value) *)
+            let idf_of_df df =
+              let n = float_of_int df in
+              max 1e-6
+                (log ((float_of_int total -. n +. 0.5) /. (n +. 0.5)))
+            in
+            (* FTS5 bm25: column weight multiplies tf before
+               saturation, k1 = 1.2, b = 0.75 (score sign flipped:
+               sqlite orders ascending, we descending) *)
+            let contribution doc len idf tf =
+              let tfw = doc.dd_weight *. float_of_int tf in
+              idf *. tfw *. 2.2
+              /. (tfw
+                 +. 1.2
+                    *. (0.25 +. 0.75 *. float_of_int len /. avg_len))
+            in
+            let scored =
+              let raw =
+                match expr with
+                | None ->
+                    (* plain query: OR of terms, as the sqlite
+                       plain fallback (phase 20) *)
+                    let df term =
+                      List.fold_left
+                        (fun acc (_, tokens) ->
+                          if
+                            List.exists
+                              (fun token -> token_matches token term)
+                              tokens
+                          then acc + 1
+                          else acc)
+                        0 corpus
+                    in
+                    let idf =
+                      List.map
+                        (fun term -> (term, idf_of_df (df term)))
+                        terms
+                    in
+                    tokenized
+                    |> List.filter_map (fun (doc, tokens) ->
+                           let len = max 1 (List.length tokens) in
+                           let score =
+                             List.fold_left
+                               (fun acc (term, idf) ->
+                                 let tf =
+                                   List.fold_left
+                                     (fun n token ->
+                                       if token_matches token term then
+                                         n + 1
+                                       else n)
+                                     0 tokens
+                                 in
+                                 if tf = 0 then acc
+                                 else
+                                   acc +. contribution doc len idf tf)
+                               0.0 idf
+                           in
+                           if score > 0.0 then Some (score, doc)
+                           else None)
+                | Some expr ->
+                    (* phase 22: boolean match over leaves, bm25
+                       summed through satisfied subexpressions *)
+                    let leaves = fts_leaves expr in
+                    let leaf_idf =
+                      List.map
+                        (fun leaf ->
+                          let df =
+                            List.fold_left
+                              (fun acc (doc, tokens) ->
+                                if
+                                  fts_leaf_count leaf doc.dd_type
+                                    tokens
+                                  > 0
+                                then acc + 1
+                                else acc)
+                              0 corpus
+                          in
+                          (leaf.fl_id, idf_of_df df))
+                        leaves
+                    in
+                    tokenized
+                    |> List.filter_map (fun (doc, tokens) ->
+                           let len = max 1 (List.length tokens) in
+                           let counts =
+                             List.map
+                               (fun leaf ->
+                                 ( leaf.fl_id,
+                                   fts_leaf_count leaf doc.dd_type
+                                     tokens ))
+                               leaves
+                           in
+                           let rec eval = function
+                             | Fts_leaf leaf ->
+                                 let tf =
+                                   List.assoc leaf.fl_id counts
+                                 in
+                                 ( tf > 0,
+                                   if tf = 0 then 0.0
+                                   else
+                                     contribution doc len
+                                       (List.assoc leaf.fl_id leaf_idf)
+                                       tf )
+                             | Fts_and (a, b) ->
+                                 let matched_a, score_a = eval a in
+                                 let matched_b, score_b = eval b in
+                                 ( matched_a && matched_b,
+                                   if matched_a && matched_b then
+                                     score_a +. score_b
+                                   else 0.0 )
+                             | Fts_or (a, b) ->
+                                 let matched_a, score_a = eval a in
+                                 let matched_b, score_b = eval b in
+                                 ( matched_a || matched_b,
+                                   score_a +. score_b )
+                             | Fts_not (a, b) ->
+                                 let matched_a, score_a = eval a in
+                                 let matched_b, _ = eval b in
+                                 ( matched_a && not matched_b,
+                                   if matched_a && not matched_b then
+                                     score_a
+                                   else 0.0 )
+                           in
+                           let matched, score = eval expr in
+                           if matched then Some (score, doc) else None)
+              in
+              raw
+              |> List.stable_sort (fun (a, da) (b, db_) ->
+                     match compare b a with
+                     | 0 -> (
+                         match
+                           compare db_.dd_session.ds_updated
+                             da.dd_session.ds_updated
+                         with
+                         | 0 -> compare da.dd_source db_.dd_source
+                         | order -> order)
+                     | order -> order)
+              (* same hit truncation as the sqlite MATCH query *)
+              |> List.filteri (fun i _ ->
+                     i < min 400 (max 100 (limit * 20)))
+            in
+            (* Group by session in score order, at most [limit]
+               sessions and [max_matches_per_session] docs each. *)
+            let grouped = ref [] in
+            List.iter
+              (fun (_, doc) ->
+                match List.assoc_opt doc.dd_session.ds_id !grouped with
+                | Some docs ->
+                    if
+                      List.length !docs < max_matches_per_session
+                      && not
+                           (List.exists
+                              (fun d -> d.dd_source = doc.dd_source)
+                              !docs)
+                    then docs := !docs @ [ doc ]
+                | None ->
+                    if List.length !grouped < limit then
+                      grouped :=
+                        !grouped @ [ (doc.dd_session.ds_id, ref [ doc ]) ])
+              scored;
+            let results =
+              List.map
+                (fun (_, docs) ->
+                  let session = (List.hd !docs).dd_session in
+                  let matches =
+                    List.map
+                      (fun doc ->
+                        Json.Object
+                          ((if doc.dd_type = "title" then []
+                            else
+                              [ ("messageID", Json.String doc.dd_source) ])
+                          @ [
+                              ("type", Json.String doc.dd_type);
+                              ( "time",
+                                Json.String (format_time doc.dd_time) );
+                              ( "snippet",
+                                Json.String
+                                  (make_snippet doc.dd_text
+                                     snippet_terms) );
+                            ]))
+                      !docs
+                  in
+                  match duck_summary session with
+                  | Json.Object fields ->
+                      Json.Object
+                        (fields @ [ ("matches", Json.Array matches) ])
+                  | other -> other)
+                !grouped
+            in
+            Ok
+              (Json.Object
+                 [
+                   ("results", Json.Array results);
+                   ("searchBackend", Json.String "duck-scan-degraded");
+                 ]))
 
 let search_sessions db input query =
   let folded = fold_text query in
