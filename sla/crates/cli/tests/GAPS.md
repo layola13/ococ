@@ -239,6 +239,7 @@
   AB7-S129 covered mini dup-session/dup-fork dispatch.
   AB7-S130 covered mini dup-agent/dup-prompt dispatch.
   AB7-S131 covered mini dup-replay/dup-replay-limit dispatch.
+  AB7-S132 covered mini short-combo-model/short-combo-session dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
