@@ -3114,6 +3114,30 @@ let step_panel ?height state panel key =
                   Status Mini_service.undo_queued_shell_status )
               else
                 let state = cancel_pending state queued.message_id in
+                (* prompt.shared.ts promptAppend + footer.prompt.tsx
+                   restore: the queued prompt is appended after the
+                   draft with a blank line, its part ranges shift by
+                   the draft-plus-separator offset (codepoint offsets
+                   here), file parts ride along with the mentions,
+                   and the result carries no mode -- an empty shell
+                   draft (the only shell shape the guard above lets
+                   through) restores as a normal prompt.  An absent
+                   mention/chip (empty text at 0,0) has no range to
+                   shift, as in Tui_input.append_entry. *)
+                let offset =
+                  if state.mini.Mini.input = "" then 0
+                  else List.length (Mini.codepoints state.mini.Mini.input) + 2
+                in
+                let shift_mention (m : Tui_input.mention) =
+                  if m.text = "" && m.start = 0 && m.stop = 0 then m
+                  else
+                    { m with start = m.start + offset; stop = m.stop + offset }
+                in
+                let shift_file (f : Tui_input.file_chip) =
+                  if f.label = "" && f.start = 0 && f.stop = 0 then f
+                  else
+                    { f with start = f.start + offset; stop = f.stop + offset }
+                in
                 let input =
                   if state.mini.Mini.input = "" then queued.text
                   else state.mini.Mini.input ^ "\n\n" ^ queued.text
@@ -3121,11 +3145,16 @@ let step_panel ?height state panel key =
                 ( refresh_completion
                     {
                       (close_panel state) with
-                      mentions = state.mentions @ queued.mentions;
+                      mentions =
+                        state.mentions @ List.map shift_mention queued.mentions;
                       mini =
                         {
                           state.mini with
                           Mini.input;
+                          mode = Mini.Normal;
+                          attachments =
+                            state.mini.Mini.attachments
+                            @ List.map shift_file queued.files;
                           cursor =
                             List.length (Mini.codepoints input);
                         };
