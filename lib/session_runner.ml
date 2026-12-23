@@ -937,6 +937,46 @@ let drain runner ~session_id ?(reach_queue = true) () =
                             ()
                         in
                         let result = Tool_loop.settle_turn context turn in
+                        (* G5 (muse 86445 sequence): length
+                           persistence mirrors the live loop --
+                           the assistant content is
+                           fail_unsettled_tools (hosted and
+                           streaming-incomplete calls settle
+                           aborted, no result-missing /
+                           input-incomplete excerpt), and the
+                           third length in a row fails
+                           output-limit without recording the
+                           current assistant. Streak counts
+                           trailing length assistants before the
+                           current turn, capped at 2 like the
+                           live loop. Interrupted/declined keep
+                           precedence. *)
+                        let is_length =
+                          turn.finish.reason = Turn.Length
+                        in
+                        let length_streak_before =
+                          if not is_length then 0
+                          else
+                            let recent =
+                              Session.history session
+                              |> List.filter_map (function
+                                   | Message.User _ -> Some `User
+                                   | Message.Assistant { finish; _ } ->
+                                       Some (`Assistant finish)
+                                   | _ -> None)
+                              |> List.rev
+                            in
+                            match recent with
+                            | `Assistant (Some "length")
+                              :: `Assistant (Some "length") :: _ -> 2
+                            | `Assistant (Some "length") :: _ -> 1
+                            | _ -> 0
+                        in
+                        let output_limit =
+                          is_length && length_streak_before >= 2
+                          && (not (interrupted runner session_id))
+                          && not result.declined
+                        in
                         let message =
                           Message.assistant ~agent:agent.id ~model
                             ?error:
@@ -957,11 +997,15 @@ let drain runner ~session_id ?(reach_queue = true) () =
                               (Turn.finish_reason_to_string
                                  turn.finish.reason)
                             ~tokens:turn.tokens
-                            (settled_content turn result.settled)
+                            (if is_length then
+                               Message.fail_unsettled_tools turn.content
+                             else settled_content turn result.settled)
                         in
-                        ignore (Session.add_message session message);
-                        runner.on_event
-                          (Assistant_message { session_id; message });
+                        if not output_limit then begin
+                          ignore (Session.add_message session message);
+                          runner.on_event
+                            (Assistant_message { session_id; message })
+                        end;
                         if interrupted runner session_id then begin
                           append_idle runner session "interrupted" None;
                           finish Interrupted
@@ -980,30 +1024,9 @@ let drain runner ~session_id ?(reach_queue = true) () =
                              settle_turn; inject the synthetic
                              continue prompt and rerun the same
                              step, three length finishes in a row
-                             fail output-limit. Streak counts
-                             trailing length assistants (synthetic
-                             prompts are not user/assistant, so
-                             they do not break it), current
-                             message included. *)
-                          let recent =
-                            Session.history session
-                            |> List.filter_map (function
-                                 | Message.User _ -> Some `User
-                                 | Message.Assistant { finish; _ } ->
-                                     Some (`Assistant finish)
-                                 | _ -> None)
-                            |> List.rev
-                          in
-                          let streak =
-                            match recent with
-                            | `Assistant (Some "length")
-                              :: `Assistant (Some "length")
-                              :: `Assistant (Some "length") :: _ -> 3
-                            | `Assistant (Some "length")
-                              :: `Assistant (Some "length") :: _ -> 2
-                            | `Assistant (Some "length") :: _ -> 1
-                            | _ -> 0
-                          in
+                             fail output-limit (G5: the third
+                             assistant is not recorded, above). *)
+                          let streak = length_streak_before + 1 in
                           if streak >= 3 then begin
                             let error : Message.error =
                               {

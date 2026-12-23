@@ -395,6 +395,7 @@ let () =
        check "D2 cap type" (error.Message.type_ = "output-limit")
    | _ -> failwith "test_serve_slice_a: D2 cap outcome");
   check "D2 cap three calls" (List.length !requests = 3);
+  check "D2 cap two assistants" (List.length (assistants session) = 2);
   check "D2 cap idle failed"
     (match idle_outcome session with
      | "failed", Some error -> error.Message.type_ = "output-limit"
@@ -419,6 +420,77 @@ let () =
              (Message.tool_state_status state = "error")
        | _ -> failwith "test_serve_slice_a: D2 tool part")
    | [] -> failwith "test_serve_slice_a: D2 tool assistants");
+  (* G5: length persistence aligned with the live loop
+     (muse 86445 sequence): hosted-only and streaming-
+     incomplete length calls settle aborted
+     (tools_interrupted), not result-missing /
+     input-incomplete with excerpt; the D2 cap above pins
+     the third length assistant not being recorded. *)
+  let hosted_length_turn =
+    [
+      Turn.Tool_call
+        { id = "call1"; name = "read"; namespace = None;
+          input = Message.Object [ ("path", Message.String "hello.txt") ];
+          providerExecuted = Some true; native = None };
+      Turn.Finish
+        { finish = { reason = Turn.Length; detail = None; raw = None };
+          usage = None; native = None };
+    ]
+  in
+  let g5_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr g5_calls;
+        if !g5_calls = 1 then Ok hosted_length_turn
+        else Ok (text_turn "after hosted length"))
+  in
+  let session = new_session store in
+  check "G5 hosted outcome"
+    (prompt runner session "g5hosted" = Session_runner.Succeeded);
+  check "G5 hosted two calls" (List.length !requests = 2);
+  (match assistants session with
+   | first :: _ -> (
+       match tool_parts first with
+       | [ (_id, _name, Message.Error { error; _ }) ] ->
+           check "G5 hosted aborted" (error.Message.type_ = "aborted");
+           check "G5 hosted message"
+             (error.Message.message = "Tool execution interrupted")
+       | _ -> failwith "test_serve_slice_a: G5 hosted tool part")
+   | [] -> failwith "test_serve_slice_a: G5 hosted assistants");
+  let incomplete_length_turn =
+    [
+      Turn.Tool_input_start
+        { id = "call1"; name = "read"; namespace = None;
+          providerExecuted = None; native = None };
+      Turn.Tool_input_delta
+        { id = "call1"; name = "read"; namespace = None;
+          text = "{\"path\":\"hel" };
+      Turn.Finish
+        { finish = { reason = Turn.Length; detail = None; raw = None };
+          usage = None; native = None };
+    ]
+  in
+  let g5i_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr g5i_calls;
+        if !g5i_calls = 1 then Ok incomplete_length_turn
+        else Ok (text_turn "after incomplete length"))
+  in
+  let session = new_session store in
+  check "G5 incomplete outcome"
+    (prompt runner session "g5incomplete" = Session_runner.Succeeded);
+  check "G5 incomplete two calls" (List.length !requests = 2);
+  (match assistants session with
+   | first :: _ -> (
+       match tool_parts first with
+       | [ (_id, _name, Message.Error { error; _ }) ] ->
+           check "G5 incomplete aborted"
+             (error.Message.type_ = "aborted");
+           check "G5 incomplete no excerpt"
+             (error.Message.message = "Tool execution interrupted")
+       | _ -> failwith "test_serve_slice_a: G5 incomplete tool part")
+   | [] -> failwith "test_serve_slice_a: G5 incomplete assistants");
   (* D4: content-filter finish aligned with the live loop
      (G3, muse 86388): tools never run, unsettled calls settle
      interrupted, the step fails provider.content-filter with
