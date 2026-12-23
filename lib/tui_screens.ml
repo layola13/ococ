@@ -660,14 +660,27 @@ let workspaces_dialog ?theme ?color_enabled ?(load = Workspaces_loaded)
      else [])
     @ [ ("delete", shortcut "dialog.move_session.delete" "ctrl+d") ]
   in
+  (* dialogs/worktrees.rs show_error/locked: the locked error
+     view (no filter, no actions) shows only when a failed read
+     left nothing to display; a failed refresh keeps the list,
+     its filter and its actions. Loading and removing lock the
+     select (no move/submit/filter/action) but keep the filter
+     row and the footer actions. *)
+  let show_error =
+    match load with Workspaces_failed _ -> roots = [] | _ -> false
+  in
+  let locked =
+    show_error
+    || (match load with Workspaces_loading -> true | _ -> false)
+    || removing <> None
+  in
   Tui_dialog.create ?theme ?color_enabled ~kind:Tui_dialog.Commands
     ~size:Tui_dialog.Xlarge ~flat:true ~title:Worktree.dialog_title
-    ~title_placeholder:(I18n.tr "Search")
-    ~footer_actions:(secondary @ primary)
-    ~footer_secondary:(List.length secondary)
+    ~title_placeholder:(I18n.tr "Search") ~locked
+    ~footer_actions:(if show_error then [] else secondary @ primary)
+    ~footer_secondary:(if show_error then 0 else List.length secondary)
     ~empty_view:(String.concat "\n" (workspaces_empty_lines load))
-    ~no_match_view:"No worktrees found"
-    ~render_filter:(match load with Workspaces_failed _ -> false | _ -> true)
+    ~no_match_view:"No worktrees found" ~render_filter:(not show_error)
     items
 
 let workspace_decode value =
