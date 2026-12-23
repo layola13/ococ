@@ -1090,3 +1090,27 @@ presence injected). Validation is native per user order
 (SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS full
 compare disabled. Pty --script mimeshell preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Unicode norm + git executable + file mutation assembly landed
+(TUI44): lib/unicode_norm.ml, lib/git_executable.ml and
+lib/file_mutation.ml deterministic semantics. Unicode
+decomposition/combining-class tables (2061/922 entries)
+extracted mechanically from lib/unicode_norm.ml into packed
+strings; decompose is recursive canonical decomposition plus
+stable combining-mark ordering never crossing a starter.
+Git executable runs over injected platform/cwd/resolved/
+developer-dirs/exists/DEVELOPER_DIR/xcode-select link:
+posix normalize/join, host resolve, darwin developer dirs
+(env trimmed wins, link target first, defaults), win32/darwin/
+other resolve with the /usr/bin/git shim candidate walk, and
+the lazy git_executable platform gate. File mutation is key_of
+lexical normalization (cwd injected) plus the entry/owner/
+depth lock state machine over injected thread ids: re-entry
+counted, contended acquire exposed as a blocked step,
+with_lock sorted-uniq keys acquired in order and released
+reversed. Thread/mutex scheduling stays an effect face.
+Validation is native per user order (relay 85384): oracle
+double-run + dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run
+0 diff; run-file/JS full compare disabled. Pty --script
+unigitfm preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
