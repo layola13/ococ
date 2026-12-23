@@ -10417,13 +10417,15 @@ let () =
   line "goal.usable3" (verdict_line (Goal.usable_verdict ~shells:["s"] ~users:None (Goal.parse_verdict "{\"verdict\":\"wait\",\"reason\":\"r\"}")));
   line "goal.usable4" (verdict_line (Goal.usable_verdict ~shells:[] ~users:None (Goal.parse_verdict "{\"verdict\":\"done\",\"reason\":\"r\"}")));
   line "goal.trim0" (Goal.trim "  a b  ");
-  line "goal.trim1" (Goal.trim "\t\nx");
+  line "goal.trim1" (Goal.trim "\t\nx
+");
   line "goal.trim2" (Goal.trim "");
   line "goal.trim3" (Goal.trim "   ");
   line "goal.collapse0" (Goal.collapse_ws "a  b\tc\nd");
   line "goal.collapse1" (Goal.collapse_ws "  lead");
   line "goal.collapse2" (Goal.collapse_ws "trail  ");
-  line "goal.collapse3" (Goal.collapse_ws "ab");
+  line "goal.collapse3" (Goal.collapse_ws "a
+b");
   line "goal.collapse4" (Goal.collapse_ws "");
   line "goal.utf16_0" (string_of_int (Goal.utf16_length "abc"));
   line "goal.utf16_1" (string_of_int (Goal.utf16_length "héllo"));
@@ -10548,3 +10550,1860 @@ let () =
   line "goal.sweep2" ((match Goal.sweep ~session_exists:true ~goal:(Some ({ Goal.id = "g1"; objective = "ship it"; status = Goal.Active; reason = None; rounds = 2; max_rounds = 50; stalls = None; boot = "boot1"; updated_at = 1000. })) ~boot:"boot1" with Goal.Sweep_keep -> "0" | Goal.Sweep_drop -> "1" | Goal.Sweep_pause -> "2"));
   line "goal.sweep3" ((match Goal.sweep ~session_exists:true ~goal:(Some ({ Goal.id = "g1"; objective = "ship it"; status = Goal.Paused; reason = None; rounds = 2; max_rounds = 50; stalls = None; boot = "boot1"; updated_at = 1000. })) ~boot:"bootX" with Goal.Sweep_keep -> "0" | Goal.Sweep_drop -> "1" | Goal.Sweep_pause -> "2"));
   line "goal.sweep4" ((match Goal.sweep ~session_exists:true ~goal:None ~boot:"boot1" with Goal.Sweep_keep -> "0" | Goal.Sweep_drop -> "1" | Goal.Sweep_pause -> "2"));
+;;
+
+module JsonDec = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Ai_core = struct
+let trim_base_url value =
+  let len = ref (String.length value) in
+  while !len > 0 && value.[!len - 1] = '/' do
+    decr len
+  done;
+  String.sub value 0 !len
+
+let encode_uri_component value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || String.contains "-_.!~*'()" c
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    value;
+  Buffer.contents buf
+
+let apply_query url query =
+  if query = [] then url
+  else
+    let base, existing =
+      match String.index_opt url '?' with
+      | Some i ->
+          ( String.sub url 0 i,
+            String.sub url (i + 1) (String.length url - i - 1)
+            |> String.split_on_char '&'
+            |> List.filter (fun part -> part <> "")
+            |> List.map (fun part ->
+                   match String.index_opt part '=' with
+                   | Some eq ->
+                       ( String.sub part 0 eq,
+                         String.sub part (eq + 1)
+                           (String.length part - eq - 1) )
+                   | None -> (part, "")) )
+      | None -> (url, [])
+    in
+    let params = ref existing in
+    List.iter
+      (fun (key, values) ->
+        let encoded_key = encode_uri_component key in
+        let first_index =
+          let rec find i = function
+            | [] -> None
+            | (k, _) :: _ when k = encoded_key -> Some i
+            | _ :: rest -> find (i + 1) rest
+          in
+          find 0 !params
+        in
+        let kept =
+          List.filter (fun (k, _) -> k <> encoded_key) !params
+        in
+        let additions =
+          List.map
+            (fun value -> (encoded_key, encode_uri_component value))
+            values
+        in
+        params :=
+          match first_index with
+          | None -> kept @ additions
+          | Some index ->
+              let rec insert i = function
+                | [] -> additions
+                | items when i = index -> additions @ items
+                | item :: rest -> item :: insert (i + 1) rest
+              in
+              insert 0 kept)
+      query;
+    base ^ "?"
+    ^ String.concat "&"
+        (List.map (fun (k, v) -> k ^ "=" ^ v) !params)
+
+
+end
+module Decision = struct
+(* Decision APIs from opencode packages/ai (read as text only):
+   src/decision.ts, src/decision-client.ts and
+   src/protocols/{system-one,openai-decisions,google-decisions,
+   cloudflare-run-decisions}.ts. Pure body shaping and answer
+   mapping over JsonDec.t; transport is injected by the caller, as in
+   Embedding. Questions and answers keep their wire Json shape. *)
+
+type error = { tag : string; message : string }
+
+let invalid_request message = { tag = "InvalidRequest"; message }
+let invalid_output message = { tag = "InvalidOutput"; message }
+
+let unsupported ~provider ~route message =
+  { tag = "Unsupported"; message = provider ^ "/" ^ route ^ ": " ^ message }
+
+type media = {
+  kind : string; (* image | audio | video | file *)
+  media_type : string;
+  base64 : string option;
+  url : string option;
+  ref_provider : string option;
+  ref_id : string option;
+}
+
+type part =
+  | Text of string
+  | Json_part of JsonDec.t
+  | Media_part of { media : media; filename : string option }
+
+type model = {
+  provider : string;
+  api : string; (* system-one | openai-decisions | google-decisions | cloudflare-run-decisions *)
+  model_id : string;
+  base_url : string;
+  metadata_key : string;
+  media_input : string option; (* assets | state | root | state.messages *)
+}
+
+type response = {
+  answers : JsonDec.t list;
+  usage : JsonDec.t option;
+  native : JsonDec.t option;
+}
+
+let field name = function
+  | JsonDec.Object fields -> List.assoc_opt name fields
+  | _ -> None
+
+let str_field name json =
+  match field name json with Some (JsonDec.String s) -> Some s | _ -> None
+
+let num_field name json =
+  match field name json with
+  | Some (JsonDec.Number raw) -> float_of_string_opt raw
+  | _ -> None
+
+let obj fields = JsonDec.Object fields
+let str s = JsonDec.String s
+let num f = JsonDec.Number (if Float.is_integer f then Printf.sprintf "%.0f" f else string_of_float f)
+
+let opt_field name = function None -> [] | Some v -> [ (name, v) ]
+
+(* mergeJsonRecords: deep merge, patch wins, undefined dropped. *)
+let merge_records base patch =
+  let rec merge a b =
+    match (a, b) with
+    | JsonDec.Object left, JsonDec.Object right ->
+        let keys =
+          List.map fst left
+          @ List.filter_map
+              (fun (k, _) -> if List.mem_assoc k left then None else Some k)
+              right
+        in
+        JsonDec.Object
+          (List.filter_map
+             (fun k ->
+               match (List.assoc_opt k left, List.assoc_opt k right) with
+               | _, Some v -> Some (k, merge (Option.value (List.assoc_opt k left) ~default:JsonDec.Null) v)
+               | Some v, None -> Some (k, v)
+               | None, None -> None)
+             keys)
+    | _, b -> b
+  in
+  match (base, patch) with
+  | None, None -> []
+  | Some (JsonDec.Object _ as a), None -> (match a with JsonDec.Object f -> f | _ -> [])
+  | None, Some (JsonDec.Object f) -> f
+  | Some a, Some b -> (match merge a b with JsonDec.Object f -> f | _ -> [])
+  | _ -> []
+
+(* --- request validation (decision.ts DecisionQuestionList) --- *)
+
+let validate_questions questions =
+  if questions = [] then
+    Error (invalid_request "Decision questions must not be empty")
+  else
+    let names = List.filter_map (str_field "name") questions in
+    if List.length names <> List.length (List.sort_uniq compare names) then
+      Error (invalid_request "Decision question names must be unique")
+    else Ok ()
+
+(* decision-client answersMatch: host bugs fail the whole call. *)
+let answers_match questions answers =
+  let same_members expected received =
+    List.length expected = List.length received
+    && List.length (List.sort_uniq compare received) = List.length received
+    && List.for_all (fun item -> List.mem item expected) received
+  in
+  List.length questions = List.length answers
+  && List.for_all2
+       (fun question answer ->
+         if str_field "name" answer <> str_field "name" question then false
+         else if str_field "type" answer = Some "error" then true
+         else
+           match str_field "type" question with
+           | Some "predicate" -> str_field "type" answer = Some "predicate"
+           | Some "choice" ->
+               if str_field "type" answer <> Some "choice" then false
+               else
+                 let values =
+                   match field "choices" question with
+                   | Some (JsonDec.Array choices) ->
+                       List.filter_map (field "value") choices
+                   | _ -> []
+                 in
+                 let received =
+                   match field "probabilities" answer with
+                   | Some (JsonDec.Array items) ->
+                       List.filter_map (field "value") items
+                   | _ -> []
+                 in
+                 (match field "choice" answer with
+                  | Some choice -> List.exists (JsonDec.equal choice) values
+                  | None -> false)
+                 && same_members
+                      (List.map JsonDec.to_string values)
+                      (List.map JsonDec.to_string received)
+           | Some "score" ->
+               if str_field "type" answer <> Some "score" then false
+               else
+                 let levels =
+                   match field "levels" question with
+                   | Some (JsonDec.Array levels) -> List.length levels
+                   | _ -> 0
+                 in
+                 let score = Option.value (num_field "score" answer) ~default:(-1.) in
+                 score >= 0. && score <= float_of_int (levels - 1)
+                 && same_members
+                      (List.init levels string_of_int)
+                      (match field "probabilities" answer with
+                       | Some (JsonDec.Array items) ->
+                           List.filter_map
+                             (fun item ->
+                               Option.map
+                                 (fun f -> string_of_int (int_of_float f))
+                                 (num_field "value" item))
+                             items
+                       | _ -> [])
+           | _ -> false)
+       questions answers
+
+(* --- System One (protocols/system-one.ts) --- *)
+
+let encode_questions questions =
+  let encode question =
+    let name = Option.value (str_field "name" question) ~default:"" in
+    let instructions =
+      Option.value (str_field "instructions" question) ~default:""
+    in
+    match str_field "type" question with
+    | Some "predicate" ->
+        Ok
+          ( name,
+            obj
+              ([ ("type", str "noul"); ("instructions", str instructions) ]
+              @ opt_field "criteria" (field "criteria" question)) )
+    | Some "score" ->
+        let levels =
+          match field "levels" question with
+          | Some (JsonDec.Array levels) -> levels
+          | _ -> []
+        in
+        Ok
+          ( name,
+            obj
+              [
+                ("type", str "score");
+                ("instructions", str instructions);
+                ( "criteria",
+                  JsonDec.Array
+                    (List.map
+                       (fun level ->
+                         let label =
+                           Option.value (str_field "label" level) ~default:""
+                         in
+                         str
+                           (match str_field "description" level with
+                            | None -> label
+                            | Some d -> label ^ ": " ^ d))
+                       levels) );
+              ] )
+    | Some "choice" ->
+        let choices =
+          match field "choices" question with
+          | Some (JsonDec.Array choices) -> choices
+          | _ -> []
+        in
+        let key_of choice =
+          match field "value" choice with
+          | Some (JsonDec.String s) -> s
+          | Some (JsonDec.Bool b) -> string_of_bool b
+          | _ -> ""
+        in
+        let keys = List.map key_of choices in
+        if List.length keys <> List.length (List.sort_uniq compare keys) then
+          Error
+            (invalid_request
+               (Printf.sprintf
+                  "Decision choice options are sent as string keys; %S has a boolean and a string with the same text"
+                  name))
+        else
+          Ok
+            ( name,
+              obj
+                [
+                  ("type", str "choice");
+                  ("instructions", str instructions);
+                  ( "criteria",
+                    obj
+                      (List.map
+                         (fun choice ->
+                           ( key_of choice,
+                             str
+                               (Option.value
+                                  (str_field "description" choice)
+                                  ~default:"") ))
+                         choices) );
+                ] )
+    | _ -> Error (invalid_request ("unknown decision question type for " ^ name))
+  in
+  let rec go acc = function
+    | [] -> Ok (obj (List.rev acc))
+    | q :: rest -> (
+        match encode q with Ok pair -> go (pair :: acc) rest | Error e -> Error e)
+  in
+  go [] questions
+
+let plain = function Text t -> str t | Json_part v -> v | Media_part _ -> JsonDec.Null
+
+let state_of items = match items with [ single ] -> single | _ -> JsonDec.Array items
+
+let audio_formats =
+  [
+    ("x-wav", "wav"); ("wave", "wav"); ("vnd.wave", "wav");
+    ("x-m4a", "m4a"); ("x-aiff", "aiff"); ("x-flac", "flac");
+  ]
+
+let require_inline ~provider ~route asset =
+  match asset.base64 with
+  | Some base64 -> Ok base64
+  | None ->
+      Error
+        (invalid_request
+           (Printf.sprintf
+              "System One media must be inline; materialize %s media first (%s/%s)"
+              (Option.value asset.url ~default:"ref") provider route))
+
+let state_item ~provider ~route ~files part =
+  match part with
+  | Text _ | Json_part _ -> Ok (plain part)
+  | Media_part { media = asset; filename } ->
+      if
+        (not files)
+        && not (List.mem asset.kind [ "image"; "audio"; "video" ])
+      then
+        Error
+          (unsupported ~provider ~route
+             ("System One takes images, audio and video here; got "
+             ^ asset.media_type))
+      else
+        Result.map
+          (fun base64 ->
+            let data_url =
+              "data:" ^ asset.media_type ^ ";base64," ^ base64
+            in
+            match asset.kind with
+            | "image" ->
+                obj [ ("type", str "image_url"); ("image_url", obj [ ("url", str data_url) ]) ]
+            | "video" ->
+                obj [ ("type", str "video_url"); ("video_url", obj [ ("url", str data_url) ]) ]
+            | "audio" ->
+                let subtype =
+                  let prefix = "audio/" in
+                  if String.starts_with ~prefix asset.media_type then
+                    String.lowercase_ascii
+                      (String.sub asset.media_type (String.length prefix)
+                         (String.length asset.media_type - String.length prefix))
+                  else asset.media_type
+                in
+                let format =
+                  Option.value (List.assoc_opt subtype audio_formats)
+                    ~default:subtype
+                in
+                obj
+                  [
+                    ("type", str "input_audio");
+                    ("input_audio", obj [ ("data", str base64); ("format", str format) ]);
+                  ]
+            | _ ->
+                obj
+                  [
+                    ("type", str "file");
+                    ( "file",
+                      obj
+                        ([ ("file_data", str data_url) ]
+                        @ opt_field "filename" (Option.map str filename)) );
+                  ])
+          (require_inline ~provider ~route asset)
+
+let place_media ~provider ~route ~media_input parts =
+  let media =
+    List.filter_map
+      (function Media_part { media; _ } -> Some media | _ -> None)
+      parts
+  in
+  let unsupported accepted asset =
+    unsupported ~provider ~route
+      ("System One takes " ^ accepted ^ " here; got " ^ asset.media_type)
+  in
+  if media = [] then Ok [ ("state", state_of (List.map plain parts)) ]
+  else if media_input = "state" then
+    let rec go acc = function
+      | [] -> Ok [ ("state", JsonDec.Array (List.rev acc)) ]
+      | part :: rest -> (
+          match state_item ~provider ~route ~files:true part with
+          | Ok item -> go (item :: acc) rest
+          | Error e -> Error e)
+    in
+    go [] parts
+  else if media_input = "state.messages" then
+    let rec go acc = function
+      | [] ->
+          Ok
+            [
+              ( "state",
+                obj
+                  [
+                    ( "messages",
+                      JsonDec.Array
+                        [
+                          obj
+                            [
+                              ("role", str "user");
+                              ("content", JsonDec.Array (List.rev acc));
+                            ];
+                        ] );
+                  ] );
+            ]
+      | part :: rest -> (
+          let item =
+            match part with
+            | Media_part _ -> state_item ~provider ~route ~files:false part
+            | Text t -> Ok (obj [ ("type", str "text"); ("text", str t) ])
+            | Json_part v ->
+                Ok (obj [ ("type", str "text"); ("text", str (JsonDec.to_string v)) ])
+          in
+          match item with Ok i -> go (i :: acc) rest | Error e -> Error e)
+    in
+    go [] parts
+  else if media_input = "root" then
+    match
+      List.find_opt
+        (fun asset -> not (List.mem asset.kind [ "image"; "audio"; "video" ]))
+        media
+    with
+    | Some asset -> Error (unsupported "images, audio and video" asset)
+    | None ->
+        let rec inline acc = function
+          | [] -> Ok (List.rev acc)
+          | asset :: rest -> (
+              match require_inline ~provider ~route asset with
+              | Ok b -> inline ((asset, b) :: acc) rest
+              | Error e -> Error e)
+        in
+        Result.map
+          (fun inline ->
+            let lists =
+              List.filter_map
+                (fun (kind, field_name) ->
+                  let items =
+                    List.filter_map
+                      (fun (asset, base64) ->
+                        if asset.kind = kind then
+                          Some
+                            (str
+                               ("data:" ^ asset.media_type ^ ";base64,"
+                              ^ base64))
+                        else None)
+                      inline
+                  in
+                  if items = [] then None
+                  else Some (field_name, JsonDec.Array items))
+                [ ("image", "images"); ("audio", "audio"); ("video", "videos") ]
+            in
+            ( "state",
+              state_of
+                (List.filter_map
+                   (function Media_part _ -> None | part -> Some (plain part))
+                   parts) )
+            :: lists)
+          (inline [] media)
+  else
+    (* assets *)
+    match List.find_opt (fun asset -> asset.kind <> "image") media with
+    | Some asset -> Error (unsupported "images" asset)
+    | None ->
+        let rec inline acc = function
+          | [] -> Ok (List.rev acc)
+          | asset :: rest -> (
+              match require_inline ~provider ~route asset with
+              | Ok b -> inline ((asset, b) :: acc) rest
+              | Error e -> Error e)
+        in
+        Result.map
+          (fun inline ->
+            let next = ref 0 in
+            let items =
+              List.map
+                (function
+                  | Media_part _ ->
+                      incr next;
+                      str (Printf.sprintf "<image-%d>" !next)
+                  | part -> plain part)
+                parts
+            in
+            [
+              ("state", JsonDec.Array items);
+              ( "assets",
+                obj
+                  (List.mapi
+                     (fun i (asset, base64) ->
+                       let format =
+                         let prefix = "image/" in
+                         if String.starts_with ~prefix asset.media_type then
+                           String.sub asset.media_type (String.length prefix)
+                             (String.length asset.media_type - String.length prefix)
+                         else asset.media_type
+                       in
+                       ( Printf.sprintf "<image-%d>" (i + 1),
+                         obj
+                           [
+                             ("type", str "image");
+                             ("format", str format);
+                             ("data_base64", str base64);
+                           ] ))
+                     inline) );
+            ])
+          (inline [] media)
+
+let encode_system_one ~provider ~route ~media_input ~native ~http_body parts
+    questions =
+  Result.bind (encode_questions questions) (fun questions_json ->
+      Result.map
+        (fun placed ->
+          obj (merge_records native http_body @ placed @ [ ("questions", questions_json) ]))
+        (place_media ~provider ~route ~media_input parts))
+
+let to_answer question answer =
+  let name = Option.value (str_field "name" question) ~default:"" in
+  match str_field "type" answer with
+  | Some "refusal" ->
+      obj
+        ([ ("name", str name); ("type", str "error"); ("reason", str "refusal") ]
+        @ opt_field "message" (field "message" answer))
+  | Some "noul" ->
+      obj
+        [
+          ("name", str name);
+          ("type", str "predicate");
+          ("probability", Option.value (field "noul" answer) ~default:JsonDec.Null);
+        ]
+  | Some "choice" ->
+      let choices =
+        match field "choices" question with
+        | Some (JsonDec.Array choices) -> choices
+        | _ -> []
+      in
+      let value_of key =
+        match
+          List.find_opt
+            (fun choice ->
+              match field "value" choice with
+              | Some (JsonDec.String s) -> s = key
+              | Some (JsonDec.Bool b) -> string_of_bool b = key
+              | _ -> false)
+            choices
+        with
+        | Some choice -> Option.value (field "value" choice) ~default:(str key)
+        | None -> str key
+      in
+      let rank key =
+        let rec go i = function
+          | [] -> List.length choices
+          | choice :: rest ->
+              let matches =
+                match field "value" choice with
+                | Some (JsonDec.String s) -> s = key
+                | Some (JsonDec.Bool b) -> string_of_bool b = key
+                | _ -> false
+              in
+              if matches then i else go (i + 1) rest
+        in
+        go 0 choices
+      in
+      let probabilities =
+        match field "probabilities" answer with
+        | Some (JsonDec.Object entries) ->
+            List.sort (fun (a, _) (b, _) -> compare (rank a) (rank b)) entries
+            |> List.map (fun (key, probability) ->
+                   obj [ ("value", value_of key); ("probability", probability) ])
+        | _ -> []
+      in
+      obj
+        [
+          ("name", str name);
+          ("type", str "choice");
+          ( "choice",
+            value_of (Option.value (str_field "choice" answer) ~default:"") );
+          ("probabilities", JsonDec.Array probabilities);
+          ("confidence", Option.value (field "confidence" answer) ~default:JsonDec.Null);
+        ]
+  | _ ->
+      (* score *)
+      let levels =
+        match field "levels" question with
+        | Some (JsonDec.Array levels) -> levels
+        | _ -> []
+      in
+      let probabilities =
+        match field "probabilities" answer with
+        | Some (JsonDec.Object entries) ->
+            List.map
+              (fun (key, probability) ->
+                let index = int_of_float (Option.value (float_of_string_opt key) ~default:0.) in
+                let label =
+                  match
+                    (if index < 0 then None
+                     else List.nth_opt levels index)
+                  with
+                  | Some level ->
+                      Option.value (str_field "label" level) ~default:key
+                  | None -> key
+                in
+                ( index,
+                  obj
+                    [
+                      ("value", num (float_of_int index));
+                      ("label", str label);
+                      ("probability", probability);
+                    ] ))
+              entries
+            |> List.sort (fun (a, _) (b, _) -> compare a b)
+            |> List.map snd
+        | _ -> []
+      in
+      obj
+        [
+          ("name", str name);
+          ("type", str "score");
+          ("score", Option.value (field "score" answer) ~default:JsonDec.Null);
+          ("probabilities", JsonDec.Array probabilities);
+          ("confidence", Option.value (field "confidence" answer) ~default:JsonDec.Null);
+        ]
+
+let total_tokens input output total =
+  match total with
+  | Some _ -> total
+  | None -> (
+      match (input, output) with
+      | None, None -> None
+      | _ -> Some (Option.value input ~default:0. +. Option.value output ~default:0.))
+
+let decode_system_one ~metadata_key questions data =
+  let answers = field "answers" data in
+  let names = List.filter_map (str_field "name") questions in
+  let keys =
+    match answers with Some (JsonDec.Object entries) -> List.map fst entries | _ -> []
+  in
+  if
+    List.length keys <> List.length names
+    || not (List.for_all (fun name -> List.mem name keys) names)
+  then Error (invalid_output "System One answers do not match the requested questions")
+  else
+    let usage_json = field "usage" data in
+    let usage =
+      Option.map
+        (fun usage ->
+          let input = num_field "input_tokens" usage in
+          let output = num_field "output_tokens" usage in
+          obj
+            (opt_field "inputTokens" (Option.map num input)
+            @ opt_field "outputTokens" (Option.map num output)
+            @ opt_field "totalTokens"
+                (Option.map num (total_tokens input output None))
+            @ opt_field "cost"
+                (Option.map
+                   (fun cost ->
+                     obj [ ("usd", num cost); ("source", str "provider") ])
+                   (num_field "cost" usage))))
+        usage_json
+    in
+    let native_inner =
+      [ ("model", Option.value (field "model" data) ~default:JsonDec.Null) ]
+      @ opt_field "usage" usage_json
+      @ opt_field "responseId" (field "id" data)
+      @ opt_field "provider" (field "provider" data)
+      @ (match field "provider_metadata" data with
+         | Some metadata -> (
+             match field metadata_key metadata with
+             | Some (JsonDec.Object fields) -> fields
+             | _ -> [])
+         | None -> [])
+    in
+    Ok
+      {
+        answers =
+          List.map
+            (fun question ->
+              let name = Option.value (str_field "name" question) ~default:"" in
+              to_answer question
+                (Option.value
+                   (Option.bind answers (field name))
+                   ~default:JsonDec.Null))
+            questions;
+        usage;
+        native = Some (obj [ (metadata_key, obj native_inner) ]);
+      }
+
+(* --- OpenAI Decisions (protocols/openai-decisions.ts) --- *)
+
+let encode_openai ~provider ~route ~model_id ~native ~http_body parts questions =
+  let input_part = function
+    | Text t -> Ok (obj [ ("type", str "input_text"); ("text", str t) ])
+    | Json_part value ->
+        let is_record = function JsonDec.Object _ -> true | _ -> false in
+        if
+          is_record value
+          || (match value with
+              | JsonDec.Array items -> List.for_all is_record items
+              | _ -> false)
+        then Ok (obj [ ("type", str "input_json"); ("data", value) ])
+        else
+          Ok
+            (obj
+               [ ("type", str "input_text"); ("text", str (JsonDec.to_string value)) ])
+    | Media_part { media = asset; _ } ->
+        if asset.kind <> "image" then
+          Error
+            (unsupported ~provider ~route
+               ("OpenAI Decisions takes images only; got " ^ asset.kind
+              ^ " media"))
+        else
+          let reference =
+            match (asset.base64, asset.url) with
+            | Some base64, _ ->
+                Ok ("data:" ^ asset.media_type ^ ";base64," ^ base64)
+            | None, Some url -> Ok url
+            | None, None ->
+                Error
+                  (invalid_request
+                     "OpenAI Decisions image input must be inline or a URL")
+          in
+          Result.map
+            (fun url -> obj [ ("type", str "input_image"); ("image_url", str url) ])
+            reference
+  in
+  let rec go acc = function
+    | [] -> Ok (List.rev acc)
+    | part :: rest -> (
+        match input_part part with
+        | Ok item -> go (item :: acc) rest
+        | Error e -> Error e)
+  in
+  Result.map
+    (fun content ->
+      let native_fields =
+        match native with Some (JsonDec.Object f) -> f | _ -> []
+      in
+      let mapped =
+        List.filter_map
+          (fun (key, wire) ->
+            Option.map (fun v -> (wire, v)) (List.assoc_opt key native_fields))
+          [
+            ("promptCacheKey", "prompt_cache_key");
+            ("promptCacheOptions", "prompt_cache_options");
+            ("safetyIdentifier", "safety_identifier");
+          ]
+      in
+      let rest =
+        List.filter
+          (fun (key, _) ->
+            not
+              (List.mem key
+                 [ "promptCacheKey"; "promptCacheOptions"; "safetyIdentifier" ]))
+          native_fields
+      in
+      let questions_json =
+        List.map
+          (fun question ->
+            match str_field "type" question with
+            | Some "choice" ->
+                let choices =
+                  match field "choices" question with
+                  | Some (JsonDec.Array choices) -> choices
+                  | _ -> []
+                in
+                let choices =
+                  List.map
+                    (fun choice ->
+                      match choice with
+                      | JsonDec.Object fields ->
+                          obj
+                            (fields
+                            @
+                            if List.mem_assoc "description" fields then []
+                            else [ ("description", str "") ])
+                      | other -> other)
+                    choices
+                in
+                (match question with
+                 | JsonDec.Object fields ->
+                     obj
+                       (List.map
+                          (fun (k, v) ->
+                            if k = "choices" then (k, JsonDec.Array choices)
+                            else (k, v))
+                          fields)
+                 | other -> other)
+            | Some "predicate" ->
+                let criteria = field "criteria" question in
+                let meanings =
+                  (match Option.bind criteria (str_field "true") with
+                   | Some t -> [ "True means: " ^ t ]
+                   | None -> [])
+                  @ (match Option.bind criteria (str_field "false") with
+                     | Some f -> [ "False means: " ^ f ]
+                     | None -> [])
+                in
+                let instructions =
+                  Option.value (str_field "instructions" question) ~default:""
+                in
+                obj
+                  [
+                    ("name", str (Option.value (str_field "name" question) ~default:""));
+                    ("type", str "predicate");
+                    ( "instructions",
+                      str
+                        (if meanings = [] then instructions
+                         else instructions ^ "\n\n" ^ String.concat "\n" meanings) );
+                  ]
+            | _ -> question)
+          questions
+      in
+      obj
+        (merge_records (Some (obj (mapped @ rest))) http_body
+        @ [
+            ("model", str model_id);
+            ( "input",
+              JsonDec.Array
+                [ obj [ ("role", str "user"); ("content", JsonDec.Array content) ] ] );
+            ("questions", JsonDec.Array questions_json);
+          ]))
+    (go [] parts)
+
+let decode_openai ~metadata_key questions data =
+  let raw_answers =
+    match field "answers" data with Some (JsonDec.Array items) -> items | _ -> []
+  in
+  let answers =
+    List.map
+      (fun answer ->
+        if str_field "type" answer = Some "refusal" then
+          obj
+            ([
+               ("name", Option.value (field "name" answer) ~default:JsonDec.Null);
+               ("type", str "error");
+               ("reason", str "refusal");
+             ]
+            @ opt_field "message" (field "message" answer))
+        else answer)
+      raw_answers
+  in
+  let ordered =
+    List.filter_map
+      (fun question ->
+        List.find_opt
+          (fun answer -> str_field "name" answer = str_field "name" question)
+          answers)
+      questions
+  in
+  let usage_json = field "usage" data in
+  let usage =
+    Option.map
+      (fun usage ->
+        let input = num_field "input_tokens" usage in
+        let output = num_field "output_tokens" usage in
+        obj
+          (opt_field "inputTokens" (Option.map num input)
+          @ opt_field "outputTokens" (Option.map num output)
+          @ opt_field "totalTokens"
+              (Option.map num
+                 (total_tokens input output (num_field "total_tokens" usage)))))
+      usage_json
+  in
+  Ok
+    {
+      answers =
+        (if List.length ordered = List.length answers then ordered else answers);
+      usage;
+      native =
+        Some
+          (obj
+             [
+               ( metadata_key,
+                 obj
+                   ([ ("model", Option.value (field "model" data) ~default:JsonDec.Null) ]
+                   @ opt_field "usage" usage_json) );
+             ]);
+    }
+
+(* --- Google Decisions (protocols/google-decisions.ts) --- *)
+
+let encode_google ~provider ~route ~model_id ~native ~http_body parts questions =
+  let resolution =
+    Option.bind native (str_field "mediaResolution")
+  in
+  let native_rest =
+    match native with
+    | Some (JsonDec.Object fields) ->
+        Some
+          (obj (List.filter (fun (k, _) -> k <> "mediaResolution") fields))
+    | other -> other
+  in
+  let input_part = function
+    | Text t -> Ok (obj [ ("type", str "text"); ("text", str t) ])
+    | Json_part value ->
+        Ok (obj [ ("type", str "text"); ("text", str (JsonDec.to_string value)) ])
+    | Media_part { media = asset; _ } ->
+        let kind =
+          if List.mem asset.kind [ "image"; "audio"; "video" ] then
+            Some asset.kind
+          else if String.lowercase_ascii asset.media_type = "application/pdf"
+          then Some "document"
+          else None
+        in
+        (match kind with
+         | None ->
+             Error
+               (unsupported ~provider ~route
+                  ("Google Decisions takes images, audio, video and PDFs; got "
+                  ^ asset.media_type))
+         | Some kind ->
+             let block =
+               [ ("type", str kind); ("mime_type", str (String.lowercase_ascii asset.media_type)) ]
+               @ (match resolution with
+                  | Some r
+                    when kind = "image" || (kind = "video" && r <> "ultra_high") ->
+                      [ ("resolution", str r) ]
+                  | _ -> [])
+             in
+             (match asset.base64 with
+              | Some base64 -> Ok (obj (block @ [ ("data", str base64) ]))
+              | None -> (
+                  match asset.url with
+                  | Some url
+                    when String.starts_with ~prefix:"https://"
+                           (String.lowercase_ascii url) ->
+                      Ok (obj (block @ [ ("uri", str url) ]))
+                  | _ -> (
+                      match (asset.ref_provider, asset.ref_id) with
+                      | Some "google", Some id ->
+                          Ok (obj (block @ [ ("uri", str id) ]))
+                      | _ ->
+                          Error
+                            (invalid_request
+                               "Google Decisions accepts inline media, public HTTPS URLs and Google Files API URIs; materialize media first")))))
+  in
+  let rec go acc = function
+    | [] -> Ok (List.rev acc)
+    | part :: rest -> (
+        match input_part part with
+        | Ok item -> go (item :: acc) rest
+        | Error e -> Error e)
+  in
+  Result.bind (go [] parts) (fun blocks ->
+      let blocks =
+        List.mapi
+          (fun i block ->
+            if
+              str_field "type" block = Some "text"
+              && i > 0
+              && str_field "type" (List.nth blocks (i - 1)) = Some "text"
+            then
+              match block with
+              | JsonDec.Object fields ->
+                  obj
+                    (List.map
+                       (fun (k, v) ->
+                         if k = "text" then
+                           match v with
+                           | JsonDec.String t -> (k, str ("\n" ^ t))
+                           | _ -> (k, v)
+                         else (k, v))
+                       fields)
+              | other -> other
+            else block)
+          blocks
+      in
+      Result.map
+        (fun questions_json ->
+          let overrides =
+            List.filter_map
+              (fun question ->
+                if str_field "type" question <> Some "predicate" then None
+                else
+                  match field "criteria" question with
+                  | None -> None
+                  | Some criteria ->
+                      Some
+                        ( Option.value (str_field "name" question) ~default:"",
+                          obj
+                            [
+                              ("type", str "noul");
+                              ( "instructions",
+                                str
+                                  (Option.value
+                                     (str_field "instructions" question)
+                                     ~default:"") );
+                              ( "criteria",
+                                obj
+                                  (opt_field "true_description"
+                                     (field "true" criteria)
+                                  @ opt_field "false_description"
+                                      (field "false" criteria)) );
+                            ] ))
+              questions
+          in
+          let questions_json =
+            match questions_json with
+            | JsonDec.Object fields ->
+                obj
+                  (List.map
+                     (fun (k, v) ->
+                       (k, Option.value (List.assoc_opt k overrides) ~default:v))
+                     fields)
+            | other -> other
+          in
+          obj
+            (merge_records native_rest http_body
+            @ [
+                ("model", str model_id);
+                ("input", JsonDec.Array blocks);
+                ("questions", questions_json);
+              ]))
+        (encode_questions questions))
+
+let decode_google ~metadata_key questions data =
+  let answers = field "answers" data in
+  let names = List.filter_map (str_field "name") questions in
+  let keys =
+    match answers with Some (JsonDec.Object entries) -> List.map fst entries | _ -> []
+  in
+  if
+    List.length keys <> List.length names
+    || not (List.for_all (fun name -> List.mem name keys) names)
+  then
+    Error (invalid_output "Google Decisions answers do not match the requested questions")
+  else
+    let usage_json = field "usage" data in
+    Ok
+      {
+        answers =
+          List.map
+            (fun question ->
+              let name = Option.value (str_field "name" question) ~default:"" in
+              to_answer question
+                (Option.value (Option.bind answers (field name)) ~default:JsonDec.Null))
+            questions;
+        usage =
+          Option.map
+            (fun usage ->
+              let input = num_field "total_input_tokens" usage in
+              let output = num_field "total_output_tokens" usage in
+              obj
+                (opt_field "inputTokens" (Option.map num input)
+                @ opt_field "outputTokens" (Option.map num output)
+                @ opt_field "totalTokens"
+                    (Option.map num
+                       (total_tokens input output
+                          (num_field "total_tokens" usage)))))
+            usage_json;
+        native =
+          Option.map
+            (fun usage -> obj [ (metadata_key, obj [ ("usage", usage) ]) ])
+            usage_json;
+      }
+
+(* --- Cloudflare Run (protocols/cloudflare-run-decisions.ts) --- *)
+
+let encode_cloudflare ~provider ~route ~model_id ~native ~http_body parts
+    questions =
+  Result.map
+    (fun input -> obj [ ("model", str model_id); ("input", input) ])
+    (encode_system_one ~provider ~route ~media_input:"root" ~native ~http_body
+       parts questions)
+
+let decode_cloudflare ~metadata_key questions data =
+  match field "result" data with
+  | Some result ->
+      let inner =
+        if field "answers" result <> None then result
+        else Option.value (field "result" result) ~default:JsonDec.Null
+      in
+      decode_system_one ~metadata_key questions inner
+  | None -> Error (invalid_output "Cloudflare Run response has no result")
+
+(* --- generate with injected transport (decision-client.ts) --- *)
+
+let path_of_api = function
+  | "system-one" -> "/systemone"
+  | "openai-decisions" | "google-decisions" -> "/decisions"
+  | _ -> ""
+
+let generate ~send model ~native ~http_body ~query parts questions =
+  Result.bind (validate_questions questions) (fun () ->
+      let media_input =
+        Option.value model.media_input
+          ~default:
+            (match model.provider with
+             | "openrouter" -> "state"
+             | "baseten" -> "state.messages"
+             | "openai-compatible" -> "root"
+             | _ -> "assets")
+      in
+      let encoded =
+        match model.api with
+        | "system-one" ->
+            Result.map
+              (fun body ->
+                match body with
+                | JsonDec.Object fields -> obj (fields @ [ ("model", str model.model_id) ])
+                | other -> other)
+              (encode_system_one ~provider:model.provider ~route:model.api
+                 ~media_input ~native ~http_body parts questions)
+        | "openai-decisions" ->
+            encode_openai ~provider:model.provider ~route:model.api
+              ~model_id:model.model_id ~native ~http_body parts questions
+        | "google-decisions" ->
+            encode_google ~provider:model.provider ~route:model.api
+              ~model_id:model.model_id ~native ~http_body parts questions
+        | "cloudflare-run-decisions" ->
+            encode_cloudflare ~provider:model.provider ~route:model.api
+              ~model_id:model.model_id ~native ~http_body parts questions
+        | api -> Error (invalid_request ("unknown decision api: " ^ api))
+      in
+      Result.bind encoded (fun body ->
+          let url =
+            Ai_core.trim_base_url model.base_url ^ path_of_api model.api
+          in
+          let url =
+            match query with
+            | [] -> url
+            | _ ->
+                Ai_core.apply_query url
+                  (List.map (fun (k, v) -> (k, [ v ])) query)
+          in
+          Result.bind (send url body) (fun data ->
+              let decoded =
+                match model.api with
+                | "system-one" ->
+                    decode_system_one ~metadata_key:model.metadata_key questions
+                      data
+                | "openai-decisions" ->
+                    decode_openai ~metadata_key:model.metadata_key questions data
+                | "google-decisions" ->
+                    decode_google ~metadata_key:model.metadata_key questions data
+                | _ ->
+                    decode_cloudflare ~metadata_key:model.metadata_key questions
+                      data
+              in
+              Result.bind decoded (fun response ->
+                  if answers_match questions response.answers then Ok response
+                  else
+                    Error
+                      (invalid_output
+                         "Decision answers do not match the requested questions")))))
+
+end
+let line name value = Printf.printf "%s=%s\n" name value
+let b name value = line name (if value then "true" else "false")
+let q_of s =
+  match JsonDec.parse_exn s with JsonDec.Array xs -> xs | _ -> []
+let j_of s = JsonDec.parse_exn s
+let opt_j = function "" -> None | s -> Some (j_of s)
+let res_line = function
+  | Ok v -> "ok|" ^ JsonDec.to_string v
+  | Error (e : Decision.error) -> "err|" ^ e.tag ^ "|" ^ e.message
+let resp_line = function
+  | Ok (r : Decision.response) ->
+      "ok|" ^ JsonDec.to_string (JsonDec.Array r.answers) ^ "|"
+      ^ (match r.usage with Some u -> JsonDec.to_string u
+         | None -> "-")
+      ^ "|"
+      ^ (match r.native with Some n -> JsonDec.to_string n
+         | None -> "-")
+  | Error (e : Decision.error) -> "err|" ^ e.tag ^ "|" ^ e.message
+let media kind media_type base64 url ref_provider ref_id filename
+    : Decision.part =
+  Decision.Media_part
+    { media =
+        { Decision.kind; media_type; base64; url; ref_provider;
+          ref_id };
+      filename }
+let gen_line ~send model ~native ~http_body ~query parts questions =
+  let captured = ref ("", JsonDec.Null) in
+  let send url body =
+    captured := (url, body);
+    send url body
+  in
+  match
+    Decision.generate ~send model ~native ~http_body ~query parts
+      questions
+  with
+  | Ok r ->
+      resp_line (Ok r) ^ "|" ^ fst !captured ^ "|"
+      ^ JsonDec.to_string (snd !captured)
+  | Error e ->
+      resp_line (Error e) ^ "|" ^ fst !captured ^ "|"
+      ^ JsonDec.to_string (snd !captured)
+
+let () =
+  line "dec.validate_empty" ((match Decision.validate_questions (q_of "[]") with Ok () -> "ok" | Error e -> "err|" ^ e.tag ^ "|" ^ e.message));
+  line "dec.validate_ok" ((match Decision.validate_questions (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") with Ok () -> "ok" | Error e -> "err|" ^ e.tag ^ "|" ^ e.message));
+  line "dec.validate_dup" ((match Decision.validate_questions (q_of "[{\"name\":\"a\",\"type\":\"predicate\"},{\"name\":\"a\",\"type\":\"score\"}]") with Ok () -> "ok" | Error e -> "err|" ^ e.tag ^ "|" ^ e.message));
+  line "dec.validate_noname" ((match Decision.validate_questions (q_of "[{\"type\":\"predicate\"},{\"type\":\"score\"}]") with Ok () -> "ok" | Error e -> "err|" ^ e.tag ^ "|" ^ e.message));
+  line "dec.validate_one_noname" ((match Decision.validate_questions (q_of "[{\"name\":\"a\"},{}]") with Ok () -> "ok" | Error e -> "err|" ^ e.tag ^ "|" ^ e.message));
+  b "dec.match_ok" (Decision.answers_match (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"probability\":0.7},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"a\",\"probabilities\":[{\"value\":\"a\",\"probability\":0.6},{\"value\":true,\"probability\":0.3},{\"value\":\"b\",\"probability\":0.1}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":1.5,\"probabilities\":[{\"value\":0,\"probability\":0.2},{\"value\":1,\"probability\":0.5},{\"value\":2,\"probability\":0.3}]}]"));
+  b "dec.match_err_answer" (Decision.answers_match (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (q_of "[{\"name\":\"x\",\"type\":\"error\",\"reason\":\"refusal\"}]"));
+  b "dec.match_name_mismatch" (Decision.answers_match (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (q_of "[{\"name\":\"y\",\"type\":\"predicate\"}]"));
+  b "dec.match_pred_type" (Decision.answers_match (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (q_of "[{\"name\":\"x\",\"type\":\"choice\"}]"));
+  b "dec.match_choice_missing_prob" (Decision.answers_match (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (q_of "[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"a\",\"probabilities\":[{\"value\":\"a\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":1,\"probabilities\":[{\"value\":0},{\"value\":1},{\"value\":2}]}]"));
+  b "dec.match_choice_bad" (Decision.answers_match (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (q_of "[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"zzz\",\"probabilities\":[{\"value\":\"a\"},{\"value\":true},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":1,\"probabilities\":[{\"value\":0},{\"value\":1},{\"value\":2}]}]"));
+  b "dec.match_score_high" (Decision.answers_match (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (q_of "[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":true,\"probabilities\":[{\"value\":\"a\"},{\"value\":true},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":2.5,\"probabilities\":[{\"value\":0},{\"value\":1},{\"value\":2}]}]"));
+  b "dec.match_score_neg" (Decision.answers_match (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (q_of "[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"b\",\"probabilities\":[{\"value\":\"b\"},{\"value\":\"a\"},{\"value\":true}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":-0.5,\"probabilities\":[{\"value\":2},{\"value\":0},{\"value\":1}]}]"));
+  b "dec.match_len_mismatch" (Decision.answers_match (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (q_of "[]"));
+  b "dec.match_unknown_qtype" (Decision.answers_match (q_of "[{\"name\":\"u\",\"type\":\"weird\"}]") (q_of "[{\"name\":\"u\",\"type\":\"weird\"}]"));
+  line "dec.merge_none_none" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "") (opt_j ""))));
+  line "dec.merge_base_only" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "{\"a\":1,\"b\":{\"x\":1,\"y\":2}}") (opt_j ""))));
+  line "dec.merge_patch_only" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "") (opt_j "{\"a\":1}"))));
+  line "dec.merge_deep" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "{\"a\":{\"x\":1,\"y\":{\"p\":1,\"q\":2}},\"b\":2}") (opt_j "{\"a\":{\"y\":{\"q\":9,\"r\":3},\"z\":4},\"c\":5}"))));
+  line "dec.merge_scalar_patch" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "{\"a\":{\"x\":1}}") (opt_j "{\"a\":7}"))));
+  line "dec.merge_obj_over_scalar" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "{\"a\":7}") (opt_j "{\"a\":{\"x\":1}}"))));
+  line "dec.merge_nonobj_base" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "[1,2]") (opt_j "{\"a\":1}"))));
+  line "dec.merge_nonobj_patch" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "{\"a\":1}") (opt_j "[1]"))));
+  line "dec.merge_null_patch_val" (JsonDec.to_string (JsonDec.Object (Decision.merge_records (opt_j "{\"a\":{\"x\":1}}") (opt_j "{\"a\":null}"))));
+  line "dec.encq_all" (res_line (Decision.encode_questions (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.encq_unknown" (res_line (Decision.encode_questions (q_of "[{\"name\":\"u\",\"type\":\"weird\",\"instructions\":\"?\"}]")));
+  line "dec.encq_bool_str_clash" (res_line (Decision.encode_questions (q_of "[{\"name\":\"c\",\"type\":\"choice\",\"instructions\":\"i\",\"choices\":[{\"value\":true},{\"value\":\"true\"}]}]")));
+  line "dec.encq_no_fields" (res_line (Decision.encode_questions (q_of "[{}]")));
+  line "dec.encq_score_no_levels" (res_line (Decision.encode_questions (q_of "[{\"name\":\"s\",\"type\":\"score\",\"instructions\":\"i\"}]")));
+  line "dec.encq_choice_num_value" (res_line (Decision.encode_questions (q_of "[{\"name\":\"c\",\"type\":\"choice\",\"instructions\":\"i\",\"choices\":[{\"value\":3,\"description\":\"three\"}]}]")));
+  line "dec.sys1_assets_text" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"assets" ~native:None ~http_body:None [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_assets_img" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"assets" ~native:None ~http_body:None [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_assets_audio_bad" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"assets" ~native:None ~http_body:None [media "audio" "audio/x-wav" (Some "QUJD") None None None None] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_assets_url_bad" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"assets" ~native:None ~http_body:None [media "image" "image/png" None (Some "https://x/y.png") None None None] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_state_mixed" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"state" ~native:None ~http_body:None [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "audio" "audio/x-wav" (Some "QUJD") None None None None; media "video" "video/mp4" (Some "QUJD") None None None None; media "file" "application/pdf" (Some "QUJD") None None None (Some "doc.pdf")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_state_json" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"state" ~native:None ~http_body:None [Decision.Json_part (j_of "{\"k\":1}"); Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_state_audio_mpeg" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"state" ~native:None ~http_body:None [media "audio" "audio/mpeg" (Some "QUJD") None None None None] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_messages_mixed" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"state.messages" ~native:None ~http_body:None [Decision.Text "hello"; Decision.Json_part (j_of "{\"k\":1}"); media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "audio" "audio/x-wav" (Some "QUJD") None None None None] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_messages_file_bad" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"state.messages" ~native:None ~http_body:None [media "file" "application/pdf" (Some "QUJD") None None None (Some "doc.pdf")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_root_mixed" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"root" ~native:None ~http_body:None [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "audio" "audio/x-wav" (Some "QUJD") None None None None; media "video" "video/mp4" (Some "QUJD") None None None None] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_root_file_bad" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"root" ~native:None ~http_body:None [media "file" "application/pdf" (Some "QUJD") None None None (Some "doc.pdf")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_root_only_media" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"root" ~native:None ~http_body:None [media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_empty_parts" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"assets" ~native:None ~http_body:None [] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_weird_input" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"whatever" ~native:None ~http_body:None [media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1_native_http" (res_line (Decision.encode_system_one ~provider:"prov" ~route:"system-one" ~media_input:"assets" ~native:(opt_j "{\"temperature\":0.5,\"x\":{\"a\":1}}") ~http_body:(opt_j "{\"x\":{\"b\":2},\"stream\":true}") [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.sys1dec_full" (resp_line (Decision.decode_system_one ~metadata_key:"mk" (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (j_of "{\"answers\":{\"ok\":{\"type\":\"noul\",\"noul\":0.9},\"pick\":{\"type\":\"choice\",\"choice\":\"true\",\"probabilities\":{\"b\":0.1,\"true\":0.6,\"a\":0.3},\"confidence\":0.8},\"lvl\":{\"type\":\"score\",\"score\":2,\"probabilities\":{\"2\":0.5,\"0\":0.2,\"1\":0.3}}},\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cost\":0.25},\"model\":\"m1\",\"id\":\"r1\",\"provider\":\"prov\",\"provider_metadata\":{\"mk\":{\"extra\":1}}}")));
+  line "dec.sys1dec_refusal" (resp_line (Decision.decode_system_one ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":{\"x\":{\"type\":\"refusal\",\"message\":\"no\"}}}")));
+  line "dec.sys1dec_mismatch" (resp_line (Decision.decode_system_one ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":{\"y\":{\"type\":\"noul\",\"noul\":0.1}}}")));
+  line "dec.sys1dec_no_usage" (resp_line (Decision.decode_system_one ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":{\"x\":{\"type\":\"noul\"}}}")));
+  line "dec.sys1dec_score_unknown_key" (resp_line (Decision.decode_system_one ~metadata_key:"mk" (q_of "[{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"i\",\"levels\":[{\"label\":\"a\"},{\"label\":\"b\"}]}]") (j_of "{\"answers\":{\"lvl\":{\"type\":\"score\",\"score\":1,\"probabilities\":{\"9\":0.5,\"1\":0.5}}}}")));
+  line "dec.oai_mixed" (res_line (Decision.encode_openai ~provider:"openai" ~route:"openai-decisions" ~model_id:"m9" ~native:(opt_j "") ~http_body:None [Decision.Text "hello"; Decision.Json_part (j_of "{\"a\":1}"); Decision.Json_part (j_of "[1,2]"); Decision.Json_part (j_of "[{\"a\":1},{\"b\":2}]"); media "image" "image/png" None (Some "https://x/y.png") None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.oai_audio_bad" (res_line (Decision.encode_openai ~provider:"openai" ~route:"openai-decisions" ~model_id:"m9" ~native:(opt_j "") ~http_body:None [media "audio" "audio/x-wav" (Some "QUJD") None None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.oai_img_none" (res_line (Decision.encode_openai ~provider:"openai" ~route:"openai-decisions" ~model_id:"m9" ~native:(opt_j "") ~http_body:None [media "image" "image/png" None None None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.oai_native_map" (res_line (Decision.encode_openai ~provider:"openai" ~route:"openai-decisions" ~model_id:"m9" ~native:(opt_j "{\"promptCacheKey\":\"k1\",\"safetyIdentifier\":\"s1\",\"other\":true}") ~http_body:None [Decision.Text "hello"] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.oaidec_ordered" (resp_line (Decision.decode_openai ~metadata_key:"mk" (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]") (j_of "{\"answers\":[{\"name\":\"lvl\",\"type\":\"score\",\"score\":1},{\"name\":\"ok\",\"type\":\"predicate\",\"probability\":0.5},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"a\"}],\"usage\":{\"input_tokens\":3,\"output_tokens\":4,\"total_tokens\":99},\"model\":\"m9\"}")));
+  line "dec.oaidec_refusal_extra" (resp_line (Decision.decode_openai ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":[{\"name\":\"x\",\"type\":\"refusal\",\"message\":\"no\"},{\"name\":\"extra\",\"type\":\"predicate\"}]}")));
+  line "dec.oaidec_empty" (resp_line (Decision.decode_openai ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{}")));
+  line "dec.goog_mixed" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "") ~http_body:None [Decision.Text "hello"; Decision.Text "hello"; Decision.Json_part (j_of "{\"k\":1}"); media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "audio" "audio/x-wav" (Some "QUJD") None None None None; media "file" "application/pdf" (Some "QUJD") None None None (Some "doc.pdf")] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.goog_pdf_url" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "") ~http_body:None [media "file" "Application/PDF" None (Some "HTTPS://x/doc.pdf") None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.goog_google_ref" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "") ~http_body:None [media "image" "image/png" None None (Some "google") (Some "files/abc") None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.goog_bad_media" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "") ~http_body:None [media "file" "text/plain" (Some "QUJD") None None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.goog_http_url_bad" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "") ~http_body:None [media "image" "image/png" None (Some "http://x/y.png") None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.goog_resolution" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "{\"mediaResolution\":\"ultra_high\",\"keep\":1}") ~http_body:None [media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "video" "video/mp4" (Some "QUJD") None None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.goog_resolution_low" (res_line (Decision.encode_google ~provider:"google" ~route:"google-decisions" ~model_id:"g1" ~native:(opt_j "{\"mediaResolution\":\"low\"}") ~http_body:None [media "image" "image/png" (Some "QUJD") None None None (Some "pic.png"); media "video" "video/mp4" (Some "QUJD") None None None None] (q_of "[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")));
+  line "dec.googdec_full" (resp_line (Decision.decode_google ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.3}},\"usage\":{\"total_input_tokens\":7,\"total_output_tokens\":2}}")));
+  line "dec.googdec_mismatch" (resp_line (Decision.decode_google ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":{}}")));
+  line "dec.googdec_no_usage" (resp_line (Decision.decode_google ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":1}}}")));
+  line "dec.cf_encode" (res_line (Decision.encode_cloudflare ~provider:"cf" ~route:"cloudflare-run-decisions" ~model_id:"c1" ~native:None ~http_body:None [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")));
+  line "dec.cfdec_direct" (resp_line (Decision.decode_cloudflare ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"result\":{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.5}}}}")));
+  line "dec.cfdec_nested" (resp_line (Decision.decode_cloudflare ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"result\":{\"result\":{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.5}}}}}")));
+  line "dec.cfdec_none" (resp_line (Decision.decode_cloudflare ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{}")));
+  line "dec.cfdec_empty_result" (resp_line (Decision.decode_cloudflare ~metadata_key:"mk" (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]") (j_of "{\"result\":{}}")));
+  line "dec.gen_sys1_openrouter" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}")) { Decision.provider = "openrouter"; api = "system-one"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_sys1_baseten" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}")) { Decision.provider = "baseten"; api = "system-one"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_sys1_compat" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}")) { Decision.provider = "openai-compatible"; api = "system-one"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_sys1_default_assets" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}")) { Decision.provider = "other"; api = "system-one"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_openai" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":[{\"name\":\"x\",\"type\":\"predicate\",\"probability\":0.9}]}")) { Decision.provider = "openai"; api = "openai-decisions"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[("api-version", "2024-01-01"); ("x", "a b")] [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_google" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}")) { Decision.provider = "google"; api = "google-decisions"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_cloudflare" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"result\":{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}}")) { Decision.provider = "cf"; api = "cloudflare-run-decisions"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_unknown_api" (gen_line ~send:(fun _ _ -> Ok (j_of "null")) { Decision.provider = "prov"; api = "nope"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_send_error" (gen_line ~send:(fun _ _ -> Error { Decision.tag = "Transport"; message = "connection reset" }) { Decision.provider = "openai"; api = "openai-decisions"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_match_fail" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":[{\"name\":\"x\",\"type\":\"choice\"}]}")) { Decision.provider = "openai"; api = "openai-decisions"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.gen_empty_questions" (gen_line ~send:(fun _ _ -> Ok (j_of "null")) { Decision.provider = "openai"; api = "openai-decisions"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = None } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"] (q_of "[]"));
+  line "dec.gen_explicit_media_input" (gen_line ~send:(fun _ _ -> Ok (j_of "{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}")) { Decision.provider = "openrouter"; api = "system-one"; model_id = "mod1"; base_url = "https://api.example.com/v1/"; metadata_key = "mk"; media_input = (Some "root") } ~native:None ~http_body:None ~query:[] [Decision.Text "hello"; media "image" "image/png" (Some "QUJD") None None None (Some "pic.png")] (q_of "[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"));
+  line "dec.path_sys1" (Decision.path_of_api "system-one");
+  line "dec.path_oai" (Decision.path_of_api "openai-decisions");
+  line "dec.path_goog" (Decision.path_of_api "google-decisions");
+  line "dec.path_cf" (Decision.path_of_api "cloudflare-run-decisions");
+  line "dec.path_other" (Decision.path_of_api "x");
+  line "dec.total_both" ((match Decision.total_tokens (Some (10.)) (Some (5.)) None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
+  line "dec.total_total_wins" ((match Decision.total_tokens (Some (10.)) (Some (5.)) (Some (99.)) with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
+  line "dec.total_none" ((match Decision.total_tokens None None None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
+  line "dec.total_input_only" ((match Decision.total_tokens (Some (10.5)) None None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
+  line "dec.total_frac" ((match Decision.total_tokens (Some (0.1)) (Some (0.2)) None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));
+  line "dec.total_neg" ((match Decision.total_tokens (Some (-3.)) (Some (10.)) None with Some f -> JsonDec.to_string (Decision.num f) | None -> "-"));

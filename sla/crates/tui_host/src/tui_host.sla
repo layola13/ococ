@@ -22250,3 +22250,2461 @@ fn th_goal_sweep(session_exists: bool, g: ThGoal,
     };
     return 0;
 }
+
+// ---------- decision payload (TUI39) ----------
+// lib/decision.ml deterministic semantics over the ThJson arena:
+// validate/answers-match, System One / OpenAI / Google /
+// Cloudflare encode+decode, generate with injected send outcome.
+// Numbers keep raw text; th_dec_num renders plain decimal (the
+// original num() string_of_float exponent form for extreme
+// magnitudes is not reproduced). Transport stays an effect face.
+// part kind: 0 text 1 json 2 media. Result node -1 = none.
+
+struct ThDecResult {
+    ok: bool, tag: Str, message: Str, node: i64
+}
+struct ThDecResponse {
+    ok: bool, tag: Str, message: Str,
+    answers: Vec<i64>, has_usage: bool, usage: i64,
+    has_native: bool, native: i64, url: Str, body: i64
+}
+struct ThDecParts {
+    kinds: Vec<i64>, texts: Vec<Str>, nodes: Vec<i64>,
+    mkind: Vec<Str>, mtype: Vec<Str>,
+    has_b64: Vec<i64>, b64: Vec<Str>,
+    has_url: Vec<i64>, url: Vec<Str>,
+    has_refp: Vec<i64>, refp: Vec<Str>,
+    has_refi: Vec<i64>, refi: Vec<Str>,
+    has_file: Vec<i64>, file: Vec<Str>
+}
+fn th_dec_err(tag: Str, message: Str) -> ThDecResult {
+    return ThDecResult { ok: false, tag: tag, message: message,
+        node: 0 - 1 };
+}
+fn th_dec_invalid(message: Str) -> ThDecResult {
+    return th_dec_err(th_s("InvalidRequest"), message);
+}
+fn th_dec_invalid_out(message: Str) -> ThDecResult {
+    return th_dec_err(th_s("InvalidOutput"), message);
+}
+fn th_dec_unsupported(provider: Str, route: Str,
+                      message: Str) -> ThDecResult {
+    return th_dec_err(th_s("Unsupported"),
+        th_cat(provider, th_cat(th_s("/"),
+            th_cat(route, th_cat(th_s(": "), message)))));
+}
+fn th_dec_ok(node: i64) -> ThDecResult {
+    return ThDecResult { ok: true, tag: th_s(""),
+        message: th_s(""), node: node };
+}
+fn th_dec_resp_err(tag: Str, message: Str) -> ThDecResponse {
+    return ThDecResponse { ok: false, tag: tag, message: message,
+        answers: Vec::new(), has_usage: false, usage: 0 - 1,
+        has_native: false, native: 0 - 1, url: th_s(""),
+        body: 0 - 1 };
+}
+// --- decimal raw numbers ---
+fn th_dec_digits(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 48 && b <= 57 { th_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_dec_strip_zeros(s: Str) -> Str {
+    let i: u64 = 0;
+    while i + 1 < s.len && str_byte(s, i) == 48 { i = i + 1; }
+    return str_sub(s, i, s.len - i);
+}
+// canonical plain decimal, "" when not a plain number
+fn th_dec_norm(raw: Str) -> Str {
+    let n: i64 = raw.len as i64;
+    let i: i64 = 0;
+    let neg: bool = false;
+    if i < n && (str_byte(raw, i as u64) == 45
+                 || str_byte(raw, i as u64) == 43) {
+        neg = str_byte(raw, i as u64) == 45;
+        i = i + 1;
+    };
+    let int_start: i64 = i;
+    while i < n && th_pe_is_digit(str_byte(raw, i as u64)) {
+        i = i + 1;
+    }
+    let int_part: Str = str_sub(raw, int_start as u64,
+                                (i - int_start) as u64);
+    let frac_part: Str = th_s("");
+    if i < n && str_byte(raw, i as u64) == 46 {
+        i = i + 1;
+        let fs: i64 = i;
+        while i < n && th_pe_is_digit(str_byte(raw, i as u64)) {
+            i = i + 1;
+        }
+        frac_part = str_sub(raw, fs as u64, (i - fs) as u64);
+    };
+    let exp: i64 = 0;
+    if i < n && (str_byte(raw, i as u64) == 101
+                 || str_byte(raw, i as u64) == 69) {
+        i = i + 1;
+        let eneg: bool = false;
+        if i < n && (str_byte(raw, i as u64) == 45
+                     || str_byte(raw, i as u64) == 43) {
+            eneg = str_byte(raw, i as u64) == 45;
+            i = i + 1;
+        };
+        let es: i64 = i;
+        let ev: i64 = 0;
+        while i < n && th_pe_is_digit(str_byte(raw, i as u64)) {
+            ev = ev * 10 + (str_byte(raw, i as u64) - 48);
+            i = i + 1;
+        }
+        if i == es { return th_s(""); };
+        exp = ev;
+        if eneg { exp = 0 - ev; };
+    };
+    if i != n || (int_part.len == 0 && frac_part.len == 0) {
+        return th_s("");
+    };
+    let digits: Str = th_dec_strip_zeros(
+        th_cat(int_part, frac_part));
+    if th_eq(digits, th_s("0")) { return th_s("0"); };
+    let scale: i64 = exp - frac_part.len as i64
+        + (th_cat(int_part, frac_part).len as i64
+           - digits.len as i64) * 0;
+    // value = digits(with leading zeros stripped) * 10^scale,
+    // but stripping leading zeros does not change scale.
+    let out: Str = th_s("");
+    if neg { out = th_s("-"); };
+    if scale >= 0 {
+        out = th_cat(out, digits);
+        let k: i64 = 0;
+        while k < scale {
+            out = th_cat(out, th_s("0"));
+            k = k + 1;
+        }
+        return out;
+    };
+    let point: i64 = digits.len as i64 + scale;
+    if point > 0 {
+        let frac: Str = str_sub(digits, point as u64,
+                                digits.len - point as u64);
+        let fl: u64 = frac.len;
+        while fl > 0 && str_byte(frac, fl - 1) == 48 {
+            fl = fl - 1;
+        }
+        out = th_cat(out, str_sub(digits, 0, point as u64));
+        if fl > 0 {
+            out = th_cat(out, th_cat(th_s("."),
+                                     str_sub(frac, 0, fl)));
+        };
+        return out;
+    };
+    out = th_cat(out, th_s("0."));
+    let k: i64 = 0;
+    while k < 0 - point {
+        out = th_cat(out, th_s("0"));
+        k = k + 1;
+    }
+    let fl: u64 = digits.len;
+    while fl > 0 && str_byte(digits, fl - 1) == 48 { fl = fl - 1; }
+    return th_cat(out, str_sub(digits, 0, fl));
+}
+fn th_dec_frac_len(norm: Str) -> i64 {
+    let i: u64 = 0;
+    while i < norm.len {
+        if str_byte(norm, i) == 46 {
+            return (norm.len - i - 1) as i64;
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+// scaled integer digit string of a normalized decimal
+fn th_dec_scaled(norm: Str, scale: i64) -> Str {
+    let neg: bool = norm.len > 0 && str_byte(norm, 0) == 45;
+    let digits: Str = th_dec_digits(norm);
+    let pad: i64 = scale - th_dec_frac_len(norm);
+    let k: i64 = 0;
+    while k < pad {
+        digits = th_cat(digits, th_s("0"));
+        k = k + 1;
+    }
+    digits = th_dec_strip_zeros(digits);
+    if neg && th_eq(digits, th_s("0")) == false {
+        return th_cat(th_s("-"), digits);
+    };
+    return digits;
+}
+fn th_dec_big_cmp(a: Str, b: Str) -> i64 {
+    // unsigned digit strings, no leading zeros
+    if a.len != b.len {
+        if a.len > b.len { return 1; };
+        return 0 - 1;
+    };
+    let i: u64 = 0;
+    while i < a.len {
+        let x: i64 = str_byte(a, i);
+        let y: i64 = str_byte(b, i);
+        if x != y {
+            if x > y { return 1; };
+            return 0 - 1;
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+fn th_dec_big_add(a: Str, b: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = a.len as i64 - 1;
+    let k: i64 = b.len as i64 - 1;
+    let carry: i64 = 0;
+    while i >= 0 || k >= 0 || carry > 0 {
+        let s: i64 = carry;
+        if i >= 0 { s = s + str_byte(a, i as u64) - 48; };
+        if k >= 0 { s = s + str_byte(b, k as u64) - 48; };
+        th_push_u8(&out, (48 + s % 10) as u8);
+        carry = s / 10;
+        i = i - 1;
+        k = k - 1;
+    }
+    let rev: Vec<u8> = Vec::new();
+    let t: i64 = len(out) as i64 - 1;
+    while t >= 0 {
+        th_push_u8(&rev, out[t as usize]);
+        t = t - 1;
+    }
+    return th_dec_strip_zeros(str_from_vec(rev));
+}
+fn th_dec_big_sub(a: Str, b: Str) -> Str {
+    // a >= b, unsigned
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = a.len as i64 - 1;
+    let k: i64 = b.len as i64 - 1;
+    let borrow: i64 = 0;
+    while i >= 0 {
+        let s: i64 = str_byte(a, i as u64) - 48 - borrow;
+        if k >= 0 { s = s - (str_byte(b, k as u64) - 48); };
+        if s < 0 {
+            s = s + 10;
+            borrow = 1;
+        } else {
+            borrow = 0;
+        };
+        th_push_u8(&out, (48 + s) as u8);
+        i = i - 1;
+        k = k - 1;
+    }
+    let rev: Vec<u8> = Vec::new();
+    let t: i64 = len(out) as i64 - 1;
+    while t >= 0 {
+        th_push_u8(&rev, out[t as usize]);
+        t = t - 1;
+    }
+    return th_dec_strip_zeros(str_from_vec(rev));
+}
+fn th_dec_add_norm(a: Str, b: Str) -> Str {
+    let scale: i64 = th_dec_frac_len(a);
+    if th_dec_frac_len(b) > scale {
+        scale = th_dec_frac_len(b);
+    };
+    let sa: Str = th_dec_scaled(a, scale);
+    let sb: Str = th_dec_scaled(b, scale);
+    let na: bool = sa.len > 0 && str_byte(sa, 0) == 45;
+    let nb: bool = sb.len > 0 && str_byte(sb, 0) == 45;
+    let da: Str = th_dec_digits(sa);
+    let db: Str = th_dec_digits(sb);
+    let neg: bool = false;
+    let mag: Str = th_s("0");
+    if na == nb {
+        mag = th_dec_big_add(da, db);
+        neg = na;
+    } else if th_dec_big_cmp(da, db) >= 0 {
+        mag = th_dec_big_sub(da, db);
+        neg = na;
+    } else {
+        mag = th_dec_big_sub(db, da);
+        neg = nb;
+    };
+    if th_eq(mag, th_s("0")) { return th_s("0"); };
+    let out: Str = th_s("");
+    if neg { out = th_s("-"); };
+    if scale == 0 { return th_cat(out, mag); };
+    while mag.len as i64 <= scale {
+        mag = th_cat(th_s("0"), mag);
+    }
+    let point: u64 = mag.len - scale as u64;
+    let frac: Str = str_sub(mag, point, scale as u64);
+    let fl: u64 = frac.len;
+    while fl > 0 && str_byte(frac, fl - 1) == 48 { fl = fl - 1; }
+    out = th_cat(out, str_sub(mag, 0, point));
+    if fl > 0 {
+        out = th_cat(out, th_cat(th_s("."),
+                                 str_sub(frac, 0, fl)));
+    };
+    return out;
+}
+// trunc toward zero of a raw number, capped
+fn th_dec_trunc(raw: Str) -> i64 {
+    let norm: Str = th_dec_norm(raw);
+    if norm.len == 0 { return 0; };
+    let neg: bool = str_byte(norm, 0) == 45;
+    let digits: Str = th_dec_digits(norm);
+    let int_len: i64 = digits.len as i64
+        - th_dec_frac_len(norm);
+    let v: i64 = 0;
+    let i: i64 = 0;
+    while i < int_len && i < 15 {
+        v = v * 10 + (str_byte(digits, i as u64) - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
+}
+// --- arena builders / accessors ---
+fn th_dec_null(j: &ThJson) -> i64 {
+    return th_json_node(j, 0, th_s("null"));
+}
+fn th_dec_bool(j: &ThJson, v: bool) -> i64 {
+    if v { return th_json_node(j, 1, th_s("true")); };
+    return th_json_node(j, 1, th_s("false"));
+}
+fn th_dec_num(j: &ThJson, raw: Str) -> i64 {
+    let norm: Str = th_dec_norm(raw);
+    if norm.len == 0 { norm = raw; };
+    return th_json_node(j, 2, norm);
+}
+fn th_dec_num_i64(j: &ThJson, v: i64) -> i64 {
+    return th_json_node(j, 2,
+        str_from_string(format("{}", v)));
+}
+fn th_dec_str(j: &ThJson, s: Str) -> i64 {
+    return th_json_node(j, 3, s);
+}
+fn th_dec_arr(j: &ThJson, kids: Vec<i64>) -> i64 {
+    let node: i64 = th_json_node(j, 4, th_s(""));
+    let keys: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(kids) {
+        th_push_str(&keys, th_s(""));
+        i = i + 1;
+    }
+    return th_json_finish(j, node, keys, kids);
+}
+fn th_dec_obj(j: &ThJson, keys: Vec<Str>,
+              kids: Vec<i64>) -> i64 {
+    let node: i64 = th_json_node(j, 5, th_s(""));
+    return th_json_finish(j, node, keys, kids);
+}
+fn th_dec_kind(j: &ThJson, node: i64) -> i64 {
+    if node < 0 { return 0 - 1; };
+    return j.kinds[node as usize];
+}
+fn th_dec_count(j: &ThJson, node: i64) -> i64 {
+    if node < 0 { return 0; };
+    return j.kcount[node as usize];
+}
+fn th_dec_kid(j: &ThJson, node: i64, i: i64) -> i64 {
+    return j.kids[(j.kstart[node as usize] + i) as usize];
+}
+fn th_dec_key(j: &ThJson, node: i64, i: i64) -> Str {
+    return j.keys[(j.kstart[node as usize] + i) as usize];
+}
+fn th_dec_field(j: &ThJson, node: i64, key: Str) -> i64 {
+    return th_json_find(j, node, key);
+}
+fn th_dec_str_field(j: &ThJson, node: i64, key: Str,
+                    out: &Vec<Str>) -> bool {
+    return th_json_str_field(j, node, key, out);
+}
+fn th_dec_name(j: &ThJson, node: i64) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_dec_str_field(j, node, th_s("name"), &out) {
+        return out[0];
+    };
+    return th_s("");
+}
+fn th_dec_type(j: &ThJson, node: i64) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_dec_str_field(j, node, th_s("type"), &out) {
+        return out[0];
+    };
+    return th_s("");
+}
+fn th_dec_has_type(j: &ThJson, node: i64) -> bool {
+    let out: Vec<Str> = Vec::new();
+    return th_dec_str_field(j, node, th_s("type"), &out);
+}
+fn th_dec_escape(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 {
+            th_push_u8(&out, 92); th_push_u8(&out, 34);
+        } else if b == 92 {
+            th_push_u8(&out, 92); th_push_u8(&out, 92);
+        } else if b == 10 {
+            th_push_u8(&out, 92); th_push_u8(&out, 110);
+        } else if b == 13 {
+            th_push_u8(&out, 92); th_push_u8(&out, 114);
+        } else if b == 9 {
+            th_push_u8(&out, 92); th_push_u8(&out, 116);
+        } else if b == 8 {
+            th_push_u8(&out, 92); th_push_u8(&out, 98);
+        } else if b == 12 {
+            th_push_u8(&out, 92); th_push_u8(&out, 102);
+        } else if b < 32 {
+            th_push_u8(&out, 92); th_push_u8(&out, 117);
+            th_push_u8(&out, 48); th_push_u8(&out, 48);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { th_push_u8(&out, (48 + hi) as u8); }
+            else { th_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { th_push_u8(&out, (48 + lo) as u8); }
+            else { th_push_u8(&out, (87 + lo) as u8); };
+        } else {
+            th_push_u8(&out, b as u8);
+        };
+        i = i + 1;
+    }
+    th_push_u8(&out, 34);
+    return str_from_vec(out);
+}
+fn th_dec_render(j: &ThJson, node: i64) -> Str {
+    if node < 0 { return th_s("null"); };
+    let kind: i64 = j.kinds[node as usize];
+    if kind == 0 { return th_s("null"); };
+    if kind == 1 { return j.vals[node as usize]; };
+    if kind == 2 { return j.vals[node as usize]; };
+    if kind == 3 {
+        return th_dec_escape(j.vals[node as usize]);
+    };
+    let out: Str = th_s("[");
+    if kind == 5 { out = th_s("{"); };
+    let i: i64 = 0;
+    while i < j.kcount[node as usize] {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        if kind == 5 {
+            out = th_cat(out, th_cat(
+                th_dec_escape(th_dec_key(j, node, i)),
+                th_s(":")));
+        };
+        out = th_cat(out,
+            th_dec_render(j, th_dec_kid(j, node, i)));
+        i = i + 1;
+    }
+    if kind == 5 { return th_cat(out, th_s("}")); };
+    return th_cat(out, th_s("]"));
+}
+fn th_dec_equal(j: &ThJson, a: i64, b: i64) -> bool {
+    if a < 0 || b < 0 { return a == b; };
+    let ka: i64 = j.kinds[a as usize];
+    let kb: i64 = j.kinds[b as usize];
+    if ka != kb { return false; };
+    if ka == 0 { return true; };
+    if ka == 1 || ka == 3 {
+        return th_eq(j.vals[a as usize], j.vals[b as usize]);
+    };
+    if ka == 2 {
+        let na: Str = th_dec_norm(j.vals[a as usize]);
+        let nb: Str = th_dec_norm(j.vals[b as usize]);
+        if na.len > 0 && nb.len > 0 { return th_eq(na, nb); };
+        return th_eq(j.vals[a as usize], j.vals[b as usize]);
+    };
+    if j.kcount[a as usize] != j.kcount[b as usize] {
+        return false;
+    };
+    let i: i64 = 0;
+    while i < j.kcount[a as usize] {
+        if ka == 4 {
+            if th_dec_equal(j, th_dec_kid(j, a, i),
+                            th_dec_kid(j, b, i)) == false {
+                return false;
+            };
+        } else {
+            let other: i64 = th_dec_field(j, b,
+                th_dec_key(j, a, i));
+            if other < 0
+                || th_dec_equal(j, th_dec_kid(j, a, i),
+                                other) == false {
+                return false;
+            };
+        };
+        i = i + 1;
+    }
+    return true;
+}
+// fields of a node into out vecs (object only)
+fn th_dec_fields(j: &ThJson, node: i64, keys: &Vec<Str>,
+                 kids: &Vec<i64>) {
+    if th_dec_kind(j, node) != 5 { return; };
+    let i: i64 = 0;
+    while i < th_dec_count(j, node) {
+        th_push_str(keys, th_dec_key(j, node, i));
+        th_push_i64(kids, th_dec_kid(j, node, i));
+        i = i + 1;
+    }
+}
+fn th_dec_assoc(keys: Vec<Str>, kids: Vec<i64>,
+                key: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_eq(keys[i], key) { return kids[i]; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_dec_merge_node(j: &ThJson, a: i64, b: i64) -> i64 {
+    if th_dec_kind(j, a) == 5 && th_dec_kind(j, b) == 5 {
+        let lk: Vec<Str> = Vec::new();
+        let lv: Vec<i64> = Vec::new();
+        th_dec_fields(j, a, &lk, &lv);
+        let rk: Vec<Str> = Vec::new();
+        let rv: Vec<i64> = Vec::new();
+        th_dec_fields(j, b, &rk, &rv);
+        let keys: Vec<Str> = Vec::new();
+        let i: u64 = 0;
+        while i < len(lk) {
+            th_push_str(&keys, lk[i]);
+            i = i + 1;
+        }
+        i = 0;
+        while i < len(rk) {
+            if th_dec_assoc(lk, lv, rk[i]) < 0 {
+                // only first occurrence of a new key is added
+                let seen: bool = false;
+                let t: u64 = 0;
+                while t < i {
+                    if th_eq(rk[t], rk[i]) { seen = true; };
+                    t = t + 1;
+                }
+                if seen == false {
+                    th_push_str(&keys, rk[i]);
+                };
+            };
+            i = i + 1;
+        }
+        let outk: Vec<Str> = Vec::new();
+        let outv: Vec<i64> = Vec::new();
+        i = 0;
+        while i < len(keys) {
+            let key: Str = keys[i];
+            let right: i64 = th_dec_assoc(rk, rv, key);
+            if right >= 0 {
+                let left: i64 = th_dec_assoc(lk, lv, key);
+                if left < 0 { left = th_dec_null(j); };
+                th_push_str(&outk, key);
+                th_push_i64(&outv,
+                    th_dec_merge_node(j, left, right));
+            } else {
+                let left: i64 = th_dec_assoc(lk, lv, key);
+                if left >= 0 {
+                    th_push_str(&outk, key);
+                    th_push_i64(&outv, left);
+                };
+            };
+            i = i + 1;
+        }
+        return th_dec_obj(j, outk, outv);
+    };
+    return b;
+}
+// merge_records: -1 = None
+fn th_dec_merge_records(j: &ThJson, base: i64, patch: i64,
+                        keys: &Vec<Str>, kids: &Vec<i64>) {
+    if base < 0 && patch < 0 { return; };
+    if patch < 0 {
+        th_dec_fields(j, base, keys, kids);
+        return;
+    };
+    if base < 0 {
+        th_dec_fields(j, patch, keys, kids);
+        return;
+    };
+    let merged: i64 = th_dec_merge_node(j, base, patch);
+    th_dec_fields(j, merged, keys, kids);
+}
+
+fn th_dec_names(j: &ThJson, questions: Vec<i64>,
+                out: &Vec<Str>) {
+    let i: u64 = 0;
+    while i < len(questions) {
+        let v: Vec<Str> = Vec::new();
+        if th_dec_str_field(j, questions[i], th_s("name"), &v) {
+            th_push_str(out, v[0]);
+        };
+        i = i + 1;
+    }
+}
+fn th_dec_uniq_count(items: Vec<Str>) -> i64 {
+    let sorted: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) {
+        th_push_str(&sorted, items[i]);
+        i = i + 1;
+    }
+    th_sort_strs(&sorted);
+    let count: i64 = 0;
+    i = 0;
+    while i < len(sorted) {
+        if i == 0 || th_eq(sorted[i], sorted[i - 1]) == false {
+            count = count + 1;
+        };
+        i = i + 1;
+    }
+    return count;
+}
+fn th_dec_validate(j: &ThJson,
+                   questions: Vec<i64>) -> ThDecResult {
+    if len(questions) == 0 {
+        return th_dec_invalid(
+            th_s("Decision questions must not be empty"));
+    };
+    let names: Vec<Str> = Vec::new();
+    th_dec_names(j, questions, &names);
+    if len(names) as i64 != th_dec_uniq_count(names) {
+        return th_dec_invalid(
+            th_s("Decision question names must be unique"));
+    };
+    return th_dec_ok(0 - 1);
+}
+fn th_dec_same_members(expected: Vec<Str>,
+                       received: Vec<Str>) -> bool {
+    if len(expected) != len(received) { return false; };
+    if th_dec_uniq_count(received) != len(received) as i64 {
+        return false;
+    };
+    let i: u64 = 0;
+    while i < len(received) {
+        let found: bool = false;
+        let t: u64 = 0;
+        while t < len(expected) {
+            if th_eq(expected[t], received[i]) {
+                found = true;
+            };
+            t = t + 1;
+        }
+        if found == false { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+fn th_dec_answers_match(j: &ThJson, questions: Vec<i64>,
+                        answers: Vec<i64>) -> bool {
+    if len(questions) != len(answers) { return false; };
+    let qi: u64 = 0;
+    while qi < len(questions) {
+        let q: i64 = questions[qi];
+        let a: i64 = answers[qi];
+        let an: Vec<Str> = Vec::new();
+        let qn: Vec<Str> = Vec::new();
+        let ahas: bool = th_dec_str_field(j, a, th_s("name"),
+                                          &an);
+        let qhas: bool = th_dec_str_field(j, q, th_s("name"),
+                                          &qn);
+        if ahas != qhas
+            || (ahas && th_eq(an[0], qn[0]) == false) {
+            return false;
+        };
+        if th_dec_has_type(j, a)
+            && th_eq(th_dec_type(j, a), th_s("error")) {
+            qi = qi + 1;
+        } else if th_dec_has_type(j, q) == false {
+            return false;
+        } else if th_eq(th_dec_type(j, q),
+                        th_s("predicate")) {
+            if th_eq(th_dec_type(j, a), th_s("predicate"))
+                == false {
+                return false;
+            };
+            qi = qi + 1;
+        } else if th_eq(th_dec_type(j, q), th_s("choice")) {
+            if th_eq(th_dec_type(j, a), th_s("choice"))
+                == false {
+                return false;
+            };
+            let values: Vec<i64> = Vec::new();
+            let choices: i64 = th_dec_field(j, q,
+                                            th_s("choices"));
+            if th_dec_kind(j, choices) == 4 {
+                let i: i64 = 0;
+                while i < th_dec_count(j, choices) {
+                    let v: i64 = th_dec_field(j,
+                        th_dec_kid(j, choices, i),
+                        th_s("value"));
+                    if v >= 0 { th_push_i64(&values, v); };
+                    i = i + 1;
+                }
+            };
+            let received: Vec<i64> = Vec::new();
+            let probs: i64 = th_dec_field(j, a,
+                                          th_s("probabilities"));
+            if th_dec_kind(j, probs) == 4 {
+                let i: i64 = 0;
+                while i < th_dec_count(j, probs) {
+                    let v: i64 = th_dec_field(j,
+                        th_dec_kid(j, probs, i), th_s("value"));
+                    if v >= 0 { th_push_i64(&received, v); };
+                    i = i + 1;
+                }
+            };
+            let choice: i64 = th_dec_field(j, a,
+                                           th_s("choice"));
+            if choice < 0 { return false; };
+            let found: bool = false;
+            let i: u64 = 0;
+            while i < len(values) {
+                if th_dec_equal(j, choice, values[i]) {
+                    found = true;
+                };
+                i = i + 1;
+            }
+            if found == false { return false; };
+            let exp: Vec<Str> = Vec::new();
+            let rec: Vec<Str> = Vec::new();
+            i = 0;
+            while i < len(values) {
+                th_push_str(&exp,
+                    th_dec_render(j, values[i]));
+                i = i + 1;
+            }
+            i = 0;
+            while i < len(received) {
+                th_push_str(&rec,
+                    th_dec_render(j, received[i]));
+                i = i + 1;
+            }
+            if th_dec_same_members(exp, rec) == false {
+                return false;
+            };
+            qi = qi + 1;
+        } else if th_eq(th_dec_type(j, q), th_s("score")) {
+            if th_eq(th_dec_type(j, a), th_s("score"))
+                == false {
+                return false;
+            };
+            let levels: i64 = th_dec_field(j, q,
+                                           th_s("levels"));
+            let nlevels: i64 = 0;
+            if th_dec_kind(j, levels) == 4 {
+                nlevels = th_dec_count(j, levels);
+            };
+            let score_node: i64 = th_dec_field(j, a,
+                                               th_s("score"));
+            let score_ok: bool = false;
+            if th_dec_kind(j, score_node) == 2 {
+                let norm: Str = th_dec_norm(
+                    j.vals[score_node as usize]);
+                if norm.len > 0
+                    && str_byte(norm, 0) != 45
+                    && th_dec_big_cmp(
+                        th_dec_digits(
+                            th_dec_scaled(norm, 0)),
+                        th_dec_digits(th_dec_scaled(
+                            str_from_string(format("{}",
+                                nlevels - 1)), 0))) <= 0
+                    && th_dec_frac_len(norm) == 0 {
+                    score_ok = true;
+                } else if norm.len > 0
+                    && str_byte(norm, 0) != 45 {
+                    // fractional score: compare scaled
+                    let scale: i64 = th_dec_frac_len(norm);
+                    let lhs: Str = th_dec_digits(
+                        th_dec_scaled(norm, scale));
+                    let rhs_raw: Str = str_from_string(
+                        format("{}", nlevels - 1));
+                    let rhs: Str = th_dec_digits(
+                        th_dec_scaled(rhs_raw, scale));
+                    if th_dec_big_cmp(lhs, rhs) <= 0 {
+                        score_ok = true;
+                    };
+                };
+            };
+            if score_ok == false { return false; };
+            let exp: Vec<Str> = Vec::new();
+            let i: i64 = 0;
+            while i < nlevels {
+                th_push_str(&exp,
+                    str_from_string(format("{}", i)));
+                i = i + 1;
+            }
+            let rec: Vec<Str> = Vec::new();
+            let probs: i64 = th_dec_field(j, a,
+                                          th_s("probabilities"));
+            if th_dec_kind(j, probs) == 4 {
+                let t: i64 = 0;
+                while t < th_dec_count(j, probs) {
+                    let v: i64 = th_dec_field(j,
+                        th_dec_kid(j, probs, t),
+                        th_s("value"));
+                    if th_dec_kind(j, v) == 2 {
+                        th_push_str(&rec, str_from_string(
+                            format("{}", th_dec_trunc(
+                                j.vals[v as usize]))));
+                    };
+                    t = t + 1;
+                }
+            };
+            if th_dec_same_members(exp, rec) == false {
+                return false;
+            };
+            qi = qi + 1;
+        } else {
+            return false;
+        };
+    }
+    return true;
+}
+fn th_dec_encode_questions(j: &ThJson,
+                           questions: Vec<i64>) -> ThDecResult {
+    let outk: Vec<Str> = Vec::new();
+    let outv: Vec<i64> = Vec::new();
+    let qi: u64 = 0;
+    while qi < len(questions) {
+        let q: i64 = questions[qi];
+        let name: Str = th_dec_name(j, q);
+        let ins: Vec<Str> = Vec::new();
+        let instructions: Str = th_s("");
+        if th_dec_str_field(j, q, th_s("instructions"),
+                            &ins) {
+            instructions = ins[0];
+        };
+        if th_dec_has_type(j, q)
+            && th_eq(th_dec_type(j, q), th_s("predicate")) {
+            let keys: Vec<Str> = Vec::new();
+            let kids: Vec<i64> = Vec::new();
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids, th_dec_str(j, th_s("noul")));
+            th_push_str(&keys, th_s("instructions"));
+            th_push_i64(&kids,
+                th_dec_str(j, instructions));
+            let criteria: i64 = th_dec_field(j, q,
+                                             th_s("criteria"));
+            if criteria >= 0 {
+                th_push_str(&keys, th_s("criteria"));
+                th_push_i64(&kids, criteria);
+            };
+            th_push_str(&outk, name);
+            th_push_i64(&outv, th_dec_obj(j, keys, kids));
+        } else if th_dec_has_type(j, q)
+            && th_eq(th_dec_type(j, q), th_s("score")) {
+            let levels: i64 = th_dec_field(j, q,
+                                           th_s("levels"));
+            let crit: Vec<i64> = Vec::new();
+            if th_dec_kind(j, levels) == 4 {
+                let i: i64 = 0;
+                while i < th_dec_count(j, levels) {
+                    let level: i64 =
+                        th_dec_kid(j, levels, i);
+                    let lab: Vec<Str> = Vec::new();
+                    let label: Str = th_s("");
+                    if th_dec_str_field(j, level,
+                                        th_s("label"), &lab) {
+                        label = lab[0];
+                    };
+                    let desc: Vec<Str> = Vec::new();
+                    if th_dec_str_field(j, level,
+                                        th_s("description"),
+                                        &desc) {
+                        label = th_cat(label,
+                            th_cat(th_s(": "), desc[0]));
+                    };
+                    th_push_i64(&crit,
+                        th_dec_str(j, label));
+                    i = i + 1;
+                }
+            };
+            let keys: Vec<Str> = Vec::new();
+            let kids: Vec<i64> = Vec::new();
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids, th_dec_str(j, th_s("score")));
+            th_push_str(&keys, th_s("instructions"));
+            th_push_i64(&kids,
+                th_dec_str(j, instructions));
+            th_push_str(&keys, th_s("criteria"));
+            th_push_i64(&kids, th_dec_arr(j, crit));
+            th_push_str(&outk, name);
+            th_push_i64(&outv, th_dec_obj(j, keys, kids));
+        } else if th_dec_has_type(j, q)
+            && th_eq(th_dec_type(j, q), th_s("choice")) {
+            let choices: i64 = th_dec_field(j, q,
+                                            th_s("choices"));
+            let keys_list: Vec<Str> = Vec::new();
+            if th_dec_kind(j, choices) == 4 {
+                let i: i64 = 0;
+                while i < th_dec_count(j, choices) {
+                    let v: i64 = th_dec_field(j,
+                        th_dec_kid(j, choices, i),
+                        th_s("value"));
+                    let key: Str = th_s("");
+                    if th_dec_kind(j, v) == 3 {
+                        key = j.vals[v as usize];
+                    } else if th_dec_kind(j, v) == 1 {
+                        key = j.vals[v as usize];
+                    };
+                    th_push_str(&keys_list, key);
+                    i = i + 1;
+                }
+            };
+            if len(keys_list) as i64
+                != th_dec_uniq_count(keys_list) {
+                return th_dec_invalid(th_cat(
+                    th_s("Decision choice options are sent as string keys; \""),
+                    th_cat(name, th_s("\" has a boolean and a string with the same text"))));
+            };
+            let critk: Vec<Str> = Vec::new();
+            let critv: Vec<i64> = Vec::new();
+            if th_dec_kind(j, choices) == 4 {
+                let i: i64 = 0;
+                while i < th_dec_count(j, choices) {
+                    let desc: Vec<Str> = Vec::new();
+                    let d: Str = th_s("");
+                    if th_dec_str_field(j,
+                        th_dec_kid(j, choices, i),
+                        th_s("description"), &desc) {
+                        d = desc[0];
+                    };
+                    th_push_str(&critk, keys_list[i as usize]);
+                    th_push_i64(&critv, th_dec_str(j, d));
+                    i = i + 1;
+                }
+            };
+            let keys: Vec<Str> = Vec::new();
+            let kids: Vec<i64> = Vec::new();
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids, th_dec_str(j, th_s("choice")));
+            th_push_str(&keys, th_s("instructions"));
+            th_push_i64(&kids,
+                th_dec_str(j, instructions));
+            th_push_str(&keys, th_s("criteria"));
+            th_push_i64(&kids, th_dec_obj(j, critk, critv));
+            th_push_str(&outk, name);
+            th_push_i64(&outv, th_dec_obj(j, keys, kids));
+        } else {
+            return th_dec_invalid(th_cat(
+                th_s("unknown decision question type for "),
+                name));
+        };
+        qi = qi + 1;
+    }
+    return th_dec_ok(th_dec_obj(j, outk, outv));
+}
+fn th_dec_plain(j: &ThJson, p: &ThDecParts, i: u64) -> i64 {
+    if p.kinds[i] == 0 {
+        return th_dec_str(j, p.texts[i]);
+    };
+    if p.kinds[i] == 1 { return p.nodes[i]; };
+    return th_dec_null(j);
+}
+fn th_dec_state_of(j: &ThJson, items: Vec<i64>) -> i64 {
+    if len(items) == 1 { return items[0]; };
+    return th_dec_arr(j, items);
+}
+fn th_dec_audio_format(subtype: Str) -> Str {
+    if th_eq(subtype, th_s("x-wav")) { return th_s("wav"); };
+    if th_eq(subtype, th_s("wave")) { return th_s("wav"); };
+    if th_eq(subtype, th_s("vnd.wave")) {
+        return th_s("wav");
+    };
+    if th_eq(subtype, th_s("x-m4a")) { return th_s("m4a"); };
+    if th_eq(subtype, th_s("x-aiff")) {
+        return th_s("aiff");
+    };
+    if th_eq(subtype, th_s("x-flac")) {
+        return th_s("flac");
+    };
+    return subtype;
+}
+fn th_dec_require_inline(provider: Str, route: Str,
+                         p: &ThDecParts, i: u64,
+                         out: &Vec<Str>) -> ThDecResult {
+    if p.has_b64[i] != 0 {
+        th_push_str(out, p.b64[i]);
+        return th_dec_ok(0 - 1);
+    };
+    let what: Str = th_s("ref");
+    if p.has_url[i] != 0 { what = p.url[i]; };
+    return th_dec_invalid(th_cat(
+        th_s("System One media must be inline; materialize "),
+        th_cat(what, th_cat(
+            th_s(" media first ("),
+            th_cat(provider, th_cat(th_s("/"),
+                th_cat(route, th_s(")"))))))));
+}
+fn th_dec_state_item(j: &ThJson, provider: Str, route: Str,
+                     files: bool, p: &ThDecParts,
+                     i: u64) -> ThDecResult {
+    if p.kinds[i] != 2 {
+        return th_dec_ok(th_dec_plain(j, p, i));
+    };
+    if files == false
+        && th_eq(p.mkind[i], th_s("image")) == false
+        && th_eq(p.mkind[i], th_s("audio")) == false
+        && th_eq(p.mkind[i], th_s("video")) == false {
+        return th_dec_unsupported(provider, route, th_cat(
+            th_s("System One takes images, audio and video here; got "),
+            p.mtype[i]));
+    };
+    let b64out: Vec<Str> = Vec::new();
+    let req: ThDecResult = th_dec_require_inline(
+        provider, route, p, i, &b64out);
+    if req.ok == false { return req; };
+    let data_url: Str = th_cat(th_s("data:"),
+        th_cat(p.mtype[i], th_cat(th_s(";base64,"),
+                                  b64out[0])));
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    if th_eq(p.mkind[i], th_s("image"))
+        || th_eq(p.mkind[i], th_s("video")) {
+        let tag: Str = th_s("image_url");
+        if th_eq(p.mkind[i], th_s("video")) {
+            tag = th_s("video_url");
+        };
+        let ik: Vec<Str> = Vec::new();
+        let iv: Vec<i64> = Vec::new();
+        th_push_str(&ik, th_s("url"));
+        th_push_i64(&iv, th_dec_str(j, data_url));
+        th_push_str(&keys, th_s("type"));
+        th_push_i64(&kids, th_dec_str(j, tag));
+        th_push_str(&keys, tag);
+        th_push_i64(&kids, th_dec_obj(j, ik, iv));
+        return th_dec_ok(th_dec_obj(j, keys, kids));
+    };
+    if th_eq(p.mkind[i], th_s("audio")) {
+        let subtype: Str = p.mtype[i];
+        if th_starts(p.mtype[i], th_s("audio/")) {
+            subtype = th_lower_ascii(str_sub(p.mtype[i], 6,
+                p.mtype[i].len - 6));
+        };
+        let ik: Vec<Str> = Vec::new();
+        let iv: Vec<i64> = Vec::new();
+        th_push_str(&ik, th_s("data"));
+        th_push_i64(&iv, th_dec_str(j, b64out[0]));
+        th_push_str(&ik, th_s("format"));
+        th_push_i64(&iv, th_dec_str(j,
+            th_dec_audio_format(subtype)));
+        th_push_str(&keys, th_s("type"));
+        th_push_i64(&kids, th_dec_str(j, th_s("input_audio")));
+        th_push_str(&keys, th_s("input_audio"));
+        th_push_i64(&kids, th_dec_obj(j, ik, iv));
+        return th_dec_ok(th_dec_obj(j, keys, kids));
+    };
+    let ik: Vec<Str> = Vec::new();
+    let iv: Vec<i64> = Vec::new();
+    th_push_str(&ik, th_s("file_data"));
+    th_push_i64(&iv, th_dec_str(j, data_url));
+    if p.has_file[i] != 0 {
+        th_push_str(&ik, th_s("filename"));
+        th_push_i64(&iv, th_dec_str(j, p.file[i]));
+    };
+    th_push_str(&keys, th_s("type"));
+    th_push_i64(&kids, th_dec_str(j, th_s("file")));
+    th_push_str(&keys, th_s("file"));
+    th_push_i64(&kids, th_dec_obj(j, ik, iv));
+    return th_dec_ok(th_dec_obj(j, keys, kids));
+}
+
+// place_media returns object node of placed fields
+fn th_dec_place_media(j: &ThJson, provider: Str, route: Str,
+                      media_input: Str,
+                      p: &ThDecParts) -> ThDecResult {
+    let media_idx: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(p.kinds) {
+        if p.kinds[i] == 2 {
+            th_push_i64(&media_idx, i as i64);
+        };
+        i = i + 1;
+    }
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    if len(media_idx) == 0 {
+        let items: Vec<i64> = Vec::new();
+        i = 0;
+        while i < len(p.kinds) {
+            th_push_i64(&items, th_dec_plain(j, p, i));
+            i = i + 1;
+        }
+        th_push_str(&keys, th_s("state"));
+        th_push_i64(&kids, th_dec_state_of(j, items));
+        return th_dec_ok(th_dec_obj(j, keys, kids));
+    };
+    if th_eq(media_input, th_s("state")) {
+        let items: Vec<i64> = Vec::new();
+        i = 0;
+        while i < len(p.kinds) {
+            let item: ThDecResult = th_dec_state_item(
+                j, provider, route, true, p, i);
+            if item.ok == false { return item; };
+            th_push_i64(&items, item.node);
+            i = i + 1;
+        }
+        th_push_str(&keys, th_s("state"));
+        th_push_i64(&kids, th_dec_arr(j, items));
+        return th_dec_ok(th_dec_obj(j, keys, kids));
+    };
+    if th_eq(media_input, th_s("state.messages")) {
+        let items: Vec<i64> = Vec::new();
+        i = 0;
+        while i < len(p.kinds) {
+            if p.kinds[i] == 2 {
+                let item: ThDecResult = th_dec_state_item(
+                    j, provider, route, false, p, i);
+                if item.ok == false { return item; };
+                th_push_i64(&items, item.node);
+            } else {
+                let text: Str = th_s("");
+                if p.kinds[i] == 0 {
+                    text = p.texts[i];
+                } else {
+                    text = th_dec_render(j, p.nodes[i]);
+                };
+                let ik: Vec<Str> = Vec::new();
+                let iv: Vec<i64> = Vec::new();
+                th_push_str(&ik, th_s("type"));
+                th_push_i64(&iv, th_dec_str(j, th_s("text")));
+                th_push_str(&ik, th_s("text"));
+                th_push_i64(&iv, th_dec_str(j, text));
+                th_push_i64(&items, th_dec_obj(j, ik, iv));
+            };
+            i = i + 1;
+        }
+        let mk: Vec<Str> = Vec::new();
+        let mv: Vec<i64> = Vec::new();
+        th_push_str(&mk, th_s("role"));
+        th_push_i64(&mv, th_dec_str(j, th_s("user")));
+        th_push_str(&mk, th_s("content"));
+        th_push_i64(&mv, th_dec_arr(j, items));
+        let msgs: Vec<i64> = Vec::new();
+        th_push_i64(&msgs, th_dec_obj(j, mk, mv));
+        let sk: Vec<Str> = Vec::new();
+        let sv: Vec<i64> = Vec::new();
+        th_push_str(&sk, th_s("messages"));
+        th_push_i64(&sv, th_dec_arr(j, msgs));
+        th_push_str(&keys, th_s("state"));
+        th_push_i64(&kids, th_dec_obj(j, sk, sv));
+        return th_dec_ok(th_dec_obj(j, keys, kids));
+    };
+    if th_eq(media_input, th_s("root")) {
+        let t: u64 = 0;
+        while t < len(media_idx) {
+            let mi: u64 = media_idx[t] as u64;
+            if th_eq(p.mkind[mi], th_s("image")) == false
+                && th_eq(p.mkind[mi], th_s("audio")) == false
+                && th_eq(p.mkind[mi], th_s("video")) == false {
+                return th_dec_unsupported(provider, route,
+                    th_cat(th_s("System One takes images, audio and video here; got "),
+                           p.mtype[mi]));
+            };
+            t = t + 1;
+        }
+        let b64s: Vec<Str> = Vec::new();
+        t = 0;
+        while t < len(media_idx) {
+            let out: Vec<Str> = Vec::new();
+            let req: ThDecResult = th_dec_require_inline(
+                provider, route, p, media_idx[t] as u64,
+                &out);
+            if req.ok == false { return req; };
+            th_push_str(&b64s, out[0]);
+            t = t + 1;
+        }
+        let items: Vec<i64> = Vec::new();
+        i = 0;
+        while i < len(p.kinds) {
+            if p.kinds[i] != 2 {
+                th_push_i64(&items, th_dec_plain(j, p, i));
+            };
+            i = i + 1;
+        }
+        th_push_str(&keys, th_s("state"));
+        th_push_i64(&kids, th_dec_state_of(j, items));
+        let kinds3: Vec<Str> = Vec::new();
+        th_push_str(&kinds3, th_s("image"));
+        th_push_str(&kinds3, th_s("audio"));
+        th_push_str(&kinds3, th_s("video"));
+        let fields3: Vec<Str> = Vec::new();
+        th_push_str(&fields3, th_s("images"));
+        th_push_str(&fields3, th_s("audio"));
+        th_push_str(&fields3, th_s("videos"));
+        let g: u64 = 0;
+        while g < 3 {
+            let list: Vec<i64> = Vec::new();
+            t = 0;
+            while t < len(media_idx) {
+                let mi: u64 = media_idx[t] as u64;
+                if th_eq(p.mkind[mi], kinds3[g]) {
+                    th_push_i64(&list, th_dec_str(j,
+                        th_cat(th_s("data:"),
+                            th_cat(p.mtype[mi],
+                                th_cat(th_s(";base64,"),
+                                       b64s[t])))));
+                };
+                t = t + 1;
+            }
+            if len(list) > 0 {
+                th_push_str(&keys, fields3[g]);
+                th_push_i64(&kids, th_dec_arr(j, list));
+            };
+            g = g + 1;
+        }
+        return th_dec_ok(th_dec_obj(j, keys, kids));
+    };
+    // assets
+    let t: u64 = 0;
+    while t < len(media_idx) {
+        let mi: u64 = media_idx[t] as u64;
+        if th_eq(p.mkind[mi], th_s("image")) == false {
+            return th_dec_unsupported(provider, route,
+                th_cat(th_s("System One takes images here; got "),
+                       p.mtype[mi]));
+        };
+        t = t + 1;
+    }
+    let b64s: Vec<Str> = Vec::new();
+    t = 0;
+    while t < len(media_idx) {
+        let out: Vec<Str> = Vec::new();
+        let req: ThDecResult = th_dec_require_inline(
+            provider, route, p, media_idx[t] as u64, &out);
+        if req.ok == false { return req; };
+        th_push_str(&b64s, out[0]);
+        t = t + 1;
+    }
+    let items: Vec<i64> = Vec::new();
+    let next: i64 = 0;
+    i = 0;
+    while i < len(p.kinds) {
+        if p.kinds[i] == 2 {
+            next = next + 1;
+            th_push_i64(&items, th_dec_str(j, th_cat(
+                th_s("<image-"),
+                th_cat(str_from_string(format("{}", next)),
+                       th_s(">")))));
+        } else {
+            th_push_i64(&items, th_dec_plain(j, p, i));
+        };
+        i = i + 1;
+    }
+    th_push_str(&keys, th_s("state"));
+    th_push_i64(&kids, th_dec_arr(j, items));
+    let ak: Vec<Str> = Vec::new();
+    let av: Vec<i64> = Vec::new();
+    t = 0;
+    while t < len(media_idx) {
+        let mi: u64 = media_idx[t] as u64;
+        let format: Str = p.mtype[mi];
+        if th_starts(p.mtype[mi], th_s("image/")) {
+            format = str_sub(p.mtype[mi], 6,
+                             p.mtype[mi].len - 6);
+        };
+        let ik: Vec<Str> = Vec::new();
+        let iv: Vec<i64> = Vec::new();
+        th_push_str(&ik, th_s("type"));
+        th_push_i64(&iv, th_dec_str(j, th_s("image")));
+        th_push_str(&ik, th_s("format"));
+        th_push_i64(&iv, th_dec_str(j, format));
+        th_push_str(&ik, th_s("data_base64"));
+        th_push_i64(&iv, th_dec_str(j, b64s[t]));
+        th_push_str(&ak, th_cat(th_s("<image-"),
+            th_cat(str_from_string(
+                format("{}", t as i64 + 1)), th_s(">"))));
+        th_push_i64(&av, th_dec_obj(j, ik, iv));
+        t = t + 1;
+    }
+    th_push_str(&keys, th_s("assets"));
+    th_push_i64(&kids, th_dec_obj(j, ak, av));
+    return th_dec_ok(th_dec_obj(j, keys, kids));
+}
+fn th_dec_encode_system_one(j: &ThJson, provider: Str,
+                            route: Str, media_input: Str,
+                            native: i64, http_body: i64,
+                            p: &ThDecParts,
+                            questions: Vec<i64>) -> ThDecResult {
+    let qj: ThDecResult =
+        th_dec_encode_questions(j, questions);
+    if qj.ok == false { return qj; };
+    let placed: ThDecResult = th_dec_place_media(
+        j, provider, route, media_input, p);
+    if placed.ok == false { return placed; };
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_dec_merge_records(j, native, http_body, &keys, &kids);
+    th_dec_fields(j, placed.node, &keys, &kids);
+    th_push_str(&keys, th_s("questions"));
+    th_push_i64(&kids, qj.node);
+    return th_dec_ok(th_dec_obj(j, keys, kids));
+}
+fn th_dec_choice_key(j: &ThJson, choice: i64) -> Str {
+    let v: i64 = th_dec_field(j, choice, th_s("value"));
+    if th_dec_kind(j, v) == 3 { return j.vals[v as usize]; };
+    if th_dec_kind(j, v) == 1 { return j.vals[v as usize]; };
+    return th_s("");
+}
+fn th_dec_choice_value(j: &ThJson, choices: i64,
+                       key: Str) -> i64 {
+    if th_dec_kind(j, choices) == 4 {
+        let i: i64 = 0;
+        while i < th_dec_count(j, choices) {
+            let choice: i64 = th_dec_kid(j, choices, i);
+            let v: i64 = th_dec_field(j, choice,
+                                      th_s("value"));
+            let matches: bool = false;
+            if th_dec_kind(j, v) == 3
+                && th_eq(j.vals[v as usize], key) {
+                matches = true;
+            };
+            if th_dec_kind(j, v) == 1
+                && th_eq(j.vals[v as usize], key) {
+                matches = true;
+            };
+            if matches {
+                if v >= 0 { return v; };
+                return th_dec_str(j, key);
+            };
+            i = i + 1;
+        }
+    };
+    return th_dec_str(j, key);
+}
+fn th_dec_choice_rank(j: &ThJson, choices: i64,
+                      key: Str) -> i64 {
+    if th_dec_kind(j, choices) != 4 { return 0; };
+    let i: i64 = 0;
+    while i < th_dec_count(j, choices) {
+        let v: i64 = th_dec_field(j,
+            th_dec_kid(j, choices, i), th_s("value"));
+        if (th_dec_kind(j, v) == 3
+            || th_dec_kind(j, v) == 1)
+            && th_eq(j.vals[v as usize], key) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return th_dec_count(j, choices);
+}
+fn th_dec_to_answer(j: &ThJson, question: i64,
+                    answer: i64) -> i64 {
+    let name: Str = th_dec_name(j, question);
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    if th_dec_has_type(j, answer)
+        && th_eq(th_dec_type(j, answer), th_s("refusal")) {
+        th_push_str(&keys, th_s("name"));
+        th_push_i64(&kids, th_dec_str(j, name));
+        th_push_str(&keys, th_s("type"));
+        th_push_i64(&kids, th_dec_str(j, th_s("error")));
+        th_push_str(&keys, th_s("reason"));
+        th_push_i64(&kids, th_dec_str(j, th_s("refusal")));
+        let msg: i64 = th_dec_field(j, answer,
+                                    th_s("message"));
+        if msg >= 0 {
+            th_push_str(&keys, th_s("message"));
+            th_push_i64(&kids, msg);
+        };
+        return th_dec_obj(j, keys, kids);
+    };
+    if th_dec_has_type(j, answer)
+        && th_eq(th_dec_type(j, answer), th_s("noul")) {
+        th_push_str(&keys, th_s("name"));
+        th_push_i64(&kids, th_dec_str(j, name));
+        th_push_str(&keys, th_s("type"));
+        th_push_i64(&kids, th_dec_str(j, th_s("predicate")));
+        let prob: i64 = th_dec_field(j, answer,
+                                     th_s("noul"));
+        if prob < 0 { prob = th_dec_null(j); };
+        th_push_str(&keys, th_s("probability"));
+        th_push_i64(&kids, prob);
+        return th_dec_obj(j, keys, kids);
+    };
+    if th_dec_has_type(j, answer)
+        && th_eq(th_dec_type(j, answer), th_s("choice")) {
+        let choices: i64 = th_dec_field(j, question,
+                                        th_s("choices"));
+        let probs: i64 = th_dec_field(j, answer,
+                                      th_s("probabilities"));
+        let entries_k: Vec<Str> = Vec::new();
+        let entries_v: Vec<i64> = Vec::new();
+        if th_dec_kind(j, probs) == 5 {
+            th_dec_fields(j, probs, &entries_k, &entries_v);
+        };
+        // stable sort by rank
+        let i: u64 = 1;
+        while i < len(entries_k) {
+            let kk: Str = entries_k[i];
+            let vv: i64 = entries_v[i];
+            let r: i64 = th_dec_choice_rank(j, choices, kk);
+            let t: i64 = i as i64 - 1;
+            while t >= 0
+                && th_dec_choice_rank(j, choices,
+                    entries_k[t as usize]) > r {
+                entries_k[(t + 1) as usize] =
+                    entries_k[t as usize];
+                entries_v[(t + 1) as usize] =
+                    entries_v[t as usize];
+                t = t - 1;
+            }
+            entries_k[(t + 1) as usize] = kk;
+            entries_v[(t + 1) as usize] = vv;
+            i = i + 1;
+        }
+        let plist: Vec<i64> = Vec::new();
+        i = 0;
+        while i < len(entries_k) {
+            let ik: Vec<Str> = Vec::new();
+            let iv: Vec<i64> = Vec::new();
+            th_push_str(&ik, th_s("value"));
+            th_push_i64(&iv, th_dec_choice_value(j, choices,
+                                                 entries_k[i]));
+            th_push_str(&ik, th_s("probability"));
+            th_push_i64(&iv, entries_v[i]);
+            th_push_i64(&plist, th_dec_obj(j, ik, iv));
+            i = i + 1;
+        }
+        let chosen: Vec<Str> = Vec::new();
+        let chosen_key: Str = th_s("");
+        if th_dec_str_field(j, answer, th_s("choice"),
+                            &chosen) {
+            chosen_key = chosen[0];
+        };
+        th_push_str(&keys, th_s("name"));
+        th_push_i64(&kids, th_dec_str(j, name));
+        th_push_str(&keys, th_s("type"));
+        th_push_i64(&kids, th_dec_str(j, th_s("choice")));
+        th_push_str(&keys, th_s("choice"));
+        th_push_i64(&kids, th_dec_choice_value(j, choices,
+                                               chosen_key));
+        th_push_str(&keys, th_s("probabilities"));
+        th_push_i64(&kids, th_dec_arr(j, plist));
+        let conf: i64 = th_dec_field(j, answer,
+                                     th_s("confidence"));
+        if conf < 0 { conf = th_dec_null(j); };
+        th_push_str(&keys, th_s("confidence"));
+        th_push_i64(&kids, conf);
+        return th_dec_obj(j, keys, kids);
+    };
+    // score
+    let levels: i64 = th_dec_field(j, question,
+                                   th_s("levels"));
+    let probs: i64 = th_dec_field(j, answer,
+                                  th_s("probabilities"));
+    let idxs: Vec<i64> = Vec::new();
+    let plist: Vec<i64> = Vec::new();
+    if th_dec_kind(j, probs) == 5 {
+        let ek: Vec<Str> = Vec::new();
+        let ev: Vec<i64> = Vec::new();
+        th_dec_fields(j, probs, &ek, &ev);
+        let i: u64 = 0;
+        while i < len(ek) {
+            let index: i64 = th_dec_trunc(ek[i]);
+            let label: Str = ek[i];
+            if index >= 0 && th_dec_kind(j, levels) == 4
+                && index < th_dec_count(j, levels) {
+                let lab: Vec<Str> = Vec::new();
+                if th_dec_str_field(j,
+                    th_dec_kid(j, levels, index),
+                    th_s("label"), &lab) {
+                    label = lab[0];
+                };
+            };
+            let ik: Vec<Str> = Vec::new();
+            let iv: Vec<i64> = Vec::new();
+            th_push_str(&ik, th_s("value"));
+            th_push_i64(&iv, th_dec_num_i64(j, index));
+            th_push_str(&ik, th_s("label"));
+            th_push_i64(&iv, th_dec_str(j, label));
+            th_push_str(&ik, th_s("probability"));
+            th_push_i64(&iv, ev[i]);
+            th_push_i64(&idxs, index);
+            th_push_i64(&plist, th_dec_obj(j, ik, iv));
+            i = i + 1;
+        }
+        let i2: u64 = 1;
+        while i2 < len(idxs) {
+            let kk: i64 = idxs[i2];
+            let vv: i64 = plist[i2];
+            let t: i64 = i2 as i64 - 1;
+            while t >= 0 && idxs[t as usize] > kk {
+                idxs[(t + 1) as usize] = idxs[t as usize];
+                plist[(t + 1) as usize] = plist[t as usize];
+                t = t - 1;
+            }
+            idxs[(t + 1) as usize] = kk;
+            plist[(t + 1) as usize] = vv;
+            i2 = i2 + 1;
+        }
+    };
+    th_push_str(&keys, th_s("name"));
+    th_push_i64(&kids, th_dec_str(j, name));
+    th_push_str(&keys, th_s("type"));
+    th_push_i64(&kids, th_dec_str(j, th_s("score")));
+    let score: i64 = th_dec_field(j, answer, th_s("score"));
+    if score < 0 { score = th_dec_null(j); };
+    th_push_str(&keys, th_s("score"));
+    th_push_i64(&kids, score);
+    th_push_str(&keys, th_s("probabilities"));
+    th_push_i64(&kids, th_dec_arr(j, plist));
+    let conf: i64 = th_dec_field(j, answer,
+                                 th_s("confidence"));
+    if conf < 0 { conf = th_dec_null(j); };
+    th_push_str(&keys, th_s("confidence"));
+    th_push_i64(&kids, conf);
+    return th_dec_obj(j, keys, kids);
+}
+// num_field raw or "" when absent/non-number
+fn th_dec_num_field(j: &ThJson, node: i64,
+                    key: Str) -> Str {
+    let v: i64 = th_dec_field(j, node, key);
+    if th_dec_kind(j, v) == 2 {
+        return j.vals[v as usize];
+    };
+    return th_s("");
+}
+fn th_dec_total_raw(input: Str, output: Str,
+                    total: Str) -> Str {
+    if total.len > 0 { return total; };
+    if input.len == 0 && output.len == 0 {
+        return th_s("");
+    };
+    let a: Str = th_s("0");
+    let b: Str = th_s("0");
+    if input.len > 0 { a = th_dec_norm(input); };
+    if output.len > 0 { b = th_dec_norm(output); };
+    return th_dec_add_norm(a, b);
+}
+fn th_dec_usage_obj(j: &ThJson, usage: i64,
+                    in_key: Str, out_key: Str,
+                    with_total_field: bool,
+                    with_cost: bool) -> i64 {
+    let input: Str = th_dec_num_field(j, usage, in_key);
+    let output: Str = th_dec_num_field(j, usage, out_key);
+    let total_field: Str = th_s("");
+    if with_total_field {
+        total_field = th_dec_num_field(j, usage,
+                                       th_s("total_tokens"));
+    };
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    if input.len > 0 {
+        th_push_str(&keys, th_s("inputTokens"));
+        th_push_i64(&kids, th_dec_num(j, input));
+    };
+    if output.len > 0 {
+        th_push_str(&keys, th_s("outputTokens"));
+        th_push_i64(&kids, th_dec_num(j, output));
+    };
+    let total: Str = th_dec_total_raw(input, output,
+                                      total_field);
+    if total.len > 0 {
+        th_push_str(&keys, th_s("totalTokens"));
+        th_push_i64(&kids, th_dec_num(j, total));
+    };
+    if with_cost {
+        let cost: Str = th_dec_num_field(j, usage,
+                                         th_s("cost"));
+        if cost.len > 0 {
+            let ck: Vec<Str> = Vec::new();
+            let cv: Vec<i64> = Vec::new();
+            th_push_str(&ck, th_s("usd"));
+            th_push_i64(&cv, th_dec_num(j, cost));
+            th_push_str(&ck, th_s("source"));
+            th_push_i64(&cv,
+                th_dec_str(j, th_s("provider")));
+            th_push_str(&keys, th_s("cost"));
+            th_push_i64(&kids, th_dec_obj(j, ck, cv));
+        };
+    };
+    return th_dec_obj(j, keys, kids);
+}
+fn th_dec_decode_system_one(j: &ThJson, metadata_key: Str,
+                            questions: Vec<i64>,
+                            data: i64) -> ThDecResponse {
+    let answers: i64 = th_dec_field(j, data,
+                                    th_s("answers"));
+    let names: Vec<Str> = Vec::new();
+    th_dec_names(j, questions, &names);
+    let keys_list: Vec<Str> = Vec::new();
+    if th_dec_kind(j, answers) == 5 {
+        let i: i64 = 0;
+        while i < th_dec_count(j, answers) {
+            th_push_str(&keys_list,
+                        th_dec_key(j, answers, i));
+            i = i + 1;
+        }
+    };
+    let bad: bool = len(keys_list) != len(names);
+    if bad == false {
+        let i: u64 = 0;
+        while i < len(names) {
+            let found: bool = false;
+            let t: u64 = 0;
+            while t < len(keys_list) {
+                if th_eq(keys_list[t], names[i]) {
+                    found = true;
+                };
+                t = t + 1;
+            }
+            if found == false { bad = true; };
+            i = i + 1;
+        }
+    };
+    if bad {
+        return th_dec_resp_err(th_s("InvalidOutput"),
+            th_s("System One answers do not match the requested questions"));
+    };
+    let usage_json: i64 = th_dec_field(j, data,
+                                       th_s("usage"));
+    let resp: ThDecResponse = th_dec_resp_err(th_s(""),
+                                               th_s(""));
+    resp.ok = true;
+    if usage_json >= 0 {
+        resp.has_usage = true;
+        resp.usage = th_dec_usage_obj(j, usage_json,
+            th_s("input_tokens"), th_s("output_tokens"),
+            false, true);
+    };
+    let nk: Vec<Str> = Vec::new();
+    let nv: Vec<i64> = Vec::new();
+    let model: i64 = th_dec_field(j, data, th_s("model"));
+    if model < 0 { model = th_dec_null(j); };
+    th_push_str(&nk, th_s("model"));
+    th_push_i64(&nv, model);
+    if usage_json >= 0 {
+        th_push_str(&nk, th_s("usage"));
+        th_push_i64(&nv, usage_json);
+    };
+    let rid: i64 = th_dec_field(j, data, th_s("id"));
+    if rid >= 0 {
+        th_push_str(&nk, th_s("responseId"));
+        th_push_i64(&nv, rid);
+    };
+    let prov: i64 = th_dec_field(j, data,
+                                 th_s("provider"));
+    if prov >= 0 {
+        th_push_str(&nk, th_s("provider"));
+        th_push_i64(&nv, prov);
+    };
+    let meta: i64 = th_dec_field(j, data,
+                                 th_s("provider_metadata"));
+    if meta >= 0 {
+        let inner: i64 = th_dec_field(j, meta,
+                                      metadata_key);
+        if th_dec_kind(j, inner) == 5 {
+            th_dec_fields(j, inner, &nk, &nv);
+        };
+    };
+    let ok_keys: Vec<Str> = Vec::new();
+    let ok_kids: Vec<i64> = Vec::new();
+    th_push_str(&ok_keys, metadata_key);
+    th_push_i64(&ok_kids, th_dec_obj(j, nk, nv));
+    resp.has_native = true;
+    resp.native = th_dec_obj(j, ok_keys, ok_kids);
+    let i: u64 = 0;
+    while i < len(questions) {
+        let name: Str = th_dec_name(j, questions[i]);
+        let ans: i64 = th_dec_field(j, answers, name);
+        if ans < 0 { ans = th_dec_null(j); };
+        th_push_i64(&resp.answers,
+            th_dec_to_answer(j, questions[i], ans));
+        i = i + 1;
+    }
+    return resp;
+}
+
+fn th_dec_encode_openai(j: &ThJson, provider: Str,
+                        route: Str, model_id: Str,
+                        native: i64, http_body: i64,
+                        p: &ThDecParts,
+                        questions: Vec<i64>) -> ThDecResult {
+    let content: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(p.kinds) {
+        let keys: Vec<Str> = Vec::new();
+        let kids: Vec<i64> = Vec::new();
+        if p.kinds[i] == 0 {
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids,
+                th_dec_str(j, th_s("input_text")));
+            th_push_str(&keys, th_s("text"));
+            th_push_i64(&kids, th_dec_str(j, p.texts[i]));
+            th_push_i64(&content, th_dec_obj(j, keys, kids));
+        } else if p.kinds[i] == 1 {
+            let value: i64 = p.nodes[i];
+            let is_record: bool =
+                th_dec_kind(j, value) == 5;
+            let all_record: bool = false;
+            if th_dec_kind(j, value) == 4 {
+                all_record = true;
+                let t: i64 = 0;
+                while t < th_dec_count(j, value) {
+                    if th_dec_kind(j,
+                        th_dec_kid(j, value, t)) != 5 {
+                        all_record = false;
+                    };
+                    t = t + 1;
+                }
+            };
+            if is_record || all_record {
+                th_push_str(&keys, th_s("type"));
+                th_push_i64(&kids,
+                    th_dec_str(j, th_s("input_json")));
+                th_push_str(&keys, th_s("data"));
+                th_push_i64(&kids, value);
+            } else {
+                th_push_str(&keys, th_s("type"));
+                th_push_i64(&kids,
+                    th_dec_str(j, th_s("input_text")));
+                th_push_str(&keys, th_s("text"));
+                th_push_i64(&kids, th_dec_str(j,
+                    th_dec_render(j, value)));
+            };
+            th_push_i64(&content, th_dec_obj(j, keys, kids));
+        } else {
+            if th_eq(p.mkind[i], th_s("image")) == false {
+                return th_dec_unsupported(provider, route,
+                    th_cat(th_s("OpenAI Decisions takes images only; got "),
+                        th_cat(p.mkind[i],
+                               th_s(" media"))));
+            };
+            let url: Str = th_s("");
+            if p.has_b64[i] != 0 {
+                url = th_cat(th_s("data:"),
+                    th_cat(p.mtype[i],
+                        th_cat(th_s(";base64,"),
+                               p.b64[i])));
+            } else if p.has_url[i] != 0 {
+                url = p.url[i];
+            } else {
+                return th_dec_invalid(th_s(
+                    "OpenAI Decisions image input must be inline or a URL"));
+            };
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids,
+                th_dec_str(j, th_s("input_image")));
+            th_push_str(&keys, th_s("image_url"));
+            th_push_i64(&kids, th_dec_str(j, url));
+            th_push_i64(&content, th_dec_obj(j, keys, kids));
+        };
+        i = i + 1;
+    }
+    let nk: Vec<Str> = Vec::new();
+    let nv: Vec<i64> = Vec::new();
+    if th_dec_kind(j, native) == 5 {
+        th_dec_fields(j, native, &nk, &nv);
+    };
+    let mapped_k: Vec<Str> = Vec::new();
+    let mapped_v: Vec<i64> = Vec::new();
+    let pairs_k: Vec<Str> = Vec::new();
+    th_push_str(&pairs_k, th_s("promptCacheKey"));
+    th_push_str(&pairs_k, th_s("promptCacheOptions"));
+    th_push_str(&pairs_k, th_s("safetyIdentifier"));
+    let pairs_w: Vec<Str> = Vec::new();
+    th_push_str(&pairs_w, th_s("prompt_cache_key"));
+    th_push_str(&pairs_w, th_s("prompt_cache_options"));
+    th_push_str(&pairs_w, th_s("safety_identifier"));
+    let g: u64 = 0;
+    while g < 3 {
+        let v: i64 = th_dec_assoc(nk, nv, pairs_k[g]);
+        if v >= 0 {
+            th_push_str(&mapped_k, pairs_w[g]);
+            th_push_i64(&mapped_v, v);
+        };
+        g = g + 1;
+    }
+    let rest_k: Vec<Str> = Vec::new();
+    let rest_v: Vec<i64> = Vec::new();
+    i = 0;
+    while i < len(nk) {
+        if th_eq(nk[i], th_s("promptCacheKey")) == false
+            && th_eq(nk[i], th_s("promptCacheOptions"))
+                == false
+            && th_eq(nk[i], th_s("safetyIdentifier"))
+                == false {
+            th_push_str(&rest_k, nk[i]);
+            th_push_i64(&rest_v, nv[i]);
+        };
+        i = i + 1;
+    }
+    let base_k: Vec<Str> = Vec::new();
+    let base_v: Vec<i64> = Vec::new();
+    i = 0;
+    while i < len(mapped_k) {
+        th_push_str(&base_k, mapped_k[i]);
+        th_push_i64(&base_v, mapped_v[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(rest_k) {
+        th_push_str(&base_k, rest_k[i]);
+        th_push_i64(&base_v, rest_v[i]);
+        i = i + 1;
+    }
+    let base_obj: i64 = th_dec_obj(j, base_k, base_v);
+    let questions_json: Vec<i64> = Vec::new();
+    let qi: u64 = 0;
+    while qi < len(questions) {
+        let q: i64 = questions[qi];
+        if th_dec_has_type(j, q)
+            && th_eq(th_dec_type(j, q), th_s("choice")) {
+            let choices: i64 = th_dec_field(j, q,
+                                            th_s("choices"));
+            let new_choices: Vec<i64> = Vec::new();
+            if th_dec_kind(j, choices) == 4 {
+                let t: i64 = 0;
+                while t < th_dec_count(j, choices) {
+                    let choice: i64 =
+                        th_dec_kid(j, choices, t);
+                    if th_dec_kind(j, choice) == 5 {
+                        let ck: Vec<Str> = Vec::new();
+                        let cv: Vec<i64> = Vec::new();
+                        th_dec_fields(j, choice, &ck, &cv);
+                        if th_dec_assoc(ck, cv,
+                            th_s("description")) < 0 {
+                            th_push_str(&ck,
+                                th_s("description"));
+                            th_push_i64(&cv,
+                                th_dec_str(j, th_s("")));
+                        };
+                        th_push_i64(&new_choices,
+                            th_dec_obj(j, ck, cv));
+                    } else {
+                        th_push_i64(&new_choices, choice);
+                    };
+                    t = t + 1;
+                }
+            };
+            if th_dec_kind(j, q) == 5 {
+                let qk: Vec<Str> = Vec::new();
+                let qv: Vec<i64> = Vec::new();
+                th_dec_fields(j, q, &qk, &qv);
+                let t: u64 = 0;
+                while t < len(qk) {
+                    if th_eq(qk[t], th_s("choices")) {
+                        qv[t] = th_dec_arr(j, new_choices);
+                    };
+                    t = t + 1;
+                }
+                th_push_i64(&questions_json,
+                            th_dec_obj(j, qk, qv));
+            } else {
+                th_push_i64(&questions_json, q);
+            };
+        } else if th_dec_has_type(j, q)
+            && th_eq(th_dec_type(j, q),
+                     th_s("predicate")) {
+            let criteria: i64 = th_dec_field(j, q,
+                                             th_s("criteria"));
+            let meanings: Vec<Str> = Vec::new();
+            let tv: Vec<Str> = Vec::new();
+            if criteria >= 0
+                && th_dec_str_field(j, criteria,
+                                    th_s("true"), &tv) {
+                th_push_str(&meanings,
+                    th_cat(th_s("True means: "), tv[0]));
+            };
+            let fv: Vec<Str> = Vec::new();
+            if criteria >= 0
+                && th_dec_str_field(j, criteria,
+                                    th_s("false"), &fv) {
+                th_push_str(&meanings,
+                    th_cat(th_s("False means: "), fv[0]));
+            };
+            let ins: Vec<Str> = Vec::new();
+            let instructions: Str = th_s("");
+            if th_dec_str_field(j, q,
+                                th_s("instructions"), &ins) {
+                instructions = ins[0];
+            };
+            if len(meanings) > 0 {
+                let joined: Str = meanings[0];
+                let t: u64 = 1;
+                while t < len(meanings) {
+                    joined = th_cat(joined,
+                        th_cat(th_s("\n"), meanings[t]));
+                    t = t + 1;
+                }
+                instructions = th_cat(instructions,
+                    th_cat(th_s("\n\n"), joined));
+            };
+            let keys: Vec<Str> = Vec::new();
+            let kids: Vec<i64> = Vec::new();
+            th_push_str(&keys, th_s("name"));
+            th_push_i64(&kids,
+                th_dec_str(j, th_dec_name(j, q)));
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids,
+                th_dec_str(j, th_s("predicate")));
+            th_push_str(&keys, th_s("instructions"));
+            th_push_i64(&kids,
+                th_dec_str(j, instructions));
+            th_push_i64(&questions_json,
+                        th_dec_obj(j, keys, kids));
+        } else {
+            th_push_i64(&questions_json, q);
+        };
+        qi = qi + 1;
+    }
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_dec_merge_records(j, base_obj, http_body,
+                         &keys, &kids);
+    th_push_str(&keys, th_s("model"));
+    th_push_i64(&kids, th_dec_str(j, model_id));
+    let mk: Vec<Str> = Vec::new();
+    let mv: Vec<i64> = Vec::new();
+    th_push_str(&mk, th_s("role"));
+    th_push_i64(&mv, th_dec_str(j, th_s("user")));
+    th_push_str(&mk, th_s("content"));
+    th_push_i64(&mv, th_dec_arr(j, content));
+    let input: Vec<i64> = Vec::new();
+    th_push_i64(&input, th_dec_obj(j, mk, mv));
+    th_push_str(&keys, th_s("input"));
+    th_push_i64(&kids, th_dec_arr(j, input));
+    th_push_str(&keys, th_s("questions"));
+    th_push_i64(&kids, th_dec_arr(j, questions_json));
+    return th_dec_ok(th_dec_obj(j, keys, kids));
+}
+fn th_dec_decode_openai(j: &ThJson, metadata_key: Str,
+                        questions: Vec<i64>,
+                        data: i64) -> ThDecResponse {
+    let raw: i64 = th_dec_field(j, data, th_s("answers"));
+    let answers: Vec<i64> = Vec::new();
+    if th_dec_kind(j, raw) == 4 {
+        let i: i64 = 0;
+        while i < th_dec_count(j, raw) {
+            let answer: i64 = th_dec_kid(j, raw, i);
+            if th_dec_has_type(j, answer)
+                && th_eq(th_dec_type(j, answer),
+                         th_s("refusal")) {
+                let keys: Vec<Str> = Vec::new();
+                let kids: Vec<i64> = Vec::new();
+                let nm: i64 = th_dec_field(j, answer,
+                                           th_s("name"));
+                if nm < 0 { nm = th_dec_null(j); };
+                th_push_str(&keys, th_s("name"));
+                th_push_i64(&kids, nm);
+                th_push_str(&keys, th_s("type"));
+                th_push_i64(&kids,
+                    th_dec_str(j, th_s("error")));
+                th_push_str(&keys, th_s("reason"));
+                th_push_i64(&kids,
+                    th_dec_str(j, th_s("refusal")));
+                let msg: i64 = th_dec_field(j, answer,
+                                            th_s("message"));
+                if msg >= 0 {
+                    th_push_str(&keys, th_s("message"));
+                    th_push_i64(&kids, msg);
+                };
+                th_push_i64(&answers,
+                            th_dec_obj(j, keys, kids));
+            } else {
+                th_push_i64(&answers, answer);
+            };
+            i = i + 1;
+        }
+    };
+    let ordered: Vec<i64> = Vec::new();
+    let qi: u64 = 0;
+    while qi < len(questions) {
+        let qn: Vec<Str> = Vec::new();
+        let qhas: bool = th_dec_str_field(j, questions[qi],
+                                          th_s("name"), &qn);
+        let t: u64 = 0;
+        let found: bool = false;
+        while t < len(answers) && found == false {
+            let an: Vec<Str> = Vec::new();
+            let ahas: bool = th_dec_str_field(j, answers[t],
+                                              th_s("name"),
+                                              &an);
+            if ahas == qhas
+                && (ahas == false
+                    || th_eq(an[0], qn[0])) {
+                th_push_i64(&ordered, answers[t]);
+                found = true;
+            };
+            t = t + 1;
+        }
+        qi = qi + 1;
+    }
+    let resp: ThDecResponse = th_dec_resp_err(th_s(""),
+                                               th_s(""));
+    resp.ok = true;
+    if len(ordered) == len(answers) {
+        resp.answers = ordered;
+    } else {
+        resp.answers = answers;
+    };
+    let usage_json: i64 = th_dec_field(j, data,
+                                       th_s("usage"));
+    if usage_json >= 0 {
+        resp.has_usage = true;
+        resp.usage = th_dec_usage_obj(j, usage_json,
+            th_s("input_tokens"), th_s("output_tokens"),
+            true, false);
+    };
+    let nk: Vec<Str> = Vec::new();
+    let nv: Vec<i64> = Vec::new();
+    let model: i64 = th_dec_field(j, data, th_s("model"));
+    if model < 0 { model = th_dec_null(j); };
+    th_push_str(&nk, th_s("model"));
+    th_push_i64(&nv, model);
+    if usage_json >= 0 {
+        th_push_str(&nk, th_s("usage"));
+        th_push_i64(&nv, usage_json);
+    };
+    let ok_keys: Vec<Str> = Vec::new();
+    let ok_kids: Vec<i64> = Vec::new();
+    th_push_str(&ok_keys, metadata_key);
+    th_push_i64(&ok_kids, th_dec_obj(j, nk, nv));
+    resp.has_native = true;
+    resp.native = th_dec_obj(j, ok_keys, ok_kids);
+    return resp;
+}
+fn th_dec_encode_google(j: &ThJson, provider: Str,
+                        route: Str, model_id: Str,
+                        native: i64, http_body: i64,
+                        p: &ThDecParts,
+                        questions: Vec<i64>) -> ThDecResult {
+    let res_out: Vec<Str> = Vec::new();
+    let has_res: bool = false;
+    let resolution: Str = th_s("");
+    if native >= 0
+        && th_dec_str_field(j, native,
+                            th_s("mediaResolution"),
+                            &res_out) {
+        has_res = true;
+        resolution = res_out[0];
+    };
+    let native_rest: i64 = native;
+    if th_dec_kind(j, native) == 5 {
+        let nk: Vec<Str> = Vec::new();
+        let nv: Vec<i64> = Vec::new();
+        th_dec_fields(j, native, &nk, &nv);
+        let fk: Vec<Str> = Vec::new();
+        let fv: Vec<i64> = Vec::new();
+        let t: u64 = 0;
+        while t < len(nk) {
+            if th_eq(nk[t], th_s("mediaResolution"))
+                == false {
+                th_push_str(&fk, nk[t]);
+                th_push_i64(&fv, nv[t]);
+            };
+            t = t + 1;
+        }
+        native_rest = th_dec_obj(j, fk, fv);
+    };
+    let blocks: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(p.kinds) {
+        let keys: Vec<Str> = Vec::new();
+        let kids: Vec<i64> = Vec::new();
+        if p.kinds[i] == 0 {
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids, th_dec_str(j, th_s("text")));
+            th_push_str(&keys, th_s("text"));
+            th_push_i64(&kids, th_dec_str(j, p.texts[i]));
+            th_push_i64(&blocks, th_dec_obj(j, keys, kids));
+        } else if p.kinds[i] == 1 {
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids, th_dec_str(j, th_s("text")));
+            th_push_str(&keys, th_s("text"));
+            th_push_i64(&kids, th_dec_str(j,
+                th_dec_render(j, p.nodes[i])));
+            th_push_i64(&blocks, th_dec_obj(j, keys, kids));
+        } else {
+            let kind: Str = th_s("");
+            if th_eq(p.mkind[i], th_s("image"))
+                || th_eq(p.mkind[i], th_s("audio"))
+                || th_eq(p.mkind[i], th_s("video")) {
+                kind = p.mkind[i];
+            } else if th_eq(th_lower_ascii(p.mtype[i]),
+                            th_s("application/pdf")) {
+                kind = th_s("document");
+            };
+            if kind.len == 0 {
+                return th_dec_unsupported(provider, route,
+                    th_cat(th_s("Google Decisions takes images, audio, video and PDFs; got "),
+                           p.mtype[i]));
+            };
+            th_push_str(&keys, th_s("type"));
+            th_push_i64(&kids, th_dec_str(j, kind));
+            th_push_str(&keys, th_s("mime_type"));
+            th_push_i64(&kids, th_dec_str(j,
+                th_lower_ascii(p.mtype[i])));
+            if has_res
+                && (th_eq(kind, th_s("image"))
+                    || (th_eq(kind, th_s("video"))
+                        && th_eq(resolution,
+                                 th_s("ultra_high"))
+                            == false)) {
+                th_push_str(&keys, th_s("resolution"));
+                th_push_i64(&kids,
+                    th_dec_str(j, resolution));
+            };
+            if p.has_b64[i] != 0 {
+                th_push_str(&keys, th_s("data"));
+                th_push_i64(&kids,
+                    th_dec_str(j, p.b64[i]));
+            } else if p.has_url[i] != 0
+                && th_starts(th_lower_ascii(p.url[i]),
+                             th_s("https://")) {
+                th_push_str(&keys, th_s("uri"));
+                th_push_i64(&kids,
+                    th_dec_str(j, p.url[i]));
+            } else if p.has_refp[i] != 0
+                && th_eq(p.refp[i], th_s("google"))
+                && p.has_refi[i] != 0 {
+                th_push_str(&keys, th_s("uri"));
+                th_push_i64(&kids,
+                    th_dec_str(j, p.refi[i]));
+            } else {
+                return th_dec_invalid(th_s(
+                    "Google Decisions accepts inline media, public HTTPS URLs and Google Files API URIs; materialize media first"));
+            };
+            th_push_i64(&blocks, th_dec_obj(j, keys, kids));
+        };
+        i = i + 1;
+    }
+    // consecutive text blocks: later ones gain a leading \n
+    let adj: Vec<i64> = Vec::new();
+    i = 0;
+    while i < len(blocks) {
+        let block: i64 = blocks[i];
+        if i > 0
+            && th_eq(th_dec_type(j, block), th_s("text"))
+            && th_eq(th_dec_type(j, blocks[i - 1]),
+                     th_s("text"))
+            && th_dec_kind(j, block) == 5 {
+            let bk: Vec<Str> = Vec::new();
+            let bv: Vec<i64> = Vec::new();
+            th_dec_fields(j, block, &bk, &bv);
+            let t: u64 = 0;
+            while t < len(bk) {
+                if th_eq(bk[t], th_s("text"))
+                    && th_dec_kind(j, bv[t]) == 3 {
+                    bv[t] = th_dec_str(j, th_cat(
+                        th_s("\n"),
+                        j.vals[bv[t] as usize]));
+                };
+                t = t + 1;
+            }
+            th_push_i64(&adj, th_dec_obj(j, bk, bv));
+        } else {
+            th_push_i64(&adj, block);
+        };
+        i = i + 1;
+    }
+    let qj: ThDecResult =
+        th_dec_encode_questions(j, questions);
+    if qj.ok == false { return qj; };
+    let questions_json: i64 = qj.node;
+    if th_dec_kind(j, questions_json) == 5 {
+        let qk: Vec<Str> = Vec::new();
+        let qv: Vec<i64> = Vec::new();
+        th_dec_fields(j, questions_json, &qk, &qv);
+        let qi: u64 = 0;
+        while qi < len(questions) {
+            let q: i64 = questions[qi];
+            if th_dec_has_type(j, q)
+                && th_eq(th_dec_type(j, q),
+                         th_s("predicate")) {
+                let criteria: i64 = th_dec_field(j, q,
+                    th_s("criteria"));
+                if criteria >= 0 {
+                    let ck: Vec<Str> = Vec::new();
+                    let cv: Vec<i64> = Vec::new();
+                    let td: i64 = th_dec_field(j, criteria,
+                                               th_s("true"));
+                    if td >= 0 {
+                        th_push_str(&ck,
+                            th_s("true_description"));
+                        th_push_i64(&cv, td);
+                    };
+                    let fd: i64 = th_dec_field(j, criteria,
+                                               th_s("false"));
+                    if fd >= 0 {
+                        th_push_str(&ck,
+                            th_s("false_description"));
+                        th_push_i64(&cv, fd);
+                    };
+                    let ins: Vec<Str> = Vec::new();
+                    let instructions: Str = th_s("");
+                    if th_dec_str_field(j, q,
+                        th_s("instructions"), &ins) {
+                        instructions = ins[0];
+                    };
+                    let ok2: Vec<Str> = Vec::new();
+                    let ov2: Vec<i64> = Vec::new();
+                    th_push_str(&ok2, th_s("type"));
+                    th_push_i64(&ov2,
+                        th_dec_str(j, th_s("noul")));
+                    th_push_str(&ok2, th_s("instructions"));
+                    th_push_i64(&ov2,
+                        th_dec_str(j, instructions));
+                    th_push_str(&ok2, th_s("criteria"));
+                    th_push_i64(&ov2,
+                        th_dec_obj(j, ck, cv));
+                    let override_node: i64 =
+                        th_dec_obj(j, ok2, ov2);
+                    let name: Str = th_dec_name(j, q);
+                    let t: u64 = 0;
+                    while t < len(qk) {
+                        if th_eq(qk[t], name) {
+                            qv[t] = override_node;
+                        };
+                        t = t + 1;
+                    }
+                };
+            };
+            qi = qi + 1;
+        }
+        questions_json = th_dec_obj(j, qk, qv);
+    };
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_dec_merge_records(j, native_rest, http_body,
+                         &keys, &kids);
+    th_push_str(&keys, th_s("model"));
+    th_push_i64(&kids, th_dec_str(j, model_id));
+    th_push_str(&keys, th_s("input"));
+    th_push_i64(&kids, th_dec_arr(j, adj));
+    th_push_str(&keys, th_s("questions"));
+    th_push_i64(&kids, questions_json);
+    return th_dec_ok(th_dec_obj(j, keys, kids));
+}
+fn th_dec_decode_google(j: &ThJson, metadata_key: Str,
+                        questions: Vec<i64>,
+                        data: i64) -> ThDecResponse {
+    let answers: i64 = th_dec_field(j, data,
+                                    th_s("answers"));
+    let names: Vec<Str> = Vec::new();
+    th_dec_names(j, questions, &names);
+    let keys_list: Vec<Str> = Vec::new();
+    if th_dec_kind(j, answers) == 5 {
+        let i: i64 = 0;
+        while i < th_dec_count(j, answers) {
+            th_push_str(&keys_list,
+                        th_dec_key(j, answers, i));
+            i = i + 1;
+        }
+    };
+    let bad: bool = len(keys_list) != len(names);
+    if bad == false {
+        let i: u64 = 0;
+        while i < len(names) {
+            let found: bool = false;
+            let t: u64 = 0;
+            while t < len(keys_list) {
+                if th_eq(keys_list[t], names[i]) {
+                    found = true;
+                };
+                t = t + 1;
+            }
+            if found == false { bad = true; };
+            i = i + 1;
+        }
+    };
+    if bad {
+        return th_dec_resp_err(th_s("InvalidOutput"),
+            th_s("Google Decisions answers do not match the requested questions"));
+    };
+    let resp: ThDecResponse = th_dec_resp_err(th_s(""),
+                                               th_s(""));
+    resp.ok = true;
+    let i: u64 = 0;
+    while i < len(questions) {
+        let name: Str = th_dec_name(j, questions[i]);
+        let ans: i64 = th_dec_field(j, answers, name);
+        if ans < 0 { ans = th_dec_null(j); };
+        th_push_i64(&resp.answers,
+            th_dec_to_answer(j, questions[i], ans));
+        i = i + 1;
+    }
+    let usage_json: i64 = th_dec_field(j, data,
+                                       th_s("usage"));
+    if usage_json >= 0 {
+        resp.has_usage = true;
+        resp.usage = th_dec_usage_obj(j, usage_json,
+            th_s("total_input_tokens"),
+            th_s("total_output_tokens"), true, false);
+        let nk: Vec<Str> = Vec::new();
+        let nv: Vec<i64> = Vec::new();
+        th_push_str(&nk, th_s("usage"));
+        th_push_i64(&nv, usage_json);
+        let ok_keys: Vec<Str> = Vec::new();
+        let ok_kids: Vec<i64> = Vec::new();
+        th_push_str(&ok_keys, metadata_key);
+        th_push_i64(&ok_kids, th_dec_obj(j, nk, nv));
+        resp.has_native = true;
+        resp.native = th_dec_obj(j, ok_keys, ok_kids);
+    };
+    return resp;
+}
+fn th_dec_encode_cloudflare(j: &ThJson, provider: Str,
+                            route: Str, model_id: Str,
+                            native: i64, http_body: i64,
+                            p: &ThDecParts,
+                            questions: Vec<i64>) -> ThDecResult {
+    let inner: ThDecResult = th_dec_encode_system_one(
+        j, provider, route, th_s("root"), native, http_body,
+        p, questions);
+    if inner.ok == false { return inner; };
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_push_str(&keys, th_s("model"));
+    th_push_i64(&kids, th_dec_str(j, model_id));
+    th_push_str(&keys, th_s("input"));
+    th_push_i64(&kids, inner.node);
+    return th_dec_ok(th_dec_obj(j, keys, kids));
+}
+fn th_dec_decode_cloudflare(j: &ThJson, metadata_key: Str,
+                            questions: Vec<i64>,
+                            data: i64) -> ThDecResponse {
+    let result: i64 = th_dec_field(j, data, th_s("result"));
+    if result < 0 {
+        return th_dec_resp_err(th_s("InvalidOutput"),
+            th_s("Cloudflare Run response has no result"));
+    };
+    let inner: i64 = result;
+    if th_dec_field(j, result, th_s("answers")) < 0 {
+        inner = th_dec_field(j, result, th_s("result"));
+        if inner < 0 { inner = th_dec_null(j); };
+    };
+    return th_dec_decode_system_one(j, metadata_key,
+                                    questions, inner);
+}
+fn th_dec_path_of_api(api: Str) -> Str {
+    if th_eq(api, th_s("system-one")) {
+        return th_s("/systemone");
+    };
+    if th_eq(api, th_s("openai-decisions"))
+        || th_eq(api, th_s("google-decisions")) {
+        return th_s("/decisions");
+    };
+    return th_s("");
+}
+fn th_dec_media_input_default(provider: Str,
+                              given: Str,
+                              has_given: bool) -> Str {
+    if has_given { return given; };
+    if th_eq(provider, th_s("openrouter")) {
+        return th_s("state");
+    };
+    if th_eq(provider, th_s("baseten")) {
+        return th_s("state.messages");
+    };
+    if th_eq(provider, th_s("openai-compatible")) {
+        return th_s("root");
+    };
+    return th_s("assets");
+}
+// generate with injected send: send_ok/send_tag/send_message
+// and data node; query as parallel keys/vals (one value each)
+fn th_dec_generate(j: &ThJson, provider: Str, api: Str,
+                   model_id: Str, base_url: Str,
+                   metadata_key: Str, media_input: Str,
+                   has_media_input: bool, native: i64,
+                   http_body: i64, qk: Vec<Str>,
+                   qv: Vec<Str>, p: &ThDecParts,
+                   questions: Vec<i64>, send_ok: bool,
+                   send_tag: Str, send_message: Str,
+                   data: i64) -> ThDecResponse {
+    let valid: ThDecResult = th_dec_validate(j, questions);
+    if valid.ok == false {
+        return th_dec_resp_err(valid.tag, valid.message);
+    };
+    let mi: Str = th_dec_media_input_default(
+        provider, media_input, has_media_input);
+    let encoded: ThDecResult = th_dec_err(th_s(""),
+                                          th_s(""));
+    if th_eq(api, th_s("system-one")) {
+        let body: ThDecResult = th_dec_encode_system_one(
+            j, provider, api, mi, native, http_body, p,
+            questions);
+        if body.ok == false {
+            return th_dec_resp_err(body.tag, body.message);
+        };
+        if th_dec_kind(j, body.node) == 5 {
+            let keys: Vec<Str> = Vec::new();
+            let kids: Vec<i64> = Vec::new();
+            th_dec_fields(j, body.node, &keys, &kids);
+            th_push_str(&keys, th_s("model"));
+            th_push_i64(&kids, th_dec_str(j, model_id));
+            encoded = th_dec_ok(th_dec_obj(j, keys, kids));
+        } else {
+            encoded = body;
+        };
+    } else if th_eq(api, th_s("openai-decisions")) {
+        encoded = th_dec_encode_openai(j, provider, api,
+            model_id, native, http_body, p, questions);
+    } else if th_eq(api, th_s("google-decisions")) {
+        encoded = th_dec_encode_google(j, provider, api,
+            model_id, native, http_body, p, questions);
+    } else if th_eq(api,
+                    th_s("cloudflare-run-decisions")) {
+        encoded = th_dec_encode_cloudflare(j, provider,
+            api, model_id, native, http_body, p, questions);
+    } else {
+        return th_dec_resp_err(th_s("InvalidRequest"),
+            th_cat(th_s("unknown decision api: "), api));
+    };
+    if encoded.ok == false {
+        return th_dec_resp_err(encoded.tag,
+                               encoded.message);
+    };
+    let url: Str = th_cat(th_ht_trim_base(base_url),
+                          th_dec_path_of_api(api));
+    if len(qk) > 0 {
+        let qc: Vec<i64> = Vec::new();
+        let t: u64 = 0;
+        while t < len(qk) {
+            th_push_i64(&qc, 1);
+            t = t + 1;
+        }
+        url = th_ht_apply_query(url, qk, qc, qv);
+    };
+    if send_ok == false {
+        let resp: ThDecResponse =
+            th_dec_resp_err(send_tag, send_message);
+        resp.url = url;
+        resp.body = encoded.node;
+        return resp;
+    };
+    let resp: ThDecResponse = th_dec_resp_err(th_s(""),
+                                               th_s(""));
+    if th_eq(api, th_s("system-one")) {
+        resp = th_dec_decode_system_one(j, metadata_key,
+                                        questions, data);
+    } else if th_eq(api, th_s("openai-decisions")) {
+        resp = th_dec_decode_openai(j, metadata_key,
+                                    questions, data);
+    } else if th_eq(api, th_s("google-decisions")) {
+        resp = th_dec_decode_google(j, metadata_key,
+                                    questions, data);
+    } else {
+        resp = th_dec_decode_cloudflare(j, metadata_key,
+                                        questions, data);
+    };
+    resp.url = url;
+    resp.body = encoded.node;
+    if resp.ok == false { return resp; };
+    let answers_copy: Vec<i64> = Vec::new();
+    let t: u64 = 0;
+    while t < len(resp.answers) {
+        th_push_i64(&answers_copy, resp.answers[t]);
+        t = t + 1;
+    }
+    if th_dec_answers_match(j, questions, answers_copy)
+        == false {
+        let err: ThDecResponse = th_dec_resp_err(
+            th_s("InvalidOutput"),
+            th_s("Decision answers do not match the requested questions"));
+        err.url = url;
+        err.body = encoded.node;
+        return err;
+    };
+    return resp;
+}

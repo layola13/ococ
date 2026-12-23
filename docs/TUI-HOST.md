@@ -975,3 +975,26 @@ index, watchdog event action, pause reasons and startup sweep.
 Storage/rpc/timer execution stays an effect face. Pty --script
 goal preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Decision payload assembly landed (TUI39):
+lib/decision.ml deterministic semantics over the ThJson arena
+(numbers keep raw text; num rendering is plain decimal, the
+original string_of_float exponent form for extreme magnitudes
+is not reproduced) -- validate_questions, answers_match
+(predicate/choice/score member checks), merge_records deep
+merge, encode_questions (noul/score/choice criteria, boolean
+string-key clash), System One place_media (assets/state/
+state.messages/root, audio format mapping, inline gate) and
+encode/decode (to_answer refusal/noul/choice rank sort/score
+label sort, usage with cost, native metadata merge), OpenAI
+encode (input_text/input_json/input_image, native key mapping,
+choice description fill, predicate criteria meanings) and
+decode (refusal mapping, question-order restore), Google
+encode (media kinds, resolution gate, inline/HTTPS/Google
+ref URIs, consecutive text newline join, predicate criteria
+override) and decode, Cloudflare wrap/unwrap, path_of_api and
+generate classify with injected send outcome (media_input
+provider defaults, query application, answers-match gate).
+Transport execution stays an effect face. Pty --script
+decision preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

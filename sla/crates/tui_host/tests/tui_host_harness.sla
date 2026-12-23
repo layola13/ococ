@@ -2207,6 +2207,7 @@ fn h_visual_screens() {
     h_fileaccess();
     h_providererror();
     h_goal();
+    h_decision();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -6752,13 +6753,15 @@ fn h_goal_1() {
     h_line("goal.usable3", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"wait\",\"reason\":\"r\"}")), true, false)));
     h_line("goal.usable4", h_goal_verdict(th_goal_usable(th_goal_parse_verdict(th_s("{\"verdict\":\"done\",\"reason\":\"r\"}")), false, false)));
     h_line("goal.trim0", th_goal_trim(th_s("  a b  ")));
-    h_line("goal.trim1", th_goal_trim(th_s("\t\nx")));
+    h_line("goal.trim1", th_goal_trim(th_s("\t\nx
+")));
     h_line("goal.trim2", th_goal_trim(th_s("")));
     h_line("goal.trim3", th_goal_trim(th_s("   ")));
     h_line("goal.collapse0", th_goal_collapse_ws(th_s("a  b\tc\nd")));
     h_line("goal.collapse1", th_goal_collapse_ws(th_s("  lead")));
     h_line("goal.collapse2", th_goal_collapse_ws(th_s("trail  ")));
-    h_line("goal.collapse3", th_goal_collapse_ws(th_s("ab")));
+    h_line("goal.collapse3", th_goal_collapse_ws(th_s("a
+b")));
     h_line("goal.collapse4", th_goal_collapse_ws(th_s("")));
     h_line("goal.utf16_0", th_goal_i64(th_goal_utf16_length(th_s("abc"))));
     h_line("goal.utf16_1", th_goal_i64(th_goal_utf16_length(th_s("héllo"))));
@@ -6889,4 +6892,501 @@ fn h_goal_4() {
     h_line("goal.sweep2", th_goal_i64(th_goal_sweep(true, th_goal_make(th_s("g1"), th_s("ship it"), 0, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("boot1"))));
     h_line("goal.sweep3", th_goal_i64(th_goal_sweep(true, th_goal_make(th_s("g1"), th_s("ship it"), 1, false, th_s(""), 2, 50, false, 0, th_s("boot1"), 1000), th_s("bootX"))));
     h_line("goal.sweep4", th_goal_i64(th_goal_sweep(true, th_goal_none(), th_s("boot1"))));
+}
+
+fn h_dec_questions(j: &ThJson, s: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let node: i64 = th_json_parse(j, s);
+    if th_dec_kind(j, node) == 4 {
+        let i: i64 = 0;
+        while i < th_dec_count(j, node) {
+            th_push_i64(&out, th_dec_kid(j, node, i));
+            i = i + 1;
+        }
+    };
+    return out;
+}
+fn h_dec_opt(j: &ThJson, s: Str) -> i64 {
+    if s.len == 0 { return 0 - 1; };
+    return th_json_parse(j, s);
+}
+fn h_dec_res(j: &ThJson, r: ThDecResult) -> Str {
+    if r.ok {
+        return th_cat(th_s("ok|"),
+                      th_dec_render(j, r.node));
+    };
+    return th_cat(th_s("err|"),
+        th_cat(r.tag, th_cat(th_s("|"), r.message)));
+}
+fn h_dec_resp(j: &ThJson, r: ThDecResponse) -> Str {
+    if r.ok == false {
+        return th_cat(th_s("err|"),
+            th_cat(r.tag, th_cat(th_s("|"), r.message)));
+    };
+    let usage: Str = th_s("-");
+    if r.has_usage { usage = th_dec_render(j, r.usage); };
+    let native: Str = th_s("-");
+    if r.has_native {
+        native = th_dec_render(j, r.native);
+    };
+    return th_cat(th_s("ok|"),
+        th_cat(th_dec_render(j, th_dec_arr(j, r.answers)),
+            th_cat(th_s("|"), th_cat(usage,
+                th_cat(th_s("|"), native)))));
+}
+fn h_dec_gen(j: &ThJson, r: ThDecResponse) -> Str {
+    let body: Str = th_s("null");
+    if r.body >= 0 { body = th_dec_render(j, r.body); };
+    return th_cat(h_dec_resp(j, r),
+        th_cat(th_s("|"), th_cat(r.url,
+            th_cat(th_s("|"), body))));
+}
+fn h_dec_parts_new() -> ThDecParts {
+    return ThDecParts {
+        kinds: Vec::new(), texts: Vec::new(),
+        nodes: Vec::new(), mkind: Vec::new(),
+        mtype: Vec::new(), has_b64: Vec::new(),
+        b64: Vec::new(), has_url: Vec::new(),
+        url: Vec::new(), has_refp: Vec::new(),
+        refp: Vec::new(), has_refi: Vec::new(),
+        refi: Vec::new(), has_file: Vec::new(),
+        file: Vec::new() };
+}
+fn h_dec_push_text(p: &ThDecParts, text: Str) {
+    th_push_i64(&p.kinds, 0);
+    th_push_str(&p.texts, text);
+    th_push_i64(&p.nodes, 0 - 1);
+    th_push_str(&p.mkind, th_s(""));
+    th_push_str(&p.mtype, th_s(""));
+    th_push_i64(&p.has_b64, 0); th_push_str(&p.b64, th_s(""));
+    th_push_i64(&p.has_url, 0); th_push_str(&p.url, th_s(""));
+    th_push_i64(&p.has_refp, 0);
+    th_push_str(&p.refp, th_s(""));
+    th_push_i64(&p.has_refi, 0);
+    th_push_str(&p.refi, th_s(""));
+    th_push_i64(&p.has_file, 0);
+    th_push_str(&p.file, th_s(""));
+}
+fn h_dec_push_json(p: &ThDecParts, node: i64) {
+    th_push_i64(&p.kinds, 1);
+    th_push_str(&p.texts, th_s(""));
+    th_push_i64(&p.nodes, node);
+    th_push_str(&p.mkind, th_s(""));
+    th_push_str(&p.mtype, th_s(""));
+    th_push_i64(&p.has_b64, 0); th_push_str(&p.b64, th_s(""));
+    th_push_i64(&p.has_url, 0); th_push_str(&p.url, th_s(""));
+    th_push_i64(&p.has_refp, 0);
+    th_push_str(&p.refp, th_s(""));
+    th_push_i64(&p.has_refi, 0);
+    th_push_str(&p.refi, th_s(""));
+    th_push_i64(&p.has_file, 0);
+    th_push_str(&p.file, th_s(""));
+}
+fn h_dec_push_media(p: &ThDecParts, kind: Str, mtype: Str,
+                    b64: Str, url: Str, refp: Str,
+                    refi: Str, file: Str) {
+    th_push_i64(&p.kinds, 2);
+    th_push_str(&p.texts, th_s(""));
+    th_push_i64(&p.nodes, 0 - 1);
+    th_push_str(&p.mkind, kind);
+    th_push_str(&p.mtype, mtype);
+    if th_eq(b64, th_s("-")) {
+        th_push_i64(&p.has_b64, 0);
+        th_push_str(&p.b64, th_s(""));
+    } else {
+        th_push_i64(&p.has_b64, 1);
+        th_push_str(&p.b64, b64);
+    };
+    if th_eq(url, th_s("-")) {
+        th_push_i64(&p.has_url, 0);
+        th_push_str(&p.url, th_s(""));
+    } else {
+        th_push_i64(&p.has_url, 1);
+        th_push_str(&p.url, url);
+    };
+    if th_eq(refp, th_s("-")) {
+        th_push_i64(&p.has_refp, 0);
+        th_push_str(&p.refp, th_s(""));
+    } else {
+        th_push_i64(&p.has_refp, 1);
+        th_push_str(&p.refp, refp);
+    };
+    if th_eq(refi, th_s("-")) {
+        th_push_i64(&p.has_refi, 0);
+        th_push_str(&p.refi, th_s(""));
+    } else {
+        th_push_i64(&p.has_refi, 1);
+        th_push_str(&p.refi, refi);
+    };
+    if th_eq(file, th_s("-")) {
+        th_push_i64(&p.has_file, 0);
+        th_push_str(&p.file, th_s(""));
+    } else {
+        th_push_i64(&p.has_file, 1);
+        th_push_str(&p.file, file);
+    };
+}
+fn h_decision() {
+    let j: ThJson = th_json_new();
+    h_line("dec.validate_empty", h_dec_validate_line(&j, h_dec_questions(&j, th_s("[]"))));
+    h_line("dec.validate_ok", h_dec_validate_line(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+    h_line("dec.validate_dup", h_dec_validate_line(&j, h_dec_questions(&j, th_s("[{\"name\":\"a\",\"type\":\"predicate\"},{\"name\":\"a\",\"type\":\"score\"}]"))));
+    h_line("dec.validate_noname", h_dec_validate_line(&j, h_dec_questions(&j, th_s("[{\"type\":\"predicate\"},{\"type\":\"score\"}]"))));
+    h_line("dec.validate_one_noname", h_dec_validate_line(&j, h_dec_questions(&j, th_s("[{\"name\":\"a\"},{}]"))));
+    h_b("dec.match_ok", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"probability\":0.7},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"a\",\"probabilities\":[{\"value\":\"a\",\"probability\":0.6},{\"value\":true,\"probability\":0.3},{\"value\":\"b\",\"probability\":0.1}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":1.5,\"probabilities\":[{\"value\":0,\"probability\":0.2},{\"value\":1,\"probability\":0.5},{\"value\":2,\"probability\":0.3}]}]"))));
+    h_b("dec.match_err_answer", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"error\",\"reason\":\"refusal\"}]"))));
+    h_b("dec.match_name_mismatch", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), h_dec_questions(&j, th_s("[{\"name\":\"y\",\"type\":\"predicate\"}]"))));
+    h_b("dec.match_pred_type", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"choice\"}]"))));
+    h_b("dec.match_choice_missing_prob", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"a\",\"probabilities\":[{\"value\":\"a\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":1,\"probabilities\":[{\"value\":0},{\"value\":1},{\"value\":2}]}]"))));
+    h_b("dec.match_choice_bad", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"zzz\",\"probabilities\":[{\"value\":\"a\"},{\"value\":true},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":1,\"probabilities\":[{\"value\":0},{\"value\":1},{\"value\":2}]}]"))));
+    h_b("dec.match_score_high", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":true,\"probabilities\":[{\"value\":\"a\"},{\"value\":true},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":2.5,\"probabilities\":[{\"value\":0},{\"value\":1},{\"value\":2}]}]"))));
+    h_b("dec.match_score_neg", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\"},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"b\",\"probabilities\":[{\"value\":\"b\"},{\"value\":\"a\"},{\"value\":true}]},{\"name\":\"lvl\",\"type\":\"score\",\"score\":-0.5,\"probabilities\":[{\"value\":2},{\"value\":0},{\"value\":1}]}]"))));
+    h_b("dec.match_len_mismatch", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), h_dec_questions(&j, th_s("[]"))));
+    h_b("dec.match_unknown_qtype", th_dec_answers_match(&j, h_dec_questions(&j, th_s("[{\"name\":\"u\",\"type\":\"weird\"}]")), h_dec_questions(&j, th_s("[{\"name\":\"u\",\"type\":\"weird\"}]"))));
+    h_line("dec.merge_none_none", h_dec_merge_line(&j, th_s(""), th_s("")));
+    h_line("dec.merge_base_only", h_dec_merge_line(&j, th_s("{\"a\":1,\"b\":{\"x\":1,\"y\":2}}"), th_s("")));
+    h_line("dec.merge_patch_only", h_dec_merge_line(&j, th_s(""), th_s("{\"a\":1}")));
+    h_line("dec.merge_deep", h_dec_merge_line(&j, th_s("{\"a\":{\"x\":1,\"y\":{\"p\":1,\"q\":2}},\"b\":2}"), th_s("{\"a\":{\"y\":{\"q\":9,\"r\":3},\"z\":4},\"c\":5}")));
+    h_line("dec.merge_scalar_patch", h_dec_merge_line(&j, th_s("{\"a\":{\"x\":1}}"), th_s("{\"a\":7}")));
+    h_line("dec.merge_obj_over_scalar", h_dec_merge_line(&j, th_s("{\"a\":7}"), th_s("{\"a\":{\"x\":1}}")));
+    h_line("dec.merge_nonobj_base", h_dec_merge_line(&j, th_s("[1,2]"), th_s("{\"a\":1}")));
+    h_line("dec.merge_nonobj_patch", h_dec_merge_line(&j, th_s("{\"a\":1}"), th_s("[1]")));
+    h_line("dec.merge_null_patch_val", h_dec_merge_line(&j, th_s("{\"a\":{\"x\":1}}"), th_s("{\"a\":null}")));
+    h_line("dec.encq_all", h_dec_res(&j, th_dec_encode_questions(&j, h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")))));
+    h_line("dec.encq_unknown", h_dec_res(&j, th_dec_encode_questions(&j, h_dec_questions(&j, th_s("[{\"name\":\"u\",\"type\":\"weird\",\"instructions\":\"?\"}]")))));
+    h_line("dec.encq_bool_str_clash", h_dec_res(&j, th_dec_encode_questions(&j, h_dec_questions(&j, th_s("[{\"name\":\"c\",\"type\":\"choice\",\"instructions\":\"i\",\"choices\":[{\"value\":true},{\"value\":\"true\"}]}]")))));
+    h_line("dec.encq_no_fields", h_dec_res(&j, th_dec_encode_questions(&j, h_dec_questions(&j, th_s("[{}]")))));
+    h_line("dec.encq_score_no_levels", h_dec_res(&j, th_dec_encode_questions(&j, h_dec_questions(&j, th_s("[{\"name\":\"s\",\"type\":\"score\",\"instructions\":\"i\"}]")))));
+    h_line("dec.encq_choice_num_value", h_dec_res(&j, th_dec_encode_questions(&j, h_dec_questions(&j, th_s("[{\"name\":\"c\",\"type\":\"choice\",\"instructions\":\"i\",\"choices\":[{\"value\":3,\"description\":\"three\"}]}]")))));
+    h_line("dec.sys1_assets_text", h_dec_case_0(&j));
+    h_line("dec.sys1_assets_img", h_dec_case_1(&j));
+    h_line("dec.sys1_assets_audio_bad", h_dec_case_2(&j));
+    h_line("dec.sys1_assets_url_bad", h_dec_case_3(&j));
+    h_line("dec.sys1_state_mixed", h_dec_case_4(&j));
+    h_line("dec.sys1_state_json", h_dec_case_5(&j));
+    h_line("dec.sys1_state_audio_mpeg", h_dec_case_6(&j));
+    h_line("dec.sys1_messages_mixed", h_dec_case_7(&j));
+    h_line("dec.sys1_messages_file_bad", h_dec_case_8(&j));
+    h_line("dec.sys1_root_mixed", h_dec_case_9(&j));
+    h_decision_1(&j);
+    h_decision_2(&j);
+}
+fn h_decision_1(j: &ThJson) {
+    h_line("dec.sys1_root_file_bad", h_dec_case_10(&j));
+    h_line("dec.sys1_root_only_media", h_dec_case_11(&j));
+    h_line("dec.sys1_empty_parts", h_dec_case_12(&j));
+    h_line("dec.sys1_weird_input", h_dec_case_13(&j));
+    h_line("dec.sys1_native_http", h_dec_case_14(&j));
+    h_line("dec.sys1dec_full", h_dec_resp(&j, th_dec_decode_system_one(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), th_json_parse(&j, th_s("{\"answers\":{\"ok\":{\"type\":\"noul\",\"noul\":0.9},\"pick\":{\"type\":\"choice\",\"choice\":\"true\",\"probabilities\":{\"b\":0.1,\"true\":0.6,\"a\":0.3},\"confidence\":0.8},\"lvl\":{\"type\":\"score\",\"score\":2,\"probabilities\":{\"2\":0.5,\"0\":0.2,\"1\":0.3}}},\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cost\":0.25},\"model\":\"m1\",\"id\":\"r1\",\"provider\":\"prov\",\"provider_metadata\":{\"mk\":{\"extra\":1}}}")))));
+    h_line("dec.sys1dec_refusal", h_dec_resp(&j, th_dec_decode_system_one(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":{\"x\":{\"type\":\"refusal\",\"message\":\"no\"}}}")))));
+    h_line("dec.sys1dec_mismatch", h_dec_resp(&j, th_dec_decode_system_one(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":{\"y\":{\"type\":\"noul\",\"noul\":0.1}}}")))));
+    h_line("dec.sys1dec_no_usage", h_dec_resp(&j, th_dec_decode_system_one(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\"}}}")))));
+    h_line("dec.sys1dec_score_unknown_key", h_dec_resp(&j, th_dec_decode_system_one(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"i\",\"levels\":[{\"label\":\"a\"},{\"label\":\"b\"}]}]")), th_json_parse(&j, th_s("{\"answers\":{\"lvl\":{\"type\":\"score\",\"score\":1,\"probabilities\":{\"9\":0.5,\"1\":0.5}}}}")))));
+    h_line("dec.oai_mixed", h_dec_case_15(&j));
+    h_line("dec.oai_audio_bad", h_dec_case_16(&j));
+    h_line("dec.oai_img_none", h_dec_case_17(&j));
+    h_line("dec.oai_native_map", h_dec_case_18(&j));
+    h_line("dec.oaidec_ordered", h_dec_resp(&j, th_dec_decode_openai(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]")), th_json_parse(&j, th_s("{\"answers\":[{\"name\":\"lvl\",\"type\":\"score\",\"score\":1},{\"name\":\"ok\",\"type\":\"predicate\",\"probability\":0.5},{\"name\":\"pick\",\"type\":\"choice\",\"choice\":\"a\"}],\"usage\":{\"input_tokens\":3,\"output_tokens\":4,\"total_tokens\":99},\"model\":\"m9\"}")))));
+    h_line("dec.oaidec_refusal_extra", h_dec_resp(&j, th_dec_decode_openai(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":[{\"name\":\"x\",\"type\":\"refusal\",\"message\":\"no\"},{\"name\":\"extra\",\"type\":\"predicate\"}]}")))));
+    h_line("dec.oaidec_empty", h_dec_resp(&j, th_dec_decode_openai(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{}")))));
+    h_line("dec.goog_mixed", h_dec_case_19(&j));
+    h_line("dec.goog_pdf_url", h_dec_case_20(&j));
+    h_line("dec.goog_google_ref", h_dec_case_21(&j));
+    h_line("dec.goog_bad_media", h_dec_case_22(&j));
+    h_line("dec.goog_http_url_bad", h_dec_case_23(&j));
+    h_line("dec.goog_resolution", h_dec_case_24(&j));
+    h_line("dec.goog_resolution_low", h_dec_case_25(&j));
+    h_line("dec.googdec_full", h_dec_resp(&j, th_dec_decode_google(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.3}},\"usage\":{\"total_input_tokens\":7,\"total_output_tokens\":2}}")))));
+    h_line("dec.googdec_mismatch", h_dec_resp(&j, th_dec_decode_google(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":{}}")))));
+    h_line("dec.googdec_no_usage", h_dec_resp(&j, th_dec_decode_google(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":1}}}")))));
+    h_line("dec.cf_encode", h_dec_case_26(&j));
+    h_line("dec.cfdec_direct", h_dec_resp(&j, th_dec_decode_cloudflare(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"result\":{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.5}}}}")))));
+    h_line("dec.cfdec_nested", h_dec_resp(&j, th_dec_decode_cloudflare(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"result\":{\"result\":{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.5}}}}}")))));
+    h_line("dec.cfdec_none", h_dec_resp(&j, th_dec_decode_cloudflare(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{}")))));
+    h_line("dec.cfdec_empty_result", h_dec_resp(&j, th_dec_decode_cloudflare(&j, th_s("mk"), h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), th_json_parse(&j, th_s("{\"result\":{}}")))));
+    h_line("dec.gen_sys1_openrouter", h_dec_case_27(&j));
+    h_line("dec.gen_sys1_baseten", h_dec_case_28(&j));
+    h_line("dec.gen_sys1_compat", h_dec_case_29(&j));
+    h_line("dec.gen_sys1_default_assets", h_dec_case_30(&j));
+    h_line("dec.gen_openai", h_dec_case_31(&j));
+    h_line("dec.gen_google", h_dec_case_32(&j));
+    h_line("dec.gen_cloudflare", h_dec_case_33(&j));
+    h_line("dec.gen_unknown_api", h_dec_case_34(&j));
+}
+fn h_decision_2(j: &ThJson) {
+    h_line("dec.gen_send_error", h_dec_case_35(&j));
+    h_line("dec.gen_match_fail", h_dec_case_36(&j));
+    h_line("dec.gen_empty_questions", h_dec_case_37(&j));
+    h_line("dec.gen_explicit_media_input", h_dec_case_38(&j));
+    h_line("dec.path_sys1", th_dec_path_of_api(th_s("system-one")));
+    h_line("dec.path_oai", th_dec_path_of_api(th_s("openai-decisions")));
+    h_line("dec.path_goog", th_dec_path_of_api(th_s("google-decisions")));
+    h_line("dec.path_cf", th_dec_path_of_api(th_s("cloudflare-run-decisions")));
+    h_line("dec.path_other", th_dec_path_of_api(th_s("x")));
+    h_line("dec.total_both", h_dec_total_line(th_s("10"), th_s("5"), th_s("")));
+    h_line("dec.total_total_wins", h_dec_total_line(th_s("10"), th_s("5"), th_s("99")));
+    h_line("dec.total_none", h_dec_total_line(th_s(""), th_s(""), th_s("")));
+    h_line("dec.total_input_only", h_dec_total_line(th_s("10.5"), th_s(""), th_s("")));
+    h_line("dec.total_frac", h_dec_total_line(th_s("0.1"), th_s("0.2"), th_s("")));
+    h_line("dec.total_neg", h_dec_total_line(th_s("-3"), th_s("10"), th_s("")));
+}
+
+fn h_dec_validate_line(j: &ThJson,
+                       questions: Vec<i64>) -> Str {
+    let r: ThDecResult = th_dec_validate(j, questions);
+    if r.ok { return th_s("ok"); };
+    return th_cat(th_s("err|"),
+        th_cat(r.tag, th_cat(th_s("|"), r.message)));
+}
+fn h_dec_merge_line(j: &ThJson, base: Str, patch: Str) -> Str {
+    let keys: Vec<Str> = Vec::new();
+    let kids: Vec<i64> = Vec::new();
+    th_dec_merge_records(j, h_dec_opt(j, base),
+                         h_dec_opt(j, patch), &keys, &kids);
+    return th_dec_render(j, th_dec_obj(j, keys, kids));
+}
+fn h_dec_strs(packed: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    if packed.len == 0 { return v; };
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= packed.len {
+        if i == packed.len || str_byte(packed, i) == 1 {
+            th_push_str(&v,
+                str_sub(packed, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return v;
+}
+fn h_dec_total_line(input: Str, output: Str,
+                    total: Str) -> Str {
+    let t: Str = th_dec_total_raw(input, output, total);
+    if t.len == 0 { return th_s("-"); };
+    return th_dec_norm(t);
+}
+fn h_dec_case_0(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("assets"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_1(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("assets"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_2(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/x-wav"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("assets"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_3(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("-"), th_s("https://x/y.png"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("assets"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_4(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/x-wav"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    h_dec_push_media(&p, th_s("video"), th_s("video/mp4"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    h_dec_push_media(&p, th_s("file"), th_s("application/pdf"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("doc.pdf"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("state"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_5(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_json(&p, th_json_parse(j, th_s("{\"k\":1}")));
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("state"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_6(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/mpeg"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("state"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_7(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_json(&p, th_json_parse(j, th_s("{\"k\":1}")));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/x-wav"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("state.messages"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_8(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("file"), th_s("application/pdf"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("doc.pdf"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("state.messages"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_9(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/x-wav"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    h_dec_push_media(&p, th_s("video"), th_s("video/mp4"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("root"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_10(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("file"), th_s("application/pdf"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("doc.pdf"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("root"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_11(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("root"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_12(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("assets"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_13(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("whatever"), 0 - 1, 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_14(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_res(j, th_dec_encode_system_one(j, th_s("prov"), th_s("system-one"), th_s("assets"), h_dec_opt(j, th_s("{\"temperature\":0.5,\"x\":{\"a\":1}}")), h_dec_opt(j, th_s("{\"x\":{\"b\":2},\"stream\":true}")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_15(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_json(&p, th_json_parse(j, th_s("{\"a\":1}")));
+    h_dec_push_json(&p, th_json_parse(j, th_s("[1,2]")));
+    h_dec_push_json(&p, th_json_parse(j, th_s("[{\"a\":1},{\"b\":2}]")));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("-"), th_s("https://x/y.png"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_openai(j, th_s("openai"), th_s("openai-decisions"), th_s("m9"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_16(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/x-wav"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_openai(j, th_s("openai"), th_s("openai-decisions"), th_s("m9"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_17(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("-"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_openai(j, th_s("openai"), th_s("openai-decisions"), th_s("m9"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_18(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_res(j, th_dec_encode_openai(j, th_s("openai"), th_s("openai-decisions"), th_s("m9"), h_dec_opt(j, th_s("{\"promptCacheKey\":\"k1\",\"safetyIdentifier\":\"s1\",\"other\":true}")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_19(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_json(&p, th_json_parse(j, th_s("{\"k\":1}")));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("audio"), th_s("audio/x-wav"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    h_dec_push_media(&p, th_s("file"), th_s("application/pdf"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("doc.pdf"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_20(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("file"), th_s("Application/PDF"), th_s("-"), th_s("HTTPS://x/doc.pdf"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_21(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("-"), th_s("-"), th_s("google"), th_s("files/abc"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_22(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("file"), th_s("text/plain"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_23(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("-"), th_s("http://x/y.png"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_24(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("video"), th_s("video/mp4"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("{\"mediaResolution\":\"ultra_high\",\"keep\":1}")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_25(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    h_dec_push_media(&p, th_s("video"), th_s("video/mp4"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("-"));
+    return h_dec_res(j, th_dec_encode_google(j, th_s("google"), th_s("google-decisions"), th_s("g1"), h_dec_opt(j, th_s("{\"mediaResolution\":\"low\"}")), 0 - 1, &p, h_dec_questions(j, th_s("[{\"name\":\"ok\",\"type\":\"predicate\",\"instructions\":\"Is it ok?\",\"criteria\":{\"true\":\"yes it is\",\"false\":\"no\"}},{\"name\":\"pick\",\"type\":\"choice\",\"instructions\":\"Pick\",\"choices\":[{\"value\":\"a\",\"description\":\"Alpha\"},{\"value\":true,\"description\":\"Bool\"},{\"value\":\"b\"}]},{\"name\":\"lvl\",\"type\":\"score\",\"instructions\":\"Rate\",\"levels\":[{\"label\":\"low\"},{\"label\":\"mid\",\"description\":\"middle\"},{\"label\":\"high\"}]}]"))));
+}
+fn h_dec_case_26(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_res(j, th_dec_encode_cloudflare(j, th_s("cf"), th_s("cloudflare-run-decisions"), th_s("c1"), 0 - 1, 0 - 1, &p, h_dec_questions(&j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]"))));
+}
+fn h_dec_case_27(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openrouter"), th_s("system-one"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
+}
+fn h_dec_case_28(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("baseten"), th_s("system-one"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
+}
+fn h_dec_case_29(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openai-compatible"), th_s("system-one"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
+}
+fn h_dec_case_30(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("other"), th_s("system-one"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
+}
+fn h_dec_case_31(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openai"), th_s("openai-decisions"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("api-versionx")), h_dec_strs(th_s("2024-01-01a b")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":[{\"name\":\"x\",\"type\":\"predicate\",\"probability\":0.9}]}"))));
+}
+fn h_dec_case_32(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("google"), th_s("google-decisions"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
+}
+fn h_dec_case_33(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("cf"), th_s("cloudflare-run-decisions"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"result\":{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}}"))));
+}
+fn h_dec_case_34(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("prov"), th_s("nope"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("null"))));
+}
+fn h_dec_case_35(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openai"), th_s("openai-decisions"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), false, th_s("Transport"), th_s("connection reset"), th_json_parse(j, th_s("null"))));
+}
+fn h_dec_case_36(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openai"), th_s("openai-decisions"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":[{\"name\":\"x\",\"type\":\"choice\"}]}"))));
+}
+fn h_dec_case_37(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openai"), th_s("openai-decisions"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s(""), false, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("null"))));
+}
+fn h_dec_case_38(j: &ThJson) -> Str {
+    let p: ThDecParts = h_dec_parts_new();
+    h_dec_push_text(&p, th_s("hello"));
+    h_dec_push_media(&p, th_s("image"), th_s("image/png"), th_s("QUJD"), th_s("-"), th_s("-"), th_s("-"), th_s("pic.png"));
+    return h_dec_gen(j, th_dec_generate(j, th_s("openrouter"), th_s("system-one"), th_s("mod1"), th_s("https://api.example.com/v1/"), th_s("mk"), th_s("root"), true, 0 - 1, 0 - 1, h_dec_strs(th_s("")), h_dec_strs(th_s("")), &p, h_dec_questions(j, th_s("[{\"name\":\"x\",\"type\":\"predicate\",\"instructions\":\"X?\"}]")), true, th_s("Transport"), th_s(""), th_json_parse(j, th_s("{\"answers\":{\"x\":{\"type\":\"noul\",\"noul\":0.9}}}"))));
 }
