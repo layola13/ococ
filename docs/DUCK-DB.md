@@ -2919,3 +2919,92 @@ OS 页缓存经每轮拷贝为暖态，「冷」指新进程无内存
   phase37 约 5%。领域层调用点改走键控/元数据/
   批量/prefetch API 仍是主增量项；断电耐久、
   真实定义图形态未验。
+
+## 第四十阶段（2026-12-23，批量 span/chunk 成本回收）
+
+目标：批量全行查恢复 phase37 水平（0.0149s）且文件
+不涨。无格式变更（DUCKDB7 同 phase39），large/DAG
+文件大小与 phase39 逐字相同。
+
+### 定位
+
+phase39 批量仍逊 phase37 约 5%。拆解（defgraph
+large，新进程 hash_sample 先行）：批量 span 路径
+不查已验证子块缓存——两跳形态（先按 def_id 单查
+抽 hash、再按 hash 批量）里 defs 行子块刚验进缓存，
+批量却整段 span 重读重验；span 验过的子块流式不
+留存，重复批量/后续单查再付一遍；且批量管道
+（探针分组排序、slot 三元组+ref、List.sort、span
+take 列表、probe/parse 闭包与元组）每 key 多分配
+约 110 词（minor_words 批量约 432k vs 单查 322k/
+1000 key，GC promotion 随之放大）。span 合并阈值
+（packed/U gap 0/2K/8K/32K）与探针分组开/关实测
+均无收益，阈值保持 gap<=8KiB、span<=1MiB 不变。
+
+### 机制
+
+- 批量 packed 取行先查已验证子块缓存：整行子块
+  全驻留则直接从缓存视图解析（单子块原地、多
+  子块拼装），不再进 span；部分驻留仍走 span 且
+  全部需验子块从新 span 字节整验。
+- span 验过的需验子块留存进同一缓存（arena 拷贝，
+  同 8192 条/4MiB 双界整清；已驻留/不可键控跳过），
+  批量与单查共享一份已验证缓存。
+- 批量管道数组化：探针按候选块分桶（免分组排序）、
+  结果槽/fetch/span 扫描全走数组原地排序与下标
+  扫描、keys 数组只建一次；probe/parse 辅助函数
+  顶层化去闭包，varint 值/端点、compact key 形状、
+  compare_cell、probe_estimate 去元组/option 分配；
+  块视图持久化 compact 行偏移 memo（同 restart
+  组内续走，视图重建时重置）。
+- 损坏语义与单查逐字一致：已验证进缓存的字节
+  两路都从缓存答；未驻留需验子块整验、损坏整批
+  报错；gap 子块只读不验；meta 不碰行字节
+  （单测覆盖驻留/部分驻留/留存/新鲜加载对照）。
+
+### 实测（defgraph REPORT phase40 节，交错 11 轮中位）
+
+- large 文件 109,996,075B（与 phase39 相同）vs
+  sqlite 138,194,944B（小约 20%）。meta key1000
+  0.0077 vs sqlite 0.0185s；全行单查 0.0141 vs
+  0.0192s（反超约 27%）、全行批量 0.0152 vs
+  0.0192s（约 21%）；同场 phase39 二进制批量
+  0.0161s，phase40 批量快约 6%；batch100 全行
+  批量 0.0011 vs sqlite 0.0018s（phase39 0.0014）。
+  与 phase37 批量 0.0149s 绝对值仍差约 2%（本场
+  phase39 二进制亦读 0.0161 vs 其报告 0.0157，
+  机器条件略慢；sqlite/meta 锚点基本持平），明记
+  未完全达标。装载单轮 insert 1.084 + save
+  2.002 = 3.086s（单轮，含机器噪声）。
+- 分层 DAG 文件 3,198,824B（与 phase39 相同）vs
+  sqlite 3,354,624B，反超约 4.6%。冷闭包 full
+  0.8ms vs sqlite 1.0ms、meta 0.6ms，热
+  0.22/0.17ms vs 0.42ms，打开 0.2ms vs 1.0ms；
+  闭包 n=136、和 3,977,320 两侧一致。
+
+### 测试与读数
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase40 18/18 ok：无格式变更、
+  缓存驻留批量精确/顺序/重复/缺失、冷批量留存后
+  损坏文件重复批量与单查从缓存答而新鲜加载报错、
+  部分驻留混合批量、meta 不受行损坏影响、gap
+  子块损坏批量仍答而触及报错、多子块行驻留/
+  新鲜对照、大行 'U' 批量重复/顺序、overlay 行
+  与快照行同批。
+- phase19-39 基线 1099 ok 全过，加 phase40 共
+  1117 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite 逐个
+  rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- 批量全行查较 phase39 同场快约 6%、反超 sqlite
+  约 21%，文件不涨；距 phase37 批量绝对值仍差
+  约 2%（见上机器条件注）。剩余批量-单查差主要
+  是结果全量驻留的 GC promotion 与探针/解析
+  分配；领域层调用点改走键控/元数据/批量/
+  prefetch API 仍是主增量项；断电耐久、真实
+  定义图形态未验。

@@ -305,6 +305,25 @@
    first touch, metadata never touches row bytes.  See
    docs/DUCK-DB.md phase 39.
 
+   Phase 40: batch span/chunk cost, no format change.
+   Phase 39's batch still trailed phase 37 (~5%): its
+   span path ignored the verified sub-chunk cache, so
+   the two-hop shape (rows just fetched singly by one
+   index, then batched by another) re-read and
+   re-verified bytes already checked, span-verified
+   chunks were streamed unretained, and the batch
+   plumbing (probe grouping sort, slot triples with
+   refs, list sorts, span take lists, probe/parse
+   closures and tuples) allocated ~110 words per key
+   over the single chain.  Now fully resident rows
+   parse from cache views, span-verified needed
+   sub-chunks are retained in the same cache, probe
+   keys bucket by block, results/fetches/spans run on
+   arrays, and the probe/parse helpers are top-level
+   tuple-free functions.  Corruption semantics match
+   the single fetch exactly.  See docs/DUCK-DB.md
+   phase 40.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -473,6 +492,16 @@ type block_view = {
      instead of walking the delta chain per comparison) *)
   mutable bv_keys : cell array option;
   mutable bv_probes : int;
+  (* phase 40: last compact row offset decoded in this
+     view (entry index, offset; index -1 = none).  A
+     function of the block bytes alone, like [bv_offsets];
+     batch probes visit a block's keys in ascending order
+     so the restart-chain walk resumes from the previous
+     entry instead of re-walking up to 15 deltas per key.
+     Reset when the view is rebuilt (bulk fill), never
+     trusted across different bytes. *)
+  mutable bv_memo_i : int;
+  mutable bv_memo_offset : int;
 }
 
 type sorted_index = {
@@ -4862,14 +4891,17 @@ let header_payload db =
 (* Total order on key cells for sorted index segments:
    Null < Int < Text; [compare_cell a b = 0] iff [a = b]. *)
 let compare_cell a b =
-  match (a, b) with
-  | Null, Null -> 0
-  | Null, _ -> -1
-  | _, Null -> 1
-  | Int x, Int y -> Int64.compare x y
-  | Int _, Text _ -> -1
-  | Text _, Int _ -> 1
-  | Text x, Text y -> String.compare x y
+  match a with
+  | Null -> (match b with Null -> 0 | _ -> -1)
+  | Int x -> (
+      match b with
+      | Null -> 1
+      | Int y -> Int64.compare x y
+      | Text _ -> -1)
+  | Text x -> (
+      match b with
+      | Null | Int _ -> 1
+      | Text y -> String.compare x y)
 
 (* Phase 32 monotone estimate value of a key cell for
    interpolation search inside an index block: Int keys
@@ -7098,7 +7130,8 @@ let bulk_fill_arena db path frame_offset si =
             { bv_data = Bytes.unsafe_to_string chunk;
               bv_start = blk.blk_offset - first_offset;
               bv_len = blk.blk_len; bv_verified = false;
-              bv_offsets; bv_keys; bv_probes })
+              bv_offsets; bv_keys; bv_probes;
+              bv_memo_i = -1; bv_memo_offset = 0 })
         blocks;
       true
     with Corrupt _ | Unix.Unix_error _ -> false
@@ -7143,14 +7176,16 @@ let block_view_for_probe db path frame_offset si bi =
             { bv_data = Bytes.unsafe_to_string chunk;
               bv_start = off; bv_len = blk.blk_len;
               bv_verified = false; bv_offsets = None;
-              bv_keys = None; bv_probes = 0 }
+              bv_keys = None; bv_probes = 0;
+              bv_memo_i = -1; bv_memo_offset = 0 }
         | None ->
             { bv_data =
                 read_exact_at fd
                   (frame_offset + 4 + blk.blk_offset) blk.blk_len;
               bv_start = 0; bv_len = blk.blk_len;
               bv_verified = false; bv_offsets = None;
-              bv_keys = None; bv_probes = 0 }
+              bv_keys = None; bv_probes = 0;
+              bv_memo_i = -1; bv_memo_offset = 0 }
       in
       verify_block_view si blk view;
       Hashtbl.replace si.si_block_cache bi view;
@@ -7163,6 +7198,22 @@ let block_view_for_probe db path frame_offset si bi =
    decoder made.  [key_cell_end] gives the position just
    past the cell for a match, re-checking the same
    bounds. *)
+(* Phase 40: lexicographic compare of the [n] bytes at
+   [data.[start ..]] with [wanted], no ref cells (the
+   probe binary search calls this per step for Text
+   keys). *)
+let rec compare_text_go data start n wanted m i =
+  if i >= n || i >= m then compare n m
+  else
+    let x = Char.code data.[start + i] in
+    let y = Char.code wanted.[i] in
+    if x < y then -1
+    else if x > y then 1
+    else compare_text_go data start n wanted m (i + 1)
+
+let compare_text_at data start n wanted =
+  compare_text_go data start n wanted (String.length wanted) 0
+
 let compare_key_at data pos limit key =
   if pos < 0 || pos >= limit then
     raise (Corrupt "index entry out of range");
@@ -7191,16 +7242,7 @@ let compare_key_at data pos limit key =
         Int64.compare (String.get_int64_be data (pos + 1)) wanted
     | Text wanted ->
         let n = u32_of_string data (pos + 1) in
-        let start = pos + 5 in
-        let m = String.length wanted in
-        let i = ref 0 and c = ref 0 in
-        while !c = 0 && !i < n && !i < m do
-          let x = Char.code data.[start + !i] in
-          let y = Char.code wanted.[!i] in
-          if x < y then c := -1 else if x > y then c := 1;
-          incr i
-        done;
-        if !c <> 0 then !c else compare n m
+        compare_text_at data (pos + 5) n wanted
 
 let key_cell_end data pos limit =
   match data.[pos] with
@@ -7219,14 +7261,18 @@ let key_cell_end data pos limit =
 (* Phase 37 compact-key twins of [compare_key_at] /
    [key_cell_end] for 'U' entries; same bounds and
    cell-size checks. *)
+(* Phase 40: rank and end packed in one int
+   ([end lsl 2 lor rank]) so the probe compare allocates
+   no tuple per binary-search step; bounds and cell-size
+   checks unchanged. *)
 let compact_key_shape data pos limit =
   if pos < 0 || pos >= limit then
     raise (Corrupt "index entry out of range");
   let tag = Char.code data.[pos] in
-  if tag = 0 then (0, pos + 1)
+  if tag = 0 then ((pos + 1) lsl 2) lor 0
   else if tag >= 1 && tag <= 8 then begin
     if pos + 1 + tag > limit then raise (Corrupt "truncated");
-    (1, pos + 1 + tag)
+    ((pos + 1 + tag) lsl 2) lor 1
   end
   else if tag = 9 then begin
     (* uvarint length, then bytes *)
@@ -7241,17 +7287,19 @@ let compact_key_shape data pos limit =
     let n, start = varint (pos + 1) 0 0 in
     if n > max_cell_bytes then raise (Corrupt "cell over bound");
     if start + n > limit then raise (Corrupt "truncated");
-    (2, start + n)
+    ((start + n) lsl 2) lor 2
   end
   else if tag >= 16 then begin
     let n = tag - 16 in
     if pos + 1 + n > limit then raise (Corrupt "truncated");
-    (2, pos + 1 + n)
+    ((pos + 1 + n) lsl 2) lor 2
   end
   else raise (Corrupt "bad compact cell tag")
 
 let compare_key_at_compact data pos limit key =
-  let entry_rank, entry_end = compact_key_shape data pos limit in
+  let shape = compact_key_shape data pos limit in
+  let entry_rank = shape land 3 in
+  let entry_end = shape lsr 2 in
   let key_rank = match key with Null -> 0 | Int _ -> 1 | Text _ -> 2 in
   if entry_rank <> key_rank then compare entry_rank key_rank
   else
@@ -7276,31 +7324,24 @@ let compare_key_at_compact data pos limit key =
             (start, len)
           else (pos + 1, n)
         in
-        let m = String.length wanted in
-        let i = ref 0 and c = ref 0 in
-        while !c = 0 && !i < n && !i < m do
-          let x = Char.code data.[start + !i] in
-          let y = Char.code wanted.[!i] in
-          if x < y then c := -1 else if x > y then c := 1;
-          incr i
-        done;
-        if !c <> 0 then !c else compare n m
+        compare_text_at data start n wanted
 
 let key_cell_end_compact data pos limit =
-  snd (compact_key_shape data pos limit)
+  compact_key_shape data pos limit lsr 2
 
 (* First block whose last key >= [key] (candidate start),
    by directory binary search. *)
-let candidate_first si key =
-  let blocks = si.si_blocks in
-  let lo = ref 0 and hi = ref (Array.length blocks) in
-  while !lo < !hi do
-    let mid = (!lo + !hi) / 2 in
+let rec candidate_first_go blocks key lo hi =
+  if lo >= hi then lo
+  else
+    let mid = (lo + hi) / 2 in
     if compare_cell blocks.(mid).blk_last key < 0 then
-      lo := mid + 1
-    else hi := mid
-  done;
-  !lo
+      candidate_first_go blocks key (mid + 1) hi
+    else candidate_first_go blocks key lo mid
+
+let candidate_first si key =
+  candidate_first_go si.si_blocks key 0
+    (Array.length si.si_blocks)
 
 (* Candidate block range [first, past): blocks whose
    [first, last] range can hold [key].  Phase 32: one
@@ -7308,18 +7349,18 @@ let candidate_first si key =
    block's first key is still <= [key] -- that walk only
    crosses blocks a duplicate span actually reaches,
    which the caller probes anyway. *)
+let rec candidate_range_go blocks n_blocks key past =
+  if
+    past < n_blocks
+    && compare_cell blocks.(past).blk_first key <= 0
+  then candidate_range_go blocks n_blocks key (past + 1)
+  else past
+
 let candidate_range si key =
   let blocks = si.si_blocks in
-  let n_blocks = Array.length blocks in
   let first = candidate_first si key in
-  let past = ref first in
-  while
-    !past < n_blocks
-    && compare_cell blocks.(!past).blk_first key <= 0
-  do
-    incr past
-  done;
-  (first, !past)
+  (first,
+   candidate_range_go blocks (Array.length blocks) key first)
 
 (* Skip [n] covering-metadata cells at [pos] without
    decoding values (full-row probes); shape and bounds
@@ -7397,23 +7438,38 @@ let zigzag_at data pos limit =
   let v, p = uvarint_at data pos limit in
   ((v lsr 1) lxor (-(v land 1)), p)
 
-(* Tuple-free zigzag value at [pos] for probe hot paths;
-   same bounds as [zigzag_at]. *)
+(* Phase 40: tuple- and ref-free varint values for probe
+   hot paths; same bounds as [uvarint_at] / [zigzag_at].
+   The restart-chain offset walk and the delta-key
+   compare call these per entry step, where the tuple
+   (and the old ref cells) were pure allocation. *)
+let rec uvarint_value_go data limit p shift acc =
+  if p >= limit then raise (Corrupt "truncated");
+  if shift > 28 then raise (Corrupt "varint overflow");
+  let b = Char.code data.[p] in
+  let acc = acc lor ((b land 0x7f) lsl shift) in
+  if b land 0x80 = 0 then acc
+  else uvarint_value_go data limit (p + 1) (shift + 7) acc
+
+let uvarint_value_at data pos limit =
+  uvarint_value_go data limit pos 0 0
+
 let zigzag_value_at data pos limit =
-  let p = ref pos in
-  let shift = ref 0 in
-  let acc = ref 0 in
-  let more = ref true in
-  while !more do
-    if !p >= limit then raise (Corrupt "truncated");
-    if !shift > 28 then raise (Corrupt "varint overflow");
-    let b = Char.code data.[!p] in
-    acc := !acc lor ((b land 0x7f) lsl !shift);
-    shift := !shift + 7;
-    incr p;
-    if b land 0x80 = 0 then more := false
-  done;
-  (!acc lsr 1) lxor (-(!acc land 1))
+  let v = uvarint_value_at data pos limit in
+  (v lsr 1) lxor (-(v land 1))
+
+(* End position of the varint at [pos], same bounds and
+   overflow checks as [uvarint_at]; for fields the probe
+   only skips, where the (value, end) tuple was pure
+   allocation. *)
+let rec uvarint_end_go data limit p shift =
+  if p >= limit then raise (Corrupt "truncated");
+  if shift > 28 then raise (Corrupt "varint overflow");
+  if Char.code data.[p] land 0x80 = 0 then p + 1
+  else uvarint_end_go data limit (p + 1) (shift + 7)
+
+let uvarint_end_at data pos limit =
+  uvarint_end_go data limit pos 0
 
 (* Phase 38 'P' packed-entry field helpers.  Tag 10 is
    the delta marker in both key and metadata position
@@ -7453,18 +7509,18 @@ let packed_key_at data limit entry_pos base i =
   end
 
 (* Skip [n] packed metadata cells at [pos]. *)
-let skip_meta_cells_packed data pos limit n =
-  let rec cells pos k =
-    if k = 0 then pos
-    else begin
-      if pos >= limit then raise (Corrupt "truncated");
-      if Char.code data.[pos] = 10 then
-        cells (snd (zigzag_at data (pos + 1) limit)) (k - 1)
-      else
-        cells (skip_meta_cells_compact data pos limit 1) (k - 1)
-    end
-  in
-  cells pos n
+let rec skip_meta_cells_packed data pos limit n =
+  if n = 0 then pos
+  else begin
+    if pos >= limit then raise (Corrupt "truncated");
+    if Char.code data.[pos] = 10 then
+      skip_meta_cells_packed data
+        (uvarint_end_at data (pos + 1) limit) limit (n - 1)
+    else
+      skip_meta_cells_packed data
+        (skip_meta_cells_compact data pos limit 1) limit
+        (n - 1)
+  end
 
 (* Decode [n] packed metadata cells at [pos], updating
    [prev] (per-column previous Int metadata, [None] when
@@ -7508,18 +7564,147 @@ let packed_meta_at data pos limit n prev =
    searches, and after one estimated probe it binary
    searches the narrowed range, so the worst case stays
    logarithmic and the result is identical either way. *)
+(* Phase 40: -1 for no estimate, instead of an option
+   allocation per probe. *)
 let probe_estimate blk key count =
   let fa = blk.blk_first_est and fb = blk.blk_last_est in
-  if fb <= fa then None
+  if fb <= fa then -1
   else
-    match (blk.blk_first, key) with
-    | Int _, Int _ | Text _, Text _ ->
-        let r = (key_estimate_value key -. fa) /. (fb -. fa) in
-        Some
-          (if r <= 0.0 then 0
-           else if r >= 1.0 then count - 1
-           else int_of_float (r *. float_of_int count))
-    | _ -> None
+    match blk.blk_first with
+    | Int _ -> (
+        match key with
+        | Int _ ->
+            let r =
+              (key_estimate_value key -. fa) /. (fb -. fa)
+            in
+            if r <= 0.0 then 0
+            else if r >= 1.0 then count - 1
+            else int_of_float (r *. float_of_int count)
+        | _ -> -1)
+    | Text _ -> (
+        match key with
+        | Text _ ->
+            let r =
+              (key_estimate_value key -. fa) /. (fb -. fa)
+            in
+            if r <= 0.0 then 0
+            else if r >= 1.0 then count - 1
+            else int_of_float (r *. float_of_int count)
+        | _ -> -1)
+    | Null -> -1
+
+(* Phase 40: probe helpers at top level.  As closures
+   inside [probe_block] they allocated an environment
+   block per probed key (entry position, key compare,
+   compact row offset, plus their ref cells); the batch
+   and single chains both probe once per key, so the
+   allocation sat on every lookup.  Semantics identical
+   to the closure forms. *)
+let probe_entry_pos si packed_offsets bytes base i =
+  base
+  + (if si.si_packed then packed_offsets.(i)
+     else if si.si_slim then
+       (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
+       lor Char.code bytes.[base + 5 + (2 * i)]
+     else u32_of_string bytes (base + 4 + (4 * i)))
+
+let probe_compare_at si bytes limit key pos =
+  if si.si_compact then
+    compare_key_at_compact bytes pos limit key
+  else compare_key_at bytes pos limit key
+
+(* Packed keys may be delta-coded (Int keys only, tag
+   10); a full compact key compares in place exactly as
+   'U', a delta key reconstructs from the block base,
+   and a view probed repeatedly caches every decoded key
+   for O(1) warm compares (see [probe_block]). *)
+let probe_compare_i si blk key view packed_offsets bytes
+    base limit i =
+  if si.si_packed then
+    match view.bv_keys with
+    | Some keys -> compare_cell keys.(i) key
+    | None ->
+        let pos =
+          probe_entry_pos si packed_offsets bytes base i
+        in
+        if Char.code bytes.[pos] <> 10 then
+          probe_compare_at si bytes limit key pos
+        else
+          (match key with
+           | Int wanted -> (
+               match blk.blk_first with
+               | Int first ->
+                   Int64.compare
+                     (Int64.add first
+                        (Int64.of_int
+                           (zigzag_value_at bytes (pos + 1)
+                              limit)))
+                     wanted
+               | _ ->
+                   raise
+                     (Corrupt
+                        "packed key delta without base"))
+           | Text _ -> -1 (* Int delta key < Text *)
+           | Null -> 1 (* Int delta key > Null *))
+  else
+    probe_compare_at si bytes limit key
+      (probe_entry_pos si packed_offsets bytes base i)
+
+(* Phase 37 'U'/'P' row offset for entry [i]: absolute
+   uvarint at the restart entry [i - i mod 16], zigzag
+   deltas after it; at most 15 key skips + varint reads,
+   resuming from the view memo when it lies inside the
+   same restart group (phase 40). *)
+let probe_compact_row_offset si view packed_offsets bytes
+    base limit i =
+  if view.bv_memo_i = i then view.bv_memo_offset
+  else begin
+    let restart = i - (i mod 16) in
+    let offset = ref 0 in
+    let from =
+      if view.bv_memo_i >= restart && view.bv_memo_i < i
+      then begin
+        offset := view.bv_memo_offset;
+        view.bv_memo_i + 1
+      end
+      else restart
+    in
+    for j = from to i do
+      let pos =
+        probe_entry_pos si packed_offsets bytes base j
+      in
+      let p =
+        if si.si_packed then packed_key_end bytes pos limit
+        else key_cell_end_compact bytes pos limit
+      in
+      if j = restart then
+        offset := uvarint_value_at bytes p limit
+      else
+        offset := !offset + zigzag_value_at bytes p limit
+    done;
+    if !offset < 0 then
+      raise (Corrupt "index row offset out of range");
+    view.bv_memo_i <- i;
+    view.bv_memo_offset <- !offset;
+    !offset
+  end
+
+(* Leftmost entry with key >= [key] in [lo, hi). *)
+let rec probe_search si blk key view packed_offsets bytes
+    base limit lo hi =
+  if lo >= hi then lo
+  else
+    let mid = (lo + hi) / 2 in
+    if
+      probe_compare_i si blk key view packed_offsets bytes
+        base limit mid
+      < 0
+    then
+      probe_search si blk key view packed_offsets bytes
+        base limit (mid + 1) hi
+    else
+      probe_search si blk key view packed_offsets bytes
+        base limit lo mid
 
 (* Entries for [key] inside one verified block view,
    insertion order, each with covering metadata ([Some]
@@ -7563,19 +7748,6 @@ let probe_block ~want_meta si blk key view =
           offsets
     else [||]
   in
-  let entry_pos i =
-    base
-    + (if si.si_packed then packed_offsets.(i)
-       else if si.si_slim then
-         (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
-         lor Char.code bytes.[base + 5 + (2 * i)]
-       else u32_of_string bytes (base + 4 + (4 * i)))
-  in
-  let compare_at pos =
-    if si.si_compact then
-      compare_key_at_compact bytes pos limit key
-    else compare_key_at bytes pos limit key
-  in
   (* packed keys may be delta-coded (Int keys only, tag
      10); a full compact key compares in place exactly
      as 'U', a delta key reconstructs from its restart
@@ -7589,85 +7761,45 @@ let probe_block ~want_meta si blk key view =
       let keys = Array.make count Null in
       for i = 0 to count - 1 do
         keys.(i) <-
-          packed_key_at bytes limit entry_pos blk.blk_first i
+          packed_key_at bytes limit
+            (probe_entry_pos si packed_offsets bytes base)
+            blk.blk_first i
       done;
       view.bv_keys <- Some keys
     end
   end;
-  let compare_i i =
-    if si.si_packed then
-      match view.bv_keys with
-      | Some keys -> compare_cell keys.(i) key
-      | None ->
-          let pos = entry_pos i in
-          if Char.code bytes.[pos] <> 10 then compare_at pos
-          else
-            match (key, blk.blk_first) with
-            | Int wanted, Int base ->
-                Int64.compare
-                  (Int64.add base
-                     (Int64.of_int
-                        (zigzag_value_at bytes (pos + 1) limit)))
-                  wanted
-            | Int _, _ ->
-                raise (Corrupt "packed key delta without base")
-            | Text _, _ -> -1 (* Int delta key < Text *)
-            | Null, _ -> 1 (* Int delta key > Null *)
-    else compare_at (entry_pos i)
-  in
-  (* phase 37 'U' row offset for entry [i]: absolute
-     uvarint at the restart entry [i - i mod 16], zigzag
-     deltas after it; at most 15 key skips + varint reads *)
-  let last_compact = ref (-1, 0) in
-  let compact_row_offset i =
-    let restart = i - (i mod 16) in
-    let offset = ref 0 in
-    let from =
-      match !last_compact with
-      | prev_i, prev_offset
-        when prev_i >= restart && prev_i < i ->
-          offset := prev_offset;
-          prev_i + 1
-      | _ -> restart
-    in
-    for j = from to i do
-      let p =
-        if si.si_packed then
-          packed_key_end bytes (entry_pos j) limit
-        else key_cell_end_compact bytes (entry_pos j) limit
-      in
-      if j = restart then begin
-        let v, _ = uvarint_at bytes p limit in
-        offset := v
-      end
-      else
-        offset :=
-          !offset + zigzag_value_at bytes p limit
-    done;
-    if !offset < 0 then
-      raise (Corrupt "index row offset out of range");
-    last_compact := (i, !offset);
-    !offset
-  in
   (* leftmost entry with key >= [key]: one interpolation
      probe when the directory range estimates a position,
      binary search after that *)
-  let lo = ref 0 and hi = ref count in
-  (match probe_estimate blk key count with
-   | Some est when count > 16 ->
-       let est = max 0 (min (count - 1) est) in
-       if compare_i est < 0 then lo := est + 1 else hi := est
-   | _ -> ());
-  while !lo < !hi do
-    let mid = (!lo + !hi) / 2 in
-    if compare_i mid < 0 then lo := mid + 1 else hi := mid
-  done;
+  let lo, hi =
+    let est = probe_estimate blk key count in
+    if est >= 0 && count > 16 then begin
+      let est = max 0 (min (count - 1) est) in
+      if
+        probe_compare_i si blk key view packed_offsets
+          bytes base limit est
+        < 0
+      then (est + 1, count)
+      else (0, est)
+    end
+    else (0, count)
+  in
+  let start =
+    probe_search si blk key view packed_offsets bytes base
+      limit lo hi
+  in
   let found = ref [] in
-  let i = ref !lo in
+  let i = ref start in
   let more = ref true in
   while !more && !i < count do
-    let pos = entry_pos !i in
-    if compare_i !i <> 0 then more := false
+    let pos =
+      probe_entry_pos si packed_offsets bytes base !i
+    in
+    if
+      probe_compare_i si blk key view packed_offsets bytes
+        base limit !i
+      <> 0
+    then more := false
     else begin
       let p =
         if si.si_packed then packed_key_end bytes pos limit
@@ -7686,21 +7818,23 @@ let probe_block ~want_meta si blk key view =
         if si.si_packed then begin
           (* phase 38: as 'U' but no per-entry checksum;
              segment chunk checksums verify the row *)
-          let row_offset = compact_row_offset !i in
-          let _offset_field, p =
-            if !i mod 16 = 0 then uvarint_at bytes p limit
-            else zigzag_at bytes p limit
+          let row_offset =
+            probe_compact_row_offset si view packed_offsets
+              bytes base limit !i
           in
-          let row_len, p = uvarint_at bytes p limit in
+          let p = uvarint_end_at bytes p limit in
+          let row_len = uvarint_value_at bytes p limit in
+          let p = uvarint_end_at bytes p limit in
           (row_offset, row_len, Chunk64, 0, p)
         end
         else if si.si_compact then begin
-          let row_offset = compact_row_offset !i in
-          let _offset_field, p =
-            if !i mod 16 = 0 then uvarint_at bytes p limit
-            else zigzag_at bytes p limit
+          let row_offset =
+            probe_compact_row_offset si view packed_offsets
+              bytes base limit !i
           in
-          let row_len, p = uvarint_at bytes p limit in
+          let p = uvarint_end_at bytes p limit in
+          let row_len = uvarint_value_at bytes p limit in
+          let p = uvarint_end_at bytes p limit in
           if p + 8 > limit then raise (Corrupt "truncated");
           let checksum = Lane64 (String.get_int64_be bytes p) in
           (row_offset, row_len, checksum, 0, p + 8)
@@ -7764,7 +7898,12 @@ let probe_block ~want_meta si blk key view =
           let prev = Array.make si.si_meta_cols None in
           let meta = ref [] and end_pos = ref p in
           for j = restart to !i do
-            let jp = packed_key_end bytes (entry_pos j) limit in
+            let jp =
+              packed_key_end bytes
+                (probe_entry_pos si packed_offsets bytes base
+                   j)
+                limit
+            in
             let _, jp =
               if j mod 16 = 0 then uvarint_at bytes jp limit
               else zigzag_at bytes jp limit
@@ -8547,47 +8686,59 @@ let index_entries_for_key db ki t col key =
    then probes per key exactly as before.  A corrupt block
    anywhere a key reaches fails the whole batch, matching
    single-key semantics. *)
-let batch_index_entries ~want_meta db ki t col keys =
+let batch_index_entries ~want_meta db ki t col keys_arr =
   match (ki.ki_cache, ki.ki_snap, db.base_path) with
   | None, Some (offset, len), Some path when not t.snap_stale -> (
       try
         match sorted_descriptor db ki path offset len with
         | None -> None
         | Some si ->
-            let keys_arr = Array.of_list keys in
             let n = Array.length keys_arr in
             let results = Array.make n [] in
-            let grouped = ref [] in
-            let fallback = ref [] in
-            for i = 0 to n - 1 do
-              let first, past = candidate_range si keys_arr.(i) in
-              if past - first = 1 then
-                grouped := (first, i) :: !grouped
-              else if past = first then results.(i) <- []
-              else fallback := i :: !fallback
-            done;
-            let grouped =
-              List.sort
-                (fun (a, _) (b, _) -> compare a b)
-                !grouped
+            (* phase 40: bucket key indices by candidate
+               block instead of sorting (block, key) pairs:
+               blocks are visited in directory order exactly
+               as the sort produced, with no per-key pair or
+               sort-merge allocation *)
+            let buckets =
+              Array.make (Array.length si.si_blocks) []
             in
-            let rec run = function
-              | [] -> ()
-              | (bi, _) :: _ as group ->
+            let fallback = ref [] in
+            let blocks = si.si_blocks in
+            let n_blocks = Array.length blocks in
+            for i = 0 to n - 1 do
+              (* candidate range inlined: exactly one
+                 candidate block buckets, none answers
+                 empty, several fall back per key *)
+              let key = keys_arr.(i) in
+              let first = candidate_first si key in
+              if
+                first >= n_blocks
+                || compare_cell blocks.(first).blk_first key
+                   > 0
+              then results.(i) <- []
+              else if
+                first + 1 < n_blocks
+                && compare_cell blocks.(first + 1).blk_first
+                     key
+                   <= 0
+              then fallback := i :: !fallback
+              else buckets.(first) <- i :: buckets.(first)
+            done;
+            Array.iteri
+              (fun bi idxs ->
+                if idxs <> [] then begin
                   let view =
                     block_view_for_probe db path offset si bi
                   in
-                  let rec take = function
-                    | (b, i) :: rest when b = bi ->
-                        results.(i) <-
-                          probe_block ~want_meta si
-                            si.si_blocks.(bi) keys_arr.(i) view;
-                        take rest
-                    | rest -> rest
-                  in
-                  run (take group)
-            in
-            run grouped;
+                  List.iter
+                    (fun i ->
+                      results.(i) <-
+                        probe_block ~want_meta si
+                          si.si_blocks.(bi) keys_arr.(i) view)
+                    idxs
+                end)
+              buckets;
             List.iter
               (fun i ->
                 results.(i) <-
@@ -8611,7 +8762,7 @@ let batch_index_entries ~want_meta db ki t col keys =
                     results.(i)
               done
             end;
-            Some (Ok (Array.to_list results))
+            Some (Ok results)
       with
       | Corrupt msg -> Some (Error ("corrupt db file: " ^ msg))
       | Unix.Unix_error (e, _, _) ->
@@ -8631,6 +8782,73 @@ let batch_index_entries ~want_meta db ki t col keys =
    encoding (DUCKDB5 base files); older bases keep the
    fixed-width cell encoding.  The checksum rule is the
    same either way: verify the whole row bytes first. *)
+(* Phase 40: row-cell decode at top level (the closure
+   form allocated an environment per fetched row) and
+   the end-position check folded in, so no (row, end)
+   tuple is built.  Bounds, cell-size and length checks
+   identical to the closure form. *)
+let rec parse_cells_go ~compact data stop i p acc =
+  if i = 0 then begin
+    if p <> stop then
+      raise (Corrupt "index row length mismatch");
+    List.rev acc
+  end
+  else if p >= stop then raise (Corrupt "truncated")
+  else if compact then begin
+    let tag = Char.code data.[p] in
+    if tag = 0 then
+      parse_cells_go ~compact data stop (i - 1) (p + 1)
+        (Null :: acc)
+    else if tag >= 1 && tag <= 8 then begin
+      if p + 1 + tag > stop then raise (Corrupt "truncated");
+      parse_cells_go ~compact data stop (i - 1)
+        (p + 1 + tag)
+        (Int (compact_int_at data (p + 1) tag) :: acc)
+    end
+    else if tag = 9 then begin
+      let n = uvarint_value_at data (p + 1) stop in
+      let start = uvarint_end_at data (p + 1) stop in
+      if n > max_cell_bytes then
+        raise (Corrupt "cell over bound");
+      if start + n > stop then raise (Corrupt "truncated");
+      parse_cells_go ~compact data stop (i - 1) (start + n)
+        (Text (String.sub data start n) :: acc)
+    end
+    else if tag >= 16 then begin
+      let n = tag - 16 in
+      if p + 1 + n > stop then raise (Corrupt "truncated");
+      parse_cells_go ~compact data stop (i - 1) (p + 1 + n)
+        (Text (String.sub data (p + 1) n) :: acc)
+    end
+    else raise (Corrupt "bad compact cell tag")
+  end
+  else
+    match data.[p] with
+    | '\000' ->
+        parse_cells_go ~compact data stop (i - 1) (p + 1)
+          (Null :: acc)
+    | '\001' ->
+        if p + 9 > stop then raise (Corrupt "truncated");
+        parse_cells_go ~compact data stop (i - 1) (p + 9)
+          (Int (String.get_int64_be data (p + 1)) :: acc)
+    | '\002' ->
+        if p + 5 > stop then raise (Corrupt "truncated");
+        let n = u32_of_string data (p + 1) in
+        if n > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        if p + 5 + n > stop then raise (Corrupt "truncated");
+        parse_cells_go ~compact data stop (i - 1)
+          (p + 5 + n)
+          (Text (String.sub data (p + 5) n) :: acc)
+    | _ -> raise (Corrupt "bad cell tag")
+
+let rec row_key_matches row col key =
+  match row with
+  | [] -> false
+  | cell :: rest ->
+      if col = 0 then cell = key
+      else row_key_matches rest (col - 1) key
+
 let parse_snap_row_at ~compact t col key data pos len checksum =
   let checksum_ok =
     match checksum with
@@ -8646,55 +8864,11 @@ let parse_snap_row_at ~compact t col key data pos len checksum =
   in
   if not checksum_ok then
     raise (Corrupt "index row checksum mismatch");
-  let stop = pos + len in
-  let rec cells i p acc =
-    if i = 0 then (List.rev acc, p)
-    else if p >= stop then raise (Corrupt "truncated")
-    else if compact then begin
-      let tag = Char.code data.[p] in
-      if tag = 0 then cells (i - 1) (p + 1) (Null :: acc)
-      else if tag >= 1 && tag <= 8 then begin
-        if p + 1 + tag > stop then raise (Corrupt "truncated");
-        cells (i - 1) (p + 1 + tag)
-          (Int (compact_int_at data (p + 1) tag) :: acc)
-      end
-      else if tag = 9 then begin
-        let n, start = uvarint_at data (p + 1) stop in
-        if n > max_cell_bytes then
-          raise (Corrupt "cell over bound");
-        if start + n > stop then raise (Corrupt "truncated");
-        cells (i - 1) (start + n)
-          (Text (String.sub data start n) :: acc)
-      end
-      else if tag >= 16 then begin
-        let n = tag - 16 in
-        if p + 1 + n > stop then raise (Corrupt "truncated");
-        cells (i - 1) (p + 1 + n)
-          (Text (String.sub data (p + 1) n) :: acc)
-      end
-      else raise (Corrupt "bad compact cell tag")
-    end
-    else
-      match data.[p] with
-      | '\000' -> cells (i - 1) (p + 1) (Null :: acc)
-      | '\001' ->
-          if p + 9 > stop then raise (Corrupt "truncated");
-          cells (i - 1) (p + 9)
-            (Int (String.get_int64_be data (p + 1)) :: acc)
-      | '\002' ->
-          if p + 5 > stop then raise (Corrupt "truncated");
-          let n = u32_of_string data (p + 1) in
-          if n > max_cell_bytes then
-            raise (Corrupt "cell over bound");
-          if p + 5 + n > stop then raise (Corrupt "truncated");
-          cells (i - 1) (p + 5 + n)
-            (Text (String.sub data (p + 5) n) :: acc)
-      | _ -> raise (Corrupt "bad cell tag")
+  let row =
+    parse_cells_go ~compact data (pos + len)
+      (List.length t.columns) pos []
   in
-  let row, end_pos = cells (List.length t.columns) pos [] in
-  if end_pos <> stop then
-    raise (Corrupt "index row length mismatch");
-  if List.nth_opt row col <> Some key then
+  if not (row_key_matches row col key) then
     raise (Corrupt "index key mismatch");
   row
 
@@ -8769,6 +8943,23 @@ let packed_segment_of db t offset len =
       seg
   | None -> raise (Corrupt "packed row outside segments")
 
+(* Phase 40: cache key / resident-view lookup shared by
+   the single fetch and the batch path.  [None] key means
+   the (segment, chunk) pair is outside the keyable shape
+   and is never cached (read and verified uncached, never
+   aliased onto another chunk's key). *)
+let chunk_cache_key seg idx =
+  if idx >= 1 lsl 24 || seg.seg_offset >= 1 lsl 38 then None
+  else Some ((seg.seg_offset lsl 24) lor idx)
+
+let cached_chunk db seg idx =
+  match chunk_cache_key seg idx with
+  | None -> None
+  | Some k -> (
+      match db.last_chunk with
+      | Some (k', view) when k' = k -> Some view
+      | _ -> Hashtbl.find_opt db.chunk_cache k)
+
 let verified_chunk db fd seg idx =
   let cb = seg.seg_chunk_bytes in
   let start = idx * cb in
@@ -8783,19 +8974,18 @@ let verified_chunk db fd seg idx =
      per-chunk string allocation page faults cost more
      than the read); the cache holds views into it, reset
      wholesale with the arena past the cap. *)
-  if idx >= 1 lsl 24 || seg.seg_offset >= 1 lsl 38 then begin
-    let data =
-      read_exact_at fd (seg.seg_offset + 4 + start) len
-    in
-    if
-      lane64_sub data 0 len
-      <> String.get_int64_be seg.seg_chunks (idx * 8)
-    then
-      raise (Corrupt "segment chunk checksum mismatch");
-    (data, 0, len)
-  end
-  else begin
-    let cache_key = (seg.seg_offset lsl 24) lor idx in
+  match chunk_cache_key seg idx with
+  | None ->
+      let data =
+        read_exact_at fd (seg.seg_offset + 4 + start) len
+      in
+      if
+        lane64_sub data 0 len
+        <> String.get_int64_be seg.seg_chunks (idx * 8)
+      then
+        raise (Corrupt "segment chunk checksum mismatch");
+      (data, 0, len)
+  | Some cache_key -> begin
     match db.last_chunk with
     | Some (k, view) when k = cache_key -> view
     | _ -> (
@@ -8875,6 +9065,55 @@ let fetch_packed_row db fd t col key offset len =
       (Bytes.unsafe_to_string buf) 0 len Chunk64
   end
 
+(* Phase 40: retain a span-verified sub-chunk in the
+   verified-chunk cache (copy into the bump arena, same
+   caps and wholesale reset as the single-fetch miss
+   path).  Phase 39 streamed span chunks unretained, so
+   a repeat batch -- or a later single fetch of a row
+   the batch just verified -- re-read and re-verified
+   bytes the process had already checked; retaining
+   makes batch and single share one verified cache.
+   Already-resident and unkeyable chunks are skipped. *)
+let retain_verified_chunk db seg idx data off len =
+  match chunk_cache_key seg idx with
+  | None -> ()
+  | Some cache_key ->
+      if not (Hashtbl.mem db.chunk_cache cache_key) then begin
+        if
+          Hashtbl.length db.chunk_cache >= chunk_cache_cap
+          || List.length db.chunk_arena
+             >= chunk_arena_cap_chunks
+             && db.chunk_arena_used + len
+                > (match db.chunk_arena with
+                   | chunk :: _ -> Bytes.length chunk
+                   | [] -> 0)
+        then begin
+          Hashtbl.clear db.chunk_cache;
+          db.chunk_arena <- [];
+          db.chunk_arena_used <- 0;
+          db.last_chunk <- None
+        end;
+        let arena, aoff =
+          match db.chunk_arena with
+          | chunk :: _
+            when db.chunk_arena_used + len
+                 <= Bytes.length chunk ->
+              let aoff = db.chunk_arena_used in
+              db.chunk_arena_used <- aoff + len;
+              (chunk, aoff)
+          | _ ->
+              let chunk =
+                Bytes.create (max (256 * 1024) len)
+              in
+              db.chunk_arena <- chunk :: db.chunk_arena;
+              db.chunk_arena_used <- len;
+              (chunk, 0)
+        in
+        Bytes.blit_string data off arena aoff len;
+        Hashtbl.replace db.chunk_cache cache_key
+          (Bytes.unsafe_to_string arena, aoff, len)
+      end
+
 (* Phase 39 batch packed fetch: [fetches] is offset-sorted
    (offset, len, key, slot).  Consecutive rows whose
    needed sub-chunk ranges are close (gap <= 8 KiB, span
@@ -8883,94 +9122,177 @@ let fetch_packed_row db fd t col key offset len =
    each needed sub-chunk is lane64-verified in full from
    the span (a repeated sub-chunk once), gap sub-chunks
    are read but not verified, and rows parse in place.
-   Span chunks are not retained in the chunk cache: a
-   batch is a stream, and retaining would fault arena
-   pages for bytes the span buffer already holds warm.
+   Phase 39 streamed span chunks unretained; phase 40
+   retains each verified needed sub-chunk in the chunk
+   cache (see [retain_verified_chunk]).
    A corrupt needed sub-chunk fails the whole batch,
    matching single-fetch semantics.  Raises [Corrupt] /
-   [Unix_error]. *)
-let fetch_packed_batch db fd t col fetches =
+   [Unix_error].
+
+   Phase 40: a row whose sub-chunks are all already
+   resident in the verified-chunk cache (the common
+   two-hop shape: the same rows were just fetched
+   singly by another index) is parsed from the cache
+   views through the single-fetch path instead of
+   re-reading and re-verifying them inside a span --
+   phase 39's span path ignored the cache, so the
+   batch paid read+verify for bytes the process had
+   already verified, which is why batch trailed the
+   single-lookup chain that hits the cache.  Semantics
+   match the single fetch exactly: resident bytes were
+   verified in full when they entered the cache, and
+   every non-resident needed sub-chunk still verifies
+   in full from its span before use (a partially
+   resident row takes the span path and verifies all
+   of its sub-chunks from the fresh span bytes). *)
+let fetch_packed_batch db fd t col results fetches =
   let compact = db.base_format >= 5 in
-  let resolved =
-    List.map
-      (fun (offset, len, key, slot) ->
+  (* phase 40: one pass resolves each fetch; fully
+     resident rows parse from the verified cache at once
+     and only misses are collected (offset order kept)
+     for span coalescing -- no resolved-tuple list for
+     rows the cache already holds *)
+  let misses = ref [] in
+  (* fetches are offset-sorted, so the segment changes
+     rarely; memoize the last resolved segment instead of
+     re-walking the segment array per row *)
+  let last_seg = ref None in
+  let segment_of offset len =
+    match !last_seg with
+    | Some seg
+      when offset >= seg.seg_offset + 4
+           && offset + len <= seg.seg_offset + 4 + seg.seg_len
+           && seg.seg_chunks <> "" ->
+        seg
+    | _ ->
         let seg = packed_segment_of db t offset len in
-        let cb = seg.seg_chunk_bytes in
-        let rel = offset - (seg.seg_offset + 4) in
-        let first = rel / cb in
-        let last = (rel + len - 1) / cb in
-        let chunk_lo = seg.seg_offset + 4 + (first * cb) in
-        let chunk_hi =
-          min (seg.seg_offset + 4 + seg.seg_len)
-            (seg.seg_offset + 4 + ((last + 1) * cb))
-        in
-        (seg, first, last, chunk_lo, chunk_hi, offset, len, key,
-         slot))
-      fetches
+        last_seg := Some seg;
+        seg
   in
-  let rec spans = function
-    | [] -> ()
-    | ((seg, _, _, chunk_lo, chunk_hi, _, _, _, _) :: _) as group ->
-        let span_end = ref chunk_hi in
-        let rec take acc = function
-          | ((s, _, _, lo, hi, _, _, _, _) :: rest) as all ->
-              if
-                acc = []
-                || (s == seg && lo - !span_end <= 8192
-                    && hi - chunk_lo <= 1024 * 1024)
-              then begin
-                if hi > !span_end then span_end := hi;
-                take (List.hd all :: acc) rest
-              end
-              else (List.rev acc, all)
-          | [] -> (List.rev acc, [])
-        in
-        let in_span, rest = take [] group in
-        let span_len = !span_end - chunk_lo in
-        let buf =
-          if span_len <= read_buf_max then
-            ensure_read_buf db span_len
-          else Bytes.create span_len
-        in
-        read_exact_into_at fd chunk_lo buf span_len;
-        let data = Bytes.unsafe_to_string buf in
-        let cb = seg.seg_chunk_bytes in
-        let verified_upto = ref (-1) in
-        List.iter
-          (fun (s, first, last, lo, _hi, offset, len, key, slot) ->
-            ignore s;
-            for idx = first to last do
-              if idx > !verified_upto then begin
-                let cstart = seg.seg_offset + 4 + (idx * cb) in
-                let clen =
-                  min cb (seg.seg_len - (idx * cb))
-                in
-                if
-                  clen < 1
-                  || idx * 8 >= String.length seg.seg_chunks
-                then
-                  raise
-                    (Corrupt "segment chunk out of range");
-                if
-                  lane64_sub data (cstart - chunk_lo) clen
-                  <> String.get_int64_be seg.seg_chunks
-                       (idx * 8)
-                then
-                  raise
-                    (Corrupt
-                       "segment chunk checksum mismatch");
-                verified_upto := idx
-              end
-            done;
-            ignore lo;
-            slot :=
+  Array.iter
+    (fun (offset, len, key, ki, ei) ->
+      let seg = segment_of offset len in
+      let cb = seg.seg_chunk_bytes in
+      let rel = offset - (seg.seg_offset + 4) in
+      let first = rel / cb in
+      let last = (rel + len - 1) / cb in
+      (* phase 40: parse a fully resident row straight
+         from the cache views found here -- re-entering
+         the single-fetch path would resolve the segment
+         and look every sub-chunk up a second time *)
+      let resident =
+        if first = last then
+          match cached_chunk db seg first with
+          | Some (data, start, _) ->
               Some
                 (parse_snap_row_at ~compact t col key data
-                   (offset - chunk_lo) len Chunk64))
-          in_span;
-        spans rest
-  in
-  spans resolved
+                   (start + rel - (first * cb)) len Chunk64)
+          | None -> None
+        else begin
+          let rec collect idx acc =
+            if idx > last then Some (List.rev acc)
+            else
+              match cached_chunk db seg idx with
+              | Some view -> collect (idx + 1) (view :: acc)
+              | None -> None
+          in
+          match collect first [] with
+          | None -> None
+          | Some views ->
+              let buf = Bytes.create len in
+              List.iteri
+                (fun n (data, start, chunk_len) ->
+                  let chunk_rel = (first + n) * cb in
+                  let from = max rel chunk_rel in
+                  let upto =
+                    min (rel + len) (chunk_rel + chunk_len)
+                  in
+                  Bytes.blit_string data
+                    (start + from - chunk_rel) buf
+                    (from - rel) (upto - from))
+                views;
+              Some
+                (parse_snap_row_at ~compact t col key
+                   (Bytes.unsafe_to_string buf) 0 len Chunk64)
+        end
+      in
+      match resident with
+      | Some row -> results.(ki).(ei) <- Some row
+      | None ->
+          misses :=
+            (seg, first, last, offset, len, key, ki, ei)
+            :: !misses)
+    fetches;
+  let misses = Array.of_list (List.rev !misses) in
+  let n = Array.length misses in
+  let i = ref 0 in
+  while !i < n do
+    let seg, first0, last0, _, _, _, _, _ = misses.(!i) in
+    let cb = seg.seg_chunk_bytes in
+    let chunk_lo = seg.seg_offset + 4 + (first0 * cb) in
+    let chunk_hi last =
+      min (seg.seg_offset + 4 + seg.seg_len)
+        (seg.seg_offset + 4 + ((last + 1) * cb))
+    in
+    let span_end = ref (chunk_hi last0) in
+    let j = ref (!i + 1) in
+    let taking = ref true in
+    while !taking && !j < n do
+      let s, first, last, _, _, _, _, _ = misses.(!j) in
+      let lo = s.seg_offset + 4 + (first * s.seg_chunk_bytes) in
+      let hi =
+        min (s.seg_offset + 4 + s.seg_len)
+          (s.seg_offset + 4 + ((last + 1) * s.seg_chunk_bytes))
+      in
+      if
+        s == seg && lo - !span_end <= 8192
+        && hi - chunk_lo <= 1024 * 1024
+      then begin
+        if hi > !span_end then span_end := hi;
+        incr j
+      end
+      else taking := false
+    done;
+    let span_len = !span_end - chunk_lo in
+    let buf =
+      if span_len <= read_buf_max then
+        ensure_read_buf db span_len
+      else Bytes.create span_len
+    in
+    read_exact_into_at fd chunk_lo buf span_len;
+    let data = Bytes.unsafe_to_string buf in
+    let verified_upto = ref (-1) in
+    for k = !i to !j - 1 do
+      let _, first, last, offset, len, key, ki, ei =
+        misses.(k)
+      in
+      for idx = first to last do
+        if idx > !verified_upto then begin
+          let cstart = seg.seg_offset + 4 + (idx * cb) in
+          let clen = min cb (seg.seg_len - (idx * cb)) in
+          if
+            clen < 1
+            || idx * 8 >= String.length seg.seg_chunks
+          then
+            raise (Corrupt "segment chunk out of range");
+          if
+            lane64_sub data (cstart - chunk_lo) clen
+            <> String.get_int64_be seg.seg_chunks (idx * 8)
+          then
+            raise
+              (Corrupt "segment chunk checksum mismatch");
+          retain_verified_chunk db seg idx data
+            (cstart - chunk_lo) clen;
+          verified_upto := idx
+        end
+      done;
+      results.(ki).(ei) <-
+        Some
+          (parse_snap_row_at ~compact t col key data
+             (offset - chunk_lo) len Chunk64)
+    done;
+    i := !j
+  done
 
 (* Fetch the row behind one index entry, verifying snapshot
    rows against the index checksum and the key cell.
@@ -9221,19 +9543,22 @@ let lookup_many_meta_by db table column keys =
           let ki = find_index db table column in
           match ki with
           | Some ki -> (
+              let keys_arr = Array.of_list keys in
               match
-                batch_index_entries ~want_meta:true db ki t col keys
+                batch_index_entries ~want_meta:true db ki t col
+                  keys_arr
               with
               | Some (Error _ as e) -> e
               | Some (Ok per_key) -> (
                   try
                     Ok
-                      (List.map2
-                         (fun key entries ->
-                           List.map
-                             (row_meta_of_entry db t col key)
-                             entries)
-                         keys per_key)
+                      (Array.to_list
+                         (Array.map2
+                            (fun key entries ->
+                              List.map
+                                (row_meta_of_entry db t col key)
+                                entries)
+                            keys_arr per_key))
                   with
                   | Corrupt msg ->
                       Error ("corrupt db file: " ^ msg)
@@ -9286,16 +9611,18 @@ let lookup_many_by db table column keys =
               (* phase 31: group keys by candidate index block
                  and probe each needed block once; fall back
                  to per-key probes off the clean sorted path *)
+              let keys_arr = Array.of_list keys in
               let per_key_result =
                 match
-                  batch_index_entries ~want_meta:false db ki t col keys
+                  batch_index_entries ~want_meta:false db ki t
+                    col keys_arr
                 with
                 | Some (Ok per_key) ->
-                    Ok (List.map (List.map fst) per_key)
+                    Ok (Array.map (List.map fst) per_key)
                 | Some (Error _ as e) -> e
                 | None ->
                     let rec probe acc = function
-                      | [] -> Ok (List.rev acc)
+                      | [] -> Ok (Array.of_list (List.rev acc))
                       | key :: rest -> (
                           match
                             index_entries_for_key db ki t col key
@@ -9309,46 +9636,61 @@ let lookup_many_by db table column keys =
               | Error _ as e -> e
               | Ok per_key_entries -> (
                   try
-                    (* one result slot per (key, entry) *)
-                    let slots =
-                      List.map2
-                        (fun key entries ->
-                          List.map
-                            (fun entry -> (key, entry, ref None))
-                            entries)
-                        keys per_key_entries
+                    (* phase 40: array plumbing -- one result
+                       cell per (key, entry) in a results
+                       array, fetches carry (key, entry)
+                       indices, sorts and span scans run in
+                       place on arrays; the phase-31/39 list
+                       plumbing (slot triples with refs,
+                       concat_map, list sorts, span take
+                       lists) allocated ~110 words per key
+                       on top of the probe+fetch the single
+                       chain pays *)
+                    let results =
+                      Array.map
+                        (fun entries ->
+                          Array.make (List.length entries) None)
+                        per_key_entries
                     in
                     let packed_fetches = ref [] in
-                    let snap_fetches =
-                      List.concat_map
-                        (List.filter_map (fun (key, entry, slot) ->
-                             match entry with
-                             | Snap_row (offset, len, Chunk64) ->
-                                 packed_fetches :=
-                                   (offset, len, key, slot)
-                                   :: !packed_fetches;
-                                 None
-                             | Snap_row (offset, len, checksum) ->
-                                 Some
-                                   (offset, len, checksum, key, slot)
-                             | Live_row row | Overlay_row (_, row) ->
-                                 slot := Some row;
-                                 None))
-                        slots
-                    in
+                    let snap_fetches = ref [] in
+                    Array.iteri
+                      (fun ki entries ->
+                        List.iteri
+                          (fun ei entry ->
+                            match entry with
+                            | Snap_row (offset, len, Chunk64) ->
+                                packed_fetches :=
+                                  (offset, len, keys_arr.(ki),
+                                   ki, ei)
+                                  :: !packed_fetches
+                            | Snap_row (offset, len, checksum) ->
+                                snap_fetches :=
+                                  (offset, len, checksum,
+                                   keys_arr.(ki), ki, ei)
+                                  :: !snap_fetches
+                            | Live_row row
+                            | Overlay_row (_, row) ->
+                                results.(ki).(ei) <- Some row)
+                          entries)
+                      per_key_entries;
                     (* phase 38 packed rows verify via segment
                        chunks; phase 39 fetches them in offset
                        order with sub-chunk ranges coalesced
                        into span reads (see
                        [fetch_packed_batch]) instead of one
                        lseek+read per chunk *)
-                    if !packed_fetches <> [] then begin
+                    let packed_arr =
+                      Array.of_list !packed_fetches
+                    in
+                    if Array.length packed_arr > 0 then begin
+                      Array.sort
+                        (fun (a, _, _, _, _) (b, _, _, _, _) ->
+                          compare a b)
+                        packed_arr;
                       let fd = snap_fd_for db t in
-                      fetch_packed_batch db fd t col
-                        (List.sort
-                           (fun (a, _, _, _) (b, _, _, _) ->
-                             compare a b)
-                           !packed_fetches)
+                      fetch_packed_batch db fd t col results
+                        packed_arr
                     end;
                     (* Phase 31 span-coalesced fetch in offset
                        order: consecutive rows whose gap is
@@ -9360,82 +9702,76 @@ let lookup_many_by db table column keys =
                        parsed from the same span bytes and
                        key-checked per requesting slot.  Every
                        row is still checksum-verified in full
-                       before use. *)
-                    let sorted =
-                      List.sort
-                        (fun (a, _, _, _, _) (b, _, _, _, _) ->
-                          compare a b)
-                        snap_fetches
-                    in
-                    let fd =
-                      if sorted = [] then None
-                      else Some (snap_fd_for db t)
-                    in
-                    let rec fetch = function
-                      | [] -> ()
-                      | ((offset, len, _, _, _) :: _) as group ->
-                          let span_end = ref (offset + len) in
-                          let rec take acc = function
-                            | ((o, l, _, _, _) :: rest) as all ->
-                                (* phase 35: the first row is
-                                   always taken, even when it
-                                   alone exceeds the span cap
-                                   (a >1 MiB section cell);
-                                   coalescing only bounds the
-                                   *additional* rows *)
-                                if
-                                  acc = []
-                                  || (o - !span_end <= 8192
-                                      && o + l - offset
-                                         <= 1024 * 1024)
-                                then begin
-                                  if o + l > !span_end then
-                                    span_end := o + l;
-                                  take (List.hd all :: acc) rest
-                                end
-                                else (List.rev acc, all)
-                            | [] -> (List.rev acc, [])
+                       before use.  Phase 35: the first row
+                       of a span is always taken, even when
+                       it alone exceeds the span cap (a
+                       >1 MiB section cell); coalescing only
+                       bounds the *additional* rows. *)
+                    let snap_arr = Array.of_list !snap_fetches in
+                    if Array.length snap_arr > 0 then begin
+                      Array.sort
+                        (fun (a, _, _, _, _, _)
+                             (b, _, _, _, _, _) -> compare a b)
+                        snap_arr;
+                      let fd = snap_fd_for db t in
+                      let n = Array.length snap_arr in
+                      let i = ref 0 in
+                      while !i < n do
+                        let offset, len, _, _, _, _ =
+                          snap_arr.(!i)
+                        in
+                        let span_end = ref (offset + len) in
+                        let j = ref (!i + 1) in
+                        let taking = ref true in
+                        while !taking && !j < n do
+                          let o, l, _, _, _, _ = snap_arr.(!j) in
+                          if
+                            o - !span_end <= 8192
+                            && o + l - offset <= 1024 * 1024
+                          then begin
+                            if o + l > !span_end then
+                              span_end := o + l;
+                            incr j
+                          end
+                          else taking := false
+                        done;
+                        let span_len = !span_end - offset in
+                        let buf =
+                          if span_len <= read_buf_max then
+                            ensure_read_buf db span_len
+                          else Bytes.create span_len
+                        in
+                        read_exact_into_at fd offset buf
+                          span_len;
+                        let span = Bytes.unsafe_to_string buf in
+                        for k = !i to !j - 1 do
+                          let o, l, checksum, key, ki, ei =
+                            snap_arr.(k)
                           in
-                          let in_span, rest = take [] group in
-                          let span =
-                            match fd with
-                            | Some fd ->
-                                let span_len = !span_end - offset in
-                                let buf =
-                                  if span_len <= read_buf_max then
-                                    ensure_read_buf db span_len
-                                  else Bytes.create span_len
-                                in
-                                read_exact_into_at fd offset buf
-                                  span_len;
-                                Bytes.unsafe_to_string buf
-                            | None ->
-                                raise
-                                  (Corrupt
-                                     "index row without base file")
-                          in
-                          List.iter
-                            (fun (o, l, checksum, key, slot) ->
-                              slot :=
-                                Some
+                          results.(ki).(ei) <-
+                            Some
                               (parse_snap_row_at
                                  ~compact:(db.base_format >= 5)
                                  t col key span (o - offset) l
-                                 checksum))
-                            in_span;
-                          fetch rest
-                    in
-                    fetch sorted;
+                                 checksum)
+                        done;
+                        i := !j
+                      done
+                    end;
                     Ok
-                      (List.map
-                         (List.map (fun (_, _, slot) ->
-                              match !slot with
-                              | Some row -> row
-                              | None ->
-                                  raise
-                                    (Corrupt
-                                       "batch lookup slot unfilled")))
-                         slots)
+                      (Array.to_list
+                         (Array.map
+                            (fun row_opts ->
+                              Array.to_list
+                                (Array.map
+                                   (function
+                                     | Some row -> row
+                                     | None ->
+                                         raise
+                                           (Corrupt
+                                              "batch lookup slot unfilled"))
+                                   row_opts))
+                            results))
                   with
                   | Corrupt msg ->
                       Error ("corrupt db file: " ^ msg)
