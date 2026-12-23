@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -200,6 +200,7 @@ def main():
         "managedpolicy": b"auth list\r\x03",
         "usagekv": b"stats\r\x03",
         "fsutil": b"ls\r\x03",
+        "mimeshell": b"pwd\r\x03",
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

@@ -1065,3 +1065,28 @@ double-run + dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run
 0 diff; run-file/JS full compare disabled. Pty --script
 fsutil preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Mime + shell select + verbosity assembly landed (TUI43):
+lib/mime.ml, lib/shell_select.ml and lib/verbosity.ml
+deterministic semantics. Mime tables (extensions, aliases,
+audio_video) extracted mechanically from lib/mime.ml:
+detect_media_type container sniffing (png/jpeg/gif/RIFF/FORM/
+pdf/ftyp brands+compatible/EBML matroska/ID3/ADTS-MPEG frame/
+Ogg theora/flac), extension/file media type, essence,
+media_type_extension, is_text (UTF-8 prefix, NUL, 30% control
+ratio), detect_media (GIF87/89, BMP DIB, PDF-in-text),
+detect, base64 validation/decode/detect-from-base64,
+is_textual. Shell select runs over injected platform/which/
+stat/realpath/env/etc-shells: meta table, name/windows-named,
+args, gitbash, full, executable, win candidates, unix_shells,
+fallback, select/environment, resolve cache (config/compat,
+bin key, options_gitbash bypass), info/list, service
+transform/reload/resolve/list with on_updated count.
+Verbosity: openai_model_id package gates, supports_verbosity
+gpt-6/gpt-5 minor/mini/nano boundaries, default low unless
+textVerbosity present in options/settings/variant (Json
+presence injected). Validation is native per user order
+(relay 85384): oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS full
+compare disabled. Pty --script mimeshell preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.

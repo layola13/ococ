@@ -15569,3 +15569,1394 @@ let () =
   line "se.eq_in_value" (se_scenario "s:s1:A=x=y;g:s1");
   line "se.global_isolated" (se_scenario "S:g1:A=1;G:g1;g:g1;C:g1;G:g1");
   line "se.local_not_global" (se_scenario "s:g2:A=1;G:g2;c:g2");
+;;
+
+module Mime = struct
+(* Mime detection aligned with opencode packages/core/src/mime.ts,
+   sharing the container sniffer from
+   packages/ai/src/utils/media-type.ts (Media.detectMediaType) so
+   attachments, reads and stored blobs agree. *)
+
+let starts_with bytes prefix =
+  let len = String.length bytes in
+  let rec go i =
+    i >= List.length prefix
+    || (i < len && Char.code bytes.[i] = List.nth prefix i && go (i + 1))
+  in
+  go 0
+
+let ascii bytes start stop =
+  let len = String.length bytes in
+  let stop = min stop len in
+  if start >= stop then "" else String.sub bytes start (stop - start)
+
+let contains_sub haystack needle =
+  let hlen = String.length haystack and nlen = String.length needle in
+  let rec go i =
+    i + nlen <= hlen && (String.sub haystack i nlen = needle || go (i + 1))
+  in
+  nlen = 0 || go 0
+
+(* ai/src/utils/media-type.ts detectMediaType *)
+let detect_media_type bytes =
+  let len = String.length bytes in
+  if starts_with bytes [ 0x89; 0x50; 0x4e; 0x47; 0x0d; 0x0a; 0x1a; 0x0a ]
+  then Some "image/png"
+  else if starts_with bytes [ 0xff; 0xd8; 0xff ] then Some "image/jpeg"
+  else if starts_with bytes [ 0x47; 0x49; 0x46; 0x38 ] then Some "image/gif"
+  else if len >= 12 && ascii bytes 0 4 = "RIFF" then
+    match ascii bytes 8 12 with
+    | "WEBP" -> Some "image/webp"
+    | "WAVE" -> Some "audio/wav"
+    | "AVI " -> Some "video/x-msvideo"
+    | _ -> None
+  else if
+    len >= 12 && ascii bytes 0 4 = "FORM"
+    && (ascii bytes 8 12 = "AIFF" || ascii bytes 8 12 = "AIFC")
+  then Some "audio/aiff"
+  else if starts_with bytes [ 0x25; 0x50; 0x44; 0x46 ] then
+    Some "application/pdf"
+  else if len >= 12 && ascii bytes 4 8 = "ftyp" then begin
+    (* AVIF, HEIC, QuickTime and M4A share MP4's container; the major
+       brand tells them apart, and generic HEIF brands list
+       avif/avis among the compatible brands that follow the minor
+       version. *)
+    let brand = ascii bytes 8 12 in
+    let box_size =
+      (Char.code bytes.[0] lsl 24)
+      lor (Char.code bytes.[1] lsl 16)
+      lor (Char.code bytes.[2] lsl 8)
+      lor Char.code bytes.[3]
+    in
+    let box_end = min box_size len in
+    let compatible =
+      let count = (box_end - 16) / 4 in
+      List.init (max 0 count) (fun index ->
+          ascii bytes (16 + (index * 4)) (20 + (index * 4)))
+    in
+    let generic = brand = "mif1" || brand = "msf1" in
+    if
+      brand = "avif" || brand = "avis"
+      || (generic && (List.mem "avif" compatible || List.mem "avis" compatible))
+    then Some "image/avif"
+    else if generic || List.mem brand [ "heic"; "heix"; "hevc"; "hevx" ] then
+      Some "image/heic"
+    else if brand = "qt  " then Some "video/quicktime"
+    else if brand = "M4A " then Some "audio/mp4"
+    else Some "video/mp4"
+  end
+  else if starts_with bytes [ 0x1a; 0x45; 0xdf; 0xa3 ] then
+    (* EBML header; its DocType element (ID 0x4282) names WebM or
+       Matroska within the first few dozen bytes. *)
+    Some
+      (if contains_sub (ascii bytes 4 64) "\x42\x82\x88matroska" then
+         "video/x-matroska"
+       else "video/webm")
+  else if
+    starts_with bytes [ 0x49; 0x44; 0x33 ]
+    && len >= 4
+    && Char.code bytes.[3] >= 2
+    && Char.code bytes.[3] <= 4
+  then Some "audio/mpeg"
+  else if len >= 3 && Char.code bytes.[0] = 0xff then begin
+    let b1 = Char.code bytes.[1] and b2 = Char.code bytes.[2] in
+    (* AAC ADTS: a 12-bit sync and layer bits 00. *)
+    if b1 land 0xf6 = 0xf0 then Some "audio/aac"
+    else
+      (* MPEG audio Layer II or III frame: an 11-bit sync, a defined
+         version and a valid bitrate and sample rate. Layer I is
+         left out because its header matches a UTF-16LE byte order
+         mark. *)
+      let layer = (b1 lsr 1) land 0x03 in
+      if
+        b1 land 0xe0 = 0xe0
+        && (b1 lsr 3) land 0x03 <> 1
+        && (layer = 1 || layer = 2)
+        && b2 lsr 4 <> 0x0f
+        && (b2 lsr 2) land 0x03 <> 0x03
+      then Some "audio/mpeg"
+      else None
+  end
+  else if starts_with bytes [ 0x4f; 0x67; 0x67; 0x53; 0x00 ] then
+    (* An Ogg page; a Theora identification header in the first
+       packet marks video. *)
+    Some (if ascii bytes 28 35 = "\x80theora" then "video/ogg" else "audio/ogg")
+  else if starts_with bytes [ 0x66; 0x4c; 0x61; 0x43 ] then Some "audio/flac"
+  else None
+
+let extensions =
+  [
+    ("png", "image/png");
+    ("jpg", "image/jpeg");
+    ("jpeg", "image/jpeg");
+    ("gif", "image/gif");
+    ("webp", "image/webp");
+    ("avif", "image/avif");
+    ("heic", "image/heic");
+    ("heif", "image/heif");
+    ("pdf", "application/pdf");
+    ("mp4", "video/mp4");
+    ("mov", "video/quicktime");
+    ("webm", "video/webm");
+    ("mkv", "video/x-matroska");
+    ("avi", "video/x-msvideo");
+    ("mp3", "audio/mpeg");
+    ("m4a", "audio/mp4");
+    ("wav", "audio/wav");
+    ("ogg", "audio/ogg");
+    ("flac", "audio/flac");
+    ("aac", "audio/aac");
+    ("aif", "audio/aiff");
+    ("aiff", "audio/aiff");
+    ("txt", "text/plain");
+    ("md", "text/markdown");
+    ("csv", "text/csv");
+  ]
+
+let extension_media_type path =
+  let dot =
+    let rec go i =
+      if i < 0 then -1 else if path.[i] = '.' then i else go (i - 1)
+    in
+    go (String.length path - 1)
+  in
+  let ext =
+    String.lowercase_ascii
+      (String.sub path (dot + 1) (String.length path - dot - 1))
+  in
+  List.assoc_opt ext extensions
+
+(* Media type of a file's contents: sniffed magic bytes, then the
+   path's extension. *)
+let file_media_type bytes path =
+  match detect_media_type bytes with
+  | Some _ as found -> found
+  | None -> extension_media_type path
+
+let extension_aliases =
+  [
+    ("audio/mp3", "mp3");
+    ("audio/m4a", "m4a");
+    ("audio/x-m4a", "m4a");
+    ("audio/webm", "webm");
+    ("audio/wave", "wav");
+    ("audio/x-wav", "wav");
+    ("audio/x-flac", "flac");
+  ]
+
+(* The bare type, lowercased and without parameters:
+   [Application/PDF; name=a.pdf] is [application/pdf]. *)
+let essence mime =
+  let bare =
+    match String.index_opt mime ';' with
+    | Some index -> String.sub mime 0 index
+    | None -> mime
+  in
+  let trim s =
+    let len = String.length s in
+    let start = ref 0 and stop = ref len in
+    while
+      !start < len
+      && (s.[!start] = ' ' || s.[!start] = '\t' || s.[!start] = '\n'
+         || s.[!start] = '\r')
+    do
+      incr start
+    done;
+    while
+      !stop > !start
+      && (s.[!stop - 1] = ' ' || s.[!stop - 1] = '\t' || s.[!stop - 1] = '\n'
+         || s.[!stop - 1] = '\r')
+    do
+      decr stop
+    done;
+    String.sub s !start (!stop - !start)
+  in
+  String.lowercase_ascii (trim bare)
+
+let media_type_extension media_type =
+  let type_ = essence media_type in
+  match List.assoc_opt type_ extension_aliases with
+  | Some _ as found -> found
+  | None ->
+      Option.map fst
+        (List.find_opt (fun (_, known) -> known = type_) extensions)
+
+(* core/src/mime.ts isText: a sample may end inside a UTF-8
+   character (streaming decode), NUL bytes are binary, and more
+   than 30% control bytes is binary. *)
+let is_text bytes =
+  let len = String.length bytes in
+  if len = 0 then true
+  else if String.contains bytes '\000' then false
+  else
+    let valid_utf8_prefix =
+      let rec go i =
+        if i >= len then true
+        else
+          let c = Char.code bytes.[i] in
+          if c < 0x80 then go (i + 1)
+          else
+            let extra, min_code =
+              if c >= 0xc2 && c <= 0xdf then (1, 0x80)
+              else if c >= 0xe0 && c <= 0xef then (2, 0x800)
+              else if c >= 0xf0 && c <= 0xf4 then (3, 0x10000)
+              else (-1, 0)
+            in
+            if extra < 0 then false
+            else if i + extra >= len then
+              (* Truncated at the sample end: the continuation bytes
+                 present must still be continuation bytes. *)
+              let rec cont j =
+                j >= len
+                || (Char.code bytes.[j] land 0xc0 = 0x80 && cont (j + 1))
+              in
+              cont (i + 1)
+            else
+              let rec cont j code =
+                if j > extra then
+                  code >= min_code && code <= 0x10ffff
+                  && not (code >= 0xd800 && code <= 0xdfff)
+                  && go (i + extra + 1)
+                else
+                  let byte = Char.code bytes.[i + j] in
+                  byte land 0xc0 = 0x80
+                  && cont (j + 1) ((code lsl 6) lor (byte land 0x3f))
+              in
+              let lead_mask = if extra = 1 then 0x1f else if extra = 2 then 0x0f else 0x07 in
+              cont 1 (c land lead_mask)
+      in
+      go 0
+    in
+    if not valid_utf8_prefix then false
+    else
+      let controls = ref 0 in
+      String.iter
+        (fun c ->
+          let code = Char.code c in
+          if code < 9 || (code > 13 && code < 32) then incr controls)
+        bytes;
+      float_of_int !controls /. float_of_int len <= 0.3
+
+let detect_media bytes =
+  let len = String.length bytes in
+  if starts_with bytes [ 0x89; 0x50; 0x4e; 0x47; 0x0d; 0x0a; 0x1a; 0x0a ]
+  then Some "image/png"
+  else if starts_with bytes [ 0xff; 0xd8; 0xff ] then Some "image/jpeg"
+  else
+    let signature = ascii bytes 0 6 in
+    if signature = "GIF87a" || signature = "GIF89a" then Some "image/gif"
+    else if
+      len >= 18
+      && starts_with bytes [ 0x42; 0x4d ]
+      &&
+      let get_u32_le offset =
+        Char.code bytes.[offset]
+        lor (Char.code bytes.[offset + 1] lsl 8)
+        lor (Char.code bytes.[offset + 2] lsl 16)
+        lor (Char.code bytes.[offset + 3] lsl 24)
+      in
+      let pixels = get_u32_le 10 and dib = get_u32_le 14 in
+      (* Pixels follow the 14-byte file header and a Windows or OS/2
+         DIB header, possibly beyond this sample. *)
+      List.mem dib [ 12; 16; 40; 52; 56; 64; 108; 124 ] && pixels >= 14 + dib
+    then Some "image/bmp"
+    else if starts_with bytes [ 0x25; 0x50; 0x44; 0x46; 0x2d ] then
+      Some "application/pdf"
+    else if
+      starts_with bytes [ 0x52; 0x49; 0x46; 0x46 ]
+      && ascii bytes 8 12 = "WEBP"
+    then Some "image/webp"
+    else
+      (* Audio, video and ISO-BMFF images share the model layer's
+         sniffer so attachments, reads and stored blobs agree. *)
+      match detect_media_type bytes with
+      | Some container
+        when (String.length container >= 6
+              && (String.sub container 0 6 = "audio/"
+                  || String.sub container 0 6 = "video/"))
+             || container = "image/avif" || container = "image/heic" ->
+          Some container
+      | _ ->
+          (* A PDF header within the first kilobyte, preceded only by
+             text, in an otherwise binary sample. *)
+          let head = ascii bytes 0 1024 in
+          let pdf_at =
+            let rec search i =
+              if i + 9 > String.length head then None
+              else if
+                String.sub head i 5 = "%PDF-"
+                && head.[i + 5] >= '0' && head.[i + 5] <= '9'
+                && head.[i + 6] = '.'
+                && head.[i + 7] >= '0' && head.[i + 7] <= '9'
+              then
+                let rec skip_ws j =
+                  if
+                    j < String.length head
+                    && (head.[j] = ' ' || head.[j] = '\t' || head.[j] = '\n'
+                       || head.[j] = '\r' || head.[j] = '\x0b'
+                       || head.[j] = '\x0c')
+                  then skip_ws (j + 1)
+                  else j
+                in
+                let j = skip_ws (i + 8) in
+                if
+                  j + 4 < String.length head
+                  && head.[j] = '%'
+                  && Char.code head.[j + 1] >= 0x80
+                  && Char.code head.[j + 2] >= 0x80
+                  && Char.code head.[j + 3] >= 0x80
+                  && Char.code head.[j + 4] >= 0x80
+                then Some i
+                else search (i + 1)
+              else search (i + 1)
+            in
+            search 0
+          in
+          (match pdf_at with
+           | Some pdf
+             when pdf > 0
+                  && is_text (String.sub bytes 0 pdf)
+                  && not (is_text bytes) ->
+               Some "application/pdf"
+           | _ -> None)
+
+let detect bytes =
+  match detect_media bytes with
+  | Some mime -> mime
+  | None -> if is_text bytes then "text/plain" else "application/octet-stream"
+
+let valid_base64 value =
+  let len = String.length value in
+  len > 0
+  && len mod 4 <> 1
+  &&
+  let rec go i =
+    if i >= len then true
+    else
+      let c = value.[i] in
+      if
+        (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || c = '+' || c = '/'
+      then go (i + 1)
+      else if c = '=' then
+        (* Only trailing padding, at most two. *)
+        len - i <= 2
+        && (let rec rest j = j >= len || (value.[j] = '=' && rest (j + 1)) in
+            rest i)
+      else false
+  in
+  go 0 && (value.[len - 1] <> '=' || len mod 4 = 0)
+
+let is_space c =
+  c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b' || c = '\x0c'
+
+(* Validates non-empty standard base64 (ignoring ASCII whitespace)
+   without copying clean inputs. *)
+let is_valid_base64 value =
+  if value = "" then false
+  else if not (String.exists is_space value) then valid_base64 value
+  else
+    let buf = Buffer.create (String.length value) in
+    String.iter (fun c -> if not (is_space c) then Buffer.add_char buf c) value;
+    valid_base64 (Buffer.contents buf)
+
+let base64_decode value =
+  let value_of = function
+    | 'A' .. 'Z' as c -> Char.code c - Char.code 'A'
+    | 'a' .. 'z' as c -> Char.code c - Char.code 'a' + 26
+    | '0' .. '9' as c -> Char.code c - Char.code '0' + 52
+    | '+' -> 62
+    | '/' -> 63
+    | _ -> 0
+  in
+  let buf = Buffer.create (String.length value * 3 / 4) in
+  let len = String.length value in
+  let rec go i =
+    if i + 4 <= len then begin
+      let a = value_of value.[i]
+      and b = value_of value.[i + 1]
+      and c = value_of value.[i + 2]
+      and d = value_of value.[i + 3] in
+      Buffer.add_char buf (Char.chr ((a lsl 2) lor (b lsr 4)));
+      if value.[i + 2] <> '=' then
+        Buffer.add_char buf (Char.chr (((b land 15) lsl 4) lor (c lsr 2)));
+      if value.[i + 3] <> '=' then
+        Buffer.add_char buf (Char.chr (((c land 3) lsl 6) lor d));
+      go (i + 4)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+(* Sniffs media magic bytes from the leading 48 decoded bytes of a
+   base64 string. *)
+let detect_media_from_base64 value =
+  let slice s start stop =
+    let len = String.length s in
+    let stop = min stop len in
+    if start >= stop then "" else String.sub s start (stop - start)
+  in
+  let sample =
+    if String.exists is_space (slice value 0 96) then
+      let buf = Buffer.create 256 in
+      String.iter
+        (fun c -> if not (is_space c) then Buffer.add_char buf c)
+        (slice value 0 256);
+      Buffer.contents buf
+    else value
+  in
+  let head = slice sample 0 64 in
+  if String.length head < 4 then None
+  else
+    detect_media
+      (base64_decode
+         (String.sub head 0 (String.length head - (String.length head mod 4))))
+
+(* Audio and video formats Gemini, the main model family that
+   accepts them, documents. Other containers stay binary files,
+   since a stored attachment the provider rejects would fail every
+   later request. *)
+let audio_video =
+  [
+    "audio/wav";
+    "audio/mpeg";
+    "audio/aiff";
+    "audio/aac";
+    "audio/ogg";
+    "audio/flac";
+    "audio/mp4";
+    "video/mp4";
+    "video/mpeg";
+    "video/quicktime";
+    "video/x-msvideo";
+    "video/x-flv";
+    "video/webm";
+    "video/x-ms-wmv";
+    "video/3gpp";
+  ]
+
+let is_textual mime =
+  mime = ""
+  || (String.length mime >= 5 && String.sub mime 0 5 = "text/")
+  || mime = "application/json"
+  || (String.length mime >= 5
+      && String.sub mime (String.length mime - 5) 5 = "+json")
+  || mime = "application/xml"
+  || (String.length mime >= 4
+      && String.sub mime (String.length mime - 4) 4 = "+xml")
+  || mime = "application/javascript"
+  || mime = "application/x-javascript"
+
+end
+module Shell_select = struct
+  module Sys = struct
+    let os_type = "Unix"
+    let env_ref : (string * string) list ref = ref []
+    let getenv_opt name = List.assoc_opt name !env_ref
+  end
+  module Unix = struct
+    type stat_kind = S_REG | S_DIR | S_OTHER
+    type stat = { st_kind : stat_kind; st_size : int }
+    exception Unix_error of string
+    let files_ref : (string * int * string) list ref = ref []
+    let stat path =
+      match List.find_opt (fun (p, _, _) -> p = path) !files_ref with
+      | Some (_, size, _) -> { st_kind = S_REG; st_size = size }
+      | None -> raise (Unix_error "ENOENT")
+    let realpath path =
+      match List.find_opt (fun (p, _, _) -> p = path) !files_ref with
+      | Some (_, _, "!") -> raise (Unix_error "EINVAL")
+      | Some (_, _, "-") -> path
+      | Some (_, _, real) -> real
+      | None -> path
+  end
+  module Which_util = struct
+    let table_ref :
+        ((string option * string) * string option) list ref =
+      ref []
+    let which ?bin name =
+      match List.assoc_opt (bin, name) !table_ref with
+      | Some found -> found
+      | None -> None
+  end
+  let etc_shells_ref = ref ""
+(* shell/select.ts: configured/environment shell resolution.
+   Windows branches (gitbash, COMSPEC, app execution aliases) keep
+   their shape behind [platform]; the Linux target resolves through
+   executable checks and PATH like the original unix path. *)
+
+type platform = Unix | Darwin | Win32
+
+let platform_ref = ref Unix
+
+type meta = { deny : bool; login : bool; ps : bool }
+
+let meta_table =
+  [
+    ("bash", { deny = false; login = true; ps = false });
+    ("dash", { deny = false; login = true; ps = false });
+    ("fish", { deny = true; login = true; ps = false });
+    ("ksh", { deny = false; login = true; ps = false });
+    ("nu", { deny = true; login = false; ps = false });
+    ("powershell", { deny = false; login = false; ps = true });
+    ("pwsh", { deny = false; login = false; ps = true });
+    ("sh", { deny = false; login = true; ps = false });
+    ("zsh", { deny = false; login = true; ps = false });
+  ]
+
+let windows_path file = String.map (fun c -> if c = '\\' then '/' else c) file
+
+let is_windows_named file =
+  !platform_ref = Win32
+  ||
+  let lower = String.lowercase_ascii file in
+  String.contains file '\\'
+  || (String.length lower >= 4
+     && String.sub lower (String.length lower - 4) 4 = ".exe")
+  || (String.length file >= 3
+     && (match file.[0] with 'A' .. 'Z' | 'a' .. 'z' -> true | _ -> false)
+     && file.[1] = ':'
+     && (file.[2] = '\\' || file.[2] = '/'))
+
+let name file =
+  let base =
+    if is_windows_named file then Filename.basename (windows_path file)
+    else Filename.basename file
+  in
+  let lower = String.lowercase_ascii base in
+  if
+    is_windows_named file
+    && String.length lower > 4
+    && String.sub lower (String.length lower - 4) 4 = ".exe"
+  then String.sub lower 0 (String.length lower - 4)
+  else lower
+
+let meta file = List.assoc_opt (name file) meta_table
+let compatible file = match meta file with Some m -> not m.deny | None -> true
+let login file = match meta file with Some m -> m.login | None -> false
+let ps file = match meta file with Some m -> m.ps | None -> false
+
+let args file command =
+  match name file with
+  | "cmd" -> [ "/c"; command ]
+  | _ when ps file ->
+      [ "-NoLogo"; "-NoProfile"; "-NonInteractive"; "-Command"; command ]
+  | "zsh" -> [ "+o"; "nomatch"; "-c"; command ]
+  | _ -> [ "-c"; command ]
+
+let find_executable ?bin name = Which_util.which ?bin name
+
+let is_file path =
+  try (Unix.stat path).Unix.st_kind = Unix.S_REG with Unix.Unix_error _ -> false
+
+let rooted file =
+  let path = windows_path file in
+  Filename.is_relative path = false
+  || (String.length path >= 3 && path.[1] = ':' && path.[2] = '/')
+
+let gitbash ?options_gitbash ?bin () =
+  if !platform_ref <> Win32 then None
+  else
+    match options_gitbash with
+    | Some file -> Some file
+    | None -> (
+        match find_executable ?bin "git" with
+        | None -> None
+        | Some git ->
+            let file =
+              Filename.concat
+                (Filename.dirname (Filename.dirname git))
+                (Filename.concat "bin" "bash.exe")
+            in
+            try
+              if (Unix.stat file).Unix.st_size > 0 then Some file else None
+            with Unix.Unix_error _ -> None)
+
+let full ?options_gitbash ?bin file =
+  if !platform_ref <> Win32 then file
+  else
+    let shell = windows_path file in
+    if Filename.dirname shell <> "." then
+      if String.length shell > 0 && shell.[0] = '/' && name shell = "bash"
+      then Option.value (gitbash ?options_gitbash ?bin ()) ~default:shell
+      else shell
+    else if name shell = "bash" then
+      match gitbash ?options_gitbash ?bin () with
+      | Some file -> file
+      | None -> Option.value (find_executable ?bin shell) ~default:shell
+    else Option.value (find_executable ?bin shell) ~default:shell
+
+let executable ?options_gitbash ?bin file =
+  let shell = full ?options_gitbash ?bin file in
+  if rooted shell then
+    if is_file shell then
+      Some (try Unix.realpath shell with _ -> shell)
+    else None
+  else find_executable ?bin shell
+
+let win ?options_gitbash ?bin () =
+  let candidates =
+    [
+      find_executable ?bin "pwsh";
+      find_executable ?bin "powershell";
+      gitbash ?options_gitbash ?bin ();
+      Some (Option.value (Sys.getenv_opt "COMSPEC") ~default:"cmd.exe");
+    ]
+    |> List.filter_map Fun.id
+    |> List.map (full ?options_gitbash ?bin)
+  in
+  List.fold_left
+    (fun acc item -> if List.mem item acc then acc else acc @ [ item ])
+    [] candidates
+
+let unix_shells () =
+  let text = !etc_shells_ref in
+  if text <> "" then
+    text |> String.split_on_char '\n'
+    |> List.filter (fun line ->
+           String.trim line <> ""
+           && not (String.length line > 0 && line.[0] = '#'))
+    |> List.fold_left
+         (fun acc item -> if List.mem item acc then acc else acc @ [ item ])
+         []
+  else [ "/bin/bash"; "/bin/zsh"; "/bin/sh" ]
+
+let fallback ?bin () =
+  if !platform_ref = Darwin then "/bin/zsh"
+  else
+    match find_executable ?bin "bash" with
+    | Some bash -> bash
+    | None -> "/bin/sh"
+
+let select ?options_gitbash ?bin ?compatible_only file =
+  let from file =
+    if
+      Option.value compatible_only ~default:false && not (compatible file)
+    then None
+    else executable ?options_gitbash ?bin file
+  in
+  match Option.bind file from with
+  | Some shell -> shell
+  | None -> if !platform_ref = Win32 then List.hd (win ?options_gitbash ?bin ()) else fallback ?bin ()
+
+let environment ?bin ?compatible_only () =
+  select ?bin ?compatible_only (Sys.getenv_opt "SHELL")
+
+type priority = Config | Compat
+
+let default_configured : (string option * string) option ref = ref None
+let default_compatible : (string option * string) option ref = ref None
+
+let resolve_reset () =
+  default_configured := None;
+  default_compatible := None
+
+let resolve ?options_gitbash ?bin priority config_shell =
+  let compatible_only = priority = Compat in
+  match config_shell with
+  | Some shell -> select ?options_gitbash ?bin ~compatible_only (Some shell)
+  | None ->
+      if options_gitbash <> None then
+        select ?options_gitbash ?bin ~compatible_only (Sys.getenv_opt "SHELL")
+      else
+        let cache =
+          if priority = Compat then default_compatible else default_configured
+        in
+        match !cache with
+        | Some (cached_bin, value) when cached_bin = bin -> value
+        | _ ->
+            let value = environment ?bin ~compatible_only () in
+            cache := Some (bin, value);
+            value
+
+type item = { path : string; name : string; acceptable : bool }
+
+let info ?options_gitbash ?bin file =
+  let item = full ?options_gitbash ?bin file in
+  let n = name item in
+  {
+    path = item;
+    name = (if executable ?options_gitbash ?bin n <> None then n else item);
+    acceptable = compatible item;
+  }
+
+let list ?options_gitbash ?bin () =
+  let shells =
+    if !platform_ref = Win32 then win ?options_gitbash ?bin () else unix_shells ()
+  in
+  shells
+  |> List.filter (fun shell -> executable ?options_gitbash ?bin shell <> None)
+  |> List.map (info ?options_gitbash ?bin)
+
+(* Service state: configured shell via transform editors, reload
+   replays them; resolve reads the current value afresh. *)
+type t = {
+  mutable shell : string option;
+  mutable transforms : (string option ref -> unit) list;
+  bin : string option;
+  options_gitbash : string option;
+  on_updated : unit -> unit;
+}
+
+let create ?bin ?options_gitbash ?(on_updated = fun () -> ()) () =
+  { shell = None; transforms = []; bin; options_gitbash; on_updated }
+
+let reload t =
+  let before = t.shell in
+  let editor = ref None in
+  List.iter (fun transform -> transform editor) t.transforms;
+  t.shell <- !editor;
+  if t.shell <> before then t.on_updated ()
+
+let transform t editor =
+  t.transforms <- t.transforms @ [ (fun cell -> editor (fun shell -> cell := Some shell)) ];
+  reload t
+
+let resolve_service t priority =
+  resolve ?options_gitbash:t.options_gitbash ?bin:t.bin priority t.shell
+
+let list_service t = list ?options_gitbash:t.options_gitbash ?bin:t.bin ()
+
+end
+module Verbosity = struct
+  module Json = struct
+    type t = string list
+    let find key json =
+      if List.mem key json then Some () else None
+  end
+(* plugin/verbosity.ts (opencode.prompt.verbosity): known OpenAI
+   Responses models default textVerbosity to "low" on the session
+   context/compaction/generate/title hooks, unless the request
+   options, the model settings, or the selected variant settings
+   already carry textVerbosity (including an explicit null). *)
+
+let direct_packages =
+  [
+    "@opencode/ai/providers/openai";
+    "@opencode/ai/providers/openai/responses";
+    "@opencode/ai/providers/azure";
+    "@opencode/ai/providers/azure/responses";
+  ]
+
+let gateway_packages =
+  [
+    "@opencode/ai/providers/cloudflare-ai-gateway";
+    "@opencode/ai/providers/vercel-ai-gateway";
+    (* Provider.aisdk("@ai-sdk/gateway") *)
+    "aisdk:@ai-sdk/gateway";
+  ]
+
+let starts_with prefix text =
+  String.length text >= String.length prefix
+  && String.sub text 0 (String.length prefix) = prefix
+
+let contains needle text =
+  let nlen = String.length needle and len = String.length text in
+  let rec go i =
+    i + nlen <= len && (String.sub text i nlen = needle || go (i + 1))
+  in
+  go 0
+
+(* openAIModelID: only direct Responses packages, Bedrock Mantle
+   openai.* ids, and gateway openai/* ids name an OpenAI model. *)
+let openai_model_id ~package ~model_id =
+  let id = String.lowercase_ascii model_id in
+  if List.mem package direct_packages then Some id
+  else if
+    package = "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+    && starts_with "openai." id
+  then Some (String.sub id 7 (String.length id - 7))
+  else if List.mem package gateway_packages && starts_with "openai/" id then
+    Some (String.sub id 7 (String.length id - 7))
+  else None
+
+let is_digit c = c >= '0' && c <= '9'
+
+(* supportsVerbosity: gpt-6 always; -chat/-image never; gpt-5.1-5.6
+   minors and bare/mini/nano gpt-5, at a [/ .] boundary or the
+   start, followed by [.:-] or the end. Newer minors stay unset. *)
+let supports_verbosity id =
+  if contains "gpt-6" id then true
+  else if contains "-chat" id || contains "-image" id then false
+  else
+    let len = String.length id in
+    let boundary_before i =
+      i = 0 || id.[i - 1] = '/' || id.[i - 1] = '.'
+    in
+    let boundary_after i =
+      i >= len || id.[i] = '.' || id.[i] = ':' || id.[i] = '-'
+    in
+    let rec scan i =
+      if i + 5 > len then false
+      else if String.sub id i 5 = "gpt-5" && boundary_before i then
+        let rest = i + 5 in
+        if
+          rest + 2 <= len
+          && id.[rest] = '.'
+          && id.[rest + 1] >= '1'
+          && id.[rest + 1] <= '6'
+          && boundary_after (rest + 2)
+        then true
+        else if boundary_after rest && rest >= len then true
+        else if
+          rest + 5 <= len
+          && (String.sub id rest 5 = "-mini" || String.sub id rest 5 = "-nano")
+          && boundary_after (rest + 5)
+        then true
+        else scan (i + 1)
+      else scan (i + 1)
+    in
+    scan 0
+
+let has_text_verbosity = function
+  | None -> false
+  | Some json -> Json.find "textVerbosity" json <> None
+
+(* The hook decision: [Some "low"] when the default applies.
+   [options] is the request options (event.options), [settings] the
+   merged model settings, [variant_settings] the selected variant's. *)
+let default ~package ~model_id ~options ~settings ~variant_settings =
+  if has_text_verbosity options then None
+  else
+    match openai_model_id ~package ~model_id with
+    | None -> None
+    | Some id ->
+        if not (supports_verbosity id) then None
+        else if has_text_verbosity settings then None
+        else if has_text_verbosity variant_settings then None
+        else Some "low"
+
+end
+let mi_opt = function Some s -> s | None -> "none"
+let mi_unhex s =
+  let v c =
+    if c >= '0' && c <= '9' then Char.code c - 48
+    else if c >= 'a' && c <= 'f' then Char.code c - 87
+    else Char.code c - 55
+  in
+  let b = Buffer.create (String.length s / 2) in
+  let rec go i =
+    if i + 1 < String.length s then begin
+      Buffer.add_char b (Char.chr (v s.[i] * 16 + v s.[i + 1]));
+      go (i + 2)
+    end
+  in
+  go 0;
+  Buffer.contents b
+let mi_hexenc s =
+  let b = Buffer.create (String.length s * 2) in
+  String.iter
+    (fun c -> Buffer.add_string b (Printf.sprintf "%02x" (Char.code c)))
+    s;
+  Buffer.contents b
+let sh_env spec =
+  match String.split_on_char '|' spec with
+  | [ plat; which; files; env; etc ] ->
+      Shell_select.platform_ref :=
+        (match plat with
+         | "win32" -> Shell_select.Win32
+         | "darwin" -> Shell_select.Darwin
+         | _ -> Shell_select.Unix);
+      Shell_select.Which_util.table_ref :=
+        (if which = "" then []
+         else
+           List.map
+             (fun entry ->
+               match String.split_on_char '^' entry with
+               | [ bin; name; path ] ->
+                   ( ( (if bin = "-" then None else Some bin),
+                       name ),
+                     if path = "-" then None else Some path )
+               | _ -> failwith "which spec")
+             (String.split_on_char ',' which));
+      Shell_select.Unix.files_ref :=
+        (if files = "" then []
+         else
+           List.map
+             (fun entry ->
+               match String.split_on_char '^' entry with
+               | [ path; size; real ] ->
+                   (path, int_of_string size, real)
+               | _ -> failwith "files spec")
+             (String.split_on_char ',' files));
+      Shell_select.Sys.env_ref :=
+        (if env = "" then []
+         else
+           List.map
+             (fun entry ->
+               match String.split_on_char '^' entry with
+               | [ key; value ] -> (key, value)
+               | _ -> failwith "env spec")
+             (String.split_on_char ',' env));
+      Shell_select.etc_shells_ref :=
+        (if etc = "" then ""
+         else String.concat "\n" (String.split_on_char ';' etc));
+      Shell_select.resolve_reset ()
+  | _ -> failwith "env spec"
+let sh_opt = function Some s -> s | None -> "none"
+let sh_info_render (item : Shell_select.item) =
+  item.path ^ "|" ^ item.name ^ "|"
+  ^ (if item.acceptable then "true" else "false")
+let sh_svc_scenario spec opt bin ops =
+  sh_env spec;
+  let opt = if opt = "-" then None else Some opt in
+  let bin = if bin = "-" then None else Some bin in
+  let svc =
+    Shell_select.create ?bin ?options_gitbash:opt ()
+  in
+  let updated = ref 0 in
+  let svc =
+    { svc with
+      on_updated = (fun () -> incr updated) }
+  in
+  let render () =
+    (match svc.shell with Some s -> s | None -> "none")
+    ^ "|" ^ string_of_int !updated
+  in
+  String.concat ";"
+    (List.map
+       (fun op ->
+         if op = "r" then begin
+           Shell_select.reload svc;
+           render ()
+         end
+         else if op = "s" then render ()
+         else if op = "c" then
+           Shell_select.resolve_service svc Shell_select.Config
+         else if op = "k" then
+           Shell_select.resolve_service svc Shell_select.Compat
+         else if op = "l" then
+           String.concat ";"
+             (List.map sh_info_render
+                (Shell_select.list_service svc))
+         else begin
+           let value = String.sub op 2 (String.length op - 2) in
+           if value = "-" then
+             Shell_select.transform svc (fun _ -> ())
+           else
+             Shell_select.transform svc
+               (fun set -> set value);
+           render ()
+         end)
+       (String.split_on_char ';' ops))
+let sh_cache_scenario spec opt bin ops =
+  sh_env spec;
+  let opt = if opt = "-" then None else Some opt in
+  let bin = if bin = "-" then None else Some bin in
+  String.concat ";"
+    (List.map
+       (fun op ->
+         if op = "x" then begin
+           Shell_select.resolve_reset ();
+           "reset"
+         end
+         else begin
+           let priority =
+             if op.[0] = 'k' then Shell_select.Compat
+             else Shell_select.Config
+           in
+           let value = String.sub op 2 (String.length op - 2) in
+           Shell_select.resolve ?options_gitbash:opt ?bin priority
+             (if value = "-" then None else Some value)
+         end)
+       (String.split_on_char ';' ops))
+let vb_kind = function
+  | -1 -> None
+  | 1 -> Some [ "textVerbosity" ]
+  | _ -> Some []
+
+let () =
+  line "mi.detect_type_png" (mi_opt (Mime.detect_media_type (mi_unhex "89504e470d0a1a0a0000000d")));
+  line "mi.detect_media_png" (mi_opt (Mime.detect_media (mi_unhex "89504e470d0a1a0a0000000d")));
+  line "mi.detect_png" (Mime.detect (mi_unhex "89504e470d0a1a0a0000000d"));
+  line "mi.detect_type_png_short" (mi_opt (Mime.detect_media_type (mi_unhex "89504e47")));
+  line "mi.detect_media_png_short" (mi_opt (Mime.detect_media (mi_unhex "89504e47")));
+  line "mi.detect_png_short" (Mime.detect (mi_unhex "89504e47"));
+  line "mi.detect_type_jpeg" (mi_opt (Mime.detect_media_type (mi_unhex "ffd8ffe000104a")));
+  line "mi.detect_media_jpeg" (mi_opt (Mime.detect_media (mi_unhex "ffd8ffe000104a")));
+  line "mi.detect_jpeg" (Mime.detect (mi_unhex "ffd8ffe000104a"));
+  line "mi.detect_type_gif8" (mi_opt (Mime.detect_media_type (mi_unhex "474946383961")));
+  line "mi.detect_media_gif8" (mi_opt (Mime.detect_media (mi_unhex "474946383961")));
+  line "mi.detect_gif8" (Mime.detect (mi_unhex "474946383961"));
+  line "mi.detect_type_riff_webp" (mi_opt (Mime.detect_media_type (mi_unhex "524946462400000057454250")));
+  line "mi.detect_media_riff_webp" (mi_opt (Mime.detect_media (mi_unhex "524946462400000057454250")));
+  line "mi.detect_riff_webp" (Mime.detect (mi_unhex "524946462400000057454250"));
+  line "mi.detect_type_riff_wave" (mi_opt (Mime.detect_media_type (mi_unhex "524946462400000057415645")));
+  line "mi.detect_media_riff_wave" (mi_opt (Mime.detect_media (mi_unhex "524946462400000057415645")));
+  line "mi.detect_riff_wave" (Mime.detect (mi_unhex "524946462400000057415645"));
+  line "mi.detect_type_riff_avi" (mi_opt (Mime.detect_media_type (mi_unhex "524946462400000041564920")));
+  line "mi.detect_media_riff_avi" (mi_opt (Mime.detect_media (mi_unhex "524946462400000041564920")));
+  line "mi.detect_riff_avi" (Mime.detect (mi_unhex "524946462400000041564920"));
+  line "mi.detect_type_riff_other" (mi_opt (Mime.detect_media_type (mi_unhex "524946462400000058585858")));
+  line "mi.detect_media_riff_other" (mi_opt (Mime.detect_media (mi_unhex "524946462400000058585858")));
+  line "mi.detect_riff_other" (Mime.detect (mi_unhex "524946462400000058585858"));
+  line "mi.detect_type_riff_short" (mi_opt (Mime.detect_media_type (mi_unhex "524946462400")));
+  line "mi.detect_media_riff_short" (mi_opt (Mime.detect_media (mi_unhex "524946462400")));
+  line "mi.detect_riff_short" (Mime.detect (mi_unhex "524946462400"));
+  line "mi.detect_type_form_aiff" (mi_opt (Mime.detect_media_type (mi_unhex "464f524d0000000041494646")));
+  line "mi.detect_media_form_aiff" (mi_opt (Mime.detect_media (mi_unhex "464f524d0000000041494646")));
+  line "mi.detect_form_aiff" (Mime.detect (mi_unhex "464f524d0000000041494646"));
+  line "mi.detect_type_form_aifc" (mi_opt (Mime.detect_media_type (mi_unhex "464f524d0000000041494643")));
+  line "mi.detect_media_form_aifc" (mi_opt (Mime.detect_media (mi_unhex "464f524d0000000041494643")));
+  line "mi.detect_form_aifc" (Mime.detect (mi_unhex "464f524d0000000041494643"));
+  line "mi.detect_type_form_other" (mi_opt (Mime.detect_media_type (mi_unhex "464f524d0000000041494647")));
+  line "mi.detect_media_form_other" (mi_opt (Mime.detect_media (mi_unhex "464f524d0000000041494647")));
+  line "mi.detect_form_other" (Mime.detect (mi_unhex "464f524d0000000041494647"));
+  line "mi.detect_type_pdf" (mi_opt (Mime.detect_media_type (mi_unhex "255044462d312e37")));
+  line "mi.detect_media_pdf" (mi_opt (Mime.detect_media (mi_unhex "255044462d312e37")));
+  line "mi.detect_pdf" (Mime.detect (mi_unhex "255044462d312e37"));
+  line "mi.detect_type_ftyp_avif" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479706176696600000000")));
+  line "mi.detect_media_ftyp_avif" (mi_opt (Mime.detect_media (mi_unhex "00000018667479706176696600000000")));
+  line "mi.detect_ftyp_avif" (Mime.detect (mi_unhex "00000018667479706176696600000000"));
+  line "mi.detect_type_ftyp_avis" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479706176697300000000")));
+  line "mi.detect_media_ftyp_avis" (mi_opt (Mime.detect_media (mi_unhex "00000018667479706176697300000000")));
+  line "mi.detect_ftyp_avis" (Mime.detect (mi_unhex "00000018667479706176697300000000"));
+  line "mi.detect_type_ftyp_mif1_avif_compat" (mi_opt (Mime.detect_media_type (mi_unhex "00000020667479706d6966310000000061766966")));
+  line "mi.detect_media_ftyp_mif1_avif_compat" (mi_opt (Mime.detect_media (mi_unhex "00000020667479706d6966310000000061766966")));
+  line "mi.detect_ftyp_mif1_avif_compat" (Mime.detect (mi_unhex "00000020667479706d6966310000000061766966"));
+  line "mi.detect_type_ftyp_mif1_plain" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479706d69663100000000")));
+  line "mi.detect_media_ftyp_mif1_plain" (mi_opt (Mime.detect_media (mi_unhex "00000018667479706d69663100000000")));
+  line "mi.detect_ftyp_mif1_plain" (Mime.detect (mi_unhex "00000018667479706d69663100000000"));
+  line "mi.detect_type_ftyp_msf1_avis_compat" (mi_opt (Mime.detect_media_type (mi_unhex "00000020667479706d7366310000000061766973")));
+  line "mi.detect_media_ftyp_msf1_avis_compat" (mi_opt (Mime.detect_media (mi_unhex "00000020667479706d7366310000000061766973")));
+  line "mi.detect_ftyp_msf1_avis_compat" (Mime.detect (mi_unhex "00000020667479706d7366310000000061766973"));
+  line "mi.detect_type_ftyp_heic" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479706865696300000000")));
+  line "mi.detect_media_ftyp_heic" (mi_opt (Mime.detect_media (mi_unhex "00000018667479706865696300000000")));
+  line "mi.detect_ftyp_heic" (Mime.detect (mi_unhex "00000018667479706865696300000000"));
+  line "mi.detect_type_ftyp_hevx" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479706865767800000000")));
+  line "mi.detect_media_ftyp_hevx" (mi_opt (Mime.detect_media (mi_unhex "00000018667479706865767800000000")));
+  line "mi.detect_ftyp_hevx" (Mime.detect (mi_unhex "00000018667479706865767800000000"));
+  line "mi.detect_type_ftyp_qt" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479707174202000000000")));
+  line "mi.detect_media_ftyp_qt" (mi_opt (Mime.detect_media (mi_unhex "00000018667479707174202000000000")));
+  line "mi.detect_ftyp_qt" (Mime.detect (mi_unhex "00000018667479707174202000000000"));
+  line "mi.detect_type_ftyp_m4a" (mi_opt (Mime.detect_media_type (mi_unhex "00000018667479704d34412000000000")));
+  line "mi.detect_media_ftyp_m4a" (mi_opt (Mime.detect_media (mi_unhex "00000018667479704d34412000000000")));
+  line "mi.detect_ftyp_m4a" (Mime.detect (mi_unhex "00000018667479704d34412000000000"));
+  line "mi.detect_type_ftyp_mp4" (mi_opt (Mime.detect_media_type (mi_unhex "000000186674797069736f6d00000000")));
+  line "mi.detect_media_ftyp_mp4" (mi_opt (Mime.detect_media (mi_unhex "000000186674797069736f6d00000000")));
+  line "mi.detect_ftyp_mp4" (Mime.detect (mi_unhex "000000186674797069736f6d00000000"));
+  line "mi.detect_type_ftyp_box_trunc" (mi_opt (Mime.detect_media_type (mi_unhex "000000ff667479706d6966310000000061766966")));
+  line "mi.detect_media_ftyp_box_trunc" (mi_opt (Mime.detect_media (mi_unhex "000000ff667479706d6966310000000061766966")));
+  line "mi.detect_ftyp_box_trunc" (Mime.detect (mi_unhex "000000ff667479706d6966310000000061766966"));
+  line "mi.detect_type_ftyp_box_small" (mi_opt (Mime.detect_media_type (mi_unhex "00000010667479706d6966310000000061766966")));
+  line "mi.detect_media_ftyp_box_small" (mi_opt (Mime.detect_media (mi_unhex "00000010667479706d6966310000000061766966")));
+  line "mi.detect_ftyp_box_small" (Mime.detect (mi_unhex "00000010667479706d6966310000000061766966"));
+  line "mi.detect_type_ebml_webm" (mi_opt (Mime.detect_media_type (mi_unhex "1a45dfa3934282868101")));
+  line "mi.detect_media_ebml_webm" (mi_opt (Mime.detect_media (mi_unhex "1a45dfa3934282868101")));
+  line "mi.detect_ebml_webm" (Mime.detect (mi_unhex "1a45dfa3934282868101"));
+  line "mi.detect_type_ebml_matroska" (mi_opt (Mime.detect_media_type (mi_unhex "1a45dfa3934282886d6174726f736b61")));
+  line "mi.detect_media_ebml_matroska" (mi_opt (Mime.detect_media (mi_unhex "1a45dfa3934282886d6174726f736b61")));
+  line "mi.detect_ebml_matroska" (Mime.detect (mi_unhex "1a45dfa3934282886d6174726f736b61"));
+  line "mi.detect_type_id3_v3" (mi_opt (Mime.detect_media_type (mi_unhex "494433030000")));
+  line "mi.detect_media_id3_v3" (mi_opt (Mime.detect_media (mi_unhex "494433030000")));
+  line "mi.detect_id3_v3" (Mime.detect (mi_unhex "494433030000"));
+  line "mi.detect_type_id3_v2" (mi_opt (Mime.detect_media_type (mi_unhex "494433020000")));
+  line "mi.detect_media_id3_v2" (mi_opt (Mime.detect_media (mi_unhex "494433020000")));
+  line "mi.detect_id3_v2" (Mime.detect (mi_unhex "494433020000"));
+  line "mi.detect_type_id3_v5" (mi_opt (Mime.detect_media_type (mi_unhex "494433050000")));
+  line "mi.detect_media_id3_v5" (mi_opt (Mime.detect_media (mi_unhex "494433050000")));
+  line "mi.detect_id3_v5" (Mime.detect (mi_unhex "494433050000"));
+  line "mi.detect_type_id3_v1" (mi_opt (Mime.detect_media_type (mi_unhex "494433010000")));
+  line "mi.detect_media_id3_v1" (mi_opt (Mime.detect_media (mi_unhex "494433010000")));
+  line "mi.detect_id3_v1" (Mime.detect (mi_unhex "494433010000"));
+  line "mi.detect_type_aac_adts" (mi_opt (Mime.detect_media_type (mi_unhex "fff15080")));
+  line "mi.detect_media_aac_adts" (mi_opt (Mime.detect_media (mi_unhex "fff15080")));
+  line "mi.detect_aac_adts" (Mime.detect (mi_unhex "fff15080"));
+  line "mi.detect_type_mp3_frame" (mi_opt (Mime.detect_media_type (mi_unhex "fffb9064")));
+  line "mi.detect_media_mp3_frame" (mi_opt (Mime.detect_media (mi_unhex "fffb9064")));
+  line "mi.detect_mp3_frame" (Mime.detect (mi_unhex "fffb9064"));
+  line "mi.detect_type_mp3_layer1" (mi_opt (Mime.detect_media_type (mi_unhex "fff79064")));
+  line "mi.detect_media_mp3_layer1" (mi_opt (Mime.detect_media (mi_unhex "fff79064")));
+  line "mi.detect_mp3_layer1" (Mime.detect (mi_unhex "fff79064"));
+  line "mi.detect_type_mp3_bad_bitrate" (mi_opt (Mime.detect_media_type (mi_unhex "fffbf064")));
+  line "mi.detect_media_mp3_bad_bitrate" (mi_opt (Mime.detect_media (mi_unhex "fffbf064")));
+  line "mi.detect_mp3_bad_bitrate" (Mime.detect (mi_unhex "fffbf064"));
+  line "mi.detect_type_mp3_bad_rate" (mi_opt (Mime.detect_media_type (mi_unhex "fffb9c64")));
+  line "mi.detect_media_mp3_bad_rate" (mi_opt (Mime.detect_media (mi_unhex "fffb9c64")));
+  line "mi.detect_mp3_bad_rate" (Mime.detect (mi_unhex "fffb9c64"));
+  line "mi.detect_type_ff_short" (mi_opt (Mime.detect_media_type (mi_unhex "fffb")));
+  line "mi.detect_media_ff_short" (mi_opt (Mime.detect_media (mi_unhex "fffb")));
+  line "mi.detect_ff_short" (Mime.detect (mi_unhex "fffb"));
+  line "mi.detect_type_ogg_audio" (mi_opt (Mime.detect_media_type (mi_unhex "4f6767530000000000000000000000000000000000000000000000000000000000000000000000000000000000")));
+  line "mi.detect_media_ogg_audio" (mi_opt (Mime.detect_media (mi_unhex "4f6767530000000000000000000000000000000000000000000000000000000000000000000000000000000000")));
+  line "mi.detect_ogg_audio" (Mime.detect (mi_unhex "4f6767530000000000000000000000000000000000000000000000000000000000000000000000000000000000"));
+  line "mi.detect_type_ogg_theora" (mi_opt (Mime.detect_media_type (mi_unhex "4f676753000000000000000000000000000000000000000000000000807468656f7261")));
+  line "mi.detect_media_ogg_theora" (mi_opt (Mime.detect_media (mi_unhex "4f676753000000000000000000000000000000000000000000000000807468656f7261")));
+  line "mi.detect_ogg_theora" (Mime.detect (mi_unhex "4f676753000000000000000000000000000000000000000000000000807468656f7261"));
+  line "mi.detect_type_flac" (mi_opt (Mime.detect_media_type (mi_unhex "664c614300000022")));
+  line "mi.detect_media_flac" (mi_opt (Mime.detect_media (mi_unhex "664c614300000022")));
+  line "mi.detect_flac" (Mime.detect (mi_unhex "664c614300000022"));
+  line "mi.detect_type_empty" (mi_opt (Mime.detect_media_type (mi_unhex "")));
+  line "mi.detect_media_empty" (mi_opt (Mime.detect_media (mi_unhex "")));
+  line "mi.detect_empty" (Mime.detect (mi_unhex ""));
+  line "mi.detect_type_text" (mi_opt (Mime.detect_media_type (mi_unhex "48656c6c6f")));
+  line "mi.detect_media_text" (mi_opt (Mime.detect_media (mi_unhex "48656c6c6f")));
+  line "mi.detect_text" (Mime.detect (mi_unhex "48656c6c6f"));
+  line "mi.ext_png" (mi_opt (Mime.extension_media_type "a/b.PNG"));
+  line "mi.ext_jpg" (mi_opt (Mime.extension_media_type "x.jpg"));
+  line "mi.ext_jpeg" (mi_opt (Mime.extension_media_type "x.JPEG"));
+  line "mi.ext_md" (mi_opt (Mime.extension_media_type "README.md"));
+  line "mi.ext_csv" (mi_opt (Mime.extension_media_type "d.csv"));
+  line "mi.ext_unknown" (mi_opt (Mime.extension_media_type "x.zzz"));
+  line "mi.ext_no_dot" (mi_opt (Mime.extension_media_type "Makefile"));
+  line "mi.ext_dotfile" (mi_opt (Mime.extension_media_type ".png"));
+  line "mi.ext_trailing_dot" (mi_opt (Mime.extension_media_type "x."));
+  line "mi.ext_empty" (mi_opt (Mime.extension_media_type ""));
+  line "mi.ext_multi" (mi_opt (Mime.extension_media_type "a.tar.gz"));
+  line "mi.ext_dot_in_dir" (mi_opt (Mime.extension_media_type "a.b/c"));
+  line "mi.ext_heic" (mi_opt (Mime.extension_media_type "p.heic"));
+  line "mi.ext_txt" (mi_opt (Mime.extension_media_type "n.txt"));
+  line "mi.file_sniff_wins" (mi_opt (Mime.file_media_type (mi_unhex "89504e470d0a1a0a") "x.txt"));
+  line "mi.file_ext_fallback" (mi_opt (Mime.file_media_type (mi_unhex "00112233") "x.mp3"));
+  line "mi.file_neither" (mi_opt (Mime.file_media_type (mi_unhex "00112233") "x.zzz"));
+  line "mi.file_empty_bytes" (mi_opt (Mime.file_media_type (mi_unhex "") "x.wav"));
+  line "mi.essence_plain" (Mime.essence "image/png");
+  line "mi.essence_params" (Mime.essence "Application/PDF; name=a.pdf");
+  line "mi.essence_spaces" (Mime.essence "  text/plain  ");
+  line "mi.essence_tabs" (Mime.essence "	text/csv
+");
+  line "mi.essence_empty" (Mime.essence "");
+  line "mi.essence_semi_only" (Mime.essence ";x");
+  line "mi.essence_upper" (Mime.essence "IMAGE/JPEG");
+  line "mi.type_ext_png" (mi_opt (Mime.media_type_extension "image/png"));
+  line "mi.type_ext_jpeg" (mi_opt (Mime.media_type_extension "image/jpeg"));
+  line "mi.type_ext_alias_mp3" (mi_opt (Mime.media_type_extension "audio/mp3"));
+  line "mi.type_ext_alias_xm4a" (mi_opt (Mime.media_type_extension "audio/x-m4a"));
+  line "mi.type_ext_alias_wave" (mi_opt (Mime.media_type_extension "audio/wave"));
+  line "mi.type_ext_alias_flac" (mi_opt (Mime.media_type_extension "audio/x-flac"));
+  line "mi.type_ext_alias_webm" (mi_opt (Mime.media_type_extension "audio/webm"));
+  line "mi.type_ext_unknown" (mi_opt (Mime.media_type_extension "image/bmp"));
+  line "mi.type_ext_params" (mi_opt (Mime.media_type_extension "audio/mpeg; rate=1"));
+  line "mi.type_ext_md" (mi_opt (Mime.media_type_extension "text/markdown"));
+  line "mi.type_ext_empty" (mi_opt (Mime.media_type_extension ""));
+  b "mi.is_text_empty" (Mime.is_text (mi_unhex ""));
+  b "mi.is_text_ascii" (Mime.is_text (mi_unhex "48656c6c6f0a"));
+  b "mi.is_text_nul" (Mime.is_text (mi_unhex "610062"));
+  b "mi.is_text_utf8_2" (Mime.is_text (mi_unhex "636166c3a9"));
+  b "mi.is_text_utf8_3" (Mime.is_text (mi_unhex "e282ac"));
+  b "mi.is_text_utf8_4" (Mime.is_text (mi_unhex "f09f9880"));
+  b "mi.is_text_trunc_2" (Mime.is_text (mi_unhex "61c3"));
+  b "mi.is_text_trunc_3_one" (Mime.is_text (mi_unhex "61e282"));
+  b "mi.is_text_trunc_bad_cont" (Mime.is_text (mi_unhex "61e228"));
+  b "mi.is_text_overlong" (Mime.is_text (mi_unhex "c080"));
+  b "mi.is_text_surrogate" (Mime.is_text (mi_unhex "eda080"));
+  b "mi.is_text_too_big" (Mime.is_text (mi_unhex "f4908080"));
+  b "mi.is_text_bad_lead" (Mime.is_text (mi_unhex "ff61"));
+  b "mi.is_text_cont_alone" (Mime.is_text (mi_unhex "8061"));
+  b "mi.is_text_controls_few" (Mime.is_text (mi_unhex "0102030405060708090a"));
+  b "mi.is_text_controls_many" (Mime.is_text (mi_unhex "01020304056161616161"));
+  b "mi.is_text_controls_edge" (Mime.is_text (mi_unhex "01020361616161616161"));
+  b "mi.is_text_tab_newline" (Mime.is_text (mi_unhex "6109620a630d"));
+  b "mi.is_text_del_ok" (Mime.is_text (mi_unhex "617f62"));
+  b "mi.is_text_vt_ff" (Mime.is_text (mi_unhex "610b0c62"));
+  line "mi.detect_media2_bmp" (mi_opt (Mime.detect_media (mi_unhex "424d000000000000000036000000280000000000000000000000")));
+  line "mi.detect_media2_bmp_bad_dib" (mi_opt (Mime.detect_media (mi_unhex "424d000000000000000036000000290000000000000000000000")));
+  line "mi.detect_media2_bmp_os2" (mi_opt (Mime.detect_media (mi_unhex "424d00000000000000001a0000000c0000000000000000000000")));
+  line "mi.detect_media2_gif87" (mi_opt (Mime.detect_media (mi_unhex "474946383761313233")));
+  line "mi.detect_media2_gif89" (mi_opt (Mime.detect_media (mi_unhex "474946383961313233")));
+  line "mi.detect_media2_gif8x" (mi_opt (Mime.detect_media (mi_unhex "474946387861313233")));
+  line "mi.detect_media2_pdf_late" (mi_opt (Mime.detect_media (mi_unhex "6a756e6b20746578740a255044462d312e370a25e2e3cfd30a0001000100010001000100010001000100010001")));
+  line "mi.detect_media2_pdf_late_text" (mi_opt (Mime.detect_media (mi_unhex "6a756e6b20746578740a255044462d312e370a25e2e3cfd30a706c61696e")));
+  b "mi.valid_b64_ok" (Mime.is_valid_base64 "aGVsbG8=");
+  b "mi.valid_b64_raw_ok" (Mime.valid_base64 "aGVsbG8=");
+  b "mi.valid_b64_ok_nopad" (Mime.is_valid_base64 "aGVsbG8");
+  b "mi.valid_b64_raw_ok_nopad" (Mime.valid_base64 "aGVsbG8");
+  b "mi.valid_b64_ok_two_pad" (Mime.is_valid_base64 "aGk=");
+  b "mi.valid_b64_raw_ok_two_pad" (Mime.valid_base64 "aGk=");
+  b "mi.valid_b64_empty" (Mime.is_valid_base64 "");
+  b "mi.valid_b64_raw_empty" (Mime.valid_base64 "");
+  b "mi.valid_b64_len1mod4" (Mime.is_valid_base64 "abcde");
+  b "mi.valid_b64_raw_len1mod4" (Mime.valid_base64 "abcde");
+  b "mi.valid_b64_bad_char" (Mime.is_valid_base64 "aGVs*bG8=");
+  b "mi.valid_b64_raw_bad_char" (Mime.valid_base64 "aGVs*bG8=");
+  b "mi.valid_b64_pad_mid" (Mime.is_valid_base64 "aG==sbG8");
+  b "mi.valid_b64_raw_pad_mid" (Mime.valid_base64 "aG==sbG8");
+  b "mi.valid_b64_pad_three" (Mime.is_valid_base64 "a===");
+  b "mi.valid_b64_raw_pad_three" (Mime.valid_base64 "a===");
+  b "mi.valid_b64_pad_len_bad" (Mime.is_valid_base64 "ab=");
+  b "mi.valid_b64_raw_pad_len_bad" (Mime.valid_base64 "ab=");
+  b "mi.valid_b64_spaces" (Mime.is_valid_base64 "aGVs bG8=");
+  b "mi.valid_b64_raw_spaces" (Mime.valid_base64 "aGVs bG8=");
+  b "mi.valid_b64_newlines" (Mime.is_valid_base64 "aGVs
+bG8=");
+  b "mi.valid_b64_raw_newlines" (Mime.valid_base64 "aGVs
+bG8=");
+  b "mi.valid_b64_only_space" (Mime.is_valid_base64 "   ");
+  b "mi.valid_b64_raw_only_space" (Mime.valid_base64 "   ");
+  b "mi.valid_b64_url_safe" (Mime.is_valid_base64 "aGVs-bG8=");
+  b "mi.valid_b64_raw_url_safe" (Mime.valid_base64 "aGVs-bG8=");
+  line "mi.b64_decode_hello" (mi_hexenc (Mime.base64_decode "aGVsbG8="));
+  line "mi.b64_decode_hi" (mi_hexenc (Mime.base64_decode "aGk="));
+  line "mi.b64_decode_empty" (mi_hexenc (Mime.base64_decode ""));
+  line "mi.b64_decode_partial" (mi_hexenc (Mime.base64_decode "aGVsbG"));
+  line "mi.b64_decode_binary" (mi_hexenc (Mime.base64_decode "iVBORw0KGgo="));
+  line "mi.from_b64_png" (mi_opt (Mime.detect_media_from_base64 "iVBORw0KGgp4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"));
+  line "mi.from_b64_spaced_png" (mi_opt (Mime.detect_media_from_base64 "iVBORw0K 
+Ggp4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"));
+  line "mi.from_b64_text" (mi_opt (Mime.detect_media_from_base64 "aGVsbG8gd29ybGQsIHBsYWluIHRleHQgaGVyZQ=="));
+  line "mi.from_b64_spaced_text" (mi_opt (Mime.detect_media_from_base64 "aGVsbG8g 
+d29ybGQsIHBsYWluIHRleHQgaGVyZQ=="));
+  line "mi.from_b64_short" (mi_opt (Mime.detect_media_from_base64 "YWI="));
+  line "mi.from_b64_spaced_short" (mi_opt (Mime.detect_media_from_base64 "YWI= 
+"));
+  line "mi.audio_video_list" (String.concat "," Mime.audio_video);
+  b "mi.is_av_wav" (List.mem "audio/wav" Mime.audio_video);
+  b "mi.is_av_mp4" (List.mem "video/mp4" Mime.audio_video);
+  b "mi.is_av_png" (List.mem "image/png" Mime.audio_video);
+  b "mi.is_av_flv" (List.mem "video/x-flv" Mime.audio_video);
+  b "mi.is_av_empty" (List.mem "" Mime.audio_video);
+  b "mi.is_textual_empty" (Mime.is_textual "");
+  b "mi.is_textual_text" (Mime.is_textual "text/plain");
+  b "mi.is_textual_json" (Mime.is_textual "application/json");
+  b "mi.is_textual_plus_json" (Mime.is_textual "application/vnd.api+json");
+  b "mi.is_textual_xml" (Mime.is_textual "application/xml");
+  b "mi.is_textual_plus_xml" (Mime.is_textual "image/svg+xml");
+  b "mi.is_textual_js" (Mime.is_textual "application/javascript");
+  b "mi.is_textual_xjs" (Mime.is_textual "application/x-javascript");
+  b "mi.is_textual_png" (Mime.is_textual "image/png");
+  b "mi.is_textual_short_json" (Mime.is_textual "+json");
+  b "mi.is_textual_textual_no_slash" (Mime.is_textual "text");
+  line "sh.name_bash_path" ((sh_env "unix||||"; Shell_select.name "/bin/bash"));
+  b "sh.compatible_bash_path" ((sh_env "unix||||"; Shell_select.compatible "/bin/bash"));
+  b "sh.login_bash_path" ((sh_env "unix||||"; Shell_select.login "/bin/bash"));
+  b "sh.ps_bash_path" ((sh_env "unix||||"; Shell_select.ps "/bin/bash"));
+  line "sh.name_fish" ((sh_env "unix||||"; Shell_select.name "fish"));
+  b "sh.compatible_fish" ((sh_env "unix||||"; Shell_select.compatible "fish"));
+  b "sh.login_fish" ((sh_env "unix||||"; Shell_select.login "fish"));
+  b "sh.ps_fish" ((sh_env "unix||||"; Shell_select.ps "fish"));
+  line "sh.name_nu_exe" ((sh_env "unix||||"; Shell_select.name "C:\\tools\\nu.exe"));
+  b "sh.compatible_nu_exe" ((sh_env "unix||||"; Shell_select.compatible "C:\\tools\\nu.exe"));
+  b "sh.login_nu_exe" ((sh_env "unix||||"; Shell_select.login "C:\\tools\\nu.exe"));
+  b "sh.ps_nu_exe" ((sh_env "unix||||"; Shell_select.ps "C:\\tools\\nu.exe"));
+  line "sh.name_pwsh_upper" ((sh_env "unix||||"; Shell_select.name "PWSH.EXE"));
+  b "sh.compatible_pwsh_upper" ((sh_env "unix||||"; Shell_select.compatible "PWSH.EXE"));
+  b "sh.login_pwsh_upper" ((sh_env "unix||||"; Shell_select.login "PWSH.EXE"));
+  b "sh.ps_pwsh_upper" ((sh_env "unix||||"; Shell_select.ps "PWSH.EXE"));
+  line "sh.name_cmd" ((sh_env "win32||||"; Shell_select.name "cmd.exe"));
+  b "sh.compatible_cmd" ((sh_env "win32||||"; Shell_select.compatible "cmd.exe"));
+  b "sh.login_cmd" ((sh_env "win32||||"; Shell_select.login "cmd.exe"));
+  b "sh.ps_cmd" ((sh_env "win32||||"; Shell_select.ps "cmd.exe"));
+  line "sh.name_zsh" ((sh_env "unix||||"; Shell_select.name "/usr/bin/zsh"));
+  b "sh.compatible_zsh" ((sh_env "unix||||"; Shell_select.compatible "/usr/bin/zsh"));
+  b "sh.login_zsh" ((sh_env "unix||||"; Shell_select.login "/usr/bin/zsh"));
+  b "sh.ps_zsh" ((sh_env "unix||||"; Shell_select.ps "/usr/bin/zsh"));
+  line "sh.name_unknown" ((sh_env "unix||||"; Shell_select.name "/opt/mysh"));
+  b "sh.compatible_unknown" ((sh_env "unix||||"; Shell_select.compatible "/opt/mysh"));
+  b "sh.login_unknown" ((sh_env "unix||||"; Shell_select.login "/opt/mysh"));
+  b "sh.ps_unknown" ((sh_env "unix||||"; Shell_select.ps "/opt/mysh"));
+  line "sh.name_empty" ((sh_env "unix||||"; Shell_select.name ""));
+  b "sh.compatible_empty" ((sh_env "unix||||"; Shell_select.compatible ""));
+  b "sh.login_empty" ((sh_env "unix||||"; Shell_select.login ""));
+  b "sh.ps_empty" ((sh_env "unix||||"; Shell_select.ps ""));
+  line "sh.name_trailing_slash" ((sh_env "unix||||"; Shell_select.name "/bin/bash/"));
+  b "sh.compatible_trailing_slash" ((sh_env "unix||||"; Shell_select.compatible "/bin/bash/"));
+  b "sh.login_trailing_slash" ((sh_env "unix||||"; Shell_select.login "/bin/bash/"));
+  b "sh.ps_trailing_slash" ((sh_env "unix||||"; Shell_select.ps "/bin/bash/"));
+  line "sh.name_exe_only" ((sh_env "unix||||"; Shell_select.name ".exe"));
+  b "sh.compatible_exe_only" ((sh_env "unix||||"; Shell_select.compatible ".exe"));
+  b "sh.login_exe_only" ((sh_env "unix||||"; Shell_select.login ".exe"));
+  b "sh.ps_exe_only" ((sh_env "unix||||"; Shell_select.ps ".exe"));
+  line "sh.name_drive" ((sh_env "unix||||"; Shell_select.name "D:/shells/fish.exe"));
+  b "sh.compatible_drive" ((sh_env "unix||||"; Shell_select.compatible "D:/shells/fish.exe"));
+  b "sh.login_drive" ((sh_env "unix||||"; Shell_select.login "D:/shells/fish.exe"));
+  b "sh.ps_drive" ((sh_env "unix||||"; Shell_select.ps "D:/shells/fish.exe"));
+  line "sh.name_backslash" ((sh_env "unix||||"; Shell_select.name "a\\b\\dash.exe"));
+  b "sh.compatible_backslash" ((sh_env "unix||||"; Shell_select.compatible "a\\b\\dash.exe"));
+  b "sh.login_backslash" ((sh_env "unix||||"; Shell_select.login "a\\b\\dash.exe"));
+  b "sh.ps_backslash" ((sh_env "unix||||"; Shell_select.ps "a\\b\\dash.exe"));
+  line "sh.args_bash" ((sh_env "unix||||"; String.concat "|" (Shell_select.args "/bin/bash" "echo hi")));
+  line "sh.args_cmd" ((sh_env "win32||||"; String.concat "|" (Shell_select.args "cmd.exe" "echo hi")));
+  line "sh.args_pwsh" ((sh_env "win32||||"; String.concat "|" (Shell_select.args "pwsh" "echo hi")));
+  line "sh.args_zsh" ((sh_env "unix||||"; String.concat "|" (Shell_select.args "zsh" "echo hi")));
+  line "sh.args_fish" ((sh_env "unix||||"; String.concat "|" (Shell_select.args "fish" "echo hi")));
+  line "sh.args_powershell_path" ((sh_env "unix||||"; String.concat "|" (Shell_select.args "/x/powershell" "echo hi")));
+  line "sh.gitbash_unix_none" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_opt (Shell_select.gitbash ?options_gitbash:(None) ())));
+  line "sh.gitbash_win_git" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; sh_opt (Shell_select.gitbash ?options_gitbash:(None) ())));
+  line "sh.gitbash_win_opt" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; sh_opt (Shell_select.gitbash ?options_gitbash:(Some "D:/gb/bash.exe") ())));
+  line "sh.gitbash_win_no_git" ((sh_env "win32|-^git^-|||"; sh_opt (Shell_select.gitbash ?options_gitbash:(None) ())));
+  line "sh.gitbash_win_zero_size" ((sh_env "win32|-^git^C:/Git/cmd/git.exe|C:/Git/bin/bash.exe^0^-||"; sh_opt (Shell_select.gitbash ?options_gitbash:(None) ())));
+  line "sh.gitbash_win_missing_bash" ((sh_env "win32|-^git^C:/Git/cmd/git.exe|||"; sh_opt (Shell_select.gitbash ?options_gitbash:(None) ())));
+  line "sh.full_unix_passthrough" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; Shell_select.full "/bin/bash"));
+  line "sh.full_win_bare_bash" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.full "bash"));
+  line "sh.full_win_abs_bash" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.full "/usr/bin/bash"));
+  line "sh.full_win_abs_other" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.full "C:/tools/fish.exe"));
+  line "sh.full_win_bare_pwsh" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.full "pwsh"));
+  line "sh.full_win_bare_unknown" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.full "mysh"));
+  line "sh.full_win_backslash" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.full "C:\\Windows\\cmd.exe"));
+  line "sh.executable_rooted_file" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_opt (Shell_select.executable "/bin/bash")));
+  line "sh.executable_rooted_missing" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_opt (Shell_select.executable "/bin/nope")));
+  line "sh.executable_bare_found" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_opt (Shell_select.executable "bash")));
+  line "sh.executable_bare_missing" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_opt (Shell_select.executable "fish")));
+  line "sh.executable_realpath" ((sh_env "unix||/bin/bash^1^/usr/bin/bash||"; sh_opt (Shell_select.executable "/bin/bash")));
+  line "sh.executable_realpath_raise" ((sh_env "unix||/bin/bash^1^!||"; sh_opt (Shell_select.executable "/bin/bash")));
+  line "sh.executable_win_drive" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; sh_opt (Shell_select.executable "C:/Windows/cmd.exe")));
+  line "sh.win_list" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; String.concat ";" (Shell_select.win ())));
+  line "sh.win_list_no_comspec" ((sh_env "win32||||"; String.concat ";" (Shell_select.win ())));
+  line "sh.unix_shells_unix" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; String.concat ";" (Shell_select.unix_shells ())));
+  line "sh.unix_shells_empty" ((sh_env "unix||||"; String.concat ";" (Shell_select.unix_shells ())));
+  line "sh.unix_shells_only_comments" ((sh_env "unix||||# a;#b;"; String.concat ";" (Shell_select.unix_shells ())));
+  line "sh.unix_shells_dup" ((sh_env "unix||||/bin/sh;/bin/sh;/bin/bash"; String.concat ";" (Shell_select.unix_shells ())));
+  line "sh.fallback_unix" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; Shell_select.fallback ()));
+  line "sh.fallback_darwin" ((sh_env "darwin|-^bash^/opt/bash||SHELL^/bin/fish|"; Shell_select.fallback ()));
+  line "sh.fallback_unix_no_bash" ((sh_env "unix|-^bash^-|||"; Shell_select.fallback ()));
+  line "sh.select_unix_file" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; Shell_select.select ~compatible_only:false (Some "/bin/bash")));
+  line "sh.select_unix_missing_fallback" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; Shell_select.select ~compatible_only:false (Some "/bin/nope")));
+  line "sh.select_unix_none_env" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; Shell_select.environment ()));
+  line "sh.select_compat_deny" ((sh_env "unix|-^fish^/usr/bin/fish|/usr/bin/fish^1^-|SHELL^/usr/bin/fish|"; Shell_select.select ~compatible_only:true (Some "/usr/bin/fish")));
+  line "sh.select_compat_ok" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; Shell_select.select ~compatible_only:true (Some "/bin/zsh")));
+  line "sh.select_win_none" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; Shell_select.select ~compatible_only:false (None)));
+  line "sh.select_darwin_none" ((sh_env "darwin|-^bash^/opt/bash||SHELL^/bin/fish|"; Shell_select.select ~compatible_only:false (None)));
+  line "sh.info_unix_bash" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_info_render (Shell_select.info "/bin/bash")));
+  line "sh.info_unix_unknown" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; sh_info_render (Shell_select.info "/opt/mysh")));
+  line "sh.info_win_cmd" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; sh_info_render (Shell_select.info "cmd.exe")));
+  line "sh.list_unix" ((sh_env "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish "; String.concat ";" (List.map sh_info_render (Shell_select.list ()))));
+  line "sh.list_win" ((sh_env "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|"; String.concat ";" (List.map sh_info_render (Shell_select.list ()))));
+  line "sh.list_empty_etc" ((sh_env "unix||/bin/bash^1^-,/bin/sh^1^-||"; String.concat ";" (List.map sh_info_render (Shell_select.list ()))));
+  line "sh.cache_cache_hit" (sh_cache_scenario "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish " "-" "-" "c:-;c:-");
+  line "sh.cache_config_shell" (sh_cache_scenario "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish " "-" "-" "c:/bin/bash;c:-");
+  line "sh.cache_compat" (sh_cache_scenario "unix|-^bash^/usr/bin/bash|/usr/bin/fish^1^-|SHELL^/usr/bin/fish|" "-" "-" "k:-;c:-");
+  line "sh.cache_reset" (sh_cache_scenario "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish " "-" "-" "c:-;x;c:-");
+  line "sh.cache_opt_no_cache" (sh_cache_scenario "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|" "D:/gb/bash.exe" "-" "c:-;c:-");
+  line "sh.cache_bin_key" (sh_cache_scenario "unix|/b1^bash^/b1/bash||SHELL^/bin/fish|" "-" "/b1" "c:-;c:-");
+  line "sh.svc_transform_resolve" (sh_svc_scenario "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish " "-" "-" "s;t:/bin/bash;s;c;l");
+  line "sh.svc_noop_transform" (sh_svc_scenario "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish " "-" "-" "t:-;s;c");
+  line "sh.svc_replace" (sh_svc_scenario "unix|-^bash^/usr/bin/bash,-^zsh^/bin/zsh|/bin/bash^100^-,/bin/zsh^100^-,/bin/sh^100^-|SHELL^/bin/zsh|# comment;/bin/bash;;/bin/zsh;/bin/bash; /bin/fish " "-" "-" "t:/bin/bash;t:/bin/zsh;s;r;s");
+  line "sh.svc_compat_deny" (sh_svc_scenario "unix|-^fish^/usr/bin/fish,-^bash^/usr/bin/bash|/usr/bin/fish^1^-|SHELL^/usr/bin/fish|" "-" "-" "t:/usr/bin/fish;c;k");
+  line "sh.svc_win_list" (sh_svc_scenario "win32|-^git^C:/Git/cmd/git.exe,-^pwsh^-,-^powershell^C:/Windows/powershell.exe,-^bash^C:/msys/bash.exe,-^cmd.exe^C:/Windows/cmd.exe|C:/Git/bin/bash.exe^10^-,C:/Windows/powershell.exe^10^-,C:/Windows/cmd.exe^10^-|COMSPEC^C:/Windows/cmd.exe,SHELL^/bin/bash|" "-" "-" "l;c");
+  line "vb.model_id_direct" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/openai" ~model_id:"GPT-5.2"));
+  line "vb.model_id_azure_resp" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/azure/responses" ~model_id:"gpt-5"));
+  line "vb.model_id_bedrock" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses" ~model_id:"openai.gpt-5-mini"));
+  line "vb.model_id_bedrock_no_prefix" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses" ~model_id:"gpt-5"));
+  line "vb.model_id_gateway" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/vercel-ai-gateway" ~model_id:"openai/gpt-5-nano"));
+  line "vb.model_id_aisdk_gateway" (mi_opt (Verbosity.openai_model_id ~package:"aisdk:@ai-sdk/gateway" ~model_id:"openai/gpt-6"));
+  line "vb.model_id_gateway_no_prefix" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/cloudflare-ai-gateway" ~model_id:"gpt-5"));
+  line "vb.model_id_other_pkg" (mi_opt (Verbosity.openai_model_id ~package:"@opencode/ai/providers/anthropic" ~model_id:"gpt-5"));
+  b "vb.supports_gpt6" (Verbosity.supports_verbosity "gpt-6");
+  b "vb.supports_gpt6_chat" (Verbosity.supports_verbosity "gpt-6-chat");
+  b "vb.supports_gpt5" (Verbosity.supports_verbosity "gpt-5");
+  b "vb.supports_gpt5_mini" (Verbosity.supports_verbosity "gpt-5-mini");
+  b "vb.supports_gpt5_nano_date" (Verbosity.supports_verbosity "gpt-5-nano-2025");
+  b "vb.supports_gpt51" (Verbosity.supports_verbosity "gpt-5.1");
+  b "vb.supports_gpt56" (Verbosity.supports_verbosity "gpt-5.6-codex");
+  b "vb.supports_gpt57" (Verbosity.supports_verbosity "gpt-5.7");
+  b "vb.supports_gpt50" (Verbosity.supports_verbosity "gpt-5.0");
+  b "vb.supports_gpt5_chat" (Verbosity.supports_verbosity "gpt-5-chat");
+  b "vb.supports_gpt5_image" (Verbosity.supports_verbosity "gpt-5-image");
+  b "vb.supports_gpt5x" (Verbosity.supports_verbosity "gpt-5x");
+  b "vb.supports_gpt5_mini_x" (Verbosity.supports_verbosity "gpt-5-minix");
+  b "vb.supports_prefixed" (Verbosity.supports_verbosity "openai/gpt-5.2");
+  b "vb.supports_dot_prefixed" (Verbosity.supports_verbosity "foo.gpt-5");
+  b "vb.supports_dash_prefixed" (Verbosity.supports_verbosity "foo-gpt-5");
+  b "vb.supports_gpt4" (Verbosity.supports_verbosity "gpt-4o");
+  b "vb.supports_empty" (Verbosity.supports_verbosity "");
+  b "vb.supports_gpt5_colon" (Verbosity.supports_verbosity "gpt-5:free");
+  b "vb.supports_gpt52_dot" (Verbosity.supports_verbosity "gpt-5.2.1");
+  line "vb.default_applies" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/openai" ~model_id:"gpt-5.2" ~options:(vb_kind (-1)) ~settings:(vb_kind (-1)) ~variant_settings:(vb_kind (-1))));
+  line "vb.default_options_has" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/openai" ~model_id:"gpt-5.2" ~options:(vb_kind (1)) ~settings:(vb_kind (-1)) ~variant_settings:(vb_kind (-1))));
+  line "vb.default_options_present" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/openai" ~model_id:"gpt-5.2" ~options:(vb_kind (0)) ~settings:(vb_kind (0)) ~variant_settings:(vb_kind (0))));
+  line "vb.default_settings_has" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/openai" ~model_id:"gpt-5.2" ~options:(vb_kind (-1)) ~settings:(vb_kind (1)) ~variant_settings:(vb_kind (-1))));
+  line "vb.default_variant_has" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/openai" ~model_id:"gpt-5.2" ~options:(vb_kind (-1)) ~settings:(vb_kind (-1)) ~variant_settings:(vb_kind (1))));
+  line "vb.default_unsupported" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/openai" ~model_id:"gpt-4o" ~options:(vb_kind (-1)) ~settings:(vb_kind (-1)) ~variant_settings:(vb_kind (-1))));
+  line "vb.default_wrong_pkg" (mi_opt (Verbosity.default ~package:"@opencode/ai/providers/anthropic" ~model_id:"gpt-5.2" ~options:(vb_kind (-1)) ~settings:(vb_kind (-1)) ~variant_settings:(vb_kind (-1))));
