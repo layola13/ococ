@@ -502,16 +502,31 @@ let input_record = function
   | Message.Object fields -> fields
   | _ -> []
 
+(* F4-A (xiaomao 83658): a duplicate call id arriving after the
+   existing entry reached a terminal state (Completed/Error)
+   appends a new entry and repoints tools[id] at it, mirroring
+   the intermediate settlement keeping every same-id call.
+   Streaming/Running entries keep upsert-replace, so input
+   deltas and the call->result transition are unchanged. *)
 let upsert_tool state id content =
+  let append () =
+    Hashtbl.replace state.tools id (List.length state.entries);
+    state.entries <- state.entries @ [ Content content ]
+  in
   match Hashtbl.find_opt state.tools id with
-  | Some index ->
-      state.entries <-
-        List.mapi
-          (fun i entry -> if i = index then Content content else entry)
-          state.entries
-  | None ->
-      Hashtbl.replace state.tools id (List.length state.entries);
-      state.entries <- state.entries @ [ Content content ]
+  | Some index -> (
+      match List.nth_opt state.entries index with
+      | Some
+          (Content
+             (Message.Tool
+                { state = Message.Completed _ | Message.Error _; _ })) ->
+          append ()
+      | _ ->
+          state.entries <-
+            List.mapi
+              (fun i entry -> if i = index then Content content else entry)
+              state.entries)
+  | None -> append ()
 
 let tool_content ~id ~name ~executed ~native ~state =
   Message.Tool

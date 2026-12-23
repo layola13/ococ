@@ -10051,6 +10051,14 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
               stream_turn_depth ?ask ?on_retry ctx ~depth:0
                 ~overflow_recovered:false ~session ~agent_id ~model ~emit
         in
+        (* F6-C pin (xiaomao 83658): per-surface interrupt shapes
+           are intentional until upstream serve parity is proven.
+           settle_final (here) keeps partial final-step content
+           with an aborted error and skips empty content; the
+           wake/serve path below settles only Ok (no content
+           guard, publisher id) and records failure only on
+           Error. Do not unify either way without that parity
+           evidence (F6-A pending, F6-B rejected). *)
         (match result with
          | (Ok () | Error "Step interrupted") when settle_final -> (
              match Turn.complete (Turn.fold (List.rev !collected)) with

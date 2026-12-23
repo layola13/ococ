@@ -5,10 +5,12 @@ open Ocaml_opencode_lib
    settlement keeps settled content verbatim; tool_result_json
    (tool_loop.ml) emits type=text for Completed [ToolText] and
    type=error value={error:{type,message},content:[]} for Failed.
-   F1/F2/F3/F8 assert the ruled behaviour. F4/F5/F7 pin current
-   known divergences (separate ruling, not touched by A). F6 is a
-   caller-level divergence (wake vs settle_final) with no fold-level
-   probe; it stays registered in the audit. *)
+   F1/F2/F3/F8 assert the ruled behaviour. F4 asserts the
+   append-on-terminal fix (xiaomao 83658 F4-A). F5/F7 pin current
+   known divergences (separate ruling). F6 is pinned per-surface
+   (xiaomao 83658 F6-C): settle_final keeps partial content with
+   an aborted error on interrupt, wake records failure only;
+   no fold-level probe, upstream parity recon pending. *)
 
 let check name cond =
   if not cond then failwith ("test_finalfold: " ^ name)
@@ -121,20 +123,58 @@ let () =
       check "F3c message" (error.Message.message = "plain");
       check "F3c content" (content = None)
   | _ -> failwith "test_finalfold: F3c shape");
-  (* F4 KNOWN DIVERGENCE (separate ruling): duplicate call ids, the
-     second result overwrites the first entry. *)
+  (* F4 (xiaomao 83658 F4-A): duplicate call ids append on
+     terminal; both entries and both inputs survive, in order. *)
+  let call_path id path =
+    Turn.Tool_call
+      {
+        id;
+        name = "read";
+        namespace = None;
+        input = obj [ ("path", str path) ];
+        providerExecuted = None;
+        native = None;
+      }
+  in
   (match
      tools
        [
-         call "dup";
+         call_path "dup" "a.txt";
          result "dup" (text_result "first");
+         call_path "dup" "b.txt";
          result "dup" (text_result "second");
        ]
    with
-  | [ (Message.Completed { content; _ }, _) ] ->
-      check "F4 pin overwrite"
-        (content = [ Message.ToolText { text = "second" } ])
+  | [
+      (Message.Completed { content = c1; input = i1; _ }, _);
+      (Message.Completed { content = c2; input = i2; _ }, _);
+    ] ->
+      check "F4 first content" (c1 = [ Message.ToolText { text = "first" } ]);
+      check "F4 first input" (i1 = [ ("path", str "a.txt") ]);
+      check "F4 second content"
+        (c2 = [ Message.ToolText { text = "second" } ]);
+      check "F4 second input" (i2 = [ ("path", str "b.txt") ])
   | _ -> failwith "test_finalfold: F4 shape");
+  (* F4b: a second result with no second call also appends; the
+     first entry keeps its input, the appended one has none. *)
+  (match
+     tools
+       [
+         call "dup2";
+         result "dup2" (text_result "first");
+         result "dup2" (text_result "second");
+       ]
+   with
+  | [
+      (Message.Completed { content = c1; input = i1; _ }, _);
+      (Message.Completed { content = c2; input = i2; _ }, _);
+    ] ->
+      check "F4b first content" (c1 = [ Message.ToolText { text = "first" } ]);
+      check "F4b first input" (i1 = [ ("path", str "hello.txt") ]);
+      check "F4b second content"
+        (c2 = [ Message.ToolText { text = "second" } ]);
+      check "F4b second input empty" (i2 = [])
+  | _ -> failwith "test_finalfold: F4b shape");
   (* F5 KNOWN DIVERGENCE (registered): file name dropped by fold. *)
   let file_result =
     obj
