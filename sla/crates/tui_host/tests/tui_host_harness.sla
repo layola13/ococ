@@ -2213,6 +2213,7 @@ fn h_visual_screens() {
     h_fsutil();
     h_mimeshell();
     h_unigitfm();
+    h_logwatch();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -8780,4 +8781,92 @@ fn h_unigitfm_4() {
     h_line("fm.scen_with_blocked", th_fm_scenario(th_s("a2:/a.txt;w1:/b.txt,/a.txt;s")));
     h_line("fm.scen_release_unheld", th_fm_scenario(th_s("r:/a.txt;s")));
     h_line("fm.scen_rel_abs_same", th_fm_scenario(th_s("a1:a.txt;a2:/work/a.txt;s")));
+}
+fn h_logwatch() {
+    h_line("lg.file_local_default", th_lg_file(th_s("/logs"), 1, th_s("local")));
+    h_line("lg.file_nonlocal", th_lg_file(th_s("/logs"), 0, th_s("local")));
+    h_line("lg.file_nonlocal_chan", th_lg_file(th_s("/logs"), 0, th_s("beta")));
+    h_line("lg.file_chan_plain", th_lg_file(th_s("/logs"), 1, th_s("beta-2")));
+    h_line("lg.file_chan_slash", th_lg_file(th_s("/logs"), 1, th_s("a/b")));
+    h_line("lg.file_chan_space", th_lg_file(th_s("/logs"), 1, th_s("a b")));
+    h_line("lg.file_chan_dots", th_lg_file(th_s("/logs"), 1, th_s("a.b_c")));
+    h_line("lg.file_chan_empty", th_lg_file(th_s("/logs"), 1, th_s("")));
+    h_line("lg.file_chan_unicode", th_lg_file(th_s("/logs"), 1, th_s("café")));
+    h_line("lg.file_chan_pct", th_lg_file(th_s("/logs"), 1, th_s("a%b")));
+    h_line("lg.file_chan_colon", th_lg_file(th_s("/logs"), 1, th_s("a:b")));
+    h_line("lg.level_0", th_lg_level_name(0));
+    h_line("lg.level_1", th_lg_level_name(1));
+    h_line("lg.level_2", th_lg_level_name(2));
+    h_line("lg.level_3", th_lg_level_name(3));
+    h_line("lg.capacity", th_s(format("{}", 200)));
+    h_line("lg.trim_consts", th_s("52428800|26214400"));
+    h_b("lg.trim_due_due_exact", th_lg_trim_due(0, 3600));
+    h_b("lg.trim_due_due_over", th_lg_trim_due(100, 3701));
+    h_b("lg.trim_due_not_due", th_lg_trim_due(0, 3599));
+    h_b("lg.trim_due_same", th_lg_trim_due(500, 500));
+    h_b("lg.trim_due_backwards", th_lg_trim_due(500, 400));
+    h_line("lg.scen_basic", th_lg_scenario(th_s("L1:hello;Q;A")));
+    h_line("lg.scen_levels", th_lg_scenario(th_s("L0:a;L1:b;L2:c;L3:d;A")));
+    h_line("lg.scen_multiline", th_lg_scenario(th_s("L1:one~two~three;A")));
+    h_line("lg.scen_empty_lines", th_lg_scenario(th_s("L1:~a~~b~;A")));
+    h_line("lg.scen_only_newlines", th_lg_scenario(th_s("L1:~~~;Q;A")));
+    h_line("lg.scen_empty_msg", th_lg_scenario(th_s("L1:;Q")));
+    h_line("lg.scen_sink", th_lg_scenario(th_s("S1;L2:warn msg;E;S0;L1:after;Q")));
+    h_line("lg.scen_sink_multi", th_lg_scenario(th_s("S1;L1:a~b;E")));
+    h_logwatch_1();
+    h_logwatch_2();
+}
+fn h_logwatch_1() {
+    h_line("lg.scen_sink_toggle", th_lg_scenario(th_s("S1;L1:a;S0;L1:b;S1;L1:c;E;Q")));
+    h_line("lg.scen_cap_exact", th_lg_scenario(th_s("R1:200:m;Q")));
+    h_line("lg.scen_cap_over", th_lg_scenario(th_s("R1:205:m;Q")));
+    h_line("lg.scen_cap_multi", th_lg_scenario(th_s("R1:199:m;L1:x~y~z;Q")));
+    h_line("lg.scen_recent_empty", th_lg_scenario(th_s("Q")));
+    h_line("lg.scen_events_empty", th_lg_scenario(th_s("E")));
+    h_line("lg.scen_repeat_levels", th_lg_scenario(th_s("R3:3:e;R0:2:d;A")));
+    h_line("lg.trim_plan_noop_small", th_lg_trim_plan(th_s("100|50|abc~def")));
+    h_line("lg.trim_plan_noop_exact", th_lg_trim_plan(th_s("7|3|abc~def")));
+    h_line("lg.trim_plan_trim_basic", th_lg_trim_plan(th_s("5|4|aa~bb~cc")));
+    h_line("lg.trim_plan_trim_no_newline", th_lg_trim_plan(th_s("3|2|abcdef")));
+    h_line("lg.trim_plan_trim_keep_all", th_lg_trim_plan(th_s("3|100|a~b~c~d")));
+    h_line("lg.trim_plan_trim_from_newline", th_lg_trim_plan(th_s("4|3|ab~cd~ef")));
+    h_line("lg.trim_plan_trim_trailing_nl", th_lg_trim_plan(th_s("3|2|ab~cd~")));
+    h_line("lg.trim_plan_trim_empty_kept", th_lg_trim_plan(th_s("2|1|abc~")));
+    h_line("lg.trim_lock_acquired", th_lg_trim_lock(th_s("acquired")));
+    h_line("lg.trim_lock_fresh", th_lg_trim_lock(th_s("exists|10")));
+    h_line("lg.trim_lock_edge300", th_lg_trim_lock(th_s("exists|300")));
+    h_line("lg.trim_lock_stale", th_lg_trim_lock(th_s("exists|301")));
+    h_line("lg.trim_lock_staterr", th_lg_trim_lock(th_s("staterr")));
+    h_line("lw.scen_empty", th_lw_scenario(th_s("C;V")));
+    h_line("lw.scen_one_transform", th_lw_scenario(th_s("T*.log;C")));
+    h_line("lw.scen_two_transforms", th_lw_scenario(th_s("T*.log;Tnode_modules,dist;C")));
+    h_line("lw.scen_observe_notify", th_lw_scenario(th_s("Oa;T*.log;V;C")));
+    h_line("lw.scen_two_listeners", th_lw_scenario(th_s("Oa;Ob;T*.log;V")));
+    h_line("lw.scen_dispose_transform", th_lw_scenario(th_s("Oa;T*.log;Tdist;D0;V;C")));
+    h_line("lw.scen_dispose_unknown", th_lw_scenario(th_s("D7;C")));
+    h_line("lw.scen_dispose_twice", th_lw_scenario(th_s("T*.log;D0;D0;C")));
+    h_line("lw.scen_unobserve", th_lw_scenario(th_s("Oa;Ob;Xa;T*.log;V")));
+    h_line("lw.scen_unobserve_twice", th_lw_scenario(th_s("Oa;Xa;Xa;T*.log;V")));
+}
+fn h_logwatch_2() {
+    h_line("lw.scen_reload", th_lw_scenario(th_s("Oa;T*.log;V;R;V")));
+    h_line("lw.scen_reload_empty", th_lw_scenario(th_s("Oa;R;V")));
+    h_line("lw.scen_batch_coalesce", th_lw_scenario(th_s("Oa;B;T*.log;Tdist;E;V;C")));
+    h_line("lw.scen_batch_dispose", th_lw_scenario(th_s("Oa;T*.log;V;B;D0;Tdist;E;V;C")));
+    h_line("lw.scen_batch_nested", th_lw_scenario(th_s("Oa;B;B;T*.log;E;V;E;V")));
+    h_line("lw.scen_batch_observe_inside", th_lw_scenario(th_s("B;Oa;T*.log;E;V")));
+    h_line("lw.scen_reentrant", th_lw_scenario(th_s("Oa!extra;Ob;T*.log;V;C")));
+    h_line("lw.scen_reentrant_first", th_lw_scenario(th_s("Oa!extra;T*.log;V;C")));
+    h_line("lw.scen_reentrant_batch", th_lw_scenario(th_s("Oa!extra;Ob;B;T*.log;E;V;C")));
+    h_line("lw.scen_empty_transform", th_lw_scenario(th_s("Oa;T;V;C")));
+    h_line("lw.scen_order_replay", th_lw_scenario(th_s("Ta;Tb;Tc;D1;C")));
+    h_line("lw.scen_same_listener_twice", th_lw_scenario(th_s("Oa;Oa;T*.log;V;Xa;Tdist;V")));
+    h_line("ws.info", th_ws_info());
+    h_line("ws.raw_length", th_s(format("{}", 10152)));
+    h_line("ws.b64_at_0", th_ws_b64_at(0));
+    h_line("ws.b64_at_100", th_ws_b64_at(100));
+    h_line("ws.b64_at_1000", th_ws_b64_at(1000));
+    h_line("ws.b64_at_2000", th_ws_b64_at(2000));
+    h_line("ws.b64_at_3000", th_ws_b64_at(3000));
+    h_line("ws.b64_suffix", th_ws_b64_at(3440));
 }

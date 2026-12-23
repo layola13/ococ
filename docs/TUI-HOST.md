@@ -1114,3 +1114,25 @@ double-run + dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run
 0 diff; run-file/JS full compare disabled. Pty --script
 unigitfm preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Logging + location watcher policy + web shell snapshot assembly
+landed (TUI45): lib/logging.ml, lib/location_watcher_policy.ml
+(over the Plugin_transform.State subset) and
+lib/web_shell_snapshot.ml deterministic semantics. Logging is
+file channel sanitize (log dir injected), level names, the
+200-entry ring buffer (split lines, drop empties, level prefix,
+oldest dropped past capacity), sink vs stderr routing, trim
+constants/due plus the pure trim plan (keep tail from first line
+boundary at/after size-keep) and mkdir-lock decision (fresh
+lock skips, stale over 300s broken for next round); the fs trim
+itself stays an effect face. Watcher policy replays transforms
+in registration order, notify reads current per listener so a
+reentrant transform reaches later listeners with the latest
+value, batch coalesces registrations/disposals into one notify,
+observe dispose removes by listener identity. Snapshot is the
+raw length plus mechanically extracted gzip base64 with decode
+length/byte-sum measured. Validation is native per user order
+(relay 85384): oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS full compare
+disabled. Pty --script logwatch preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
