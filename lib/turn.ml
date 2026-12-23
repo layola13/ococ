@@ -633,20 +633,37 @@ let reduce state event =
        let native =
          match native with Some _ -> native | None -> prior_native
        in
-       let error_state message content =
+       let error_state ?(type_ = "tool.execution") message content =
          Message.Error
            {
              input = prior_input;
              error =
-               {
-                 Message.type_ = "tool.execution";
-                 message;
-                 status = None;
-                 retryAfterMs = None;
-               };
+               { Message.type_; message; status = None; retryAfterMs = None };
              content;
              metadata = None;
            }
+       in
+       let content_items items =
+         List.filter_map
+           (function
+             | Message.Object item -> (
+                 match List.assoc_opt "type" item with
+                 | Some (Message.String "text") -> (
+                     match List.assoc_opt "text" item with
+                     | Some (Message.String text) ->
+                         Some (Message.ToolText { text })
+                     | _ -> None)
+                 | Some (Message.String "file") -> (
+                     match
+                       ( List.assoc_opt "uri" item,
+                         List.assoc_opt "mime" item )
+                     with
+                     | Some (Message.String uri), Some (Message.String mime) ->
+                         Some (Message.ToolFile { uri; mime; name = None })
+                     | _ -> None)
+                 | _ -> None)
+             | _ -> None)
+           items
        in
        let completed content =
          Message.Completed
@@ -657,13 +674,45 @@ let reduce state event =
          | Message.Object fields
            when List.assoc_opt "type" fields
                 = Some (Message.String "error") ->
-             let message =
+             (* tool_result_json Failed shape: value is
+                {error:{type,message},content:[...]}; parse it like
+                the ACP surface (cli.ml) instead of json_text blob. *)
+             (match List.assoc_opt "value" fields with
+              | Some (Message.Object value) -> (
+                  match List.assoc_opt "error" value with
+                  | Some (Message.Object error) ->
+                      let str_field key =
+                        match List.assoc_opt key error with
+                        | Some (Message.String v) -> Some v
+                        | _ -> None
+                      in
+                      let content =
+                        match List.assoc_opt "content" value with
+                        | Some (Message.Array items) ->
+                            Some (content_items items)
+                        | _ -> None
+                      in
+                      ( native,
+                        error_state
+                          ?type_:(str_field "type")
+                          (Option.value (str_field "message") ~default:"")
+                          content )
+                  | _ -> (native, error_state (json_text (Message.Object value)) None))
+              | Some (Message.String s) -> (native, error_state s None)
+              | Some value -> (native, error_state (json_text value) None)
+              | None -> (native, error_state "" None))
+         | Message.Object fields
+           when List.assoc_opt "type" fields
+                = Some (Message.String "text") ->
+             (* tool_result_json Completed [ToolText] shape; without
+                this branch a final-step single-text result folded
+                to Completed []. *)
+             let text =
                match List.assoc_opt "value" fields with
-               | Some (Message.String s) -> s
-               | Some value -> json_text value
-               | None -> ""
+               | Some (Message.String text) -> text
+               | _ -> ""
              in
-             (native, error_state message None)
+             (native, completed [ Message.ToolText { text } ])
          | Message.Object fields
            when List.assoc_opt "type" fields
                 = Some (Message.String "json") ->
@@ -690,30 +739,7 @@ let reduce state event =
                | Some (Message.Array items) -> items
                | _ -> []
              in
-             let content =
-               List.filter_map
-                 (function
-                   | Message.Object item -> (
-                       match List.assoc_opt "type" item with
-                       | Some (Message.String "text") -> (
-                           match List.assoc_opt "text" item with
-                           | Some (Message.String text) ->
-                               Some (Message.ToolText { text })
-                           | _ -> None)
-                       | Some (Message.String "file") -> (
-                           match
-                             ( List.assoc_opt "uri" item,
-                               List.assoc_opt "mime" item )
-                           with
-                           | Some (Message.String uri), Some (Message.String mime) ->
-                               Some
-                                 (Message.ToolFile
-                                    { uri; mime; name = None })
-                           | _ -> None)
-                       | _ -> None)
-                   | _ -> None)
-                 items
-             in
+             let content = content_items items in
              (native, completed content)
          | Message.String text ->
              (native, completed [ Message.ToolText { text } ])
