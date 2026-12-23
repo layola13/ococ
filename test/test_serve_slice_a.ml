@@ -2242,4 +2242,83 @@ let () =
      | "failed", Some error -> error.Message.type_ = "timeout"
      | _ -> false);
 
+  (* ===== D16 provider-dot type spellings (muse 86899) =====
+     Face: the provider.* spellings of the retry classes
+     through the drain (Session_runner.call_provider ->
+     retry_policy_decision / retry_delay_ms). D13/D14/D15 pin
+     the bare spellings (rate-limit, internal, network); the
+     main path spells these provider.rate-limit,
+     provider.internal, provider.transport, and unit legs
+     (test_par66fix) pin only not_run/is_unreachable. This
+     pins them end to end, no product change:
+     (D16) provider.rate-limit retryAfterMs=60000 raises the
+     gap to exactly 60000; (D16-cap) provider.internal
+     retryAfterMs=9999999 caps at 900000; (D16-transport)
+     provider error then provider.transport ENOTFOUND:
+     sleeps jittered [2000;2000] -- the transport spelling
+     takes the unreachable arm at count zero, not the
+     general index (which would give 4000); (D16-cert)
+     provider.transport certificate failure is never
+     retried: 1 call, no sleep, Failed. *)
+  let session, runner, requests, sleeps =
+    d13_leg "provider.rate-limit" 60_000
+  in
+  check "D16 outcome"
+    (prompt runner session "d16" = Session_runner.Succeeded);
+  check "D16 two calls" (List.length !requests = 2);
+  check "D16 sleep is retry-after floor" (!sleeps = [ 60_000 ]);
+  check "D16 idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d13_leg "provider.internal" 9_999_999
+  in
+  check "D16-cap outcome"
+    (prompt runner session "d16-cap" = Session_runner.Succeeded);
+  check "D16-cap two calls" (List.length !requests = 2);
+  check "D16-cap sleep capped at 15min" (!sleeps = [ 900_000 ]);
+  check "D16-cap idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let transport_unreachable =
+    Session_runner.provider_error ~retryable:true ~code:"ENOTFOUND"
+      {
+        Message.type_ = "provider.transport";
+        message = "getaddrinfo failed";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let session, runner, requests, sleeps =
+    d15_leg [ provider_error_d15; transport_unreachable ]
+  in
+  check "D16-transport outcome"
+    (prompt runner session "d16-transport"
+    = Session_runner.Succeeded);
+  check "D16-transport three calls" (List.length !requests = 3);
+  check "D16-transport unreachable arm count zero"
+    (match List.rev !sleeps with
+     | [ s1; s2 ] -> in_jitter 2000 s1 && in_jitter 2000 s2
+     | _ -> false);
+  check "D16-transport idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error
+          (failing_error "provider.transport"
+             "self-signed certificate in chain"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d16-cert" with
+   | Session_runner.Failed error ->
+       check "D16-cert type"
+         (error.Message.type_ = "provider.transport")
+   | _ -> failwith "test_serve_slice_a: D16-cert outcome");
+  check "D16-cert one call" (List.length !requests = 1);
+  check "D16-cert no sleep" (!sleeps = []);
+  check "D16-cert no assistant" (assistants session = []);
+  check "D16-cert idle failed"
+    (match idle_outcome session with
+     | "failed", Some error ->
+         error.Message.type_ = "provider.transport"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
