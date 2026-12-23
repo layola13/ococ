@@ -11503,3 +11503,28 @@ dump-sa 300762 -> 202966 lines (10862342 ->
 533/533 0 diff byte-identical to before.
 Native pending xiaomao bear SA rerun after
 face238, WIP not PASS.
+
+## P2-provider_zai_venice-3. provider_zai_venice volume convergence round3 (P2 face240)
+
+Scheme A variant (recon relay 83687, xiaomao DM
+83689, baseline relay 83694, probe relay 83698):
+local exact float bits chain (face232/239 block
+renamed pzfp_*/pz_parse_number_bits) replacing
+the json crate jsone_parse_number_bits, the sole
+json-crate use in src+harness; json @import
+deleted. Json/JsonField remain message crate's
+(public surface unchanged); pz pack/unpack/render
+were already local (face160 packed text). No
+external SLA @import consumers. Widening:
+whole-Vec match-copy removal in pz_field_packed/
+pz_set_field/pz_remove_field (-792 lines) and
+pz_clone/pz_pk_value/pz_jw (-1578 lines),
+read-only direct fields/items access.
+dump-sa 279530 -> 156750 lines (10035761 ->
+5578821 B, -43.9%), probe 159120 (-43.1%),
+AGGCPY 29319 -> 14435, over5000 0 -> 0, peak
+ms_json_deepcopy 3866 unchanged, no raise.
+Oracle 333 sha 2fe0e892 double-run identical;
+JS jitless 333/333 0 diff byte-identical to
+before. Native pending xiaomao bear SA rerun
+after face239, WIP not PASS.

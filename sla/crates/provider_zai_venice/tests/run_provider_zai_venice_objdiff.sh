@@ -1,4 +1,25 @@
 #!/usr/bin/env bash
+# P2 face240 third convergence (scheme A variant,
+# recon relay 83687, xiaomao DM 83689, baseline
+# relay 83694, probe relay 83698): local exact
+# float bits chain (face232/239 block renamed
+# pzfp_*/pz_parse_number_bits) replacing the json
+# crate jsone_parse_number_bits, the sole json-
+# crate use; json @import deleted, message Json
+# public surface unchanged, no external SLA
+# @import consumers. Widening: whole-Vec match-
+# copy removal in pz_field_packed/pz_set_field/
+# pz_remove_field (-792) and pz_clone/pz_pk_value/
+# pz_jw (-1578), read-only direct fields/items.
+# dump-sa 279530 -> 156750 lines (10035761 ->
+# 5578821 B, -43.9%), probe 159120 (-43.1%),
+# AGGCPY 29319 -> 14435, over5000 0 -> 0 peak
+# ms_json_deepcopy 3866 unchanged no raise,
+# oracle 333 sha 2fe0e892 double-run identical,
+# JS jitless 333/333 0 diff byte-identical to
+# before. GAPS P2-provider_zai_venice-3; native
+# pending xiaomao bear SA rerun after face239,
+# WIP not PASS.
 # provider_zai_venice object-mode differential. The oracle drives
 # the real lib/provider_zai_venice.ml and real lib/stream.ml over
 # stub faces for the unported dependencies (message_stub.ml:
@@ -22,7 +43,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/provider_zai_venice"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad/provider_zai_venice}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face240-provider_zai_venice}"
 HOME_TC="$HOME/workspace/toolchain/root/usr"
 OCAMLC="${OCAMLC:-$HOME_TC/bin/ocamlc.opt}"
 OCAMLRUN="${OCAMLRUN:-$HOME_TC/bin/ocamlrun}"
@@ -52,15 +73,40 @@ timeout 120 "$OCAMLC" -I "$WORK" -o "$WORK/oracle" \
   "$WORK/provider_zai_venice_oracle.ml" \
   > "$EVIDENCE/provider_zai_venice_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/provider_zai_venice_oracle_build.log"; exit 1; }
-timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/provider_zai_venice_ocaml.txt" 2> "$EVIDENCE/provider_zai_venice_oracle_err.log" \
-  || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/provider_zai_venice_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/provider_zai_venice_ocaml.txt")"
+for i in 1 2; do
+  timeout 120 "$OCAMLRUN" "$WORK/oracle" > "$EVIDENCE/oracle$i.txt" 2> "$EVIDENCE/oracle_err$i.log" \
+    || { echo "ORACLE RUN FAILED $i"; tail -5 "$EVIDENCE/oracle_err$i.log"; exit 1; }
+done
+diff -q "$EVIDENCE/oracle1.txt" "$EVIDENCE/oracle2.txt" > /dev/null \
+  || { echo "FAIL oracle not byte-identical x2"; exit 1; }
+cp "$EVIDENCE/oracle1.txt" "$EVIDENCE/provider_zai_venice_ocaml.txt"
+cp "$EVIDENCE/oracle1.txt" "$EVIDENCE/ocaml.txt"
+step "oracle lines: $(wc -l < "$EVIDENCE/provider_zai_venice_ocaml.txt") (byte-identical x2)"
 
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/provider_zai_venice_harness.sla" > "$WORK/unit.sa" 2> "$EVIDENCE/provider_zai_venice_dump.err" \
   || { echo "DUMP FAILED"; tail -5 "$EVIDENCE/provider_zai_venice_dump.err"; exit 1; }
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa only (native leg pending bear SA rerun by xiaomao); not native PASS"; exit 0; fi
+cp "$WORK/unit.sa" "$EVIDENCE/unit.sa"
+step "unit lines: $(wc -l < "$EVIDENCE/unit.sa")"
+step "JS leg (build-js -> node)"
+(ulimit -s unlimited; timeout 600 "${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}" --fn-size-warn 1 \
+   --fn-size-error "${FN_SIZE:-5000}" \
+   build-js "$EVIDENCE/unit.sa" -o "$EVIDENCE/harness.mjs") \
+  2> "$EVIDENCE/buildjs.err" \
+  || { echo "BUILD-JS FAILED"; grep -v "fn-size-guard: warning" "$EVIDENCE/buildjs.err" | tail -5; exit 1; }
+timeout 600 node --jitless --stack-size=8000 \
+  --max-old-space-size=2048 "$EVIDENCE/harness.mjs" \
+  > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err"
+js_rc=$?
+js_lines=$(wc -l < "$EVIDENCE/js.txt")
+oracle_lines=$(wc -l < "$EVIDENCE/provider_zai_venice_ocaml.txt")
+if [ "$js_rc" -eq 0 ] && [ "$js_lines" -eq "$oracle_lines" ] && diff -u "$EVIDENCE/provider_zai_venice_ocaml.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt"; then
+  step "JS differential: $js_lines lines, 0 diff"
+else
+  echo "FAIL JS differential rc=$js_rc lines=$js_lines/$oracle_lines"; head -60 "$EVIDENCE/js_diff.txt"; exit 1
+fi
+if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE: oracle + dump-sa + JS verified; native pending xiaomao bear SA rerun (WIP, not PASS)"; exit 0; fi
 python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
 import re, sys
 src = open(sys.argv[1]).read()

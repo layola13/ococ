@@ -23,7 +23,514 @@
 @import "../../str_util/src/str_util.sla"
 @import "../../float_bits_util/src/float_bits_util.sla"
 @import "../../message/src/message.sla"
-@import "../../json/src/json.sla"
+
+// P2 face240 scheme A variant: local exact float
+// bits chain (face232/239 block renamed) replacing
+// the json crate jsone_parse_number_bits, the sole
+// json-crate use in this crate; json @import
+// deleted. Json/JsonField remain message crate's
+// (public surface unchanged); pz pack/unpack/render
+// were already local. No external SLA @import
+// consumers of provider_zai_venice.
+fn pzfp_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn pzfp_push_u64(v: &Vec<u64>, x: u64) { v.push(x); }
+
+
+fn pzfp_pow10(k: i64) -> f64 {
+    // Exact for 0 <= k <= 22.
+    let v: f64 = 1.0;
+    let i: i64 = 0;
+    while i < k { v = v * 10.0; i = i + 1; };
+    return v;
+}
+
+fn pzfp_fp_lower(b: i64) -> i64 {
+    if b >= 65 && b <= 90 { return b + 32; };
+    return b;
+}
+
+fn pzfp_fp_strip(raw: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b != 95 { pzfp_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn pzfp_fp_word(s: Str, at: u64, word: string) -> bool {
+    let w: Str = str_from_string(word);
+    if at + w.len > s.len { return false; };
+    let i: u64 = 0;
+    while i < w.len {
+        if pzfp_fp_lower(str_byte(s, at + i)) != str_byte(w, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn pzfp_fp_sign_bit(neg: bool) -> u64 {
+    if neg { return 9223372036854775808; };
+    return 0;
+}
+
+fn pzfp_big_trim(a: Vec<u64>) -> Vec<u64> {
+    let n: i64 = len(a);
+    while n > 0 && a[n - 1] == 0 { n = n - 1; };
+    let out: Vec<u64> = Vec::new();
+    let i: i64 = 0;
+    while i < n { pzfp_push_u64(&out, a[i]); i = i + 1; }
+    return out;
+}
+
+fn pzfp_big_mul_small(a: Vec<u64>, m: u64) -> Vec<u64> {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let cur: u64 = a[i] * m + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        pzfp_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn pzfp_big_add_small(a: Vec<u64>, v: u64) -> Vec<u64> {
+    let carry: u64 = v;
+    let i: i64 = 0;
+    while carry > 0 && i < len(a) {
+        let cur: u64 = a[i] + carry;
+        a[i] = cur & 4294967295;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        pzfp_push_u64(&a, carry & 4294967295);
+        carry = carry >> 32;
+    }
+    return a;
+}
+
+fn pzfp_big_bitlen(a: Vec<u64>) -> i64 {
+    let n: i64 = len(a);
+    if n == 0 { return 0; };
+    let top: u64 = a[n - 1];
+    let bits: i64 = 0;
+    while top > 0 { bits = bits + 1; top = top >> 1; }
+    return (n - 1) * 32 + bits;
+}
+
+fn pzfp_big_bit(a: Vec<u64>, i: i64) -> bool {
+    if i < 0 { return false; };
+    let limb: i64 = i / 32;
+    if limb >= len(a) { return false; };
+    let off: u64 = (i % 32) as u64;
+    return ((a[limb] >> off) & 1) == 1;
+}
+
+fn pzfp_big_any_below(a: Vec<u64>, i: i64) -> bool {
+    // Any set bit with index < i.
+    let limb: i64 = 0;
+    while limb < len(a) && (limb + 1) * 32 <= i {
+        if a[limb] != 0 { return true; };
+        limb = limb + 1;
+    }
+    if limb < len(a) && limb * 32 < i {
+        let off: u64 = (i - limb * 32) as u64;
+        let mask: u64 = 4294967295;
+        if off < 32 { mask = ((1 as u64) << off) - 1; };
+        if (a[limb] & mask) != 0 { return true; };
+    };
+    return false;
+}
+
+fn pzfp_big_shr_u64(a: Vec<u64>, shift: i64) -> u64 {
+    if shift >= pzfp_big_bitlen(a) { return 0; };
+    let limb: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let lo: u64 = a[limb] >> off;
+    let mid: u64 = 0;
+    if limb + 1 < len(a) { mid = a[limb + 1]; };
+    let hi: u64 = 0;
+    if limb + 2 < len(a) { hi = a[limb + 2]; };
+    if off == 0 { return lo | (mid << 32); };
+    return lo | (mid << (32 - off)) | (hi << (64 - off));
+}
+
+fn pzfp_big_shl(a: Vec<u64>, shift: i64) -> Vec<u64> {
+    let out: Vec<u64> = Vec::new();
+    let limb_shift: i64 = shift / 32;
+    let off: u64 = (shift % 32) as u64;
+    let i: i64 = 0;
+    while i < limb_shift { pzfp_push_u64(&out, 0); i = i + 1; }
+    i = 0;
+    let carry: u64 = 0;
+    while i < len(a) {
+        let cur: u64 = ((a[i] << off) & 4294967295) | carry;
+        pzfp_push_u64(&out, cur);
+        if off == 0 { carry = 0; } else { carry = a[i] >> (32 - off); };
+        i = i + 1;
+    }
+    if carry > 0 { pzfp_push_u64(&out, carry); };
+    return pzfp_big_trim(out);
+}
+
+fn pzfp_big_cmp(a: Vec<u64>, b: Vec<u64>) -> i64 {
+    if len(a) != len(b) {
+        if len(a) > len(b) { return 1; };
+        return -1;
+    };
+    let i: i64 = len(a) - 1;
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] { return 1; };
+            return -1;
+        };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn pzfp_big_sub(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    // a >= b.
+    let out: Vec<u64> = Vec::new();
+    let borrow: u64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i]; };
+        let cur: u64 = a[i] - bv - borrow;
+        pzfp_push_u64(&out, cur & 4294967295);
+        if a[i] >= bv + borrow { borrow = 0; } else { borrow = 1; };
+        i = i + 1;
+    }
+    return pzfp_big_trim(out);
+}
+
+struct PzFpBigDiv {
+    q: Vec<u64>,
+    r_nonzero: bool,
+}
+
+fn pzfp_big_divmod(num: Vec<u64>, den: Vec<u64>) -> PzFpBigDiv {
+    let rem: Vec<u64> = num;
+    let q: Vec<u64> = Vec::new();
+    let top: i64 = pzfp_big_bitlen(num) - pzfp_big_bitlen(den);
+    let i: i64 = top;
+    while i >= 0 {
+        let shifted: Vec<u64> = pzfp_big_shl(den, i);
+        if pzfp_big_cmp(rem, shifted) >= 0 {
+            rem = pzfp_big_sub(rem, shifted);
+            while len(q) <= i / 32 { pzfp_push_u64(&q, 0); }
+            q[i / 32] = q[i / 32] | ((1 as u64) << ((i % 32) as u64));
+        };
+        i = i - 1;
+    }
+    return PzFpBigDiv { q: pzfp_big_trim(q), r_nonzero: len(rem) > 0 };
+}
+
+fn pzfp_fp_round(neg: bool, n: Vec<u64>, exp2: i64, sticky: bool) -> u64 {
+    // Correctly rounded bits of n * 2^exp2 (plus a positive
+    // epsilon below n's least significant bit when sticky).
+    let sign: u64 = pzfp_fp_sign_bit(neg);
+    let bits_len: i64 = pzfp_big_bitlen(n);
+    if bits_len == 0 { return sign; };
+    let e: i64 = bits_len - 1 + exp2;
+    if e > 1023 { return sign | 9218868437227405312; };
+    let shift: i64 = bits_len - 53;
+    let sub_shift: i64 = -1074 - exp2;
+    if sub_shift > shift { shift = sub_shift; };
+    let kept: u64 = 0;
+    let round_bit: bool = false;
+    let sticky2: bool = sticky;
+    if shift <= 0 {
+        let shifted: Vec<u64> = pzfp_big_shl(n, 0 - shift);
+        kept = pzfp_big_shr_u64(shifted, 0);
+    } else {
+        kept = pzfp_big_shr_u64(n, shift);
+        round_bit = pzfp_big_bit(n, shift - 1);
+        if pzfp_big_any_below(n, shift - 1) { sticky2 = true; };
+    };
+    if round_bit && (sticky2 || (kept & 1) == 1) { kept = kept + 1; };
+    if e >= -1022 {
+        if kept >= 9007199254740992 {
+            kept = kept >> 1;
+            e = e + 1;
+            if e > 1023 { return sign | 9218868437227405312; };
+        };
+        return sign | (((e + 1023) as u64) << 52) | (kept - 4503599627370496);
+    };
+    return sign | kept;
+}
+
+struct PzFpFpDigits {
+    digits: Vec<u64>,
+    next: u64,
+}
+
+fn pzfp_fp_scan_digits(s: Str, at: u64, hex: bool) -> PzFpFpDigits {
+    let digits: Vec<u64> = Vec::new();
+    let i: u64 = at;
+    let scanning: bool = true;
+    while scanning && i < s.len {
+        let b: i64 = pzfp_fp_lower(str_byte(s, i));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; } else { pzfp_push_u64(&digits, d as u64); i = i + 1; };
+    }
+    return PzFpFpDigits { digits: digits, next: i };
+}
+
+struct PzFpFpExp {
+    ok: bool,
+    exp: i64,
+    next: u64,
+}
+
+fn pzfp_fp_scan_exp(s: Str, at: u64) -> PzFpFpExp {
+    // at points just past e/E/p/P; optional sign, then digits.
+    let i: u64 = at;
+    let exp_neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { exp_neg = true; i = i + 1; };
+    let scan: PzFpFpDigits = pzfp_fp_scan_digits(s, i, false);
+    if len(scan.digits) == 0 { return PzFpFpExp { ok: false, exp: 0, next: i }; };
+    let exp: i64 = 0;
+    let j: i64 = 0;
+    while j < len(scan.digits) {
+        if exp < 1000000 { exp = exp * 10 + (scan.digits[j] as i64); };
+        j = j + 1;
+    }
+    if exp_neg { exp = 0 - exp; };
+    return PzFpFpExp { ok: true, exp: exp, next: scan.next };
+}
+
+fn pzfp_fp_big_of_digits(digits: Vec<u64>, base: u64) -> Vec<u64> {
+    let a: Vec<u64> = Vec::new();
+    pzfp_push_u64(&a, 0);
+    let i: i64 = 0;
+    while i < len(digits) {
+        a = pzfp_big_mul_small(a, base);
+        a = pzfp_big_add_small(a, digits[i]);
+        i = i + 1;
+    }
+    return pzfp_big_trim(a);
+}
+
+fn pzfp_fp_hex(s: Str, at: u64, neg: bool) -> Option<u64> {
+    // at points just past 0x.
+    let int_scan: PzFpFpDigits = pzfp_fp_scan_digits(s, at, true);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: PzFpFpDigits = pzfp_fp_scan_digits(s, i + 1, true);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { pzfp_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp2: i64 = 0 - frac * 4;
+    if i < s.len && pzfp_fp_lower(str_byte(s, i)) == 112 {
+        let es: PzFpFpExp = pzfp_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp2 = exp2 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Cap at 300 hex digits; dropped low digits become sticky.
+    let sticky: bool = false;
+    if len(digits) > 300 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 300 { pzfp_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp2 = exp2 + (len(digits) - 300) * 4;
+        digits = kept_digits;
+    };
+    let n: Vec<u64> = pzfp_fp_big_of_digits(digits, 16);
+    return Some(pzfp_fp_round(neg, n, exp2, sticky));
+}
+
+fn pzfp_fp_decimal_big(neg: bool, digits: Vec<u64>, exp10: i64) -> u64 {
+    // digits: significant decimal digits, no leading/trailing
+    // zero, value = digits * 10^exp10, finite nonzero range
+    // already checked by the caller.
+    let sticky: bool = false;
+    if len(digits) > 1200 {
+        let kept_digits: Vec<u64> = Vec::new();
+        let j: i64 = 0;
+        while j < 1200 { pzfp_push_u64(&kept_digits, digits[j]); j = j + 1; }
+        while j < len(digits) {
+            if digits[j] != 0 { sticky = true; };
+            j = j + 1;
+        }
+        exp10 = exp10 + (len(digits) - 1200);
+        digits = kept_digits;
+    };
+    let m: Vec<u64> = pzfp_fp_big_of_digits(digits, 10);
+    if exp10 >= 0 {
+        let n: Vec<u64> = m;
+        let e: i64 = exp10;
+        while e >= 9 { n = pzfp_big_mul_small(n, 1000000000); e = e - 9; }
+        let small: u64 = 1;
+        while e > 0 { small = small * 10; e = e - 1; }
+        n = pzfp_big_mul_small(n, small);
+        return pzfp_fp_round(neg, n, 0, sticky);
+    };
+    let k: i64 = 0 - exp10;
+    let den: Vec<u64> = Vec::new();
+    den.push(1);
+    let e: i64 = k;
+    while e >= 9 { den = pzfp_big_mul_small(den, 1000000000); e = e - 9; }
+    let small: u64 = 1;
+    while e > 0 { small = small * 10; e = e - 1; }
+    den = pzfp_big_mul_small(den, small);
+    let shift: i64 = pzfp_big_bitlen(den) - pzfp_big_bitlen(m) + 64;
+    if shift < 0 { shift = 0; };
+    let div: PzFpBigDiv = pzfp_big_divmod(pzfp_big_shl(m, shift), den);
+    if div.r_nonzero { sticky = true; };
+    return pzfp_fp_round(neg, div.q, 0 - shift, sticky);
+}
+
+fn pzfp_fp_decimal(s: Str, at: u64, neg: bool) -> Option<u64> {
+    let int_scan: PzFpFpDigits = pzfp_fp_scan_digits(s, at, false);
+    let digits: Vec<u64> = int_scan.digits;
+    let i: u64 = int_scan.next;
+    let frac: i64 = 0;
+    if i < s.len && str_byte(s, i) == 46 {
+        let frac_scan: PzFpFpDigits = pzfp_fp_scan_digits(s, i + 1, false);
+        frac = len(frac_scan.digits);
+        let j: i64 = 0;
+        while j < frac { pzfp_push_u64(&digits, frac_scan.digits[j]); j = j + 1; }
+        i = frac_scan.next;
+    };
+    if len(digits) == 0 { return None; };
+    let exp10: i64 = 0 - frac;
+    if i < s.len && pzfp_fp_lower(str_byte(s, i)) == 101 {
+        let es: PzFpFpExp = pzfp_fp_scan_exp(s, i + 1);
+        if !es.ok { return None; };
+        exp10 = exp10 + es.exp;
+        i = es.next;
+    };
+    if i != s.len { return None; };
+    // Strip leading zeros, then trailing zeros into exp10.
+    let lo: i64 = 0;
+    while lo < len(digits) && digits[lo] == 0 { lo = lo + 1; }
+    let hi: i64 = len(digits);
+    while hi > lo && digits[hi - 1] == 0 { hi = hi - 1; exp10 = exp10 + 1; }
+    if lo >= hi { return Some(pzfp_fp_sign_bit(neg)); };
+    let sig: Vec<u64> = Vec::new();
+    let j: i64 = lo;
+    while j < hi { pzfp_push_u64(&sig, digits[j]); j = j + 1; }
+    let dec_exp: i64 = len(sig) + exp10;
+    if dec_exp > 309 { return Some(pzfp_fp_sign_bit(neg) | 9218868437227405312); };
+    if dec_exp < -323 { return Some(pzfp_fp_sign_bit(neg)); };
+    // Clinger fast path: exact mantissa, exact power of ten.
+    if len(sig) <= 16 && exp10 >= -22 && exp10 <= 22 {
+        let mantissa: u64 = 0;
+        let t: i64 = 0;
+        while t < len(sig) { mantissa = mantissa * 10 + sig[t]; t = t + 1; }
+        if mantissa <= 9007199254740992 {
+            let value: f64 = mantissa as f64;
+            if exp10 > 0 { value = value * pzfp_pow10(exp10); }
+            else if exp10 < 0 { value = value / pzfp_pow10(0 - exp10); };
+            if neg { value = value * -1.0; };
+            return Some(f64_to_bits(value));
+        };
+    };
+    return Some(pzfp_fp_decimal_big(neg, sig, exp10));
+}
+
+fn pzfp_fp_nan_payload(s: Str, at: u64) -> Option<u64> {
+    // at points at '('; payload is an alphanumeric sequence in
+    // parentheses, then end of input. Decimal / 0x payloads
+    // become the NaN payload bits; anything else is 0.
+    let i: u64 = at + 1;
+    let start: u64 = i;
+    while i < s.len && str_byte(s, i) != 41 {
+        let b: i64 = pzfp_fp_lower(str_byte(s, i));
+        let alnum: bool = (b >= 48 && b <= 57) || (b >= 97 && b <= 122);
+        if !alnum { return None; };
+        i = i + 1;
+    }
+    if i >= s.len || i + 1 != s.len { return None; };
+    let hex: bool = i - start > 2 && str_byte(s, start) == 48
+        && pzfp_fp_lower(str_byte(s, start + 1)) == 120;
+    let payload: u64 = 0;
+    let j: u64 = start;
+    if hex { j = start + 2; };
+    let scanning: bool = true;
+    while scanning && j < i {
+        let b: i64 = pzfp_fp_lower(str_byte(s, j));
+        let d: i64 = -1;
+        if b >= 48 && b <= 57 { d = b - 48; };
+        if hex && b >= 97 && b <= 102 { d = b - 87; };
+        if d < 0 { scanning = false; payload = 0; }
+        else {
+            if payload < 4503599627370496 {
+                if hex { payload = payload * 16 + (d as u64); }
+                else { payload = payload * 10 + (d as u64); };
+            } else {
+                payload = 4503599627370495;
+            };
+            j = j + 1;
+        };
+    }
+    return Some(payload & 4503599627370495);
+}
+
+fn pz_parse_number_bits(raw: Str) -> Option<u64> {
+    let s: Str = pzfp_fp_strip(raw);
+    let i: u64 = 0;
+    let skipping: bool = true;
+    while skipping && i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 32 || (b >= 9 && b <= 13) { i = i + 1; } else { skipping = false; };
+    }
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; }
+    else if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i >= s.len { return None; };
+    if pzfp_fp_word(s, i, "infinity") {
+        if i + 8 != s.len { return None; };
+        return Some(pzfp_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if pzfp_fp_word(s, i, "inf") {
+        if i + 3 != s.len { return None; };
+        return Some(pzfp_fp_sign_bit(neg) | 9218868437227405312);
+    };
+    if pzfp_fp_word(s, i, "nan") {
+        if i + 3 == s.len {
+            return Some(pzfp_fp_sign_bit(neg) | 9221120237041090560);
+        };
+        if str_byte(s, i + 3) == 40 {
+            let payload: Option<u64> = pzfp_fp_nan_payload(s, i + 3);
+            return match payload {
+                Some(p) => { Some(pzfp_fp_sign_bit(neg) | 9221120237041090560 | p) },
+                None => { None }
+            };
+        };
+        return None;
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48
+        && pzfp_fp_lower(str_byte(s, i + 1)) == 120 {
+        return pzfp_fp_hex(s, i + 2, neg);
+    };
+    return pzfp_fp_decimal(s, i, neg);
+}
 
 // P2 face25: shared push helpers (volume convergence).
 fn pz_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
@@ -89,8 +596,8 @@ fn pz_clone(j: &Json) -> Json {
         Json::Int(i) => { Json::Int(i) },
         Json::Float(bits) => { Json::Float(bits) },
         Json::Text(s) => { Json::Text(s) },
-        Json::Arr(items) => { let its: Vec<Json> = items; Json::Arr(pz_clone_items(&its)) },
-        Json::Obj(fields) => { let fs: Vec<JsonField> = fields; Json::Obj(pz_clone_fields(&fs)) }
+        Json::Arr(items) => { Json::Arr(pz_clone_items(&items)) },
+        Json::Obj(fields) => { Json::Obj(pz_clone_fields(&fields)) }
     };
 }
 
@@ -136,25 +643,23 @@ fn pz_pk_value(out: &Vec<u8>, v: &Json) {
             while i < s.len { pz_push_u8(&out, str_byte(s, i) as u8); i = i + 1; }
         },
         Json::Arr(items) => {
-            let its: Vec<Json> = items;
             pz_push_u8(&out, 65);
-            pz_pk_len(out, len(its) as u64);
+            pz_pk_len(out, len(items) as u64);
             let i: i64 = 0;
-            while i < len(its) { pz_pk_value(out, &its[i]); i = i + 1; }
+            while i < len(items) { pz_pk_value(out, &items[i]); i = i + 1; }
         },
         Json::Obj(fields) => {
-            let fs: Vec<JsonField> = fields;
             pz_push_u8(&out, 79);
-            pz_pk_len(out, len(fs) as u64);
+            pz_pk_len(out, len(fields) as u64);
             let i: i64 = 0;
-            while i < len(fs) {
-                pz_pk_len(out, fs[i].key.len);
+            while i < len(fields) {
+                pz_pk_len(out, fields[i].key.len);
                 let k: u64 = 0;
-                while k < fs[i].key.len {
-                    pz_push_u8(&out, str_byte(fs[i].key, k) as u8);
+                while k < fields[i].key.len {
+                    pz_push_u8(&out, str_byte(fields[i].key, k) as u8);
                     k = k + 1;
                 }
-                pz_pk_value(out, &fs[i].value);
+                pz_pk_value(out, &fields[i].value);
                 i = i + 1;
             }
         }
@@ -275,11 +780,10 @@ fn pz_field1(key: Str, value: Json) -> JsonField {
 fn pz_field_packed(name: Str, j: &Json) -> Str {
     return match j {
         Json::Obj(fields) => {
-            let fs: Vec<JsonField> = fields;
             let i: i64 = 0;
-            while i < len(fs) {
-                if str_equal(fs[i].key, name) {
-                    return pz_pack_json(&fs[i].value);
+            while i < len(fields) {
+                if str_equal(fields[i].key, name) {
+                    return pz_pack_json(&fields[i].value);
                 };
                 i = i + 1;
             }
@@ -328,14 +832,13 @@ fn pz_opt_field(name: Str, packed: Str, fields: &Vec<JsonField>) {
 fn pz_set_field(name: Str, value: &Json, body: &Json) -> Json {
     return match body {
         Json::Obj(fields) => {
-            let fs: Vec<JsonField> = fields;
             let out: Vec<JsonField> = Vec::new();
             pz_push_jsonfield(&out, pz_field1(name, pz_clone(value)));
             let i: i64 = 0;
-            while i < len(fs) {
-                if !str_equal(fs[i].key, name) {
+            while i < len(fields) {
+                if !str_equal(fields[i].key, name) {
                     pz_push_jsonfield(&out, JsonField {
-                        key: fs[i].key, value: pz_clone(&fs[i].value) });
+                        key: fields[i].key, value: pz_clone(&fields[i].value) });
                 };
                 i = i + 1;
             }
@@ -348,13 +851,12 @@ fn pz_set_field(name: Str, value: &Json, body: &Json) -> Json {
 fn pz_remove_field(name: Str, body: &Json) -> Json {
     return match body {
         Json::Obj(fields) => {
-            let fs: Vec<JsonField> = fields;
             let out: Vec<JsonField> = Vec::new();
             let i: i64 = 0;
-            while i < len(fs) {
-                if !str_equal(fs[i].key, name) {
+            while i < len(fields) {
+                if !str_equal(fields[i].key, name) {
                     pz_push_jsonfield(&out, JsonField {
-                        key: fs[i].key, value: pz_clone(&fs[i].value) });
+                        key: fields[i].key, value: pz_clone(&fields[i].value) });
                 };
                 i = i + 1;
             }
@@ -536,8 +1038,8 @@ fn pz_jw(v: &Json, out: &Vec<u8>) {
         Json::Int(i) => { pz_jw_str(out, pz_i64_str(i)); },
         Json::Float(bits) => { pz_jw_str(out, pz_float_to_string(bits)); },
         Json::Text(s) => { pz_jw_escape(out, s); },
-        Json::Arr(items) => { let its: Vec<Json> = items; pz_jw_array(&its, out); },
-        Json::Obj(fields) => { let fs: Vec<JsonField> = fields; pz_jw_object(&fs, out); }
+        Json::Arr(items) => { pz_jw_array(&items, out); },
+        Json::Obj(fields) => { pz_jw_object(&fields, out); }
     };
 }
 
@@ -1202,7 +1704,7 @@ fn pz_parse_number(p: &PzParser) -> Str {
     return match pz_int_of_token(text) {
         Some(i) => { let j: Json = Json::Int(i); pz_pack_json(&j) },
         None => {
-            match jsone_parse_number_bits(text) {
+            match pz_parse_number_bits(text) {
                 Some(bits) => { let j: Json = Json::Float(bits); pz_pack_json(&j) },
                 None => { pz_parse_fail(p); pz_s("N") }
             }
@@ -2778,10 +3280,10 @@ fn pz_append_native_rest(out: &Vec<JsonField>, existing: &Json) {
         Json::Obj(fields) => {
             let fs: Vec<JsonField> = fields;
             let i: i64 = 0;
-            while i < len(fs) {
-                if !str_equal(fs[i].key, pz_s("venice")) {
+            while i < len(fields) {
+                if !str_equal(fields[i].key, pz_s("venice")) {
                     pz_push_jsonfield(&out, JsonField {
-                        key: fs[i].key, value: pz_clone(&fs[i].value) });
+                        key: fields[i].key, value: pz_clone(&fields[i].value) });
                 };
                 i = i + 1;
             }
