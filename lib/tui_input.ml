@@ -894,6 +894,46 @@ let record_restored state text at =
   if text = "" then state
   else { state with restored = state.restored @ [ (text, at) ] }
 
+(* Chips are virtual extmarks (restoreExtmarksFromPrompt marks
+   every part whose mention text is non-empty; pasteAttachment /
+   pasteText / insertPart create the same marks). A mentionless
+   or empty-text part has no mark and steps as plain text. *)
+let chip_ranges state =
+  List.filter_map
+    (fun (p : pasted) ->
+      if p.label <> "" && p.start < p.stop then Some (p.start, p.stop)
+      else None)
+    state.pasted
+  @ List.filter_map
+      (fun (m : mention) ->
+        if m.text <> "" && m.start < m.stop then Some (m.start, m.stop)
+        else None)
+      state.mentions
+  @ List.filter_map
+      (fun (f : file_chip) ->
+        if f.label <> "" && f.start < f.stop then Some (f.start, f.stop)
+        else None)
+      state.files
+
+(* A vertical move whose target lands strictly inside a virtual
+   extmark leaves the cursor outside it: up (and the wheel step
+   up) to the label's start -- extmark-wheel, and
+   extmark-wrapped-up, where up from the end of a mention
+   wrapped over three rows moves before the mention -- down to
+   its end, the forward edge. Landing exactly on an edge stays.
+   The remembered goal column is the caller's to keep. *)
+let snap_vertical state direction target =
+  match
+    List.filter
+      (fun (start, stop) -> start < target && target < stop)
+      (chip_ranges state)
+  with
+  | [] -> target
+  | ranges ->
+      if direction < 0 then
+        List.fold_left (fun acc (start, _) -> min acc start) target ranges
+      else List.fold_left (fun acc (_, stop) -> max acc stop) target ranges
+
 (* prompt.history.previous: up first moves within the textarea; only at
    offset 0 does it recall history. On the first visual row but not offset
    0, up jumps to offset 0. *)
@@ -912,7 +952,7 @@ let move_up_cursor state =
       let rs, re = List.nth (visual_rows state) (index - 1) in
       {
         state with
-        cursor = offset_at_visual_col state rs re col;
+        cursor = snap_vertical state (-1) (offset_at_visual_col state rs re col);
         anchor = None;
         goal_col = Some col;
       }
@@ -940,7 +980,7 @@ let move_down_cursor state =
       let rs, re = List.nth rows (index + 1) in
       {
         state with
-        cursor = offset_at_visual_col state rs re col;
+        cursor = snap_vertical state 1 (offset_at_visual_col state rs re col);
         anchor = None;
         goal_col = Some col;
       }
@@ -2741,35 +2781,14 @@ let move_to state cursor select =
   in
   { state with cursor; anchor; goal_col = None }
 
-(* Chips are virtual extmarks (restoreExtmarksFromPrompt marks
-   every part whose mention text is non-empty; pasteAttachment /
-   pasteText / insertPart create the same marks), and the
-   textarea steps over a virtual extmark as one unit: Left from
-   its end lands on its start, Right from its start on its end,
-   Backspace at its end and Delete at its start remove the
+(* The textarea steps over a virtual extmark as one unit: Left
+   from its end lands on its start, Right from its start on its
+   end, Backspace at its end and Delete at its start remove the
    whole label (cli-rs parity extmark-chips: joined labels step
    and delete one at a time; extmark-step: Left crosses the
-   paste label). A mentionless or empty-text part has no mark
-   and steps as plain text. Word movement/deletion is not
-   atomic (ctrl+w leaves a label fragment, prompt-paste.test),
-   so only the single-step keys consult the marks. *)
-let chip_ranges state =
-  List.filter_map
-    (fun (p : pasted) ->
-      if p.label <> "" && p.start < p.stop then Some (p.start, p.stop)
-      else None)
-    state.pasted
-  @ List.filter_map
-      (fun (m : mention) ->
-        if m.text <> "" && m.start < m.stop then Some (m.start, m.stop)
-        else None)
-      state.mentions
-  @ List.filter_map
-      (fun (f : file_chip) ->
-        if f.label <> "" && f.start < f.stop then Some (f.start, f.stop)
-        else None)
-      state.files
-
+   paste label). Word movement/deletion is not atomic (ctrl+w
+   leaves a label fragment, prompt-paste.test), so only the
+   single-step and vertical keys consult the marks. *)
 let step_left_target state =
   match
     List.filter
@@ -2873,7 +2892,10 @@ let step state key =
             in
             let rs, re = List.nth (visual_rows state) (index - 1) in
             let moved =
-              move_to state (offset_at_visual_col state rs re col) true
+              move_to state
+                (snap_vertical state (-1)
+                   (offset_at_visual_col state rs re col))
+                true
             in
             ({ moved with goal_col = Some col }, Continue)
       | Select_down ->
@@ -2888,7 +2910,10 @@ let step state key =
             in
             let rs, re = List.nth rows (index + 1) in
             let moved =
-              move_to state (offset_at_visual_col state rs re col) true
+              move_to state
+                (snap_vertical state 1
+                   (offset_at_visual_col state rs re col))
+                true
             in
             ({ moved with goal_col = Some col }, Continue)
       | Line_home -> (move_to state (line_start state.text state.cursor) false, Continue)
