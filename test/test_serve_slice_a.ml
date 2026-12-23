@@ -1901,4 +1901,104 @@ let () =
   check "D8-ctl idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D11 retry-exhaustion differential (muse 86764) =====
+     Drain face retry budget (Session_runner.call_provider +
+     retry_policy_decision), pin all three stop rules with a
+     scripted always-failing provider, no product change:
+     (D11) general retryable failure: 10 retries then the
+     schedule is exhausted -- 11 calls attempts 1..11, 10
+     recorded sleeps (bases 2000/4000/8000 then 10000 capped,
+     jitter x[0.8,1.2]), Failed with the provider type, no
+     assistant recorded, idle failed same type.
+     (D11-timeout) retryable timeout failures cap at three
+     retries -- 4 calls, 3 sleeps, Failed timeout.
+     (D11-cert) a certificate failure is never retried even
+     when flagged retryable -- 1 call, no sleep, Failed. *)
+  let failing_error type_ message =
+    Session_runner.provider_error ~retryable:true
+      {
+        Message.type_ = type_;
+        message;
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let in_jitter base ms =
+    ms >= int_of_float (float_of_int base *. 0.8)
+    && ms <= int_of_float (Float.ceil (float_of_int base *. 1.2))
+  in
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error (failing_error "provider" "boom"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d11" with
+   | Session_runner.Failed error ->
+       check "D11 type" (error.Message.type_ = "provider")
+   | _ -> failwith "test_serve_slice_a: D11 outcome");
+  check "D11 eleven calls" (List.length !requests = 11);
+  check "D11 attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11 ]);
+  check "D11 ten sleeps capped schedule"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4; s5; s6; s7; s8; s9; s10 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3
+         && List.for_all (in_jitter 10_000)
+              [ s4; s5; s6; s7; s8; s9; s10 ]
+     | _ -> false);
+  check "D11 no assistant" (assistants session = []);
+  check "D11 history order" (types session = [ "user"; "idle" ]);
+  check "D11 idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "provider"
+     | _ -> false);
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error (failing_error "timeout" "timed out"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d11-timeout" with
+   | Session_runner.Failed error ->
+       check "D11-timeout type" (error.Message.type_ = "timeout")
+   | _ -> failwith "test_serve_slice_a: D11-timeout outcome");
+  check "D11-timeout four calls" (List.length !requests = 4);
+  check "D11-timeout attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4 ]);
+  check "D11-timeout three sleeps"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3
+     | _ -> false);
+  check "D11-timeout no assistant" (assistants session = []);
+  check "D11-timeout idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "timeout"
+     | _ -> false);
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error
+          (failing_error "network"
+             "self-signed certificate in chain"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d11-cert" with
+   | Session_runner.Failed error ->
+       check "D11-cert type" (error.Message.type_ = "network")
+   | _ -> failwith "test_serve_slice_a: D11-cert outcome");
+  check "D11-cert one call" (List.length !requests = 1);
+  check "D11-cert no sleep" (!sleeps = []);
+  check "D11-cert no assistant" (assistants session = []);
+  check "D11-cert idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "network"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
