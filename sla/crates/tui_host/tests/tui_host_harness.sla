@@ -46,6 +46,10 @@ fn main() {
                 h_fuzzydbg();
                 return;
             };
+            if th_eq(seg, th_s("evmp")) {
+                h_evmp();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2236,6 +2240,7 @@ fn h_visual_screens() {
         Option::None => {
             h_pxcache();
             h_fuzzydbg();
+            h_evmp();
         },
     }
 }
@@ -9138,7 +9143,8 @@ fn h_fuzzydbg() {
     h_line("fz.accents_greek", th_fz_remove_accents(th_s("αβγ")));
     h_line("fz.accents_mixed", th_fz_remove_accents(th_s("naïve façade Œuvre")));
     h_line("fz.trim_plain", th_fz_trim(th_s("  hello  ")));
-    h_line("fz.trim_tabs", th_fz_trim(th_s("\t\n x \n")));
+    h_line("fz.trim_tabs", th_fz_trim(th_s("\t\n x 
+\n")));
     h_line("fz.trim_nbsp", th_fz_trim(th_s(" x ")));
     h_line("fz.trim_ideo", th_fz_trim(th_s("　x　")));
     h_line("fz.trim_only_ws", th_fz_trim(th_s("   ")));
@@ -9354,4 +9360,200 @@ fn h_fuzzydbg_6() {
     h_b("dbg.enabled_off", th_dbg_enabled_render(1, true, th_s("1")));
     h_b("dbg.enabled_unset_env", th_dbg_enabled_render(0, true, th_s("yes")));
     h_b("dbg.enabled_unset_none", th_dbg_enabled_render(0, false, th_s("")));
+}
+fn h_evmp() {
+    h_b("ev.logged_agent", th_ev_is_logged(th_s("agent.updated")));
+    h_b("ev.logged_provider", th_ev_is_logged(th_s("provider.updated")));
+    h_b("ev.logged_model", th_ev_is_logged(th_s("model.updated")));
+    h_b("ev.logged_command", th_ev_is_logged(th_s("command.updated")));
+    h_b("ev.logged_config", th_ev_is_logged(th_s("config.updated")));
+    h_b("ev.logged_session", th_ev_is_logged(th_s("session.updated")));
+    h_b("ev.logged_empty", th_ev_is_logged(th_s("")));
+    h_b("ev.logged_case", th_ev_is_logged(th_s("Agent.updated")));
+    h_b("ev.logged_prefix", th_ev_is_logged(th_s("agent.updated.x")));
+    h_b("ev.logged_dot", th_ev_is_logged(th_s("agent")));
+    h_b("ev.logged_created", th_ev_is_logged(th_s("agent.created")));
+    h_line("ev.entry_null", th_ev_log_entry(th_s("agent.updated"), th_s("null")));
+    h_line("ev.entry_bool", th_ev_log_entry(th_s("model.updated"), th_s("true")));
+    h_line("ev.entry_num", th_ev_log_entry(th_s("config.updated"), th_s("42")));
+    h_line("ev.entry_float", th_ev_log_entry(th_s("provider.updated"), th_s("1.5")));
+    h_line("ev.entry_str", th_ev_log_entry(th_s("command.updated"), th_s("\"hi \\\"x\\\" \\\\ y\\nz\"")));
+    h_line("ev.entry_arr", th_ev_log_entry(th_s("agent.updated"), th_s("[1,\"a\",null,false]")));
+    h_line("ev.entry_obj", th_ev_log_entry(th_s("model.updated"), th_s("{\"id\":\"m1\",\"n\":2}")));
+    h_line("ev.entry_nested", th_ev_log_entry(th_s("config.updated"), th_s("{\"a\":[{\"b\":\"c\"}],\"d\":{}}")));
+    h_line("ev.entry_empty_obj", th_ev_log_entry(th_s("agent.updated"), th_s("{}")));
+    h_line("ev.entry_empty_arr", th_ev_log_entry(th_s("agent.updated"), th_s("[]")));
+    h_line("ev.entry_unicode", th_ev_log_entry(th_s("model.updated"), th_s("\"café\"")));
+    h_line("ev.entry_unlogged", th_ev_log_entry(th_s("session.updated"), th_s("{\"x\":1}")));
+    h_line("ev.entry_unlogged_null", th_ev_log_entry(th_s("foo"), th_s("null")));
+    h_line("ev.scenario_none", th_ev_scenario(th_s("")));
+    h_line("ev.scenario_one_pub", th_ev_scenario(th_s("L:a:1;P:agent.updated")));
+    h_line("ev.scenario_two_order", th_ev_scenario(th_s("L:a:1;L:b:2;P:model.updated")));
+    h_line("ev.scenario_unsub", th_ev_scenario(th_s("L:a:1;L:b:2;U:1;P:model.updated")));
+    h_line("ev.scenario_unsub_all_same_id", th_ev_scenario(th_s("L:a:1;L:a:1;U:1;P:model.updated")));
+    h_line("ev.scenario_same_name_diff_id", th_ev_scenario(th_s("L:a:1;L:a:2;U:1;P:model.updated")));
+    h_evmp_1();
+    h_evmp_2();
+    h_evmp_3();
+    h_evmp_4();
+    h_evmp_5();
+}
+fn h_evmp_1() {
+    h_line("ev.scenario_unsub_unknown", th_ev_scenario(th_s("L:a:1;U:9;P:model.updated")));
+    h_line("ev.scenario_unsub_twice", th_ev_scenario(th_s("L:a:1;U:1;U:1;P:model.updated")));
+    h_line("ev.scenario_attach_logged", th_ev_scenario(th_s("A;P:config.updated")));
+    h_line("ev.scenario_attach_unlogged", th_ev_scenario(th_s("A;P:session.updated")));
+    h_line("ev.scenario_attach_mixed", th_ev_scenario(th_s("L:a:1;A;L:b:2;P:agent.updated;P:foo.bar")));
+    h_line("ev.scenario_attach_unsub", th_ev_scenario(th_s("A;U:999;P:agent.updated")));
+    h_line("ev.scenario_relisten", th_ev_scenario(th_s("L:a:1;U:1;L:a:1;P:agent.updated")));
+    h_line("ev.scenario_multi_pub", th_ev_scenario(th_s("L:a:1;P:agent.updated;P:model.updated")));
+    h_line("ev.scenario_pub_no_listeners", th_ev_scenario(th_s("P:agent.updated")));
+    h_b("cm.valid_prov_prov_ok", th_cm_valid_provider(th_s("openai")));
+    h_b("cm.valid_model_prov_ok", th_cm_valid_model(th_s("openai")));
+    h_b("cm.valid_variant_prov_ok", th_cm_valid_model(th_s("openai")));
+    h_b("cm.valid_prov_prov_empty", th_cm_valid_provider(th_s("")));
+    h_b("cm.valid_model_prov_empty", th_cm_valid_model(th_s("")));
+    h_b("cm.valid_variant_prov_empty", th_cm_valid_model(th_s("")));
+    h_b("cm.valid_prov_prov_slash", th_cm_valid_provider(th_s("a/b")));
+    h_b("cm.valid_model_prov_slash", th_cm_valid_model(th_s("a/b")));
+    h_b("cm.valid_variant_prov_slash", th_cm_valid_model(th_s("a/b")));
+    h_b("cm.valid_prov_prov_hash", th_cm_valid_provider(th_s("a#b")));
+    h_b("cm.valid_model_prov_hash", th_cm_valid_model(th_s("a#b")));
+    h_b("cm.valid_variant_prov_hash", th_cm_valid_model(th_s("a#b")));
+    h_b("cm.valid_prov_prov_dash", th_cm_valid_provider(th_s("-")));
+    h_b("cm.valid_model_prov_dash", th_cm_valid_model(th_s("-")));
+    h_b("cm.valid_variant_prov_dash", th_cm_valid_model(th_s("-")));
+    h_b("cm.valid_prov_prov_space", th_cm_valid_provider(th_s(" ")));
+    h_b("cm.valid_model_prov_space", th_cm_valid_model(th_s(" ")));
+    h_b("cm.valid_variant_prov_space", th_cm_valid_model(th_s(" ")));
+    h_line("mr.parse_basic", th_mr_parse_render(th_s("openai/gpt-5")));
+    h_line("cm.short_basic", th_cm_decode_short(th_s("openai/gpt-5")));
+    h_line("mr.parse_variant", th_mr_parse_render(th_s("openai/gpt-5#high")));
+}
+fn h_evmp_2() {
+    h_line("cm.short_variant", th_cm_decode_short(th_s("openai/gpt-5#high")));
+    h_line("mr.parse_model_slashes", th_mr_parse_render(th_s("openrouter/openai/gpt-5")));
+    h_line("cm.short_model_slashes", th_cm_decode_short(th_s("openrouter/openai/gpt-5")));
+    h_line("mr.parse_model_slashes_var", th_mr_parse_render(th_s("openrouter/openai/gpt-5#low")));
+    h_line("cm.short_model_slashes_var", th_cm_decode_short(th_s("openrouter/openai/gpt-5#low")));
+    h_line("mr.parse_no_slash", th_mr_parse_render(th_s("gpt-5")));
+    h_line("cm.short_no_slash", th_cm_decode_short(th_s("gpt-5")));
+    h_line("mr.parse_empty", th_mr_parse_render(th_s("")));
+    h_line("cm.short_empty", th_cm_decode_short(th_s("")));
+    h_line("mr.parse_empty_prov", th_mr_parse_render(th_s("/gpt-5")));
+    h_line("cm.short_empty_prov", th_cm_decode_short(th_s("/gpt-5")));
+    h_line("mr.parse_empty_model", th_mr_parse_render(th_s("openai/")));
+    h_line("cm.short_empty_model", th_cm_decode_short(th_s("openai/")));
+    h_line("mr.parse_empty_variant", th_mr_parse_render(th_s("openai/gpt-5#")));
+    h_line("cm.short_empty_variant", th_cm_decode_short(th_s("openai/gpt-5#")));
+    h_line("mr.parse_hash_prov", th_mr_parse_render(th_s("op#enai/gpt-5")));
+    h_line("cm.short_hash_prov", th_cm_decode_short(th_s("op#enai/gpt-5")));
+    h_line("mr.parse_hash_variant", th_mr_parse_render(th_s("openai/gpt-5#a#b")));
+    h_line("cm.short_hash_variant", th_cm_decode_short(th_s("openai/gpt-5#a#b")));
+    h_line("mr.parse_hash_model", th_mr_parse_render(th_s("openai/gpt#5#x")));
+    h_line("cm.short_hash_model", th_cm_decode_short(th_s("openai/gpt#5#x")));
+    h_line("mr.parse_slash_variant", th_mr_parse_render(th_s("openai/gpt-5#a/b")));
+    h_line("cm.short_slash_variant", th_cm_decode_short(th_s("openai/gpt-5#a/b")));
+    h_line("mr.parse_dash_variant", th_mr_parse_render(th_s("openai/gpt-5#-")));
+    h_line("cm.short_dash_variant", th_cm_decode_short(th_s("openai/gpt-5#-")));
+    h_line("mr.parse_spaces", th_mr_parse_render(th_s(" openai / gpt-5 ")));
+    h_line("cm.short_spaces", th_cm_decode_short(th_s(" openai / gpt-5 ")));
+    h_line("mr.parse_only_slash", th_mr_parse_render(th_s("/")));
+    h_line("cm.short_only_slash", th_cm_decode_short(th_s("/")));
+    h_line("mr.parse_only_hash", th_mr_parse_render(th_s("#")));
+}
+fn h_evmp_3() {
+    h_line("cm.short_only_hash", th_cm_decode_short(th_s("#")));
+    h_line("mr.parse_trailing_slash", th_mr_parse_render(th_s("a/b/")));
+    h_line("cm.short_trailing_slash", th_cm_decode_short(th_s("a/b/")));
+    h_line("mr.to_string_basic", th_mr_to_string(th_s("openai"), th_s("gpt-5"), false, th_s("")));
+    h_line("mr.to_string_variant", th_mr_to_string(th_s("openai"), th_s("gpt-5"), true, th_s("high")));
+    h_line("mr.to_string_slashes", th_mr_to_string(th_s("or"), th_s("openai/gpt-5"), true, th_s("low")));
+    h_line("mr.to_string_empty", th_mr_to_string(th_s(""), th_s(""), false, th_s("")));
+    h_b("mr.equal_same", th_mr_equal(th_s("o"), th_s("m"), true, th_s("v"), th_s("o"), th_s("m"), true, th_s("v")));
+    h_b("mr.equal_diff_var", th_mr_equal(th_s("o"), th_s("m"), true, th_s("v"), th_s("o"), th_s("m"), true, th_s("w")));
+    h_b("mr.equal_var_vs_none", th_mr_equal(th_s("o"), th_s("m"), true, th_s("v"), th_s("o"), th_s("m"), false, th_s("")));
+    h_b("mr.equal_none_same", th_mr_equal(th_s("o"), th_s("m"), false, th_s(""), th_s("o"), th_s("m"), false, th_s("")));
+    h_b("mr.equal_diff_prov", th_mr_equal(th_s("o"), th_s("m"), false, th_s(""), th_s("x"), th_s("m"), false, th_s("")));
+    h_line("mr.parse_model_basic", th_mr_parse_model(th_s("openai/gpt-5")));
+    h_line("mr.parse_model_no_slash", th_mr_parse_model(th_s("openai")));
+    h_line("mr.parse_model_empty", th_mr_parse_model(th_s("")));
+    h_line("mr.parse_model_empty_prov", th_mr_parse_model(th_s("/gpt-5")));
+    h_line("mr.parse_model_slashes", th_mr_parse_model(th_s("a/b/c")));
+    h_line("mr.parse_model_hash", th_mr_parse_model(th_s("a/b#c")));
+    h_line("cm.obj_basic", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("gpt-5"), 0, th_s("")));
+    h_line("cm.obj_variant", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("gpt-5"), 1, th_s("high")));
+    h_line("cm.obj_var_null", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("gpt-5"), 2, th_s("")));
+    h_line("cm.obj_var_empty", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("gpt-5"), 1, th_s("")));
+    h_line("cm.obj_var_hash", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("gpt-5"), 1, th_s("a#b")));
+    h_line("cm.obj_no_prov", th_cm_decode_obj(false, true, th_s(""), true, true, th_s("gpt-5"), 0, th_s("")));
+    h_line("cm.obj_no_model", th_cm_decode_obj(true, true, th_s("openai"), false, true, th_s(""), 0, th_s("")));
+    h_line("cm.obj_prov_num", th_cm_decode_obj(true, false, th_s(""), true, true, th_s("gpt-5"), 0, th_s("")));
+    h_line("cm.obj_model_bool", th_cm_decode_obj(true, true, th_s("openai"), true, false, th_s(""), 0, th_s("")));
+    h_line("cm.obj_prov_slash", th_cm_decode_obj(true, true, th_s("a/b"), true, true, th_s("gpt-5"), 0, th_s("")));
+    h_line("cm.obj_prov_hash", th_cm_decode_obj(true, true, th_s("a#b"), true, true, th_s("gpt-5"), 0, th_s("")));
+    h_line("cm.obj_prov_empty", th_cm_decode_obj(true, true, th_s(""), true, true, th_s("gpt-5"), 0, th_s("")));
+}
+fn h_evmp_4() {
+    h_line("cm.obj_model_hash", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("g#5"), 0, th_s("")));
+    h_line("cm.obj_model_slash", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("openai/gpt-5"), 0, th_s("")));
+    h_line("cm.obj_model_empty", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s(""), 0, th_s("")));
+    h_line("cm.obj_dup_prov", th_cm_decode_obj(true, true, th_s("openai"), true, true, th_s("gpt-5"), 0, th_s("")));
+    h_line("cm.other_null", th_cm_decode_other(0));
+    h_line("cm.other_bool", th_cm_decode_other(1));
+    h_line("cm.other_num", th_cm_decode_other(2));
+    h_line("cm.other_arr", th_cm_decode_other(3));
+    h_line("gw.url_basic", th_gw_url(1, th_s("https://api.example.com/v1"), th_s("")));
+    h_line("gw.url_http", th_gw_url(1, th_s("http://localhost:8080"), th_s("")));
+    h_line("gw.url_trim", th_gw_url(1, th_s("  https://api.example.com/v1  "), th_s("")));
+    h_line("gw.url_trim_nl", th_gw_url(1, th_s("\n\thttps://api.example.com\r\n"), th_s("")));
+    h_line("gw.url_trailing", th_gw_url(1, th_s("https://api.example.com/v1///"), th_s("")));
+    h_line("gw.url_query", th_gw_url(1, th_s("https://api.example.com/v1?key=1"), th_s("")));
+    h_line("gw.url_hash", th_gw_url(1, th_s("https://api.example.com/v1#frag"), th_s("")));
+    h_line("gw.url_query_hash", th_gw_url(1, th_s("https://h/p?a#b"), th_s("")));
+    h_line("gw.url_suffix_strip", th_gw_url(1, th_s("https://api.example.com/v1/chat/completions"), th_s("/chat/completions")));
+    h_line("gw.url_suffix_absent", th_gw_url(1, th_s("https://api.example.com/v1"), th_s("/chat/completions")));
+    h_line("gw.url_suffix_empty", th_gw_url(1, th_s("https://api.example.com/v1"), th_s("")));
+    h_line("gw.url_suffix_partial", th_gw_url(1, th_s("https://h/chat/completions2"), th_s("/chat/completions")));
+    h_line("gw.url_ftp", th_gw_url(1, th_s("ftp://example.com"), th_s("")));
+    h_line("gw.url_bare_host", th_gw_url(1, th_s("example.com"), th_s("")));
+    h_line("gw.url_scheme_only", th_gw_url(1, th_s("https://"), th_s("")));
+    h_line("gw.url_scheme_slashes", th_gw_url(1, th_s("https://///"), th_s("")));
+    h_line("gw.url_empty", th_gw_url(1, th_s(""), th_s("")));
+    h_line("gw.url_spaces", th_gw_url(1, th_s("   "), th_s("")));
+    h_line("gw.url_upper_scheme", th_gw_url(1, th_s("HTTPS://example.com"), th_s("")));
+    h_line("gw.url_none_input", th_gw_url(0, th_s(""), th_s("")));
+    h_line("gw.url_num_input", th_gw_url(2, th_s(""), th_s("")));
+    h_line("gw.url_port_path", th_gw_url(1, th_s("http://127.0.0.1:11434/api/"), th_s("")));
+}
+fn h_evmp_5() {
+    h_line("gw.url_suffix_whole_path", th_gw_url(1, th_s("https://h/v1"), th_s("/v1")));
+    h_line("gw.fingerprint_basic", th_gw_fingerprint(true, th_s("sk-test-123")));
+    h_line("gw.fingerprint_empty", th_gw_fingerprint(true, th_s("")));
+    h_line("gw.fingerprint_none", th_gw_fingerprint(false, th_s("")));
+    h_line("gw.fingerprint_long", th_gw_fingerprint(true, th_s("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")));
+    h_line("gw.fingerprint_unicode", th_gw_fingerprint(true, th_s("café-secret")));
+    h_line("gw.fingerprint_spaces", th_gw_fingerprint(true, th_s("  pad  ")));
+    h_b("tmp.uses_patch_gpt5", th_tmp_uses_patch(th_s("openai"), th_s("gpt-5")));
+    h_b("tmp.uses_patch_gpt5_id", th_tmp_uses_patch(th_s("gpt-5"), th_s("x")));
+    h_b("tmp.uses_patch_gpt4", th_tmp_uses_patch(th_s("openai"), th_s("gpt-4o")));
+    h_b("tmp.uses_patch_gpt4_id", th_tmp_uses_patch(th_s("gpt-4"), th_s("gpt-5")));
+    h_b("tmp.uses_patch_oss", th_tmp_uses_patch(th_s("openai"), th_s("gpt-oss-120b")));
+    h_b("tmp.uses_patch_oss_id", th_tmp_uses_patch(th_s("oss"), th_s("gpt-5")));
+    h_b("tmp.uses_patch_claude", th_tmp_uses_patch(th_s("anthropic"), th_s("claude-sonnet-4")));
+    h_b("tmp.uses_patch_upper", th_tmp_uses_patch(th_s("OpenAI"), th_s("GPT-5")));
+    h_b("tmp.uses_patch_gpt_dash", th_tmp_uses_patch(th_s("x"), th_s("my-gpt-model")));
+    h_b("tmp.uses_patch_gpt_no_dash", th_tmp_uses_patch(th_s("x"), th_s("gpt5")));
+    h_b("tmp.uses_patch_empty", th_tmp_uses_patch(th_s(""), th_s("")));
+    h_b("tmp.uses_patch_oss_substr", th_tmp_uses_patch(th_s("x"), th_s("gpt-5-ossified")));
+    h_b("tmp.uses_patch_gpt4_substr", th_tmp_uses_patch(th_s("x"), th_s("gpt-40")));
+    h_line("tmp.tools_none_ws", th_tmp_model_tools(false, th_s(""), th_s(""), true, false));
+    h_line("tmp.tools_none_nows", th_tmp_model_tools(false, th_s(""), th_s(""), false, false));
+    h_line("tmp.tools_none_full", th_tmp_model_tools(false, th_s(""), th_s(""), true, true));
+    h_line("tmp.tools_none_full_nows", th_tmp_model_tools(false, th_s(""), th_s(""), false, true));
+    h_line("tmp.tools_gpt5", th_tmp_model_tools(true, th_s("openai"), th_s("gpt-5"), true, false));
+    h_line("tmp.tools_gpt5_full_nows", th_tmp_model_tools(true, th_s("openai"), th_s("gpt-5"), false, true));
+    h_line("tmp.tools_claude", th_tmp_model_tools(true, th_s("anthropic"), th_s("claude-sonnet-4"), true, false));
+    h_line("tmp.tools_claude_full", th_tmp_model_tools(true, th_s("anthropic"), th_s("claude-sonnet-4"), true, true));
+    h_line("tmp.tools_gpt4", th_tmp_model_tools(true, th_s("openai"), th_s("gpt-4o"), false, false));
 }

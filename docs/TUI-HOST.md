@@ -1193,3 +1193,31 @@ the static 256 MiB heap arena, so the runner executes base +
 pxcache + fuzzydbg segments (TH_SEGMENT) and concatenates in
 oracle order. Pty --script fuzzydbg preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Event logger + config model + provider gateway + tool model
+policy assembly landed (TUI48): lib/event_logger.ml,
+lib/config_model.ml with lib/model_ref.ml,
+lib/provider_gateway.ml and lib/tool_model_policy.ml
+deterministic semantics. Event logger is the listed updated
+events only, log entry rendering over injected canonical data
+JSON text, and the listener bus over packed ops (append order,
+unsubscribe by closure identity removing every registration of
+that closure, attach log sink). Config model decodes the short
+provider/model#variant selection and the object form with id
+validity gates (duplicate object keys resolve first-match);
+model ref parse/to_string/equal/parse_model included. Provider
+gateway is the unknown-input boundary over
+Provider_plugins.gateway_url shaping (trim, http(s) only,
+query/hash and trailing slashes dropped, suffix strip) plus
+fingerprint as sha256 hex prefix 16 with empty/missing secret
+mapping to empty. Tool model policy is uses_patch (gpt- minus
+oss/gpt-4, case-insensitive) and the model_tools hidden set
+(websearch, full-codemode glob/grep/webfetch, edit+write vs
+patch). Validation is native per user order (relay 85384):
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1) +
+as/ld run 0 diff; run-file/JS full compare disabled. The
+whole-harness native run exhausts the static 256 MiB heap
+arena, so the runner executes base + pxcache + fuzzydbg + evmp
+segments (TH_SEGMENT) and concatenates in oracle order. Pty
+--script evmp preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.

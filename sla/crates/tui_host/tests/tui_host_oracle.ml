@@ -21901,7 +21901,8 @@ let () =
   line "fz.accents_greek" (Fuzzy.remove_accents "αβγ");
   line "fz.accents_mixed" (Fuzzy.remove_accents "naïve façade Œuvre");
   line "fz.trim_plain" (Fuzzy.trim_js "  hello  ");
-  line "fz.trim_tabs" (Fuzzy.trim_js "\t\n x \n");
+  line "fz.trim_tabs" (Fuzzy.trim_js "\t\n x 
+\n");
   line "fz.trim_nbsp" (Fuzzy.trim_js " x ");
   line "fz.trim_ideo" (Fuzzy.trim_js "　x　");
   line "fz.trim_only_ws" (Fuzzy.trim_js "   ");
@@ -22099,3 +22100,698 @@ let () =
   b "dbg.enabled_off" ((dbg_scenario "unset_off"; Debug_log.enabled ()));
   b "dbg.enabled_unset_env" ((dbg_set_env [("OPENCODE_DEBUG_LOG", "yes")]; Debug_log.reset_for_test (); Debug_log.enabled ()));
   b "dbg.enabled_unset_none" ((dbg_set_env []; Debug_log.reset_for_test (); Debug_log.enabled ()));
+;;
+
+(* ---- TUI48 event/config/gateway/policy ---- *)
+module Json48 = struct
+  type t = Null | Bool of bool | Number of string | String of string
+    | Array of t list | Object of (string * t) list
+  let find key = function
+    | Object fields ->
+        List.find_map
+          (fun (k, v) -> if String.equal k key then Some v else None)
+          fields
+    | _ -> None
+  let as_string = function String s -> Some s | _ -> None
+  let rec render = function
+    | Null -> "null"
+    | Bool b -> if b then "true" else "false"
+    | Number n -> n
+    | String s ->
+        let b = Buffer.create 64 in
+        Buffer.add_char b '"';
+        String.iter (fun c -> match c with
+          | '"' -> Buffer.add_string b "\\\""
+          | '\\' -> Buffer.add_string b "\\\\"
+          | '\n' -> Buffer.add_string b "\\n"
+          | '\r' -> Buffer.add_string b "\\r"
+          | '\t' -> Buffer.add_string b "\\t"
+          | c when Char.code c < 0x20 ->
+              Buffer.add_string b (Printf.sprintf "\\u%04x" (Char.code c))
+          | c -> Buffer.add_char b c) s;
+        Buffer.add_char b '"'; Buffer.contents b
+    | Array items ->
+        "[" ^ String.concat "," (List.map render items) ^ "]"
+    | Object fields ->
+        "{" ^ String.concat ","
+          (List.map (fun (k, v) -> render (String k) ^ ":" ^ render v)
+             fields) ^ "}"
+end
+module Event_logger48 = struct
+(* event-logger.ts: only the explicitly listed updated events are
+   logged, as logInfo("event", { event }). *)
+
+let event_types =
+  [
+    "agent.updated";
+    "provider.updated";
+    "model.updated";
+    "command.updated";
+    "config.updated";
+  ]
+
+let is_logged event_type = List.mem event_type event_types
+
+type event = { type_ : string; data : Json48.t }
+
+(* Returns the structured log entry for a listed event:
+   message ["event"; {event}] like Logger.formatStructured. *)
+let log_entry event =
+  if is_logged event.type_ then
+    Some
+      (Json48.Array
+         [
+           Json48.String "event";
+           Json48.Object
+             [
+               ( "event",
+                 Json48.Object
+                   [ ("type", Json48.String event.type_); ("data", event.data) ]
+               );
+             ];
+         ])
+  else None
+
+type t = { mutable listeners : (event -> unit) list }
+
+let create () = { listeners = [] }
+
+(* bus.listen + finalizer unsubscribe, expressed directly. *)
+let listen t listener =
+  t.listeners <- t.listeners @ [ listener ];
+  fun () -> t.listeners <- List.filter (fun l -> l != listener) t.listeners
+
+let publish t event = List.iter (fun listener -> listener event) t.listeners
+
+let attach ~bus ~log =
+  listen bus (fun event ->
+      match log_entry event with Some entry -> log entry | None -> ())
+end
+module Model_ref48 = struct
+(* Mirrors Model.Ref in packages/schema/src/model.ts of opencode.
+   A model reference is provider/model or provider/model#variant.
+   The model id may itself contain slashes. Parsing and the error
+   message follow the original exactly. *)
+
+type t = {
+  provider_id : string;
+  model_id : string;
+  variant : string option;
+}
+
+let make ~provider_id ~model_id ?variant () = { provider_id; model_id; variant }
+
+let invalid input = Error ("Invalid model reference: " ^ input)
+
+let contains_hash s =
+  let rec go i = i < String.length s && (s.[i] = '#' || go (i + 1)) in
+  go 0
+
+let parse input =
+  match String.index_opt input '/' with
+  | None -> invalid input
+  | Some provider_end when provider_end <= 0 -> invalid input
+  | Some provider_end ->
+      let provider_id = String.sub input 0 provider_end in
+      let rest_start = provider_end + 1 in
+      let variant_start =
+        let rec find i =
+          if i >= String.length input then None
+          else if input.[i] = '#' then Some i
+          else find (i + 1)
+        in
+        find rest_start
+      in
+      let model_id, variant =
+        match variant_start with
+        | None ->
+            (String.sub input rest_start (String.length input - rest_start), None)
+        | Some hash ->
+            ( String.sub input rest_start (hash - rest_start),
+              Some (String.sub input (hash + 1) (String.length input - hash - 1))
+            )
+      in
+      if
+        model_id = "" || contains_hash provider_id
+        || (match variant with
+            | Some v -> v = "" || contains_hash v
+            | None -> false)
+      then invalid input
+      else Ok { provider_id; model_id; variant }
+
+let parse_exn input =
+  match parse input with Ok ref -> ref | Error message -> failwith message
+
+let to_string ref =
+  ref.provider_id ^ "/" ^ ref.model_id
+  ^
+  match ref.variant with None -> "" | Some variant -> "#" ^ variant
+
+let equal a b =
+  a.provider_id = b.provider_id && a.model_id = b.model_id
+  && a.variant = b.variant
+
+(* Model.parse in packages/core/src/model.ts: split at the first
+   slash; no slash means the whole input is the provider and the
+   model id is empty. Distinct from Ref.parse above. *)
+let parse_model input =
+  match String.index_opt input '/' with
+  | None -> (input, "")
+  | Some index ->
+      ( String.sub input 0 index,
+        String.sub input (index + 1) (String.length input - index - 1) )
+end
+module Config_model48 = struct
+(* Mirrors schema/src/config/model.ts of opencode: ConfigModel
+   Selection decodes a short "provider/model#variant" string or an
+   explicit object into the same shape. Provider ids may not contain
+   "/" or "#"; model and variant ids may not contain "#". *)
+
+type selection = {
+  provider_id : string;
+  model : string;
+  variant : string option;
+}
+
+let valid_provider_id value =
+  value <> "" && not (String.exists (fun c -> c = '/' || c = '#') value)
+
+let valid_model_id value =
+  value <> "" && not (String.exists (fun c -> c = '#') value)
+
+let valid_variant_id = valid_model_id
+
+(* Short pattern: ^[^/#]+/[^#]+(?:#[^#]+)?$ *)
+let decode_short input =
+  match Model_ref48.parse input with
+  | Ok ref
+    when valid_provider_id ref.provider_id && valid_model_id ref.model_id
+         && (match ref.variant with
+             | None -> true
+             | Some variant -> valid_variant_id variant) ->
+      Ok
+        {
+          provider_id = ref.provider_id;
+          model = ref.model_id;
+          variant = ref.variant;
+        }
+  | _ -> Error ("Invalid model selection: " ^ input)
+
+let decode = function
+  | Json48.String input -> decode_short input
+  | Json48.Object _ as value -> (
+      match
+        ( Option.bind (Json48.find "providerID" value) Json48.as_string,
+          Option.bind (Json48.find "model" value) Json48.as_string,
+          Json48.find "variant" value )
+      with
+      | Some provider_id, Some model, variant
+        when valid_provider_id provider_id && valid_model_id model ->
+          (match variant with
+           | None -> Ok { provider_id; model; variant = None }
+           | Some (Json48.String variant) when valid_variant_id variant ->
+               Ok { provider_id; model; variant = Some variant }
+           | Some _ -> Error "Invalid model selection")
+      | _ -> Error "Invalid model selection")
+  | _ -> Error "Invalid model selection"
+end
+module Provider_bedrock48 = struct
+let sha256_raw text =
+  let k =
+    [|
+      0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
+      0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
+      0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
+      0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
+      0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l;
+      0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l;
+      0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl;
+      0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l;
+      0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l;
+      0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
+      0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
+      0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
+      0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l;
+    |]
+  in
+  let h =
+    [|
+      0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
+      0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l;
+    |]
+  in
+  let rotr x n =
+    Int32.logor (Int32.shift_right_logical x n) (Int32.shift_left x (32 - n))
+  in
+  let length = String.length text in
+  let padded_length = ((length + 9 + 63) / 64) * 64 in
+  let padded = Bytes.make padded_length '\000' in
+  Bytes.blit_string text 0 padded 0 length;
+  Bytes.set padded length '\128';
+  let bit_length = Int64.mul (Int64.of_int length) 8L in
+  for i = 0 to 7 do
+    Bytes.set padded
+      (padded_length - 1 - i)
+      (Char.chr
+         (Int64.to_int
+            (Int64.logand (Int64.shift_right_logical bit_length (i * 8)) 0xffL)))
+  done;
+  let w = Array.make 64 0l in
+  for block = 0 to padded_length / 64 - 1 do
+    for i = 0 to 15 do
+      let o = (block * 64) + (i * 4) in
+      w.(i) <-
+        Int32.logor
+          (Int32.shift_left (Int32.of_int (Char.code (Bytes.get padded o))) 24)
+          (Int32.logor
+             (Int32.shift_left
+                (Int32.of_int (Char.code (Bytes.get padded (o + 1))))
+                16)
+             (Int32.logor
+                (Int32.shift_left
+                   (Int32.of_int (Char.code (Bytes.get padded (o + 2))))
+                   8)
+                (Int32.of_int (Char.code (Bytes.get padded (o + 3))))))
+    done;
+    for i = 16 to 63 do
+      let s0 =
+        Int32.logxor (rotr w.(i - 15) 7)
+          (Int32.logxor (rotr w.(i - 15) 18)
+             (Int32.shift_right_logical w.(i - 15) 3))
+      in
+      let s1 =
+        Int32.logxor (rotr w.(i - 2) 17)
+          (Int32.logxor (rotr w.(i - 2) 19)
+             (Int32.shift_right_logical w.(i - 2) 10))
+      in
+      w.(i) <-
+        Int32.add
+          (Int32.add w.(i - 16) s0)
+          (Int32.add w.(i - 7) s1)
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3) in
+    let e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
+    for i = 0 to 63 do
+      let s1 = Int32.logxor (rotr !e 6) (Int32.logxor (rotr !e 11) (rotr !e 25)) in
+      let ch =
+        Int32.logxor (Int32.logand !e !f)
+          (Int32.logand (Int32.lognot !e) !g)
+      in
+      let t1 =
+        Int32.add !hh
+          (Int32.add s1 (Int32.add ch (Int32.add k.(i) w.(i))))
+      in
+      let s0 = Int32.logxor (rotr !a 2) (Int32.logxor (rotr !a 13) (rotr !a 22)) in
+      let maj =
+        Int32.logxor (Int32.logand !a !b)
+          (Int32.logxor (Int32.logand !a !c) (Int32.logand !b !c))
+      in
+      let t2 = Int32.add s0 maj in
+      hh := !g;
+      g := !f;
+      f := !e;
+      e := Int32.add !d t1;
+      d := !c;
+      c := !b;
+      b := !a;
+      a := Int32.add t1 t2
+    done;
+    h.(0) <- Int32.add h.(0) !a;
+    h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c;
+    h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e;
+    h.(5) <- Int32.add h.(5) !f;
+    h.(6) <- Int32.add h.(6) !g;
+    h.(7) <- Int32.add h.(7) !hh
+  done;
+  let out = Bytes.create 32 in
+  Array.iteri
+    (fun i word ->
+      for j = 0 to 3 do
+        Bytes.set out
+          ((i * 4) + j)
+          (Char.chr
+             (Int32.to_int
+                (Int32.logand
+                   (Int32.shift_right_logical word ((3 - j) * 8))
+                   0xffl)))
+      done)
+    h;
+  Bytes.to_string out
+
+let hex_of_raw raw =
+  let buf = Buffer.create (String.length raw * 2) in
+  String.iter (fun c -> Printf.bprintf buf "%02x" (Char.code c)) raw;
+  Buffer.contents buf
+
+let sha256_hex text = hex_of_raw (sha256_raw text)
+end
+module Shared_cache48 = struct
+  let fingerprint secret =
+    String.sub (Provider_bedrock48.sha256_hex secret) 0 16
+end
+module Provider_plugins48 = struct
+let trim = String.trim
+
+let strip_trailing_slashes s =
+  let n = ref (String.length s) in
+  while !n > 0 && s.[!n - 1] = '/' do
+    decr n
+  done;
+  String.sub s 0 !n
+
+let starts_with ~prefix s =
+  String.length s >= String.length prefix
+  && String.sub s 0 (String.length prefix) = prefix
+
+let ends_with ~suffix s =
+  String.length s >= String.length suffix
+  && String.sub s (String.length s - String.length suffix)
+       (String.length suffix)
+     = suffix
+
+let contains_ci needle haystack =
+  let n = String.lowercase_ascii needle in
+  let h = String.lowercase_ascii haystack in
+  let ln = String.length n and lh = String.length h in
+  let rec go i = i + ln <= lh && (String.sub h i ln = n || go (i + 1)) in
+  ln = 0 || go 0
+
+(* gateway.ts gatewayURL: http(s) only, query/hash dropped, trailing
+   slashes dropped, and the client suffix removed. *)
+let gateway_url input suffix =
+  let input = trim input in
+  if not (starts_with ~prefix:"http://" input || starts_with ~prefix:"https://" input)
+  then None
+  else
+    let cut =
+      let rec find i =
+        if i >= String.length input then String.length input
+        else if input.[i] = '?' || input.[i] = '#' then i
+        else find (i + 1)
+      in
+      find 0
+    in
+    let path = strip_trailing_slashes (String.sub input 0 cut) in
+    (* A bare origin with no host is not a URL. *)
+    let scheme_end = if starts_with ~prefix:"https://" path then 8 else 7 in
+    if String.length path <= scheme_end then None
+    else if suffix <> "" && ends_with ~suffix path then
+      Some (String.sub path 0 (String.length path - String.length suffix))
+    else Some path
+end
+module Provider_gateway48 = struct
+(* Gateway URL / fingerprint helpers (core/src/plugin/provider/
+   gateway.ts, read as plain text). The URL shaping itself lives in
+   Provider_plugins48.gateway_url; this is the unknown-input boundary
+   the original exports: non-string input and non-http(s) URLs are
+   undefined, and a missing/empty secret fingerprints to "". *)
+
+let gateway_url input suffix =
+  match input with
+  | Some (Json48.String value) -> Provider_plugins48.gateway_url value suffix
+  | _ -> None
+
+let fingerprint = function
+  | Some secret when secret <> "" -> Shared_cache48.fingerprint secret
+  | _ -> ""
+end
+module Tool_model_policy48 = struct
+(* Tool model policy aligned with opencode
+   packages/core/src/tool/model-policy.ts (modelTools). *)
+
+type model = { id : string; model_id : string }
+type result = { hidden : string list; direct : string list }
+
+let full_codemode_hidden = [ "glob"; "grep"; "webfetch" ]
+
+let contains haystack needle =
+  let hl = String.length haystack and nl = String.length needle in
+  let rec go i =
+    i + nl <= hl && (String.sub haystack i nl = needle || go (i + 1))
+  in
+  nl = 0 || go 0
+
+let uses_patch model =
+  let id = String.lowercase_ascii model.id in
+  let model_id = String.lowercase_ascii model.model_id in
+  (contains id "gpt-" || contains model_id "gpt-")
+  && (not (contains id "oss"))
+  && (not (contains model_id "oss"))
+  && (not (contains id "gpt-4"))
+  && not (contains model_id "gpt-4")
+
+let model_tools ?model ~websearch ~full_codemode () =
+  let hidden = ref [] in
+  let add name =
+    if not (List.mem name !hidden) then hidden := !hidden @ [ name ]
+  in
+  if not websearch then add "websearch";
+  (* Code Mode programs search and fetch through shell and their
+     [fetch] global, so these tools only add noise. *)
+  if full_codemode then List.iter add full_codemode_hidden;
+  (* GPT-5+ edits with patch; every other model edits with edit
+     and write. *)
+  (match model with
+  | None -> ()
+  | Some model ->
+      List.iter add (if uses_patch model then [ "edit"; "write" ] else [ "patch" ]));
+  { hidden = !hidden; direct = [] }
+end
+let ev_entry_render t data =
+  match Event_logger48.log_entry { Event_logger48.type_ = t; data } with
+  | None -> "none" | Some entry -> Json48.render entry
+let ev_scenario ops =
+  let bus = Event_logger48.create () in
+  let out = ref [] in
+  let unsubs = Hashtbl.create 8 in
+  let listen name id =
+    let listener ev =
+      out := !out @ [ name ^ ":" ^ ev.Event_logger48.type_ ] in
+    let unsub = Event_logger48.listen bus listener in
+    let prev = try Hashtbl.find unsubs id with Not_found -> [] in
+    Hashtbl.replace unsubs id (prev @ [ unsub ]) in
+  List.iter (fun op ->
+    if op <> "" then
+      match String.split_on_char ':' op with
+      | [ "L"; name; id ] -> listen name (int_of_string id)
+      | [ "A" ] ->
+          let unsub = Event_logger48.attach ~bus
+              ~log:(fun entry ->
+                out := !out @ [ "log:" ^ Json48.render entry ]) in
+          Hashtbl.replace unsubs 999 [ unsub ]
+      | [ "U"; id ] ->
+          let id = int_of_string id in
+          (try List.iter (fun u -> u ()) (Hashtbl.find unsubs id)
+           with Not_found -> ())
+      | [ "P"; t ] ->
+          Event_logger48.publish bus
+            { Event_logger48.type_ = t; data = Json48.Null }
+      | _ -> ()) (String.split_on_char ';' ops);
+  String.concat ";" !out
+let mr_render = function
+  | Ok r -> "ok|" ^ r.Model_ref48.provider_id ^ "|" ^ r.model_id
+            ^ "|" ^ (match r.variant with None -> "-" | Some v -> v)
+  | Error e -> "err|" ^ e
+let cm_render = function
+  | Ok s -> "ok|" ^ s.Config_model48.provider_id ^ "|" ^ s.model
+            ^ "|" ^ (match s.variant with None -> "-" | Some v -> v)
+  | Error e -> "err|" ^ e
+let cm_obj has_p p_str p has_m m_str m var_kind variant dup_p =
+  let fields = ref [] in
+  if has_p then fields := !fields @
+    [ ("providerID", if p_str then Json48.String p else Json48.Number "1") ];
+  if has_m then fields := !fields @
+    [ ("model", if m_str then Json48.String m else Json48.Bool true) ];
+  if var_kind = 1 then fields := !fields @ [ ("variant", Json48.String variant) ]
+  else if var_kind = 2 then fields := !fields @ [ ("variant", Json48.Null) ];
+  if dup_p <> "" then fields := !fields @ [ ("providerID", Json48.String dup_p) ];
+  cm_render (Config_model48.decode (Json48.Object !fields))
+let gw_render kind input suffix =
+  let v = match kind with
+    | 1 -> Some (Json48.String input) | 2 -> Some (Json48.Number "3")
+    | _ -> None in
+  match Provider_gateway48.gateway_url v suffix with
+  | None -> "none" | Some u -> u
+
+let () =
+  b "ev.logged_agent" (Event_logger48.is_logged "agent.updated");
+  b "ev.logged_provider" (Event_logger48.is_logged "provider.updated");
+  b "ev.logged_model" (Event_logger48.is_logged "model.updated");
+  b "ev.logged_command" (Event_logger48.is_logged "command.updated");
+  b "ev.logged_config" (Event_logger48.is_logged "config.updated");
+  b "ev.logged_session" (Event_logger48.is_logged "session.updated");
+  b "ev.logged_empty" (Event_logger48.is_logged "");
+  b "ev.logged_case" (Event_logger48.is_logged "Agent.updated");
+  b "ev.logged_prefix" (Event_logger48.is_logged "agent.updated.x");
+  b "ev.logged_dot" (Event_logger48.is_logged "agent");
+  b "ev.logged_created" (Event_logger48.is_logged "agent.created");
+  line "ev.entry_null" (ev_entry_render "agent.updated" (Json48.Null));
+  line "ev.entry_bool" (ev_entry_render "model.updated" (Json48.Bool true));
+  line "ev.entry_num" (ev_entry_render "config.updated" (Json48.Number "42"));
+  line "ev.entry_float" (ev_entry_render "provider.updated" (Json48.Number "1.5"));
+  line "ev.entry_str" (ev_entry_render "command.updated" (Json48.String "hi \"x\" \\ y\nz"));
+  line "ev.entry_arr" (ev_entry_render "agent.updated" (Json48.Array [Json48.Number "1"; Json48.String "a"; Json48.Null; Json48.Bool false]));
+  line "ev.entry_obj" (ev_entry_render "model.updated" (Json48.Object [("id", Json48.String "m1"); ("n", Json48.Number "2")]));
+  line "ev.entry_nested" (ev_entry_render "config.updated" (Json48.Object [("a", Json48.Array [Json48.Object [("b", Json48.String "c")]]); ("d", Json48.Object [])]));
+  line "ev.entry_empty_obj" (ev_entry_render "agent.updated" (Json48.Object []));
+  line "ev.entry_empty_arr" (ev_entry_render "agent.updated" (Json48.Array []));
+  line "ev.entry_unicode" (ev_entry_render "model.updated" (Json48.String "café"));
+  line "ev.entry_unlogged" (ev_entry_render "session.updated" (Json48.Object [("x", Json48.Number "1")]));
+  line "ev.entry_unlogged_null" (ev_entry_render "foo" (Json48.Null));
+  line "ev.scenario_none" (ev_scenario "");
+  line "ev.scenario_one_pub" (ev_scenario "L:a:1;P:agent.updated");
+  line "ev.scenario_two_order" (ev_scenario "L:a:1;L:b:2;P:model.updated");
+  line "ev.scenario_unsub" (ev_scenario "L:a:1;L:b:2;U:1;P:model.updated");
+  line "ev.scenario_unsub_all_same_id" (ev_scenario "L:a:1;L:a:1;U:1;P:model.updated");
+  line "ev.scenario_same_name_diff_id" (ev_scenario "L:a:1;L:a:2;U:1;P:model.updated");
+  line "ev.scenario_unsub_unknown" (ev_scenario "L:a:1;U:9;P:model.updated");
+  line "ev.scenario_unsub_twice" (ev_scenario "L:a:1;U:1;U:1;P:model.updated");
+  line "ev.scenario_attach_logged" (ev_scenario "A;P:config.updated");
+  line "ev.scenario_attach_unlogged" (ev_scenario "A;P:session.updated");
+  line "ev.scenario_attach_mixed" (ev_scenario "L:a:1;A;L:b:2;P:agent.updated;P:foo.bar");
+  line "ev.scenario_attach_unsub" (ev_scenario "A;U:999;P:agent.updated");
+  line "ev.scenario_relisten" (ev_scenario "L:a:1;U:1;L:a:1;P:agent.updated");
+  line "ev.scenario_multi_pub" (ev_scenario "L:a:1;P:agent.updated;P:model.updated");
+  line "ev.scenario_pub_no_listeners" (ev_scenario "P:agent.updated");
+  b "cm.valid_prov_prov_ok" (Config_model48.valid_provider_id "openai");
+  b "cm.valid_model_prov_ok" (Config_model48.valid_model_id "openai");
+  b "cm.valid_variant_prov_ok" (Config_model48.valid_variant_id "openai");
+  b "cm.valid_prov_prov_empty" (Config_model48.valid_provider_id "");
+  b "cm.valid_model_prov_empty" (Config_model48.valid_model_id "");
+  b "cm.valid_variant_prov_empty" (Config_model48.valid_variant_id "");
+  b "cm.valid_prov_prov_slash" (Config_model48.valid_provider_id "a/b");
+  b "cm.valid_model_prov_slash" (Config_model48.valid_model_id "a/b");
+  b "cm.valid_variant_prov_slash" (Config_model48.valid_variant_id "a/b");
+  b "cm.valid_prov_prov_hash" (Config_model48.valid_provider_id "a#b");
+  b "cm.valid_model_prov_hash" (Config_model48.valid_model_id "a#b");
+  b "cm.valid_variant_prov_hash" (Config_model48.valid_variant_id "a#b");
+  b "cm.valid_prov_prov_dash" (Config_model48.valid_provider_id "-");
+  b "cm.valid_model_prov_dash" (Config_model48.valid_model_id "-");
+  b "cm.valid_variant_prov_dash" (Config_model48.valid_variant_id "-");
+  b "cm.valid_prov_prov_space" (Config_model48.valid_provider_id " ");
+  b "cm.valid_model_prov_space" (Config_model48.valid_model_id " ");
+  b "cm.valid_variant_prov_space" (Config_model48.valid_variant_id " ");
+  line "mr.parse_basic" (mr_render (Model_ref48.parse "openai/gpt-5"));
+  line "cm.short_basic" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5")));
+  line "mr.parse_variant" (mr_render (Model_ref48.parse "openai/gpt-5#high"));
+  line "cm.short_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#high")));
+  line "mr.parse_model_slashes" (mr_render (Model_ref48.parse "openrouter/openai/gpt-5"));
+  line "cm.short_model_slashes" (cm_render (Config_model48.decode (Json48.String "openrouter/openai/gpt-5")));
+  line "mr.parse_model_slashes_var" (mr_render (Model_ref48.parse "openrouter/openai/gpt-5#low"));
+  line "cm.short_model_slashes_var" (cm_render (Config_model48.decode (Json48.String "openrouter/openai/gpt-5#low")));
+  line "mr.parse_no_slash" (mr_render (Model_ref48.parse "gpt-5"));
+  line "cm.short_no_slash" (cm_render (Config_model48.decode (Json48.String "gpt-5")));
+  line "mr.parse_empty" (mr_render (Model_ref48.parse ""));
+  line "cm.short_empty" (cm_render (Config_model48.decode (Json48.String "")));
+  line "mr.parse_empty_prov" (mr_render (Model_ref48.parse "/gpt-5"));
+  line "cm.short_empty_prov" (cm_render (Config_model48.decode (Json48.String "/gpt-5")));
+  line "mr.parse_empty_model" (mr_render (Model_ref48.parse "openai/"));
+  line "cm.short_empty_model" (cm_render (Config_model48.decode (Json48.String "openai/")));
+  line "mr.parse_empty_variant" (mr_render (Model_ref48.parse "openai/gpt-5#"));
+  line "cm.short_empty_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#")));
+  line "mr.parse_hash_prov" (mr_render (Model_ref48.parse "op#enai/gpt-5"));
+  line "cm.short_hash_prov" (cm_render (Config_model48.decode (Json48.String "op#enai/gpt-5")));
+  line "mr.parse_hash_variant" (mr_render (Model_ref48.parse "openai/gpt-5#a#b"));
+  line "cm.short_hash_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#a#b")));
+  line "mr.parse_hash_model" (mr_render (Model_ref48.parse "openai/gpt#5#x"));
+  line "cm.short_hash_model" (cm_render (Config_model48.decode (Json48.String "openai/gpt#5#x")));
+  line "mr.parse_slash_variant" (mr_render (Model_ref48.parse "openai/gpt-5#a/b"));
+  line "cm.short_slash_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#a/b")));
+  line "mr.parse_dash_variant" (mr_render (Model_ref48.parse "openai/gpt-5#-"));
+  line "cm.short_dash_variant" (cm_render (Config_model48.decode (Json48.String "openai/gpt-5#-")));
+  line "mr.parse_spaces" (mr_render (Model_ref48.parse " openai / gpt-5 "));
+  line "cm.short_spaces" (cm_render (Config_model48.decode (Json48.String " openai / gpt-5 ")));
+  line "mr.parse_only_slash" (mr_render (Model_ref48.parse "/"));
+  line "cm.short_only_slash" (cm_render (Config_model48.decode (Json48.String "/")));
+  line "mr.parse_only_hash" (mr_render (Model_ref48.parse "#"));
+  line "cm.short_only_hash" (cm_render (Config_model48.decode (Json48.String "#")));
+  line "mr.parse_trailing_slash" (mr_render (Model_ref48.parse "a/b/"));
+  line "cm.short_trailing_slash" (cm_render (Config_model48.decode (Json48.String "a/b/")));
+  line "mr.to_string_basic" (Model_ref48.to_string (Model_ref48.make ~provider_id:"openai" ~model_id:"gpt-5"  ()));
+  line "mr.to_string_variant" (Model_ref48.to_string (Model_ref48.make ~provider_id:"openai" ~model_id:"gpt-5" ~variant:"high" ()));
+  line "mr.to_string_slashes" (Model_ref48.to_string (Model_ref48.make ~provider_id:"or" ~model_id:"openai/gpt-5" ~variant:"low" ()));
+  line "mr.to_string_empty" (Model_ref48.to_string (Model_ref48.make ~provider_id:"" ~model_id:""  ()));
+  b "mr.equal_same" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()));
+  b "mr.equal_diff_var" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"w" ()));
+  b "mr.equal_var_vs_none" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m" ~variant:"v" ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()));
+  b "mr.equal_none_same" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()) (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()));
+  b "mr.equal_diff_prov" (Model_ref48.equal (Model_ref48.make ~provider_id:"o" ~model_id:"m"  ()) (Model_ref48.make ~provider_id:"x" ~model_id:"m"  ()));
+  line "mr.parse_model_basic" ((let (p, m) = Model_ref48.parse_model "openai/gpt-5" in p ^ "|" ^ m));
+  line "mr.parse_model_no_slash" ((let (p, m) = Model_ref48.parse_model "openai" in p ^ "|" ^ m));
+  line "mr.parse_model_empty" ((let (p, m) = Model_ref48.parse_model "" in p ^ "|" ^ m));
+  line "mr.parse_model_empty_prov" ((let (p, m) = Model_ref48.parse_model "/gpt-5" in p ^ "|" ^ m));
+  line "mr.parse_model_slashes" ((let (p, m) = Model_ref48.parse_model "a/b/c" in p ^ "|" ^ m));
+  line "mr.parse_model_hash" ((let (p, m) = Model_ref48.parse_model "a/b#c" in p ^ "|" ^ m));
+  line "cm.obj_basic" (cm_obj true true "openai" true true "gpt-5" 0 "" "");
+  line "cm.obj_variant" (cm_obj true true "openai" true true "gpt-5" 1 "high" "");
+  line "cm.obj_var_null" (cm_obj true true "openai" true true "gpt-5" 2 "" "");
+  line "cm.obj_var_empty" (cm_obj true true "openai" true true "gpt-5" 1 "" "");
+  line "cm.obj_var_hash" (cm_obj true true "openai" true true "gpt-5" 1 "a#b" "");
+  line "cm.obj_no_prov" (cm_obj false true "" true true "gpt-5" 0 "" "");
+  line "cm.obj_no_model" (cm_obj true true "openai" false true "" 0 "" "");
+  line "cm.obj_prov_num" (cm_obj true false "" true true "gpt-5" 0 "" "");
+  line "cm.obj_model_bool" (cm_obj true true "openai" true false "" 0 "" "");
+  line "cm.obj_prov_slash" (cm_obj true true "a/b" true true "gpt-5" 0 "" "");
+  line "cm.obj_prov_hash" (cm_obj true true "a#b" true true "gpt-5" 0 "" "");
+  line "cm.obj_prov_empty" (cm_obj true true "" true true "gpt-5" 0 "" "");
+  line "cm.obj_model_hash" (cm_obj true true "openai" true true "g#5" 0 "" "");
+  line "cm.obj_model_slash" (cm_obj true true "openai" true true "openai/gpt-5" 0 "" "");
+  line "cm.obj_model_empty" (cm_obj true true "openai" true true "" 0 "" "");
+  line "cm.obj_dup_prov" (cm_obj true true "openai" true true "gpt-5" 0 "" "evil");
+  line "cm.other_null" (cm_render (Config_model48.decode (Json48.Null)));
+  line "cm.other_bool" (cm_render (Config_model48.decode (Json48.Bool true)));
+  line "cm.other_num" (cm_render (Config_model48.decode (Json48.Number "3")));
+  line "cm.other_arr" (cm_render (Config_model48.decode (Json48.Array [])));
+  line "gw.url_basic" (gw_render 1 "https://api.example.com/v1" "");
+  line "gw.url_http" (gw_render 1 "http://localhost:8080" "");
+  line "gw.url_trim" (gw_render 1 "  https://api.example.com/v1  " "");
+  line "gw.url_trim_nl" (gw_render 1 "\n\thttps://api.example.com\r\n" "");
+  line "gw.url_trailing" (gw_render 1 "https://api.example.com/v1///" "");
+  line "gw.url_query" (gw_render 1 "https://api.example.com/v1?key=1" "");
+  line "gw.url_hash" (gw_render 1 "https://api.example.com/v1#frag" "");
+  line "gw.url_query_hash" (gw_render 1 "https://h/p?a#b" "");
+  line "gw.url_suffix_strip" (gw_render 1 "https://api.example.com/v1/chat/completions" "/chat/completions");
+  line "gw.url_suffix_absent" (gw_render 1 "https://api.example.com/v1" "/chat/completions");
+  line "gw.url_suffix_empty" (gw_render 1 "https://api.example.com/v1" "");
+  line "gw.url_suffix_partial" (gw_render 1 "https://h/chat/completions2" "/chat/completions");
+  line "gw.url_ftp" (gw_render 1 "ftp://example.com" "");
+  line "gw.url_bare_host" (gw_render 1 "example.com" "");
+  line "gw.url_scheme_only" (gw_render 1 "https://" "");
+  line "gw.url_scheme_slashes" (gw_render 1 "https://///" "");
+  line "gw.url_empty" (gw_render 1 "" "");
+  line "gw.url_spaces" (gw_render 1 "   " "");
+  line "gw.url_upper_scheme" (gw_render 1 "HTTPS://example.com" "");
+  line "gw.url_none_input" (gw_render 0 "" "");
+  line "gw.url_num_input" (gw_render 2 "" "");
+  line "gw.url_port_path" (gw_render 1 "http://127.0.0.1:11434/api/" "");
+  line "gw.url_suffix_whole_path" (gw_render 1 "https://h/v1" "/v1");
+  line "gw.fingerprint_basic" (Provider_gateway48.fingerprint (Some "sk-test-123"));
+  line "gw.fingerprint_empty" (Provider_gateway48.fingerprint (Some ""));
+  line "gw.fingerprint_none" (Provider_gateway48.fingerprint None);
+  line "gw.fingerprint_long" (Provider_gateway48.fingerprint (Some "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+  line "gw.fingerprint_unicode" (Provider_gateway48.fingerprint (Some "café-secret"));
+  line "gw.fingerprint_spaces" (Provider_gateway48.fingerprint (Some "  pad  "));
+  b "tmp.uses_patch_gpt5" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "openai"; model_id = "gpt-5" });
+  b "tmp.uses_patch_gpt5_id" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "gpt-5"; model_id = "x" });
+  b "tmp.uses_patch_gpt4" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "openai"; model_id = "gpt-4o" });
+  b "tmp.uses_patch_gpt4_id" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "gpt-4"; model_id = "gpt-5" });
+  b "tmp.uses_patch_oss" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "openai"; model_id = "gpt-oss-120b" });
+  b "tmp.uses_patch_oss_id" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "oss"; model_id = "gpt-5" });
+  b "tmp.uses_patch_claude" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" });
+  b "tmp.uses_patch_upper" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "OpenAI"; model_id = "GPT-5" });
+  b "tmp.uses_patch_gpt_dash" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "my-gpt-model" });
+  b "tmp.uses_patch_gpt_no_dash" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "gpt5" });
+  b "tmp.uses_patch_empty" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = ""; model_id = "" });
+  b "tmp.uses_patch_oss_substr" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "gpt-5-ossified" });
+  b "tmp.uses_patch_gpt4_substr" (Tool_model_policy48.uses_patch { Tool_model_policy48.id = "x"; model_id = "gpt-40" });
+  line "tmp.tools_none_ws" ((let r = Tool_model_policy48.model_tools  ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_none_nows" ((let r = Tool_model_policy48.model_tools  ~websearch:false ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_none_full" ((let r = Tool_model_policy48.model_tools  ~websearch:true ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_none_full_nows" ((let r = Tool_model_policy48.model_tools  ~websearch:false ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_gpt5" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-5" } ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_gpt5_full_nows" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-5" } ~websearch:false ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_claude" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" } ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_claude_full" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" } ~websearch:true ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+  line "tmp.tools_gpt4" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-4o" } ~websearch:false ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));

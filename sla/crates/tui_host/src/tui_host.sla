@@ -32115,3 +32115,285 @@ fn th_dbg_enabled_render(state: i64, env_has: bool,
     if state == 1 { return false; };
     return th_dbg_env_enabled(env_has, env_val);
 }
+
+// ---------- event/config/gateway/policy (TUI48) ----------
+// lib/event_logger.ml: listed updated events only, log entry
+// render over injected canonical data JSON text, listener bus
+// (append order, unsubscribe by identity id removing every
+// registration of that closure, attach log sink). Bus/listen
+// effects stay injected as packed ops.
+// lib/config_model.ml + lib/model_ref.ml: selection decode
+// (short provider/model#variant and object form, id validity),
+// ref parse/to_string/equal/parse_model.
+// lib/provider_gateway.ml: unknown-input gateway_url boundary
+// over Provider_plugins.gateway_url shaping, fingerprint
+// (sha256 hex prefix 16, empty/missing -> "").
+// lib/tool_model_policy.ml: uses_patch + model_tools hidden set.
+
+fn th_ev_is_logged(t: Str) -> bool {
+    return th_eq(t, th_s("agent.updated"))
+        || th_eq(t, th_s("provider.updated"))
+        || th_eq(t, th_s("model.updated"))
+        || th_eq(t, th_s("command.updated"))
+        || th_eq(t, th_s("config.updated"));
+}
+fn th_ev_log_entry(t: Str, data: Str) -> Str {
+    if th_ev_is_logged(t) == false { return th_s("none"); };
+    return th_cat(th_s("[\"event\",{\"event\":{\"type\":\""),
+        th_cat(th_qr_json_escape(t),
+            th_cat(th_s("\",\"data\":"),
+                th_cat(data, th_s("}}]")))));
+}
+fn th_ev_scenario(ops: Str) -> Str {
+    let names: Vec<Str> = Vec::new();
+    let ids: Vec<i64> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    let parts: Vec<Str> = th_fz_split_char(ops, 59);
+    let pi: i64 = 0;
+    while pi < len(parts) as i64 {
+        let op: Str = parts[pi as u64];
+        if op.len > 0 {
+            let f: Vec<Str> = th_fz_split_char(op, 58);
+            let code: Str = f[0];
+            if th_eq(code, th_s("L")) {
+                th_push_str(&names, f[1]);
+                ids.push(th_ev_atoi(f[2]));
+            } else if th_eq(code, th_s("A")) {
+                th_push_str(&names, th_s("@log"));
+                ids.push(999);
+            } else if th_eq(code, th_s("U")) {
+                let want: i64 = th_ev_atoi(f[1]);
+                let nn: Vec<Str> = Vec::new();
+                let ni: Vec<i64> = Vec::new();
+                let i: i64 = 0;
+                while i < len(names) as i64 {
+                    if ids[i as u64] != want {
+                        th_push_str(&nn, names[i as u64]);
+                        ni.push(ids[i as u64]);
+                    };
+                    i = i + 1;
+                }
+                names = nn;
+                ids = ni;
+            } else if th_eq(code, th_s("P")) {
+                let i: i64 = 0;
+                while i < len(names) as i64 {
+                    if ids[i as u64] == 999 {
+                        if th_ev_is_logged(f[1]) {
+                            th_push_str(&out, th_cat(th_s("log:"),
+                                th_ev_log_entry(f[1], th_s("null"))));
+                        };
+                    } else {
+                        th_push_str(&out, th_cat(names[i as u64],
+                            th_cat(th_s(":"), f[1])));
+                    };
+                    i = i + 1;
+                }
+            };
+        };
+        pi = pi + 1;
+    }
+    return th_fz_join(&out, th_s(";"));
+}
+fn th_ev_atoi(s: Str) -> i64 {
+    let v: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        v = v * 10 + (str_byte(s, i) - 48);
+        i = i + 1;
+    }
+    return v;
+}
+fn th_cm_has(s: Str, c: i64) -> bool {
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == c { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_cm_valid_provider(s: Str) -> bool {
+    return s.len > 0 && th_cm_has(s, 47) == false
+        && th_cm_has(s, 35) == false;
+}
+fn th_cm_valid_model(s: Str) -> bool {
+    return s.len > 0 && th_cm_has(s, 35) == false;
+}
+fn th_cm_index(s: Str, c: i64, from: i64) -> i64 {
+    let i: i64 = from;
+    while i < s.len as i64 {
+        if str_byte(s, i as u64) == c { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+fn th_mr_parse_render(input: Str) -> Str {
+    let slash: i64 = th_cm_index(input, 47, 0);
+    if slash <= 0 {
+        return th_cat(th_s("err|Invalid model reference: "), input);
+    };
+    let provider: Str = str_sub(input, 0, slash as u64);
+    let hash: i64 = th_cm_index(input, 35, slash + 1);
+    let model: Str = th_s("");
+    let variant: Str = th_s("");
+    let has_variant: bool = hash >= 0;
+    if has_variant {
+        model = str_sub(input, (slash + 1) as u64,
+                        (hash - slash - 1) as u64);
+        variant = str_sub(input, (hash + 1) as u64,
+                          (input.len as i64 - hash - 1) as u64);
+    } else {
+        model = str_sub(input, (slash + 1) as u64,
+                        (input.len as i64 - slash - 1) as u64);
+    };
+    if model.len == 0 || th_cm_has(provider, 35)
+        || (has_variant
+            && (variant.len == 0 || th_cm_has(variant, 35))) {
+        return th_cat(th_s("err|Invalid model reference: "), input);
+    };
+    let v: Str = th_s("-");
+    if has_variant { v = variant; };
+    return th_cat(th_s("ok|"),
+        th_cat(provider,
+            th_cat(th_s("|"),
+                th_cat(model, th_cat(th_s("|"), v)))));
+}
+fn th_mr_to_string(provider: Str, model: Str,
+                   has_variant: bool, variant: Str) -> Str {
+    let out: Str = th_cat(provider, th_cat(th_s("/"), model));
+    if has_variant {
+        out = th_cat(out, th_cat(th_s("#"), variant));
+    };
+    return out;
+}
+fn th_mr_equal(p1: Str, m1: Str, hv1: bool, v1: Str,
+               p2: Str, m2: Str, hv2: bool, v2: Str) -> bool {
+    if th_eq(p1, p2) == false || th_eq(m1, m2) == false {
+        return false;
+    };
+    if hv1 != hv2 { return false; };
+    if hv1 && th_eq(v1, v2) == false { return false; };
+    return true;
+}
+fn th_mr_parse_model(input: Str) -> Str {
+    let slash: i64 = th_cm_index(input, 47, 0);
+    if slash < 0 { return th_cat(input, th_s("|")); };
+    return th_cat(str_sub(input, 0, slash as u64),
+        th_cat(th_s("|"),
+            str_sub(input, (slash + 1) as u64,
+                    (input.len as i64 - slash - 1) as u64)));
+}
+fn th_cm_decode_short(input: Str) -> Str {
+    let parsed: Str = th_mr_parse_render(input);
+    if th_starts(parsed, th_s("err|")) {
+        return th_cat(th_s("err|Invalid model selection: "), input);
+    };
+    let f: Vec<Str> = th_fz_split_char(parsed, 124);
+    let variant_ok: bool = th_eq(f[3], th_s("-"))
+        || th_cm_valid_model(f[3]);
+    if th_cm_valid_provider(f[1]) && th_cm_valid_model(f[2])
+        && variant_ok {
+        return parsed;
+    };
+    return th_cat(th_s("err|Invalid model selection: "), input);
+}
+fn th_cm_decode_obj(has_p: bool, p_str: bool, p: Str,
+                    has_m: bool, m_str: bool, m: Str,
+                    var_kind: i64, variant: Str) -> Str {
+    if has_p && p_str && has_m && m_str
+        && th_cm_valid_provider(p) && th_cm_valid_model(m) {
+        if var_kind == 0 {
+            return th_cat(th_s("ok|"),
+                th_cat(p, th_cat(th_s("|"),
+                    th_cat(m, th_s("|-")))));
+        };
+        if var_kind == 1 && th_cm_valid_model(variant) {
+            return th_cat(th_s("ok|"),
+                th_cat(p, th_cat(th_s("|"),
+                    th_cat(m, th_cat(th_s("|"), variant)))));
+        };
+    };
+    return th_s("err|Invalid model selection");
+}
+fn th_cm_decode_other(kind: i64) -> Str {
+    return th_s("err|Invalid model selection");
+}
+fn th_gw_is_ws(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 12;
+}
+fn th_gw_trim(s: Str) -> Str {
+    let lo: i64 = 0;
+    let hi: i64 = s.len as i64;
+    while lo < hi && th_gw_is_ws(str_byte(s, lo as u64)) {
+        lo = lo + 1;
+    }
+    while hi > lo && th_gw_is_ws(str_byte(s, (hi - 1) as u64)) {
+        hi = hi - 1;
+    }
+    return str_sub(s, lo as u64, (hi - lo) as u64);
+}
+fn th_gw_url(kind: i64, input: Str, suffix: Str) -> Str {
+    if kind != 1 { return th_s("none"); };
+    let trimmed: Str = th_gw_trim(input);
+    if th_starts(trimmed, th_s("http://")) == false
+        && th_starts(trimmed, th_s("https://")) == false {
+        return th_s("none");
+    };
+    let cut: i64 = trimmed.len as i64;
+    let i: i64 = 0;
+    while i < trimmed.len as i64 {
+        let b: i64 = str_byte(trimmed, i as u64);
+        if (b == 63 || b == 35) && cut == trimmed.len as i64 {
+            cut = i;
+        };
+        i = i + 1;
+    }
+    let path: Str = str_sub(trimmed, 0, cut as u64);
+    while path.len > 0
+        && str_byte(path, path.len - 1) == 47 {
+        path = str_sub(path, 0, path.len - 1);
+    }
+    let scheme_end: i64 = 7;
+    if th_starts(path, th_s("https://")) { scheme_end = 8; };
+    if path.len as i64 <= scheme_end { return th_s("none"); };
+    if suffix.len > 0 && path.len >= suffix.len
+        && th_eq(str_sub(path, path.len - suffix.len,
+                         suffix.len), suffix) {
+        return str_sub(path, 0, path.len - suffix.len);
+    };
+    return path;
+}
+fn th_gw_fingerprint(has: bool, secret: Str) -> Str {
+    if has == false || secret.len == 0 { return th_s(""); };
+    return str_sub(th_sha256(secret), 0, 16);
+}
+fn th_tmp_uses_patch(id: Str, model_id: Str) -> bool {
+    let i: Str = th_lower_ascii(id);
+    let m: Str = th_lower_ascii(model_id);
+    return (th_contains(i, th_s("gpt-"))
+            || th_contains(m, th_s("gpt-")))
+        && th_contains(i, th_s("oss")) == false
+        && th_contains(m, th_s("oss")) == false
+        && th_contains(i, th_s("gpt-4")) == false
+        && th_contains(m, th_s("gpt-4")) == false;
+}
+fn th_tmp_model_tools(has_model: bool, id: Str, model_id: Str,
+                      websearch: bool, full: bool) -> Str {
+    let hidden: Vec<Str> = Vec::new();
+    if websearch == false { th_push_str(&hidden, th_s("websearch")); };
+    if full {
+        th_push_str(&hidden, th_s("glob"));
+        th_push_str(&hidden, th_s("grep"));
+        th_push_str(&hidden, th_s("webfetch"));
+    };
+    if has_model {
+        if th_tmp_uses_patch(id, model_id) {
+            th_push_str(&hidden, th_s("edit"));
+            th_push_str(&hidden, th_s("write"));
+        } else {
+            th_push_str(&hidden, th_s("patch"));
+        };
+    };
+    return th_cat(th_fz_join(&hidden, th_s(",")),
+                  th_s("|direct="));
+}
