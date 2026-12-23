@@ -681,6 +681,21 @@ let run_case id =
                  add "GET" (base ^ "/api/experimental/machine") 403 "{\"_tag\":\"ForbiddenError\",\"message\":\"disabled\"}"
              | "machine-unexpected" ->
                  add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":{}}"
+             | "stats-ok" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
+                   "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"
+             | "stats-detail" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=detail&to=1700000002001&from=1672531200000") 200
+                   "{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"detail\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2},\"usage\":[{\"name\":\"bash\",\"calls\":30,\"succeeded\":27,\"failed\":2,\"unfinished\":1,\"durationP50\":12.5},{\"name\":\"read\",\"calls\":20,\"succeeded\":18,\"failed\":1,\"unfinished\":1}]},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75}]}"
+             | "stats-500" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 500
+                   "{\"message\":\"boom stats\"}"
+             | "stats-500-nomsg" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 500 "{}"
+             | "stats-badjson" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200 "not json"
+             | "stats-empty" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200 ""
              | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in

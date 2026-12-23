@@ -7733,3 +7733,25 @@ Prompt engine (select/confirm/toggle/text/int) and
 wizard_parse_help mirrored for non-tty. tty raw-mode/colors
 (probed code 1), Run=yes execv built command, winsize>80
 erase wrapping unmodeled (POSTPARSE).
+
+AE12-S33 stats --server deterministic scripted faces +
+acp --login non-tty (18 new cases, 1186 total): stats
+remote branch over OPENCODE_CLI_REMOTE scripted https
+face (health GET /api/info, then GET
+/api/experimental/session/stats?tools=summary|detail&
+to=&from= from sd_stats_range over scripted tick);
+success payloads stats-ok (data-unwrapped summary +
+models/activity rows) / stats-detail (detail usage) /
+--json / --models --cost / --full rendering via
+sd_stats_of_json + sd_stats_output, no load_context;
+bare stderr code 1 error faces: --standalone combo,
+health noversion/401, badurl infer health failure,
+unscripted Could not reach server, HTTP 500
+message/no-message, badjson Invalid response, empty
+body Null zero stats. acp --login non-tty =
+auth_login_command [] no-target Failed face (positional
+beats login). Disclosed: tty picker (acp --login tty
+probed 24401B), http real-socket health, unscripted
+real-network stats payloads beyond the scripted table,
+auth headers/password env on the wire unmodeled
+(POSTPARSE).

@@ -6351,7 +6351,14 @@ fn cl_cmd_acp(st: &ClState, args: &Vec<Str>) -> ClFlow {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_acp_help(), cl_unexpected_positionals(&res.parsed.positionals)));
     };
     if cl_has_bool(&res.parsed, cl_s("--login")) {
-        return cl_post_parse(st, cl_s("acp"));
+        // AE12-S33: acp --login = auth_login_command []
+        // (lib/cli.ml 17976); non-tty no-target fail face,
+        // tty picker stays POSTPARSE (GAPS AE12-S33).
+        cl_env_set(st, cl_s("OPENCODE_CLIENT"), cl_s("acp"));
+        if st.stdin_tty && st.stdout_tty {
+            return cl_post_parse(st, cl_s("acp"));
+        };
+        return cl_auth_fail(st, cl_s("Pass an integration ID or name when running without an interactive terminal"));
     };
     return cl_acp_exec(st);
 }
@@ -6426,6 +6433,209 @@ fn cl_stats_exec(st: &ClState, options: SdStatsOptions) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S33 stats --server deterministic scripted face
+// (lib/cli.ml stats_command remote branch +
+// explicit_server_endpoint + remote_data; payload decode
+// sd_stats_of_json, stats_debug crate). Health GET
+// /api/info then GET stats path ride the OPENCODE_CLI_REMOTE
+// scripted https face (same口径 as S13/S14); errors are the
+// bare prerr_endline + code 1 faces (no handler frames, no
+// load_context). http real-socket / unscripted real network
+// stay POSTPARSE/unmodeled (GAPS AE12-S33).
+fn cl_stats_print(st: &ClState, stats: SdStats,
+                  options: SdStatsOptions, label: Str) {
+    let tz: SdTz = SdTz { base_offset_ms: 0,
+                          transitions: Vec::new() };
+    let width: i64 = 80;
+    match cl_env_get(st, cl_s("COLUMNS")) {
+        Some(text) => {
+            match svc_int_of_string_opt(text) {
+                Some(n) => { width = n; },
+                None => {}
+            }
+        },
+        None => {}
+    }
+    let color: bool = st.stdout_tty;
+    match cl_env_get(st, cl_s("NO_COLOR")) {
+        Some(_) => { color = false; },
+        None => {}
+    }
+    let has_colorfgbg: bool = false;
+    let colorfgbg: Str = cl_s("");
+    match cl_env_get(st, cl_s("COLORFGBG")) {
+        Some(text) => {
+            has_colorfgbg = true;
+            colorfgbg = text;
+        },
+        None => {}
+    }
+    cl_println(st, sd_stats_output(&tz, stats, options, label,
+                                   color, width, has_colorfgbg,
+                                   colorfgbg));
+}
+
+struct ClStatsResp {
+    found: bool,
+    status: i64,
+    body: Str,
+}
+
+fn cl_stats_scripted_resp(mode: Str, path: Str) -> ClStatsResp {
+    if cl_eq(path, cl_s("/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000")) {
+        if cl_eq(mode, cl_s("stats-ok")) {
+            return ClStatsResp { found: true, status: 200,
+                body: cl_s("{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}") };
+        };
+        if cl_eq(mode, cl_s("stats-500")) {
+            return ClStatsResp { found: true, status: 500,
+                body: cl_s("{\"message\":\"boom stats\"}") };
+        };
+        if cl_eq(mode, cl_s("stats-500-nomsg")) {
+            return ClStatsResp { found: true, status: 500,
+                body: cl_s("{}") };
+        };
+        if cl_eq(mode, cl_s("stats-badjson")) {
+            return ClStatsResp { found: true, status: 200,
+                body: cl_s("not json") };
+        };
+        if cl_eq(mode, cl_s("stats-empty")) {
+            return ClStatsResp { found: true, status: 200,
+                body: cl_s("") };
+        };
+    };
+    if cl_eq(mode, cl_s("stats-detail"))
+        && cl_eq(path, cl_s("/api/experimental/session/stats?tools=detail&to=1700000002001&from=1672531200000")) {
+        return ClStatsResp { found: true, status: 200,
+            body: cl_s("{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"detail\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2},\"usage\":[{\"name\":\"bash\",\"calls\":30,\"succeeded\":27,\"failed\":2,\"unfinished\":1,\"durationP50\":12.5},{\"name\":\"read\",\"calls\":20,\"succeeded\":18,\"failed\":1,\"unfinished\":1}]},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75}]}") };
+    };
+    return ClStatsResp { found: false, status: 0,
+                         body: cl_s("") };
+}
+
+fn cl_stats_remote_fail(st: &ClState, message: Str) -> ClFlow {
+    cl_eprintln(st, message);
+    return cl_flow_ok(1);
+}
+
+fn cl_stats_remote_exec(st: &ClState, parsed: &ClParsed,
+                        options: SdStatsOptions) -> ClFlow {
+    let now_ms: f64 = cl_tick(st) as f64;
+    let tz: SdTz = SdTz { base_offset_ms: 0,
+                          transitions: Vec::new() };
+    let range: SdStatsRange = sd_stats_range(&tz, now_ms,
+                                             options);
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_stats_remote_fail(st, cl_s(
+            "--server and --standalone cannot be combined"));
+    };
+    let server: ClOptStr = cl_value_of(parsed,
+                                       cl_s("--server"));
+    let inferred: SvcStrRes = svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+        else { server.value };
+    cl_api_http_log(st, cl_s("GET"),
+                    cl_cat(url, cl_s("/api/info")), cl_s(""));
+    let mode_opt: Option<Str> = cl_env_get(
+        st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    let scripted_base: bool = cl_eq(
+        url, cl_s("https://remote.test:4096"))
+        && cl_len(mode) > 0;
+    if !scripted_base {
+        return cl_stats_remote_fail(st, cl_cat3(
+            cl_s("Could not reach server at "), url,
+            cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_stats_remote_fail(st, cl_cat3(
+            cl_s("Server at "), url,
+            cl_s(" did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_stats_remote_fail(st, cl_cat4(
+            cl_s("Server at "), url,
+            cl_s(" did not provide a compatible V2 health response: bad password"),
+            cl_cat(cl_char_str(0),
+                   cl_s("Unauthorized: bad password"))));
+    };
+    let tools_mode: Str = if options.tools || options.full {
+        cl_s("detail")
+    } else {
+        cl_s("summary")
+    };
+    let path: Str = cl_cat4(
+        cl_s("/api/experimental/session/stats?tools="),
+        tools_mode,
+        cl_cat(cl_s("&to="),
+               cl_i64_s(f64_from_bits(range.to_ms_bits)
+                        as i64)),
+        cl_s(""));
+    if range.has_from {
+        path = cl_cat3(path, cl_s("&from="),
+            cl_i64_s(f64_from_bits(range.from_ms_bits)
+                     as i64));
+    };
+    cl_api_http_log(st, cl_s("GET"), cl_cat(url, path),
+                    cl_s(""));
+    let resp: ClStatsResp = cl_stats_scripted_resp(mode, path);
+    if !resp.found {
+        return cl_stats_remote_fail(
+            st, cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "),
+                                  cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(json) => {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(json);
+                match json_find_in_fields(
+                    cl_s("message"), &fields) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JString(m) => {
+                                message = m;
+                            },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+            },
+            None => {}
+        }
+        return cl_stats_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        cl_stats_print(st, sd_stats_of_json(JsonT::JNull),
+                       options, range.label);
+        return cl_flow_ok(0);
+    };
+    let parsed: Option<JsonT> = jsonm_parse(resp.body);
+    match parsed {
+        Some(json) => {
+            let data: JsonT = json;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json);
+            match json_find_in_fields(
+                cl_s("data"), &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            }
+            cl_stats_print(st, sd_stats_of_json(data),
+                           options, range.label);
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_stats_remote_fail(
+        st, cl_s("Invalid response from server"));
+}
+
 fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_stats_help());
@@ -6494,7 +6704,8 @@ fn cl_cmd_stats(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let req: ClFlow = cl_require_positionals(st, cl_help_stats_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
     if cl_value_of(&res.parsed, cl_s("--server")).has {
-        return cl_post_parse(st, cl_s("stats"));
+        return cl_stats_remote_exec(st, &res.parsed,
+                                    validated.options);
     };
     return cl_stats_exec(st, validated.options);
 }

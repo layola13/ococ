@@ -1182,6 +1182,24 @@ let setups : (string * setup) list = [
   ("wizard-unknown-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("wizard-root-junk-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "x"; cwd_sub = "cwd" });
   ("wizard-models-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-ok", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-ok-json", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-ok-models-cost", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-detail", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-detail")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-full", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-detail")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-500-nomsg", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-500-nomsg")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-badjson")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "stats-empty")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-standalone", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-days7", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-all", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("stats-server-badurl", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("acp-login", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("acp-login-positional", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5601,5 +5619,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("wizard-models-eof", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["models"; "--wizard"]))
+  );
+  ("stats-server-ok", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-ok-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--json"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-ok-models-cost", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--models"; "--cost"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-detail", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--tools"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-full", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--full"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-500-nomsg", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-unscripted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-health-noversion", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-health-401", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-standalone", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "https://remote.test:4096"; "--standalone"]))
+  );
+  ("stats-server-days7", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--days"; "7"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-all", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--all"; "--server"; "https://remote.test:4096"]))
+  );
+  ("stats-server-badurl", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["stats"; "--server"; "notaurl"]))
+  );
+  ("acp-login", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"; "--login"]))
+  );
+  ("acp-login-positional", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"; "--login"; "x"]))
   );
 ]

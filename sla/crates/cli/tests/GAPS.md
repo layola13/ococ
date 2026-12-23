@@ -602,3 +602,8 @@ tunnel/pairing success+errors unmodeled (POSTPARSE).
 AE12-S32 wizard deterministic faces (17 cases): non-tty
 select/confirm/toggle quit+navigation faces only; tty
 raw/colors, Run=yes execv unmodeled (POSTPARSE).
+
+AE12-S33 stats --server scripted + acp --login non-tty
+(18 cases): scripted https success/error faces only;
+tty picker, http real-socket, real-network payloads
+unmodeled (POSTPARSE).
