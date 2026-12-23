@@ -243,6 +243,7 @@
   AB7-S133 covered mini fork-true/continue-true dispatch.
   AB7-S134 covered mini replay-true/no-replay-true dispatch.
   AB7-S135 covered mini fork-false/continue-false dispatch.
+  AB7-S136 covered mini replay-false/no-replay-false dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
