@@ -12368,7 +12368,8 @@ let message_cache_id = Message.id
    Disclosure state rides in the per-chunk cache params. *)
 let projection_cache :
     (Message.t list * verbosity * turn_tokens_mode * string list
-     * transcript_node list array * string array * bool array)
+     * transcript_node list array * string array * bool array
+     * Message.t list array)
     option
     ref =
   ref None
@@ -12713,16 +12714,26 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     day_part ^ catalog_part ^ find_part ^ subagent_part ^ pending_part
     ^ spin_part
   in
-  let params_of message =
+  (* Grouping flattens entries across messages
+     (grouping/session.ts projectEntries), so a group renders in
+     its first entry's chunk while its header/children read
+     external inputs of the later messages in the group (the
+     exploration spinner, a subagent row's cost, a pending row's
+     warning color): the chunk params carry the external digest
+     of those grouped neighbours too, or the owner chunk freezes
+     them at its first render. *)
+  let params_of message grouped_neighbours =
     let base =
       match copy_state_of message with
       | "|copy" -> params_copy
       | "|check" -> params_check
       | _ -> params
     in
-    match external_digest message with
-    | "" -> base
-    | digest -> base ^ digest
+    let digest =
+      external_digest message
+      ^ String.concat "" (List.map external_digest grouped_neighbours)
+    in
+    match digest with "" -> base | digest -> base ^ digest
   in
   (* Projection nodes assigned to the chunk of their first entry;
      a chunk's lines also depend on grouped neighbours, so the
@@ -12807,7 +12818,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
           (concat_map_tail node_entries children
            |> map_tail entry_signature |> String.concat ";")
   in
-  let chunk_nodes, chunk_signatures, chunk_static =
+  let chunk_nodes, chunk_signatures, chunk_static, chunk_neighbours =
     match !projection_cache with
     | Some
         ( cached_messages,
@@ -12816,12 +12827,13 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
           cached_pending_tools,
           nodes,
           signatures,
-          static )
+          static,
+          neighbours )
       when cached_messages == messages && cached_verbosity = verbosity
            && cached_turn_tokens = turn_tokens
            && cached_pending_tools = ctx.rc_pending_tools
            && Array.length nodes = List.length messages ->
-        (nodes, signatures, static)
+        (nodes, signatures, static, neighbours)
     | _ ->
         let entries =
           entries_of_messages ~verbosity ~turn_tokens messages
@@ -12832,6 +12844,9 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
         let chunk_nodes = Array.make (List.length messages) [] in
         let chunk_signatures = Array.make (List.length messages) [] in
         let chunk_static = Array.make (List.length messages) true in
+        (* distinct non-owner messages whose entries render in
+           each chunk (grouped neighbours), for params_of *)
+        let chunk_neighbours = Array.make (List.length messages) [] in
         List.iter
           (fun node ->
             match node with
@@ -12865,11 +12880,30 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
                          chunk_signatures.(index) <-
                            signature :: chunk_signatures.(index);
                          if not static then chunk_static.(index) <- false)
-                       touched))
+                       touched;
+                     List.iter
+                       (fun entry ->
+                         if
+                           chunk_index_of entry.te_message <> owner
+                           && not
+                                (List.exists
+                                   (fun neighbour ->
+                                     Message.id neighbour
+                                     = Message.id entry.te_message)
+                                   chunk_neighbours.(owner))
+                         then
+                           chunk_neighbours.(owner) <-
+                             entry.te_message
+                             :: chunk_neighbours.(owner))
+                       node_entries_list))
           nodes;
         Array.iteri
           (fun index nodes -> chunk_nodes.(index) <- List.rev nodes)
           chunk_nodes;
+        Array.iteri
+          (fun index neighbours ->
+            chunk_neighbours.(index) <- List.rev neighbours)
+          chunk_neighbours;
         (* Join contexts once at build time: re-concatenating the
            signature list for every message on every frame was
            pure allocation churn proportional to history length. *)
@@ -12886,8 +12920,9 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
               ctx.rc_pending_tools,
               chunk_nodes,
               chunk_contexts,
-              chunk_static );
-        (chunk_nodes, chunk_contexts, chunk_static)
+              chunk_static,
+              chunk_neighbours );
+        (chunk_nodes, chunk_contexts, chunk_static, chunk_neighbours)
   in
   (* Hoisted out of the per-message loop: a render_chunk /
      fingerprint closure per history message per frame was a
@@ -12929,7 +12964,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     | [] -> List.rev acc
     | message :: rest ->
       let metric = metric_of message in
-      let params = params_of message in
+      let params = params_of message chunk_neighbours.(index) in
       let context = chunk_signatures.(index) in
       let entry =
         if not chunk_static.(index) then begin
