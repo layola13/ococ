@@ -6784,8 +6784,9 @@ let palette_has_media_attachments state =
 (* util/connected-provider.ts hasConnectedProvider: any stored or
    detected integration connection, or a listed model from a
    provider other than the keyless OpenCode catalog (state.models
-   already drops deprecated models and only carries listed
-   providers). A connection with no models (a web search key)
+   only carries listed providers, but a deprecated favorite or
+   recent keeps its entry, and a deprecated model alone is no
+   connection). A connection with no models (a web search key)
    still counts, and paid OpenCode models alone do not. *)
 let models_connected state =
   List.exists
@@ -6793,7 +6794,7 @@ let models_connected state =
     state.integrations
   || List.exists
        (fun (model : Tui_dialog.model_entry) ->
-         model.provider_id <> "opencode")
+         model.provider_id <> "opencode" && not model.deprecated)
        state.models
 
 (* session_gallery is defined below (media viewer section); the
@@ -7725,15 +7726,7 @@ let clear_retains_entry (entry : Tui_input.history_entry) =
    provider is connected (useConnected). The composer keeps its
    draft and nothing is submitted or recorded. *)
 let prompt_model_warning state =
-  let connected =
-    List.exists
-      (fun (item : Connect.integration) -> item.connections <> [])
-      state.integrations
-    || List.exists
-         (fun (model : Tui_dialog.model_entry) ->
-           model.provider_id <> "opencode")
-         state.models
-  in
+  let connected = models_connected state in
   let state =
     show_toast state
       (Tui_screens.toast_make ~variant:Tui_screens.Toast_warning
