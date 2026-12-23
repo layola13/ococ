@@ -705,6 +705,27 @@ let run_case id =
                  add "GET" (base ^ "/api/model") 500 "{}"
              | "models-badjson" ->
                  add "GET" (base ^ "/api/model") 200 "not json"
+             | "auth-ok" ->
+                 add "GET" (base ^ "/api/integration") 200
+                   "{\"data\":[{\"id\":\"zeta\",\"name\":\"Zeta Long Name\",\"connections\":[{\"type\":\"credential\",\"id\":\"cred1\",\"label\":\"Work Key\",\"method\":\"key\"},{\"type\":\"env\",\"name\":\"ZETA_KEY\"},{\"type\":\"credential\",\"id\":\"credX\",\"label\":\"No Method\"},{\"type\":\"env\"},{\"type\":\"oauth\",\"name\":\"x\"},\"junk\"]},{\"id\":\"acme\",\"name\":\"Acme\",\"connections\":[{\"type\":\"env\",\"name\":\"ACME_KEY\"},{\"type\":\"credential\",\"id\":\"cred2\",\"label\":\"Personal\",\"method\":\"oauth\"}]},{\"id\":\"noconn\",\"name\":\"No Conn\",\"connections\":[]},{\"id\":\"noname\",\"connections\":[{\"type\":\"env\",\"name\":\"X_KEY\"}]},{\"id\":7,\"name\":\"Bad Id\",\"connections\":[{\"type\":\"env\",\"name\":\"Y_KEY\"}]},\"junk\",42,{\"id\":\"acme\",\"name\":\"Acme\",\"connections\":[{\"type\":\"env\",\"name\":\"ACME_KEY\"}]},{\"id\":\"badconn\",\"name\":\"Bad Conn\",\"connections\":\"nope\"},{\"id\":\"emptyconn\",\"name\":\"Empty Conn\",\"connections\":[{\"type\":\"env\"}]}]}"
+             | "auth-array" ->
+                 add "GET" (base ^ "/api/integration") 200
+                   "[{\"id\":\"openai\",\"name\":\"OpenAI\",\"connections\":[{\"type\":\"env\",\"name\":\"OPENAI_API_KEY\"}]},{\"id\":\"anthropic\",\"name\":\"Anthropic\",\"connections\":[{\"type\":\"credential\",\"id\":\"credA\",\"label\":\"Main\",\"method\":\"key\"}]}]"
+             | "auth-empty-array" ->
+                 add "GET" (base ^ "/api/integration") 200 "[]"
+             | "auth-empty-body" ->
+                 add "GET" (base ^ "/api/integration") 200 ""
+             | "auth-object" ->
+                 add "GET" (base ^ "/api/integration") 200 "{\"x\":1}"
+             | "auth-data-object" ->
+                 add "GET" (base ^ "/api/integration") 200 "{\"data\":{}}"
+             | "auth-500" ->
+                 add "GET" (base ^ "/api/integration") 500
+                   "{\"message\":\"boom auth\"}"
+             | "auth-500-nomsg" ->
+                 add "GET" (base ^ "/api/integration") 500 "{}"
+             | "auth-badjson" ->
+                 add "GET" (base ^ "/api/integration") 200 "not json"
              | "stats-ok" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
                    "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"

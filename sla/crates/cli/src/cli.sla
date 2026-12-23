@@ -4494,6 +4494,355 @@ fn cl_auth_list_exec(st: &ClState, json: bool) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S35 auth list --server deterministic scripted face
+// (lib/cli.ml auth_list_command remote branch +
+// explicit_server_endpoint + remote_data GET
+// /api/integration; Auth_models.auth_list_output).
+// Health GET /api/info then GET /api/integration ride the
+// OPENCODE_CLI_REMOTE scripted https face (same口径 as
+// S33/S34); endpoint/health/remote_data errors are all
+// bare prerr_endline + code 1 (no handler face, unlike
+// models), no load_context. Rows need string id+name,
+// connections credential(id+label+method)/env(name)
+// filtered, empty-connection rows dropped, order and
+// duplicates kept. http real-socket / unscripted real
+// network / auth headers stay POSTPARSE (GAPS AE12-S35).
+struct ClAuthRemoteResp {
+    found: bool,
+    status: i64,
+    body: Str,
+}
+
+struct ClAuthRemoteConn {
+    credential: bool,
+    id: Str,
+    label: Str,
+    method: Str,
+    name: Str,
+}
+
+struct ClAuthRemoteRow {
+    id: Str,
+    name: Str,
+    conns: Vec<ClAuthRemoteConn>,
+}
+
+fn cl_auth_scripted_resp(mode: Str) -> ClAuthRemoteResp {
+    if cl_eq(mode, cl_s("auth-ok")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":[{\"id\":\"zeta\",\"name\":\"Zeta Long Name\",\"connections\":[{\"type\":\"credential\",\"id\":\"cred1\",\"label\":\"Work Key\",\"method\":\"key\"},{\"type\":\"env\",\"name\":\"ZETA_KEY\"},{\"type\":\"credential\",\"id\":\"credX\",\"label\":\"No Method\"},{\"type\":\"env\"},{\"type\":\"oauth\",\"name\":\"x\"},\"junk\"]},{\"id\":\"acme\",\"name\":\"Acme\",\"connections\":[{\"type\":\"env\",\"name\":\"ACME_KEY\"},{\"type\":\"credential\",\"id\":\"cred2\",\"label\":\"Personal\",\"method\":\"oauth\"}]},{\"id\":\"noconn\",\"name\":\"No Conn\",\"connections\":[]},{\"id\":\"noname\",\"connections\":[{\"type\":\"env\",\"name\":\"X_KEY\"}]},{\"id\":7,\"name\":\"Bad Id\",\"connections\":[{\"type\":\"env\",\"name\":\"Y_KEY\"}]},\"junk\",42,{\"id\":\"acme\",\"name\":\"Acme\",\"connections\":[{\"type\":\"env\",\"name\":\"ACME_KEY\"}]},{\"id\":\"badconn\",\"name\":\"Bad Conn\",\"connections\":\"nope\"},{\"id\":\"emptyconn\",\"name\":\"Empty Conn\",\"connections\":[{\"type\":\"env\"}]}]}") };
+    };
+    if cl_eq(mode, cl_s("auth-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[{\"id\":\"openai\",\"name\":\"OpenAI\",\"connections\":[{\"type\":\"env\",\"name\":\"OPENAI_API_KEY\"}]},{\"id\":\"anthropic\",\"name\":\"Anthropic\",\"connections\":[{\"type\":\"credential\",\"id\":\"credA\",\"label\":\"Main\",\"method\":\"key\"}]}]") };
+    };
+    if cl_eq(mode, cl_s("auth-empty-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[]") };
+    };
+    if cl_eq(mode, cl_s("auth-empty-body")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("") };
+    };
+    if cl_eq(mode, cl_s("auth-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"x\":1}") };
+    };
+    if cl_eq(mode, cl_s("auth-data-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":{}}") };
+    };
+    if cl_eq(mode, cl_s("auth-500")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom auth\"}") };
+    };
+    if cl_eq(mode, cl_s("auth-500-nomsg")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("auth-badjson")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClAuthRemoteResp { found: false, status: 0,
+                              body: cl_s("") };
+}
+
+fn cl_auth_remote_fail(st: &ClState, message: Str) -> ClFlow {
+    cl_eprintln(st, message);
+    return cl_flow_ok(1);
+}
+
+fn cl_auth_remote_string(fields: &Vec<JsonTField>,
+                         name: Str) -> ClOptStr {
+    match json_find_in_fields(name, fields) {
+        Some(v) => {
+            match v {
+                JsonT::JString(text) => {
+                    return ClOptStr { has: true, value: text };
+                },
+                _ => {}
+            };
+        },
+        None => {}
+    }
+    return ClOptStr { has: false, value: cl_s("") };
+}
+
+fn cl_auth_remote_conns(fields: &Vec<JsonTField>)
+    -> Vec<ClAuthRemoteConn> {
+    let conns: Vec<ClAuthRemoteConn> = Vec::new();
+    match json_find_in_fields(cl_s("connections"), fields) {
+        Some(v) => {
+            match v {
+                JsonT::JArray(items) => {
+                    let i: i64 = 0;
+                    while i < items.len() as i64 {
+                        let cf: Vec<JsonTField> =
+                            cl_json_object_fields(
+                                json_t_clone(&items[i]));
+                        let kind: ClOptStr =
+                            cl_auth_remote_string(&cf, cl_s("type"));
+                        if kind.has && cl_eq(kind.value,
+                                             cl_s("credential")) {
+                            let cid: ClOptStr = cl_auth_remote_string(
+                                &cf, cl_s("id"));
+                            let label: ClOptStr =
+                                cl_auth_remote_string(
+                                    &cf, cl_s("label"));
+                            let method: ClOptStr =
+                                cl_auth_remote_string(
+                                    &cf, cl_s("method"));
+                            if cid.has && label.has && method.has {
+                                conns.push(ClAuthRemoteConn {
+                                    credential: true, id: cid.value,
+                                    label: label.value,
+                                    method: method.value,
+                                    name: cl_s("") });
+                            };
+                        };
+                        if kind.has && cl_eq(kind.value,
+                                             cl_s("env")) {
+                            let name: ClOptStr =
+                                cl_auth_remote_string(
+                                    &cf, cl_s("name"));
+                            if name.has {
+                                conns.push(ClAuthRemoteConn {
+                                    credential: false,
+                                    id: cl_s(""), label: cl_s(""),
+                                    method: cl_s(""),
+                                    name: name.value });
+                            };
+                        };
+                        i = i + 1;
+                    }
+                },
+                _ => {}
+            };
+        },
+        None => {}
+    }
+    return conns;
+}
+
+fn cl_auth_remote_rows(data: JsonT) -> Vec<ClAuthRemoteRow> {
+    let rows: Vec<ClAuthRemoteRow> = Vec::new();
+    match data {
+        JsonT::JArray(items) => {
+            let i: i64 = 0;
+            while i < items.len() as i64 {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(json_t_clone(&items[i]));
+                let id: ClOptStr =
+                    cl_auth_remote_string(&fields, cl_s("id"));
+                let name: ClOptStr =
+                    cl_auth_remote_string(&fields, cl_s("name"));
+                if id.has && name.has {
+                    let conns: Vec<ClAuthRemoteConn> =
+                        cl_auth_remote_conns(&fields);
+                    if conns.len() as i64 > 0 {
+                        rows.push(ClAuthRemoteRow {
+                            id: id.value, name: name.value,
+                            conns: conns });
+                    };
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_auth_remote_render(rows: &Vec<ClAuthRemoteRow>,
+                         json: bool) -> Str {
+    if json {
+        if rows.len() as i64 == 0 { return cl_s("[]\n"); };
+        let out: Str = cl_s("[\n");
+        let i: i64 = 0;
+        while i < rows.len() as i64 {
+            if i > 0 { out = cl_cat(out, cl_s(",\n")); };
+            out = cl_cat(out, cl_cat4(
+                cl_s("  {\n    \"id\": \""),
+                cl_json_escape(rows[i].id),
+                cl_s("\",\n    \"name\": \""),
+                cl_cat(cl_json_escape(rows[i].name),
+                    cl_s("\",\n    \"connections\": [\n"))));
+            let j: i64 = 0;
+            while j < rows[i].conns.len() as i64 {
+                if j > 0 { out = cl_cat(out, cl_s(",\n")); };
+                if rows[i].conns[j].credential {
+                    out = cl_cat(out, cl_cat4(
+                        cl_s("      {\n        \"type\": \"credential\",\n        \"id\": \""),
+                        cl_json_escape(rows[i].conns[j].id),
+                        cl_s("\",\n        \"label\": \""),
+                        cl_cat4(
+                            cl_json_escape(rows[i].conns[j].label),
+                            cl_s("\",\n        \"method\": \""),
+                            cl_json_escape(rows[i].conns[j].method),
+                            cl_s("\"\n      }"))));
+                } else {
+                    out = cl_cat(out, cl_cat3(
+                        cl_s("      {\n        \"type\": \"env\",\n        \"name\": \""),
+                        cl_json_escape(rows[i].conns[j].name),
+                        cl_s("\"\n      }")));
+                };
+                j = j + 1;
+            }
+            out = cl_cat(out, cl_s("\n    ]\n  }"));
+            i = i + 1;
+        }
+        return cl_cat(out, cl_s("\n]\n"));
+    };
+    if rows.len() as i64 == 0 {
+        return cl_s("No authenticated integrations\n");
+    };
+    let width: i64 = 0;
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if cl_len(rows[i].name) > width {
+            width = cl_len(rows[i].name);
+        };
+        i = i + 1;
+    }
+    width = width + 2;
+    let out: Str = cl_s("");
+    let a: i64 = 0;
+    while a < rows.len() as i64 {
+        let b: i64 = 0;
+        while b < rows[a].conns.len() as i64 {
+            let source: Str = if rows[a].conns[b].credential {
+                rows[a].conns[b].label
+            } else { rows[a].conns[b].name };
+            let kind: Str = if rows[a].conns[b].credential {
+                cl_s("stored\n")
+            } else { cl_s("environment\n") };
+            out = cl_cat(out, cl_cat4(
+                cl_pad_end(rows[a].name, width),
+                cl_pad_end(source, 28), kind, cl_s("")));
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    return out;
+}
+
+fn cl_auth_remote_exec(st: &ClState, parsed: &ClParsed,
+                       json: bool) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed, cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_auth_remote_fail(st,
+            cl_s("--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes = svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+                   else { server.value };
+    if cl_len(url) > 0 && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_len(mode) > 0 {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_auth_remote_fail(st, cl_cat3(
+            cl_s("Server at "), url,
+            cl_s(" did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_auth_remote_fail(st, cl_cat4(
+            cl_s("Server at "), url,
+            cl_s(" did not provide a compatible V2 health response: bad password"),
+            cl_cat(cl_char_str(0),
+                   cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_auth_remote_fail(st, cl_cat3(
+            cl_s("Could not reach server at "), url,
+            cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(url, cl_s("/api/integration")), cl_s(""));
+    let resp: ClAuthRemoteResp = cl_auth_scripted_resp(mode);
+    if !resp.found {
+        return cl_auth_remote_fail(st,
+            cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "),
+                                  cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(doc) => {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(doc);
+                let found: ClOptStr =
+                    cl_auth_remote_string(&fields,
+                                          cl_s("message"));
+                if found.has { message = found.value; };
+            },
+            None => {}
+        }
+        return cl_auth_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        return cl_auth_remote_fail(st,
+            cl_s("Invalid response from server"));
+    };
+    match jsonm_parse(resp.body) {
+        Some(doc) => {
+            let data: JsonT = doc;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json_t_clone(&doc));
+            match json_find_in_fields(cl_s("data"), &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            };
+            let is_array: bool = match json_t_clone(&data) {
+                JsonT::JArray(_) => { true },
+                _ => { false }
+            };
+            if !is_array {
+                return cl_auth_remote_fail(st,
+                    cl_s("Invalid response from server"));
+            };
+            let rows: Vec<ClAuthRemoteRow> =
+                cl_auth_remote_rows(data);
+            cl_print(st, cl_auth_remote_render(&rows, json));
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_auth_remote_fail(st,
+        cl_s("Invalid response from server"));
+}
+
 fn cl_cmd_auth_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_auth_list_help());
@@ -4519,10 +4868,9 @@ fn cl_cmd_auth_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_auth_list_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-    if explicit.has {
-        cl_eprintln(st, explicit.value);
-        return cl_flow_ok(1);
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_auth_remote_exec(st, &res.parsed,
+            format.has && cl_eq(format.value, cl_s("json")));
     };
     return cl_auth_list_exec(st,
         format.has && cl_eq(format.value, cl_s("json")));

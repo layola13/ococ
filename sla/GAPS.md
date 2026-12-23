@@ -7773,3 +7773,25 @@ Disclosed: http real-socket health, unscripted
 real-network /api/model payloads beyond the scripted
 table, auth headers/password env on the wire
 unmodeled (POSTPARSE).
+
+AE12-S35 auth list --server deterministic scripted face
+(18 new cases, 1221 total): auth list remote branch over
+OPENCODE_CLI_REMOTE scripted https face (health GET
+/api/info, then GET /api/integration via remote_data);
+data-wrapped/bare-array rows with string id+name
+filtering, credential(id+label+method)/env(name)
+connection filtering, empty-connection rows dropped,
+order and duplicates kept; default pad/stored|
+environment and json pretty rendering, empty array
+No authenticated integrations / []; bare stderr code 1
+error faces throughout (no handler face, unlike
+models): empty body/object/data-object/badjson Invalid
+response, HTTP 500 message/no-message, unscripted
+Could not reach server, health noversion/401,
+--standalone combo, badurl infer health failure,
+trailing-slash url normalized; positional beats
+--server. No load_context on remote branch.
+Disclosed: http real-socket health, unscripted
+real-network /api/integration payloads beyond the
+scripted table, auth headers/password env on the wire
+unmodeled (POSTPARSE).
